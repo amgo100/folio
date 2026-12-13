@@ -50,7 +50,7 @@ function runtimeConnected() {
 function runtimeViews(message) {
   // The same painted page as the views before: the server does not send
   // it again.
-  const same = runtime && message.page && runtime.painted === message.painted
+  const same = runtime && runtime.list && message.page && runtime.painted === message.painted
     && runtime.slide === message.slide && runtime.step === message.step;
   runtime = { ...message, list: same ? runtime.list : null };
   if ((message.ack || 0) >= focusSeq) focusAsked = null;
@@ -168,9 +168,8 @@ stage.addEventListener("pointerdown", (event) => {
   pressed = { id: element.id };
   tookClick = true;
   stage.setPointerCapture(event.pointerId);
-  send({ type: "input", pointer: "down", at: point });
   // A click focuses the element it is on.
-  askFocus(true);
+  if (send({ type: "input", pointer: "down", at: point })) askFocus(true);
   event.preventDefault();
 });
 
@@ -201,8 +200,7 @@ function runtimeTakesClick() {
   }
   const focused = focusAsked !== null ? focusAsked : shownElements().some((e) => e.focused);
   if (focused) {
-    send({ type: "blur" });
-    askFocus(false);
+    if (send({ type: "blur" })) askFocus(false);
     return true;
   }
   return false;
@@ -218,14 +216,12 @@ function runtimeKey(event) {
   const key = event.key;
   if (key === "Tab") {
     if (!shownElements().length) return false;
-    send({ type: "tab", back: event.shiftKey });
-    askFocus(true);
+    if (send({ type: "tab", back: event.shiftKey })) askFocus(true);
     return true;
   }
   if (key === "Escape" && focused) {
     send({ type: "key", key });
-    send({ type: "blur" });
-    askFocus(false);
+    if (send({ type: "blur" })) askFocus(false);
     return true;
   }
   if (!focused) {

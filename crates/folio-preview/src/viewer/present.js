@@ -124,18 +124,22 @@ function setBlank(on) {
   send({ type: "blank", on });
 }
 
-// The number of this window's last message, and that of its last message
-// that moved the place shown: a state that acknowledges less than that has
-// been overtaken by the window's later message.
+// The number of this window's last message, of its last message that
+// moved the place shown and of its last that moved the pointer: a state
+// that acknowledges less than one of them has been overtaken by the
+// window's later message, the place or the pointer it gives.
 let seq = 0;
 let placeSeq = 0;
+let pointerSeq = 0;
 
+// Sends a message, numbered; returns whether it was sent.
 function send(message) {
-  if (socket && socket.readyState === WebSocket.OPEN) {
-    seq += 1;
-    if (movesPlace(message)) placeSeq = seq;
-    socket.send(JSON.stringify({ ...message, seq }));
-  }
+  if (!socket || socket.readyState !== WebSocket.OPEN) return false;
+  seq += 1;
+  if (movesPlace(message)) placeSeq = seq;
+  if (message.type === "pointer") pointerSeq = seq;
+  socket.send(JSON.stringify({ ...message, seq }));
+  return true;
 }
 
 // Why a slide could not be laid out, and which: `{ slide, text }` or null.
@@ -254,7 +258,8 @@ function connect() {
       const moved = message.slide !== at.slide || message.step !== at.step;
       at = { slide: message.slide, step: message.step };
       blank = message.blank;
-      pointer = message.pointer;
+      // The pointer this window moved since leads the state's.
+      if ((message.ack || 0) >= pointerSeq) pointer = message.pointer;
       if (moved || !shownPage.list || (failure ? failure.text : "") !== was) show();
       else {
         blankEl.hidden = !blank;
@@ -269,6 +274,7 @@ function connect() {
     // A connection numbers its messages from 1 again, before it sends any.
     seq = 0;
     placeSeq = 0;
+    pointerSeq = 0;
     if (typeof runtimeConnected === "function") runtimeConnected();
     statusEl.textContent = "";
   };

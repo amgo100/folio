@@ -320,12 +320,13 @@ document.addEventListener("click", (event) => {
 let seq = 0;
 let placeSeq = 0;
 
+// Sends a message, numbered; returns whether it was sent.
 function send(message) {
-  if (socket && socket.readyState === WebSocket.OPEN) {
-    seq += 1;
-    if (movesPlace(message)) placeSeq = seq;
-    socket.send(JSON.stringify({ ...message, seq }));
-  }
+  if (!socket || socket.readyState !== WebSocket.OPEN) return false;
+  seq += 1;
+  if (movesPlace(message)) placeSeq = seq;
+  socket.send(JSON.stringify({ ...message, seq }));
+  return true;
 }
 
 // A slide number typed before Enter.

@@ -60,7 +60,8 @@
 //!
 //! - first, `{"type": "deck", "protocol": 2, "variant": v | null,
 //!   "steps": [k, ..], "window": w}`: how many steps each slide has, in
-//!   order, and the window's own number;
+//!   order, and the window's own number, for logs: no message names a
+//!   window since version 2;
 //! - for each slide laid out that the window does not have yet,
 //!   `{"type": "slide", "slide": s, "steps": [l, ..], "pages": [n, ..],
 //!   "effects": e}`: the layout each of its steps shows, by index, how
@@ -119,11 +120,10 @@
 //!   is paused, such as a countdown a click paused (`Session::is_held`);
 //!   and the number of the window's own last message the dynamic elements'
 //!   session had taken when it made the views. Where `page` is true, the
-//!   step shows its page painted for the views, numbered `d`: the step's
-//!   page painted for the elements' views, with each live region's box
-//!   rendered at what it reads, and drawn with its animations at the times
-//!   their timelines have reached, which the window shows in place of the
-//!   step's layout until the next `views`. A binary message brings it, to
+//!   window shows, in place of the step's layout until the next `views`,
+//!   the step's page painted for the elements' views, numbered `d`, with
+//!   each live region's box rendered at what it reads and its animations
+//!   drawn at the times their timelines have reached. A binary message brings it, to
 //!   every window but a presenter view and unless the window was sent that
 //!   page last, as a slide's page is sent but with `0xFFFFFFFF` for the
 //!   layout and the step for the page. While an animation of the slide
@@ -161,9 +161,11 @@
 //! of its own last message the server had taken when it made the message:
 //!
 //! - A window moves at once, before the server answers. A `state` whose
-//!   `ack` is below the number of the window's last `go`, `blank` or
-//!   `pointer` answers a place that message has superseded, and the window
-//!   drops it: the server's answer to the later message follows. The server
+//!   `ack` is below the number of the window's last `go` or `blank`
+//!   answers a place that message has superseded, and the window drops it:
+//!   the server's answer to the later message follows. One whose `ack` is
+//!   below the window's last `pointer` gives a pointer the window has moved
+//!   since, which keeps its own. The server
 //!   records a window's number as it takes the message, so every `state`
 //!   made after it carries it, and answers a `go`, `blank` or `pointer`
 //!   that changes nothing with a `state` to that window alone.

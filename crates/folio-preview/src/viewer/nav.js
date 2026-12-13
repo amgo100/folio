@@ -54,8 +54,9 @@ function keyMove(key, place) {
 // Whether a message to the server moves the place shown: a `state` that
 // does not acknowledge the window's last such message answers a place the
 // window has left since (see "Sequence numbers" in the `present` module).
+// A `pointer` message moves the pointer alone.
 function movesPlace(message) {
-  return message.type === "go" || message.type === "blank" || message.type === "pointer";
+  return message.type === "go" || message.type === "blank";
 }
 
 // The list a place shows: the first page of its step's layout.
