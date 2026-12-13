@@ -620,11 +620,9 @@ fn restyle_breaks(
 
 /// Whether a build whose styled tree is `styled` makes a handout (SPEC
 /// §10.4, D-1014-6): whether `presentation` is `handout` on its `doc`.
+/// The styled tree's form of [`crate::variants::select::is_handout`].
 pub fn is_handout(styled: &Styled) -> bool {
-    matches!(
-        styled.value(&styled.root, "presentation"),
-        Some(folio_component::Value::Keyword(k)) if k.as_str() == "handout"
-    )
+    crate::variants::select::is_handout(&styled.properties, &styled.root)
 }
 
 impl Slide {

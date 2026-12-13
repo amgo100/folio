@@ -2429,12 +2429,10 @@ impl Collector<'_> {
         self.handout_slides += 1;
         // The slide in the deck of the handout, which numbers it and says
         // what its last step, which the picture shows, leaves out.
-        let deck = crate::pipeline::sequence(
-            self.db,
-            self.build.base(self.db).deck_of_handout(self.db),
-        )
-        .as_ref()
-        .and_then(|sequenced| sequenced.slides.clone());
+        let deck =
+            crate::pipeline::sequence(self.db, self.build.base(self.db).deck_of_handout(self.db))
+                .as_ref()
+                .and_then(|sequenced| sequenced.slides.clone());
         let found = deck.as_ref().and_then(|deck| {
             let index = deck
                 .slides
