@@ -2300,24 +2300,39 @@ fn a_presenter_view_is_sent_the_notes_and_the_clock() {
         "Remind them that centripetal force is not a new kind of force."
     );
     assert_eq!(notes["sections"].as_array().unwrap().len(), 0);
-    // The clock runs from the start; a presenter view pauses it, every
-    // presenter view hears so, and a reset sets it to zero.
+    // The clock starts with the first move; a presenter view pauses it,
+    // every presenter view hears so, and a reset sets it to zero.
     let clock = present_message(&mut ws, "clock", &mut slides, &mut lists);
-    assert_eq!(clock["running"], true);
+    assert_eq!(
+        (clock["running"].as_bool(), clock["elapsed"].as_u64()),
+        (Some(false), Some(0))
+    );
     let mut other = present_socket(&presenter);
     present_message(&mut other, "state", &mut slides, &mut lists);
     other
         .send(Message::text(r#"{"type":"presenter"}"#))
         .unwrap();
     present_message(&mut other, "clock", &mut slides, &mut lists);
+    // The start button changes no place.
+    ws.send(Message::text(r#"{"type":"start","seq":1}"#))
+        .unwrap();
+    ws.send(Message::text(r#"{"type":"go","slide":1,"step":1,"seq":2}"#))
+        .unwrap();
+    let started = present_message(&mut other, "clock", &mut slides, &mut lists);
+    assert_eq!(started["running"], true);
+    let moved = present_message(&mut other, "state", &mut slides, &mut lists);
+    assert_eq!(
+        (moved["slide"].as_u64(), moved["seq"].as_u64()),
+        (Some(1), Some(2))
+    );
     ws.send(Message::text(
-        r#"{"type":"clock","action":"pause","seq":1}"#,
+        r#"{"type":"clock","action":"pause","seq":3}"#,
     ))
     .unwrap();
     let paused = present_message(&mut other, "clock", &mut slides, &mut lists);
     assert_eq!(paused["running"], false);
     ws.send(Message::text(
-        r#"{"type":"clock","action":"reset","seq":2}"#,
+        r#"{"type":"clock","action":"reset","seq":4}"#,
     ))
     .unwrap();
     let reset = present_message(&mut other, "clock", &mut slides, &mut lists);
@@ -2325,16 +2340,16 @@ fn a_presenter_view_is_sent_the_notes_and_the_clock() {
         (reset["running"].as_bool(), reset["elapsed"].as_u64()),
         (Some(false), Some(0))
     );
-    // The start and pause buttons change no place.
-    ws.send(Message::text(r#"{"type":"start","seq":3}"#))
+    // A later move leaves a paused clock paused.
+    ws.send(Message::text(r#"{"type":"go","slide":2,"step":1,"seq":5}"#))
         .unwrap();
-    ws.send(Message::text(r#"{"type":"go","slide":1,"step":1,"seq":4}"#))
-        .unwrap();
-    let moved = present_message(&mut other, "state", &mut slides, &mut lists);
-    assert_eq!(
-        (moved["slide"].as_u64(), moved["seq"].as_u64()),
-        (Some(1), Some(4))
-    );
+    present_message(&mut other, "state", &mut slides, &mut lists);
+    ws.send(Message::text(
+        r#"{"type":"clock","action":"resume","seq":6}"#,
+    ))
+    .unwrap();
+    let resumed = present_message(&mut other, "clock", &mut slides, &mut lists);
+    assert_eq!(resumed["running"], true);
     presenter.stop();
 }
 

@@ -47,7 +47,8 @@ let blank = false;
 let socket = null;
 // Each slide's title and speaker notes, and the deck's sections.
 let outline = { slides: [], sections: [] };
-// The clock: the time it had counted when it was last heard of, in
+// The clock, which starts with the first move: the time it had counted
+// when it was last heard of, in
 // milliseconds, when that was, by `performance.now()`, and whether it runs.
 let clock = { elapsed: 0, since: 0, running: false };
 // Why a slide could not be laid out, and which: `{ slide, text }` or null.
@@ -200,6 +201,14 @@ function buildNavigator() {
     list.append(item);
     navButtons.push(button);
   }
+  // Sections after the last slide, which hold none.
+  for (const section of outline.sections) {
+    if (section.first < steps.length) continue;
+    const heading = document.createElement("h3");
+    heading.textContent = section.title || "Section";
+    heading.style.paddingLeft = `${Math.max(0, section.level - top) * 10}px`;
+    navEl.append(heading);
+  }
   navShown = -1;
   showNavigator();
 }
@@ -250,7 +259,9 @@ function showClock() {
   const pad = (n) => String(n).padStart(2, "0");
   clockEl.textContent = h ? `${h}:${pad(m)}:${pad(s % 60)}` : `${m}:${pad(s % 60)}`;
   clockEl.classList.toggle("paused", !clock.running);
-  clockRun.textContent = clock.running ? "Pause timer" : "Resume timer";
+  clockRun.textContent = clock.running
+    ? "Pause timer"
+    : clock.elapsed > 0 ? "Resume timer" : "Start timer";
 }
 setInterval(showClock, 250);
 
@@ -284,6 +295,13 @@ blankButton.addEventListener("click", () => setBlank(!blank));
 // present` runs dynamic elements (#1303).
 q("start").addEventListener("click", () => send({ type: "start" }));
 q("pause").addEventListener("click", () => send({ type: "pause" }));
+
+// A button clicked lets go of the focus, so that Space and Enter move the
+// deck on rather than press it again.
+document.addEventListener("click", (event) => {
+  const button = event.target instanceof Element ? event.target.closest("button") : null;
+  if (button && event.detail > 0) button.blur();
+});
 
 // This window's number, and the number of its last message: a state it
 // made itself with a lower number has been overtaken by a later message.

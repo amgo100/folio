@@ -476,8 +476,8 @@ show your edits.
 
 The second address opens the presenter view, for your own screen while
 the projector shows the first. It shows the current step and the next,
-the slide's speaker notes, the time since you started (with buttons to
-pause and reset it), and a list of the slides grouped by the headings
+the slide's speaker notes, the time since your first move (with buttons
+to pause and reset it), and a list of the slides grouped by the headings
 between them, where a click goes to that slide. It moves the deck with
 the same keys, and its Blank button blanks the projector.
 

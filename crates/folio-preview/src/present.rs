@@ -68,9 +68,9 @@
 //!   speaker notes, a paragraph each, as plain text, and the deck
 //!   sections, each with its heading's text, its level and its first
 //!   slide; then `{"type": "clock", "elapsed": ms, "running": b}`, and
-//!   again whenever a presenter view changes it: the time the presentation
-//!   has taken, in milliseconds, when the message was sent, and whether
-//!   the clock runs.
+//!   again whenever the clock starts, at the first move, or a presenter
+//!   view changes it: the time the presentation has taken, in
+//!   milliseconds, when the message was sent, and whether the clock runs.
 //!
 //! A window sends `{"type": "go", "slide": s, "step": k, "seq": n}` to
 //! move, `{"type": "blank", "on": b, "seq": n}` to blank the screen or show
@@ -278,23 +278,38 @@ struct State {
     clock: Clock,
 }
 
-/// The time a presentation has taken: it runs from the start, and a
-/// presenter view can pause it and set it back to zero.
+/// The time a presentation has taken: it starts with the first move, or
+/// when a presenter view starts it, and a presenter view can pause it and
+/// set it back to zero.
 #[derive(Debug, Clone, Copy)]
 struct Clock {
     /// The time counted up to the last pause or reset.
     counted: Duration,
     /// Since when it has run, or `None` while it is paused.
     since: Option<Instant>,
+    /// Whether it has run, so that the first move starts it and no later
+    /// one runs it again once paused.
+    started: bool,
 }
 
 impl Clock {
-    /// A clock at zero that runs from now.
-    fn running() -> Self {
+    /// A clock at zero, not started.
+    fn new() -> Self {
         Self {
             counted: Duration::ZERO,
-            since: Some(Instant::now()),
+            since: None,
+            started: false,
         }
+    }
+
+    /// Starts it at `now` unless it has run before. Returns whether it
+    /// started.
+    fn start(&mut self, now: Instant) -> bool {
+        if self.started {
+            return false;
+        }
+        self.set_running(true, now);
+        true
     }
 
     /// The time counted at `now`.
@@ -305,7 +320,10 @@ impl Clock {
     /// Pauses it at `now`, or runs it again.
     fn set_running(&mut self, run: bool, now: Instant) {
         match (run, self.since) {
-            (true, None) => self.since = Some(now),
+            (true, None) => {
+                self.since = Some(now);
+                self.started = true;
+            }
             (false, Some(_)) => {
                 self.counted = self.elapsed(now);
                 self.since = None;
@@ -475,7 +493,7 @@ impl Presenter {
                 seq: 0,
                 laid,
                 failed,
-                clock: Clock::running(),
+                clock: Clock::new(),
             }),
             notes,
             prepare: Mutex::new(prepare_tx.clone()),
@@ -1079,6 +1097,10 @@ fn received(shared: &Shared, from: u64, message: FromWindow) {
                 }
                 let moved = at.slide != state.at.slide;
                 state.at = at;
+                // The first move starts the clock.
+                if state.clock.start(Instant::now()) {
+                    let _ = shared.notes.send(Note::Clock);
+                }
                 // The pointer stays where it is on the same slide only.
                 if moved {
                     state.pointer = None;
@@ -1285,10 +1307,10 @@ mod tests {
     fn the_clock_pauses_runs_and_resets() {
         let start = Instant::now();
         let at = |ms| start + Duration::from_millis(ms);
-        let mut clock = Clock {
-            counted: Duration::ZERO,
-            since: Some(start),
-        };
+        let mut clock = Clock::new();
+        assert_eq!(clock.elapsed(at(500)), Duration::ZERO);
+        assert!(clock.start(start));
+        assert!(!clock.start(at(100)));
         assert_eq!(clock.elapsed(at(500)), Duration::from_millis(500));
         clock.set_running(false, at(1000));
         assert_eq!(clock.elapsed(at(5000)), Duration::from_millis(1000));
@@ -1301,5 +1323,8 @@ mod tests {
         clock.set_running(false, at(9100));
         clock.reset(at(9500));
         assert_eq!(clock.elapsed(at(9900)), Duration::ZERO);
+        // A paused clock stays paused at the next move.
+        assert!(!clock.start(at(9900)));
+        assert_eq!(clock.since, None);
     }
 }

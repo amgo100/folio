@@ -16,7 +16,7 @@
 //
 // opens the audience view and the presenter view: the presenter view must
 // show the current step and the next, the slide's speaker notes and the
-// time, move the audience view by key, from its navigator and with its
+// time, which the first move starts, move the audience view by key, from its navigator and with its
 // blank button, and follow the audience view.
 'use strict';
 
@@ -93,9 +93,16 @@ async function presenterView() {
     await a.waitForFunction(() => !document.getElementById('blank').hidden, null, { timeout: TIMEOUT });
     await p.click('#blank');
     await a.waitForFunction(() => document.getElementById('blank').hidden, null, { timeout: TIMEOUT });
-    // The timer pauses.
+    // The moves started the timer; it pauses.
+    await p.waitForFunction(() => !document.getElementById('clock').classList.contains('paused'), null, { timeout: TIMEOUT });
     await p.click('#clock-run');
     await p.waitForFunction(() => document.getElementById('clock').classList.contains('paused'), null, { timeout: TIMEOUT });
+    // Space after a click on a button moves on, and does not press it again.
+    const before = p.reports[p.reports.length - 1];
+    p.reports.length = 0;
+    await p.keyboard.press(' ');
+    await p.until((r) => !same(r, before), 'a move on Space after a click on a button');
+    if (!(await p.$eval('#clock', (e) => e.classList.contains('paused')))) throw new Error('Space pressed the timer button again');
     if (problems.length) throw new Error(problems.join('\n'));
   } finally {
     await browser.close();
