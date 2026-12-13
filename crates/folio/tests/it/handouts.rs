@@ -178,3 +178,25 @@ fn a_handout_passes_the_leak_check() {
     assert!(!text.contains("Speaker words."), "{text}");
     assert!(!extracted.strings.iter().any(|s| s.contains("Speaker")));
 }
+
+#[test]
+fn a_slides_description_shows_only_what_its_picture_shows() {
+    let mut world = world("");
+    world
+        .set_source(
+            "main.fol",
+            "#slide[\n  #only(\"1\")[== Secret title]\n\n  #uncover(\"2\")[Shown.]\n]\n\n\
+             #slide[\n  == Open #only(\"1\")[hidden] title\n\n  #uncover(\"2\")[More.]\n]\n",
+        )
+        .unwrap();
+    let pdf = folio::compile(&world, Target::Pdf, variant("handout").as_ref())
+        .unwrap()
+        .output
+        .unwrap();
+    let extracted = folio_pdf::extract_text(&pdf).unwrap();
+    let strings = extracted.strings.join(" ");
+    assert!(!strings.contains("Secret"), "{strings}");
+    assert!(!strings.contains("hidden"), "{strings}");
+    assert!(strings.contains("Slide 1"), "{strings}");
+    assert!(strings.contains("Open title"), "{strings}");
+}

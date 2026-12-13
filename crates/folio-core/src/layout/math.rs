@@ -353,9 +353,20 @@ fn images(db: &dyn Db, build: Build<'_>, collected: &crate::text::Collected) -> 
         for object in &paragraph.objects {
             if let Some(slide) = &object.slide {
                 let picture = pictures.and_then(|p| p.get(object.location));
+                if picture.is_none() && !build.is_pass(db) {
+                    diag::report(
+                        db,
+                        Diagnostic::warning(
+                            object.span,
+                            "this slide could not be laid out for the handout, so it shows an \
+                             empty frame",
+                        )
+                        .with_hint("build the deck to see what stops the slide"),
+                    );
+                }
                 images.insert(
                     object.location,
-                    laid_slide(slide, picture, object, slot.width),
+                    laid_slide(slide, picture, object, slot.width, indent),
                 );
                 continue;
             }
@@ -397,9 +408,10 @@ pub(super) fn laid_image(
     }
 }
 
-/// The picture of a slide of a handout (SPEC §10.4) in lines `line` wide:
-/// the slide's page, `picture`, scaled to the width its `#slide` element
-/// asks for, the width of the lines with `width: auto`, keeping its shape,
+/// The picture of a slide of a handout (SPEC §10.4) in lines `line` wide,
+/// the first indented by `indent`: the slide's page, `picture`, scaled to
+/// the width its `#slide` element asks for, of the width the first line
+/// leaves, all of it with `width: auto`, keeping its shape,
 /// and framed by a hairline. Where the deck could not be laid out, an
 /// empty frame of a 16:9 slide.
 pub(super) fn laid_slide(
@@ -407,9 +419,11 @@ pub(super) fn laid_slide(
     picture: Option<&Fragment>,
     object: &TextObject,
     line: Abs,
+    indent: Abs,
 ) -> LaidImage {
     let max = Abs::pt(MAX_SIDE);
-    let line = line.max(Abs::zero());
+    // The width its paragraph's first line leaves, so that it fits there.
+    let line = (line - indent.max(Abs::zero())).max(Abs::zero());
     let natural = picture.map_or_else(
         || Size::new(Abs::pt(960.0), Abs::pt(540.0)),
         |picture| picture.size,

@@ -533,7 +533,7 @@ fn handout_breaks(
     {
         opens.insert(first.start);
     }
-    for (i, section) in sections.iter().enumerate() {
+    for section in sections {
         // A section-header slide is the heading itself (§11.3): the slide
         // after it is the section's first picture.
         let first = section.first + usize::from(section.slide.is_some());
@@ -542,7 +542,7 @@ fn handout_breaks(
         };
         // The first of the headings that stand before the slide takes
         // its break.
-        if i > 0 && sections[i - 1].first == section.first {
+        if opens.contains(&slide.start) {
             continue;
         }
         // Before the deck's first slide, the section's heading follows

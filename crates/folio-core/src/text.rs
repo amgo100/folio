@@ -2427,13 +2427,32 @@ impl Collector<'_> {
     /// picture, described by the text of its first heading.
     fn handout_slide(&mut self, element: &Element, node: &StyledNode) {
         self.handout_slides += 1;
-        let alt = first_heading(element)
+        // The slide in the deck of the handout, which numbers it and says
+        // what its last step, which the picture shows, leaves out.
+        let deck = crate::pipeline::sequence(
+            self.db,
+            self.build.base(self.db).deck_of_handout(self.db),
+        )
+        .as_ref()
+        .and_then(|sequenced| sequenced.slides.clone());
+        let found = deck.as_ref().and_then(|deck| {
+            let index = deck
+                .slides
+                .iter()
+                .position(|slide| slide.start == element.location)?;
+            Some((index, &deck.slides[index]))
+        });
+        let number = found.map_or(self.handout_slides, |(index, _)| index + 1);
+        let unseen: HashSet<Location> = found
+            .map(|(_, slide)| {
+                let state = slide.state(slide.steps);
+                state.absent.into_iter().chain(state.hidden).collect()
+            })
+            .unwrap_or_default();
+        let alt = first_heading(element, &unseen)
             .map(|title| title.split_whitespace().collect::<Vec<_>>().join(" "))
             .filter(|title| !title.is_empty())
-            .map_or_else(
-                || eco_format!("Slide {}", self.handout_slides),
-                EcoString::from,
-            );
+            .map_or_else(|| eco_format!("Slide {number}"), EcoString::from);
         let slide = TextSlide {
             width: node
                 .style
@@ -2442,6 +2461,17 @@ impl Collector<'_> {
                 .unwrap_or(Value::Auto),
             alt,
         };
+        // Word and PowerPoint do not show a handout's slides yet (#1289).
+        if matches!(self.build.target(self.db), Target::Docx | Target::Pptx) {
+            self.report_once(
+                EcoString::from("handout-office"),
+                Diagnostic::warning(
+                    element.span,
+                    "this target does not show the slides of a handout yet, so it leaves them out",
+                )
+                .with_hint("build the handout as a PDF to show its slides"),
+            );
+        }
         let mut builder = self.builder();
         builder.slide_object(&node.style, element, node.location, slide);
         self.finish(builder, &node.style, element);
@@ -3409,22 +3439,51 @@ fn without(content: &Content, host: &StyledNode, except: &[QualifiedName]) -> Op
 }
 
 /// The plain text of the first heading a slide holds, as the description
-/// of its picture in a handout (SPEC §10.4); `None` where it holds none.
-fn first_heading(element: &Element) -> Option<EcoString> {
-    fn find(content: &Content) -> Option<EcoString> {
+/// of its picture in a handout (SPEC §10.4), without what its picture does
+/// not show: the elements at `unseen` and all they hold, notes and speaker
+/// notes; `None` where it holds no such heading.
+fn first_heading(element: &Element, unseen: &HashSet<Location>) -> Option<EcoString> {
+    fn skipped(element: &Element, unseen: &HashSet<Location>) -> bool {
+        unseen.contains(&element.location)
+            || element.kind == ElementKind::Note
+            || is_builtin(&element.name, "speaker")
+    }
+    fn plain(content: &Content, unseen: &HashSet<Location>, out: &mut EcoString) {
+        for node in content.nodes() {
+            match node {
+                Node::Text { text, .. } => out.push_str(text),
+                Node::Space(_) | Node::Linebreak(_) | Node::Parbreak(_) => out.push(' '),
+                Node::Element(element) if !skipped(element, unseen) => {
+                    for (key, value) in element.fields.iter() {
+                        if let eval::Value::Content(body) = value
+                            && key != "numbers"
+                        {
+                            plain(body, unseen, out);
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+    fn find(content: &Content, unseen: &HashSet<Location>) -> Option<EcoString> {
         for node in content.nodes() {
             let Node::Element(element) = node else {
                 continue;
             };
+            if skipped(element, unseen) {
+                continue;
+            }
             if is_builtin(&element.name, "heading") {
-                return Some(match element.field(BODY) {
-                    Some(eval::Value::Content(body)) => body.plain_text(),
-                    _ => EcoString::new(),
-                });
+                let mut out = EcoString::new();
+                if let Some(eval::Value::Content(body)) = element.field(BODY) {
+                    plain(body, unseen, &mut out);
+                }
+                return Some(out);
             }
             for (_, value) in element.fields.iter() {
                 if let eval::Value::Content(body) = value
-                    && let Some(found) = find(body)
+                    && let Some(found) = find(body, unseen)
                 {
                     return Some(found);
                 }
@@ -3433,7 +3492,7 @@ fn first_heading(element: &Element) -> Option<EcoString> {
         None
     }
     element.fields.iter().find_map(|(_, value)| match value {
-        eval::Value::Content(body) => find(body),
+        eval::Value::Content(body) => find(body, unseen),
         _ => None,
     })
 }
