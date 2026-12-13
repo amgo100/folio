@@ -10,6 +10,7 @@ use folio_component::{
     Name, Point, PointerKind, PublishedValue, QualifiedName, Rect, RuntimeBehaviour,
     RuntimeSignature, SessionTime, Size, StateBlob, StaticFallback, Target, Value, ValueKind, View,
 };
+use folio_component::{Control, Trigger};
 use folio_runtime::{
     Behaviour, Binding, Delivery, ElementId, MAX_CASCADE, Placement, Session, Slide,
 };
@@ -734,5 +735,111 @@ fn a_new_tick_rate_takes_effect_at_once() {
     assert_eq!(
         log(&mut session),
         [(2, Event::Tick(SessionTime::from_millis(350)))]
+    );
+}
+
+/// A stand-in renderer: each element's states and published values.
+fn render(session: &Session) -> String {
+    let runtime = session.runtime();
+    let mut out = String::new();
+    for id in runtime.ids() {
+        let view = runtime.view(id).unwrap();
+        out.push_str(&format!("{}:{:?}{:?};", id.0, view.states, view.values));
+    }
+    out
+}
+
+#[test]
+fn replaying_the_log_reproduces_the_session() {
+    let mut session = Session::new([Slide::new(2), Slide::new(1)]);
+    let mut frames = Vec::new();
+    let mut step = |session: &mut Session, f: &dyn Fn(&mut Session)| {
+        f(session);
+        frames.push(render(session));
+    };
+    step(&mut session, &|s| {
+        add(s, 1, "knob", Placement::new(0, rect(0., 0., 100., 20.)))
+    });
+    step(&mut session, &|s| {
+        add(
+            s,
+            2,
+            "gauge",
+            Placement::new(0, rect(0., 50., 10., 10.)).bind(Binding::new(
+                name("level"),
+                ElementId(1),
+                name("value"),
+            )),
+        )
+    });
+    step(&mut session, &|s| {
+        add(s, 3, "ticker", Placement::new(1, rect(0., 0., 10., 10.)))
+    });
+    step(&mut session, &|s| s.start());
+    step(&mut session, &|s| s.pointer(PointerKind::Down, pt(3., 3.)));
+    step(&mut session, &|s| s.pointer(PointerKind::Up, pt(3., 3.)));
+    step(&mut session, &|s| s.tab(false));
+    step(&mut session, &|s| s.key(Key::Up));
+    step(&mut session, &|s| {
+        s.advance_to(SessionTime::from_millis(450))
+    });
+    step(&mut session, &|s| {
+        s.deliver(ElementId(2), Event::Triggered(Trigger::Presenter))
+    });
+    step(&mut session, &|s| {
+        s.deliver(ElementId(2), Event::Control(Control::Pause))
+    });
+    step(&mut session, &|s| {
+        s.forward();
+    });
+    step(&mut session, &|s| {
+        s.forward();
+    });
+    step(&mut session, &|s| {
+        s.advance_to(SessionTime::from_millis(900))
+    });
+    step(&mut session, &|s| {
+        s.back();
+    });
+    step(&mut session, &|s| {
+        s.go_to(1, 1);
+    });
+
+    let log = session.log();
+    assert_eq!(log.inputs.len(), frames.len());
+    let replayed = log.replay();
+    assert_eq!(replayed.deliveries(), session.deliveries());
+    assert_eq!(replayed.current(), session.current());
+    assert_eq!(replayed.focus(), session.focus());
+    assert_eq!(replayed.runtime().now(), session.runtime().now());
+    for id in session.runtime().ids() {
+        assert_eq!(replayed.runtime().state(id), session.runtime().state(id));
+    }
+    assert_eq!(log.replay_with(render), frames);
+    // A replay logs the same reports again.
+    assert_eq!(replayed.log().inputs.len(), log.inputs.len());
+}
+
+#[test]
+fn a_log_taken_in_parts_replays_whole() {
+    let mut session = Session::new([Slide::new(1)]);
+    add(
+        &mut session,
+        1,
+        "ticker",
+        Placement::new(0, rect(0., 0., 10., 10.)),
+    );
+    session.start();
+    session.advance_to(SessionTime::from_millis(100));
+    let mut log = session.take_log();
+    assert!(session.log().inputs.is_empty());
+    session.advance_to(SessionTime::from_millis(200));
+    session.advance_to(SessionTime::from_millis(300));
+    log.append(session.take_log());
+    let replayed = log.replay();
+    assert_eq!(replayed.deliveries(), session.deliveries());
+    assert_eq!(
+        replayed.runtime().state(ElementId(1)),
+        session.runtime().state(ElementId(1))
     );
 }

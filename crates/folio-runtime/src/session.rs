@@ -131,7 +131,8 @@ pub struct Delivery {
 ///
 /// Every delivery is recorded in order ([`Session::deliveries`]) until the
 /// host takes the log ([`Session::take_deliveries`]), which a long
-/// session does from time to time.
+/// session does from time to time. What the host reports is recorded too
+/// ([`Session::log`]), so that the session can be replayed exactly.
 #[derive(Debug, Clone)]
 pub struct Session {
     runtime: Runtime,
@@ -145,14 +146,20 @@ pub struct Session {
     published: BTreeMap<ElementId, EcoVec<(Name, Value)>>,
     deliveries: Vec<Delivery>,
     cut: u64,
+    log: EventLog,
 }
 
 impl Session {
     /// A session of slides, with no elements, not yet started.
     pub fn new(slides: impl IntoIterator<Item = Slide>) -> Self {
+        let slides: Vec<Slide> = slides.into_iter().collect();
         Self {
             runtime: Runtime::new(),
-            slides: slides.into_iter().collect(),
+            log: EventLog {
+                slides: slides.clone(),
+                inputs: Vec::new(),
+            },
+            slides,
             placements: BTreeMap::new(),
             order: Vec::new(),
             current: None,
@@ -181,6 +188,12 @@ impl Session {
         fields: Instance,
         placement: Placement,
     ) {
+        self.log.inputs.push(HostInput::Add {
+            id,
+            behaviour: behaviour.clone(),
+            fields: fields.clone(),
+            placement: placement.clone(),
+        });
         self.runtime.insert(id, behaviour, fields);
         let slide = placement.slide;
         if self.placements.insert(id, placement).is_none() {
@@ -272,16 +285,44 @@ impl Session {
         self.cut
     }
 
+    /// The log of everything the host reported to the session since it
+    /// was made or the log was last taken, from which [`EventLog::replay`]
+    /// makes the same session again.
+    pub fn log(&self) -> &EventLog {
+        &self.log
+    }
+
+    /// The log so far, which the session then forgets, keeping only its
+    /// slides: a long session hands its log on in parts this way, as the
+    /// clock and the pointer add to it many times a second. The parts,
+    /// joined in order ([`EventLog::append`]), replay the whole session.
+    pub fn take_log(&mut self) -> EventLog {
+        EventLog {
+            slides: self.log.slides.clone(),
+            inputs: std::mem::take(&mut self.log.inputs),
+        }
+    }
+
     /// Starts the presentation at the first step of the first slide.
     pub fn start(&mut self) {
+        self.log.inputs.push(HostInput::Start);
+        self.start_here();
+    }
+
+    fn start_here(&mut self) {
         if self.current.is_none() && !self.slides.is_empty() {
-            self.go_to(0, 1);
+            self.move_to(0, 1);
         }
     }
 
     /// Moves to a step of a slide, steps counted from 1; whether it moved.
     /// A slide or step that does not exist moves nowhere.
     pub fn go_to(&mut self, slide: usize, step: u32) -> bool {
+        self.log.inputs.push(HostInput::GoTo { slide, step });
+        self.move_to(slide, step)
+    }
+
+    fn move_to(&mut self, slide: usize, step: u32) -> bool {
         let Some(steps) = self.slides.get(slide).map(|s| s.steps) else {
             return false;
         };
@@ -312,28 +353,31 @@ impl Session {
     /// Moves to the next step, or to the first step of the next slide;
     /// whether it moved.
     pub fn forward(&mut self) -> bool {
+        self.log.inputs.push(HostInput::Forward);
         match self.current {
             None => {
-                self.start();
+                self.start_here();
                 self.current.is_some()
             }
-            Some((slide, step)) if step < self.slides[slide].steps => self.go_to(slide, step + 1),
-            Some((slide, _)) => self.go_to(slide + 1, 1),
+            Some((slide, step)) if step < self.slides[slide].steps => self.move_to(slide, step + 1),
+            Some((slide, _)) => self.move_to(slide + 1, 1),
         }
     }
 
     /// Moves to the step before, or to the last step of the slide before;
     /// whether it moved.
     pub fn back(&mut self) -> bool {
+        self.log.inputs.push(HostInput::Back);
         match self.current {
-            Some((slide, step)) if step > 1 => self.go_to(slide, step - 1),
-            Some((slide, _)) if slide > 0 => self.go_to(slide - 1, self.slides[slide - 1].steps),
+            Some((slide, step)) if step > 1 => self.move_to(slide, step - 1),
+            Some((slide, _)) if slide > 0 => self.move_to(slide - 1, self.slides[slide - 1].steps),
             _ => false,
         }
     }
 
     /// Pointer input at a point of the current slide.
     pub fn pointer(&mut self, kind: PointerKind, pos: Point) {
+        self.log.inputs.push(HostInput::Pointer { kind, pos });
         let hit = self.hit(pos);
         let target = match kind {
             PointerKind::Down => {
@@ -357,6 +401,7 @@ impl Session {
 
     /// A key, delivered to the focused element if there is one.
     pub fn key(&mut self, key: Key) {
+        self.log.inputs.push(HostInput::Key(key));
         if let Some(id) = self.focus {
             self.cascade(VecDeque::from([(id, Event::Key(key))]));
         }
@@ -365,6 +410,7 @@ impl Session {
     /// Moves the focus to the next element of the current slide (Tab), or
     /// the one before (Shift+Tab), round from the last to the first.
     pub fn tab(&mut self, backwards: bool) {
+        self.log.inputs.push(HostInput::Tab { backwards });
         let Some((slide, _)) = self.current else {
             return;
         };
@@ -388,6 +434,7 @@ impl Session {
     /// Moves the session clock to a time, unless it is earlier than the
     /// clock's, and delivers the ticks that are due by then.
     pub fn advance_to(&mut self, time: SessionTime) {
+        self.log.inputs.push(HostInput::AdvanceTo(time));
         let now = self.runtime.advance_to(time);
         let due: Vec<(ElementId, SessionTime, Duration)> = self
             .ticks
@@ -414,6 +461,19 @@ impl Session {
                     self.ticks.remove(&id);
                 }
             }
+        }
+    }
+
+    /// Delivers an event that the core works out to an element, such as
+    /// `Triggered` when a start condition is met or `Control` from the
+    /// presenter (SPEC §10.5), with the `Input` it sets off.
+    pub fn deliver(&mut self, id: ElementId, event: Event) {
+        self.log.inputs.push(HostInput::Deliver {
+            id,
+            event: event.clone(),
+        });
+        if self.runtime.contains(id) {
+            self.cascade(VecDeque::from([(id, event)]));
         }
     }
 
@@ -515,6 +575,135 @@ impl Session {
             self.schedule(id);
             let before = self.published.get(&id).cloned().unwrap_or_default();
             self.publish(id, &before, &mut queue);
+        }
+    }
+}
+
+/// What the host reported to a session, as its [`EventLog`] records it:
+/// one entry per call of the session's methods that the host made.
+#[derive(Debug, Clone)]
+#[non_exhaustive]
+pub enum HostInput {
+    /// [`Session::add`].
+    Add {
+        /// The element's number.
+        id: ElementId,
+        /// Its behaviour.
+        behaviour: Behaviour,
+        /// Its fields.
+        fields: Instance,
+        /// Where it stands.
+        placement: Placement,
+    },
+    /// [`Session::start`].
+    Start,
+    /// [`Session::go_to`].
+    GoTo {
+        /// The slide.
+        slide: usize,
+        /// The step.
+        step: u32,
+    },
+    /// [`Session::forward`].
+    Forward,
+    /// [`Session::back`].
+    Back,
+    /// [`Session::pointer`].
+    Pointer {
+        /// What the pointer did.
+        kind: PointerKind,
+        /// Where, on the slide.
+        pos: Point,
+    },
+    /// [`Session::key`].
+    Key(Key),
+    /// [`Session::tab`].
+    Tab {
+        /// Whether backwards (Shift+Tab).
+        backwards: bool,
+    },
+    /// [`Session::advance_to`].
+    AdvanceTo(SessionTime),
+    /// [`Session::deliver`].
+    Deliver {
+        /// The element.
+        id: ElementId,
+        /// The event.
+        event: Event,
+    },
+}
+
+/// The log of a session (SPEC §10.5, "Reproducible"): its slides and every
+/// report of the host, in order: the elements added, moves, pointer input,
+/// keys, Tab, the clock moving on and the events the core delivered. Every
+/// event an element receives follows from these by the session's rules,
+/// and behaviours read no clock, so replaying the log makes the same
+/// session: the same deliveries, states and views, and so the same
+/// renderings.
+#[derive(Debug, Clone, Default)]
+pub struct EventLog {
+    /// The slides of the session.
+    pub slides: Vec<Slide>,
+    /// What the host reported, in order.
+    pub inputs: Vec<HostInput>,
+}
+
+impl EventLog {
+    /// Joins a later part of the same session's log to this one.
+    pub fn append(&mut self, later: EventLog) {
+        self.inputs.extend(later.inputs);
+    }
+
+    /// A fresh session that has received the log's reports: its
+    /// deliveries are all those the reports made, including any the host
+    /// has taken from the session since.
+    pub fn replay(&self) -> Session {
+        let mut session = Session::new(self.slides.iter().copied());
+        for input in &self.inputs {
+            session.apply(input);
+        }
+        session
+    }
+
+    /// Replays the log, calling `frame` with the session after each report
+    /// (a renderer of the session's views, say), and returns what it gave.
+    pub fn replay_with<R>(&self, mut frame: impl FnMut(&Session) -> R) -> Vec<R> {
+        let mut session = Session::new(self.slides.iter().copied());
+        self.inputs
+            .iter()
+            .map(|input| {
+                session.apply(input);
+                frame(&session)
+            })
+            .collect()
+    }
+}
+
+impl Session {
+    /// Applies one report of a log, recording it again.
+    fn apply(&mut self, input: &HostInput) {
+        match input.clone() {
+            HostInput::Add {
+                id,
+                behaviour,
+                fields,
+                placement,
+            } => self.add(id, behaviour, fields, placement),
+            HostInput::Start => self.start(),
+            HostInput::GoTo { slide, step } => {
+                self.go_to(slide, step);
+            }
+            HostInput::Forward => {
+                self.forward();
+            }
+            HostInput::Back => {
+                self.back();
+            }
+            HostInput::Pointer { kind, pos } => self.pointer(kind, pos),
+            HostInput::Key(key) => self.key(key),
+            HostInput::Tab { backwards } => self.tab(backwards),
+            HostInput::AdvanceTo(time) => self.advance_to(time),
+            HostInput::Deliver { id, event } => self.deliver(id, event),
         }
     }
 }

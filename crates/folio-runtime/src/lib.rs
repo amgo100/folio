@@ -38,4 +38,6 @@ mod session;
 pub use self::clock::SessionClock;
 pub use self::live::{LiveRegions, RegionId};
 pub use self::runtime::{Behaviour, ElementId, Runtime};
-pub use self::session::{Binding, Delivery, MAX_CASCADE, Placement, Session, Slide};
+pub use self::session::{
+    Binding, Delivery, EventLog, HostInput, MAX_CASCADE, Placement, Session, Slide,
+};
