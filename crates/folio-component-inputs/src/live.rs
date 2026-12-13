@@ -171,9 +171,10 @@ impl Live {
 
     /// Changes the state in answer to an event.
     ///
-    /// A control is moved once its published value changes, or a choice
-    /// goes to another option: a slider dragged away and back to where it
-    /// started still follows its fields.
+    /// A control is moved once an event changes its published value, or a
+    /// choice goes to another option, and stays moved: a slider pressed
+    /// where it stands, so that its value does not change, still follows
+    /// its fields.
     pub(crate) fn on_event(&mut self, control: Control, fields: &Instance, event: &Event) {
         let (before, index) = (self.view(control, fields).values, self.value);
         self.handle(control, fields, event);
@@ -330,7 +331,8 @@ impl Live {
             return;
         }
         let at = (x / self.width).clamp(0.0, 1.0);
-        self.set_number(fields, min + at * (max - min));
+        // Weighted ends, which stay finite where `max - min` would not.
+        self.set_number(fields, min * (1.0 - at) + max * at);
     }
 
     /// Moves a slider or stepper by a number of its key steps.
@@ -412,7 +414,11 @@ fn key_step(fields: &Instance) -> f64 {
     }
     let (min, max) = bounds(fields);
     let grain = grain(fields);
-    (((max - min) / 100.0 / grain).round() * grain).max(grain)
+    // A hundredth of each end apart, which stays finite for any range.
+    let hundredth = max / 100.0 - min / 100.0;
+    ((hundredth / grain).round() * grain)
+        .max(grain)
+        .min(hundredth)
 }
 
 /// A value on the control's grid within its range: the nearest multiple of
@@ -426,6 +432,10 @@ fn snap(fields: &Instance, value: f64) -> f64 {
     }
     if !value.is_finite() || max <= min {
         return min;
+    }
+    if !(max - min).is_finite() {
+        // A range wider than the floats has no grid either.
+        return value.clamp(min, max);
     }
     let grain = grain(fields);
     // The last step the range holds, with a margin of the quotient's own
@@ -502,6 +512,9 @@ mod tests {
         let f = slider(&[("min", num(0.0)), ("max", num(1e-320))]);
         assert_eq!(snap(&f, 1e-320), 1e-320);
         assert_eq!(decimals(0.25), 2);
+        let f = slider(&[("min", num(-1e308)), ("max", num(1e308))]);
+        assert_eq!(key_step(&f), 2e306);
+        assert_eq!(snap(&f, 2e306), 2e306);
         let f = slider(&[("min", num(0.0)), ("max", num(1e8)), ("step", num(0.1))]);
         assert_eq!(snap(&f, 1e8), 1e8);
         let f = slider(&[("min", num(f64::NEG_INFINITY)), ("max", num(f64::INFINITY))]);

@@ -257,15 +257,12 @@ impl RuntimeBehaviour for Control {
     }
 
     fn on_event(&self, fields: &Instance, state: &mut StateBlob, event: &Event) {
-        let before = live::Live::decode(*self, fields, state);
-        let mut live = before;
+        let mut live = live::Live::decode(*self, fields, state);
         live.on_event(*self, fields, event);
-        // An event that changes nothing leaves the blob as it is, even where
-        // a recompile has given the control new fields, so that the
-        // runtime sees no change.
-        if live != before {
-            *state = live.encode();
-        }
+        // The state as decoded is settled within the fields now, and is
+        // kept so, so that a value clamped by an edit does not come back
+        // when the fields change again.
+        *state = live.encode();
     }
 
     fn view(&self, fields: &Instance, state: &StateBlob) -> View {
