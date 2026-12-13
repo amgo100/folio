@@ -12,6 +12,11 @@ use folio_component::{
 
 use crate::runtime::{Behaviour, ElementId, Runtime};
 
+mod triggers;
+
+use self::triggers::Triggers;
+pub use self::triggers::{Retrigger, Start, Timeline};
+
 /// The most events one report of the host (a move, pointer input, a key,
 /// the clock moving on, an element added) may deliver, those it sets off
 /// through bound values included: a value that an element publishes in
@@ -51,6 +56,11 @@ pub struct Placement {
     pub rect: Rect,
     /// The values it binds with `bind:`.
     pub bindings: EcoVec<Binding>,
+    /// Its start condition, which the session evaluates (SPEC §10.3);
+    /// `None` for an element that the core never triggers.
+    pub start: Option<Start>,
+    /// What a repeated trigger does.
+    pub retrigger: Retrigger,
 }
 
 impl Placement {
@@ -60,7 +70,21 @@ impl Placement {
             slide,
             rect,
             bindings: EcoVec::new(),
+            start: None,
+            retrigger: Retrigger::Restart,
         }
+    }
+
+    /// The same, started by a start condition.
+    pub fn start(mut self, start: Start) -> Self {
+        self.start = Some(start);
+        self
+    }
+
+    /// The same, with what a repeated trigger does.
+    pub fn retrigger(mut self, retrigger: Retrigger) -> Self {
+        self.retrigger = retrigger;
+        self
     }
 
     /// The same, binding a value.
@@ -133,6 +157,15 @@ pub struct Delivery {
 ///   it gets `Input`, after the events the host's report sent. An element
 ///   added binding a value that is not at its default gets it the same
 ///   way.
+/// - Start conditions (SPEC §10.3): entering step `n` moving forward
+///   triggers the elements and timelines of the slide that start
+///   `on-step(n)` and are not running or paused; a click triggers the
+///   element and the timeline under it that start `on-click`; a press
+///   count that goes up triggers those that start `on(<label>)` of its
+///   element; the start key triggers the current slide's waiting `manual`
+///   ones, or, with none waiting, acts as the pause key, which pauses or
+///   resumes the slide. `retrigger` decides whether a trigger reaches one
+///   that is running or paused.
 ///
 /// Every delivery is recorded in order ([`Session::deliveries`]) until the
 /// host takes the log ([`Session::take_deliveries`]), which a long
@@ -151,6 +184,7 @@ pub struct Session {
     published: BTreeMap<ElementId, EcoVec<(Name, Value)>>,
     deliveries: Vec<Delivery>,
     cut: u64,
+    triggers: Triggers,
     log: EventLog,
 }
 
@@ -174,6 +208,7 @@ impl Session {
             published: BTreeMap::new(),
             deliveries: Vec::new(),
             cut: 0,
+            triggers: Triggers::default(),
         }
     }
 
@@ -202,6 +237,7 @@ impl Session {
             placement: placement.clone(),
         });
         self.runtime.insert(id, behaviour, fields);
+        self.forget_triggers(id);
         let slide = placement.slide;
         if self.placements.insert(id, placement).is_none() {
             self.order.push(id);
@@ -285,6 +321,8 @@ impl Session {
             None => BTreeMap::new(),
         };
         self.slides = slides;
+        let was_shown = self.current;
+        let starts = self.starts();
         self.current = match self.current {
             _ if self.slides.is_empty() => None,
             None => None,
@@ -399,6 +437,7 @@ impl Session {
         for &id in &rebound {
             events.extend(self.bound_inputs(id));
         }
+        self.recompile_triggers(was_shown, shown, &fresh, &starts);
         let mut queue = VecDeque::from(events);
         for id in self.order.clone() {
             // A replaced element's binders hold what it published last; a
@@ -532,6 +571,12 @@ impl Session {
         if step == 0 || step > steps || self.current == Some((slide, step)) {
             return false;
         }
+        // The steps entered moving forward, those a jump passes included.
+        let entered = match self.current {
+            Some((old, old_step)) if old == slide => (step > old_step).then_some(old_step + 1),
+            Some(old) => ((slide, step) > old).then_some(1),
+            None => Some(1),
+        };
         let mut events = VecDeque::new();
         if let Some((old, old_step)) = self.current {
             let leaving = old != slide;
@@ -551,6 +596,9 @@ impl Session {
                 .into_iter()
                 .map(|id| (id, Event::StepEnter(step))),
         );
+        if let Some(first) = entered {
+            self.step_triggers(slide, first..=step, &mut events);
+        }
         self.cascade(events);
         true
     }
@@ -600,8 +648,11 @@ impl Session {
         };
         if let Some(id) = target {
             let origin = self.placements[&id].rect.origin;
-            let pos = Point::new(pos.x - origin.x, pos.y - origin.y);
-            events.push_back((id, Event::Pointer { kind, pos }));
+            let local = Point::new(pos.x - origin.x, pos.y - origin.y);
+            events.push_back((id, Event::Pointer { kind, pos: local }));
+        }
+        if kind == PointerKind::Click {
+            self.click_triggers(hit, pos, &mut events);
         }
         self.cascade(events);
     }
@@ -693,7 +744,11 @@ impl Session {
     /// `Triggered` when a start condition is met or `Control` from the
     /// presenter (SPEC §10.5), with the `Input` it sets off. `Focus` and
     /// `Resize` are the session's own, which it sends as the focus moves
-    /// and boxes change, so it does not deliver them for the host.
+    /// and boxes change, so it does not deliver them for the host. The
+    /// session works out start conditions and the presenter's keys itself
+    /// ([`Session::start_key`], [`Session::pause_key`]); a `Control` sent
+    /// here holds or releases the element but leaves its slide's paused
+    /// flag as it is.
     pub fn deliver(&mut self, id: ElementId, event: Event) {
         self.log.inputs.push(HostInput::Deliver {
             id,
@@ -783,6 +838,7 @@ impl Session {
                 }
             }
         }
+        self.press_triggers(id, before, &values, queue);
         self.published.insert(id, values);
     }
 
@@ -797,6 +853,11 @@ impl Session {
                 break;
             }
             sent += 1;
+            if self.note_delivery(id, &event) {
+                // A timeline, which the session runs itself.
+                self.deliveries.push(Delivery { element: id, event });
+                continue;
+            }
             let changed = self.runtime.deliver(id, &event);
             self.deliveries.push(Delivery { element: id, event });
             if changed != Some(true) {
@@ -903,6 +964,12 @@ pub enum HostInput {
         /// The event.
         event: Event,
     },
+    /// [`Session::set_timelines`].
+    Timelines(Vec<(ElementId, Timeline)>),
+    /// [`Session::start_key`].
+    StartKey,
+    /// [`Session::pause_key`].
+    PauseKey,
 }
 
 /// The log of a session (SPEC §10.5, "Reproducible"): the slides it started
@@ -982,6 +1049,9 @@ impl Session {
             HostInput::Tab { backwards } => self.tab(backwards),
             HostInput::AdvanceTo(time) => self.advance_to(time),
             HostInput::Deliver { id, event } => self.deliver(id, event),
+            HostInput::Timelines(timelines) => self.set_timelines(timelines),
+            HostInput::StartKey => self.start_key(),
+            HostInput::PauseKey => self.pause_key(),
         }
     }
 }
