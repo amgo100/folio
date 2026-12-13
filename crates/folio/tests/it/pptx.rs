@@ -1857,17 +1857,13 @@ fn a_drawing_s_picture_shows_what_each_step_shows() {
     );
     let (parts, messages) = compile(&world);
     assert!(messages.is_empty(), "{messages:?}");
-    // Each step's picture: its SVG's paths, and its frame.
+    // Each step's picture: its SVG's paths, and its frame. The steps swap
+    // the drawing's pictures on one slide (#1293).
+    assert_eq!(slide_count(&parts), 1);
+    let pictures = deck_pictures(&parts);
     let picture = |n: usize| -> (usize, String) {
-        let rels = part(&parts, &format!("ppt/slides/_rels/slide{n}.xml.rels"));
-        let at = rels.find(".svg\"").expect("an SVG picture");
-        let start = rels[..at].rfind("../media/").unwrap();
-        let media = &rels[start + 3..at + 4];
-        let svg = part(&parts, &format!("ppt/{media}"));
-        let slide = part(&parts, &format!("ppt/slides/slide{n}.xml"));
-        let pic = &slide[slide.find("<p:pic>").unwrap()..];
-        let frame = pic[pic.find("<a:off").unwrap()..pic.find("</a:xfrm>").unwrap()].to_owned();
-        (svg.matches("<path").count(), frame)
+        let (svg, frame) = &pictures[n - 1];
+        (svg.matches("<path").count(), frame.clone())
     };
     let (first, frame) = picture(1);
     let (second, frame_2) = picture(2);
@@ -1970,14 +1966,9 @@ fn a_drawing_s_picture_takes_its_steps_restyles() {
     );
     let (parts, messages) = compile(&world);
     assert!(messages.is_empty(), "{messages:?}");
-    let svg = |n: usize| -> String {
-        let rels = part(&parts, &format!("ppt/slides/_rels/slide{n}.xml.rels"));
-        let at = rels.find(".svg\"").expect("an SVG picture");
-        let start = rels[..at].rfind("../media/").unwrap();
-        part(&parts, &format!("ppt/{}", &rels[start + 3..at + 4])).to_owned()
-    };
-    assert!(!svg(1).to_lowercase().contains("2e8b57"));
-    assert!(svg(2).to_lowercase().contains("2e8b57"));
+    let svgs = step_svgs(&parts, 2);
+    assert!(!svgs[0].to_lowercase().contains("2e8b57"));
+    assert!(svgs[1].to_lowercase().contains("2e8b57"));
 }
 
 #[test]
@@ -2052,13 +2043,8 @@ fn a_drawing_s_picture_hides_the_label_text_its_step_hides() {
     let (parts, messages) = compile(&world);
     assert!(messages.is_empty(), "{messages:?}");
     // The step's picture, as SVG.
-    let svg = |n: usize| -> String {
-        let rels = part(&parts, &format!("ppt/slides/_rels/slide{n}.xml.rels"));
-        let at = rels.find(".svg\"").expect("an SVG picture");
-        let start = rels[..at].rfind("../media/").unwrap();
-        part(&parts, &format!("ppt/{}", &rels[start + 3..at + 4])).to_owned()
-    };
-    let (first, second) = (svg(1), svg(2));
+    let svgs = step_svgs(&parts, 2);
+    let (first, second) = (svgs[0].clone(), svgs[1].clone());
     // Each glyph is drawn as a path of its own.
     let glyphs = |svg: &str| svg.matches("<path").count();
     assert!(
@@ -2082,15 +2068,38 @@ fn a_drawing_s_picture_hides_the_label_text_its_step_hides() {
 }
 
 /// The SVG of the picture on each slide of a compiled deck.
-fn step_svgs(parts: &[(String, String)], slides: usize) -> Vec<String> {
-    (1..=slides)
-        .map(|n| {
-            let rels = part(parts, &format!("ppt/slides/_rels/slide{n}.xml.rels"));
-            let at = rels.find(".svg\"").expect("an SVG picture");
-            let start = rels[..at].rfind("../media/").unwrap();
-            part(parts, &format!("ppt/{}", &rels[start + 3..at + 4])).to_owned()
-        })
-        .collect()
+fn step_svgs(parts: &[(String, String)], steps: usize) -> Vec<String> {
+    let pictures = deck_pictures(parts);
+    assert_eq!(pictures.len(), steps, "{pictures:?}");
+    pictures.into_iter().map(|(svg, _)| svg).collect()
+}
+
+/// Every picture of a deck, slide by slide in the order each holds them,
+/// as its SVG and its frame: a picture each step of a slide changes is on
+/// a slide of its own, or a copy just after the one it swaps for (#1293).
+fn deck_pictures(parts: &[(String, String)]) -> Vec<(String, String)> {
+    let mut out = Vec::new();
+    for n in 1..=slide_count(parts) {
+        let slide = part(parts, &format!("ppt/slides/slide{n}.xml"));
+        let rels = part(parts, &format!("ppt/slides/_rels/slide{n}.xml.rels"));
+        for pic in slide.split("<p:pic>").skip(1) {
+            let Some(at) = pic.find("svgBlip") else {
+                continue;
+            };
+            let id = pic[at..].split("r:embed=\"").nth(1).unwrap();
+            let id = &id[..id.find('"').unwrap()];
+            let rel = rels
+                .split("<Relationship ")
+                .find(|r| r.contains(&format!("Id=\"{id}\"")))
+                .unwrap();
+            let target = rel.split("Target=\"").nth(1).unwrap();
+            let target = &target[..target.find('"').unwrap()];
+            let svg = part(parts, &format!("ppt/{}", target.trim_start_matches("../")));
+            let frame = pic[pic.find("<a:off").unwrap()..pic.find("</a:xfrm>").unwrap()].to_owned();
+            out.push((svg.to_owned(), frame));
+        }
+    }
+    out
 }
 
 /// The paths of an SVG, each as written.
@@ -2345,7 +2354,11 @@ fn a_picture_a_step_hides_keeps_its_space_above_the_body() {
             .parse()
             .unwrap()
     };
-    assert_eq!(body_y(1), body_y(2));
+    // One slide where the steps swap the changing drawing (#1293); on
+    // every slide the steps make, the body stands at the same place.
+    for n in 2..=slide_count(&parts) {
+        assert_eq!(body_y(1), body_y(n));
+    }
 }
 
 /// #1291: steps that only bring whole paragraphs into view are one slide

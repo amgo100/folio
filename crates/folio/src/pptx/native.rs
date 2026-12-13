@@ -997,11 +997,17 @@ mod tests {
         // Bolding and growing stay.
         assert!(change(None, Some(effect(Preset::Bold))));
         assert!(!change(Some(effect(Preset::Bold)), None));
-        assert!(!change(Some(effect(Preset::Grow)), Some(effect(Preset::Pulse))));
+        assert!(!change(
+            Some(effect(Preset::Grow)),
+            Some(effect(Preset::Pulse))
+        ));
         // A colour an alert gave stays under another effect.
         assert!(!change(Some(effect(RED)), Some(effect(Preset::Grow))));
         // A pulse is over by the next click.
-        assert!(change(Some(effect(Preset::Pulse)), Some(effect(Preset::Grow))));
+        assert!(change(
+            Some(effect(Preset::Pulse)),
+            Some(effect(Preset::Grow))
+        ));
         // A shape swaps for its copy; a placeholder has none.
         assert!(writes(&Action::Swap(Key::Shape(None, 0))));
         assert!(!writes(&Action::Swap(Key::Body)));
