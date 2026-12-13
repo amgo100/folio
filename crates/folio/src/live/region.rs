@@ -232,6 +232,7 @@ impl Regions {
         RegionRenderer {
             world,
             fonts: None,
+            depths: HashMap::new(),
             values: RuntimeValues::new(),
             variant: self.variant.clone(),
             regions: self
@@ -319,6 +320,9 @@ pub struct RegionRenderer {
     /// The faces glyph runs name, read once, which the clip measures runs
     /// by.
     fonts: Option<crate::Fonts>,
+    /// How far below the baseline each glyph measured reaches, in ems, by
+    /// face and glyph, kept across renderings.
+    depths: HashMap<(u32, u16), Option<f64>>,
 }
 
 impl std::fmt::Debug for RegionRenderer {
@@ -407,8 +411,11 @@ impl RegionRenderer {
                 self.fonts = crate::fonts(&self.world).ok();
             }
             let fonts = self.fonts.as_ref();
-            let clipped =
-                folio_core::layout::clip_below(&group, height, &|run| run_depth(fonts, run));
+            let depths = std::cell::RefCell::new(std::mem::take(&mut self.depths));
+            let clipped = folio_core::layout::clip_below(&group, height, &|run| {
+                run_depth(fonts, &mut depths.borrow_mut(), run)
+            });
+            self.depths = depths.into_inner();
             (clipped, Some(group.size.height))
         } else {
             (group, None)
@@ -431,23 +438,41 @@ impl LiveRegions for RegionRenderer {
 }
 
 /// How far below its baseline a run of text paints: the lowest its glyphs'
-/// outlines reach, with the shifts of the glyphs it moves down; a glyph the
-/// face gives no bounds for reaches the face's descender, and a run whose
-/// face is not known an em.
-fn run_depth(fonts: Option<&crate::Fonts>, run: &folio_component::GlyphRun) -> Abs {
+/// outlines reach, with the shifts of the glyphs it moves down, measured
+/// once per face and glyph (`depths`); a glyph the face lacks reaches the
+/// face's descender, and the glyphs of a face not known an em.
+fn run_depth(
+    fonts: Option<&crate::Fonts>,
+    depths: &mut HashMap<(u32, u16), Option<f64>>,
+    run: &folio_component::GlyphRun,
+) -> Abs {
+    let face = run.font.0;
     let font = fonts
-        .and_then(|fonts| fonts.faces().get(usize::try_from(run.font.0).ok()?))
+        .and_then(|fonts| fonts.faces().get(usize::try_from(face).ok()?))
         .and_then(|face| face.font());
-    let Some(font) = font else {
-        return run.size;
-    };
-    let descender = -font.metrics().to_em(font.metrics().descender);
-    let depths = font.depths(run.glyphs.iter().map(|g| g.id));
+    let descender = font
+        .as_ref()
+        .map_or(1.0, |font| -font.metrics().to_em(font.metrics().descender));
+    if let Some(font) = &font {
+        let missing: Vec<u16> = run
+            .glyphs
+            .iter()
+            .map(|g| g.id)
+            .filter(|id| !depths.contains_key(&(face, *id)))
+            .collect();
+        for (id, depth) in missing.iter().zip(font.depths(missing.iter().copied())) {
+            depths.insert((face, *id), depth);
+        }
+    }
     let em = run
         .glyphs
         .iter()
-        .zip(depths)
-        .map(|(glyph, depth)| depth.unwrap_or(descender) - glyph.y_offset.get())
+        .map(|glyph| {
+            let depth = font
+                .as_ref()
+                .and_then(|_| depths.get(&(face, glyph.id)).copied().flatten());
+            depth.unwrap_or(descender) - glyph.y_offset.get()
+        })
         .fold(0.0, f64::max);
     run.size * em
 }

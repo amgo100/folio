@@ -284,8 +284,8 @@ fn assert_paints_within(
                 let font = fonts.faces()[run.font.0 as usize].font().unwrap();
                 let depths = font.depths(run.glyphs.iter().map(|g| g.id));
                 for (glyph, depth) in run.glyphs.iter().zip(depths) {
-                    let lowest =
-                        y + (depth.unwrap_or(0.0) - glyph.y_offset.get()) * run.size.to_pt();
+                    let depth = depth.expect("the face has the glyph");
+                    let lowest = y + (depth - glyph.y_offset.get()) * run.size.to_pt();
                     assert!(lowest <= bottom + 0.01, "{:?} reaches {lowest}", run.text);
                 }
             }
