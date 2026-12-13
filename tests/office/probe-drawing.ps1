@@ -328,6 +328,15 @@ $pptJob = {
   $info | ConvertTo-Json -Depth 10 | Set-Content -Encoding utf8 (Join-Path $dest "$key.json")
 }
 
+# Waits for Word and PowerPoint to exit after Quit, which can take some
+# seconds (and a Word can still be writing its options), up to ten: at
+# least two, so that one started late by DCOM has shown up.
+function Wait-OfficeExit {
+  Start-Sleep -Seconds 2
+  for ($i = 0; $i -lt 16 -and @(Get-Process WINWORD, POWERPNT -ErrorAction SilentlyContinue).Count -gt 0; $i++) {
+    Start-Sleep -Milliseconds 500
+  }
+}
 # Every Word and PowerPoint process. The probe starts only when none is
 # running, so these are the ones its jobs started.
 function Stop-Office {
@@ -393,10 +402,7 @@ function Invoke-File($key, $block, $path, $edit = "", $method = "export",
   # End any Word or PowerPoint still there: one that timed out (even while
   # starting) or outlived Quit. None ran when the probe started, so every
   # one is the probe's.
-  # Word may take some seconds to exit after Quit: wait up to ten.
-  for ($i = 0; $i -lt 20 -and @(Get-Process WINWORD, POWERPNT -ErrorAction SilentlyContinue).Count -gt 0; $i++) {
-    Start-Sleep -Milliseconds 500
-  }
+  Wait-OfficeExit
   # A Word that did not finish its job with its results, or outlived Quit,
   # is ended before its job put the AutoRecover interval back.
   if ($block -eq $wordJob -and (-not (Test-Path $json) -or @(Get-Process WINWORD -ErrorAction SilentlyContinue).Count -gt 0)) {
@@ -493,7 +499,8 @@ function Get-WordInfo {
     try { "$(Receive-Job $job)" | ConvertFrom-Json } catch { [pscustomobject]@{ error = "could not read: $_" } }
   } else { [pscustomobject]@{ error = "could not read: Word did not answer in 60 s" } }
   # Word first, as in Invoke-File: removing a job blocked in a COM call
-  # waits until Word is gone.
+  # waits until Word is gone; a Word that quit is let exit.
+  if ($done) { Wait-OfficeExit }
   Stop-Office
   Remove-Job $job -Force
   $info
@@ -525,7 +532,9 @@ function Restore-WordOptions($now) {
       $word.Options.SaveInterval = $interval
     } finally { try { $word.Quit() } catch {} }
   }
-  [void](Wait-Job $job -Timeout 60)
+  $done = Wait-Job $job -Timeout 60
+  # A Word that quit is let exit, as it writes its options then.
+  if ($done) { Wait-OfficeExit }
   Stop-Office
   Remove-Job $job -Force
   # Read again: say restored only if it is.
@@ -718,6 +727,9 @@ else {
   Write-Host "  COM add-ins: $($wordBefore.com_addins -join '; ')"
 }
 Write-Host "  printers: $($printers -join '; ')"
+if ($null -eq $wordBefore.error -and "$($wordBefore.save_interval)" -eq "0") {
+  Write-Host "  AutoRecover is off in Word (perhaps left so by an earlier run that was killed): if you did not turn it off, set it in Word's Options > Save"
+}
 if ($wordBefore.error) {
   Write-Host "  Word's options were not read, so the probe leaves AutoRecover on in its Words: a Word ended at a timeout may leave the next Word offering to recover the probe's document, which can be discarded"
 }
