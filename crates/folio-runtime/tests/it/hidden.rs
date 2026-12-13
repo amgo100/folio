@@ -411,3 +411,22 @@ fn any_move_to_another_step_releases_the_pointer() {
     session.pointer(PointerKind::Move, pt(120., 10.));
     assert!(log_all(&mut session).is_empty());
 }
+
+#[test]
+fn adding_an_element_in_place_of_the_captured_one_releases_the_pointer() {
+    let mut session = knob_and_gauge(&[]);
+    session.start();
+    session.pointer(PointerKind::Down, pt(30., 10.));
+    assert_eq!(session.capture(), Some(ElementId(1)));
+    // The knob is added again where it stands, shown on the slide shown.
+    add(
+        &mut session,
+        1,
+        "knob",
+        Placement::new(0, rect(0., 0., 50., 20.)),
+    );
+    assert_eq!(session.capture(), None);
+    log_all(&mut session);
+    session.pointer(PointerKind::Move, pt(70., 10.));
+    assert!(log_all(&mut session).is_empty());
+}
