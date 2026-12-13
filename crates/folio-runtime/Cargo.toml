@@ -1,0 +1,23 @@
+[package]
+name = "folio-runtime"
+description = "The live runtime: dynamic elements, their state and events, and the session clock"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+license.workspace = true
+publish.workspace = true
+
+# No tokio, no threads, no file system and no clock of its own, so that the
+# crate also compiles to WebAssembly (SPEC §2.2, §16.1): `scripts/check.sh`
+# builds it for `wasm32-unknown-unknown`. The host feeds it the time, and
+# the `folio` library injects the live-region sub-pipeline as a callback.
+[dependencies]
+folio-component.workspace = true
+ecow.workspace = true
+
+[dev-dependencies]
+semver.workspace = true
+
+[lints]
+workspace = true

@@ -1,6 +1,5 @@
-// The slide master and its layout, and how the slides are made from the
-// document: a slide at each level-2 heading, speaker notes from
-// footnotes, and list items that fade in one per step.
+// The slide master and its layout, and how the slides look: speaker
+// notes from footnotes, and list items that fade in one per step.
 $accent: #1f5fa8;
 
 slide-master "Lesson" {
@@ -23,7 +22,6 @@ slide-layout "Title and Content" {
 
 doc {
   font: "Source Serif 4";
-  slide-break: heading[level=2], slide;
 }
 
 doc > title {
@@ -35,6 +33,9 @@ doc > title {
 
 heading {
   slide-role: title;
+}
+
+slide {
   transition: fade 300ms;
 }
 

@@ -462,15 +462,15 @@ pub(crate) fn style(
         match_rules(&siblings, 0, &mut cx);
     }
 
-    // The blocks of each slide, with their parents' styles, and the slide
-    // of every node they hold.
+    // The `#slide` element of each slide, with its parent's style, and the
+    // slide of every node it holds.
     let mut units: Vec<Vec<(&StyledNode, &ComputedStyle)>> = vec![Vec::new(); slides.slides.len()];
     let mut on_slide: HashMap<Location, usize> = HashMap::new();
     let unit_of: HashMap<Location, usize> = slides
         .slides
         .iter()
         .enumerate()
-        .flat_map(|(i, slide)| slide.blocks.iter().map(move |&b| (b, i)))
+        .map(|(i, slide)| (slide.start, i))
         .collect();
     collect_units(
         &styled.root,
@@ -566,7 +566,7 @@ pub(crate) fn style(
             let mut targets = HashSet::new();
             for location in decls.keys() {
                 if let Some(&s) = on_slide.get(location) {
-                    targets.extend(slides.slides[s].blocks.iter().copied());
+                    targets.insert(slides.slides[s].start);
                 }
             }
             let mut affected = HashSet::new();

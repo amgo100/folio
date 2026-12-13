@@ -1069,7 +1069,7 @@ fn code_expr_prec(p: &mut Parser<'_>, atomic: bool, min_prec: u8) {
 
     loop {
         // In a stylesheet value, a name directly followed by an attribute
-        // test is a selector: `slide-break: heading[level=2], slide;`. In
+        // test is a selector: `x: heading[level=2], slide;`. In
         // content, `name[..]` stays a call with a content argument.
         if p.style_values
             && p.lexer.style()

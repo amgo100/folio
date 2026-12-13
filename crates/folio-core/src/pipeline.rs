@@ -77,8 +77,8 @@ pub struct Sequenced {
     /// The tree. In a build of slides each block is on the page master of
     /// its slide ([`slides::master_name`]), and speaker notes are left out.
     pub styled: Styled,
-    /// The slides, in document order, or `None` for a build whose
-    /// `slide-break` matches nothing: a document of pages.
+    /// The slides, in document order, or `None` for a build without a
+    /// `#slide`, or whose `presentation` is `handout`: a document of pages.
     pub slides: Option<Arc<Slides>>,
 }
 

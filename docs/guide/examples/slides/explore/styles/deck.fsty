@@ -18,7 +18,6 @@ slide-layout "Title and Content" {
 
 doc {
   font: "Source Serif 4";
-  slide-break: slide;
 }
 
 heading {
