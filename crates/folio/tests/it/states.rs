@@ -1,0 +1,294 @@
+//! Component states in stylesheets (SPEC §3.2, §3.5, #130): a rule on a
+//! state an element's component declares (`lamp:on`) matches like any
+//! rule, but applies only while the element is in the state, never in a
+//! static output; it may set paint properties and `state-effect` only, and
+//! a property that affects layout is an error at its declaration.
+
+use std::fmt::Write as _;
+
+use ecow::EcoVec;
+use folio::diag::Files;
+use folio::style::{ComputedStyle, NodeName, Styled, StyledNode};
+use folio::{Diagnostic, Target, World};
+use folio_component::{
+    Body, Color, Component, ComponentManifest, ComponentName, ContentKind, Declarations,
+    ElementKind, ElementSchema, Location, Name, StateDecl, Value,
+};
+
+fn name(text: &str) -> Name {
+    Name::new(text).unwrap()
+}
+
+/// A component with a lamp, which can be on and blinking, and a default
+/// stylesheet.
+struct Lamps(Option<&'static str>);
+
+impl Component for Lamps {
+    fn manifest(&self) -> ComponentManifest {
+        ComponentManifest::new(
+            ComponentName::new("lamps").unwrap(),
+            semver::Version::new(0, 0, 0),
+            [Target::Pdf],
+        )
+    }
+
+    fn declarations(&self) -> Declarations {
+        let mut lamp = ElementSchema::new(name("lamp"), ElementKind::Inline);
+        lamp.body = Body::Content(ContentKind::Inline);
+        let mut out = Declarations::new();
+        out.elements = EcoVec::from([lamp]);
+        out.states = EcoVec::from([StateDecl::new(name("lamp"), [name("on"), name("blinking")])]);
+        out.stylesheet = self.0.map(Into::into);
+        out
+    }
+}
+
+const RED: Color = Color::rgb(0xd6, 0x27, 0x28);
+const BLUE: Color = Color::rgb(0x1f, 0x77, 0xb4);
+
+fn world(sheet: &str, text: &str) -> World {
+    world_with(None, sheet, text)
+}
+
+fn world_with(default: Option<&'static str>, sheet: &str, text: &str) -> World {
+    let manifest = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
+                    lang = \"en\"\nstyles = [\"styles/main.fsty\"]\n\n\
+                    [components]\nlamps = { version = \"0.0.0\" }\n";
+    let mut registry = folio::WorldBuilder::first_party();
+    registry.register(Lamps(default)).unwrap();
+    let mut world = World::builder()
+        .components(registry)
+        .build(manifest, None)
+        .unwrap();
+    world.set_source("styles/main.fsty", sheet).unwrap();
+    world.set_source("main.fol", text).unwrap();
+    world
+}
+
+/// The diagnostics of a PDF build, each with where it is and the source
+/// text there.
+fn diagnostics(world: &World) -> String {
+    let compiled = folio::compile(world, Target::Pdf, None).unwrap();
+    let mut out = String::new();
+    for diagnostic in &compiled.diagnostics {
+        let resolved = folio::diag::resolve(world, &Diagnostic::warning(diagnostic.span, ""));
+        let at = resolved
+            .location
+            .map(|location| {
+                let text = Files::source(world, location.id)
+                    .map(|source| source.text()[location.bytes.clone()].to_string())
+                    .unwrap_or_default();
+                format!("{}:{} {text:?}", location.start.line, location.start.column)
+            })
+            .unwrap_or_default();
+        writeln!(
+            out,
+            "{}: {} @ {at}",
+            diagnostic.severity.name(),
+            diagnostic.message
+        )
+        .unwrap();
+    }
+    out
+}
+
+/// The elements of a styled tree with a name, in document order.
+fn find<'a>(node: &'a StyledNode, element: &str, out: &mut Vec<&'a StyledNode>) {
+    if let NodeName::Element(name) = &node.name
+        && name.name.as_str() == element
+    {
+        out.push(node);
+    }
+    for child in &node.children {
+        find(child, element, out);
+    }
+}
+
+struct Styles {
+    styled: Styled,
+    states: std::sync::Arc<folio::style::StateStyles>,
+}
+
+impl Styles {
+    fn of(world: &World) -> Self {
+        Self {
+            styled: folio::styles(world, Target::Pdf, None).unwrap().unwrap(),
+            states: folio::states(world, Target::Pdf, None).unwrap().unwrap(),
+        }
+    }
+
+    fn locations(&self, element: &str) -> Vec<Location> {
+        let mut found = Vec::new();
+        find(&self.styled.root, element, &mut found);
+        found.iter().map(|n| n.location).collect()
+    }
+
+    fn color(&self, style: &ComputedStyle) -> Option<Value> {
+        let props = &self.styled.properties;
+        style.value(props, props.builtin("color")).cloned()
+    }
+
+    /// The colour of an element in the style stage, as static outputs
+    /// show it.
+    fn static_color(&self, location: Location) -> Option<Value> {
+        let mut found = Vec::new();
+        find(&self.styled.root, "lamp", &mut found);
+        find(&self.styled.root, "strong", &mut found);
+        let node = found.into_iter().find(|n| n.location == location)?;
+        self.color(&node.style)
+    }
+}
+
+#[test]
+fn a_state_rule_matches_and_restyles_what_the_element_holds() {
+    let world = world(
+        "lamp:on { color: #d62728; }\n",
+        "A #lamps.lamp[lit *bold*] and #lamps.lamp[plain] lamp. *Not* a lamp.\n",
+    );
+    assert_eq!(diagnostics(&world), "");
+    let styles = Styles::of(&world);
+    let lamps = styles.locations("lamp");
+    let strong = styles.locations("strong");
+    assert_eq!(lamps.len(), 2);
+    let matched: Vec<Location> = styles.states.elements.iter().map(|e| e.location).collect();
+    assert_eq!(matched, lamps);
+    // Static outputs show no lamp in a state.
+    assert_ne!(styles.static_color(lamps[0]), Some(Value::Color(RED)));
+    let on = styles.states.elements[0].get(&["on"]).unwrap();
+    assert_eq!(
+        styles.color(on.style(lamps[0]).unwrap()),
+        Some(Value::Color(RED))
+    );
+    // What the lamp holds inherits its colour; the strong text outside
+    // any lamp is not restyled.
+    assert_eq!(
+        styles.color(on.style(strong[0]).unwrap()),
+        Some(Value::Color(RED))
+    );
+    assert_eq!(on.restyled.len(), 2);
+    assert!(on.style(strong[1]).is_none());
+    assert!(styles.states.elements[0].get(&["blinking"]).is_none());
+}
+
+#[test]
+fn every_rule_on_states_among_a_set_applies() {
+    let world = world(
+        "lamp:on { color: #d62728; }\n\
+         lamp:blinking:on { color: #1f77b4; }\n\
+         lamp:blinking { background: #1f77b4; }\n",
+        "A #lamps.lamp[lamp].\n",
+    );
+    assert_eq!(diagnostics(&world), "");
+    let styles = Styles::of(&world);
+    let lamp = styles.locations("lamp")[0];
+    let element = styles.states.element(lamp).unwrap();
+    let sets: Vec<Vec<&str>> = element
+        .states
+        .iter()
+        .map(|s| s.states.iter().map(Name::as_str).collect())
+        .collect();
+    assert_eq!(sets, [vec!["blinking"], vec!["blinking", "on"], vec!["on"]]);
+    let both = element.get(&["on", "blinking"]).unwrap();
+    assert_eq!(
+        styles.color(both.style(lamp).unwrap()),
+        Some(Value::Color(BLUE))
+    );
+    let props = &styles.styled.properties;
+    let background =
+        |style: &ComputedStyle| style.value(props, props.builtin("background")).cloned();
+    assert_eq!(
+        background(both.style(lamp).unwrap()),
+        background(element.get(&["blinking"]).unwrap().style(lamp).unwrap())
+    );
+    let on = element.get(&["on"]).unwrap();
+    assert_eq!(
+        styles.color(on.style(lamp).unwrap()),
+        Some(Value::Color(RED))
+    );
+}
+
+#[test]
+fn a_state_rule_sets_paint_only() {
+    let world = world(
+        "lamp:on {\n  color: #d62728;\n  font-size: 20pt;\n  entrance: fade;\n  state-effect: pulse 1s;\n}\n",
+        "A #lamps.lamp[lamp].\n",
+    );
+    let found = diagnostics(&world);
+    assert_eq!(
+        found,
+        "error: `font-size` affects layout, so it cannot be set in a state rule @ 3:3 \"font-size: 20pt;\"\n\
+         error: `entrance` is the effect of a step, so it cannot be set in a state rule @ 4:3 \"entrance: fade;\"\n",
+        "{found}"
+    );
+    // What is left of the rule still applies, and leaves the size alone.
+    let styles = Styles::of(&world);
+    let lamp = styles.locations("lamp")[0];
+    let on = styles.states.elements[0].get(&["on"]).unwrap();
+    let style = on.style(lamp).unwrap();
+    assert_eq!(styles.color(style), Some(Value::Color(RED)));
+    assert_eq!(style.layout_hash(), {
+        let mut found = Vec::new();
+        find(&styles.styled.root, "lamp", &mut found);
+        found[0].style.layout_hash()
+    });
+}
+
+#[test]
+fn misplaced_and_unknown_states() {
+    let world = world(
+        "lamp:off { color: #d62728; }\n\
+         paragraph:on { color: #d62728; }\n\
+         lamp:on strong { color: #d62728; }\n\
+         lamp:on:step(2) { color: #d62728; }\n",
+        "A #lamps.lamp[lamp].\n",
+    );
+    let found = diagnostics(&world);
+    let has = |text: &str| found.contains(text);
+    assert!(
+        has("warning: `lamp` has no state `off`; the rule is ignored @ 1:5 \":off\""),
+        "{found}"
+    );
+    assert!(
+        has("warning: unknown pseudo-class `:on`; the rule is ignored @ 2:10"),
+        "{found}"
+    );
+    assert!(
+        has("error: `:on`, a component state, belongs on the last compound of a selector @ 3:5"),
+        "{found}"
+    );
+    assert!(
+        has("error: a rule cannot name both steps and states"),
+        "{found}"
+    );
+    assert_eq!(found.lines().count(), 4, "{found}");
+    let styles = Styles::of(&world);
+    assert!(styles.states.elements.is_empty());
+}
+
+#[test]
+fn a_document_without_state_rules_has_no_state_styles() {
+    let world = world("lamp { color: #1f77b4; }\n", "A #lamps.lamp[lamp].\n");
+    assert!(Styles::of(&world).states.elements.is_empty());
+}
+
+/// A component's default stylesheet may give its elements' states their
+/// look, below the project's rules on them.
+#[test]
+fn a_default_stylesheet_styles_states() {
+    let world = world_with(
+        Some("lamp:on { color: #1f77b4; background: #1f77b4; }\n"),
+        "lamp:on { color: #d62728; }\n",
+        "A #lamps.lamp[lamp].\n",
+    );
+    assert_eq!(diagnostics(&world), "");
+    let styles = Styles::of(&world);
+    let lamp = styles.locations("lamp")[0];
+    let on = styles.states.elements[0].get(&["on"]).unwrap();
+    let style = on.style(lamp).unwrap();
+    assert_eq!(styles.color(style), Some(Value::Color(RED)));
+    let props = &styles.styled.properties;
+    assert_eq!(
+        style.value(props, props.builtin("background")).cloned(),
+        Some(Value::Color(BLUE))
+    );
+}
