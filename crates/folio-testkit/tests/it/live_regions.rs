@@ -257,14 +257,24 @@ fn a_region_without_a_reserved_height_is_clipped_to_its_static_box() {
 }
 
 /// Checks that nothing in `fragment`, at `top` from the region's box, paints
-/// below `bottom`: no group is taller and no run of text sits lower.
+/// below `bottom`: no group, image or object is taller and no run of text
+/// reaches lower.
 fn assert_paints_within(fragment: &folio_component::Fragment, top: f64, bottom: f64) {
     assert!(top + fragment.size.height.to_pt() <= bottom + 0.01);
     for (at, item) in fragment.items.iter() {
         let y = top + at.y.to_pt();
         match item {
             FragmentItem::Group(inner) => assert_paints_within(inner, y, bottom),
-            FragmentItem::Text(run) => assert!(y <= bottom, "{:?} at {y}", run.text),
+            // A run's descenders, which reach less than half its size.
+            FragmentItem::Text(run) => assert!(
+                y + run.size.to_pt() / 2.0 <= bottom + 0.01,
+                "{:?} at {y}",
+                run.text
+            ),
+            FragmentItem::Image(image) => assert!(y + image.size.height.to_pt() <= bottom + 0.01),
+            FragmentItem::Object(object) => {
+                assert!(y + object.size.height.to_pt() <= bottom + 0.01)
+            }
             _ => {}
         }
     }

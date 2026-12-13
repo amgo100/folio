@@ -275,8 +275,10 @@ pub struct Rendering {
     pub fragment: Fragment,
     /// Where the rendering was taller than the region's box, and was
     /// clipped to it, how tall it was. The overflow check of the static
-    /// build looks for this (SPEC §10.6); one it missed is warned of in the presenter view, unless the region's
-    /// `overflow` accepts it ([`Rendering::warns`]).
+    /// build looks for this where `reserve` gives a height (SPEC §10.6);
+    /// one it missed, or one of a region without that height, is warned
+    /// of in the presenter view, unless the region's `overflow` accepts
+    /// it ([`Rendering::warns`]).
     pub overflow: Option<Abs>,
     /// Whether the region's `overflow` accepts a rendering taller than
     /// its box: `clip` or `shrink`, which the runtime clips.
@@ -364,9 +366,12 @@ impl RegionRenderer {
             placed.location,
             placed.accepts_overflow,
         );
+        // A step past those its static layout has takes the height of the
+        // last step that shows the region.
         let height = usize::try_from(step.max(1) - 1)
             .ok()
-            .and_then(|i| placed.heights.get(i).copied().flatten());
+            .and_then(|i| placed.heights.get(i).copied())
+            .unwrap_or_else(|| placed.heights.iter().rev().find_map(|h| *h));
         // The other regions keep the values they rendered at last, so that
         // rendering one evaluates nothing of the others again.
         self.values.set(

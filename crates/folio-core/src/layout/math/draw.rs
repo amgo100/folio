@@ -415,17 +415,21 @@ pub fn backdrop_slice(
 /// outline it paints; a run of text is kept only where its baseline, with
 /// room for its descenders, lies above the line; an image or an object only
 /// where its whole box does; and each group kept is no taller than the
-/// part of it above the line.
+/// part of it above the line, nor are its baselines lower.
 pub fn clip_below(fragment: &Fragment, height: Abs) -> Fragment {
     let mut clipped = fragment.clone();
     clipped.items = clip_items(fragment, height.to_pt()).into_iter().collect();
     clipped.size.height = clipped.size.height.min(height);
+    clipped.first_baseline = clipped.first_baseline.min(height);
+    clipped.last_baseline = clipped.last_baseline.min(height);
     clipped
 }
 
 /// How far below its baseline a run of text may paint, as a part of its
-/// size: deeper than the descenders of the fonts Folio bundles.
-const DESCENT: f64 = 0.3;
+/// size, beyond the glyphs it shifts down: deeper than the descenders of
+/// the fonts Folio bundles, though a large operator or a delimiter of a
+/// formula can reach deeper still.
+const DESCENT: f64 = 0.5;
 
 /// The items of `fragment` that paint above `bottom`, from its top.
 fn clip_items(fragment: &Fragment, bottom: f64) -> Vec<(Point, FragmentItem)> {
@@ -438,7 +442,10 @@ fn clip_items(fragment: &Fragment, bottom: f64) -> Vec<(Point, FragmentItem)> {
                 if !inner.is_empty() {
                     let mut kept = group;
                     kept.items = inner.into_iter().collect();
-                    kept.size.height = kept.size.height.min(Abs::pt((bottom - y).max(0.0)));
+                    let height = kept.size.height.min(Abs::pt((bottom - y).max(0.0)));
+                    kept.size.height = height;
+                    kept.first_baseline = kept.first_baseline.min(height);
+                    kept.last_baseline = kept.last_baseline.min(height);
                     out.push((at, FragmentItem::Group(kept)));
                 }
             }
@@ -446,7 +453,14 @@ fn clip_items(fragment: &Fragment, bottom: f64) -> Vec<(Point, FragmentItem)> {
             FragmentItem::Text(_) | FragmentItem::Object(_) | FragmentItem::Image(_) => {
                 // How far below its position the item paints.
                 let depth = match &item {
-                    FragmentItem::Text(run) => run.size.to_pt() * DESCENT,
+                    FragmentItem::Text(run) => {
+                        let shift = run
+                            .glyphs
+                            .iter()
+                            .map(|g| -g.y_offset.at(run.size).to_pt())
+                            .fold(0.0, f64::max);
+                        run.size.to_pt() * DESCENT + shift
+                    }
                     FragmentItem::Object(object) => object.size.height.to_pt(),
                     FragmentItem::Image(image) => image.size.height.to_pt(),
                     _ => f64::INFINITY,
