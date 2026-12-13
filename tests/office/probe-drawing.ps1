@@ -130,11 +130,14 @@ $wordJob = {
     # the user's next Word offers to recover the probe's document. A Word
     # option, which may persist: put back before it quits, and checked and
     # put back by the probe at the end.
-    # The user's interval as read before the run, not this Word's: a Word
-    # killed earlier may have left it at 0.
+    # Put back to the user's interval as read before the run, not this
+    # Word's (a Word killed earlier may have left it at 0); and left alone
+    # where the user's is not known, as it could not be put back.
     $info.save_interval_found = $word.Options.SaveInterval
-    $info.save_interval_before = if ($null -ne $userInterval) { $userInterval } else { $info.save_interval_found }
-    $word.Options.SaveInterval = 0
+    if ($null -ne $userInterval) {
+      $info.save_interval_before = $userInterval
+      $word.Options.SaveInterval = 0
+    } else { $info.save_interval_note = "AutoRecover left on: the user's interval was not read before the run" }
     $info.method = $method; $info.read_write = [bool]$readWrite
     if ($key -like "selftest*") {
       $info.com_addins = @(foreach ($a in $word.COMAddIns) { "$($a.Description) [$($a.ProgID)] connected: $($a.Connect)" })
@@ -336,6 +339,9 @@ function Stop-Office {
 function Invoke-File($key, $block, $path, $edit = "", $method = "export",
                      $readWrite = $false, $blankText = $false, $limit = $Timeout) {
   Write-Host "$key ..."
+  # Whether a Word was ended since Word's options were last checked, which
+  # the self-test's batches do only once after each.
+  $afterKilled = [bool]$script:wordKilled
   # Before the job: a run stopped during it must still put the options back.
   # Every Word job turns AutoRecover off in its Word; a quiet one more.
   if ($block -eq $wordJob) { $script:wordOptionsTouched = $true }
@@ -407,8 +413,11 @@ function Invoke-File($key, $block, $path, $edit = "", $method = "export",
            ((Test-Path $xps) -and ((Get-Item $xps).Length -gt 0))
   if ($null -ne $entry.export_seconds) { Write-Host "  exported in $($entry.export_seconds) s$(if (-not $wrote) { ', but wrote no file' })" }
   # The entry is a dictionary (a timeout, a failed job) or the job's JSON.
-  if ($entry -is [Collections.IDictionary]) { $entry["wrote_file"] = $wrote }
-  else { $entry | Add-Member -Force -NotePropertyName wrote_file -NotePropertyValue $wrote }
+  if ($entry -is [Collections.IDictionary]) { $entry["wrote_file"] = $wrote; $entry["after_killed_word"] = $afterKilled }
+  else {
+    $entry | Add-Member -Force -NotePropertyName wrote_file -NotePropertyValue $wrote
+    $entry | Add-Member -Force -NotePropertyName after_killed_word -NotePropertyValue $afterKilled
+  }
   $results.files[$key] = $entry
   Save-Results
   $entry
@@ -547,9 +556,11 @@ function Restore-WordOptionsIfChanged {
 # What a job may have changed, put back after it: the registry and Word's
 # resiliency lists always; Word's options (the AutoRecover interval every
 # Word job turns off, and a quiet export's two more) after a quiet export or
-# a Word ended at a timeout, before its job could put them back; and the
-# registry and lists again, for anything the Words that check the options
-# changed (one ended while loading an add-in can list it as disabled).
+# after a Word ended before its job could put them back (a timeout, a job
+# that wrote no results, a Word that outlived Quit), or with -Defer once
+# after a batch of jobs; and the registry and lists again, for anything the
+# Words that check the options changed (one ended while loading an add-in
+# can list it as disabled).
 function Restore-AfterJob($method, [switch]$Defer) {
   Restore-Settings
   # -Defer leaves a killed Word's options to one check after a batch of jobs.
@@ -733,9 +744,10 @@ $chosen = $null
 foreach ($way in $ways.Keys) {
   if (-not $ways[$way]) { continue }
   $e = Invoke-File "selftest-minimal-$way" $wordJob $minimal -method $way -limit $SelfTestTimeout
-  Restore-AfterJob $way
+  Restore-AfterJob $way -Defer
   if ($e.wrote_file -and -not ($e.timeout -or $e.error)) { $chosen = @{ method = $way; rw = $false }; break }
 }
+Restore-AfterJob ""
 if ($chosen) {
   $results.word_way = [ordered]@{ method = $chosen.method; read_write = $false }
   "Word exports selftest-minimal.docx by $($chosen.method); the fixtures go that way"
