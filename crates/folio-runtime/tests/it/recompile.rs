@@ -4,13 +4,15 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use folio_component::{Event, Instance, Location, PointerKind, QualifiedName, SessionTime, Value};
+use folio_component::{
+    Abs, Event, Instance, Location, PointerKind, QualifiedName, SessionTime, Size, Value,
+};
 use folio_runtime::{
     Behaviour, Binding, ElementId, Entry, FRAME, Frames, KEPT_MISSES, Missed, Placement, Session,
     Slide,
 };
 
-use crate::session::{Lab, add, add_with, log, name, pt, read, rect};
+use crate::session::{Lab, add, add_with, log, log_all, name, pt, read, rect};
 
 fn entry(id: u64, element: &str, fields: &[(&str, Value)], slide: usize) -> Entry {
     let mut instance = Instance::new(
@@ -302,4 +304,75 @@ fn a_number_given_twice_counts_once() {
         [(1, Event::StepEnter(1)), (2, Event::StepEnter(1))]
     );
     assert_eq!(session.runtime().tick_rate(ElementId(1)), None);
+}
+
+#[test]
+fn a_recompile_sends_new_sizes_and_moves_the_focus() {
+    let mut session = Session::new([Slide::new(1), Slide::new(1)]);
+    add(
+        &mut session,
+        1,
+        "probe",
+        Placement::new(0, rect(0., 0., 50., 20.)),
+    );
+    add(
+        &mut session,
+        2,
+        "probe",
+        Placement::new(0, rect(0., 30., 50., 20.)),
+    );
+    session.start();
+    session.tab(false);
+    log_all(&mut session);
+    let resize = |w, h| Event::Resize(Size::new(Abs::pt(w), Abs::pt(h)));
+    let moved = |id, slide, x, w| {
+        let mut entry = entry(id, "probe", &[], slide);
+        entry.placement = Placement::new(slide, rect(x, 0., w, 20.));
+        entry
+    };
+
+    // Moving a box without resizing it says nothing; a new size is sent.
+    session.recompile(
+        [Slide::new(1), Slide::new(1)],
+        [moved(1, 0, 5., 50.), moved(2, 0, 0., 60.)],
+        Some(0),
+    );
+    assert_eq!(log_all(&mut session), [(2, resize(60., 20.))]);
+
+    // The focused element moved off the slide shown loses the focus first.
+    session.recompile(
+        [Slide::new(1), Slide::new(1)],
+        [moved(1, 1, 5., 50.), moved(2, 0, 0., 60.)],
+        Some(0),
+    );
+    assert_eq!(
+        log_all(&mut session),
+        [
+            (1, Event::Focus(false)),
+            (1, Event::StepLeave(1)),
+            (1, Event::SlideLeave),
+        ]
+    );
+    assert_eq!(session.focus(), None);
+
+    // A focused element whose behaviour changed starts afresh, with its
+    // size and the focus.
+    session.tab(false);
+    assert_eq!(session.focus(), Some(ElementId(2)));
+    log_all(&mut session);
+    let mut ticker = entry(2, "ticker", &[], 0);
+    ticker.placement = Placement::new(0, rect(0., 0., 60., 20.));
+    session.recompile(
+        [Slide::new(1), Slide::new(1)],
+        [moved(1, 1, 5., 50.), ticker],
+        Some(0),
+    );
+    assert_eq!(
+        log_all(&mut session),
+        [
+            (2, resize(60., 20.)),
+            (2, Event::Focus(true)),
+            (2, Event::StepEnter(1)),
+        ]
+    );
 }

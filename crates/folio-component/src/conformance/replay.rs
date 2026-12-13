@@ -13,7 +13,7 @@ use ecow::{EcoString, eco_format};
 use super::{Check, Report};
 use crate::component::Component;
 use crate::element::ElementSchema;
-use crate::geom::{Abs, Point, Scalar};
+use crate::geom::{Abs, Point, Scalar, Size};
 use crate::instance::Instance;
 use crate::names::{Name, QualifiedName};
 use crate::runtime::{
@@ -263,13 +263,14 @@ fn step(
     }
 }
 
-/// The events of the script before the ticks: a step, the pointer, keys,
-/// each kind of trigger, each published value as a bound input at its
-/// default and its range's ends, and the presenter's controls where the
-/// signature accepts them.
+/// The events of the script before the ticks: the box's size, a step, the
+/// pointer, the focus and keys while focused, each kind of trigger, each
+/// published value as a bound input at its default and its range's ends,
+/// and the presenter's controls where the signature accepts them.
 fn script(signature: &RuntimeSignature) -> Vec<Event> {
     let at = |x: f64, y: f64| Point::new(Abs::pt(x), Abs::pt(y));
     let mut events = vec![
+        Event::Resize(Size::new(Abs::pt(120.0), Abs::pt(24.0))),
         Event::StepEnter(1),
         Event::Triggered(Trigger::Step(1)),
         Event::Pointer {
@@ -284,6 +285,8 @@ fn script(signature: &RuntimeSignature) -> Vec<Event> {
             kind: PointerKind::Up,
             pos: at(12.0, 3.0),
         },
+        // A click focuses the element first, as the session does.
+        Event::Focus(true),
         Event::Pointer {
             kind: PointerKind::Click,
             pos: at(12.0, 3.0),
@@ -302,6 +305,7 @@ fn script(signature: &RuntimeSignature) -> Vec<Event> {
         ]
         .map(Event::Key),
     );
+    events.push(Event::Focus(false));
     events.extend(
         [
             Trigger::Click,
