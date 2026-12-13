@@ -265,12 +265,20 @@ fn assert_paints_within(fragment: &folio_component::Fragment, top: f64, bottom: 
         let y = top + at.y.to_pt();
         match item {
             FragmentItem::Group(inner) => assert_paints_within(inner, y, bottom),
-            // A run's descenders, which reach less than half its size.
-            FragmentItem::Text(run) => assert!(
-                y + run.size.to_pt() / 2.0 <= bottom + 0.01,
-                "{:?} at {y}",
-                run.text
-            ),
+            // A run's descenders, which reach less than a third of its
+            // size, below its lowest glyph.
+            FragmentItem::Text(run) => {
+                let shift = run
+                    .glyphs
+                    .iter()
+                    .map(|g| -g.y_offset.at(run.size).to_pt())
+                    .fold(0.0, f64::max);
+                assert!(
+                    y + shift + run.size.to_pt() * 0.3 <= bottom + 0.01,
+                    "{:?} at {y}",
+                    run.text
+                )
+            }
             FragmentItem::Image(image) => assert!(y + image.size.height.to_pt() <= bottom + 0.01),
             FragmentItem::Object(object) => {
                 assert!(y + object.size.height.to_pt() <= bottom + 0.01)

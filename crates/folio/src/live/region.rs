@@ -366,12 +366,11 @@ impl RegionRenderer {
             placed.location,
             placed.accepts_overflow,
         );
-        // A step past those its static layout has takes the height of the
-        // last step that shows the region.
+        // A step past those its static layout has is as its last step.
         let height = usize::try_from(step.max(1) - 1)
             .ok()
             .and_then(|i| placed.heights.get(i).copied())
-            .unwrap_or_else(|| placed.heights.iter().rev().find_map(|h| *h));
+            .unwrap_or_else(|| placed.heights.last().copied().flatten());
         // The other regions keep the values they rendered at last, so that
         // rendering one evaluates nothing of the others again.
         self.values.set(

@@ -413,7 +413,8 @@ pub fn backdrop_slice(
 /// clips a live region's rendering to its box so. Nothing it keeps paints
 /// below the line: a shape that crosses it is cut there, its stroke as the
 /// outline it paints; a run of text is kept only where its baseline, with
-/// room for its descenders, lies above the line; an image or an object only
+/// its descenders ([`DESCENT`]) and the glyphs it shifts down, lies above
+/// the line; an image or an object only
 /// where its whole box does; and each group kept is no taller than the
 /// part of it above the line, nor are its baselines lower.
 pub fn clip_below(fragment: &Fragment, height: Abs) -> Fragment {
@@ -425,11 +426,12 @@ pub fn clip_below(fragment: &Fragment, height: Abs) -> Fragment {
     clipped
 }
 
-/// How far below its baseline a run of text may paint, as a part of its
-/// size, beyond the glyphs it shifts down: deeper than the descenders of
-/// the fonts Folio bundles, though a large operator or a delimiter of a
-/// formula can reach deeper still.
-const DESCENT: f64 = 0.5;
+/// How far below its baseline a run of text paints, as a part of its size,
+/// beyond the glyphs it shifts down: the descenders of the fonts Folio
+/// bundles. A large operator or a stretched delimiter of a formula, whose
+/// outline reaches deeper, can paint below the line; the clip reads no
+/// font.
+const DESCENT: f64 = 0.3;
 
 /// The items of `fragment` that paint above `bottom`, from its top.
 fn clip_items(fragment: &Fragment, bottom: f64) -> Vec<(Point, FragmentItem)> {

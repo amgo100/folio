@@ -194,6 +194,41 @@ fn a_rendering_that_fails_is_tried_again() {
     assert_eq!(set.renders(), 2);
 }
 
+#[test]
+fn a_failing_rendering_is_tried_again_at_the_slower_rate() {
+    let (mut session, regions) = knob_and_region(&[]);
+    let mut set = LiveRegionSet::new(|_: RegionId, _: &RenderKey| None::<&str>, regions);
+    session.start();
+    assert_eq!(set.shown(&session, ms(0)).regions[0].2, None);
+    // The same values: not again within a tenth of a second.
+    let shown = set.shown(&session, ms(20));
+    assert_eq!(shown.next, Some(SessionTime::ZERO.after(BOUND_INTERVAL)));
+    assert_eq!(set.renders(), 1);
+    // A move of the knob waits a frame, not the slower interval.
+    session.pointer(PointerKind::Down, pt(10., 10.));
+    let shown = set.shown(&session, ms(8));
+    assert_eq!(shown.next, Some(SessionTime::ZERO.after(INPUT_INTERVAL)));
+    set.shown(&session, SessionTime::ZERO.after(INPUT_INTERVAL));
+    assert_eq!(set.renders(), 2);
+    // Its failure is tried again a tenth of a second after it.
+    let shown = set.shown(&session, ms(50));
+    assert_eq!(
+        shown.next,
+        Some(
+            SessionTime::ZERO
+                .after(INPUT_INTERVAL)
+                .after(BOUND_INTERVAL)
+        )
+    );
+    set.shown(
+        &session,
+        SessionTime::ZERO
+            .after(INPUT_INTERVAL)
+            .after(BOUND_INTERVAL),
+    );
+    assert_eq!(set.renders(), 3);
+}
+
 fn ms(millis: u64) -> SessionTime {
     SessionTime::from_millis(millis)
 }
