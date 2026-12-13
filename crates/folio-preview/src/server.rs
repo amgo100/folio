@@ -15,7 +15,7 @@ use tokio_tungstenite::tungstenite::Message;
 use tokio_tungstenite::tungstenite::handshake::derive_accept_key;
 use tokio_tungstenite::tungstenite::protocol::Role;
 
-use crate::engine::{Grid, Overlay, Published, Visible};
+use crate::engine::{FontTable, Grid, Overlay, Published, Visible};
 use crate::http::{self, MAX_HEAD, Request};
 use crate::{Error, Event, Hook, PROTOCOL, Source};
 
@@ -28,6 +28,9 @@ const PNG_SCALE: f32 = 96.0 / 72.0;
 /// The viewer page, its script and its stylesheet.
 const PAGE: &str = include_str!("viewer/index.html");
 const SCRIPT: &str = include_str!("viewer/viewer.js");
+/// The drawing of display lists that the preview's viewer and the
+/// presentation's views share.
+pub(crate) const RENDER: &str = include_str!("viewer/render.js");
 const STYLE: &str = include_str!("viewer/viewer.css");
 
 /// A handle that stops the server.
@@ -130,35 +133,17 @@ async fn serve(listener: StdListener, shared: Arc<Shared>) {
 
 /// Serves one connection: one request, or a websocket.
 async fn connection(mut stream: TcpStream, shared: Arc<Shared>) {
-    let Ok(Some(request)) = tokio::time::timeout(HEAD_TIMEOUT, read_head(&mut stream))
-        .await
-        .unwrap_or(Ok(None))
-    else {
-        let _ = stream.write_all(&http::error("400 Bad Request")).await;
+    let Some(request) = request(&mut stream, shared.port, &shared.token).await else {
         return;
     };
-    if request.method != "GET" {
-        let _ = stream
-            .write_all(&http::error("405 Method Not Allowed"))
-            .await;
-        return;
-    }
-    if !request.host_is_local(shared.port) || !request.has_token(&shared.token) {
-        let _ = stream.write_all(&http::error("403 Forbidden")).await;
-        return;
-    }
     let response = match request.path.as_str() {
         "/ws" => {
             websocket(stream, &request, shared).await;
             return;
         }
         "/" => page(&shared),
-        "/viewer.js" => http::response(
-            "200 OK",
-            "text/javascript; charset=utf-8",
-            &[],
-            SCRIPT.as_bytes(),
-        ),
+        "/render.js" => script(RENDER),
+        "/viewer.js" => script(SCRIPT),
         "/viewer.css" => http::response("200 OK", "text/css; charset=utf-8", &[], STYLE.as_bytes()),
         path => {
             if let Some(n) = path
@@ -167,9 +152,10 @@ async fn connection(mut stream: TcpStream, shared: Arc<Shared>) {
             {
                 png(&shared, n).await
             } else if let Some(n) = path.strip_prefix("/font/") {
-                font(&shared, n)
+                font(&shared.published.borrow().fonts, n)
             } else if let Some(n) = path.strip_prefix("/glyphs/") {
-                glyphs(&shared, n, &request).await
+                let fonts = shared.published.borrow().fonts.clone();
+                glyphs(fonts, n, &request).await
             } else if let Some(hash) = path
                 .strip_prefix("/figure/")
                 .and_then(|rest| rest.strip_suffix(".svg"))
@@ -182,6 +168,41 @@ async fn connection(mut stream: TcpStream, shared: Arc<Shared>) {
     };
     let _ = stream.write_all(&response).await;
     let _ = stream.shutdown().await;
+}
+
+/// Reads a request and checks it (see "Security" in the crate's
+/// documentation): a `GET` with the session token, naming the server
+/// itself. A request that is not one, or fails a check, is answered here
+/// with its error, and gives `None`.
+pub(crate) async fn request(stream: &mut TcpStream, port: u16, token: &str) -> Option<Request> {
+    let Ok(Some(request)) = tokio::time::timeout(HEAD_TIMEOUT, read_head(stream))
+        .await
+        .unwrap_or(Ok(None))
+    else {
+        let _ = stream.write_all(&http::error("400 Bad Request")).await;
+        return None;
+    };
+    if request.method != "GET" {
+        let _ = stream
+            .write_all(&http::error("405 Method Not Allowed"))
+            .await;
+        return None;
+    }
+    if !request.host_is_local(port) || !request.has_token(token) {
+        let _ = stream.write_all(&http::error("403 Forbidden")).await;
+        return None;
+    }
+    Some(request)
+}
+
+/// A script of the viewer.
+pub(crate) fn script(text: &str) -> Vec<u8> {
+    http::response(
+        "200 OK",
+        "text/javascript; charset=utf-8",
+        &[],
+        text.as_bytes(),
+    )
 }
 
 /// Reads a request head; `Ok(None)` when it is not one.
@@ -210,7 +231,12 @@ async fn read_head(stream: &mut TcpStream) -> std::io::Result<Option<Request>> {
 /// viewer in a frame beside the source (see "Security" in the crate's
 /// documentation).
 fn page(shared: &Shared) -> Vec<u8> {
-    let body = PAGE.replace("{token}", &shared.token);
+    html(PAGE, &shared.token)
+}
+
+/// A page of the viewer with the session token, under the viewer's policy.
+pub(crate) fn html(page: &str, token: &str) -> Vec<u8> {
+    let body = page.replace("{token}", token);
     http::response(
         "200 OK",
         "text/html; charset=utf-8",
@@ -260,40 +286,11 @@ const FIGURE_POLICY: &str = "default-src 'none'; img-src data:; style-src 'unsaf
 /// figure. Its root does not keep the aspect ratio, so that a client may
 /// stretch it to any other box, as the figure is stretched to its box.
 async fn figure(shared: &Shared, hash: &str) -> Vec<u8> {
-    let digits = |s: &str| s.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'));
-    let Some(hash) = (hash.len() == 16 && digits(hash))
-        .then(|| u64::from_str_radix(hash, 16).ok())
-        .flatten()
-    else {
+    let Some(hash) = figure_hash(hash) else {
         return http::error("404 Not Found");
     };
-    let answer = |svg: &str| {
-        http::response(
-            "200 OK",
-            "image/svg+xml",
-            &[("Content-Security-Policy", FIGURE_POLICY)],
-            svg.as_bytes(),
-        )
-    };
     let published = shared.published.borrow().clone();
-    let found = published.pages.iter().find_map(|entry| {
-        entry
-            .list
-            .items
-            .iter()
-            .find_map(|item| match &item.command {
-                folio_render::Command::Image(image)
-                    if image.image.content_hash() == hash
-                        && matches!(
-                            image.image.format(),
-                            folio_component::ImageFormat::Svg | folio_component::ImageFormat::Pdf
-                        ) =>
-                {
-                    Some(image.clone())
-                }
-                _ => None,
-            })
-    });
+    let found = find_figure(published.pages.iter().map(|entry| &*entry.list), hash);
     let Some(image) = found else {
         return http::error("404 Not Found");
     };
@@ -314,9 +311,76 @@ async fn figure(shared: &Shared, hash: &str) -> Vec<u8> {
         Some(svg)
     };
     if let Some(svg) = shared.figures.lock().ok().and_then(|mut f| kept(&mut f)) {
-        return answer(&svg);
+        return figure_response(&svg);
     }
     let fonts = published.fonts.clone();
+    // A figure that cannot be converted is an SVG without its image.
+    let Some(svg) = convert_figure(image, fonts).await else {
+        return http::error("500 Internal Server Error");
+    };
+    // Kept only while its fonts are the current ones; figures of older
+    // generations are not asked for again.
+    let now = shared.published.borrow().figure_generation;
+    let current = generation.is_none_or(|g| g == now);
+    if current
+        && let Ok(mut figures) = shared.figures.lock()
+        && kept(&mut figures).is_none()
+    {
+        figures.retain(|&((_, kept), _)| kept.is_none_or(|g| g == now));
+        if figures.len() == FIGURES_KEPT {
+            figures.remove(0);
+        }
+        figures.push((key, svg.clone()));
+    }
+    figure_response(&svg)
+}
+
+/// The content hash that `/figure/` names, as 16 hexadecimal digits.
+pub(crate) fn figure_hash(hash: &str) -> Option<u64> {
+    let digits = |s: &str| s.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'));
+    (hash.len() == 16 && digits(hash))
+        .then(|| u64::from_str_radix(hash, 16).ok())
+        .flatten()
+}
+
+/// The first SVG or PDF figure of some display lists with a content hash.
+pub(crate) fn find_figure<'a>(
+    lists: impl IntoIterator<Item = &'a folio_render::DisplayList>,
+    hash: u64,
+) -> Option<folio_render::ImageItem> {
+    lists.into_iter().find_map(|list| {
+        list.items.iter().find_map(|item| match &item.command {
+            folio_render::Command::Image(image)
+                if image.image.content_hash() == hash
+                    && matches!(
+                        image.image.format(),
+                        folio_component::ImageFormat::Svg | folio_component::ImageFormat::Pdf
+                    ) =>
+            {
+                Some(image.clone())
+            }
+            _ => None,
+        })
+    })
+}
+
+/// A figure's SVG as `/figure/` answers it.
+pub(crate) fn figure_response(svg: &str) -> Vec<u8> {
+    http::response(
+        "200 OK",
+        "image/svg+xml",
+        &[("Content-Security-Policy", FIGURE_POLICY)],
+        svg.as_bytes(),
+    )
+}
+
+/// A figure as SVG, as `folio-render`'s SVG output draws it at the size of
+/// its box, without keeping its aspect ratio; `None` when converting it
+/// failed.
+pub(crate) async fn convert_figure(
+    image: folio_render::ImageItem,
+    fonts: Arc<FontTable>,
+) -> Option<Arc<str>> {
     let converted = tokio::task::spawn_blocking(move || {
         let rect = folio_render::Rect {
             x: 0.0,
@@ -339,36 +403,12 @@ async fn figure(shared: &Shared, hash: &str) -> Vec<u8> {
         }
     })
     .await;
-    // A figure that cannot be converted is an SVG without its image.
-    let Ok(svg) = converted else {
-        return http::error("500 Internal Server Error");
-    };
-    let svg: Arc<str> = svg.into();
-    // Kept only while its fonts are the current ones; figures of older
-    // generations are not asked for again.
-    let now = shared.published.borrow().figure_generation;
-    let current = generation.is_none_or(|g| g == now);
-    if current
-        && let Ok(mut figures) = shared.figures.lock()
-        && kept(&mut figures).is_none()
-    {
-        figures.retain(|&((_, kept), _)| kept.is_none_or(|g| g == now));
-        if figures.len() == FIGURES_KEPT {
-            figures.remove(0);
-        }
-        figures.push((key, svg.clone()));
-    }
-    answer(&svg)
+    converted.ok().map(Arc::from)
 }
 
 /// The bytes of a font that glyph runs name.
-fn font(shared: &Shared, n: &str) -> Vec<u8> {
-    let published = shared.published.borrow().clone();
-    let Some(font) = n
-        .parse::<usize>()
-        .ok()
-        .and_then(|n| published.fonts.get(n).cloned())
-    else {
+pub(crate) fn font(fonts: &FontTable, n: &str) -> Vec<u8> {
+    let Some(font) = n.parse::<usize>().ok().and_then(|n| fonts.get(n).cloned()) else {
         return http::error("404 Not Found");
     };
     let index = font.index().to_string();
@@ -394,8 +434,7 @@ const MAX_GLYPH_BYTES: usize = 32 << 20;
 /// lists themselves (SPEC §12.4): `/glyphs/<font>?size=<px>&g=<id>.<sub>,..`,
 /// where `sub` (0 to 3) places the glyph's origin that many quarters of a
 /// pixel right of a pixel's edge.
-async fn glyphs(shared: &Shared, n: &str, request: &Request) -> Vec<u8> {
-    let published = shared.published.borrow().clone();
+pub(crate) async fn glyphs(fonts: Arc<FontTable>, n: &str, request: &Request) -> Vec<u8> {
     let font = n.parse::<u32>().ok();
     let size = request
         .param("size")
@@ -414,13 +453,12 @@ async fn glyphs(shared: &Shared, n: &str, request: &Request) -> Vec<u8> {
     let (Some(font), Some(size), Some(wanted)) = (font, size, wanted) else {
         return http::error("400 Bad Request");
     };
-    if wanted.len() > MAX_GLYPHS || published.fonts.get(font as usize).is_none() {
+    if wanted.len() > MAX_GLYPHS || fonts.get(font as usize).is_none() {
         return http::error(match wanted.len() > MAX_GLYPHS {
             true => "400 Bad Request",
             false => "404 Not Found",
         });
     }
-    let fonts = published.fonts.clone();
     let rendered = tokio::task::spawn_blocking(move || {
         let mut outlines = folio_render::Outlines::new();
         let mut out = vec![0; 4];
@@ -469,10 +507,24 @@ async fn glyphs(shared: &Shared, n: &str, request: &Request) -> Vec<u8> {
 
 /// Takes a websocket request: checks its origin, completes the handshake
 /// and serves the client.
-async fn websocket(mut stream: TcpStream, request: &Request, shared: Arc<Shared>) {
-    if !request.origin_allowed(shared.port) {
-        let _ = stream.write_all(&http::error("403 Forbidden")).await;
+async fn websocket(stream: TcpStream, request: &Request, shared: Arc<Shared>) {
+    let Some(ws) = upgrade(stream, request, shared.port).await else {
         return;
+    };
+    client(ws, shared).await;
+}
+
+/// Completes a websocket request's handshake once its origin passes the
+/// check (see "Security" in the crate's documentation); `None`, answered,
+/// when it is not a websocket request or fails.
+pub(crate) async fn upgrade(
+    mut stream: TcpStream,
+    request: &Request,
+    port: u16,
+) -> Option<WebSocketStream<TcpStream>> {
+    if !request.origin_allowed(port) {
+        let _ = stream.write_all(&http::error("403 Forbidden")).await;
+        return None;
     }
     let key = request.header("sec-websocket-key");
     let version = request.header("sec-websocket-version");
@@ -485,7 +537,7 @@ async fn websocket(mut stream: TcpStream, request: &Request, shared: Arc<Shared>
                 b"a websocket is served here",
             ))
             .await;
-        return;
+        return None;
     };
     let accept = derive_accept_key(key.as_bytes());
     let head = format!(
@@ -493,10 +545,9 @@ async fn websocket(mut stream: TcpStream, request: &Request, shared: Arc<Shared>
          Sec-WebSocket-Accept: {accept}\r\n\r\n"
     );
     if stream.write_all(head.as_bytes()).await.is_err() {
-        return;
+        return None;
     }
-    let ws = WebSocketStream::from_raw_socket(stream, Role::Server, None).await;
-    client(ws, shared).await;
+    Some(WebSocketStream::from_raw_socket(stream, Role::Server, None).await)
 }
 
 /// What a client has: of each page, its content and entry numbers

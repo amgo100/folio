@@ -98,15 +98,11 @@ pub(crate) fn check_target(db: &dyn Db, build: Build<'_>) -> bool {
     let target = build.target(db);
     match target {
         Target::Pdf => pdf_check(db, build).is_some(),
+        // The live target writes no file: `folio present` shows it. Its
+        // check lays out every step of every slide, as the presenter does
+        // (SPEC §11.4), or the pages of a document without slides.
         Target::Live => {
-            if pages(db, build).is_some() {
-                unsupported(
-                    db,
-                    build,
-                    "the live target is not implemented yet: this build lays the \
-                     document out but presents nothing",
-                );
-            }
+            crate::live::check(db, build);
             false
         }
         Target::Pptx => {

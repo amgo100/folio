@@ -146,6 +146,24 @@ fn live_slide(
     })
 }
 
+/// Lays out every step of every slide of a live build, as the presenter
+/// lays them out, so that a check of the build reports what laying them out
+/// finds; a build without slides lays out its pages.
+pub(crate) fn check(db: &dyn folio_core::db::Db, build: folio_core::db::Build<'_>) {
+    let slides = folio_core::pipeline::sequence(db, build)
+        .as_ref()
+        .and_then(|sequenced| sequenced.slides.clone());
+    let Some(slides) = slides else {
+        folio_core::layout::pages(db, build);
+        return;
+    };
+    for (i, slide) in slides.slides.iter().enumerate() {
+        for step in 1..=slide.steps.max(1) {
+            folio_core::layout::slide_step_pages(db, build, i, step);
+        }
+    }
+}
+
 /// A blank page of a master: its body, empty.
 fn blank(master: folio_core::layout::PageMaster) -> Page {
     let mut fragment = folio_component::Fragment::new(master.size);
