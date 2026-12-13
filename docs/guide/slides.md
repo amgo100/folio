@@ -77,7 +77,33 @@ writes each slide that way, its heading inside it as its title:
 
 What stands outside the slides is on no slide. A heading there starts a
 section of the deck, and the other blocks are notes for a handout: those
-after a slide are its notes. The title slide is a `#slide` too:
+after a slide are its notes.
+
+```fol
+= Turning forces
+
+#slide[
+  == The moment of a force
+…
+```
+
+The sections group the slides: in PowerPoint they are the sections of
+the slide sorter, named by their headings, which you can collapse, move
+or hide together, and in the PDF each is a bookmark that holds its
+slides'. Slides before the first section are in a section without a
+name. To give a section a slide that announces it, give its heading a
+layout, and the heading becomes a slide of its own, titled by it:
+
+```text
+slide-layout "Section Header" { title: area(10%, 30%, 80%, 40%); }
+heading[level=1] { slide-layout: "Section Header"; }
+```
+
+A heading inside a `#slide` takes the rule too and asks for its slide's
+layout, so keep the rule to the level your sections' headings use and
+the slides' own headings do not.
+
+The title slide is a `#slide` too:
 
 ```fol
 #slide[

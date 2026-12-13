@@ -2392,3 +2392,50 @@ fn steps_that_move_text_stay_slides() {
         assert!(!slide.contains("<p:timing>"), "{slide}");
     }
 }
+
+/// The deck sections of the highest level are PowerPoint's sections,
+/// named by their headings, each holding the slides its slides made, steps
+/// included; slides before the first are in an unnamed section, and a
+/// heading with a `slide-layout` is a section-header slide, its section's
+/// first, titled by it (SPEC §11.3, #1016).
+#[test]
+fn deck_sections_are_powerpoints_sections() {
+    let styles = format!(
+        "{MASTER}\nslide-layout \"Section Header\" {{ title: area(10%, 30%, 80%, 40%); }}\n\
+         heading[level=1] {{ slide-layout: \"Section Header\"; slide-role: title; }}\n"
+    );
+    let world = world(
+        &styles,
+        "#slide[\n  == Mechanics\n]\n\n= Forces\n\nWhat pushes and pulls.\n\n\
+         #slide[\n  == Weight\n\n  W. #pause More.\n]\n\n=== Detail\n\n\
+         #slide[\n  == Friction\n]\n\n= Energy\n\n#slide[\n  == Work\n]\n",
+    );
+    let (parts, messages) = compile(&world);
+    assert!(messages.is_empty(), "{messages:?}");
+    assert_eq!(slide_count(&parts), 7);
+    // The section-header slides, on their layout, titled by the heading.
+    let header = part(&parts, "ppt/slides/slide2.xml");
+    assert!(header.contains("<a:t>Forces</a:t>"), "{header}");
+    assert!(header.contains(r#"<p:ph type="title"/>"#), "{header}");
+    assert!(!header.contains("pushes"), "{header}");
+    assert!(part(&parts, "ppt/slides/slide6.xml").contains("<a:t>Energy</a:t>"));
+    let presentation = part(&parts, "ppt/presentation.xml");
+    let sections = &presentation[presentation.find("<p14:sectionLst").expect("sections")..];
+    let section = |name: &str| -> Vec<u32> {
+        let at = sections
+            .find(&format!(r#"<p14:section name="{name}""#))
+            .unwrap_or_else(|| panic!("no section {name:?}: {sections}"));
+        let body = &sections[at..];
+        let body = &body[..body.find("</p14:section>").unwrap()];
+        body.match_indices(r#"<p14:sldId id=""#)
+            .map(|(i, m)| {
+                let rest = &body[i + m.len()..];
+                rest[..rest.find('"').unwrap()].parse().unwrap()
+            })
+            .collect()
+    };
+    assert_eq!(sections.matches("<p14:section ").count(), 3, "{sections}");
+    assert_eq!(section(""), [256]);
+    assert_eq!(section("Forces"), [257, 258, 259, 260]);
+    assert_eq!(section("Energy"), [261, 262]);
+}

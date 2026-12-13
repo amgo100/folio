@@ -98,6 +98,61 @@
   </p:sldIdLst>
   <p:sldSz cx="12192000" cy="6858000"/>
   <p:notesSz cx="6858000" cy="9144000"/>
+  <p:extLst>
+    <p:ext uri="{521415D9-36F7-43E2-AB2F-B90AF26B5E84}">
+      <p14:sectionLst xmlns:p14="http://schemas.microsoft.com/office/powerpoint/2010/main">
+        <p14:section id="{88201FB9-60FF-6465-16A1-2C687F0381C2}" name="">
+          <p14:sldIdLst>
+            <p14:sldId id="256"/>
+          </p14:sldIdLst>
+        </p14:section>
+        <p14:section id="{8F56E137-E78C-BEDE-5B8A-B28260749E07}" name="Getting started">
+          <p14:sldIdLst>
+            <p14:sldId id="257"/>
+            <p14:sldId id="258"/>
+          </p14:sldIdLst>
+        </p14:section>
+        <p14:section id="{4983FB31-6026-E7F8-9C84-E926E49B26B3}" name="The theory">
+          <p14:sldIdLst>
+            <p14:sldId id="259"/>
+            <p14:sldId id="260"/>
+            <p14:sldId id="261"/>
+            <p14:sldId id="262"/>
+            <p14:sldId id="263"/>
+            <p14:sldId id="264"/>
+            <p14:sldId id="265"/>
+            <p14:sldId id="266"/>
+            <p14:sldId id="267"/>
+            <p14:sldId id="268"/>
+            <p14:sldId id="269"/>
+            <p14:sldId id="270"/>
+            <p14:sldId id="271"/>
+            <p14:sldId id="272"/>
+            <p14:sldId id="273"/>
+          </p14:sldIdLst>
+        </p14:section>
+        <p14:section id="{D45C0665-6649-BA77-9460-7BF6DB43C920}" name="In the lab">
+          <p14:sldIdLst>
+            <p14:sldId id="274"/>
+            <p14:sldId id="275"/>
+            <p14:sldId id="276"/>
+            <p14:sldId id="277"/>
+            <p14:sldId id="278"/>
+            <p14:sldId id="279"/>
+          </p14:sldIdLst>
+        </p14:section>
+        <p14:section id="{0DEA5015-19B2-7665-45E3-B6692E8FF4D6}" name="Review">
+          <p14:sldIdLst>
+            <p14:sldId id="280"/>
+            <p14:sldId id="281"/>
+            <p14:sldId id="282"/>
+            <p14:sldId id="283"/>
+            <p14:sldId id="284"/>
+          </p14:sldIdLst>
+        </p14:section>
+      </p14:sectionLst>
+    </p:ext>
+  </p:extLst>
 </p:presentation>
 == ppt/_rels/presentation.xml.rels (Deflated, 1980-01-01 00:00:00, Unix 100644)
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
