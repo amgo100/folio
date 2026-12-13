@@ -8,7 +8,7 @@
 //! instance of an element that a component declares a slide
 //! ([`folio_component::SlideDecl`]), such as the exam's `question`, is a
 //! slide too, with what it holds. Which builds those are the `doc`
-//! element's `presentation` says ([`Presentation`]): `deck` every
+//! element's `presentation` says (`Presentation`): `deck` every
 //! build, and `auto`, its initial value, a build of a document with a
 //! `#slide` and a PowerPoint or live build, so that a paper's PDF is the
 //! paper and its PowerPoint file a deck of its questions. A slide inside
