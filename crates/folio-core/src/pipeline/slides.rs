@@ -578,44 +578,49 @@ fn handout_breaks(
         &slide_styles,
         &page_break,
         &mut restyler,
-    );
+    )
+    .unwrap_or_else(|| styled.root.clone());
     restyler.finish();
     root
 }
 
 /// `node` with the page breaks of [`handout_breaks`]: a heading in `takes`
 /// with the break of its slide, where that is a page break, and a slide
-/// in `slides` with none.
+/// in `slides` with none; `None` where nothing in it changes, so that the
+/// subtrees it leaves are shared, not copied.
 fn restyle_breaks(
     node: &StyledNode,
     takes: &HashMap<Location, Location>,
     slides: &HashMap<Location, &StyledNode>,
     page_break: &dyn Fn(&StyledNode) -> bool,
     restyler: &mut Restyler<'_>,
-) -> StyledNode {
+) -> Option<StyledNode> {
     let element = matches!(node.name, NodeName::Element(_));
     let style = if !element {
-        node.style.clone()
+        None
     } else if let Some(slide) = takes.get(&node.location).and_then(|s| slides.get(s)) {
-        if page_break(slide) {
-            restyler.break_of(&node.style, &slide.style)
-        } else {
-            node.style.clone()
-        }
+        page_break(slide).then(|| restyler.break_of(&node.style, &slide.style))
     } else if slides.contains_key(&node.location) && page_break(node) {
-        restyler.no_break(&node.style)
+        Some(restyler.no_break(&node.style))
     } else {
-        node.style.clone()
+        None
     };
-    StyledNode {
-        style,
-        children: node
-            .children
-            .iter()
-            .map(|child| restyle_breaks(child, takes, slides, page_break, restyler))
-            .collect(),
-        ..node.clone()
+    let mut children: Option<EcoVec<StyledNode>> = None;
+    for (i, child) in node.children.iter().enumerate() {
+        if let Some(changed) = restyle_breaks(child, takes, slides, page_break, restyler) {
+            children
+                .get_or_insert_with(|| node.children.clone())
+                .make_mut()[i] = changed;
+        }
     }
+    if style.is_none() && children.is_none() {
+        return None;
+    }
+    Some(StyledNode {
+        style: style.unwrap_or_else(|| node.style.clone()),
+        children: children.unwrap_or_else(|| node.children.clone()),
+        ..node.clone()
+    })
 }
 
 /// Whether a build whose styled tree is `styled` makes a handout (SPEC

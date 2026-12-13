@@ -518,6 +518,30 @@ impl<'db> Build<'db> {
         )
     }
 
+    /// The step `step` of the deck of a handout ([`Build::deck_of_handout`])
+    /// whose page-number references show `pages`, the handout's own
+    /// numbers: a slide's reference shows the handout's page, and the deck
+    /// settles none of its own.
+    pub fn handout_deck_step(
+        self,
+        db: &'db dyn Db,
+        pages: Option<crate::resolve::PageNumbers>,
+        step: u32,
+    ) -> Self {
+        Self::with_all(
+            db,
+            self.project(db),
+            self.target(db),
+            self.variant(db).clone(),
+            self.version(db).clone(),
+            pages,
+            Some(step),
+            self.sample(db),
+            self.untargeted(db),
+            true,
+        )
+    }
+
     /// The build a deck of a handout is of ([`Build::deck`]), or the build
     /// itself: the handout, at the deck's pass and step.
     pub fn without_deck(self, db: &'db dyn Db) -> Self {

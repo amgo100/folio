@@ -200,3 +200,72 @@ fn a_slides_description_shows_only_what_its_picture_shows() {
     assert!(strings.contains("Slide 1"), "{strings}");
     assert!(strings.contains("Open title"), "{strings}");
 }
+
+#[test]
+fn a_reference_in_handout_notes_links_to_a_label_on_a_slide() {
+    // The slide's figure is drawn in the slide's picture, where its
+    // destination stands, so the handout's reference to it is a link.
+    let mut world = world("");
+    world
+        .set_source(
+            "main.fol",
+            "#doc(title: [Links])\n\n\
+             #slide[\n  == Figures\n\n  #figure(caption: [On the slide.])[Shown.] <fig-slide>\n]\n\n\
+             See @fig-slide.\n",
+        )
+        .unwrap();
+    let compiled = folio::compile(&world, Target::Pdf, variant("handout").as_ref()).unwrap();
+    let pdf = compiled.output.expect("a PDF build writes a file");
+    let text = String::from_utf8_lossy(&pdf);
+    assert!(text.contains("(fig-slide)"), "no destination: {text}");
+    assert_eq!(text.matches("/Subtype/Link").count(), 1, "{text}");
+}
+
+#[test]
+fn page_references_in_a_handout_show_the_handouts_pages() {
+    // A note's reference to a heading outside the slides, and a slide's,
+    // both show the handout's page of it, with no warning from the deck,
+    // whose pages do not hold the heading.
+    let mut world = world("");
+    world
+        .set_source(
+            "main.fol",
+            "#doc(title: [Pages])\n\n\
+             #slide[\n  == First\n\n  Text.\n]\n\n\
+             #slide[\n  == Second\n\n  Back to #ref(<intro>, form: \"page\").\n]\n\n\
+             = Introduction <intro>\n\n\
+             On #ref(<intro>, form: \"page\").\n",
+        )
+        .unwrap();
+    let found = messages(&world, "handout");
+    assert!(found.iter().all(|m| !m.contains("intro")), "{found:?}");
+    let compiled = folio::compile(&world, Target::Pdf, variant("handout").as_ref()).unwrap();
+    let pdf = compiled.output.expect("a PDF build writes a file");
+    let text = folio_pdf::extract_text(&pdf).unwrap().pages.join(" ");
+    assert!(text.contains("On page 2."), "{text}");
+    assert!(text.contains("Back to page 2."), "{text}");
+}
+
+#[test]
+fn width_on_the_slides_of_a_deck_is_warned_of() {
+    // Only a handout sizes its slides by `width`; a deck's are as large
+    // as their master makes them.
+    let mut world = world("slide { width: 60%; }\n");
+    world
+        .set_source(
+            "styles/deck.fsty",
+            &format!("{DECK}slide {{ width: 60%; }}\n"),
+        )
+        .unwrap();
+    let deck = messages(&world, "deck");
+    assert!(
+        deck.iter()
+            .any(|m| m.contains("`width` is not implemented yet for `slide`")),
+        "{deck:?}"
+    );
+    let handout = messages(&world, "handout");
+    assert!(
+        handout.iter().all(|m| !m.contains("`width`")),
+        "{handout:?}"
+    );
+}

@@ -1089,10 +1089,20 @@ pub fn slide_step_pages(
 /// `None` where the build makes no handout or its deck cannot be laid out.
 #[salsa::tracked(returns(ref))]
 pub fn handout_slides(db: &dyn Db, build: Build<'_>) -> Option<HandoutSlides> {
-    let deck = build.base(db).deck_of_handout(db);
+    let handout = build.base(db);
+    let deck = handout.deck_of_handout(db);
     let sequenced = crate::pipeline::sequence(db, deck).as_ref()?;
     let slides = sequenced.slides.as_ref()?;
-    let stepped = deck.with_step(db, crate::db::HANDOUT);
+    // The page numbers of the handout's pass, or those the handout
+    // settles on, which its passes lay out without this build.
+    let numbers = match build.pass(db) {
+        Some(numbers) => Some(numbers.clone()),
+        None => crate::pipeline::resolve(db, handout)
+            .as_ref()
+            .filter(|r| !r.resolution.page_targets().is_empty())
+            .map(|r| r.resolution.pages.clone()),
+    };
+    let stepped = deck.handout_deck_step(db, numbers, crate::db::HANDOUT);
     let pages = pages(db, stepped).as_ref()?;
     let tree = step_styled(db, stepped)?;
     let ranges = slide_ranges(pages, slides);

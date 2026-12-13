@@ -331,16 +331,20 @@ fn images(db: &dyn Db, build: Build<'_>, collected: &crate::text::Collected) -> 
         collected.paragraphs.len(),
         &collected.maths,
     );
-    // The pictures of a handout's slides (SPEC §10.4).
-    let pictures = if collected
-        .paragraphs
-        .iter()
-        .any(|p| p.objects.iter().any(|o| o.slide.is_some()))
+    // The pictures of a handout's slides (SPEC §10.4), which only a PDF
+    // handout draws so far; an Office handout leaves its slides out with
+    // the text stage's warning.
+    let pictures = if build.target(db) == folio_component::Target::Pdf
+        && collected
+            .paragraphs
+            .iter()
+            .any(|p| p.objects.iter().any(|o| o.slide.is_some()))
     {
         super::page::handout_slides(db, build).as_ref()
     } else {
         None
     };
+    let mut warned = build.is_pass(db) || build.target(db) != folio_component::Target::Pdf;
     for (paragraph, slot) in collected.paragraphs.iter().zip(&slots) {
         if !paragraph
             .objects
@@ -353,13 +357,14 @@ fn images(db: &dyn Db, build: Build<'_>, collected: &crate::text::Collected) -> 
         for object in &paragraph.objects {
             if let Some(slide) = &object.slide {
                 let picture = pictures.and_then(|p| p.get(object.location));
-                if picture.is_none() && !build.is_pass(db) {
+                if picture.is_none() && !warned {
+                    warned = true;
                     diag::report(
                         db,
                         Diagnostic::warning(
                             object.span,
-                            "this slide could not be laid out for the handout, so it shows an \
-                             empty frame",
+                            "this slide could not be laid out for the handout, so it and any \
+                             other such slide show an empty frame",
                         )
                         .with_hint("build the deck to see what stops the slide"),
                     );
@@ -422,8 +427,9 @@ pub(super) fn laid_slide(
     indent: Abs,
 ) -> LaidImage {
     let max = Abs::pt(MAX_SIDE);
-    // The width its paragraph's first line leaves, so that it fits there.
-    let line = (line - indent.max(Abs::zero())).max(Abs::zero());
+    // A ratio is of the line's width, as an image's is; with none, the
+    // width its paragraph's first line leaves, so that it fits there.
+    let first = (line - indent.max(Abs::zero())).max(Abs::zero());
     let natural = picture.map_or_else(
         || Size::new(Abs::pt(960.0), Abs::pt(540.0)),
         |picture| picture.size,
@@ -431,7 +437,7 @@ pub(super) fn laid_slide(
     let width = match &slide.width {
         Value::Length(length) => *length,
         Value::Ratio(ratio) => line * ratio.get(),
-        value => crate::style::number(value).map_or(line, |number| line * number),
+        value => crate::style::number(value).map_or(first, |number| line * number),
     }
     .max(Abs::zero())
     .min(max);

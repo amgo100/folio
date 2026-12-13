@@ -194,6 +194,22 @@ pub fn sequence(db: &dyn Db, build: Build<'_>) -> Option<Sequenced> {
 /// build and its passes ([`resolve_counters`]).
 #[salsa::tracked(returns(ref))]
 pub fn resolve(db: &dyn Db, build: Build<'_>) -> Option<Resolved> {
+    // The deck of a handout shows the handout's page numbers, which its
+    // pass carries ([`Build::handout_deck_step`]); it settles none of its
+    // own, since the handout's pages hold what its references name.
+    if build.deck(db) {
+        let counted = resolve_counters(db, build.base(db)).as_ref()?;
+        let mut resolution = counted.resolution.clone();
+        if let Some(numbers) = build.pass(db)
+            && !resolution.page_targets().is_empty()
+        {
+            resolution.set_pages(numbers);
+        }
+        return Some(Resolved {
+            styled: counted.styled.clone(),
+            resolution,
+        });
+    }
     // A step of a deck resolves as the build does.
     if build.step(db).is_some() {
         return resolve(db, build.base(db)).clone();
