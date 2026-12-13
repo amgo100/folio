@@ -144,6 +144,83 @@
   </p:sldIdLst>
   <p:sldSz cx="12192000" cy="6858000"/>
   <p:notesSz cx="6858000" cy="9144000"/>
+  <p:extLst>
+    <p:ext uri="{521415D9-36F7-43E2-AB2F-B90AF26B5E84}">
+      <p14:sectionLst xmlns:p14="http://schemas.microsoft.com/office/powerpoint/2010/main">
+        <p14:section id="{88201FB9-60FF-6465-16A1-2C687F0381C2}" name="">
+          <p14:sldIdLst>
+            <p14:sldId id="256"/>
+          </p14:sldIdLst>
+        </p14:section>
+        <p14:section id="{8F56E137-E78C-BEDE-5B8A-B28260749E07}" name="Getting started">
+          <p14:sldIdLst>
+            <p14:sldId id="257"/>
+            <p14:sldId id="258"/>
+            <p14:sldId id="259"/>
+            <p14:sldId id="260"/>
+            <p14:sldId id="261"/>
+            <p14:sldId id="262"/>
+          </p14:sldIdLst>
+        </p14:section>
+        <p14:section id="{69609151-0CEE-C22C-D52B-E470E48AC3DF}" name="The theory">
+          <p14:sldIdLst>
+            <p14:sldId id="263"/>
+            <p14:sldId id="264"/>
+            <p14:sldId id="265"/>
+            <p14:sldId id="266"/>
+            <p14:sldId id="267"/>
+            <p14:sldId id="268"/>
+            <p14:sldId id="269"/>
+            <p14:sldId id="270"/>
+            <p14:sldId id="271"/>
+            <p14:sldId id="272"/>
+            <p14:sldId id="273"/>
+            <p14:sldId id="274"/>
+            <p14:sldId id="275"/>
+            <p14:sldId id="276"/>
+            <p14:sldId id="277"/>
+            <p14:sldId id="278"/>
+            <p14:sldId id="279"/>
+            <p14:sldId id="280"/>
+            <p14:sldId id="281"/>
+            <p14:sldId id="282"/>
+            <p14:sldId id="283"/>
+            <p14:sldId id="284"/>
+            <p14:sldId id="285"/>
+            <p14:sldId id="286"/>
+          </p14:sldIdLst>
+        </p14:section>
+        <p14:section id="{21179CE4-5486-A49E-723E-90F174BA5E29}" name="In the lab">
+          <p14:sldIdLst>
+            <p14:sldId id="287"/>
+            <p14:sldId id="288"/>
+            <p14:sldId id="289"/>
+            <p14:sldId id="290"/>
+            <p14:sldId id="291"/>
+            <p14:sldId id="292"/>
+            <p14:sldId id="293"/>
+            <p14:sldId id="294"/>
+          </p14:sldIdLst>
+        </p14:section>
+        <p14:section id="{0F2C52CD-8DA5-5C2E-8EFB-107236F59E5D}" name="Review">
+          <p14:sldIdLst>
+            <p14:sldId id="295"/>
+            <p14:sldId id="296"/>
+            <p14:sldId id="297"/>
+            <p14:sldId id="298"/>
+            <p14:sldId id="299"/>
+            <p14:sldId id="300"/>
+            <p14:sldId id="301"/>
+            <p14:sldId id="302"/>
+            <p14:sldId id="303"/>
+            <p14:sldId id="304"/>
+            <p14:sldId id="305"/>
+            <p14:sldId id="306"/>
+          </p14:sldIdLst>
+        </p14:section>
+      </p14:sectionLst>
+    </p:ext>
+  </p:extLst>
 </p:presentation>
 == ppt/_rels/presentation.xml.rels (Deflated, 1980-01-01 00:00:00, Unix 100644)
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>

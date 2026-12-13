@@ -24,6 +24,8 @@
   - Use the principle of moments.
 ]
 
+= Turning forces
+
 #slide[
   == The moment of a force
 
@@ -51,6 +53,8 @@
   The beam balances when the moments on each side are equal.
 
   #uncover("2-")[Here 4 × 3 = 6 × 2, so it balances.]
+
+  #speaker[Balance a metre rule on a pivot before showing the slide.]
 ]
 
 #slide[

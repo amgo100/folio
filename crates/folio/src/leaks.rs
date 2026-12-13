@@ -23,13 +23,15 @@
 //!   (D-549-1).
 //!
 //! What a variant does not show is what Select leaves out of its document
-//! tree or replaces ([`folio_core::variants::select`]), and what the
-//! project's other variants show that it does not, such as an answer
-//! written in `#if variant == "markscheme" [..]`: the instances and text
-//! nodes of their selected trees, of the same version, that its own
-//! selected tree lacks. Instances are told apart by location, which is the
-//! same in every variant (D-339-1), so of two instances made from one
-//! span, one hidden and one shown, only the hidden one counts.
+//! tree or replaces ([`folio_core::variants::select`]), the speaker notes
+//! of a handout (`presentation: handout`) even where a stylesheet shows
+//! them (D-1014-4), and what the project's other variants show that it
+//! does not, such as an answer written in `#if variant == "markscheme"
+//! [..]`: the instances and text nodes of their selected trees, of the
+//! same version, that its own selected tree lacks. Instances are told
+//! apart by location, which is the same in every variant (D-339-1), so of
+//! two instances made from one span, one hidden and one shown, only the
+//! hidden one counts.
 //!
 //! PDF, PPTX and DOCX are checked. In PPTX, every run, picture and shape names
 //! its source node and instance (the deck's provenance), the boxes drawn as
@@ -1259,6 +1261,9 @@ struct Kept {
     /// ([`replaced_field_names`]) that the selected tree keeps, by
     /// instance.
     fields: HashSet<(Location, &'static str)>,
+    /// Whether speaker notes are never shown, as in a handout, even where
+    /// the selected tree keeps them (D-1014-4).
+    no_speaker: bool,
 }
 
 impl Kept {
@@ -1290,7 +1295,16 @@ impl Hidden {
     pub(crate) fn of(db: &dyn Db, build: Build<'_>) -> Option<Self> {
         let build = build.base(db);
         let shown = selected_root(db, build)?;
-        let mut kept = Kept::default();
+        // A handout shows no speaker notes, whatever its stylesheets say
+        // (D-1014-4): those it shows are leaks.
+        let mut kept = Kept {
+            no_speaker: folio_core::pipeline::select(db, build)
+                .as_ref()
+                .is_some_and(|s| {
+                    folio_core::variants::select::is_handout(&s.styled.properties, &s.styled.root)
+                }),
+            ..Kept::default()
+        };
         let mut text = String::new();
         keep(shown, &mut kept, &mut text);
         // What the builds of a deck's samples show is the variant's too
@@ -1627,6 +1641,9 @@ fn labels(element: &Element, of: &HashSet<Location>, out: &mut HashSet<EcoString
 
 /// Notes what a variant's selected tree shows, and writes its text.
 fn keep(element: &Element, kept: &mut Kept, text: &mut String) {
+    if kept.no_speaker && folio_core::model::is_speaker(&element.name) {
+        return;
+    }
     kept.locations.insert(element.location);
     kept.source(source_ref(element.span));
     for &field in replaced_field_names(element) {
