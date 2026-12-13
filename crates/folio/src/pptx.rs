@@ -330,6 +330,13 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
         None => fonts.refer(&merge(&body_style, &base)),
     };
     let title_master = fonts.refer(&merge(&title_style, &body_master_plain(&base)));
+    // The colour of body text that sets none: the master's, or on Folio's
+    // own master without one the theme's text colour; a template's
+    // placeholders may set another, unknown to Folio.
+    let body_text = match &template {
+        Some(_) => body_master.color,
+        None => body_master.color.or(Some(Color::Scheme(ColorSlot::Dark1))),
+    };
     let slide_background = master_decl
         .filter(|_| template.is_none())
         .and_then(|m| background(props, m, root_size));
@@ -777,6 +784,8 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
         let mut stepped = true;
         // The element of each shape each step places, for the planner.
         let mut placements = Vec::new();
+        // And the number of each step.
+        let mut numbers = Vec::new();
         for made in std::iter::once(first)
             .chain(std::iter::from_fn(|| drafts.next_if(|d| d.group == group)))
         {
@@ -817,6 +826,7 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
                 &mut cx.render,
             );
             placements.push(placed);
+            numbers.push(step);
             steps.push((out, owners, elsewhere));
         }
         if let Some(lifted) = lifted {
@@ -860,15 +870,18 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
                 .drain(start..)
                 .zip(owners_of)
                 .zip(placements)
-                .map(|((slide, owners), placed)| native::Made {
+                .zip(numbers)
+                .map(|(((slide, owners), placed), step)| native::Made {
                     slide,
                     owners,
                     placed,
+                    alerted: source.state(step).alerted,
                 })
                 .collect();
             let controls = native::Controls {
                 controls: &source.controls,
                 parents: &cx.parents,
+                text: body_text,
             };
             fitted.extend(native::join(made, &controls));
         }

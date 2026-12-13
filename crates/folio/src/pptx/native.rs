@@ -11,23 +11,32 @@
 //! paragraphs after it to other places, and a step that changes a
 //! paragraph's look in any way but whole visibility makes the planner swap
 //! or split, so two steps whose paragraphs share their places set them
-//! alike. Only entrances and exits are written native so far: emphasis
-//! effects (#1292) and swaps (#1293) split, as do changes on DrawingML
-//! groups (#1142).
+//! alike. Entrances, exits and emphasis effects (#1292) are written native
+//! so far: swaps (#1293) split, as do changes on DrawingML groups (#1142).
+//!
+//! An `#alert` that holds a whole paragraph is an emphasis effect on it
+//! (`color(..)` as Change Font Colour, `bold` as Bold Reveal, `grow` as
+//! Grow/Shrink, `pulse` as Pulse), and one that holds a whole shape, where
+//! it grows or pulses. A paragraph that an alert colours or bolds on some
+//! step is described without that colour or weight, so that the alert is
+//! its emphasis, not a change of its look; where the alert ends, its colour
+//! goes back by another colour change, while nothing takes bolding or
+//! growing away, so those split there.
 
 use std::collections::HashMap;
 
 use folio_component::Location;
-use folio_core::pipeline::steps::{Effect as Named, StepControl};
+use folio_core::pipeline::steps::{ControlKind, Effect as Named, StepControl};
 use folio_ooxml::deck::effects::{Animated, Animation, Class, Effect, Preset, Target};
 use folio_ooxml::deck::plan::{self, Action, Kind, Object, Seen, Step, Supports};
-use folio_ooxml::deck::{DeckPicture, DeckSlide, Frame, Paragraph, Shape, TextBody};
+use folio_ooxml::deck::{Color, DeckPicture, DeckSlide, Frame, Paragraph, Shape, TextBody};
 use folio_ooxml::provenance::ProvenanceId;
 
-/// The native animation the writer writes: entrances and exits on
-/// shapes, pictures and paragraphs.
+/// The native animation the writer writes: entrances, exits and emphasis
+/// effects on shapes, pictures and paragraphs.
 const SUPPORTS: Supports = Supports {
     appear: true,
+    emphasis: true,
     ..Supports::NONE
 };
 
@@ -62,6 +71,8 @@ pub(super) struct Made {
     pub owners: Vec<Location>,
     /// The elements of its shapes.
     pub placed: Placed,
+    /// The alerts the step emphasises.
+    pub alerted: Vec<Location>,
 }
 
 /// What the effects of a slide's elements are: the controls that hide and
@@ -71,6 +82,9 @@ pub(super) struct Controls<'a> {
     pub controls: &'a [StepControl],
     /// Each element's parent.
     pub parents: &'a HashMap<Location, Location>,
+    /// The colour of body text that sets none, where Folio knows it: the
+    /// colour a colour change takes it back to.
+    pub text: Option<Color>,
 }
 
 /// A part of a slide, as the planner keys it.
@@ -97,6 +111,25 @@ enum Look {
     Shape(Shape),
 }
 
+/// The emphasis a part is in on a step, as the planner compares it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+enum Emph {
+    /// Text that an alert colours on other steps, in its own colour, where
+    /// it has one throughout.
+    Colour(Option<Color>),
+    /// An alert's effect, with the step its pulse started on, so that a
+    /// pulse that ends changes nothing and the next is another.
+    Effect { effect: Effect, since: u32 },
+}
+
+/// What an alert does to the paint of text that a step's slide shows, and
+/// that its paragraph's look leaves out.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Mask {
+    Colour,
+    Bold,
+}
+
 /// A frame for a part whose box no step changes but through its parts.
 const PLACED: Frame = Frame {
     x: 0,
@@ -112,8 +145,12 @@ pub(super) fn join(made: Vec<Made>, controls: &Controls<'_>) -> Vec<DeckSlide> {
         return made.into_iter().map(|m| m.slide).collect();
     }
     let mut objects: Vec<Object<Key>> = Vec::new();
-    let steps: Vec<Step<Key, Look, ()>> = made.iter().map(|m| describe(m, &mut objects)).collect();
-    let planned = plan::plan(&objects, &steps, SUPPORTS);
+    let mut steps: Vec<Step<Key, Look, Emph>> = made
+        .iter()
+        .map(|m| describe(m, &mut objects, controls))
+        .collect();
+    pulses(&mut steps);
+    let planned = plan::plan_with(&objects, &steps, SUPPORTS, &writes);
     let mut out = Vec::with_capacity(planned.slides.len());
     for slide in &planned.slides {
         let range = (slide.first as usize - 1)..(slide.last() as usize);
@@ -129,6 +166,72 @@ pub(super) fn join(made: Vec<Made>, controls: &Controls<'_>) -> Vec<DeckSlide> {
         ));
     }
     out
+}
+
+/// Holds each pulse on after its alert ends, so that its end changes
+/// nothing, and numbers each by the step it starts on, so that the next is
+/// another.
+fn pulses(steps: &mut [Step<Key, Look, Emph>]) {
+    let mut keys: Vec<Key> = Vec::new();
+    for key in steps.iter().flat_map(|s| s.keys()) {
+        if !keys.contains(key) {
+            keys.push(*key);
+        }
+    }
+    for key in keys {
+        let mut held: Option<Emph> = None;
+        let mut was_pulsing = false;
+        for (n, step) in steps.iter_mut().enumerate() {
+            let Some(seen) = step.get_mut(&key) else {
+                continue;
+            };
+            let pulsing = matches!(
+                seen.emphasis,
+                Some(Emph::Effect { effect, .. }) if effect.preset == Preset::Pulse
+            );
+            if pulsing {
+                if !was_pulsing {
+                    held = seen.emphasis.map(|e| match e {
+                        Emph::Effect { effect, .. } => Emph::Effect {
+                            effect,
+                            since: n as u32 + 1,
+                        },
+                        other => other,
+                    });
+                }
+                seen.emphasis = held;
+            } else if seen.emphasis.is_none() && held.is_some() {
+                seen.emphasis = held;
+            } else {
+                held = None;
+            }
+            was_pulsing = pulsing;
+        }
+    }
+}
+
+/// Whether the writer writes a change of a part's emphasis: an emphasis
+/// effect changes it but where an earlier one cannot be undone, as
+/// nothing takes bolding or growing away, and a colour goes back only to
+/// one colour Folio knows.
+fn writes(_: &Key, from: Option<&Emph>, to: &Seen<Look, Emph>) -> bool {
+    let preset = |e: Option<&Emph>| match e {
+        Some(Emph::Effect { effect, .. }) => Some(effect.preset),
+        _ => None,
+    };
+    let undone = matches!(
+        preset(from),
+        None | Some(Preset::Pulse | Preset::FontColor(_))
+    );
+    // A colour an alert gave stays where another effect follows it.
+    let coloured = matches!(preset(from), Some(Preset::FontColor(_)));
+    match to.emphasis {
+        None => false,
+        Some(Emph::Colour(colour)) => undone && colour.is_some(),
+        Some(Emph::Effect { effect, .. }) => {
+            undone && (!coloured || matches!(effect.preset, Preset::FontColor(_)))
+        }
+    }
 }
 
 /// A step's slide with the provenance of what it writes left out, so that
@@ -166,10 +269,19 @@ fn in_view(paragraph: &Paragraph) -> Paragraph {
 }
 
 /// A step's parts, adding to `objects` those it is the first to hold.
-fn describe(made: &Made, objects: &mut Vec<Object<Key>>) -> Step<Key, Look, ()> {
+fn describe(
+    made: &Made,
+    objects: &mut Vec<Object<Key>>,
+    controls: &Controls<'_>,
+) -> Step<Key, Look, Emph> {
     let slide = plain(&made.slide);
     let mut step = Step::new();
-    let mut put = |key: Key, kind: Kind<Key>, frame: Frame, shown: bool, partial: bool, look| {
+    let mut put = |key: Key,
+                   kind: Kind<Key>,
+                   frame: Frame,
+                   (shown, partial): (bool, bool),
+                   look,
+                   emphasis: Option<Emph>| {
         if !objects.iter().any(|o| o.key == key) {
             objects.push(Object { key, kind });
         }
@@ -179,7 +291,7 @@ fn describe(made: &Made, objects: &mut Vec<Object<Key>>) -> Step<Key, Look, ()> 
                 frame,
                 shown,
                 look,
-                emphasis: None,
+                emphasis,
                 partial,
             },
         );
@@ -189,9 +301,9 @@ fn describe(made: &Made, objects: &mut Vec<Object<Key>>) -> Step<Key, Look, ()> 
             Key::Title,
             Kind::Shape,
             PLACED,
-            true,
-            false,
+            (true, false),
             Look::Text(title.clone()),
+            None,
         );
     }
     if let Some(body) = &slide.body {
@@ -202,13 +314,13 @@ fn describe(made: &Made, objects: &mut Vec<Object<Key>>) -> Step<Key, Look, ()> 
             Key::Body,
             Kind::Shape,
             frame,
-            true,
-            false,
+            (true, false),
             Look::Text(settings_of(body)),
+            None,
         );
         for (n, paragraph) in body.paragraphs.iter().enumerate() {
             let (shown, partial) = shown(paragraph);
-            let look = if partial {
+            let mut look = if partial {
                 paragraph.clone()
             } else {
                 in_view(paragraph)
@@ -217,13 +329,31 @@ fn describe(made: &Made, objects: &mut Vec<Object<Key>>) -> Step<Key, Look, ()> 
                 y: n as i64,
                 ..PLACED
             };
+            let owner = made.owners.get(n).copied();
+            let mask = owner.and_then(|o| mask_of(o, controls));
+            let emphasis = match owner.and_then(|o| alert_of(o, made, controls)) {
+                Some(effect) => match (effect.preset, mask) {
+                    (Preset::FontColor(_), Some(Mask::Colour))
+                    | (Preset::Bold, Some(Mask::Bold))
+                    | (Preset::Grow | Preset::Pulse, _) => Some(Emph::Effect { effect, since: 0 }),
+                    // Painted otherwise too: a change of its look.
+                    _ => None,
+                },
+                None => match mask {
+                    Some(Mask::Colour) => Some(Emph::Colour(colour_of(&look, controls.text))),
+                    _ => None,
+                },
+            };
+            if let Some(mask) = mask {
+                unpaint(&mut look, mask);
+            }
             put(
                 Key::Paragraph(n),
                 Kind::Paragraph(Key::Body),
                 frame,
-                shown,
-                partial,
+                (shown, partial),
                 Look::Paragraph(look),
+                emphasis,
             );
         }
     }
@@ -232,9 +362,9 @@ fn describe(made: &Made, objects: &mut Vec<Object<Key>>) -> Step<Key, Look, ()> 
             Key::Picture(n),
             Kind::Shape,
             *frame,
-            true,
-            false,
+            (true, false),
             Look::Picture(picture.clone()),
+            None,
         );
     }
     for (key, shape) in keyed(&slide.behind, &made.placed.behind, true) {
@@ -242,9 +372,9 @@ fn describe(made: &Made, objects: &mut Vec<Object<Key>>) -> Step<Key, Look, ()> 
             key,
             Kind::Group,
             frame_of(shape),
-            true,
-            false,
+            (true, false),
             Look::Shape(shape.clone()),
+            None,
         );
     }
     for (key, shape) in keyed(&slide.shapes, &made.placed.shapes, false) {
@@ -252,16 +382,107 @@ fn describe(made: &Made, objects: &mut Vec<Object<Key>>) -> Step<Key, Look, ()> 
             Shape::Drawing { .. } | Shape::Group { .. } => Kind::Group,
             _ => Kind::Shape,
         };
+        // A whole shape grows or pulses; a colour or weight an alert
+        // gives its text is a change of its look.
+        let emphasis = match key {
+            Key::Shape(Some(owner), _) => alert_of(owner, made, controls)
+                .filter(|e| matches!(e.preset, Preset::Grow | Preset::Pulse))
+                .map(|effect| Emph::Effect { effect, since: 0 }),
+            _ => None,
+        };
         put(
             key,
             kind,
             frame_of(shape),
-            true,
-            false,
+            (true, false),
             Look::Shape(shape.clone()),
+            emphasis,
         );
     }
     step
+}
+
+/// The alert controls that hold an element, nearest first.
+fn alerts_holding<'a>(element: Location, controls: &Controls<'a>) -> Vec<&'a StepControl> {
+    let mut found = Vec::new();
+    let mut at = Some(element);
+    // A tree, so the walk ends at the root; bounded all the same.
+    for _ in 0..=controls.parents.len() {
+        let Some(here) = at else { break };
+        found.extend(
+            controls
+                .controls
+                .iter()
+                .filter(|c| c.kind == ControlKind::Alert && same_element(c.location, here)),
+        );
+        at = controls.parents.get(&here).copied();
+    }
+    found
+}
+
+/// The emphasis effect of the nearest alert that the step emphasises an
+/// element with, where it names one PowerPoint has.
+fn alert_of(element: Location, made: &Made, controls: &Controls<'_>) -> Option<Effect> {
+    let control = alerts_holding(element, controls)
+        .into_iter()
+        .find(|c| made.alerted.contains(&c.location))?;
+    let named = control.effects.emphasis.as_ref()?;
+    let preset = match (named.name.as_str(), named.args.as_slice()) {
+        ("color", [folio_component::Value::Color(c)]) => {
+            Preset::FontColor(Color::Rgb(folio_ooxml::theme::Rgb(c.r, c.g, c.b)))
+        }
+        ("bold", _) => Preset::Bold,
+        ("grow", _) => Preset::Grow,
+        ("pulse", _) => Preset::Pulse,
+        _ => return None,
+    };
+    Some(Effect {
+        class: Class::Emphasis,
+        preset,
+        duration: millis(named.duration.or(control.effects.duration)),
+    })
+}
+
+/// What the alerts that hold an element do to its text's paint on the
+/// steps they emphasise it: colour it, or bold it, but not both.
+fn mask_of(element: Location, controls: &Controls<'_>) -> Option<Mask> {
+    let mut masks = alerts_holding(element, controls)
+        .into_iter()
+        .filter_map(|c| match c.effects.emphasis.as_ref()?.name.as_str() {
+            "color" => Some(Mask::Colour),
+            "bold" => Some(Mask::Bold),
+            _ => None,
+        });
+    let first = masks.next()?;
+    masks.all(|m| m == first).then_some(first)
+}
+
+/// A paragraph's look without what its alerts paint.
+fn unpaint(look: &mut Paragraph, mask: Mask) {
+    for run in &mut look.runs {
+        match mask {
+            Mask::Colour => run.style.color = None,
+            Mask::Bold => run.style.bold = None,
+        }
+    }
+    if mask == Mask::Colour {
+        for math in &mut look.math {
+            math.style.color = None;
+        }
+    }
+}
+
+/// The one colour of a paragraph's text, or `None` where its runs differ
+/// or one is in a colour Folio does not know.
+fn colour_of(paragraph: &Paragraph, text: Option<Color>) -> Option<Color> {
+    let mut colours = paragraph
+        .runs
+        .iter()
+        .filter(|r| !r.text.trim().is_empty())
+        .map(|r| r.style.color.or(text))
+        .chain(paragraph.math.iter().map(|m| m.style.color.or(text)));
+    let first = colours.next()??;
+    colours.all(|c| c == Some(first)).then_some(first)
 }
 
 /// A step's shapes keyed by their elements: each the `n`th shape of its
@@ -311,8 +532,8 @@ fn frame_of(shape: &Shape) -> Frame {
 /// shows it has it, with a click for each step after the first.
 fn joined(
     made: &[Made],
-    steps: &[Step<Key, Look, ()>],
-    clicks: &[Vec<Action<Key, ()>>],
+    steps: &[Step<Key, Look, Emph>],
+    clicks: &[Vec<Action<Key, Emph>>],
     controls: &Controls<'_>,
 ) -> DeckSlide {
     // The step whose part an object takes: the first that shows it, else
@@ -399,51 +620,100 @@ fn joined(
             }
         }
     }
-    // The clicks: each change's entrances and exits on their targets.
+    // The clicks: each change's entrances, exits and emphasis effects on
+    // their targets.
+    let target_of = |key: Key| {
+        Some(match key {
+            Key::Title => (Target::Title, None),
+            Key::Body => (Target::Body, None),
+            Key::Paragraph(p) => (Target::Body, Some(p as u32)),
+            Key::Picture(p) => (Target::Picture(p), None),
+            Key::Shape(..) => (
+                Target::Shape(shape_keys.iter().position(|k| *k == key)?),
+                None,
+            ),
+            Key::Behind(..) => return None,
+        })
+    };
     slide.animation = Animation {
         clicks: clicks
             .iter()
             .enumerate()
             .map(|(n, actions)| {
-                actions
-                    .iter()
-                    .filter_map(|action| {
-                        let (key, class, at) = match action {
-                            Action::Enter(key) => (*key, Class::Entrance, n + 1),
-                            Action::Exit(key) => (*key, Class::Exit, n),
-                            _ => return None,
-                        };
-                        let (target, paragraph) = match key {
-                            Key::Title => (Target::Title, None),
-                            Key::Body => (Target::Body, None),
-                            Key::Paragraph(p) => (Target::Body, Some(p as u32)),
-                            Key::Picture(p) => (Target::Picture(p), None),
-                            Key::Shape(..) => (
-                                Target::Shape(shape_keys.iter().position(|k| *k == key)?),
-                                None,
-                            ),
-                            Key::Behind(..) => return None,
-                        };
-                        let element = match key {
-                            Key::Paragraph(p) => made[at].owners.get(p).copied(),
-                            Key::Shape(owner, _) => owner,
-                            _ => None,
-                        };
-                        Some(Animated {
+                let mut animated = Vec::new();
+                for action in actions {
+                    let (key, effect) = match action {
+                        Action::Enter(key) | Action::Exit(key) => {
+                            let (class, at) = match action {
+                                Action::Enter(_) => (Class::Entrance, n + 1),
+                                _ => (Class::Exit, n),
+                            };
+                            let element = match *key {
+                                Key::Paragraph(p) => made[at].owners.get(p).copied(),
+                                Key::Shape(owner, _) => owner,
+                                _ => None,
+                            };
+                            (*key, effect(element, class, controls))
+                        }
+                        Action::Emphasis { key, from, to } => {
+                            let Some(effect) = emphasis(*from, *to) else {
+                                continue;
+                            };
+                            (*key, effect)
+                        }
+                        Action::Swap(_) => continue,
+                    };
+                    let Some((target, paragraph)) = target_of(key) else {
+                        continue;
+                    };
+                    animated.push(Animated {
+                        target,
+                        paragraph,
+                        effect,
+                    });
+                    // What comes into view growing or pulsing does so as
+                    // it comes, as no still slide shows it.
+                    if let Action::Enter(key) = action
+                        && let Some(Emph::Effect { effect, .. }) =
+                            steps[n + 1].get(key).and_then(|s| s.emphasis)
+                        && matches!(effect.preset, Preset::Grow | Preset::Pulse)
+                    {
+                        animated.push(Animated {
                             target,
                             paragraph,
-                            effect: effect(element, class, controls),
-                        })
-                    })
-                    .collect()
+                            effect,
+                        });
+                    }
+                }
+                animated
             })
             .collect(),
     };
     slide
 }
 
+/// The emphasis effect that changes a part's emphasis, as
+/// [`writes`] lets the planner plan it: into an alert's effect, or back to
+/// the part's own colour, as long as the effect it was in takes.
+fn emphasis(from: Option<Emph>, to: Option<Emph>) -> Option<Effect> {
+    match to? {
+        Emph::Effect { effect, .. } => Some(effect),
+        Emph::Colour(colour) => {
+            let duration = match from {
+                Some(Emph::Effect { effect, .. }) => effect.duration,
+                _ => Effect::DURATION,
+            };
+            Some(Effect {
+                class: Class::Emphasis,
+                preset: Preset::FontColor(colour?),
+                duration,
+            })
+        }
+    }
+}
+
 /// The order of a shape among a step's shapes, behind ones first.
-fn place_of(key: &Key, step: &Step<Key, Look, ()>) -> (u8, i64, i64) {
+fn place_of(key: &Key, step: &Step<Key, Look, Emph>) -> (u8, i64, i64) {
     let frame = step.get(key).map_or(PLACED, |s| s.frame);
     match key {
         Key::Behind(..) => (0, frame.y, frame.x),
@@ -473,6 +743,7 @@ fn effect(element: Option<Location>, class: Class, controls: &Controls<'_>) -> E
         let named = match class {
             Class::Entrance => c.effects.entrance.as_ref(),
             Class::Exit => c.effects.exit.as_ref(),
+            Class::Emphasis => None,
         };
         named.map(|n| (n, c.effects.duration))
     });
@@ -483,19 +754,24 @@ fn effect(element: Option<Location>, class: Class, controls: &Controls<'_>) -> E
             duration: Effect::DURATION,
         };
     };
-    let seconds = named.duration.or(duration);
     Effect {
         class,
         preset: preset(named).unwrap_or(Preset::Appear),
-        duration: seconds.map_or(Effect::DURATION, |s| {
-            let ms = s.get() * 1000.0;
-            if ms.is_finite() {
-                ms.round().clamp(1.0, 3_600_000.0) as u32
-            } else {
-                Effect::DURATION
-            }
-        }),
+        duration: millis(named.duration.or(duration)),
     }
+}
+
+/// A duration in seconds in whole milliseconds, from 1 ms to an hour, or
+/// PowerPoint's default where none is given.
+fn millis(seconds: Option<folio_component::Scalar>) -> u32 {
+    seconds.map_or(Effect::DURATION, |s| {
+        let ms = s.get() * 1000.0;
+        if ms.is_finite() {
+            ms.round().clamp(1.0, 3_600_000.0) as u32
+        } else {
+            Effect::DURATION
+        }
+    })
 }
 
 /// Whether a location is an element's, or that of what was made of it,
@@ -518,4 +794,88 @@ fn preset(named: &Named) -> Option<Preset> {
         })
         .collect::<Option<_>>()?;
     Preset::named(named.name.as_str(), &args)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use folio_ooxml::theme::Rgb;
+
+    fn effect(preset: Preset) -> Emph {
+        Emph::Effect {
+            effect: Effect {
+                class: Class::Emphasis,
+                preset,
+                duration: Effect::DURATION,
+            },
+            since: 0,
+        }
+    }
+
+    fn seen(emphasis: Option<Emph>) -> Seen<Look, Emph> {
+        Seen {
+            frame: PLACED,
+            shown: true,
+            look: Look::Text(TextBody::default()),
+            emphasis,
+            partial: false,
+        }
+    }
+
+    const BLACK: Color = Color::Rgb(Rgb(0, 0, 0));
+    const RED: Preset = Preset::FontColor(Color::Rgb(Rgb(0xC0, 0x39, 0x2B)));
+
+    #[test]
+    fn what_the_writer_writes() {
+        let key = Key::Body;
+        let plain = Some(Emph::Colour(Some(BLACK)));
+        // Into a colour and back.
+        assert!(writes(&key, plain.as_ref(), &seen(Some(effect(RED)))));
+        assert!(writes(&key, Some(&effect(RED)), &seen(plain)));
+        // Not back to a colour Folio does not know.
+        assert!(!writes(
+            &key,
+            Some(&effect(RED)),
+            &seen(Some(Emph::Colour(None)))
+        ));
+        // Bolding and growing stay.
+        assert!(writes(&key, None, &seen(Some(effect(Preset::Bold)))));
+        assert!(!writes(&key, Some(&effect(Preset::Bold)), &seen(None)));
+        assert!(!writes(
+            &key,
+            Some(&effect(Preset::Grow)),
+            &seen(Some(effect(Preset::Pulse)))
+        ));
+        // A colour an alert gave stays under another effect.
+        assert!(!writes(
+            &key,
+            Some(&effect(RED)),
+            &seen(Some(effect(Preset::Grow)))
+        ));
+        // A pulse is over by the next click.
+        assert!(writes(
+            &key,
+            Some(&effect(Preset::Pulse)),
+            &seen(Some(effect(Preset::Grow)))
+        ));
+    }
+
+    #[test]
+    fn a_pulse_is_held_until_the_next() {
+        let pulse = effect(Preset::Pulse);
+        let mut steps: Vec<Step<Key, Look, Emph>> =
+            [None, Some(pulse), None, Some(pulse), Some(pulse)]
+                .into_iter()
+                .map(|e| [(Key::Body, seen(e))].into_iter().collect())
+                .collect();
+        pulses(&mut steps);
+        let since: Vec<Option<u32>> = steps
+            .iter()
+            .map(|s| match s[&Key::Body].emphasis {
+                Some(Emph::Effect { since, .. }) => Some(since),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(since, [None, Some(2), Some(2), Some(4), Some(4)]);
+    }
 }
