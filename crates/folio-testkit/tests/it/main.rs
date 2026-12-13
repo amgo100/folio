@@ -8,6 +8,7 @@ mod differential;
 mod fuzz;
 mod golden;
 mod leaks;
+mod live_animate;
 mod live_dynamic;
 mod live_regions;
 mod live_target;

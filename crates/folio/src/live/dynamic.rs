@@ -130,7 +130,7 @@ impl Dynamics {
             folio_core::db::component_host(world.db(), world.project()).clone()
         })?;
         let mut laid: HashMap<usize, Option<Arc<LiveSlide>>> = HashMap::new();
-        let mut taken: HashMap<u64, ()> = HashMap::new();
+        let mut taken: HashSet<u64> = HashSet::new();
         let mut placed: Vec<(Dynamic, Option<EcoString>)> = Vec::new();
         for site in sites {
             let Some(component) = components.as_ref().and_then(|host| {
@@ -175,9 +175,9 @@ impl Dynamics {
                 .map(|(i, _)| u32::try_from(i + 1).unwrap_or(u32::MAX));
             let id = match inputs.get(&location) {
                 Some(&key) => key,
-                None => node_number(world, &site, &taken),
+                None => node_number(world, site.element.span, location, &taken),
             };
-            taken.insert(id, ());
+            taken.insert(id);
             let mut placement = Placement::new(site.slide, rect).hidden_on(hidden);
             if let Some(label) = &site.accessible_name {
                 placement = placement.labelled(label.clone());
@@ -261,6 +261,15 @@ impl Dynamics {
         self.elements.iter().find(|d| d.id == id)
     }
 
+    /// The element that carries a label, as an `on(<label>)` start names
+    /// it.
+    pub fn labelled(&self, label: &str) -> Option<ElementId> {
+        self.elements
+            .iter()
+            .find(|d| d.site.element.label.as_deref() == Some(label))
+            .map(|d| d.id)
+    }
+
     /// The elements on a slide, in document order.
     pub fn on_slide(&self, slide: usize) -> impl Iterator<Item = &Dynamic> {
         self.elements
@@ -337,23 +346,28 @@ impl Dynamics {
 /// identity, mixed with which instance of the node it is where an earlier
 /// element took that number, as a loop that makes one element twice does.
 /// Its top bit is clear, so it is never an input's number.
-fn node_number(world: &World, site: &folio_core::runtime::Site, taken: &HashMap<u64, ()>) -> u64 {
-    let raw = match world.node_id(site.element.span) {
+pub(super) fn node_number(
+    world: &World,
+    span: folio_syntax::Span,
+    location: Location,
+    taken: &HashSet<u64>,
+) -> u64 {
+    let raw = match world.node_id(span) {
         Some(id) => id.into_raw().get(),
-        None => site.element.span.into_raw().get(),
+        None => span.into_raw().get(),
     } & !(1 << 63);
-    if !taken.contains_key(&raw) {
+    if !taken.contains(&raw) {
         return raw;
     }
     // FNV-1a of the node and the instance (SPEC §2.4).
     let bytes = raw
         .to_le_bytes()
         .into_iter()
-        .chain(site.element.location.instance.to_le_bytes());
+        .chain(location.instance.to_le_bytes());
     let mut hash = bytes.fold(0xcbf2_9ce4_8422_2325_u64, |h, b| {
         (h ^ u64::from(b)).wrapping_mul(0x0000_0100_0000_01b3)
     }) & !(1 << 63);
-    while taken.contains_key(&hash) {
+    while taken.contains(&hash) {
         hash = hash.wrapping_add(1) & !(1 << 63);
     }
     hash
