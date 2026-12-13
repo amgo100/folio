@@ -570,3 +570,46 @@ fn frames_show_only_what_the_variant_shows() {
         assert!(seen.text.iter().all(|(t, _, _)| !t.contains("secretword")));
     }
 }
+
+/// What a step hides of a drawing stays hidden in its sampled states, on
+/// the page of the step it starts on and on its frame pages.
+#[test]
+fn a_step_hides_its_primitives_in_every_state() {
+    let w = world(
+        "animate { animation-frames: 2; }\n",
+        "#slide[\n#animate(to: 2s, start: on-step(1), t => [\n  \
+         #draw(alt: \"A ball.\")[#shape(circle((t / 1s * 3, 0), 0.5)) \
+         #only(\"2\")[#shape(rect((0, 2), (1, 3)))]]\n])\n\n#pause\n\nMore.\n]\n",
+    );
+    let pages = folio::deck_pages(&w, Target::Pdf, None).unwrap().unwrap();
+    assert_eq!(labels(&pages), ["1a", "1a-f1", "1a-f2", "1b"]);
+    // Each shape is drawn as a fill and a stroke.
+    let shapes: Vec<usize> = pages
+        .pages
+        .iter()
+        .map(|page| {
+            let seen = seen(&page.fragment);
+            seen.boxes[0].2.matches("Shape").count()
+        })
+        .collect();
+
+    assert_eq!(shapes[0], shapes[1]);
+    assert_eq!(shapes[1], shapes[2]);
+    assert!(shapes[3] > shapes[2], "{shapes:?}");
+}
+
+/// An animation named to start on a step before the slide shows it starts
+/// where it is first shown, with its frames after that step's page.
+#[test]
+fn an_animation_shown_after_its_start_step_starts_where_it_is_shown() {
+    let w = world(
+        "animate { animation-frames: 2; }\n",
+        &format!(
+            "#slide[\nFirst.\n\n#pause\n\n{}]\n",
+            "#animate(to: 2s, start: on-step(1), t => [\n  \
+         #draw(alt: \"A ball.\")[#shape(circle((t / 1s * 3, 0), 0.5))]\n])\n"
+        ),
+    );
+    let pages = folio::deck_pages(&w, Target::Pdf, None).unwrap().unwrap();
+    assert_eq!(labels(&pages), ["1a", "1b", "1b-f1", "1b-f2"]);
+}
