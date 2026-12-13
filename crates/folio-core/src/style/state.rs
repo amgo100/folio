@@ -52,9 +52,9 @@ impl ElementStates {
     /// The element's styles when it is in exactly these states, given in
     /// any order; `None` where no rule names that set.
     pub fn get(&self, states: &[&str]) -> Option<&StateStyle> {
-        self.states
-            .iter()
-            .find(|s| s.states.len() == states.len() && states.iter().all(|n| s.is(n)))
+        self.states.iter().find(|s| {
+            states.iter().all(|n| s.is(n)) && s.states.iter().all(|n| states.contains(&n.as_str()))
+        })
     }
 }
 

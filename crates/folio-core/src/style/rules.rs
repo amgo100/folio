@@ -1626,7 +1626,8 @@ impl<'a> Compiler<'a> {
         let first = compiled
             .rules
             .first()
-            .or_else(|| compiled.steps.first().map(|s| &s.rule));
+            .or_else(|| compiled.steps.first().map(|s| &s.rule))
+            .or_else(|| compiled.states.first().map(|s| &s.rule));
         let Some(rule) = first else {
             return;
         };
@@ -1634,6 +1635,7 @@ impl<'a> Compiler<'a> {
             .rules
             .iter()
             .chain(compiled.steps.iter().map(|s| &s.rule))
+            .chain(compiled.states.iter().map(|s| &s.rule))
             .map(|r| &r.selector)
             .collect();
         for decl in &rule.declarations {
@@ -2729,8 +2731,9 @@ impl<'a> Compiler<'a> {
                                     self.error(
                                         span,
                                         eco_format!(
-                                            "`:{other}`, a component state, belongs on the last \
-                                             compound of a selector"
+                                            "`:{other}`, a component state, belongs on the \
+                                             subject of a selector: its last compound, \
+                                             outside `:has(..)`"
                                         ),
                                     );
                                     return None;

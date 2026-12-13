@@ -175,7 +175,7 @@ fn every_rule_on_states_among_a_set_applies() {
     let world = world(
         "lamp:on { color: #d62728; }\n\
          lamp:blinking:on { color: #1f77b4; }\n\
-         lamp:blinking { background: #1f77b4; }\n",
+         lamp:blinking { opacity: 50%; }\n",
         "A #lamps.lamp[lamp].\n",
     );
     assert_eq!(diagnostics(&world), "");
@@ -189,16 +189,16 @@ fn every_rule_on_states_among_a_set_applies() {
         .collect();
     assert_eq!(sets, [vec!["blinking"], vec!["blinking", "on"], vec!["on"]]);
     let both = element.get(&["on", "blinking"]).unwrap();
+    assert_eq!(element.get(&["on", "on"]).unwrap().states.len(), 1);
     assert_eq!(
         styles.color(both.style(lamp).unwrap()),
         Some(Value::Color(BLUE))
     );
     let props = &styles.styled.properties;
-    let background =
-        |style: &ComputedStyle| style.value(props, props.builtin("background")).cloned();
+    let opacity = |style: &ComputedStyle| style.value(props, props.builtin("opacity")).cloned();
     assert_eq!(
-        background(both.style(lamp).unwrap()),
-        background(element.get(&["blinking"]).unwrap().style(lamp).unwrap())
+        opacity(both.style(lamp).unwrap()),
+        opacity(element.get(&["blinking"]).unwrap().style(lamp).unwrap())
     );
     let on = element.get(&["on"]).unwrap();
     assert_eq!(
@@ -253,7 +253,9 @@ fn misplaced_and_unknown_states() {
         "{found}"
     );
     assert!(
-        has("error: `:on`, a component state, belongs on the last compound of a selector @ 3:5"),
+        has(
+            "error: `:on`, a component state, belongs on the subject of a selector: its last compound, outside `:has(..)` @ 3:5"
+        ),
         "{found}"
     );
     assert!(
@@ -276,7 +278,7 @@ fn a_document_without_state_rules_has_no_state_styles() {
 #[test]
 fn a_default_stylesheet_styles_states() {
     let world = world_with(
-        Some("lamp:on { color: #1f77b4; background: #1f77b4; }\n"),
+        Some("lamp:on { color: #1f77b4; opacity: 50%; }\n"),
         "lamp:on { color: #d62728; }\n",
         "A #lamps.lamp[lamp].\n",
     );
@@ -286,9 +288,10 @@ fn a_default_stylesheet_styles_states() {
     let on = styles.states.elements[0].get(&["on"]).unwrap();
     let style = on.style(lamp).unwrap();
     assert_eq!(styles.color(style), Some(Value::Color(RED)));
+    // The default sheet's opacity, which the project's rule leaves alone.
     let props = &styles.styled.properties;
-    assert_eq!(
-        style.value(props, props.builtin("background")).cloned(),
-        Some(Value::Color(BLUE))
-    );
+    let opacity = |style: &ComputedStyle| style.value(props, props.builtin("opacity")).cloned();
+    let mut found = Vec::new();
+    find(&styles.styled.root, "lamp", &mut found);
+    assert_ne!(opacity(style), opacity(&found[0].style));
 }
