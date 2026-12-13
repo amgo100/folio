@@ -48,7 +48,9 @@ function fit(list) {
 
 // Shows the current place, drawing at once from the lists the view has.
 function show() {
-  const list = listAt(at);
+  let list = listAt(at);
+  // With its animations at the frames they have reached (`animate.js`).
+  if (list && typeof animatedList === "function") list = animatedList(list, at);
   blankEl.hidden = !blank;
   if (list) {
     zoom = fit(list);
@@ -267,7 +269,10 @@ function connect() {
       }
       warm();
     } else if (message.type === "views") {
+      if (typeof animationViews === "function") animationViews(message);
       if (typeof runtimeViews === "function") runtimeViews(message);
+    } else if (message.type === "animation") {
+      if (typeof animationTable === "function") animationTable(message);
     }
   };
   ws.onopen = () => {
@@ -276,6 +281,7 @@ function connect() {
     placeSeq = 0;
     pointerSeq = 0;
     if (typeof runtimeConnected === "function") runtimeConnected();
+    if (typeof animationConnected === "function") animationConnected();
     statusEl.textContent = "";
   };
   ws.onclose = () => {
@@ -294,6 +300,11 @@ function received(data) {
       const view = new DataView(data);
       runtimePage(view.getUint32(0, true), view.getUint32(8, true), data);
     }
+    return;
+  }
+  // A frame of an animation (`animate.js`).
+  if (data.byteLength >= 20 && new DataView(data).getUint32(4, true) === 0xfffffffe) {
+    if (typeof animationFrame === "function") animationFrame(data);
     return;
   }
   const s = receivePage(data);

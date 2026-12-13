@@ -2174,7 +2174,7 @@ fn a_presentation_sends_its_slides_ahead() {
     let mut ws = present_socket(&presenter);
     let (mut slides, mut lists) = (Vec::new(), 0);
     let deck = present_message(&mut ws, "deck", &mut slides, &mut lists);
-    assert_eq!(deck["protocol"], 2);
+    assert_eq!(deck["protocol"], 3);
     assert_eq!(deck["variant"], "slides");
     assert_eq!(deck["steps"].as_array().unwrap().len(), 20);
     // The first slide and the next, before the place shown.
@@ -2820,38 +2820,137 @@ fn a_presentation_draws_its_controls_in_chromium() {
 }
 
 #[test]
-fn a_presentation_runs_its_animation_frame_by_frame() {
+fn a_presentation_sends_its_animation_once_and_then_events() {
     // `tests/corpus/dynamic`: the projectile of SPEC §10.3 on the last
-    // slide, starting on its first step and running for 4 s (#133).
+    // slide, starting on its first step and running for 4 s (#1306). The
+    // window is sent its frames once, as a table, and then where its
+    // timeline stands only when that changes: the server sends no frames.
     let presenter = present_corpus("dynamic");
     let mut ws = present_socket(&presenter);
-    // Before its slide is shown it waits; on the slide, before its step is
-    // entered moving forward, it would show `from`. Going there starts it.
-    ws.send(Message::text(r#"{"type":"go","slide":3,"step":1,"seq":1}"#))
+    // A window that draws animations asks for their tables, which are
+    // sampled once the deck is beside their slide.
+    ws.send(Message::text(r#"{"type":"animations"}"#)).unwrap();
+    ws.send(Message::text(r#"{"type":"go","slide":2,"step":1,"seq":1}"#))
         .unwrap();
-    let started = Instant::now();
-    let mut pages: Vec<Vec<u8>> = Vec::new();
-    while started.elapsed() < Duration::from_millis(1500) {
-        let (_, page) = views_until(&mut ws, |v| v["slide"] == 3);
-        if let Some(page) = page {
-            pages.push(page);
+    // The table: 60 frames a second of its 4 s, the drawing's place in the
+    // slide's one step, and a binary message per frame but the last, the
+    // final state, which the layout draws.
+    let mut frames = std::collections::BTreeSet::new();
+    let table = loop {
+        match ws.read().unwrap() {
+            Message::Text(text) => {
+                let message: Value = serde_json::from_str(&text).unwrap();
+                if message["type"] == "animation" {
+                    break message;
+                }
+            }
+            Message::Binary(_) => {}
+            _ => {}
+        }
+    };
+    assert_eq!(table["slide"], 3, "{table}");
+    let animation = &table["animations"][0];
+    assert_eq!(animation["from"], 0);
+    assert_eq!(animation["to"], 2_400_000);
+    assert_eq!(animation["duration"], 4_000_000);
+    assert_eq!(animation["start"], 1);
+    assert_eq!(animation["frames"], 240);
+    let place = animation["steps"][0][0].as_array().expect("a place");
+    assert_eq!(place.len(), 4);
+    let id = animation["id"].clone();
+    while frames.len() < 240 {
+        match ws.read().unwrap() {
+            Message::Binary(bytes) => {
+                let word =
+                    |i: usize| u32::from_le_bytes(bytes[i * 4..i * 4 + 4].try_into().unwrap());
+                if word(1) != 0xFFFF_FFFE {
+                    continue;
+                }
+                assert_eq!((word(0), word(2), word(3)), (3, 0, 0));
+                let wire::Message::List(list) =
+                    wire::decode(&bytes[20..]).expect("a valid wire message")
+                else {
+                    panic!("a frame is a display list");
+                };
+                assert!(!list.items.is_empty());
+                assert!(frames.insert(word(4)), "frame {} twice", word(4));
+            }
+            Message::Text(_) => {}
+            _ => {}
         }
     }
-    // Frames come at the display's rate, give or take a loaded machine:
-    // at least ten a second, each drawn anew.
-    assert!(pages.len() >= 15, "{} frames in 1.5 s", pages.len());
-    pages.dedup();
-    assert!(pages.len() >= 15, "{} distinct frames", pages.len());
-    // Once it has run its duration, the slide shows its final state, as
-    // laid out: a `views` message without a page.
-    loop {
-        let (views, page) = views_until(&mut ws, |v| v["slide"] == 3);
-        if page.is_none() && views["page"] == false {
-            break;
+    assert_eq!(frames.first(), Some(&0));
+    assert_eq!(frames.last(), Some(&239));
+
+    // Going there starts it: the views say it runs, once.
+    ws.send(Message::text(r#"{"type":"go","slide":3,"step":1,"seq":2}"#))
+        .unwrap();
+    let (views, page) = views_until(&mut ws, |v| {
+        v["slide"] == 3 && v["animations"][0]["run"] == "running"
+    });
+    assert!(page.is_none(), "no page is painted for an animation");
+    assert_eq!(views["page"], false);
+    let running = &views["animations"][0];
+    assert_eq!(running["id"], id);
+    assert_eq!(running["places"][0], animation["steps"][0][0]);
+    assert!(views["now"].as_u64().unwrap() >= views["clock"].as_u64().unwrap());
+    assert!(running["elapsed"].as_u64().unwrap() < 1_000_000);
+    // While it runs, no views and no painted page are sent, only the
+    // slides laid out ahead and the state of the move, which may come
+    // after the views.
+    let quiet = Instant::now() + Duration::from_millis(1500);
+    while let Some(left) = quiet.checked_duration_since(Instant::now()) {
+        ws.get_mut().set_read_timeout(Some(left)).unwrap();
+        match ws.read() {
+            Err(tungstenite::Error::Io(e))
+                if matches!(
+                    e.kind(),
+                    std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut
+                ) =>
+            {
+                break;
+            }
+            Ok(Message::Text(text)) => {
+                let message: Value = serde_json::from_str(&text).unwrap();
+                assert!(
+                    message["type"] == "slide" || message["type"] == "state",
+                    "sent while it runs: {message}"
+                );
+            }
+            Ok(Message::Binary(bytes)) => {
+                let layout = u32::from_le_bytes(bytes[4..8].try_into().unwrap());
+                assert!(layout < 0xFFFF_FFFE, "a frame sent while it runs");
+            }
+            other => panic!("{other:?}"),
         }
-        assert!(started.elapsed() < Duration::from_secs(10), "still running");
     }
+    ws.get_mut().set_read_timeout(Some(TIMEOUT)).unwrap();
+    // The pause key holds it, and says how long it had run.
+    ws.send(Message::text(r#"{"type":"pause","seq":3}"#))
+        .unwrap();
+    let (held, _) = views_until(&mut ws, |v| v["animations"][0]["run"] == "held");
+    let elapsed = held["animations"][0]["elapsed"].as_u64().unwrap();
+    assert!(elapsed >= 1_000_000, "{elapsed}");
     presenter.stop();
+}
+
+#[test]
+fn a_presentation_plays_its_animations_at_60_fps_in_chromium() {
+    // The audience view in Chromium (`tests/present.cjs animation`): the
+    // projectile of `tests/corpus/dynamic`'s last slide, and the falling
+    // ball of `tests/corpus/motion`'s second slide, which its second step
+    // starts, drawn by the view from the table it was sent once, at 60
+    // fps (#1306). Needs Node.js with Playwright and its Chromium.
+    if !playwright() {
+        eprintln!("skipped: Node.js with Playwright is not installed");
+        return;
+    }
+    let dynamic = present_corpus("dynamic");
+    node("present.cjs", &["animation", &dynamic.url(), "3", "0"]);
+    dynamic.stop();
+    let motion = present_corpus("motion");
+    node("present.cjs", &["animation", &motion.url(), "1", "1"]);
+    motion.stop();
 }
 
 /// Reads a presentation's messages until a `state` message.
