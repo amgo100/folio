@@ -18,7 +18,7 @@ use folio_component::{BODY, ElementKind};
 use folio_syntax::ast::{self, AstNode};
 use folio_syntax::{Span, SyntaxKind, SyntaxNode};
 
-use super::content::Element;
+use super::content::{Content, Element};
 use super::error::{EvalError, EvalResult};
 use super::value::{Arg, Args, Func, Value};
 use super::vm::Vm;
@@ -193,6 +193,71 @@ impl Vm<'_> {
         }
         Ok(element)
     }
+}
+
+impl Vm<'_> {
+    /// The state of the animation `element` at `seconds`: what its function
+    /// returns for that time, as content, unlocated (SPEC §10.3). Static
+    /// targets show the state at `to`, which evaluation made the body; the
+    /// motion paths of PPTX and sampled frames read the others. `None` for
+    /// an instance without a function. A closure is called without its memo,
+    /// as a plot samples its functions (#901): its times are many, and each
+    /// call would add an entry that a long-lived world keeps; the caller
+    /// forgets them once it has sampled ([`Vm::forget_made`]).
+    pub(crate) fn animation_state(
+        &mut self,
+        element: &Element,
+        seconds: f64,
+    ) -> EvalResult<Option<Content>> {
+        let Some(Value::Func(func)) = element.field("func").cloned() else {
+            return Ok(None);
+        };
+        let span = element.span;
+        let param = time_param(&func, span)?;
+        let time = Arg {
+            span,
+            name: None,
+            scope: None,
+            value: Value::Duration(super::value::Duration(seconds.into())),
+            spelling: None,
+        };
+        let args = Args::new(
+            span,
+            match param {
+                Param::None => EcoVec::new(),
+                Param::Unnamed | Param::Named(_) => EcoVec::from([time]),
+            },
+        );
+        let mut inner = &func;
+        while let Func::With(applied) = inner {
+            inner = applied.func();
+        }
+        let direct = matches!(inner, Func::Closure(_));
+        let unmemoised = std::mem::replace(&mut self.unmemoised, direct);
+        let called = self.call(func.clone(), args, span);
+        self.unmemoised = unmemoised;
+        Ok(Some(match called? {
+            Value::Content(content) => content,
+            other => self.display(other, span)?,
+        }))
+    }
+}
+
+/// The times of an animation, in seconds: `from` and `to`, where `to` is
+/// given and not before `from`.
+pub(crate) fn times(element: &Element) -> Option<(f64, f64)> {
+    let seconds = |name: &str| match element.field(name) {
+        Some(Value::Duration(d)) => Some(d.seconds()),
+        _ => None,
+    };
+    let from = seconds("from").unwrap_or(0.0);
+    let to = seconds("to")?;
+    (to >= from).then_some((from, to))
+}
+
+/// Whether an element is an animation.
+pub(crate) fn is_animation(element: &Element) -> bool {
+    is_animate(element)
 }
 
 /// An animation's time parameter.

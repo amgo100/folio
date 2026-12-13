@@ -35,6 +35,10 @@ pub struct ResolvedDrawing {
     /// Where the point `(0, 0)` of the drawing's own coordinates lies,
     /// measured as its geometry is: from the start of its baseline.
     pub offset: Point,
+    /// How long one of the drawing's units is along `x` and along `y`, in
+    /// points: a point `(x, y)` of its geometry is at `offset + (x · unit[0],
+    /// −y · unit[1])`. A motion path reads it to place what moves (§10.3).
+    pub unit: [Scalar; 2],
     /// Its primitives, in document order. A group's primitives stand in
     /// their places; each names the groups that hold it
     /// ([`ResolvedItem::groups`]).
