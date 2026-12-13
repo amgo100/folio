@@ -234,7 +234,7 @@ impl Played {
     /// passed.
     fn at(&self, s: f64) -> [f64; 2] {
         let total = self.lengths[PIECES];
-        if !(total > 0.0) {
+        if total.is_nan() || total <= 0.0 {
             return self.curve[0];
         }
         let wanted = s.clamp(0.0, 1.0) * total;

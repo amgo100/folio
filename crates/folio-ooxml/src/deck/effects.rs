@@ -253,9 +253,11 @@ pub(crate) fn write_timing(
     resolve: &dyn Fn(Target) -> Option<(u32, Built)>,
 ) {
     use super::motion::Begin;
+    type Effect<'a> = (&'a Animated, u32, Built);
+    type Moving<'a> = (&'a super::motion::Motion, u32);
     // The motions that start with the click of each number, 0 for the
     // slide's start, with their shapes.
-    let moving = |click: usize| -> Vec<(&super::motion::Motion, u32)> {
+    let moving = |click: usize| -> Vec<Moving<'_>> {
         motions
             .iter()
             .filter(|m| matches!(m.begin, Begin::Click(n) if n as usize == click))
@@ -264,10 +266,7 @@ pub(crate) fn write_timing(
             .collect()
     };
     let starting = moving(0);
-    let clicks: Vec<(
-        Vec<(&Animated, u32, Built)>,
-        Vec<(&super::motion::Motion, u32)>,
-    )> = animation
+    let clicks: Vec<(Vec<Effect<'_>>, Vec<Moving<'_>>)> = animation
         .clicks
         .iter()
         .enumerate()
