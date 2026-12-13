@@ -533,6 +533,9 @@ pub struct DeckSlide {
     /// Its click build sequence: the entrances and exits of its steps
     /// that PowerPoint plays on it (SPEC §10.4).
     pub animation: effects::Animation,
+    /// Its own background, over the master's (SPEC §11.3): `None` for the
+    /// master's.
+    pub background: Option<Color>,
 }
 
 impl DeckSlide {
@@ -548,6 +551,7 @@ impl DeckSlide {
             behind: Vec::new(),
             notes: None,
             animation: effects::Animation::default(),
+            background: None,
         }
     }
 
@@ -2123,6 +2127,15 @@ impl Deck {
         let mut w = XmlWriter::new();
         start_part(&mut w, "p:sld", &[]);
         w.start("p:cSld", &[]);
+        // Its own background, which PowerPoint shows over the master's.
+        if let Some(color) = slide.background {
+            w.start("p:bg", &[]);
+            w.start("p:bgPr", &[]);
+            write_fill(&mut w, color);
+            w.empty("a:effectLst", &[]);
+            w.end("p:bgPr");
+            w.end("p:bg");
+        }
         w.start("p:spTree", &[]);
         w.raw(GROUP);
         let mut id = 2u32;
