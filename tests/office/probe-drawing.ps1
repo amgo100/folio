@@ -344,7 +344,6 @@ function Invoke-File($key, $block, $path, $edit = "", $method = "export",
       $shot = Join-Path $Out "$key.screen.png"
       try {
         Add-Type -AssemblyName System.Windows.Forms, System.Drawing
-        try { [void][FolioWindows]::SetProcessDPIAware() } catch {}
         $area = [System.Windows.Forms.SystemInformation]::VirtualScreen
         $bmp = New-Object System.Drawing.Bitmap $area.Width, $area.Height
         $g = [System.Drawing.Graphics]::FromImage($bmp)
@@ -468,12 +467,17 @@ function Get-WordInfo {
 # export left them changed.
 function Restore-WordOptions($now) {
   if ($null -eq $script:wordBefore) { return }  # not read yet: nothing to compare with
-  if ($null -ne $script:wordBefore.error -or $null -ne $now.error) {
-    $msg = "COULD NOT CHECK Word's BackgroundSave and PrintBackground ($($script:wordBefore.error)$($now.error)); check them in Word's Options > Advanced"
-    Write-Host $msg; $script:restored += $msg; $results.settings_restored = $script:restored
+  if ($null -ne $script:wordBefore.error) {
+    # Nothing to put back to: say so once.
+    if (-not $script:optionsUnknownNoted) {
+      $script:optionsUnknownNoted = $true
+      $msg = "COULD NOT CHECK Word's BackgroundSave and PrintBackground (not read before the run: $($script:wordBefore.error)); check them in Word's Options > Advanced"
+      Write-Host $msg; $script:restored += $msg; $results.settings_restored = $script:restored
+    }
     return
   }
-  if ($now.background_save -eq $script:wordBefore.background_save -and
+  # Read before; read now, or not readable now, so put back to be sure.
+  if ($null -eq $now.error -and $now.background_save -eq $script:wordBefore.background_save -and
       $now.print_background -eq $script:wordBefore.print_background) { return }
   $job = Start-Job -ArgumentList $script:wordBefore.background_save, $script:wordBefore.print_background -ScriptBlock {
     param($save, $print)
@@ -493,16 +497,34 @@ function Restore-WordOptions($now) {
       $check.print_background -eq $script:wordBefore.print_background) {
     $msg = "restored Word's BackgroundSave and PrintBackground to $($script:wordBefore.background_save) and $($script:wordBefore.print_background)"
   } else {
-    $msg = "COULD NOT RESTORE Word's BackgroundSave and PrintBackground to $($script:wordBefore.background_save) and $($script:wordBefore.print_background) (now $($check.background_save) and $($check.print_background)$($check.error)); set them in Word's Options > Advanced"
+    $why = @(@($now.error, $check.error) | Where-Object { $_ }) -join "; "
+    $msg = "COULD NOT RESTORE Word's BackgroundSave and PrintBackground to $($script:wordBefore.background_save) and $($script:wordBefore.print_background) (now $($check.background_save) and $($check.print_background)$(if ($why) { "; $why" })); set them in Word's Options > Advanced"
   }
   Write-Host $msg; $script:restored += $msg
   $results.settings_restored = $script:restored
 }
+# Word's options, checked and put back only once a quiet export has run.
+function Restore-WordOptionsIfChanged {
+  if (-not $script:quietRan) { return }
+  try {
+    $now = if ($null -ne $script:wordBefore -and $null -eq $script:wordBefore.error) { Get-WordInfo } else { $null }
+    Restore-WordOptions $now
+  } catch {
+    $msg = "COULD NOT RESTORE (Word's options): $($_.Exception.Message); check BackgroundSave and PrintBackground in Word's Options > Advanced"
+    Write-Host $msg; $script:restored += $msg; $results.settings_restored = $script:restored
+  }
+}
 # What a job may have changed, put back after it: the registry and Word's
-# resiliency lists always, Word's options after a quiet export.
+# resiliency lists always, Word's options after a quiet export, and the
+# registry and lists again, for anything the Words that check the options
+# changed (one ended while loading an add-in can list it as disabled).
 function Restore-AfterJob($method) {
   Restore-Settings
-  if ($method -eq "export-quiet") { Restore-WordOptions (Get-WordInfo) }
+  if ($method -eq "export-quiet") {
+    $script:quietRan = $true
+    Restore-WordOptionsIfChanged
+    Restore-Settings
+  }
 }
 # Windows' printers, read-only.
 function Get-Printers {
@@ -559,6 +581,9 @@ public static class FolioWindows {
   }
 }
 '@
+  # Once, before any window is listed or screen taken, so that sizes are in
+  # one unit (physical pixels) and a screenshot covers the whole desktop.
+  [void][FolioWindows]::SetProcessDPIAware()
 } catch { Write-Host "note: cannot list windows at a timeout: $_" }
 function Get-OfficeWindows {
   $list = @()
@@ -569,6 +594,7 @@ function Get-OfficeWindows {
   ,$list
 }
 $regBefore = $null; $resiliencyBefore = $null; $wordBefore = $null
+$quietRan = $false; $optionsUnknownNoted = $false
 $restored = @()
 function Restore-Settings {
   if ($null -eq $script:regBefore) { return }  # nothing read yet, so nothing to put back
@@ -750,7 +776,7 @@ if ($runWord) {
   Restore-Settings
   if ($null -ne $wordBefore) {
   $wordAfter = Get-WordInfo
-  Restore-WordOptions $wordAfter
+  if ($quietRan) { try { Restore-WordOptions $wordAfter } catch { Write-Host "COULD NOT RESTORE (Word's options): $_" } }
   # Again, for anything the check's own Word changed (a Word ended while
   # loading an add-in can add it to the disabled items).
   Restore-Settings
