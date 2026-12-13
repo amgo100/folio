@@ -354,8 +354,8 @@ impl Presenter {
         // tried again as any slide is.
         presentation.prepare_one(&world, 0).map_err(fail)?;
         let mut failed = HashMap::new();
-        if let Err((i, e)) = presentation.prepare(&world, 0) {
-            failed.insert(i, reason(&e));
+        if let Err(failures) = presentation.prepare(&world, 0) {
+            failed.extend(failures.iter().map(|(i, e)| (*i, reason(e))));
         }
         let fonts = Arc::new(FontTable::new(
             &folio::fonts(&world).map_err(fail)?,
@@ -604,8 +604,10 @@ fn lay_out(
                     state.failed.remove(&i);
                 }
             }
-            if let Err((i, e)) = &result {
-                state.failed.insert(*i, reason(e));
+            if let Err(failures) = &result {
+                state
+                    .failed
+                    .extend(failures.iter().map(|(i, e)| (*i, reason(e))));
             }
             if result.is_err() || state.failed.len() != before {
                 let _ = shared.notes.send(Note::State);
@@ -879,8 +881,18 @@ async fn window(mut ws: WebSocketStream<TcpStream>, shared: Arc<Shared>) {
 fn received(shared: &Shared, from: u64, message: FromWindow) {
     let moved_to = {
         let mut state = shared.state.lock().unwrap_or_else(|e| e.into_inner());
-        let (moved_to, seq) = match message {
-            FromWindow::Go { slide, step, seq } => {
+        // The window's number for its message is kept even when the message
+        // changes nothing, so that the window takes the next state sent.
+        let seq = match message {
+            FromWindow::Go { seq, .. }
+            | FromWindow::Blank { seq, .. }
+            | FromWindow::Pointer { seq, .. } => seq,
+            FromWindow::Other => return,
+        };
+        state.from = from;
+        state.seq = seq;
+        match message {
+            FromWindow::Go { slide, step, .. } => {
                 let at = clamp(&shared.steps, Position { slide, step });
                 if at == state.at {
                     return;
@@ -892,30 +904,30 @@ fn received(shared: &Shared, from: u64, message: FromWindow) {
                     state.pointer = None;
                 }
                 // A slide not laid out, as one that failed, is asked for
-                // again.
+                // again, and shows no reason until it fails again.
                 let ask = moved || !state.laid.contains_key(&at.slide);
-                (ask.then_some(at.slide), seq)
+                if ask {
+                    state.failed.remove(&at.slide);
+                }
+                ask.then_some(at.slide)
             }
-            FromWindow::Blank { on, seq } => {
+            FromWindow::Blank { on, .. } => {
                 if state.blank == on {
                     return;
                 }
                 state.blank = on;
-                (None, seq)
+                None
             }
-            FromWindow::Pointer { at, seq } => {
+            FromWindow::Pointer { at, .. } => {
                 let at = at.filter(|[x, y]| x.is_finite() && y.is_finite());
                 if state.pointer == at {
                     return;
                 }
                 state.pointer = at;
-                (None, seq)
+                None
             }
             FromWindow::Other => return,
-        };
-        state.from = from;
-        state.seq = seq;
-        moved_to
+        }
     };
     // Every window hears of it, the one that made it too: a window drops a
     // state its own later change has overtaken by its number.

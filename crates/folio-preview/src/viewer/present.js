@@ -80,7 +80,9 @@ function show() {
     statusEl.textContent = "";
     report(exact, ms);
   } else if (slides.size) {
-    statusEl.textContent = failure || `Laying out slide ${at.slide + 1}…`;
+    statusEl.textContent = failure && failure.slide === at.slide
+      ? failure.text
+      : `Laying out slide ${at.slide + 1}…`;
   }
   showPointer();
 }
@@ -180,8 +182,8 @@ function send(message) {
   }
 }
 
-// Why the slide shown could not be laid out, if it could not.
-let failure = "";
+// Why a slide could not be laid out, and which: `{ slide, text }` or null.
+let failure = null;
 
 // A slide number typed before Enter.
 let typed = "";
@@ -285,15 +287,18 @@ function connect() {
       if (incoming.left === 0) incoming.complete = true;
     } else if (message.type === "state") {
       if (windowId && message.from === windowId && message.seq < seq) return;
-      const was = failure;
+      const was = failure ? failure.text : "";
       failure = message.error
-        ? `Cannot lay out slide ${message.slide + 1}: ${message.error}. Moving to it again tries again.`
-        : "";
+        ? {
+          slide: message.slide,
+          text: `Cannot lay out slide ${message.slide + 1}: ${message.error}. Moving to it again tries again.`,
+        }
+        : null;
       const moved = message.slide !== at.slide || message.step !== at.step;
       at = { slide: message.slide, step: message.step };
       blank = message.blank;
       pointer = message.pointer;
-      if (moved || !shownPage.list || failure !== was) show();
+      if (moved || !shownPage.list || (failure ? failure.text : "") !== was) show();
       else {
         blankEl.hidden = !blank;
         showPointer();

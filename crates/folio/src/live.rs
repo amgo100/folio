@@ -333,8 +333,8 @@ impl Presentation {
     /// presenter can move to any step of them at once, and lets go of the
     /// layouts of the other slides. A slide that cannot be laid out stays
     /// without its layouts, and the others are still laid out. Fails as
-    /// [`slide`] does, with the first slide that failed, in that order.
-    pub fn prepare(&mut self, world: &World, slide: usize) -> Result<(), (usize, Failed)> {
+    /// [`slide`] does, with each slide that failed.
+    pub fn prepare(&mut self, world: &World, slide: usize) -> Result<(), Vec<(usize, Failed)>> {
         let keep = slide.saturating_sub(1)..=slide + 1;
         for (i, laid) in self.laid.iter_mut().enumerate() {
             if !keep.contains(&i) {
@@ -345,13 +345,15 @@ impl Presentation {
         if slide > 0 {
             order.push(slide - 1);
         }
-        let mut first = None;
-        for i in order {
-            if let Err(failed) = self.lay_out(world, i) {
-                first.get_or_insert((i, failed));
-            }
+        let failed: Vec<(usize, Failed)> = order
+            .into_iter()
+            .filter_map(|i| self.lay_out(world, i).err().map(|failed| (i, failed)))
+            .collect();
+        if failed.is_empty() {
+            Ok(())
+        } else {
+            Err(failed)
         }
-        first.map_or(Ok(()), Err)
     }
 
     /// Lays out every step of slide `slide`, where it is not laid out yet,
