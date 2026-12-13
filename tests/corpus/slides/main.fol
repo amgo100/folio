@@ -1,8 +1,10 @@
 #doc(title: [Kinematics], subject: "Year 12 physics")
 
-= Kinematics
+#slide[
+  = Kinematics
 
-Describing motion without asking what causes it.
+  Describing motion without asking what causes it.
+]
 
 #slide[
   == Velocity
