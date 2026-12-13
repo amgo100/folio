@@ -13,6 +13,7 @@ publish.workspace = true
 [dependencies]
 folio.workspace = true
 folio-component.workspace = true
+folio-runtime.workspace = true
 folio-syntax.workspace = true
 folio-fonts.workspace = true
 folio-render.workspace = true

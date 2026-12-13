@@ -217,6 +217,13 @@ impl Registered {
             .find(|d| d.element.as_str() == element && d.name.as_str() == field)
     }
 
+    /// The component itself, which the live runtime holds to run the
+    /// behaviours of its dynamic elements (SPEC §10.5): `folio present`
+    /// keeps it for as long as the elements run.
+    pub fn component(&self) -> &Arc<dyn Component> {
+        &self.component
+    }
+
     /// The runtime behaviour of one of the component's dynamic elements
     /// ([`Component::runtime`]), if it declares one for it.
     pub fn runtime(&self, element: &str) -> Option<&dyn crate::runtime::RuntimeBehaviour> {

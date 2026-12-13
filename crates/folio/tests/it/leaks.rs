@@ -788,3 +788,40 @@ fn the_label_of_an_answer_shown_as_answer_space_is_not_written() {
     assert!(!holds(exam.output.as_ref().unwrap(), "zlabelsecret"));
     assert_eq!(leaks(&world, "exam"), []);
 }
+
+#[test]
+fn both_copies_of_a_swapped_drawing_are_checked() {
+    // #1293: a drawing restyled on a step is two pictures on one slide,
+    // each checked; neither shows the answer the exam hides.
+    let mut world = world(&format!(
+        "#doc(title: [Forces])\n\n#slide[\n= Question one\n\n\
+         #draw(unit: 1cm, alt: \"A force.\")[#arrow((0, 0), (3, 0), class: \"force\")]\n\n\
+         #uncover(\"2-\")[The force turns red.]\n\n#figure(class: \"answer\")[{ANSWER}.]\n]\n"
+    ));
+    world
+        .set_source(
+            "paper.fsty",
+            &format!("{STYLE}arrow.force:step(2-) {{ stroke-color: #c0392b; }}\n"),
+        )
+        .unwrap();
+    for variant in ["exam", "markscheme"] {
+        let name = Name::new(variant).unwrap();
+        let found = folio::check_leaks(&world, Target::Pptx, Some(&name), None).unwrap();
+        assert!(found.is_empty(), "{variant}: {found:?}");
+        // The steps are one slide with both pictures.
+        let compiled = folio::compile(&world, Target::Pptx, Some(&name)).unwrap();
+        let bytes = compiled.output.expect("a PPTX build writes a file");
+        let mut archive = zip::ZipArchive::new(std::io::Cursor::new(bytes.to_vec())).unwrap();
+        assert!(
+            archive.by_name("ppt/slides/slide2.xml").is_err(),
+            "{variant}"
+        );
+        let mut slide = String::new();
+        std::io::Read::read_to_string(
+            &mut archive.by_name("ppt/slides/slide1.xml").unwrap(),
+            &mut slide,
+        )
+        .unwrap();
+        assert_eq!(slide.matches("<p:pic>").count(), 2, "{variant}");
+    }
+}

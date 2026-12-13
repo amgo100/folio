@@ -328,8 +328,11 @@ reveals.
 Each step of a slide is a page of the PDF. In the PowerPoint deck, steps
 that only bring whole paragraphs, pictures and shapes into view, take
 them away or emphasise them, are one slide with a click for each step,
-playing each element's `entrance` and `exit`, and an `#alert` on a whole
-paragraph as its `emphasis-effect`; other steps are slides of their own:
+playing each element's `entrance` and `exit`, an `#alert` on a whole
+paragraph as its `emphasis-effect`, and a `:step` rule that restyles a
+drawing, a table or a picture outside the layout's picture placeholders
+as a fade from one copy of it to another; other steps are slides of their
+own:
 
 - **PDF.** Each page shows the slide as it stands at that step. The pages
   of a slide's steps are numbered 4a, 4b, 4c. The PDF is tagged, and meets
@@ -342,9 +345,10 @@ paragraph as its `emphasis-effect`; other steps are slides of their own:
   pages. Drawings, plots and display formulas are pictures, placed where
   Folio's layout of the slide puts them. A step that moves text, as
   `#only` content moves what follows it, shows only part of a paragraph,
-  as text after a `#pause` in it does, restyles something, as a `:step`
-  rule or an `#alert` on part of a paragraph does, or ends a `bold` or
-  `grow` alert, which PowerPoint cannot undo, starts a slide of its own,
+  as text after a `#pause` in it does, restyles text in the title or the
+  body, as a `:step` rule or an `#alert` on part of a paragraph does, or
+  ends a `bold` or `grow` alert, which PowerPoint cannot undo, starts a
+  slide of its own,
   which looks like the same slide animated. PowerPoint numbers every slide in turn, so those steps are
   slides 4, 5, 6 there.
 
@@ -525,12 +529,18 @@ on the address shows the same place, so a second screen follows the
 first. The project is read when the presentation starts: restart it to
 show your edits.
 
+Timers count down and controls work there. Click or drag a control, or
+press Tab to reach it and use the arrow keys, Home, End or Enter;
+Escape lets go of it. S starts a timer that waits to be started and K
+pauses the timers.
+
 The second address opens the presenter view, for your own screen while
 the projector shows the first. It shows the current step and the next,
 the slide's speaker notes, the time since your first move (with buttons
 to pause and reset it), and a list of the slides grouped by the headings
 between them, where a click goes to that slide. It moves the deck with
-the same keys, and its Blank button blanks the projector.
+the same keys, its Blank button blanks the projector,
+and its Start and Pause buttons work as S and K.
 
 ## Known limits at present
 
@@ -539,10 +549,9 @@ the same keys, and its Blank button blanks the projector.
   (not on drawings written as shapes). Neither plays the `grow` and
   `pulse` of `emphasis-effect`. PowerPoint gets no `transition` yet; the
   PDF does.
-- **Live presentations show steps only.** `folio present` shows the
-  slides and their steps, but no effects or transitions yet. Timers,
-  controls and live regions show their fallbacks there too, and the
-  presenter view's start and pause buttons for them come with them.
+- **Live presentations show no effects yet.** `folio present` shows the
+  slides, their steps, timers and controls, but no effects or
+  transitions yet. Live regions do not follow the controls there yet.
 - **Inline formulas in PowerPoint** are written as their reading, in
   italics, with a warning; display formulas are pictures. PowerPoint
   gets editable equations later. A quantity or number alone (`#qty`,
