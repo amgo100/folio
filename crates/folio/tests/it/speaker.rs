@@ -131,6 +131,15 @@ fn speaker_notes_reach_the_notes_pages_and_nothing_else() {
             assert!(!text.contains(spoken), "{variant}: {text}");
         }
     }
+    // Nor does a Word document of the slides, made from the tree that
+    // Sequence leaves them out of.
+    let docx = folio::compile(&world, Target::Docx, Some(&name("slides"))).unwrap();
+    let docx = self::parts(&docx.output.expect("a DOCX build writes a file"));
+    let body = part(&docx, "word/document.xml");
+    assert!(body.contains("Centripetal"), "{body}");
+    for spoken in SPOKEN {
+        assert!(!body.contains(spoken), "{body}");
+    }
     // And no build leaks.
     for (target, variant) in [
         (Target::Pdf, "slides"),
