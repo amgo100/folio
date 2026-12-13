@@ -481,12 +481,18 @@ on the address shows the same place, so a second screen follows the
 first. The project is read when the presentation starts: restart it to
 show your edits.
 
+Timers count down and controls work there. Click or drag a control, or
+press Tab to reach it and use the arrow keys, Home, End or Enter;
+Escape lets go of it. S starts a timer that waits to be started and K
+pauses the timers.
+
 The second address opens the presenter view, for your own screen while
 the projector shows the first. It shows the current step and the next,
 the slide's speaker notes, the time since your first move (with buttons
 to pause and reset it), and a list of the slides grouped by the headings
 between them, where a click goes to that slide. It moves the deck with
-the same keys, and its Blank button blanks the projector.
+the same keys, its Blank button blanks the projector,
+and its Start and Pause buttons work as S and K.
 
 ## Known limits at present
 
@@ -495,10 +501,9 @@ the same keys, and its Blank button blanks the projector.
   (not on drawings written as shapes). Neither plays the `grow` and
   `pulse` of `emphasis-effect`. PowerPoint gets no `transition` yet; the
   PDF does.
-- **Live presentations show steps only.** `folio present` shows the
-  slides and their steps, but no effects or transitions yet. Timers,
-  controls and live regions show their fallbacks there too, and the
-  presenter view's start and pause buttons for them come with them.
+- **Live presentations show no effects yet.** `folio present` shows the
+  slides, their steps, timers and controls, but no effects or
+  transitions yet. Live regions do not follow the controls there yet.
 - **Inline formulas in PowerPoint** are written as their reading, in
   italics, with a warning; display formulas are pictures. PowerPoint
   gets editable equations later. A quantity or number alone (`#qty`,

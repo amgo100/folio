@@ -788,6 +788,16 @@ impl Session {
         self.cascade(events);
     }
 
+    /// Takes the focus away from the focused element, which gets
+    /// `Focus(false)`, as Escape does in `folio present`; nothing where no
+    /// element has it.
+    pub fn blur(&mut self) {
+        self.log.inputs.push(HostInput::Blur);
+        let mut events = VecDeque::new();
+        self.move_focus(None, &mut events);
+        self.cascade(events);
+    }
+
     /// Moves the focus to an element, or to none, and queues `Focus(false)`
     /// for the element that loses it and `Focus(true)` for the one that
     /// gains it; nothing if it stays where it is.
@@ -1104,6 +1114,8 @@ pub enum HostInput {
         /// Whether backwards (Shift+Tab).
         backwards: bool,
     },
+    /// [`Session::blur`].
+    Blur,
     /// [`Session::advance_to`].
     AdvanceTo(SessionTime),
     /// [`Session::deliver`].
@@ -1196,6 +1208,7 @@ impl Session {
             HostInput::Pointer { kind, pos } => self.pointer(kind, pos),
             HostInput::Key(key) => self.key(key),
             HostInput::Tab { backwards } => self.tab(backwards),
+            HostInput::Blur => self.blur(),
             HostInput::AdvanceTo(time) => self.advance_to(time),
             HostInput::Deliver { id, event } => self.deliver(id, event),
             HostInput::Timelines(timelines) => self.set_timelines(timelines),

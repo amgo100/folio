@@ -21,6 +21,13 @@
 //! glyphs the server rasterises (`/glyphs/`) and figures it converts
 //! (`/figure/`), as the preview's viewer does.
 //!
+//! The deck's dynamic elements, countdowns and the controls of the inputs
+//! component, run in the live runtime's session on a thread of their own
+//! (`runtime` module, #1303), which every window's input on them reaches
+//! and which tells every window how they look: where their views change a
+//! step, the step's page painted for them, in their reserved boxes,
+//! without laying anything out (SPEC §10.5, "No reflow").
+//!
 //! The presenter view (`/presenter`, #1301) is another window on the same
 //! presentation: it shows the current step and the next, drawn from the
 //! layouts it has, the slide's speaker notes, the time the presentation
@@ -28,8 +35,7 @@
 //! deck's [`Outline`], which the server reads when it starts.
 //!
 //! The project is read once, when the presentation starts: edits made
-//! while it runs are not shown. Effects and dynamic elements come later
-//! (#1302, #1303).
+//! while it runs are not shown. Effects come later (#1302).
 //!
 //! # Protocol
 //!
@@ -37,7 +43,7 @@
 //!
 //! | Path | What it serves |
 //! | --- | --- |
-//! | `/` | The audience view, with `/render.js`, `/nav.js`, `/present.js` and `/present.css` |
+//! | `/` | The audience view, with `/render.js`, `/nav.js`, `/present.js`, `/runtime.js` and `/present.css` |
 //! | `/presenter` | The presenter view, with `/render.js`, `/nav.js`, `/presenter.js` and `/presenter.css` |
 //! | `/ws` | The websocket |
 //! | `/font/<n>`, `/glyphs/<n>?..`, `/figure/<hash>.svg` | As the preview serves them (see the crate's documentation), for the slides laid out |
@@ -71,6 +77,22 @@
 //!   again whenever the clock starts, at the first move, or a presenter
 //!   view changes it: the time the presentation has taken, in
 //!   milliseconds, when the message was sent, and whether the clock runs.
+//! - for a deck with dynamic elements, `{"type": "views", "slide": s,
+//!   "step": k, "seq": n, "page": p, "elements": [..], "mirror": [..],
+//!   "waiting": w, "paused": b}` whenever they change on the place shown,
+//!   and once after the first state: each element of the slide as `{"id":
+//!   i, "rect": [x, y, w, h], "hidden": b, "focused": b, "states": [..]}`,
+//!   its number as a string and its reserved box in points; the accessible
+//!   mirror of the elements the step shows (SPEC §10.6), each `{"id": i,
+//!   "role": r, "label": l | null, "text": t | null, "now": v | null,
+//!   "min": a | null, "max": b | null, "checked": c | null, "options":
+//!   [..], "states": [..], "focused": f}` with its ARIA role; how many
+//!   elements wait for the start key; and whether the presenter paused the
+//!   slide. Where `page` is true, a binary message follows, to every
+//!   window but a presenter view, as a slide's
+//!   page is sent but with `0xFFFFFFFF` for the layout and the step for the
+//!   page: the step's page painted for the elements' views, which the
+//!   window shows in place of the step's layout until the next `views`.
 //!
 //! A window sends `{"type": "go", "slide": s, "step": k, "seq": n}` to
 //! move, `{"type": "blank", "on": b, "seq": n}` to blank the screen or show
@@ -80,12 +102,19 @@
 //! connects; `{"type": "clock", "action": "pause" | "resume" | "reset",
 //! "seq": n}` to pause the clock, run it again or set it to zero; and
 //! `{"type": "start", "seq": n}` and `{"type": "pause", "seq": n}` for the
-//! start key and the pause key (SPEC §10.5), which nothing takes until the
-//! runtime runs in `folio present` (#1303).
+//! start key and the pause key (SPEC §10.5), which reach the dynamic
+//! elements' session as the audience view's S and K keys do.
 //! Every window hears of every change, its own too, so a window ignores a
 //! state that it made itself with a number below its last: its later
-//! message has overtaken it. A window and the server ignore messages and
-//! fields they do not know.
+//! message has overtaken it. For the dynamic elements, a window sends
+//! `{"type": "input", "pointer": "down" | "move" | "up" | "click", "at":
+//! [x, y]}` for pointer input at a point of the slide, `{"type": "key",
+//! "key": k}` for a key for the focused element, as the DOM names it
+//! (`ArrowRight`, `Enter`, `a`), `{"type": "tab", "back": b}` for Tab and
+//! Shift+Tab, `{"type": "blur"}` to take the focus away, and the `start`
+//! and `pause` messages above for the presenter's start and pause keys.
+//! A window and the server ignore messages and fields they do not
+//! know.
 
 use std::collections::{HashMap, HashSet};
 use std::net::{Ipv4Addr, SocketAddr, TcpListener as StdListener};
@@ -109,10 +138,13 @@ use tokio::sync::{broadcast, watch};
 use tokio_tungstenite::WebSocketStream;
 use tokio_tungstenite::tungstenite::Message;
 
+use self::runtime::{Command, Runtime};
 use crate::Error;
 use crate::engine::FontTable;
 use crate::http;
 use crate::server::{self, RENDER};
+
+mod runtime;
 
 /// What the layout thread is sent to end.
 const STOP: usize = usize::MAX;
@@ -124,6 +156,8 @@ pub const PRESENT_PROTOCOL: u32 = 1;
 const PAGE: &str = include_str!("viewer/present.html");
 const SCRIPT: &str = include_str!("viewer/present.js");
 const STYLE: &str = include_str!("viewer/present.css");
+/// The dynamic elements' script, loaded after `present.js`.
+const RUNTIME_SCRIPT: &str = include_str!("viewer/runtime.js");
 
 /// The presenter view, its script and its stylesheet.
 const PRESENTER_PAGE: &str = include_str!("viewer/presenter.html");
@@ -259,6 +293,8 @@ struct Shared {
     /// Slides to lay out, for the layout thread.
     prepare: Mutex<mpsc::Sender<usize>>,
     stop: watch::Receiver<bool>,
+    /// The dynamic elements' session, for a deck that has any.
+    runtime: Option<Runtime>,
 }
 
 /// What every window shows, and the slides laid out.
@@ -360,6 +396,8 @@ enum Note {
     State,
     /// A slide was laid out.
     Laid(usize),
+    /// The dynamic elements of the slide shown changed.
+    Views,
     /// The presentation's clock was paused, run again or reset.
     Clock,
 }
@@ -477,6 +515,7 @@ impl Presenter {
             .into();
         let (stop_tx, stop) = watch::channel(false);
         let (notes, _) = broadcast::channel(64);
+        let runtime = Runtime::start(&world, variant.as_ref(), notes.clone());
         let (prepare_tx, prepare_rx) = mpsc::channel();
         let shared = Arc::new(Shared {
             token: token.clone(),
@@ -498,6 +537,7 @@ impl Presenter {
             notes,
             prepare: Mutex::new(prepare_tx.clone()),
             stop,
+            runtime,
         });
         let slides = shared.steps.len();
         let runtime = tokio::runtime::Builder::new_current_thread()
@@ -782,6 +822,7 @@ async fn connection(mut stream: TcpStream, shared: Arc<Shared>) {
         "/" => server::html(PAGE, &shared.token),
         "/render.js" => server::script(RENDER),
         "/present.js" => server::script(SCRIPT),
+        "/runtime.js" => server::script(RUNTIME_SCRIPT),
         "/present.css" => {
             http::response("200 OK", "text/css; charset=utf-8", &[], STYLE.as_bytes())
         }
@@ -854,6 +895,32 @@ enum FromWindow {
     },
     Pointer {
         at: Option<[f32; 2]>,
+        #[serde(default)]
+        seq: u64,
+    },
+    /// Pointer input on the dynamic elements: `down`, `move`, `up` or
+    /// `click` at a point of the slide.
+    Input {
+        pointer: String,
+        at: [f32; 2],
+        #[serde(default)]
+        seq: u64,
+    },
+    /// A key for the focused dynamic element.
+    Key {
+        key: String,
+        #[serde(default)]
+        seq: u64,
+    },
+    /// Tab, or Shift+Tab, through the dynamic elements.
+    Tab {
+        #[serde(default)]
+        back: bool,
+        #[serde(default)]
+        seq: u64,
+    },
+    /// Escape: the focus leaves the dynamic elements.
+    Blur {
         #[serde(default)]
         seq: u64,
     },
@@ -990,6 +1057,9 @@ async fn window(mut ws: WebSocketStream<TcpStream>, shared: Arc<Shared>) {
     if send_state(&mut ws, &shared).await.is_err() {
         return;
     }
+    if send_views(&mut ws, &shared, false).await.is_err() {
+        return;
+    }
     loop {
         tokio::select! {
             note = notes.recv() => {
@@ -1009,6 +1079,7 @@ async fn window(mut ws: WebSocketStream<TcpStream>, shared: Arc<Shared>) {
                         }
                     }
                     Ok(Note::Laid(_)) => Ok(()),
+                    Ok(Note::Views) => send_views(&mut ws, &shared, presenter).await,
                     Ok(Note::Clock) if presenter => send_clock(&mut ws, &shared).await,
                     Ok(Note::Clock) => Ok(()),
                     // A window that fell behind is sent what it lacks and
@@ -1032,11 +1103,14 @@ async fn window(mut ws: WebSocketStream<TcpStream>, shared: Arc<Shared>) {
                             }
                         }
                         match result {
-                            Ok(()) if presenter => match send_state(&mut ws, &shared).await {
-                                Ok(()) => send_clock(&mut ws, &shared).await,
+                            Ok(()) => match send_state(&mut ws, &shared).await {
+                                Ok(()) if presenter => match send_clock(&mut ws, &shared).await {
+                                    Ok(()) => send_views(&mut ws, &shared, true).await,
+                                    Err(e) => Err(e),
+                                },
+                                Ok(()) => send_views(&mut ws, &shared, false).await,
                                 Err(e) => Err(e),
                             },
-                            Ok(()) => send_state(&mut ws, &shared).await,
                             Err(e) => Err(e),
                         }
                     }
@@ -1071,9 +1145,15 @@ async fn window(mut ws: WebSocketStream<TcpStream>, shared: Arc<Shared>) {
     }
 }
 
-/// Takes a window's message: moves the deck, blanks it or moves the
-/// pointer, and tells every window.
+/// Takes a window's message: hands what it asks of the dynamic elements
+/// to their runtime, moves the deck, blanks it or moves the pointer, and
+/// tells every window.
 fn received(shared: &Shared, from: u64, message: FromWindow) {
+    if let Some(command) = runtime_command(&message)
+        && let Some(runtime) = &shared.runtime
+    {
+        runtime.send(command);
+    }
     let moved_to = {
         let mut state = shared.state.lock().unwrap_or_else(|e| e.into_inner());
         // The window's number for its message is kept even when the message
@@ -1084,8 +1164,12 @@ fn received(shared: &Shared, from: u64, message: FromWindow) {
             | FromWindow::Pointer { seq, .. }
             | FromWindow::Clock { seq, .. }
             | FromWindow::Start { seq }
-            | FromWindow::Pause { seq } => seq,
-            FromWindow::Presenter | FromWindow::Other => return,
+            | FromWindow::Pause { seq }
+            | FromWindow::Input { seq, .. }
+            | FromWindow::Key { seq, .. }
+            | FromWindow::Tab { seq, .. }
+            | FromWindow::Blur { seq } => seq,
+            _ => return,
         };
         state.from = from;
         state.seq = seq;
@@ -1097,6 +1181,9 @@ fn received(shared: &Shared, from: u64, message: FromWindow) {
                 }
                 let moved = at.slide != state.at.slide;
                 state.at = at;
+                if let Some(runtime) = &shared.runtime {
+                    runtime.send(Command::Go(at));
+                }
                 // The first move starts the clock.
                 if state.clock.start(Instant::now()) {
                     let _ = shared.notes.send(Note::Clock);
@@ -1138,9 +1225,14 @@ fn received(shared: &Shared, from: u64, message: FromWindow) {
                 let _ = shared.notes.send(Note::Clock);
                 return;
             }
-            // The runtime session's start and pause keys (#1303) take these.
-            FromWindow::Start { .. } | FromWindow::Pause { .. } => return,
-            FromWindow::Presenter | FromWindow::Other => return,
+            // The runtime's session took these above.
+            FromWindow::Start { .. }
+            | FromWindow::Pause { .. }
+            | FromWindow::Input { .. }
+            | FromWindow::Key { .. }
+            | FromWindow::Tab { .. }
+            | FromWindow::Blur { .. } => return,
+            _ => return,
         }
     };
     // Every window hears of it, the one that made it too: a window drops a
@@ -1153,6 +1245,22 @@ fn received(shared: &Shared, from: u64, message: FromWindow) {
             .unwrap_or_else(|e| e.into_inner())
             .send(slide);
     }
+}
+
+/// What a window's message asks of the dynamic elements, if it asks
+/// anything of them.
+fn runtime_command(message: &FromWindow) -> Option<Command> {
+    Some(match message {
+        FromWindow::Input { pointer, at, .. } if at.iter().all(|v| v.is_finite()) => {
+            Command::Pointer(runtime::pointer_kind(pointer)?, *at)
+        }
+        FromWindow::Key { key, .. } => Command::Key(runtime::key(key)?),
+        FromWindow::Tab { back, .. } => Command::Tab(*back),
+        FromWindow::Blur { .. } => Command::Blur,
+        FromWindow::Start { .. } => Command::Start,
+        FromWindow::Pause { .. } => Command::Pause,
+        _ => return None,
+    })
 }
 
 /// A position within a deck of slides with these numbers of steps.
@@ -1180,6 +1288,24 @@ async fn send_slide(
     ws.send(Message::text(text)).await?;
     for bytes in &encoded.messages {
         ws.send(Message::binary(bytes.to_vec())).await?;
+    }
+    Ok(())
+}
+
+/// Sends what the dynamic elements of the slide shown look like, and,
+/// except to a presenter view, which only shows its buttons for them, the
+/// slide's page painted for them where it differs from its layout.
+async fn send_views(
+    ws: &mut WebSocketStream<TcpStream>,
+    shared: &Shared,
+    presenter: bool,
+) -> Result<(), tokio_tungstenite::tungstenite::Error> {
+    let Some(shown) = shared.runtime.as_ref().and_then(Runtime::shown) else {
+        return Ok(());
+    };
+    ws.send(Message::text(shown.json.clone())).await?;
+    if !presenter && let Some(page) = &shown.page {
+        ws.send(Message::binary(page.to_vec())).await?;
     }
     Ok(())
 }

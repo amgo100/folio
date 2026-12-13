@@ -22,6 +22,7 @@ folio-math.workspace = true
 folio-ooxml.workspace = true
 folio-pdf.workspace = true
 folio-render.workspace = true
+folio-runtime.workspace = true
 folio-syntax.workspace = true
 folio-text.workspace = true
 codespan-reporting.workspace = true

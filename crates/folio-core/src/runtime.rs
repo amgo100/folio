@@ -29,6 +29,10 @@ use crate::eval::{Content, Element, Node, Value};
 use crate::model::document;
 use crate::project::FormattingMode;
 
+mod sites;
+
+pub use self::sites::{BindSite, Site, StartSite, area, paint, sites};
+
 /// The code of the checks' diagnostics.
 pub const CODE: &str = "dynamic-element";
 
