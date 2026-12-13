@@ -2453,35 +2453,53 @@ fn present_controls(dir: &Path) -> folio_preview::present::Presenter {
     folio_preview::present::Presenter::start(options).unwrap()
 }
 
+thread_local! {
+    /// The number of the last painted page each socket was sent, by its
+    /// local address: the server does not send a page again (#137).
+    static PAINTED: std::cell::RefCell<std::collections::HashMap<std::net::SocketAddr, Value>> =
+        std::cell::RefCell::default();
+}
+
 /// Reads a presentation's messages until a `views` message that `accept`
-/// takes, with the painted page that follows it, if any.
+/// takes, with the painted page that follows it, if any: none where the
+/// socket was sent that page last.
 fn views_until(
     ws: &mut WebSocket<TcpStream>,
     accept: impl Fn(&Value) -> bool,
 ) -> (Value, Option<Vec<u8>>) {
+    let me = ws.get_ref().local_addr().unwrap();
+    let had = |views: &Value| PAINTED.with(|p| p.borrow().get(&me) == Some(&views["painted"]));
+    // The number of the page the last views message said follows.
+    let mut coming: Option<Value> = None;
     let mut found: Option<Value> = None;
     loop {
         match ws.read().unwrap() {
             Message::Text(text) => {
                 let message: Value = serde_json::from_str(&text).unwrap();
-                if let Some(views) = found.take() {
-                    // A views message without a page, or one overtaken.
-                    if views["page"] == false {
-                        return (views, None);
-                    }
+                if message["type"] != "views" {
+                    continue;
                 }
-                if message["type"] == "views" && accept(&message) {
-                    if message["page"] == false {
+                let follows = message["page"] == true && !had(&message);
+                coming = follows.then(|| message["painted"].clone());
+                if accept(&message) {
+                    if !follows {
                         return (message, None);
                     }
                     found = Some(message);
+                } else {
+                    // An accepted views message overtaken before its page.
+                    found = None;
                 }
             }
             Message::Binary(bytes) => {
                 let layout = u32::from_le_bytes(bytes[4..8].try_into().unwrap());
-                if layout == u32::MAX
-                    && let Some(views) = found.take()
-                {
+                if layout != u32::MAX {
+                    continue;
+                }
+                if let Some(painted) = coming.take() {
+                    PAINTED.with(|p| p.borrow_mut().insert(me, painted));
+                }
+                if let Some(views) = found.take() {
                     assert!(matches!(
                         wire::decode(&bytes[12..]).expect("a valid wire message"),
                         wire::Message::List(_)

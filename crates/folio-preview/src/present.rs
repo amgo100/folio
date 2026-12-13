@@ -1380,13 +1380,21 @@ fn parsed(shared: &Shared, from: u64, text: &str) -> Option<FromWindow> {
         Ok(FromWindow::Other) | Err(_) => {
             #[derive(Deserialize)]
             struct Numbered {
+                #[serde(default)]
+                r#type: String,
                 seq: u64,
             }
-            if let Ok(Numbered { seq }) = serde_json::from_str(text) {
+            if let Ok(Numbered { r#type, seq }) = serde_json::from_str(text) {
                 let mut state = shared.state.lock().unwrap_or_else(|e| e.into_inner());
                 let ack = state.acks.entry(from).or_insert(0);
                 *ack = (*ack).max(seq);
                 let _ = shared.notes.send(Note::Ack(from));
+                // One for the elements is acknowledged in their views too.
+                if let Some(runtime) = &shared.runtime
+                    && ["input", "key", "tab", "blur", "start", "pause"].contains(&r#type.as_str())
+                {
+                    runtime.send(from, seq, Command::Taken);
+                }
             }
             None
         }

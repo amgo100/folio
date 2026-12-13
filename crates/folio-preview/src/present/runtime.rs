@@ -71,8 +71,8 @@ pub(crate) enum Command {
 
 /// The views of the slide shown, as the windows are told of them.
 pub(crate) struct Shown {
-    /// The `views` message, without the window's `ack`.
-    message: ViewsMessage,
+    /// The `views` message, without the window's `ack`, serialised once.
+    json: String,
     /// The number of each window's last message the session had taken,
     /// by window.
     acks: BTreeMap<u64, u64>,
@@ -85,17 +85,12 @@ impl Shown {
     /// The `views` message for a window: the views, with the number of
     /// the window's last message the session had taken.
     pub(crate) fn json(&self, window: u64) -> String {
-        #[derive(Serialize)]
-        struct ForWindow<'a> {
-            #[serde(flatten)]
-            message: &'a ViewsMessage,
-            ack: u64,
+        let ack = self.acks.get(&window).copied().unwrap_or(0);
+        // The message is a JSON object: the `ack` goes before its brace.
+        match self.json.strip_suffix('}') {
+            Some(open) => format!("{open},\"ack\":{ack}}}"),
+            None => self.json.clone(),
         }
-        serde_json::to_string(&ForWindow {
-            message: &self.message,
-            ack: self.acks.get(&window).copied().unwrap_or(0),
-        })
-        .unwrap_or_default()
     }
 }
 
@@ -338,7 +333,7 @@ impl Runner {
             let mut shown = shown.lock().unwrap_or_else(|e| e.into_inner());
             if let Some(was) = shown.as_ref() {
                 *shown = Some(Arc::new(Shown {
-                    message: was.message.clone(),
+                    json: was.json.clone(),
                     acks: self.acks.clone(),
                     page: was.page.clone(),
                 }));
@@ -367,7 +362,7 @@ impl Runner {
             page.is_some().then_some(self.painted),
         );
         *shown.lock().unwrap_or_else(|e| e.into_inner()) = Some(Arc::new(Shown {
-            message,
+            json: serde_json::to_string(&message).unwrap_or_default(),
             acks: self.acks.clone(),
             page: page.clone(),
         }));
@@ -418,7 +413,7 @@ impl Runner {
 }
 
 /// An element of the slide shown, as the `views` message gives it.
-#[derive(Clone, Serialize)]
+#[derive(Serialize)]
 struct ElementMessage {
     /// Its number, as a string: numbers past 2^53 do not survive
     /// JavaScript's.
@@ -434,7 +429,7 @@ struct ElementMessage {
 }
 
 /// An item of the accessible mirror.
-#[derive(Clone, Serialize)]
+#[derive(Serialize)]
 struct MirrorMessage {
     id: String,
     role: &'static str,
@@ -453,7 +448,7 @@ struct MirrorMessage {
 }
 
 /// The `views` message.
-#[derive(Clone, Serialize)]
+#[derive(Serialize)]
 struct ViewsMessage {
     r#type: &'static str,
     slide: usize,
