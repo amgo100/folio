@@ -12,7 +12,8 @@
 //! §16.2): every effect on a whole shape has a build group of its own,
 //! since PowerPoint keeps only the first effect of a shared one, and the
 //! effects on a shape's paragraphs share one for entrances and one for
-//! exits, built by paragraph.
+//! exits, built by paragraph, but for a paragraph's second entrance or
+//! exit, which starts another.
 
 use crate::xml::XmlWriter;
 
@@ -285,17 +286,24 @@ pub(crate) fn write_timing(
             let effect = animated.effect;
             let paragraph = animated.paragraph.filter(|_| built == Built::Text);
             let by_paragraph = paragraph.map(|_| effect.class);
+            // A paragraph that already plays an effect of the class in a
+            // group starts another, as a whole shape's second effect does.
             let at = groups.iter().position(|g| {
-                by_paragraph.is_some() && g.shape == shape && g.by_paragraph == by_paragraph
+                by_paragraph.is_some()
+                    && g.shape == shape
+                    && g.by_paragraph == by_paragraph
+                    && !paragraph.is_some_and(|p| g.paragraphs.contains(&p))
             });
             let at = at.unwrap_or_else(|| {
                 groups.push(Group {
                     shape,
                     by_paragraph,
                     built,
+                    paragraphs: Vec::new(),
                 });
                 groups.len() - 1
             });
+            groups[at].paragraphs.extend(paragraph);
             let grp = groups[..at].iter().filter(|g| g.shape == shape).count();
             let target = Element { shape, paragraph };
             write_effect(w, &mut ids, effect, target, grp, n == 0);
@@ -347,6 +355,8 @@ struct Group {
     shape: u32,
     by_paragraph: Option<Class>,
     built: Built,
+    /// The paragraphs whose effects it holds.
+    paragraphs: Vec<u32>,
 }
 
 /// The ids of a slide's time nodes, from 1.
@@ -792,5 +802,24 @@ mod tests {
         let xml = timing(&animation);
         assert!(!xml.contains("p:txEl"));
         assert!(xml.contains("animBg=\"1\""));
+    }
+
+    #[test]
+    fn a_paragraph_back_again_starts_another_group() {
+        let fade_in = effect(Class::Entrance, Preset::Fade);
+        let fade_out = effect(Class::Exit, Preset::Fade);
+        let animation = Animation {
+            clicks: vec![
+                vec![on(Target::Body, Some(0), fade_in)],
+                vec![on(Target::Body, Some(1), fade_in)],
+                vec![on(Target::Body, Some(0), fade_out)],
+                vec![on(Target::Body, Some(0), fade_in)],
+            ],
+        };
+        let xml = timing(&animation);
+        assert!(xml.ends_with(
+            "<p:bldLst><p:bldP spid=\"3\" grpId=\"0\" build=\"p\"/><p:bldP spid=\"3\" grpId=\"1\" build=\"p\"/><p:bldP spid=\"3\" grpId=\"2\" build=\"p\"/></p:bldLst></p:timing>"
+        ));
+        assert!(xml.contains("grpId=\"2\" nodeType=\"clickEffect\""));
     }
 }
