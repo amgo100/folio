@@ -24,6 +24,7 @@ use folio_math::tex::Locator;
 use folio_syntax::{DiagSpan, Span, SubRange, SyntaxKind};
 
 mod draw;
+pub(super) use self::draw::{shown_spans, state_items};
 
 pub(super) use self::draw::label_paragraphs;
 pub(crate) use self::draw::redraw;
@@ -217,6 +218,17 @@ impl Maths {
             .0
             .get(&location)
             .map_or(&[], |laid| laid.states.as_slice())
+    }
+
+    /// The animations among the drawings with sampled frames, each with
+    /// its states in its box (SPEC §10.3), by the location of the drawing
+    /// that shows each.
+    pub(super) fn frames(&self) -> impl Iterator<Item = (Location, &LaidImage)> {
+        self.drawings
+            .0
+            .iter()
+            .filter(|(_, laid)| !laid.states.is_empty())
+            .map(|(location, laid)| (*location, laid))
     }
 
     /// The display at an index.

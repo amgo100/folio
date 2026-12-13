@@ -11,7 +11,9 @@
 //! and `footnotes.pdf-<page>.png`; and for a document set partly in
 //! columns on a baseline grid by the prototype column container
 //! ([`folio_testkit::golden::columns`]), in `columns.pdf.txt` and
-//! `columns.pdf-<page>.png`. Each page's display list
+//! `columns.pdf-<page>.png`. A deck with frame pages of continuous
+//! animation (SPEC §10.3) has its step pages checked too, in
+//! `<project>-<variant>.pdf-steps.txt` and its images. Each page's display list
 //! also goes through the wire format and back unchanged.
 //!
 //! OOXML golden files (SPEC §14.2) are the normalised text
@@ -38,6 +40,11 @@ fn layout() {
     let mut failures = Vec::new();
     for project in corpus::projects() {
         let world = project.world(BuildMode::Ci);
+        // Only a project whose stylesheets ask for frames has frame pages.
+        let frames = project
+            .sources
+            .values()
+            .any(|text| text.contains("animation-frames"));
         for build in world.versioned_builds() {
             let (variant, version, target) = (build.variant, build.version, build.target);
             if !corpus::laid_out(target) {
@@ -52,6 +59,17 @@ fn layout() {
                 .expect("nothing cancels the build")
                 .unwrap_or_else(|| panic!("{name}: the document could not be laid out"));
             check_build(&dir, &name, &world, &pages, &mut expected, &mut failures);
+            // A deck with frame pages of continuous animation (SPEC §10.3):
+            // its step pages too, which the frame pages are among.
+            if frames && target == folio::Target::Pdf && version.is_none() {
+                let deck = folio::deck_pages(&world, target, variant.as_ref())
+                    .expect("nothing cancels the build")
+                    .unwrap_or_else(|| panic!("{name}: the deck could not be laid out"));
+                if deck.labels.iter().any(|label| label.frame.is_some()) {
+                    let name = name.replace(".txt", "-steps.txt");
+                    check_build(&dir, &name, &world, &deck, &mut expected, &mut failures);
+                }
+            }
         }
     }
     assert!(!expected.is_empty(), "the corpus has no laid-out builds");
