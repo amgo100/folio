@@ -128,7 +128,10 @@ mod tests {
 
     #[test]
     fn an_effect_takes_its_element_s_duration_where_it_gives_none() {
-        let fade = Effect::of(&folio_component::Value::Keyword("fade".into())).unwrap();
+        let fade = Effect::of(&folio_component::Value::Keyword(
+            folio::Name::new("fade").unwrap(),
+        ))
+        .unwrap();
         let effects = Effects {
             duration: Some(folio_component::Scalar::new(0.25)),
             ..Effects::default()
