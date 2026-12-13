@@ -129,7 +129,7 @@ $wordJob = {
     # No AutoRecover in this Word, which is ended when a job times out: else
     # the user's next Word offers to recover the probe's document. A Word
     # option, which may persist: put back before it quits, and checked and
-    # put back by the probe at the end.
+    # put back by the probe (Restore-AfterJob, and at the end).
     # Put back to the user's interval as read before the run, not this
     # Word's (a Word killed earlier may have left it at 0); and left alone
     # where the user's is not known, as it could not be put back.
@@ -393,7 +393,10 @@ function Invoke-File($key, $block, $path, $edit = "", $method = "export",
   # End any Word or PowerPoint still there: one that timed out (even while
   # starting) or outlived Quit. None ran when the probe started, so every
   # one is the probe's.
-  Start-Sleep -Seconds 2
+  # Word may take some seconds to exit after Quit: wait up to ten.
+  for ($i = 0; $i -lt 20 -and @(Get-Process WINWORD, POWERPNT -ErrorAction SilentlyContinue).Count -gt 0; $i++) {
+    Start-Sleep -Milliseconds 500
+  }
   # A Word that did not finish its job with its results, or outlived Quit,
   # is ended before its job put the AutoRecover interval back.
   if ($block -eq $wordJob -and (-not (Test-Path $json) -or @(Get-Process WINWORD -ErrorAction SilentlyContinue).Count -gt 0)) {
@@ -413,10 +416,11 @@ function Invoke-File($key, $block, $path, $edit = "", $method = "export",
            ((Test-Path $xps) -and ((Get-Item $xps).Length -gt 0))
   if ($null -ne $entry.export_seconds) { Write-Host "  exported in $($entry.export_seconds) s$(if (-not $wrote) { ', but wrote no file' })" }
   # The entry is a dictionary (a timeout, a failed job) or the job's JSON.
-  if ($entry -is [Collections.IDictionary]) { $entry["wrote_file"] = $wrote; $entry["after_killed_word"] = $afterKilled }
-  else {
-    $entry | Add-Member -Force -NotePropertyName wrote_file -NotePropertyValue $wrote
-    $entry | Add-Member -Force -NotePropertyName after_killed_word -NotePropertyValue $afterKilled
+  if ($entry -is [Collections.IDictionary]) { $entry["wrote_file"] = $wrote }
+  else { $entry | Add-Member -Force -NotePropertyName wrote_file -NotePropertyValue $wrote }
+  if ($block -eq $wordJob) {
+    if ($entry -is [Collections.IDictionary]) { $entry["after_killed_word"] = $afterKilled }
+    else { $entry | Add-Member -Force -NotePropertyName after_killed_word -NotePropertyValue $afterKilled }
   }
   $results.files[$key] = $entry
   Save-Results
@@ -714,6 +718,9 @@ else {
   Write-Host "  COM add-ins: $($wordBefore.com_addins -join '; ')"
 }
 Write-Host "  printers: $($printers -join '; ')"
+if ($wordBefore.error) {
+  Write-Host "  Word's options were not read, so the probe leaves AutoRecover on in its Words: a Word ended at a timeout may leave the next Word offering to recover the probe's document, which can be discarded"
+}
 # The self-test: which way, if any, does Word export? Each way on a blank
 # document with a line of text, then the first that works, in the order
 # below (no side effects first), on selftest-minimal.docx. The third run
