@@ -9,7 +9,7 @@ use std::fmt::Write as _;
 
 use ecow::EcoVec;
 use folio::diag::Files;
-use folio::style::{ComputedStyle, NodeName, Styled, StyledNode};
+use folio::style::{ComputedStyle, NodeName, StateStyle, Styled, StyledNode};
 use folio::{Diagnostic, Target, World};
 use folio_component::{
     Body, Color, Component, ComponentManifest, ComponentName, ContentKind, Declarations,
@@ -130,6 +130,11 @@ impl Styles {
         }
     }
 
+    /// The style of an element in some states.
+    fn state(&self, world: &World, element: Location, states: &[&str]) -> Option<StateStyle> {
+        folio::state_style(world, Target::Pdf, None, element, states).unwrap()
+    }
+
     fn locations(&self, element: &str) -> Vec<Location> {
         let mut found = Vec::new();
         find(&self.styled.root, element, &mut found);
@@ -167,7 +172,7 @@ fn a_state_rule_matches_and_restyles_what_the_element_holds() {
     assert_eq!(matched, lamps);
     // Static outputs show no lamp in a state.
     assert_ne!(styles.static_color(lamps[0]), Some(Value::Color(RED)));
-    let on = styles.states.elements[0].get(&["on"]).unwrap();
+    let on = styles.state(&world, lamps[0], &["on"]).unwrap();
     assert_eq!(
         styles.color(on.style(lamps[0]).unwrap()),
         Some(Value::Color(RED))
@@ -180,7 +185,7 @@ fn a_state_rule_matches_and_restyles_what_the_element_holds() {
     );
     assert_eq!(on.restyled.len(), 2);
     assert!(on.style(strong[1]).is_none());
-    assert!(styles.states.elements[0].get(&["blinking"]).is_none());
+    assert!(styles.state(&world, lamps[0], &["blinking"]).is_none());
 }
 
 #[test]
@@ -195,14 +200,26 @@ fn every_rule_on_states_among_a_set_applies() {
     let styles = Styles::of(&world);
     let lamp = styles.locations("lamp")[0];
     let element = styles.states.element(lamp).unwrap();
-    let sets: Vec<Vec<&str>> = element
-        .states
+    let sets: Vec<String> = element
+        .sets()
         .iter()
-        .map(|s| s.states.iter().map(Name::as_str).collect())
+        .map(|s| s.iter().map(Name::as_str).collect::<Vec<_>>().join(","))
         .collect();
-    assert_eq!(sets, [vec!["blinking"], vec!["blinking", "on"], vec!["on"]]);
-    let both = element.get(&["on", "blinking"]).unwrap();
-    assert_eq!(element.get(&["on", "on"]).unwrap().states.len(), 1);
+    assert_eq!(sets, ["blinking", "blinking,on", "on"]);
+    let both = styles.state(&world, lamp, &["on", "blinking"]).unwrap();
+    assert_eq!(
+        styles
+            .state(&world, lamp, &["on", "on"])
+            .unwrap()
+            .states
+            .len(),
+        1
+    );
+    // A state no rule names leaves the rest as they are.
+    assert_eq!(
+        styles.state(&world, lamp, &["on", "waiting"]),
+        styles.state(&world, lamp, &["on"])
+    );
     assert_eq!(
         styles.color(both.style(lamp).unwrap()),
         Some(Value::Color(BLUE))
@@ -211,9 +228,15 @@ fn every_rule_on_states_among_a_set_applies() {
     let opacity = |style: &ComputedStyle| style.value(props, props.builtin("opacity")).cloned();
     assert_eq!(
         opacity(both.style(lamp).unwrap()),
-        opacity(element.get(&["blinking"]).unwrap().style(lamp).unwrap())
+        opacity(
+            styles
+                .state(&world, lamp, &["blinking"])
+                .unwrap()
+                .style(lamp)
+                .unwrap()
+        )
     );
-    let on = element.get(&["on"]).unwrap();
+    let on = styles.state(&world, lamp, &["on"]).unwrap();
     assert_eq!(
         styles.color(on.style(lamp).unwrap()),
         Some(Value::Color(RED))
@@ -236,7 +259,7 @@ fn a_state_rule_sets_paint_only() {
     // What is left of the rule still applies, and leaves the size alone.
     let styles = Styles::of(&world);
     let lamp = styles.locations("lamp")[0];
-    let on = styles.states.elements[0].get(&["on"]).unwrap();
+    let on = styles.state(&world, lamp, &["on"]).unwrap();
     let style = on.style(lamp).unwrap();
     assert_eq!(styles.color(style), Some(Value::Color(RED)));
     assert_eq!(style.layout_hash(), {
@@ -298,7 +321,7 @@ fn a_default_stylesheet_styles_states() {
     assert_eq!(diagnostics(&world), "");
     let styles = Styles::of(&world);
     let lamp = styles.locations("lamp")[0];
-    let on = styles.states.elements[0].get(&["on"]).unwrap();
+    let on = styles.state(&world, lamp, &["on"]).unwrap();
     let style = on.style(lamp).unwrap();
     assert_eq!(styles.color(style), Some(Value::Color(RED)));
     // The default sheet's opacity, which the project's rule leaves alone.
@@ -341,8 +364,10 @@ fn a_change_of_state_repaints_without_layout() {
     let text = |runs: &[(String, folio_component::Paint)]| {
         runs.iter().map(|(t, _)| t.as_str()).collect::<String>()
     };
-    // The first change of state may style the states once.
-    folio::repaint(&world, Target::Pdf, None, 0, lamp, &["on"]).unwrap();
+    // The first change to some states styles the element in them once.
+    for states in [&["on"][..], &["blinking"], &["on", "blinking"]] {
+        folio::repaint(&world, Target::Pdf, None, 0, lamp, states).unwrap();
+    }
     // The log records what runs: laying the pages out ran the layout.
     assert!(
         log.lock().unwrap().iter().any(|q| q.contains("pages")),
@@ -394,4 +419,23 @@ fn a_change_of_state_repaints_without_layout() {
     assert!(seen.iter().all(|area| *area == seen[0]), "{seen:?}");
     let ran = log.lock().unwrap().clone();
     assert!(ran.is_empty(), "queries ran on a change of state: {ran:?}");
+
+    // States styled for the first time run their own style query, and no
+    // layout or text query.
+    let fresh = world_logged(
+        None,
+        "lamp:on { color: #d62728; }\nlamp:blinking { color: #1f77b4; }\n",
+        "A #lamps.lamp[lit *bold*] lamp, and more.\n",
+        Some(log.clone()),
+    );
+    folio::pages(&fresh, Target::Pdf, None).unwrap();
+    folio::deck_pages(&fresh, Target::Pdf, None).unwrap();
+    folio::states(&fresh, Target::Pdf, None).unwrap();
+    log.lock().unwrap().clear();
+    folio::repaint(&fresh, Target::Pdf, None, 0, lamp, &["blinking", "on"]).unwrap();
+    let ran = log.lock().unwrap().clone();
+    assert!(
+        !ran.is_empty() && ran.iter().all(|q| q.contains("state_style")),
+        "a change of state ran: {ran:?}"
+    );
 }
