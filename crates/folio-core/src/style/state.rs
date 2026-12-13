@@ -20,7 +20,6 @@ use folio_component::{
 };
 
 use super::computed::ComputedStyle;
-use super::props::Properties;
 use super::rules::{Decl, StateRule, cascade};
 use super::selector::{Needs, NodeName, NodeView, Role};
 use super::tree::{Child, StyledNode, cell_columns, plain_view, styled_with_steps, styles};
@@ -89,6 +88,9 @@ pub struct StateStyle {
     /// document order: every rule on states among these applies, by its
     /// priority, above the rules of the cascade.
     pub restyled: EcoVec<(Location, ComputedStyle)>,
+    /// Those of them whose text colour the states change: each with the
+    /// paint of its text before and in them.
+    pub recolored: EcoVec<(Location, Paint, Paint)>,
 }
 
 impl StateStyle {
@@ -206,7 +208,28 @@ pub fn state_style(
     };
     let mut restyled = EcoVec::new();
     changed(was, is, &mut restyled);
-    Some(StateStyle { states, restyled })
+    // The text colours the states change, from what each was.
+    let props = &base.properties;
+    let color = props.builtin("color");
+    let mut before_all = HashMap::new();
+    by_location(was, &mut before_all);
+    let paint = |style: &ComputedStyle| match style.value(props, color) {
+        Some(Value::Color(c)) => Some(Paint::Solid(*c)),
+        _ => None,
+    };
+    let recolored = restyled
+        .iter()
+        .filter_map(|(location, style)| {
+            let old = paint(&before_all.get(location)?.style)?;
+            let new = paint(style)?;
+            (old != new).then_some((*location, old, new))
+        })
+        .collect();
+    Some(StateStyle {
+        states,
+        restyled,
+        recolored,
+    })
 }
 
 /// Finds the nodes of the elements `wanted` in a styled tree: the first of
@@ -418,8 +441,10 @@ pub struct Repainted {
 
 /// Repaints a laid-out fragment, such as a page of a build's
 /// [`Pages`](crate::layout::Pages), for an element in some states (SPEC
-/// §3.5, §10.5): each glyph of the element, or of what it holds, takes the
-/// colour `style` gives it, where that differs from its own; `None` is the
+/// §3.5, §10.5): each glyph of the element, or of what it holds, in the
+/// colour the element had takes the colour `style` gives it, and a glyph
+/// in another colour (of a part, or of a step, that sets its own) keeps
+/// it; `None` is the
 /// element in no state, the fragment as laid out. It lays nothing out:
 /// state rules set paint only, so every glyph keeps its place, and a change
 /// of state reads the pages the build laid out before and runs no layout
@@ -429,16 +454,11 @@ pub fn repaint(
     fragment: &Fragment,
     element: &ElementStates,
     style: Option<&StateStyle>,
-    props: &Properties,
 ) -> Repainted {
-    let color = props.builtin("color");
-    let fills: HashMap<Location, Paint> = style
+    let fills: HashMap<Location, (Paint, Paint)> = style
         .into_iter()
-        .flat_map(|s| &s.restyled)
-        .filter_map(|(location, style)| match style.value(props, color) {
-            Some(Value::Color(c)) => Some((*location, Paint::Solid(*c))),
-            _ => None,
-        })
+        .flat_map(|s| &s.recolored)
+        .map(|(location, was, is)| (*location, (was.clone(), is.clone())))
         .collect();
     let cx = PaintCx {
         holds: element.holds.iter().copied().collect(),
@@ -461,7 +481,8 @@ pub fn repaint(
 /// What [`repaint`] paints: the elements in the box, and their new paint.
 struct PaintCx {
     holds: HashSet<Location>,
-    fills: HashMap<Location, Paint>,
+    /// The paint of each element's text before the states and in them.
+    fills: HashMap<Location, (Paint, Paint)>,
 }
 
 /// Repaints `fragment`, at `offset` in the outermost one's coordinates,
@@ -607,9 +628,12 @@ fn run_box(run: &GlyphRun, at: Point, dx: Abs, width: Abs) -> Rect {
 fn repaint_run(run: &GlyphRun, around: Location, cx: &PaintCx) -> Option<Vec<(Abs, GlyphRun)>> {
     let fills: Vec<Option<&Paint>> = (0..run.glyphs.len())
         .map(|i| {
+            // Only text in the element's own colour: a part, or a step,
+            // that gives it another keeps it.
             cx.fills
                 .get(&glyph_location(run, i, around))
-                .filter(|f| **f != run.fill)
+                .filter(|(was, _)| *was == run.fill)
+                .map(|(_, is)| is)
         })
         .collect();
     if fills.iter().all(Option::is_none) {
@@ -683,11 +707,16 @@ fn sub_run(
     fill: Option<Paint>,
 ) -> GlyphRun {
     let from = text.start;
+    let len = text.end.saturating_sub(text.start);
+    // Each glyph's bytes within the piece's text: a mark whose cluster's
+    // text another piece shows shows none.
     let glyphs = run.glyphs[start..end]
         .iter()
         .map(|g| {
             let mut g = g.clone();
-            g.range = g.range.start.saturating_sub(from)..g.range.end.saturating_sub(from);
+            let start = g.range.start.saturating_sub(from).min(len);
+            let end = g.range.end.saturating_sub(from).min(len).max(start);
+            g.range = start..end;
             g
         })
         .collect();
@@ -778,6 +807,11 @@ mod tests {
         let r = run("e\u{301}x", vec![glyph(0..3), glyph(0..3), glyph(3..4)]);
         let texts = piece_texts(&r, &[(0, 1), (1, 2), (2, 3)]);
         assert_eq!(texts, [0..3, 0..0, 3..4]);
+        let mark = sub_run(&r, 1, 2, texts[1].clone(), None);
+        assert_eq!(
+            (mark.text.as_str(), mark.glyphs[0].range.clone()),
+            ("", 0..0)
+        );
         // Right to left: the pieces in visual order, the text in logical.
         let r = run("ab", vec![glyph(1..2), glyph(0..1)]);
         let texts = piece_texts(&r, &[(0, 1), (1, 2)]);

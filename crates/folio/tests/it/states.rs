@@ -439,3 +439,35 @@ fn a_change_of_state_repaints_without_layout() {
         "a change of state ran: {ran:?}"
     );
 }
+
+/// A state that changes no text colour repaints no glyph, and still gives
+/// the element's box; text in another colour than the element's keeps it.
+#[test]
+fn a_repaint_changes_only_the_colours_the_states_change() {
+    let world = world(
+        "lamp:blinking { opacity: 50%; }\nlamp:on { color: #d62728; }\nlamp strong { color: #1f77b4; }\n",
+        "A #lamps.lamp[lit *bold*] lamp.\n",
+    );
+    assert_eq!(diagnostics(&world), "");
+    let lamp = Styles::of(&world).locations("lamp")[0];
+    let pages = folio::pages(&world, Target::Pdf, None).unwrap().unwrap();
+    let dim = folio::repaint(&world, Target::Pdf, None, 0, lamp, &["blinking"])
+        .unwrap()
+        .unwrap();
+    assert_eq!(dim.fragment, pages.pages[0].fragment);
+    assert!(dim.area.is_some());
+    let on = folio::repaint(&world, Target::Pdf, None, 0, lamp, &["on"])
+        .unwrap()
+        .unwrap();
+    let mut after = Vec::new();
+    runs(&on.fragment, &mut after);
+    let colour = |text: &str| {
+        after
+            .iter()
+            .find(|(t, _)| t.contains(text))
+            .map(|(_, paint)| paint.clone())
+    };
+    assert_eq!(colour("lit"), Some(folio_component::Paint::Solid(RED)));
+    assert_eq!(colour("bold"), Some(folio_component::Paint::Solid(BLUE)));
+    assert_eq!(dim.area, on.area);
+}

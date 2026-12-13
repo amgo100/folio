@@ -869,7 +869,6 @@ pub fn repaint(
         let db = world.db();
         let build = folio_core::db::Build::new(db, world.project(), target, variant.cloned());
         let fragment = &layout::deck_pages(db, build)?.pages.get(page)?.fragment;
-        let styled = style::styles(db, build).as_ref()?;
         let Some(matched) = style::state_styles(db, build)
             .as_ref()
             .and_then(|s| s.element(element))
@@ -885,7 +884,7 @@ pub fn repaint(
         } else {
             style::state_style(db, build, element, active).as_ref()
         };
-        Some(style::repaint(fragment, matched, state, &styled.properties))
+        Some(style::repaint(fragment, matched, state))
     })
 }
 
