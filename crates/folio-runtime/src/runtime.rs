@@ -172,6 +172,19 @@ impl Runtime {
         }
     }
 
+    /// Brings an element's state within its fields after a recompile gave
+    /// it new ones ([`RuntimeBehaviour::settle`]): whether that changed its
+    /// state, or `None` if there is no element of the number.
+    pub fn settle(&mut self, id: ElementId) -> Option<bool> {
+        let element = self.elements.get_mut(&id)?;
+        let before = element.state.clone();
+        element
+            .behaviour
+            .get()
+            .settle(&element.fields, &mut element.state);
+        Some(element.state != before)
+    }
+
     /// Removes a dynamic element; whether there was one.
     pub fn remove(&mut self, id: ElementId) -> bool {
         self.elements.remove(&id).is_some()

@@ -212,6 +212,9 @@ impl Live {
                 self.focused = false;
                 self.dragging = false;
             }
+            // Another step ends a drag: one that hides the control takes
+            // the pointer from it without an `Up`.
+            Event::StepLeave(_) => self.dragging = false,
             _ if disabled(fields) => self.dragging = false,
             Event::Pointer { kind, pos } => self.pointer(control, fields, *kind, pos.x.get()),
             Event::Key(key) => self.key(control, fields, *key),

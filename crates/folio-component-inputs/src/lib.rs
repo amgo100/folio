@@ -28,7 +28,7 @@ use ecow::{EcoString, EcoVec, eco_format};
 use folio_component::{
     Body, Component, ComponentManifest, ComponentName, ContentKind, Declarations, ElementKind,
     ElementSchema, Event, FallbackPiece, FallbackWord, FieldDecl, FieldType, Instance,
-    InstanceTree, LintDiagnostic, Name, PublishedValue, RuntimeBehaviour, RuntimeDecl,
+    InstanceTree, LintDiagnostic, Name, PublishedValue, Role, RuntimeBehaviour, RuntimeDecl,
     RuntimeSignature, StateBlob, StateDecl, StaticFallback, Target, Value, ValueKind, View,
     published_value,
 };
@@ -230,6 +230,12 @@ impl RuntimeBehaviour for Control {
             }
             Self::Button => PublishedValue::new(name("presses"), ValueKind::Presses, Value::Int(0)),
         };
+        // A stepper is a number stepped up and down, which the mirror
+        // names a spin button; every other control has the role its
+        // value's kind gives.
+        if matches!(self, Self::Stepper) {
+            signature = signature.role(Role::SpinButton);
+        }
         signature.value(value)
     }
 
@@ -263,6 +269,12 @@ impl RuntimeBehaviour for Control {
         // kept so, so that a value clamped by an edit does not come back
         // when the fields change again.
         *state = live.encode();
+    }
+
+    fn settle(&self, fields: &Instance, state: &mut StateBlob) {
+        // Decoding settles the state within the fields; keeping it so
+        // means a later edit starts from what the control shows now.
+        *state = live::Live::decode(*self, fields, state).encode();
     }
 
     fn view(&self, fields: &Instance, state: &StateBlob) -> View {
