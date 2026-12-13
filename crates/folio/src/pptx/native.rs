@@ -21,6 +21,7 @@ use folio_component::Location;
 use folio_core::pipeline::steps::{Effect as Named, StepControl};
 use folio_ooxml::deck::effects::{Animated, Animation, Class, Effect, Preset, Target};
 use folio_ooxml::deck::plan::{self, Action, Kind, Object, Seen, Step, Supports};
+use folio_ooxml::deck::transition::Transition;
 use folio_ooxml::deck::{DeckPicture, DeckSlide, Frame, Paragraph, Shape, TextBody};
 use folio_ooxml::provenance::ProvenanceId;
 
@@ -504,6 +505,20 @@ fn effect(element: Option<Location>, class: Class, controls: &Controls<'_>) -> E
 fn same_element(element: Location, at: Location) -> bool {
     const MADE: u64 = 0b11 << 62;
     element.source == at.source && element.instance & !MADE == at.instance & !MADE
+}
+
+/// A slide's `transition` as PowerPoint's (SPEC §10.2, §11.3): the
+/// preset of the entrance of its name, with its duration, or `None` for an
+/// effect with arguments it does not take.
+pub(super) fn transition(named: &Named) -> Option<Transition> {
+    Some(Transition {
+        preset: preset(named)?,
+        duration: named.duration.and_then(|s| {
+            let ms = s.get() * 1000.0;
+            ms.is_finite()
+                .then(|| ms.round().clamp(1.0, 3_600_000.0) as u32)
+        }),
+    })
 }
 
 /// The preset of an effect Folio names.

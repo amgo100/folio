@@ -925,7 +925,7 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
     }
     // A slide of each sample of its live regions after its steps (SPEC
     // §10.6).
-    let deck_slides = samples::insert(
+    let mut deck_slides = samples::insert(
         db,
         build,
         &slides,
@@ -938,6 +938,20 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
             stepped: &mut cx.stepped,
         },
     );
+    // Each slide's transition, on the first of the slides it makes, as
+    // PDF has it on its first page only (SPEC §10.2, §11.3).
+    for (group, range, _) in &groups {
+        let transition = slides
+            .slides
+            .get(*group)
+            .and_then(|s| s.transition.as_ref())
+            .and_then(native::transition);
+        if let Some(first) = deck_slides.get_mut(range.start)
+            && !range.is_empty()
+        {
+            first.transition = transition;
+        }
+    }
     // The overflow check of live regions (SPEC §10.6).
     if build.sample(db).is_none() {
         folio_core::live::check_overflow(db, build);
@@ -1657,6 +1671,7 @@ fn split(
             notes,
             animation: _,
             background,
+            transition,
         } = slide;
         // Every step's paragraphs go in the part of their block, never
         // back to an earlier part than the paragraph before.
@@ -1676,6 +1691,7 @@ fn split(
             slide.notes = notes.clone();
             slide.background = background;
             if k == 0 {
+                slide.transition = transition;
                 slide.pictures = pictures.clone();
                 slide.shapes = shapes.clone();
                 slide.behind = behind.clone();
