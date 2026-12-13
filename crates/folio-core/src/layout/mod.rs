@@ -117,9 +117,9 @@ pub use self::math::{
     drawing_items, resolve_backdrop, resolved,
 };
 pub use self::page::{
-    FILL, FirstPages, LineRef, MAX_ANSWER_SCALE, Page, PageCache, PageStats, Pages, Regions,
-    SINGLE_LETTER_STEPS, SizeBlock, SizeObject, SlideLabel, SpaceHeight, deck_pages, pages,
-    pages_through, paginate, slide_starts, slide_step_pages,
+    FILL, FirstPages, HandoutSlides, LineRef, MAX_ANSWER_SCALE, Page, PageCache, PageStats, Pages,
+    Regions, SINGLE_LETTER_STEPS, SizeBlock, SizeObject, SlideLabel, SpaceHeight, deck_pages,
+    handout_slides, pages, pages_through, paginate, slide_starts, slide_step_pages,
 };
 pub use self::paragraph::{
     Align, Line, LineSlot, Measures, ObjectBreak, ObjectMetrics, ParagraphInput, ParagraphLayout,

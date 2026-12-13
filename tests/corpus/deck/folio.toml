@@ -6,8 +6,9 @@ lang = "en-GB"
 styles = ["styles/deck.fsty"]
 
 # SPEC §11.3: a lesson's slides as a PowerPoint presentation, on a master
-# with two layouts: titles and lists in placeholders, a table, a picture
-# in a picture placeholder, a figure beside the text, speaker notes, and
-# an example whose template has a header and a body, as grouped shapes.
+# with two layouts and a recap slide on a second master (#1321): titles
+# and lists in placeholders, a table, a picture in a picture placeholder,
+# a figure beside the text, speaker notes, and an example whose template
+# has a header and a body, as grouped shapes.
 [variants.slides]
 targets = ["pptx"]

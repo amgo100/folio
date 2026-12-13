@@ -260,19 +260,46 @@ fn part<'a>(parts: &'a [(String, String)], name: &str) -> &'a str {
 }
 
 #[test]
-fn powerpoint_slides_take_their_backgrounds() {
+fn powerpoint_slides_are_on_their_masters() {
     let world = deck_world(
         "slide.recap { slide-background: #ff0000; }\n\
          slide.title { slide-master: \"Wide\"; }\n",
         DECK,
     );
     let (parts, messages) = pptx(&world);
+    assert!(
+        !messages.iter().any(|m| m.contains("slide master")),
+        "{messages:?}"
+    );
+    // The deck's master, `Plain`, and `Wide`, which the first slide is on
+    // (#1321), each with its layouts.
+    let plain = part(&parts, "ppt/slideMasters/slideMaster1.xml");
+    let wide = part(&parts, "ppt/slideMasters/slideMaster2.xml");
+    assert!(plain.contains(r#"name="Plain""#), "{plain}");
+    assert!(wide.contains(r#"name="Wide""#), "{wide}");
+    assert!(
+        wide.contains("102030") && wide.contains(r#"sz="4000""#),
+        "{wide}"
+    );
+    let rels = part(&parts, "ppt/slides/_rels/slide1.xml.rels");
+    let layout = rels
+        .split("slideLayouts/slideLayout")
+        .nth(1)
+        .and_then(|rest| rest.split('.').next())
+        .and_then(|n| n.parse::<usize>().ok())
+        .expect("a layout");
+    let wide_rels = part(&parts, "ppt/slideMasters/_rels/slideMaster2.xml.rels");
+    assert!(
+        wide_rels.contains(&format!("slideLayout{layout}.xml")),
+        "{rels} {wide_rels}"
+    );
+    // Its title carries no size of its own: its master's title style has
+    // it. A slide's own background is the slide's.
     let first = part(&parts, "ppt/slides/slide1.xml");
     let second = part(&parts, "ppt/slides/slide2.xml");
     let third = part(&parts, "ppt/slides/slide3.xml");
-    // A slide on another master takes its background, with a warning.
     assert!(
-        first.contains("<p:bg>") && first.contains("102030"),
+        !first.contains("<p:bg>") && !first.contains(r#"sz="4000""#),
         "{first}"
     );
     assert!(!second.contains("<p:bg>"), "{second}");
@@ -280,18 +307,10 @@ fn powerpoint_slides_take_their_backgrounds() {
         third.contains("<p:bg>") && third.contains("FF0000"),
         "{third}"
     );
-    assert_eq!(
-        messages
-            .iter()
-            .filter(|m| m.starts_with("a PowerPoint file is written on one slide master"))
-            .count(),
-        1,
-        "{messages:?}"
-    );
 }
 
 #[test]
-fn powerpoint_writes_the_decks_master() {
+fn powerpoint_writes_the_decks_master_first() {
     // `doc` names the first master defined, not the last.
     let world = deck_world(
         "doc { slide-master: \"Wide\"; }\n\
@@ -299,18 +318,20 @@ fn powerpoint_writes_the_decks_master() {
         DECK,
     );
     let (parts, messages) = pptx(&world);
-    let master = part(&parts, "ppt/slideMasters/slideMaster1.xml");
-    assert!(master.contains("102030"), "{master}");
-    assert!(!part(&parts, "ppt/slides/slide1.xml").contains("<p:bg>"));
-    // A slide on another master is warned of, its own background or not.
-    let third = part(&parts, "ppt/slides/slide3.xml");
-    assert!(third.contains("FF0000"), "{third}");
     assert!(
-        messages
-            .iter()
-            .any(|m| m.starts_with("a PowerPoint file is written on one slide master")),
+        !messages.iter().any(|m| m.contains("slide master")),
         "{messages:?}"
     );
+    let first = part(&parts, "ppt/slideMasters/slideMaster1.xml");
+    assert!(
+        first.contains(r#"name="Wide""#) && first.contains("102030"),
+        "{first}"
+    );
+    let second = part(&parts, "ppt/slideMasters/slideMaster2.xml");
+    assert!(second.contains(r#"name="Plain""#), "{second}");
+    assert!(!part(&parts, "ppt/slides/slide1.xml").contains("<p:bg>"));
+    let third = part(&parts, "ppt/slides/slide3.xml");
+    assert!(third.contains("FF0000"), "{third}");
 }
 
 #[test]

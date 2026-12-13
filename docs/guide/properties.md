@@ -82,7 +82,7 @@ Applies to blocks. An element that is always inline (`strong`, `emph`, `ref`, `l
 | `breakable` | `true`, `false` | `true` | no | yes |
 | `running-mark` | `auto`, `true`, `false`: the element sets a running mark, its first paragraph's text, for headers and footers; `auto` for headings and sections | `auto` | no | yes |
 | `trailer` | A render template's items set at the end of the block's first paragraphs, after an em; `align-end(..)` flush right, on a line of its own where it does not fit: `align-end("[" field(marks) "]")` | `none` | no | yes |
-| `width` | `auto`, a length, a ratio such as `60%`, or a number of line widths; above 0. A drawing's length is the width its geometry spans; its ratio or number is that part of its line's width for its whole box, labels and lines included, its geometry scaled to fit and its height keeping its shape | `auto` | no | images and drawings only; a warning on other elements, at a rule that names the element or else at the element |
+| `width` | `auto`, a length, a ratio such as `60%`, or a number of line widths; above 0. A drawing's length is the width its geometry spans; its ratio or number is that part of its line's width for its whole box, labels and lines included, its geometry scaled to fit and its height keeping its shape. A handout's slide (`slide`) is a picture of the slide as wide as its lines with `auto` | `auto` | no | images, drawings and a handout's slides only; a warning on other elements, at a rule that names the element or else at the element |
 | `min-height` | A length that is not negative: the least height of the content box | `0pt` | no | yes |
 | `rule-lines` | `none`, or a number of ruled lines after the content, not negative | `none` | no | yes |
 | `rule-spacing` | A positive length: the distance between ruled lines | `8mm` | no | yes |
@@ -234,17 +234,17 @@ Applies to slides, lists, dynamic elements and live regions.
 | --- | --- | --- | --- | --- |
 | `reveal` | `true`, `false`: on a list, whether its items appear one per step, their space kept | `false` | no | yes |
 | `step` | `none`, or `next`: on a slide, the element appears from the step after the highest its slide has named so far (the first on step 2, the next on step 3), its space kept, and nothing after it waits | `none` | no | yes |
-| `animation` | `none`, or `flatten` (on a slide or on `doc`): its slide shows once, at its last step, as a handout does | `none` | no | yes |
+| `animation` | `none`, or `flatten` (on a slide or on `doc`): its slide shows once, at its last step, as a handout's picture of it does | `none` | no | yes |
 | `live-static` | `auto` or `samples` (a live region's samples on pages, or slides, of their own after its slide), `default` (its defaults alone), or `grid` (its defaults and samples side by side, at most three to a row, each captioned with its values) | `auto` | no | yes |
 | `overflow` | `auto`, `error`, `clip` or `shrink`: whether a rendering larger than its `reserve` is accepted (`clip`, `shrink`) or not: for a live region an error (`auto`, `error`), for a dynamic element a warning (`auto`) or an error | `auto` | no | checked; layout does not clip or shrink yet |
 | `reserve` | `auto`, a length, a width and a height (`6cm 2cm`), or a string measured in the element's font (`"00:00"`): the box a dynamic element occupies. `auto` is its largest rendering; a smaller box is a warning (an error with `overflow: error`) | `auto` | no | checked; layout does not keep the box yet |
 | `fallback` | On a dynamic element, what PDF, DOCX and PPTX show: `auto` (its component's: a countdown's time, a slider's caption), `caption` (its label and value), `none`, or text (`text("5 minutes")` or a string) | `auto` | no | yes |
 | `slide-role` | `auto`, `title` (the slide's title, styled by its master's `title` placeholder), `picture`, or `notes` (speaker notes, left out of the slides' pages) | `auto` | no | yes |
 | `slide-layout` | `auto`, or the name of a `slide-layout`: the layout of the slide the element is on | `auto` | no | yes |
-| `slide-master` | `auto`, or the name of a `slide-master`: on `doc`, the deck's master, and on a `#slide`, that slide's; a slide is a page of its master, styled by its placeholders | `auto` (the last master defined) | yes | yes; PowerPoint writes the deck's master alone, a slide on another taking its background |
+| `slide-master` | `auto`, or the name of a `slide-master`: on `doc`, the deck's master, and on a `#slide`, that slide's; a slide is a page of its master, styled by its placeholders | `auto` (the last master defined) | yes | yes |
 | `slide-background` | `none`, or a colour: on a `#slide`, its background, over its master's | `none` | no | yes |
 | `slide-overflow` | `auto` (shrink the text, or split the slide where half its size does not fit), `shrink`, `split`, or `error`: what PowerPoint does with text too long for a slide's body placeholder | `auto` | yes | yes |
-| `presentation` | On `doc`: `deck` (a document with `#slide` elements makes slides) or `handout` (a document of pages; for now its slides are blocks of its pages, with a warning) | `deck` | no | yes |
+| `presentation` | On `doc`: `deck` (a document with `#slide` elements makes slides) or `handout` (a document of pages: each slide a picture of its last step, followed by its handout notes) | `deck` | no | yes |
 | `bullet-levels` | `auto`, or a number: the levels of bullets of a slide master's `body` placeholder | `auto` | no | warns |
 | `slide-fit-margin` | A percentage: the share of a body placeholder's height kept free when its text is fitted to it | `5%` | yes | yes |
 

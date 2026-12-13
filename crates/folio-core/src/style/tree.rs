@@ -1064,7 +1064,8 @@ impl<'a> Walker<'a> {
         let placeholder = if self.cascade.slide_placeholders.iter().all(|m| m.is_empty()) {
             EcoVec::new()
         } else if context.is_none() {
-            if is_deck(&style, self.props()) {
+            // The deck of a handout is styled as a deck (SPEC §10.4).
+            if self.build.deck(self.db) || is_deck(&style, self.props()) {
                 let deck = slide_master(&style, self.props());
                 self.cascade
                     .placeholders_of(deck, deck)
@@ -1075,7 +1076,7 @@ impl<'a> Walker<'a> {
         } else if let Some(root) = self
             .root_style
             .as_ref()
-            .filter(|root| is_deck(root, self.props()))
+            .filter(|root| self.build.deck(self.db) || is_deck(root, self.props()))
         {
             let props = self.props();
             let deck = slide_master(root, props);
@@ -2755,7 +2756,8 @@ fn collect_nodes<'a>(node: &'a StyledNode, out: &mut HashMap<Location, &'a Style
 }
 
 /// Whether a style's `presentation` is `deck`: that of the `doc` element
-/// of a build whose slides make a deck (SPEC §11.3, D-1014-6).
+/// of a build whose slides make a deck (SPEC §11.3, D-1014-6). The deck of
+/// a handout ([`Build::deck`]) is styled as a deck whatever it says.
 fn is_deck(style: &ComputedStyle, props: &Properties) -> bool {
     matches!(
         style.value(props, builtin_id!("presentation")),
@@ -3085,6 +3087,32 @@ impl<'a> Restyler<'a> {
         }
         let id = builtin_id!("placement");
         let value = DeclValue::Value(Declared::Keyword(Name::new("here").expect("an identifier")));
+        let asked = self.styler.compute(None, [(id, &value)]);
+        let out = self.styler.adopt(style, &asked, &[id]);
+        self.memo.insert(key, out.clone());
+        out
+    }
+
+    /// `style` with the `break-before` of `from`: a block that takes the
+    /// page break another asks for, as a deck section's heading in a
+    /// handout takes its first slide's (SPEC §10.4).
+    pub(crate) fn break_of(
+        &mut self,
+        style: &ComputedStyle,
+        from: &ComputedStyle,
+    ) -> ComputedStyle {
+        self.styler
+            .adopt(style, from, &[builtin_id!("break-before")])
+    }
+
+    /// `style` with `break-before: auto`.
+    pub(crate) fn no_break(&mut self, style: &ComputedStyle) -> ComputedStyle {
+        let key = (style.clone(), EcoString::from("break-before: auto"));
+        if let Some(found) = self.memo.get(&key) {
+            return found.clone();
+        }
+        let id = builtin_id!("break-before");
+        let value = DeclValue::Value(Declared::Keyword(Name::new("auto").expect("an identifier")));
         let asked = self.styler.compute(None, [(id, &value)]);
         let out = self.styler.adopt(style, &asked, &[id]);
         self.memo.insert(key, out.clone());

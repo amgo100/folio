@@ -1,0 +1,18 @@
+// The deck: a slide master with one layout, titles from headings, and
+// footnotes as speaker notes (SPEC §11.3).
+slide-master "Lesson" {
+  slide-size: 16:9;
+  title { font: "Source Sans 3"; font-size: 30pt; color: #1f5fa8; }
+  body  { font: "Source Serif 4"; font-size: 20pt; }
+}
+
+slide-layout "Title and Content" {
+  title: area(5%, 5%, 90%, 15%);
+  body: area(5%, 22%, 90%, 70%);
+}
+
+doc      { font: "Source Serif 4"; }
+heading  { slide-role: title; }
+footnote { slide-role: notes; }
+alert    { emphasis-effect: color(#c0392b); }
+figure   { numbering: "1"; }
