@@ -2,20 +2,28 @@
 //! input with capture, keys to the focused element, focus by Tab and by a
 //! click, ticks at each element's rate, and bound values.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, VecDeque};
+use std::time::Duration;
 
 use ecow::EcoVec;
-use folio_component::{Event, Instance, Key, Name, Point, PointerKind, Rect, SessionTime, Value};
+use folio_component::{
+    Event, Instance, Key, Name, Point, PointerKind, Rect, SessionTime, Value, View,
+};
 
 use crate::runtime::{Behaviour, ElementId, Runtime};
 
-/// The most events one host input may set off through bound values: a
-/// value that an element publishes in answer to another's, in a cycle,
-/// stops there rather than running for ever.
+/// The most events one report of the host (a move, pointer input, a key,
+/// the clock moving on, an element added) may deliver, those it sets off
+/// through bound values included: a value that an element publishes in
+/// answer to another's, in a cycle, stops there rather than running for
+/// ever, and [`Session::cut_cascades`] counts it.
 pub const MAX_CASCADE: usize = 1024;
 
 /// A slide of the session, as the runtime needs it: how many steps it has.
+///
+/// It is `#[non_exhaustive]`: build one with [`Slide::new`].
 #[derive(Debug, Copy, Clone, Eq, PartialEq, Hash)]
+#[non_exhaustive]
 pub struct Slide {
     /// Its steps, at least one: a slide without `#pause` has one.
     pub steps: u32,
@@ -114,11 +122,16 @@ pub struct Delivery {
 ///   element.
 /// - The session clock moves only forward; each time it moves, every
 ///   element whose tick is due gets one `Tick` with the clock's time, and
-///   its next tick is due a tick rate later.
+///   its next tick is due a tick rate later. A rate that changes takes
+///   effect from the change.
 /// - When an element's published value changes, every element that binds
-///   it gets `Input`.
+///   it gets `Input`, after the events the host's report sent. An element
+///   added binding a value that is not at its default gets it the same
+///   way.
 ///
-/// Every delivery is recorded in order ([`Session::deliveries`]).
+/// Every delivery is recorded in order ([`Session::deliveries`]) until the
+/// host takes the log ([`Session::take_deliveries`]), which a long
+/// session does from time to time.
 #[derive(Debug, Clone)]
 pub struct Session {
     runtime: Runtime,
@@ -128,9 +141,10 @@ pub struct Session {
     current: Option<(usize, u32)>,
     focus: Option<ElementId>,
     capture: Option<ElementId>,
-    ticks: BTreeMap<ElementId, SessionTime>,
+    ticks: BTreeMap<ElementId, (SessionTime, Duration)>,
     published: BTreeMap<ElementId, EcoVec<(Name, Value)>>,
     deliveries: Vec<Delivery>,
+    cut: u64,
 }
 
 impl Session {
@@ -147,13 +161,19 @@ impl Session {
             ticks: BTreeMap::new(),
             published: BTreeMap::new(),
             deliveries: Vec::new(),
+            cut: 0,
         }
     }
 
     /// Adds a dynamic element where it stands; one added before under the
-    /// number is replaced. Elements are added in document order, which is
-    /// the order of focus and of painting: a later element lies above an
-    /// earlier one.
+    /// number is replaced, state and all. Elements are added in document
+    /// order, which is the order of focus and of painting: a later element
+    /// lies above an earlier one.
+    ///
+    /// An element added on the current slide gets `StepEnter` for the step
+    /// shown; one that binds a value not at its default gets `Input` with
+    /// it; and the elements that bind a value the element publishes
+    /// differently from the one it replaced get `Input`.
     pub fn add(
         &mut self,
         id: ElementId,
@@ -162,12 +182,57 @@ impl Session {
         placement: Placement,
     ) {
         self.runtime.insert(id, behaviour, fields);
+        let slide = placement.slide;
         if self.placements.insert(id, placement).is_none() {
             self.order.push(id);
         }
-        self.published.insert(id, self.values(id));
         self.ticks.remove(&id);
         self.schedule(id);
+        let mut events = Vec::new();
+        match self.current {
+            Some((current, step)) if current == slide => {
+                events.push((id, Event::StepEnter(step)));
+            }
+            _ => {
+                if self.focus == Some(id) {
+                    self.focus = None;
+                }
+                if self.capture == Some(id) {
+                    self.capture = None;
+                }
+            }
+        }
+        for binding in self.placements[&id].bindings.clone() {
+            let Some(view) = self.runtime.view(binding.source) else {
+                continue;
+            };
+            let Some(value) = view.get(binding.value.as_str()) else {
+                continue;
+            };
+            let default = self
+                .runtime
+                .signature(binding.source)
+                .and_then(|sig| sig.get(binding.value.as_str()).map(|v| v.default.clone()));
+            if default.as_ref() != Some(value) {
+                events.push((
+                    id,
+                    Event::Input {
+                        name: binding.name.clone(),
+                        value: value.clone(),
+                    },
+                ));
+            }
+        }
+        // Binders of a new element hold its defaults already.
+        let before = self.published.remove(&id).unwrap_or_else(|| {
+            self.runtime
+                .signature(id)
+                .map(|sig| View::defaults(&sig).values)
+                .unwrap_or_default()
+        });
+        let mut queue = VecDeque::from(events);
+        self.publish(id, &before, &mut queue);
+        self.cascade(queue);
     }
 
     /// The runtime, with the elements' states and the clock.
@@ -201,6 +266,12 @@ impl Session {
         std::mem::take(&mut self.deliveries)
     }
 
+    /// How many reports of the host stopped at [`MAX_CASCADE`] events,
+    /// leaving events undelivered; the presenter view warns of them.
+    pub fn cut_cascades(&self) -> u64 {
+        self.cut
+    }
+
     /// Starts the presentation at the first step of the first slide.
     pub fn start(&mut self) {
         if self.current.is_none() && !self.slides.is_empty() {
@@ -217,23 +288,24 @@ impl Session {
         if step == 0 || step > steps || self.current == Some((slide, step)) {
             return false;
         }
+        let mut events = VecDeque::new();
         if let Some((old, old_step)) = self.current {
             let leaving = old != slide;
-            for id in self.on_slide(old) {
-                self.send(id, Event::StepLeave(old_step));
-                if leaving {
-                    self.send(id, Event::SlideLeave);
-                }
-            }
+            let elements = self.on_slide(old);
+            events.extend(elements.iter().map(|&id| (id, Event::StepLeave(old_step))));
             if leaving {
+                events.extend(elements.iter().map(|&id| (id, Event::SlideLeave)));
                 self.focus = None;
                 self.capture = None;
             }
         }
         self.current = Some((slide, step));
-        for id in self.on_slide(slide) {
-            self.send(id, Event::StepEnter(step));
-        }
+        events.extend(
+            self.on_slide(slide)
+                .into_iter()
+                .map(|id| (id, Event::StepEnter(step))),
+        );
+        self.cascade(events);
         true
     }
 
@@ -279,14 +351,14 @@ impl Session {
         if let Some(id) = target {
             let origin = self.placements[&id].rect.origin;
             let pos = Point::new(pos.x - origin.x, pos.y - origin.y);
-            self.send(id, Event::Pointer { kind, pos });
+            self.cascade(VecDeque::from([(id, Event::Pointer { kind, pos })]));
         }
     }
 
     /// A key, delivered to the focused element if there is one.
     pub fn key(&mut self, key: Key) {
         if let Some(id) = self.focus {
-            self.send(id, Event::Key(key));
+            self.cascade(VecDeque::from([(id, Event::Key(key))]));
         }
     }
 
@@ -317,27 +389,30 @@ impl Session {
     /// clock's, and delivers the ticks that are due by then.
     pub fn advance_to(&mut self, time: SessionTime) {
         let now = self.runtime.advance_to(time);
-        let due: Vec<ElementId> = self
+        let due: Vec<(ElementId, SessionTime, Duration)> = self
             .ticks
             .iter()
-            .filter(|&(_, &at)| at <= now)
-            .map(|(&id, _)| id)
+            .filter(|&(_, &(at, _))| at <= now)
+            .map(|(&id, &(at, rate))| (id, at, rate))
             .collect();
-        for id in due {
-            // A tick delivered earlier in this loop may have changed this
-            // element's rate through a bound value.
-            let Some(at) = self.ticks.remove(&id) else {
-                continue;
-            };
-            if at > now {
-                self.ticks.insert(id, at);
-                continue;
-            }
-            self.send(id, Event::Tick(now));
-            if let Some(rate) = self.runtime.tick_rate(id) {
-                let next = at.after(rate);
-                let next = if next > now { next } else { now.after(rate) };
-                self.ticks.insert(id, next);
+        for &(id, ..) in &due {
+            self.ticks.remove(&id);
+        }
+        self.cascade(due.iter().map(|&(id, ..)| (id, Event::Tick(now))).collect());
+        for (id, at, rate) in due {
+            match self.runtime.tick_rate(id) {
+                // The same rate keeps its cadence.
+                Some(new) if new == rate => {
+                    let next = at.after(rate);
+                    let next = if next > now { next } else { now.after(rate) };
+                    self.ticks.insert(id, (next, rate));
+                }
+                Some(new) => {
+                    self.ticks.insert(id, (now.after(new), new));
+                }
+                None => {
+                    self.ticks.remove(&id);
+                }
             }
         }
     }
@@ -374,13 +449,16 @@ impl Session {
             .unwrap_or_default()
     }
 
-    /// Starts or stops an element's ticks after its state changed: a rate
-    /// it gains starts them a rate from now, and one it loses stops them.
+    /// Starts, moves or stops an element's ticks after its state changed:
+    /// a rate it gains, or one that changes, sets its next tick a rate from
+    /// now, and one it loses stops them.
     fn schedule(&mut self, id: ElementId) {
         match self.runtime.tick_rate(id) {
             Some(rate) => {
-                let now = self.runtime.now();
-                self.ticks.entry(id).or_insert_with(|| now.after(rate));
+                if self.ticks.get(&id).map(|&(_, r)| r) != Some(rate) {
+                    let now = self.runtime.now();
+                    self.ticks.insert(id, (now.after(rate), rate));
+                }
             }
             None => {
                 self.ticks.remove(&id);
@@ -388,14 +466,44 @@ impl Session {
         }
     }
 
-    /// Delivers an event to an element and then, for each value it
-    /// publishes anew, `Input` to the elements that bind it, and so on, up
-    /// to [`MAX_CASCADE`] events.
-    fn send(&mut self, id: ElementId, event: Event) {
-        let mut queue = std::collections::VecDeque::from([(id, event)]);
+    /// Records the values an element publishes now and queues `Input` for
+    /// the elements that bind those that differ from `before`.
+    fn publish(
+        &mut self,
+        id: ElementId,
+        before: &[(Name, Value)],
+        queue: &mut VecDeque<(ElementId, Event)>,
+    ) {
+        let values = self.values(id);
+        for (name, value) in values.iter() {
+            if before.iter().any(|(n, v)| n == name && v == value) {
+                continue;
+            }
+            for &target in &self.order {
+                for binding in self.placements[&target].bindings.iter() {
+                    if binding.source == id && binding.value == *name {
+                        queue.push_back((
+                            target,
+                            Event::Input {
+                                name: binding.name.clone(),
+                                value: value.clone(),
+                            },
+                        ));
+                    }
+                }
+            }
+        }
+        self.published.insert(id, values);
+    }
+
+    /// Delivers events in order and, for each value an element publishes
+    /// anew, `Input` to the elements that bind it, after them, up to
+    /// [`MAX_CASCADE`] events in all.
+    fn cascade(&mut self, mut queue: VecDeque<(ElementId, Event)>) {
         let mut sent = 0;
         while let Some((id, event)) = queue.pop_front() {
             if sent == MAX_CASCADE {
+                self.cut += 1;
                 break;
             }
             sent += 1;
@@ -405,29 +513,8 @@ impl Session {
                 continue;
             }
             self.schedule(id);
-            let values = self.values(id);
-            let before = self
-                .published
-                .insert(id, values.clone())
-                .unwrap_or_default();
-            for (name, value) in values.iter() {
-                if before.iter().any(|(n, v)| n == name && v == value) {
-                    continue;
-                }
-                for &target in &self.order {
-                    for binding in self.placements[&target].bindings.iter() {
-                        if binding.source == id && binding.value == *name {
-                            queue.push_back((
-                                target,
-                                Event::Input {
-                                    name: binding.name.clone(),
-                                    value: value.clone(),
-                                },
-                            ));
-                        }
-                    }
-                }
-            }
+            let before = self.published.get(&id).cloned().unwrap_or_default();
+            self.publish(id, &before, &mut queue);
         }
     }
 }

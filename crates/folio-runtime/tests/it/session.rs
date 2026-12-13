@@ -113,7 +113,8 @@ impl RuntimeBehaviour for Knob {
     }
 }
 
-/// Shows the value it binds as `level`; publishes it as `shown`.
+/// Shows the value it binds as `level`; publishes it as `shown`, and
+/// ticks every `shown` × 100 ms.
 #[derive(Debug)]
 struct Gauge;
 
@@ -136,6 +137,11 @@ impl RuntimeBehaviour for Gauge {
         {
             write(state, int(value));
         }
+    }
+
+    fn tick_rate(&self, _: &Instance, state: &StateBlob) -> Option<Duration> {
+        let shown = read(state);
+        (shown > 0).then(|| Duration::from_millis(100 * shown as u64))
     }
 
     fn view(&self, _: &Instance, state: &StateBlob) -> View {
@@ -565,6 +571,7 @@ fn a_cycle_of_bound_values_stops() {
     session.start();
     log(&mut session);
     session.pointer(PointerKind::Click, pt(5., 5.));
+    assert_eq!(session.cut_cascades(), 1);
     let log = log(&mut session);
     assert_eq!(log.len(), MAX_CASCADE);
     assert_eq!(log[0], (1, pointer(PointerKind::Click, 5., 5.)));
@@ -604,4 +611,128 @@ fn same_input_gives_the_same_log() {
         session.deliveries().to_vec()
     };
     assert_eq!(run(), run());
+}
+
+#[test]
+fn leaving_a_slide_sends_step_leave_to_all_before_slide_leave() {
+    let mut session = Session::new([Slide::new(1), Slide::new(1)]);
+    add(
+        &mut session,
+        1,
+        "probe",
+        Placement::new(0, rect(0., 0., 10., 10.)),
+    );
+    add(
+        &mut session,
+        2,
+        "probe",
+        Placement::new(0, rect(0., 0., 10., 10.)),
+    );
+    session.start();
+    log(&mut session);
+    session.forward();
+    assert_eq!(
+        log(&mut session),
+        [
+            (1, Event::StepLeave(1)),
+            (2, Event::StepLeave(1)),
+            (1, Event::SlideLeave),
+            (2, Event::SlideLeave),
+        ]
+    );
+}
+
+#[test]
+fn elements_added_during_a_session_catch_up() {
+    let mut session = Session::new([Slide::new(2), Slide::new(1)]);
+    add(
+        &mut session,
+        1,
+        "knob",
+        Placement::new(0, rect(0., 0., 100., 20.)),
+    );
+    session.start();
+    session.forward();
+    log(&mut session);
+    let level = |v| Event::Input {
+        name: name("level"),
+        value: Value::Int(v),
+    };
+    let binds = || {
+        Placement::new(0, rect(0., 50., 10., 10.)).bind(Binding::new(
+            name("level"),
+            ElementId(1),
+            name("value"),
+        ))
+    };
+
+    // On the current slide: the step shown. A binder of a value at its
+    // default gets nothing more.
+    add(&mut session, 2, "gauge", binds());
+    assert_eq!(log(&mut session), [(2, Event::StepEnter(2))]);
+
+    // A binder of a value moved from its default gets it.
+    session.pointer(PointerKind::Down, pt(7., 5.));
+    log(&mut session);
+    add(&mut session, 3, "gauge", binds());
+    assert_eq!(log(&mut session), [(3, Event::StepEnter(2)), (3, level(7))]);
+
+    // A source added again starts over, and its binders hear of it.
+    add(
+        &mut session,
+        1,
+        "knob",
+        Placement::new(0, rect(0., 0., 100., 20.)),
+    );
+    assert_eq!(
+        log(&mut session),
+        [(1, Event::StepEnter(2)), (2, level(0)), (3, level(0))]
+    );
+
+    // An element added again on another slide loses the focus.
+    session.tab(false);
+    assert_eq!(session.focus(), Some(ElementId(1)));
+    add(
+        &mut session,
+        1,
+        "knob",
+        Placement::new(1, rect(0., 0., 100., 20.)),
+    );
+    assert_eq!(session.focus(), None);
+}
+
+#[test]
+fn a_new_tick_rate_takes_effect_at_once() {
+    let mut session = Session::new([Slide::new(1)]);
+    add(
+        &mut session,
+        1,
+        "knob",
+        Placement::new(0, rect(0., 0., 100., 20.)),
+    );
+    add(
+        &mut session,
+        2,
+        "gauge",
+        Placement::new(0, rect(0., 50., 10., 10.)).bind(Binding::new(
+            name("level"),
+            ElementId(1),
+            name("value"),
+        )),
+    );
+    session.start();
+    session.tab(false);
+    // 100 ms ticks from 0 ms; at 50 ms, 300 ms ticks from then.
+    session.key(Key::Up);
+    session.advance_to(SessionTime::from_millis(50));
+    session.key(Key::Up);
+    session.key(Key::Up);
+    log(&mut session);
+    session.advance_to(SessionTime::from_millis(340));
+    assert!(log(&mut session).is_empty());
+    session.advance_to(SessionTime::from_millis(350));
+    assert_eq!(
+        log(&mut session),
+        [(2, Event::Tick(SessionTime::from_millis(350)))]
+    );
 }
