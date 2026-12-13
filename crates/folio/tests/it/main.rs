@@ -107,6 +107,7 @@ mod select;
 mod shared_values;
 mod shuffle;
 mod sized;
+mod slide_classes;
 mod slides;
 mod sources_read;
 mod span_map;

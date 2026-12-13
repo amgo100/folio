@@ -96,6 +96,9 @@ pub struct MasterStyle {
     pub header: ComputedStyle,
     /// The style of its footer.
     pub footer: ComputedStyle,
+    /// The colour its pages are filled with, behind all they show: a
+    /// slide's background (SPEC §11.3), on the masters of slides alone.
+    pub background: Option<folio_component::Color>,
 }
 
 impl Styled {
@@ -586,6 +589,7 @@ fn style_walk(
                     page: style,
                     header,
                     footer,
+                    background: None,
                 });
             }
         }
@@ -1052,26 +1056,52 @@ impl<'a> Walker<'a> {
             (style, font) = self.compute_with_font(parent, &matched, &local);
         }
         // In a build of slides, the `doc` element takes the style of the
-        // slide master's `body` placeholder, and a slide's title that of its
-        // `title` placeholder, where the master stands in the cascade (SPEC
-        // §11.3). A master that styles neither costs no look at a property
-        // (#967).
-        let placeholder = if self.cascade.slide_body.is_empty()
-            && self.cascade.slide_title.is_empty()
+        // `body` placeholder of the deck's slide master, a slide on another
+        // master that of its master's, and a slide's title that of its
+        // master's `title` placeholder, where the master stands in the
+        // cascade (SPEC §11.3). Masters that style nothing cost no look at
+        // a property (#967).
+        let placeholder = if self.cascade.slide_placeholders.iter().all(|m| m.is_empty()) {
+            EcoVec::new()
+        } else if context.is_none() {
+            // The deck of a handout is styled as a deck (SPEC §10.4).
+            if self.build.deck(self.db) || is_deck(&style, self.props()) {
+                let deck = slide_master(&style, self.props());
+                self.cascade
+                    .placeholders_of(deck, deck)
+                    .map_or_else(EcoVec::new, |m| m.body.clone())
+            } else {
+                EcoVec::new()
+            }
+        } else if let Some(root) = self
+            .root_style
+            .as_ref()
+            .filter(|root| self.build.deck(self.db) || is_deck(root, self.props()))
         {
-            &EcoVec::new()
-        } else if context.is_none() && (self.build.deck(self.db) || is_deck(&style, self.props())) {
-            &self.cascade.slide_body
-        } else if (self.build.deck(self.db)
-            || self
-                .root_style
-                .as_ref()
-                .is_some_and(|root| is_deck(root, self.props())))
-            && is_slide_title(&style, self.props())
-        {
-            &self.cascade.slide_title
+            let props = self.props();
+            let deck = slide_master(root, props);
+            let master = self
+                .cascade
+                .placeholders_of(slide_master(&style, props), deck);
+            let mut rules = EcoVec::new();
+            // A node whose master is not its parent's, such as a slide on
+            // another master than the deck's, takes its master's body.
+            let above = self
+                .cascade
+                .placeholders_of(parent.and_then(|p| slide_master(p, props)), deck);
+            if let Some(master) = master
+                && above.map(|m| &m.name) != Some(&master.name)
+            {
+                rules.extend(master.body.iter().copied());
+            }
+            if is_slide_title(&style, props)
+                && let Some(master) = master
+            {
+                rules.extend(master.title.iter().copied());
+            }
+            rules
         } else {
-            &EcoVec::new()
+            EcoVec::new()
         };
         if !placeholder.is_empty() {
             let mut with: EcoVec<u32> = matched.iter().copied().collect();
@@ -2735,6 +2765,15 @@ fn is_deck(style: &ComputedStyle, props: &Properties) -> bool {
     )
 }
 
+/// The slide master a style names by `slide-master` (SPEC §11.3), if it
+/// names one.
+fn slide_master<'s>(style: &'s ComputedStyle, props: &Properties) -> Option<&'s str> {
+    match style.value(props, builtin_id!("slide-master")) {
+        Some(folio_component::Value::Str(name)) => Some(name.as_str()),
+        _ => None,
+    }
+}
+
 /// Whether a style's `slide-role` is `title` (SPEC §11.3).
 fn is_slide_title(style: &ComputedStyle, props: &Properties) -> bool {
     matches!(
@@ -2851,17 +2890,23 @@ fn written(call: ast::FuncCall<'_>) -> EcoVec<Written> {
 }
 
 /// The styles of the page masters of a build's slides (SPEC §7.1,
-/// §11.3): for each layout of [`SlideSheet::layouts`], and for slides
-/// without one, the masters [`master_name`] names, each on the first page
-/// or another, on the left and the right. A slide's page is its slide
-/// master's `slide-size`, and its body the smallest rectangle that holds
-/// the layout's areas ([`SlideLayout::content`]); without a layout, the
-/// slide less 5% of its width and height at each edge, or the margins the
-/// master's declarations set. The master's page properties apply, over
-/// the rules of the default master's pages; headers and footers are the
-/// default master's.
+/// §11.3): for each slide master of [`SlideSheet::masters`] (or the
+/// default one where the stylesheets define none) and each layout of
+/// [`SlideSheet::layouts`], and for slides without one, the masters
+/// [`master_name`] names, each on the first page or another, on the left
+/// and the right. A slide's page is the `slide-size` of the deck's slide
+/// master ([`SlideSheet::deck_master`]), and its body the smallest
+/// rectangle that holds the layout's areas ([`SlideLayout::content`]);
+/// without a layout, the slide less 5% of its width and height at each
+/// edge, or the margins the slide master's declarations set. The slide
+/// master's page properties apply, over the rules of the default master's
+/// pages, and its `background` fills its pages; headers and footers are
+/// the default master's.
 ///
 /// [`SlideLayout::content`]: crate::pipeline::slides::SlideLayout::content
+/// [`SlideSheet::masters`]: crate::pipeline::slides::SlideSheet::masters
+/// [`SlideSheet::layouts`]: crate::pipeline::slides::SlideSheet::layouts
+/// [`SlideSheet::deck_master`]: crate::pipeline::slides::SlideSheet::deck_master
 #[salsa::tracked(returns(ref))]
 pub fn slide_masters(db: &dyn Db, build: Build<'_>) -> EcoVec<MasterStyle> {
     let Some(styled) = styles(db, build).as_ref() else {
@@ -2873,30 +2918,10 @@ pub fn slide_masters(db: &dyn Db, build: Build<'_>) -> EcoVec<MasterStyle> {
     let compiler = Compiler::for_cascade(db, project, cascade, &tokens);
     let mut walker = Walker::new(db, build, cascade, &compiler, false, false);
     let sheet = &cascade.slides;
-    let master = sheet.master();
-    let size = master.map_or(DEFAULT_SLIDE_SIZE, |m| m.size);
-    let span = master.map_or(Span::detached(), |m| m.span);
-    let decl = |name: &str, value: Declared| Decl {
-        prop: super::builtin_id_of(name),
-        value: DeclValue::Value(value),
-        span,
-    };
+    let deck = sheet.deck_master(styled.value(&styled.root, "slide-master"));
+    let size = deck.map_or(DEFAULT_SLIDE_SIZE, |i| sheet.masters[i].size);
     let length =
         |abs: folio_component::Abs| Declared::Value(Value::Length(crate::eval::Length::abs(abs)));
-    let margins = |body: folio_component::Rect| {
-        [
-            ("margin-top", body.origin.y),
-            (
-                "margin-bottom",
-                size.height - body.origin.y - body.size.height,
-            ),
-            ("margin-inner", body.origin.x),
-            ("margin-outer", size.width - body.origin.x - body.size.width),
-        ]
-        .into_iter()
-        .map(|(name, abs)| decl(name, length(abs.max(folio_component::Abs::zero()))))
-        .collect::<Vec<_>>()
-    };
     let inset = folio_component::Rect::new(
         folio_component::Point::new(size.width * DEFAULT_INSET, size.height * DEFAULT_INSET),
         folio_component::Size::new(
@@ -2904,53 +2929,84 @@ pub fn slide_masters(db: &dyn Db, build: Build<'_>) -> EcoVec<MasterStyle> {
             size.height * (1.0 - 2.0 * DEFAULT_INSET),
         ),
     );
-    let layouts = std::iter::once(None).chain(sheet.layouts.iter().enumerate().map(Some));
+    let masters: Vec<Option<usize>> = if sheet.masters.is_empty() {
+        vec![None]
+    } else {
+        (0..sheet.masters.len()).map(Some).collect()
+    };
     let mut out = EcoVec::new();
-    for layout in layouts {
-        // The default inset, the master's own declarations, then the
-        // layout's areas: a later declaration wins.
-        let mut decls: EcoVec<Decl> = EcoVec::new();
-        decls.push(decl(
-            "page-size",
-            Declared::List(EcoVec::from([length(size.width), length(size.height)])),
-        ));
-        decls.extend(margins(inset));
-        decls.extend(
-            master
-                .into_iter()
-                .flat_map(|m| m.declarations.iter().cloned()),
-        );
-        decls.push(decl(
-            "page-size",
-            Declared::List(EcoVec::from([length(size.width), length(size.height)])),
-        ));
-        if let Some(body) = layout.and_then(|(_, l)| l.content(size)) {
-            decls.extend(margins(body));
-        }
-        // A slide's layout is the same on every slide: decks are one-sided,
-        // and a deck has as many pages as its slides, unpadded.
-        decls.push(decl(
-            "sides",
-            Declared::Keyword(Name::new("one").expect("an identifier")),
-        ));
-        decls.push(decl("page-count-multiple", Declared::Value(Value::Int(1))));
-        for odd in [false, true] {
-            let name = master_name(layout.map(|(i, _)| i), odd);
-            for first in [false, true] {
-                for left in [false, true] {
-                    let view = master_view(None, first, left);
-                    let key = MatchKey::new(db, build, view, None);
-                    let matched = match_node(db, key).clone();
-                    let page = walker.compute(None, &matched, &decls);
-                    let default = styled.master(None, first, left);
-                    out.push(MasterStyle {
-                        name: Some(name.clone()),
-                        first,
-                        left,
-                        page,
-                        header: default.header.clone(),
-                        footer: default.footer.clone(),
-                    });
+    for m in masters {
+        let master = m.map(|m| &sheet.masters[m]);
+        let span = master.map_or(Span::detached(), |m| m.span);
+        let decl = |name: &str, value: Declared| Decl {
+            prop: super::builtin_id_of(name),
+            value: DeclValue::Value(value),
+            span,
+        };
+        let margins = |body: folio_component::Rect| {
+            [
+                ("margin-top", body.origin.y),
+                (
+                    "margin-bottom",
+                    size.height - body.origin.y - body.size.height,
+                ),
+                ("margin-inner", body.origin.x),
+                ("margin-outer", size.width - body.origin.x - body.size.width),
+            ]
+            .into_iter()
+            .map(|(name, abs)| decl(name, length(abs.max(folio_component::Abs::zero()))))
+            .collect::<Vec<_>>()
+        };
+        let background = master.and_then(|m| m.background());
+        let layouts = std::iter::once(None).chain(sheet.layouts.iter().enumerate().map(Some));
+        for layout in layouts {
+            // The default inset, the master's own declarations, then the
+            // layout's areas: a later declaration wins.
+            let mut decls: EcoVec<Decl> = EcoVec::new();
+            decls.push(decl(
+                "page-size",
+                Declared::List(EcoVec::from([length(size.width), length(size.height)])),
+            ));
+            decls.extend(margins(inset));
+            decls.extend(
+                master
+                    .into_iter()
+                    .flat_map(|m| m.declarations.iter().cloned()),
+            );
+            decls.push(decl(
+                "page-size",
+                Declared::List(EcoVec::from([length(size.width), length(size.height)])),
+            ));
+            if let Some(body) = layout.and_then(|(_, l)| l.content(size)) {
+                decls.extend(margins(body));
+            }
+            // A slide's layout is the same on every slide: decks are
+            // one-sided, and a deck has as many pages as its slides,
+            // unpadded.
+            decls.push(decl(
+                "sides",
+                Declared::Keyword(Name::new("one").expect("an identifier")),
+            ));
+            decls.push(decl("page-count-multiple", Declared::Value(Value::Int(1))));
+            for odd in [false, true] {
+                let name = master_name(m, layout.map(|(i, _)| i), odd);
+                for first in [false, true] {
+                    for left in [false, true] {
+                        let view = master_view(None, first, left);
+                        let key = MatchKey::new(db, build, view, None);
+                        let matched = match_node(db, key).clone();
+                        let page = walker.compute(None, &matched, &decls);
+                        let default = styled.master(None, first, left);
+                        out.push(MasterStyle {
+                            name: Some(name.clone()),
+                            first,
+                            left,
+                            page,
+                            header: default.header.clone(),
+                            footer: default.footer.clone(),
+                            background,
+                        });
+                    }
                 }
             }
         }
