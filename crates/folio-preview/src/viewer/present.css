@@ -59,3 +59,27 @@ body.idle {
 #hint {
   top: 12px;
 }
+/* The dynamic elements (runtime.js): a box over each, a ring round the
+   focused one, and the accessible mirror, read but not seen. */
+#runtime {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+#runtime .dynamic {
+  position: absolute;
+  border-radius: 3px;
+}
+#runtime .dynamic.focused {
+  outline: 2px solid rgba(30, 110, 230, 0.9);
+  outline-offset: 2px;
+}
+#mirror {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  clip-path: inset(50%);
+  white-space: nowrap;
+}

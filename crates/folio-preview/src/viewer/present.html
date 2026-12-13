@@ -10,13 +10,15 @@
 <script src="/nav.js?token={token}" defer></script>
 <script src="/present.js?token={token}" defer></script>
 <script src="/effects.js?token={token}" defer></script>
+<script src="/runtime.js?token={token}" defer></script>
 </head>
 <body>
 <main id="stage" aria-live="polite">
   <div id="slide" class="slide"><canvas aria-hidden="true"></canvas><div id="pointer" hidden></div></div>
 </main>
+<div id="mirror"></div>
 <div id="blank" hidden></div>
 <div id="status" role="status">Connecting…</div>
-<div id="hint" hidden>→ or click: next · ← back · B: blank · L: pointer · F: full screen · number then Enter: go to slide</div>
+<div id="hint" hidden>→ or click: next · ← back · B: blank · L: pointer · F: full screen · number then Enter: go to slide · Tab: controls · S: start · K: pause</div>
 </body>
 </html>

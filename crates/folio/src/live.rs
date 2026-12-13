@@ -12,12 +12,14 @@
 //! The presenter keeps the current and the next slide laid out
 //! ([`Presentation::prepare`]), so that the next step is on screen within
 //! one frame (SPEC §14.1): moving to it draws display lists that exist.
-//! The presenter view shows each slide's speaker notes and the deck's
+//! The dynamic elements of the deck, placed where its slides are laid out,
+//! and the pages painted for their views are [`Dynamics`] (#1303). The
+//! presenter view shows each slide's speaker notes and the deck's
 //! sections from the deck's [`Outline`]. A [`LiveSlide`] carries its
 //! slide's [`Slide`], with its controls and transition, and says which
 //! controls hold what each item of its display lists draws
 //! ([`StepLayout::holders`]), so that a view can play the effects of each
-//! step change (SPEC §10.2, #1302). Dynamic elements come later (#1303).
+//! step change (SPEC §10.2, #1302).
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -26,6 +28,10 @@ use folio_component::{Fragment, FragmentItem, Location, Name, Target};
 use folio_render::DisplayList;
 
 use crate::{Failed, Page, Slide, Slides, World, stage};
+
+mod dynamic;
+
+pub use self::dynamic::{Dynamic, Dynamics};
 
 /// One distinct layout of a slide: the pages it takes at a step, usually
 /// one, since a slide taller than its body overflows its page.

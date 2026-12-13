@@ -77,7 +77,7 @@ show = function showWithEffects() {
 // replaces, so that no pixel is copied before the view draws the slide.
 function transitionFrom(before, place) {
   if (!before || before.slide === place.slide) return null;
-  if (!samePlace(forward(before), place) || !listAt(before) || !listAt(place)) return null;
+  if (!samePlace(forward(before), place) || !layoutAt(before) || !layoutAt(place)) return null;
   const effects = (slides.get(place.slide) || {}).effects;
   return effects && effects.transition ? swapCanvas() : null;
 }
@@ -85,8 +85,8 @@ function transitionFrom(before, place) {
 // Plays the effects of the move from `before` to `place`, which the view
 // has just drawn.
 function play(before, place, fromPicture) {
-  const fromList = before ? listAt(before) : null;
-  const toList = listAt(place);
+  const fromList = before ? layoutAt(before) : null;
+  const toList = layoutAt(place);
   lastShown = toList ? place : null;
   if (before && samePlace(before, place)) {
     // The same place drawn again (a resize, a status): the effects go on
@@ -153,6 +153,17 @@ onPainted = function onPaintedWithEffects() {
   }
   plainPainted();
 };
+
+// The list of a place's step layout, as the server laid it out, whose
+// items the slide's holders name: not a page painted for its dynamic
+// elements (`runtime.js`), which the view shows once the effects end.
+function layoutAt(place) {
+  const slide = slides.get(place.slide);
+  if (!slide) return null;
+  const layout = slide.steps[Math.min(place.step, slide.steps.length) - 1];
+  const lists = slide.lists[layout];
+  return lists && lists[0] ? lists[0] : null;
+}
 
 function samePlace(a, b) {
   return a.slide === b.slide && a.step === b.step;
@@ -224,7 +235,7 @@ function rebuild() {
   if (effect.kind === "transition") {
     // A transition's pictures are those of the slides when it started:
     // the canvas now holds one of its frames. At another size it ends.
-    const size = sizeOf(listAt(at) || { width: 1, height: 1 });
+    const size = sizeOf(layoutAt(at) || { width: 1, height: 1 });
     if (size.width !== effect.made.width || size.height !== effect.made.height) {
       end("end");
       return;

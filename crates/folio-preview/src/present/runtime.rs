@@ -1,0 +1,543 @@
+//! The dynamic elements of a presentation (SPEC §10.5, §10.6, #1303):
+//! countdowns, sliders and the other controls, run by the live runtime's
+//! [`Session`] on a thread of their own and drawn in their reserved boxes.
+//!
+//! The thread owns the session and a handle on the world. It takes the
+//! moves of the deck and the windows' input on the controls (pointer
+//! input, keys, Tab, Escape and the presenter's start and pause keys),
+//! moving the session clock to the time the presentation has run before
+//! each, so that what a countdown counts from is the moment the input
+//! came, and while an element wants ticks, every frame. After each batch
+//! it reads the views of the elements on the slide shown; where they
+//! changed, it paints the step's page for them ([`Dynamics::paint`]),
+//! which lays nothing out, and tells the windows: a `views` message with
+//! where each element stands and the accessible mirror, and, where the
+//! page differs from its layout, the page's display list.
+
+use std::collections::BTreeMap;
+use std::sync::mpsc::{self, RecvTimeoutError};
+use std::sync::{Arc, Mutex};
+use std::thread::{self, JoinHandle};
+use std::time::{Duration, Instant};
+
+use folio::live::{self, Dynamics, LiveSlide, Position};
+use folio::{Name, World};
+use folio_component::{Abs, Key, Point, PointerKind, SessionTime, Value, View};
+use folio_render::DisplayList;
+use folio_runtime::{ElementId, MirrorItem, Session};
+use serde::Serialize;
+use tokio::sync::broadcast;
+
+use super::Note;
+
+/// How often the session clock moves on while an element wants ticks: a
+/// frame at 60 Hz.
+const FRAME: Duration = Duration::from_micros(16_667);
+
+/// The layout index that a runtime page's binary message carries: no
+/// layout of the slide, but its step painted for its elements' views.
+pub(crate) const PAINTED: u32 = u32::MAX;
+
+/// What a window asks of the dynamic elements.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) enum Command {
+    /// The deck moved.
+    Go(Position),
+    /// Pointer input at a point of the slide shown, in points.
+    Pointer(PointerKind, [f32; 2]),
+    /// A key, for the focused element.
+    Key(Key),
+    /// Tab, or Shift+Tab.
+    Tab(bool),
+    /// Escape: the focus leaves the focused element.
+    Blur,
+    /// The presenter's start key.
+    Start,
+    /// The presenter's pause key.
+    Pause,
+}
+
+/// The views of the slide shown, as the windows are told of them.
+pub(crate) struct Shown {
+    /// The `views` message.
+    pub(crate) json: String,
+    /// The painted page's binary message, where the page differs from its
+    /// layout.
+    pub(crate) page: Option<Arc<[u8]>>,
+}
+
+/// The runtime of a presentation: its thread and what it last showed.
+pub(crate) struct Runtime {
+    commands: Mutex<mpsc::Sender<Option<Command>>>,
+    shown: Arc<Mutex<Option<Arc<Shown>>>>,
+    thread: Mutex<Option<JoinHandle<()>>>,
+}
+
+impl Runtime {
+    /// Finds the dynamic elements of the presented deck and starts their
+    /// session at the deck's first step; `None` for a deck without any,
+    /// or whose elements cannot be found.
+    pub(crate) fn start(
+        world: &World,
+        variant: Option<&Name>,
+        notes: broadcast::Sender<Note>,
+    ) -> Option<Self> {
+        let world = world.clone();
+        let dynamics = Dynamics::new(&world, variant, |i| {
+            Ok(live::slide(&world, variant, i)?.map(Arc::new))
+        })
+        .ok()?;
+        if dynamics.elements().is_empty() {
+            return None;
+        }
+        let (tx, rx) = mpsc::channel();
+        let shown = Arc::new(Mutex::new(None));
+        let thread = {
+            let shown = shown.clone();
+            let variant = variant.cloned();
+            thread::Builder::new()
+                .name("folio-present-runtime".into())
+                .spawn(move || {
+                    let mut runner = Runner {
+                        world,
+                        variant,
+                        session: dynamics.session(),
+                        dynamics,
+                        started: Instant::now(),
+                        slides: BTreeMap::new(),
+                        last: None,
+                        seq: 0,
+                    };
+                    runner.run(&rx, &shown, &notes);
+                })
+                .ok()?
+        };
+        Some(Self {
+            commands: Mutex::new(tx),
+            shown,
+            thread: Mutex::new(Some(thread)),
+        })
+    }
+
+    /// Hands a window's command to the runtime's thread.
+    pub(crate) fn send(&self, command: Command) {
+        let _ = self
+            .commands
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .send(Some(command));
+    }
+
+    /// What the elements of the slide shown look like now.
+    pub(crate) fn shown(&self) -> Option<Arc<Shown>> {
+        self.shown.lock().unwrap_or_else(|e| e.into_inner()).clone()
+    }
+
+    /// Ends the runtime's thread.
+    pub(crate) fn stop(&self) {
+        let _ = self
+            .commands
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .send(None);
+        if let Some(thread) = self.thread.lock().unwrap_or_else(|e| e.into_inner()).take() {
+            let _ = thread.join();
+        }
+    }
+}
+
+impl Drop for Runtime {
+    fn drop(&mut self) {
+        self.stop();
+    }
+}
+
+/// What the runtime's thread keeps.
+struct Runner {
+    world: World,
+    variant: Option<Name>,
+    dynamics: Dynamics,
+    session: Session,
+    started: Instant,
+    /// The slides laid out for painting, by index.
+    slides: BTreeMap<usize, Arc<LiveSlide>>,
+    /// What was shown last: the place, the views and the mirror.
+    last: Option<Seen>,
+    seq: u64,
+}
+
+/// What the windows were last told of.
+#[derive(PartialEq)]
+struct Seen {
+    place: (usize, u32),
+    views: Vec<(ElementId, View)>,
+    focus: Option<ElementId>,
+    mirror: Vec<MirrorItem>,
+    /// How many elements wait for the start key, and whether the slide
+    /// is paused, which the presenter view's buttons show.
+    waiting: usize,
+    paused: bool,
+    page: Option<Arc<[u8]>>,
+}
+
+impl Runner {
+    fn run(
+        &mut self,
+        commands: &mpsc::Receiver<Option<Command>>,
+        shown: &Mutex<Option<Arc<Shown>>>,
+        notes: &broadcast::Sender<Note>,
+    ) {
+        self.session.start();
+        self.publish(shown, notes);
+        loop {
+            let wait = if self.ticking() {
+                FRAME
+            } else {
+                Duration::from_secs(3600)
+            };
+            match commands.recv_timeout(wait) {
+                Ok(Some(command)) => {
+                    self.tick();
+                    self.apply(command);
+                    // Commands that came meanwhile, such as the moves of a
+                    // drag, are taken together, and painted once.
+                    loop {
+                        match commands.try_recv() {
+                            Ok(Some(command)) => self.apply(command),
+                            Ok(None) | Err(mpsc::TryRecvError::Disconnected) => return,
+                            Err(mpsc::TryRecvError::Empty) => break,
+                        }
+                    }
+                }
+                Ok(None) | Err(RecvTimeoutError::Disconnected) => return,
+                Err(RecvTimeoutError::Timeout) => self.tick(),
+            }
+            self.publish(shown, notes);
+        }
+    }
+
+    /// Whether an element wants ticks.
+    fn ticking(&self) -> bool {
+        let runtime = self.session.runtime();
+        runtime.ids().any(|id| runtime.tick_rate(id).is_some())
+    }
+
+    /// Moves the session clock to the time the presentation has run.
+    fn tick(&mut self) {
+        let now = SessionTime::from_duration(self.started.elapsed());
+        self.session.advance_to(now);
+    }
+
+    fn apply(&mut self, command: Command) {
+        match command {
+            Command::Go(at) => {
+                self.session.go_to(at.slide, at.step);
+            }
+            Command::Pointer(kind, [x, y]) => {
+                let pos = Point::new(Abs::pt(f64::from(x)), Abs::pt(f64::from(y)));
+                self.session.pointer(kind, pos);
+            }
+            Command::Key(key) => self.session.key(key),
+            Command::Tab(backwards) => self.session.tab(backwards),
+            Command::Blur => self.session.blur(),
+            Command::Start => self.session.start_key(),
+            Command::Pause => self.session.pause_key(),
+        }
+    }
+
+    /// Tells the windows of the views of the slide shown, where they
+    /// changed.
+    fn publish(&mut self, shown: &Mutex<Option<Arc<Shown>>>, notes: &broadcast::Sender<Note>) {
+        let Some((slide, step)) = self.session.current() else {
+            return;
+        };
+        let runtime = self.session.runtime();
+        let views: Vec<(ElementId, View)> = self
+            .dynamics
+            .on_slide(slide)
+            .filter_map(|d| Some((d.id, runtime.view(d.id)?)))
+            .collect();
+        let focus = self.session.focus();
+        let mirror = self.session.mirror();
+        let waiting = self.session.waiting().len();
+        let paused = self.session.is_paused(slide);
+        if let Some(last) = &self.last
+            && last.place == (slide, step)
+            && last.views == views
+            && last.focus == focus
+            && last.mirror == mirror
+            && last.waiting == waiting
+            && last.paused == paused
+        {
+            return;
+        }
+        // The page is painted anew only where a view changed.
+        let page = match &self.last {
+            Some(last) if last.place == (slide, step) && last.views == views => last.page.clone(),
+            _ => self.paint(slide, step, &views),
+        };
+        self.seq += 1;
+        let json = views_message(
+            &self.dynamics,
+            &self.session,
+            slide,
+            step,
+            self.seq,
+            page.is_some(),
+        );
+        *shown.lock().unwrap_or_else(|e| e.into_inner()) = Some(Arc::new(Shown {
+            json,
+            page: page.clone(),
+        }));
+        let _ = notes.send(Note::Views);
+        self.last = Some(Seen {
+            place: (slide, step),
+            views,
+            focus,
+            mirror,
+            waiting,
+            paused,
+            page,
+        });
+    }
+
+    /// The binary message of a step's page painted for views, or `None`
+    /// where the views change nothing on it.
+    fn paint(&mut self, slide: usize, step: u32, views: &[(ElementId, View)]) -> Option<Arc<[u8]>> {
+        let laid = match self.slides.get(&slide) {
+            Some(laid) => laid.clone(),
+            None => {
+                let laid = Arc::new(live::slide(&self.world, self.variant.as_ref(), slide).ok()??);
+                // Only the slides around the one shown stay.
+                self.slides.retain(|&i, _| i + 1 >= slide && i <= slide + 1);
+                self.slides.insert(slide, laid.clone());
+                laid
+            }
+        };
+        let page = laid.at(step).pages.first()?;
+        let painted = self
+            .dynamics
+            .paint(&self.world, page, slide, step, |id| {
+                views
+                    .iter()
+                    .find(|(v, _)| *v == id)
+                    .map(|(_, view)| view.clone())
+            })
+            .ok()??;
+        let list = DisplayList::from_fragment(&painted.fragment);
+        let mut message = Vec::new();
+        for n in [u32::try_from(slide).unwrap_or(u32::MAX), PAINTED, step] {
+            message.extend_from_slice(&n.to_le_bytes());
+        }
+        message.extend_from_slice(&folio_render::wire::encode(&list));
+        Some(Arc::from(message))
+    }
+}
+
+/// An element of the slide shown, as the `views` message gives it.
+#[derive(Serialize)]
+struct ElementMessage {
+    /// Its number, as a string: numbers past 2^53 do not survive
+    /// JavaScript's.
+    id: String,
+    /// Its reserved box on the slide, in points: x, y, width, height.
+    rect: [f64; 4],
+    /// Whether the step shown hides it.
+    hidden: bool,
+    /// Whether it has the focus.
+    focused: bool,
+    /// The states it is in.
+    states: Vec<String>,
+}
+
+/// An item of the accessible mirror.
+#[derive(Serialize)]
+struct MirrorMessage {
+    id: String,
+    role: &'static str,
+    label: Option<String>,
+    /// The value as text, with its unit.
+    text: Option<String>,
+    /// A number's or a duration's value, for `aria-valuenow`.
+    now: Option<f64>,
+    min: Option<f64>,
+    max: Option<f64>,
+    /// A toggle's state, for `aria-checked`.
+    checked: Option<bool>,
+    options: Vec<String>,
+    states: Vec<String>,
+    focused: bool,
+}
+
+/// The `views` message.
+#[derive(Serialize)]
+struct ViewsMessage {
+    r#type: &'static str,
+    slide: usize,
+    step: u32,
+    seq: u64,
+    /// Whether a painted page follows, as a binary message.
+    page: bool,
+    elements: Vec<ElementMessage>,
+    mirror: Vec<MirrorMessage>,
+    waiting: usize,
+    paused: bool,
+}
+
+fn views_message(
+    dynamics: &Dynamics,
+    session: &Session,
+    slide: usize,
+    step: u32,
+    seq: u64,
+    page: bool,
+) -> String {
+    let runtime = session.runtime();
+    let elements = dynamics
+        .on_slide(slide)
+        .map(|d| {
+            let rect = d.placement.rect;
+            ElementMessage {
+                id: d.id.0.to_string(),
+                rect: [
+                    rect.origin.x.to_pt(),
+                    rect.origin.y.to_pt(),
+                    rect.size.width.to_pt(),
+                    rect.size.height.to_pt(),
+                ],
+                hidden: d.placement.is_hidden_on(step),
+                focused: session.focus() == Some(d.id),
+                states: runtime
+                    .view(d.id)
+                    .map(|v| v.states.iter().map(|s| s.to_string()).collect())
+                    .unwrap_or_default(),
+            }
+        })
+        .collect();
+    let mirror = session
+        .mirror()
+        .into_iter()
+        .map(|item| {
+            let number = |value: &Value| match value {
+                Value::Number(n) => Some(n.get()),
+                Value::Duration(s) => Some(s.get()),
+                Value::Int(n) => Some(*n as f64),
+                _ => None,
+            };
+            let text = item.value.as_ref().map(|value| {
+                let shown = match value {
+                    Value::Number(n) => format_number(n.get()),
+                    Value::Duration(s) => format!("{} s", format_number(s.get())),
+                    Value::Int(n) => n.to_string(),
+                    Value::Bool(true) => "on".into(),
+                    Value::Bool(false) => "off".into(),
+                    Value::Str(s) => s.to_string(),
+                    _ => String::new(),
+                };
+                match &item.unit {
+                    Some(unit) if !unit.is_empty() => format!("{shown} {unit}"),
+                    _ => shown,
+                }
+            });
+            MirrorMessage {
+                id: item.element.0.to_string(),
+                role: item.role.aria(),
+                label: item.label.as_ref().map(|l| l.to_string()),
+                text,
+                now: item.value.as_ref().and_then(number),
+                min: item.range.map(|r| r.0),
+                max: item.range.map(|r| r.1),
+                checked: match item.value {
+                    Some(Value::Bool(b)) => Some(b),
+                    _ => None,
+                },
+                options: item.options.iter().map(|o| o.to_string()).collect(),
+                states: item.states.iter().map(|s| s.to_string()).collect(),
+                focused: item.focused,
+            }
+        })
+        .collect();
+    let message = ViewsMessage {
+        r#type: "views",
+        slide,
+        step,
+        seq,
+        page,
+        elements,
+        mirror,
+        waiting: session.waiting().len(),
+        paused: session.is_paused(slide),
+    };
+    serde_json::to_string(&message).unwrap_or_default()
+}
+
+/// A number as the mirror reads it: without a fraction where it has none,
+/// else to three places at most.
+fn format_number(value: f64) -> String {
+    if value.fract() == 0.0 && value.abs() < 1e15 {
+        format!("{}", value as i64)
+    } else {
+        let text = format!("{value:.3}");
+        text.trim_end_matches('0').trim_end_matches('.').to_owned()
+    }
+}
+
+/// A key a window names as the DOM does (`KeyboardEvent.key`), as a
+/// dynamic element receives it.
+pub(crate) fn key(name: &str) -> Option<Key> {
+    Some(match name {
+        "Enter" => Key::Enter,
+        "Escape" => Key::Escape,
+        "Backspace" => Key::Backspace,
+        "Delete" => Key::Delete,
+        "ArrowLeft" => Key::Left,
+        "ArrowRight" => Key::Right,
+        "ArrowUp" => Key::Up,
+        "ArrowDown" => Key::Down,
+        "Home" => Key::Home,
+        "End" => Key::End,
+        "PageUp" => Key::PageUp,
+        "PageDown" => Key::PageDown,
+        _ => {
+            let mut chars = name.chars();
+            let c = chars.next()?;
+            if chars.next().is_some() {
+                return None;
+            }
+            Key::Char(c)
+        }
+    })
+}
+
+/// Pointer input a window names: `down`, `move`, `up` or `click`.
+pub(crate) fn pointer_kind(name: &str) -> Option<PointerKind> {
+    Some(match name {
+        "down" => PointerKind::Down,
+        "move" => PointerKind::Move,
+        "up" => PointerKind::Up,
+        "click" => PointerKind::Click,
+        _ => return None,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn keys_and_pointer_kinds_are_read_as_the_dom_names_them() {
+        assert_eq!(key("ArrowRight"), Some(Key::Right));
+        assert_eq!(key(" "), Some(Key::Char(' ')));
+        assert_eq!(key("a"), Some(Key::Char('a')));
+        assert_eq!(key("Shift"), None);
+        assert_eq!(pointer_kind("down"), Some(PointerKind::Down));
+        assert_eq!(pointer_kind("wheel"), None);
+    }
+
+    #[test]
+    fn mirror_numbers_drop_needless_places() {
+        assert_eq!(format_number(45.0), "45");
+        assert_eq!(format_number(12.5), "12.5");
+        assert_eq!(format_number(1.0 / 3.0), "0.333");
+    }
+}
