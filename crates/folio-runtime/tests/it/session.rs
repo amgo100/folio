@@ -463,6 +463,13 @@ fn keys_go_to_the_focused_element_focused_by_click_or_tab() {
     assert_eq!(session.focus(), None);
     session.tab(false);
     assert_eq!(session.focus(), Some(ElementId(3)));
+
+    // Blurring takes the focus away without leaving the slide.
+    log(&mut session);
+    session.blur();
+    assert_eq!(session.focus(), None);
+    session.key(Key::Left);
+    assert!(log(&mut session).is_empty());
 }
 
 #[test]
@@ -792,6 +799,8 @@ fn replaying_the_log_reproduces_the_session() {
     step(&mut session, &|s| s.pointer(PointerKind::Up, pt(3., 3.)));
     step(&mut session, &|s| s.tab(false));
     step(&mut session, &|s| s.key(Key::Up));
+    step(&mut session, &|s| s.blur());
+    step(&mut session, &|s| s.tab(false));
     step(&mut session, &|s| {
         s.advance_to(SessionTime::from_millis(450))
     });

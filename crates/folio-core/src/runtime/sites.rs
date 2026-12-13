@@ -309,7 +309,7 @@ fn area_in(
                 grow(area, Rect::new(at, object.size));
             }
             FragmentItem::Text(run) => {
-                for glyphs in own_glyphs(run, held, around) {
+                if let Some(glyphs) = own_glyphs(run, held, around) {
                     let x = advance(run, 0..glyphs.start);
                     let width = advance(run, glyphs);
                     grow(
@@ -365,7 +365,13 @@ fn advance(run: &GlyphRun, glyphs: Range<usize>) -> Abs {
 /// fits the box. Where the element shows other text than its defaults'
 /// (a stylesheet's `fallback`), or that text is set in more than one run,
 /// its text is left as laid out. `None` where nothing changes.
-pub fn paint(db: &dyn Db, build: Build<'_>, fragment: &Fragment, site: &Site, view: &View) -> Option<Fragment> {
+pub fn paint(
+    db: &dyn Db,
+    build: Build<'_>,
+    fragment: &Fragment,
+    site: &Site,
+    view: &View,
+) -> Option<Fragment> {
     let location = site.element.location;
     let mut out: Option<Fragment> = None;
     // The states, by the stylesheet's state rules.
@@ -409,7 +415,12 @@ pub fn paint(db: &dyn Db, build: Build<'_>, fragment: &Fragment, site: &Site, vi
 /// the text stage sets it: words in the document's language, numbers in
 /// the number format of the element's text. `None` for an element whose
 /// text does not depend on its values.
-fn texts(db: &dyn Db, build: Build<'_>, site: &Site, view: &View) -> Option<(EcoString, EcoString)> {
+fn texts(
+    db: &dyn Db,
+    build: Build<'_>,
+    site: &Site,
+    view: &View,
+) -> Option<(EcoString, EcoString)> {
     let project = build.project(db);
     let host = component_host(db, project).as_ref()?;
     let element = &site.element;
@@ -446,7 +457,9 @@ fn find_styled(node: &StyledNode, location: Location) -> Option<&StyledNode> {
     if node.location == location && matches!(node.name, crate::style::NodeName::Element(_)) {
         return Some(node);
     }
-    node.children.iter().find_map(|child| find_styled(child, location))
+    node.children
+        .iter()
+        .find_map(|child| find_styled(child, location))
 }
 
 /// Shapes a text, left to right, in one font: its glyphs in font units,
@@ -599,7 +612,13 @@ fn retext(
     // The element's characters as its glyphs show them, each with its
     // glyph, compared in their normal form.
     let mut glyphs = Vec::new();
-    shown(fragment, held, Location::DETACHED, &mut Vec::new(), &mut glyphs);
+    shown(
+        fragment,
+        held,
+        Location::DETACHED,
+        &mut Vec::new(),
+        &mut glyphs,
+    );
     let mut page: Vec<(char, usize)> = Vec::new();
     for (g, glyph) in glyphs.iter().enumerate() {
         page.extend(glyph.chars.iter().filter_map(|&c| Some((normal(c)?, g))));
@@ -607,7 +626,11 @@ fn retext(
     let norm = |chars: &[char]| chars.iter().filter_map(|&c| normal(c)).collect::<Vec<_>>();
     let whole = norm(&old);
     let start = page.len().checked_sub(whole.len())?;
-    if page[start..].iter().map(|(c, _)| *c).ne(whole.iter().copied()) {
+    if page[start..]
+        .iter()
+        .map(|(c, _)| *c)
+        .ne(whole.iter().copied())
+    {
         return None;
     }
     let from = start + norm(&old[..prefix]).len();
@@ -719,7 +742,10 @@ fn items_mut<'f>(fragment: &'f mut Fragment, path: &[usize]) -> Option<&'f mut F
 }
 
 /// The item at a path of item indices through groups, to change.
-fn item_mut<'f>(fragment: &'f mut Fragment, path: &[usize]) -> Option<&'f mut (Point, FragmentItem)> {
+fn item_mut<'f>(
+    fragment: &'f mut Fragment,
+    path: &[usize],
+) -> Option<&'f mut (Point, FragmentItem)> {
     let (&last, groups) = path.split_last()?;
     items_mut(fragment, groups)?.items.make_mut().get_mut(last)
 }

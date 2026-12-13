@@ -178,9 +178,11 @@ fn the_countdown_counts_down_from_its_step_and_repaints() {
         .unwrap()
         .expect("the countdown runs");
     let after = texts(&painted.fragment).join("");
-    assert_eq!(after, "StarterSketch the path of a ball thrown at an angle.03:59");
+    assert_eq!(
+        after,
+        "StarterSketch the path of a ball thrown at an angle.03:59"
+    );
 }
-
 
 #[test]
 fn a_value_with_a_unit_moves_its_unit_along() {

@@ -126,9 +126,10 @@ impl Dynamics {
             }) else {
                 continue;
             };
-            let Some(behaviour) =
-                Behaviour::new(component.component().clone(), site.element.name.name.clone())
-            else {
+            let Some(behaviour) = Behaviour::new(
+                component.component().clone(),
+                site.element.name.name.clone(),
+            ) else {
                 continue;
             };
             let live = match laid.get(&site.slide) {
@@ -218,9 +219,7 @@ impl Dynamics {
                 ) else {
                     continue;
                 };
-                dynamic.placement = dynamic
-                    .placement
-                    .bind(Binding::new(name, source, value));
+                dynamic.placement = dynamic.placement.bind(Binding::new(name, source, value));
             }
             elements.push(dynamic);
         }
@@ -294,16 +293,13 @@ impl Dynamics {
         }
         stage(world, || {
             let db = world.db();
-            let build = folio_core::db::Build::new(
-                db,
-                world.project(),
-                Target::Live,
-                self.variant.clone(),
-            );
+            let build =
+                folio_core::db::Build::new(db, world.project(), Target::Live, self.variant.clone());
             let mut fragment: Option<folio_component::Fragment> = None;
             for (dynamic, view) in &views {
                 let base = fragment.as_ref().unwrap_or(&page.fragment);
-                if let Some(painted) = folio_core::runtime::paint(db, build, base, &dynamic.site, view)
+                if let Some(painted) =
+                    folio_core::runtime::paint(db, build, base, &dynamic.site, view)
                 {
                     fragment = Some(painted);
                 }
@@ -320,11 +316,7 @@ impl Dynamics {
 /// identity, mixed with which instance of the node it is where an earlier
 /// element took that number, as a loop that makes one element twice does.
 /// Its top bit is clear, so it is never an input's number.
-fn node_number(
-    world: &World,
-    site: &folio_core::runtime::Site,
-    taken: &HashMap<u64, ()>,
-) -> u64 {
+fn node_number(world: &World, site: &folio_core::runtime::Site, taken: &HashMap<u64, ()>) -> u64 {
     let raw = match world.node_id(site.element.span) {
         Some(id) => id.into_raw().get(),
         None => site.element.span.into_raw().get(),

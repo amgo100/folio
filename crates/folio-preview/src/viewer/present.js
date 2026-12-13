@@ -49,6 +49,9 @@ let movedAt = 0;
 
 // The list a place shows: the first page of its step's layout.
 function listAt(place) {
+  // A step whose dynamic elements' views change it (`runtime.js`).
+  const painted = typeof runtimeListAt === "function" ? runtimeListAt(place) : null;
+  if (painted) return painted;
   const slide = slides.get(place.slide);
   if (!slide) return null;
   const layout = slide.steps[Math.min(place.step, slide.steps.length) - 1];
@@ -85,6 +88,7 @@ function show() {
       : `Laying out slide ${at.slide + 1}…`;
   }
   showPointer();
+  if (typeof runtimeShown === "function") runtimeShown();
 }
 
 // Tells a test that drives the view (`folioPresented`) what it shows:
@@ -190,6 +194,12 @@ let typed = "";
 
 window.addEventListener("keydown", (event) => {
   if (event.ctrlKey || event.metaKey || event.altKey) return;
+  // Keys for the dynamic elements (`runtime.js`).
+  if (typeof runtimeKey === "function" && runtimeKey(event)) {
+    hintEl.hidden = true;
+    event.preventDefault();
+    return;
+  }
   const key = event.key;
   // Typing a slide's number is not a move; Enter after it is.
   if (/^[0-9]$/.test(key)) {
@@ -230,6 +240,7 @@ window.addEventListener("keydown", (event) => {
 // A click on the slide moves on, unless the pointer is shown.
 stage.addEventListener("click", () => {
   if (pointing) return;
+  if (typeof runtimeTakesClick === "function" && runtimeTakesClick()) return;
   movedAt = performance.now();
   go(forward(at));
 });
@@ -304,6 +315,8 @@ function connect() {
         showPointer();
       }
       warm();
+    } else if (message.type === "views") {
+      if (typeof runtimeViews === "function") runtimeViews(message);
     }
   };
   ws.onopen = () => {
@@ -322,6 +335,10 @@ function received(data) {
   if (data.byteLength < 12) return;
   const view = new DataView(data);
   const [s, l, p] = [0, 4, 8].map((o) => view.getUint32(o, true));
+  if (l === 0xffffffff) {
+    if (typeof runtimePage === "function") runtimePage(s, p, data);
+    return;
+  }
   const slide = slides.get(s);
   if (!slide || !slide.lists[l] || p >= slide.lists[l].length) return;
   let decoded;

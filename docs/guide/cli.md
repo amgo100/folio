@@ -186,6 +186,7 @@ Open it in a browser and press F for full screen. Press Ctrl-C to stop.
 - It checks the build first and prints its diagnostics. With errors, or with no `#slide` in the document, it presents nothing.
 - Open the printed address, token included, in a browser; like the preview, it only answers on your own computer and only with the token. Every window opened on it shows the same place.
 - Keys: → ↓ Page Down Space Enter or a click for the next step, ← ↑ Page Up Backspace for the step before, Home and End for the first and last, a slide number then Enter to go to that slide, B or `.` to blank the screen, L for a pointer that follows the mouse, F for full screen.
+- Timers and controls run in the presentation: click or drag a control, or Tab to it and use the arrow keys, Home, End or Enter; Escape leaves it. S starts a timer that waits for its start, K pauses or resumes the timers. Screen readers read the controls and their values.
 - The project is read once, when it starts: restart it to show edits.
 - Ctrl-C stops it.
 

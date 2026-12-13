@@ -905,6 +905,7 @@ dependencies = [
  "folio-component",
  "folio-fonts",
  "folio-render",
+ "folio-runtime",
  "folio-syntax",
  "futures-util",
  "getrandom",
