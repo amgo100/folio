@@ -22,7 +22,7 @@ use folio_component::{
     Body, Component, ComponentManifest, ComponentName, ContentKind, Control, Declarations,
     ElementKind, ElementSchema, Event, FallbackPiece, FieldDecl, FieldType, Instance, Name,
     PointerKind, PublishedValue, RuntimeBehaviour, RuntimeDecl, RuntimeSignature, SessionTime,
-    StateBlob, StaticFallback, Target, Value, ValueKind, View, published_value,
+    StateBlob, StaticFallback, Target, Trigger, Value, ValueKind, View, published_value,
 };
 
 /// The component's name, which is also its namespace.
@@ -290,6 +290,10 @@ impl RuntimeBehaviour for Countdown {
         let f = Fields::of(fields);
         let phase = Phase::read(state);
         let next = match (event, phase) {
+            // `on-step(n)` never restarts it while it runs or is paused,
+            // whatever `retrigger` says (SPEC §10.5): a click pause is the
+            // countdown's own, which the core does not see.
+            (Event::Triggered(Trigger::Step(_)), phase) if phase.active() => phase,
             (Event::Triggered(_), phase) if f.ignore && phase.active() => phase,
             (Event::Triggered(_), _) => Phase::Running {
                 elapsed: Duration::ZERO,
@@ -383,12 +387,10 @@ impl RuntimeBehaviour for Countdown {
     }
 }
 
-/// A countdown's duration in seconds, 0 where it has none.
+/// A countdown's duration in seconds, in whole microseconds as its live
+/// half counts, 0 where it has none.
 fn duration(fields: &Instance) -> f64 {
-    match fields.field("duration") {
-        Some(Value::Duration(seconds)) => seconds.get().max(0.0),
-        _ => 0.0,
-    }
+    Fields::of(fields).duration.as_secs_f64()
 }
 
 /// A time as a countdown shows it: minutes and seconds (`05:00`), and the

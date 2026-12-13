@@ -309,17 +309,22 @@ fn a_click_pauses_and_resumes_one_that_starts_otherwise() {
     assert_eq!(state(&session, 1), "warning");
     assert!(remaining(&session, 1) < held);
 
+    // Paused by a click, a step forward onto its start step does not
+    // restart it either.
+    click(&mut session, 0.0);
+    assert_eq!(state(&session, 1), "paused");
+    let paused = remaining(&session, 1);
+    session.deliver(ElementId(1), Event::Triggered(Trigger::Step(1)));
+    assert_eq!(remaining(&session, 1), paused);
+    assert_eq!(state(&session, 1), "paused");
+    log(&mut session);
+    click(&mut session, 0.0);
+
     // On-step does not restart it while it runs or is paused.
     session.forward();
     session.back();
     session.forward();
-    assert_eq!(
-        log(&mut session),
-        [
-            (1, Event::Triggered(Trigger::Step(1))),
-            (2, Event::Triggered(Trigger::Step(1))),
-        ]
-    );
+    assert!(log(&mut session).is_empty());
 }
 
 #[test]
