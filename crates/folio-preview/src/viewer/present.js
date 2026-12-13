@@ -233,9 +233,7 @@ function connect() {
     if (message.type === "deck") {
       steps = message.steps || [];
       windowId = message.window || 0;
-      seq = 0;
-      placeSeq = 0;
-      if (typeof runtimeConnected === "function") runtimeConnected();
+
     } else if (message.type === "slide") {
       incoming = {
         steps: message.steps, pages: message.pages,
@@ -271,6 +269,10 @@ function connect() {
     }
   };
   ws.onopen = () => {
+    // A connection numbers its messages from 1 again, before it sends any.
+    seq = 0;
+    placeSeq = 0;
+    if (typeof runtimeConnected === "function") runtimeConnected();
     statusEl.textContent = "";
   };
   ws.onclose = () => {

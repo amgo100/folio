@@ -79,6 +79,12 @@ pub(crate) struct Shown {
 }
 
 impl Shown {
+    /// The views' own number: views that only acknowledge a later message
+    /// keep it, with the same painted page.
+    pub(crate) fn seq(&self) -> u64 {
+        self.message.seq
+    }
+
     /// The `views` message for a window: the views, with the number of
     /// the window's last message the session had taken.
     pub(crate) fn json(&self, window: u64) -> String {
@@ -309,15 +315,29 @@ impl Runner {
         let mirror = self.session.mirror();
         let waiting = self.session.waiting().len();
         let paused = self.session.is_paused(slide);
-        if let Some(last) = &self.last
+        if let Some(last) = &mut self.last
             && last.place == (slide, step)
             && last.views == views
             && last.focus == focus
             && last.mirror == mirror
             && last.waiting == waiting
             && last.paused == paused
-            && last.acks == self.acks
         {
+            if last.acks == self.acks {
+                return;
+            }
+            // Only a window's number moved: the same views, acknowledging
+            // it, which the other windows were sent already.
+            last.acks = self.acks.clone();
+            let mut shown = shown.lock().unwrap_or_else(|e| e.into_inner());
+            if let Some(was) = shown.as_ref() {
+                *shown = Some(Arc::new(Shown {
+                    message: was.message.clone(),
+                    acks: self.acks.clone(),
+                    page: was.page.clone(),
+                }));
+                let _ = notes.send(Note::Views);
+            }
             return;
         }
         // The page is painted anew only where a view changed.
@@ -386,7 +406,7 @@ impl Runner {
 }
 
 /// An element of the slide shown, as the `views` message gives it.
-#[derive(Serialize)]
+#[derive(Clone, Serialize)]
 struct ElementMessage {
     /// Its number, as a string: numbers past 2^53 do not survive
     /// JavaScript's.
@@ -402,7 +422,7 @@ struct ElementMessage {
 }
 
 /// An item of the accessible mirror.
-#[derive(Serialize)]
+#[derive(Clone, Serialize)]
 struct MirrorMessage {
     id: String,
     role: &'static str,
@@ -421,7 +441,7 @@ struct MirrorMessage {
 }
 
 /// The `views` message.
-#[derive(Serialize)]
+#[derive(Clone, Serialize)]
 struct ViewsMessage {
     r#type: &'static str,
     slide: usize,

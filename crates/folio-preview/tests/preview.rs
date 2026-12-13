@@ -2752,6 +2752,10 @@ fn a_presentation_acknowledges_each_window_s_messages() {
         (blanked["blank"].as_bool(), blanked["ack"].as_u64()),
         (Some(true), Some(1))
     );
+    // A message the server does not know is acknowledged all the same.
+    c.send(Message::text(r#"{"type":"later","seq":2}"#))
+        .unwrap();
+    assert_eq!(next_state(&mut c)["ack"], 2);
     let seen = next_state(&mut a);
     assert_eq!(
         (seen["blank"].as_bool(), seen["ack"].as_u64()),

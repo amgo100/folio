@@ -138,7 +138,7 @@
 //! Shift+Tab, `{"type": "blur"}` to take the focus away, and the `start`
 //! and `pause` messages above for the presenter's start and pause keys.
 //! A window and the server ignore messages and fields they do not
-//! know.
+//! know; the server still acknowledges such a message's `seq`.
 //!
 //! ## Sequence numbers
 //!
@@ -466,6 +466,9 @@ enum Note {
     Views,
     /// The presentation's clock was paused, run again or reset.
     Clock,
+    /// A window's message changed nothing: that window alone is sent the
+    /// state, which acknowledges it.
+    Ack(u64),
 }
 
 /// The number of the next window.
@@ -1191,6 +1194,10 @@ async fn serve_window(mut ws: WebSocketStream<TcpStream>, shared: Arc<Shared>, m
                     Ok(Note::Views) => send_views(&mut ws, &shared, presenter, me, &mut said).await,
                     Ok(Note::Clock) if presenter => send_clock(&mut ws, &shared).await,
                     Ok(Note::Clock) => Ok(()),
+                    Ok(Note::Ack(window)) if window == me => {
+                        send_state(&mut ws, &shared, me, &mut said).await
+                    }
+                    Ok(Note::Ack(_)) => Ok(()),
                     // A window that fell behind is sent what it lacks and
                     // where the deck is.
                     Err(broadcast::error::RecvError::Lagged(_)) => {
@@ -1232,7 +1239,7 @@ async fn serve_window(mut ws: WebSocketStream<TcpStream>, shared: Arc<Shared>, m
             message = ws.next() => {
                 let Some(Ok(message)) = message else { return };
                 if let Message::Text(text) = message
-                    && let Ok(message) = serde_json::from_str::<FromWindow>(&text)
+                    && let Some(message) = parsed(&shared, me, &text)
                 {
                     if matches!(message, FromWindow::Presenter) {
                         presenter = true;
@@ -1276,7 +1283,7 @@ fn received(shared: &Shared, from: u64, message: FromWindow) {
         // which drops every state until one does; the others were sent
         // the same state already and are not sent it again.
         let unchanged = || {
-            let _ = shared.notes.send(Note::State);
+            let _ = shared.notes.send(Note::Ack(from));
         };
         match message {
             FromWindow::Go { slide, step, .. } => {
@@ -1352,6 +1359,28 @@ fn received(shared: &Shared, from: u64, message: FromWindow) {
     }
 }
 
+/// A window's message, read; a message the server does not know, or cannot
+/// read, is acknowledged by its number alone, if it has one, so that the
+/// window does not wait for an answer to it.
+fn parsed(shared: &Shared, from: u64, text: &str) -> Option<FromWindow> {
+    match serde_json::from_str::<FromWindow>(text) {
+        Ok(FromWindow::Other) | Err(_) => {
+            #[derive(Deserialize)]
+            struct Numbered {
+                seq: u64,
+            }
+            if let Ok(Numbered { seq }) = serde_json::from_str(text) {
+                let mut state = shared.state.lock().unwrap_or_else(|e| e.into_inner());
+                let ack = state.acks.entry(from).or_insert(0);
+                *ack = (*ack).max(seq);
+                let _ = shared.notes.send(Note::Ack(from));
+            }
+            None
+        }
+        Ok(message) => Some(message),
+    }
+}
+
 /// What a window's message asks of the dynamic elements, if it asks
 /// anything of them.
 fn runtime_command(message: &FromWindow) -> Option<Command> {
@@ -1416,8 +1445,21 @@ async fn send_views(
         return Ok(());
     }
     said.views = Some(json.clone());
+    // Views that only acknowledge a later message keep their number and
+    // their page, which the window has.
+    let again = said.views_seq == Some(shown.seq())
+        && match (&said.page, &shown.page) {
+            (Some(a), Some(b)) => Arc::ptr_eq(a, b),
+            (None, None) => true,
+            _ => false,
+        };
+    said.views_seq = Some(shown.seq());
+    said.page = shown.page.clone();
     ws.send(Message::text(json)).await?;
-    if !presenter && let Some(page) = &shown.page {
+    if !presenter
+        && !again
+        && let Some(page) = &shown.page
+    {
         ws.send(Message::binary(page.to_vec())).await?;
     }
     Ok(())
@@ -1471,11 +1513,14 @@ async fn send_clock(
     ws.send(Message::text(text)).await
 }
 
-/// The last `state` and `views` messages a window was sent.
+/// The last `state` and `views` messages a window was sent, and the
+/// number and painted page of the views.
 #[derive(Default)]
 struct Said {
     state: Option<String>,
     views: Option<String>,
+    views_seq: Option<u64>,
+    page: Option<Arc<[u8]>>,
 }
 
 /// Sends where the deck is, unless the window was last sent the same.

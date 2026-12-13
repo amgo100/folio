@@ -384,8 +384,6 @@ function connect() {
     if (message.type === "deck") {
       steps = message.steps || [];
       windowId = message.window || 0;
-      seq = 0;
-      placeSeq = 0;
       // Without a number, so that it is no change of this window's.
       ws.send(JSON.stringify({ type: "presenter" }));
       buildNavigator();
@@ -425,6 +423,11 @@ function connect() {
       show();
       warm();
     }
+  };
+  ws.onopen = () => {
+    // A connection numbers its messages from 1 again, before it sends any.
+    seq = 0;
+    placeSeq = 0;
   };
   ws.onclose = () => {
     socket = null;

@@ -48,7 +48,11 @@ function runtimeConnected() {
 }
 
 function runtimeViews(message) {
-  runtime = { ...message, list: null };
+  // The same views again, acknowledging a later message of this window:
+  // the server does not send the painted page again.
+  const same = runtime && runtime.seq === message.seq && runtime.slide === message.slide
+    && runtime.step === message.step;
+  runtime = { ...message, list: same ? runtime.list : null };
   if ((message.ack || 0) >= focusSeq) focusAsked = null;
   drawOverlay();
   drawMirror();
