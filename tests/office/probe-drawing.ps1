@@ -126,6 +126,12 @@ $wordJob = {
     $word.Visible = $false
     $word.DisplayAlerts = 0
     $info.app = "Word $($word.Version) build $($word.Build)"
+    # No AutoRecover in this Word, which is ended when a job times out: else
+    # the user's next Word offers to recover the probe's document. A Word
+    # option, which may persist: put back before it quits, and checked and
+    # put back by the probe at the end.
+    $info.save_interval_before = $word.Options.SaveInterval
+    $word.Options.SaveInterval = 0
     $info.method = $method; $info.read_write = [bool]$readWrite
     if ($key -like "selftest*") {
       $info.com_addins = @(foreach ($a in $word.COMAddIns) { "$($a.Description) [$($a.ProgID)] connected: $($a.Connect)" })
@@ -218,6 +224,7 @@ $wordJob = {
   } catch {
     if ("$($_.Exception.Message)" -ne "selftest-done") { $info.error = "$($_.Exception.Message)" }
   } finally {
+    try { if ($null -ne $info.save_interval_before) { $word.Options.SaveInterval = $info.save_interval_before } } catch {}
     try { $doc.Close(0) } catch {}
     # Quit's arguments are by reference, which PowerShell cannot pass as
     # numbers ("Use [ref]"); with alerts off and the document closed, Quit()
@@ -325,7 +332,8 @@ function Invoke-File($key, $block, $path, $edit = "", $method = "export",
                      $readWrite = $false, $blankText = $false, $limit = $Timeout) {
   Write-Host "$key ..."
   # Before the job: a run stopped during it must still put the options back.
-  if ($method -eq "export-quiet") { $script:quietRan = $true }
+  # Every Word job turns AutoRecover off in its Word; a quiet one more.
+  if ($block -eq $wordJob) { $script:wordOptionsTouched = $true }
   $progress = Join-Path $Out "$key.progress.txt"
   $json = Join-Path $Out "$key.json"
   $pdf = Join-Path $Out "$key.pdf"
@@ -448,6 +456,7 @@ function Get-WordInfo {
         active_printer = "$($word.ActivePrinter)"
         background_save = $word.Options.BackgroundSave
         print_background = $word.Options.PrintBackground
+        save_interval = $word.Options.SaveInterval
         com_addins = @(foreach ($a in $word.COMAddIns) { "$($a.Description) [$($a.ProgID)] connected: $($a.Connect)" })
       }
       $i.pdfmaker = (@($i.com_addins | Where-Object { $_ -like "*PDFMaker*" }) -join "; ")
@@ -473,21 +482,23 @@ function Restore-WordOptions($now) {
     # Nothing to put back to: say so once.
     if (-not $script:optionsUnknownNoted) {
       $script:optionsUnknownNoted = $true
-      $msg = "COULD NOT CHECK Word's BackgroundSave and PrintBackground (not read before the run: $($script:wordBefore.error)); check them in Word's Options > Advanced"
+      $msg = "COULD NOT CHECK Word's BackgroundSave, PrintBackground and AutoRecover interval (not read before the run: $($script:wordBefore.error)); check them in Word's Options > Advanced and > Save"
       Write-Host $msg; $script:restored += $msg; $results.settings_restored = $script:restored
     }
     return
   }
   # Read before; read now, or not readable now, so put back to be sure.
   if ($null -eq $now.error -and $now.background_save -eq $script:wordBefore.background_save -and
-      $now.print_background -eq $script:wordBefore.print_background) { return }
-  $job = Start-Job -ArgumentList $script:wordBefore.background_save, $script:wordBefore.print_background -ScriptBlock {
-    param($save, $print)
+      $now.print_background -eq $script:wordBefore.print_background -and
+      $now.save_interval -eq $script:wordBefore.save_interval) { return }
+  $job = Start-Job -ArgumentList $script:wordBefore.background_save, $script:wordBefore.print_background, $script:wordBefore.save_interval -ScriptBlock {
+    param($save, $print, $interval)
     $word = New-Object -ComObject Word.Application
     try {
       $word.DisplayAlerts = 0
       $word.Options.BackgroundSave = $save
       $word.Options.PrintBackground = $print
+      $word.Options.SaveInterval = $interval
     } finally { try { $word.Quit() } catch {} }
   }
   [void](Wait-Job $job -Timeout 60)
@@ -496,27 +507,29 @@ function Restore-WordOptions($now) {
   # Read again: say restored only if it is.
   $check = Get-WordInfo
   if ($null -eq $check.error -and $check.background_save -eq $script:wordBefore.background_save -and
-      $check.print_background -eq $script:wordBefore.print_background) {
+      $check.print_background -eq $script:wordBefore.print_background -and
+      $check.save_interval -eq $script:wordBefore.save_interval) {
     $msg = if ($null -ne $now.error) {
-      "set Word's BackgroundSave and PrintBackground to $($script:wordBefore.background_save) and $($script:wordBefore.print_background), as before the run, to be sure (they could not be read after the job: $($now.error))"
+      "set Word's BackgroundSave, PrintBackground and AutoRecover interval to $($script:wordBefore.background_save), $($script:wordBefore.print_background) and $($script:wordBefore.save_interval), as before the run, to be sure (they could not be read after the job: $($now.error))"
     } else {
-      "restored Word's BackgroundSave and PrintBackground to $($script:wordBefore.background_save) and $($script:wordBefore.print_background)"
+      "restored Word's BackgroundSave, PrintBackground and AutoRecover interval to $($script:wordBefore.background_save), $($script:wordBefore.print_background) and $($script:wordBefore.save_interval)"
     }
   } else {
     $why = @(@($now.error, $check.error) | Where-Object { $_ }) -join "; "
-    $msg = "COULD NOT RESTORE Word's BackgroundSave and PrintBackground to $($script:wordBefore.background_save) and $($script:wordBefore.print_background) (now $($check.background_save) and $($check.print_background)$(if ($why) { "; $why" })); set them in Word's Options > Advanced"
+    $msg = "COULD NOT RESTORE Word's BackgroundSave, PrintBackground and AutoRecover interval to $($script:wordBefore.background_save), $($script:wordBefore.print_background) and $($script:wordBefore.save_interval) (now $($check.background_save), $($check.print_background) and $($check.save_interval)$(if ($why) { "; $why" })); set them in Word's Options > Advanced and > Save"
   }
   Write-Host $msg; $script:restored += $msg
   $results.settings_restored = $script:restored
 }
-# Word's options, checked and put back only once a quiet export has run.
+# Word's options, checked and put back once a Word job has run (each turns
+# AutoRecover off in its Word, and a quiet export more).
 function Restore-WordOptionsIfChanged {
-  if (-not $script:quietRan) { return }
+  if (-not $script:wordOptionsTouched) { return }
   try {
     $now = if ($null -ne $script:wordBefore -and $null -eq $script:wordBefore.error) { Get-WordInfo } else { $null }
     Restore-WordOptions $now
   } catch {
-    $msg = "COULD NOT RESTORE (Word's options): $($_.Exception.Message); check BackgroundSave and PrintBackground in Word's Options > Advanced"
+    $msg = "COULD NOT RESTORE (Word's options): $($_.Exception.Message); check BackgroundSave, PrintBackground (Options > Advanced) and AutoRecover (Options > Save) in Word"
     Write-Host $msg; $script:restored += $msg; $results.settings_restored = $script:restored
   }
 }
@@ -599,7 +612,7 @@ function Get-OfficeWindows {
   ,$list
 }
 $regBefore = $null; $resiliencyBefore = $null; $wordBefore = $null
-$quietRan = $false; $optionsUnknownNoted = $false
+$wordOptionsTouched = $false; $optionsUnknownNoted = $false
 $restored = @()
 function Restore-Settings {
   if ($null -eq $script:regBefore) { return }  # nothing read yet, so nothing to put back
@@ -781,9 +794,9 @@ if ($runWord) {
   Restore-Settings
   if ($null -ne $wordBefore) {
   $wordAfter = Get-WordInfo
-  if ($quietRan) {
+  if ($wordOptionsTouched) {
     try { Restore-WordOptions $wordAfter } catch {
-      $msg = "COULD NOT RESTORE (Word's options): $($_.Exception.Message); check BackgroundSave and PrintBackground in Word's Options > Advanced"
+      $msg = "COULD NOT RESTORE (Word's options): $($_.Exception.Message); check BackgroundSave, PrintBackground (Options > Advanced) and AutoRecover (Options > Save) in Word"
       Write-Host $msg; $restored += $msg; $results.settings_restored = $restored
     }
   }
