@@ -1143,6 +1143,7 @@ fn sealed(content: &Content, span: Span) -> EvalResult<()> {
                 "heading" => Some("a heading"),
                 "cite" | "bibliography" => Some("a citation"),
                 "pause" | "only" | "uncover" | "alert" => Some("a step control"),
+                "speaker" => Some("speaker notes"),
                 LIVE => Some("a live region"),
                 _ => None,
             }

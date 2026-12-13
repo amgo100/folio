@@ -5,7 +5,8 @@ use std::sync::LazyLock;
 
 use ecow::EcoVec;
 use folio_component::{
-    Body, ContentKind, CounterDecl, ElementKind, ElementSchema, FieldDecl, FieldType, Name, Value,
+    Body, ContentKind, CounterDecl, ElementKind, ElementSchema, FieldDecl, FieldType, Name,
+    QualifiedName, Value,
 };
 
 /// A built-in element.
@@ -27,6 +28,12 @@ pub fn builtins() -> &'static [Builtin] {
 /// The built-in element with a name.
 pub fn builtin(name: &str) -> Option<&'static Builtin> {
     BUILTINS.iter().find(|b| b.schema.name.as_str() == name)
+}
+
+/// Whether an element name is the built-in `speaker`, the speaker notes
+/// of a slide (SPEC §10.1, D-1014-4).
+pub fn is_speaker(name: &QualifiedName) -> bool {
+    name.namespace.is_none() && name.name.as_str() == "speaker"
 }
 
 /// Whether an instance of a kind is a block in the flow, rather than
@@ -301,6 +308,14 @@ static BUILTINS: LazyLock<Vec<Builtin>> = LazyLock::new(|| {
         // A slide (SPEC §10.1, §11.3): `#slide[..]` holds the blocks of one
         // slide, and only it makes one (D-1014-1).
         element("slide", ElementKind::Slide, true)
+            .body(content(Blocks))
+            .build(),
+        // Speaker notes (SPEC §10.1, §11.3, D-1014-4): `#speaker[..]`
+        // holds the notes of the slide it stands in, and stands only in a
+        // `#slide`. Its slide role is always `notes`: it is never on a
+        // slide's pages, PPTX writes it to the slide's notes page, and a
+        // handout leaves it out.
+        element("speaker", Block, true)
             .body(content(Blocks))
             .build(),
         // Step controls (SPEC §10.1): `#pause` shows what follows it on its
