@@ -527,6 +527,9 @@ pub struct DeckSlide {
     pub behind: Vec<Shape>,
     /// Its speaker notes.
     pub notes: Option<TextBody>,
+    /// Its own background, over the master's (SPEC §11.3): `None` for the
+    /// master's.
+    pub background: Option<Color>,
 }
 
 impl DeckSlide {
@@ -541,6 +544,7 @@ impl DeckSlide {
             shapes: Vec::new(),
             behind: Vec::new(),
             notes: None,
+            background: None,
         }
     }
 }
@@ -1957,6 +1961,15 @@ impl Deck {
         let mut w = XmlWriter::new();
         start_part(&mut w, "p:sld", &[]);
         w.start("p:cSld", &[]);
+        // Its own background, which PowerPoint shows over the master's.
+        if let Some(color) = slide.background {
+            w.start("p:bg", &[]);
+            w.start("p:bgPr", &[]);
+            write_fill(&mut w, color);
+            w.empty("a:effectLst", &[]);
+            w.end("p:bgPr");
+            w.end("p:bg");
+        }
         w.start("p:spTree", &[]);
         w.raw(GROUP);
         let mut id = 2u32;

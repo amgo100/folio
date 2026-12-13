@@ -42,7 +42,9 @@ use crate::db::{Build, Db, Project};
 use crate::diag::{self, Diagnostic};
 use crate::eval::Element;
 use crate::project::ProjectPath;
-use crate::style::{Child, Decl, NodeName, Restyler, Styled, StyledNode, slide_masters};
+use crate::style::{
+    Child, Decl, MasterStyle, NodeName, Restyler, Styled, StyledNode, slide_masters,
+};
 
 /// What a build's stylesheets say of slides (SPEC §11.3): the slide
 /// masters and layouts.
@@ -73,6 +75,24 @@ impl SlideSheet {
     pub fn default_layout(&self) -> Option<&SlideLayout> {
         self.layouts.first()
     }
+
+    /// The index in [`Self::masters`] of the master of a name: the last
+    /// one the stylesheets define of that name.
+    pub fn named(&self, name: &str) -> Option<usize> {
+        self.masters.iter().rposition(|m| m.name == name)
+    }
+
+    /// The index in [`Self::masters`] of the deck's slide master (SPEC
+    /// §11.3, D-1014-2): the one the `doc` element's `slide-master`
+    /// names, `chosen`, or else the last one the stylesheets define, as a
+    /// later rule wins over an earlier one. `None` where they define none.
+    pub fn deck_master(&self, chosen: Option<&folio_component::Value>) -> Option<usize> {
+        match chosen {
+            Some(folio_component::Value::Str(name)) => self.named(name),
+            _ => None,
+        }
+        .or_else(|| self.masters.len().checked_sub(1))
+    }
 }
 
 /// A slide master (SPEC §11.3): `slide-master "Akademeia" { .. }`.
@@ -99,6 +119,26 @@ pub struct SlideMaster {
 }
 
 impl SlideMaster {
+    /// The colour its `background` declaration fills its slides with, if
+    /// it has one (SPEC §11.3): the last one that computes to a colour.
+    pub fn background(&self) -> Option<folio_component::Color> {
+        let id = crate::style::builtin_id_of("background");
+        self.declarations.iter().rev().find_map(|decl| {
+            if decl.prop != id {
+                return None;
+            }
+            match &decl.value {
+                crate::style::DeclValue::Value(declared) => {
+                    match crate::style::compute(declared, Abs::pt(12.0)).ok()? {
+                        folio_component::Value::Color(color) => Some(color),
+                        _ => None,
+                    }
+                }
+                crate::style::DeclValue::Template(_) => None,
+            }
+        })
+    }
+
     /// Its placeholder of a name, if it has one.
     pub fn placeholder(&self, name: &str) -> Option<&Placeholder> {
         self.placeholders
@@ -299,6 +339,14 @@ pub struct Slide {
     /// How it is entered (SPEC §10.2): the computed `transition` of the
     /// `#slide` element.
     pub transition: Option<Effect>,
+    /// Its slide master (SPEC §11.3, D-1014-2): the name of the master its
+    /// computed `slide-master` names, or of the deck's where it names none
+    /// or one no stylesheet defines; `None` where the stylesheets define
+    /// no master.
+    pub master: Option<EcoString>,
+    /// Its own background (SPEC §11.3): the computed `slide-background` of
+    /// the `#slide` element, over its master's `background`.
+    pub background: Option<folio_component::Color>,
 }
 
 /// A deck section (SPEC §11.3, D-1014-3): a heading outside the slides and
@@ -321,17 +369,31 @@ pub struct DeckSection {
     pub handout_notes: EcoVec<Location>,
 }
 
-/// The name of the page master of the pages of a slide of the layout of
-/// index `layout` in [`SlideSheet::layouts`] (`None` for the slides that
-/// no layout gives areas), the slide being the first, third, fifth … of
-/// the build when not `odd` and the second, fourth … otherwise. It is an
-/// identifier, as `page(name)` takes, that starts with an underscore, as
-/// the name of no master a project defines does.
-pub fn master_name(layout: Option<usize>, odd: bool) -> EcoString {
-    match layout {
-        Some(layout) => eco_format!("_slide-{}-{layout}", u8::from(odd)),
-        None => eco_format!("_slide-{}", u8::from(odd)),
+/// The name of the page master of the pages of a slide on the slide
+/// master of index `master` in [`SlideSheet::masters`] (`None` where the
+/// stylesheets define none) and of the layout of index `layout` in
+/// [`SlideSheet::layouts`] (`None` for the slides that no layout gives
+/// areas), the slide being the first, third, fifth … of the build when
+/// not `odd` and the second, fourth … otherwise. It is an identifier, as
+/// `page(name)` takes, that starts with an underscore, as the name of no
+/// master a project defines does.
+pub fn master_name(master: Option<usize>, layout: Option<usize>, odd: bool) -> EcoString {
+    let mut name = EcoString::from("_slide");
+    if let Some(master) = master {
+        name.push_str(&eco_format!("-m{master}"));
     }
+    name.push_str(&eco_format!("-{}", u8::from(odd)));
+    if let Some(layout) = layout {
+        name.push_str(&eco_format!("-{layout}"));
+    }
+    name
+}
+
+/// The name of the page master of [`master_name`] whose pages are filled
+/// with the `index`th of the slide backgrounds a build's slides set
+/// (`slide-background`, SPEC §11.3).
+fn background_name(base: &str, index: usize) -> EcoString {
+    eco_format!("{base}-b{index}")
 }
 
 /// Splits the selected tree of a build into slides (SPEC §2.1, §11.3): the
@@ -422,10 +484,64 @@ pub(crate) fn split(
     let slide_of = plan.slide_of;
     let shown = plan.shown;
 
-    // Each slide's master, by its layout (SPEC §11.3). The names alternate
-    // between the slides that show something, so that one that shows
-    // nothing does not join the slides around it on one page.
+    // Each slide's slide master (SPEC §11.3, D-1014-2): the one its
+    // `slide-master` names, else the deck's. Slides are the size of the
+    // deck's master.
+    let deck = sheet.deck_master(styled.value(&styled.root, "slide-master"));
+    let deck_size = deck.map_or(DEFAULT_SLIDE_SIZE, |i| sheet.masters[i].size);
+    // Each name that no master has is warned of once, where it is first
+    // met: on `doc`, which the slides inherit it from, or on a slide.
+    let mut unknown: HashSet<EcoString> = HashSet::new();
+    if let Some(folio_component::Value::Str(name)) = styled.value(&styled.root, "slide-master")
+        && sheet.named(name).is_none()
+        && unknown.insert(name.clone())
+    {
+        diag::report(db, undefined_master(styled.root.span, name));
+    }
+    let mut sized = HashSet::new();
+    let slide_master: Vec<Option<usize>> = slides
+        .iter()
+        .map(|slide| {
+            let Some(name) = &slide.master else {
+                return deck;
+            };
+            let Some(found) = sheet.named(name) else {
+                if unknown.insert(name.clone()) {
+                    diag::report(db, undefined_master(slide.span, name));
+                }
+                return deck;
+            };
+            let master = &sheet.masters[found];
+            if master.size != deck_size && sized.insert(found) {
+                diag::report(
+                    db,
+                    Diagnostic::warning(
+                        slide.span,
+                        eco_format!(
+                            "the slide master `{}` has another `slide-size` than the deck's, \
+                             so its slides are the deck's size",
+                            master.name
+                        ),
+                    )
+                    .with_hint("a deck's slides are one size, its own slide master's (SPEC §11.3)"),
+                );
+            }
+            Some(found)
+        })
+        .collect();
+    for (slide, master) in slides.iter_mut().zip(&slide_master) {
+        slide.master = master.map(|i| sheet.masters[i].name.clone());
+    }
+
+    // Each slide's page master, by its slide master and layout (SPEC
+    // §11.3), and its background. The names alternate between the slides
+    // that show something, so that one that shows nothing does not join
+    // the slides around it on one page.
     let mut masters = Vec::with_capacity(slides.len());
+    // The slide backgrounds other than their masters', each with the page
+    // masters it fills: their names, and those they are made from.
+    let mut backgrounds: Vec<folio_component::Color> = Vec::new();
+    let mut filled: Vec<(EcoString, EcoString, folio_component::Color)> = Vec::new();
     let mut odd = false;
     for (i, slide) in slides.iter_mut().enumerate() {
         let layout = match &slide.layout {
@@ -449,7 +565,25 @@ pub(crate) fn split(
             }
             None => (!sheet.layouts.is_empty()).then_some(0),
         };
-        masters.push(master_name(layout, odd));
+        let name = master_name(slide_master[i], layout, odd);
+        let own = slide_master[i].and_then(|m| sheet.masters[m].background());
+        match slide.background.filter(|&color| Some(color) != own) {
+            Some(color) => {
+                let index = backgrounds
+                    .iter()
+                    .position(|&c| c == color)
+                    .unwrap_or_else(|| {
+                        backgrounds.push(color);
+                        backgrounds.len() - 1
+                    });
+                let filled_name = background_name(&name, index);
+                if !filled.iter().any(|(n, ..)| *n == filled_name) {
+                    filled.push((filled_name.clone(), name, color));
+                }
+                masters.push(filled_name);
+            }
+            None => masters.push(name),
+        }
         if shown[i] {
             odd = !odd;
         }
@@ -470,13 +604,23 @@ pub(crate) fn split(
     let made = slide_masters(db, build);
     let mut all = styled.masters.clone();
     all.extend(made.iter().cloned());
+    // The page masters of the slides with backgrounds of their own: those
+    // of their slide master and layout, filled with it.
+    for (name, base, color) in &filled {
+        for master in made.iter().filter(|m| m.name.as_ref() == Some(base)) {
+            all.push(MasterStyle {
+                name: Some(name.clone()),
+                background: Some(*color),
+                ..master.clone()
+            });
+        }
+    }
     // The page the paragraph builder breaks lines for first: that of the
     // first slide's master, which the slides of its layout share.
-    let page = made
+    let page = all
         .iter()
         .find(|m| m.name.as_ref() == Some(&masters[0]) && m.first && !m.left)
         .map_or_else(|| styled.page.clone(), |m| m.page.clone());
-    let master = sheet.master();
     Some((
         Styled {
             root,
@@ -485,13 +629,22 @@ pub(crate) fn split(
             ..styled.clone()
         },
         Slides {
-            master: master.map(|m| m.name.clone()),
-            size: master.map_or(DEFAULT_SLIDE_SIZE, |m| m.size),
+            master: deck.map(|i| sheet.masters[i].name.clone()),
+            size: deck_size,
             slides: slides.into_iter().collect(),
             sections: plan.sections.into_iter().collect(),
             handout_notes: plan.deck_notes.into_iter().collect(),
         },
     ))
+}
+
+/// The warning that a `slide-master` names no master the stylesheets
+/// define.
+fn undefined_master(span: Span, name: &str) -> Diagnostic {
+    Diagnostic::warning(span, eco_format!("no slide master `{name}` is defined")).with_hint(
+        "a stylesheet defines a master as `slide-master \"Name\" { .. }`; the slide takes \
+             the deck's master",
+    )
 }
 
 impl Slide {
@@ -911,6 +1064,14 @@ impl Plan<'_> {
                 steps: 1,
                 controls: EcoVec::new(),
                 transition: None,
+                master: match self.styled.value(node, "slide-master") {
+                    Some(folio_component::Value::Str(name)) => Some(name.clone()),
+                    _ => None,
+                },
+                background: match self.styled.value(node, "slide-background") {
+                    Some(folio_component::Value::Color(color)) => Some(*color),
+                    _ => None,
+                },
             });
             // What a slide's pages show: anything other than speaker notes.
             self.shown.push(node.children.iter().any(|child| {

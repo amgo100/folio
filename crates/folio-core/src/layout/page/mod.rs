@@ -1213,6 +1213,7 @@ fn deck_steps(db: &dyn Db, build: Build<'_>) -> Option<Option<Pages>> {
                     .and_then(|range| plain.pages.get(range.start))
                     .map_or(plain.master, |page| page.master);
                 let mut fragment = Fragment::new(master.size);
+                fill(&mut fragment, &master);
                 fragment.push_fragment(master.body.origin, Fragment::new(master.body.size));
                 if copy {
                     for (_, item) in fragment.items.make_mut() {
@@ -2280,7 +2281,10 @@ fn build_pages(
         let name = furniture.master.as_ref();
         *memo.entry((name.cloned(), first, left)).or_insert_with(|| {
             let style = styled.master(name.map(|n| n.as_str()), first, left);
-            let master = PageMaster::of(&style.page, props);
+            let master = PageMaster {
+                background: style.background,
+                ..PageMaster::of(&style.page, props)
+            };
             if two_sided && left {
                 master.mirrored()
             } else {
@@ -3388,17 +3392,38 @@ fn dress(body: &Fragment, root: Location, master: &PageMaster) -> Fragment {
     body.source = root.source;
     body.instance = root.instance;
     let mut page = Fragment::new(master.size).with_location(root);
+    fill(&mut page, master);
     page.push_fragment(master.body.origin, body);
     page
 }
 
+/// Fills a page of a master with its background, if it has one (SPEC
+/// §11.3): a rectangle the size of the page, behind all it shows.
+fn fill(page: &mut Fragment, master: &PageMaster) {
+    if let Some(color) = master.background {
+        page.push(
+            Point::zero(),
+            FragmentItem::shape(
+                folio_component::Shape::filled(
+                    folio_component::Path::rect(master.size.width, master.size.height),
+                    color,
+                ),
+                folio_component::SourceRef::DETACHED,
+            ),
+        );
+    }
+}
+
 /// The content hash of a page from that of its body: where its master
-/// places the body, and the page's size.
+/// places the body, the page's size and its background.
 fn page_hash(body: u64, master: &PageMaster) -> u64 {
     let mut hasher = Fx::default();
     hasher.write_u64(body);
     master.size.hash(&mut hasher);
     master.body.origin.hash(&mut hasher);
+    if let Some(color) = master.background {
+        color.hash(&mut hasher);
+    }
     hasher.finish()
 }
 
