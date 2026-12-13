@@ -119,7 +119,7 @@ fn the_example_of_the_spec_makes_a_slide_of_each_slide_element() {
     let world = world("", EXAMPLE, LECTURE);
     let found = slides(&world, "slides").expect("the build is sequenced into slides");
     assert_eq!(found.master.as_deref(), Some("Akademeia"));
-    assert_eq!(found.slides.len(), 4, "{found:#?}");
+    assert_eq!(found.slides.len(), 5, "{found:#?}");
     assert!(found.slides.iter().all(|s| s.steps == 1));
     assert_eq!(
         found.slides[0].layout.as_deref(),
@@ -127,43 +127,43 @@ fn the_example_of_the_spec_makes_a_slide_of_each_slide_element() {
         "the level-1 heading asks for its slide's layout"
     );
     assert!(found.slides[0].title.is_none());
-    assert!(found.slides[1].title.is_some());
-    assert_eq!(found.slides[1].notes.len(), 1, "the sidenote is a note");
+    assert!(found.slides[2].title.is_some());
+    assert_eq!(found.slides[2].notes.len(), 1, "the sidenote is a note");
 
     // The heading between slides starts a deck section, and the blocks
-    // outside the slides are handout notes (D-1014-3, D-1014-5).
+    // outside the slides are handout notes (D-1014-3, D-1014-5). Its
+    // `slide-layout` makes the heading a section-header slide, titled by
+    // it (#1016).
     assert_eq!(found.sections.len(), 1, "{found:#?}");
     let section = &found.sections[0];
     assert_eq!((section.level, section.first), (1, 1));
+    assert_eq!(section.slide, Some(1));
+    assert_eq!(found.slides[1].title, Some(section.heading));
+    assert_eq!(found.slides[1].layout.as_deref(), Some("Section Header"));
     assert_eq!(section.handout_notes.len(), 1, "the introduction");
     assert!(found.handout_notes.is_empty());
     assert_eq!(found.slides[0].section, None);
     assert!(found.slides[1..].iter().all(|s| s.section == Some(0)));
     let notes: Vec<usize> = found.slides.iter().map(|s| s.handout_notes.len()).collect();
-    assert_eq!(notes, vec![0, 0, 1, 1]);
+    assert_eq!(notes, vec![0, 0, 0, 1, 1]);
 
     // PDF gives one page per slide, 16:9.
     let pages = pages(&world, "slides");
-    assert_eq!(pages.pages.len(), 4);
+    assert_eq!(pages.pages.len(), 5);
     for page in &pages.pages {
         assert_eq!(page.master.size.width, Abs::inches(40.0 / 3.0));
         assert_eq!(page.master.size.height, Abs::inches(7.5));
     }
     let texts = texts(&pages);
     assert!(texts[0].starts_with("Kinematics"), "{texts:?}");
-    assert!(texts[1].starts_with("Velocity"), "{texts:?}");
-    assert!(texts[2].starts_with("Acceleration"), "{texts:?}");
-    assert!(texts[3].starts_with("Summary"), "{texts:?}");
-    assert!(texts[3].contains("Both are vectors"), "{texts:?}");
-    // Speaker notes, deck sections and handout notes are on no slide.
+    assert_eq!(texts[1], "Motion");
+    assert!(texts[2].starts_with("Velocity"), "{texts:?}");
+    assert!(texts[3].starts_with("Acceleration"), "{texts:?}");
+    assert!(texts[4].starts_with("Summary"), "{texts:?}");
+    assert!(texts[4].contains("Both are vectors"), "{texts:?}");
+    // Speaker notes and handout notes are on no slide.
     let all = texts.join(" ");
-    for absent in [
-        "Remind them",
-        "Motion",
-        "introduction",
-        "chapter 2",
-        "Questions",
-    ] {
+    for absent in ["Remind them", "introduction", "chapter 2", "Questions"] {
         assert!(!all.contains(absent), "{absent}: {texts:?}");
     }
 
@@ -193,8 +193,9 @@ fn layouts_give_the_body_of_a_slide() {
         "{body:?}"
     );
     // The others take the first layout, "Title and Content": from the
-    // title's top to the body's foot.
-    let body = pages.pages[1].master.body;
+    // title's top to the body's foot. The second slide is the deck
+    // section's, a section header too.
+    let body = pages.pages[2].master.body;
     assert!(
         (body.origin.x - width * 0.05).to_pt().abs() < 0.01,
         "{body:?}"
@@ -311,6 +312,12 @@ fn deck_sections_hold_the_slides_after_their_heading() {
         .map(|s| (s.level, s.first, s.handout_notes.len()))
         .collect();
     assert_eq!(sections, vec![(2, 0, 1), (3, 2, 0)]);
+    let titles: Vec<&str> = found.sections.iter().map(|s| s.title.as_str()).collect();
+    assert_eq!(titles, ["Part", "Sub"]);
+    // Each heading is on no slide, and the model's section of it holds
+    // the slides after it.
+    assert!(found.sections.iter().all(|s| s.slide.is_none()));
+    assert!(found.sections.iter().all(|s| s.holder.is_some()));
     let owners: Vec<Option<usize>> = found.slides.iter().map(|s| s.section).collect();
     assert_eq!(owners, vec![Some(0), Some(0), Some(1)]);
     assert_eq!(found.slides[1].handout_notes.len(), 1);
@@ -581,4 +588,53 @@ fn slide_break_is_gone_with_a_hint() {
         found.hints.iter().any(|h| h.contains("#slide[..]")),
         "{found:?}"
     );
+}
+
+/// A heading outside the slides whose `slide-layout` is set is a slide of
+/// its own, on that layout and titled by it, its deck section's first
+/// (SPEC §11.3, #1016); one without is on no slide.
+#[test]
+fn a_heading_with_a_slide_layout_is_a_section_header_slide() {
+    let sheet = "slide-layout \"Title and Content\" { title: area(5%, 5%, 90%, 15%); \
+                 body: area(5%, 22%, 90%, 70%); }\n\
+                 slide-layout \"Section Header\" { title: area(10%, 30%, 80%, 40%); }\n\
+                 heading[level=1] { slide-layout: \"Section Header\"; }\n";
+    let text = "= Forces\n\nWhat pushes and pulls.\n\n#slide[== Weight\n\nW.]\n\n\
+                == Friction\n\n#slide[F.]\n\n= *Energy*  in motion\n\n#slide[E.]\n";
+    let world = world("", sheet, text);
+    let found = slides(&world, "slides").unwrap();
+    assert_eq!(found.slides.len(), 5, "{found:#?}");
+    let sections: Vec<(&str, usize, Option<usize>)> = found
+        .sections
+        .iter()
+        .map(|s| (s.title.as_str(), s.first, s.slide))
+        .collect();
+    assert_eq!(
+        sections,
+        vec![
+            ("Forces", 0, Some(0)),
+            ("Friction", 2, None),
+            ("Energy in motion", 3, Some(3)),
+        ]
+    );
+    let header = &found.slides[0];
+    assert_eq!(header.start, found.sections[0].heading);
+    assert_eq!(header.title, Some(header.start));
+    assert_eq!(header.blocks.as_slice(), [header.start]);
+    assert_eq!(header.layout.as_deref(), Some("Section Header"));
+    assert_eq!(header.section, Some(0));
+    // The text after it is its section's handout notes, as without the
+    // layout.
+    assert!(header.handout_notes.is_empty());
+    assert_eq!(found.sections[0].handout_notes.len(), 1);
+    let texts = texts(&pages(&world, "slides"));
+    // (The bold run and the rest, joined by a space.)
+    assert_eq!(
+        texts,
+        vec!["Forces", "Weight W.", "F.", "Energy  in motion", "E."]
+    );
+    // Without the layout, the headings are on no slide.
+    let found = slides(&world, "notes").unwrap();
+    assert_eq!(found.slides.len(), 3);
+    assert!(found.sections.iter().all(|s| s.slide.is_none()));
 }

@@ -58,6 +58,39 @@ use folio_syntax::Span;
 /// EMU per point.
 const EMU_PER_PT: f64 = 12_700.0;
 
+/// PowerPoint's sections of a deck (SPEC §11.3, D-1014-3): one for each
+/// deck section of the highest level the deck has, named by its heading,
+/// from the first slide of the deck that a slide of it made, `groups`
+/// giving the deck's slides that each slide made. PowerPoint's sections do
+/// not nest, so the deck sections below them are none of their own.
+fn deck_sections(
+    slides: &Slides,
+    groups: &[(usize, std::ops::Range<usize>, usize)],
+) -> Vec<folio_ooxml::deck::Section> {
+    let Some(top) = slides.sections.iter().map(|s| s.level).min() else {
+        return Vec::new();
+    };
+    let count = groups
+        .iter()
+        .map(|(_, range, _)| range.end)
+        .max()
+        .unwrap_or(0);
+    slides
+        .sections
+        .iter()
+        .filter(|section| section.level == top)
+        .map(|section| folio_ooxml::deck::Section {
+            name: section.title.to_string(),
+            // The first of the deck's slides that a slide of the section,
+            // or after it, made.
+            first: groups
+                .iter()
+                .find(|(group, range, _)| *group >= section.first && !range.is_empty())
+                .map_or(count, |(_, range, _)| range.start),
+        })
+        .collect()
+}
+
 /// A deck and the element instance each provenance id names.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub(crate) struct Made {
@@ -843,6 +876,7 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
             span: master_decl.map(|m| m.span),
         })
     });
+    let sections = deck_sections(&slides, &groups);
     let mut made = Made {
         deck: Deck {
             theme,
@@ -867,6 +901,7 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
                 cx.stepped.iter().chain(&footer_text),
             ),
             pictures: std::mem::take(&mut cx.render.pictures),
+            sections,
         },
         provenance: cx.provenance,
         groups,
