@@ -26,11 +26,10 @@ slide-layout "Picture with Caption" {
   picture: area(50%, 25%, 45%, 65%);
 }
 
-// A slide at each level-2 heading and each #slide. Text too long for a
-// slide shrinks in PowerPoint, keeping a twentieth of the body free.
+// Text too long for a slide shrinks in PowerPoint, keeping a twentieth of
+// the body free.
 doc {
   font: "Source Serif 4";
-  slide-break: heading[level=2], slide;
   slide-overflow: auto;
   slide-fit-margin: 5%;
 }
@@ -44,6 +43,9 @@ doc > title {
 
 heading {
   slide-role: title;
+}
+
+slide {
   transition: fade 300ms;
 }
 

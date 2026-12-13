@@ -1390,12 +1390,7 @@ fn with_transitions(pages: &Pages, slides: &Slides, flat: &[bool]) -> Pages {
 /// `#slide` whose `animation` is `flatten`: only those flatten slides
 /// (SPEC §10.4).
 fn report_animation(db: &dyn Db, styled: &Styled, slides: &Slides) {
-    let whole: HashSet<Location> = slides
-        .slides
-        .iter()
-        .filter(|slide| slide.element)
-        .map(|slide| slide.start)
-        .collect();
+    let whole: HashSet<Location> = slides.slides.iter().map(|slide| slide.start).collect();
     let props = &styled.properties;
     let found = styled.nodes().into_iter().skip(1).find(|node| {
         matches!(node.name, crate::style::NodeName::Element(_))
@@ -1413,7 +1408,7 @@ fn report_animation(db: &dyn Db, styled: &Styled, slides: &Slides) {
                 "`animation: flatten` has no effect here: it flattens a `#slide`, or every \
                  slide when set on `doc`",
             )
-            .with_hint("for a deck split by `slide-break`, write `doc { animation: flatten; }`"),
+            .with_hint("to flatten every slide, write `doc { animation: flatten; }`"),
         );
     }
 }

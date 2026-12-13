@@ -32,12 +32,8 @@ pub struct SamplePage {
 
 /// The sample pages of `slide`, in the order of their samples, in a build
 /// of the defaults `build`: one per sample of a region whose `live-static`
-/// is `samples`, at the last step on which the region is visible. None
-/// for a slide that no `#slide` makes, which holds no live region.
+/// is `samples`, at the last step on which the region is visible.
 pub fn sample_pages(db: &dyn Db, build: Build<'_>, slide: &Slide) -> Vec<SamplePage> {
-    if !slide.element {
-        return Vec::new();
-    }
     let project = build.project(db);
     let Some(doc) = document(
         db,

@@ -172,17 +172,14 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
     let slides: Slides = match &sequenced.slides {
         Some(slides) => (**slides).clone(),
         None => {
-            // Nothing starts a slide: the whole document is one slide.
+            // No `#slide`: the whole document is one slide.
             diag::report(
                 db,
                 Diagnostic::warning(
                     styled.root.span,
-                    "nothing in this document starts a slide, so the presentation has one slide",
+                    "this document has no `#slide`, so the presentation has one slide",
                 )
-                .with_hint(
-                    "split the document into slides with `#slide[..]` or a `slide-break` rule \
-                     on `doc` (SPEC §11.3)",
-                ),
+                .with_hint("write each slide as a `#slide[..]` (SPEC §11.3)"),
             );
             one_slide(collected)
         }
@@ -394,13 +391,20 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
             cx.title_part = None;
             let title_block = match slide.title {
                 Some(title) => cx.blocks.get(&title).copied(),
-                // Only the block that starts the slide gives one, so a
-                // second question on a slide keeps its own heading.
+                // Only the `#slide` or the first block it holds gives one,
+                // so a second question on a slide keeps its own heading.
                 None => {
-                    let part = cx
-                        .blocks
-                        .get(&slide.start)
-                        .and_then(|b| title_part(b, props));
+                    let part = cx.blocks.get(&slide.start).and_then(|b| {
+                        title_part(b, props).or_else(|| {
+                            b.children
+                                .iter()
+                                .find_map(|child| match child {
+                                    TextFlow::Block(first) if first.part.is_none() => Some(first),
+                                    _ => None,
+                                })
+                                .and_then(|first| title_part(first, props))
+                        })
+                    });
                     cx.title_part = part;
                     part
                 }
@@ -1865,7 +1869,7 @@ fn layouts(sheet: &[SlideLayout], size: (i64, i64)) -> (Vec<Layout>, HashMap<Eco
     (out, index)
 }
 
-/// The slides of a document that nothing splits: one, of every top-level
+/// The slides of a document without a `#slide`: one, of every top-level
 /// block.
 fn one_slide(collected: &Collected) -> Slides {
     let blocks = collected
@@ -1883,18 +1887,21 @@ fn one_slide(collected: &Collected) -> Slides {
         slides: [Slide {
             start: collected.root.location,
             span: collected.root.span,
-            element: false,
             blocks,
             layout: None,
             title: None,
             pictures: Default::default(),
             notes: Default::default(),
+            handout_notes: Default::default(),
+            section: None,
             steps: 1,
             controls: Default::default(),
             transition: None,
         }]
         .into_iter()
         .collect(),
+        sections: Default::default(),
+        handout_notes: Default::default(),
     }
 }
 

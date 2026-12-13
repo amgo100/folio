@@ -25,7 +25,7 @@
   <w:body>
     <w:p>
       <w:pPr>
-        <w:pStyle w:val="Title"/>
+        <w:pStyle w:val="Heading1"/>
       </w:pPr>
       <w:r>
         <w:t xml:space="preserve">Projectile motion</w:t>
@@ -1367,7 +1367,7 @@
     </w:p>
     <w:p>
       <w:pPr>
-        <w:pStyle w:val="Heading2"/>
+        <w:pStyle w:val="Heading22"/>
       </w:pPr>
       <w:r>
         <w:t xml:space="preserve">The equations of motion</w:t>
@@ -1756,6 +1756,7 @@
     </w:tbl>
     <w:p>
       <w:pPr>
+        <w:pStyle w:val="Normal7"/>
         <w:sectPr>
           <w:type w:val="nextPage"/>
           <w:pgSz w:h="10800" w:orient="landscape" w:w="19200"/>
@@ -1831,7 +1832,7 @@
     </w:p>
     <w:p>
       <w:pPr>
-        <w:pStyle w:val="Normal7"/>
+        <w:pStyle w:val="Normal8"/>
       </w:pPr>
       <w:bookmarkStart w:id="1048578" w:name="eq_land"/>
       <m:oMathPara xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
@@ -1945,7 +1946,7 @@
     </w:p>
     <w:p>
       <w:pPr>
-        <w:pStyle w:val="Normal7"/>
+        <w:pStyle w:val="Normal8"/>
         <w:sectPr>
           <w:type w:val="nextPage"/>
           <w:pgSz w:h="10800" w:orient="landscape" w:w="19200"/>
@@ -2034,7 +2035,7 @@
     </w:p>
     <w:p>
       <w:pPr>
-        <w:pStyle w:val="Normal7"/>
+        <w:pStyle w:val="Normal8"/>
       </w:pPr>
       <w:bookmarkStart w:id="1048580" w:name="eq_range"/>
       <m:oMathPara xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
@@ -2362,7 +2363,7 @@
     </w:p>
     <w:p>
       <w:pPr>
-        <w:pStyle w:val="Normal8"/>
+        <w:pStyle w:val="Normal9"/>
       </w:pPr>
       <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
         <m:r>
@@ -2441,7 +2442,7 @@
     </w:p>
     <w:p>
       <w:pPr>
-        <w:pStyle w:val="Normal8"/>
+        <w:pStyle w:val="Normal9"/>
       </w:pPr>
       <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
         <m:r>
@@ -2496,7 +2497,7 @@
     </w:p>
     <w:p>
       <w:pPr>
-        <w:pStyle w:val="Normal8"/>
+        <w:pStyle w:val="Normal9"/>
         <w:sectPr>
           <w:type w:val="nextPage"/>
           <w:pgSz w:h="10800" w:orient="landscape" w:w="19200"/>
@@ -2604,7 +2605,7 @@
     </w:p>
     <w:p>
       <w:pPr>
-        <w:pStyle w:val="Normal7"/>
+        <w:pStyle w:val="Normal8"/>
       </w:pPr>
       <w:r>
         <mc:AlternateContent>
@@ -2978,7 +2979,7 @@
     </w:p>
     <w:p>
       <w:pPr>
-        <w:pStyle w:val="Normal9"/>
+        <w:pStyle w:val="Normal10"/>
       </w:pPr>
       <w:bookmarkStart w:id="1048581" w:name="fig_angles"/>
       <w:r>
@@ -5685,7 +5686,7 @@
     </w:p>
     <w:p>
       <w:pPr>
-        <w:pStyle w:val="Normal9"/>
+        <w:pStyle w:val="Normal10"/>
       </w:pPr>
       <w:bookmarkStart w:id="1048582" w:name="fig_measured"/>
       <w:r>
@@ -8116,7 +8117,7 @@
     </w:p>
     <w:p>
       <w:pPr>
-        <w:pStyle w:val="Normal10"/>
+        <w:pStyle w:val="Normal11"/>
       </w:pPr>
       <w:r>
         <mc:AlternateContent>
@@ -10042,7 +10043,7 @@
     </w:p>
     <w:p>
       <w:pPr>
-        <w:pStyle w:val="Normal8"/>
+        <w:pStyle w:val="Normal9"/>
       </w:pPr>
       <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
         <m:r>
@@ -10102,7 +10103,7 @@
     </w:p>
     <w:p>
       <w:pPr>
-        <w:pStyle w:val="Normal8"/>
+        <w:pStyle w:val="Normal9"/>
       </w:pPr>
       <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
         <m:r>
@@ -10130,7 +10131,7 @@
     </w:p>
     <w:p>
       <w:pPr>
-        <w:pStyle w:val="Normal8"/>
+        <w:pStyle w:val="Normal9"/>
         <w:sectPr>
           <w:type w:val="nextPage"/>
           <w:pgSz w:h="10800" w:orient="landscape" w:w="19200"/>
@@ -10414,22 +10415,23 @@
     <w:semiHidden/>
     <w:unhideWhenUsed/>
   </w:style>
-  <w:style w:styleId="Title" w:type="paragraph">
-    <w:name w:val="Title"/>
+  <w:style w:styleId="Heading1" w:type="paragraph">
+    <w:name w:val="heading 1"/>
     <w:basedOn w:val="Normal"/>
     <w:next w:val="Normal"/>
     <w:qFormat/>
     <w:pPr>
       <w:keepNext/>
-      <w:spacing w:after="800" w:before="0"/>
+      <w:spacing w:after="300" w:before="720"/>
+      <w:outlineLvl w:val="0"/>
     </w:pPr>
     <w:rPr>
       <w:rFonts w:asciiTheme="majorHAnsi" w:cstheme="majorBidi" w:eastAsiaTheme="majorEastAsia" w:hAnsiTheme="majorHAnsi"/>
       <w:b/>
       <w:bCs/>
       <w:color w:val="1F5FA8"/>
-      <w:sz w:val="80"/>
-      <w:szCs w:val="80"/>
+      <w:sz w:val="60"/>
+      <w:szCs w:val="60"/>
     </w:rPr>
   </w:style>
   <w:style w:styleId="Normal2" w:type="paragraph">
@@ -10488,7 +10490,7 @@
     <w:next w:val="Normal"/>
     <w:qFormat/>
     <w:pPr>
-      <w:spacing w:after="0" w:before="0"/>
+      <w:spacing w:before="400"/>
     </w:pPr>
   </w:style>
   <w:style w:styleId="Normal8" w:type="paragraph">
@@ -10497,12 +10499,21 @@
     <w:next w:val="Normal"/>
     <w:qFormat/>
     <w:pPr>
-      <w:spacing w:after="400" w:before="400"/>
-      <w:jc w:val="center"/>
+      <w:spacing w:after="0" w:before="0"/>
     </w:pPr>
   </w:style>
   <w:style w:styleId="Normal9" w:type="paragraph">
     <w:name w:val="Normal 9"/>
+    <w:basedOn w:val="Normal"/>
+    <w:next w:val="Normal"/>
+    <w:qFormat/>
+    <w:pPr>
+      <w:spacing w:after="400" w:before="400"/>
+      <w:jc w:val="center"/>
+    </w:pPr>
+  </w:style>
+  <w:style w:styleId="Normal10" w:type="paragraph">
+    <w:name w:val="Normal 10"/>
     <w:basedOn w:val="Normal"/>
     <w:next w:val="Normal"/>
     <w:qFormat/>
@@ -10517,8 +10528,8 @@
       <w:szCs w:val="18"/>
     </w:rPr>
   </w:style>
-  <w:style w:styleId="Normal10" w:type="paragraph">
-    <w:name w:val="Normal 10"/>
+  <w:style w:styleId="Normal11" w:type="paragraph">
+    <w:name w:val="Normal 11"/>
     <w:basedOn w:val="Normal"/>
     <w:next w:val="Normal"/>
     <w:qFormat/>
@@ -10548,6 +10559,15 @@
       <w:sz w:val="60"/>
       <w:szCs w:val="60"/>
     </w:rPr>
+  </w:style>
+  <w:style w:styleId="Heading22" w:type="paragraph">
+    <w:name w:val="Heading 2 2"/>
+    <w:basedOn w:val="Heading2"/>
+    <w:next w:val="Normal"/>
+    <w:qFormat/>
+    <w:pPr>
+      <w:spacing w:after="400"/>
+    </w:pPr>
   </w:style>
   <w:style w:default="1" w:styleId="FolioTable" w:type="table">
     <w:name w:val="Folio Table"/>

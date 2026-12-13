@@ -79,13 +79,12 @@ slide-master "School" {
 }
 slide-layout "Title and Content" { title: area(5%, 5%, 90%, 15%); body: area(5%, 22%, 90%, 70%); }
 slide-layout "Two Content" { title: area(5%, 5%, 90%, 15%); body: area(5%, 22%, 45%, 70%); }
-doc              { slide-break: heading[level=2]; }
 heading[level=2] { slide-role: title; }
 heading[level=2].two { slide-layout: "Two Content"; }
 "#;
 
-const TEXT: &str = "== Waves\n\nDisplacements add.\n\n\
-                    #heading(level: 2, class: \"two\")[Beats]\n\nTwo frequencies.\n";
+const TEXT: &str = "#slide[\n== Waves\n\nDisplacements add.\n]\n\n\
+                    #slide[\n#heading(level: 2, class: \"two\")[Beats]\n\nTwo frequencies.\n]\n";
 
 fn world(template: Option<Vec<u8>>) -> World {
     let manifest = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
@@ -305,7 +304,7 @@ fn quantities_on_a_template_keep_to_spaces_every_font_has() {
     world
         .set_source(
             "main.fol",
-            "== Falling\n\nIt falls at #qty(9.81, \"m s^-2\").#sidenote[Quote #qty(2, \"m\").]\n",
+            "#slide[\n== Falling\n\nIt falls at #qty(9.81, \"m s^-2\").#sidenote[Quote #qty(2, \"m\").]\n]\n",
         )
         .unwrap();
     let (parts, diagnostics) = compile(&world);
