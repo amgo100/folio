@@ -271,7 +271,7 @@ impl Frame {
 /// time and its primitives move as a drawing's do, and where that cannot
 /// be (its own fields change, or what it draws differs from the final
 /// state's drawing in more than where primitives stand) it alone keeps its
-/// final state ([`redrawn`], SPEC §13.3). An animation that nothing in its
+/// final state (SPEC §13.3). An animation that nothing in its
 /// function moves ([`Animation::still`]) is not called.
 pub fn frame(db: &dyn Db, build: Build<'_>, animation: &Animation, t: Duration) -> Option<Frame> {
     if animation.still {
