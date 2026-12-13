@@ -1097,7 +1097,7 @@ impl<'a> Walker<'a> {
             EcoVec::new()
         } else if context.is_none() {
             // The deck of a handout is styled as a deck (SPEC §10.4).
-            if self.build.deck(self.db) || is_deck(&style, self.props()) {
+            if self.build.deck(self.db) || is_deck(self.db, self.build, &style, self.props()) {
                 let deck = slide_master(&style, self.props());
                 self.cascade
                     .placeholders_of(deck, deck)
@@ -1105,11 +1105,9 @@ impl<'a> Walker<'a> {
             } else {
                 EcoVec::new()
             }
-        } else if let Some(root) = self
-            .root_style
-            .as_ref()
-            .filter(|root| self.build.deck(self.db) || is_deck(root, self.props()))
-        {
+        } else if let Some(root) = self.root_style.as_ref().filter(|root| {
+            self.build.deck(self.db) || is_deck(self.db, self.build, root, self.props())
+        }) {
             let props = self.props();
             let deck = slide_master(root, props);
             let master = self
@@ -2787,14 +2785,17 @@ fn collect_nodes<'a>(node: &'a StyledNode, out: &mut HashMap<Location, &'a Style
     }
 }
 
-/// Whether a style's `presentation` is `deck`: that of the `doc` element
-/// of a build whose slides make a deck (SPEC §11.3, D-1014-6). The deck of
-/// a handout ([`Build::deck`]) is styled as a deck whatever it says.
-fn is_deck(style: &ComputedStyle, props: &Properties) -> bool {
-    matches!(
-        style.value(props, builtin_id!("presentation")),
-        Some(folio_component::Value::Keyword(k)) if k.as_str() == "deck"
-    )
+/// Whether a style's `presentation` makes a deck of the build: that of
+/// the `doc` element of a build whose slides make a deck (SPEC §11.3,
+/// D-1014-6), `deck`, or `auto` where the build may be one (D-1314-1,
+/// [`crate::pipeline::slides::auto_deck`]). The deck of a handout
+/// ([`Build::deck`]) is styled as a deck whatever it says.
+fn is_deck(db: &dyn Db, build: Build<'_>, style: &ComputedStyle, props: &Properties) -> bool {
+    match style.value(props, builtin_id!("presentation")) {
+        Some(folio_component::Value::Keyword(k)) if k.as_str() == "deck" => true,
+        Some(folio_component::Value::Keyword(k)) if k.as_str() == "handout" => false,
+        _ => *crate::pipeline::slides::auto_deck(db, build),
+    }
 }
 
 /// The slide master a style names by `slide-master` (SPEC §11.3), if it
