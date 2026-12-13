@@ -5342,6 +5342,9 @@ mod samples {
                     };
                     let mut slide = slide.clone();
                     offset_slide(&mut slide, offset);
+                    // A sample follows its slide's steps, so it plays no
+                    // transition of its own (SPEC §11.3).
+                    slide.transition = None;
                     out.push(slide);
                 }
                 joined.provenance.extend(made.provenance.iter().copied());
