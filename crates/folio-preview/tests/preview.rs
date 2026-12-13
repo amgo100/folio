@@ -2702,7 +2702,7 @@ fn a_presentation_runs_its_animation_frame_by_frame() {
     // entered moving forward, it would show `from`. Going there starts it.
     ws.send(Message::text(r#"{"type":"go","slide":3,"step":1,"seq":1}"#))
         .unwrap();
-    let started = std::time::Instant::now();
+    let started = Instant::now();
     let mut pages: Vec<Vec<u8>> = Vec::new();
     while started.elapsed() < Duration::from_millis(1500) {
         let (_, page) = views_until(&mut ws, |v| v["slide"] == 3);
