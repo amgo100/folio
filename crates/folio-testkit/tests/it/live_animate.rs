@@ -406,9 +406,7 @@ fn the_lesson_graph_grows_beside_the_ball() {
     let page = &laid.at(1).pages[0];
     let laid_out = shapes(&page.fragment);
     let half = animations
-        .paint(&world, page, slide, 1, |_| {
-            Some(Duration::from_millis(1200))
-        })
+        .paint(&world, page, slide, 1, |_| Some(Duration::from_millis(900)))
         .unwrap()
         .expect("half way, the drawing and the graph move");
     assert_eq!(differ(&laid_out, &shapes(&half.fragment)), 4);
@@ -418,7 +416,7 @@ fn the_lesson_graph_grows_beside_the_ball() {
     let frames = 60;
     let mut times = Vec::with_capacity(frames);
     for k in 0..frames {
-        let t = Duration::from_micros(2_400_000 * k as u64 / frames as u64);
+        let t = Duration::from_micros(1_870_000 * k as u64 / frames as u64);
         let started = Instant::now();
         let painted = animations
             .paint(&world, page, slide, 1, |_| Some(t))
@@ -429,9 +427,16 @@ fn the_lesson_graph_grows_beside_the_ball() {
         times.push(started.elapsed());
     }
     times.sort();
+    let median = times[frames / 2];
     println!(
         "projectile and graph frame: median {:.2} ms, worst {:.2} ms",
-        times[frames / 2].as_secs_f64() * 1e3,
+        median.as_secs_f64() * 1e3,
         times[frames - 1].as_secs_f64() * 1e3
     );
+    let limit = if cfg!(debug_assertions) {
+        Duration::from_millis(1000 / 30)
+    } else {
+        Duration::from_micros(16_667)
+    };
+    assert!(median < limit, "median {median:?}");
 }

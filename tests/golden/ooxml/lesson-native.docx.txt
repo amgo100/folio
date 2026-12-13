@@ -2612,7 +2612,7 @@
           <mc:Choice xmlns:wpg="http://schemas.microsoft.com/office/word/2010/wordprocessingGroup" Requires="wpg">
             <w:drawing>
               <wp:inline distB="0" distL="0" distR="0" distT="0">
-                <wp:extent cx="2377968" cy="1367280"/>
+                <wp:extent cx="1862863" cy="583339"/>
                 <wp:effectExtent b="0" l="0" r="0" t="0"/>
                 <wp:docPr descr="The path of a ball launched at 50 degrees at 12 metres per second, until it lands." id="21" name="draw"/>
                 <wp:cNvGraphicFramePr/>
@@ -2623,9 +2623,9 @@
                       <wpg:grpSpPr>
                         <a:xfrm>
                           <a:off x="0" y="0"/>
-                          <a:ext cx="2377968" cy="1367280"/>
+                          <a:ext cx="1862863" cy="583339"/>
                           <a:chOff x="0" y="0"/>
-                          <a:chExt cx="2377968" cy="1367280"/>
+                          <a:chExt cx="1862863" cy="583339"/>
                         </a:xfrm>
                       </wpg:grpSpPr>
                       <wps:wsp>
@@ -2634,7 +2634,7 @@
                         <wps:spPr>
                           <a:xfrm>
                             <a:off x="3810" y="3810"/>
-                            <a:ext cx="2332548" cy="1321860"/>
+                            <a:ext cx="1817443" cy="542675"/>
                           </a:xfrm>
                           <a:custGeom>
                             <a:avLst/>
@@ -2643,81 +2643,81 @@
                             <a:cxnLst/>
                             <a:rect b="b" l="0" r="r" t="0"/>
                             <a:pathLst>
-                              <a:path fill="none" h="1321860" w="2332548">
+                              <a:path fill="none" h="542675" w="1817443">
                                 <a:moveTo>
-                                  <a:pt x="0" y="541829"/>
+                                  <a:pt x="0" y="542675"/>
                                 </a:moveTo>
                                 <a:lnTo>
-                                  <a:pt x="97189" y="432183"/>
+                                  <a:pt x="75727" y="456179"/>
                                 </a:lnTo>
                                 <a:lnTo>
-                                  <a:pt x="194379" y="334898"/>
+                                  <a:pt x="151454" y="377188"/>
                                 </a:lnTo>
                                 <a:lnTo>
-                                  <a:pt x="291568" y="249974"/>
+                                  <a:pt x="227180" y="305701"/>
                                 </a:lnTo>
                                 <a:lnTo>
-                                  <a:pt x="388758" y="177410"/>
+                                  <a:pt x="302907" y="241717"/>
                                 </a:lnTo>
                                 <a:lnTo>
-                                  <a:pt x="485947" y="117207"/>
+                                  <a:pt x="378634" y="185238"/>
                                 </a:lnTo>
                                 <a:lnTo>
-                                  <a:pt x="583137" y="69364"/>
+                                  <a:pt x="454361" y="136263"/>
                                 </a:lnTo>
                                 <a:lnTo>
-                                  <a:pt x="680326" y="33882"/>
+                                  <a:pt x="530088" y="94792"/>
                                 </a:lnTo>
                                 <a:lnTo>
-                                  <a:pt x="777516" y="10761"/>
+                                  <a:pt x="605814" y="60826"/>
                                 </a:lnTo>
                                 <a:lnTo>
-                                  <a:pt x="874705" y="0"/>
+                                  <a:pt x="681541" y="34363"/>
                                 </a:lnTo>
                                 <a:lnTo>
-                                  <a:pt x="971895" y="1600"/>
+                                  <a:pt x="757268" y="15405"/>
                                 </a:lnTo>
                                 <a:lnTo>
-                                  <a:pt x="1069084" y="15560"/>
+                                  <a:pt x="832995" y="3950"/>
                                 </a:lnTo>
                                 <a:lnTo>
-                                  <a:pt x="1166274" y="41881"/>
+                                  <a:pt x="908722" y="0"/>
                                 </a:lnTo>
                                 <a:lnTo>
-                                  <a:pt x="1263463" y="80563"/>
+                                  <a:pt x="984449" y="3554"/>
                                 </a:lnTo>
                                 <a:lnTo>
-                                  <a:pt x="1360653" y="131605"/>
+                                  <a:pt x="1060175" y="14612"/>
                                 </a:lnTo>
                                 <a:lnTo>
-                                  <a:pt x="1457842" y="195008"/>
+                                  <a:pt x="1135902" y="33174"/>
                                 </a:lnTo>
                                 <a:lnTo>
-                                  <a:pt x="1555032" y="270771"/>
+                                  <a:pt x="1211629" y="59240"/>
                                 </a:lnTo>
                                 <a:lnTo>
-                                  <a:pt x="1652221" y="358895"/>
+                                  <a:pt x="1287356" y="92811"/>
                                 </a:lnTo>
                                 <a:lnTo>
-                                  <a:pt x="1749411" y="459380"/>
+                                  <a:pt x="1363083" y="133885"/>
                                 </a:lnTo>
                                 <a:lnTo>
-                                  <a:pt x="1846600" y="572225"/>
+                                  <a:pt x="1438809" y="182464"/>
                                 </a:lnTo>
                                 <a:lnTo>
-                                  <a:pt x="1943790" y="697431"/>
+                                  <a:pt x="1514536" y="238547"/>
                                 </a:lnTo>
                                 <a:lnTo>
-                                  <a:pt x="2040979" y="834997"/>
+                                  <a:pt x="1590263" y="302134"/>
                                 </a:lnTo>
                                 <a:lnTo>
-                                  <a:pt x="2138169" y="984924"/>
+                                  <a:pt x="1665990" y="373225"/>
                                 </a:lnTo>
                                 <a:lnTo>
-                                  <a:pt x="2235358" y="1147212"/>
+                                  <a:pt x="1741717" y="451820"/>
                                 </a:lnTo>
                                 <a:lnTo>
-                                  <a:pt x="2332548" y="1321860"/>
+                                  <a:pt x="1817443" y="537919"/>
                                 </a:lnTo>
                               </a:path>
                             </a:pathLst>
@@ -2738,7 +2738,7 @@
                         <wps:cNvSpPr/>
                         <wps:spPr>
                           <a:xfrm>
-                            <a:off x="2298558" y="1287870"/>
+                            <a:off x="1783453" y="503929"/>
                             <a:ext cx="75600" cy="75600"/>
                           </a:xfrm>
                           <a:prstGeom prst="ellipse">
@@ -2766,7 +2766,7 @@
           <mc:Fallback>
             <w:drawing>
               <wp:inline distB="0" distL="0" distR="0" distT="0">
-                <wp:extent cx="2377968" cy="1367280"/>
+                <wp:extent cx="1862863" cy="583339"/>
                 <wp:effectExtent b="0" l="0" r="0" t="0"/>
                 <wp:docPr descr="The path of a ball launched at 50 degrees at 12 metres per second, until it lands." id="21" name="Picture 21"/>
                 <wp:cNvGraphicFramePr>
@@ -2794,7 +2794,7 @@
                       <pic:spPr>
                         <a:xfrm>
                           <a:off x="0" y="0"/>
-                          <a:ext cx="2377968" cy="1367280"/>
+                          <a:ext cx="1862863" cy="583339"/>
                         </a:xfrm>
                         <a:prstGeom prst="rect">
                           <a:avLst/>
@@ -2820,7 +2820,7 @@
               <wp:inline distB="0" distL="0" distR="0" distT="0">
                 <wp:extent cx="6583680" cy="2015961"/>
                 <wp:effectExtent b="0" l="0" r="0" t="0"/>
-                <wp:docPr descr="The vertical velocity of the ball against time: a straight line falling from 9.2 metres per second, through zero at the top of the path, to minus 14.4 metres per second when it lands." id="24" name="plot"/>
+                <wp:docPr descr="The vertical velocity of the ball against time: a straight line falling from 9.2 metres per second, through zero at the top of the path, to minus 9.2 metres per second when it lands." id="24" name="plot"/>
                 <wp:cNvGraphicFramePr/>
                 <a:graphic>
                   <a:graphicData uri="http://schemas.microsoft.com/office/word/2010/wordprocessingGroup">
@@ -2887,9 +2887,9 @@
                         <wpg:cNvGrpSpPr/>
                         <wpg:grpSpPr>
                           <a:xfrm>
-                            <a:off x="1379512" y="286503"/>
+                            <a:off x="799421" y="286503"/>
                             <a:ext cx="1" cy="1528302"/>
-                            <a:chOff x="1379512" y="286503"/>
+                            <a:chOff x="799421" y="286503"/>
                             <a:chExt cx="1" cy="1528302"/>
                           </a:xfrm>
                         </wpg:grpSpPr>
@@ -2898,7 +2898,7 @@
                           <wps:cNvSpPr/>
                           <wps:spPr>
                             <a:xfrm>
-                              <a:off x="1379512" y="286503"/>
+                              <a:off x="799421" y="286503"/>
                               <a:ext cx="1" cy="1528302"/>
                             </a:xfrm>
                             <a:custGeom>
@@ -2935,9 +2935,9 @@
                         <wpg:cNvGrpSpPr/>
                         <wpg:grpSpPr>
                           <a:xfrm>
-                            <a:off x="2539696" y="286503"/>
+                            <a:off x="1379512" y="286503"/>
                             <a:ext cx="1" cy="1528302"/>
-                            <a:chOff x="2539696" y="286503"/>
+                            <a:chOff x="1379512" y="286503"/>
                             <a:chExt cx="1" cy="1528302"/>
                           </a:xfrm>
                         </wpg:grpSpPr>
@@ -2946,7 +2946,7 @@
                           <wps:cNvSpPr/>
                           <wps:spPr>
                             <a:xfrm>
-                              <a:off x="2539696" y="286503"/>
+                              <a:off x="1379512" y="286503"/>
                               <a:ext cx="1" cy="1528302"/>
                             </a:xfrm>
                             <a:custGeom>
@@ -2983,9 +2983,9 @@
                         <wpg:cNvGrpSpPr/>
                         <wpg:grpSpPr>
                           <a:xfrm>
-                            <a:off x="3699879" y="286503"/>
+                            <a:off x="1959604" y="286503"/>
                             <a:ext cx="1" cy="1528302"/>
-                            <a:chOff x="3699879" y="286503"/>
+                            <a:chOff x="1959604" y="286503"/>
                             <a:chExt cx="1" cy="1528302"/>
                           </a:xfrm>
                         </wpg:grpSpPr>
@@ -2994,7 +2994,7 @@
                           <wps:cNvSpPr/>
                           <wps:spPr>
                             <a:xfrm>
-                              <a:off x="3699879" y="286503"/>
+                              <a:off x="1959604" y="286503"/>
                               <a:ext cx="1" cy="1528302"/>
                             </a:xfrm>
                             <a:custGeom>
@@ -3031,9 +3031,9 @@
                         <wpg:cNvGrpSpPr/>
                         <wpg:grpSpPr>
                           <a:xfrm>
-                            <a:off x="4860062" y="286503"/>
+                            <a:off x="2539696" y="286503"/>
                             <a:ext cx="1" cy="1528302"/>
-                            <a:chOff x="4860062" y="286503"/>
+                            <a:chOff x="2539696" y="286503"/>
                             <a:chExt cx="1" cy="1528302"/>
                           </a:xfrm>
                         </wpg:grpSpPr>
@@ -3042,7 +3042,7 @@
                           <wps:cNvSpPr/>
                           <wps:spPr>
                             <a:xfrm>
-                              <a:off x="4860062" y="286503"/>
+                              <a:off x="2539696" y="286503"/>
                               <a:ext cx="1" cy="1528302"/>
                             </a:xfrm>
                             <a:custGeom>
@@ -3079,9 +3079,9 @@
                         <wpg:cNvGrpSpPr/>
                         <wpg:grpSpPr>
                           <a:xfrm>
-                            <a:off x="6020246" y="286503"/>
+                            <a:off x="3119787" y="286503"/>
                             <a:ext cx="1" cy="1528302"/>
-                            <a:chOff x="6020246" y="286503"/>
+                            <a:chOff x="3119787" y="286503"/>
                             <a:chExt cx="1" cy="1528302"/>
                           </a:xfrm>
                         </wpg:grpSpPr>
@@ -3090,7 +3090,7 @@
                           <wps:cNvSpPr/>
                           <wps:spPr>
                             <a:xfrm>
-                              <a:off x="6020246" y="286503"/>
+                              <a:off x="3119787" y="286503"/>
                               <a:ext cx="1" cy="1528302"/>
                             </a:xfrm>
                             <a:custGeom>
@@ -3127,6 +3127,246 @@
                         <wpg:cNvGrpSpPr/>
                         <wpg:grpSpPr>
                           <a:xfrm>
+                            <a:off x="3699879" y="286503"/>
+                            <a:ext cx="1" cy="1528302"/>
+                            <a:chOff x="3699879" y="286503"/>
+                            <a:chExt cx="1" cy="1528302"/>
+                          </a:xfrm>
+                        </wpg:grpSpPr>
+                        <wps:wsp>
+                          <wps:cNvPr id="38" name="path"/>
+                          <wps:cNvSpPr/>
+                          <wps:spPr>
+                            <a:xfrm>
+                              <a:off x="3699879" y="286503"/>
+                              <a:ext cx="1" cy="1528302"/>
+                            </a:xfrm>
+                            <a:custGeom>
+                              <a:avLst/>
+                              <a:gdLst/>
+                              <a:ahLst/>
+                              <a:cxnLst/>
+                              <a:rect b="b" l="0" r="r" t="0"/>
+                              <a:pathLst>
+                                <a:path fill="none" h="1528302" w="1">
+                                  <a:moveTo>
+                                    <a:pt x="0" y="1528302"/>
+                                  </a:moveTo>
+                                  <a:lnTo>
+                                    <a:pt x="0" y="0"/>
+                                  </a:lnTo>
+                                </a:path>
+                              </a:pathLst>
+                            </a:custGeom>
+                            <a:noFill/>
+                            <a:ln cap="flat" w="3810">
+                              <a:solidFill>
+                                <a:srgbClr val="B0B0B0"/>
+                              </a:solidFill>
+                              <a:prstDash val="solid"/>
+                              <a:miter lim="800000"/>
+                            </a:ln>
+                          </wps:spPr>
+                          <wps:bodyPr/>
+                        </wps:wsp>
+                      </wpg:grpSp>
+                      <wpg:grpSp>
+                        <wpg:cNvPr id="39" name="group"/>
+                        <wpg:cNvGrpSpPr/>
+                        <wpg:grpSpPr>
+                          <a:xfrm>
+                            <a:off x="4279971" y="286503"/>
+                            <a:ext cx="1" cy="1528302"/>
+                            <a:chOff x="4279971" y="286503"/>
+                            <a:chExt cx="1" cy="1528302"/>
+                          </a:xfrm>
+                        </wpg:grpSpPr>
+                        <wps:wsp>
+                          <wps:cNvPr id="40" name="path"/>
+                          <wps:cNvSpPr/>
+                          <wps:spPr>
+                            <a:xfrm>
+                              <a:off x="4279971" y="286503"/>
+                              <a:ext cx="1" cy="1528302"/>
+                            </a:xfrm>
+                            <a:custGeom>
+                              <a:avLst/>
+                              <a:gdLst/>
+                              <a:ahLst/>
+                              <a:cxnLst/>
+                              <a:rect b="b" l="0" r="r" t="0"/>
+                              <a:pathLst>
+                                <a:path fill="none" h="1528302" w="1">
+                                  <a:moveTo>
+                                    <a:pt x="0" y="1528302"/>
+                                  </a:moveTo>
+                                  <a:lnTo>
+                                    <a:pt x="0" y="0"/>
+                                  </a:lnTo>
+                                </a:path>
+                              </a:pathLst>
+                            </a:custGeom>
+                            <a:noFill/>
+                            <a:ln cap="flat" w="3810">
+                              <a:solidFill>
+                                <a:srgbClr val="B0B0B0"/>
+                              </a:solidFill>
+                              <a:prstDash val="solid"/>
+                              <a:miter lim="800000"/>
+                            </a:ln>
+                          </wps:spPr>
+                          <wps:bodyPr/>
+                        </wps:wsp>
+                      </wpg:grpSp>
+                      <wpg:grpSp>
+                        <wpg:cNvPr id="41" name="group"/>
+                        <wpg:cNvGrpSpPr/>
+                        <wpg:grpSpPr>
+                          <a:xfrm>
+                            <a:off x="4860062" y="286503"/>
+                            <a:ext cx="1" cy="1528302"/>
+                            <a:chOff x="4860062" y="286503"/>
+                            <a:chExt cx="1" cy="1528302"/>
+                          </a:xfrm>
+                        </wpg:grpSpPr>
+                        <wps:wsp>
+                          <wps:cNvPr id="42" name="path"/>
+                          <wps:cNvSpPr/>
+                          <wps:spPr>
+                            <a:xfrm>
+                              <a:off x="4860062" y="286503"/>
+                              <a:ext cx="1" cy="1528302"/>
+                            </a:xfrm>
+                            <a:custGeom>
+                              <a:avLst/>
+                              <a:gdLst/>
+                              <a:ahLst/>
+                              <a:cxnLst/>
+                              <a:rect b="b" l="0" r="r" t="0"/>
+                              <a:pathLst>
+                                <a:path fill="none" h="1528302" w="1">
+                                  <a:moveTo>
+                                    <a:pt x="0" y="1528302"/>
+                                  </a:moveTo>
+                                  <a:lnTo>
+                                    <a:pt x="0" y="0"/>
+                                  </a:lnTo>
+                                </a:path>
+                              </a:pathLst>
+                            </a:custGeom>
+                            <a:noFill/>
+                            <a:ln cap="flat" w="3810">
+                              <a:solidFill>
+                                <a:srgbClr val="B0B0B0"/>
+                              </a:solidFill>
+                              <a:prstDash val="solid"/>
+                              <a:miter lim="800000"/>
+                            </a:ln>
+                          </wps:spPr>
+                          <wps:bodyPr/>
+                        </wps:wsp>
+                      </wpg:grpSp>
+                      <wpg:grpSp>
+                        <wpg:cNvPr id="43" name="group"/>
+                        <wpg:cNvGrpSpPr/>
+                        <wpg:grpSpPr>
+                          <a:xfrm>
+                            <a:off x="5440154" y="286503"/>
+                            <a:ext cx="1" cy="1528302"/>
+                            <a:chOff x="5440154" y="286503"/>
+                            <a:chExt cx="1" cy="1528302"/>
+                          </a:xfrm>
+                        </wpg:grpSpPr>
+                        <wps:wsp>
+                          <wps:cNvPr id="44" name="path"/>
+                          <wps:cNvSpPr/>
+                          <wps:spPr>
+                            <a:xfrm>
+                              <a:off x="5440154" y="286503"/>
+                              <a:ext cx="1" cy="1528302"/>
+                            </a:xfrm>
+                            <a:custGeom>
+                              <a:avLst/>
+                              <a:gdLst/>
+                              <a:ahLst/>
+                              <a:cxnLst/>
+                              <a:rect b="b" l="0" r="r" t="0"/>
+                              <a:pathLst>
+                                <a:path fill="none" h="1528302" w="1">
+                                  <a:moveTo>
+                                    <a:pt x="0" y="1528302"/>
+                                  </a:moveTo>
+                                  <a:lnTo>
+                                    <a:pt x="0" y="0"/>
+                                  </a:lnTo>
+                                </a:path>
+                              </a:pathLst>
+                            </a:custGeom>
+                            <a:noFill/>
+                            <a:ln cap="flat" w="3810">
+                              <a:solidFill>
+                                <a:srgbClr val="B0B0B0"/>
+                              </a:solidFill>
+                              <a:prstDash val="solid"/>
+                              <a:miter lim="800000"/>
+                            </a:ln>
+                          </wps:spPr>
+                          <wps:bodyPr/>
+                        </wps:wsp>
+                      </wpg:grpSp>
+                      <wpg:grpSp>
+                        <wpg:cNvPr id="45" name="group"/>
+                        <wpg:cNvGrpSpPr/>
+                        <wpg:grpSpPr>
+                          <a:xfrm>
+                            <a:off x="6020246" y="286503"/>
+                            <a:ext cx="1" cy="1528302"/>
+                            <a:chOff x="6020246" y="286503"/>
+                            <a:chExt cx="1" cy="1528302"/>
+                          </a:xfrm>
+                        </wpg:grpSpPr>
+                        <wps:wsp>
+                          <wps:cNvPr id="46" name="path"/>
+                          <wps:cNvSpPr/>
+                          <wps:spPr>
+                            <a:xfrm>
+                              <a:off x="6020246" y="286503"/>
+                              <a:ext cx="1" cy="1528302"/>
+                            </a:xfrm>
+                            <a:custGeom>
+                              <a:avLst/>
+                              <a:gdLst/>
+                              <a:ahLst/>
+                              <a:cxnLst/>
+                              <a:rect b="b" l="0" r="r" t="0"/>
+                              <a:pathLst>
+                                <a:path fill="none" h="1528302" w="1">
+                                  <a:moveTo>
+                                    <a:pt x="0" y="1528302"/>
+                                  </a:moveTo>
+                                  <a:lnTo>
+                                    <a:pt x="0" y="0"/>
+                                  </a:lnTo>
+                                </a:path>
+                              </a:pathLst>
+                            </a:custGeom>
+                            <a:noFill/>
+                            <a:ln cap="flat" w="3810">
+                              <a:solidFill>
+                                <a:srgbClr val="B0B0B0"/>
+                              </a:solidFill>
+                              <a:prstDash val="solid"/>
+                              <a:miter lim="800000"/>
+                            </a:ln>
+                          </wps:spPr>
+                          <wps:bodyPr/>
+                        </wps:wsp>
+                      </wpg:grpSp>
+                      <wpg:grpSp>
+                        <wpg:cNvPr id="47" name="group"/>
+                        <wpg:cNvGrpSpPr/>
+                        <wpg:grpSpPr>
+                          <a:xfrm>
                             <a:off x="219329" y="1814805"/>
                             <a:ext cx="5800917" cy="1"/>
                             <a:chOff x="219329" y="1814805"/>
@@ -3134,7 +3374,7 @@
                           </a:xfrm>
                         </wpg:grpSpPr>
                         <wps:wsp>
-                          <wps:cNvPr id="38" name="path"/>
+                          <wps:cNvPr id="48" name="path"/>
                           <wps:cNvSpPr/>
                           <wps:spPr>
                             <a:xfrm>
@@ -3171,7 +3411,55 @@
                         </wps:wsp>
                       </wpg:grpSp>
                       <wpg:grpSp>
-                        <wpg:cNvPr id="39" name="group"/>
+                        <wpg:cNvPr id="49" name="group"/>
+                        <wpg:cNvGrpSpPr/>
+                        <wpg:grpSpPr>
+                          <a:xfrm>
+                            <a:off x="219329" y="1661975"/>
+                            <a:ext cx="5800917" cy="1"/>
+                            <a:chOff x="219329" y="1661975"/>
+                            <a:chExt cx="5800917" cy="1"/>
+                          </a:xfrm>
+                        </wpg:grpSpPr>
+                        <wps:wsp>
+                          <wps:cNvPr id="50" name="path"/>
+                          <wps:cNvSpPr/>
+                          <wps:spPr>
+                            <a:xfrm>
+                              <a:off x="219329" y="1661975"/>
+                              <a:ext cx="5800917" cy="1"/>
+                            </a:xfrm>
+                            <a:custGeom>
+                              <a:avLst/>
+                              <a:gdLst/>
+                              <a:ahLst/>
+                              <a:cxnLst/>
+                              <a:rect b="b" l="0" r="r" t="0"/>
+                              <a:pathLst>
+                                <a:path fill="none" h="1" w="5800917">
+                                  <a:moveTo>
+                                    <a:pt x="0" y="0"/>
+                                  </a:moveTo>
+                                  <a:lnTo>
+                                    <a:pt x="5800917" y="0"/>
+                                  </a:lnTo>
+                                </a:path>
+                              </a:pathLst>
+                            </a:custGeom>
+                            <a:noFill/>
+                            <a:ln cap="flat" w="3810">
+                              <a:solidFill>
+                                <a:srgbClr val="B0B0B0"/>
+                              </a:solidFill>
+                              <a:prstDash val="solid"/>
+                              <a:miter lim="800000"/>
+                            </a:ln>
+                          </wps:spPr>
+                          <wps:bodyPr/>
+                        </wps:wsp>
+                      </wpg:grpSp>
+                      <wpg:grpSp>
+                        <wpg:cNvPr id="51" name="group"/>
                         <wpg:cNvGrpSpPr/>
                         <wpg:grpSpPr>
                           <a:xfrm>
@@ -3182,7 +3470,7 @@
                           </a:xfrm>
                         </wpg:grpSpPr>
                         <wps:wsp>
-                          <wps:cNvPr id="40" name="path"/>
+                          <wps:cNvPr id="52" name="path"/>
                           <wps:cNvSpPr/>
                           <wps:spPr>
                             <a:xfrm>
@@ -3219,7 +3507,55 @@
                         </wps:wsp>
                       </wpg:grpSp>
                       <wpg:grpSp>
-                        <wpg:cNvPr id="41" name="group"/>
+                        <wpg:cNvPr id="53" name="group"/>
+                        <wpg:cNvGrpSpPr/>
+                        <wpg:grpSpPr>
+                          <a:xfrm>
+                            <a:off x="219329" y="1356315"/>
+                            <a:ext cx="5800917" cy="1"/>
+                            <a:chOff x="219329" y="1356315"/>
+                            <a:chExt cx="5800917" cy="1"/>
+                          </a:xfrm>
+                        </wpg:grpSpPr>
+                        <wps:wsp>
+                          <wps:cNvPr id="54" name="path"/>
+                          <wps:cNvSpPr/>
+                          <wps:spPr>
+                            <a:xfrm>
+                              <a:off x="219329" y="1356315"/>
+                              <a:ext cx="5800917" cy="1"/>
+                            </a:xfrm>
+                            <a:custGeom>
+                              <a:avLst/>
+                              <a:gdLst/>
+                              <a:ahLst/>
+                              <a:cxnLst/>
+                              <a:rect b="b" l="0" r="r" t="0"/>
+                              <a:pathLst>
+                                <a:path fill="none" h="1" w="5800917">
+                                  <a:moveTo>
+                                    <a:pt x="0" y="0"/>
+                                  </a:moveTo>
+                                  <a:lnTo>
+                                    <a:pt x="5800917" y="0"/>
+                                  </a:lnTo>
+                                </a:path>
+                              </a:pathLst>
+                            </a:custGeom>
+                            <a:noFill/>
+                            <a:ln cap="flat" w="3810">
+                              <a:solidFill>
+                                <a:srgbClr val="B0B0B0"/>
+                              </a:solidFill>
+                              <a:prstDash val="solid"/>
+                              <a:miter lim="800000"/>
+                            </a:ln>
+                          </wps:spPr>
+                          <wps:bodyPr/>
+                        </wps:wsp>
+                      </wpg:grpSp>
+                      <wpg:grpSp>
+                        <wpg:cNvPr id="55" name="group"/>
                         <wpg:cNvGrpSpPr/>
                         <wpg:grpSpPr>
                           <a:xfrm>
@@ -3230,7 +3566,7 @@
                           </a:xfrm>
                         </wpg:grpSpPr>
                         <wps:wsp>
-                          <wps:cNvPr id="42" name="path"/>
+                          <wps:cNvPr id="56" name="path"/>
                           <wps:cNvSpPr/>
                           <wps:spPr>
                             <a:xfrm>
@@ -3267,7 +3603,55 @@
                         </wps:wsp>
                       </wpg:grpSp>
                       <wpg:grpSp>
-                        <wpg:cNvPr id="43" name="group"/>
+                        <wpg:cNvPr id="57" name="group"/>
+                        <wpg:cNvGrpSpPr/>
+                        <wpg:grpSpPr>
+                          <a:xfrm>
+                            <a:off x="219329" y="1050654"/>
+                            <a:ext cx="5800917" cy="1"/>
+                            <a:chOff x="219329" y="1050654"/>
+                            <a:chExt cx="5800917" cy="1"/>
+                          </a:xfrm>
+                        </wpg:grpSpPr>
+                        <wps:wsp>
+                          <wps:cNvPr id="58" name="path"/>
+                          <wps:cNvSpPr/>
+                          <wps:spPr>
+                            <a:xfrm>
+                              <a:off x="219329" y="1050654"/>
+                              <a:ext cx="5800917" cy="1"/>
+                            </a:xfrm>
+                            <a:custGeom>
+                              <a:avLst/>
+                              <a:gdLst/>
+                              <a:ahLst/>
+                              <a:cxnLst/>
+                              <a:rect b="b" l="0" r="r" t="0"/>
+                              <a:pathLst>
+                                <a:path fill="none" h="1" w="5800917">
+                                  <a:moveTo>
+                                    <a:pt x="0" y="0"/>
+                                  </a:moveTo>
+                                  <a:lnTo>
+                                    <a:pt x="5800917" y="0"/>
+                                  </a:lnTo>
+                                </a:path>
+                              </a:pathLst>
+                            </a:custGeom>
+                            <a:noFill/>
+                            <a:ln cap="flat" w="3810">
+                              <a:solidFill>
+                                <a:srgbClr val="B0B0B0"/>
+                              </a:solidFill>
+                              <a:prstDash val="solid"/>
+                              <a:miter lim="800000"/>
+                            </a:ln>
+                          </wps:spPr>
+                          <wps:bodyPr/>
+                        </wps:wsp>
+                      </wpg:grpSp>
+                      <wpg:grpSp>
+                        <wpg:cNvPr id="59" name="group"/>
                         <wpg:cNvGrpSpPr/>
                         <wpg:grpSpPr>
                           <a:xfrm>
@@ -3278,7 +3662,7 @@
                           </a:xfrm>
                         </wpg:grpSpPr>
                         <wps:wsp>
-                          <wps:cNvPr id="44" name="path"/>
+                          <wps:cNvPr id="60" name="path"/>
                           <wps:cNvSpPr/>
                           <wps:spPr>
                             <a:xfrm>
@@ -3315,7 +3699,55 @@
                         </wps:wsp>
                       </wpg:grpSp>
                       <wpg:grpSp>
-                        <wpg:cNvPr id="45" name="group"/>
+                        <wpg:cNvPr id="61" name="group"/>
+                        <wpg:cNvGrpSpPr/>
+                        <wpg:grpSpPr>
+                          <a:xfrm>
+                            <a:off x="219329" y="744994"/>
+                            <a:ext cx="5800917" cy="1"/>
+                            <a:chOff x="219329" y="744994"/>
+                            <a:chExt cx="5800917" cy="1"/>
+                          </a:xfrm>
+                        </wpg:grpSpPr>
+                        <wps:wsp>
+                          <wps:cNvPr id="62" name="path"/>
+                          <wps:cNvSpPr/>
+                          <wps:spPr>
+                            <a:xfrm>
+                              <a:off x="219329" y="744994"/>
+                              <a:ext cx="5800917" cy="1"/>
+                            </a:xfrm>
+                            <a:custGeom>
+                              <a:avLst/>
+                              <a:gdLst/>
+                              <a:ahLst/>
+                              <a:cxnLst/>
+                              <a:rect b="b" l="0" r="r" t="0"/>
+                              <a:pathLst>
+                                <a:path fill="none" h="1" w="5800917">
+                                  <a:moveTo>
+                                    <a:pt x="0" y="0"/>
+                                  </a:moveTo>
+                                  <a:lnTo>
+                                    <a:pt x="5800917" y="0"/>
+                                  </a:lnTo>
+                                </a:path>
+                              </a:pathLst>
+                            </a:custGeom>
+                            <a:noFill/>
+                            <a:ln cap="flat" w="3810">
+                              <a:solidFill>
+                                <a:srgbClr val="B0B0B0"/>
+                              </a:solidFill>
+                              <a:prstDash val="solid"/>
+                              <a:miter lim="800000"/>
+                            </a:ln>
+                          </wps:spPr>
+                          <wps:bodyPr/>
+                        </wps:wsp>
+                      </wpg:grpSp>
+                      <wpg:grpSp>
+                        <wpg:cNvPr id="63" name="group"/>
                         <wpg:cNvGrpSpPr/>
                         <wpg:grpSpPr>
                           <a:xfrm>
@@ -3326,7 +3758,7 @@
                           </a:xfrm>
                         </wpg:grpSpPr>
                         <wps:wsp>
-                          <wps:cNvPr id="46" name="path"/>
+                          <wps:cNvPr id="64" name="path"/>
                           <wps:cNvSpPr/>
                           <wps:spPr>
                             <a:xfrm>
@@ -3363,7 +3795,55 @@
                         </wps:wsp>
                       </wpg:grpSp>
                       <wpg:grpSp>
-                        <wpg:cNvPr id="47" name="group"/>
+                        <wpg:cNvPr id="65" name="group"/>
+                        <wpg:cNvGrpSpPr/>
+                        <wpg:grpSpPr>
+                          <a:xfrm>
+                            <a:off x="219329" y="439334"/>
+                            <a:ext cx="5800917" cy="1"/>
+                            <a:chOff x="219329" y="439334"/>
+                            <a:chExt cx="5800917" cy="1"/>
+                          </a:xfrm>
+                        </wpg:grpSpPr>
+                        <wps:wsp>
+                          <wps:cNvPr id="66" name="path"/>
+                          <wps:cNvSpPr/>
+                          <wps:spPr>
+                            <a:xfrm>
+                              <a:off x="219329" y="439334"/>
+                              <a:ext cx="5800917" cy="1"/>
+                            </a:xfrm>
+                            <a:custGeom>
+                              <a:avLst/>
+                              <a:gdLst/>
+                              <a:ahLst/>
+                              <a:cxnLst/>
+                              <a:rect b="b" l="0" r="r" t="0"/>
+                              <a:pathLst>
+                                <a:path fill="none" h="1" w="5800917">
+                                  <a:moveTo>
+                                    <a:pt x="0" y="0"/>
+                                  </a:moveTo>
+                                  <a:lnTo>
+                                    <a:pt x="5800917" y="0"/>
+                                  </a:lnTo>
+                                </a:path>
+                              </a:pathLst>
+                            </a:custGeom>
+                            <a:noFill/>
+                            <a:ln cap="flat" w="3810">
+                              <a:solidFill>
+                                <a:srgbClr val="B0B0B0"/>
+                              </a:solidFill>
+                              <a:prstDash val="solid"/>
+                              <a:miter lim="800000"/>
+                            </a:ln>
+                          </wps:spPr>
+                          <wps:bodyPr/>
+                        </wps:wsp>
+                      </wpg:grpSp>
+                      <wpg:grpSp>
+                        <wpg:cNvPr id="67" name="group"/>
                         <wpg:cNvGrpSpPr/>
                         <wpg:grpSpPr>
                           <a:xfrm>
@@ -3374,7 +3854,7 @@
                           </a:xfrm>
                         </wpg:grpSpPr>
                         <wps:wsp>
-                          <wps:cNvPr id="48" name="path"/>
+                          <wps:cNvPr id="68" name="path"/>
                           <wps:cNvSpPr/>
                           <wps:spPr>
                             <a:xfrm>
@@ -3411,7 +3891,7 @@
                         </wps:wsp>
                       </wpg:grpSp>
                       <wps:wsp>
-                        <wps:cNvPr id="49" name="axis"/>
+                        <wps:cNvPr id="69" name="axis"/>
                         <wps:cNvSpPr/>
                         <wps:spPr>
                           <a:xfrm>
@@ -3447,7 +3927,7 @@
                         <wps:bodyPr/>
                       </wps:wsp>
                       <wps:wsp>
-                        <wps:cNvPr id="50" name="axis ticks"/>
+                        <wps:cNvPr id="70" name="axis ticks"/>
                         <wps:cNvSpPr/>
                         <wps:spPr>
                           <a:xfrm>
@@ -3469,10 +3949,22 @@
                                   <a:pt x="0" y="0"/>
                                 </a:lnTo>
                                 <a:moveTo>
+                                  <a:pt x="580092" y="50800"/>
+                                </a:moveTo>
+                                <a:lnTo>
+                                  <a:pt x="580092" y="0"/>
+                                </a:lnTo>
+                                <a:moveTo>
                                   <a:pt x="1160183" y="50800"/>
                                 </a:moveTo>
                                 <a:lnTo>
                                   <a:pt x="1160183" y="0"/>
+                                </a:lnTo>
+                                <a:moveTo>
+                                  <a:pt x="1740275" y="50800"/>
+                                </a:moveTo>
+                                <a:lnTo>
+                                  <a:pt x="1740275" y="0"/>
                                 </a:lnTo>
                                 <a:moveTo>
                                   <a:pt x="2320367" y="50800"/>
@@ -3481,16 +3973,34 @@
                                   <a:pt x="2320367" y="0"/>
                                 </a:lnTo>
                                 <a:moveTo>
+                                  <a:pt x="2900458" y="50800"/>
+                                </a:moveTo>
+                                <a:lnTo>
+                                  <a:pt x="2900458" y="0"/>
+                                </a:lnTo>
+                                <a:moveTo>
                                   <a:pt x="3480550" y="50800"/>
                                 </a:moveTo>
                                 <a:lnTo>
                                   <a:pt x="3480550" y="0"/>
                                 </a:lnTo>
                                 <a:moveTo>
+                                  <a:pt x="4060642" y="50800"/>
+                                </a:moveTo>
+                                <a:lnTo>
+                                  <a:pt x="4060642" y="0"/>
+                                </a:lnTo>
+                                <a:moveTo>
                                   <a:pt x="4640733" y="50800"/>
                                 </a:moveTo>
                                 <a:lnTo>
                                   <a:pt x="4640733" y="0"/>
+                                </a:lnTo>
+                                <a:moveTo>
+                                  <a:pt x="5220825" y="50800"/>
+                                </a:moveTo>
+                                <a:lnTo>
+                                  <a:pt x="5220825" y="0"/>
                                 </a:lnTo>
                                 <a:moveTo>
                                   <a:pt x="5800917" y="50800"/>
@@ -3513,7 +4023,7 @@
                         <wps:bodyPr/>
                       </wps:wsp>
                       <wps:wsp>
-                        <wps:cNvPr id="51" name="axis label"/>
+                        <wps:cNvPr id="71" name="axis label"/>
                         <wps:cNvSpPr txBox="1"/>
                         <wps:spPr>
                           <a:xfrm>
@@ -3555,7 +4065,49 @@
                         </wps:bodyPr>
                       </wps:wsp>
                       <wps:wsp>
-                        <wps:cNvPr id="52" name="axis label"/>
+                        <wps:cNvPr id="72" name="axis label"/>
+                        <wps:cNvSpPr txBox="1"/>
+                        <wps:spPr>
+                          <a:xfrm>
+                            <a:off x="725126" y="1859255"/>
+                            <a:ext cx="148590" cy="156705"/>
+                          </a:xfrm>
+                          <a:prstGeom prst="rect">
+                            <a:avLst/>
+                          </a:prstGeom>
+                          <a:noFill/>
+                          <a:ln>
+                            <a:noFill/>
+                          </a:ln>
+                        </wps:spPr>
+                        <wps:txbx>
+                          <w:txbxContent>
+                            <w:p>
+                              <w:pPr>
+                                <w:spacing w:after="0" w:before="0"/>
+                              </w:pPr>
+                              <w:r>
+                                <w:rPr>
+                                  <w:rFonts w:ascii="Calibri" w:cs="Calibri" w:eastAsia="Calibri" w:hAnsi="Calibri"/>
+                                  <w:b w:val="0"/>
+                                  <w:bCs w:val="0"/>
+                                  <w:i w:val="0"/>
+                                  <w:iCs w:val="0"/>
+                                  <w:color w:val="000000"/>
+                                  <w:sz w:val="18"/>
+                                  <w:szCs w:val="18"/>
+                                </w:rPr>
+                                <w:t xml:space="preserve">0.2</w:t>
+                              </w:r>
+                            </w:p>
+                          </w:txbxContent>
+                        </wps:txbx>
+                        <wps:bodyPr anchor="t" bIns="0" lIns="0" rIns="0" tIns="0" wrap="none">
+                          <a:noAutofit/>
+                        </wps:bodyPr>
+                      </wps:wsp>
+                      <wps:wsp>
+                        <wps:cNvPr id="73" name="axis label"/>
                         <wps:cNvSpPr txBox="1"/>
                         <wps:spPr>
                           <a:xfrm>
@@ -3587,7 +4139,7 @@
                                   <w:sz w:val="18"/>
                                   <w:szCs w:val="18"/>
                                 </w:rPr>
-                                <w:t xml:space="preserve">0.5</w:t>
+                                <w:t xml:space="preserve">0.4</w:t>
                               </w:r>
                             </w:p>
                           </w:txbxContent>
@@ -3597,11 +4149,95 @@
                         </wps:bodyPr>
                       </wps:wsp>
                       <wps:wsp>
-                        <wps:cNvPr id="53" name="axis label"/>
+                        <wps:cNvPr id="74" name="axis label"/>
                         <wps:cNvSpPr txBox="1"/>
                         <wps:spPr>
                           <a:xfrm>
-                            <a:off x="2511121" y="1859255"/>
+                            <a:off x="1885309" y="1859255"/>
+                            <a:ext cx="148590" cy="156705"/>
+                          </a:xfrm>
+                          <a:prstGeom prst="rect">
+                            <a:avLst/>
+                          </a:prstGeom>
+                          <a:noFill/>
+                          <a:ln>
+                            <a:noFill/>
+                          </a:ln>
+                        </wps:spPr>
+                        <wps:txbx>
+                          <w:txbxContent>
+                            <w:p>
+                              <w:pPr>
+                                <w:spacing w:after="0" w:before="0"/>
+                              </w:pPr>
+                              <w:r>
+                                <w:rPr>
+                                  <w:rFonts w:ascii="Calibri" w:cs="Calibri" w:eastAsia="Calibri" w:hAnsi="Calibri"/>
+                                  <w:b w:val="0"/>
+                                  <w:bCs w:val="0"/>
+                                  <w:i w:val="0"/>
+                                  <w:iCs w:val="0"/>
+                                  <w:color w:val="000000"/>
+                                  <w:sz w:val="18"/>
+                                  <w:szCs w:val="18"/>
+                                </w:rPr>
+                                <w:t xml:space="preserve">0.6</w:t>
+                              </w:r>
+                            </w:p>
+                          </w:txbxContent>
+                        </wps:txbx>
+                        <wps:bodyPr anchor="t" bIns="0" lIns="0" rIns="0" tIns="0" wrap="none">
+                          <a:noAutofit/>
+                        </wps:bodyPr>
+                      </wps:wsp>
+                      <wps:wsp>
+                        <wps:cNvPr id="75" name="axis label"/>
+                        <wps:cNvSpPr txBox="1"/>
+                        <wps:spPr>
+                          <a:xfrm>
+                            <a:off x="2465401" y="1859255"/>
+                            <a:ext cx="148590" cy="156705"/>
+                          </a:xfrm>
+                          <a:prstGeom prst="rect">
+                            <a:avLst/>
+                          </a:prstGeom>
+                          <a:noFill/>
+                          <a:ln>
+                            <a:noFill/>
+                          </a:ln>
+                        </wps:spPr>
+                        <wps:txbx>
+                          <w:txbxContent>
+                            <w:p>
+                              <w:pPr>
+                                <w:spacing w:after="0" w:before="0"/>
+                              </w:pPr>
+                              <w:r>
+                                <w:rPr>
+                                  <w:rFonts w:ascii="Calibri" w:cs="Calibri" w:eastAsia="Calibri" w:hAnsi="Calibri"/>
+                                  <w:b w:val="0"/>
+                                  <w:bCs w:val="0"/>
+                                  <w:i w:val="0"/>
+                                  <w:iCs w:val="0"/>
+                                  <w:color w:val="000000"/>
+                                  <w:sz w:val="18"/>
+                                  <w:szCs w:val="18"/>
+                                </w:rPr>
+                                <w:t xml:space="preserve">0.8</w:t>
+                              </w:r>
+                            </w:p>
+                          </w:txbxContent>
+                        </wps:txbx>
+                        <wps:bodyPr anchor="t" bIns="0" lIns="0" rIns="0" tIns="0" wrap="none">
+                          <a:noAutofit/>
+                        </wps:bodyPr>
+                      </wps:wsp>
+                      <wps:wsp>
+                        <wps:cNvPr id="76" name="axis label"/>
+                        <wps:cNvSpPr txBox="1"/>
+                        <wps:spPr>
+                          <a:xfrm>
+                            <a:off x="3091212" y="1859255"/>
                             <a:ext cx="57150" cy="156705"/>
                           </a:xfrm>
                           <a:prstGeom prst="rect">
@@ -3639,7 +4275,7 @@
                         </wps:bodyPr>
                       </wps:wsp>
                       <wps:wsp>
-                        <wps:cNvPr id="54" name="axis label"/>
+                        <wps:cNvPr id="77" name="axis label"/>
                         <wps:cNvSpPr txBox="1"/>
                         <wps:spPr>
                           <a:xfrm>
@@ -3671,7 +4307,7 @@
                                   <w:sz w:val="18"/>
                                   <w:szCs w:val="18"/>
                                 </w:rPr>
-                                <w:t xml:space="preserve">1.5</w:t>
+                                <w:t xml:space="preserve">1.2</w:t>
                               </w:r>
                             </w:p>
                           </w:txbxContent>
@@ -3681,11 +4317,137 @@
                         </wps:bodyPr>
                       </wps:wsp>
                       <wps:wsp>
-                        <wps:cNvPr id="55" name="axis label"/>
+                        <wps:cNvPr id="78" name="axis label"/>
                         <wps:cNvSpPr txBox="1"/>
                         <wps:spPr>
                           <a:xfrm>
-                            <a:off x="4831487" y="1859255"/>
+                            <a:off x="4205676" y="1859255"/>
+                            <a:ext cx="148590" cy="156705"/>
+                          </a:xfrm>
+                          <a:prstGeom prst="rect">
+                            <a:avLst/>
+                          </a:prstGeom>
+                          <a:noFill/>
+                          <a:ln>
+                            <a:noFill/>
+                          </a:ln>
+                        </wps:spPr>
+                        <wps:txbx>
+                          <w:txbxContent>
+                            <w:p>
+                              <w:pPr>
+                                <w:spacing w:after="0" w:before="0"/>
+                              </w:pPr>
+                              <w:r>
+                                <w:rPr>
+                                  <w:rFonts w:ascii="Calibri" w:cs="Calibri" w:eastAsia="Calibri" w:hAnsi="Calibri"/>
+                                  <w:b w:val="0"/>
+                                  <w:bCs w:val="0"/>
+                                  <w:i w:val="0"/>
+                                  <w:iCs w:val="0"/>
+                                  <w:color w:val="000000"/>
+                                  <w:sz w:val="18"/>
+                                  <w:szCs w:val="18"/>
+                                </w:rPr>
+                                <w:t xml:space="preserve">1.4</w:t>
+                              </w:r>
+                            </w:p>
+                          </w:txbxContent>
+                        </wps:txbx>
+                        <wps:bodyPr anchor="t" bIns="0" lIns="0" rIns="0" tIns="0" wrap="none">
+                          <a:noAutofit/>
+                        </wps:bodyPr>
+                      </wps:wsp>
+                      <wps:wsp>
+                        <wps:cNvPr id="79" name="axis label"/>
+                        <wps:cNvSpPr txBox="1"/>
+                        <wps:spPr>
+                          <a:xfrm>
+                            <a:off x="4785767" y="1859255"/>
+                            <a:ext cx="148590" cy="156705"/>
+                          </a:xfrm>
+                          <a:prstGeom prst="rect">
+                            <a:avLst/>
+                          </a:prstGeom>
+                          <a:noFill/>
+                          <a:ln>
+                            <a:noFill/>
+                          </a:ln>
+                        </wps:spPr>
+                        <wps:txbx>
+                          <w:txbxContent>
+                            <w:p>
+                              <w:pPr>
+                                <w:spacing w:after="0" w:before="0"/>
+                              </w:pPr>
+                              <w:r>
+                                <w:rPr>
+                                  <w:rFonts w:ascii="Calibri" w:cs="Calibri" w:eastAsia="Calibri" w:hAnsi="Calibri"/>
+                                  <w:b w:val="0"/>
+                                  <w:bCs w:val="0"/>
+                                  <w:i w:val="0"/>
+                                  <w:iCs w:val="0"/>
+                                  <w:color w:val="000000"/>
+                                  <w:sz w:val="18"/>
+                                  <w:szCs w:val="18"/>
+                                </w:rPr>
+                                <w:t xml:space="preserve">1.6</w:t>
+                              </w:r>
+                            </w:p>
+                          </w:txbxContent>
+                        </wps:txbx>
+                        <wps:bodyPr anchor="t" bIns="0" lIns="0" rIns="0" tIns="0" wrap="none">
+                          <a:noAutofit/>
+                        </wps:bodyPr>
+                      </wps:wsp>
+                      <wps:wsp>
+                        <wps:cNvPr id="80" name="axis label"/>
+                        <wps:cNvSpPr txBox="1"/>
+                        <wps:spPr>
+                          <a:xfrm>
+                            <a:off x="5365859" y="1859255"/>
+                            <a:ext cx="148590" cy="156705"/>
+                          </a:xfrm>
+                          <a:prstGeom prst="rect">
+                            <a:avLst/>
+                          </a:prstGeom>
+                          <a:noFill/>
+                          <a:ln>
+                            <a:noFill/>
+                          </a:ln>
+                        </wps:spPr>
+                        <wps:txbx>
+                          <w:txbxContent>
+                            <w:p>
+                              <w:pPr>
+                                <w:spacing w:after="0" w:before="0"/>
+                              </w:pPr>
+                              <w:r>
+                                <w:rPr>
+                                  <w:rFonts w:ascii="Calibri" w:cs="Calibri" w:eastAsia="Calibri" w:hAnsi="Calibri"/>
+                                  <w:b w:val="0"/>
+                                  <w:bCs w:val="0"/>
+                                  <w:i w:val="0"/>
+                                  <w:iCs w:val="0"/>
+                                  <w:color w:val="000000"/>
+                                  <w:sz w:val="18"/>
+                                  <w:szCs w:val="18"/>
+                                </w:rPr>
+                                <w:t xml:space="preserve">1.8</w:t>
+                              </w:r>
+                            </w:p>
+                          </w:txbxContent>
+                        </wps:txbx>
+                        <wps:bodyPr anchor="t" bIns="0" lIns="0" rIns="0" tIns="0" wrap="none">
+                          <a:noAutofit/>
+                        </wps:bodyPr>
+                      </wps:wsp>
+                      <wps:wsp>
+                        <wps:cNvPr id="81" name="axis label"/>
+                        <wps:cNvSpPr txBox="1"/>
+                        <wps:spPr>
+                          <a:xfrm>
+                            <a:off x="5991671" y="1859255"/>
                             <a:ext cx="57150" cy="156705"/>
                           </a:xfrm>
                           <a:prstGeom prst="rect">
@@ -3723,49 +4485,7 @@
                         </wps:bodyPr>
                       </wps:wsp>
                       <wps:wsp>
-                        <wps:cNvPr id="56" name="axis label"/>
-                        <wps:cNvSpPr txBox="1"/>
-                        <wps:spPr>
-                          <a:xfrm>
-                            <a:off x="5945951" y="1859255"/>
-                            <a:ext cx="148590" cy="156705"/>
-                          </a:xfrm>
-                          <a:prstGeom prst="rect">
-                            <a:avLst/>
-                          </a:prstGeom>
-                          <a:noFill/>
-                          <a:ln>
-                            <a:noFill/>
-                          </a:ln>
-                        </wps:spPr>
-                        <wps:txbx>
-                          <w:txbxContent>
-                            <w:p>
-                              <w:pPr>
-                                <w:spacing w:after="0" w:before="0"/>
-                              </w:pPr>
-                              <w:r>
-                                <w:rPr>
-                                  <w:rFonts w:ascii="Calibri" w:cs="Calibri" w:eastAsia="Calibri" w:hAnsi="Calibri"/>
-                                  <w:b w:val="0"/>
-                                  <w:bCs w:val="0"/>
-                                  <w:i w:val="0"/>
-                                  <w:iCs w:val="0"/>
-                                  <w:color w:val="000000"/>
-                                  <w:sz w:val="18"/>
-                                  <w:szCs w:val="18"/>
-                                </w:rPr>
-                                <w:t xml:space="preserve">2.5</w:t>
-                              </w:r>
-                            </w:p>
-                          </w:txbxContent>
-                        </wps:txbx>
-                        <wps:bodyPr anchor="t" bIns="0" lIns="0" rIns="0" tIns="0" wrap="none">
-                          <a:noAutofit/>
-                        </wps:bodyPr>
-                      </wps:wsp>
-                      <wps:wsp>
-                        <wps:cNvPr id="57" name="axis label"/>
+                        <wps:cNvPr id="82" name="axis label"/>
                         <wps:cNvSpPr txBox="1"/>
                         <wps:spPr>
                           <a:xfrm>
@@ -3831,7 +4551,7 @@
                         </wps:bodyPr>
                       </wps:wsp>
                       <wps:wsp>
-                        <wps:cNvPr id="58" name="axis"/>
+                        <wps:cNvPr id="83" name="axis"/>
                         <wps:cNvSpPr/>
                         <wps:spPr>
                           <a:xfrm>
@@ -3867,7 +4587,7 @@
                         <wps:bodyPr/>
                       </wps:wsp>
                       <wps:wsp>
-                        <wps:cNvPr id="59" name="axis ticks"/>
+                        <wps:cNvPr id="84" name="axis ticks"/>
                         <wps:cNvSpPr/>
                         <wps:spPr>
                           <a:xfrm>
@@ -3889,10 +4609,22 @@
                                   <a:pt x="0" y="1528302"/>
                                 </a:lnTo>
                                 <a:moveTo>
+                                  <a:pt x="50800" y="1375472"/>
+                                </a:moveTo>
+                                <a:lnTo>
+                                  <a:pt x="0" y="1375472"/>
+                                </a:lnTo>
+                                <a:moveTo>
                                   <a:pt x="50800" y="1222642"/>
                                 </a:moveTo>
                                 <a:lnTo>
                                   <a:pt x="0" y="1222642"/>
+                                </a:lnTo>
+                                <a:moveTo>
+                                  <a:pt x="50800" y="1069812"/>
+                                </a:moveTo>
+                                <a:lnTo>
+                                  <a:pt x="0" y="1069812"/>
                                 </a:lnTo>
                                 <a:moveTo>
                                   <a:pt x="50800" y="916982"/>
@@ -3901,16 +4633,34 @@
                                   <a:pt x="0" y="916982"/>
                                 </a:lnTo>
                                 <a:moveTo>
+                                  <a:pt x="50800" y="764151"/>
+                                </a:moveTo>
+                                <a:lnTo>
+                                  <a:pt x="0" y="764151"/>
+                                </a:lnTo>
+                                <a:moveTo>
                                   <a:pt x="50800" y="611321"/>
                                 </a:moveTo>
                                 <a:lnTo>
                                   <a:pt x="0" y="611321"/>
                                 </a:lnTo>
                                 <a:moveTo>
+                                  <a:pt x="50800" y="458491"/>
+                                </a:moveTo>
+                                <a:lnTo>
+                                  <a:pt x="0" y="458491"/>
+                                </a:lnTo>
+                                <a:moveTo>
                                   <a:pt x="50800" y="305661"/>
                                 </a:moveTo>
                                 <a:lnTo>
                                   <a:pt x="0" y="305661"/>
+                                </a:lnTo>
+                                <a:moveTo>
+                                  <a:pt x="50800" y="152831"/>
+                                </a:moveTo>
+                                <a:lnTo>
+                                  <a:pt x="0" y="152831"/>
                                 </a:lnTo>
                                 <a:moveTo>
                                   <a:pt x="50800" y="0"/>
@@ -3933,53 +4683,11 @@
                         <wps:bodyPr/>
                       </wps:wsp>
                       <wps:wsp>
-                        <wps:cNvPr id="60" name="axis label"/>
+                        <wps:cNvPr id="85" name="axis label"/>
                         <wps:cNvSpPr txBox="1"/>
                         <wps:spPr>
                           <a:xfrm>
                             <a:off x="0" y="1736453"/>
-                            <a:ext cx="174879" cy="156705"/>
-                          </a:xfrm>
-                          <a:prstGeom prst="rect">
-                            <a:avLst/>
-                          </a:prstGeom>
-                          <a:noFill/>
-                          <a:ln>
-                            <a:noFill/>
-                          </a:ln>
-                        </wps:spPr>
-                        <wps:txbx>
-                          <w:txbxContent>
-                            <w:p>
-                              <w:pPr>
-                                <w:spacing w:after="0" w:before="0"/>
-                              </w:pPr>
-                              <w:r>
-                                <w:rPr>
-                                  <w:rFonts w:ascii="Calibri" w:cs="Calibri" w:eastAsia="Calibri" w:hAnsi="Calibri"/>
-                                  <w:b w:val="0"/>
-                                  <w:bCs w:val="0"/>
-                                  <w:i w:val="0"/>
-                                  <w:iCs w:val="0"/>
-                                  <w:color w:val="000000"/>
-                                  <w:sz w:val="18"/>
-                                  <w:szCs w:val="18"/>
-                                </w:rPr>
-                                <w:t xml:space="preserve">−15</w:t>
-                              </w:r>
-                            </w:p>
-                          </w:txbxContent>
-                        </wps:txbx>
-                        <wps:bodyPr anchor="t" bIns="0" lIns="0" rIns="0" tIns="0" wrap="none">
-                          <a:noAutofit/>
-                        </wps:bodyPr>
-                      </wps:wsp>
-                      <wps:wsp>
-                        <wps:cNvPr id="61" name="axis label"/>
-                        <wps:cNvSpPr txBox="1"/>
-                        <wps:spPr>
-                          <a:xfrm>
-                            <a:off x="0" y="1430792"/>
                             <a:ext cx="174879" cy="156705"/>
                           </a:xfrm>
                           <a:prstGeom prst="rect">
@@ -4017,7 +4725,133 @@
                         </wps:bodyPr>
                       </wps:wsp>
                       <wps:wsp>
-                        <wps:cNvPr id="62" name="axis label"/>
+                        <wps:cNvPr id="86" name="axis label"/>
+                        <wps:cNvSpPr txBox="1"/>
+                        <wps:spPr>
+                          <a:xfrm>
+                            <a:off x="57150" y="1583622"/>
+                            <a:ext cx="117729" cy="156705"/>
+                          </a:xfrm>
+                          <a:prstGeom prst="rect">
+                            <a:avLst/>
+                          </a:prstGeom>
+                          <a:noFill/>
+                          <a:ln>
+                            <a:noFill/>
+                          </a:ln>
+                        </wps:spPr>
+                        <wps:txbx>
+                          <w:txbxContent>
+                            <w:p>
+                              <w:pPr>
+                                <w:spacing w:after="0" w:before="0"/>
+                              </w:pPr>
+                              <w:r>
+                                <w:rPr>
+                                  <w:rFonts w:ascii="Calibri" w:cs="Calibri" w:eastAsia="Calibri" w:hAnsi="Calibri"/>
+                                  <w:b w:val="0"/>
+                                  <w:bCs w:val="0"/>
+                                  <w:i w:val="0"/>
+                                  <w:iCs w:val="0"/>
+                                  <w:color w:val="000000"/>
+                                  <w:sz w:val="18"/>
+                                  <w:szCs w:val="18"/>
+                                </w:rPr>
+                                <w:t xml:space="preserve">−8</w:t>
+                              </w:r>
+                            </w:p>
+                          </w:txbxContent>
+                        </wps:txbx>
+                        <wps:bodyPr anchor="t" bIns="0" lIns="0" rIns="0" tIns="0" wrap="none">
+                          <a:noAutofit/>
+                        </wps:bodyPr>
+                      </wps:wsp>
+                      <wps:wsp>
+                        <wps:cNvPr id="87" name="axis label"/>
+                        <wps:cNvSpPr txBox="1"/>
+                        <wps:spPr>
+                          <a:xfrm>
+                            <a:off x="57150" y="1430792"/>
+                            <a:ext cx="117729" cy="156705"/>
+                          </a:xfrm>
+                          <a:prstGeom prst="rect">
+                            <a:avLst/>
+                          </a:prstGeom>
+                          <a:noFill/>
+                          <a:ln>
+                            <a:noFill/>
+                          </a:ln>
+                        </wps:spPr>
+                        <wps:txbx>
+                          <w:txbxContent>
+                            <w:p>
+                              <w:pPr>
+                                <w:spacing w:after="0" w:before="0"/>
+                              </w:pPr>
+                              <w:r>
+                                <w:rPr>
+                                  <w:rFonts w:ascii="Calibri" w:cs="Calibri" w:eastAsia="Calibri" w:hAnsi="Calibri"/>
+                                  <w:b w:val="0"/>
+                                  <w:bCs w:val="0"/>
+                                  <w:i w:val="0"/>
+                                  <w:iCs w:val="0"/>
+                                  <w:color w:val="000000"/>
+                                  <w:sz w:val="18"/>
+                                  <w:szCs w:val="18"/>
+                                </w:rPr>
+                                <w:t xml:space="preserve">−6</w:t>
+                              </w:r>
+                            </w:p>
+                          </w:txbxContent>
+                        </wps:txbx>
+                        <wps:bodyPr anchor="t" bIns="0" lIns="0" rIns="0" tIns="0" wrap="none">
+                          <a:noAutofit/>
+                        </wps:bodyPr>
+                      </wps:wsp>
+                      <wps:wsp>
+                        <wps:cNvPr id="88" name="axis label"/>
+                        <wps:cNvSpPr txBox="1"/>
+                        <wps:spPr>
+                          <a:xfrm>
+                            <a:off x="57150" y="1277962"/>
+                            <a:ext cx="117729" cy="156705"/>
+                          </a:xfrm>
+                          <a:prstGeom prst="rect">
+                            <a:avLst/>
+                          </a:prstGeom>
+                          <a:noFill/>
+                          <a:ln>
+                            <a:noFill/>
+                          </a:ln>
+                        </wps:spPr>
+                        <wps:txbx>
+                          <w:txbxContent>
+                            <w:p>
+                              <w:pPr>
+                                <w:spacing w:after="0" w:before="0"/>
+                              </w:pPr>
+                              <w:r>
+                                <w:rPr>
+                                  <w:rFonts w:ascii="Calibri" w:cs="Calibri" w:eastAsia="Calibri" w:hAnsi="Calibri"/>
+                                  <w:b w:val="0"/>
+                                  <w:bCs w:val="0"/>
+                                  <w:i w:val="0"/>
+                                  <w:iCs w:val="0"/>
+                                  <w:color w:val="000000"/>
+                                  <w:sz w:val="18"/>
+                                  <w:szCs w:val="18"/>
+                                </w:rPr>
+                                <w:t xml:space="preserve">−4</w:t>
+                              </w:r>
+                            </w:p>
+                          </w:txbxContent>
+                        </wps:txbx>
+                        <wps:bodyPr anchor="t" bIns="0" lIns="0" rIns="0" tIns="0" wrap="none">
+                          <a:noAutofit/>
+                        </wps:bodyPr>
+                      </wps:wsp>
+                      <wps:wsp>
+                        <wps:cNvPr id="89" name="axis label"/>
                         <wps:cNvSpPr txBox="1"/>
                         <wps:spPr>
                           <a:xfrm>
@@ -4049,7 +4883,7 @@
                                   <w:sz w:val="18"/>
                                   <w:szCs w:val="18"/>
                                 </w:rPr>
-                                <w:t xml:space="preserve">−5</w:t>
+                                <w:t xml:space="preserve">−2</w:t>
                               </w:r>
                             </w:p>
                           </w:txbxContent>
@@ -4059,11 +4893,11 @@
                         </wps:bodyPr>
                       </wps:wsp>
                       <wps:wsp>
-                        <wps:cNvPr id="63" name="axis label"/>
+                        <wps:cNvPr id="90" name="axis label"/>
                         <wps:cNvSpPr txBox="1"/>
                         <wps:spPr>
                           <a:xfrm>
-                            <a:off x="117729" y="819472"/>
+                            <a:off x="117729" y="972302"/>
                             <a:ext cx="57150" cy="156705"/>
                           </a:xfrm>
                           <a:prstGeom prst="rect">
@@ -4101,7 +4935,91 @@
                         </wps:bodyPr>
                       </wps:wsp>
                       <wps:wsp>
-                        <wps:cNvPr id="64" name="axis label"/>
+                        <wps:cNvPr id="91" name="axis label"/>
+                        <wps:cNvSpPr txBox="1"/>
+                        <wps:spPr>
+                          <a:xfrm>
+                            <a:off x="117729" y="819472"/>
+                            <a:ext cx="57150" cy="156705"/>
+                          </a:xfrm>
+                          <a:prstGeom prst="rect">
+                            <a:avLst/>
+                          </a:prstGeom>
+                          <a:noFill/>
+                          <a:ln>
+                            <a:noFill/>
+                          </a:ln>
+                        </wps:spPr>
+                        <wps:txbx>
+                          <w:txbxContent>
+                            <w:p>
+                              <w:pPr>
+                                <w:spacing w:after="0" w:before="0"/>
+                              </w:pPr>
+                              <w:r>
+                                <w:rPr>
+                                  <w:rFonts w:ascii="Calibri" w:cs="Calibri" w:eastAsia="Calibri" w:hAnsi="Calibri"/>
+                                  <w:b w:val="0"/>
+                                  <w:bCs w:val="0"/>
+                                  <w:i w:val="0"/>
+                                  <w:iCs w:val="0"/>
+                                  <w:color w:val="000000"/>
+                                  <w:sz w:val="18"/>
+                                  <w:szCs w:val="18"/>
+                                </w:rPr>
+                                <w:t xml:space="preserve">2</w:t>
+                              </w:r>
+                            </w:p>
+                          </w:txbxContent>
+                        </wps:txbx>
+                        <wps:bodyPr anchor="t" bIns="0" lIns="0" rIns="0" tIns="0" wrap="none">
+                          <a:noAutofit/>
+                        </wps:bodyPr>
+                      </wps:wsp>
+                      <wps:wsp>
+                        <wps:cNvPr id="92" name="axis label"/>
+                        <wps:cNvSpPr txBox="1"/>
+                        <wps:spPr>
+                          <a:xfrm>
+                            <a:off x="117729" y="666641"/>
+                            <a:ext cx="57150" cy="156705"/>
+                          </a:xfrm>
+                          <a:prstGeom prst="rect">
+                            <a:avLst/>
+                          </a:prstGeom>
+                          <a:noFill/>
+                          <a:ln>
+                            <a:noFill/>
+                          </a:ln>
+                        </wps:spPr>
+                        <wps:txbx>
+                          <w:txbxContent>
+                            <w:p>
+                              <w:pPr>
+                                <w:spacing w:after="0" w:before="0"/>
+                              </w:pPr>
+                              <w:r>
+                                <w:rPr>
+                                  <w:rFonts w:ascii="Calibri" w:cs="Calibri" w:eastAsia="Calibri" w:hAnsi="Calibri"/>
+                                  <w:b w:val="0"/>
+                                  <w:bCs w:val="0"/>
+                                  <w:i w:val="0"/>
+                                  <w:iCs w:val="0"/>
+                                  <w:color w:val="000000"/>
+                                  <w:sz w:val="18"/>
+                                  <w:szCs w:val="18"/>
+                                </w:rPr>
+                                <w:t xml:space="preserve">4</w:t>
+                              </w:r>
+                            </w:p>
+                          </w:txbxContent>
+                        </wps:txbx>
+                        <wps:bodyPr anchor="t" bIns="0" lIns="0" rIns="0" tIns="0" wrap="none">
+                          <a:noAutofit/>
+                        </wps:bodyPr>
+                      </wps:wsp>
+                      <wps:wsp>
+                        <wps:cNvPr id="93" name="axis label"/>
                         <wps:cNvSpPr txBox="1"/>
                         <wps:spPr>
                           <a:xfrm>
@@ -4133,7 +5051,7 @@
                                   <w:sz w:val="18"/>
                                   <w:szCs w:val="18"/>
                                 </w:rPr>
-                                <w:t xml:space="preserve">5</w:t>
+                                <w:t xml:space="preserve">6</w:t>
                               </w:r>
                             </w:p>
                           </w:txbxContent>
@@ -4143,7 +5061,49 @@
                         </wps:bodyPr>
                       </wps:wsp>
                       <wps:wsp>
-                        <wps:cNvPr id="65" name="axis label"/>
+                        <wps:cNvPr id="94" name="axis label"/>
+                        <wps:cNvSpPr txBox="1"/>
+                        <wps:spPr>
+                          <a:xfrm>
+                            <a:off x="117729" y="360981"/>
+                            <a:ext cx="57150" cy="156705"/>
+                          </a:xfrm>
+                          <a:prstGeom prst="rect">
+                            <a:avLst/>
+                          </a:prstGeom>
+                          <a:noFill/>
+                          <a:ln>
+                            <a:noFill/>
+                          </a:ln>
+                        </wps:spPr>
+                        <wps:txbx>
+                          <w:txbxContent>
+                            <w:p>
+                              <w:pPr>
+                                <w:spacing w:after="0" w:before="0"/>
+                              </w:pPr>
+                              <w:r>
+                                <w:rPr>
+                                  <w:rFonts w:ascii="Calibri" w:cs="Calibri" w:eastAsia="Calibri" w:hAnsi="Calibri"/>
+                                  <w:b w:val="0"/>
+                                  <w:bCs w:val="0"/>
+                                  <w:i w:val="0"/>
+                                  <w:iCs w:val="0"/>
+                                  <w:color w:val="000000"/>
+                                  <w:sz w:val="18"/>
+                                  <w:szCs w:val="18"/>
+                                </w:rPr>
+                                <w:t xml:space="preserve">8</w:t>
+                              </w:r>
+                            </w:p>
+                          </w:txbxContent>
+                        </wps:txbx>
+                        <wps:bodyPr anchor="t" bIns="0" lIns="0" rIns="0" tIns="0" wrap="none">
+                          <a:noAutofit/>
+                        </wps:bodyPr>
+                      </wps:wsp>
+                      <wps:wsp>
+                        <wps:cNvPr id="95" name="axis label"/>
                         <wps:cNvSpPr txBox="1"/>
                         <wps:spPr>
                           <a:xfrm>
@@ -4185,7 +5145,7 @@
                         </wps:bodyPr>
                       </wps:wsp>
                       <wps:wsp>
-                        <wps:cNvPr id="66" name="axis label"/>
+                        <wps:cNvPr id="96" name="axis label"/>
                         <wps:cNvSpPr txBox="1"/>
                         <wps:spPr>
                           <a:xfrm>
@@ -4264,23 +5224,23 @@
                         </wps:bodyPr>
                       </wps:wsp>
                       <wpg:grpSp>
-                        <wpg:cNvPr id="67" name="group"/>
+                        <wpg:cNvPr id="97" name="group"/>
                         <wpg:cNvGrpSpPr/>
                         <wpg:grpSpPr>
                           <a:xfrm>
-                            <a:off x="219329" y="335866"/>
-                            <a:ext cx="5568880" cy="1439293"/>
-                            <a:chOff x="219329" y="335866"/>
-                            <a:chExt cx="5568880" cy="1439293"/>
+                            <a:off x="219329" y="348206"/>
+                            <a:ext cx="5423857" cy="1401812"/>
+                            <a:chOff x="219329" y="348206"/>
+                            <a:chExt cx="5423857" cy="1401812"/>
                           </a:xfrm>
                         </wpg:grpSpPr>
                         <wps:wsp>
-                          <wps:cNvPr id="68" name="path"/>
+                          <wps:cNvPr id="98" name="path"/>
                           <wps:cNvSpPr/>
                           <wps:spPr>
                             <a:xfrm>
-                              <a:off x="219329" y="335866"/>
-                              <a:ext cx="5568880" cy="1439293"/>
+                              <a:off x="219329" y="348206"/>
+                              <a:ext cx="5423857" cy="1401812"/>
                             </a:xfrm>
                             <a:custGeom>
                               <a:avLst/>
@@ -4289,201 +5249,201 @@
                               <a:cxnLst/>
                               <a:rect b="b" l="0" r="r" t="0"/>
                               <a:pathLst>
-                                <a:path fill="none" h="1439293" w="5568880">
+                                <a:path fill="none" h="1401812" w="5423857">
                                   <a:moveTo>
                                     <a:pt x="0" y="0"/>
                                   </a:moveTo>
                                   <a:lnTo>
-                                    <a:pt x="87014" y="22488"/>
+                                    <a:pt x="84748" y="21903"/>
                                   </a:lnTo>
                                   <a:lnTo>
-                                    <a:pt x="174028" y="44977"/>
+                                    <a:pt x="169496" y="43807"/>
                                   </a:lnTo>
                                   <a:lnTo>
-                                    <a:pt x="261041" y="67466"/>
+                                    <a:pt x="254243" y="65710"/>
                                   </a:lnTo>
                                   <a:lnTo>
-                                    <a:pt x="348055" y="89955"/>
+                                    <a:pt x="338991" y="87613"/>
                                   </a:lnTo>
                                   <a:lnTo>
-                                    <a:pt x="435069" y="112444"/>
+                                    <a:pt x="423739" y="109517"/>
                                   </a:lnTo>
                                   <a:lnTo>
-                                    <a:pt x="522083" y="134933"/>
+                                    <a:pt x="508487" y="131420"/>
                                   </a:lnTo>
                                   <a:lnTo>
-                                    <a:pt x="609096" y="157422"/>
+                                    <a:pt x="593234" y="153323"/>
                                   </a:lnTo>
                                   <a:lnTo>
-                                    <a:pt x="696110" y="179911"/>
+                                    <a:pt x="677982" y="175227"/>
                                   </a:lnTo>
                                   <a:lnTo>
-                                    <a:pt x="783124" y="202400"/>
+                                    <a:pt x="762730" y="197130"/>
                                   </a:lnTo>
                                   <a:lnTo>
-                                    <a:pt x="870138" y="224889"/>
+                                    <a:pt x="847478" y="219033"/>
                                   </a:lnTo>
                                   <a:lnTo>
-                                    <a:pt x="957151" y="247378"/>
+                                    <a:pt x="932225" y="240936"/>
                                   </a:lnTo>
                                   <a:lnTo>
-                                    <a:pt x="1044165" y="269867"/>
+                                    <a:pt x="1016973" y="262840"/>
                                   </a:lnTo>
                                   <a:lnTo>
-                                    <a:pt x="1131179" y="292356"/>
+                                    <a:pt x="1101721" y="284743"/>
                                   </a:lnTo>
                                   <a:lnTo>
-                                    <a:pt x="1218193" y="314845"/>
+                                    <a:pt x="1186469" y="306646"/>
                                   </a:lnTo>
                                   <a:lnTo>
-                                    <a:pt x="1305206" y="337334"/>
+                                    <a:pt x="1271217" y="328550"/>
                                   </a:lnTo>
                                   <a:lnTo>
-                                    <a:pt x="1392220" y="359823"/>
+                                    <a:pt x="1355964" y="350453"/>
                                   </a:lnTo>
                                   <a:lnTo>
-                                    <a:pt x="1479234" y="382312"/>
+                                    <a:pt x="1440712" y="372356"/>
                                   </a:lnTo>
                                   <a:lnTo>
-                                    <a:pt x="1566248" y="404801"/>
+                                    <a:pt x="1525460" y="394260"/>
                                   </a:lnTo>
                                   <a:lnTo>
-                                    <a:pt x="1653261" y="427290"/>
+                                    <a:pt x="1610208" y="416163"/>
                                   </a:lnTo>
                                   <a:lnTo>
-                                    <a:pt x="1740275" y="449779"/>
+                                    <a:pt x="1694955" y="438066"/>
                                   </a:lnTo>
                                   <a:lnTo>
-                                    <a:pt x="1827289" y="472268"/>
+                                    <a:pt x="1779703" y="459970"/>
                                   </a:lnTo>
                                   <a:lnTo>
-                                    <a:pt x="1914303" y="494757"/>
+                                    <a:pt x="1864451" y="481873"/>
                                   </a:lnTo>
                                   <a:lnTo>
-                                    <a:pt x="2001316" y="517246"/>
+                                    <a:pt x="1949199" y="503776"/>
                                   </a:lnTo>
                                   <a:lnTo>
-                                    <a:pt x="2088330" y="539735"/>
+                                    <a:pt x="2033946" y="525680"/>
                                   </a:lnTo>
                                   <a:lnTo>
-                                    <a:pt x="2175344" y="562224"/>
+                                    <a:pt x="2118694" y="547583"/>
                                   </a:lnTo>
                                   <a:lnTo>
-                                    <a:pt x="2262358" y="584713"/>
+                                    <a:pt x="2203442" y="569486"/>
                                   </a:lnTo>
                                   <a:lnTo>
-                                    <a:pt x="2349371" y="607202"/>
+                                    <a:pt x="2288190" y="591389"/>
                                   </a:lnTo>
                                   <a:lnTo>
-                                    <a:pt x="2436385" y="629690"/>
+                                    <a:pt x="2372937" y="613293"/>
                                   </a:lnTo>
                                   <a:lnTo>
-                                    <a:pt x="2523399" y="652179"/>
+                                    <a:pt x="2457685" y="635196"/>
                                   </a:lnTo>
                                   <a:lnTo>
-                                    <a:pt x="2610413" y="674668"/>
+                                    <a:pt x="2542433" y="657099"/>
                                   </a:lnTo>
                                   <a:lnTo>
-                                    <a:pt x="2697426" y="697157"/>
+                                    <a:pt x="2627181" y="679003"/>
                                   </a:lnTo>
                                   <a:lnTo>
-                                    <a:pt x="2784440" y="719646"/>
+                                    <a:pt x="2711929" y="700906"/>
                                   </a:lnTo>
                                   <a:lnTo>
-                                    <a:pt x="2871454" y="742135"/>
+                                    <a:pt x="2796676" y="722809"/>
                                   </a:lnTo>
                                   <a:lnTo>
-                                    <a:pt x="2958468" y="764624"/>
+                                    <a:pt x="2881424" y="744713"/>
                                   </a:lnTo>
                                   <a:lnTo>
-                                    <a:pt x="3045481" y="787113"/>
+                                    <a:pt x="2966172" y="766616"/>
                                   </a:lnTo>
                                   <a:lnTo>
-                                    <a:pt x="3132495" y="809602"/>
+                                    <a:pt x="3050920" y="788519"/>
                                   </a:lnTo>
                                   <a:lnTo>
-                                    <a:pt x="3219509" y="832091"/>
+                                    <a:pt x="3135667" y="810423"/>
                                   </a:lnTo>
                                   <a:lnTo>
-                                    <a:pt x="3306523" y="854580"/>
+                                    <a:pt x="3220415" y="832326"/>
                                   </a:lnTo>
                                   <a:lnTo>
-                                    <a:pt x="3393536" y="877069"/>
+                                    <a:pt x="3305163" y="854229"/>
                                   </a:lnTo>
                                   <a:lnTo>
-                                    <a:pt x="3480550" y="899558"/>
+                                    <a:pt x="3389911" y="876133"/>
                                   </a:lnTo>
                                   <a:lnTo>
-                                    <a:pt x="3567564" y="922047"/>
+                                    <a:pt x="3474658" y="898036"/>
                                   </a:lnTo>
                                   <a:lnTo>
-                                    <a:pt x="3654578" y="944536"/>
+                                    <a:pt x="3559406" y="919939"/>
                                   </a:lnTo>
                                   <a:lnTo>
-                                    <a:pt x="3741591" y="967025"/>
+                                    <a:pt x="3644154" y="941842"/>
                                   </a:lnTo>
                                   <a:lnTo>
-                                    <a:pt x="3828605" y="989514"/>
+                                    <a:pt x="3728902" y="963746"/>
                                   </a:lnTo>
                                   <a:lnTo>
-                                    <a:pt x="3915619" y="1012003"/>
+                                    <a:pt x="3813650" y="985649"/>
                                   </a:lnTo>
                                   <a:lnTo>
-                                    <a:pt x="4002633" y="1034492"/>
+                                    <a:pt x="3898397" y="1007552"/>
                                   </a:lnTo>
                                   <a:lnTo>
-                                    <a:pt x="4089646" y="1056981"/>
+                                    <a:pt x="3983145" y="1029456"/>
                                   </a:lnTo>
                                   <a:lnTo>
-                                    <a:pt x="4176660" y="1079470"/>
+                                    <a:pt x="4067893" y="1051359"/>
                                   </a:lnTo>
                                   <a:lnTo>
-                                    <a:pt x="4263674" y="1101959"/>
+                                    <a:pt x="4152641" y="1073262"/>
                                   </a:lnTo>
                                   <a:lnTo>
-                                    <a:pt x="4350688" y="1124448"/>
+                                    <a:pt x="4237388" y="1095166"/>
                                   </a:lnTo>
                                   <a:lnTo>
-                                    <a:pt x="4437701" y="1146937"/>
+                                    <a:pt x="4322136" y="1117069"/>
                                   </a:lnTo>
                                   <a:lnTo>
-                                    <a:pt x="4524715" y="1169426"/>
+                                    <a:pt x="4406884" y="1138972"/>
                                   </a:lnTo>
                                   <a:lnTo>
-                                    <a:pt x="4611729" y="1191915"/>
+                                    <a:pt x="4491632" y="1160876"/>
                                   </a:lnTo>
                                   <a:lnTo>
-                                    <a:pt x="4698743" y="1214403"/>
+                                    <a:pt x="4576379" y="1182779"/>
                                   </a:lnTo>
                                   <a:lnTo>
-                                    <a:pt x="4785756" y="1236892"/>
+                                    <a:pt x="4661127" y="1204682"/>
                                   </a:lnTo>
                                   <a:lnTo>
-                                    <a:pt x="4872770" y="1259381"/>
+                                    <a:pt x="4745875" y="1226586"/>
                                   </a:lnTo>
                                   <a:lnTo>
-                                    <a:pt x="4959784" y="1281870"/>
+                                    <a:pt x="4830623" y="1248489"/>
                                   </a:lnTo>
                                   <a:lnTo>
-                                    <a:pt x="5046798" y="1304359"/>
+                                    <a:pt x="4915371" y="1270392"/>
                                   </a:lnTo>
                                   <a:lnTo>
-                                    <a:pt x="5133811" y="1326848"/>
+                                    <a:pt x="5000118" y="1292295"/>
                                   </a:lnTo>
                                   <a:lnTo>
-                                    <a:pt x="5220825" y="1349337"/>
+                                    <a:pt x="5084866" y="1314199"/>
                                   </a:lnTo>
                                   <a:lnTo>
-                                    <a:pt x="5307839" y="1371826"/>
+                                    <a:pt x="5169614" y="1336102"/>
                                   </a:lnTo>
                                   <a:lnTo>
-                                    <a:pt x="5394853" y="1394315"/>
+                                    <a:pt x="5254362" y="1358005"/>
                                   </a:lnTo>
                                   <a:lnTo>
-                                    <a:pt x="5481866" y="1416804"/>
+                                    <a:pt x="5339109" y="1379909"/>
                                   </a:lnTo>
                                   <a:lnTo>
-                                    <a:pt x="5568880" y="1439293"/>
+                                    <a:pt x="5423857" y="1401812"/>
                                   </a:lnTo>
                                 </a:path>
                               </a:pathLst>
@@ -4511,7 +5471,7 @@
               <wp:inline distB="0" distL="0" distR="0" distT="0">
                 <wp:extent cx="6583680" cy="2015961"/>
                 <wp:effectExtent b="0" l="0" r="0" t="0"/>
-                <wp:docPr descr="The vertical velocity of the ball against time: a straight line falling from 9.2 metres per second, through zero at the top of the path, to minus 14.4 metres per second when it lands." id="24" name="Picture 24"/>
+                <wp:docPr descr="The vertical velocity of the ball against time: a straight line falling from 9.2 metres per second, through zero at the top of the path, to minus 9.2 metres per second when it lands." id="24" name="Picture 24"/>
                 <wp:cNvGraphicFramePr>
                   <a:graphicFrameLocks noChangeAspect="1"/>
                 </wp:cNvGraphicFramePr>
@@ -4519,7 +5479,7 @@
                   <a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture">
                     <pic:pic>
                       <pic:nvPicPr>
-                        <pic:cNvPr descr="The vertical velocity of the ball against time: a straight line falling from 9.2 metres per second, through zero at the top of the path, to minus 14.4 metres per second when it lands." id="24" name="Picture 24"/>
+                        <pic:cNvPr descr="The vertical velocity of the ball against time: a straight line falling from 9.2 metres per second, through zero at the top of the path, to minus 9.2 metres per second when it lands." id="24" name="Picture 24"/>
                         <pic:cNvPicPr/>
                       </pic:nvPicPr>
                       <pic:blipFill>
@@ -4732,7 +5692,7 @@
               <wp:inline distB="0" distL="0" distR="0" distT="0">
                 <wp:extent cx="3293747" cy="2315961"/>
                 <wp:effectExtent b="0" l="0" r="0" t="0"/>
-                <wp:docPr descr="Three paths of a ball launched at 12 metres per second: at 30 degrees, at 45 degrees, which goes furthest, and at 60 degrees, which goes highest." id="69" name="plot"/>
+                <wp:docPr descr="Three paths of a ball launched at 12 metres per second: at 30 degrees, at 45 degrees, which goes furthest, and at 60 degrees, which goes highest." id="99" name="plot"/>
                 <wp:cNvGraphicFramePr/>
                 <a:graphic>
                   <a:graphicData uri="http://schemas.microsoft.com/office/word/2010/wordprocessingGroup">
@@ -4747,7 +5707,7 @@
                         </a:xfrm>
                       </wpg:grpSpPr>
                       <wpg:grpSp>
-                        <wpg:cNvPr id="70" name="group"/>
+                        <wpg:cNvPr id="100" name="group"/>
                         <wpg:cNvGrpSpPr/>
                         <wpg:grpSpPr>
                           <a:xfrm>
@@ -4758,7 +5718,7 @@
                           </a:xfrm>
                         </wpg:grpSpPr>
                         <wps:wsp>
-                          <wps:cNvPr id="71" name="path"/>
+                          <wps:cNvPr id="101" name="path"/>
                           <wps:cNvSpPr/>
                           <wps:spPr>
                             <a:xfrm>
@@ -4795,7 +5755,7 @@
                         </wps:wsp>
                       </wpg:grpSp>
                       <wpg:grpSp>
-                        <wpg:cNvPr id="72" name="group"/>
+                        <wpg:cNvPr id="102" name="group"/>
                         <wpg:cNvGrpSpPr/>
                         <wpg:grpSpPr>
                           <a:xfrm>
@@ -4806,7 +5766,7 @@
                           </a:xfrm>
                         </wpg:grpSpPr>
                         <wps:wsp>
-                          <wps:cNvPr id="73" name="path"/>
+                          <wps:cNvPr id="103" name="path"/>
                           <wps:cNvSpPr/>
                           <wps:spPr>
                             <a:xfrm>
@@ -4843,7 +5803,7 @@
                         </wps:wsp>
                       </wpg:grpSp>
                       <wpg:grpSp>
-                        <wpg:cNvPr id="74" name="group"/>
+                        <wpg:cNvPr id="104" name="group"/>
                         <wpg:cNvGrpSpPr/>
                         <wpg:grpSpPr>
                           <a:xfrm>
@@ -4854,7 +5814,7 @@
                           </a:xfrm>
                         </wpg:grpSpPr>
                         <wps:wsp>
-                          <wps:cNvPr id="75" name="path"/>
+                          <wps:cNvPr id="105" name="path"/>
                           <wps:cNvSpPr/>
                           <wps:spPr>
                             <a:xfrm>
@@ -4891,7 +5851,7 @@
                         </wps:wsp>
                       </wpg:grpSp>
                       <wpg:grpSp>
-                        <wpg:cNvPr id="76" name="group"/>
+                        <wpg:cNvPr id="106" name="group"/>
                         <wpg:cNvGrpSpPr/>
                         <wpg:grpSpPr>
                           <a:xfrm>
@@ -4902,7 +5862,7 @@
                           </a:xfrm>
                         </wpg:grpSpPr>
                         <wps:wsp>
-                          <wps:cNvPr id="77" name="path"/>
+                          <wps:cNvPr id="107" name="path"/>
                           <wps:cNvSpPr/>
                           <wps:spPr>
                             <a:xfrm>
@@ -4939,7 +5899,7 @@
                         </wps:wsp>
                       </wpg:grpSp>
                       <wpg:grpSp>
-                        <wpg:cNvPr id="78" name="group"/>
+                        <wpg:cNvPr id="108" name="group"/>
                         <wpg:cNvGrpSpPr/>
                         <wpg:grpSpPr>
                           <a:xfrm>
@@ -4950,7 +5910,7 @@
                           </a:xfrm>
                         </wpg:grpSpPr>
                         <wps:wsp>
-                          <wps:cNvPr id="79" name="path"/>
+                          <wps:cNvPr id="109" name="path"/>
                           <wps:cNvSpPr/>
                           <wps:spPr>
                             <a:xfrm>
@@ -4987,7 +5947,7 @@
                         </wps:wsp>
                       </wpg:grpSp>
                       <wpg:grpSp>
-                        <wpg:cNvPr id="80" name="group"/>
+                        <wpg:cNvPr id="110" name="group"/>
                         <wpg:cNvGrpSpPr/>
                         <wpg:grpSpPr>
                           <a:xfrm>
@@ -4998,7 +5958,7 @@
                           </a:xfrm>
                         </wpg:grpSpPr>
                         <wps:wsp>
-                          <wps:cNvPr id="81" name="path"/>
+                          <wps:cNvPr id="111" name="path"/>
                           <wps:cNvSpPr/>
                           <wps:spPr>
                             <a:xfrm>
@@ -5035,7 +5995,7 @@
                         </wps:wsp>
                       </wpg:grpSp>
                       <wpg:grpSp>
-                        <wpg:cNvPr id="82" name="group"/>
+                        <wpg:cNvPr id="112" name="group"/>
                         <wpg:cNvGrpSpPr/>
                         <wpg:grpSpPr>
                           <a:xfrm>
@@ -5046,7 +6006,7 @@
                           </a:xfrm>
                         </wpg:grpSpPr>
                         <wps:wsp>
-                          <wps:cNvPr id="83" name="path"/>
+                          <wps:cNvPr id="113" name="path"/>
                           <wps:cNvSpPr/>
                           <wps:spPr>
                             <a:xfrm>
@@ -5083,7 +6043,7 @@
                         </wps:wsp>
                       </wpg:grpSp>
                       <wpg:grpSp>
-                        <wpg:cNvPr id="84" name="group"/>
+                        <wpg:cNvPr id="114" name="group"/>
                         <wpg:cNvGrpSpPr/>
                         <wpg:grpSpPr>
                           <a:xfrm>
@@ -5094,7 +6054,7 @@
                           </a:xfrm>
                         </wpg:grpSpPr>
                         <wps:wsp>
-                          <wps:cNvPr id="85" name="path"/>
+                          <wps:cNvPr id="115" name="path"/>
                           <wps:cNvSpPr/>
                           <wps:spPr>
                             <a:xfrm>
@@ -5131,7 +6091,7 @@
                         </wps:wsp>
                       </wpg:grpSp>
                       <wpg:grpSp>
-                        <wpg:cNvPr id="86" name="group"/>
+                        <wpg:cNvPr id="116" name="group"/>
                         <wpg:cNvGrpSpPr/>
                         <wpg:grpSpPr>
                           <a:xfrm>
@@ -5142,7 +6102,7 @@
                           </a:xfrm>
                         </wpg:grpSpPr>
                         <wps:wsp>
-                          <wps:cNvPr id="87" name="path"/>
+                          <wps:cNvPr id="117" name="path"/>
                           <wps:cNvSpPr/>
                           <wps:spPr>
                             <a:xfrm>
@@ -5179,7 +6139,7 @@
                         </wps:wsp>
                       </wpg:grpSp>
                       <wpg:grpSp>
-                        <wpg:cNvPr id="88" name="group"/>
+                        <wpg:cNvPr id="118" name="group"/>
                         <wpg:cNvGrpSpPr/>
                         <wpg:grpSpPr>
                           <a:xfrm>
@@ -5190,7 +6150,7 @@
                           </a:xfrm>
                         </wpg:grpSpPr>
                         <wps:wsp>
-                          <wps:cNvPr id="89" name="path"/>
+                          <wps:cNvPr id="119" name="path"/>
                           <wps:cNvSpPr/>
                           <wps:spPr>
                             <a:xfrm>
@@ -5227,7 +6187,7 @@
                         </wps:wsp>
                       </wpg:grpSp>
                       <wpg:grpSp>
-                        <wpg:cNvPr id="90" name="group"/>
+                        <wpg:cNvPr id="120" name="group"/>
                         <wpg:cNvGrpSpPr/>
                         <wpg:grpSpPr>
                           <a:xfrm>
@@ -5238,7 +6198,7 @@
                           </a:xfrm>
                         </wpg:grpSpPr>
                         <wps:wsp>
-                          <wps:cNvPr id="91" name="path"/>
+                          <wps:cNvPr id="121" name="path"/>
                           <wps:cNvSpPr/>
                           <wps:spPr>
                             <a:xfrm>
@@ -5275,7 +6235,7 @@
                         </wps:wsp>
                       </wpg:grpSp>
                       <wpg:grpSp>
-                        <wpg:cNvPr id="92" name="group"/>
+                        <wpg:cNvPr id="122" name="group"/>
                         <wpg:cNvGrpSpPr/>
                         <wpg:grpSpPr>
                           <a:xfrm>
@@ -5286,7 +6246,7 @@
                           </a:xfrm>
                         </wpg:grpSpPr>
                         <wps:wsp>
-                          <wps:cNvPr id="93" name="path"/>
+                          <wps:cNvPr id="123" name="path"/>
                           <wps:cNvSpPr/>
                           <wps:spPr>
                             <a:xfrm>
@@ -5323,7 +6283,7 @@
                         </wps:wsp>
                       </wpg:grpSp>
                       <wpg:grpSp>
-                        <wpg:cNvPr id="94" name="group"/>
+                        <wpg:cNvPr id="124" name="group"/>
                         <wpg:cNvGrpSpPr/>
                         <wpg:grpSpPr>
                           <a:xfrm>
@@ -5334,7 +6294,7 @@
                           </a:xfrm>
                         </wpg:grpSpPr>
                         <wps:wsp>
-                          <wps:cNvPr id="95" name="path"/>
+                          <wps:cNvPr id="125" name="path"/>
                           <wps:cNvSpPr/>
                           <wps:spPr>
                             <a:xfrm>
@@ -5371,7 +6331,7 @@
                         </wps:wsp>
                       </wpg:grpSp>
                       <wpg:grpSp>
-                        <wpg:cNvPr id="96" name="group"/>
+                        <wpg:cNvPr id="126" name="group"/>
                         <wpg:cNvGrpSpPr/>
                         <wpg:grpSpPr>
                           <a:xfrm>
@@ -5382,7 +6342,7 @@
                           </a:xfrm>
                         </wpg:grpSpPr>
                         <wps:wsp>
-                          <wps:cNvPr id="97" name="path"/>
+                          <wps:cNvPr id="127" name="path"/>
                           <wps:cNvSpPr/>
                           <wps:spPr>
                             <a:xfrm>
@@ -5419,7 +6379,7 @@
                         </wps:wsp>
                       </wpg:grpSp>
                       <wpg:grpSp>
-                        <wpg:cNvPr id="98" name="group"/>
+                        <wpg:cNvPr id="128" name="group"/>
                         <wpg:cNvGrpSpPr/>
                         <wpg:grpSpPr>
                           <a:xfrm>
@@ -5430,7 +6390,7 @@
                           </a:xfrm>
                         </wpg:grpSpPr>
                         <wps:wsp>
-                          <wps:cNvPr id="99" name="path"/>
+                          <wps:cNvPr id="129" name="path"/>
                           <wps:cNvSpPr/>
                           <wps:spPr>
                             <a:xfrm>
@@ -5467,7 +6427,7 @@
                         </wps:wsp>
                       </wpg:grpSp>
                       <wpg:grpSp>
-                        <wpg:cNvPr id="100" name="group"/>
+                        <wpg:cNvPr id="130" name="group"/>
                         <wpg:cNvGrpSpPr/>
                         <wpg:grpSpPr>
                           <a:xfrm>
@@ -5478,7 +6438,7 @@
                           </a:xfrm>
                         </wpg:grpSpPr>
                         <wps:wsp>
-                          <wps:cNvPr id="101" name="path"/>
+                          <wps:cNvPr id="131" name="path"/>
                           <wps:cNvSpPr/>
                           <wps:spPr>
                             <a:xfrm>
@@ -5515,7 +6475,7 @@
                         </wps:wsp>
                       </wpg:grpSp>
                       <wps:wsp>
-                        <wps:cNvPr id="102" name="axis"/>
+                        <wps:cNvPr id="132" name="axis"/>
                         <wps:cNvSpPr/>
                         <wps:spPr>
                           <a:xfrm>
@@ -5551,7 +6511,7 @@
                         <wps:bodyPr/>
                       </wps:wsp>
                       <wps:wsp>
-                        <wps:cNvPr id="103" name="axis ticks"/>
+                        <wps:cNvPr id="133" name="axis ticks"/>
                         <wps:cNvSpPr/>
                         <wps:spPr>
                           <a:xfrm>
@@ -5635,7 +6595,7 @@
                         <wps:bodyPr/>
                       </wps:wsp>
                       <wps:wsp>
-                        <wps:cNvPr id="104" name="axis label"/>
+                        <wps:cNvPr id="134" name="axis label"/>
                         <wps:cNvSpPr txBox="1"/>
                         <wps:spPr>
                           <a:xfrm>
@@ -5677,7 +6637,7 @@
                         </wps:bodyPr>
                       </wps:wsp>
                       <wps:wsp>
-                        <wps:cNvPr id="105" name="axis label"/>
+                        <wps:cNvPr id="135" name="axis label"/>
                         <wps:cNvSpPr txBox="1"/>
                         <wps:spPr>
                           <a:xfrm>
@@ -5719,7 +6679,7 @@
                         </wps:bodyPr>
                       </wps:wsp>
                       <wps:wsp>
-                        <wps:cNvPr id="106" name="axis label"/>
+                        <wps:cNvPr id="136" name="axis label"/>
                         <wps:cNvSpPr txBox="1"/>
                         <wps:spPr>
                           <a:xfrm>
@@ -5761,7 +6721,7 @@
                         </wps:bodyPr>
                       </wps:wsp>
                       <wps:wsp>
-                        <wps:cNvPr id="107" name="axis label"/>
+                        <wps:cNvPr id="137" name="axis label"/>
                         <wps:cNvSpPr txBox="1"/>
                         <wps:spPr>
                           <a:xfrm>
@@ -5803,7 +6763,7 @@
                         </wps:bodyPr>
                       </wps:wsp>
                       <wps:wsp>
-                        <wps:cNvPr id="108" name="axis label"/>
+                        <wps:cNvPr id="138" name="axis label"/>
                         <wps:cNvSpPr txBox="1"/>
                         <wps:spPr>
                           <a:xfrm>
@@ -5845,7 +6805,7 @@
                         </wps:bodyPr>
                       </wps:wsp>
                       <wps:wsp>
-                        <wps:cNvPr id="109" name="axis label"/>
+                        <wps:cNvPr id="139" name="axis label"/>
                         <wps:cNvSpPr txBox="1"/>
                         <wps:spPr>
                           <a:xfrm>
@@ -5887,7 +6847,7 @@
                         </wps:bodyPr>
                       </wps:wsp>
                       <wps:wsp>
-                        <wps:cNvPr id="110" name="axis label"/>
+                        <wps:cNvPr id="140" name="axis label"/>
                         <wps:cNvSpPr txBox="1"/>
                         <wps:spPr>
                           <a:xfrm>
@@ -5929,7 +6889,7 @@
                         </wps:bodyPr>
                       </wps:wsp>
                       <wps:wsp>
-                        <wps:cNvPr id="111" name="axis label"/>
+                        <wps:cNvPr id="141" name="axis label"/>
                         <wps:cNvSpPr txBox="1"/>
                         <wps:spPr>
                           <a:xfrm>
@@ -5971,7 +6931,7 @@
                         </wps:bodyPr>
                       </wps:wsp>
                       <wps:wsp>
-                        <wps:cNvPr id="112" name="axis label"/>
+                        <wps:cNvPr id="142" name="axis label"/>
                         <wps:cNvSpPr txBox="1"/>
                         <wps:spPr>
                           <a:xfrm>
@@ -6013,7 +6973,7 @@
                         </wps:bodyPr>
                       </wps:wsp>
                       <wps:wsp>
-                        <wps:cNvPr id="113" name="axis label"/>
+                        <wps:cNvPr id="143" name="axis label"/>
                         <wps:cNvSpPr txBox="1"/>
                         <wps:spPr>
                           <a:xfrm>
@@ -6079,7 +7039,7 @@
                         </wps:bodyPr>
                       </wps:wsp>
                       <wps:wsp>
-                        <wps:cNvPr id="114" name="axis"/>
+                        <wps:cNvPr id="144" name="axis"/>
                         <wps:cNvSpPr/>
                         <wps:spPr>
                           <a:xfrm>
@@ -6115,7 +7075,7 @@
                         <wps:bodyPr/>
                       </wps:wsp>
                       <wps:wsp>
-                        <wps:cNvPr id="115" name="axis ticks"/>
+                        <wps:cNvPr id="145" name="axis ticks"/>
                         <wps:cNvSpPr/>
                         <wps:spPr>
                           <a:xfrm>
@@ -6187,7 +7147,7 @@
                         <wps:bodyPr/>
                       </wps:wsp>
                       <wps:wsp>
-                        <wps:cNvPr id="116" name="axis label"/>
+                        <wps:cNvPr id="146" name="axis label"/>
                         <wps:cNvSpPr txBox="1"/>
                         <wps:spPr>
                           <a:xfrm>
@@ -6229,7 +7189,7 @@
                         </wps:bodyPr>
                       </wps:wsp>
                       <wps:wsp>
-                        <wps:cNvPr id="117" name="axis label"/>
+                        <wps:cNvPr id="147" name="axis label"/>
                         <wps:cNvSpPr txBox="1"/>
                         <wps:spPr>
                           <a:xfrm>
@@ -6271,7 +7231,7 @@
                         </wps:bodyPr>
                       </wps:wsp>
                       <wps:wsp>
-                        <wps:cNvPr id="118" name="axis label"/>
+                        <wps:cNvPr id="148" name="axis label"/>
                         <wps:cNvSpPr txBox="1"/>
                         <wps:spPr>
                           <a:xfrm>
@@ -6313,7 +7273,7 @@
                         </wps:bodyPr>
                       </wps:wsp>
                       <wps:wsp>
-                        <wps:cNvPr id="119" name="axis label"/>
+                        <wps:cNvPr id="149" name="axis label"/>
                         <wps:cNvSpPr txBox="1"/>
                         <wps:spPr>
                           <a:xfrm>
@@ -6355,7 +7315,7 @@
                         </wps:bodyPr>
                       </wps:wsp>
                       <wps:wsp>
-                        <wps:cNvPr id="120" name="axis label"/>
+                        <wps:cNvPr id="150" name="axis label"/>
                         <wps:cNvSpPr txBox="1"/>
                         <wps:spPr>
                           <a:xfrm>
@@ -6397,7 +7357,7 @@
                         </wps:bodyPr>
                       </wps:wsp>
                       <wps:wsp>
-                        <wps:cNvPr id="121" name="axis label"/>
+                        <wps:cNvPr id="151" name="axis label"/>
                         <wps:cNvSpPr txBox="1"/>
                         <wps:spPr>
                           <a:xfrm>
@@ -6439,7 +7399,7 @@
                         </wps:bodyPr>
                       </wps:wsp>
                       <wps:wsp>
-                        <wps:cNvPr id="122" name="axis label"/>
+                        <wps:cNvPr id="152" name="axis label"/>
                         <wps:cNvSpPr txBox="1"/>
                         <wps:spPr>
                           <a:xfrm>
@@ -6481,7 +7441,7 @@
                         </wps:bodyPr>
                       </wps:wsp>
                       <wps:wsp>
-                        <wps:cNvPr id="123" name="axis label"/>
+                        <wps:cNvPr id="153" name="axis label"/>
                         <wps:cNvSpPr txBox="1"/>
                         <wps:spPr>
                           <a:xfrm>
@@ -6547,7 +7507,7 @@
                         </wps:bodyPr>
                       </wps:wsp>
                       <wpg:grpSp>
-                        <wpg:cNvPr id="124" name="group"/>
+                        <wpg:cNvPr id="154" name="group"/>
                         <wpg:cNvGrpSpPr/>
                         <wpg:grpSpPr>
                           <a:xfrm>
@@ -6558,7 +7518,7 @@
                           </a:xfrm>
                         </wpg:grpSpPr>
                         <wps:wsp>
-                          <wps:cNvPr id="125" name="path"/>
+                          <wps:cNvPr id="155" name="path"/>
                           <wps:cNvSpPr/>
                           <wps:spPr>
                             <a:xfrm>
@@ -6784,7 +7744,7 @@
                         </wps:wsp>
                       </wpg:grpSp>
                       <wpg:grpSp>
-                        <wpg:cNvPr id="126" name="group"/>
+                        <wpg:cNvPr id="156" name="group"/>
                         <wpg:cNvGrpSpPr/>
                         <wpg:grpSpPr>
                           <a:xfrm>
@@ -6795,7 +7755,7 @@
                           </a:xfrm>
                         </wpg:grpSpPr>
                         <wps:wsp>
-                          <wps:cNvPr id="127" name="path"/>
+                          <wps:cNvPr id="157" name="path"/>
                           <wps:cNvSpPr/>
                           <wps:spPr>
                             <a:xfrm>
@@ -7021,7 +7981,7 @@
                         </wps:wsp>
                       </wpg:grpSp>
                       <wpg:grpSp>
-                        <wpg:cNvPr id="128" name="group"/>
+                        <wpg:cNvPr id="158" name="group"/>
                         <wpg:cNvGrpSpPr/>
                         <wpg:grpSpPr>
                           <a:xfrm>
@@ -7032,7 +7992,7 @@
                           </a:xfrm>
                         </wpg:grpSpPr>
                         <wps:wsp>
-                          <wps:cNvPr id="129" name="path"/>
+                          <wps:cNvPr id="159" name="path"/>
                           <wps:cNvSpPr/>
                           <wps:spPr>
                             <a:xfrm>
@@ -7328,7 +8288,7 @@
               <wp:inline distB="0" distL="0" distR="0" distT="0">
                 <wp:extent cx="3293747" cy="2315961"/>
                 <wp:effectExtent b="0" l="0" r="0" t="0"/>
-                <wp:docPr descr="Three paths of a ball launched at 12 metres per second: at 30 degrees, at 45 degrees, which goes furthest, and at 60 degrees, which goes highest." id="69" name="Picture 69"/>
+                <wp:docPr descr="Three paths of a ball launched at 12 metres per second: at 30 degrees, at 45 degrees, which goes furthest, and at 60 degrees, which goes highest." id="99" name="Picture 99"/>
                 <wp:cNvGraphicFramePr>
                   <a:graphicFrameLocks noChangeAspect="1"/>
                 </wp:cNvGraphicFramePr>
@@ -7336,7 +8296,7 @@
                   <a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture">
                     <pic:pic>
                       <pic:nvPicPr>
-                        <pic:cNvPr descr="Three paths of a ball launched at 12 metres per second: at 30 degrees, at 45 degrees, which goes furthest, and at 60 degrees, which goes highest." id="69" name="Picture 69"/>
+                        <pic:cNvPr descr="Three paths of a ball launched at 12 metres per second: at 30 degrees, at 45 degrees, which goes furthest, and at 60 degrees, which goes highest." id="99" name="Picture 99"/>
                         <pic:cNvPicPr/>
                       </pic:nvPicPr>
                       <pic:blipFill>
@@ -7439,7 +8399,7 @@
               <wp:inline distB="0" distL="0" distR="0" distT="0">
                 <wp:extent cx="3265902" cy="2315961"/>
                 <wp:effectExtent b="0" l="0" r="0" t="0"/>
-                <wp:docPr descr="Measured ranges at angles from 15 to 75 degrees, close to the curve of the model, which peaks at 45 degrees." id="130" name="plot"/>
+                <wp:docPr descr="Measured ranges at angles from 15 to 75 degrees, close to the curve of the model, which peaks at 45 degrees." id="160" name="plot"/>
                 <wp:cNvGraphicFramePr/>
                 <a:graphic>
                   <a:graphicData uri="http://schemas.microsoft.com/office/word/2010/wordprocessingGroup">
@@ -7454,7 +8414,7 @@
                         </a:xfrm>
                       </wpg:grpSpPr>
                       <wpg:grpSp>
-                        <wpg:cNvPr id="131" name="group"/>
+                        <wpg:cNvPr id="161" name="group"/>
                         <wpg:cNvGrpSpPr/>
                         <wpg:grpSpPr>
                           <a:xfrm>
@@ -7465,7 +8425,7 @@
                           </a:xfrm>
                         </wpg:grpSpPr>
                         <wps:wsp>
-                          <wps:cNvPr id="132" name="path"/>
+                          <wps:cNvPr id="162" name="path"/>
                           <wps:cNvSpPr/>
                           <wps:spPr>
                             <a:xfrm>
@@ -7502,7 +8462,7 @@
                         </wps:wsp>
                       </wpg:grpSp>
                       <wpg:grpSp>
-                        <wpg:cNvPr id="133" name="group"/>
+                        <wpg:cNvPr id="163" name="group"/>
                         <wpg:cNvGrpSpPr/>
                         <wpg:grpSpPr>
                           <a:xfrm>
@@ -7513,7 +8473,7 @@
                           </a:xfrm>
                         </wpg:grpSpPr>
                         <wps:wsp>
-                          <wps:cNvPr id="134" name="path"/>
+                          <wps:cNvPr id="164" name="path"/>
                           <wps:cNvSpPr/>
                           <wps:spPr>
                             <a:xfrm>
@@ -7550,7 +8510,7 @@
                         </wps:wsp>
                       </wpg:grpSp>
                       <wpg:grpSp>
-                        <wpg:cNvPr id="135" name="group"/>
+                        <wpg:cNvPr id="165" name="group"/>
                         <wpg:cNvGrpSpPr/>
                         <wpg:grpSpPr>
                           <a:xfrm>
@@ -7561,7 +8521,7 @@
                           </a:xfrm>
                         </wpg:grpSpPr>
                         <wps:wsp>
-                          <wps:cNvPr id="136" name="path"/>
+                          <wps:cNvPr id="166" name="path"/>
                           <wps:cNvSpPr/>
                           <wps:spPr>
                             <a:xfrm>
@@ -7598,7 +8558,7 @@
                         </wps:wsp>
                       </wpg:grpSp>
                       <wpg:grpSp>
-                        <wpg:cNvPr id="137" name="group"/>
+                        <wpg:cNvPr id="167" name="group"/>
                         <wpg:cNvGrpSpPr/>
                         <wpg:grpSpPr>
                           <a:xfrm>
@@ -7609,7 +8569,7 @@
                           </a:xfrm>
                         </wpg:grpSpPr>
                         <wps:wsp>
-                          <wps:cNvPr id="138" name="path"/>
+                          <wps:cNvPr id="168" name="path"/>
                           <wps:cNvSpPr/>
                           <wps:spPr>
                             <a:xfrm>
@@ -7646,7 +8606,7 @@
                         </wps:wsp>
                       </wpg:grpSp>
                       <wpg:grpSp>
-                        <wpg:cNvPr id="139" name="group"/>
+                        <wpg:cNvPr id="169" name="group"/>
                         <wpg:cNvGrpSpPr/>
                         <wpg:grpSpPr>
                           <a:xfrm>
@@ -7657,7 +8617,7 @@
                           </a:xfrm>
                         </wpg:grpSpPr>
                         <wps:wsp>
-                          <wps:cNvPr id="140" name="path"/>
+                          <wps:cNvPr id="170" name="path"/>
                           <wps:cNvSpPr/>
                           <wps:spPr>
                             <a:xfrm>
@@ -7694,7 +8654,7 @@
                         </wps:wsp>
                       </wpg:grpSp>
                       <wpg:grpSp>
-                        <wpg:cNvPr id="141" name="group"/>
+                        <wpg:cNvPr id="171" name="group"/>
                         <wpg:cNvGrpSpPr/>
                         <wpg:grpSpPr>
                           <a:xfrm>
@@ -7705,7 +8665,7 @@
                           </a:xfrm>
                         </wpg:grpSpPr>
                         <wps:wsp>
-                          <wps:cNvPr id="142" name="path"/>
+                          <wps:cNvPr id="172" name="path"/>
                           <wps:cNvSpPr/>
                           <wps:spPr>
                             <a:xfrm>
@@ -7742,7 +8702,7 @@
                         </wps:wsp>
                       </wpg:grpSp>
                       <wpg:grpSp>
-                        <wpg:cNvPr id="143" name="group"/>
+                        <wpg:cNvPr id="173" name="group"/>
                         <wpg:cNvGrpSpPr/>
                         <wpg:grpSpPr>
                           <a:xfrm>
@@ -7753,7 +8713,7 @@
                           </a:xfrm>
                         </wpg:grpSpPr>
                         <wps:wsp>
-                          <wps:cNvPr id="144" name="path"/>
+                          <wps:cNvPr id="174" name="path"/>
                           <wps:cNvSpPr/>
                           <wps:spPr>
                             <a:xfrm>
@@ -7790,7 +8750,7 @@
                         </wps:wsp>
                       </wpg:grpSp>
                       <wpg:grpSp>
-                        <wpg:cNvPr id="145" name="group"/>
+                        <wpg:cNvPr id="175" name="group"/>
                         <wpg:cNvGrpSpPr/>
                         <wpg:grpSpPr>
                           <a:xfrm>
@@ -7801,7 +8761,7 @@
                           </a:xfrm>
                         </wpg:grpSpPr>
                         <wps:wsp>
-                          <wps:cNvPr id="146" name="path"/>
+                          <wps:cNvPr id="176" name="path"/>
                           <wps:cNvSpPr/>
                           <wps:spPr>
                             <a:xfrm>
@@ -7838,7 +8798,7 @@
                         </wps:wsp>
                       </wpg:grpSp>
                       <wpg:grpSp>
-                        <wpg:cNvPr id="147" name="group"/>
+                        <wpg:cNvPr id="177" name="group"/>
                         <wpg:cNvGrpSpPr/>
                         <wpg:grpSpPr>
                           <a:xfrm>
@@ -7849,7 +8809,7 @@
                           </a:xfrm>
                         </wpg:grpSpPr>
                         <wps:wsp>
-                          <wps:cNvPr id="148" name="path"/>
+                          <wps:cNvPr id="178" name="path"/>
                           <wps:cNvSpPr/>
                           <wps:spPr>
                             <a:xfrm>
@@ -7886,7 +8846,7 @@
                         </wps:wsp>
                       </wpg:grpSp>
                       <wpg:grpSp>
-                        <wpg:cNvPr id="149" name="group"/>
+                        <wpg:cNvPr id="179" name="group"/>
                         <wpg:cNvGrpSpPr/>
                         <wpg:grpSpPr>
                           <a:xfrm>
@@ -7897,7 +8857,7 @@
                           </a:xfrm>
                         </wpg:grpSpPr>
                         <wps:wsp>
-                          <wps:cNvPr id="150" name="path"/>
+                          <wps:cNvPr id="180" name="path"/>
                           <wps:cNvSpPr/>
                           <wps:spPr>
                             <a:xfrm>
@@ -7934,7 +8894,7 @@
                         </wps:wsp>
                       </wpg:grpSp>
                       <wpg:grpSp>
-                        <wpg:cNvPr id="151" name="group"/>
+                        <wpg:cNvPr id="181" name="group"/>
                         <wpg:cNvGrpSpPr/>
                         <wpg:grpSpPr>
                           <a:xfrm>
@@ -7945,7 +8905,7 @@
                           </a:xfrm>
                         </wpg:grpSpPr>
                         <wps:wsp>
-                          <wps:cNvPr id="152" name="path"/>
+                          <wps:cNvPr id="182" name="path"/>
                           <wps:cNvSpPr/>
                           <wps:spPr>
                             <a:xfrm>
@@ -7982,7 +8942,7 @@
                         </wps:wsp>
                       </wpg:grpSp>
                       <wpg:grpSp>
-                        <wpg:cNvPr id="153" name="group"/>
+                        <wpg:cNvPr id="183" name="group"/>
                         <wpg:cNvGrpSpPr/>
                         <wpg:grpSpPr>
                           <a:xfrm>
@@ -7993,7 +8953,7 @@
                           </a:xfrm>
                         </wpg:grpSpPr>
                         <wps:wsp>
-                          <wps:cNvPr id="154" name="path"/>
+                          <wps:cNvPr id="184" name="path"/>
                           <wps:cNvSpPr/>
                           <wps:spPr>
                             <a:xfrm>
@@ -8030,7 +8990,7 @@
                         </wps:wsp>
                       </wpg:grpSp>
                       <wpg:grpSp>
-                        <wpg:cNvPr id="155" name="group"/>
+                        <wpg:cNvPr id="185" name="group"/>
                         <wpg:cNvGrpSpPr/>
                         <wpg:grpSpPr>
                           <a:xfrm>
@@ -8041,7 +9001,7 @@
                           </a:xfrm>
                         </wpg:grpSpPr>
                         <wps:wsp>
-                          <wps:cNvPr id="156" name="path"/>
+                          <wps:cNvPr id="186" name="path"/>
                           <wps:cNvSpPr/>
                           <wps:spPr>
                             <a:xfrm>
@@ -8078,7 +9038,7 @@
                         </wps:wsp>
                       </wpg:grpSp>
                       <wpg:grpSp>
-                        <wpg:cNvPr id="157" name="group"/>
+                        <wpg:cNvPr id="187" name="group"/>
                         <wpg:cNvGrpSpPr/>
                         <wpg:grpSpPr>
                           <a:xfrm>
@@ -8089,7 +9049,7 @@
                           </a:xfrm>
                         </wpg:grpSpPr>
                         <wps:wsp>
-                          <wps:cNvPr id="158" name="path"/>
+                          <wps:cNvPr id="188" name="path"/>
                           <wps:cNvSpPr/>
                           <wps:spPr>
                             <a:xfrm>
@@ -8126,7 +9086,7 @@
                         </wps:wsp>
                       </wpg:grpSp>
                       <wps:wsp>
-                        <wps:cNvPr id="159" name="axis"/>
+                        <wps:cNvPr id="189" name="axis"/>
                         <wps:cNvSpPr/>
                         <wps:spPr>
                           <a:xfrm>
@@ -8162,7 +9122,7 @@
                         <wps:bodyPr/>
                       </wps:wsp>
                       <wps:wsp>
-                        <wps:cNvPr id="160" name="axis ticks"/>
+                        <wps:cNvPr id="190" name="axis ticks"/>
                         <wps:cNvSpPr/>
                         <wps:spPr>
                           <a:xfrm>
@@ -8222,7 +9182,7 @@
                         <wps:bodyPr/>
                       </wps:wsp>
                       <wps:wsp>
-                        <wps:cNvPr id="161" name="axis label"/>
+                        <wps:cNvPr id="191" name="axis label"/>
                         <wps:cNvSpPr txBox="1"/>
                         <wps:spPr>
                           <a:xfrm>
@@ -8264,7 +9224,7 @@
                         </wps:bodyPr>
                       </wps:wsp>
                       <wps:wsp>
-                        <wps:cNvPr id="162" name="axis label"/>
+                        <wps:cNvPr id="192" name="axis label"/>
                         <wps:cNvSpPr txBox="1"/>
                         <wps:spPr>
                           <a:xfrm>
@@ -8306,7 +9266,7 @@
                         </wps:bodyPr>
                       </wps:wsp>
                       <wps:wsp>
-                        <wps:cNvPr id="163" name="axis label"/>
+                        <wps:cNvPr id="193" name="axis label"/>
                         <wps:cNvSpPr txBox="1"/>
                         <wps:spPr>
                           <a:xfrm>
@@ -8348,7 +9308,7 @@
                         </wps:bodyPr>
                       </wps:wsp>
                       <wps:wsp>
-                        <wps:cNvPr id="164" name="axis label"/>
+                        <wps:cNvPr id="194" name="axis label"/>
                         <wps:cNvSpPr txBox="1"/>
                         <wps:spPr>
                           <a:xfrm>
@@ -8390,7 +9350,7 @@
                         </wps:bodyPr>
                       </wps:wsp>
                       <wps:wsp>
-                        <wps:cNvPr id="165" name="axis label"/>
+                        <wps:cNvPr id="195" name="axis label"/>
                         <wps:cNvSpPr txBox="1"/>
                         <wps:spPr>
                           <a:xfrm>
@@ -8432,7 +9392,7 @@
                         </wps:bodyPr>
                       </wps:wsp>
                       <wps:wsp>
-                        <wps:cNvPr id="166" name="axis label"/>
+                        <wps:cNvPr id="196" name="axis label"/>
                         <wps:cNvSpPr txBox="1"/>
                         <wps:spPr>
                           <a:xfrm>
@@ -8498,7 +9458,7 @@
                         </wps:bodyPr>
                       </wps:wsp>
                       <wps:wsp>
-                        <wps:cNvPr id="167" name="axis"/>
+                        <wps:cNvPr id="197" name="axis"/>
                         <wps:cNvSpPr/>
                         <wps:spPr>
                           <a:xfrm>
@@ -8534,7 +9494,7 @@
                         <wps:bodyPr/>
                       </wps:wsp>
                       <wps:wsp>
-                        <wps:cNvPr id="168" name="axis ticks"/>
+                        <wps:cNvPr id="198" name="axis ticks"/>
                         <wps:cNvSpPr/>
                         <wps:spPr>
                           <a:xfrm>
@@ -8618,7 +9578,7 @@
                         <wps:bodyPr/>
                       </wps:wsp>
                       <wps:wsp>
-                        <wps:cNvPr id="169" name="axis label"/>
+                        <wps:cNvPr id="199" name="axis label"/>
                         <wps:cNvSpPr txBox="1"/>
                         <wps:spPr>
                           <a:xfrm>
@@ -8660,7 +9620,7 @@
                         </wps:bodyPr>
                       </wps:wsp>
                       <wps:wsp>
-                        <wps:cNvPr id="170" name="axis label"/>
+                        <wps:cNvPr id="200" name="axis label"/>
                         <wps:cNvSpPr txBox="1"/>
                         <wps:spPr>
                           <a:xfrm>
@@ -8702,7 +9662,7 @@
                         </wps:bodyPr>
                       </wps:wsp>
                       <wps:wsp>
-                        <wps:cNvPr id="171" name="axis label"/>
+                        <wps:cNvPr id="201" name="axis label"/>
                         <wps:cNvSpPr txBox="1"/>
                         <wps:spPr>
                           <a:xfrm>
@@ -8744,7 +9704,7 @@
                         </wps:bodyPr>
                       </wps:wsp>
                       <wps:wsp>
-                        <wps:cNvPr id="172" name="axis label"/>
+                        <wps:cNvPr id="202" name="axis label"/>
                         <wps:cNvSpPr txBox="1"/>
                         <wps:spPr>
                           <a:xfrm>
@@ -8786,7 +9746,7 @@
                         </wps:bodyPr>
                       </wps:wsp>
                       <wps:wsp>
-                        <wps:cNvPr id="173" name="axis label"/>
+                        <wps:cNvPr id="203" name="axis label"/>
                         <wps:cNvSpPr txBox="1"/>
                         <wps:spPr>
                           <a:xfrm>
@@ -8828,7 +9788,7 @@
                         </wps:bodyPr>
                       </wps:wsp>
                       <wps:wsp>
-                        <wps:cNvPr id="174" name="axis label"/>
+                        <wps:cNvPr id="204" name="axis label"/>
                         <wps:cNvSpPr txBox="1"/>
                         <wps:spPr>
                           <a:xfrm>
@@ -8870,7 +9830,7 @@
                         </wps:bodyPr>
                       </wps:wsp>
                       <wps:wsp>
-                        <wps:cNvPr id="175" name="axis label"/>
+                        <wps:cNvPr id="205" name="axis label"/>
                         <wps:cNvSpPr txBox="1"/>
                         <wps:spPr>
                           <a:xfrm>
@@ -8912,7 +9872,7 @@
                         </wps:bodyPr>
                       </wps:wsp>
                       <wps:wsp>
-                        <wps:cNvPr id="176" name="axis label"/>
+                        <wps:cNvPr id="206" name="axis label"/>
                         <wps:cNvSpPr txBox="1"/>
                         <wps:spPr>
                           <a:xfrm>
@@ -8954,7 +9914,7 @@
                         </wps:bodyPr>
                       </wps:wsp>
                       <wps:wsp>
-                        <wps:cNvPr id="177" name="axis label"/>
+                        <wps:cNvPr id="207" name="axis label"/>
                         <wps:cNvSpPr txBox="1"/>
                         <wps:spPr>
                           <a:xfrm>
@@ -8996,7 +9956,7 @@
                         </wps:bodyPr>
                       </wps:wsp>
                       <wps:wsp>
-                        <wps:cNvPr id="178" name="axis label"/>
+                        <wps:cNvPr id="208" name="axis label"/>
                         <wps:cNvSpPr txBox="1"/>
                         <wps:spPr>
                           <a:xfrm>
@@ -9062,7 +10022,7 @@
                         </wps:bodyPr>
                       </wps:wsp>
                       <wpg:grpSp>
-                        <wpg:cNvPr id="179" name="group"/>
+                        <wpg:cNvPr id="209" name="group"/>
                         <wpg:cNvGrpSpPr/>
                         <wpg:grpSpPr>
                           <a:xfrm>
@@ -9073,7 +10033,7 @@
                           </a:xfrm>
                         </wpg:grpSpPr>
                         <wpg:grpSp>
-                          <wpg:cNvPr id="180" name="group"/>
+                          <wpg:cNvPr id="210" name="group"/>
                           <wpg:cNvGrpSpPr/>
                           <wpg:grpSpPr>
                             <a:xfrm>
@@ -9084,7 +10044,7 @@
                             </a:xfrm>
                           </wpg:grpSpPr>
                           <wps:wsp>
-                            <wps:cNvPr id="181" name="path symbol"/>
+                            <wps:cNvPr id="211" name="path symbol"/>
                             <wps:cNvSpPr/>
                             <wps:spPr>
                               <a:xfrm>
@@ -9127,7 +10087,7 @@
                           </wps:wsp>
                         </wpg:grpSp>
                         <wpg:grpSp>
-                          <wpg:cNvPr id="182" name="group"/>
+                          <wpg:cNvPr id="212" name="group"/>
                           <wpg:cNvGrpSpPr/>
                           <wpg:grpSpPr>
                             <a:xfrm>
@@ -9138,7 +10098,7 @@
                             </a:xfrm>
                           </wpg:grpSpPr>
                           <wps:wsp>
-                            <wps:cNvPr id="183" name="path symbol"/>
+                            <wps:cNvPr id="213" name="path symbol"/>
                             <wps:cNvSpPr/>
                             <wps:spPr>
                               <a:xfrm>
@@ -9181,7 +10141,7 @@
                           </wps:wsp>
                         </wpg:grpSp>
                         <wpg:grpSp>
-                          <wpg:cNvPr id="184" name="group"/>
+                          <wpg:cNvPr id="214" name="group"/>
                           <wpg:cNvGrpSpPr/>
                           <wpg:grpSpPr>
                             <a:xfrm>
@@ -9192,7 +10152,7 @@
                             </a:xfrm>
                           </wpg:grpSpPr>
                           <wps:wsp>
-                            <wps:cNvPr id="185" name="path symbol"/>
+                            <wps:cNvPr id="215" name="path symbol"/>
                             <wps:cNvSpPr/>
                             <wps:spPr>
                               <a:xfrm>
@@ -9235,7 +10195,7 @@
                           </wps:wsp>
                         </wpg:grpSp>
                         <wpg:grpSp>
-                          <wpg:cNvPr id="186" name="group"/>
+                          <wpg:cNvPr id="216" name="group"/>
                           <wpg:cNvGrpSpPr/>
                           <wpg:grpSpPr>
                             <a:xfrm>
@@ -9246,7 +10206,7 @@
                             </a:xfrm>
                           </wpg:grpSpPr>
                           <wps:wsp>
-                            <wps:cNvPr id="187" name="path symbol"/>
+                            <wps:cNvPr id="217" name="path symbol"/>
                             <wps:cNvSpPr/>
                             <wps:spPr>
                               <a:xfrm>
@@ -9289,7 +10249,7 @@
                           </wps:wsp>
                         </wpg:grpSp>
                         <wpg:grpSp>
-                          <wpg:cNvPr id="188" name="group"/>
+                          <wpg:cNvPr id="218" name="group"/>
                           <wpg:cNvGrpSpPr/>
                           <wpg:grpSpPr>
                             <a:xfrm>
@@ -9300,7 +10260,7 @@
                             </a:xfrm>
                           </wpg:grpSpPr>
                           <wps:wsp>
-                            <wps:cNvPr id="189" name="path symbol"/>
+                            <wps:cNvPr id="219" name="path symbol"/>
                             <wps:cNvSpPr/>
                             <wps:spPr>
                               <a:xfrm>
@@ -9343,7 +10303,7 @@
                           </wps:wsp>
                         </wpg:grpSp>
                         <wpg:grpSp>
-                          <wpg:cNvPr id="190" name="group"/>
+                          <wpg:cNvPr id="220" name="group"/>
                           <wpg:cNvGrpSpPr/>
                           <wpg:grpSpPr>
                             <a:xfrm>
@@ -9354,7 +10314,7 @@
                             </a:xfrm>
                           </wpg:grpSpPr>
                           <wps:wsp>
-                            <wps:cNvPr id="191" name="path symbol"/>
+                            <wps:cNvPr id="221" name="path symbol"/>
                             <wps:cNvSpPr/>
                             <wps:spPr>
                               <a:xfrm>
@@ -9397,7 +10357,7 @@
                           </wps:wsp>
                         </wpg:grpSp>
                         <wpg:grpSp>
-                          <wpg:cNvPr id="192" name="group"/>
+                          <wpg:cNvPr id="222" name="group"/>
                           <wpg:cNvGrpSpPr/>
                           <wpg:grpSpPr>
                             <a:xfrm>
@@ -9408,7 +10368,7 @@
                             </a:xfrm>
                           </wpg:grpSpPr>
                           <wps:wsp>
-                            <wps:cNvPr id="193" name="path symbol"/>
+                            <wps:cNvPr id="223" name="path symbol"/>
                             <wps:cNvSpPr/>
                             <wps:spPr>
                               <a:xfrm>
@@ -9452,7 +10412,7 @@
                         </wpg:grpSp>
                       </wpg:grpSp>
                       <wpg:grpSp>
-                        <wpg:cNvPr id="194" name="group"/>
+                        <wpg:cNvPr id="224" name="group"/>
                         <wpg:cNvGrpSpPr/>
                         <wpg:grpSpPr>
                           <a:xfrm>
@@ -9463,7 +10423,7 @@
                           </a:xfrm>
                         </wpg:grpSpPr>
                         <wps:wsp>
-                          <wps:cNvPr id="195" name="path"/>
+                          <wps:cNvPr id="225" name="path"/>
                           <wps:cNvSpPr/>
                           <wps:spPr>
                             <a:xfrm>
@@ -9773,7 +10733,7 @@
               <wp:inline distB="0" distL="0" distR="0" distT="0">
                 <wp:extent cx="3265902" cy="2315961"/>
                 <wp:effectExtent b="0" l="0" r="0" t="0"/>
-                <wp:docPr descr="Measured ranges at angles from 15 to 75 degrees, close to the curve of the model, which peaks at 45 degrees." id="130" name="Picture 130"/>
+                <wp:docPr descr="Measured ranges at angles from 15 to 75 degrees, close to the curve of the model, which peaks at 45 degrees." id="160" name="Picture 160"/>
                 <wp:cNvGraphicFramePr>
                   <a:graphicFrameLocks noChangeAspect="1"/>
                 </wp:cNvGraphicFramePr>
@@ -9781,7 +10741,7 @@
                   <a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture">
                     <pic:pic>
                       <pic:nvPicPr>
-                        <pic:cNvPr descr="Measured ranges at angles from 15 to 75 degrees, close to the curve of the model, which peaks at 45 degrees." id="130" name="Picture 130"/>
+                        <pic:cNvPr descr="Measured ranges at angles from 15 to 75 degrees, close to the curve of the model, which peaks at 45 degrees." id="160" name="Picture 160"/>
                         <pic:cNvPicPr/>
                       </pic:nvPicPr>
                       <pic:blipFill>
@@ -9869,7 +10829,7 @@
               <wp:inline distB="0" distL="0" distR="0" distT="0">
                 <wp:extent cx="2609339" cy="1835961"/>
                 <wp:effectExtent b="0" l="0" r="0" t="0"/>
-                <wp:docPr descr="The path of a ball launched at 45 degrees and 12 metres per second." id="196" name="plot"/>
+                <wp:docPr descr="The path of a ball launched at 45 degrees and 12 metres per second." id="226" name="plot"/>
                 <wp:cNvGraphicFramePr/>
                 <a:graphic>
                   <a:graphicData uri="http://schemas.microsoft.com/office/word/2010/wordprocessingGroup">
@@ -9884,7 +10844,7 @@
                         </a:xfrm>
                       </wpg:grpSpPr>
                       <wpg:grpSp>
-                        <wpg:cNvPr id="197" name="group"/>
+                        <wpg:cNvPr id="227" name="group"/>
                         <wpg:cNvGrpSpPr/>
                         <wpg:grpSpPr>
                           <a:xfrm>
@@ -9895,7 +10855,7 @@
                           </a:xfrm>
                         </wpg:grpSpPr>
                         <wps:wsp>
-                          <wps:cNvPr id="198" name="path"/>
+                          <wps:cNvPr id="228" name="path"/>
                           <wps:cNvSpPr/>
                           <wps:spPr>
                             <a:xfrm>
@@ -9932,7 +10892,7 @@
                         </wps:wsp>
                       </wpg:grpSp>
                       <wpg:grpSp>
-                        <wpg:cNvPr id="199" name="group"/>
+                        <wpg:cNvPr id="229" name="group"/>
                         <wpg:cNvGrpSpPr/>
                         <wpg:grpSpPr>
                           <a:xfrm>
@@ -9943,7 +10903,7 @@
                           </a:xfrm>
                         </wpg:grpSpPr>
                         <wps:wsp>
-                          <wps:cNvPr id="200" name="path"/>
+                          <wps:cNvPr id="230" name="path"/>
                           <wps:cNvSpPr/>
                           <wps:spPr>
                             <a:xfrm>
@@ -9980,7 +10940,7 @@
                         </wps:wsp>
                       </wpg:grpSp>
                       <wpg:grpSp>
-                        <wpg:cNvPr id="201" name="group"/>
+                        <wpg:cNvPr id="231" name="group"/>
                         <wpg:cNvGrpSpPr/>
                         <wpg:grpSpPr>
                           <a:xfrm>
@@ -9991,7 +10951,7 @@
                           </a:xfrm>
                         </wpg:grpSpPr>
                         <wps:wsp>
-                          <wps:cNvPr id="202" name="path"/>
+                          <wps:cNvPr id="232" name="path"/>
                           <wps:cNvSpPr/>
                           <wps:spPr>
                             <a:xfrm>
@@ -10028,7 +10988,7 @@
                         </wps:wsp>
                       </wpg:grpSp>
                       <wpg:grpSp>
-                        <wpg:cNvPr id="203" name="group"/>
+                        <wpg:cNvPr id="233" name="group"/>
                         <wpg:cNvGrpSpPr/>
                         <wpg:grpSpPr>
                           <a:xfrm>
@@ -10039,7 +10999,7 @@
                           </a:xfrm>
                         </wpg:grpSpPr>
                         <wps:wsp>
-                          <wps:cNvPr id="204" name="path"/>
+                          <wps:cNvPr id="234" name="path"/>
                           <wps:cNvSpPr/>
                           <wps:spPr>
                             <a:xfrm>
@@ -10076,7 +11036,7 @@
                         </wps:wsp>
                       </wpg:grpSp>
                       <wpg:grpSp>
-                        <wpg:cNvPr id="205" name="group"/>
+                        <wpg:cNvPr id="235" name="group"/>
                         <wpg:cNvGrpSpPr/>
                         <wpg:grpSpPr>
                           <a:xfrm>
@@ -10087,7 +11047,7 @@
                           </a:xfrm>
                         </wpg:grpSpPr>
                         <wps:wsp>
-                          <wps:cNvPr id="206" name="path"/>
+                          <wps:cNvPr id="236" name="path"/>
                           <wps:cNvSpPr/>
                           <wps:spPr>
                             <a:xfrm>
@@ -10124,7 +11084,7 @@
                         </wps:wsp>
                       </wpg:grpSp>
                       <wpg:grpSp>
-                        <wpg:cNvPr id="207" name="group"/>
+                        <wpg:cNvPr id="237" name="group"/>
                         <wpg:cNvGrpSpPr/>
                         <wpg:grpSpPr>
                           <a:xfrm>
@@ -10135,7 +11095,7 @@
                           </a:xfrm>
                         </wpg:grpSpPr>
                         <wps:wsp>
-                          <wps:cNvPr id="208" name="path"/>
+                          <wps:cNvPr id="238" name="path"/>
                           <wps:cNvSpPr/>
                           <wps:spPr>
                             <a:xfrm>
@@ -10172,7 +11132,7 @@
                         </wps:wsp>
                       </wpg:grpSp>
                       <wpg:grpSp>
-                        <wpg:cNvPr id="209" name="group"/>
+                        <wpg:cNvPr id="239" name="group"/>
                         <wpg:cNvGrpSpPr/>
                         <wpg:grpSpPr>
                           <a:xfrm>
@@ -10183,7 +11143,7 @@
                           </a:xfrm>
                         </wpg:grpSpPr>
                         <wps:wsp>
-                          <wps:cNvPr id="210" name="path"/>
+                          <wps:cNvPr id="240" name="path"/>
                           <wps:cNvSpPr/>
                           <wps:spPr>
                             <a:xfrm>
@@ -10220,7 +11180,7 @@
                         </wps:wsp>
                       </wpg:grpSp>
                       <wpg:grpSp>
-                        <wpg:cNvPr id="211" name="group"/>
+                        <wpg:cNvPr id="241" name="group"/>
                         <wpg:cNvGrpSpPr/>
                         <wpg:grpSpPr>
                           <a:xfrm>
@@ -10231,7 +11191,7 @@
                           </a:xfrm>
                         </wpg:grpSpPr>
                         <wps:wsp>
-                          <wps:cNvPr id="212" name="path"/>
+                          <wps:cNvPr id="242" name="path"/>
                           <wps:cNvSpPr/>
                           <wps:spPr>
                             <a:xfrm>
@@ -10268,7 +11228,7 @@
                         </wps:wsp>
                       </wpg:grpSp>
                       <wpg:grpSp>
-                        <wpg:cNvPr id="213" name="group"/>
+                        <wpg:cNvPr id="243" name="group"/>
                         <wpg:cNvGrpSpPr/>
                         <wpg:grpSpPr>
                           <a:xfrm>
@@ -10279,7 +11239,7 @@
                           </a:xfrm>
                         </wpg:grpSpPr>
                         <wps:wsp>
-                          <wps:cNvPr id="214" name="path"/>
+                          <wps:cNvPr id="244" name="path"/>
                           <wps:cNvSpPr/>
                           <wps:spPr>
                             <a:xfrm>
@@ -10316,7 +11276,7 @@
                         </wps:wsp>
                       </wpg:grpSp>
                       <wpg:grpSp>
-                        <wpg:cNvPr id="215" name="group"/>
+                        <wpg:cNvPr id="245" name="group"/>
                         <wpg:cNvGrpSpPr/>
                         <wpg:grpSpPr>
                           <a:xfrm>
@@ -10327,7 +11287,7 @@
                           </a:xfrm>
                         </wpg:grpSpPr>
                         <wps:wsp>
-                          <wps:cNvPr id="216" name="path"/>
+                          <wps:cNvPr id="246" name="path"/>
                           <wps:cNvSpPr/>
                           <wps:spPr>
                             <a:xfrm>
@@ -10364,7 +11324,7 @@
                         </wps:wsp>
                       </wpg:grpSp>
                       <wps:wsp>
-                        <wps:cNvPr id="217" name="axis"/>
+                        <wps:cNvPr id="247" name="axis"/>
                         <wps:cNvSpPr/>
                         <wps:spPr>
                           <a:xfrm>
@@ -10400,7 +11360,7 @@
                         <wps:bodyPr/>
                       </wps:wsp>
                       <wps:wsp>
-                        <wps:cNvPr id="218" name="axis ticks"/>
+                        <wps:cNvPr id="248" name="axis ticks"/>
                         <wps:cNvSpPr/>
                         <wps:spPr>
                           <a:xfrm>
@@ -10460,7 +11420,7 @@
                         <wps:bodyPr/>
                       </wps:wsp>
                       <wps:wsp>
-                        <wps:cNvPr id="219" name="axis label"/>
+                        <wps:cNvPr id="249" name="axis label"/>
                         <wps:cNvSpPr txBox="1"/>
                         <wps:spPr>
                           <a:xfrm>
@@ -10502,7 +11462,7 @@
                         </wps:bodyPr>
                       </wps:wsp>
                       <wps:wsp>
-                        <wps:cNvPr id="220" name="axis label"/>
+                        <wps:cNvPr id="250" name="axis label"/>
                         <wps:cNvSpPr txBox="1"/>
                         <wps:spPr>
                           <a:xfrm>
@@ -10544,7 +11504,7 @@
                         </wps:bodyPr>
                       </wps:wsp>
                       <wps:wsp>
-                        <wps:cNvPr id="221" name="axis label"/>
+                        <wps:cNvPr id="251" name="axis label"/>
                         <wps:cNvSpPr txBox="1"/>
                         <wps:spPr>
                           <a:xfrm>
@@ -10586,7 +11546,7 @@
                         </wps:bodyPr>
                       </wps:wsp>
                       <wps:wsp>
-                        <wps:cNvPr id="222" name="axis label"/>
+                        <wps:cNvPr id="252" name="axis label"/>
                         <wps:cNvSpPr txBox="1"/>
                         <wps:spPr>
                           <a:xfrm>
@@ -10628,7 +11588,7 @@
                         </wps:bodyPr>
                       </wps:wsp>
                       <wps:wsp>
-                        <wps:cNvPr id="223" name="axis label"/>
+                        <wps:cNvPr id="253" name="axis label"/>
                         <wps:cNvSpPr txBox="1"/>
                         <wps:spPr>
                           <a:xfrm>
@@ -10670,7 +11630,7 @@
                         </wps:bodyPr>
                       </wps:wsp>
                       <wps:wsp>
-                        <wps:cNvPr id="224" name="axis label"/>
+                        <wps:cNvPr id="254" name="axis label"/>
                         <wps:cNvSpPr txBox="1"/>
                         <wps:spPr>
                           <a:xfrm>
@@ -10736,7 +11696,7 @@
                         </wps:bodyPr>
                       </wps:wsp>
                       <wps:wsp>
-                        <wps:cNvPr id="225" name="axis"/>
+                        <wps:cNvPr id="255" name="axis"/>
                         <wps:cNvSpPr/>
                         <wps:spPr>
                           <a:xfrm>
@@ -10772,7 +11732,7 @@
                         <wps:bodyPr/>
                       </wps:wsp>
                       <wps:wsp>
-                        <wps:cNvPr id="226" name="axis ticks"/>
+                        <wps:cNvPr id="256" name="axis ticks"/>
                         <wps:cNvSpPr/>
                         <wps:spPr>
                           <a:xfrm>
@@ -10832,7 +11792,7 @@
                         <wps:bodyPr/>
                       </wps:wsp>
                       <wps:wsp>
-                        <wps:cNvPr id="227" name="axis label"/>
+                        <wps:cNvPr id="257" name="axis label"/>
                         <wps:cNvSpPr txBox="1"/>
                         <wps:spPr>
                           <a:xfrm>
@@ -10874,7 +11834,7 @@
                         </wps:bodyPr>
                       </wps:wsp>
                       <wps:wsp>
-                        <wps:cNvPr id="228" name="axis label"/>
+                        <wps:cNvPr id="258" name="axis label"/>
                         <wps:cNvSpPr txBox="1"/>
                         <wps:spPr>
                           <a:xfrm>
@@ -10916,7 +11876,7 @@
                         </wps:bodyPr>
                       </wps:wsp>
                       <wps:wsp>
-                        <wps:cNvPr id="229" name="axis label"/>
+                        <wps:cNvPr id="259" name="axis label"/>
                         <wps:cNvSpPr txBox="1"/>
                         <wps:spPr>
                           <a:xfrm>
@@ -10958,7 +11918,7 @@
                         </wps:bodyPr>
                       </wps:wsp>
                       <wps:wsp>
-                        <wps:cNvPr id="230" name="axis label"/>
+                        <wps:cNvPr id="260" name="axis label"/>
                         <wps:cNvSpPr txBox="1"/>
                         <wps:spPr>
                           <a:xfrm>
@@ -11000,7 +11960,7 @@
                         </wps:bodyPr>
                       </wps:wsp>
                       <wps:wsp>
-                        <wps:cNvPr id="231" name="axis label"/>
+                        <wps:cNvPr id="261" name="axis label"/>
                         <wps:cNvSpPr txBox="1"/>
                         <wps:spPr>
                           <a:xfrm>
@@ -11042,7 +12002,7 @@
                         </wps:bodyPr>
                       </wps:wsp>
                       <wps:wsp>
-                        <wps:cNvPr id="232" name="axis label"/>
+                        <wps:cNvPr id="262" name="axis label"/>
                         <wps:cNvSpPr txBox="1"/>
                         <wps:spPr>
                           <a:xfrm>
@@ -11108,7 +12068,7 @@
                         </wps:bodyPr>
                       </wps:wsp>
                       <wpg:grpSp>
-                        <wpg:cNvPr id="233" name="group"/>
+                        <wpg:cNvPr id="263" name="group"/>
                         <wpg:cNvGrpSpPr/>
                         <wpg:grpSpPr>
                           <a:xfrm>
@@ -11119,7 +12079,7 @@
                           </a:xfrm>
                         </wpg:grpSpPr>
                         <wps:wsp>
-                          <wps:cNvPr id="234" name="path"/>
+                          <wps:cNvPr id="264" name="path"/>
                           <wps:cNvSpPr/>
                           <wps:spPr>
                             <a:xfrm>
@@ -11355,7 +12315,7 @@
               <wp:inline distB="0" distL="0" distR="0" distT="0">
                 <wp:extent cx="2609339" cy="1835961"/>
                 <wp:effectExtent b="0" l="0" r="0" t="0"/>
-                <wp:docPr descr="The path of a ball launched at 45 degrees and 12 metres per second." id="196" name="Picture 196"/>
+                <wp:docPr descr="The path of a ball launched at 45 degrees and 12 metres per second." id="226" name="Picture 226"/>
                 <wp:cNvGraphicFramePr>
                   <a:graphicFrameLocks noChangeAspect="1"/>
                 </wp:cNvGraphicFramePr>
@@ -11363,7 +12323,7 @@
                   <a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture">
                     <pic:pic>
                       <pic:nvPicPr>
-                        <pic:cNvPr descr="The path of a ball launched at 45 degrees and 12 metres per second." id="196" name="Picture 196"/>
+                        <pic:cNvPr descr="The path of a ball launched at 45 degrees and 12 metres per second." id="226" name="Picture 226"/>
                         <pic:cNvPicPr/>
                       </pic:nvPicPr>
                       <pic:blipFill>
@@ -12540,13 +13500,13 @@
 == word/media/image2.svg (Deflated, 1980-01-01 00:00:00, Unix 100644)
 6988 bytes, sha256 58c4e5a65315d258542feb0ba447c7566ba7e00dffdca5b91ac635dad934af37
 == word/media/image3.png (Stored, 1980-01-01 00:00:00, Unix 100644)
-9848 bytes, sha256 1558ef995027bcb10c08e5ea516d2ff794d69cc1df2dc5a4e2b26fcc411fbee5
+5799 bytes, sha256 07c31918ed2048db84a540391a3bf15dcd39b07f2e6a7b5d9f0b911b2aa6ba85
 == word/media/image3.svg (Deflated, 1980-01-01 00:00:00, Unix 100644)
-1228 bytes, sha256 57609f8f01bdf761089f1ace297ab3a8298c0479ab5cfe21dc05f0d8f36a5b1e
+1188 bytes, sha256 79bb678c7fc5e7d9fc069d28f5dd9f41e64a0cbd8f221e568b60f17b1d266fac
 == word/media/image4.png (Stored, 1980-01-01 00:00:00, Unix 100644)
-32516 bytes, sha256 6e30fef7645cac09ce2d7e20c83486ced6c1ef1bb29371f74b8e7d0b98147bd9
+39060 bytes, sha256 5f035c4d6f54c329027500f3ecd062c105149a435af29396b47d809e7ddfa2b0
 == word/media/image4.svg (Deflated, 1980-01-01 00:00:00, Unix 100644)
-13167 bytes, sha256 e0e53575bed9efc4ed0e8f920d779583dff429069d141676fd1fd613ff065ee0
+19744 bytes, sha256 b0e6846b57ff0ac7f6dd23bb978e2d5e6f69095f5cc5a005229e43be5f77b823
 == word/media/image5.png (Stored, 1980-01-01 00:00:00, Unix 100644)
 46095 bytes, sha256 a75cae14103b884daa5d809d33586b42ffee3e8458de100c78e6af1a2b6c7b88
 == word/media/image5.svg (Deflated, 1980-01-01 00:00:00, Unix 100644)

@@ -262,8 +262,13 @@ impl Frame {
 /// fails, or what it makes differs from the final state in more than where
 /// primitives stand (its elements, classes, labels, text or any other
 /// field), which the live renderer then draws in its final state. An
-/// animation that nothing in its function moves ([`Animation::still`]) is
-/// not called.
+/// instance a component draws, such as a plot, is the exception: whatever
+/// the time changes in its children, its generator draws it again at the
+/// time and its primitives move as a drawing's do, and where that cannot
+/// be (its own fields change, or what it draws differs from the final
+/// state's drawing in more than where primitives stand) it alone keeps its
+/// final state ([`redrawn`], SPEC §13.3). An animation that nothing in its
+/// function moves ([`Animation::still`]) is not called.
 pub fn frame(db: &dyn Db, build: Build<'_>, animation: &Animation, t: Duration) -> Option<Frame> {
     if animation.still {
         return Some(Frame::default());
@@ -559,7 +564,7 @@ fn same_element<'a>(last: &'a Element, now: &Element, cx: &mut Compare<'a>) -> b
         if primitive && GEOMETRY.contains(&name.as_str()) {
             continue;
         }
-        if read && !matches!(a, Value::Content(_)) && name.as_str() != "class" {
+        if read && !holds_content(a) && name.as_str() != "class" {
             continue;
         }
         if !same_value(a, b, cx) {
@@ -575,6 +580,17 @@ fn same_element<'a>(last: &'a Element, now: &Element, cx: &mut Compare<'a>) -> b
         cx.moved.insert(last.location, kind);
     }
     true
+}
+
+/// Whether a value is content or holds some, in its arrays and
+/// dictionaries.
+fn holds_content(value: &Value) -> bool {
+    match value {
+        Value::Content(_) => true,
+        Value::Array(items) => items.as_slice().iter().any(holds_content),
+        Value::Dict(dict) => dict.iter().any(|(_, value)| holds_content(value)),
+        _ => false,
+    }
 }
 
 /// Whether a primitive's geometry is the fields [`GEOMETRY`] names.
