@@ -531,6 +531,9 @@ pub struct RegionSite {
     /// Whether its `overflow` accepts a rendering taller than its box:
     /// `clip` or `shrink`.
     pub accepts_overflow: bool,
+    /// Whether its `live-static` is `grid`: it shows its small multiples,
+    /// which read no input, in its place.
+    pub multiples: bool,
 }
 
 /// The live regions that a build's variant shows on its slides, in
@@ -614,6 +617,10 @@ pub fn runtime_regions(db: &dyn Db, build: Build<'_>) -> Vec<RegionSite> {
             region.accepts_overflow = matches!(
                 node.style.value(props, crate::style::builtin(props, "overflow")),
                 Some(Style::Keyword(k)) if matches!(k.as_str(), "clip" | "shrink")
+            );
+            region.multiples = matches!(
+                node.style.value(props, crate::style::builtin(props, "live-static")),
+                Some(Style::Keyword(k)) if k.as_str() == "grid"
             );
         }
     }
@@ -762,6 +769,7 @@ impl RegionWalk<'_> {
             params,
             reserved: None,
             accepts_overflow: false,
+            multiples: false,
         });
     }
 }

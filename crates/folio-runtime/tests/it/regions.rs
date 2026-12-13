@@ -33,11 +33,11 @@ type Calls = Rc<RefCell<Vec<(u64, u32, Vec<(Name, Value)>)>>>;
 
 /// A sub-pipeline that renders a region as its number, step and values,
 /// and records each call.
-fn pipeline(calls: &Calls) -> impl FnMut(RegionId, u32, &[(Name, Value)]) -> String {
+fn pipeline(calls: &Calls) -> impl FnMut(RegionId, u32, &[(Name, Value)]) -> Option<String> {
     let calls = calls.clone();
     move |region, step, values| {
         calls.borrow_mut().push((region.0, step, values.to_vec()));
-        format!("{}@{step}:{values:?}", region.0)
+        Some(format!("{}@{step}:{values:?}", region.0))
     }
 }
 
@@ -152,4 +152,21 @@ fn the_cache_forgets_the_rendering_used_least_recently() {
 
     set.clear();
     assert_eq!(set.cached(RegionId(7)), 0);
+}
+
+#[test]
+fn a_rendering_that_fails_is_tried_again() {
+    let (mut session, regions) = knob_and_region(&[]);
+    let mut fails = true;
+    let pipeline = move |_: RegionId, _: u32, _: &[(Name, Value)]| {
+        let rendering = (!fails).then_some("drawn");
+        fails = false;
+        rendering
+    };
+    let mut set = LiveRegionSet::new(pipeline, regions);
+    session.start();
+    assert_eq!(set.shown(&session)[0].2, None);
+    assert_eq!(set.cached(RegionId(7)), 0);
+    assert_eq!(set.shown(&session)[0].2, Some("drawn"));
+    assert_eq!(set.renders(), 2);
 }

@@ -30,7 +30,7 @@ pub struct RegionId(pub u64);
 /// The runtime depends on no core crate, so that it compiles to
 /// WebAssembly (SPEC §2.2); what a rendering is, such as a display list,
 /// is the host's choice. A closure from a region, a step and its values
-/// to a rendering is one.
+/// to an optional rendering is one.
 pub trait LiveRegions {
     /// What a region renders to.
     type Rendering;
@@ -38,17 +38,23 @@ pub trait LiveRegions {
     /// The region rendered at a step of its slide, counted from 1, with
     /// its values, each by the name of the region's parameter that reads
     /// it. A parameter left out takes its default, as one that reads an
-    /// input the variant hides does.
-    fn render(&mut self, region: RegionId, step: u32, values: &[(Name, Value)]) -> Self::Rendering;
+    /// input the variant hides does. `None` where it cannot be rendered,
+    /// which is tried again the next time it is asked for.
+    fn render(
+        &mut self,
+        region: RegionId,
+        step: u32,
+        values: &[(Name, Value)],
+    ) -> Option<Self::Rendering>;
 }
 
 impl<R, F> LiveRegions for F
 where
-    F: FnMut(RegionId, u32, &[(Name, Value)]) -> R,
+    F: FnMut(RegionId, u32, &[(Name, Value)]) -> Option<R>,
 {
     type Rendering = R;
 
-    fn render(&mut self, region: RegionId, step: u32, values: &[(Name, Value)]) -> R {
+    fn render(&mut self, region: RegionId, step: u32, values: &[(Name, Value)]) -> Option<R> {
         self(region, step, values)
     }
 }
@@ -114,7 +120,8 @@ pub struct RenderKey {
     /// The step of its slide, counted from 1.
     pub step: u32,
     /// The values, by parameter, in the order of its parameters; a
-    /// parameter at its default is left out.
+    /// parameter whose element publishes no such value, which takes its
+    /// default, is left out.
     pub values: EcoVec<(Name, Value)>,
 }
 
@@ -215,8 +222,9 @@ where
 
     /// The renderings of the regions on the slide the session shows that
     /// its step does not hide, in document order, each with what it was
-    /// rendered at: from the cache, or through the sub-pipeline.
-    pub fn shown(&mut self, session: &Session) -> Vec<(RegionId, RenderKey, L::Rendering)> {
+    /// rendered at: from the cache, or through the sub-pipeline; `None`
+    /// for one that could not be rendered.
+    pub fn shown(&mut self, session: &Session) -> Vec<(RegionId, RenderKey, Option<L::Rendering>)> {
         let Some((slide, step)) = session.current() else {
             return Vec::new();
         };
@@ -236,17 +244,19 @@ where
 
     /// A region rendered at `key`: from its cache, or through the
     /// sub-pipeline, kept in the cache, which forgets the rendering used
-    /// least recently once it holds as many as it may.
-    pub fn render(&mut self, region: RegionId, key: &RenderKey) -> L::Rendering {
+    /// least recently once it holds as many as it may. `None` where the
+    /// sub-pipeline cannot render it, which the cache does not keep.
+    pub fn render(&mut self, region: RegionId, key: &RenderKey) -> Option<L::Rendering> {
         let kept = self.kept.entry(region).or_default();
         kept.clock += 1;
         let now = kept.clock;
         if let Some((rendering, used)) = kept.entries.get_mut(key) {
             *used = now;
-            return rendering.clone();
+            return Some(rendering.clone());
         }
         let rendering = self.pipeline.render(region, key.step, &key.values);
         self.renders += 1;
+        let rendering = rendering?;
         let kept = self.kept.entry(region).or_default();
         if kept.entries.len() >= self.capacity
             && let Some(oldest) = kept
@@ -258,7 +268,7 @@ where
             kept.entries.remove(&oldest);
         }
         kept.entries.insert(key.clone(), (rendering.clone(), now));
-        rendering
+        Some(rendering)
     }
 
     /// Forgets every rendering, as after a recompile.

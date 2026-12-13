@@ -392,10 +392,10 @@ fn a_closure_is_a_live_region_pipeline() {
     let mut calls = 0;
     let mut pipeline = |region: RegionId, step: u32, values: &[(Name, Value)]| {
         calls += 1;
-        format!("{}:{}:{}", region.0, step, values.len())
+        Some(format!("{}:{}:{}", region.0, step, values.len()))
     };
     let rendering = pipeline.render(RegionId(4), 2, &[(name("x"), Value::Int(1))]);
-    assert_eq!(rendering, "4:2:1");
+    assert_eq!(rendering.as_deref(), Some("4:2:1"));
     assert_eq!(calls, 1);
 }
 

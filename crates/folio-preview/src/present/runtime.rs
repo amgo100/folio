@@ -495,14 +495,14 @@ fn views_message(
     let regions = regions
         .into_iter()
         .flat_map(|regions| regions.on_slide(slide))
-        .filter(|r| !r.region.is_hidden_on(step))
-        .map(|r| RegionMessage {
+        .filter_map(|r| Some((r, r.rect_on(step)?)))
+        .map(|(r, rect)| RegionMessage {
             id: r.id().0.to_string(),
             rect: [
-                r.rect.origin.x.to_pt(),
-                r.rect.origin.y.to_pt(),
-                r.rect.size.width.to_pt(),
-                r.rect.size.height.to_pt(),
+                rect.origin.x.to_pt(),
+                rect.origin.y.to_pt(),
+                rect.size.width.to_pt(),
+                rect.size.height.to_pt(),
             ],
         })
         .collect();

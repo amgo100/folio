@@ -429,7 +429,13 @@ impl Vm<'_> {
                     values[i] = from_plain(value);
                 }
             }
-            let body = self.render_at(&func, &values, span)?;
+            let mut body = self.render_at(&func, &values, span)?;
+            // In the shape the static build gives a region with samples,
+            // so that its box at the defaults is the box laid out there.
+            if matches!(element.field("samples"), Some(Value::Array(items)) if !items.is_empty()) {
+                let block = holds_blocks(&body);
+                body = Content::node(Node::Element(rendering(0, &[], body, block, span)));
+            }
             element.fields.insert(BODY.into(), Value::Content(body));
             return Ok(());
         }

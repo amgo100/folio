@@ -102,8 +102,11 @@ fn the_graph_is_rendered_again_at_the_sliders_values() {
     // The defaults render as the slide shows the region.
     let slide = live::slide(&world, Some(&variant), 2).unwrap().unwrap();
     let page = &slide.at(1).pages[0];
-    let composed = live::compose(page, &[(region, &defaults)]).expect("the box is on the page");
-    assert_eq!(texts(&composed.fragment), texts(&page.fragment));
+    assert_eq!(
+        live::compose(page, &[(region, &defaults)]),
+        None,
+        "the box at the defaults is the box laid out"
+    );
 
     // Only the box changes: what stands around it is as it was.
     let composed = live::compose(page, &[(region, &thirty)]).unwrap();

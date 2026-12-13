@@ -48,8 +48,11 @@ pub struct LiveRegion {
     /// Its box on the first step of its slide that shows it, in points
     /// from the page's top-left corner: as wide as its block, and as tall
     /// as `reserve` gives it where it gives a height, else as its block at
-    /// the defaults.
+    /// the defaults ([`LiveRegion::rect_on`] for another step).
     pub rect: Rect,
+    /// Its box on each step, from the first; `None` on a step that hides
+    /// it.
+    boxes: Vec<Option<Rect>>,
     /// The height `reserve` gives it, where it gives one.
     pub reserved: Option<Abs>,
     /// Whether its `overflow` accepts a rendering taller than its box.
@@ -61,6 +64,15 @@ impl LiveRegion {
     /// Its number in the runtime.
     pub fn id(&self) -> RegionId {
         self.region.id
+    }
+
+    /// Its box on a step of its slide, counted from 1, as for
+    /// [`LiveRegion::rect`]; `None` on a step that hides it.
+    pub fn rect_on(&self, step: u32) -> Option<Rect> {
+        let i = usize::try_from(step.max(1) - 1).ok()?;
+        let laid = (*self.boxes.get(i)?)?;
+        let height = self.reserved.unwrap_or(laid.size.height);
+        Some(Rect::new(laid.origin, Size::new(laid.size.width, height)))
     }
 }
 
@@ -76,8 +88,10 @@ impl Regions {
     /// for the live target, each placed on the first step of its slide that
     /// shows it, as the live target lays the slide out (`slide`, as for
     /// [`Dynamics::new`]), its parameters reading the elements of
-    /// `dynamics`. A region that no step of its slide shows, or whose
-    /// slide cannot be laid out, is left out. Fails when an edit to the
+    /// `dynamics`. A region that no step of its slide shows, whose slide
+    /// cannot be laid out, or whose `live-static` is `grid`, which shows
+    /// small multiples that read no input, is left out. Fails when an edit
+    /// to the
     /// world cancels it, or a query panics in a long-lived world
     /// ([`Failed`]).
     pub fn new(
@@ -106,6 +120,9 @@ impl Regions {
         let mut taken = HashSet::new();
         let mut regions = Vec::new();
         for site in sites {
+            if site.multiples {
+                continue;
+            }
             let live = match laid.get(&site.slide) {
                 Some(live) => live.clone(),
                 None => {
@@ -115,11 +132,14 @@ impl Regions {
                 }
             };
             let Some(live) = live else { continue };
+            // A step that hides the region leaves its box out.
             let boxes: Vec<Option<Rect>> = (1..=live.step_count())
                 .map(|step| {
-                    let page = live.at(step).pages.first()?;
-                    let (at, group) = find_box(&page.fragment, site.location, Point::default())?;
-                    (!group.items.is_empty()).then(|| Rect::new(at, group.size))
+                    live.at(step).pages.iter().find_map(|page| {
+                        let (at, group) =
+                            find_box(&page.fragment, site.location, Point::default())?;
+                        Some(Rect::new(at, group.size))
+                    })
                 })
                 .collect();
             let Some(laid_box) = boxes.iter().flatten().next().copied() else {
@@ -163,6 +183,7 @@ impl Regions {
                 region,
                 location: site.location,
                 rect: Rect::new(laid_box.origin, Size::new(laid_box.size.width, height)),
+                boxes,
                 reserved: site.reserved,
                 accepts_overflow: site.accepts_overflow,
                 site,
@@ -197,6 +218,7 @@ impl Regions {
         world.set_live_values(Some(RuntimeValues::new()));
         RegionRenderer {
             world,
+            values: RuntimeValues::new(),
             variant: self.variant.clone(),
             regions: self
                 .regions
@@ -230,6 +252,8 @@ pub struct Rendering {
 /// what the values change, and gives the region's box.
 pub struct RegionRenderer {
     world: World,
+    /// The values each region rendered at last.
+    values: RuntimeValues,
     variant: Option<Name>,
     regions: HashMap<RegionId, (Span, usize, Location)>,
 }
@@ -275,14 +299,15 @@ impl RegionRenderer {
         values: &[(Name, Value)],
     ) -> Option<Rendering> {
         let &(span, slide, location) = self.regions.get(&region)?;
-        let mut live = RuntimeValues::new();
-        live.set(
+        // The other regions keep the values they rendered at last, so that
+        // rendering one evaluates nothing of the others again.
+        self.values.set(
             span,
             values
                 .iter()
                 .map(|(name, value)| (EcoString::from(name.as_str()), value.clone())),
         );
-        self.world.set_live_values(Some(live));
+        self.world.set_live_values(Some(self.values.clone()));
         let pages = stage(&self.world, || {
             let db = self.world.db();
             let build = folio_core::db::Build::new(
@@ -304,9 +329,14 @@ impl RegionRenderer {
 }
 
 impl LiveRegions for RegionRenderer {
-    type Rendering = Option<Arc<Rendering>>;
+    type Rendering = Arc<Rendering>;
 
-    fn render(&mut self, region: RegionId, step: u32, values: &[(Name, Value)]) -> Self::Rendering {
+    fn render(
+        &mut self,
+        region: RegionId,
+        step: u32,
+        values: &[(Name, Value)],
+    ) -> Option<Self::Rendering> {
         self.rendering(region, step, values).map(Arc::new)
     }
 }
