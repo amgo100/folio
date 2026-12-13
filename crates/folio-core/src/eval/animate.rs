@@ -264,17 +264,17 @@ impl Vm<'_> {
 /// fails, which the final state's evaluation has reported where it fails
 /// there.
 pub(crate) fn state_at(
-    db: &dyn crate::db::Db,
-    project: crate::db::Project,
-    file: crate::project::ProjectPath,
-    mode: super::Mode,
+    db: &dyn Db,
+    project: Project,
+    file: ProjectPath,
+    mode: Mode,
     element: &Element,
     seconds: f64,
 ) -> Option<Content> {
     if !is_animate(element) {
         return None;
     }
-    let mut vm = Vm::new(db, project, file, mode, 0, super::Scope::default());
+    let mut vm = Vm::new(db, project, file, mode, 0, Scope::default());
     let state = vm.animation_state(element, seconds);
     vm.forget_made();
     let content = state.ok()??;
