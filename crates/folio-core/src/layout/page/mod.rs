@@ -1137,9 +1137,9 @@ pub fn handout_slides(db: &dyn Db, build: Build<'_>) -> Option<HandoutSlides> {
 fn slide_page_numbers(
     db: &dyn Db,
     build: Build<'_>,
-    deck: &crate::style::Styled,
-    slides: &crate::pipeline::slides::Slides,
-) -> Option<crate::resolve::PageNumbers> {
+    deck: &Styled,
+    slides: &Slides,
+) -> Option<PageNumbers> {
     let counted = crate::pipeline::resolve_counters(db, build.base(db)).as_ref()?;
     let resolution = &counted.resolution;
     if resolution.page_targets().is_empty() {
@@ -1202,7 +1202,7 @@ fn slide_page_numbers(
             .clone(),
     };
     let numbers = numbers.for_targets(used);
-    Some(crate::resolve::PageNumbers {
+    Some(PageNumbers {
         // Which pass measured them is no part of what the deck shows.
         pass: 0,
         unsettled: numbers
