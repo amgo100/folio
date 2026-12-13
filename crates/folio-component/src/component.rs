@@ -14,6 +14,7 @@ use crate::mapping::MappingDecl;
 use crate::names::{ComponentName, Name, Target};
 use crate::property::PropertyDecl;
 use crate::runtime::{RuntimeBehaviour, RuntimeDecl};
+use crate::state::StateDecl;
 use crate::template::TemplateDecl;
 use crate::value::Value;
 
@@ -279,6 +280,9 @@ pub struct Declarations {
     /// The component's asset importers (SPEC §3.2): the data formats it
     /// reads, which scripts name in `read(path, format: ..)`.
     pub importers: EcoVec<crate::ImporterDecl>,
+    /// The named states of its elements (SPEC §3.2), which stylesheets
+    /// address as paint-only pseudo-classes (`countdown:warning`).
+    pub states: EcoVec<StateDecl>,
 }
 
 impl Declarations {
