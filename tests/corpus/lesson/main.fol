@@ -20,6 +20,11 @@
 }
 #let trajectory(u: 1, angle: 45, until: 0s) = range(0, 25).map(k => position(u: u, angle: angle, at: until * k / 24))
 
+// The deck's introduction and the slides' handout notes stand outside the
+// slides: only the handout shows them (D-1014-5).
+
+These notes go with the slides of today's lesson. The worked answers are left as space for you to write in.
+
 // The title slide.
 
 #slide[
@@ -124,6 +129,8 @@
   $ t = (2 u sin theta) / g $ <eq:flight>
 ]
 
+Learn the time of flight, @eq:flight, by heart: the range and the greatest height both follow from it.
+
 #slide[
   == The range
 
@@ -133,6 +140,8 @@
 
   #pause The range is greatest when $sin 2 theta = 1$, that is at $theta = 45 degree$.
 ]
+
+The range is the same for two launch angles that add up to 90°, such as 30° and 60°.
 
 #slide[
   == Worked example

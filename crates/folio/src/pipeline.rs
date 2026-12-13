@@ -1378,6 +1378,10 @@ fn structure_of(block: &TextBlock, s: &Structure<'_>, in_note: bool) -> Tag {
                         (Role::Formula, math.and_then(formula_alt))
                     } else if let Some(image) = &object.image {
                         (Role::Figure, image.alt.clone().and_then(clean))
+                    } else if let Some(slide) = &object.slide {
+                        // A slide of a handout is a figure, described by
+                        // its title (SPEC §10.4, §11.1).
+                        (Role::Figure, clean(slide.alt.clone()))
                     } else if let Some(drawing) = &object.drawing {
                         // A template's drawing decorates its element, as
                         // its rules do: an artifact, in no structure node.

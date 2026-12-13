@@ -1,12 +1,11 @@
 //! Speaker notes (SPEC §10.1, §11.3, D-1014-4): `#speaker[..]` in a
 //! `#slide` holds the slide's speaker notes, which reach a PowerPoint
 //! file's notes pages and nothing else: no slide's pages or placeholders,
-//! and no handout, where the leak check reports any that a stylesheet
-//! shows. The corpus project `tests/corpus/speaker` is the fixture.
+//! and no handout, whose slides are pictures of their slide pages. The
+//! corpus project `tests/corpus/speaker` is the fixture.
 
 use std::io::{Cursor, Read};
 
-use folio::leaks::{LEAK, LEAK_TEXT};
 use folio::{Fragment, FragmentItem, Name, Target, World, diag};
 
 const MANIFEST: &str = include_str!("../../../../tests/corpus/speaker/folio.toml");
@@ -152,22 +151,18 @@ fn speaker_notes_reach_the_notes_pages_and_nothing_else() {
 }
 
 #[test]
-fn a_handout_that_shows_speaker_notes_leaks() {
-    // A stylesheet that shows speaker notes in the handout: they are
-    // hidden content there all the same (D-1014-4).
+fn a_handout_shows_no_speaker_notes_even_where_a_stylesheet_shows_them() {
+    // A handout shows each slide as a picture of its slide page, where
+    // speaker notes never stand (SPEC §10.4), so a stylesheet that shows
+    // them shows nothing more, and nothing leaks (D-1014-4).
     let world = corpus("speaker { display: block; }\n");
     let text = page_text(&world, "handout");
-    assert!(text.contains(SPOKEN[0]), "{text}");
+    assert!(text.contains("Centripetal"), "{text}");
+    for spoken in SPOKEN {
+        assert!(!text.contains(spoken), "{text}");
+    }
     let found = folio::check_leaks(&world, Target::Pdf, Some(&name("handout")), None).unwrap();
-    let codes: Vec<&str> = found.iter().filter_map(|d| d.code.as_deref()).collect();
-    assert!(codes.contains(&LEAK), "{found:?}");
-    assert!(codes.contains(&LEAK_TEXT), "{found:?}");
-    assert!(
-        found
-            .iter()
-            .any(|d| d.message.contains("variant `handout` does not show")),
-        "{found:?}"
-    );
+    assert!(found.is_empty(), "{found:?}");
     // The slides show them on no page either way, and do not leak.
     let found = folio::check_leaks(&world, Target::Pdf, Some(&name("slides")), None).unwrap();
     assert!(found.is_empty(), "{found:?}");

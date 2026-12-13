@@ -1,0 +1,28 @@
+[project]
+entry = "main.fol"
+edition = "2027"
+compiler = "0.0.0"
+lang = "en-GB"
+styles = ["styles/deck.fsty"]
+
+# SPEC §10.4, §11.3, D-1014-5 … -7: one lesson as step pages, and as a
+# handout (`presentation: handout`): each slide a picture of its last
+# step at the top of a page, followed by its handout notes, with the
+# deck's introduction and a deck section's opening text where they stand.
+[variants.deck]
+targets = ["pdf"]
+
+[variants.handout]
+targets = ["pdf"]
+styles = ["styles/handout.fsty"]
+
+# The same handout with smaller slides, several to a page.
+[variants.packed]
+targets = ["pdf"]
+styles = ["styles/handout.fsty", "styles/packed.fsty"]
+
+# The deck and its handouts number their figures alike, and the leak check
+# keeps the speaker notes out of the handouts.
+[numbering-groups.lesson]
+variants = ["deck", "handout", "packed"]
+shared-counters = ["figure"]

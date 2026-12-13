@@ -1833,11 +1833,12 @@ impl<'a> Compiler<'a> {
                 _ => None,
             },
             // `width` sizes images and drawings: `#draw`, and the drawings
-            // a component generates, such as a plot (SPEC §9.2, §13.3).
+            // a component generates, such as a plot (SPEC §9.2, §13.3);
+            // and the picture of a slide in a handout (§10.4).
             Applies::Images => match &subject.name {
                 Some(NodeName::Element(element))
                     if !(element.namespace.is_none()
-                        && matches!(element.name.as_str(), "image" | "draw"))
+                        && matches!(element.name.as_str(), "image" | "draw" | "slide"))
                         && !self.generates_drawing(element) =>
                 {
                     Some(Inapplicable::Width(vec![element.clone()]))
@@ -3288,7 +3289,9 @@ impl Inapplicable {
                         effect(&names)
                     ),
                 )
-                .with_hint("only images and drawings are sized by `width` so far")
+                .with_hint(
+                    "only images, drawings and the slides of a handout are sized by `width` so far",
+                )
             }
         }
     }

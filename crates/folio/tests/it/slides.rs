@@ -215,7 +215,7 @@ fn layouts_give_the_body_of_a_slide() {
 }
 
 #[test]
-fn a_handout_is_a_document_of_pages_for_now() {
+fn a_handout_is_a_document_of_pages() {
     let world = world("", EXAMPLE, LECTURE);
     // The notes are a deck too: `presentation` is `deck` by default.
     assert!(slides(&world, "notes").is_some());
@@ -224,16 +224,27 @@ fn a_handout_is_a_document_of_pages_for_now() {
     assert!(slides(&world, "notes").is_none());
     let pages = pages(&world, "notes");
     assert_eq!(pages.pages[0].master.size.width, Abs::mm(210.0));
+    // The slides' text is on their pictures, with the handout notes.
     let all = texts(&pages).join(" ");
     assert!(
         all.contains("How things move.") && all.contains("Questions?"),
         "{all}"
     );
+    // Each slide starts a page, but the first, which opens the deck, and
+    // the first of a deck section, whose heading starts the page instead.
+    let per_page = texts(&pages);
+    assert_eq!(per_page.len(), 4, "{per_page:#?}");
+    assert!(per_page[0].contains("Kinematics"), "{per_page:#?}");
+    assert!(
+        per_page[1].starts_with("Motion An introduction"),
+        "{per_page:#?}"
+    );
+    assert!(per_page[1].contains("Velocity"), "{per_page:#?}");
+    assert!(per_page[2].contains("Acceleration") && per_page[2].contains("Read chapter 2."));
+    assert!(per_page[3].contains("Summary") && per_page[3].ends_with("Questions?"));
     let messages = messages(&world, "notes");
     assert!(
-        messages
-            .iter()
-            .any(|m| m.starts_with("handouts are not made yet")),
+        !messages.iter().any(|m| m.contains("handout")),
         "{messages:?}"
     );
 }
@@ -472,11 +483,15 @@ fn placeholders_style_only_builds_that_may_be_slides() {
     let world = world(
         base,
         "",
-        "#slide[== Title\n\nBody words.]\n\n#slide[Slide words.]\n",
+        "#slide[== Title\n\nBody words.]\n\nNote words.\n\n#slide[Slide words.]\n",
     );
+    // A handout's notes keep the document's look; its slides are
+    // pictures of the deck, which the placeholders style (SPEC §10.4).
     let notes = pages(&world, "notes");
-    assert_eq!(size_of(&notes, "Body"), Abs::pt(11.0));
-    assert!(size_of(&notes, "Title") < Abs::pt(30.0));
+    assert_eq!(size_of(&notes, "Note"), Abs::pt(11.0));
+    let scale = size_of(&notes, "Body").to_pt() / 18.0;
+    assert!(scale > 0.0 && scale < 1.0, "{scale}");
+    assert!((size_of(&notes, "Title").to_pt() - 30.0 * scale).abs() < 1e-6);
     let slides = pages(&world, "slides");
     assert_eq!(size_of(&slides, "Body"), Abs::pt(18.0));
     assert_eq!(size_of(&slides, "Title"), Abs::pt(30.0));
