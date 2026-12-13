@@ -613,3 +613,32 @@ fn an_animation_shown_after_its_start_step_starts_where_it_is_shown() {
     let pages = folio::deck_pages(&w, Target::Pdf, None).unwrap().unwrap();
     assert_eq!(labels(&pages), ["1a", "1b", "1b-f1", "1b-f2"]);
 }
+
+/// An animation named to start on a step after the last that shows it has
+/// no frame pages, and shows its final state, tagged.
+#[test]
+fn an_animation_hidden_when_it_would_start_keeps_its_final_state() {
+    let w = world(
+        "animate { animation-frames: 2; }\n",
+        &format!(
+            "#slide[\n#only(\"1-2\")[{}]\n\nOne. #pause Two. #pause Three.\n]\n",
+            "#animate(to: 2s, start: on-step(3), t => [\n  \
+             #draw(alt: \"A ball.\")[#shape(circle((t / 1s * 3, 0), 0.5))]\n])\n"
+        ),
+    );
+    let pages = folio::deck_pages(&w, Target::Pdf, None).unwrap().unwrap();
+    assert_eq!(labels(&pages), ["1a", "1b", "1c"]);
+    let boxes: Vec<Vec<(folio_component::Location, bool, String)>> = pages
+        .pages
+        .iter()
+        .map(|p| seen(&p.fragment).boxes)
+        .collect();
+    // The final state on both steps that show it, tagged on the last.
+    assert_eq!(boxes[0][0].2, boxes[1][0].2);
+    assert!(
+        boxes[0][0].1 && !boxes[1][0].1,
+        "{:?}",
+        (boxes[0][0].1, boxes[1][0].1)
+    );
+    assert!(boxes[2].is_empty());
+}

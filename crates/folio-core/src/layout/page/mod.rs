@@ -1361,8 +1361,9 @@ fn deck_steps(db: &dyn Db, build: Build<'_>) -> Option<Option<Pages>> {
         let mut place: u32 = 0;
         // The step each animation with frames starts on (SPEC §10.3).
         let mut starts: HashMap<Location, u32> = HashMap::new();
+        // Each step's pages, with what it hides.
+        let mut stepped_pages = Vec::new();
         for (key, at) in states {
-            place += 1;
             if let std::collections::hash_map::Entry::Vacant(entry) = laid.entry(key) {
                 if key == 0 {
                     entry.insert((plain, slide_ranges(plain, &slides), &sequenced.styled));
@@ -1389,10 +1390,62 @@ fn deck_steps(db: &dyn Db, build: Build<'_>) -> Option<Option<Pages>> {
                     .or_insert_with(|| PauseIndex::new(db, stepped))
                     .after(&state.pauses)
             };
+            stepped_pages.push((key, at, *pages, ranges[s].clone(), hidden, after_pause));
+        }
+        // The animations with frames that each step's build lays out.
+        let framed_at = |key: u32| -> HashMap<Location, &LaidImage> {
+            if !animated[s] {
+                return HashMap::new();
+            }
+            let stepped = if key == 0 {
+                build
+            } else {
+                build.base(db).with_step(db, key)
+            };
+            lines(db, stepped)
+                .as_ref()
+                .map(|lines| lines.maths.frames().collect())
+                .unwrap_or_default()
+        };
+        // An animation starts on the first step that shows it from the
+        // step its `start` names, the first for any other start; one that
+        // no such step shows has no frames and shows its final state.
+        if animated[s] {
+            let mut shown_on: HashMap<Location, Vec<u32>> = HashMap::new();
+            for (key, at, pages, range, hidden, after_pause) in &stepped_pages {
+                let framed = framed_at(*key);
+                if framed.is_empty() {
+                    continue;
+                }
+                for i in range.clone() {
+                    let mut fragment = pages.pages[i].fragment.clone();
+                    if !hidden.is_empty() || !after_pause.is_empty() {
+                        fragment = hide(&fragment, hidden, after_pause);
+                    }
+                    let mut shows = HashSet::new();
+                    groups_of(&fragment, &framed, &mut shows);
+                    for location in shows {
+                        shown_on.entry(location).or_default().push(*at);
+                    }
+                }
+            }
+            let all: HashMap<Location, &LaidImage> = framed_at(0);
+            for (location, steps) in shown_on {
+                let named = all
+                    .get(&location)
+                    .and_then(|laid| laid.frames.as_ref()?.start)
+                    .unwrap_or(1);
+                if let Some(&start) = steps.iter().filter(|&&at| at >= named).min() {
+                    starts.insert(location, start);
+                }
+            }
+        }
+        for (key, at, pages, range, hidden, after_pause) in stepped_pages {
+            place += 1;
             let copy = !flat[s] && at < slide.steps;
             // A slide of which the step lays nothing out is a blank page of
             // its master, as the plain build places it.
-            if ranges[s].is_empty() {
+            if range.is_empty() {
                 let master = slide_ranges(plain, &slides)
                     .get(s)
                     .and_then(|range| plain.pages.get(range.start))
@@ -1470,29 +1523,16 @@ fn deck_steps(db: &dyn Db, build: Build<'_>) -> Option<Option<Pages>> {
             // The step's pages as laid out, before the step hides anything,
             // with the animations each shows.
             let mut step_pages: Vec<(&Page, HashSet<Location>)> = Vec::new();
-            for i in ranges[s].clone() {
+            for i in range.clone() {
                 let page = showing(&pages.pages[i], &HashMap::new());
                 let mut shows = HashSet::new();
                 if !framed.is_empty() {
                     groups_of(&page.fragment, &framed, &mut shows);
                 }
-                // An animation starts on the step its `start` names, or
-                // else on the first step that shows it; one that the slide
-                // shows only after the step named starts where it is first
-                // shown.
-                for &location in &shows {
-                    let start = framed[&location]
-                        .laid
-                        .frames
-                        .as_ref()
-                        .and_then(|frames| frames.start)
-                        .map_or(at, |n| n.clamp(1, slide.steps.max(1)).max(at));
-                    starts.entry(location).or_insert(start);
-                }
                 // Up to its start, the state at `from`.
                 let from: HashMap<Location, usize> = shows
                     .iter()
-                    .filter(|location| at <= starts[*location])
+                    .filter(|location| starts.get(*location).is_some_and(|&start| at <= start))
                     .map(|location| (*location, 0))
                     .collect();
                 let shown = if from.is_empty() {
@@ -1546,7 +1586,10 @@ fn deck_steps(db: &dyn Db, build: Build<'_>) -> Option<Option<Pages>> {
                                 let frame = usize::try_from(frame).unwrap_or(usize::MAX);
                                 (frame < n as usize).then_some((*location, frame))
                             } else {
-                                (at < starts[location]).then_some((*location, 0))
+                                starts
+                                    .get(location)
+                                    .is_some_and(|&start| at < start)
+                                    .then_some((*location, 0))
                             }
                         })
                         .collect();
