@@ -1061,8 +1061,15 @@ fn check_pdf(
         .ok()
         .flatten()
         .is_some();
+    // A handout's slides are figures (SPEC §10.4): its headings are those
+    // outside its slides, which it may not have.
+    let handout = folio::styles(world, Target::Pdf, variant)
+        .ok()
+        .flatten()
+        .is_some_and(|styled| folio_core::pipeline::slides::is_handout(&styled));
     for element in ["/S/Document", "/S/Title", "/S/Sect", "/S/H1", "/S/P"] {
         match element {
+            "/S/Sect" | "/S/H1" if handout => {}
             "/S/Title" if deck => {}
             "/S/H1" if deck => assert!(
                 (1..=6).any(|level| text.contains(&format!("/S/H{level}"))),
@@ -1071,7 +1078,7 @@ fn check_pdf(
             _ => assert!(text.contains(element), "{name} has no {element}"),
         }
     }
-    assert!(text.contains("/Type/Outlines"), "{name}");
+    assert!(handout || text.contains("/Type/Outlines"), "{name}");
     assert_eq!(
         build_variant(&project(dir), variant).0,
         pdf,

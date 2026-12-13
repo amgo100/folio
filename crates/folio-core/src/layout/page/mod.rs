@@ -1080,6 +1080,75 @@ pub fn slide_step_pages(
     )
 }
 
+/// The pictures of the slides of a handout (SPEC §10.4), by the location
+/// of each `#slide` element: the first page of the slide in the deck of
+/// the handout ([`Build::deck_of_handout`]) at the step a handout shows
+/// ([`crate::db::HANDOUT`]), its last, with what that step hides left out,
+/// at the slide's size; a slide that lays nothing out is an empty page.
+/// `None` where the build makes no handout or its deck cannot be laid out.
+#[salsa::tracked(returns(ref))]
+pub fn handout_slides(db: &dyn Db, build: Build<'_>) -> Option<HandoutSlides> {
+    let deck = build.base(db).deck_of_handout(db);
+    let sequenced = crate::pipeline::sequence(db, deck).as_ref()?;
+    let slides = sequenced.slides.as_ref()?;
+    let stepped = deck.with_step(db, crate::db::HANDOUT);
+    let pages = pages(db, stepped).as_ref()?;
+    let tree = step_styled(db, stepped)?;
+    let ranges = slide_ranges(pages, slides);
+    let mut pause_index = None;
+    let mut out = HashMap::new();
+    for (slide, range) in slides.slides.iter().zip(&ranges) {
+        let fragment = match pages.pages.get(range.start).filter(|_| !range.is_empty()) {
+            Some(page) => {
+                let at = slide.steps;
+                let hidden = crate::pipeline::steps::hidden(slide, at, &tree.root);
+                let state = slide.state(at);
+                let after_pause = if state.pauses.is_empty() {
+                    AfterPause::new()
+                } else {
+                    pause_index
+                        .get_or_insert_with(|| PauseIndex::new(db, stepped))
+                        .after(&state.pauses)
+                };
+                if hidden.is_empty() && after_pause.is_empty() {
+                    page.fragment.clone()
+                } else {
+                    hide(&page.fragment, &hidden, &after_pause)
+                }
+            }
+            None => Fragment::new(slides.size),
+        };
+        out.insert(slide.start, fragment);
+    }
+    Some(HandoutSlides(out))
+}
+
+/// The pictures of the slides of a handout ([`handout_slides`]): each a
+/// page of the slide's master, by the location of its `#slide` element.
+#[derive(Debug, Clone, Default, Eq, PartialEq)]
+pub struct HandoutSlides(HashMap<Location, Fragment>);
+
+impl HandoutSlides {
+    /// The picture of the slide whose `#slide` element is at `location`.
+    pub fn get(&self, location: Location) -> Option<&Fragment> {
+        self.0.get(&location)
+    }
+}
+
+impl Hash for HandoutSlides {
+    /// Independent of the map's order: the sum of a hash of each entry.
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        let mut sum: u64 = 0;
+        for entry in &self.0 {
+            let mut hasher = Fx::default();
+            entry.hash(&mut hasher);
+            sum = sum.wrapping_add(hasher.finish());
+        }
+        state.write_usize(self.0.len());
+        state.write_u64(sum);
+    }
+}
+
 /// The pages of a deck's steps ([`deck_pages`]): `Some(None)` for a build
 /// without slides, whose pages are its plain ones, and `None` for one that
 /// could not be laid out, a step of it included.

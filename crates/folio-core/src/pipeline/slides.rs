@@ -337,14 +337,18 @@ pub fn master_name(layout: Option<usize>, odd: bool) -> EcoString {
 /// Splits the selected tree of a build into slides (SPEC §2.1, §11.3): the
 /// styled tree with every block of each slide on the slide's page master,
 /// and speaker notes and what stands outside the slides left out, and the
-/// slides; or `None` when no `#slide` stands in it, or its `presentation`
-/// is `handout`, so the build is a document of pages.
+/// slides; or `None` when no `#slide` stands in it, so the build is a
+/// document of pages. A build whose `presentation` is `handout`, other
+/// than the deck of the handout ([`Build::deck`]), is a document of pages
+/// too, and has no slides: its tree with the page breaks of its slides
+/// moved where a slide opens the deck or a deck section
+/// ([`handout_breaks`]).
 pub(crate) fn split(
     db: &dyn Db,
     build: Build<'_>,
     styled: &Styled,
     root: &Element,
-) -> Option<(Styled, Slides)> {
+) -> Option<(Styled, Option<Slides>)> {
     // A document that holds no element of the kind `slide` has no slides
     // (#967). Select keeps the names of the elements it changes, and the
     // only element it adds, `script-number`, is inline.
@@ -372,23 +376,6 @@ pub(crate) fn split(
     if find.starts.is_empty() {
         return None;
     }
-    // A handout is a document build (D-1014-6), which comes later (#1017):
-    // until then its slides are blocks of its pages.
-    if matches!(
-        styled.value(&styled.root, "presentation"),
-        Some(folio_component::Value::Keyword(k)) if k.as_str() == "handout"
-    ) {
-        diag::report(
-            db,
-            Diagnostic::warning(
-                styled.root.span,
-                "handouts are not made yet, so this build sets its slides as blocks of its pages",
-            )
-            .with_hint("`presentation: handout` will make a handout of the slides (SPEC §11.3)"),
-        );
-        return None;
-    }
-
     let sheet = &styled.slides;
     let mut elements = HashMap::new();
     collect_elements(root, &mut HashSet::new(), &mut elements);
@@ -405,6 +392,19 @@ pub(crate) fn split(
         shown: Vec::new(),
     };
     plan.visit(&styled.root);
+    // A handout is a document build (D-1014-6): its slides are blocks of
+    // its pages, each shown as a picture of the slide that its deck lays
+    // out ([`Build::deck`], SPEC §10.4).
+    if is_handout(styled) && !build.deck(db) {
+        let root = handout_breaks(db, styled, &plan.slides, &plan.sections);
+        return Some((
+            Styled {
+                root,
+                ..styled.clone()
+            },
+            None,
+        ));
+    }
     let mut numbering = Numbering {
         db,
         styled,
@@ -484,14 +484,127 @@ pub(crate) fn split(
             masters: all,
             ..styled.clone()
         },
-        Slides {
+        Some(Slides {
             master: master.map(|m| m.name.clone()),
             size: master.map_or(DEFAULT_SLIDE_SIZE, |m| m.size),
             slides: slides.into_iter().collect(),
             sections: plan.sections.into_iter().collect(),
             handout_notes: plan.deck_notes.into_iter().collect(),
-        },
+        }),
     ))
+}
+
+/// The styled tree of a handout (SPEC §10.4) with the page break of each
+/// slide that opens the deck or a deck section moved: the slide follows
+/// the document's title and the deck's introduction, or its section's
+/// heading and opening text, on their page, and the heading of the first
+/// of the sections it opens takes the page break the slide asks for, so
+/// that a heading does not stand alone at the foot of a page; before the
+/// deck's first slide, no heading does.
+fn handout_breaks(
+    db: &dyn Db,
+    styled: &Styled,
+    slides: &[Slide],
+    sections: &[DeckSection],
+) -> StyledNode {
+    // What to restyle: each heading by the slide whose break it takes,
+    // and each slide whose break moves or goes.
+    let mut takes: HashMap<Location, Location> = HashMap::new();
+    let mut opens: HashSet<Location> = HashSet::new();
+    if let Some(first) = slides.first()
+        && first.section.is_none()
+    {
+        opens.insert(first.start);
+    }
+    for (i, section) in sections.iter().enumerate() {
+        let Some(slide) = slides.get(section.first) else {
+            continue;
+        };
+        // The first of the headings that stand before the slide takes
+        // its break.
+        if i > 0 && sections[i - 1].first == section.first {
+            continue;
+        }
+        // Before the deck's first slide, the section's heading follows
+        // the document's title and the deck's introduction on their page,
+        // as the slide does.
+        if section.first > 0 {
+            takes.insert(section.heading, slide.start);
+        }
+        opens.insert(slide.start);
+    }
+    if opens.is_empty() {
+        return styled.root.clone();
+    }
+    let page_break = |node: &StyledNode| {
+        !matches!(
+            styled.value(node, "break-before"),
+            None | Some(folio_component::Value::Auto)
+        ) && !matches!(
+            styled.value(node, "break-before"),
+            Some(folio_component::Value::Keyword(k)) if k.as_str() == "column"
+        )
+    };
+    let mut slide_styles: HashMap<Location, &StyledNode> = HashMap::new();
+    for node in styled.nodes() {
+        if matches!(node.name, NodeName::Element(_)) && opens.contains(&node.location) {
+            slide_styles.insert(node.location, node);
+        }
+    }
+    let mut restyler = Restyler::new(db, styled);
+    let root = restyle_breaks(
+        &styled.root,
+        &takes,
+        &slide_styles,
+        &page_break,
+        &mut restyler,
+    );
+    restyler.finish();
+    root
+}
+
+/// `node` with the page breaks of [`handout_breaks`]: a heading in `takes`
+/// with the break of its slide, where that is a page break, and a slide
+/// in `slides` with none.
+fn restyle_breaks(
+    node: &StyledNode,
+    takes: &HashMap<Location, Location>,
+    slides: &HashMap<Location, &StyledNode>,
+    page_break: &dyn Fn(&StyledNode) -> bool,
+    restyler: &mut Restyler<'_>,
+) -> StyledNode {
+    let element = matches!(node.name, NodeName::Element(_));
+    let style = if !element {
+        node.style.clone()
+    } else if let Some(slide) = takes.get(&node.location).and_then(|s| slides.get(s)) {
+        if page_break(slide) {
+            restyler.break_of(&node.style, &slide.style)
+        } else {
+            node.style.clone()
+        }
+    } else if slides.contains_key(&node.location) && page_break(node) {
+        restyler.no_break(&node.style)
+    } else {
+        node.style.clone()
+    };
+    StyledNode {
+        style,
+        children: node
+            .children
+            .iter()
+            .map(|child| restyle_breaks(child, takes, slides, page_break, restyler))
+            .collect(),
+        ..node.clone()
+    }
+}
+
+/// Whether a build whose styled tree is `styled` makes a handout (SPEC
+/// §10.4, D-1014-6): whether `presentation` is `handout` on its `doc`.
+pub fn is_handout(styled: &Styled) -> bool {
+    matches!(
+        styled.value(&styled.root, "presentation"),
+        Some(folio_component::Value::Keyword(k)) if k.as_str() == "handout"
+    )
 }
 
 impl Slide {
@@ -522,10 +635,14 @@ impl Slide {
 
 impl Slides {
     /// Whether each slide shows once, at its last step, as a handout does
-    /// (SPEC §10.4): where `animation` is `flatten` on the `doc` element of
-    /// `styled`, the sequenced tree, or on the `#slide` element that is the
-    /// slide.
+    /// (SPEC §10.4): every slide of the deck of a handout, and elsewhere
+    /// where `animation` is `flatten` on the `doc` element of `styled`, the
+    /// sequenced tree, or on the `#slide` element that is the slide.
     pub fn flattened(&self, styled: &Styled) -> Vec<bool> {
+        // The slides of a handout show at their last step (§10.4).
+        if is_handout(styled) {
+            return vec![true; self.slides.len()];
+        }
         let flatten = |node: &StyledNode| {
             matches!(
                 styled.value(node, "animation"),

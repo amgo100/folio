@@ -1046,21 +1046,23 @@ impl<'a> Walker<'a> {
         // `title` placeholder, where the master stands in the cascade (SPEC
         // §11.3). A master that styles neither costs no look at a property
         // (#967).
-        let placeholder =
-            if self.cascade.slide_body.is_empty() && self.cascade.slide_title.is_empty() {
-                &EcoVec::new()
-            } else if context.is_none() && is_deck(&style, self.props()) {
-                &self.cascade.slide_body
-            } else if self
+        let placeholder = if self.cascade.slide_body.is_empty()
+            && self.cascade.slide_title.is_empty()
+        {
+            &EcoVec::new()
+        } else if context.is_none() && (self.build.deck(self.db) || is_deck(&style, self.props())) {
+            &self.cascade.slide_body
+        } else if (self.build.deck(self.db)
+            || self
                 .root_style
                 .as_ref()
-                .is_some_and(|root| is_deck(root, self.props()))
-                && is_slide_title(&style, self.props())
-            {
-                &self.cascade.slide_title
-            } else {
-                &EcoVec::new()
-            };
+                .is_some_and(|root| is_deck(root, self.props())))
+            && is_slide_title(&style, self.props())
+        {
+            &self.cascade.slide_title
+        } else {
+            &EcoVec::new()
+        };
         if !placeholder.is_empty() {
             let mut with: EcoVec<u32> = matched.iter().copied().collect();
             with.extend(placeholder.iter().copied());
@@ -2713,7 +2715,8 @@ fn collect_nodes<'a>(node: &'a StyledNode, out: &mut HashMap<Location, &'a Style
 }
 
 /// Whether a style's `presentation` is `deck`: that of the `doc` element
-/// of a build whose slides make a deck (SPEC §11.3, D-1014-6).
+/// of a build whose slides make a deck (SPEC §11.3, D-1014-6). The deck of
+/// a handout ([`Build::deck`]) is styled as a deck whatever it says.
 fn is_deck(style: &ComputedStyle, props: &Properties) -> bool {
     matches!(
         style.value(props, builtin_id!("presentation")),
@@ -3017,6 +3020,32 @@ impl<'a> Restyler<'a> {
         }
         let id = builtin_id!("placement");
         let value = DeclValue::Value(Declared::Keyword(Name::new("here").expect("an identifier")));
+        let asked = self.styler.compute(None, [(id, &value)]);
+        let out = self.styler.adopt(style, &asked, &[id]);
+        self.memo.insert(key, out.clone());
+        out
+    }
+
+    /// `style` with the `break-before` of `from`: a block that takes the
+    /// page break another asks for, as a deck section's heading in a
+    /// handout takes its first slide's (SPEC §10.4).
+    pub(crate) fn break_of(
+        &mut self,
+        style: &ComputedStyle,
+        from: &ComputedStyle,
+    ) -> ComputedStyle {
+        self.styler
+            .adopt(style, from, &[builtin_id!("break-before")])
+    }
+
+    /// `style` with `break-before: auto`.
+    pub(crate) fn no_break(&mut self, style: &ComputedStyle) -> ComputedStyle {
+        let key = (style.clone(), EcoString::from("break-before: auto"));
+        if let Some(found) = self.memo.get(&key) {
+            return found.clone();
+        }
+        let id = builtin_id!("break-before");
+        let value = DeclValue::Value(Declared::Keyword(Name::new("auto").expect("an identifier")));
         let asked = self.styler.compute(None, [(id, &value)]);
         let out = self.styler.adopt(style, &asked, &[id]);
         self.memo.insert(key, out.clone());

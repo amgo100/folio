@@ -175,7 +175,7 @@ pub fn sequence(db: &dyn Db, build: Build<'_>) -> Option<Sequenced> {
     Some(match slides::split(db, build, &selected.styled, root) {
         Some((styled, slides)) => Sequenced {
             styled,
-            slides: Some(Arc::new(slides)),
+            slides: slides.map(Arc::new),
         },
         None => Sequenced {
             styled: selected.styled.clone(),
@@ -223,9 +223,19 @@ pub fn resolve(db: &dyn Db, build: Build<'_>) -> Option<Resolved> {
 #[salsa::tracked(returns(ref))]
 pub fn resolve_counters(db: &dyn Db, build: Build<'_>) -> Option<Resolved> {
     let sequenced = sequence(db, build).as_ref()?;
+    // The deck of a handout numbers what it shows as the handout does,
+    // whose tree also holds what stands outside the slides (SPEC §10.4).
+    let resolution = if build.deck(db) {
+        resolve_counters(db, build.without_deck(db).base(db))
+            .as_ref()?
+            .resolution
+            .clone()
+    } else {
+        resolve_tree(db, build, &sequenced.styled)
+    };
     Some(Resolved {
         styled: sequenced.styled.clone(),
-        resolution: resolve_tree(db, build, &sequenced.styled),
+        resolution,
     })
 }
 

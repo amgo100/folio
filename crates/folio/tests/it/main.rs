@@ -52,6 +52,7 @@ mod generators;
 mod graphics;
 mod grid;
 mod grid_overlay;
+mod handouts;
 mod hidden_footnotes;
 mod hover;
 mod images;

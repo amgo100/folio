@@ -361,6 +361,7 @@ fn other_trees<'db>(db: &'db dyn Db, build: Build<'db>) -> Vec<HashMap<Location,
             None,
             None,
             build.untargeted(db),
+            false,
         );
         let Some((tree, _)) = pre_pass(db, other).as_ref() else {
             continue;

@@ -337,6 +337,13 @@ pub struct Build<'db> {
     /// every other build has its target's overlays.
     #[returns(copy)]
     pub untargeted: bool,
+    /// Whether the build is the deck of a handout (SPEC §10.4, §11.3): a
+    /// build whose `presentation` is `handout`, split into its slides as a
+    /// deck is, so that the handout can show a picture of each
+    /// ([`Build::deck_of_handout`]). It is styled as a deck, and counts as
+    /// the handout does. `false` for every other build.
+    #[returns(copy)]
+    pub deck: bool,
 }
 
 /// The [`Build::step`] of a deck as a handout shows it: every slide at its
@@ -361,7 +368,7 @@ impl<'db> Build<'db> {
         pass: Option<crate::resolve::PageNumbers>,
     ) -> Self {
         Self::with_all(
-            db, project, target, variant, version, pass, None, None, false,
+            db, project, target, variant, version, pass, None, None, false, false,
         )
     }
 
@@ -378,6 +385,7 @@ impl<'db> Build<'db> {
             Some(step),
             self.sample(db),
             self.untargeted(db),
+            self.deck(db),
         )
     }
 
@@ -394,6 +402,7 @@ impl<'db> Build<'db> {
             None,
             self.sample(db),
             self.untargeted(db),
+            self.deck(db),
         )
     }
 
@@ -410,6 +419,7 @@ impl<'db> Build<'db> {
             None,
             Some(sample),
             self.untargeted(db),
+            self.deck(db),
         )
     }
 
@@ -429,6 +439,7 @@ impl<'db> Build<'db> {
             self.step(db),
             None,
             self.untargeted(db),
+            self.deck(db),
         )
     }
 
@@ -460,6 +471,7 @@ impl<'db> Build<'db> {
             None,
             self.sample(db),
             self.untargeted(db),
+            self.deck(db),
         )
     }
 
@@ -484,6 +496,45 @@ impl<'db> Build<'db> {
             None,
             base.sample(db),
             true,
+            base.deck(db),
+        )
+    }
+
+    /// The deck of a handout ([`Build::deck`]): the build itself, or that
+    /// of its pass or step, split into its slides as a deck is, at no pass
+    /// and no step.
+    pub fn deck_of_handout(self, db: &'db dyn Db) -> Self {
+        Self::with_all(
+            db,
+            self.project(db),
+            self.target(db),
+            self.variant(db).clone(),
+            self.version(db).clone(),
+            None,
+            None,
+            self.sample(db),
+            self.untargeted(db),
+            true,
+        )
+    }
+
+    /// The build a deck of a handout is of ([`Build::deck`]), or the build
+    /// itself: the handout, at the deck's pass and step.
+    pub fn without_deck(self, db: &'db dyn Db) -> Self {
+        if !self.deck(db) {
+            return self;
+        }
+        Self::with_all(
+            db,
+            self.project(db),
+            self.target(db),
+            self.variant(db).clone(),
+            self.version(db).clone(),
+            self.pass(db).clone(),
+            self.step(db),
+            self.sample(db),
+            self.untargeted(db),
+            false,
         )
     }
 

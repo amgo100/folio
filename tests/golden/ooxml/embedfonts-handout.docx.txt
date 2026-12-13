@@ -114,7 +114,7 @@
     </w:p>
     <w:p>
       <w:pPr>
-        <w:pStyle w:val="Heading2"/>
+        <w:pStyle w:val="Heading22"/>
       </w:pPr>
       <w:r>
         <w:t xml:space="preserve">Range</w:t>
@@ -228,6 +228,15 @@
       <w:sz w:val="26"/>
       <w:szCs w:val="26"/>
     </w:rPr>
+  </w:style>
+  <w:style w:styleId="Heading22" w:type="paragraph">
+    <w:name w:val="Heading 2 2"/>
+    <w:basedOn w:val="Heading2"/>
+    <w:next w:val="Normal"/>
+    <w:qFormat/>
+    <w:pPr>
+      <w:pageBreakBefore/>
+    </w:pPr>
   </w:style>
   <w:style w:styleId="Normal2" w:type="paragraph">
     <w:name w:val="Normal 2"/>

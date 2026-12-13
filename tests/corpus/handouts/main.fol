@@ -1,0 +1,71 @@
+#doc(title: [Forces], subject: "Year 9 physics")
+
+These notes go with the slides of today's lesson. Keep them in your folder, and bring them to the next lesson.
+
+#slide[
+  = Forces
+
+  Year 9 physics: lesson 3
+]
+
+A force is a push or a pull. It has a size, measured in newtons (N), and a direction.
+
+= Balanced forces
+
+When the forces on an object balance, nothing about its motion changes.
+
+#slide[
+  == Balanced forces
+
+  - The forces on the book cancel out. #pause
+  - Its speed and its direction stay the same.
+
+  #only("1")[What happens to a book resting on a table?]
+
+  #only("1", handout: "keep")[Weight and the push of the table are equal and opposite.]
+
+  #alert("2")[Balanced does not mean that no force acts.]#footnote[Ask two pairs before you show the answer.]
+]
+
+A book on a table does not move: its weight pulls it down, and the table pushes it up just as hard.
+
+A car at a steady speed on a straight road has balanced forces on it too: the push of its engine through the wheels matches the drag of the air and the friction in its parts. Balanced forces keep an object still, or keep it moving at a steady speed in a straight line.
+
+= Unbalanced forces
+
+#slide[
+  == The resultant force
+
+  #figure(caption: [Two forces on a trolley.])[
+    #draw(unit: 1cm, alt: "A trolley pulled right with 5 N and left with 2 N.")[
+      #shape(rect((2, 0), (5, 1.2)), class: "trolley")
+      #arrow((5, 0.6), (8, 0.6), label: [5 N])
+      #arrow((2, 0.6), (0, 0.6), label: [2 N])
+    ]
+  ] <fig:trolley>
+
+  #uncover("2-")[The resultant force is 3 N to the right.]
+]
+
+In @fig:trolley the forces do not balance. The resultant force is the difference between them, and it points the way of the larger force: the trolley speeds up to the right.
+
+To find a resultant force, add the forces that act the same way, and take away those that act the other way. Draw an arrow for each force, its length showing the force's size, and label it with its size in newtons.
+
+When the resultant force is not zero, the object's motion changes: it speeds up, slows down or changes direction. The larger the resultant force, the faster the change; the larger the mass, the slower it.
+
+These notes run on past the end of the page, to show that a slide's handout notes continue onto the pages after its picture until the next slide starts a page of its own. Read them through once more before the next lesson, and try the questions on the last slide at home.
+
+Here is one more paragraph of notes, so that they fill the page. Newton's first law says that an object stays still, or keeps moving at a steady speed in a straight line, unless a resultant force acts on it. Newton's second law says how fast its motion changes: the resultant force equals its mass times its acceleration.
+
+Some more practice: a cyclist pedals with a force of 120 N against a drag of 80 N. What is the resultant force, and which way does it act? A box is pushed with 30 N to the left and 30 N to the right. Does it move? Explain your answer using the idea of balanced forces.
+
+A last word on units: a newton is the force that gives a mass of one kilogram an acceleration of one metre per second squared. So a resultant force of 3 N on a 1.5 kg trolley gives it an acceleration of 2 m/s², and the same force on a 3 kg trolley gives half as much.
+
+Forces also act in pairs: when you push on a wall, the wall pushes back on you just as hard. The two forces of such a pair act on different objects, so they never cancel each other out. Do not mix them up with balanced forces, which act on one object.
+
+#slide[
+  == Questions
+
+  + A lift is pulled up with 9000 N, and its weight is 8000 N. What is the resultant force?
+  + Why does a parachutist reach a steady speed?
+]

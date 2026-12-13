@@ -14,7 +14,8 @@ use std::sync::Arc;
 
 use ecow::{EcoString, EcoVec, eco_format};
 use folio_component::{
-    Abs, FontId, Fragment, FragmentItem, ImageBox, Location, Point, Size, Value,
+    Abs, Color, FontId, Fragment, FragmentItem, ImageBox, Location, Path, PathItem, Point, Shape,
+    Size, SourceRef, Stroke, Value,
 };
 use folio_math::layout::{
     DisplayMath, InlineMath, MathFont, MathOptions, layout_display, layout_inline, layout_text,
@@ -40,7 +41,7 @@ use crate::image::MAX_SIDE;
 use crate::pipeline::{resolution, step_styled};
 use crate::resolve::{Resolution, Target};
 use crate::span_map::source_ref;
-use crate::text::{TextImage, TextMath, TextObject, collect_text};
+use crate::text::{TextImage, TextMath, TextObject, TextSlide, collect_text};
 
 /// How far apart an equation and its number are at least, in ems.
 const NUMBER_GUTTER: f64 = 0.5;
@@ -146,7 +147,7 @@ impl Maths {
             };
             return Some((metrics, &NOTHING));
         }
-        if object.image.is_some() {
+        if object.image.is_some() || object.slide.is_some() {
             let laid = self.images.0.get(&object.location)?;
             return Some((laid.metrics, &laid.items));
         }
@@ -299,6 +300,7 @@ pub(super) fn maths(db: &dyn Db, build: Build<'_>) -> Option<Maths> {
 pub(super) fn sized(object: &TextObject) -> bool {
     object.math.is_some()
         || object.image.is_some()
+        || object.slide.is_some()
         || object.drawing.is_some()
         || object.spacer.is_some()
 }
@@ -311,11 +313,11 @@ pub(super) fn sized(object: &TextObject) -> bool {
 /// the paragraph's first line leaves where it is wider. `None` when the document could not be styled.
 fn images(db: &dyn Db, build: Build<'_>, collected: &crate::text::Collected) -> Option<Images> {
     let mut images = HashMap::new();
-    if !collected
-        .paragraphs
-        .iter()
-        .any(|p| p.objects.iter().any(|o| o.image.is_some()))
-    {
+    if !collected.paragraphs.iter().any(|p| {
+        p.objects
+            .iter()
+            .any(|o| o.image.is_some() || o.slide.is_some())
+    }) {
         return Some(Images(images));
     }
     let styled = step_styled(db, build)?;
@@ -329,12 +331,34 @@ fn images(db: &dyn Db, build: Build<'_>, collected: &crate::text::Collected) -> 
         collected.paragraphs.len(),
         &collected.maths,
     );
+    // The pictures of a handout's slides (SPEC §10.4).
+    let pictures = if collected
+        .paragraphs
+        .iter()
+        .any(|p| p.objects.iter().any(|o| o.slide.is_some()))
+    {
+        super::page::handout_slides(db, build).as_ref()
+    } else {
+        None
+    };
     for (paragraph, slot) in collected.paragraphs.iter().zip(&slots) {
-        if !paragraph.objects.iter().any(|o| o.image.is_some()) {
+        if !paragraph
+            .objects
+            .iter()
+            .any(|o| o.image.is_some() || o.slide.is_some())
+        {
             continue;
         }
         let indent = super::paragraph_style(&paragraph.style, props).indent;
         for object in &paragraph.objects {
+            if let Some(slide) = &object.slide {
+                let picture = pictures.and_then(|p| p.get(object.location));
+                images.insert(
+                    object.location,
+                    laid_slide(slide, picture, object, slot.width),
+                );
+                continue;
+            }
             let Some(image) = &object.image else {
                 continue;
             };
@@ -371,6 +395,123 @@ pub(super) fn laid_image(
         items,
         drawing: None,
     }
+}
+
+/// The picture of a slide of a handout (SPEC §10.4) in lines `line` wide:
+/// the slide's page, `picture`, scaled to the width its `#slide` element
+/// asks for, the width of the lines with `width: auto`, keeping its shape,
+/// and framed by a hairline. Where the deck could not be laid out, an
+/// empty frame of a 16:9 slide.
+pub(super) fn laid_slide(
+    slide: &TextSlide,
+    picture: Option<&Fragment>,
+    object: &TextObject,
+    line: Abs,
+) -> LaidImage {
+    let max = Abs::pt(MAX_SIDE);
+    let line = line.max(Abs::zero());
+    let natural = picture.map_or_else(
+        || Size::new(Abs::pt(960.0), Abs::pt(540.0)),
+        |picture| picture.size,
+    );
+    let width = match &slide.width {
+        Value::Length(length) => *length,
+        Value::Ratio(ratio) => line * ratio.get(),
+        value => crate::style::number(value).map_or(line, |number| line * number),
+    }
+    .max(Abs::zero())
+    .min(max);
+    let scale = if natural.width > Abs::zero() {
+        width.to_pt() / natural.width.to_pt()
+    } else {
+        0.0
+    };
+    let size = Size::new(width, (natural.height * scale).max(Abs::zero()).min(max));
+    let metrics = ObjectMetrics {
+        width: size.width,
+        ascent: size.height,
+        descent: Abs::zero(),
+        shift: Abs::zero(),
+        binds: false,
+        after: None,
+    };
+    let mut group = match picture {
+        Some(picture) => scaled(picture, scale),
+        None => Fragment::new(size),
+    };
+    group.size = size;
+    group.source = source_ref(object.span);
+    group.instance = object.location.instance;
+    // A hairline around the slide, which shows its edge on white paper.
+    let frame = Shape::stroked(
+        Path::rect(size.width, size.height),
+        Stroke::solid(Color::rgb(0x80, 0x80, 0x80), Abs::pt(0.5)),
+    );
+    group.items.push((
+        Point::zero(),
+        FragmentItem::shape(frame, SourceRef::DETACHED),
+    ));
+    let items = EcoVec::from([(
+        Point::new(Abs::zero(), -size.height),
+        FragmentItem::Group(group),
+    )]);
+    LaidImage {
+        metrics,
+        items,
+        drawing: None,
+    }
+}
+
+/// `fragment` scaled by `k` about its top-left corner: its size, the
+/// positions and sizes of what it holds, its glyphs' size, its paths and
+/// their strokes.
+pub(super) fn scaled(fragment: &Fragment, k: f64) -> Fragment {
+    let point = |p: Point| Point::new(p.x * k, p.y * k);
+    let size = |s: Size| Size::new(s.width * k, s.height * k);
+    let mut out = fragment.clone();
+    out.size = size(fragment.size);
+    out.first_baseline = fragment.first_baseline * k;
+    out.last_baseline = fragment.last_baseline * k;
+    out.items = fragment
+        .items
+        .iter()
+        .map(|(at, item)| {
+            let mut item = item.clone();
+            match &mut item {
+                FragmentItem::Group(group) => *group = scaled(group, k),
+                FragmentItem::Text(run) => run.size = run.size * k,
+                FragmentItem::Shape { shape, .. } => {
+                    for segment in shape.path.0.make_mut() {
+                        *segment = match *segment {
+                            PathItem::MoveTo(p) => PathItem::MoveTo(point(p)),
+                            PathItem::LineTo(p) => PathItem::LineTo(point(p)),
+                            PathItem::CubicTo(a, b, c) => {
+                                PathItem::CubicTo(point(a), point(b), point(c))
+                            }
+                            PathItem::ClosePath => PathItem::ClosePath,
+                        };
+                    }
+                    if let Some(stroke) = &mut shape.stroke {
+                        stroke.thickness = stroke.thickness * k;
+                        if let Some(dash) = &mut stroke.dash {
+                            for length in dash.array.make_mut() {
+                                *length = *length * k;
+                            }
+                            dash.phase = dash.phase * k;
+                        }
+                    }
+                }
+                FragmentItem::Object(object) => {
+                    object.size = size(object.size);
+                    object.baseline = object.baseline * k;
+                }
+                FragmentItem::Image(image) => image.size = size(image.size),
+                _ => {}
+            }
+            (point(*at), item)
+        })
+        .collect();
+    out
 }
 
 /// The size of an image in lines `line` wide, as [`images`] gives it.
