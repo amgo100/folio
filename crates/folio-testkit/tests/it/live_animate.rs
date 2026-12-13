@@ -86,18 +86,20 @@ fn a_frame_moves_the_ball_and_shortens_its_path() {
     let (_, animations) = animations(&world, &variant);
     let animated = &animations.items()[0];
     let slide = animated.timeline.slide;
-    let laid = live::slide(&world, Some(&variant), slide)
-        .unwrap()
-        .unwrap();
+    let laid = live::slide(&world, Some(&variant), slide).unwrap().unwrap();
     let page = &laid.at(1).pages[0];
     // At its end, the frame is the final state that layout drew.
     let last = animations
-        .paint(&world, page, slide, 1, |_| Some(Duration::from_millis(2400)))
+        .paint(&world, page, slide, 1, |_| {
+            Some(Duration::from_millis(2400))
+        })
         .unwrap();
     assert!(last.is_none());
     let laid_out = shapes(&page.fragment);
     let half = animations
-        .paint(&world, page, slide, 1, |_| Some(Duration::from_millis(1200)))
+        .paint(&world, page, slide, 1, |_| {
+            Some(Duration::from_millis(1200))
+        })
         .unwrap()
         .expect("half way, the drawing moves");
     let moved = shapes(&half.fragment);
@@ -115,7 +117,9 @@ fn a_frame_moves_the_ball_and_shortens_its_path() {
     assert_ne!(shapes(&start.fragment), moved);
     // Frames are drawn alike every time.
     let again = animations
-        .paint(&world, page, slide, 1, |_| Some(Duration::from_millis(1200)))
+        .paint(&world, page, slide, 1, |_| {
+            Some(Duration::from_millis(1200))
+        })
         .unwrap()
         .unwrap();
     assert_eq!(again.fragment, half.fragment);
@@ -132,9 +136,7 @@ fn frames_of_the_projectile_are_drawn_within_the_frame_budget() {
     let (_, animations) = animations(&world, &variant);
     let animated = &animations.items()[0];
     let slide = animated.timeline.slide;
-    let laid = live::slide(&world, Some(&variant), slide)
-        .unwrap()
-        .unwrap();
+    let laid = live::slide(&world, Some(&variant), slide).unwrap().unwrap();
     let page = &laid.at(1).pages[0];
     let frames = 120;
     let mut times = Vec::with_capacity(frames);
@@ -166,7 +168,6 @@ fn frames_of_the_projectile_are_drawn_within_the_frame_budget() {
     assert!(median < limit, "median {median:?}");
 }
 
-
 #[test]
 fn every_animation_of_the_motion_deck_moves_half_way() {
     // `tests/corpus/motion`: a projectile, a falling ball whose label falls
@@ -182,9 +183,7 @@ fn every_animation_of_the_motion_deck_moves_half_way() {
     for animated in animations.items() {
         let timeline = &animated.timeline;
         let slide = timeline.slide;
-        let laid = live::slide(&world, Some(&variant), slide)
-            .unwrap()
-            .unwrap();
+        let laid = live::slide(&world, Some(&variant), slide).unwrap().unwrap();
         let step = match timeline.start {
             Start::Step(n) => n,
             _ => 1,

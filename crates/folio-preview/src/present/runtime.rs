@@ -292,7 +292,9 @@ impl Runner {
         // The page is painted anew only where a view or an animation's time
         // changed.
         let page = match &self.last {
-            Some(last) if last.place == (slide, step) && last.views == views && last.times == times => {
+            Some(last)
+                if last.place == (slide, step) && last.views == views && last.times == times =>
+            {
                 last.page.clone()
             }
             _ => self.paint(slide, step, &views, &times),
@@ -354,7 +356,8 @@ impl Runner {
             .ok()
             .flatten();
         let base = viewed.as_ref().unwrap_or(page);
-        let painted = match animate::paint(&self.world, &self.animations, base, slide, step, times) {
+        let painted = match animate::paint(&self.world, &self.animations, base, slide, step, times)
+        {
             Some(drawn) => drawn,
             None => viewed?,
         };

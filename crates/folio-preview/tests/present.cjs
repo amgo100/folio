@@ -18,6 +18,20 @@
 // show the current step and the next, the slide's speaker notes and the
 // time, which the first move starts, move the audience view by key, from its navigator and with its
 // blank button, and follow the audience view.
+//
+//     node present.cjs effects <the audience view's URL> <the presenter view's URL> <effects>
+//
+// steps through the whole deck in the audience view, with the presenter
+// view and a second audience view that prefers reduced motion following
+// it, and checks the effects that play (`effects.js`, #1302): those of the
+// audience view and the presenter view must be <effects>, comma-separated
+// as `effects.js` names them, in order (the look an emphasis leaves out,
+// `emphasis-from`, not counted); those of the reduced-motion view the same
+// with wipes, fly-ins and zooms as fades and no growing or pulsing. Each
+// must play over several frames, the canvas must change while it plays,
+// its first frame must be drawn within three frames at 60 Hz and each
+// later one within two, which leaves room for a loaded machine: a frame
+// takes a few milliseconds.
 'use strict';
 
 const { chromium } = require('playwright');
@@ -26,8 +40,8 @@ const TIMEOUT = 30000;
 // One frame at 60 Hz, in milliseconds.
 const FRAME = 1000 / 60;
 
-async function open(browser, url, problems, report = 'folioPresented') {
-  const page = await browser.newPage({ viewport: { width: 1280, height: 720 } });
+async function open(browser, url, problems, report = 'folioPresented', options = {}) {
+  const page = await browser.newPage({ viewport: { width: 1280, height: 720 }, ...options });
   page.on('pageerror', (e) => problems.push(String(e)));
   const reports = [];
   let wake = null;
@@ -109,8 +123,99 @@ async function presenterView() {
   }
 }
 
+// Keeps what `effects.js` reports in a window.
+async function playedIn(page) {
+  page.played = [];
+  await page.exposeFunction('folioEffects', (r) => page.played.push(r));
+}
+
+// Waits until the effects of a window's last move have ended, if any
+// started.
+async function settle(page) {
+  await page.waitForTimeout(250);
+  const deadline = Date.now() + TIMEOUT;
+  for (;;) {
+    const last = page.played[page.played.length - 1];
+    if (!last || ['end', 'stopped', 'error'].includes(last.phase)) return;
+    if (Date.now() > deadline) throw new Error('timed out waiting for effects to end');
+    await page.waitForTimeout(50);
+  }
+}
+
+// The effects a window played, in order, and the problems of their
+// frames.
+function played(page, what, late) {
+  const names = [];
+  let current = null;
+  for (const r of page.played) {
+    if (r.phase === 'error') {
+      late.push(`${what}: an effect failed: ${r.error}`);
+      continue;
+    }
+    if (r.phase === 'start') {
+      current = { start: r, probes: new Set([r.probe]) };
+      names.push(...r.effects.filter((e) => !e.startsWith('emphasis-from:')));
+      if (r.setup > 3 * FRAME) late.push(`${what}: ${r.effects} took ${r.setup.toFixed(1)} ms to start`);
+      continue;
+    }
+    if (!current) continue;
+    current.probes.add(r.probe);
+    if (r.phase === 'end' || r.phase === 'stopped') {
+      const label = `${what}, slide ${r.slide + 1} step ${r.step}, ${r.effects}`;
+      if (r.phase === 'stopped') late.push(`${label}: stopped before its end`);
+      if (r.frames < 3) late.push(`${label}: ${r.frames} frames`);
+      if (r.worst > 2 * FRAME) late.push(`${label}: a frame took ${r.worst.toFixed(1)} ms`);
+      if (current.probes.size < 2) late.push(`${label}: the canvas did not change`);
+      current = null;
+    }
+  }
+  return names;
+}
+
+async function effects() {
+  const [, audienceUrl, presenterUrl, list] = process.argv.slice(2);
+  const expected = list.split(',');
+  const reduced = expected
+    .filter((e) => !/:(grow|pulse)$/.test(e))
+    .map((e) => e.replace(/:(wipe|fly-in|zoom)$/, ':fade'));
+  const browser = await chromium.launch();
+  const problems = [];
+  try {
+    const a = await open(browser, audienceUrl, problems);
+    const p = await open(browser, presenterUrl, problems, 'folioPresenter');
+    const r = await open(browser, audienceUrl, problems, 'folioPresented', { reducedMotion: 'reduce' });
+    for (const page of [a, p, r]) await playedIn(page);
+    await a.until((x) => x.slide === 0 && x.step === 1 && !x.holes, 'the first step');
+    await r.until((x) => x.slide === 0 && x.step === 1, 'the first step in the reduced-motion view');
+    const moves = await a.evaluate(() => steps.reduce((n, k) => n + Math.max(1, k), 0) - 1);
+    for (let i = 0; i < moves; i++) {
+      await a.waitForTimeout(300);
+      a.reports.length = 0;
+      await a.keyboard.press('ArrowRight');
+      const at = await a.until((x) => x.ms !== null, `move ${i + 1}`);
+      await r.until((x) => x.slide === at.slide && x.step === at.step, `move ${i + 1} in the reduced-motion view`);
+      await p.until((x) => x.slide === at.slide && x.step === at.step, `move ${i + 1} in the presenter view`);
+      await Promise.all([settle(a), settle(p), settle(r)]);
+    }
+    const late = [];
+    const views = [[a, 'the audience view', expected], [p, 'the presenter view', expected], [r, 'the reduced-motion view', reduced]];
+    for (const [page, what, want] of views) {
+      const names = played(page, what, late);
+      console.log(`${what}: ${names.join(' ')}`);
+      if (names.join(',') !== want.join(',')) {
+        problems.push(`${what} played ${names.join(',')}, not ${want.join(',')}`);
+      }
+    }
+    problems.push(...late);
+    if (problems.length) throw new Error(problems.join('\n'));
+  } finally {
+    await browser.close();
+  }
+}
+
 async function main() {
   if (process.argv[2] === 'presenter') return presenterView();
+  if (process.argv[2] === 'effects') return effects();
   const [url, count] = process.argv.slice(2);
   if (!url || !count) throw new Error('usage: node present.cjs <URL> <steps>');
   const browser = await chromium.launch();

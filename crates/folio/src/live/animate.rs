@@ -155,9 +155,7 @@ impl Animations {
 
     /// The animations on a slide, in document order.
     pub fn on_slide(&self, slide: usize) -> impl Iterator<Item = &Animated> {
-        self.items
-            .iter()
-            .filter(move |a| a.timeline.slide == slide)
+        self.items.iter().filter(move |a| a.timeline.slide == slide)
     }
 
     /// The timelines, as `Session::set_timelines` takes them.

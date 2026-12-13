@@ -22,9 +22,7 @@ use std::collections::HashMap;
 use std::time::Duration;
 
 use ecow::EcoVec;
-use folio_component::{
-    Abs, BODY, Fragment, FragmentItem, Location, Point, QualifiedName, Rect,
-};
+use folio_component::{Abs, BODY, Fragment, FragmentItem, Location, Point, QualifiedName, Rect};
 
 use super::sites::{StartSite, collect, slide_of, start_site};
 use crate::db::{Build, Db};
@@ -280,16 +278,14 @@ fn same_value(a: &Value, b: &Value, moved: &mut HashMap<Location, DrawKind>) -> 
         (Value::Content(a), Value::Content(b)) => same_content(a, b, moved),
         (Value::Array(a), Value::Array(b)) => {
             a.len() == b.len()
-                && a
-                    .as_slice()
+                && a.as_slice()
                     .iter()
                     .zip(b.as_slice())
                     .all(|(a, b)| same_value(a, b, moved))
         }
         (Value::Dict(a), Value::Dict(b)) => {
             a.len() == b.len()
-                && a
-                    .iter()
+                && a.iter()
                     .zip(b.iter())
                     .all(|((ka, a), (kb, b))| ka == kb && same_value(a, b, moved))
         }

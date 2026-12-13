@@ -325,7 +325,11 @@ impl Session {
                 _ => {}
             }
         }
-        if paused { Motion::Paused } else { Motion::Still }
+        if paused {
+            Motion::Paused
+        } else {
+            Motion::Still
+        }
     }
 
     /// Whether a slide is held, as the presenter view shows it: the
