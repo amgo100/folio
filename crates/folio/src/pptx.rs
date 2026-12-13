@@ -59,12 +59,16 @@ use folio_syntax::Span;
 const EMU_PER_PT: f64 = 12_700.0;
 
 /// PowerPoint's sections of a deck (SPEC §11.3, D-1014-3): one for each
-/// deck section of the highest level the deck has, named by its heading,
-/// from the first slide of the deck that a slide of it made, `groups`
-/// giving the deck's slides that each slide made. PowerPoint's sections do
-/// not nest, so the deck sections below them are none of their own.
+/// deck section of the highest level the deck has, named by its title in
+/// `titles`, from the first slide of the deck that a slide of it made,
+/// `groups` giving the deck's slides that each slide made. PowerPoint's
+/// sections do not nest, so the deck sections below them are none of their
+/// own, and a heading without text, which names no section, is none
+/// either: its slides stay in the section before it, as they have no
+/// bookmark of their own in PDF.
 fn deck_sections(
     slides: &Slides,
+    titles: &[Option<EcoString>],
     groups: &[(usize, std::ops::Range<usize>, usize)],
 ) -> Vec<folio_ooxml::deck::Section> {
     let Some(top) = slides.sections.iter().map(|s| s.level).min() else {
@@ -78,9 +82,11 @@ fn deck_sections(
     slides
         .sections
         .iter()
-        .filter(|section| section.level == top)
-        .map(|section| folio_ooxml::deck::Section {
-            name: section.title.to_string(),
+        .zip(titles)
+        .filter(|(section, _)| section.level == top)
+        .filter_map(|(section, title)| Some((section, title.as_ref()?)))
+        .map(|(section, title)| folio_ooxml::deck::Section {
+            name: title.to_string(),
             // The first of the deck's slides that a slide of the section,
             // or after it, made.
             first: groups
@@ -876,7 +882,8 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
             span: master_decl.map(|m| m.span),
         })
     });
-    let sections = deck_sections(&slides, &groups);
+    let titles = crate::pipeline::section_titles(db, build, root, &slides);
+    let sections = deck_sections(&slides, &titles, &groups);
     let mut made = Made {
         deck: Deck {
             theme,

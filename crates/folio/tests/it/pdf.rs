@@ -3039,4 +3039,19 @@ fn deck_sections_group_the_bookmarks() {
         outline_tree(&pdf),
         "Kinematics\n  Velocity\n  Acceleration\n  Summary\n"
     );
+
+    // A section's title reads as its heading does: its formula by its
+    // reading and its image by its `alt` text, without its notes.
+    let world = world_with_wave(
+        "#doc(title: [Deck])\n\n#slide[= Opening]\n\n\
+         = Energy $E = m c^2$#footnote[See chapter 3.]\n\n#slide[== Work]\n\n\
+         == Power\n\n#slide[=== Rate]\n\n\
+         = #image(\"wave.svg\", alt: \"A wave\")\n\n== Sound\n\n#slide[=== Pitch]\n",
+    );
+    let (pdf, _) = build(&world);
+    assert!(String::from_utf8_lossy(&pdf).contains("<pdfuaid:part>1</pdfuaid:part>"));
+    assert_eq!(
+        outline_tree(&pdf),
+        "Opening\nEnergy E = m c^2\n  Work\n  Power\n    Rate\nA wave\n  Sound\n    Pitch\n"
+    );
 }

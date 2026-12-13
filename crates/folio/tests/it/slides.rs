@@ -312,8 +312,6 @@ fn deck_sections_hold_the_slides_after_their_heading() {
         .map(|s| (s.level, s.first, s.handout_notes.len()))
         .collect();
     assert_eq!(sections, vec![(2, 0, 1), (3, 2, 0)]);
-    let titles: Vec<&str> = found.sections.iter().map(|s| s.title.as_str()).collect();
-    assert_eq!(titles, ["Part", "Sub"]);
     // Each heading is on no slide, and the model's section of it holds
     // the slides after it.
     assert!(found.sections.iter().all(|s| s.slide.is_none()));
@@ -591,31 +589,27 @@ fn slide_break_is_gone_with_a_hint() {
 }
 
 /// A heading outside the slides whose `slide-layout` is set is a slide of
-/// its own, on that layout and titled by it, its deck section's first
-/// (SPEC §11.3, #1016); one without is on no slide.
+/// its own, on that layout and titled by it whatever its `slide-role`, its
+/// deck section's first (SPEC §11.3, #1016); one without is on no slide.
 #[test]
 fn a_heading_with_a_slide_layout_is_a_section_header_slide() {
     let sheet = "slide-layout \"Title and Content\" { title: area(5%, 5%, 90%, 15%); \
                  body: area(5%, 22%, 90%, 70%); }\n\
                  slide-layout \"Section Header\" { title: area(10%, 30%, 80%, 40%); }\n\
-                 heading[level=1] { slide-layout: \"Section Header\"; }\n";
+                 heading[level=1] { slide-layout: \"Section Header\"; slide-role: notes; }\n";
     let text = "= Forces\n\nWhat pushes and pulls.\n\n#slide[== Weight\n\nW.]\n\n\
                 == Friction\n\n#slide[F.]\n\n= *Energy*  in motion\n\n#slide[E.]\n";
     let world = world("", sheet, text);
     let found = slides(&world, "slides").unwrap();
     assert_eq!(found.slides.len(), 5, "{found:#?}");
-    let sections: Vec<(&str, usize, Option<usize>)> = found
+    let sections: Vec<(i64, usize, Option<usize>)> = found
         .sections
         .iter()
-        .map(|s| (s.title.as_str(), s.first, s.slide))
+        .map(|s| (s.level, s.first, s.slide))
         .collect();
     assert_eq!(
         sections,
-        vec![
-            ("Forces", 0, Some(0)),
-            ("Friction", 2, None),
-            ("Energy in motion", 3, Some(3)),
-        ]
+        vec![(1, 0, Some(0)), (2, 2, None), (1, 3, Some(3))]
     );
     let header = &found.slides[0];
     assert_eq!(header.start, found.sections[0].heading);
@@ -623,6 +617,7 @@ fn a_heading_with_a_slide_layout_is_a_section_header_slide() {
     assert_eq!(header.blocks.as_slice(), [header.start]);
     assert_eq!(header.layout.as_deref(), Some("Section Header"));
     assert_eq!(header.section, Some(0));
+    assert!(header.notes.is_empty() && header.pictures.is_empty());
     // The text after it is its section's handout notes, as without the
     // layout.
     assert!(header.handout_notes.is_empty());

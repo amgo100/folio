@@ -312,9 +312,6 @@ pub struct DeckSection {
     pub span: Span,
     /// Its level.
     pub level: i64,
-    /// Its title: the heading's text without markup, its spaces and breaks
-    /// as one space, which PowerPoint's sections and PDF bookmarks show.
-    pub title: EcoString,
     /// The index in [`Slides::slides`] of the first slide after it: the
     /// section holds the slides from there up to the first of the next
     /// section of its level or a higher one.
@@ -966,16 +963,6 @@ impl Plan<'_> {
                 Some(crate::eval::Value::Int(level)) => *level,
                 _ => 1,
             };
-            let title = self
-                .elements
-                .get(&node.location)
-                .and_then(|e| e.field(folio_component::BODY))
-                .map(|body| match body {
-                    crate::eval::Value::Content(content) => content.plain_text(),
-                    _ => EcoString::new(),
-                })
-                .unwrap_or_default();
-            let title: Vec<&str> = title.split_whitespace().collect();
             let holder = self
                 .above
                 .last()
@@ -987,15 +974,15 @@ impl Plan<'_> {
             let section = self.sections.len();
             // A heading whose `slide-layout` is set is a slide of its own,
             // its section's first (SPEC §11.3).
-            let header = matches!(
-                self.styled.value(node, "slide-layout"),
-                Some(folio_component::Value::Str(_))
-            );
+            let layout = match self.styled.value(node, "slide-layout") {
+                Some(folio_component::Value::Str(name)) => Some(name.clone()),
+                _ => None,
+            };
+            let header = layout.is_some();
             self.sections.push(DeckSection {
                 heading: node.location,
                 span: node.span,
                 level,
-                title: title.join(" ").into(),
                 first: self.slides.len(),
                 slide: header.then_some(self.slides.len()),
                 holder,
@@ -1008,7 +995,7 @@ impl Plan<'_> {
                     start: node.location,
                     span: node.span,
                     blocks: EcoVec::from([node.location]),
-                    layout: None,
+                    layout,
                     title: Some(node.location),
                     pictures: EcoVec::new(),
                     notes: EcoVec::new(),
@@ -1018,10 +1005,9 @@ impl Plan<'_> {
                     controls: EcoVec::new(),
                     transition: None,
                 });
+                // Its title is the heading, whatever the heading's
+                // `slide-role`, which makes it no picture or speaker note.
                 self.shown.push(true);
-                self.roles(node, index);
-                // Its title is the heading, whatever its `slide-role`.
-                self.slides[index].title = Some(node.location);
                 self.slide_of.insert(key, index);
                 // What follows it up to the next slide is its section's
                 // handout notes, as it would be without the layout.

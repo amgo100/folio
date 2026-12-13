@@ -317,7 +317,8 @@ pub(crate) fn pdf_input(db: &dyn Db, build: Build<'_>) -> Option<PdfInput> {
             .filter_map(|(page, effect)| Some((*page, pdf_transition(effect)?)))
             .collect();
         if let Some(slides) = slides {
-            navigation.groups = bookmark_groups(slides, deck);
+            let titles = section_titles(db, build, root, slides);
+            navigation.groups = bookmark_groups(slides, &titles, deck);
         }
     }
     // Problems without a source of their own concern the document.
@@ -953,13 +954,48 @@ fn navigation(
     }
 }
 
+/// The title of each deck section of `slides` (SPEC §11.3), in order: its
+/// heading as a shown block of it would read ([`field_reading`]), its
+/// spaces as one, as a bookmark's text is; `None` for a heading without
+/// text.
+pub(crate) fn section_titles(
+    db: &dyn Db,
+    build: Build<'_>,
+    root: &Element,
+    slides: &Slides,
+) -> Vec<Option<EcoString>> {
+    let wanted: HashSet<Location> = slides.sections.iter().map(|s| s.heading).collect();
+    if wanted.is_empty() {
+        return Vec::new();
+    }
+    let headings: std::collections::HashMap<Location, &Element> =
+        folio_core::mapping::elements_at(root, &wanted)
+            .into_iter()
+            .map(|e| (e.location, e))
+            .collect();
+    slides
+        .sections
+        .iter()
+        .map(
+            |section| match headings.get(&section.heading)?.field(BODY) {
+                Some(Value::Content(body)) => clean(field_reading(db, build, body)),
+                _ => None,
+            },
+        )
+        .collect()
+}
+
 /// The bookmarks of a deck's sections whose headings are on no slide
 /// (SPEC §11.1, §11.3): each at its level among the deck sections, from 1
 /// for one inside none, holding the pages of its slides, from the first
 /// page of its first slide to that of the first slide after it outside
 /// it. A section whose heading is a section-header slide has that
 /// heading's bookmark instead, and its slides' headings are below it.
-fn bookmark_groups(slides: &Slides, pages: &Pages) -> Vec<folio_pdf::BookmarkGroup> {
+fn bookmark_groups(
+    slides: &Slides,
+    titles: &[Option<EcoString>],
+    pages: &Pages,
+) -> Vec<folio_pdf::BookmarkGroup> {
     let firsts = folio_core::layout::slide_starts(pages, slides);
     // The first page of the slides from `slide` on.
     let from = |slide: usize| {
@@ -973,7 +1009,8 @@ fn bookmark_groups(slides: &Slides, pages: &Pages) -> Vec<folio_pdf::BookmarkGro
             .unwrap_or(pages.pages.len())
     };
     let sections = &slides.sections;
-    // The sections around each, innermost last.
+    // The sections around each that have a bookmark, innermost last: a
+    // group, or a section-header slide's heading.
     let mut around: Vec<usize> = Vec::new();
     let mut groups = Vec::new();
     for (i, section) in sections.iter().enumerate() {
@@ -984,10 +1021,15 @@ fn bookmark_groups(slides: &Slides, pages: &Pages) -> Vec<folio_pdf::BookmarkGro
             around.pop();
         }
         let level = u16::try_from(around.len() + 1).unwrap_or(u16::MAX);
-        around.push(i);
-        if section.slide.is_some() || section.title.is_empty() {
+        if section.slide.is_some() {
+            around.push(i);
             continue;
         }
+        // A heading without text gives no bookmark.
+        let Some(title) = titles.get(i).cloned().flatten() else {
+            continue;
+        };
+        around.push(i);
         // It ends where the next section of its level or a higher one
         // starts.
         let end = sections[i + 1..]
@@ -995,7 +1037,7 @@ fn bookmark_groups(slides: &Slides, pages: &Pages) -> Vec<folio_pdf::BookmarkGro
             .find(|next| next.level <= section.level)
             .map_or(slides.slides.len(), |next| next.first);
         groups.push(folio_pdf::BookmarkGroup {
-            title: section.title.clone(),
+            title,
             level,
             pages: from(section.first)..from(end),
         });
