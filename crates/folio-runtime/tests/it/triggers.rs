@@ -1,0 +1,605 @@
+//! Start conditions and presenter controls (SPEC §10.3, §10.5): each
+//! trigger kind, `retrigger`, the start and pause keys and `#animate`
+//! timelines, checked against the log of what reached which element.
+
+use std::sync::Arc;
+use std::time::Duration;
+
+use folio_component::{
+    Component, ComponentManifest, ComponentName, Control, Declarations, Event, Instance, Location,
+    PointerKind, PublishedValue, QualifiedName, RuntimeBehaviour, RuntimeSignature, SessionTime,
+    StateBlob, StaticFallback, Target, Trigger, Value, ValueKind, View,
+};
+use folio_runtime::{
+    Behaviour, ElementId, Entry, Placement, Retrigger, Session, Slide, Start, Timeline,
+};
+
+use crate::session::{log, name, pt, read, rect};
+
+fn write(state: &mut StateBlob, value: i64) {
+    state.set(&value.to_le_bytes());
+}
+
+/// Runs for five ticks of 100 ms from each trigger, holds while paused
+/// and accepts `Control`; its state is the ticks left, negative while
+/// held.
+#[derive(Debug)]
+struct Run;
+
+impl RuntimeBehaviour for Run {
+    fn signature(&self, _: &Instance) -> RuntimeSignature {
+        RuntimeSignature::new().control(true)
+    }
+
+    fn fallback(&self, _: &Instance, _: Target) -> StaticFallback {
+        StaticFallback::default()
+    }
+
+    fn on_event(&self, _: &Instance, state: &mut StateBlob, event: &Event) {
+        let left = read(state);
+        match event {
+            Event::Triggered(_) => write(state, 5),
+            Event::Tick(_) if left > 0 => write(state, left - 1),
+            Event::Control(Control::Pause) if left > 0 => write(state, -left),
+            Event::Control(Control::Resume) if left < 0 => write(state, -left),
+            _ => {}
+        }
+    }
+
+    fn tick_rate(&self, _: &Instance, state: &StateBlob) -> Option<Duration> {
+        (read(state) > 0).then_some(Duration::from_millis(100))
+    }
+}
+
+/// A button: it publishes how often it was clicked as a press count.
+#[derive(Debug)]
+struct Button;
+
+impl RuntimeBehaviour for Button {
+    fn signature(&self, _: &Instance) -> RuntimeSignature {
+        RuntimeSignature::new().value(PublishedValue::new(
+            name("presses"),
+            ValueKind::Presses,
+            Value::Int(0),
+        ))
+    }
+
+    fn fallback(&self, _: &Instance, _: Target) -> StaticFallback {
+        StaticFallback::default()
+    }
+
+    fn on_event(&self, _: &Instance, state: &mut StateBlob, event: &Event) {
+        if let Event::Pointer {
+            kind: PointerKind::Click,
+            ..
+        } = event
+        {
+            write(state, read(state) + 1);
+        }
+    }
+
+    fn view(&self, _: &Instance, state: &StateBlob) -> View {
+        View::new().value(name("presses"), Value::Int(read(state)))
+    }
+}
+
+struct Rig;
+
+impl Component for Rig {
+    fn manifest(&self) -> ComponentManifest {
+        ComponentManifest::new(
+            ComponentName::new("rig").unwrap(),
+            semver::Version::new(0, 0, 0),
+            [Target::Pdf],
+        )
+    }
+
+    fn declarations(&self) -> Declarations {
+        Declarations::new()
+    }
+
+    fn runtime(&self, element: &str) -> Option<&dyn RuntimeBehaviour> {
+        match element {
+            "run" => Some(&Run),
+            "button" => Some(&Button),
+            _ => None,
+        }
+    }
+}
+
+fn entry(id: u64, element: &str, placement: Placement) -> Entry {
+    let instance = Instance::new(
+        QualifiedName::qualified(name("rig"), name(element)),
+        Location::DETACHED,
+    );
+    let behaviour = Behaviour::new(Arc::new(Rig), name(element)).unwrap();
+    Entry::new(ElementId(id), behaviour, instance, placement)
+}
+
+fn add(session: &mut Session, id: u64, element: &str, placement: Placement) {
+    let Entry {
+        id,
+        behaviour,
+        fields,
+        placement,
+        ..
+    } = entry(id, element, placement);
+    session.add(id, behaviour, fields, placement);
+}
+
+fn at(slide: usize, x: f64) -> Placement {
+    Placement::new(slide, rect(x, 0., 50., 20.))
+}
+
+fn click(session: &mut Session, x: f64) {
+    session.pointer(PointerKind::Click, pt(x + 10., 10.));
+}
+
+fn triggers(session: &mut Session) -> Vec<(u64, Event)> {
+    log(session)
+        .into_iter()
+        .filter(|(_, e)| matches!(e, Event::Triggered(_) | Event::Control(_)))
+        .collect()
+}
+
+fn ms(millis: u64) -> SessionTime {
+    SessionTime::from_millis(millis)
+}
+
+/// Moves the clock on to a time in steps of 100 ms, so that every tick
+/// due on the way comes.
+fn run_to(session: &mut Session, millis: u64) {
+    let mut now = session.runtime().now().as_micros() / 1000;
+    while now < millis {
+        now = (now + 100).min(millis);
+        session.advance_to(ms(now));
+    }
+}
+
+#[test]
+fn on_step_fires_entering_its_step_forward_and_not_while_running() {
+    let mut session = Session::new([Slide::new(1), Slide::new(3), Slide::new(1)]);
+    add(&mut session, 1, "run", at(1, 0.).start(Start::Step(2)));
+    session.start();
+    session.forward();
+    assert_eq!(triggers(&mut session), []);
+
+    // Step 2 entered moving forward: after `StepEnter`.
+    session.forward();
+    assert_eq!(
+        log(&mut session),
+        [
+            (1, Event::StepLeave(1)),
+            (1, Event::StepEnter(2)),
+            (1, Event::Triggered(Trigger::Step(2))),
+        ]
+    );
+    assert!(session.is_active(ElementId(1)));
+
+    // Stepping back and forward again, or leaving the slide and coming
+    // back, does not restart it while it runs, whatever `retrigger` says.
+    session.back();
+    session.forward();
+    session.forward();
+    session.forward();
+    session.back();
+    session.back();
+    assert_eq!(triggers(&mut session), []);
+    assert_eq!(session.current(), Some((1, 2)));
+
+    // Coming back to step 2 moving backward does not start it either,
+    // even once it has stopped.
+    run_to(&mut session, 1000);
+    assert!(!session.is_active(ElementId(1)));
+    session.forward();
+    session.back();
+    assert_eq!(triggers(&mut session), []);
+
+    // Once it has stopped, entering step 2 forward starts it again,
+    // from the slide before as well.
+    session.back();
+    session.forward();
+    assert_eq!(
+        triggers(&mut session),
+        [(1, Event::Triggered(Trigger::Step(2)))]
+    );
+    run_to(&mut session, 2000);
+    session.go_to(0, 1);
+    session.go_to(1, 2);
+    assert_eq!(
+        triggers(&mut session),
+        [(1, Event::Triggered(Trigger::Step(2)))]
+    );
+}
+
+#[test]
+fn on_step_one_fires_entering_the_slide() {
+    let mut session = Session::new([Slide::new(1), Slide::new(2)]);
+    add(&mut session, 1, "run", at(1, 0.).start(Start::Step(1)));
+    session.start();
+    session.forward();
+    assert_eq!(
+        triggers(&mut session),
+        [(1, Event::Triggered(Trigger::Step(1)))]
+    );
+}
+
+#[test]
+fn on_click_fires_on_a_click_on_the_element_by_retrigger() {
+    let mut session = Session::new([Slide::new(1)]);
+    add(&mut session, 1, "run", at(0, 0.).start(Start::Click));
+    add(
+        &mut session,
+        2,
+        "run",
+        at(0, 100.).start(Start::Click).retrigger(Retrigger::Ignore),
+    );
+    session.start();
+    log(&mut session);
+
+    // A click elsewhere triggers nothing.
+    session.pointer(PointerKind::Click, pt(300., 10.));
+    assert_eq!(log(&mut session), []);
+
+    // The click reaches the element, then the trigger.
+    click(&mut session, 0.);
+    assert_eq!(
+        log(&mut session),
+        [
+            (
+                1,
+                Event::Pointer {
+                    kind: PointerKind::Click,
+                    pos: pt(10., 10.)
+                }
+            ),
+            (1, Event::Triggered(Trigger::Click)),
+        ]
+    );
+    // `restart` (the default) triggers it again while it runs.
+    click(&mut session, 0.);
+    assert_eq!(
+        triggers(&mut session),
+        [(1, Event::Triggered(Trigger::Click))]
+    );
+
+    // `ignore` does not, until it has stopped.
+    click(&mut session, 100.);
+    click(&mut session, 100.);
+    assert_eq!(
+        triggers(&mut session),
+        [(2, Event::Triggered(Trigger::Click))]
+    );
+    run_to(&mut session, 1000);
+    click(&mut session, 100.);
+    assert_eq!(
+        triggers(&mut session),
+        [(2, Event::Triggered(Trigger::Click))]
+    );
+
+    // Down and up are not clicks.
+    session.pointer(PointerKind::Down, pt(10., 10.));
+    session.pointer(PointerKind::Up, pt(10., 10.));
+    assert_eq!(triggers(&mut session), []);
+}
+
+#[test]
+fn on_label_fires_when_the_press_count_goes_up() {
+    let mut session = Session::new([Slide::new(1)]);
+    add(&mut session, 1, "button", at(0, 0.));
+    let go = Start::Label {
+        source: ElementId(1),
+        label: "go".into(),
+    };
+    add(&mut session, 2, "run", at(0, 100.).start(go.clone()));
+    add(
+        &mut session,
+        3,
+        "run",
+        at(0, 200.).start(go).retrigger(Retrigger::Ignore),
+    );
+    // A label the build does not place, as one the variant hides: the
+    // trigger never fires (§4.5).
+    add(
+        &mut session,
+        4,
+        "run",
+        at(0, 300.).start(Start::Label {
+            source: ElementId(9),
+            label: "hidden".into(),
+        }),
+    );
+    session.start();
+    log(&mut session);
+
+    click(&mut session, 0.);
+    assert_eq!(
+        log(&mut session),
+        [
+            (
+                1,
+                Event::Pointer {
+                    kind: PointerKind::Click,
+                    pos: pt(10., 10.)
+                }
+            ),
+            (2, Event::Triggered(Trigger::Label("go".into()))),
+            (3, Event::Triggered(Trigger::Label("go".into()))),
+        ]
+    );
+    // A second press restarts the one that restarts and leaves the other.
+    click(&mut session, 0.);
+    assert_eq!(
+        triggers(&mut session),
+        [(2, Event::Triggered(Trigger::Label("go".into())))]
+    );
+    // A click on the triggered element is not a press.
+    click(&mut session, 100.);
+    assert_eq!(triggers(&mut session), []);
+}
+
+#[test]
+fn the_start_key_starts_the_waiting_and_then_pauses() {
+    let mut session = Session::new([Slide::new(1), Slide::new(1)]);
+    add(&mut session, 1, "run", at(0, 0.).start(Start::Manual));
+    add(&mut session, 2, "run", at(0, 100.).start(Start::Click));
+    add(&mut session, 3, "run", at(0, 200.).start(Start::Manual));
+    add(&mut session, 4, "run", at(1, 0.).start(Start::Manual));
+    add(&mut session, 5, "button", at(0, 300.));
+    session.start();
+    log(&mut session);
+    assert_eq!(session.waiting(), [ElementId(1), ElementId(3)]);
+
+    // Every waiting element of the slide, and only those: starting one
+    // pauses no other.
+    click(&mut session, 100.);
+    session.start_key();
+    assert_eq!(
+        triggers(&mut session),
+        [
+            (2, Event::Triggered(Trigger::Click)),
+            (1, Event::Triggered(Trigger::Presenter)),
+            (3, Event::Triggered(Trigger::Presenter)),
+        ]
+    );
+    assert_eq!(session.waiting(), []);
+    assert!(!session.is_paused(0));
+
+    // With none waiting, it is the pause key: `Control` to every element
+    // that accepts it, the button left out.
+    session.start_key();
+    let pause = |id| (id, Event::Control(Control::Pause));
+    assert_eq!(triggers(&mut session), [pause(1), pause(2), pause(3)]);
+    assert!(session.is_paused(0));
+    assert!(session.is_active(ElementId(1)));
+
+    // Held, they do not tick.
+    session.advance_to(ms(1000));
+    assert_eq!(read(session.runtime().state(ElementId(1)).unwrap()), -5);
+    assert!(session.is_active(ElementId(1)));
+
+    // The pause key resumes them.
+    session.pause_key();
+    let resume = |id| (id, Event::Control(Control::Resume));
+    assert_eq!(triggers(&mut session), [resume(1), resume(2), resume(3)]);
+    assert!(!session.is_paused(0));
+    assert_eq!(read(session.runtime().state(ElementId(1)).unwrap()), 5);
+
+    // On the next slide its own element waits.
+    session.forward();
+    assert_eq!(session.waiting(), [ElementId(4)]);
+    session.start_key();
+    assert_eq!(
+        triggers(&mut session),
+        [(4, Event::Triggered(Trigger::Presenter))]
+    );
+}
+
+#[test]
+fn timelines_run_on_the_session_clock_and_hold_while_paused() {
+    let mut session = Session::new([Slide::new(2)]);
+    let animate = |start| {
+        Timeline::new(
+            0,
+            rect(0., 100., 100., 100.),
+            Duration::ZERO,
+            Duration::from_millis(2400),
+            Duration::from_secs(4),
+            start,
+        )
+    };
+    session.set_timelines([
+        (ElementId(10), animate(Start::Step(2))),
+        (
+            ElementId(11),
+            animate(Start::Manual).retrigger(Retrigger::Ignore),
+        ),
+    ]);
+    session.start();
+    assert_eq!(session.waiting(), [ElementId(11)]);
+    assert_eq!(session.timeline_time(ElementId(10)), Some(Duration::ZERO));
+
+    session.forward();
+    assert_eq!(
+        triggers(&mut session),
+        [(10, Event::Triggered(Trigger::Step(2)))]
+    );
+    session.advance_to(ms(1000));
+    assert_eq!(
+        session.timeline_time(ElementId(10)),
+        Some(Duration::from_millis(600))
+    );
+
+    // The start key starts the manual one; the step one is not waiting.
+    session.start_key();
+    assert_eq!(
+        triggers(&mut session),
+        [(11, Event::Triggered(Trigger::Presenter))]
+    );
+
+    // The pause key holds both, and the clock moves on without them.
+    session.pause_key();
+    assert_eq!(
+        triggers(&mut session),
+        [
+            (10, Event::Control(Control::Pause)),
+            (11, Event::Control(Control::Pause)),
+        ]
+    );
+    session.advance_to(ms(3000));
+    assert_eq!(
+        session.timeline_time(ElementId(10)),
+        Some(Duration::from_millis(600))
+    );
+    assert_eq!(session.timeline_time(ElementId(11)), Some(Duration::ZERO));
+
+    // Resumed, they go on from where they were held.
+    session.pause_key();
+    session.advance_to(ms(4000));
+    assert_eq!(
+        session.timeline_time(ElementId(10)),
+        Some(Duration::from_millis(1200))
+    );
+    assert_eq!(
+        session.timeline_time(ElementId(11)),
+        Some(Duration::from_millis(600))
+    );
+
+    // A click on the box of one that starts on a step does nothing; the
+    // end is `to`, and it stays there.
+    session.pointer(PointerKind::Click, pt(10., 110.));
+    session.advance_to(ms(10_000));
+    assert_eq!(
+        session.timeline_time(ElementId(10)),
+        Some(Duration::from_millis(2400))
+    );
+    assert!(!session.is_active(ElementId(10)));
+    log(&mut session);
+
+    // Ended, it starts again entering its step forward.
+    session.back();
+    session.forward();
+    assert_eq!(
+        triggers(&mut session),
+        [(10, Event::Triggered(Trigger::Step(2)))]
+    );
+    assert_eq!(session.timeline_time(ElementId(10)), Some(Duration::ZERO));
+}
+
+#[test]
+fn a_click_restarts_a_timeline_by_retrigger() {
+    let mut session = Session::new([Slide::new(1)]);
+    let timeline = Timeline::new(
+        0,
+        rect(0., 0., 100., 100.),
+        Duration::from_secs(1),
+        Duration::from_secs(3),
+        Duration::from_secs(2),
+        Start::Click,
+    );
+    session.set_timelines([(ElementId(7), timeline.clone())]);
+    session.start();
+    session.pointer(PointerKind::Click, pt(50., 50.));
+    session.advance_to(ms(1000));
+    assert_eq!(
+        session.timeline_time(ElementId(7)),
+        Some(Duration::from_secs(2))
+    );
+    session.pointer(PointerKind::Click, pt(50., 50.));
+    assert_eq!(
+        session.timeline_time(ElementId(7)),
+        Some(Duration::from_secs(1))
+    );
+    assert_eq!(
+        triggers(&mut session),
+        [
+            (7, Event::Triggered(Trigger::Click)),
+            (7, Event::Triggered(Trigger::Click)),
+        ]
+    );
+
+    // Set again under its number, it keeps running.
+    session.advance_to(ms(1500));
+    session.set_timelines([(ElementId(7), timeline.retrigger(Retrigger::Ignore))]);
+    assert_eq!(
+        session.timeline_time(ElementId(7)),
+        Some(Duration::from_millis(1500))
+    );
+    session.pointer(PointerKind::Click, pt(50., 50.));
+    assert_eq!(triggers(&mut session), []);
+}
+
+#[test]
+fn a_recompile_keeps_who_has_started_and_the_pause() {
+    let mut session = Session::new([Slide::new(1)]);
+    add(&mut session, 1, "run", at(0, 0.).start(Start::Manual));
+    add(&mut session, 2, "run", at(0, 100.).start(Start::Manual));
+    session.start();
+    session.start_key();
+    session.pause_key();
+    assert!(session.is_paused(0));
+
+    // Element 2 is new in the edit: it waits again. Element 1 is kept,
+    // started and held.
+    session.recompile(
+        [Slide::new(1), Slide::new(1)],
+        [
+            entry(1, "run", at(1, 0.).start(Start::Manual)),
+            entry(2, "button", at(1, 100.)),
+            entry(3, "run", at(1, 200.).start(Start::Manual)),
+        ],
+        Some(1),
+    );
+    assert_eq!(session.current(), Some((1, 1)));
+    assert!(session.is_paused(1));
+    assert!(!session.is_paused(0));
+    assert_eq!(session.waiting(), [ElementId(3)]);
+    assert!(session.is_active(ElementId(1)));
+}
+
+#[test]
+fn replaying_the_log_reproduces_triggers_and_controls() {
+    let mut session = Session::new([Slide::new(2)]);
+    add(&mut session, 1, "button", at(0, 0.));
+    add(
+        &mut session,
+        2,
+        "run",
+        at(0, 100.).start(Start::Label {
+            source: ElementId(1),
+            label: "go".into(),
+        }),
+    );
+    add(&mut session, 3, "run", at(0, 200.).start(Start::Step(2)));
+    session.set_timelines([(
+        ElementId(4),
+        Timeline::new(
+            0,
+            rect(0., 100., 100., 100.),
+            Duration::ZERO,
+            Duration::from_secs(1),
+            Duration::from_secs(1),
+            Start::Manual,
+        ),
+    )]);
+    session.start();
+    click(&mut session, 0.);
+    session.forward();
+    session.start_key();
+    session.advance_to(ms(300));
+    session.pause_key();
+    session.advance_to(ms(600));
+    session.start_key();
+    session.advance_to(ms(900));
+
+    let replayed = session.log().replay();
+    assert_eq!(replayed.deliveries(), session.deliveries());
+    assert_eq!(
+        replayed.timeline_time(ElementId(4)),
+        session.timeline_time(ElementId(4))
+    );
+    assert_eq!(
+        session.timeline_time(ElementId(4)),
+        Some(Duration::from_millis(600))
+    );
+}

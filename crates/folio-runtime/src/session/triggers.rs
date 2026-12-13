@@ -1,0 +1,523 @@
+//! Start conditions and presenter controls (SPEC §10.3, §10.5): the
+//! session evaluates each element's start condition and delivers one
+//! `Triggered(cause)` event when it is met, runs the `#animate` timelines
+//! of the presentation, keeps which elements are waiting for the start key,
+//! and answers the start and pause keys.
+
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
+use std::time::Duration;
+
+use ecow::EcoString;
+use folio_component::{Control, Event, Name, Point, Rect, SessionTime, Trigger, Value};
+
+use super::{HostInput, Session};
+use crate::runtime::ElementId;
+
+/// A start condition (SPEC §10.3), which the session evaluates for an
+/// element or a timeline.
+#[derive(Debug, Clone, Eq, PartialEq, Hash)]
+#[non_exhaustive]
+pub enum Start {
+    /// `on-step(n)`: step `n` of the element's slide is entered moving
+    /// forward, while the element is not running or paused.
+    Step(u32),
+    /// `on-click`: a click on the element itself.
+    Click,
+    /// `on(<label>)`: the press count that the labelled element publishes
+    /// goes up. An element the build does not place, such as one that the
+    /// variant hides, never presses, so the trigger never fires (§4.5).
+    Label {
+        /// The labelled element.
+        source: ElementId,
+        /// The label, which `Triggered` carries.
+        label: EcoString,
+    },
+    /// `manual`: the presenter's start key or start button.
+    Manual,
+}
+
+/// What a trigger does to an element that is running or paused already
+/// (SPEC §10.3): `retrigger: restart | ignore`.
+#[derive(Debug, Copy, Clone, Default, Eq, PartialEq, Hash)]
+#[non_exhaustive]
+pub enum Retrigger {
+    /// It is triggered again: a timeline starts again from its start, and
+    /// a dynamic element receives `Triggered` again.
+    #[default]
+    Restart,
+    /// The trigger is ignored.
+    Ignore,
+}
+
+/// An `#animate` timeline of the presentation (SPEC §10.3), which the
+/// session runs itself on the session clock: it waits for its start
+/// condition, runs for its duration, from `from` to `to`, holds while the
+/// presenter pauses its slide, and then stays at its end.
+///
+/// It is `#[non_exhaustive]`: build one with [`Timeline::new`].
+#[derive(Debug, Clone, Eq, PartialEq, Hash)]
+#[non_exhaustive]
+pub struct Timeline {
+    /// The slide, counted from 0.
+    pub slide: usize,
+    /// Its box on the slide, which an `on-click` start is hit-tested
+    /// against.
+    pub rect: Rect,
+    /// The time parameter at the start.
+    pub from: Duration,
+    /// The time parameter at the end, not before `from`.
+    pub to: Duration,
+    /// How long it runs, more than zero.
+    pub duration: Duration,
+    /// Its start condition: an `#animate` without one starts on a click,
+    /// which the host passes as [`Start::Click`].
+    pub start: Start,
+    /// What a repeated trigger does.
+    pub retrigger: Retrigger,
+}
+
+impl Timeline {
+    /// A timeline on a slide in a box, running from `from` to `to` in
+    /// `duration`, started by `start`, restarted by a repeated trigger.
+    pub fn new(
+        slide: usize,
+        rect: Rect,
+        from: Duration,
+        to: Duration,
+        duration: Duration,
+        start: Start,
+    ) -> Self {
+        Self {
+            slide,
+            rect,
+            from,
+            to: to.max(from),
+            duration,
+            start,
+            retrigger: Retrigger::Restart,
+        }
+    }
+
+    /// The same, with what a repeated trigger does.
+    pub fn retrigger(mut self, retrigger: Retrigger) -> Self {
+        self.retrigger = retrigger;
+        self
+    }
+
+    /// The time parameter after running for `elapsed`: from `from` to `to`
+    /// in proportion, in whole microseconds, and `to` from the end on.
+    fn at(&self, elapsed: Duration) -> Duration {
+        if elapsed >= self.duration || self.duration.is_zero() {
+            return self.to;
+        }
+        let span = (self.to - self.from).as_micros();
+        let part = span * elapsed.as_micros() / self.duration.as_micros();
+        self.from + Duration::from_micros(u64::try_from(part).unwrap_or(u64::MAX))
+    }
+}
+
+/// Where a timeline stands.
+#[derive(Debug, Copy, Clone, Eq, PartialEq)]
+enum Run {
+    /// Not started yet: it shows its start.
+    Waiting,
+    /// Running since a time of the session clock, having run for a time
+    /// before that (before the presenter paused it).
+    Running {
+        since: SessionTime,
+        before: Duration,
+    },
+    /// Held by the presenter's pause after running for a time.
+    Held { elapsed: Duration },
+}
+
+/// The session's record of start conditions and presenter controls.
+#[derive(Debug, Clone, Default)]
+pub(super) struct Triggers {
+    /// The elements and timelines that the session has triggered at least
+    /// once: a `manual` one not among them is waiting.
+    triggered: BTreeSet<ElementId>,
+    /// The dynamic elements that the presenter's pause holds.
+    held: BTreeSet<ElementId>,
+    /// The slides the presenter paused.
+    paused: BTreeSet<usize>,
+    /// The timelines, by number, and their document order.
+    timelines: BTreeMap<ElementId, (Timeline, Run)>,
+    timeline_order: Vec<ElementId>,
+}
+
+impl Session {
+    /// Sets the `#animate` timelines of the presentation, in document
+    /// order, numbered by node identity as dynamic elements are: a timeline
+    /// kept under its number keeps where it stands, at its new place and
+    /// times; a new one waits for its start condition; one left out is
+    /// dropped. The host sets them when it starts the session and after
+    /// each [`Session::recompile`].
+    pub fn set_timelines(&mut self, timelines: impl IntoIterator<Item = (ElementId, Timeline)>) {
+        let timelines: Vec<(ElementId, Timeline)> = timelines.into_iter().collect();
+        self.log
+            .inputs
+            .push(HostInput::Timelines(timelines.clone()));
+        let mut old = std::mem::take(&mut self.triggers.timelines);
+        self.triggers.timeline_order.clear();
+        for (id, timeline) in timelines {
+            if self.triggers.timelines.contains_key(&id) {
+                continue;
+            }
+            let run = match old.remove(&id) {
+                Some((_, run)) => run,
+                None => {
+                    self.triggers.triggered.remove(&id);
+                    Run::Waiting
+                }
+            };
+            if matches!(run, Run::Held { .. }) {
+                self.triggers.paused.insert(timeline.slide);
+            }
+            self.triggers.timelines.insert(id, (timeline, run));
+            self.triggers.timeline_order.push(id);
+        }
+        for id in old.into_keys() {
+            self.triggers.triggered.remove(&id);
+        }
+    }
+
+    /// The presenter's start key, or the presenter view's start button
+    /// (SPEC §10.5): `Triggered(Presenter)` to every element and timeline
+    /// of the current slide that is waiting, in document order, dynamic
+    /// elements first; when none is waiting, it acts as the pause key.
+    pub fn start_key(&mut self) {
+        self.log.inputs.push(HostInput::StartKey);
+        let waiting = self.waiting();
+        if waiting.is_empty() {
+            self.toggle_pause();
+        } else {
+            let events = waiting
+                .into_iter()
+                .map(|id| (id, Event::Triggered(Trigger::Presenter)))
+                .collect();
+            self.cascade(events);
+        }
+    }
+
+    /// The presenter's pause key, or the presenter view's pause button
+    /// (SPEC §10.5): flips the current slide's paused flag, sends
+    /// `Control(Pause)` or `Control(Resume)`, matching the flag, to every
+    /// dynamic element of the slide whose signature accepts `Control`, in
+    /// document order, and holds or resumes the slide's running timelines.
+    pub fn pause_key(&mut self) {
+        self.log.inputs.push(HostInput::PauseKey);
+        self.toggle_pause();
+    }
+
+    fn toggle_pause(&mut self) {
+        let Some((slide, _)) = self.current else {
+            return;
+        };
+        let pause = self.triggers.paused.insert(slide);
+        if !pause {
+            self.triggers.paused.remove(&slide);
+        }
+        let control = if pause {
+            Control::Pause
+        } else {
+            Control::Resume
+        };
+        let mut events: VecDeque<(ElementId, Event)> = self
+            .on_slide(slide)
+            .into_iter()
+            .filter(|&id| self.runtime.signature(id).is_some_and(|sig| sig.control))
+            .map(|id| (id, Event::Control(control)))
+            .collect();
+        for &id in &self.triggers.timeline_order {
+            let (timeline, run) = &self.triggers.timelines[&id];
+            let affected = match run {
+                Run::Running { .. } => pause && self.timeline_active(id),
+                Run::Held { .. } => !pause,
+                Run::Waiting => false,
+            };
+            if timeline.slide == slide && affected {
+                events.push_back((id, Event::Control(control)));
+            }
+        }
+        self.cascade(events);
+    }
+
+    /// The elements and timelines of the current slide that are waiting
+    /// for the start key: their start is `manual` and the session has not
+    /// triggered them yet, dynamic elements first, each in document order.
+    pub fn waiting(&self) -> Vec<ElementId> {
+        let Some((slide, _)) = self.current else {
+            return Vec::new();
+        };
+        let mut waiting: Vec<ElementId> = self
+            .on_slide(slide)
+            .into_iter()
+            .filter(|id| self.placements[id].start == Some(Start::Manual))
+            .filter(|id| !self.triggers.triggered.contains(id))
+            .collect();
+        waiting.extend(self.triggers.timeline_order.iter().copied().filter(|id| {
+            let (timeline, _) = &self.triggers.timelines[id];
+            timeline.slide == slide
+                && timeline.start == Start::Manual
+                && !self.triggers.triggered.contains(id)
+        }));
+        waiting
+    }
+
+    /// Whether the presenter has paused a slide.
+    pub fn is_paused(&self, slide: usize) -> bool {
+        self.triggers.paused.contains(&slide)
+    }
+
+    /// Whether an element or timeline is running or paused, as the session
+    /// counts it for start conditions: a timeline from its trigger until
+    /// it reaches its end, and a dynamic element from its trigger while it
+    /// asks for ticks or the presenter's pause holds it.
+    pub fn is_active(&self, id: ElementId) -> bool {
+        if self.triggers.timelines.contains_key(&id) {
+            return self.timeline_active(id);
+        }
+        self.triggers.triggered.contains(&id)
+            && (self.triggers.held.contains(&id) || self.runtime.tick_rate(id).is_some())
+    }
+
+    /// The time parameter of a timeline at the session clock's time, which
+    /// the live renderer draws it at: its `from` while it waits, its `to`
+    /// once it has run its duration; `None` for no timeline.
+    pub fn timeline_time(&self, id: ElementId) -> Option<Duration> {
+        let (timeline, run) = self.triggers.timelines.get(&id)?;
+        Some(match *run {
+            Run::Waiting => timeline.from,
+            Run::Running { since, before } => {
+                timeline.at(before.saturating_add(self.runtime.now().since(since)))
+            }
+            Run::Held { elapsed } => timeline.at(elapsed),
+        })
+    }
+
+    fn timeline_active(&self, id: ElementId) -> bool {
+        match self.triggers.timelines.get(&id) {
+            Some((timeline, Run::Running { since, before })) => {
+                before.saturating_add(self.runtime.now().since(*since)) < timeline.duration
+            }
+            Some((_, Run::Held { .. })) => true,
+            _ => false,
+        }
+    }
+
+    /// Whether a trigger reaches an element or timeline by its `retrigger`:
+    /// always when it is not running or paused, else only to restart.
+    fn retriggers(&self, id: ElementId) -> bool {
+        let retrigger = match self.triggers.timelines.get(&id) {
+            Some((timeline, _)) => timeline.retrigger,
+            None => match self.placements.get(&id) {
+                Some(placement) => placement.retrigger,
+                None => return false,
+            },
+        };
+        retrigger == Retrigger::Restart || !self.is_active(id)
+    }
+
+    /// The start conditions of the elements and timelines of a slide whose
+    /// step was entered moving forward.
+    pub(super) fn step_triggers(
+        &self,
+        slide: usize,
+        step: u32,
+        events: &mut VecDeque<(ElementId, Event)>,
+    ) {
+        let start = Some(Start::Step(step));
+        let elements = self
+            .on_slide(slide)
+            .into_iter()
+            .filter(|id| self.placements[id].start == start);
+        let timelines = self.triggers.timeline_order.iter().copied().filter(|id| {
+            let (timeline, _) = &self.triggers.timelines[id];
+            timeline.slide == slide && Some(&timeline.start) == start.as_ref()
+        });
+        // Not while running or paused, whatever `retrigger` says.
+        for id in elements.chain(timelines) {
+            if !self.is_active(id) {
+                events.push_back((id, Event::Triggered(Trigger::Step(step))));
+            }
+        }
+    }
+
+    /// The `on-click` start of the element under a click, and of the
+    /// timeline under it, the last of the current slide whose box holds
+    /// the point.
+    pub(super) fn click_triggers(
+        &self,
+        hit: Option<ElementId>,
+        pos: Point,
+        events: &mut VecDeque<(ElementId, Event)>,
+    ) {
+        let Some((slide, _)) = self.current else {
+            return;
+        };
+        let timeline = self
+            .triggers
+            .timeline_order
+            .iter()
+            .rev()
+            .copied()
+            .find(|id| {
+                let (timeline, _) = &self.triggers.timelines[id];
+                timeline.slide == slide && contains(timeline.rect, pos)
+            });
+        let element = hit.filter(|id| self.placements[id].start == Some(Start::Click));
+        let timeline = timeline.filter(|id| self.triggers.timelines[id].0.start == Start::Click);
+        for id in element.into_iter().chain(timeline) {
+            if self.retriggers(id) {
+                events.push_back((id, Event::Triggered(Trigger::Click)));
+            }
+        }
+    }
+
+    /// The `on(<label>)` starts that an element's press count sets off,
+    /// when it publishes a count higher than before.
+    pub(super) fn press_triggers(
+        &self,
+        source: ElementId,
+        before: &[(Name, Value)],
+        values: &[(Name, Value)],
+        queue: &mut VecDeque<(ElementId, Event)>,
+    ) {
+        let Some(presses) = self
+            .runtime
+            .signature(source)
+            .and_then(|sig| sig.presses().map(|v| v.name.clone()))
+        else {
+            return;
+        };
+        let get = |values: &[(Name, Value)]| {
+            values
+                .iter()
+                .find(|(n, _)| *n == presses)
+                .and_then(|(_, v)| count(v))
+        };
+        let (Some(now), old) = (get(values), get(before)) else {
+            return;
+        };
+        if old.is_some_and(|old| now <= old) || (old.is_none() && now <= 0.0) {
+            return;
+        }
+        let watching =
+            |start: &Start| matches!(start, Start::Label { source: s, .. } if *s == source);
+        let elements = self.order.iter().copied().filter_map(|id| {
+            let start = self.placements[&id].start.as_ref()?;
+            watching(start).then(|| (id, start.clone()))
+        });
+        let timelines = self
+            .triggers
+            .timeline_order
+            .iter()
+            .copied()
+            .filter_map(|id| {
+                let start = &self.triggers.timelines[&id].0.start;
+                watching(start).then(|| (id, start.clone()))
+            });
+        let fired: Vec<(ElementId, Start)> = elements.chain(timelines).collect();
+        for (id, start) in fired {
+            if let Start::Label { label, .. } = start
+                && self.retriggers(id)
+            {
+                queue.push_back((id, Event::Triggered(Trigger::Label(label))));
+            }
+        }
+    }
+
+    /// Notes an event on its way to an element or timeline: a trigger
+    /// ends its waiting, and a control holds or releases it. A timeline's
+    /// event is applied here; whether it was one.
+    pub(super) fn note_delivery(&mut self, id: ElementId, event: &Event) -> bool {
+        let now = self.runtime.now();
+        match event {
+            Event::Triggered(_) => {
+                self.triggers.triggered.insert(id);
+            }
+            Event::Control(Control::Pause) => {
+                self.triggers.held.insert(id);
+            }
+            Event::Control(Control::Resume) => {
+                self.triggers.held.remove(&id);
+            }
+            _ => {}
+        }
+        let Some((timeline, run)) = self.triggers.timelines.get_mut(&id) else {
+            return false;
+        };
+        let elapsed = |run: &Run| match *run {
+            Run::Waiting => Duration::ZERO,
+            Run::Running { since, before } => before.saturating_add(now.since(since)),
+            Run::Held { elapsed } => elapsed,
+        };
+        *run = match (event, *run) {
+            (Event::Triggered(_), _) => Run::Running {
+                since: now,
+                before: Duration::ZERO,
+            },
+            (Event::Control(Control::Pause), Run::Running { .. }) => Run::Held {
+                elapsed: elapsed(run).min(timeline.duration),
+            },
+            (Event::Control(Control::Resume), Run::Held { elapsed }) => Run::Running {
+                since: now,
+                before: elapsed,
+            },
+            (_, run) => run,
+        };
+        true
+    }
+
+    /// Carries the start conditions and controls across a recompile: a
+    /// new element, or one whose behaviour changed, waits again; a removed
+    /// one is forgotten; the slide shown keeps its paused flag, and every
+    /// slide with an element or timeline that the pause holds is paused.
+    pub(super) fn recompile_triggers(
+        &mut self,
+        was_shown: Option<(usize, u32)>,
+        fresh: &[ElementId],
+    ) {
+        let triggers = &mut self.triggers;
+        let present = |id: &ElementId| {
+            self.placements.contains_key(id) || triggers.timelines.contains_key(id)
+        };
+        triggers
+            .triggered
+            .retain(|id| present(id) && !fresh.contains(id));
+        triggers
+            .held
+            .retain(|id| self.placements.contains_key(id) && !fresh.contains(id));
+        let shown_paused = was_shown.is_some_and(|(slide, _)| triggers.paused.contains(&slide));
+        triggers.paused.clear();
+        if shown_paused && let Some((slide, _)) = self.current {
+            triggers.paused.insert(slide);
+        }
+        for id in &triggers.held {
+            triggers.paused.insert(self.placements[id].slide);
+        }
+        for (timeline, run) in triggers.timelines.values() {
+            if matches!(run, Run::Held { .. }) {
+                triggers.paused.insert(timeline.slide);
+            }
+        }
+    }
+}
+
+/// A press count as a number.
+fn count(value: &Value) -> Option<f64> {
+    match value {
+        Value::Int(i) => Some(*i as f64),
+        Value::Number(n) => Some(n.get()),
+        _ => None,
+    }
+}
+
+/// Whether a box holds a point.
+fn contains(rect: Rect, pos: Point) -> bool {
+    pos.x >= rect.origin.x
+        && pos.y >= rect.origin.y
+        && pos.x < rect.origin.x + rect.size.width
+        && pos.y < rect.origin.y + rect.size.height
+}
