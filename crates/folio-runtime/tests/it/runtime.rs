@@ -390,12 +390,12 @@ fn view_value_replaces_one_of_the_same_name() {
 #[test]
 fn a_closure_is_a_live_region_pipeline() {
     let mut calls = 0;
-    let mut pipeline = |region: RegionId, values: &[(Name, Value)]| {
+    let mut pipeline = |region: RegionId, step: u32, values: &[(Name, Value)]| {
         calls += 1;
-        format!("{}:{}", region.0, values.len())
+        format!("{}:{}:{}", region.0, step, values.len())
     };
-    let rendering = pipeline.render(RegionId(4), &[(name("x"), Value::Int(1))]);
-    assert_eq!(rendering, "4:1");
+    let rendering = pipeline.render(RegionId(4), 2, &[(name("x"), Value::Int(1))]);
+    assert_eq!(rendering, "4:2:1");
     assert_eq!(calls, 1);
 }
 
