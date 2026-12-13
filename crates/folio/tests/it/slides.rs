@@ -542,3 +542,43 @@ fn slide_roles_and_layouts_are_checked() {
         "{messages:?}"
     );
 }
+
+#[test]
+fn step_rules_on_the_slide_element_reach_its_steps() {
+    let text = "#slide[One #pause two.]\n";
+    let world = world("", "slide:step(3) { font-size: 30pt; }\n", text);
+    let messages = messages(&world, "slides");
+    assert!(
+        messages
+            .iter()
+            .any(|m| m.starts_with("this rule styles step 3 of a slide that has 2 steps")),
+        "{messages:?}"
+    );
+}
+
+#[test]
+fn a_slide_of_speaker_notes_alone_has_no_blocks() {
+    let sheet = "figure.notes { slide-role: notes; }\n";
+    let text = "#slide[One.]\n\n#slide[#figure(class: \"notes\")[A note.]]\n\n#slide[Two.]\n";
+    let world = world("", sheet, text);
+    let found = slides(&world, "slides").unwrap();
+    assert_eq!(found.slides.len(), 3);
+    assert!(found.slides[1].blocks.is_empty(), "{found:#?}");
+    assert_eq!(found.slides[1].notes.len(), 1);
+    assert_eq!(texts(&pages(&world, "slides")), vec!["One.", "Two."]);
+}
+
+#[test]
+fn slide_break_is_gone_with_a_hint() {
+    let world = world("", "doc { slide-break: heading; }\n", "#slide[A.]\n");
+    let compiled = folio::compile(&world, Target::Pdf, variant("slides").as_ref()).unwrap();
+    let found = compiled
+        .diagnostics
+        .iter()
+        .find(|d| d.message.as_str() == "unknown property `slide-break`")
+        .expect("an error");
+    assert!(
+        found.hints.iter().any(|h| h.contains("#slide[..]")),
+        "{found:?}"
+    );
+}

@@ -901,7 +901,7 @@ impl Plan<'_> {
             self.slides.push(Slide {
                 start: node.location,
                 span: node.span,
-                blocks: top_blocks(node),
+                blocks: top_blocks(self.styled, node),
                 layout: None,
                 title: None,
                 pictures: EcoVec::new(),
@@ -996,15 +996,16 @@ impl Plan<'_> {
 /// The blocks at the top of a slide `node`: the elements it holds, and in
 /// place of a section, such as one that a heading on the slide opens, its
 /// own, so that a slide written as a heading and its blocks splits between
-/// them (SPEC §11.3).
-fn top_blocks(node: &StyledNode) -> EcoVec<Location> {
+/// them (SPEC §11.3). Speaker notes, which its pages leave out, are none.
+fn top_blocks(styled: &Styled, node: &StyledNode) -> EcoVec<Location> {
     let mut out = EcoVec::new();
     for child in &node.children {
         match &child.name {
+            NodeName::Element(_) if role(styled, child) == Some(SlideRole::Notes) => {}
             NodeName::Element(name)
                 if name.namespace.is_none() && name.name.as_str() == "section" =>
             {
-                out.extend(top_blocks(child));
+                out.extend(top_blocks(styled, child));
             }
             NodeName::Element(_) => out.push(child.location),
             _ => {}

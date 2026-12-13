@@ -172,15 +172,22 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
     let slides: Slides = match &sequenced.slides {
         Some(slides) => (**slides).clone(),
         None => {
-            // No `#slide`: the whole document is one slide.
-            diag::report(
-                db,
-                Diagnostic::warning(
-                    styled.root.span,
-                    "this document has no `#slide`, so the presentation has one slide",
-                )
-                .with_hint("write each slide as a `#slide[..]` (SPEC §11.3)"),
+            // No `#slide`, or a handout, which the Sequence stage warned
+            // of: the whole document is one slide.
+            let handout = matches!(
+                styled.root.style.value(props, props.builtin("presentation")),
+                Some(Value::Keyword(k)) if k.as_str() == "handout"
             );
+            if !handout {
+                diag::report(
+                    db,
+                    Diagnostic::warning(
+                        styled.root.span,
+                        "this document has no `#slide`, so the presentation has one slide",
+                    )
+                    .with_hint("write each slide as a `#slide[..]` (SPEC §11.3)"),
+                );
+            }
             one_slide(collected)
         }
     };
@@ -346,9 +353,9 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
     // where no slide takes them.
     let mut notes_from: Option<(usize, &Slide)> = None;
     for (index, slide) in slides.slides.iter().enumerate() {
-        // A slide that holds nothing, such as the one before a document's
-        // first slide break when nothing stands there, is no slide, as it
-        // is no page of the PDF slides.
+        // A slide that holds nothing, such as an empty `#slide` or one of
+        // speaker notes alone, is no slide, as it is no page of the PDF
+        // slides.
         if slide.blocks.is_empty() && slide.title.is_none() && slide.pictures.is_empty() {
             // Its speaker notes go with the next slide that is one.
             if !slide.notes.is_empty() {

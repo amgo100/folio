@@ -423,6 +423,9 @@ pub(super) fn confusable(name: &str) -> Option<EcoString> {
              it prints"
         ),
         "text-align" => "use `align`".into(),
+        "slide-break" => "slides are explicit: write each slide as a `#slide[..]`, and set \
+                          `presentation: handout` on `doc` for a document of pages (SPEC §11.3)"
+            .into(),
         "text-indent" => "use `indent`".into(),
         _ if name.starts_with("font") => eco_format!(
             "the font properties are `font`, `font-size`, `font-weight` and `font-style`"

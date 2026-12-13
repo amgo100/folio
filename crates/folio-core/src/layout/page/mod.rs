@@ -964,34 +964,17 @@ pub struct FirstPages {
     pub complete: bool,
 }
 
-/// Where each slide of a deck starts in its pages: the page of the first
-/// of its blocks that has a box, found in one walk of the pages, or the
-/// first page for the first slide; `None` for a later slide none of whose
-/// blocks has one.
+/// Where each slide of a deck starts in its pages: the page of its
+/// `#slide` element's box, found in one walk of the pages, or the first
+/// page for the first slide; `None` for a later slide that has none, as a
+/// slide that shows nothing has none.
 fn slide_starts(pages: &Pages, slides: &Slides) -> Vec<Option<usize>> {
-    let all: Vec<Location> = slides
-        .slides
-        .iter()
-        .flat_map(|slide| slide.blocks.iter().copied())
-        .collect();
-    let found = pages.pages_of(&all);
-    let mut at = 0;
-    slides
-        .slides
-        .iter()
+    let all: Vec<Location> = slides.slides.iter().map(|slide| slide.start).collect();
+    pages
+        .pages_of(&all)
+        .into_iter()
         .enumerate()
-        .map(|(i, slide)| {
-            let first = found[at..at + slide.blocks.len()]
-                .iter()
-                .flatten()
-                .min()
-                .copied();
-            at += slide.blocks.len();
-            // The first slide may hold only parts of the `doc` element, such
-            // as its title, which are no blocks of their own: it starts the
-            // pages.
-            first.or((i == 0).then_some(0))
-        })
+        .map(|(i, first)| first.or((i == 0).then_some(0)))
         .collect()
 }
 
