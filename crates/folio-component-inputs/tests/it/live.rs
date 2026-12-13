@@ -10,7 +10,7 @@ use folio_component::{
     Value, View,
 };
 use folio_component_inputs::Inputs;
-use folio_runtime::{Behaviour, ElementId, Placement, Session, Slide};
+use folio_runtime::{Behaviour, ElementId, Entry, Placement, Session, Slide};
 
 fn name(text: &str) -> Name {
     Name::new(text).unwrap()
@@ -283,4 +283,28 @@ fn a_button_counts_its_presses() {
     s.key(Key::Char(' '));
     s.key(Key::Char('x'));
     assert_eq!(presses(&s), Value::Int(3));
+}
+
+#[test]
+fn an_edit_during_the_lesson_keeps_values_within_the_new_fields() {
+    let mut s = session("slider", &angle());
+    s.tab(false);
+    s.key(Key::End);
+    assert_eq!(value(&s), num(80.));
+    // The teacher lowers the slider's greatest value while it is at 80.
+    let mut fields = angle();
+    fields[2] = ("max", num(40.));
+    let behaviour = Behaviour::new(Arc::new(Inputs::new()), name("slider")).unwrap();
+    s.recompile(
+        [Slide::new(1), Slide::new(1)],
+        [Entry::new(
+            ElementId(1),
+            behaviour,
+            control("slider", &fields),
+            Placement::new(0, rect()),
+        )],
+        Some(0),
+    );
+    assert_eq!(value(&s), num(40.));
+    assert!(view(&s).is("focused"));
 }

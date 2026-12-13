@@ -70,11 +70,31 @@ impl Live {
             buf.copy_from_slice(&bytes[at..at + 8]);
             f64::from_le_bytes(buf)
         };
-        Self {
+        let mut live = Self {
             focused: bytes[0] & FOCUSED != 0,
             dragging: bytes[0] & DRAGGING != 0,
             value: float(1),
             width: float(9),
+        };
+        live.settle(control, fields);
+        live
+    }
+
+    /// Brings a state kept across a recompile within the control's fields
+    /// now (SPEC §10.5, "Persistence"): a number moved on to its grid and
+    /// into its range, unless it is the value the control starts at, and
+    /// a choice's option that is no longer there back to the one its
+    /// fields name.
+    fn settle(&mut self, control: Control, fields: &Instance) {
+        match control {
+            Control::Slider | Control::Stepper if self.value != start(fields) => {
+                self.value = snap(fields, self.value);
+            }
+            Control::Choice if self.value >= options(fields).len() as f64 => self.value = -1.0,
+            _ => {}
+        }
+        if disabled(fields) {
+            self.dragging = false;
         }
     }
 
@@ -187,8 +207,10 @@ impl Live {
                 }
                 let at = self.index(fields);
                 let to = match key {
-                    Key::Right | Key::Down | Key::Enter | Key::Char(' ') => (at + 1) % count,
-                    Key::Left | Key::Up => (at + count - 1) % count,
+                    Key::Right | Key::Down | Key::Enter | Key::Char(' ') => {
+                        at.map_or(0, |at| (at + 1) % count)
+                    }
+                    Key::Left | Key::Up => at.map_or(count - 1, |at| (at + count - 1) % count),
                     Key::Home => 0,
                     Key::End => count - 1,
                     _ => return,
@@ -212,7 +234,7 @@ impl Live {
             Control::Choice => {
                 let count = options(fields).len();
                 if count > 0 {
-                    self.value = ((self.index(fields) + 1) % count) as f64;
+                    self.value = self.index(fields).map_or(0, |at| (at + 1) % count) as f64;
                 }
             }
             // A count past 2^53 stays there, where a float stops counting.
@@ -221,24 +243,24 @@ impl Live {
         }
     }
 
-    /// The index of a choice's option now.
-    fn index(&self, fields: &Instance) -> usize {
+    /// The index of a choice's option now; `None` while it shows a
+    /// `value` that is none of its options (which the lint reports), so
+    /// that the first press goes to the first option.
+    fn index(&self, fields: &Instance) -> Option<usize> {
         if self.value >= 0.0 {
-            return self.value as usize;
+            return Some(self.value as usize);
         }
         let options = options(fields);
-        chosen(fields)
-            .and_then(|c| options.iter().position(|o| *o == c))
-            .unwrap_or(0)
+        chosen(fields).and_then(|c| options.iter().position(|o| *o == c))
     }
 
     /// The option a choice publishes now: the one its fields name until
     /// it moves.
     fn option(&self, fields: &Instance) -> Option<EcoString> {
-        if self.value < 0.0 {
-            return chosen(fields);
+        match self.index(fields) {
+            Some(at) if self.value >= 0.0 => options(fields).get(at).cloned(),
+            _ => chosen(fields),
         }
-        options(fields).get(self.index(fields)).cloned()
     }
 
     /// Moves a slider to the value at `x` along its box, the left edge its
@@ -295,17 +317,25 @@ fn grain(fields: &Instance) -> f64 {
     if !(range.is_finite() && range > 0.0) {
         return 1.0;
     }
-    let mut grain = 1.0;
-    for _ in 0..400 {
-        if range / grain >= 10_000.0 {
-            grain *= 10.0;
-        } else if range / grain < 1_000.0 {
-            grain /= 10.0;
+    // Far below any quantity a lesson needs, where powers of ten run into
+    // subnormal floats, the range itself is the grid.
+    if range < 1e-290 {
+        return range;
+    }
+    // The power by its exponent, each power read as its decimal form says,
+    // so that 1e-10 is the float nearest it, not a product of tenths.
+    let power = |exponent: i32| format!("1e{exponent}").parse::<f64>().unwrap_or(1.0);
+    let mut exponent = 0;
+    for _ in 0..700 {
+        if range / power(exponent) >= 10_000.0 {
+            exponent += 1;
+        } else if range / power(exponent) < 1_000.0 {
+            exponent -= 1;
         } else {
             break;
         }
     }
-    grain
+    power(exponent)
 }
 
 /// How far an arrow key moves a value: the control's `step`, or a
@@ -331,23 +361,20 @@ fn snap(fields: &Instance, value: f64) -> f64 {
     let last = ((max - min) / grain + 1e-9).floor();
     let steps = ((value - min) / grain).round().clamp(0.0, last);
     let value = min + steps * grain;
-    let scale = decimals(grain).max(decimals(min));
-    let value = (value * scale).round() / scale;
+    let places = decimals(grain).max(decimals(min));
+    let value = format!("{value:.places$}").parse().unwrap_or(value);
     value.clamp(min, max)
 }
 
-/// Ten to the power of a number's decimal places, at most twelve: 1 for
-/// 5, 10 for 0.5, 100 for 0.25.
-fn decimals(value: f64) -> f64 {
-    let mut scale = 1.0;
-    for _ in 0..12 {
-        let scaled = value * scale;
-        if (scaled - scaled.round()).abs() <= 1e-9 * scaled.abs().max(1.0) {
-            break;
-        }
-        scale *= 10.0;
-    }
-    scale
+/// A number's decimal places, as its shortest decimal form writes it: 0
+/// for 5 or 5e3, 1 for 0.5, 2 for 0.25, 10 for 1e-10. Rounding a value
+/// to them by formatting is exact and cannot overflow.
+fn decimals(value: f64) -> usize {
+    let text = format!("{value:e}");
+    let (mantissa, exponent) = text.split_once('e').unwrap_or((&text, "0"));
+    let digits = mantissa.split_once('.').map_or(0, |(_, f)| f.len()) as i64;
+    let exponent: i64 = exponent.parse().unwrap_or(0);
+    (digits - exponent).clamp(0, 400) as usize
 }
 
 #[cfg(test)]
@@ -389,6 +416,20 @@ mod tests {
         assert_eq!(key_step(&f), 0.2);
         let f = slider(&[("min", num(0.0)), ("max", num(50_000.0))]);
         assert_eq!(grain(&f), 10.0);
+    }
+
+    #[test]
+    fn tiny_and_huge_ranges_keep_their_values() {
+        let f = slider(&[("min", num(0.0)), ("max", num(1e-6))]);
+        assert_eq!(grain(&f), 1e-10);
+        assert_eq!(snap(&f, 3e-7), 3e-7);
+        assert_eq!(snap(&f, 1e-6), 1e-6);
+        let f = slider(&[("min", num(0.123_456_789_012)), ("max", num(1e300))]);
+        assert!(snap(&f, 5e299) < 1e300);
+        let f = slider(&[("min", num(0.0)), ("max", num(1e-320))]);
+        assert_eq!(snap(&f, 1e-320), 1e-320);
+        assert_eq!(decimals(0.25), 2);
+        assert_eq!(decimals(5e3), 0);
     }
 
     #[test]
