@@ -354,8 +354,11 @@ impl Session {
     /// changed, or that bind a value anew, get `Input`, as when elements
     /// are added. Before those events, an element in its initial state, or
     /// whose box changed size, gets `Resize`; the focused element gets
-    /// `Focus(false)` if it leaves the slide shown, and `Focus(true)` if it
-    /// stays there in its initial state.
+    /// `Focus(false)` if it leaves the slide shown or a step that hides it,
+    /// and `Focus(true)` if it stays there in its initial state. The
+    /// captured element keeps the pointer only where it stays, kept, at the
+    /// step it was hearing: one that starts afresh, moves to another step
+    /// or leaves the slide shown releases it.
     pub fn recompile(
         &mut self,
         slides: impl IntoIterator<Item = Slide>,
@@ -457,6 +460,10 @@ impl Session {
                 .map(|(_, step)| step);
             if resized.contains(&id) {
                 events.push((id, Event::Resize(self.placements[&id].rect.size)));
+            }
+            // A new state never saw the `Down` of the drag.
+            if fresh.contains(&id) && self.capture == Some(id) {
+                self.capture = None;
             }
             let focused = self.focus == Some(id);
             // Where it stands on the slide shown, but hidden on its step,
