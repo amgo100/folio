@@ -236,6 +236,8 @@ function connect() {
         steps: message.steps, pages: message.pages,
         lists: message.pages.map((n) => new Array(n).fill(null)),
         left: message.pages.reduce((a, b) => a + b, 0), complete: false,
+        // What `effects.js` plays on its step changes and as it is entered.
+        effects: message.effects || null,
       };
       slides.set(message.slide, incoming);
       warmed.delete(message.slide);
