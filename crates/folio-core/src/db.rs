@@ -313,7 +313,10 @@ pub struct Build<'db> {
     #[returns(ref)]
     pub version: Option<Name>,
     /// For a layout pass, the page numbers it sets its page-number
-    /// references with; `None` for the build itself.
+    /// references with; `None` for the build itself. For a deck of a
+    /// handout ([`Build::deck`]), the handout's numbers of what its slides
+    /// refer to, which it shows without settling any of its own
+    /// ([`Build::handout_deck_step`]).
     #[returns(ref)]
     pub pass: Option<crate::resolve::PageNumbers>,
     /// For a step of a deck, the step each slide is at: that of the step

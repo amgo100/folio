@@ -415,9 +415,9 @@ pub(super) fn laid_image(
 
 /// The picture of a slide of a handout (SPEC §10.4) in lines `line` wide,
 /// the first indented by `indent`: the slide's page, `picture`, scaled to
-/// the width its `#slide` element asks for, of the width the first line
-/// leaves, all of it with `width: auto`, keeping its shape,
-/// and framed by a hairline. Where the deck could not be laid out, an
+/// the width its `#slide` element asks for (a ratio or number of the
+/// line's width, as an image's), or with `width: auto` all the width the
+/// first line leaves, keeping its shape, and framed by a hairline. Where the deck could not be laid out, an
 /// empty frame of a 16:9 slide.
 pub(super) fn laid_slide(
     slide: &TextSlide,

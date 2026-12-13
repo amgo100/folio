@@ -1094,14 +1094,10 @@ pub fn handout_slides(db: &dyn Db, build: Build<'_>) -> Option<HandoutSlides> {
     let sequenced = crate::pipeline::sequence(db, deck).as_ref()?;
     let slides = sequenced.slides.as_ref()?;
     // The page numbers of the handout's pass, or those the handout
-    // settles on, which its passes lay out without this build.
-    let numbers = match build.pass(db) {
-        Some(numbers) => Some(numbers.clone()),
-        None => crate::pipeline::resolve(db, handout)
-            .as_ref()
-            .filter(|r| !r.resolution.page_targets().is_empty())
-            .map(|r| r.resolution.pages.clone()),
-    };
+    // settles on, which its passes lay out without this build: only of
+    // what the slides refer to, so that the deck is laid out once for
+    // every pass that leaves those as they were.
+    let numbers = slide_page_numbers(db, build, &sequenced.styled, slides);
     let stepped = deck.handout_deck_step(db, numbers, crate::db::HANDOUT);
     let pages = pages(db, stepped).as_ref()?;
     let tree = step_styled(db, stepped)?;
@@ -1132,6 +1128,91 @@ pub fn handout_slides(db: &dyn Db, build: Build<'_>) -> Option<HandoutSlides> {
         out.insert(slide.start, fragment);
     }
     Some(HandoutSlides(out))
+}
+
+/// The page numbers that the deck of the handout `build` shows
+/// ([`Build::handout_deck_step`]): the handout's, of the targets of the
+/// page-number references, query entries and page-numbered footnotes on
+/// its slides, or `None` where the slides hold none.
+fn slide_page_numbers(
+    db: &dyn Db,
+    build: Build<'_>,
+    deck: &crate::style::Styled,
+    slides: &crate::pipeline::slides::Slides,
+) -> Option<crate::resolve::PageNumbers> {
+    let counted = crate::pipeline::resolve_counters(db, build.base(db)).as_ref()?;
+    let resolution = &counted.resolution;
+    if resolution.page_targets().is_empty() {
+        return None;
+    }
+    // Every element instance on a slide.
+    let starts: HashSet<Location> = slides.slides.iter().map(|s| s.start).collect();
+    let mut inside = HashSet::new();
+    fn walk(
+        node: &crate::style::StyledNode,
+        on_slide: bool,
+        starts: &HashSet<Location>,
+        inside: &mut HashSet<Location>,
+    ) {
+        let on_slide = on_slide || starts.contains(&node.location);
+        if on_slide {
+            inside.insert(node.location);
+        }
+        for child in &node.children {
+            walk(child, on_slide, starts, inside);
+        }
+    }
+    walk(&deck.root, false, &starts, &mut inside);
+    let mut seen = HashSet::new();
+    let references = resolution
+        .references
+        .iter()
+        .filter(|r| r.page.is_some() && inside.contains(&r.location))
+        .filter_map(|r| r.target)
+        .map(|t| t.location);
+    let entries = resolution
+        .queries
+        .iter()
+        .filter(|q| inside.contains(&q.location))
+        .flat_map(|q| match &q.result {
+            crate::resolve::query::QueryResult::List(entries) => {
+                entries.iter().map(|e| e.target).collect()
+            }
+            crate::resolve::query::QueryResult::Total(_) => Vec::new(),
+        });
+    let footnotes = resolution
+        .footnotes
+        .iter()
+        .filter(|f| resolution.footnotes_by_page() && inside.contains(&f.location))
+        .map(|f| f.location);
+    let used: Vec<Location> = references
+        .chain(entries)
+        .chain(footnotes)
+        .filter(|l| seen.insert(*l))
+        .collect();
+    if used.is_empty() {
+        return None;
+    }
+    let numbers = match build.pass(db) {
+        Some(numbers) => numbers.clone(),
+        None => crate::pipeline::resolve(db, build.base(db))
+            .as_ref()?
+            .resolution
+            .pages
+            .clone(),
+    };
+    let numbers = numbers.for_targets(used);
+    Some(crate::resolve::PageNumbers {
+        // Which pass measured them is no part of what the deck shows.
+        pass: 0,
+        unsettled: numbers
+            .unsettled
+            .iter()
+            .filter(|l| numbers.pages.iter().any(|(t, _)| t == *l))
+            .copied()
+            .collect(),
+        ..numbers
+    })
 }
 
 /// The pictures of the slides of a handout ([`handout_slides`]): each a
