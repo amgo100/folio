@@ -25,7 +25,7 @@ use std::time::Duration;
 
 use ecow::{EcoString, EcoVec};
 
-use crate::geom::Point;
+use crate::geom::{Point, Size};
 use crate::instance::Instance;
 use crate::names::{Name, Target};
 use crate::value::Value;
@@ -240,6 +240,15 @@ pub enum Event {
     },
     /// A key, delivered only to the focused element.
     Key(Key),
+    /// The element gained the focus (`true`), by Tab or a click, or lost
+    /// it (`false`), to another element, a click elsewhere or the slide
+    /// being left; keys reach it only while it has the focus.
+    Focus(bool),
+    /// The size of the element's reserved box, which pointer positions
+    /// are measured in: delivered first when the element is added, before
+    /// any other event, so that a slider can map a position on its track
+    /// to a value.
+    Resize(Size),
     /// A tick of the session clock, at the element's tick rate.
     Tick(SessionTime),
     /// A value that the element binds with `bind:` changed: the name the

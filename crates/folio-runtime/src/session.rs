@@ -119,7 +119,12 @@ pub struct Delivery {
 /// - A click focuses the element under the pointer, or no element where
 ///   there is none; Tab moves the focus through the current slide's
 ///   elements in the order they were added. Keys go only to the focused
-///   element.
+///   element. When the focus moves, the element that loses it gets
+///   `Focus(false)` and then the one that gains it `Focus(true)`, before
+///   the click; leaving a slide takes the focus away the same way, before
+///   `StepLeave`.
+/// - An element gets the size of its reserved box as `Resize` when it is
+///   added, before any other event.
 /// - The session clock moves only forward; each time it moves, every
 ///   element whose tick is due gets one `Tick` with the clock's time, and
 ///   its next tick is due a tick rate later. A rate that changes takes
@@ -177,10 +182,12 @@ impl Session {
     /// order, which is the order of focus and of painting: a later element
     /// lies above an earlier one.
     ///
-    /// An element added on the current slide gets `StepEnter` for the step
-    /// shown; one that binds a value not at its default gets `Input` with
-    /// it; and the elements that bind a value the element publishes
-    /// differently from the one it replaced get `Input`.
+    /// An element gets `Resize` with its box's size first. One added on
+    /// the current slide gets `Focus(true)` if it replaces the focused
+    /// element, and `StepEnter` for the step shown; one that binds a value
+    /// not at its default gets `Input` with it; and the elements that bind
+    /// a value the element publishes differently from the one it replaced
+    /// get `Input`.
     pub fn add(
         &mut self,
         id: ElementId,
@@ -201,9 +208,14 @@ impl Session {
         }
         self.ticks.remove(&id);
         self.schedule(id);
-        let mut events = Vec::new();
+        // The state is new, so the element learns its box first, and keeps
+        // the focus only where it stays on the current slide.
+        let mut events = vec![(id, Event::Resize(self.placements[&id].rect.size))];
         match self.current {
             Some((current, step)) if current == slide => {
+                if self.focus == Some(id) {
+                    events.push((id, Event::Focus(true)));
+                }
                 events.push((id, Event::StepEnter(step)));
             }
             _ => {
@@ -245,7 +257,10 @@ impl Session {
     /// `SlideLeave`, and one that stays on it while the step changes
     /// `StepLeave` and `StepEnter`; elements that bind a value that
     /// changed, or that bind a value anew, get `Input`, as when elements
-    /// are added.
+    /// are added. Before those events, an element in its initial state, or
+    /// whose box changed size, gets `Resize`; the focused element gets
+    /// `Focus(false)` if it leaves the slide shown, and `Focus(true)` if it
+    /// stays there in its initial state.
     pub fn recompile(
         &mut self,
         slides: impl IntoIterator<Item = Slide>,
@@ -296,6 +311,7 @@ impl Session {
         self.order = elements.iter().map(|e| e.id).collect();
 
         let mut fresh = Vec::new();
+        let mut resized = Vec::new();
         let mut rebound = Vec::new();
         for entry in elements {
             let Entry {
@@ -314,6 +330,10 @@ impl Session {
                 self.runtime.insert(id, behaviour, fields);
                 self.ticks.remove(&id);
                 fresh.push(id);
+            }
+            let size_before = self.placements.get(&id).map(|p| p.rect.size);
+            if !same || size_before != Some(placement.rect.size) {
+                resized.push(id);
             }
             let bindings_before = self.placements.get(&id).map(|p| p.bindings.clone());
             if !same || bindings_before.as_ref() != Some(&placement.bindings) {
@@ -334,6 +354,15 @@ impl Session {
                 .current
                 .filter(|&(slide, _)| self.placements[&id].slide == slide)
                 .map(|(_, step)| step);
+            if resized.contains(&id) {
+                events.push((id, Event::Resize(self.placements[&id].rect.size)));
+            }
+            let focused = self.focus == Some(id);
+            if focused && after.is_none() && !fresh.contains(&id) {
+                events.push((id, Event::Focus(false)));
+            } else if focused && after.is_some() && fresh.contains(&id) {
+                events.push((id, Event::Focus(true)));
+            }
             match (before, after) {
                 (Some(a), Some(b)) if a != b => {
                     events.push((id, Event::StepLeave(a)));
@@ -506,12 +535,14 @@ impl Session {
         let mut events = VecDeque::new();
         if let Some((old, old_step)) = self.current {
             let leaving = old != slide;
+            if leaving {
+                self.move_focus(None, &mut events);
+                self.capture = None;
+            }
             let elements = self.on_slide(old);
             events.extend(elements.iter().map(|&id| (id, Event::StepLeave(old_step))));
             if leaving {
                 events.extend(elements.iter().map(|&id| (id, Event::SlideLeave)));
-                self.focus = None;
-                self.capture = None;
             }
         }
         self.current = Some((slide, step));
@@ -553,6 +584,7 @@ impl Session {
     pub fn pointer(&mut self, kind: PointerKind, pos: Point) {
         self.log.inputs.push(HostInput::Pointer { kind, pos });
         let hit = self.hit(pos);
+        let mut events = VecDeque::new();
         let target = match kind {
             PointerKind::Down => {
                 self.capture = hit;
@@ -561,7 +593,7 @@ impl Session {
             PointerKind::Move => self.capture.or(hit),
             PointerKind::Up => self.capture.take().or(hit),
             PointerKind::Click => {
-                self.focus = hit;
+                self.move_focus(hit, &mut events);
                 hit
             }
             _ => hit,
@@ -569,8 +601,9 @@ impl Session {
         if let Some(id) = target {
             let origin = self.placements[&id].rect.origin;
             let pos = Point::new(pos.x - origin.x, pos.y - origin.y);
-            self.cascade(VecDeque::from([(id, Event::Pointer { kind, pos })]));
+            events.push_back((id, Event::Pointer { kind, pos }));
         }
+        self.cascade(events);
     }
 
     /// A key, delivered to the focused element if there is one.
@@ -602,7 +635,25 @@ impl Session {
             (Some(i), false) => (i + 1) % n,
             (Some(i), true) => (i + n - 1) % n,
         };
-        self.focus = Some(elements[next]);
+        let mut events = VecDeque::new();
+        self.move_focus(Some(elements[next]), &mut events);
+        self.cascade(events);
+    }
+
+    /// Moves the focus to an element, or to none, and queues `Focus(false)`
+    /// for the element that loses it and `Focus(true)` for the one that
+    /// gains it; nothing if it stays where it is.
+    fn move_focus(&mut self, to: Option<ElementId>, queue: &mut VecDeque<(ElementId, Event)>) {
+        if self.focus == to {
+            return;
+        }
+        if let Some(old) = self.focus {
+            queue.push_back((old, Event::Focus(false)));
+        }
+        if let Some(new) = to {
+            queue.push_back((new, Event::Focus(true)));
+        }
+        self.focus = to;
     }
 
     /// Moves the session clock to a time, unless it is earlier than the

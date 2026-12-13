@@ -238,8 +238,18 @@ pub(crate) fn add_with(
     session.add(ElementId(id), behaviour, instance, placement);
 }
 
-/// The log since the last call, as (element, event) pairs.
+/// The log since the last call, as (element, event) pairs, without the
+/// `Resize` and `Focus` events, which `focus_and_size_reach_the_element`
+/// checks.
 pub(crate) fn log(session: &mut Session) -> Vec<(u64, Event)> {
+    log_all(session)
+        .into_iter()
+        .filter(|(_, event)| !matches!(event, Event::Resize(_) | Event::Focus(_)))
+        .collect()
+}
+
+/// The whole log since the last call, as (element, event) pairs.
+pub(crate) fn log_all(session: &mut Session) -> Vec<(u64, Event)> {
     session
         .take_deliveries()
         .into_iter()
@@ -573,11 +583,13 @@ fn a_cycle_of_bound_values_stops() {
     log(&mut session);
     session.pointer(PointerKind::Click, pt(5., 5.));
     assert_eq!(session.cut_cascades(), 1);
-    let log = log(&mut session);
+    // The focus the click gives counts among the report's events.
+    let log = log_all(&mut session);
     assert_eq!(log.len(), MAX_CASCADE);
-    assert_eq!(log[0], (1, pointer(PointerKind::Click, 5., 5.)));
+    assert_eq!(log[0], (1, Event::Focus(true)));
+    assert_eq!(log[1], (1, pointer(PointerKind::Click, 5., 5.)));
     assert_eq!(
-        log[1],
+        log[2],
         (
             2,
             Event::Input {
@@ -842,4 +854,99 @@ fn a_log_taken_in_parts_replays_whole() {
         replayed.runtime().state(ElementId(1)),
         session.runtime().state(ElementId(1))
     );
+}
+
+#[test]
+fn focus_and_size_reach_the_element() {
+    let mut session = Session::new([Slide::new(1), Slide::new(1)]);
+    session.start();
+    add(
+        &mut session,
+        1,
+        "probe",
+        Placement::new(0, rect(0., 0., 10., 10.)),
+    );
+    add(
+        &mut session,
+        2,
+        "probe",
+        Placement::new(0, rect(20., 0., 30., 5.)),
+    );
+    add(
+        &mut session,
+        3,
+        "probe",
+        Placement::new(1, rect(0., 0., 10., 10.)),
+    );
+    let size = |w, h| Event::Resize(Size::new(Abs::pt(w), Abs::pt(h)));
+    // The size comes first, then the step of the current slide.
+    assert_eq!(
+        log_all(&mut session),
+        [
+            (1, size(10., 10.)),
+            (1, Event::StepEnter(1)),
+            (2, size(30., 5.)),
+            (2, Event::StepEnter(1)),
+            (3, size(10., 10.)),
+        ]
+    );
+    // Tab gives the focus, and the next Tab moves it.
+    session.tab(false);
+    assert_eq!(log_all(&mut session), [(1, Event::Focus(true))]);
+    session.tab(false);
+    assert_eq!(
+        log_all(&mut session),
+        [(1, Event::Focus(false)), (2, Event::Focus(true))]
+    );
+    // A click on the focused element changes nothing but the click; one
+    // elsewhere moves the focus before the click.
+    session.pointer(PointerKind::Click, pt(25., 1.));
+    assert_eq!(
+        log_all(&mut session),
+        [(2, pointer(PointerKind::Click, 5., 1.))]
+    );
+    session.pointer(PointerKind::Click, pt(5., 5.));
+    assert_eq!(
+        log_all(&mut session),
+        [
+            (2, Event::Focus(false)),
+            (1, Event::Focus(true)),
+            (1, pointer(PointerKind::Click, 5., 5.)),
+        ]
+    );
+    // The focused element replaced in place keeps the focus.
+    add(
+        &mut session,
+        1,
+        "probe",
+        Placement::new(0, rect(0., 0., 12., 10.)),
+    );
+    assert_eq!(
+        log_all(&mut session),
+        [
+            (1, size(12., 10.)),
+            (1, Event::Focus(true)),
+            (1, Event::StepEnter(1)),
+        ]
+    );
+    assert_eq!(session.focus(), Some(ElementId(1)));
+    // Leaving the slide takes the focus away first.
+    session.forward();
+    assert_eq!(
+        log_all(&mut session),
+        [
+            (1, Event::Focus(false)),
+            (1, Event::StepLeave(1)),
+            (2, Event::StepLeave(1)),
+            (1, Event::SlideLeave),
+            (2, Event::SlideLeave),
+            (3, Event::StepEnter(1)),
+        ]
+    );
+    // A click on nothing takes the focus from the element that has it.
+    session.tab(false);
+    assert_eq!(log_all(&mut session), [(3, Event::Focus(true))]);
+    session.pointer(PointerKind::Click, pt(50., 50.));
+    assert_eq!(log_all(&mut session), [(3, Event::Focus(false))]);
+    assert_eq!(session.focus(), None);
 }
