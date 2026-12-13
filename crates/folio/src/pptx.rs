@@ -338,6 +338,14 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
         None => fonts.refer(&merge(&body_style, &base)),
     };
     let title_master = fonts.refer(&merge(&title_style, &body_master_plain(&base)));
+    // The colour of body text that sets none on a slide master: the
+    // master's, or on Folio's own masters without one the theme's text
+    // colour. A template's placeholders set their own, unknown to Folio.
+    let on_template = template.is_some();
+    let body_text = |body: &TextStyle| match on_template {
+        true => None,
+        false => body.color.or(Some(Color::Scheme(ColorSlot::Dark1))),
+    };
     let slide_background = master_decl
         .filter(|_| template.is_none())
         .and_then(background);
@@ -352,6 +360,60 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
         title: title_master.clone(),
         body: body_master.clone(),
     };
+    // The other slide masters the slides are on (SPEC §11.3, #1321), in
+    // the order the stylesheets define them, each with the styles the
+    // writer reads: a slide on one takes its `body` placeholder over the
+    // deck's, as it does in Folio's layout, and its `title` placeholder.
+    // A template's master is every slide's (D-903-2).
+    let mut others: Vec<(EcoString, Master)> = Vec::new();
+    if template.is_none() {
+        // Only the slides that are slides: one that holds nothing is none
+        // (below).
+        let used: HashSet<&EcoString> = slides
+            .slides
+            .iter()
+            .filter(|s| !(s.blocks.is_empty() && s.title.is_none() && s.pictures.is_empty()))
+            .filter_map(|s| s.master.as_ref())
+            .filter(|name| Some(*name) != slides.master.as_ref())
+            .collect();
+        let mut found: Vec<usize> = used.iter().filter_map(|n| sheet.named(n)).collect();
+        found.sort_unstable();
+        for i in found {
+            let other = &sheet.masters[i];
+            let title = placeholder_style(props, other, "title", root_size);
+            let body = placeholder_style(props, other, "body", root_size);
+            // The deck's footer is every master's: PowerPoint's footer
+            // placeholders are written from it alone.
+            if other.placeholder("footer").is_some() {
+                diag::report(
+                    db,
+                    Diagnostic::warning(
+                        other
+                            .placeholder("footer")
+                            .map_or(other.span, |p| p.rule.span()),
+                        eco_format!(
+                            "a PowerPoint file takes its footer from the deck's slide master, so \
+                             `{}`'s footer is left out of it",
+                            other.name
+                        ),
+                    )
+                    .with_code("pptx-footer-unsupported"),
+                );
+            }
+            // Its slides' text inherits its `body` placeholder, which
+            // styles them as a rule on the `#slide`, titles included.
+            let slide_base = merge(&body, &merge(&body_style, &base));
+            others.push((
+                other.name.clone(),
+                Master {
+                    name: other.name.to_string(),
+                    background: background(other),
+                    title: fonts.refer(&merge(&title, &body_master_plain(&slide_base))),
+                    body: fonts.refer(&slide_base),
+                },
+            ));
+        }
+    }
 
     // The layouts, by name, the last definition of each name winning; on a
     // template, its own, matched by name (D-903-3).
@@ -417,14 +479,15 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
         }
         let layout = layout_of(slide.layout.as_ref());
         let deck_layout = layouts.get(layout);
-        // Its background (SPEC §11.3): its own, or that of a slide master
-        // other than the deck's, whose other declarations and placeholders
-        // the presentation's one master cannot show yet (#1321).
+        // Its slide master (SPEC §11.3, #1321): the deck's, or another one
+        // the stylesheets define, with its text styles and background.
         let other = slide
             .master
             .as_ref()
             .filter(|name| Some(*name) != slides.master.as_ref());
+        let slide_master = other.and_then(|name| others.iter().position(|(n, _)| n == name));
         if let Some(master) = other
+            && slide_master.is_none()
             && master_warned.insert(master.clone())
         {
             diag::report(
@@ -432,23 +495,23 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
                 Diagnostic::warning(
                     slide.span,
                     eco_format!(
-                        "a PowerPoint file is written on one slide master yet, so this slide \
-                         is on the deck's master, taking only `{master}`'s background"
+                        "a PowerPoint template's master is every slide's, so this slide is on \
+                         it, not on `{master}`"
                     ),
                 )
                 .with_code("pptx-slide-master"),
             );
         }
-        // On a template, the template's master is every slide's, its
-        // background included (D-903-2).
-        let slide_background = slide.background.map(rgb_color).or_else(|| {
-            let master = other.filter(|_| !cx.on_template)?;
-            sheet
-                .named(master)
-                .and_then(|i| sheet.masters[i].background())
-                .map(rgb_color)
-        });
-        cx.under = match slide_background {
+        let (slide_title, slide_body, master_background) = match slide_master {
+            Some(k) => (
+                &others[k].1.title,
+                &others[k].1.body,
+                others[k].1.background,
+            ),
+            None => (&title_master, &body_master, None),
+        };
+        let slide_background = slide.background.map(rgb_color);
+        cx.under = match slide_background.or(master_background) {
             Some(Color::Rgb(rgb)) => rgb,
             _ => master_under,
         };
@@ -472,6 +535,7 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
             });
             let mut out = DeckSlide::new(layout);
             out.background = slide_background;
+            out.master = slide_master.map_or(0, |k| k + 1);
             let body_frame = deck_layout
                 .and_then(|l| l.frame(&PlaceholderKind::Body))
                 .unwrap_or_else(|| default_body(size));
@@ -512,12 +576,12 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
                 // title's own style: its emphasis (D-903-2).
                 let title_base = match &template {
                     Some(_) => fonts.refer(&run_style(props, &block.style)),
-                    None => title_master.clone(),
+                    None => slide_title.clone(),
                 };
                 if part.is_some() {
                     cx.title_font = Some(match &template {
                         Some(_) => None,
-                        None => fonts.family(title_master.font.as_ref()),
+                        None => fonts.family(slide_title.font.as_ref()),
                     });
                 }
                 cx.block(block, &title_base, &fonts, 0, &mut body, &mut free, false);
@@ -588,7 +652,7 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
             cx.away.clear();
             for location in &slide.blocks {
                 if let Some(block) = cx.blocks.get(location).copied() {
-                    cx.block(block, &body_master, &fonts, 0, &mut body, &mut free, true);
+                    cx.block(block, slide_body, &fonts, 0, &mut body, &mut free, true);
                 }
             }
             body.columns = cx.body_columns();
@@ -622,6 +686,7 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
                 span: slide.span,
                 group: index,
                 step: cx.step.as_ref().map_or(0, |step| step.number),
+                text: body_text(slide_body),
             });
         }
         cx.step = None;
@@ -651,6 +716,7 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
             span: slide.span,
             group: index,
             step: 0,
+            text: body_text(&body_master),
         });
         last_slide = 0;
     }
@@ -813,8 +879,13 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
     // The slides of one source slide's steps are fitted together.
     let mut drafts = deck_slides.into_iter().peekable();
     while let Some(first) = drafts.next() {
-        let (first_frame, fitting, span, group) =
-            (first.body_frame, first.fitting, first.span, first.group);
+        let (first_frame, fitting, span, group, text) = (
+            first.body_frame,
+            first.fitting,
+            first.span,
+            first.group,
+            first.text,
+        );
         let mut frame = first_frame;
         let mut steps = Vec::new();
         // The body starts below the pictures above all its text, on every
@@ -827,6 +898,8 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
         let mut stepped = true;
         // The element of each shape each step places, for the planner.
         let mut placements = Vec::new();
+        // And the number of each step.
+        let mut numbers = Vec::new();
         for made in std::iter::once(first)
             .chain(std::iter::from_fn(|| drafts.next_if(|d| d.group == group)))
         {
@@ -867,6 +940,7 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
                 &mut cx.render,
             );
             placements.push(placed);
+            numbers.push(step);
             steps.push((out, owners, elsewhere));
         }
         if let Some(lifted) = lifted {
@@ -910,15 +984,18 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
                 .drain(start..)
                 .zip(owners_of)
                 .zip(placements)
-                .map(|((slide, owners), placed)| native::Made {
+                .zip(numbers)
+                .map(|(((slide, owners), placed), step)| native::Made {
                     slide,
                     owners,
                     placed,
+                    alerted: source.state(step).alerted,
                 })
                 .collect();
             let controls = native::Controls {
                 controls: &source.controls,
                 parents: &cx.parents,
+                text,
             };
             for (slide, steps) in native::join(made, &controls) {
                 shown.insert(fitted.len(), steps);
@@ -1022,6 +1099,7 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
             ),
             pictures: std::mem::take(&mut cx.render.pictures),
             sections,
+            others: others.into_iter().map(|(_, master)| master).collect(),
         },
         provenance: cx.provenance,
         groups,
@@ -1086,9 +1164,11 @@ fn scheme_colors(deck: &mut Deck, mapped: &[(ColorSlot, Rgb)]) {
         scheme(&mut some);
         *color = some.unwrap_or(*color);
     };
-    scheme(&mut deck.master.background);
-    scheme(&mut deck.master.title.color);
-    scheme(&mut deck.master.body.color);
+    for master in std::iter::once(&mut deck.master).chain(&mut deck.others) {
+        scheme(&mut master.background);
+        scheme(&mut master.title.color);
+        scheme(&mut master.body.color);
+    }
     for slide in &mut deck.slides {
         scheme(&mut slide.background);
         slide
@@ -1288,6 +1368,8 @@ struct Draft {
     group: usize,
     /// The step of the slide it is, where the slide has several; else 0.
     step: u32,
+    /// The colour of its body text that sets none, where Folio knows it.
+    text: Option<Color>,
 }
 
 /// What a slide does with text too long for its body placeholder (SPEC
@@ -1691,6 +1773,7 @@ fn split(
             notes,
             animation: _,
             background,
+            master,
             transition,
             motions: _,
         } = slide;
@@ -1711,6 +1794,7 @@ fn split(
             slide.title = title.clone();
             slide.notes = notes.clone();
             slide.background = background;
+            slide.master = master;
             if k == 0 {
                 slide.transition = transition;
                 slide.pictures = pictures.clone();

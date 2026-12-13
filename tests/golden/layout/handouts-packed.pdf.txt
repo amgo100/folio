@@ -1,0 +1,151 @@
+# Folio layout golden file (lengths in points): scripts/bless.sh rewrites it.
+master 595.28 × 841.89, 3 page(s)
+page 1 595.28 × 841.89, 12 line(s)
+  box (56.69, 56.69) 481.89 × 728.50 main.fol:1:2 baselines 21.81..645.39
+    box (0.00, 0.00) 481.89 × 649.07 main.fol:1:2 baselines 21.81..645.39
+      box (0.00, 0.00) 481.89 × 31.28 main.fol:1:2 baselines 21.81..21.81 keep penalty 10000
+        text (0.00, 21.81) SourceSerif4-Bold 17.60 w 53.17 6 glyph(s) "Forces"
+      box (0.00, 48.88) 481.89 × 44.46 main.fol:3:1 baselines 14.97..37.20
+        text (0.00, 14.97) SourceSerif4-Regular 11.00 w 481.89 102 glyph(s) "These notes go with the slides of today’s lesson. Keep them in your folder, and bring them to the next"
+        text (0.00, 37.20) SourceSerif4-Regular 11.00 w 34.44 7 glyph(s) "lesson."
+      box (0.00, 98.84) 481.89 × 171.99 main.fol:5:2 baselines 166.21..166.21
+        box (0.00, 3.57) 289.13 × 162.64 main.fol:5:2
+          box (0.00, 0.00) 289.13 × 162.64 main.fol:5:2
+            box (14.46, 8.13) 260.22 × 141.49 main.fol:1:2 baselines 21.84..39.45
+              box (0.00, 10.84) 260.22 × 30.63 main.fol:1:2 baselines 10.99..28.61
+                box (0.00, 0.00) 260.22 × 30.63 main.fol:5:2 baselines 10.99..28.61
+                  box (0.00, 0.00) 260.22 × 30.63 main.fol:6:3 baselines 10.99..28.61
+                    box (0.00, 0.00) 260.22 × 15.90 main.fol:6:3 baselines 10.99..10.99 keep penalty 10000
+                      text (0.00, 10.99) SourceSans3-Bold 9.04 w 25.74 6 glyph(s) fill #1f5fa8ff "Forces"
+                    box (0.00, 20.41) 260.22 × 10.22 main.fol:8:3 baselines 8.20..8.20
+                      text (0.00, 8.20) SourceSerif4-Regular 6.02 w 62.24 24 glyph(s) "Year 9 physics: lesson 3"
+            shape (0.25, 0.25) M(0.00, 0.00) L(288.63, 0.00) L(288.63, 162.14) L(0.00, 162.14) Z stroke #808080ff 0.50 Butt Miter
+      box (0.00, 276.33) 481.89 × 22.23 main.fol:11:1 baselines 14.97..14.97
+        text (0.00, 14.97) SourceSerif4-Regular 11.00 w 397.73 85 glyph(s) "A force is a push or a pull. It has a size, measured in newtons (N), and a direction."
+      box (0.00, 317.04) 481.89 × 332.03 main.fol:13:1 baselines 19.53..328.35
+        box (0.00, 0.00) 481.89 × 28.26 main.fol:13:1 baselines 19.53..19.53 keep penalty 10000
+          text (0.00, 19.53) SourceSerif4-Bold 15.40 w 112.77 15 glyph(s) "Balanced forces"
+        box (0.00, 35.96) 481.89 × 22.23 main.fol:15:1 baselines 14.97..14.97
+          text (0.00, 14.97) SourceSerif4-Regular 11.00 w 356.12 71 glyph(s) "When the forces on an object balance, nothing about its motion changes."
+        box (0.00, 63.69) 481.89 × 171.99 main.fol:17:2 baselines 166.21..166.21
+          box (0.00, 3.58) 289.13 × 162.64 main.fol:17:2
+            box (0.00, 0.00) 289.13 × 162.64 main.fol:17:2
+              box (14.46, 8.13) 260.22 × 141.49 main.fol:1:2 baselines 9.04..73.42
+                box (0.00, 0.00) 260.22 × 75.43 main.fol:1:2 baselines 9.04..73.42
+                  box (0.00, 0.00) 260.22 × 75.43 main.fol:13:1 baselines 9.04..73.42
+                    box (0.00, 0.00) 260.22 × 75.43 main.fol:17:2 baselines 9.04..73.42
+                      box (0.00, 0.00) 260.22 × 75.43 main.fol:18:3 baselines 9.04..73.42
+                        box (0.00, 0.00) 260.22 × 13.94 main.fol:18:3 baselines 9.04..9.04 keep penalty 10000
+                          text (0.00, 9.04) SourceSans3-Bold 9.04 w 62.53 15 glyph(s) fill #1f5fa8ff "Balanced forces"
+                        box (0.00, 18.46) 260.22 × 25.55 main.fol:20:3 baselines 8.20..21.58
+                          box (9.04, 0.00) 251.19 × 12.17 main.fol:20:3 baselines 8.20..8.20
+                            box (0.00, 0.00) 251.19 × 12.17 main.fol:20:5 baselines 8.20..8.20
+                              text (0.00, 8.20) SourceSerif4-Regular 6.02 w 3.24 2 glyph(s) "•\u{a0}"
+                              text (3.24, 8.20) SourceSerif4-Regular 6.02 w 92.04 34 glyph(s) "The forces on the book cancel out."
+                          box (9.04, 13.38) 251.19 × 12.17 main.fol:21:3 baselines 8.20..8.20
+                            box (0.00, 0.00) 251.19 × 12.17 main.fol:21:5 baselines 8.20..8.20
+                              text (0.00, 8.20) SourceSerif4-Regular 6.02 w 3.24 2 glyph(s) "•\u{a0}"
+                              text (3.24, 8.20) SourceSerif4-Regular 6.02 w 108.23 42 glyph(s) "Its speed and its direction stay the same."
+                        box (0.00, 47.02) 260.22 × 0.00 main.fol:23:4
+                        box (0.00, 50.03) 260.22 × 12.17 main.fol:25:4 baselines 8.20..8.20
+                          text (0.00, 8.20) SourceSerif4-Regular 6.02 w 150.30 56 glyph(s) "Weight and the push of the table are equal and opposite."
+                        box (0.00, 65.22) 260.22 × 10.22 main.fol:27:4 baselines 8.20..8.20
+                          text (0.00, 8.20) SourceSerif4-Regular 6.02 w 114.59 42 glyph(s) fill #c0392bff "Balanced does not mean that no force acts."
+              shape (0.25, 0.25) M(0.00, 0.00) L(288.63, 0.00) L(288.63, 162.14) L(0.00, 162.14) Z stroke #808080ff 0.50 Butt Miter
+        box (0.00, 241.18) 481.89 × 22.23 main.fol:30:1 baselines 14.97..14.97
+          text (0.00, 14.97) SourceSerif4-Regular 11.00 w 469.95 99 glyph(s) "A book on a table does not move: its weight pulls it down, and the table pushes it up just as hard."
+        box (0.00, 268.91) 481.89 × 63.12 main.fol:32:1 baselines 14.97..59.43
+          text (0.00, 14.97) SourceSerif4-Regular 11.00 w 481.89 104 glyph(s) "A car at a steady speed on a straight road has balanced forces on it too: the push of its engine through"
+          text (0.00, 37.20) SourceSerif4-Regular 11.00 w 481.89 100 glyph(s) "the wheels matches the drag of the air and the friction in its parts. Balanced forces keep an object"
+          text (0.00, 59.43) SourceSerif4-Regular 11.00 w 279.70 62 glyph(s) "still, or keep it moving at a steady speed in a straight line."
+page 2 595.28 × 841.89, 23 line(s)
+  box (56.69, 56.69) 481.89 × 728.50 main.fol:1:2 baselines 15.95..702.47
+    box (0.00, 0.00) 481.89 × 706.15 main.fol:1:2 baselines 15.95..702.47
+      box (0.00, 0.00) 481.89 × 706.15 main.fol:34:1 baselines 15.95..702.47
+        box (0.00, 0.00) 481.89 × 24.69 main.fol:34:1 baselines 15.95..15.95 keep penalty 10000
+          text (0.00, 15.95) SourceSerif4-Bold 15.40 w 132.32 17 glyph(s) "Unbalanced forces"
+        box (0.00, 32.39) 481.89 × 171.99 main.fol:36:2 baselines 166.21..166.21
+          box (0.00, 3.58) 289.13 × 162.64 main.fol:36:2
+            box (0.00, 0.00) 289.13 × 162.64 main.fol:36:2
+              box (14.46, 8.13) 260.22 × 141.49 main.fol:1:2 baselines 9.04..65.85
+                box (0.00, 0.00) 260.22 × 67.87 main.fol:1:2 baselines 9.04..65.85
+                  box (0.00, 0.00) 260.22 × 67.87 main.fol:34:1 baselines 9.04..65.85
+                    box (0.00, 0.00) 260.22 × 67.87 main.fol:36:2 baselines 9.04..65.85
+                      box (0.00, 0.00) 260.22 × 67.87 main.fol:37:3 baselines 9.04..65.85
+                        box (0.00, 0.00) 260.22 × 13.94 main.fol:37:3 baselines 9.04..9.04 keep penalty 10000
+                          text (0.00, 9.04) SourceSans3-Bold 9.04 w 75.21 19 glyph(s) fill #1f5fa8ff "The resultant force"
+                        box (0.00, 19.96) 260.22 × 31.67 main.fol:39:4 baselines 16.33..27.69
+                          box (0.00, 0.00) 260.22 × 19.49 main.fol:40:6 baselines 16.33..16.33
+                            box (91.54, 1.96) 77.14 × 14.37 main.fol:40:6
+                              shape (0.00, 14.37) M(21.50, -10.34) L(47.11, -10.34) L(47.11, -0.09) L(21.50, -0.09) Z stroke #000000ff 0.18 Butt Miter main.fol:41:8
+                              shape (0.00, 14.37) M(47.11, -5.21) L(71.84, -5.21) stroke #000000ff 0.18 Butt Miter main.fol:42:8
+                              shape (0.00, 14.37) M(72.72, -5.21) L(71.24, -4.62) L(71.69, -5.21) L(71.24, -5.80) Z fill #000000ff EvenOdd main.fol:42:8
+                              shape (0.00, 14.37) M(21.50, -5.21) L(5.31, -5.21) stroke #000000ff 0.18 Butt Miter main.fol:43:8
+                              shape (0.00, 14.37) M(4.42, -5.21) L(5.90, -5.80) L(5.45, -5.21) L(5.90, -4.62) Z fill #000000ff EvenOdd main.fol:43:8
+                              box (68.30, 0.00) 8.84 × 8.26 main.fol:42:8 baselines 6.24..6.24
+                                text (0.00, 6.24) SourceSerif4-Regular 6.02 w 8.84 3 glyph(s) "5 N"
+                              box (0.00, 0.00) 8.84 × 8.26 main.fol:43:8 baselines 6.24..6.24
+                                text (0.00, 6.24) SourceSerif4-Regular 6.02 w 8.84 3 glyph(s) "2 N"
+                          box (0.00, 19.49) 260.22 × 12.17 main.fol:39:4 baselines 8.20..8.20
+                            text (86.69, 8.20) SourceSerif4-Regular 6.02 w 86.84 34 glyph(s) "Figure\u{a0}1: Two forces on a trolley."
+                        box (0.00, 57.65) 260.22 × 10.22 main.fol:47:4 baselines 8.20..8.20
+                          text (0.00, 8.20) SourceSerif4-Regular 6.02 w 99.98 40 glyph(s) "The resultant force is 3 N to the right."
+              shape (0.25, 0.25) M(0.00, 0.00) L(288.63, 0.00) L(288.63, 162.14) L(0.00, 162.14) Z stroke #808080ff 0.50 Butt Miter
+        box (0.00, 209.88) 481.89 × 44.46 main.fol:50:1 baselines 14.97..37.20
+          text (0.00, 14.97) SourceSerif4-Regular 11.00 w 14.31 3 glyph(s) "In "
+          text (14.31, 14.97) SourceSerif4-Regular 11.00 w 40.85 8 glyph(s) "Figure\u{a0}1"
+          text (55.16, 14.97) SourceSerif4-Regular 11.00 w 426.73 85 glyph(s) " the forces do not balance. The resultant force is the difference between them, and it"
+          text (0.00, 37.20) SourceSerif4-Regular 11.00 w 328.49 71 glyph(s) "points the way of the larger force: the trolley speeds up to the right."
+        box (0.00, 259.84) 481.89 × 66.69 main.fol:52:1 baselines 14.97..59.43
+          text (0.00, 14.97) SourceSerif4-Regular 11.00 w 481.89 102 glyph(s) "To find a resultant force, add the forces that act the same way, and take away those that act the other"
+          text (0.00, 37.20) SourceSerif4-Regular 11.00 w 481.89 101 glyph(s) "way. Draw an arrow for each force, its length showing the force’s size, and label it with its size in"
+          text (0.00, 59.43) SourceSerif4-Regular 11.00 w 44.81 8 glyph(s) "newtons."
+        box (0.00, 332.03) 481.89 × 66.69 main.fol:54:1 baselines 14.97..59.43
+          text (0.00, 14.97) SourceSerif4-Regular 11.00 w 481.89 94 glyph(s) "When the resultant force is not zero, the object’s motion changes: it speeds up, slows down or"
+          text (0.00, 37.20) SourceSerif4-Regular 11.00 w 481.89 98 glyph(s) "changes direction. The larger the resultant force, the faster the change; the larger the mass, the"
+          text (0.00, 59.43) SourceSerif4-Regular 11.00 w 45.14 10 glyph(s) "slower it."
+        box (0.00, 404.22) 481.89 × 66.69 main.fol:56:1 baselines 14.97..59.43
+          text (0.00, 14.97) SourceSerif4-Regular 11.00 w 481.89 99 glyph(s) "These notes run on past the end of the page, to show that a slide’s handout notes continue onto the"
+          text (0.00, 37.20) SourceSerif4-Regular 11.00 w 481.89 97 glyph(s) "pages after its picture until the next slide starts a page of its own. Read them through once more"
+          text (0.00, 59.43) SourceSerif4-Regular 11.00 w 341.43 72 glyph(s) "before the next lesson, and try the questions on the last slide at home."
+        box (0.00, 476.42) 481.89 × 88.92 main.fol:58:1 baselines 14.97..81.66
+          text (0.00, 14.97) SourceSerif4-Regular 11.00 w 481.89 101 glyph(s) "Here is one more paragraph of notes, so that they fill the page. Newton’s first law says that an object"
+          text (0.00, 37.20) SourceSerif4-Regular 11.00 w 481.89 103 glyph(s) "stays still, or keeps moving at a steady speed in a straight line, unless a resultant force acts on it."
+          text (0.00, 59.43) SourceSerif4-Regular 11.00 w 481.89 99 glyph(s) "Newton’s second law says how fast its motion changes: the resultant force equals its mass times its"
+          text (0.00, 81.66) SourceSerif4-Regular 11.00 w 63.71 13 glyph(s) "acceleration."
+        box (0.00, 570.84) 481.89 × 66.69 main.fol:60:1 baselines 14.97..59.43
+          text (0.00, 14.97) SourceSerif4-Regular 11.00 w 481.89 104 glyph(s) "Some more practice: a cyclist pedals with a force of 120 N against a drag of 80 N. What is the resultant"
+          text (0.00, 37.20) SourceSerif4-Regular 11.00 w 481.89 101 glyph(s) "force, and which way does it act? A box is pushed with 30 N to the left and 30 N to the right. Does it"
+          text (0.00, 59.43) SourceSerif4-Regular 11.00 w 300.44 60 glyph(s) "move? Explain your answer using the idea of balanced forces."
+        box (0.00, 643.03) 481.89 × 63.12 main.fol:62:1 baselines 14.97..59.43
+          text (0.00, 14.97) SourceSerif4-Regular 11.00 w 481.89 100 glyph(s) "A last word on units: a newton is the force that gives a mass of one kilogram an acceleration of one"
+          text (0.00, 37.20) SourceSerif4-Regular 11.00 w 481.89 103 glyph(s) "metre per second squared. So a resultant force of 3 N on a 1.5 kg trolley gives it an acceleration of 2"
+          text (0.00, 59.43) SourceSerif4-Regular 11.00 w 296.67 62 glyph(s) "m/s², and the same force on a 3 kg trolley gives half as much."
+page 3 595.28 × 841.89, 4 line(s)
+  box (56.69, 56.69) 481.89 × 728.50 main.fol:1:2 baselines 11.40..234.83
+    box (0.00, 0.00) 481.89 × 237.03 main.fol:1:2 baselines 11.40..234.83
+      box (0.00, 0.00) 481.89 × 237.03 main.fol:34:1 baselines 11.40..234.83
+        box (0.00, 0.00) 481.89 × 63.12 main.fol:64:1 baselines 11.40..55.86
+          text (0.00, 11.40) SourceSerif4-Regular 11.00 w 481.89 100 glyph(s) "Forces also act in pairs: when you push on a wall, the wall pushes back on you just as hard. The two"
+          text (0.00, 33.63) SourceSerif4-Regular 11.00 w 481.89 99 glyph(s) "forces of such a pair act on different objects, so they never cancel each other out. Do not mix them"
+          text (0.00, 55.86) SourceSerif4-Regular 11.00 w 241.44 49 glyph(s) "up with balanced forces, which act on one object."
+        box (0.00, 68.62) 481.89 × 168.41 main.fol:66:2 baselines 166.21..166.21
+          box (0.00, 3.58) 289.13 × 162.64 main.fol:66:2
+            box (0.00, 0.00) 289.13 × 162.64 main.fol:66:2
+              box (14.46, 8.13) 260.22 × 141.49 main.fol:1:2 baselines 9.04..40.03
+                box (0.00, 0.00) 260.22 × 42.05 main.fol:1:2 baselines 9.04..40.03
+                  box (0.00, 0.00) 260.22 × 42.05 main.fol:34:1 baselines 9.04..40.03
+                    box (0.00, 0.00) 260.22 × 42.05 main.fol:66:2 baselines 9.04..40.03
+                      box (0.00, 0.00) 260.22 × 42.05 main.fol:67:3 baselines 9.04..40.03
+                        box (0.00, 0.00) 260.22 × 13.94 main.fol:67:3 baselines 9.04..9.04 keep penalty 10000
+                          text (0.00, 9.04) SourceSans3-Bold 9.04 w 39.95 9 glyph(s) fill #1f5fa8ff "Questions"
+                        box (0.00, 18.46) 260.22 × 23.59 main.fol:69:3 baselines 8.20..21.58
+                          box (9.04, 0.00) 251.19 × 12.17 main.fol:69:3 baselines 8.20..8.20
+                            box (0.00, 0.00) 251.19 × 12.17 main.fol:69:5 baselines 8.20..8.20
+                              text (0.00, 8.20) SourceSerif4-Regular 6.02 w 6.22 3 glyph(s) "1.\u{a0}"
+                              text (6.22, 8.20) SourceSerif4-Regular 6.02 w 219.87 86 glyph(s) "A lift is pulled up with 9000 N, and its weight is 8000 N. What is the resultant force?"
+                          box (9.04, 13.38) 251.19 × 10.22 main.fol:70:3 baselines 8.20..8.20
+                            box (0.00, 0.00) 251.19 × 10.22 main.fol:70:5 baselines 8.20..8.20
+                              text (0.00, 8.20) SourceSerif4-Regular 6.02 w 6.22 3 glyph(s) "2.\u{a0}"
+                              text (6.22, 8.20) SourceSerif4-Regular 6.02 w 121.36 44 glyph(s) "Why does a parachutist reach a steady speed?"
+              shape (0.25, 0.25) M(0.00, 0.00) L(288.63, 0.00) L(288.63, 162.14) L(0.00, 162.14) Z stroke #808080ff 0.50 Butt Miter

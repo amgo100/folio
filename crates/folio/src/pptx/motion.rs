@@ -301,7 +301,9 @@ impl Moved {
                     .collect()
             })
             .collect();
-        each.iter().any(|items| !items.is_empty()).then_some(Self { each })
+        each.iter()
+            .any(|items| !items.is_empty())
+            .then_some(Self { each })
     }
 }
 

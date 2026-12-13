@@ -1,20 +1,22 @@
-//! Entrance and exit effects as PowerPoint's click build sequence (SPEC
-//! §10.2, §10.4, #1291).
+//! Entrance, exit and emphasis effects as PowerPoint's click build
+//! sequence (SPEC §10.2, §10.4, #1291, #1292).
 //!
 //! A slide's [`Animation`] is a list of clicks, each a list of effects on
-//! whole shapes or whole paragraphs: the entrances and exits of the step
-//! planner's clicks ([`super::plan`]). They are written as the slide's
-//! `p:timing`: a main sequence whose clicks each start their effects
-//! together, every effect the nearest PowerPoint preset to Folio's
-//! (`appear`, `fade`, `wipe`, `fly-in` and `zoom`) with its duration and
-//! direction, and a build list. The XML follows the effects that the Office
-//! fixtures verified in PowerPoint (`tests/office/generate.py`, SPEC
-//! §16.2): every effect on a whole shape has a build group of its own,
-//! since PowerPoint keeps only the first effect of a shared one, and the
-//! effects on a shape's paragraphs share one for entrances and one for
-//! exits, built by paragraph, but for a paragraph's second entrance or
-//! exit, which starts another.
+//! whole shapes or whole paragraphs: the entrances, exits and emphasis
+//! effects of the step planner's clicks ([`super::plan`]). They are written
+//! as the slide's `p:timing`: a main sequence whose clicks each start their
+//! effects together, every effect the nearest PowerPoint preset to Folio's
+//! (`appear`, `fade`, `wipe`, `fly-in` and `zoom`; `color(..)`, `bold`,
+//! `grow` and `pulse`) with its duration and direction, and a build list.
+//! The XML follows the effects that the Office fixtures verified in
+//! PowerPoint (`tests/office/generate.py`, SPEC §16.2): every effect on a
+//! whole shape has a build group of its own, since PowerPoint keeps only
+//! the first effect of a shared one, and the effects on a shape's
+//! paragraphs share one for entrances and emphasis and one for exits,
+//! built by paragraph, but for a paragraph's second entrance or exit,
+//! which starts another.
 
+use super::Color;
 use crate::xml::XmlWriter;
 
 /// A side of the slide a `wipe` or `fly-in` comes from or goes to.
@@ -78,8 +80,8 @@ impl Side {
     }
 }
 
-/// One of the effects `entrance` and `exit` name (SPEC §10.2), as a
-/// PowerPoint preset.
+/// One of the effects `entrance`, `exit` and `emphasis-effect` name (SPEC
+/// §10.2), as a PowerPoint preset.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Preset {
     /// `appear`: Appear, or Disappear on exit.
@@ -92,12 +94,21 @@ pub enum Preset {
     FlyIn(Side),
     /// `zoom`: Zoom, from or to the shape's centre, fading in or out.
     Zoom,
+    /// `color(c)`: Change Font Colour, to this colour.
+    FontColor(Color),
+    /// `bold`: Bold Reveal, which leaves the text bold.
+    Bold,
+    /// `grow`: Grow/Shrink, to one and a half times the size.
+    Grow,
+    /// `pulse`: Pulse, which grows and fades a little and comes back.
+    Pulse,
 }
 
 impl Preset {
-    /// The preset an effect's name and arguments give, or `None` for one
-    /// that is no entrance or exit effect, or whose arguments it does not
-    /// take: `wipe` and `fly-in` take a side, the others nothing.
+    /// The entrance or exit preset an effect's name and arguments give, or
+    /// `None` for one that is no entrance or exit effect, or whose
+    /// arguments it does not take: `wipe` and `fly-in` take a side, the
+    /// others nothing.
     pub fn named(name: &str, args: &[&str]) -> Option<Self> {
         let side = || match args {
             [] => Some(Side::default()),
@@ -122,28 +133,35 @@ impl Preset {
             Self::Wipe(side) => ("22", side.subtype()),
             Self::FlyIn(side) => ("2", side.subtype()),
             Self::Zoom => ("53", "16"),
+            Self::FontColor(_) => ("3", "2"),
+            Self::Bold => ("15", "0"),
+            Self::Grow => ("6", "0"),
+            Self::Pulse => ("26", "0"),
         }
     }
 }
 
-/// Whether an effect brings its target into view or takes it out.
+/// Whether an effect brings its target into view, takes it out or
+/// emphasises it in view.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Class {
     /// `entrance`.
     Entrance,
     /// `exit`.
     Exit,
+    /// `emphasis-effect`.
+    Emphasis,
 }
 
 /// An effect, with how long it takes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct Effect {
-    /// Entrance or exit.
+    /// Entrance, exit or emphasis.
     pub class: Class,
     /// Which effect.
     pub preset: Preset,
     /// How long it takes, in milliseconds, at least 1. `appear` takes no
-    /// time, whatever this says.
+    /// time, and `bold` lasts, whatever this says.
     pub duration: u32,
 }
 
@@ -332,15 +350,28 @@ pub(crate) fn write_timing(
             for (n, &(animated, shape, built)) in click.iter().enumerate() {
                 let effect = animated.effect;
                 let paragraph = animated.paragraph.filter(|_| built == Built::Text);
-                let by_paragraph = paragraph.map(|_| effect.class);
-                // A paragraph that already plays an effect of the class in a
-                // group starts another, as a whole shape's second effect does.
-                let at = groups.iter().position(|g| {
-                    by_paragraph.is_some()
-                        && g.shape == shape
-                        && g.by_paragraph == by_paragraph
-                        && !paragraph.is_some_and(|p| g.paragraphs.contains(&p))
+                // Emphasis on a paragraph joins its shape's group of entrances,
+                // as the verified fixture writes a colour change by paragraph.
+                let emphasis = effect.class == Class::Emphasis;
+                let by_paragraph = paragraph.map(|_| match effect.class {
+                    Class::Exit => Class::Exit,
+                    Class::Entrance | Class::Emphasis => Class::Entrance,
                 });
+                // A paragraph that already enters or leaves in a group starts
+                // another, as a whole shape's second effect does; an emphasis
+                // joins the last group its paragraph entered in, or the first.
+                let fits = |g: &Group| {
+                    by_paragraph.is_some() && g.shape == shape && g.by_paragraph == by_paragraph
+                };
+                let at = match (emphasis, paragraph) {
+                    (true, Some(p)) => groups
+                        .iter()
+                        .rposition(|g| fits(g) && g.paragraphs.contains(&p))
+                        .or_else(|| groups.iter().position(fits)),
+                    _ => groups.iter().position(|g| {
+                        fits(g) && !paragraph.is_some_and(|p| g.paragraphs.contains(&p))
+                    }),
+                };
                 let at = at.unwrap_or_else(|| {
                     groups.push(Group {
                         shape,
@@ -497,6 +528,7 @@ fn write_effect(
     let class = match effect.class {
         Class::Entrance => "entr",
         Class::Exit => "exit",
+        Class::Emphasis => "emph",
     };
     let grp = group.to_string();
     let id = ids.next();
@@ -522,6 +554,26 @@ fn write_effect(
     }
     match effect.preset {
         Preset::Appear => {}
+        Preset::FontColor(color) => write_font_color(w, ids, target, color, duration),
+        Preset::Bold => write_bold(w, ids, target),
+        Preset::Grow => write_scale(w, ids, target, 150_000, duration, false),
+        Preset::Pulse => {
+            w.start("p:animEffect", &[("transition", "out"), ("filter", "fade")]);
+            w.start("p:cBhvr", &[]);
+            let id = ids.next();
+            w.empty(
+                "p:cTn",
+                &[
+                    ("id", &id),
+                    ("dur", &duration.to_string()),
+                    ("tmFilter", "0, 0; .2, .5; .8, .5; 1, 0"),
+                ],
+            );
+            target.write(w);
+            w.end("p:cBhvr");
+            w.end("p:animEffect");
+            write_scale(w, ids, target, 105_000, (duration / 2).max(1), true);
+        }
         Preset::Fade => write_filter(w, ids, target, entrance, "fade", duration),
         Preset::Wipe(side) => write_filter(w, ids, target, entrance, side.wipe(), duration),
         Preset::FlyIn(side) => {
@@ -540,7 +592,7 @@ fn write_effect(
             write_filter(w, ids, target, entrance, "fade", duration);
         }
     }
-    if !entrance {
+    if effect.class == Class::Exit {
         // Hidden once the effect has played, or at once on Disappear.
         let at = match effect.preset {
             Preset::Appear => 0,
@@ -570,6 +622,80 @@ fn write_visibility(w: &mut XmlWriter, ids: &mut Ids, target: Element, to: &str,
     w.empty("p:strVal", &[("val", to)]);
     w.end("p:to");
     w.end("p:set");
+}
+
+/// Changes the colour of the target's text: Change Font Colour.
+fn write_font_color(
+    w: &mut XmlWriter,
+    ids: &mut Ids,
+    target: Element,
+    color: Color,
+    duration: u32,
+) {
+    w.start("p:animClr", &[("clrSpc", "rgb"), ("dir", "cw")]);
+    w.start("p:cBhvr", &[("override", "childStyle")]);
+    let id = ids.next();
+    w.empty(
+        "p:cTn",
+        &[
+            ("id", &id),
+            ("dur", &duration.to_string()),
+            ("fill", "hold"),
+        ],
+    );
+    target.write(w);
+    w.start("p:attrNameLst", &[]);
+    w.text_element("p:attrName", &[], "style.color");
+    w.end("p:attrNameLst");
+    w.end("p:cBhvr");
+    w.start("p:to", &[]);
+    super::write_color(w, color);
+    w.end("p:to");
+    w.end("p:animClr");
+}
+
+/// Makes the target's text bold for the rest of the slide: Bold Reveal.
+fn write_bold(w: &mut XmlWriter, ids: &mut Ids, target: Element) {
+    w.start("p:set", &[]);
+    w.start("p:cBhvr", &[("override", "childStyle")]);
+    let id = ids.next();
+    w.empty("p:cTn", &[("id", &id), ("dur", "indefinite")]);
+    target.write(w);
+    w.start("p:attrNameLst", &[]);
+    w.text_element("p:attrName", &[], "style.fontWeight");
+    w.end("p:attrNameLst");
+    w.end("p:cBhvr");
+    w.start("p:to", &[]);
+    w.empty("p:strVal", &[("val", "bold")]);
+    w.end("p:to");
+    w.end("p:set");
+}
+
+/// Scales the target by a factor in thousandths of a percent, held, or
+/// back again where `back` (Pulse's half).
+fn write_scale(
+    w: &mut XmlWriter,
+    ids: &mut Ids,
+    target: Element,
+    by: u32,
+    duration: u32,
+    back: bool,
+) {
+    w.start("p:animScale", &[]);
+    w.start("p:cBhvr", &[]);
+    let id = ids.next();
+    let duration = duration.to_string();
+    let mut attrs = vec![("id", id.as_str()), ("dur", duration.as_str())];
+    if back {
+        attrs.push(("autoRev", "1"));
+    }
+    attrs.push(("fill", "hold"));
+    w.empty("p:cTn", &attrs);
+    target.write(w);
+    w.end("p:cBhvr");
+    let by = by.to_string();
+    w.empty("p:by", &[("x", &by), ("y", &by)]);
+    w.end("p:animScale");
 }
 
 /// A transition filter that brings the target in or takes it out.
@@ -967,5 +1093,75 @@ mod tests {
             .collect();
         let expected: Vec<String> = (1..=ids.len()).map(|n| n.to_string()).collect();
         assert_eq!(ids, expected);
+    }
+
+    #[test]
+    fn emphasis_follows_the_fixtures() {
+        use crate::theme::Rgb;
+        let red = Preset::FontColor(Color::Rgb(Rgb(0xDC, 0x26, 0x26)));
+        let animation = Animation {
+            clicks: vec![
+                vec![on(Target::Body, Some(1), effect(Class::Emphasis, red))],
+                vec![on(
+                    Target::Body,
+                    Some(2),
+                    effect(Class::Emphasis, Preset::Bold),
+                )],
+                vec![on(
+                    Target::Picture(0),
+                    None,
+                    effect(Class::Emphasis, Preset::Grow),
+                )],
+                vec![on(
+                    Target::Picture(0),
+                    None,
+                    effect(Class::Emphasis, Preset::Pulse),
+                )],
+            ],
+        };
+        let xml = timing(&animation);
+        assert!(xml.contains("presetID=\"3\" presetClass=\"emph\" presetSubtype=\"2\""));
+        assert!(xml.contains("<p:animClr clrSpc=\"rgb\" dir=\"cw\"><p:cBhvr override=\"childStyle\"><p:cTn id=\"6\" dur=\"400\" fill=\"hold\"/>"));
+        assert!(xml.contains("<p:to><a:srgbClr val=\"DC2626\"/></p:to></p:animClr>"));
+        assert!(xml.contains("presetID=\"15\" presetClass=\"emph\" presetSubtype=\"0\""));
+        assert!(xml.contains("<p:cTn id=\"10\" dur=\"indefinite\"/>"));
+        assert!(xml.contains("<p:to><p:strVal val=\"bold\"/></p:to></p:set>"));
+        assert!(xml.contains("presetID=\"6\" presetClass=\"emph\""));
+        assert!(xml.contains("<p:by x=\"150000\" y=\"150000\"/>"));
+        assert!(xml.contains("presetID=\"26\" presetClass=\"emph\""));
+        assert!(xml.contains("tmFilter=\"0, 0; .2, .5; .8, .5; 1, 0\""));
+        assert!(xml.contains("dur=\"200\" autoRev=\"1\" fill=\"hold\""));
+        assert!(xml.contains("<p:by x=\"105000\" y=\"105000\"/>"));
+        // Nothing is shown or hidden.
+        assert!(!xml.contains("style.visibility"));
+        // The body's paragraphs share a group; each effect on the whole
+        // picture has its own.
+        assert!(xml.ends_with(
+            "<p:bldLst><p:bldP spid=\"3\" grpId=\"0\" build=\"p\"/><p:bldP spid=\"4\" grpId=\"0\" animBg=\"1\"/><p:bldP spid=\"4\" grpId=\"1\" animBg=\"1\"/></p:bldLst></p:timing>"
+        ));
+    }
+
+    #[test]
+    fn emphasis_joins_the_group_its_paragraph_entered_in() {
+        // As the verified fixture builds a paragraph's colour change.
+        let fade = effect(Class::Entrance, Preset::Fade);
+        let animation = Animation {
+            clicks: vec![
+                vec![on(Target::Body, Some(0), fade)],
+                vec![on(
+                    Target::Body,
+                    Some(0),
+                    effect(Class::Emphasis, Preset::Bold),
+                )],
+            ],
+        };
+        let xml = timing(&animation);
+        assert_eq!(
+            xml.matches("grpId=\"0\" nodeType=\"clickEffect\"").count(),
+            2
+        );
+        assert!(xml.ends_with(
+            "<p:bldLst><p:bldP spid=\"3\" grpId=\"0\" build=\"p\"/></p:bldLst></p:timing>"
+        ));
     }
 }

@@ -246,6 +246,7 @@ fn deck() -> Deck {
             name: "Waves on a string".into(),
             first: 1,
         }],
+        others: Vec::new(),
     }
 }
 
@@ -475,6 +476,67 @@ fn a_body_in_columns_takes_num_col() {
     // The other slides' bodies keep one column.
     let second = part(&entries, "ppt/slides/slide2.xml");
     assert!(!second.contains("numCol"), "{second}");
+}
+
+#[test]
+fn slides_on_several_masters() {
+    // A second master (SPEC §11.3, #1321): its own part, theme and copy of
+    // the layouts, listed after the first, and a slide on it relates to
+    // its copy of the slide's layout.
+    let mut deck = deck();
+    let layouts = deck.layouts.len();
+    deck.others.push(Master {
+        name: "Recap".into(),
+        background: Some(Color::Rgb(Rgb(0x10, 0x20, 0x30))),
+        title: TextStyle {
+            size: Some(4000),
+            ..TextStyle::default()
+        },
+        body: TextStyle::default(),
+    });
+    deck.slides[1].master = 1;
+    let written = deck.write(&ZipOptions::default()).unwrap();
+    let entries = entries(&written.bytes);
+    for (name, data) in &entries {
+        if name.ends_with(".xml") || name.ends_with(".rels") {
+            well_formed(name, data);
+        }
+    }
+    let presentation = part(&entries, "ppt/presentation.xml");
+    assert_eq!(
+        presentation.matches("<p:sldMasterId ").count(),
+        2,
+        "{presentation}"
+    );
+    let second = part(&entries, "ppt/slideMasters/slideMaster2.xml");
+    assert!(second.contains(r#"name="Recap""#), "{second}");
+    assert!(second.contains("102030"), "{second}");
+    assert!(second.contains(r#"sz="4000""#), "{second}");
+    let rels = part(&entries, "ppt/slideMasters/_rels/slideMaster2.xml.rels");
+    assert!(rels.contains("theme3.xml"), "{rels}");
+    // The ids of the masters and their layouts are unique.
+    let first = part(&entries, "ppt/slideMasters/slideMaster1.xml");
+    let ids = |xml: &str, tag: &str| -> Vec<String> {
+        xml.split(tag)
+            .skip(1)
+            .map(|rest| rest.split('"').nth(1).unwrap().to_owned())
+            .collect()
+    };
+    let mut all = ids(&presentation, "<p:sldMasterId id=");
+    all.extend(ids(&first, "<p:sldLayoutId id="));
+    all.extend(ids(&second, "<p:sldLayoutId id="));
+    let count = all.len();
+    all.sort();
+    all.dedup();
+    assert_eq!(all.len(), count, "{all:?}");
+    assert_eq!(count, 2 + 2 * layouts);
+    // The second slide's layout is the second master's copy.
+    let slide = part(&entries, "ppt/slides/_rels/slide2.xml.rels");
+    let layout = deck.slides[1].layout + 1 + layouts;
+    assert!(
+        slide.contains(&format!("slideLayout{layout}.xml")),
+        "{slide}"
+    );
 }
 
 #[test]

@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>Folio presenter view</title>
+<link rel="stylesheet" href="/presenter.css?token={token}">
+<script src="/render.js?token={token}" defer></script>
+<script src="/nav.js?token={token}" defer></script>
+<script src="/presenter.js?token={token}" defer></script>
+</head>
+<body>
+<header id="bar">
+  <span id="place" aria-live="polite">Connecting…</span>
+  <span id="blanked" hidden>The audience screen is blank</span>
+  <span class="spacer"></span>
+  <span class="group" aria-label="Animations and dynamic elements">
+    <button id="start" type="button" title="Start what waits on this slide (the start key)" hidden>Start</button>
+    <button id="pause" type="button" title="Pause or resume what runs on this slide (the pause key)" hidden>Pause</button>
+  </span>
+  <button id="blank" type="button" title="Blank the audience screen (B)">Blank</button>
+  <span class="group" aria-label="Elapsed time">
+    <span id="clock" role="timer">0:00</span>
+    <button id="clock-run" type="button">Start timer</button>
+    <button id="clock-reset" type="button">Reset</button>
+  </span>
+</header>
+<nav id="navigator" aria-label="Slides"></nav>
+<main id="current-area">
+  <div id="current" class="slide"><canvas aria-hidden="true"></canvas></div>
+  <div id="status" role="status"></div>
+</main>
+<aside id="side">
+  <section id="next-area" aria-label="Next">
+    <h2 id="next-label">Next</h2>
+    <div id="next-box">
+      <div id="next" class="slide"><canvas aria-hidden="true"></canvas></div>
+      <div id="next-status"></div>
+    </div>
+  </section>
+  <section id="notes-area" aria-label="Speaker notes">
+    <h2>Notes</h2>
+    <div id="notes"></div>
+  </section>
+</aside>
+</body>
+</html>

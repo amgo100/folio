@@ -101,6 +101,9 @@ fn write_one(w: &mut XmlWriter, preset: Preset, spd: Option<&str>, dur: Option<&
         Preset::Wipe(side) => w.empty("p:wipe", &[("dir", direction(side))]),
         Preset::FlyIn(side) => w.empty("p:cover", &[("dir", direction(side))]),
         Preset::Zoom => w.empty("p:zoom", &[]),
+        // Emphasis effects name no transition (`Preset::named` gives
+        // none of them): a cut, as for `appear`.
+        Preset::FontColor(_) | Preset::Bold | Preset::Grow | Preset::Pulse => w.empty("p:cut", &[]),
     }
     w.end("p:transition");
 }
