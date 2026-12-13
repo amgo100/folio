@@ -54,7 +54,7 @@ function Step($s) { Set-Content -Encoding utf8 $progress $s }
 # read its shapes (and a decorations file's lines), save a copy and read the
 # copy's shapes. Writes <key>.json beside the PDF.
 $wordJob = {
-  param($common, $path, $dest, $key, $edit, $progress, $method, $readWrite, $blankText)
+  param($common, $path, $dest, $key, $edit, $progress, $method, $readWrite, $blankText, $userInterval)
   $ErrorActionPreference = "Stop"
   . ([scriptblock]::Create($common))
   function Open-Doc($word, $p) {
@@ -130,7 +130,9 @@ $wordJob = {
     # the user's next Word offers to recover the probe's document. A Word
     # option, which may persist: put back before it quits, and checked and
     # put back by the probe at the end.
-    $info.save_interval_before = $word.Options.SaveInterval
+    # The user's interval as read before the run, not this Word's: a Word
+    # killed earlier may have left it at 0.
+    $info.save_interval_before = if ($null -ne $userInterval) { $userInterval } else { $word.Options.SaveInterval }
     $word.Options.SaveInterval = 0
     $info.method = $method; $info.read_write = [bool]$readWrite
     if ($key -like "selftest*") {
@@ -237,7 +239,7 @@ $wordJob = {
 
 # The deck: export a PDF and PNGs, read every shape, save a copy and read it.
 $pptJob = {
-  param($common, $path, $dest, $key, $edit, $progress, $method, $readWrite, $blankText)
+  param($common, $path, $dest, $key, $edit, $progress, $method, $readWrite, $blankText, $userInterval)
   $ErrorActionPreference = "Stop"
   . ([scriptblock]::Create($common))
   function Get-PptShape($s) {
@@ -341,8 +343,9 @@ function Invoke-File($key, $block, $path, $edit = "", $method = "export",
   Remove-Item -ErrorAction SilentlyContinue $progress, $json, $pdf, (Join-Path $Out "$key.xps"),
     (Join-Path $Out "$key.exported"), (Join-Path $Out "$key.screen.png"),
     (Join-Path $Out "$key.roundtrip.*"), (Join-Path $Out "$key.source.docx")
+  $userInterval = if ($null -ne $script:wordBefore -and $null -eq $script:wordBefore.error) { $script:wordBefore.save_interval } else { $null }
   $job = Start-Job -ScriptBlock $block -ArgumentList $common, $path, $Out, $key, $edit, $progress,
-    $method, $readWrite, $blankText
+    $method, $readWrite, $blankText, $userInterval
   $finished = Wait-Job $job -Timeout $limit
   $step = try { (Get-Content $progress -Raw -ErrorAction Stop).Trim() } catch { "not started" }
   if ($null -eq $finished) {
@@ -368,6 +371,7 @@ function Invoke-File($key, $block, $path, $edit = "", $method = "export",
     Stop-Office
     Stop-Job $job
     $entry = [ordered]@{ timeout = $limit; step = $step; method = $method; read_write = $readWrite; windows = $windows }
+    if ($block -eq $wordJob) { $script:wordKilled = $true }
     Write-Host "  timeout after $limit s, at: $step"
   } elseif (Test-Path $json) {
     $entry = Get-Content $json -Raw | ConvertFrom-Json
@@ -534,12 +538,15 @@ function Restore-WordOptionsIfChanged {
   }
 }
 # What a job may have changed, put back after it: the registry and Word's
-# resiliency lists always, Word's options after a quiet export, and the
+# resiliency lists always; Word's options (the AutoRecover interval every
+# Word job turns off, and a quiet export's two more) after a quiet export or
+# a Word ended at a timeout, before its job could put them back; and the
 # registry and lists again, for anything the Words that check the options
 # changed (one ended while loading an add-in can list it as disabled).
 function Restore-AfterJob($method) {
   Restore-Settings
-  if ($method -eq "export-quiet") {
+  if ($method -eq "export-quiet" -or $script:wordKilled) {
+    $script:wordKilled = $false
     Restore-WordOptionsIfChanged
     Restore-Settings
   }
@@ -612,7 +619,7 @@ function Get-OfficeWindows {
   ,$list
 }
 $regBefore = $null; $resiliencyBefore = $null; $wordBefore = $null
-$wordOptionsTouched = $false; $optionsUnknownNoted = $false
+$wordOptionsTouched = $false; $optionsUnknownNoted = $false; $wordKilled = $false
 $restored = @()
 function Restore-Settings {
   if ($null -eq $script:regBefore) { return }  # nothing read yet, so nothing to put back
@@ -684,7 +691,7 @@ Write-Host "settings before: $(($regBefore.GetEnumerator() | ForEach-Object { "$
 Write-Host "  entries in Word's resiliency lists: $($resiliencyBefore.Count)"
 if ($wordBefore.error) { Write-Host "  Word: $($wordBefore.error)" }
 else {
-  Write-Host "  Word $($wordBefore.version); ActivePrinter: $($wordBefore.active_printer); BackgroundSave: $($wordBefore.background_save); PrintBackground: $($wordBefore.print_background)"
+  Write-Host "  Word $($wordBefore.version); ActivePrinter: $($wordBefore.active_printer); BackgroundSave: $($wordBefore.background_save); PrintBackground: $($wordBefore.print_background); AutoRecover every $($wordBefore.save_interval) min"
   Write-Host "  COM add-ins: $($wordBefore.com_addins -join '; ')"
 }
 Write-Host "  printers: $($printers -join '; ')"
