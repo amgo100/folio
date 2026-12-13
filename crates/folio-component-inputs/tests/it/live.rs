@@ -285,26 +285,63 @@ fn a_button_counts_its_presses() {
     assert_eq!(presses(&s), Value::Int(3));
 }
 
-#[test]
-fn an_edit_during_the_lesson_keeps_values_within_the_new_fields() {
-    let mut s = session("slider", &angle());
-    s.tab(false);
-    s.key(Key::End);
-    assert_eq!(value(&s), num(80.));
-    // The teacher lowers the slider's greatest value while it is at 80.
-    let mut fields = angle();
-    fields[2] = ("max", num(40.));
-    let behaviour = Behaviour::new(Arc::new(Inputs::new()), name("slider")).unwrap();
+/// Recompiles the session with the one control's new fields.
+fn edit(s: &mut Session, element: &str, fields: &[(&str, Value)]) {
+    let behaviour = Behaviour::new(Arc::new(Inputs::new()), name(element)).unwrap();
     s.recompile(
         [Slide::new(1), Slide::new(1)],
         [Entry::new(
             ElementId(1),
             behaviour,
-            control("slider", &fields),
+            control(element, fields),
             Placement::new(0, rect()),
         )],
         Some(0),
     );
+}
+
+#[test]
+fn an_edit_during_the_lesson_keeps_values_within_the_new_fields() {
+    let mut s = session("slider", &angle());
+    // A slider nobody has moved follows its new value.
+    let mut fields = angle();
+    fields[4] = ("value", num(60.));
+    edit(&mut s, "slider", &fields);
+    assert_eq!(value(&s), num(60.));
+    s.tab(false);
+    s.key(Key::End);
+    assert_eq!(value(&s), num(80.));
+    // The teacher lowers the greatest value while the slider is at 80.
+    fields[2] = ("max", num(40.));
+    edit(&mut s, "slider", &fields);
     assert_eq!(value(&s), num(40.));
     assert!(view(&s).is("focused"));
+}
+
+#[test]
+fn an_edit_of_a_choices_options_keeps_the_chosen_one() {
+    let options =
+        |list: &[&str]| Value::Array(list.iter().map(|o| Value::Str((*o).into())).collect());
+    let fields = |list: &[&str]| {
+        vec![
+            ("name", Value::Str("planet".into())),
+            ("options", options(list)),
+        ]
+    };
+    let mut s = session("choice", &fields(&["Earth", "Mars", "Moon"]));
+    s.tab(false);
+    s.key(Key::End);
+    assert_eq!(value(&s), Value::Str("Moon".into()));
+    // An option inserted before it leaves it chosen.
+    edit(
+        &mut s,
+        "choice",
+        &fields(&["Earth", "Mars", "Venus", "Moon"]),
+    );
+    assert_eq!(value(&s), Value::Str("Moon".into()));
+    s.key(Key::Left);
+    assert_eq!(value(&s), Value::Str("Venus".into()));
+    // An option taken away gives way to the first.
+    edit(&mut s, "choice", &fields(&["Earth", "Mars"]));
+    assert_eq!(value(&s), Value::Str("Earth".into()));
 }

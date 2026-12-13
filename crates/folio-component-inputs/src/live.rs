@@ -12,14 +12,16 @@ use folio_component::{Event, Instance, Key, PointerKind, Scalar, StateBlob, Valu
 
 use super::{Control, bounds, chosen, name, number, options, start};
 
-/// The length of an encoded state: a byte of flags, the value and the
-/// box's width.
-const LEN: usize = 17;
+/// The length of an encoded state: a byte of flags, the value, the box's
+/// width and the key of a choice's option.
+const LEN: usize = 25;
 
 /// The flag of a control that has the focus.
 const FOCUSED: u8 = 1;
 /// The flag of a slider being dragged, or a stepper pressed.
 const DRAGGING: u8 = 2;
+/// The flag of a control whose value pointer input or a key has changed.
+const MOVED: u8 = 4;
 
 /// The live state of a control.
 #[derive(Debug, Copy, Clone, PartialEq)]
@@ -29,12 +31,18 @@ pub(crate) struct Live {
     /// Whether a slider is being dragged, or a stepper pressed: from
     /// `Down` until `Up`.
     dragging: bool,
+    /// Whether pointer input or a key has changed its value: until then it
+    /// follows its fields' value across recompiles.
+    moved: bool,
     /// Its value: a slider's or stepper's number, a toggle's 1 or 0, the
     /// index of a choice's option (or -1 for the option its fields name),
     /// or a button's press count.
     value: f64,
     /// The width of its reserved box in points, 0 until it is known.
     width: f64,
+    /// A choice's option by its text's hash, so that an option moved by
+    /// an edit of `options` stays chosen.
+    key: u64,
 }
 
 impl Live {
@@ -53,8 +61,10 @@ impl Live {
         Self {
             focused: false,
             dragging: false,
+            moved: false,
             value,
             width: 0.0,
+            key: 0,
         }
     }
 
@@ -73,25 +83,42 @@ impl Live {
         let mut live = Self {
             focused: bytes[0] & FOCUSED != 0,
             dragging: bytes[0] & DRAGGING != 0,
+            moved: bytes[0] & MOVED != 0,
             value: float(1),
             width: float(9),
+            key: u64::from_le_bytes(bytes[17..25].try_into().unwrap_or([0; 8])),
         };
         live.settle(control, fields);
         live
     }
 
     /// Brings a state kept across a recompile within the control's fields
-    /// now (SPEC §10.5, "Persistence"): a number moved on to its grid and
-    /// into its range, unless it is the value the control starts at, and
-    /// a choice's option that is no longer there back to the one its
-    /// fields name.
+    /// now (SPEC §10.5, "Persistence"): a control nobody has moved takes
+    /// its fields' value; a moved number goes on to its grid and into its
+    /// range; a chosen option is found again by its text, and one no longer
+    /// there gives way to the option the fields name.
     fn settle(&mut self, control: Control, fields: &Instance) {
-        match control {
-            Control::Slider | Control::Stepper if self.value != start(fields) => {
-                self.value = snap(fields, self.value);
+        if !self.moved
+            && matches!(
+                control,
+                Control::Slider | Control::Stepper | Control::Toggle
+            )
+        {
+            self.value = Self::start(control, fields).value;
+        } else {
+            match control {
+                Control::Slider | Control::Stepper => self.value = snap(fields, self.value),
+                Control::Choice if self.value >= 0.0 => {
+                    match options(fields).iter().position(|o| hash(o) == self.key) {
+                        Some(at) => self.value = at as f64,
+                        None => {
+                            self.value = -1.0;
+                            self.moved = false;
+                        }
+                    }
+                }
+                _ => {}
             }
-            Control::Choice if self.value >= options(fields).len() as f64 => self.value = -1.0,
-            _ => {}
         }
         if disabled(fields) {
             self.dragging = false;
@@ -101,9 +128,12 @@ impl Live {
     /// The state as a blob.
     pub(crate) fn encode(&self) -> StateBlob {
         let mut bytes = [0; LEN];
-        bytes[0] = (u8::from(self.focused) * FOCUSED) | (u8::from(self.dragging) * DRAGGING);
+        bytes[0] = (u8::from(self.focused) * FOCUSED)
+            | (u8::from(self.dragging) * DRAGGING)
+            | (u8::from(self.moved) * MOVED);
         bytes[1..9].copy_from_slice(&self.value.to_le_bytes());
         bytes[9..17].copy_from_slice(&self.width.to_le_bytes());
+        bytes[17..25].copy_from_slice(&self.key.to_le_bytes());
         StateBlob::from_bytes(&bytes)
     }
 
@@ -134,6 +164,17 @@ impl Live {
 
     /// Changes the state in answer to an event.
     pub(crate) fn on_event(&mut self, control: Control, fields: &Instance, event: &Event) {
+        let before = self.value;
+        self.handle(control, fields, event);
+        if self.value != before {
+            self.moved = true;
+            if let (Control::Choice, Some(option)) = (control, self.option(fields)) {
+                self.key = hash(&option);
+            }
+        }
+    }
+
+    fn handle(&mut self, control: Control, fields: &Instance, event: &Event) {
         match event {
             Event::Resize(size) => {
                 let width = size.width.get();
@@ -267,10 +308,10 @@ impl Live {
     /// least value and the right edge its greatest; nothing while the box
     /// is not known.
     fn slide_to(&mut self, fields: &Instance, x: f64) {
-        if self.width <= 0.0 || !x.is_finite() {
+        let (min, max) = bounds(fields);
+        if self.width <= 0.0 || !x.is_finite() || !(min.is_finite() && max.is_finite()) {
             return;
         }
-        let (min, max) = bounds(fields);
         let at = (x / self.width).clamp(0.0, 1.0);
         self.set_number(fields, min + at * (max - min));
     }
@@ -290,6 +331,13 @@ impl Live {
 /// The greatest press count a button keeps: past it, a float no longer
 /// counts in ones.
 const MAX_PRESSES: f64 = 9_007_199_254_740_992.0;
+
+/// A choice option's key: FNV-1a of its text, which the state keeps.
+fn hash(text: &str) -> u64 {
+    text.bytes().fold(0xcbf2_9ce4_8422_2325, |h, b| {
+        (h ^ u64::from(b)).wrapping_mul(0x0000_0100_0000_01b3)
+    })
+}
 
 /// Whether a control is disabled by its `disabled` field.
 fn disabled(fields: &Instance) -> bool {
@@ -322,20 +370,16 @@ fn grain(fields: &Instance) -> f64 {
     if range < 1e-290 {
         return range;
     }
-    // The power by its exponent, each power read as its decimal form says,
-    // so that 1e-10 is the float nearest it, not a product of tenths.
-    let power = |exponent: i32| format!("1e{exponent}").parse::<f64>().unwrap_or(1.0);
-    let mut exponent = 0;
-    for _ in 0..700 {
-        if range / power(exponent) >= 10_000.0 {
-            exponent += 1;
-        } else if range / power(exponent) < 1_000.0 {
-            exponent -= 1;
-        } else {
-            break;
-        }
-    }
-    power(exponent)
+    // The range's decimal exponent, from its shortest decimal form: a
+    // range of m × 10^e (1 ≤ m < 10) has 1,000 to 10,000 parts of
+    // 10^(e - 3), read as its decimal form says, so that 1e-10 is the
+    // float nearest it, not a product of tenths.
+    let text = format!("{range:e}");
+    let exponent: i32 = text
+        .split_once('e')
+        .and_then(|(_, e)| e.parse().ok())
+        .unwrap_or(0);
+    format!("1e{}", exponent - 3).parse().unwrap_or(1.0)
 }
 
 /// How far an arrow key moves a value: the control's `step`, or a
@@ -354,11 +398,18 @@ fn key_step(fields: &Instance) -> f64 {
 /// rounded to the grid's decimal places so that 0.1 × 3 is 0.3.
 fn snap(fields: &Instance, value: f64) -> f64 {
     let (min, max) = bounds(fields);
+    if !(min.is_finite() && max.is_finite()) {
+        // A range without ends has no grid: the value stays.
+        return value;
+    }
     if !value.is_finite() || max <= min {
         return min;
     }
     let grain = grain(fields);
-    let last = ((max - min) / grain + 1e-9).floor();
+    // The last step the range holds, with a margin of the quotient's own
+    // rounding, so that 1e8 / 0.1 counts 1e9 steps.
+    let parts = (max - min) / grain;
+    let last = (parts + parts * 1e-12 + 1e-9).floor();
     let steps = ((value - min) / grain).round().clamp(0.0, last);
     let value = min + steps * grain;
     let places = decimals(grain).max(decimals(min));
@@ -421,7 +472,7 @@ mod tests {
     #[test]
     fn tiny_and_huge_ranges_keep_their_values() {
         let f = slider(&[("min", num(0.0)), ("max", num(1e-6))]);
-        assert_eq!(grain(&f), 1e-10);
+        assert_eq!(grain(&f), 1e-9);
         assert_eq!(snap(&f, 3e-7), 3e-7);
         assert_eq!(snap(&f, 1e-6), 1e-6);
         let f = slider(&[("min", num(0.123_456_789_012)), ("max", num(1e300))]);
@@ -429,6 +480,10 @@ mod tests {
         let f = slider(&[("min", num(0.0)), ("max", num(1e-320))]);
         assert_eq!(snap(&f, 1e-320), 1e-320);
         assert_eq!(decimals(0.25), 2);
+        let f = slider(&[("min", num(0.0)), ("max", num(1e8)), ("step", num(0.1))]);
+        assert_eq!(snap(&f, 1e8), 1e8);
+        let f = slider(&[("min", num(f64::NEG_INFINITY)), ("max", num(f64::INFINITY))]);
+        assert_eq!(snap(&f, 3.0), 3.0);
         assert_eq!(decimals(5e3), 0);
     }
 
@@ -438,8 +493,10 @@ mod tests {
         let live = Live {
             focused: true,
             dragging: true,
+            moved: true,
             value: 0.25,
             width: 120.0,
+            key: 7,
         };
         assert_eq!(Live::decode(Control::Slider, &f, &live.encode()), live);
         assert_eq!(
