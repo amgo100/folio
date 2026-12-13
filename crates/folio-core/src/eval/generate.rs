@@ -141,6 +141,34 @@ pub(crate) fn drawing<'db>(db: &'db dyn Db, key: DrawKey<'db>) -> Drawn {
     }
 }
 
+/// What a generator draws of an instance, as [`drawing`] draws it, but not
+/// memoised: the live renderer draws a generated instance again at each
+/// frame of an animation whose state changes it (SPEC §10.3, §13.3), and
+/// each frame's drawing would add an entry that a long-lived world keeps.
+/// The calls the generator samples are forgotten once it has drawn, as
+/// [`drawing`]'s are. `None` where the component draws nothing or fails,
+/// which the final state's drawing has reported where it fails there.
+pub(crate) fn drawing_at_once(
+    db: &dyn Db,
+    project: Project,
+    file: ProjectPath,
+    mode: Option<(Option<Name>, Option<Name>)>,
+    element: &Element,
+    inputs: &DrawInputs,
+) -> Option<Content> {
+    let mode = match mode {
+        Some((variant, version)) => Mode::Variant(variant, version),
+        None => Mode::Shared,
+    };
+    let mut vm = Vm::new(db, project, file, mode, 0, Scope::default());
+    let outcome = vm.drawing(element, inputs);
+    vm.forget_made();
+    match outcome {
+        Ok(Some(body)) => Some(locate(body, element.location, element.origin)),
+        _ => None,
+    }
+}
+
 /// The field the core gives a primitive of a generated group that is drawn
 /// from one of the instance's children (`GraphicItem::within`, #1255): the
 /// child's instance ([`drawn_from`]). It is the core's own, which no schema

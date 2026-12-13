@@ -90,6 +90,7 @@ pub(super) fn apply_into(
     // instances.
     let others = other_trees(db, build);
     let mut bodies: HashMap<Location, Content> = HashMap::new();
+    let mut generated = EcoVec::new();
     for site in &sites {
         let Some(registered) = host.generator(&site.element.name) else {
             continue;
@@ -208,22 +209,35 @@ pub(super) fn apply_into(
             inputs.clone(),
             None,
         );
-        let body = match drawing(db, key) {
-            Drawn::Body(body) => Some(body.clone()),
-            Drawn::Nothing => None,
+        let (body, mode) = match drawing(db, key) {
+            Drawn::Body(body) => (Some(body.clone()), None),
+            Drawn::Nothing => (None, None),
             // A function the generator samples reads the variant: drawn
             // for the build's variant and version alone.
             Drawn::NeedsVariant => {
                 let mode = Some((variant.clone(), version.clone()));
-                let key = DrawKey::new(db, project, file, site.element.clone(), inputs, mode);
+                let key = DrawKey::new(
+                    db,
+                    project,
+                    file.clone(),
+                    site.element.clone(),
+                    inputs.clone(),
+                    mode.clone(),
+                );
                 match drawing(db, key) {
-                    Drawn::Body(body) => Some(body.clone()),
-                    _ => None,
+                    Drawn::Body(body) => (Some(body.clone()), mode),
+                    _ => (None, None),
                 }
             }
         };
         if let Some(body) = body {
             bodies.insert(site.element.location, body);
+            generated.push(GeneratedDrawing {
+                location: site.element.location,
+                file,
+                inputs,
+                mode,
+            });
         }
     }
     if bodies.is_empty() {
@@ -242,7 +256,7 @@ pub(super) fn apply_into(
         }
     }
     let root = join(&doc.root, &bodies, &affected);
-    restyle(
+    let (mut styled, fonts) = restyle(
         db,
         build,
         (styled, fonts),
@@ -250,7 +264,9 @@ pub(super) fn apply_into(
         affected,
         originals,
         explain,
-    )
+    );
+    styled.generated = generated;
+    (styled, fonts)
 }
 
 /// The build of `styled`, whose `font` declarations are `fonts`, styled

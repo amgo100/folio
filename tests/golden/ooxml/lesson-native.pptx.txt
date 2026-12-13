@@ -10826,8 +10826,8 @@
             </p:nvSpPr>
             <p:spPr>
               <a:xfrm>
-                <a:off x="609600" y="3287047"/>
-                <a:ext cx="10972800" cy="3022313"/>
+                <a:off x="609600" y="4908257"/>
+                <a:ext cx="10972800" cy="1401103"/>
               </a:xfrm>
             </p:spPr>
             <p:txBody>
@@ -11095,8 +11095,8 @@
             </p:nvSpPr>
             <p:spPr>
               <a:xfrm>
-                <a:off x="609600" y="3287047"/>
-                <a:ext cx="10972800" cy="3022313"/>
+                <a:off x="609600" y="4908257"/>
+                <a:ext cx="10972800" cy="1401103"/>
               </a:xfrm>
             </p:spPr>
             <p:txBody>
@@ -11151,9 +11151,9 @@
         <p:grpSpPr>
           <a:xfrm>
             <a:off x="609600" y="1203706"/>
-            <a:ext cx="3393831" cy="1949991"/>
+            <a:ext cx="2377968" cy="1367280"/>
             <a:chOff x="0" y="0"/>
-            <a:chExt cx="3393831" cy="1949991"/>
+            <a:chExt cx="2377968" cy="1367280"/>
           </a:xfrm>
         </p:grpSpPr>
         <p:sp>
@@ -11165,7 +11165,7 @@
           <p:spPr>
             <a:xfrm>
               <a:off x="3810" y="3810"/>
-              <a:ext cx="3332211" cy="1888371"/>
+              <a:ext cx="2332548" cy="1321860"/>
             </a:xfrm>
             <a:custGeom>
               <a:avLst/>
@@ -11174,81 +11174,81 @@
               <a:cxnLst/>
               <a:rect b="b" l="0" r="r" t="0"/>
               <a:pathLst>
-                <a:path fill="none" h="1888371" w="3332211">
+                <a:path fill="none" h="1321860" w="2332548">
                   <a:moveTo>
-                    <a:pt x="0" y="774041"/>
+                    <a:pt x="0" y="541829"/>
                   </a:moveTo>
                   <a:lnTo>
-                    <a:pt x="138842" y="617405"/>
+                    <a:pt x="97189" y="432183"/>
                   </a:lnTo>
                   <a:lnTo>
-                    <a:pt x="277684" y="478426"/>
+                    <a:pt x="194379" y="334898"/>
                   </a:lnTo>
                   <a:lnTo>
-                    <a:pt x="416526" y="357106"/>
+                    <a:pt x="291568" y="249974"/>
                   </a:lnTo>
                   <a:lnTo>
-                    <a:pt x="555368" y="253443"/>
+                    <a:pt x="388758" y="177410"/>
                   </a:lnTo>
                   <a:lnTo>
-                    <a:pt x="694211" y="167438"/>
+                    <a:pt x="485947" y="117207"/>
                   </a:lnTo>
                   <a:lnTo>
-                    <a:pt x="833053" y="99092"/>
+                    <a:pt x="583137" y="69364"/>
                   </a:lnTo>
                   <a:lnTo>
-                    <a:pt x="971895" y="48403"/>
+                    <a:pt x="680326" y="33882"/>
                   </a:lnTo>
                   <a:lnTo>
-                    <a:pt x="1110737" y="15373"/>
+                    <a:pt x="777516" y="10761"/>
                   </a:lnTo>
                   <a:lnTo>
-                    <a:pt x="1249579" y="0"/>
+                    <a:pt x="874705" y="0"/>
                   </a:lnTo>
                   <a:lnTo>
-                    <a:pt x="1388421" y="2285"/>
+                    <a:pt x="971895" y="1600"/>
                   </a:lnTo>
                   <a:lnTo>
-                    <a:pt x="1527263" y="22229"/>
+                    <a:pt x="1069084" y="15560"/>
                   </a:lnTo>
                   <a:lnTo>
-                    <a:pt x="1666105" y="59830"/>
+                    <a:pt x="1166274" y="41881"/>
                   </a:lnTo>
                   <a:lnTo>
-                    <a:pt x="1804948" y="115090"/>
+                    <a:pt x="1263463" y="80563"/>
                   </a:lnTo>
                   <a:lnTo>
-                    <a:pt x="1943790" y="188007"/>
+                    <a:pt x="1360653" y="131605"/>
                   </a:lnTo>
                   <a:lnTo>
-                    <a:pt x="2082632" y="278582"/>
+                    <a:pt x="1457842" y="195008"/>
                   </a:lnTo>
                   <a:lnTo>
-                    <a:pt x="2221474" y="386816"/>
+                    <a:pt x="1555032" y="270771"/>
                   </a:lnTo>
                   <a:lnTo>
-                    <a:pt x="2360316" y="512707"/>
+                    <a:pt x="1652221" y="358895"/>
                   </a:lnTo>
                   <a:lnTo>
-                    <a:pt x="2499158" y="656257"/>
+                    <a:pt x="1749411" y="459380"/>
                   </a:lnTo>
                   <a:lnTo>
-                    <a:pt x="2638000" y="817464"/>
+                    <a:pt x="1846600" y="572225"/>
                   </a:lnTo>
                   <a:lnTo>
-                    <a:pt x="2776842" y="996329"/>
+                    <a:pt x="1943790" y="697431"/>
                   </a:lnTo>
                   <a:lnTo>
-                    <a:pt x="2915685" y="1192853"/>
+                    <a:pt x="2040979" y="834997"/>
                   </a:lnTo>
                   <a:lnTo>
-                    <a:pt x="3054527" y="1407034"/>
+                    <a:pt x="2138169" y="984924"/>
                   </a:lnTo>
                   <a:lnTo>
-                    <a:pt x="3193369" y="1638874"/>
+                    <a:pt x="2235358" y="1147212"/>
                   </a:lnTo>
                   <a:lnTo>
-                    <a:pt x="3332211" y="1888371"/>
+                    <a:pt x="2332548" y="1321860"/>
                   </a:lnTo>
                 </a:path>
               </a:pathLst>
@@ -11271,8 +11271,8 @@
           </p:nvSpPr>
           <p:spPr>
             <a:xfrm>
-              <a:off x="3282021" y="1838181"/>
-              <a:ext cx="108000" cy="108000"/>
+              <a:off x="2298558" y="1287870"/>
+              <a:ext cx="75600" cy="75600"/>
             </a:xfrm>
             <a:prstGeom prst="ellipse">
               <a:avLst/>
@@ -11290,6 +11290,3734 @@
           </p:spPr>
         </p:sp>
       </p:grpSp>
+      <mc:AlternateContent xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006">
+        <mc:Choice xmlns:a14="http://schemas.microsoft.com/office/drawing/2010/main" Requires="a14">
+          <p:grpSp>
+            <p:nvGrpSpPr>
+              <p:cNvPr descr="The vertical velocity of the ball against time: a straight line falling from 9.2 metres per second, through zero at the top of the path, to minus 14.4 metres per second when it lands." id="7" name="plot"/>
+              <p:cNvGrpSpPr/>
+              <p:nvPr/>
+            </p:nvGrpSpPr>
+            <p:grpSpPr>
+              <a:xfrm>
+                <a:off x="609600" y="2786886"/>
+                <a:ext cx="6583680" cy="2015961"/>
+                <a:chOff x="0" y="0"/>
+                <a:chExt cx="6583680" cy="2015961"/>
+              </a:xfrm>
+            </p:grpSpPr>
+            <p:grpSp>
+              <p:nvGrpSpPr>
+                <p:cNvPr id="8" name="group"/>
+                <p:cNvGrpSpPr/>
+                <p:nvPr/>
+              </p:nvGrpSpPr>
+              <p:grpSpPr>
+                <a:xfrm>
+                  <a:off x="219329" y="286503"/>
+                  <a:ext cx="1" cy="1528302"/>
+                  <a:chOff x="219329" y="286503"/>
+                  <a:chExt cx="1" cy="1528302"/>
+                </a:xfrm>
+              </p:grpSpPr>
+              <p:sp>
+                <p:nvSpPr>
+                  <p:cNvPr id="9" name="path"/>
+                  <p:cNvSpPr/>
+                  <p:nvPr/>
+                </p:nvSpPr>
+                <p:spPr>
+                  <a:xfrm>
+                    <a:off x="219329" y="286503"/>
+                    <a:ext cx="1" cy="1528302"/>
+                  </a:xfrm>
+                  <a:custGeom>
+                    <a:avLst/>
+                    <a:gdLst/>
+                    <a:ahLst/>
+                    <a:cxnLst/>
+                    <a:rect b="b" l="0" r="r" t="0"/>
+                    <a:pathLst>
+                      <a:path fill="none" h="1528302" w="1">
+                        <a:moveTo>
+                          <a:pt x="0" y="1528302"/>
+                        </a:moveTo>
+                        <a:lnTo>
+                          <a:pt x="0" y="0"/>
+                        </a:lnTo>
+                      </a:path>
+                    </a:pathLst>
+                  </a:custGeom>
+                  <a:noFill/>
+                  <a:ln cap="flat" w="3810">
+                    <a:solidFill>
+                      <a:srgbClr val="B0B0B0"/>
+                    </a:solidFill>
+                    <a:prstDash val="solid"/>
+                    <a:miter lim="800000"/>
+                  </a:ln>
+                </p:spPr>
+              </p:sp>
+            </p:grpSp>
+            <p:grpSp>
+              <p:nvGrpSpPr>
+                <p:cNvPr id="10" name="group"/>
+                <p:cNvGrpSpPr/>
+                <p:nvPr/>
+              </p:nvGrpSpPr>
+              <p:grpSpPr>
+                <a:xfrm>
+                  <a:off x="1379512" y="286503"/>
+                  <a:ext cx="1" cy="1528302"/>
+                  <a:chOff x="1379512" y="286503"/>
+                  <a:chExt cx="1" cy="1528302"/>
+                </a:xfrm>
+              </p:grpSpPr>
+              <p:sp>
+                <p:nvSpPr>
+                  <p:cNvPr id="11" name="path"/>
+                  <p:cNvSpPr/>
+                  <p:nvPr/>
+                </p:nvSpPr>
+                <p:spPr>
+                  <a:xfrm>
+                    <a:off x="1379512" y="286503"/>
+                    <a:ext cx="1" cy="1528302"/>
+                  </a:xfrm>
+                  <a:custGeom>
+                    <a:avLst/>
+                    <a:gdLst/>
+                    <a:ahLst/>
+                    <a:cxnLst/>
+                    <a:rect b="b" l="0" r="r" t="0"/>
+                    <a:pathLst>
+                      <a:path fill="none" h="1528302" w="1">
+                        <a:moveTo>
+                          <a:pt x="0" y="1528302"/>
+                        </a:moveTo>
+                        <a:lnTo>
+                          <a:pt x="0" y="0"/>
+                        </a:lnTo>
+                      </a:path>
+                    </a:pathLst>
+                  </a:custGeom>
+                  <a:noFill/>
+                  <a:ln cap="flat" w="3810">
+                    <a:solidFill>
+                      <a:srgbClr val="B0B0B0"/>
+                    </a:solidFill>
+                    <a:prstDash val="solid"/>
+                    <a:miter lim="800000"/>
+                  </a:ln>
+                </p:spPr>
+              </p:sp>
+            </p:grpSp>
+            <p:grpSp>
+              <p:nvGrpSpPr>
+                <p:cNvPr id="12" name="group"/>
+                <p:cNvGrpSpPr/>
+                <p:nvPr/>
+              </p:nvGrpSpPr>
+              <p:grpSpPr>
+                <a:xfrm>
+                  <a:off x="2539696" y="286503"/>
+                  <a:ext cx="1" cy="1528302"/>
+                  <a:chOff x="2539696" y="286503"/>
+                  <a:chExt cx="1" cy="1528302"/>
+                </a:xfrm>
+              </p:grpSpPr>
+              <p:sp>
+                <p:nvSpPr>
+                  <p:cNvPr id="13" name="path"/>
+                  <p:cNvSpPr/>
+                  <p:nvPr/>
+                </p:nvSpPr>
+                <p:spPr>
+                  <a:xfrm>
+                    <a:off x="2539696" y="286503"/>
+                    <a:ext cx="1" cy="1528302"/>
+                  </a:xfrm>
+                  <a:custGeom>
+                    <a:avLst/>
+                    <a:gdLst/>
+                    <a:ahLst/>
+                    <a:cxnLst/>
+                    <a:rect b="b" l="0" r="r" t="0"/>
+                    <a:pathLst>
+                      <a:path fill="none" h="1528302" w="1">
+                        <a:moveTo>
+                          <a:pt x="0" y="1528302"/>
+                        </a:moveTo>
+                        <a:lnTo>
+                          <a:pt x="0" y="0"/>
+                        </a:lnTo>
+                      </a:path>
+                    </a:pathLst>
+                  </a:custGeom>
+                  <a:noFill/>
+                  <a:ln cap="flat" w="3810">
+                    <a:solidFill>
+                      <a:srgbClr val="B0B0B0"/>
+                    </a:solidFill>
+                    <a:prstDash val="solid"/>
+                    <a:miter lim="800000"/>
+                  </a:ln>
+                </p:spPr>
+              </p:sp>
+            </p:grpSp>
+            <p:grpSp>
+              <p:nvGrpSpPr>
+                <p:cNvPr id="14" name="group"/>
+                <p:cNvGrpSpPr/>
+                <p:nvPr/>
+              </p:nvGrpSpPr>
+              <p:grpSpPr>
+                <a:xfrm>
+                  <a:off x="3699879" y="286503"/>
+                  <a:ext cx="1" cy="1528302"/>
+                  <a:chOff x="3699879" y="286503"/>
+                  <a:chExt cx="1" cy="1528302"/>
+                </a:xfrm>
+              </p:grpSpPr>
+              <p:sp>
+                <p:nvSpPr>
+                  <p:cNvPr id="15" name="path"/>
+                  <p:cNvSpPr/>
+                  <p:nvPr/>
+                </p:nvSpPr>
+                <p:spPr>
+                  <a:xfrm>
+                    <a:off x="3699879" y="286503"/>
+                    <a:ext cx="1" cy="1528302"/>
+                  </a:xfrm>
+                  <a:custGeom>
+                    <a:avLst/>
+                    <a:gdLst/>
+                    <a:ahLst/>
+                    <a:cxnLst/>
+                    <a:rect b="b" l="0" r="r" t="0"/>
+                    <a:pathLst>
+                      <a:path fill="none" h="1528302" w="1">
+                        <a:moveTo>
+                          <a:pt x="0" y="1528302"/>
+                        </a:moveTo>
+                        <a:lnTo>
+                          <a:pt x="0" y="0"/>
+                        </a:lnTo>
+                      </a:path>
+                    </a:pathLst>
+                  </a:custGeom>
+                  <a:noFill/>
+                  <a:ln cap="flat" w="3810">
+                    <a:solidFill>
+                      <a:srgbClr val="B0B0B0"/>
+                    </a:solidFill>
+                    <a:prstDash val="solid"/>
+                    <a:miter lim="800000"/>
+                  </a:ln>
+                </p:spPr>
+              </p:sp>
+            </p:grpSp>
+            <p:grpSp>
+              <p:nvGrpSpPr>
+                <p:cNvPr id="16" name="group"/>
+                <p:cNvGrpSpPr/>
+                <p:nvPr/>
+              </p:nvGrpSpPr>
+              <p:grpSpPr>
+                <a:xfrm>
+                  <a:off x="4860062" y="286503"/>
+                  <a:ext cx="1" cy="1528302"/>
+                  <a:chOff x="4860062" y="286503"/>
+                  <a:chExt cx="1" cy="1528302"/>
+                </a:xfrm>
+              </p:grpSpPr>
+              <p:sp>
+                <p:nvSpPr>
+                  <p:cNvPr id="17" name="path"/>
+                  <p:cNvSpPr/>
+                  <p:nvPr/>
+                </p:nvSpPr>
+                <p:spPr>
+                  <a:xfrm>
+                    <a:off x="4860062" y="286503"/>
+                    <a:ext cx="1" cy="1528302"/>
+                  </a:xfrm>
+                  <a:custGeom>
+                    <a:avLst/>
+                    <a:gdLst/>
+                    <a:ahLst/>
+                    <a:cxnLst/>
+                    <a:rect b="b" l="0" r="r" t="0"/>
+                    <a:pathLst>
+                      <a:path fill="none" h="1528302" w="1">
+                        <a:moveTo>
+                          <a:pt x="0" y="1528302"/>
+                        </a:moveTo>
+                        <a:lnTo>
+                          <a:pt x="0" y="0"/>
+                        </a:lnTo>
+                      </a:path>
+                    </a:pathLst>
+                  </a:custGeom>
+                  <a:noFill/>
+                  <a:ln cap="flat" w="3810">
+                    <a:solidFill>
+                      <a:srgbClr val="B0B0B0"/>
+                    </a:solidFill>
+                    <a:prstDash val="solid"/>
+                    <a:miter lim="800000"/>
+                  </a:ln>
+                </p:spPr>
+              </p:sp>
+            </p:grpSp>
+            <p:grpSp>
+              <p:nvGrpSpPr>
+                <p:cNvPr id="18" name="group"/>
+                <p:cNvGrpSpPr/>
+                <p:nvPr/>
+              </p:nvGrpSpPr>
+              <p:grpSpPr>
+                <a:xfrm>
+                  <a:off x="6020246" y="286503"/>
+                  <a:ext cx="1" cy="1528302"/>
+                  <a:chOff x="6020246" y="286503"/>
+                  <a:chExt cx="1" cy="1528302"/>
+                </a:xfrm>
+              </p:grpSpPr>
+              <p:sp>
+                <p:nvSpPr>
+                  <p:cNvPr id="19" name="path"/>
+                  <p:cNvSpPr/>
+                  <p:nvPr/>
+                </p:nvSpPr>
+                <p:spPr>
+                  <a:xfrm>
+                    <a:off x="6020246" y="286503"/>
+                    <a:ext cx="1" cy="1528302"/>
+                  </a:xfrm>
+                  <a:custGeom>
+                    <a:avLst/>
+                    <a:gdLst/>
+                    <a:ahLst/>
+                    <a:cxnLst/>
+                    <a:rect b="b" l="0" r="r" t="0"/>
+                    <a:pathLst>
+                      <a:path fill="none" h="1528302" w="1">
+                        <a:moveTo>
+                          <a:pt x="0" y="1528302"/>
+                        </a:moveTo>
+                        <a:lnTo>
+                          <a:pt x="0" y="0"/>
+                        </a:lnTo>
+                      </a:path>
+                    </a:pathLst>
+                  </a:custGeom>
+                  <a:noFill/>
+                  <a:ln cap="flat" w="3810">
+                    <a:solidFill>
+                      <a:srgbClr val="B0B0B0"/>
+                    </a:solidFill>
+                    <a:prstDash val="solid"/>
+                    <a:miter lim="800000"/>
+                  </a:ln>
+                </p:spPr>
+              </p:sp>
+            </p:grpSp>
+            <p:grpSp>
+              <p:nvGrpSpPr>
+                <p:cNvPr id="20" name="group"/>
+                <p:cNvGrpSpPr/>
+                <p:nvPr/>
+              </p:nvGrpSpPr>
+              <p:grpSpPr>
+                <a:xfrm>
+                  <a:off x="219329" y="1814805"/>
+                  <a:ext cx="5800917" cy="1"/>
+                  <a:chOff x="219329" y="1814805"/>
+                  <a:chExt cx="5800917" cy="1"/>
+                </a:xfrm>
+              </p:grpSpPr>
+              <p:sp>
+                <p:nvSpPr>
+                  <p:cNvPr id="21" name="path"/>
+                  <p:cNvSpPr/>
+                  <p:nvPr/>
+                </p:nvSpPr>
+                <p:spPr>
+                  <a:xfrm>
+                    <a:off x="219329" y="1814805"/>
+                    <a:ext cx="5800917" cy="1"/>
+                  </a:xfrm>
+                  <a:custGeom>
+                    <a:avLst/>
+                    <a:gdLst/>
+                    <a:ahLst/>
+                    <a:cxnLst/>
+                    <a:rect b="b" l="0" r="r" t="0"/>
+                    <a:pathLst>
+                      <a:path fill="none" h="1" w="5800917">
+                        <a:moveTo>
+                          <a:pt x="0" y="0"/>
+                        </a:moveTo>
+                        <a:lnTo>
+                          <a:pt x="5800917" y="0"/>
+                        </a:lnTo>
+                      </a:path>
+                    </a:pathLst>
+                  </a:custGeom>
+                  <a:noFill/>
+                  <a:ln cap="flat" w="3810">
+                    <a:solidFill>
+                      <a:srgbClr val="B0B0B0"/>
+                    </a:solidFill>
+                    <a:prstDash val="solid"/>
+                    <a:miter lim="800000"/>
+                  </a:ln>
+                </p:spPr>
+              </p:sp>
+            </p:grpSp>
+            <p:grpSp>
+              <p:nvGrpSpPr>
+                <p:cNvPr id="22" name="group"/>
+                <p:cNvGrpSpPr/>
+                <p:nvPr/>
+              </p:nvGrpSpPr>
+              <p:grpSpPr>
+                <a:xfrm>
+                  <a:off x="219329" y="1509145"/>
+                  <a:ext cx="5800917" cy="1"/>
+                  <a:chOff x="219329" y="1509145"/>
+                  <a:chExt cx="5800917" cy="1"/>
+                </a:xfrm>
+              </p:grpSpPr>
+              <p:sp>
+                <p:nvSpPr>
+                  <p:cNvPr id="23" name="path"/>
+                  <p:cNvSpPr/>
+                  <p:nvPr/>
+                </p:nvSpPr>
+                <p:spPr>
+                  <a:xfrm>
+                    <a:off x="219329" y="1509145"/>
+                    <a:ext cx="5800917" cy="1"/>
+                  </a:xfrm>
+                  <a:custGeom>
+                    <a:avLst/>
+                    <a:gdLst/>
+                    <a:ahLst/>
+                    <a:cxnLst/>
+                    <a:rect b="b" l="0" r="r" t="0"/>
+                    <a:pathLst>
+                      <a:path fill="none" h="1" w="5800917">
+                        <a:moveTo>
+                          <a:pt x="0" y="0"/>
+                        </a:moveTo>
+                        <a:lnTo>
+                          <a:pt x="5800917" y="0"/>
+                        </a:lnTo>
+                      </a:path>
+                    </a:pathLst>
+                  </a:custGeom>
+                  <a:noFill/>
+                  <a:ln cap="flat" w="3810">
+                    <a:solidFill>
+                      <a:srgbClr val="B0B0B0"/>
+                    </a:solidFill>
+                    <a:prstDash val="solid"/>
+                    <a:miter lim="800000"/>
+                  </a:ln>
+                </p:spPr>
+              </p:sp>
+            </p:grpSp>
+            <p:grpSp>
+              <p:nvGrpSpPr>
+                <p:cNvPr id="24" name="group"/>
+                <p:cNvGrpSpPr/>
+                <p:nvPr/>
+              </p:nvGrpSpPr>
+              <p:grpSpPr>
+                <a:xfrm>
+                  <a:off x="219329" y="1203485"/>
+                  <a:ext cx="5800917" cy="1"/>
+                  <a:chOff x="219329" y="1203485"/>
+                  <a:chExt cx="5800917" cy="1"/>
+                </a:xfrm>
+              </p:grpSpPr>
+              <p:sp>
+                <p:nvSpPr>
+                  <p:cNvPr id="25" name="path"/>
+                  <p:cNvSpPr/>
+                  <p:nvPr/>
+                </p:nvSpPr>
+                <p:spPr>
+                  <a:xfrm>
+                    <a:off x="219329" y="1203485"/>
+                    <a:ext cx="5800917" cy="1"/>
+                  </a:xfrm>
+                  <a:custGeom>
+                    <a:avLst/>
+                    <a:gdLst/>
+                    <a:ahLst/>
+                    <a:cxnLst/>
+                    <a:rect b="b" l="0" r="r" t="0"/>
+                    <a:pathLst>
+                      <a:path fill="none" h="1" w="5800917">
+                        <a:moveTo>
+                          <a:pt x="0" y="0"/>
+                        </a:moveTo>
+                        <a:lnTo>
+                          <a:pt x="5800917" y="0"/>
+                        </a:lnTo>
+                      </a:path>
+                    </a:pathLst>
+                  </a:custGeom>
+                  <a:noFill/>
+                  <a:ln cap="flat" w="3810">
+                    <a:solidFill>
+                      <a:srgbClr val="B0B0B0"/>
+                    </a:solidFill>
+                    <a:prstDash val="solid"/>
+                    <a:miter lim="800000"/>
+                  </a:ln>
+                </p:spPr>
+              </p:sp>
+            </p:grpSp>
+            <p:grpSp>
+              <p:nvGrpSpPr>
+                <p:cNvPr id="26" name="group"/>
+                <p:cNvGrpSpPr/>
+                <p:nvPr/>
+              </p:nvGrpSpPr>
+              <p:grpSpPr>
+                <a:xfrm>
+                  <a:off x="219329" y="897824"/>
+                  <a:ext cx="5800917" cy="1"/>
+                  <a:chOff x="219329" y="897824"/>
+                  <a:chExt cx="5800917" cy="1"/>
+                </a:xfrm>
+              </p:grpSpPr>
+              <p:sp>
+                <p:nvSpPr>
+                  <p:cNvPr id="27" name="path"/>
+                  <p:cNvSpPr/>
+                  <p:nvPr/>
+                </p:nvSpPr>
+                <p:spPr>
+                  <a:xfrm>
+                    <a:off x="219329" y="897824"/>
+                    <a:ext cx="5800917" cy="1"/>
+                  </a:xfrm>
+                  <a:custGeom>
+                    <a:avLst/>
+                    <a:gdLst/>
+                    <a:ahLst/>
+                    <a:cxnLst/>
+                    <a:rect b="b" l="0" r="r" t="0"/>
+                    <a:pathLst>
+                      <a:path fill="none" h="1" w="5800917">
+                        <a:moveTo>
+                          <a:pt x="0" y="0"/>
+                        </a:moveTo>
+                        <a:lnTo>
+                          <a:pt x="5800917" y="0"/>
+                        </a:lnTo>
+                      </a:path>
+                    </a:pathLst>
+                  </a:custGeom>
+                  <a:noFill/>
+                  <a:ln cap="flat" w="3810">
+                    <a:solidFill>
+                      <a:srgbClr val="B0B0B0"/>
+                    </a:solidFill>
+                    <a:prstDash val="solid"/>
+                    <a:miter lim="800000"/>
+                  </a:ln>
+                </p:spPr>
+              </p:sp>
+            </p:grpSp>
+            <p:grpSp>
+              <p:nvGrpSpPr>
+                <p:cNvPr id="28" name="group"/>
+                <p:cNvGrpSpPr/>
+                <p:nvPr/>
+              </p:nvGrpSpPr>
+              <p:grpSpPr>
+                <a:xfrm>
+                  <a:off x="219329" y="592164"/>
+                  <a:ext cx="5800917" cy="1"/>
+                  <a:chOff x="219329" y="592164"/>
+                  <a:chExt cx="5800917" cy="1"/>
+                </a:xfrm>
+              </p:grpSpPr>
+              <p:sp>
+                <p:nvSpPr>
+                  <p:cNvPr id="29" name="path"/>
+                  <p:cNvSpPr/>
+                  <p:nvPr/>
+                </p:nvSpPr>
+                <p:spPr>
+                  <a:xfrm>
+                    <a:off x="219329" y="592164"/>
+                    <a:ext cx="5800917" cy="1"/>
+                  </a:xfrm>
+                  <a:custGeom>
+                    <a:avLst/>
+                    <a:gdLst/>
+                    <a:ahLst/>
+                    <a:cxnLst/>
+                    <a:rect b="b" l="0" r="r" t="0"/>
+                    <a:pathLst>
+                      <a:path fill="none" h="1" w="5800917">
+                        <a:moveTo>
+                          <a:pt x="0" y="0"/>
+                        </a:moveTo>
+                        <a:lnTo>
+                          <a:pt x="5800917" y="0"/>
+                        </a:lnTo>
+                      </a:path>
+                    </a:pathLst>
+                  </a:custGeom>
+                  <a:noFill/>
+                  <a:ln cap="flat" w="3810">
+                    <a:solidFill>
+                      <a:srgbClr val="B0B0B0"/>
+                    </a:solidFill>
+                    <a:prstDash val="solid"/>
+                    <a:miter lim="800000"/>
+                  </a:ln>
+                </p:spPr>
+              </p:sp>
+            </p:grpSp>
+            <p:grpSp>
+              <p:nvGrpSpPr>
+                <p:cNvPr id="30" name="group"/>
+                <p:cNvGrpSpPr/>
+                <p:nvPr/>
+              </p:nvGrpSpPr>
+              <p:grpSpPr>
+                <a:xfrm>
+                  <a:off x="219329" y="286503"/>
+                  <a:ext cx="5800917" cy="1"/>
+                  <a:chOff x="219329" y="286503"/>
+                  <a:chExt cx="5800917" cy="1"/>
+                </a:xfrm>
+              </p:grpSpPr>
+              <p:sp>
+                <p:nvSpPr>
+                  <p:cNvPr id="31" name="path"/>
+                  <p:cNvSpPr/>
+                  <p:nvPr/>
+                </p:nvSpPr>
+                <p:spPr>
+                  <a:xfrm>
+                    <a:off x="219329" y="286503"/>
+                    <a:ext cx="5800917" cy="1"/>
+                  </a:xfrm>
+                  <a:custGeom>
+                    <a:avLst/>
+                    <a:gdLst/>
+                    <a:ahLst/>
+                    <a:cxnLst/>
+                    <a:rect b="b" l="0" r="r" t="0"/>
+                    <a:pathLst>
+                      <a:path fill="none" h="1" w="5800917">
+                        <a:moveTo>
+                          <a:pt x="0" y="0"/>
+                        </a:moveTo>
+                        <a:lnTo>
+                          <a:pt x="5800917" y="0"/>
+                        </a:lnTo>
+                      </a:path>
+                    </a:pathLst>
+                  </a:custGeom>
+                  <a:noFill/>
+                  <a:ln cap="flat" w="3810">
+                    <a:solidFill>
+                      <a:srgbClr val="B0B0B0"/>
+                    </a:solidFill>
+                    <a:prstDash val="solid"/>
+                    <a:miter lim="800000"/>
+                  </a:ln>
+                </p:spPr>
+              </p:sp>
+            </p:grpSp>
+            <p:sp>
+              <p:nvSpPr>
+                <p:cNvPr id="32" name="axis"/>
+                <p:cNvSpPr/>
+                <p:nvPr/>
+              </p:nvSpPr>
+              <p:spPr>
+                <a:xfrm>
+                  <a:off x="219329" y="1814805"/>
+                  <a:ext cx="6148972" cy="1"/>
+                </a:xfrm>
+                <a:custGeom>
+                  <a:avLst/>
+                  <a:gdLst/>
+                  <a:ahLst/>
+                  <a:cxnLst/>
+                  <a:rect b="b" l="0" r="r" t="0"/>
+                  <a:pathLst>
+                    <a:path fill="none" h="1" w="6148972">
+                      <a:moveTo>
+                        <a:pt x="0" y="0"/>
+                      </a:moveTo>
+                      <a:lnTo>
+                        <a:pt x="6148972" y="0"/>
+                      </a:lnTo>
+                    </a:path>
+                  </a:pathLst>
+                </a:custGeom>
+                <a:noFill/>
+                <a:ln cap="flat" w="7620">
+                  <a:solidFill>
+                    <a:srgbClr val="1A1A1A"/>
+                  </a:solidFill>
+                  <a:prstDash val="solid"/>
+                  <a:miter lim="800000"/>
+                </a:ln>
+              </p:spPr>
+            </p:sp>
+            <p:sp>
+              <p:nvSpPr>
+                <p:cNvPr id="33" name="axis ticks"/>
+                <p:cNvSpPr/>
+                <p:nvPr/>
+              </p:nvSpPr>
+              <p:spPr>
+                <a:xfrm>
+                  <a:off x="219329" y="1789405"/>
+                  <a:ext cx="5800917" cy="50800"/>
+                </a:xfrm>
+                <a:custGeom>
+                  <a:avLst/>
+                  <a:gdLst/>
+                  <a:ahLst/>
+                  <a:cxnLst/>
+                  <a:rect b="b" l="0" r="r" t="0"/>
+                  <a:pathLst>
+                    <a:path fill="none" h="50800" w="5800917">
+                      <a:moveTo>
+                        <a:pt x="0" y="50800"/>
+                      </a:moveTo>
+                      <a:lnTo>
+                        <a:pt x="0" y="0"/>
+                      </a:lnTo>
+                      <a:moveTo>
+                        <a:pt x="1160183" y="50800"/>
+                      </a:moveTo>
+                      <a:lnTo>
+                        <a:pt x="1160183" y="0"/>
+                      </a:lnTo>
+                      <a:moveTo>
+                        <a:pt x="2320367" y="50800"/>
+                      </a:moveTo>
+                      <a:lnTo>
+                        <a:pt x="2320367" y="0"/>
+                      </a:lnTo>
+                      <a:moveTo>
+                        <a:pt x="3480550" y="50800"/>
+                      </a:moveTo>
+                      <a:lnTo>
+                        <a:pt x="3480550" y="0"/>
+                      </a:lnTo>
+                      <a:moveTo>
+                        <a:pt x="4640733" y="50800"/>
+                      </a:moveTo>
+                      <a:lnTo>
+                        <a:pt x="4640733" y="0"/>
+                      </a:lnTo>
+                      <a:moveTo>
+                        <a:pt x="5800917" y="50800"/>
+                      </a:moveTo>
+                      <a:lnTo>
+                        <a:pt x="5800917" y="0"/>
+                      </a:lnTo>
+                    </a:path>
+                  </a:pathLst>
+                </a:custGeom>
+                <a:noFill/>
+                <a:ln cap="flat" w="7620">
+                  <a:solidFill>
+                    <a:srgbClr val="1A1A1A"/>
+                  </a:solidFill>
+                  <a:prstDash val="solid"/>
+                  <a:miter lim="800000"/>
+                </a:ln>
+              </p:spPr>
+            </p:sp>
+            <p:sp>
+              <p:nvSpPr>
+                <p:cNvPr id="34" name="axis label"/>
+                <p:cNvSpPr txBox="1"/>
+                <p:nvPr/>
+              </p:nvSpPr>
+              <p:spPr>
+                <a:xfrm>
+                  <a:off x="190754" y="1859255"/>
+                  <a:ext cx="57150" cy="156705"/>
+                </a:xfrm>
+                <a:prstGeom prst="rect">
+                  <a:avLst/>
+                </a:prstGeom>
+                <a:noFill/>
+                <a:ln>
+                  <a:noFill/>
+                </a:ln>
+              </p:spPr>
+              <p:txBody>
+                <a:bodyPr anchor="t" bIns="0" lIns="0" rIns="0" tIns="0" wrap="none">
+                  <a:noAutofit/>
+                </a:bodyPr>
+                <a:lstStyle/>
+                <a:p>
+                  <a:pPr indent="0" marL="0">
+                    <a:buNone/>
+                  </a:pPr>
+                  <a:r>
+                    <a:rPr b="0" i="0" lang="en-GB" sz="900">
+                      <a:solidFill>
+                        <a:srgbClr val="000000"/>
+                      </a:solidFill>
+                      <a:latin typeface="Source Serif 4"/>
+                      <a:ea typeface="Source Serif 4"/>
+                      <a:cs typeface="Source Serif 4"/>
+                    </a:rPr>
+                    <a:t>0</a:t>
+                  </a:r>
+                  <a:endParaRPr b="0" i="0" lang="en-GB" sz="900">
+                    <a:solidFill>
+                      <a:srgbClr val="000000"/>
+                    </a:solidFill>
+                    <a:latin typeface="Source Serif 4"/>
+                    <a:ea typeface="Source Serif 4"/>
+                    <a:cs typeface="Source Serif 4"/>
+                  </a:endParaRPr>
+                </a:p>
+              </p:txBody>
+            </p:sp>
+            <p:sp>
+              <p:nvSpPr>
+                <p:cNvPr id="35" name="axis label"/>
+                <p:cNvSpPr txBox="1"/>
+                <p:nvPr/>
+              </p:nvSpPr>
+              <p:spPr>
+                <a:xfrm>
+                  <a:off x="1305217" y="1859255"/>
+                  <a:ext cx="148590" cy="156705"/>
+                </a:xfrm>
+                <a:prstGeom prst="rect">
+                  <a:avLst/>
+                </a:prstGeom>
+                <a:noFill/>
+                <a:ln>
+                  <a:noFill/>
+                </a:ln>
+              </p:spPr>
+              <p:txBody>
+                <a:bodyPr anchor="t" bIns="0" lIns="0" rIns="0" tIns="0" wrap="none">
+                  <a:noAutofit/>
+                </a:bodyPr>
+                <a:lstStyle/>
+                <a:p>
+                  <a:pPr indent="0" marL="0">
+                    <a:buNone/>
+                  </a:pPr>
+                  <a:r>
+                    <a:rPr b="0" i="0" lang="en-GB" sz="900">
+                      <a:solidFill>
+                        <a:srgbClr val="000000"/>
+                      </a:solidFill>
+                      <a:latin typeface="Source Serif 4"/>
+                      <a:ea typeface="Source Serif 4"/>
+                      <a:cs typeface="Source Serif 4"/>
+                    </a:rPr>
+                    <a:t>0.5</a:t>
+                  </a:r>
+                  <a:endParaRPr b="0" i="0" lang="en-GB" sz="900">
+                    <a:solidFill>
+                      <a:srgbClr val="000000"/>
+                    </a:solidFill>
+                    <a:latin typeface="Source Serif 4"/>
+                    <a:ea typeface="Source Serif 4"/>
+                    <a:cs typeface="Source Serif 4"/>
+                  </a:endParaRPr>
+                </a:p>
+              </p:txBody>
+            </p:sp>
+            <p:sp>
+              <p:nvSpPr>
+                <p:cNvPr id="36" name="axis label"/>
+                <p:cNvSpPr txBox="1"/>
+                <p:nvPr/>
+              </p:nvSpPr>
+              <p:spPr>
+                <a:xfrm>
+                  <a:off x="2511121" y="1859255"/>
+                  <a:ext cx="57150" cy="156705"/>
+                </a:xfrm>
+                <a:prstGeom prst="rect">
+                  <a:avLst/>
+                </a:prstGeom>
+                <a:noFill/>
+                <a:ln>
+                  <a:noFill/>
+                </a:ln>
+              </p:spPr>
+              <p:txBody>
+                <a:bodyPr anchor="t" bIns="0" lIns="0" rIns="0" tIns="0" wrap="none">
+                  <a:noAutofit/>
+                </a:bodyPr>
+                <a:lstStyle/>
+                <a:p>
+                  <a:pPr indent="0" marL="0">
+                    <a:buNone/>
+                  </a:pPr>
+                  <a:r>
+                    <a:rPr b="0" i="0" lang="en-GB" sz="900">
+                      <a:solidFill>
+                        <a:srgbClr val="000000"/>
+                      </a:solidFill>
+                      <a:latin typeface="Source Serif 4"/>
+                      <a:ea typeface="Source Serif 4"/>
+                      <a:cs typeface="Source Serif 4"/>
+                    </a:rPr>
+                    <a:t>1</a:t>
+                  </a:r>
+                  <a:endParaRPr b="0" i="0" lang="en-GB" sz="900">
+                    <a:solidFill>
+                      <a:srgbClr val="000000"/>
+                    </a:solidFill>
+                    <a:latin typeface="Source Serif 4"/>
+                    <a:ea typeface="Source Serif 4"/>
+                    <a:cs typeface="Source Serif 4"/>
+                  </a:endParaRPr>
+                </a:p>
+              </p:txBody>
+            </p:sp>
+            <p:sp>
+              <p:nvSpPr>
+                <p:cNvPr id="37" name="axis label"/>
+                <p:cNvSpPr txBox="1"/>
+                <p:nvPr/>
+              </p:nvSpPr>
+              <p:spPr>
+                <a:xfrm>
+                  <a:off x="3625584" y="1859255"/>
+                  <a:ext cx="148590" cy="156705"/>
+                </a:xfrm>
+                <a:prstGeom prst="rect">
+                  <a:avLst/>
+                </a:prstGeom>
+                <a:noFill/>
+                <a:ln>
+                  <a:noFill/>
+                </a:ln>
+              </p:spPr>
+              <p:txBody>
+                <a:bodyPr anchor="t" bIns="0" lIns="0" rIns="0" tIns="0" wrap="none">
+                  <a:noAutofit/>
+                </a:bodyPr>
+                <a:lstStyle/>
+                <a:p>
+                  <a:pPr indent="0" marL="0">
+                    <a:buNone/>
+                  </a:pPr>
+                  <a:r>
+                    <a:rPr b="0" i="0" lang="en-GB" sz="900">
+                      <a:solidFill>
+                        <a:srgbClr val="000000"/>
+                      </a:solidFill>
+                      <a:latin typeface="Source Serif 4"/>
+                      <a:ea typeface="Source Serif 4"/>
+                      <a:cs typeface="Source Serif 4"/>
+                    </a:rPr>
+                    <a:t>1.5</a:t>
+                  </a:r>
+                  <a:endParaRPr b="0" i="0" lang="en-GB" sz="900">
+                    <a:solidFill>
+                      <a:srgbClr val="000000"/>
+                    </a:solidFill>
+                    <a:latin typeface="Source Serif 4"/>
+                    <a:ea typeface="Source Serif 4"/>
+                    <a:cs typeface="Source Serif 4"/>
+                  </a:endParaRPr>
+                </a:p>
+              </p:txBody>
+            </p:sp>
+            <p:sp>
+              <p:nvSpPr>
+                <p:cNvPr id="38" name="axis label"/>
+                <p:cNvSpPr txBox="1"/>
+                <p:nvPr/>
+              </p:nvSpPr>
+              <p:spPr>
+                <a:xfrm>
+                  <a:off x="4831487" y="1859255"/>
+                  <a:ext cx="57150" cy="156705"/>
+                </a:xfrm>
+                <a:prstGeom prst="rect">
+                  <a:avLst/>
+                </a:prstGeom>
+                <a:noFill/>
+                <a:ln>
+                  <a:noFill/>
+                </a:ln>
+              </p:spPr>
+              <p:txBody>
+                <a:bodyPr anchor="t" bIns="0" lIns="0" rIns="0" tIns="0" wrap="none">
+                  <a:noAutofit/>
+                </a:bodyPr>
+                <a:lstStyle/>
+                <a:p>
+                  <a:pPr indent="0" marL="0">
+                    <a:buNone/>
+                  </a:pPr>
+                  <a:r>
+                    <a:rPr b="0" i="0" lang="en-GB" sz="900">
+                      <a:solidFill>
+                        <a:srgbClr val="000000"/>
+                      </a:solidFill>
+                      <a:latin typeface="Source Serif 4"/>
+                      <a:ea typeface="Source Serif 4"/>
+                      <a:cs typeface="Source Serif 4"/>
+                    </a:rPr>
+                    <a:t>2</a:t>
+                  </a:r>
+                  <a:endParaRPr b="0" i="0" lang="en-GB" sz="900">
+                    <a:solidFill>
+                      <a:srgbClr val="000000"/>
+                    </a:solidFill>
+                    <a:latin typeface="Source Serif 4"/>
+                    <a:ea typeface="Source Serif 4"/>
+                    <a:cs typeface="Source Serif 4"/>
+                  </a:endParaRPr>
+                </a:p>
+              </p:txBody>
+            </p:sp>
+            <p:sp>
+              <p:nvSpPr>
+                <p:cNvPr id="39" name="axis label"/>
+                <p:cNvSpPr txBox="1"/>
+                <p:nvPr/>
+              </p:nvSpPr>
+              <p:spPr>
+                <a:xfrm>
+                  <a:off x="5945951" y="1859255"/>
+                  <a:ext cx="148590" cy="156705"/>
+                </a:xfrm>
+                <a:prstGeom prst="rect">
+                  <a:avLst/>
+                </a:prstGeom>
+                <a:noFill/>
+                <a:ln>
+                  <a:noFill/>
+                </a:ln>
+              </p:spPr>
+              <p:txBody>
+                <a:bodyPr anchor="t" bIns="0" lIns="0" rIns="0" tIns="0" wrap="none">
+                  <a:noAutofit/>
+                </a:bodyPr>
+                <a:lstStyle/>
+                <a:p>
+                  <a:pPr indent="0" marL="0">
+                    <a:buNone/>
+                  </a:pPr>
+                  <a:r>
+                    <a:rPr b="0" i="0" lang="en-GB" sz="900">
+                      <a:solidFill>
+                        <a:srgbClr val="000000"/>
+                      </a:solidFill>
+                      <a:latin typeface="Source Serif 4"/>
+                      <a:ea typeface="Source Serif 4"/>
+                      <a:cs typeface="Source Serif 4"/>
+                    </a:rPr>
+                    <a:t>2.5</a:t>
+                  </a:r>
+                  <a:endParaRPr b="0" i="0" lang="en-GB" sz="900">
+                    <a:solidFill>
+                      <a:srgbClr val="000000"/>
+                    </a:solidFill>
+                    <a:latin typeface="Source Serif 4"/>
+                    <a:ea typeface="Source Serif 4"/>
+                    <a:cs typeface="Source Serif 4"/>
+                  </a:endParaRPr>
+                </a:p>
+              </p:txBody>
+            </p:sp>
+            <p:sp>
+              <p:nvSpPr>
+                <p:cNvPr id="40" name="axis label"/>
+                <p:cNvSpPr txBox="1"/>
+                <p:nvPr/>
+              </p:nvSpPr>
+              <p:spPr>
+                <a:xfrm>
+                  <a:off x="6406401" y="1736453"/>
+                  <a:ext cx="177279" cy="156705"/>
+                </a:xfrm>
+                <a:prstGeom prst="rect">
+                  <a:avLst/>
+                </a:prstGeom>
+                <a:noFill/>
+                <a:ln>
+                  <a:noFill/>
+                </a:ln>
+              </p:spPr>
+              <p:txBody>
+                <a:bodyPr anchor="t" bIns="0" lIns="0" rIns="0" tIns="0" wrap="none">
+                  <a:noAutofit/>
+                </a:bodyPr>
+                <a:lstStyle/>
+                <a:p>
+                  <a:pPr indent="0" marL="0">
+                    <a:buNone/>
+                  </a:pPr>
+                  <a14:m xmlns:a14="http://schemas.microsoft.com/office/drawing/2010/main">
+                    <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
+                      <m:r>
+                        <a:rPr i="1" lang="en-GB" sz="900">
+                          <a:solidFill>
+                            <a:srgbClr val="000000"/>
+                          </a:solidFill>
+                          <a:latin typeface="Cambria Math"/>
+                          <a:ea typeface="Cambria Math"/>
+                          <a:cs typeface="Cambria Math"/>
+                        </a:rPr>
+                        <m:t xml:space="preserve">t</m:t>
+                      </m:r>
+                    </m:oMath>
+                  </a14:m>
+                  <a:r>
+                    <a:rPr b="0" i="0" lang="en-GB" sz="900">
+                      <a:solidFill>
+                        <a:srgbClr val="000000"/>
+                      </a:solidFill>
+                      <a:latin typeface="Source Serif 4"/>
+                      <a:ea typeface="Source Serif 4"/>
+                      <a:cs typeface="Source Serif 4"/>
+                    </a:rPr>
+                    <a:t> / </a:t>
+                  </a:r>
+                  <a:r>
+                    <a:rPr b="0" i="0" lang="en-GB" sz="900">
+                      <a:solidFill>
+                        <a:srgbClr val="000000"/>
+                      </a:solidFill>
+                      <a:latin typeface="Source Serif 4"/>
+                      <a:ea typeface="Source Serif 4"/>
+                      <a:cs typeface="Source Serif 4"/>
+                    </a:rPr>
+                    <a:t>s</a:t>
+                  </a:r>
+                  <a:endParaRPr b="0" i="0" lang="en-GB" sz="900">
+                    <a:solidFill>
+                      <a:srgbClr val="000000"/>
+                    </a:solidFill>
+                    <a:latin typeface="Source Serif 4"/>
+                    <a:ea typeface="Source Serif 4"/>
+                    <a:cs typeface="Source Serif 4"/>
+                  </a:endParaRPr>
+                </a:p>
+              </p:txBody>
+            </p:sp>
+            <p:sp>
+              <p:nvSpPr>
+                <p:cNvPr id="41" name="axis"/>
+                <p:cNvSpPr/>
+                <p:nvPr/>
+              </p:nvSpPr>
+              <p:spPr>
+                <a:xfrm>
+                  <a:off x="219329" y="194805"/>
+                  <a:ext cx="1" cy="1620000"/>
+                </a:xfrm>
+                <a:custGeom>
+                  <a:avLst/>
+                  <a:gdLst/>
+                  <a:ahLst/>
+                  <a:cxnLst/>
+                  <a:rect b="b" l="0" r="r" t="0"/>
+                  <a:pathLst>
+                    <a:path fill="none" h="1620000" w="1">
+                      <a:moveTo>
+                        <a:pt x="0" y="1620000"/>
+                      </a:moveTo>
+                      <a:lnTo>
+                        <a:pt x="0" y="0"/>
+                      </a:lnTo>
+                    </a:path>
+                  </a:pathLst>
+                </a:custGeom>
+                <a:noFill/>
+                <a:ln cap="flat" w="7620">
+                  <a:solidFill>
+                    <a:srgbClr val="1A1A1A"/>
+                  </a:solidFill>
+                  <a:prstDash val="solid"/>
+                  <a:miter lim="800000"/>
+                </a:ln>
+              </p:spPr>
+            </p:sp>
+            <p:sp>
+              <p:nvSpPr>
+                <p:cNvPr id="42" name="axis ticks"/>
+                <p:cNvSpPr/>
+                <p:nvPr/>
+              </p:nvSpPr>
+              <p:spPr>
+                <a:xfrm>
+                  <a:off x="193929" y="286503"/>
+                  <a:ext cx="50800" cy="1528302"/>
+                </a:xfrm>
+                <a:custGeom>
+                  <a:avLst/>
+                  <a:gdLst/>
+                  <a:ahLst/>
+                  <a:cxnLst/>
+                  <a:rect b="b" l="0" r="r" t="0"/>
+                  <a:pathLst>
+                    <a:path fill="none" h="1528302" w="50800">
+                      <a:moveTo>
+                        <a:pt x="50800" y="1528302"/>
+                      </a:moveTo>
+                      <a:lnTo>
+                        <a:pt x="0" y="1528302"/>
+                      </a:lnTo>
+                      <a:moveTo>
+                        <a:pt x="50800" y="1222642"/>
+                      </a:moveTo>
+                      <a:lnTo>
+                        <a:pt x="0" y="1222642"/>
+                      </a:lnTo>
+                      <a:moveTo>
+                        <a:pt x="50800" y="916982"/>
+                      </a:moveTo>
+                      <a:lnTo>
+                        <a:pt x="0" y="916982"/>
+                      </a:lnTo>
+                      <a:moveTo>
+                        <a:pt x="50800" y="611321"/>
+                      </a:moveTo>
+                      <a:lnTo>
+                        <a:pt x="0" y="611321"/>
+                      </a:lnTo>
+                      <a:moveTo>
+                        <a:pt x="50800" y="305661"/>
+                      </a:moveTo>
+                      <a:lnTo>
+                        <a:pt x="0" y="305661"/>
+                      </a:lnTo>
+                      <a:moveTo>
+                        <a:pt x="50800" y="0"/>
+                      </a:moveTo>
+                      <a:lnTo>
+                        <a:pt x="0" y="0"/>
+                      </a:lnTo>
+                    </a:path>
+                  </a:pathLst>
+                </a:custGeom>
+                <a:noFill/>
+                <a:ln cap="flat" w="7620">
+                  <a:solidFill>
+                    <a:srgbClr val="1A1A1A"/>
+                  </a:solidFill>
+                  <a:prstDash val="solid"/>
+                  <a:miter lim="800000"/>
+                </a:ln>
+              </p:spPr>
+            </p:sp>
+            <p:sp>
+              <p:nvSpPr>
+                <p:cNvPr id="43" name="axis label"/>
+                <p:cNvSpPr txBox="1"/>
+                <p:nvPr/>
+              </p:nvSpPr>
+              <p:spPr>
+                <a:xfrm>
+                  <a:off x="0" y="1736453"/>
+                  <a:ext cx="174879" cy="156705"/>
+                </a:xfrm>
+                <a:prstGeom prst="rect">
+                  <a:avLst/>
+                </a:prstGeom>
+                <a:noFill/>
+                <a:ln>
+                  <a:noFill/>
+                </a:ln>
+              </p:spPr>
+              <p:txBody>
+                <a:bodyPr anchor="t" bIns="0" lIns="0" rIns="0" tIns="0" wrap="none">
+                  <a:noAutofit/>
+                </a:bodyPr>
+                <a:lstStyle/>
+                <a:p>
+                  <a:pPr indent="0" marL="0">
+                    <a:buNone/>
+                  </a:pPr>
+                  <a:r>
+                    <a:rPr b="0" i="0" lang="en-GB" sz="900">
+                      <a:solidFill>
+                        <a:srgbClr val="000000"/>
+                      </a:solidFill>
+                      <a:latin typeface="Source Serif 4"/>
+                      <a:ea typeface="Source Serif 4"/>
+                      <a:cs typeface="Source Serif 4"/>
+                    </a:rPr>
+                    <a:t>−15</a:t>
+                  </a:r>
+                  <a:endParaRPr b="0" i="0" lang="en-GB" sz="900">
+                    <a:solidFill>
+                      <a:srgbClr val="000000"/>
+                    </a:solidFill>
+                    <a:latin typeface="Source Serif 4"/>
+                    <a:ea typeface="Source Serif 4"/>
+                    <a:cs typeface="Source Serif 4"/>
+                  </a:endParaRPr>
+                </a:p>
+              </p:txBody>
+            </p:sp>
+            <p:sp>
+              <p:nvSpPr>
+                <p:cNvPr id="44" name="axis label"/>
+                <p:cNvSpPr txBox="1"/>
+                <p:nvPr/>
+              </p:nvSpPr>
+              <p:spPr>
+                <a:xfrm>
+                  <a:off x="0" y="1430792"/>
+                  <a:ext cx="174879" cy="156705"/>
+                </a:xfrm>
+                <a:prstGeom prst="rect">
+                  <a:avLst/>
+                </a:prstGeom>
+                <a:noFill/>
+                <a:ln>
+                  <a:noFill/>
+                </a:ln>
+              </p:spPr>
+              <p:txBody>
+                <a:bodyPr anchor="t" bIns="0" lIns="0" rIns="0" tIns="0" wrap="none">
+                  <a:noAutofit/>
+                </a:bodyPr>
+                <a:lstStyle/>
+                <a:p>
+                  <a:pPr indent="0" marL="0">
+                    <a:buNone/>
+                  </a:pPr>
+                  <a:r>
+                    <a:rPr b="0" i="0" lang="en-GB" sz="900">
+                      <a:solidFill>
+                        <a:srgbClr val="000000"/>
+                      </a:solidFill>
+                      <a:latin typeface="Source Serif 4"/>
+                      <a:ea typeface="Source Serif 4"/>
+                      <a:cs typeface="Source Serif 4"/>
+                    </a:rPr>
+                    <a:t>−10</a:t>
+                  </a:r>
+                  <a:endParaRPr b="0" i="0" lang="en-GB" sz="900">
+                    <a:solidFill>
+                      <a:srgbClr val="000000"/>
+                    </a:solidFill>
+                    <a:latin typeface="Source Serif 4"/>
+                    <a:ea typeface="Source Serif 4"/>
+                    <a:cs typeface="Source Serif 4"/>
+                  </a:endParaRPr>
+                </a:p>
+              </p:txBody>
+            </p:sp>
+            <p:sp>
+              <p:nvSpPr>
+                <p:cNvPr id="45" name="axis label"/>
+                <p:cNvSpPr txBox="1"/>
+                <p:nvPr/>
+              </p:nvSpPr>
+              <p:spPr>
+                <a:xfrm>
+                  <a:off x="57150" y="1125132"/>
+                  <a:ext cx="117729" cy="156705"/>
+                </a:xfrm>
+                <a:prstGeom prst="rect">
+                  <a:avLst/>
+                </a:prstGeom>
+                <a:noFill/>
+                <a:ln>
+                  <a:noFill/>
+                </a:ln>
+              </p:spPr>
+              <p:txBody>
+                <a:bodyPr anchor="t" bIns="0" lIns="0" rIns="0" tIns="0" wrap="none">
+                  <a:noAutofit/>
+                </a:bodyPr>
+                <a:lstStyle/>
+                <a:p>
+                  <a:pPr indent="0" marL="0">
+                    <a:buNone/>
+                  </a:pPr>
+                  <a:r>
+                    <a:rPr b="0" i="0" lang="en-GB" sz="900">
+                      <a:solidFill>
+                        <a:srgbClr val="000000"/>
+                      </a:solidFill>
+                      <a:latin typeface="Source Serif 4"/>
+                      <a:ea typeface="Source Serif 4"/>
+                      <a:cs typeface="Source Serif 4"/>
+                    </a:rPr>
+                    <a:t>−5</a:t>
+                  </a:r>
+                  <a:endParaRPr b="0" i="0" lang="en-GB" sz="900">
+                    <a:solidFill>
+                      <a:srgbClr val="000000"/>
+                    </a:solidFill>
+                    <a:latin typeface="Source Serif 4"/>
+                    <a:ea typeface="Source Serif 4"/>
+                    <a:cs typeface="Source Serif 4"/>
+                  </a:endParaRPr>
+                </a:p>
+              </p:txBody>
+            </p:sp>
+            <p:sp>
+              <p:nvSpPr>
+                <p:cNvPr id="46" name="axis label"/>
+                <p:cNvSpPr txBox="1"/>
+                <p:nvPr/>
+              </p:nvSpPr>
+              <p:spPr>
+                <a:xfrm>
+                  <a:off x="117729" y="819472"/>
+                  <a:ext cx="57150" cy="156705"/>
+                </a:xfrm>
+                <a:prstGeom prst="rect">
+                  <a:avLst/>
+                </a:prstGeom>
+                <a:noFill/>
+                <a:ln>
+                  <a:noFill/>
+                </a:ln>
+              </p:spPr>
+              <p:txBody>
+                <a:bodyPr anchor="t" bIns="0" lIns="0" rIns="0" tIns="0" wrap="none">
+                  <a:noAutofit/>
+                </a:bodyPr>
+                <a:lstStyle/>
+                <a:p>
+                  <a:pPr indent="0" marL="0">
+                    <a:buNone/>
+                  </a:pPr>
+                  <a:r>
+                    <a:rPr b="0" i="0" lang="en-GB" sz="900">
+                      <a:solidFill>
+                        <a:srgbClr val="000000"/>
+                      </a:solidFill>
+                      <a:latin typeface="Source Serif 4"/>
+                      <a:ea typeface="Source Serif 4"/>
+                      <a:cs typeface="Source Serif 4"/>
+                    </a:rPr>
+                    <a:t>0</a:t>
+                  </a:r>
+                  <a:endParaRPr b="0" i="0" lang="en-GB" sz="900">
+                    <a:solidFill>
+                      <a:srgbClr val="000000"/>
+                    </a:solidFill>
+                    <a:latin typeface="Source Serif 4"/>
+                    <a:ea typeface="Source Serif 4"/>
+                    <a:cs typeface="Source Serif 4"/>
+                  </a:endParaRPr>
+                </a:p>
+              </p:txBody>
+            </p:sp>
+            <p:sp>
+              <p:nvSpPr>
+                <p:cNvPr id="47" name="axis label"/>
+                <p:cNvSpPr txBox="1"/>
+                <p:nvPr/>
+              </p:nvSpPr>
+              <p:spPr>
+                <a:xfrm>
+                  <a:off x="117729" y="513811"/>
+                  <a:ext cx="57150" cy="156705"/>
+                </a:xfrm>
+                <a:prstGeom prst="rect">
+                  <a:avLst/>
+                </a:prstGeom>
+                <a:noFill/>
+                <a:ln>
+                  <a:noFill/>
+                </a:ln>
+              </p:spPr>
+              <p:txBody>
+                <a:bodyPr anchor="t" bIns="0" lIns="0" rIns="0" tIns="0" wrap="none">
+                  <a:noAutofit/>
+                </a:bodyPr>
+                <a:lstStyle/>
+                <a:p>
+                  <a:pPr indent="0" marL="0">
+                    <a:buNone/>
+                  </a:pPr>
+                  <a:r>
+                    <a:rPr b="0" i="0" lang="en-GB" sz="900">
+                      <a:solidFill>
+                        <a:srgbClr val="000000"/>
+                      </a:solidFill>
+                      <a:latin typeface="Source Serif 4"/>
+                      <a:ea typeface="Source Serif 4"/>
+                      <a:cs typeface="Source Serif 4"/>
+                    </a:rPr>
+                    <a:t>5</a:t>
+                  </a:r>
+                  <a:endParaRPr b="0" i="0" lang="en-GB" sz="900">
+                    <a:solidFill>
+                      <a:srgbClr val="000000"/>
+                    </a:solidFill>
+                    <a:latin typeface="Source Serif 4"/>
+                    <a:ea typeface="Source Serif 4"/>
+                    <a:cs typeface="Source Serif 4"/>
+                  </a:endParaRPr>
+                </a:p>
+              </p:txBody>
+            </p:sp>
+            <p:sp>
+              <p:nvSpPr>
+                <p:cNvPr id="48" name="axis label"/>
+                <p:cNvSpPr txBox="1"/>
+                <p:nvPr/>
+              </p:nvSpPr>
+              <p:spPr>
+                <a:xfrm>
+                  <a:off x="60579" y="208151"/>
+                  <a:ext cx="114300" cy="156705"/>
+                </a:xfrm>
+                <a:prstGeom prst="rect">
+                  <a:avLst/>
+                </a:prstGeom>
+                <a:noFill/>
+                <a:ln>
+                  <a:noFill/>
+                </a:ln>
+              </p:spPr>
+              <p:txBody>
+                <a:bodyPr anchor="t" bIns="0" lIns="0" rIns="0" tIns="0" wrap="none">
+                  <a:noAutofit/>
+                </a:bodyPr>
+                <a:lstStyle/>
+                <a:p>
+                  <a:pPr indent="0" marL="0">
+                    <a:buNone/>
+                  </a:pPr>
+                  <a:r>
+                    <a:rPr b="0" i="0" lang="en-GB" sz="900">
+                      <a:solidFill>
+                        <a:srgbClr val="000000"/>
+                      </a:solidFill>
+                      <a:latin typeface="Source Serif 4"/>
+                      <a:ea typeface="Source Serif 4"/>
+                      <a:cs typeface="Source Serif 4"/>
+                    </a:rPr>
+                    <a:t>10</a:t>
+                  </a:r>
+                  <a:endParaRPr b="0" i="0" lang="en-GB" sz="900">
+                    <a:solidFill>
+                      <a:srgbClr val="000000"/>
+                    </a:solidFill>
+                    <a:latin typeface="Source Serif 4"/>
+                    <a:ea typeface="Source Serif 4"/>
+                    <a:cs typeface="Source Serif 4"/>
+                  </a:endParaRPr>
+                </a:p>
+              </p:txBody>
+            </p:sp>
+            <p:sp>
+              <p:nvSpPr>
+                <p:cNvPr id="49" name="axis label"/>
+                <p:cNvSpPr txBox="1"/>
+                <p:nvPr/>
+              </p:nvSpPr>
+              <p:spPr>
+                <a:xfrm>
+                  <a:off x="11059" y="0"/>
+                  <a:ext cx="416540" cy="156705"/>
+                </a:xfrm>
+                <a:prstGeom prst="rect">
+                  <a:avLst/>
+                </a:prstGeom>
+                <a:noFill/>
+                <a:ln>
+                  <a:noFill/>
+                </a:ln>
+              </p:spPr>
+              <p:txBody>
+                <a:bodyPr anchor="t" bIns="0" lIns="0" rIns="0" tIns="0" wrap="none">
+                  <a:noAutofit/>
+                </a:bodyPr>
+                <a:lstStyle/>
+                <a:p>
+                  <a:pPr indent="0" marL="0">
+                    <a:buNone/>
+                  </a:pPr>
+                  <a14:m xmlns:a14="http://schemas.microsoft.com/office/drawing/2010/main">
+                    <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
+                      <m:r>
+                        <a:rPr i="1" lang="en-GB" sz="900">
+                          <a:solidFill>
+                            <a:srgbClr val="000000"/>
+                          </a:solidFill>
+                          <a:latin typeface="Cambria Math"/>
+                          <a:ea typeface="Cambria Math"/>
+                          <a:cs typeface="Cambria Math"/>
+                        </a:rPr>
+                        <m:t xml:space="preserve">v</m:t>
+                      </m:r>
+                    </m:oMath>
+                  </a14:m>
+                  <a:r>
+                    <a:rPr b="0" i="0" lang="en-GB" sz="900">
+                      <a:solidFill>
+                        <a:srgbClr val="000000"/>
+                      </a:solidFill>
+                      <a:latin typeface="Source Serif 4"/>
+                      <a:ea typeface="Source Serif 4"/>
+                      <a:cs typeface="Source Serif 4"/>
+                    </a:rPr>
+                    <a:t> / </a:t>
+                  </a:r>
+                  <a:r>
+                    <a:rPr b="0" i="0" lang="en-GB" sz="900">
+                      <a:solidFill>
+                        <a:srgbClr val="000000"/>
+                      </a:solidFill>
+                      <a:latin typeface="Source Serif 4"/>
+                      <a:ea typeface="Source Serif 4"/>
+                      <a:cs typeface="Source Serif 4"/>
+                    </a:rPr>
+                    <a:t>m s</a:t>
+                  </a:r>
+                  <a:r>
+                    <a:rPr b="0" i="0" lang="en-GB" sz="900">
+                      <a:solidFill>
+                        <a:srgbClr val="000000"/>
+                      </a:solidFill>
+                      <a:latin typeface="Source Serif 4"/>
+                      <a:ea typeface="Source Serif 4"/>
+                      <a:cs typeface="Source Serif 4"/>
+                    </a:rPr>
+                    <a:t>−1</a:t>
+                  </a:r>
+                  <a:endParaRPr b="0" i="0" lang="en-GB" sz="900">
+                    <a:solidFill>
+                      <a:srgbClr val="000000"/>
+                    </a:solidFill>
+                    <a:latin typeface="Source Serif 4"/>
+                    <a:ea typeface="Source Serif 4"/>
+                    <a:cs typeface="Source Serif 4"/>
+                  </a:endParaRPr>
+                </a:p>
+              </p:txBody>
+            </p:sp>
+            <p:grpSp>
+              <p:nvGrpSpPr>
+                <p:cNvPr id="50" name="group"/>
+                <p:cNvGrpSpPr/>
+                <p:nvPr/>
+              </p:nvGrpSpPr>
+              <p:grpSpPr>
+                <a:xfrm>
+                  <a:off x="219329" y="335866"/>
+                  <a:ext cx="5568880" cy="1439293"/>
+                  <a:chOff x="219329" y="335866"/>
+                  <a:chExt cx="5568880" cy="1439293"/>
+                </a:xfrm>
+              </p:grpSpPr>
+              <p:sp>
+                <p:nvSpPr>
+                  <p:cNvPr id="51" name="path"/>
+                  <p:cNvSpPr/>
+                  <p:nvPr/>
+                </p:nvSpPr>
+                <p:spPr>
+                  <a:xfrm>
+                    <a:off x="219329" y="335866"/>
+                    <a:ext cx="5568880" cy="1439293"/>
+                  </a:xfrm>
+                  <a:custGeom>
+                    <a:avLst/>
+                    <a:gdLst/>
+                    <a:ahLst/>
+                    <a:cxnLst/>
+                    <a:rect b="b" l="0" r="r" t="0"/>
+                    <a:pathLst>
+                      <a:path fill="none" h="1439293" w="5568880">
+                        <a:moveTo>
+                          <a:pt x="0" y="0"/>
+                        </a:moveTo>
+                        <a:lnTo>
+                          <a:pt x="87014" y="22488"/>
+                        </a:lnTo>
+                        <a:lnTo>
+                          <a:pt x="174028" y="44977"/>
+                        </a:lnTo>
+                        <a:lnTo>
+                          <a:pt x="261041" y="67466"/>
+                        </a:lnTo>
+                        <a:lnTo>
+                          <a:pt x="348055" y="89955"/>
+                        </a:lnTo>
+                        <a:lnTo>
+                          <a:pt x="435069" y="112444"/>
+                        </a:lnTo>
+                        <a:lnTo>
+                          <a:pt x="522083" y="134933"/>
+                        </a:lnTo>
+                        <a:lnTo>
+                          <a:pt x="609096" y="157422"/>
+                        </a:lnTo>
+                        <a:lnTo>
+                          <a:pt x="696110" y="179911"/>
+                        </a:lnTo>
+                        <a:lnTo>
+                          <a:pt x="783124" y="202400"/>
+                        </a:lnTo>
+                        <a:lnTo>
+                          <a:pt x="870138" y="224889"/>
+                        </a:lnTo>
+                        <a:lnTo>
+                          <a:pt x="957151" y="247378"/>
+                        </a:lnTo>
+                        <a:lnTo>
+                          <a:pt x="1044165" y="269867"/>
+                        </a:lnTo>
+                        <a:lnTo>
+                          <a:pt x="1131179" y="292356"/>
+                        </a:lnTo>
+                        <a:lnTo>
+                          <a:pt x="1218193" y="314845"/>
+                        </a:lnTo>
+                        <a:lnTo>
+                          <a:pt x="1305206" y="337334"/>
+                        </a:lnTo>
+                        <a:lnTo>
+                          <a:pt x="1392220" y="359823"/>
+                        </a:lnTo>
+                        <a:lnTo>
+                          <a:pt x="1479234" y="382312"/>
+                        </a:lnTo>
+                        <a:lnTo>
+                          <a:pt x="1566248" y="404801"/>
+                        </a:lnTo>
+                        <a:lnTo>
+                          <a:pt x="1653261" y="427290"/>
+                        </a:lnTo>
+                        <a:lnTo>
+                          <a:pt x="1740275" y="449779"/>
+                        </a:lnTo>
+                        <a:lnTo>
+                          <a:pt x="1827289" y="472268"/>
+                        </a:lnTo>
+                        <a:lnTo>
+                          <a:pt x="1914303" y="494757"/>
+                        </a:lnTo>
+                        <a:lnTo>
+                          <a:pt x="2001316" y="517246"/>
+                        </a:lnTo>
+                        <a:lnTo>
+                          <a:pt x="2088330" y="539735"/>
+                        </a:lnTo>
+                        <a:lnTo>
+                          <a:pt x="2175344" y="562224"/>
+                        </a:lnTo>
+                        <a:lnTo>
+                          <a:pt x="2262358" y="584713"/>
+                        </a:lnTo>
+                        <a:lnTo>
+                          <a:pt x="2349371" y="607202"/>
+                        </a:lnTo>
+                        <a:lnTo>
+                          <a:pt x="2436385" y="629690"/>
+                        </a:lnTo>
+                        <a:lnTo>
+                          <a:pt x="2523399" y="652179"/>
+                        </a:lnTo>
+                        <a:lnTo>
+                          <a:pt x="2610413" y="674668"/>
+                        </a:lnTo>
+                        <a:lnTo>
+                          <a:pt x="2697426" y="697157"/>
+                        </a:lnTo>
+                        <a:lnTo>
+                          <a:pt x="2784440" y="719646"/>
+                        </a:lnTo>
+                        <a:lnTo>
+                          <a:pt x="2871454" y="742135"/>
+                        </a:lnTo>
+                        <a:lnTo>
+                          <a:pt x="2958468" y="764624"/>
+                        </a:lnTo>
+                        <a:lnTo>
+                          <a:pt x="3045481" y="787113"/>
+                        </a:lnTo>
+                        <a:lnTo>
+                          <a:pt x="3132495" y="809602"/>
+                        </a:lnTo>
+                        <a:lnTo>
+                          <a:pt x="3219509" y="832091"/>
+                        </a:lnTo>
+                        <a:lnTo>
+                          <a:pt x="3306523" y="854580"/>
+                        </a:lnTo>
+                        <a:lnTo>
+                          <a:pt x="3393536" y="877069"/>
+                        </a:lnTo>
+                        <a:lnTo>
+                          <a:pt x="3480550" y="899558"/>
+                        </a:lnTo>
+                        <a:lnTo>
+                          <a:pt x="3567564" y="922047"/>
+                        </a:lnTo>
+                        <a:lnTo>
+                          <a:pt x="3654578" y="944536"/>
+                        </a:lnTo>
+                        <a:lnTo>
+                          <a:pt x="3741591" y="967025"/>
+                        </a:lnTo>
+                        <a:lnTo>
+                          <a:pt x="3828605" y="989514"/>
+                        </a:lnTo>
+                        <a:lnTo>
+                          <a:pt x="3915619" y="1012003"/>
+                        </a:lnTo>
+                        <a:lnTo>
+                          <a:pt x="4002633" y="1034492"/>
+                        </a:lnTo>
+                        <a:lnTo>
+                          <a:pt x="4089646" y="1056981"/>
+                        </a:lnTo>
+                        <a:lnTo>
+                          <a:pt x="4176660" y="1079470"/>
+                        </a:lnTo>
+                        <a:lnTo>
+                          <a:pt x="4263674" y="1101959"/>
+                        </a:lnTo>
+                        <a:lnTo>
+                          <a:pt x="4350688" y="1124448"/>
+                        </a:lnTo>
+                        <a:lnTo>
+                          <a:pt x="4437701" y="1146937"/>
+                        </a:lnTo>
+                        <a:lnTo>
+                          <a:pt x="4524715" y="1169426"/>
+                        </a:lnTo>
+                        <a:lnTo>
+                          <a:pt x="4611729" y="1191915"/>
+                        </a:lnTo>
+                        <a:lnTo>
+                          <a:pt x="4698743" y="1214403"/>
+                        </a:lnTo>
+                        <a:lnTo>
+                          <a:pt x="4785756" y="1236892"/>
+                        </a:lnTo>
+                        <a:lnTo>
+                          <a:pt x="4872770" y="1259381"/>
+                        </a:lnTo>
+                        <a:lnTo>
+                          <a:pt x="4959784" y="1281870"/>
+                        </a:lnTo>
+                        <a:lnTo>
+                          <a:pt x="5046798" y="1304359"/>
+                        </a:lnTo>
+                        <a:lnTo>
+                          <a:pt x="5133811" y="1326848"/>
+                        </a:lnTo>
+                        <a:lnTo>
+                          <a:pt x="5220825" y="1349337"/>
+                        </a:lnTo>
+                        <a:lnTo>
+                          <a:pt x="5307839" y="1371826"/>
+                        </a:lnTo>
+                        <a:lnTo>
+                          <a:pt x="5394853" y="1394315"/>
+                        </a:lnTo>
+                        <a:lnTo>
+                          <a:pt x="5481866" y="1416804"/>
+                        </a:lnTo>
+                        <a:lnTo>
+                          <a:pt x="5568880" y="1439293"/>
+                        </a:lnTo>
+                      </a:path>
+                    </a:pathLst>
+                  </a:custGeom>
+                  <a:noFill/>
+                  <a:ln cap="flat" w="12700">
+                    <a:solidFill>
+                      <a:srgbClr val="1F5FA8"/>
+                    </a:solidFill>
+                    <a:prstDash val="solid"/>
+                    <a:round/>
+                  </a:ln>
+                </p:spPr>
+              </p:sp>
+            </p:grpSp>
+          </p:grpSp>
+        </mc:Choice>
+        <mc:Fallback>
+          <p:grpSp>
+            <p:nvGrpSpPr>
+              <p:cNvPr descr="The vertical velocity of the ball against time: a straight line falling from 9.2 metres per second, through zero at the top of the path, to minus 14.4 metres per second when it lands." id="7" name="plot"/>
+              <p:cNvGrpSpPr/>
+              <p:nvPr/>
+            </p:nvGrpSpPr>
+            <p:grpSpPr>
+              <a:xfrm>
+                <a:off x="609600" y="2786886"/>
+                <a:ext cx="6583680" cy="2015961"/>
+                <a:chOff x="0" y="0"/>
+                <a:chExt cx="6583680" cy="2015961"/>
+              </a:xfrm>
+            </p:grpSpPr>
+            <p:grpSp>
+              <p:nvGrpSpPr>
+                <p:cNvPr id="8" name="group"/>
+                <p:cNvGrpSpPr/>
+                <p:nvPr/>
+              </p:nvGrpSpPr>
+              <p:grpSpPr>
+                <a:xfrm>
+                  <a:off x="219329" y="286503"/>
+                  <a:ext cx="1" cy="1528302"/>
+                  <a:chOff x="219329" y="286503"/>
+                  <a:chExt cx="1" cy="1528302"/>
+                </a:xfrm>
+              </p:grpSpPr>
+              <p:sp>
+                <p:nvSpPr>
+                  <p:cNvPr id="9" name="path"/>
+                  <p:cNvSpPr/>
+                  <p:nvPr/>
+                </p:nvSpPr>
+                <p:spPr>
+                  <a:xfrm>
+                    <a:off x="219329" y="286503"/>
+                    <a:ext cx="1" cy="1528302"/>
+                  </a:xfrm>
+                  <a:custGeom>
+                    <a:avLst/>
+                    <a:gdLst/>
+                    <a:ahLst/>
+                    <a:cxnLst/>
+                    <a:rect b="b" l="0" r="r" t="0"/>
+                    <a:pathLst>
+                      <a:path fill="none" h="1528302" w="1">
+                        <a:moveTo>
+                          <a:pt x="0" y="1528302"/>
+                        </a:moveTo>
+                        <a:lnTo>
+                          <a:pt x="0" y="0"/>
+                        </a:lnTo>
+                      </a:path>
+                    </a:pathLst>
+                  </a:custGeom>
+                  <a:noFill/>
+                  <a:ln cap="flat" w="3810">
+                    <a:solidFill>
+                      <a:srgbClr val="B0B0B0"/>
+                    </a:solidFill>
+                    <a:prstDash val="solid"/>
+                    <a:miter lim="800000"/>
+                  </a:ln>
+                </p:spPr>
+              </p:sp>
+            </p:grpSp>
+            <p:grpSp>
+              <p:nvGrpSpPr>
+                <p:cNvPr id="10" name="group"/>
+                <p:cNvGrpSpPr/>
+                <p:nvPr/>
+              </p:nvGrpSpPr>
+              <p:grpSpPr>
+                <a:xfrm>
+                  <a:off x="1379512" y="286503"/>
+                  <a:ext cx="1" cy="1528302"/>
+                  <a:chOff x="1379512" y="286503"/>
+                  <a:chExt cx="1" cy="1528302"/>
+                </a:xfrm>
+              </p:grpSpPr>
+              <p:sp>
+                <p:nvSpPr>
+                  <p:cNvPr id="11" name="path"/>
+                  <p:cNvSpPr/>
+                  <p:nvPr/>
+                </p:nvSpPr>
+                <p:spPr>
+                  <a:xfrm>
+                    <a:off x="1379512" y="286503"/>
+                    <a:ext cx="1" cy="1528302"/>
+                  </a:xfrm>
+                  <a:custGeom>
+                    <a:avLst/>
+                    <a:gdLst/>
+                    <a:ahLst/>
+                    <a:cxnLst/>
+                    <a:rect b="b" l="0" r="r" t="0"/>
+                    <a:pathLst>
+                      <a:path fill="none" h="1528302" w="1">
+                        <a:moveTo>
+                          <a:pt x="0" y="1528302"/>
+                        </a:moveTo>
+                        <a:lnTo>
+                          <a:pt x="0" y="0"/>
+                        </a:lnTo>
+                      </a:path>
+                    </a:pathLst>
+                  </a:custGeom>
+                  <a:noFill/>
+                  <a:ln cap="flat" w="3810">
+                    <a:solidFill>
+                      <a:srgbClr val="B0B0B0"/>
+                    </a:solidFill>
+                    <a:prstDash val="solid"/>
+                    <a:miter lim="800000"/>
+                  </a:ln>
+                </p:spPr>
+              </p:sp>
+            </p:grpSp>
+            <p:grpSp>
+              <p:nvGrpSpPr>
+                <p:cNvPr id="12" name="group"/>
+                <p:cNvGrpSpPr/>
+                <p:nvPr/>
+              </p:nvGrpSpPr>
+              <p:grpSpPr>
+                <a:xfrm>
+                  <a:off x="2539696" y="286503"/>
+                  <a:ext cx="1" cy="1528302"/>
+                  <a:chOff x="2539696" y="286503"/>
+                  <a:chExt cx="1" cy="1528302"/>
+                </a:xfrm>
+              </p:grpSpPr>
+              <p:sp>
+                <p:nvSpPr>
+                  <p:cNvPr id="13" name="path"/>
+                  <p:cNvSpPr/>
+                  <p:nvPr/>
+                </p:nvSpPr>
+                <p:spPr>
+                  <a:xfrm>
+                    <a:off x="2539696" y="286503"/>
+                    <a:ext cx="1" cy="1528302"/>
+                  </a:xfrm>
+                  <a:custGeom>
+                    <a:avLst/>
+                    <a:gdLst/>
+                    <a:ahLst/>
+                    <a:cxnLst/>
+                    <a:rect b="b" l="0" r="r" t="0"/>
+                    <a:pathLst>
+                      <a:path fill="none" h="1528302" w="1">
+                        <a:moveTo>
+                          <a:pt x="0" y="1528302"/>
+                        </a:moveTo>
+                        <a:lnTo>
+                          <a:pt x="0" y="0"/>
+                        </a:lnTo>
+                      </a:path>
+                    </a:pathLst>
+                  </a:custGeom>
+                  <a:noFill/>
+                  <a:ln cap="flat" w="3810">
+                    <a:solidFill>
+                      <a:srgbClr val="B0B0B0"/>
+                    </a:solidFill>
+                    <a:prstDash val="solid"/>
+                    <a:miter lim="800000"/>
+                  </a:ln>
+                </p:spPr>
+              </p:sp>
+            </p:grpSp>
+            <p:grpSp>
+              <p:nvGrpSpPr>
+                <p:cNvPr id="14" name="group"/>
+                <p:cNvGrpSpPr/>
+                <p:nvPr/>
+              </p:nvGrpSpPr>
+              <p:grpSpPr>
+                <a:xfrm>
+                  <a:off x="3699879" y="286503"/>
+                  <a:ext cx="1" cy="1528302"/>
+                  <a:chOff x="3699879" y="286503"/>
+                  <a:chExt cx="1" cy="1528302"/>
+                </a:xfrm>
+              </p:grpSpPr>
+              <p:sp>
+                <p:nvSpPr>
+                  <p:cNvPr id="15" name="path"/>
+                  <p:cNvSpPr/>
+                  <p:nvPr/>
+                </p:nvSpPr>
+                <p:spPr>
+                  <a:xfrm>
+                    <a:off x="3699879" y="286503"/>
+                    <a:ext cx="1" cy="1528302"/>
+                  </a:xfrm>
+                  <a:custGeom>
+                    <a:avLst/>
+                    <a:gdLst/>
+                    <a:ahLst/>
+                    <a:cxnLst/>
+                    <a:rect b="b" l="0" r="r" t="0"/>
+                    <a:pathLst>
+                      <a:path fill="none" h="1528302" w="1">
+                        <a:moveTo>
+                          <a:pt x="0" y="1528302"/>
+                        </a:moveTo>
+                        <a:lnTo>
+                          <a:pt x="0" y="0"/>
+                        </a:lnTo>
+                      </a:path>
+                    </a:pathLst>
+                  </a:custGeom>
+                  <a:noFill/>
+                  <a:ln cap="flat" w="3810">
+                    <a:solidFill>
+                      <a:srgbClr val="B0B0B0"/>
+                    </a:solidFill>
+                    <a:prstDash val="solid"/>
+                    <a:miter lim="800000"/>
+                  </a:ln>
+                </p:spPr>
+              </p:sp>
+            </p:grpSp>
+            <p:grpSp>
+              <p:nvGrpSpPr>
+                <p:cNvPr id="16" name="group"/>
+                <p:cNvGrpSpPr/>
+                <p:nvPr/>
+              </p:nvGrpSpPr>
+              <p:grpSpPr>
+                <a:xfrm>
+                  <a:off x="4860062" y="286503"/>
+                  <a:ext cx="1" cy="1528302"/>
+                  <a:chOff x="4860062" y="286503"/>
+                  <a:chExt cx="1" cy="1528302"/>
+                </a:xfrm>
+              </p:grpSpPr>
+              <p:sp>
+                <p:nvSpPr>
+                  <p:cNvPr id="17" name="path"/>
+                  <p:cNvSpPr/>
+                  <p:nvPr/>
+                </p:nvSpPr>
+                <p:spPr>
+                  <a:xfrm>
+                    <a:off x="4860062" y="286503"/>
+                    <a:ext cx="1" cy="1528302"/>
+                  </a:xfrm>
+                  <a:custGeom>
+                    <a:avLst/>
+                    <a:gdLst/>
+                    <a:ahLst/>
+                    <a:cxnLst/>
+                    <a:rect b="b" l="0" r="r" t="0"/>
+                    <a:pathLst>
+                      <a:path fill="none" h="1528302" w="1">
+                        <a:moveTo>
+                          <a:pt x="0" y="1528302"/>
+                        </a:moveTo>
+                        <a:lnTo>
+                          <a:pt x="0" y="0"/>
+                        </a:lnTo>
+                      </a:path>
+                    </a:pathLst>
+                  </a:custGeom>
+                  <a:noFill/>
+                  <a:ln cap="flat" w="3810">
+                    <a:solidFill>
+                      <a:srgbClr val="B0B0B0"/>
+                    </a:solidFill>
+                    <a:prstDash val="solid"/>
+                    <a:miter lim="800000"/>
+                  </a:ln>
+                </p:spPr>
+              </p:sp>
+            </p:grpSp>
+            <p:grpSp>
+              <p:nvGrpSpPr>
+                <p:cNvPr id="18" name="group"/>
+                <p:cNvGrpSpPr/>
+                <p:nvPr/>
+              </p:nvGrpSpPr>
+              <p:grpSpPr>
+                <a:xfrm>
+                  <a:off x="6020246" y="286503"/>
+                  <a:ext cx="1" cy="1528302"/>
+                  <a:chOff x="6020246" y="286503"/>
+                  <a:chExt cx="1" cy="1528302"/>
+                </a:xfrm>
+              </p:grpSpPr>
+              <p:sp>
+                <p:nvSpPr>
+                  <p:cNvPr id="19" name="path"/>
+                  <p:cNvSpPr/>
+                  <p:nvPr/>
+                </p:nvSpPr>
+                <p:spPr>
+                  <a:xfrm>
+                    <a:off x="6020246" y="286503"/>
+                    <a:ext cx="1" cy="1528302"/>
+                  </a:xfrm>
+                  <a:custGeom>
+                    <a:avLst/>
+                    <a:gdLst/>
+                    <a:ahLst/>
+                    <a:cxnLst/>
+                    <a:rect b="b" l="0" r="r" t="0"/>
+                    <a:pathLst>
+                      <a:path fill="none" h="1528302" w="1">
+                        <a:moveTo>
+                          <a:pt x="0" y="1528302"/>
+                        </a:moveTo>
+                        <a:lnTo>
+                          <a:pt x="0" y="0"/>
+                        </a:lnTo>
+                      </a:path>
+                    </a:pathLst>
+                  </a:custGeom>
+                  <a:noFill/>
+                  <a:ln cap="flat" w="3810">
+                    <a:solidFill>
+                      <a:srgbClr val="B0B0B0"/>
+                    </a:solidFill>
+                    <a:prstDash val="solid"/>
+                    <a:miter lim="800000"/>
+                  </a:ln>
+                </p:spPr>
+              </p:sp>
+            </p:grpSp>
+            <p:grpSp>
+              <p:nvGrpSpPr>
+                <p:cNvPr id="20" name="group"/>
+                <p:cNvGrpSpPr/>
+                <p:nvPr/>
+              </p:nvGrpSpPr>
+              <p:grpSpPr>
+                <a:xfrm>
+                  <a:off x="219329" y="1814805"/>
+                  <a:ext cx="5800917" cy="1"/>
+                  <a:chOff x="219329" y="1814805"/>
+                  <a:chExt cx="5800917" cy="1"/>
+                </a:xfrm>
+              </p:grpSpPr>
+              <p:sp>
+                <p:nvSpPr>
+                  <p:cNvPr id="21" name="path"/>
+                  <p:cNvSpPr/>
+                  <p:nvPr/>
+                </p:nvSpPr>
+                <p:spPr>
+                  <a:xfrm>
+                    <a:off x="219329" y="1814805"/>
+                    <a:ext cx="5800917" cy="1"/>
+                  </a:xfrm>
+                  <a:custGeom>
+                    <a:avLst/>
+                    <a:gdLst/>
+                    <a:ahLst/>
+                    <a:cxnLst/>
+                    <a:rect b="b" l="0" r="r" t="0"/>
+                    <a:pathLst>
+                      <a:path fill="none" h="1" w="5800917">
+                        <a:moveTo>
+                          <a:pt x="0" y="0"/>
+                        </a:moveTo>
+                        <a:lnTo>
+                          <a:pt x="5800917" y="0"/>
+                        </a:lnTo>
+                      </a:path>
+                    </a:pathLst>
+                  </a:custGeom>
+                  <a:noFill/>
+                  <a:ln cap="flat" w="3810">
+                    <a:solidFill>
+                      <a:srgbClr val="B0B0B0"/>
+                    </a:solidFill>
+                    <a:prstDash val="solid"/>
+                    <a:miter lim="800000"/>
+                  </a:ln>
+                </p:spPr>
+              </p:sp>
+            </p:grpSp>
+            <p:grpSp>
+              <p:nvGrpSpPr>
+                <p:cNvPr id="22" name="group"/>
+                <p:cNvGrpSpPr/>
+                <p:nvPr/>
+              </p:nvGrpSpPr>
+              <p:grpSpPr>
+                <a:xfrm>
+                  <a:off x="219329" y="1509145"/>
+                  <a:ext cx="5800917" cy="1"/>
+                  <a:chOff x="219329" y="1509145"/>
+                  <a:chExt cx="5800917" cy="1"/>
+                </a:xfrm>
+              </p:grpSpPr>
+              <p:sp>
+                <p:nvSpPr>
+                  <p:cNvPr id="23" name="path"/>
+                  <p:cNvSpPr/>
+                  <p:nvPr/>
+                </p:nvSpPr>
+                <p:spPr>
+                  <a:xfrm>
+                    <a:off x="219329" y="1509145"/>
+                    <a:ext cx="5800917" cy="1"/>
+                  </a:xfrm>
+                  <a:custGeom>
+                    <a:avLst/>
+                    <a:gdLst/>
+                    <a:ahLst/>
+                    <a:cxnLst/>
+                    <a:rect b="b" l="0" r="r" t="0"/>
+                    <a:pathLst>
+                      <a:path fill="none" h="1" w="5800917">
+                        <a:moveTo>
+                          <a:pt x="0" y="0"/>
+                        </a:moveTo>
+                        <a:lnTo>
+                          <a:pt x="5800917" y="0"/>
+                        </a:lnTo>
+                      </a:path>
+                    </a:pathLst>
+                  </a:custGeom>
+                  <a:noFill/>
+                  <a:ln cap="flat" w="3810">
+                    <a:solidFill>
+                      <a:srgbClr val="B0B0B0"/>
+                    </a:solidFill>
+                    <a:prstDash val="solid"/>
+                    <a:miter lim="800000"/>
+                  </a:ln>
+                </p:spPr>
+              </p:sp>
+            </p:grpSp>
+            <p:grpSp>
+              <p:nvGrpSpPr>
+                <p:cNvPr id="24" name="group"/>
+                <p:cNvGrpSpPr/>
+                <p:nvPr/>
+              </p:nvGrpSpPr>
+              <p:grpSpPr>
+                <a:xfrm>
+                  <a:off x="219329" y="1203485"/>
+                  <a:ext cx="5800917" cy="1"/>
+                  <a:chOff x="219329" y="1203485"/>
+                  <a:chExt cx="5800917" cy="1"/>
+                </a:xfrm>
+              </p:grpSpPr>
+              <p:sp>
+                <p:nvSpPr>
+                  <p:cNvPr id="25" name="path"/>
+                  <p:cNvSpPr/>
+                  <p:nvPr/>
+                </p:nvSpPr>
+                <p:spPr>
+                  <a:xfrm>
+                    <a:off x="219329" y="1203485"/>
+                    <a:ext cx="5800917" cy="1"/>
+                  </a:xfrm>
+                  <a:custGeom>
+                    <a:avLst/>
+                    <a:gdLst/>
+                    <a:ahLst/>
+                    <a:cxnLst/>
+                    <a:rect b="b" l="0" r="r" t="0"/>
+                    <a:pathLst>
+                      <a:path fill="none" h="1" w="5800917">
+                        <a:moveTo>
+                          <a:pt x="0" y="0"/>
+                        </a:moveTo>
+                        <a:lnTo>
+                          <a:pt x="5800917" y="0"/>
+                        </a:lnTo>
+                      </a:path>
+                    </a:pathLst>
+                  </a:custGeom>
+                  <a:noFill/>
+                  <a:ln cap="flat" w="3810">
+                    <a:solidFill>
+                      <a:srgbClr val="B0B0B0"/>
+                    </a:solidFill>
+                    <a:prstDash val="solid"/>
+                    <a:miter lim="800000"/>
+                  </a:ln>
+                </p:spPr>
+              </p:sp>
+            </p:grpSp>
+            <p:grpSp>
+              <p:nvGrpSpPr>
+                <p:cNvPr id="26" name="group"/>
+                <p:cNvGrpSpPr/>
+                <p:nvPr/>
+              </p:nvGrpSpPr>
+              <p:grpSpPr>
+                <a:xfrm>
+                  <a:off x="219329" y="897824"/>
+                  <a:ext cx="5800917" cy="1"/>
+                  <a:chOff x="219329" y="897824"/>
+                  <a:chExt cx="5800917" cy="1"/>
+                </a:xfrm>
+              </p:grpSpPr>
+              <p:sp>
+                <p:nvSpPr>
+                  <p:cNvPr id="27" name="path"/>
+                  <p:cNvSpPr/>
+                  <p:nvPr/>
+                </p:nvSpPr>
+                <p:spPr>
+                  <a:xfrm>
+                    <a:off x="219329" y="897824"/>
+                    <a:ext cx="5800917" cy="1"/>
+                  </a:xfrm>
+                  <a:custGeom>
+                    <a:avLst/>
+                    <a:gdLst/>
+                    <a:ahLst/>
+                    <a:cxnLst/>
+                    <a:rect b="b" l="0" r="r" t="0"/>
+                    <a:pathLst>
+                      <a:path fill="none" h="1" w="5800917">
+                        <a:moveTo>
+                          <a:pt x="0" y="0"/>
+                        </a:moveTo>
+                        <a:lnTo>
+                          <a:pt x="5800917" y="0"/>
+                        </a:lnTo>
+                      </a:path>
+                    </a:pathLst>
+                  </a:custGeom>
+                  <a:noFill/>
+                  <a:ln cap="flat" w="3810">
+                    <a:solidFill>
+                      <a:srgbClr val="B0B0B0"/>
+                    </a:solidFill>
+                    <a:prstDash val="solid"/>
+                    <a:miter lim="800000"/>
+                  </a:ln>
+                </p:spPr>
+              </p:sp>
+            </p:grpSp>
+            <p:grpSp>
+              <p:nvGrpSpPr>
+                <p:cNvPr id="28" name="group"/>
+                <p:cNvGrpSpPr/>
+                <p:nvPr/>
+              </p:nvGrpSpPr>
+              <p:grpSpPr>
+                <a:xfrm>
+                  <a:off x="219329" y="592164"/>
+                  <a:ext cx="5800917" cy="1"/>
+                  <a:chOff x="219329" y="592164"/>
+                  <a:chExt cx="5800917" cy="1"/>
+                </a:xfrm>
+              </p:grpSpPr>
+              <p:sp>
+                <p:nvSpPr>
+                  <p:cNvPr id="29" name="path"/>
+                  <p:cNvSpPr/>
+                  <p:nvPr/>
+                </p:nvSpPr>
+                <p:spPr>
+                  <a:xfrm>
+                    <a:off x="219329" y="592164"/>
+                    <a:ext cx="5800917" cy="1"/>
+                  </a:xfrm>
+                  <a:custGeom>
+                    <a:avLst/>
+                    <a:gdLst/>
+                    <a:ahLst/>
+                    <a:cxnLst/>
+                    <a:rect b="b" l="0" r="r" t="0"/>
+                    <a:pathLst>
+                      <a:path fill="none" h="1" w="5800917">
+                        <a:moveTo>
+                          <a:pt x="0" y="0"/>
+                        </a:moveTo>
+                        <a:lnTo>
+                          <a:pt x="5800917" y="0"/>
+                        </a:lnTo>
+                      </a:path>
+                    </a:pathLst>
+                  </a:custGeom>
+                  <a:noFill/>
+                  <a:ln cap="flat" w="3810">
+                    <a:solidFill>
+                      <a:srgbClr val="B0B0B0"/>
+                    </a:solidFill>
+                    <a:prstDash val="solid"/>
+                    <a:miter lim="800000"/>
+                  </a:ln>
+                </p:spPr>
+              </p:sp>
+            </p:grpSp>
+            <p:grpSp>
+              <p:nvGrpSpPr>
+                <p:cNvPr id="30" name="group"/>
+                <p:cNvGrpSpPr/>
+                <p:nvPr/>
+              </p:nvGrpSpPr>
+              <p:grpSpPr>
+                <a:xfrm>
+                  <a:off x="219329" y="286503"/>
+                  <a:ext cx="5800917" cy="1"/>
+                  <a:chOff x="219329" y="286503"/>
+                  <a:chExt cx="5800917" cy="1"/>
+                </a:xfrm>
+              </p:grpSpPr>
+              <p:sp>
+                <p:nvSpPr>
+                  <p:cNvPr id="31" name="path"/>
+                  <p:cNvSpPr/>
+                  <p:nvPr/>
+                </p:nvSpPr>
+                <p:spPr>
+                  <a:xfrm>
+                    <a:off x="219329" y="286503"/>
+                    <a:ext cx="5800917" cy="1"/>
+                  </a:xfrm>
+                  <a:custGeom>
+                    <a:avLst/>
+                    <a:gdLst/>
+                    <a:ahLst/>
+                    <a:cxnLst/>
+                    <a:rect b="b" l="0" r="r" t="0"/>
+                    <a:pathLst>
+                      <a:path fill="none" h="1" w="5800917">
+                        <a:moveTo>
+                          <a:pt x="0" y="0"/>
+                        </a:moveTo>
+                        <a:lnTo>
+                          <a:pt x="5800917" y="0"/>
+                        </a:lnTo>
+                      </a:path>
+                    </a:pathLst>
+                  </a:custGeom>
+                  <a:noFill/>
+                  <a:ln cap="flat" w="3810">
+                    <a:solidFill>
+                      <a:srgbClr val="B0B0B0"/>
+                    </a:solidFill>
+                    <a:prstDash val="solid"/>
+                    <a:miter lim="800000"/>
+                  </a:ln>
+                </p:spPr>
+              </p:sp>
+            </p:grpSp>
+            <p:sp>
+              <p:nvSpPr>
+                <p:cNvPr id="32" name="axis"/>
+                <p:cNvSpPr/>
+                <p:nvPr/>
+              </p:nvSpPr>
+              <p:spPr>
+                <a:xfrm>
+                  <a:off x="219329" y="1814805"/>
+                  <a:ext cx="6148972" cy="1"/>
+                </a:xfrm>
+                <a:custGeom>
+                  <a:avLst/>
+                  <a:gdLst/>
+                  <a:ahLst/>
+                  <a:cxnLst/>
+                  <a:rect b="b" l="0" r="r" t="0"/>
+                  <a:pathLst>
+                    <a:path fill="none" h="1" w="6148972">
+                      <a:moveTo>
+                        <a:pt x="0" y="0"/>
+                      </a:moveTo>
+                      <a:lnTo>
+                        <a:pt x="6148972" y="0"/>
+                      </a:lnTo>
+                    </a:path>
+                  </a:pathLst>
+                </a:custGeom>
+                <a:noFill/>
+                <a:ln cap="flat" w="7620">
+                  <a:solidFill>
+                    <a:srgbClr val="1A1A1A"/>
+                  </a:solidFill>
+                  <a:prstDash val="solid"/>
+                  <a:miter lim="800000"/>
+                </a:ln>
+              </p:spPr>
+            </p:sp>
+            <p:sp>
+              <p:nvSpPr>
+                <p:cNvPr id="33" name="axis ticks"/>
+                <p:cNvSpPr/>
+                <p:nvPr/>
+              </p:nvSpPr>
+              <p:spPr>
+                <a:xfrm>
+                  <a:off x="219329" y="1789405"/>
+                  <a:ext cx="5800917" cy="50800"/>
+                </a:xfrm>
+                <a:custGeom>
+                  <a:avLst/>
+                  <a:gdLst/>
+                  <a:ahLst/>
+                  <a:cxnLst/>
+                  <a:rect b="b" l="0" r="r" t="0"/>
+                  <a:pathLst>
+                    <a:path fill="none" h="50800" w="5800917">
+                      <a:moveTo>
+                        <a:pt x="0" y="50800"/>
+                      </a:moveTo>
+                      <a:lnTo>
+                        <a:pt x="0" y="0"/>
+                      </a:lnTo>
+                      <a:moveTo>
+                        <a:pt x="1160183" y="50800"/>
+                      </a:moveTo>
+                      <a:lnTo>
+                        <a:pt x="1160183" y="0"/>
+                      </a:lnTo>
+                      <a:moveTo>
+                        <a:pt x="2320367" y="50800"/>
+                      </a:moveTo>
+                      <a:lnTo>
+                        <a:pt x="2320367" y="0"/>
+                      </a:lnTo>
+                      <a:moveTo>
+                        <a:pt x="3480550" y="50800"/>
+                      </a:moveTo>
+                      <a:lnTo>
+                        <a:pt x="3480550" y="0"/>
+                      </a:lnTo>
+                      <a:moveTo>
+                        <a:pt x="4640733" y="50800"/>
+                      </a:moveTo>
+                      <a:lnTo>
+                        <a:pt x="4640733" y="0"/>
+                      </a:lnTo>
+                      <a:moveTo>
+                        <a:pt x="5800917" y="50800"/>
+                      </a:moveTo>
+                      <a:lnTo>
+                        <a:pt x="5800917" y="0"/>
+                      </a:lnTo>
+                    </a:path>
+                  </a:pathLst>
+                </a:custGeom>
+                <a:noFill/>
+                <a:ln cap="flat" w="7620">
+                  <a:solidFill>
+                    <a:srgbClr val="1A1A1A"/>
+                  </a:solidFill>
+                  <a:prstDash val="solid"/>
+                  <a:miter lim="800000"/>
+                </a:ln>
+              </p:spPr>
+            </p:sp>
+            <p:sp>
+              <p:nvSpPr>
+                <p:cNvPr id="34" name="axis label"/>
+                <p:cNvSpPr txBox="1"/>
+                <p:nvPr/>
+              </p:nvSpPr>
+              <p:spPr>
+                <a:xfrm>
+                  <a:off x="190754" y="1859255"/>
+                  <a:ext cx="57150" cy="156705"/>
+                </a:xfrm>
+                <a:prstGeom prst="rect">
+                  <a:avLst/>
+                </a:prstGeom>
+                <a:noFill/>
+                <a:ln>
+                  <a:noFill/>
+                </a:ln>
+              </p:spPr>
+              <p:txBody>
+                <a:bodyPr anchor="t" bIns="0" lIns="0" rIns="0" tIns="0" wrap="none">
+                  <a:noAutofit/>
+                </a:bodyPr>
+                <a:lstStyle/>
+                <a:p>
+                  <a:pPr indent="0" marL="0">
+                    <a:buNone/>
+                  </a:pPr>
+                  <a:r>
+                    <a:rPr b="0" i="0" lang="en-GB" sz="900">
+                      <a:solidFill>
+                        <a:srgbClr val="000000"/>
+                      </a:solidFill>
+                      <a:latin typeface="Source Serif 4"/>
+                      <a:ea typeface="Source Serif 4"/>
+                      <a:cs typeface="Source Serif 4"/>
+                    </a:rPr>
+                    <a:t>0</a:t>
+                  </a:r>
+                  <a:endParaRPr b="0" i="0" lang="en-GB" sz="900">
+                    <a:solidFill>
+                      <a:srgbClr val="000000"/>
+                    </a:solidFill>
+                    <a:latin typeface="Source Serif 4"/>
+                    <a:ea typeface="Source Serif 4"/>
+                    <a:cs typeface="Source Serif 4"/>
+                  </a:endParaRPr>
+                </a:p>
+              </p:txBody>
+            </p:sp>
+            <p:sp>
+              <p:nvSpPr>
+                <p:cNvPr id="35" name="axis label"/>
+                <p:cNvSpPr txBox="1"/>
+                <p:nvPr/>
+              </p:nvSpPr>
+              <p:spPr>
+                <a:xfrm>
+                  <a:off x="1305217" y="1859255"/>
+                  <a:ext cx="148590" cy="156705"/>
+                </a:xfrm>
+                <a:prstGeom prst="rect">
+                  <a:avLst/>
+                </a:prstGeom>
+                <a:noFill/>
+                <a:ln>
+                  <a:noFill/>
+                </a:ln>
+              </p:spPr>
+              <p:txBody>
+                <a:bodyPr anchor="t" bIns="0" lIns="0" rIns="0" tIns="0" wrap="none">
+                  <a:noAutofit/>
+                </a:bodyPr>
+                <a:lstStyle/>
+                <a:p>
+                  <a:pPr indent="0" marL="0">
+                    <a:buNone/>
+                  </a:pPr>
+                  <a:r>
+                    <a:rPr b="0" i="0" lang="en-GB" sz="900">
+                      <a:solidFill>
+                        <a:srgbClr val="000000"/>
+                      </a:solidFill>
+                      <a:latin typeface="Source Serif 4"/>
+                      <a:ea typeface="Source Serif 4"/>
+                      <a:cs typeface="Source Serif 4"/>
+                    </a:rPr>
+                    <a:t>0.5</a:t>
+                  </a:r>
+                  <a:endParaRPr b="0" i="0" lang="en-GB" sz="900">
+                    <a:solidFill>
+                      <a:srgbClr val="000000"/>
+                    </a:solidFill>
+                    <a:latin typeface="Source Serif 4"/>
+                    <a:ea typeface="Source Serif 4"/>
+                    <a:cs typeface="Source Serif 4"/>
+                  </a:endParaRPr>
+                </a:p>
+              </p:txBody>
+            </p:sp>
+            <p:sp>
+              <p:nvSpPr>
+                <p:cNvPr id="36" name="axis label"/>
+                <p:cNvSpPr txBox="1"/>
+                <p:nvPr/>
+              </p:nvSpPr>
+              <p:spPr>
+                <a:xfrm>
+                  <a:off x="2511121" y="1859255"/>
+                  <a:ext cx="57150" cy="156705"/>
+                </a:xfrm>
+                <a:prstGeom prst="rect">
+                  <a:avLst/>
+                </a:prstGeom>
+                <a:noFill/>
+                <a:ln>
+                  <a:noFill/>
+                </a:ln>
+              </p:spPr>
+              <p:txBody>
+                <a:bodyPr anchor="t" bIns="0" lIns="0" rIns="0" tIns="0" wrap="none">
+                  <a:noAutofit/>
+                </a:bodyPr>
+                <a:lstStyle/>
+                <a:p>
+                  <a:pPr indent="0" marL="0">
+                    <a:buNone/>
+                  </a:pPr>
+                  <a:r>
+                    <a:rPr b="0" i="0" lang="en-GB" sz="900">
+                      <a:solidFill>
+                        <a:srgbClr val="000000"/>
+                      </a:solidFill>
+                      <a:latin typeface="Source Serif 4"/>
+                      <a:ea typeface="Source Serif 4"/>
+                      <a:cs typeface="Source Serif 4"/>
+                    </a:rPr>
+                    <a:t>1</a:t>
+                  </a:r>
+                  <a:endParaRPr b="0" i="0" lang="en-GB" sz="900">
+                    <a:solidFill>
+                      <a:srgbClr val="000000"/>
+                    </a:solidFill>
+                    <a:latin typeface="Source Serif 4"/>
+                    <a:ea typeface="Source Serif 4"/>
+                    <a:cs typeface="Source Serif 4"/>
+                  </a:endParaRPr>
+                </a:p>
+              </p:txBody>
+            </p:sp>
+            <p:sp>
+              <p:nvSpPr>
+                <p:cNvPr id="37" name="axis label"/>
+                <p:cNvSpPr txBox="1"/>
+                <p:nvPr/>
+              </p:nvSpPr>
+              <p:spPr>
+                <a:xfrm>
+                  <a:off x="3625584" y="1859255"/>
+                  <a:ext cx="148590" cy="156705"/>
+                </a:xfrm>
+                <a:prstGeom prst="rect">
+                  <a:avLst/>
+                </a:prstGeom>
+                <a:noFill/>
+                <a:ln>
+                  <a:noFill/>
+                </a:ln>
+              </p:spPr>
+              <p:txBody>
+                <a:bodyPr anchor="t" bIns="0" lIns="0" rIns="0" tIns="0" wrap="none">
+                  <a:noAutofit/>
+                </a:bodyPr>
+                <a:lstStyle/>
+                <a:p>
+                  <a:pPr indent="0" marL="0">
+                    <a:buNone/>
+                  </a:pPr>
+                  <a:r>
+                    <a:rPr b="0" i="0" lang="en-GB" sz="900">
+                      <a:solidFill>
+                        <a:srgbClr val="000000"/>
+                      </a:solidFill>
+                      <a:latin typeface="Source Serif 4"/>
+                      <a:ea typeface="Source Serif 4"/>
+                      <a:cs typeface="Source Serif 4"/>
+                    </a:rPr>
+                    <a:t>1.5</a:t>
+                  </a:r>
+                  <a:endParaRPr b="0" i="0" lang="en-GB" sz="900">
+                    <a:solidFill>
+                      <a:srgbClr val="000000"/>
+                    </a:solidFill>
+                    <a:latin typeface="Source Serif 4"/>
+                    <a:ea typeface="Source Serif 4"/>
+                    <a:cs typeface="Source Serif 4"/>
+                  </a:endParaRPr>
+                </a:p>
+              </p:txBody>
+            </p:sp>
+            <p:sp>
+              <p:nvSpPr>
+                <p:cNvPr id="38" name="axis label"/>
+                <p:cNvSpPr txBox="1"/>
+                <p:nvPr/>
+              </p:nvSpPr>
+              <p:spPr>
+                <a:xfrm>
+                  <a:off x="4831487" y="1859255"/>
+                  <a:ext cx="57150" cy="156705"/>
+                </a:xfrm>
+                <a:prstGeom prst="rect">
+                  <a:avLst/>
+                </a:prstGeom>
+                <a:noFill/>
+                <a:ln>
+                  <a:noFill/>
+                </a:ln>
+              </p:spPr>
+              <p:txBody>
+                <a:bodyPr anchor="t" bIns="0" lIns="0" rIns="0" tIns="0" wrap="none">
+                  <a:noAutofit/>
+                </a:bodyPr>
+                <a:lstStyle/>
+                <a:p>
+                  <a:pPr indent="0" marL="0">
+                    <a:buNone/>
+                  </a:pPr>
+                  <a:r>
+                    <a:rPr b="0" i="0" lang="en-GB" sz="900">
+                      <a:solidFill>
+                        <a:srgbClr val="000000"/>
+                      </a:solidFill>
+                      <a:latin typeface="Source Serif 4"/>
+                      <a:ea typeface="Source Serif 4"/>
+                      <a:cs typeface="Source Serif 4"/>
+                    </a:rPr>
+                    <a:t>2</a:t>
+                  </a:r>
+                  <a:endParaRPr b="0" i="0" lang="en-GB" sz="900">
+                    <a:solidFill>
+                      <a:srgbClr val="000000"/>
+                    </a:solidFill>
+                    <a:latin typeface="Source Serif 4"/>
+                    <a:ea typeface="Source Serif 4"/>
+                    <a:cs typeface="Source Serif 4"/>
+                  </a:endParaRPr>
+                </a:p>
+              </p:txBody>
+            </p:sp>
+            <p:sp>
+              <p:nvSpPr>
+                <p:cNvPr id="39" name="axis label"/>
+                <p:cNvSpPr txBox="1"/>
+                <p:nvPr/>
+              </p:nvSpPr>
+              <p:spPr>
+                <a:xfrm>
+                  <a:off x="5945951" y="1859255"/>
+                  <a:ext cx="148590" cy="156705"/>
+                </a:xfrm>
+                <a:prstGeom prst="rect">
+                  <a:avLst/>
+                </a:prstGeom>
+                <a:noFill/>
+                <a:ln>
+                  <a:noFill/>
+                </a:ln>
+              </p:spPr>
+              <p:txBody>
+                <a:bodyPr anchor="t" bIns="0" lIns="0" rIns="0" tIns="0" wrap="none">
+                  <a:noAutofit/>
+                </a:bodyPr>
+                <a:lstStyle/>
+                <a:p>
+                  <a:pPr indent="0" marL="0">
+                    <a:buNone/>
+                  </a:pPr>
+                  <a:r>
+                    <a:rPr b="0" i="0" lang="en-GB" sz="900">
+                      <a:solidFill>
+                        <a:srgbClr val="000000"/>
+                      </a:solidFill>
+                      <a:latin typeface="Source Serif 4"/>
+                      <a:ea typeface="Source Serif 4"/>
+                      <a:cs typeface="Source Serif 4"/>
+                    </a:rPr>
+                    <a:t>2.5</a:t>
+                  </a:r>
+                  <a:endParaRPr b="0" i="0" lang="en-GB" sz="900">
+                    <a:solidFill>
+                      <a:srgbClr val="000000"/>
+                    </a:solidFill>
+                    <a:latin typeface="Source Serif 4"/>
+                    <a:ea typeface="Source Serif 4"/>
+                    <a:cs typeface="Source Serif 4"/>
+                  </a:endParaRPr>
+                </a:p>
+              </p:txBody>
+            </p:sp>
+            <p:sp>
+              <p:nvSpPr>
+                <p:cNvPr id="40" name="axis label"/>
+                <p:cNvSpPr txBox="1"/>
+                <p:nvPr/>
+              </p:nvSpPr>
+              <p:spPr>
+                <a:xfrm>
+                  <a:off x="6406401" y="1736453"/>
+                  <a:ext cx="177279" cy="156705"/>
+                </a:xfrm>
+                <a:prstGeom prst="rect">
+                  <a:avLst/>
+                </a:prstGeom>
+                <a:noFill/>
+                <a:ln>
+                  <a:noFill/>
+                </a:ln>
+              </p:spPr>
+              <p:txBody>
+                <a:bodyPr anchor="t" bIns="0" lIns="0" rIns="0" tIns="0" wrap="none">
+                  <a:noAutofit/>
+                </a:bodyPr>
+                <a:lstStyle/>
+                <a:p>
+                  <a:pPr indent="0" marL="0">
+                    <a:buNone/>
+                  </a:pPr>
+                  <a:r>
+                    <a:rPr i="1" lang="en-GB" sz="900">
+                      <a:solidFill>
+                        <a:srgbClr val="000000"/>
+                      </a:solidFill>
+                    </a:rPr>
+                    <a:t>t</a:t>
+                  </a:r>
+                  <a:r>
+                    <a:rPr b="0" i="0" lang="en-GB" sz="900">
+                      <a:solidFill>
+                        <a:srgbClr val="000000"/>
+                      </a:solidFill>
+                      <a:latin typeface="Source Serif 4"/>
+                      <a:ea typeface="Source Serif 4"/>
+                      <a:cs typeface="Source Serif 4"/>
+                    </a:rPr>
+                    <a:t> / </a:t>
+                  </a:r>
+                  <a:r>
+                    <a:rPr b="0" i="0" lang="en-GB" sz="900">
+                      <a:solidFill>
+                        <a:srgbClr val="000000"/>
+                      </a:solidFill>
+                      <a:latin typeface="Source Serif 4"/>
+                      <a:ea typeface="Source Serif 4"/>
+                      <a:cs typeface="Source Serif 4"/>
+                    </a:rPr>
+                    <a:t>s</a:t>
+                  </a:r>
+                  <a:endParaRPr b="0" i="0" lang="en-GB" sz="900">
+                    <a:solidFill>
+                      <a:srgbClr val="000000"/>
+                    </a:solidFill>
+                    <a:latin typeface="Source Serif 4"/>
+                    <a:ea typeface="Source Serif 4"/>
+                    <a:cs typeface="Source Serif 4"/>
+                  </a:endParaRPr>
+                </a:p>
+              </p:txBody>
+            </p:sp>
+            <p:sp>
+              <p:nvSpPr>
+                <p:cNvPr id="41" name="axis"/>
+                <p:cNvSpPr/>
+                <p:nvPr/>
+              </p:nvSpPr>
+              <p:spPr>
+                <a:xfrm>
+                  <a:off x="219329" y="194805"/>
+                  <a:ext cx="1" cy="1620000"/>
+                </a:xfrm>
+                <a:custGeom>
+                  <a:avLst/>
+                  <a:gdLst/>
+                  <a:ahLst/>
+                  <a:cxnLst/>
+                  <a:rect b="b" l="0" r="r" t="0"/>
+                  <a:pathLst>
+                    <a:path fill="none" h="1620000" w="1">
+                      <a:moveTo>
+                        <a:pt x="0" y="1620000"/>
+                      </a:moveTo>
+                      <a:lnTo>
+                        <a:pt x="0" y="0"/>
+                      </a:lnTo>
+                    </a:path>
+                  </a:pathLst>
+                </a:custGeom>
+                <a:noFill/>
+                <a:ln cap="flat" w="7620">
+                  <a:solidFill>
+                    <a:srgbClr val="1A1A1A"/>
+                  </a:solidFill>
+                  <a:prstDash val="solid"/>
+                  <a:miter lim="800000"/>
+                </a:ln>
+              </p:spPr>
+            </p:sp>
+            <p:sp>
+              <p:nvSpPr>
+                <p:cNvPr id="42" name="axis ticks"/>
+                <p:cNvSpPr/>
+                <p:nvPr/>
+              </p:nvSpPr>
+              <p:spPr>
+                <a:xfrm>
+                  <a:off x="193929" y="286503"/>
+                  <a:ext cx="50800" cy="1528302"/>
+                </a:xfrm>
+                <a:custGeom>
+                  <a:avLst/>
+                  <a:gdLst/>
+                  <a:ahLst/>
+                  <a:cxnLst/>
+                  <a:rect b="b" l="0" r="r" t="0"/>
+                  <a:pathLst>
+                    <a:path fill="none" h="1528302" w="50800">
+                      <a:moveTo>
+                        <a:pt x="50800" y="1528302"/>
+                      </a:moveTo>
+                      <a:lnTo>
+                        <a:pt x="0" y="1528302"/>
+                      </a:lnTo>
+                      <a:moveTo>
+                        <a:pt x="50800" y="1222642"/>
+                      </a:moveTo>
+                      <a:lnTo>
+                        <a:pt x="0" y="1222642"/>
+                      </a:lnTo>
+                      <a:moveTo>
+                        <a:pt x="50800" y="916982"/>
+                      </a:moveTo>
+                      <a:lnTo>
+                        <a:pt x="0" y="916982"/>
+                      </a:lnTo>
+                      <a:moveTo>
+                        <a:pt x="50800" y="611321"/>
+                      </a:moveTo>
+                      <a:lnTo>
+                        <a:pt x="0" y="611321"/>
+                      </a:lnTo>
+                      <a:moveTo>
+                        <a:pt x="50800" y="305661"/>
+                      </a:moveTo>
+                      <a:lnTo>
+                        <a:pt x="0" y="305661"/>
+                      </a:lnTo>
+                      <a:moveTo>
+                        <a:pt x="50800" y="0"/>
+                      </a:moveTo>
+                      <a:lnTo>
+                        <a:pt x="0" y="0"/>
+                      </a:lnTo>
+                    </a:path>
+                  </a:pathLst>
+                </a:custGeom>
+                <a:noFill/>
+                <a:ln cap="flat" w="7620">
+                  <a:solidFill>
+                    <a:srgbClr val="1A1A1A"/>
+                  </a:solidFill>
+                  <a:prstDash val="solid"/>
+                  <a:miter lim="800000"/>
+                </a:ln>
+              </p:spPr>
+            </p:sp>
+            <p:sp>
+              <p:nvSpPr>
+                <p:cNvPr id="43" name="axis label"/>
+                <p:cNvSpPr txBox="1"/>
+                <p:nvPr/>
+              </p:nvSpPr>
+              <p:spPr>
+                <a:xfrm>
+                  <a:off x="0" y="1736453"/>
+                  <a:ext cx="174879" cy="156705"/>
+                </a:xfrm>
+                <a:prstGeom prst="rect">
+                  <a:avLst/>
+                </a:prstGeom>
+                <a:noFill/>
+                <a:ln>
+                  <a:noFill/>
+                </a:ln>
+              </p:spPr>
+              <p:txBody>
+                <a:bodyPr anchor="t" bIns="0" lIns="0" rIns="0" tIns="0" wrap="none">
+                  <a:noAutofit/>
+                </a:bodyPr>
+                <a:lstStyle/>
+                <a:p>
+                  <a:pPr indent="0" marL="0">
+                    <a:buNone/>
+                  </a:pPr>
+                  <a:r>
+                    <a:rPr b="0" i="0" lang="en-GB" sz="900">
+                      <a:solidFill>
+                        <a:srgbClr val="000000"/>
+                      </a:solidFill>
+                      <a:latin typeface="Source Serif 4"/>
+                      <a:ea typeface="Source Serif 4"/>
+                      <a:cs typeface="Source Serif 4"/>
+                    </a:rPr>
+                    <a:t>−15</a:t>
+                  </a:r>
+                  <a:endParaRPr b="0" i="0" lang="en-GB" sz="900">
+                    <a:solidFill>
+                      <a:srgbClr val="000000"/>
+                    </a:solidFill>
+                    <a:latin typeface="Source Serif 4"/>
+                    <a:ea typeface="Source Serif 4"/>
+                    <a:cs typeface="Source Serif 4"/>
+                  </a:endParaRPr>
+                </a:p>
+              </p:txBody>
+            </p:sp>
+            <p:sp>
+              <p:nvSpPr>
+                <p:cNvPr id="44" name="axis label"/>
+                <p:cNvSpPr txBox="1"/>
+                <p:nvPr/>
+              </p:nvSpPr>
+              <p:spPr>
+                <a:xfrm>
+                  <a:off x="0" y="1430792"/>
+                  <a:ext cx="174879" cy="156705"/>
+                </a:xfrm>
+                <a:prstGeom prst="rect">
+                  <a:avLst/>
+                </a:prstGeom>
+                <a:noFill/>
+                <a:ln>
+                  <a:noFill/>
+                </a:ln>
+              </p:spPr>
+              <p:txBody>
+                <a:bodyPr anchor="t" bIns="0" lIns="0" rIns="0" tIns="0" wrap="none">
+                  <a:noAutofit/>
+                </a:bodyPr>
+                <a:lstStyle/>
+                <a:p>
+                  <a:pPr indent="0" marL="0">
+                    <a:buNone/>
+                  </a:pPr>
+                  <a:r>
+                    <a:rPr b="0" i="0" lang="en-GB" sz="900">
+                      <a:solidFill>
+                        <a:srgbClr val="000000"/>
+                      </a:solidFill>
+                      <a:latin typeface="Source Serif 4"/>
+                      <a:ea typeface="Source Serif 4"/>
+                      <a:cs typeface="Source Serif 4"/>
+                    </a:rPr>
+                    <a:t>−10</a:t>
+                  </a:r>
+                  <a:endParaRPr b="0" i="0" lang="en-GB" sz="900">
+                    <a:solidFill>
+                      <a:srgbClr val="000000"/>
+                    </a:solidFill>
+                    <a:latin typeface="Source Serif 4"/>
+                    <a:ea typeface="Source Serif 4"/>
+                    <a:cs typeface="Source Serif 4"/>
+                  </a:endParaRPr>
+                </a:p>
+              </p:txBody>
+            </p:sp>
+            <p:sp>
+              <p:nvSpPr>
+                <p:cNvPr id="45" name="axis label"/>
+                <p:cNvSpPr txBox="1"/>
+                <p:nvPr/>
+              </p:nvSpPr>
+              <p:spPr>
+                <a:xfrm>
+                  <a:off x="57150" y="1125132"/>
+                  <a:ext cx="117729" cy="156705"/>
+                </a:xfrm>
+                <a:prstGeom prst="rect">
+                  <a:avLst/>
+                </a:prstGeom>
+                <a:noFill/>
+                <a:ln>
+                  <a:noFill/>
+                </a:ln>
+              </p:spPr>
+              <p:txBody>
+                <a:bodyPr anchor="t" bIns="0" lIns="0" rIns="0" tIns="0" wrap="none">
+                  <a:noAutofit/>
+                </a:bodyPr>
+                <a:lstStyle/>
+                <a:p>
+                  <a:pPr indent="0" marL="0">
+                    <a:buNone/>
+                  </a:pPr>
+                  <a:r>
+                    <a:rPr b="0" i="0" lang="en-GB" sz="900">
+                      <a:solidFill>
+                        <a:srgbClr val="000000"/>
+                      </a:solidFill>
+                      <a:latin typeface="Source Serif 4"/>
+                      <a:ea typeface="Source Serif 4"/>
+                      <a:cs typeface="Source Serif 4"/>
+                    </a:rPr>
+                    <a:t>−5</a:t>
+                  </a:r>
+                  <a:endParaRPr b="0" i="0" lang="en-GB" sz="900">
+                    <a:solidFill>
+                      <a:srgbClr val="000000"/>
+                    </a:solidFill>
+                    <a:latin typeface="Source Serif 4"/>
+                    <a:ea typeface="Source Serif 4"/>
+                    <a:cs typeface="Source Serif 4"/>
+                  </a:endParaRPr>
+                </a:p>
+              </p:txBody>
+            </p:sp>
+            <p:sp>
+              <p:nvSpPr>
+                <p:cNvPr id="46" name="axis label"/>
+                <p:cNvSpPr txBox="1"/>
+                <p:nvPr/>
+              </p:nvSpPr>
+              <p:spPr>
+                <a:xfrm>
+                  <a:off x="117729" y="819472"/>
+                  <a:ext cx="57150" cy="156705"/>
+                </a:xfrm>
+                <a:prstGeom prst="rect">
+                  <a:avLst/>
+                </a:prstGeom>
+                <a:noFill/>
+                <a:ln>
+                  <a:noFill/>
+                </a:ln>
+              </p:spPr>
+              <p:txBody>
+                <a:bodyPr anchor="t" bIns="0" lIns="0" rIns="0" tIns="0" wrap="none">
+                  <a:noAutofit/>
+                </a:bodyPr>
+                <a:lstStyle/>
+                <a:p>
+                  <a:pPr indent="0" marL="0">
+                    <a:buNone/>
+                  </a:pPr>
+                  <a:r>
+                    <a:rPr b="0" i="0" lang="en-GB" sz="900">
+                      <a:solidFill>
+                        <a:srgbClr val="000000"/>
+                      </a:solidFill>
+                      <a:latin typeface="Source Serif 4"/>
+                      <a:ea typeface="Source Serif 4"/>
+                      <a:cs typeface="Source Serif 4"/>
+                    </a:rPr>
+                    <a:t>0</a:t>
+                  </a:r>
+                  <a:endParaRPr b="0" i="0" lang="en-GB" sz="900">
+                    <a:solidFill>
+                      <a:srgbClr val="000000"/>
+                    </a:solidFill>
+                    <a:latin typeface="Source Serif 4"/>
+                    <a:ea typeface="Source Serif 4"/>
+                    <a:cs typeface="Source Serif 4"/>
+                  </a:endParaRPr>
+                </a:p>
+              </p:txBody>
+            </p:sp>
+            <p:sp>
+              <p:nvSpPr>
+                <p:cNvPr id="47" name="axis label"/>
+                <p:cNvSpPr txBox="1"/>
+                <p:nvPr/>
+              </p:nvSpPr>
+              <p:spPr>
+                <a:xfrm>
+                  <a:off x="117729" y="513811"/>
+                  <a:ext cx="57150" cy="156705"/>
+                </a:xfrm>
+                <a:prstGeom prst="rect">
+                  <a:avLst/>
+                </a:prstGeom>
+                <a:noFill/>
+                <a:ln>
+                  <a:noFill/>
+                </a:ln>
+              </p:spPr>
+              <p:txBody>
+                <a:bodyPr anchor="t" bIns="0" lIns="0" rIns="0" tIns="0" wrap="none">
+                  <a:noAutofit/>
+                </a:bodyPr>
+                <a:lstStyle/>
+                <a:p>
+                  <a:pPr indent="0" marL="0">
+                    <a:buNone/>
+                  </a:pPr>
+                  <a:r>
+                    <a:rPr b="0" i="0" lang="en-GB" sz="900">
+                      <a:solidFill>
+                        <a:srgbClr val="000000"/>
+                      </a:solidFill>
+                      <a:latin typeface="Source Serif 4"/>
+                      <a:ea typeface="Source Serif 4"/>
+                      <a:cs typeface="Source Serif 4"/>
+                    </a:rPr>
+                    <a:t>5</a:t>
+                  </a:r>
+                  <a:endParaRPr b="0" i="0" lang="en-GB" sz="900">
+                    <a:solidFill>
+                      <a:srgbClr val="000000"/>
+                    </a:solidFill>
+                    <a:latin typeface="Source Serif 4"/>
+                    <a:ea typeface="Source Serif 4"/>
+                    <a:cs typeface="Source Serif 4"/>
+                  </a:endParaRPr>
+                </a:p>
+              </p:txBody>
+            </p:sp>
+            <p:sp>
+              <p:nvSpPr>
+                <p:cNvPr id="48" name="axis label"/>
+                <p:cNvSpPr txBox="1"/>
+                <p:nvPr/>
+              </p:nvSpPr>
+              <p:spPr>
+                <a:xfrm>
+                  <a:off x="60579" y="208151"/>
+                  <a:ext cx="114300" cy="156705"/>
+                </a:xfrm>
+                <a:prstGeom prst="rect">
+                  <a:avLst/>
+                </a:prstGeom>
+                <a:noFill/>
+                <a:ln>
+                  <a:noFill/>
+                </a:ln>
+              </p:spPr>
+              <p:txBody>
+                <a:bodyPr anchor="t" bIns="0" lIns="0" rIns="0" tIns="0" wrap="none">
+                  <a:noAutofit/>
+                </a:bodyPr>
+                <a:lstStyle/>
+                <a:p>
+                  <a:pPr indent="0" marL="0">
+                    <a:buNone/>
+                  </a:pPr>
+                  <a:r>
+                    <a:rPr b="0" i="0" lang="en-GB" sz="900">
+                      <a:solidFill>
+                        <a:srgbClr val="000000"/>
+                      </a:solidFill>
+                      <a:latin typeface="Source Serif 4"/>
+                      <a:ea typeface="Source Serif 4"/>
+                      <a:cs typeface="Source Serif 4"/>
+                    </a:rPr>
+                    <a:t>10</a:t>
+                  </a:r>
+                  <a:endParaRPr b="0" i="0" lang="en-GB" sz="900">
+                    <a:solidFill>
+                      <a:srgbClr val="000000"/>
+                    </a:solidFill>
+                    <a:latin typeface="Source Serif 4"/>
+                    <a:ea typeface="Source Serif 4"/>
+                    <a:cs typeface="Source Serif 4"/>
+                  </a:endParaRPr>
+                </a:p>
+              </p:txBody>
+            </p:sp>
+            <p:sp>
+              <p:nvSpPr>
+                <p:cNvPr id="49" name="axis label"/>
+                <p:cNvSpPr txBox="1"/>
+                <p:nvPr/>
+              </p:nvSpPr>
+              <p:spPr>
+                <a:xfrm>
+                  <a:off x="11059" y="0"/>
+                  <a:ext cx="416540" cy="156705"/>
+                </a:xfrm>
+                <a:prstGeom prst="rect">
+                  <a:avLst/>
+                </a:prstGeom>
+                <a:noFill/>
+                <a:ln>
+                  <a:noFill/>
+                </a:ln>
+              </p:spPr>
+              <p:txBody>
+                <a:bodyPr anchor="t" bIns="0" lIns="0" rIns="0" tIns="0" wrap="none">
+                  <a:noAutofit/>
+                </a:bodyPr>
+                <a:lstStyle/>
+                <a:p>
+                  <a:pPr indent="0" marL="0">
+                    <a:buNone/>
+                  </a:pPr>
+                  <a:r>
+                    <a:rPr i="1" lang="en-GB" sz="900">
+                      <a:solidFill>
+                        <a:srgbClr val="000000"/>
+                      </a:solidFill>
+                    </a:rPr>
+                    <a:t>v</a:t>
+                  </a:r>
+                  <a:r>
+                    <a:rPr b="0" i="0" lang="en-GB" sz="900">
+                      <a:solidFill>
+                        <a:srgbClr val="000000"/>
+                      </a:solidFill>
+                      <a:latin typeface="Source Serif 4"/>
+                      <a:ea typeface="Source Serif 4"/>
+                      <a:cs typeface="Source Serif 4"/>
+                    </a:rPr>
+                    <a:t> / </a:t>
+                  </a:r>
+                  <a:r>
+                    <a:rPr b="0" i="0" lang="en-GB" sz="900">
+                      <a:solidFill>
+                        <a:srgbClr val="000000"/>
+                      </a:solidFill>
+                      <a:latin typeface="Source Serif 4"/>
+                      <a:ea typeface="Source Serif 4"/>
+                      <a:cs typeface="Source Serif 4"/>
+                    </a:rPr>
+                    <a:t>m s</a:t>
+                  </a:r>
+                  <a:r>
+                    <a:rPr b="0" i="0" lang="en-GB" sz="900">
+                      <a:solidFill>
+                        <a:srgbClr val="000000"/>
+                      </a:solidFill>
+                      <a:latin typeface="Source Serif 4"/>
+                      <a:ea typeface="Source Serif 4"/>
+                      <a:cs typeface="Source Serif 4"/>
+                    </a:rPr>
+                    <a:t>−1</a:t>
+                  </a:r>
+                  <a:endParaRPr b="0" i="0" lang="en-GB" sz="900">
+                    <a:solidFill>
+                      <a:srgbClr val="000000"/>
+                    </a:solidFill>
+                    <a:latin typeface="Source Serif 4"/>
+                    <a:ea typeface="Source Serif 4"/>
+                    <a:cs typeface="Source Serif 4"/>
+                  </a:endParaRPr>
+                </a:p>
+              </p:txBody>
+            </p:sp>
+            <p:grpSp>
+              <p:nvGrpSpPr>
+                <p:cNvPr id="50" name="group"/>
+                <p:cNvGrpSpPr/>
+                <p:nvPr/>
+              </p:nvGrpSpPr>
+              <p:grpSpPr>
+                <a:xfrm>
+                  <a:off x="219329" y="335866"/>
+                  <a:ext cx="5568880" cy="1439293"/>
+                  <a:chOff x="219329" y="335866"/>
+                  <a:chExt cx="5568880" cy="1439293"/>
+                </a:xfrm>
+              </p:grpSpPr>
+              <p:sp>
+                <p:nvSpPr>
+                  <p:cNvPr id="51" name="path"/>
+                  <p:cNvSpPr/>
+                  <p:nvPr/>
+                </p:nvSpPr>
+                <p:spPr>
+                  <a:xfrm>
+                    <a:off x="219329" y="335866"/>
+                    <a:ext cx="5568880" cy="1439293"/>
+                  </a:xfrm>
+                  <a:custGeom>
+                    <a:avLst/>
+                    <a:gdLst/>
+                    <a:ahLst/>
+                    <a:cxnLst/>
+                    <a:rect b="b" l="0" r="r" t="0"/>
+                    <a:pathLst>
+                      <a:path fill="none" h="1439293" w="5568880">
+                        <a:moveTo>
+                          <a:pt x="0" y="0"/>
+                        </a:moveTo>
+                        <a:lnTo>
+                          <a:pt x="87014" y="22488"/>
+                        </a:lnTo>
+                        <a:lnTo>
+                          <a:pt x="174028" y="44977"/>
+                        </a:lnTo>
+                        <a:lnTo>
+                          <a:pt x="261041" y="67466"/>
+                        </a:lnTo>
+                        <a:lnTo>
+                          <a:pt x="348055" y="89955"/>
+                        </a:lnTo>
+                        <a:lnTo>
+                          <a:pt x="435069" y="112444"/>
+                        </a:lnTo>
+                        <a:lnTo>
+                          <a:pt x="522083" y="134933"/>
+                        </a:lnTo>
+                        <a:lnTo>
+                          <a:pt x="609096" y="157422"/>
+                        </a:lnTo>
+                        <a:lnTo>
+                          <a:pt x="696110" y="179911"/>
+                        </a:lnTo>
+                        <a:lnTo>
+                          <a:pt x="783124" y="202400"/>
+                        </a:lnTo>
+                        <a:lnTo>
+                          <a:pt x="870138" y="224889"/>
+                        </a:lnTo>
+                        <a:lnTo>
+                          <a:pt x="957151" y="247378"/>
+                        </a:lnTo>
+                        <a:lnTo>
+                          <a:pt x="1044165" y="269867"/>
+                        </a:lnTo>
+                        <a:lnTo>
+                          <a:pt x="1131179" y="292356"/>
+                        </a:lnTo>
+                        <a:lnTo>
+                          <a:pt x="1218193" y="314845"/>
+                        </a:lnTo>
+                        <a:lnTo>
+                          <a:pt x="1305206" y="337334"/>
+                        </a:lnTo>
+                        <a:lnTo>
+                          <a:pt x="1392220" y="359823"/>
+                        </a:lnTo>
+                        <a:lnTo>
+                          <a:pt x="1479234" y="382312"/>
+                        </a:lnTo>
+                        <a:lnTo>
+                          <a:pt x="1566248" y="404801"/>
+                        </a:lnTo>
+                        <a:lnTo>
+                          <a:pt x="1653261" y="427290"/>
+                        </a:lnTo>
+                        <a:lnTo>
+                          <a:pt x="1740275" y="449779"/>
+                        </a:lnTo>
+                        <a:lnTo>
+                          <a:pt x="1827289" y="472268"/>
+                        </a:lnTo>
+                        <a:lnTo>
+                          <a:pt x="1914303" y="494757"/>
+                        </a:lnTo>
+                        <a:lnTo>
+                          <a:pt x="2001316" y="517246"/>
+                        </a:lnTo>
+                        <a:lnTo>
+                          <a:pt x="2088330" y="539735"/>
+                        </a:lnTo>
+                        <a:lnTo>
+                          <a:pt x="2175344" y="562224"/>
+                        </a:lnTo>
+                        <a:lnTo>
+                          <a:pt x="2262358" y="584713"/>
+                        </a:lnTo>
+                        <a:lnTo>
+                          <a:pt x="2349371" y="607202"/>
+                        </a:lnTo>
+                        <a:lnTo>
+                          <a:pt x="2436385" y="629690"/>
+                        </a:lnTo>
+                        <a:lnTo>
+                          <a:pt x="2523399" y="652179"/>
+                        </a:lnTo>
+                        <a:lnTo>
+                          <a:pt x="2610413" y="674668"/>
+                        </a:lnTo>
+                        <a:lnTo>
+                          <a:pt x="2697426" y="697157"/>
+                        </a:lnTo>
+                        <a:lnTo>
+                          <a:pt x="2784440" y="719646"/>
+                        </a:lnTo>
+                        <a:lnTo>
+                          <a:pt x="2871454" y="742135"/>
+                        </a:lnTo>
+                        <a:lnTo>
+                          <a:pt x="2958468" y="764624"/>
+                        </a:lnTo>
+                        <a:lnTo>
+                          <a:pt x="3045481" y="787113"/>
+                        </a:lnTo>
+                        <a:lnTo>
+                          <a:pt x="3132495" y="809602"/>
+                        </a:lnTo>
+                        <a:lnTo>
+                          <a:pt x="3219509" y="832091"/>
+                        </a:lnTo>
+                        <a:lnTo>
+                          <a:pt x="3306523" y="854580"/>
+                        </a:lnTo>
+                        <a:lnTo>
+                          <a:pt x="3393536" y="877069"/>
+                        </a:lnTo>
+                        <a:lnTo>
+                          <a:pt x="3480550" y="899558"/>
+                        </a:lnTo>
+                        <a:lnTo>
+                          <a:pt x="3567564" y="922047"/>
+                        </a:lnTo>
+                        <a:lnTo>
+                          <a:pt x="3654578" y="944536"/>
+                        </a:lnTo>
+                        <a:lnTo>
+                          <a:pt x="3741591" y="967025"/>
+                        </a:lnTo>
+                        <a:lnTo>
+                          <a:pt x="3828605" y="989514"/>
+                        </a:lnTo>
+                        <a:lnTo>
+                          <a:pt x="3915619" y="1012003"/>
+                        </a:lnTo>
+                        <a:lnTo>
+                          <a:pt x="4002633" y="1034492"/>
+                        </a:lnTo>
+                        <a:lnTo>
+                          <a:pt x="4089646" y="1056981"/>
+                        </a:lnTo>
+                        <a:lnTo>
+                          <a:pt x="4176660" y="1079470"/>
+                        </a:lnTo>
+                        <a:lnTo>
+                          <a:pt x="4263674" y="1101959"/>
+                        </a:lnTo>
+                        <a:lnTo>
+                          <a:pt x="4350688" y="1124448"/>
+                        </a:lnTo>
+                        <a:lnTo>
+                          <a:pt x="4437701" y="1146937"/>
+                        </a:lnTo>
+                        <a:lnTo>
+                          <a:pt x="4524715" y="1169426"/>
+                        </a:lnTo>
+                        <a:lnTo>
+                          <a:pt x="4611729" y="1191915"/>
+                        </a:lnTo>
+                        <a:lnTo>
+                          <a:pt x="4698743" y="1214403"/>
+                        </a:lnTo>
+                        <a:lnTo>
+                          <a:pt x="4785756" y="1236892"/>
+                        </a:lnTo>
+                        <a:lnTo>
+                          <a:pt x="4872770" y="1259381"/>
+                        </a:lnTo>
+                        <a:lnTo>
+                          <a:pt x="4959784" y="1281870"/>
+                        </a:lnTo>
+                        <a:lnTo>
+                          <a:pt x="5046798" y="1304359"/>
+                        </a:lnTo>
+                        <a:lnTo>
+                          <a:pt x="5133811" y="1326848"/>
+                        </a:lnTo>
+                        <a:lnTo>
+                          <a:pt x="5220825" y="1349337"/>
+                        </a:lnTo>
+                        <a:lnTo>
+                          <a:pt x="5307839" y="1371826"/>
+                        </a:lnTo>
+                        <a:lnTo>
+                          <a:pt x="5394853" y="1394315"/>
+                        </a:lnTo>
+                        <a:lnTo>
+                          <a:pt x="5481866" y="1416804"/>
+                        </a:lnTo>
+                        <a:lnTo>
+                          <a:pt x="5568880" y="1439293"/>
+                        </a:lnTo>
+                      </a:path>
+                    </a:pathLst>
+                  </a:custGeom>
+                  <a:noFill/>
+                  <a:ln cap="flat" w="12700">
+                    <a:solidFill>
+                      <a:srgbClr val="1F5FA8"/>
+                    </a:solidFill>
+                    <a:prstDash val="solid"/>
+                    <a:round/>
+                  </a:ln>
+                </p:spPr>
+              </p:sp>
+            </p:grpSp>
+          </p:grpSp>
+        </mc:Fallback>
+      </mc:AlternateContent>
     </p:spTree>
   </p:cSld>
   <p:clrMapOvr>

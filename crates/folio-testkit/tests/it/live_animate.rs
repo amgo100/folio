@@ -244,3 +244,165 @@ fn an_animation_with_content_its_variant_leaves_out_still_moves() {
         .expect("half way, the ball moves");
     assert_ne!(shapes(&page.fragment), shapes(&painted.fragment));
 }
+
+/// The `motion` corpus deck with `main.fol` replaced by one slide that
+/// holds `body`.
+fn one_slide(body: &str) -> (folio::World, Name) {
+    let project = corpus::projects()
+        .into_iter()
+        .find(|project| project.name == "motion")
+        .expect("the motion corpus project");
+    let mut world = project.world(BuildMode::Ci);
+    world
+        .set_source(
+            "main.fol",
+            &format!("#doc(title: \"Plots in time\")\n\n#slide[\n  = Growing\n\n{body}\n]\n"),
+        )
+        .unwrap();
+    (world, Name::new("slides").unwrap())
+}
+
+/// The first animation of a world's deck painted at `at`, with the shapes
+/// of its step's page as laid out; `None` for the frame where it is the
+/// final state.
+fn painted(
+    world: &folio::World,
+    variant: &Name,
+    at: Duration,
+) -> (Vec<String>, Option<Vec<String>>) {
+    let (_, animations) = animations(world, variant);
+    let [animated] = animations.items() else {
+        panic!("one animation: {:?}", animations.items());
+    };
+    let slide = animated.timeline.slide;
+    let laid = live::slide(world, Some(variant), slide).unwrap().unwrap();
+    let page = &laid.at(1).pages[0];
+    let painted = animations
+        .paint(world, page, slide, 1, |_| Some(at))
+        .unwrap()
+        .map(|page| shapes(&page.fragment));
+    (shapes(&page.fragment), painted)
+}
+
+/// Of two lists of shapes of the same length, how many differ.
+fn differ(a: &[String], b: &[String]) -> usize {
+    assert_eq!(a.len(), b.len(), "{a:#?}\n{b:#?}");
+    a.iter().zip(b).filter(|(a, b)| a != b).count()
+}
+
+#[test]
+fn a_plot_series_that_reads_the_time_grows_with_it() {
+    // SPEC §13.3, #1119: the series' domain reads `t`, so the plot is
+    // drawn again at each frame, its line moved where the generator puts
+    // it at the time and everything else where the final state has it.
+    let (world, variant) = one_slide(
+        r#"  #animate(to: 2s, start: on-step(1), t => [
+    #plot(x: (0, 2, "t", "s"), y: (0, 20, "v", "m s^-1"), alt: "A speed that grows.")[
+      #series(fn: s => 9.81 * s, domain: (0, t / 1s))
+    ]
+  ])"#,
+    );
+    let (laid_out, half) = painted(&world, &variant, Duration::from_secs(1));
+    let half = half.expect("half way, the series is shorter");
+    assert_eq!(differ(&laid_out, &half), 1, "only the series' line moves");
+    // At the start, its line has no length, and is still drawn.
+    let (_, start) = painted(&world, &variant, Duration::ZERO);
+    let start = start.expect("at the start, the series is drawn again");
+    assert_eq!(differ(&laid_out, &start), 1);
+    assert_ne!(start, half);
+    // A function that captures the time, rather than a domain that reads
+    // it, is sampled again too.
+    let (world, variant) = one_slide(
+        r#"  #animate(to: 2s, start: on-step(1), t => [
+    #plot(x: (0, 2, "x", "m"), y: (0, 20, "y", "m"), alt: "A line that turns.")[
+      #series(fn: x => (t / 1s) * 5 * x, domain: (0, 2))
+    ]
+  ])"#,
+    );
+    let (laid_out, half) = painted(&world, &variant, Duration::from_secs(1));
+    assert_eq!(differ(&laid_out, &half.expect("the line turns")), 1);
+}
+
+#[test]
+fn a_plot_that_does_not_read_the_time_stays_as_laid_out() {
+    // Beside a ball that moves, a plot whose series does not read `t` is
+    // not drawn again: only the ball moves.
+    let (world, variant) = one_slide(
+        r#"  #animate(to: 2s, start: on-step(1), t => [
+    #draw(unit: 1cm, alt: "A ball rolling 6 metres.")[
+      #shape(circle((3 * (t / 1s), 0), 0.2), class: "ball")
+    ]
+    #plot(x: (0, 2, "t", "s"), y: (0, 20, "v", "m s^-1"), alt: "A speed that grows.")[
+      #series(fn: s => 9.81 * s, domain: (0, 2))
+    ]
+  ])"#,
+    );
+    let (laid_out, half) = painted(&world, &variant, Duration::from_secs(1));
+    // The ball is drawn as two shapes, its fill and its outline.
+    assert_eq!(differ(&laid_out, &half.expect("the ball moves")), 2);
+}
+
+#[test]
+fn a_plot_whose_ranges_read_the_time_shows_its_final_state() {
+    // The plot's own fields set its box and its axes: an animation that
+    // changes them is drawn in its final state, as one whose text changes
+    // is (SPEC §10.3).
+    let (world, variant) = one_slide(
+        r#"  #animate(to: 2s, start: on-step(1), t => [
+    #plot(x: (0, 1 + t / 1s, "t", "s"), y: (0, 20, "v", "m s^-1"), alt: "A speed that grows.")[
+      #series(fn: s => 9.81 * s, domain: (0, 1))
+    ]
+  ])"#,
+    );
+    let (_, half) = painted(&world, &variant, Duration::from_secs(1));
+    assert_eq!(half, None);
+}
+
+#[test]
+fn the_lesson_graph_grows_beside_the_ball() {
+    // SPEC §15, #1119: the acceptance lesson's projectile, with the graph
+    // of its vertical velocity growing beside it: the path, the ball and
+    // the graph's line move (the ball as two shapes, its fill and its
+    // outline), and the axes, ticks and gridlines stay.
+    let project = corpus::projects()
+        .into_iter()
+        .find(|project| project.name == "lesson")
+        .expect("the acceptance lesson");
+    let (world, variant) = (project.world(BuildMode::Ci), Name::new("slides").unwrap());
+    let (laid_out, half) = painted(&world, &variant, Duration::from_millis(1200));
+    let half = half.expect("half way, the drawing and the graph move");
+    assert_eq!(differ(&laid_out, &half), 4, "{laid_out:#?}\n{half:#?}");
+
+    // The graph is sampled again at each frame, within the frame budget
+    // the projectile alone keeps (SPEC §14.1; see above).
+    let (_, animations) = animations(&world, &variant);
+    let slide = animations.items()[0].timeline.slide;
+    let laid = live::slide(&world, Some(&variant), slide).unwrap().unwrap();
+    let page = &laid.at(1).pages[0];
+    let frames = 60;
+    let mut times = Vec::with_capacity(frames);
+    for k in 0..frames {
+        let t = Duration::from_micros(2_400_000 * k as u64 / frames as u64);
+        let started = Instant::now();
+        let painted = animations
+            .paint(&world, page, slide, 1, |_| Some(t))
+            .unwrap()
+            .expect("a frame before the end moves");
+        let list = folio_render::DisplayList::from_fragment(&painted.fragment);
+        assert!(!folio_render::wire::encode(&list).is_empty());
+        times.push(started.elapsed());
+    }
+    times.sort();
+    let median = times[frames / 2];
+    println!(
+        "projectile and graph frame: median {:.2} ms, worst {:.2} ms",
+        median.as_secs_f64() * 1e3,
+        times[frames - 1].as_secs_f64() * 1e3
+    );
+    let limit = if cfg!(debug_assertions) {
+        Duration::from_millis(1000 / 30)
+    } else {
+        Duration::from_micros(16_667)
+    };
+    assert!(median < limit, "median {median:?}");
+}

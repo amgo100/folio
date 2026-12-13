@@ -81,6 +81,24 @@ pub struct Styled {
     /// §10.3) other than the final state, which the tree holds: what the
     /// text stage measures an animation's box from.
     pub frames: EcoVec<AnimationStates>,
+    /// How each instance a graphic generator drew was drawn (SPEC §3.2):
+    /// what the drawing was keyed on beside the instance, so that the live
+    /// renderer can draw it again where an animation's state changes it
+    /// (§10.3, §13.3).
+    pub generated: EcoVec<GeneratedDrawing>,
+}
+
+/// How a graphic generator drew an instance in the Style stage (SPEC
+/// §3.2): the file its functions are called from, what the Style stage gave
+/// it beside the instance and the variant it was drawn for, where a
+/// function it samples reads the variant.
+#[derive(Debug, Clone, Eq, PartialEq, Hash)]
+pub struct GeneratedDrawing {
+    /// The instance.
+    pub location: Location,
+    pub(crate) file: ProjectPath,
+    pub(crate) inputs: crate::eval::DrawInputs,
+    pub(crate) mode: Option<(Option<Name>, Option<Name>)>,
 }
 
 /// The sampled states of an animation (SPEC §10.3) other than its final
@@ -644,6 +662,7 @@ fn style_walk(
         slides: cascade.slides.clone(),
         document: None,
         frames: EcoVec::new(),
+        generated: EcoVec::new(),
     };
     let columns = walker
         .columns_in_order

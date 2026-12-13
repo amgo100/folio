@@ -66,6 +66,12 @@ plot gridline {
   display: block;
 }
 
+// The velocity–time graph that grows beside the flying ball.
+animate plot {
+  width: 60%;
+  height: 4.5cm;
+}
+
 series.measured {
   stroke: none;
   symbol: cross 4pt;
