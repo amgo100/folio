@@ -4,10 +4,17 @@
 //!
 //! Slides are explicit (D-1014-1): each `#slide[..]` element of the
 //! selected tree, an element of the kind `slide`, is a slide, whatever it
-//! holds, and nothing else is. A `#slide` inside another is part of it.
-//! A build in which no `#slide` stands, or whose `doc` element's
-//! `presentation` is `handout` (D-1014-6), is not sequenced: its tree
-//! passes on unchanged, as a document of pages.
+//! holds. The one exception (D-1314-1): in a build that makes a deck, each
+//! instance of an element that a component declares a slide
+//! ([`folio_component::SlideDecl`]), such as the exam's `question`, is a
+//! slide too, with what it holds. Which builds those are the `doc`
+//! element's `presentation` says ([`declared_slides`]): `deck` every
+//! build, and `auto`, its initial value, a build of a document with a
+//! `#slide` and a PowerPoint or live build, so that a paper's PDF is the
+//! paper and its PowerPoint file a deck of its questions. A slide inside
+//! another, of either kind, is part of it. A build in which no slide
+//! stands, or whose `presentation` is `handout` (D-1014-6), is not
+//! sequenced: its tree passes on unchanged, as a document of pages.
 //!
 //! What stands outside the slides is on no slide (D-1014-3, D-1014-5): a
 //! heading starts a deck section ([`DeckSection`]), and every other block
@@ -293,15 +300,17 @@ pub struct Slides {
     pub handout_notes: EcoVec<Location>,
 }
 
-/// A slide: a `#slide` element and what it holds.
+/// A slide: a `#slide` element and what it holds, or an element a
+/// component declares a slide (D-1314-1), such as an exam's question.
 #[derive(Debug, Clone, Eq, PartialEq, Hash)]
 pub struct Slide {
-    /// The `#slide` element.
+    /// The `#slide` element, or the element a component declares a slide.
     pub start: Location,
     /// That element in its source.
     pub span: Span,
     /// The blocks the slide holds at the top: the elements the `#slide`
-    /// holds, in document order, with a section's blocks in its place.
+    /// holds, in document order, with a section's blocks in its place; or
+    /// the element a component declares a slide, alone.
     pub blocks: EcoVec<Location>,
     /// The layout it asks for: the first `slide-layout` of its elements, in
     /// document order, if any.
@@ -412,25 +421,38 @@ pub(crate) fn split(
     styled: &Styled,
     root: &Element,
 ) -> Option<(Styled, Option<Slides>)> {
-    // A document that holds no element of the kind `slide` has no slides
-    // (#967). Select keeps the names of the elements it changes, and the
-    // only element it adds, `script-number`, is inline.
+    // A document that holds no element of the kind `slide`, and no
+    // element a component declares a slide in a deck build of it, has no
+    // slides (#967). Select keeps the names of the elements it changes,
+    // and the only element it adds, `script-number`, is inline.
     let project = build.project(db);
-    if let Some(uses) = crate::model::uses(
+    let uses = crate::model::uses(
         db,
         project,
         build.variant(db).clone(),
         build.version(db).clone(),
-    ) && !uses.names.iter().any(|name| {
-        crate::model::schema(db, project, name).map(|schema| schema.kind)
-            == Some(ElementKind::Slide)
-    }) {
+    );
+    let explicit = uses.as_ref().is_none_or(|uses| {
+        uses.names.iter().any(|name| {
+            crate::model::schema(db, project, name).map(|schema| schema.kind)
+                == Some(ElementKind::Slide)
+        })
+    });
+    let declared = declared_slides(db, build, styled, explicit)
+        && uses.as_ref().is_none_or(|uses| {
+            uses.names
+                .iter()
+                .any(|name| starts_slide(db, project, name))
+        });
+    if !explicit && !declared {
         return None;
     }
     let mut find = Find {
         db,
         project,
+        declared,
         starts: HashSet::new(),
+        components: HashSet::new(),
         holds: HashSet::new(),
         floats: HashSet::new(),
     };
@@ -446,6 +468,7 @@ pub(crate) fn split(
         styled,
         elements: &elements,
         starts: &find.starts,
+        components: &find.components,
         holds: &find.holds,
         slides: Vec::new(),
         sections: Vec::new(),
@@ -754,6 +777,66 @@ fn restyle_breaks(
         children: children.unwrap_or_else(|| node.children.clone()),
         ..node.clone()
     })
+}
+
+/// What a build makes of a document with slides (SPEC §11.3, D-1014-6,
+/// D-1314-1): the computed `presentation` of its `doc` element.
+#[derive(Debug, Copy, Clone, Eq, PartialEq)]
+enum Presentation {
+    /// `auto`: a deck where the document has a `#slide`, and otherwise, in
+    /// a PowerPoint or live build, a deck of the elements components
+    /// declare slides; a document of pages elsewhere.
+    Auto,
+    /// `deck`: a deck in every target.
+    Deck,
+    /// `handout`: a document of pages, each `#slide` a picture.
+    Handout,
+}
+
+/// The `presentation` of a build whose styled tree is `styled`.
+fn presentation(styled: &Styled) -> Presentation {
+    match styled.value(&styled.root, "presentation") {
+        Some(folio_component::Value::Keyword(k)) if k.as_str() == "deck" => Presentation::Deck,
+        Some(folio_component::Value::Keyword(k)) if k.as_str() == "handout" => {
+            Presentation::Handout
+        }
+        _ => Presentation::Auto,
+    }
+}
+
+/// Whether the elements components declare slides start slides in a build
+/// (SPEC §11.3, D-1314-1): in every build whose `presentation` is `deck`,
+/// and where it is `auto`, in a build of a document that has a `#slide`
+/// (`explicit`) and in a PowerPoint or live build, which make decks. A
+/// handout and its deck show `#slide`s alone, so a paper's handout is the
+/// paper.
+fn declared_slides(db: &dyn Db, build: Build<'_>, styled: &Styled, explicit: bool) -> bool {
+    match presentation(styled) {
+        Presentation::Deck => true,
+        Presentation::Auto => {
+            explicit
+                || matches!(
+                    build.target(db),
+                    folio_component::Target::Pptx | folio_component::Target::Live
+                )
+        }
+        Presentation::Handout => false,
+    }
+}
+
+/// Whether a component declares the element of a name a slide (SPEC §3.2,
+/// D-1314-1).
+fn starts_slide(db: &dyn Db, project: Project, name: &folio_component::QualifiedName) -> bool {
+    let Some(namespace) = &name.namespace else {
+        return false;
+    };
+    crate::db::component_host(db, project)
+        .as_ref()
+        .and_then(|host| {
+            host.components()
+                .find(|c| &c.manifest.namespace() == namespace)
+        })
+        .is_some_and(|c| c.starts_slide(name.name.as_str()))
 }
 
 /// Whether a build whose styled tree is `styled` makes a handout (SPEC
@@ -1100,8 +1183,16 @@ type Key = (Location, NodeName);
 struct Find<'a> {
     db: &'a dyn Db,
     project: Project,
-    /// The slides: the elements of the kind `slide` inside no other.
+    /// Whether the elements components declare slides start slides
+    /// ([`declared_slides`]).
+    declared: bool,
+    /// The slides: the elements of the kind `slide` inside no other, and
+    /// where [`Find::declared`], the elements components declare slides
+    /// inside no slide.
     starts: HashSet<Key>,
+    /// The slides of [`Find::starts`] that are elements components declare
+    /// slides, which are blocks of their slides themselves.
+    components: HashSet<Key>,
     /// The nodes that hold a slide, below themselves.
     holds: HashSet<Key>,
     /// The floats on slides, which slides set where they are written.
@@ -1124,9 +1215,18 @@ impl Find<'_> {
                     self.floats.insert(element.location);
                 }
                 let key = (element.location, name);
-                if kind == Some(ElementKind::Slide) && !inside && !above.is_empty() {
+                // A slide inside another is part of it, whichever starts
+                // it (D-1314-1).
+                let declared = !inside
+                    && self.declared
+                    && kind == Some(ElementKind::Block)
+                    && starts_slide(self.db, self.project, &element.name);
+                if (kind == Some(ElementKind::Slide) || declared) && !inside && !above.is_empty() {
                     self.holds.extend(above.iter().cloned());
                     self.starts.insert(key.clone());
+                    if declared {
+                        self.components.insert(key.clone());
+                    }
                     inside = true;
                 }
                 // Inline content, floats and notes hold no slide.
@@ -1171,6 +1271,8 @@ struct Plan<'a> {
     styled: &'a Styled,
     elements: &'a HashMap<Location, &'a Element>,
     starts: &'a HashSet<Key>,
+    /// The slides that are elements components declare slides.
+    components: &'a HashSet<Key>,
     holds: &'a HashSet<Key>,
     slides: Vec<Slide>,
     sections: Vec<DeckSection>,
@@ -1205,10 +1307,17 @@ impl Plan<'_> {
         }
         if self.starts.contains(&key) {
             let index = self.slides.len();
+            // A `#slide` holds its blocks; an element a component declares
+            // a slide is the slide's block itself (D-1314-1).
+            let blocks = if self.components.contains(&key) {
+                EcoVec::from([node.location])
+            } else {
+                top_blocks(self.styled, node)
+            };
             self.slides.push(Slide {
                 start: node.location,
                 span: node.span,
-                blocks: top_blocks(self.styled, node),
+                blocks,
                 layout: None,
                 title: None,
                 pictures: EcoVec::new(),

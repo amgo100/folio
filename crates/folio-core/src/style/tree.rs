@@ -2787,13 +2787,14 @@ fn collect_nodes<'a>(node: &'a StyledNode, out: &mut HashMap<Location, &'a Style
     }
 }
 
-/// Whether a style's `presentation` is `deck`: that of the `doc` element
-/// of a build whose slides make a deck (SPEC §11.3, D-1014-6). The deck of
-/// a handout ([`Build::deck`]) is styled as a deck whatever it says.
+/// Whether a style's `presentation` is not `handout`: that of the `doc`
+/// element of a build whose slides make a deck (SPEC §11.3, D-1014-6),
+/// `deck` or `auto`. The deck of a handout ([`Build::deck`]) is styled as a
+/// deck whatever it says.
 fn is_deck(style: &ComputedStyle, props: &Properties) -> bool {
-    matches!(
+    !matches!(
         style.value(props, builtin_id!("presentation")),
-        Some(folio_component::Value::Keyword(k)) if k.as_str() == "deck"
+        Some(folio_component::Value::Keyword(k)) if k.as_str() == "handout"
     )
 }
 

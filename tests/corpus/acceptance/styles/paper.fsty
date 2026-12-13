@@ -34,5 +34,6 @@ page footer {
 }
 
 
-// The worked-answers deck (SPEC §13.1) is one slide until a paper's
-// questions can make a deck under explicit slides (#1314).
+// The worked-answers deck (SPEC §13.1): the exam component declares each
+// question a slide, which the mark scheme's PowerPoint build makes a deck
+// of (D-1314-1).

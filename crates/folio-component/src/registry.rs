@@ -131,6 +131,7 @@ impl Registry {
         check_runtime(&mut cx, decls);
         check_importers(&mut cx, decls);
         check_states(&mut cx, decls);
+        check_slides(&mut cx, decls);
         cx.errors
     }
 }
@@ -247,6 +248,15 @@ impl Registered {
             .iter()
             .find(|s| s.element.as_str() == element)
             .map_or(&[], |s| s.states.as_slice())
+    }
+
+    /// Whether one of the component's elements starts a slide in a deck
+    /// build (SPEC §3.2, §11.3, D-1314-1).
+    pub fn starts_slide(&self, element: &str) -> bool {
+        self.declarations
+            .slides
+            .iter()
+            .any(|s| s.element.as_str() == element)
     }
 
     /// Whether one of the component's elements is a scope of inputs
@@ -604,6 +614,39 @@ fn check_states(cx: &mut Checker, decls: &Declarations) {
                     decl.element
                 ));
             }
+        }
+    }
+}
+
+/// Checks the slide elements: each declared once, a block of the
+/// component, and no dynamic element or input scope, which stand on a
+/// `#slide` (SPEC §10.6).
+fn check_slides(cx: &mut Checker, decls: &Declarations) {
+    let names: Vec<&Name> = decls.slides.iter().map(|s| &s.element).collect();
+    check_unique(cx, &names, |name| {
+        eco_format!("`{name}` is declared a slide element twice")
+    });
+    for decl in &decls.slides {
+        match decls.elements.iter().find(|e| e.name == decl.element) {
+            None => cx.error(eco_format!(
+                "`{}` is declared a slide element, but it is not an element of this component",
+                decl.element
+            )),
+            Some(schema) if schema.kind != ElementKind::Block => cx.error(eco_format!(
+                "`{}` is declared a slide element, but it is not a block; only a block starts \
+                 a slide",
+                decl.element
+            )),
+            Some(_) => {}
+        }
+        if decls.runtime.iter().any(|r| r.element == decl.element)
+            || decls.input_scopes.contains(&decl.element)
+        {
+            cx.error(eco_format!(
+                "`{}` is declared a slide element and a dynamic element or input scope; a slide \
+                 holds them and is none itself",
+                decl.element
+            ));
         }
     }
 }

@@ -388,7 +388,7 @@ fn slide_sizes_and_their_errors() {
 }
 
 #[test]
-fn presentation_takes_deck_or_handout() {
+fn presentation_takes_auto_deck_or_handout() {
     let text = "#slide[A.]\n\n#slide[B.]\n";
     let world = world("", "doc { presentation: deck; }\n", text);
     assert_eq!(slides(&world, "slides").unwrap().slides.len(), 2);
@@ -495,6 +495,85 @@ fn placeholders_style_only_builds_that_may_be_slides() {
     let slides = pages(&world, "slides");
     assert_eq!(size_of(&slides, "Body"), Abs::pt(18.0));
     assert_eq!(size_of(&slides, "Title"), Abs::pt(30.0));
+}
+
+/// A paper of two exam questions after its instructions (D-1314-1).
+const PAPER: &str = "Answer all questions.\n\n\
+                     #question(marks: 1)[First question.]\n\n\
+                     #question(marks: 1)[Second question.]\n";
+
+#[test]
+fn a_paper_is_a_deck_of_its_questions_only_where_it_makes_a_deck() {
+    // A paper's PDF is the paper: `presentation: auto` makes no deck of
+    // a document without `#slide` outside PowerPoint and live builds.
+    let world = world_with("", "", PAPER);
+    assert!(slides(&world, "slides").is_none());
+    assert_eq!(texts(&pages(&world, "slides")).len(), 1);
+    // Its live build is a deck of its questions, as its PowerPoint one is.
+    let live = folio::slides(&world, Target::Live, variant("slides").as_ref())
+        .unwrap()
+        .unwrap();
+    assert_eq!(live.slides.len(), 2);
+    // `presentation: deck` makes one in every target: PDF step pages, a
+    // page per question, the instructions a handout note of the deck.
+    let world = world_with("", "doc { presentation: deck; }\n", PAPER);
+    let found = slides(&world, "slides").unwrap();
+    assert_eq!(found.slides.len(), 2, "{found:#?}");
+    assert_eq!(found.handout_notes.len(), 1);
+    // The question is the slide's block itself.
+    assert_eq!(found.slides[0].blocks.as_slice(), [found.slides[0].start]);
+    let texts = texts(&pages(&world, "slides"));
+    assert_eq!(texts.len(), 2, "{texts:?}");
+    assert!(texts[0].contains("First question."), "{texts:?}");
+    assert!(texts[1].contains("Second question."), "{texts:?}");
+    assert!(messages(&world, "slides").is_empty());
+    // A handout shows its `#slide`s alone: a paper's is the paper.
+    let world = world_with("", "doc { presentation: handout; }\n", PAPER);
+    assert!(slides(&world, "slides").is_none());
+    assert!(messages(&world, "slides").is_empty());
+}
+
+#[test]
+fn a_document_with_slides_makes_its_questions_slides_too() {
+    // Under `auto`, a document with a `#slide` is a deck in every target,
+    // its questions outside the slides slides of their own, in document
+    // order; one inside a `#slide` is part of it.
+    let text = format!("#slide[Title slide.]\n\n{PAPER}\n#slide[#question(marks: 1)[Inside.]]\n");
+    let world = world_with("", "", &text);
+    let found = slides(&world, "slides").unwrap();
+    assert_eq!(found.slides.len(), 4, "{found:#?}");
+    let texts = texts(&pages(&world, "slides"));
+    assert_eq!(texts.len(), 4, "{texts:?}");
+    assert_eq!(texts[0], "Title slide.");
+    assert!(texts[3].contains("Inside."), "{texts:?}");
+    // The instructions stand between slides: the first slide's note.
+    assert_eq!(found.slides[0].handout_notes.len(), 1);
+}
+
+#[test]
+fn a_project_element_declared_a_slide_is_one_in_a_deck() {
+    let decl = "#element task() {\n  kind: block\n  body: blocks\n  slide: true\n}\n\n";
+    let text = format!("{decl}Intro.\n\n#task[One.]\n\n#task[Two.]\n");
+    let world = world_with("", "doc { presentation: deck; }\n", &text);
+    assert_eq!(slides(&world, "slides").unwrap().slides.len(), 2);
+    assert!(slides(&world, "notes").is_none());
+    // Only a block starts a slide in a deck build.
+    let text = "#element tag() {\n  kind: inline\n  slide: true\n}\n\nA #tag[b].\n";
+    let found = messages(&world_with("", "", text), "notes");
+    assert!(
+        found
+            .iter()
+            .any(|m| m.contains("only a block starts a slide in a deck build")),
+        "{found:?}"
+    );
+    let text = "#element tag() {\n  slide: 1\n}\n\n#tag[b]\n";
+    let found = messages(&world_with("", "", text), "notes");
+    assert!(
+        found
+            .iter()
+            .any(|m| m.contains("expected `true` or `false`")),
+        "{found:?}"
+    );
 }
 
 #[test]
