@@ -17,6 +17,8 @@ folio-math.workspace = true
 folio-ooxml.workspace = true
 folio-preview.workspace = true
 folio-render.workspace = true
+# `live_budget` reads a timeline's start condition.
+folio-runtime.workspace = true
 folio-syntax.workspace = true
 # OOXML golden files: packages read, parts pretty-printed, media hashed.
 quick-xml.workspace = true
@@ -28,7 +30,6 @@ tokio-tungstenite.workspace = true
 zip.workspace = true
 
 [dev-dependencies]
-folio-runtime.workspace = true
 gungraun.workspace = true
 
 [[bench]]

@@ -27,6 +27,14 @@
 //! bodies of `compile_cold` and `recompile_after_edit` rather than call a
 //! shared function, which Gungraun would stop counting in.
 //!
+//! The group `live` counts what the live target evaluates for one frame
+//! (SPEC §10.3, §10.6, #1307), through [`folio_testkit::live_budget`]:
+//! `animate_frame`, a frame of the acceptance lesson's animated slide, and
+//! `region_frame`, its live region rendered at a slider value not rendered
+//! before, each to its page's encoded display list, the lesson compiled
+//! and one frame drawn in the setup. The gate leaves the group out
+//! (`scripts/bench.sh --live` runs it); #1310 builds on it.
+//!
 //! A warm full compile, in a fresh world of a process that has compiled
 //! the document once, counted within 0.5% of a cold one when it was tried
 //! (#85): what a process keeps between worlds (the built-in schemas, the
@@ -73,6 +81,7 @@ use std::ops::Range;
 
 use folio::{BuildMode, Name, Target, World};
 use folio_testkit::corpus::{self, Project};
+use folio_testkit::live_budget::{AnimationFrames, RegionFrames};
 use folio_testkit::refdoc::{self, Edit, Spec};
 use gungraun::prelude::*;
 use gungraun::{Callgrind, EventKind};
@@ -384,6 +393,41 @@ fn recompile_reference_after_edit(
     )
 }
 
+/// The acceptance lesson's animated slide, compiled for the live target and
+/// one frame drawn.
+fn animation_frames() -> AnimationFrames {
+    AnimationFrames::new()
+}
+
+/// The acceptance lesson's live region, compiled for the live target,
+/// warmed and rendered at one value.
+fn region_frames() -> RegionFrames {
+    RegionFrames::new()
+}
+
+/// Drops the lesson of a live benchmark after its count.
+fn drop_frames<T>((_, frames): (usize, T)) {
+    drop(frames);
+}
+
+// A frame of the lesson's animated slide while it runs: its animations
+// called at a new time, redrawn on their page, the display list encoded.
+#[library_benchmark]
+#[bench::lesson(setup = animation_frames, teardown = drop_frames)]
+fn animate_frame(mut frames: AnimationFrames) -> (usize, AnimationFrames) {
+    (black_box(frames.frame()), frames)
+}
+
+// The lesson's live region at a new slider value: its sub-pipeline, the
+// box composed into its page, the display list encoded.
+#[library_benchmark]
+#[bench::lesson(setup = region_frames, teardown = drop_frames)]
+fn region_frame(mut frames: RegionFrames) -> (usize, RegionFrames) {
+    (black_box(frames.frame()), frames)
+}
+
+library_benchmark_group!(name = live, benchmarks = [animate_frame, region_frame]);
+
 library_benchmark_group!(
     name = reference,
     benchmarks = [compile_reference_cold, recompile_reference_after_edit]
@@ -410,5 +454,5 @@ main!(
         // out.
         .env("RAYON_NUM_THREADS", "1")
         .tool(Callgrind::default().soft_limits([(EventKind::Ir, LIMIT)])),
-    library_benchmark_groups = [compile, reference]
+    library_benchmark_groups = [compile, reference, live]
 );
