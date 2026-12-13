@@ -194,13 +194,6 @@ impl Animation {
 /// What kind of shape a target is written as, which decides whether its
 /// paragraphs can play effects and its entry in the build list.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-#[cfg_attr(
-    not(test),
-    expect(
-        dead_code,
-        reason = "the slide writer names them once a slide carries its animation (#1291, after #1015)"
-    )
-)]
 pub(crate) enum Built {
     /// A `p:sp` with text: a placeholder or a text box.
     Text,
@@ -210,16 +203,24 @@ pub(crate) enum Built {
     Graphic,
 }
 
+impl Built {
+    /// How a shape of a slide is written.
+    pub(crate) fn of(shape: &super::Shape) -> Self {
+        match shape {
+            super::Shape::Text { .. } | super::Shape::Math { .. } => Self::Text,
+            // Groups of DrawingML shapes take no effects until #1142
+            // verifies them (`plan::Supports::groups`); built as a picture.
+            super::Shape::Picture { .. }
+            | super::Shape::Drawing { .. }
+            | super::Shape::Group { .. } => Self::Picture,
+            super::Shape::Table { .. } => Self::Graphic,
+        }
+    }
+}
+
 /// Writes a slide's `p:timing`, where `resolve` gives each target's shape
 /// id and kind on the slide. An effect on a target the slide does not hold
 /// is left out, and so is a click left with none.
-#[cfg_attr(
-    not(test),
-    expect(
-        dead_code,
-        reason = "the slide writer calls it once a slide carries its animation (#1291, after #1015)"
-    )
-)]
 pub(crate) fn write_timing(
     w: &mut XmlWriter,
     animation: &Animation,
