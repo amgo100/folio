@@ -58,9 +58,10 @@
 //!
 //! On the websocket, the server sends:
 //!
-//! - first, `{"type": "deck", "protocol": 1, "variant": v | null,
+//! - first, `{"type": "deck", "protocol": 2, "variant": v | null,
 //!   "steps": [k, ..], "window": w}`: how many steps each slide has, in
-//!   order, and the window's own number;
+//!   order, and the window's own number, for logs: no message names a
+//!   window since version 2;
 //! - for each slide laid out that the window does not have yet,
 //!   `{"type": "slide", "slide": s, "steps": [l, ..], "pages": [n, ..],
 //!   "effects": e}`: the layout each of its steps shows, by index, how
@@ -84,13 +85,13 @@
 //!   followed by a whole display list in `folio-render`'s wire format
 //!   ([`folio_render::wire::encode`], every image's bytes in it);
 //! - `{"type": "state", "slide": s, "step": k, "blank": b, "pointer":
-//!   [x, y] | null, "from": w, "seq": n, "error": e | null}` whenever the
-//!   place shown changes, and once after the first slides: the slide (from
-//!   0), the step (from 1), whether the screen is blanked, where the
-//!   pointer is on the slide, in points from its top-left corner, the
-//!   window whose message made the change (0 for none) and the number it
-//!   gave that message, and why the slide shown could not be laid out, if
-//!   it could not;
+//!   [x, y] | null, "ack": n, "error": e | null}` whenever the place shown
+//!   changes, and once after the first slides: the slide (from 0), the
+//!   step (from 1), whether the screen is blanked, where the pointer is on
+//!   the slide, in points from its top-left corner, the number of the
+//!   window's own last message the server had taken when it made the
+//!   state (0 for none; see "Sequence numbers" below), and why the slide
+//!   shown could not be laid out, if it could not;
 //! - to a presenter view, after it says it is one, `{"type": "notes",
 //!   "slides": [{"title": t | null, "notes": [p, ..]}, ..], "sections":
 //!   [{"title": t, "level": l, "first": s}, ..]}`: each slide's title and
@@ -100,29 +101,37 @@
 //!   again whenever the clock starts, at the first move, or a presenter
 //!   view changes it: the time the presentation has taken, in
 //!   milliseconds, when the message was sent, and whether the clock runs.
-//! - for a deck with dynamic elements, `{"type": "views", "slide": s,
-//!   "step": k, "seq": n, "page": p, "elements": [..], "regions": [..],
-//!   "mirror": [..], "waiting": w, "paused": b}` whenever they change on
-//!   the place shown, and once after the first state: each element of the
-//!   slide as `{"id": i, "rect": [x, y, w, h], "hidden": b, "focused": b,
-//!   "states": [..]}`, its number as a string and its reserved box in
-//!   points; each live region the step shows as `{"id": i, "rect": [x, y,
-//!   w, h], "overflow": h | null}`, whose box the painted page renders
-//!   again whenever what the region reads changes (SPEC §10.6), with
-//!   `overflow` the height in points of a rendering taller than the box,
-//!   which the overflow check missed and the page shows clipped; the
-//!   accessible
-//!   mirror of the elements the step shows (SPEC §10.6), each `{"id": i,
-//!   "role": r, "label": l | null, "text": t | null, "now": v | null,
-//!   "min": a | null, "max": b | null, "checked": c | null, "options":
-//!   [..], "states": [..], "focused": f}` with its ARIA role; how many
-//!   elements wait for the start key; and whether the presenter paused the
-//!   slide. Where `page` is true, a binary message follows, to every
-//!   window but a presenter view, as a slide's
-//!   page is sent but with `0xFFFFFFFF` for the layout and the step for the
-//!   page: the step's page painted for the elements' views, with each
-//!   live region's box rendered at what it reads, which the window shows
-//!   in place of the step's layout until the next `views`.
+//! - for a deck with dynamic elements or `#animate` elements, `{"type":
+//!   "views", "slide": s, "step": k, "seq": n, "page": p, "painted": d,
+//!   "elements": [..], "regions": [..], "mirror": [..], "waiting": w,
+//!   "paused": b, "ack": a}` whenever they change on the place shown, and
+//!   once after the first state: the views' own number, counted up by the
+//!   server; each element of the slide as `{"id": i, "rect": [x, y, w, h],
+//!   "hidden": b, "focused": b, "states": [..]}`, its number as a string
+//!   and its reserved box in points; each live region the step shows as
+//!   `{"id": i, "rect": [x, y, w, h], "overflow": h | null}`, whose box the
+//!   painted page renders again whenever what the region reads changes
+//!   (SPEC §10.6), with `overflow` the height in points of a rendering
+//!   taller than the box, which the overflow check missed and the page
+//!   shows clipped; the
+//!   accessible mirror of the elements the step shows (SPEC §10.6), each
+//!   `{"id": i, "role": r, "label": l | null, "text": t | null, "now": v |
+//!   null, "min": a | null, "max": b | null, "checked": c | null,
+//!   "options": [..], "states": [..], "focused": f}` with its ARIA role;
+//!   how many elements wait for the start key; whether the slide is held:
+//!   the presenter paused it, or nothing on it moves and something on it
+//!   is paused, such as a countdown a click paused (`Session::is_held`);
+//!   and the number of the window's own last message the dynamic elements'
+//!   session had taken when it made the views. Where `page` is true, the
+//!   window shows, in place of the step's layout until the next `views`,
+//!   the step's page painted for the elements' views, numbered `d`, with
+//!   each live region's box rendered at what it reads and its animations
+//!   drawn at the times their timelines have reached. A binary message brings it, to
+//!   every window but a presenter view and unless the window was sent that
+//!   page last, as a slide's page is sent but with `0xFFFFFFFF` for the
+//!   layout and the step for the page. While an animation of the slide
+//!   shown runs, a `views` message and its page follow every frame (SPEC
+//!   §10.3).
 //!
 //! A window sends `{"type": "go", "slide": s, "step": k, "seq": n}` to
 //! move, `{"type": "blank", "on": b, "seq": n}` to blank the screen or show
@@ -134,9 +143,7 @@
 //! `{"type": "start", "seq": n}` and `{"type": "pause", "seq": n}` for the
 //! start key and the pause key (SPEC §10.5), which reach the dynamic
 //! elements' session as the audience view's S and K keys do.
-//! Every window hears of every change, its own too, so a window ignores a
-//! state that it made itself with a number below its last: its later
-//! message has overtaken it. For the dynamic elements, a window sends
+//! For the dynamic elements, a window sends
 //! `{"type": "input", "pointer": "down" | "move" | "up" | "click", "at":
 //! [x, y]}` for pointer input at a point of the slide, `{"type": "key",
 //! "key": k}` for a key for the focused element, as the DOM names it
@@ -144,7 +151,44 @@
 //! Shift+Tab, `{"type": "blur"}` to take the focus away, and the `start`
 //! and `pause` messages above for the presenter's start and pause keys.
 //! A window and the server ignore messages and fields they do not
-//! know.
+//! know; the server still acknowledges such a message's `seq`.
+//!
+//! ## Sequence numbers
+//!
+//! The server owns the state of the presentation (SPEC §10.6, "Live
+//! clients"): the place shown, the blank screen, the pointer, the clock
+//! and the dynamic elements' session. A window only asks: it numbers every
+//! message it sends but `presenter` from 1 upwards, starting again with
+//! each connection, and the server takes each window's messages in order.
+//! Every window hears of every change, its own too, with `ack`, the number
+//! of its own last message the server had taken when it made the message:
+//!
+//! - A window moves at once, before the server answers. A `state` whose
+//!   `ack` is below the number of the window's last `go` or `blank`
+//!   answers a place that message has superseded, and the window drops it:
+//!   the server's answer to the later message follows. One whose `ack` is
+//!   below the window's last `pointer` gives a pointer the window has moved
+//!   since, which keeps its own. The server
+//!   records a window's number as it takes the message, so every `state`
+//!   made after it carries it, and answers a `go`, `blank` or `pointer`
+//!   that changes nothing with a `state` to that window alone.
+//! - Keys a window sends after asking the focus to move (Tab, a press on an
+//!   element, Escape) follow what it asked until a `views` acknowledges
+//!   that message. The session sends `views` after every message it
+//!   takes, even one that changes nothing.
+//! - The dynamic elements' session takes the commands that come while it
+//!   paints together, and paints and sends once for them, so the views of
+//!   commands a later one superseded, such as each move of a drag, are
+//!   never sent. A window that falls behind is sent the latest `state` and
+//!   `views` alone, and never the same message twice in a row.
+//!
+//! The server tells every window what changed, as display lists in the
+//! same wire format as the preview's, so windows on the same presentation
+//! show the same slide, step and controls, whichever window a presenter
+//! uses. The messages that carry the deck's content are `slide` and the
+//! binary pages after it, `notes`, and `views` (the mirror's labels and
+//! values) with its painted page; `deck`, `state` and `clock` carry
+//! places, numbers and times alone.
 
 use std::collections::{HashMap, HashSet};
 use std::net::{Ipv4Addr, SocketAddr, TcpListener as StdListener};
@@ -174,6 +218,7 @@ use crate::engine::FontTable;
 use crate::http;
 use crate::server::{self, RENDER};
 
+mod animate;
 mod effects;
 mod runtime;
 
@@ -181,7 +226,7 @@ mod runtime;
 const STOP: usize = usize::MAX;
 
 /// The version of the presentation's protocol.
-pub const PRESENT_PROTOCOL: u32 = 1;
+pub const PRESENT_PROTOCOL: u32 = 2;
 
 /// The audience view, its script and its stylesheet.
 const PAGE: &str = include_str!("viewer/present.html");
@@ -337,9 +382,9 @@ struct State {
     at: Position,
     blank: bool,
     pointer: Option<[f32; 2]>,
-    /// The window that made the last change, and the number it gave it.
-    from: u64,
-    seq: u64,
+    /// The number of each open window's last message, by window: what a
+    /// `state` message acknowledges to it.
+    acks: HashMap<u64, u64>,
     /// The slides laid out, encoded, by index.
     laid: HashMap<usize, Arc<Encoded>>,
     /// Why each slide that could not be laid out the last time it was
@@ -437,6 +482,12 @@ enum Note {
     Views,
     /// The presentation's clock was paused, run again or reset.
     Clock,
+    /// A window's message changed nothing: that window alone is sent the
+    /// state, which acknowledges it.
+    Ack(u64),
+    /// A window's message for the dynamic elements changed nothing: that
+    /// window alone is sent the views, which acknowledge it.
+    ViewsFor(u64),
 }
 
 /// The number of the next window.
@@ -565,8 +616,7 @@ impl Presenter {
                 at: Position::START,
                 blank: false,
                 pointer: None,
-                from: 0,
-                seq: 0,
+                acks: HashMap::new(),
                 laid,
                 failed,
                 clock: Clock::new(),
@@ -986,6 +1036,25 @@ enum FromWindow {
     Other,
 }
 
+impl FromWindow {
+    /// The number the window gave the message, for a message that has one.
+    fn seq(&self) -> Option<u64> {
+        match *self {
+            FromWindow::Go { seq, .. }
+            | FromWindow::Blank { seq, .. }
+            | FromWindow::Pointer { seq, .. }
+            | FromWindow::Clock { seq, .. }
+            | FromWindow::Start { seq }
+            | FromWindow::Pause { seq }
+            | FromWindow::Input { seq, .. }
+            | FromWindow::Key { seq, .. }
+            | FromWindow::Tab { seq, .. }
+            | FromWindow::Blur { seq } => Some(seq),
+            FromWindow::Presenter | FromWindow::Other => None,
+        }
+    }
+}
+
 /// What a presenter view does to the presentation's clock.
 #[derive(Debug, Clone, Copy, Eq, PartialEq, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -1055,20 +1124,39 @@ struct StateMessage {
     step: u32,
     blank: bool,
     pointer: Option<[f32; 2]>,
-    from: u64,
-    seq: u64,
+    /// The number of the receiving window's last message the server had
+    /// taken when it made the state.
+    ack: u64,
     error: Option<String>,
 }
 
-/// Serves a window until it goes or the server stops.
-async fn window(mut ws: WebSocketStream<TcpStream>, shared: Arc<Shared>) {
+/// Serves a window until it goes or the server stops, then forgets it.
+async fn window(ws: WebSocketStream<TcpStream>, shared: Arc<Shared>) {
+    // The windows count from 1, so that 0 is none.
+    let me = WINDOWS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    serve_window(ws, shared.clone(), me).await;
+    shared
+        .state
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .acks
+        .remove(&me);
+    if let Some(runtime) = &shared.runtime {
+        runtime.send(me, 0, Command::Forget);
+    }
+}
+
+/// Serves window `me`.
+async fn serve_window(mut ws: WebSocketStream<TcpStream>, shared: Arc<Shared>, me: u64) {
     let mut notes = shared.notes.subscribe();
     let mut stop = shared.stop.clone();
     let mut sent: HashSet<usize> = HashSet::new();
     // Whether the window is a presenter view, which hears of the clock.
     let mut presenter = false;
-    // The windows count from 1, so that 0 is none.
-    let me = WINDOWS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    // The last `state` and `views` messages sent: a change heard of again,
+    // or overtaken by a later one before the window was told of it, is not
+    // sent again.
+    let mut said = Said::default();
     let deck = DeckMessage {
         r#type: "deck",
         protocol: PRESENT_PROTOCOL,
@@ -1094,17 +1182,20 @@ async fn window(mut ws: WebSocketStream<TcpStream>, shared: Arc<Shared>) {
         }
         sent.insert(encoded.slide);
     }
-    if send_state(&mut ws, &shared).await.is_err() {
+    if send_state(&mut ws, &shared, me, &mut said).await.is_err() {
         return;
     }
-    if send_views(&mut ws, &shared, false).await.is_err() {
+    if send_views(&mut ws, &shared, false, me, &mut said)
+        .await
+        .is_err()
+    {
         return;
     }
     loop {
         tokio::select! {
             note = notes.recv() => {
                 let result = match note {
-                    Ok(Note::State) => send_state(&mut ws, &shared).await,
+                    Ok(Note::State) => send_state(&mut ws, &shared, me, &mut said).await,
                     Ok(Note::Laid(i)) if !sent.contains(&i) => {
                         let encoded = {
                             let state = shared.state.lock().unwrap_or_else(|e| e.into_inner());
@@ -1119,9 +1210,17 @@ async fn window(mut ws: WebSocketStream<TcpStream>, shared: Arc<Shared>) {
                         }
                     }
                     Ok(Note::Laid(_)) => Ok(()),
-                    Ok(Note::Views) => send_views(&mut ws, &shared, presenter).await,
+                    Ok(Note::Views) => send_views(&mut ws, &shared, presenter, me, &mut said).await,
                     Ok(Note::Clock) if presenter => send_clock(&mut ws, &shared).await,
                     Ok(Note::Clock) => Ok(()),
+                    Ok(Note::Ack(window)) if window == me => {
+                        send_state(&mut ws, &shared, me, &mut said).await
+                    }
+                    Ok(Note::Ack(_)) => Ok(()),
+                    Ok(Note::ViewsFor(window)) if window == me => {
+                        send_views(&mut ws, &shared, presenter, me, &mut said).await
+                    }
+                    Ok(Note::ViewsFor(_)) => Ok(()),
                     // A window that fell behind is sent what it lacks and
                     // where the deck is.
                     Err(broadcast::error::RecvError::Lagged(_)) => {
@@ -1143,12 +1242,12 @@ async fn window(mut ws: WebSocketStream<TcpStream>, shared: Arc<Shared>) {
                             }
                         }
                         match result {
-                            Ok(()) => match send_state(&mut ws, &shared).await {
+                            Ok(()) => match send_state(&mut ws, &shared, me, &mut said).await {
                                 Ok(()) if presenter => match send_clock(&mut ws, &shared).await {
-                                    Ok(()) => send_views(&mut ws, &shared, true).await,
+                                    Ok(()) => send_views(&mut ws, &shared, true, me, &mut said).await,
                                     Err(e) => Err(e),
                                 },
-                                Ok(()) => send_views(&mut ws, &shared, false).await,
+                                Ok(()) => send_views(&mut ws, &shared, false, me, &mut said).await,
                                 Err(e) => Err(e),
                             },
                             Err(e) => Err(e),
@@ -1163,7 +1262,7 @@ async fn window(mut ws: WebSocketStream<TcpStream>, shared: Arc<Shared>) {
             message = ws.next() => {
                 let Some(Ok(message)) = message else { return };
                 if let Message::Text(text) = message
-                    && let Ok(message) = serde_json::from_str::<FromWindow>(&text)
+                    && let Some(message) = parsed(&shared, me, &text)
                 {
                     if matches!(message, FromWindow::Presenter) {
                         presenter = true;
@@ -1189,40 +1288,41 @@ async fn window(mut ws: WebSocketStream<TcpStream>, shared: Arc<Shared>) {
 /// to their runtime, moves the deck, blanks it or moves the pointer, and
 /// tells every window.
 fn received(shared: &Shared, from: u64, message: FromWindow) {
-    if let Some(command) = runtime_command(&message)
-        && let Some(runtime) = &shared.runtime
-    {
-        runtime.send(command);
-    }
     let moved_to = {
         let mut state = shared.state.lock().unwrap_or_else(|e| e.into_inner());
         // The window's number for its message is kept even when the message
         // changes nothing, so that the window takes the next state sent.
-        let seq = match message {
-            FromWindow::Go { seq, .. }
-            | FromWindow::Blank { seq, .. }
-            | FromWindow::Pointer { seq, .. }
-            | FromWindow::Clock { seq, .. }
-            | FromWindow::Start { seq }
-            | FromWindow::Pause { seq }
-            | FromWindow::Input { seq, .. }
-            | FromWindow::Key { seq, .. }
-            | FromWindow::Tab { seq, .. }
-            | FromWindow::Blur { seq } => seq,
-            _ => return,
+        let Some(seq) = message.seq() else {
+            return;
         };
-        state.from = from;
-        state.seq = seq;
+        let ack = state.acks.entry(from).or_insert(0);
+        *ack = (*ack).max(seq);
+        // The elements' session takes commands in the order the state
+        // records them; a message for the elements that asks nothing it
+        // reads is still acknowledged in its views.
+        if let Some(runtime) = &shared.runtime {
+            if let Some(command) = runtime_command(&message) {
+                runtime.send(from, seq, command);
+            } else if matches!(message, FromWindow::Input { .. } | FromWindow::Key { .. }) {
+                runtime.send(from, seq, Command::Taken);
+            }
+        }
+        // A move that changes nothing is still acknowledged to its window,
+        // which drops every state until one does; the others were sent
+        // the same state already and are not sent it again.
+        let unchanged = || {
+            let _ = shared.notes.send(Note::Ack(from));
+        };
         match message {
             FromWindow::Go { slide, step, .. } => {
                 let at = clamp(&shared.steps, Position { slide, step });
                 if at == state.at {
-                    return;
+                    return unchanged();
                 }
                 let moved = at.slide != state.at.slide;
                 state.at = at;
                 if let Some(runtime) = &shared.runtime {
-                    runtime.send(Command::Go(at));
+                    runtime.send(from, seq, Command::Go(at));
                 }
                 // The first move starts the clock.
                 if state.clock.start(Instant::now()) {
@@ -1242,7 +1342,7 @@ fn received(shared: &Shared, from: u64, message: FromWindow) {
             }
             FromWindow::Blank { on, .. } => {
                 if state.blank == on {
-                    return;
+                    return unchanged();
                 }
                 state.blank = on;
                 None
@@ -1250,7 +1350,7 @@ fn received(shared: &Shared, from: u64, message: FromWindow) {
             FromWindow::Pointer { at, .. } => {
                 let at = at.filter(|[x, y]| x.is_finite() && y.is_finite());
                 if state.pointer == at {
-                    return;
+                    return unchanged();
                 }
                 state.pointer = at;
                 None
@@ -1276,7 +1376,7 @@ fn received(shared: &Shared, from: u64, message: FromWindow) {
         }
     };
     // Every window hears of it, the one that made it too: a window drops a
-    // state its own later change has overtaken by its number.
+    // state its own later change has overtaken by its `ack`.
     let _ = shared.notes.send(Note::State);
     if let Some(slide) = moved_to {
         let _ = shared
@@ -1284,6 +1384,36 @@ fn received(shared: &Shared, from: u64, message: FromWindow) {
             .lock()
             .unwrap_or_else(|e| e.into_inner())
             .send(slide);
+    }
+}
+
+/// A window's message, read; a message the server does not know, or cannot
+/// read, is acknowledged by its number alone, if it has one, so that the
+/// window does not wait for an answer to it.
+fn parsed(shared: &Shared, from: u64, text: &str) -> Option<FromWindow> {
+    match serde_json::from_str::<FromWindow>(text) {
+        Ok(FromWindow::Other) | Err(_) => {
+            #[derive(Deserialize)]
+            struct Numbered {
+                #[serde(default)]
+                r#type: String,
+                seq: u64,
+            }
+            if let Ok(Numbered { r#type, seq }) = serde_json::from_str(text) {
+                let mut state = shared.state.lock().unwrap_or_else(|e| e.into_inner());
+                let ack = state.acks.entry(from).or_insert(0);
+                *ack = (*ack).max(seq);
+                let _ = shared.notes.send(Note::Ack(from));
+                // One for the elements is acknowledged in their views too.
+                if let Some(runtime) = &shared.runtime
+                    && ["input", "key", "tab", "blur", "start", "pause"].contains(&r#type.as_str())
+                {
+                    runtime.send(from, seq, Command::Taken);
+                }
+            }
+            None
+        }
+        Ok(message) => Some(message),
     }
 }
 
@@ -1340,12 +1470,25 @@ async fn send_views(
     ws: &mut WebSocketStream<TcpStream>,
     shared: &Shared,
     presenter: bool,
+    me: u64,
+    said: &mut Said,
 ) -> Result<(), tokio_tungstenite::tungstenite::Error> {
     let Some(shown) = shared.runtime.as_ref().and_then(Runtime::shown) else {
         return Ok(());
     };
-    ws.send(Message::text(shown.json.clone())).await?;
-    if !presenter && let Some(page) = &shown.page {
+    let json = shown.json(me);
+    if said.views.as_deref() == Some(json.as_str()) {
+        return Ok(());
+    }
+    said.views = Some(json.clone());
+    // A painted page the window has is not sent again: the views name it.
+    let again = matches!((&said.page, &shown.page), (Some(a), Some(b)) if Arc::ptr_eq(a, b));
+    said.page = shown.page.clone();
+    ws.send(Message::text(json)).await?;
+    if !presenter
+        && !again
+        && let Some(page) = &shown.page
+    {
         ws.send(Message::binary(page.to_vec())).await?;
     }
     Ok(())
@@ -1399,10 +1542,21 @@ async fn send_clock(
     ws.send(Message::text(text)).await
 }
 
-/// Sends where the deck is.
+/// The last `state` and `views` messages a window was sent, and the
+/// painted page of the views.
+#[derive(Default)]
+struct Said {
+    state: Option<String>,
+    views: Option<String>,
+    page: Option<Arc<[u8]>>,
+}
+
+/// Sends where the deck is, unless the window was last sent the same.
 async fn send_state(
     ws: &mut WebSocketStream<TcpStream>,
     shared: &Shared,
+    me: u64,
+    said: &mut Said,
 ) -> Result<(), tokio_tungstenite::tungstenite::Error> {
     let message = {
         let state = shared.state.lock().unwrap_or_else(|e| e.into_inner());
@@ -1412,12 +1566,15 @@ async fn send_state(
             step: state.at.step,
             blank: state.blank,
             pointer: state.pointer,
-            from: state.from,
-            seq: state.seq,
+            ack: state.acks.get(&me).copied().unwrap_or(0),
             error: state.failed.get(&state.at.slide).cloned(),
         }
     };
     let text = serde_json::to_string(&message).unwrap_or_default();
+    if said.state.as_deref() == Some(text.as_str()) {
+        return Ok(());
+    }
+    said.state = Some(text.clone());
     ws.send(Message::text(text)).await
 }
 

@@ -325,16 +325,19 @@ document.addEventListener("click", (event) => {
   if (button && event.detail > 0) button.blur();
 });
 
-// This window's number, and the number of its last message: a state it
-// made itself with a lower number has been overtaken by a later message.
-let windowId = 0;
+// The number of this window's last message, and that of its last message
+// that moved the place shown: a state that acknowledges less than that has
+// been overtaken by the window's later message.
 let seq = 0;
+let placeSeq = 0;
 
+// Sends a message, numbered; returns whether it was sent.
 function send(message) {
-  if (socket && socket.readyState === WebSocket.OPEN) {
-    seq += 1;
-    socket.send(JSON.stringify({ ...message, seq }));
-  }
+  if (!socket || socket.readyState !== WebSocket.OPEN) return false;
+  seq += 1;
+  if (movesPlace(message)) placeSeq = seq;
+  socket.send(JSON.stringify({ ...message, seq }));
+  return true;
 }
 
 // A slide number typed before Enter.
@@ -391,8 +394,6 @@ function connect() {
     const message = JSON.parse(event.data);
     if (message.type === "deck") {
       steps = message.steps || [];
-      windowId = message.window || 0;
-      seq = 0;
       // Without a number, so that it is no change of this window's.
       ws.send(JSON.stringify({ type: "presenter" }));
       buildNavigator();
@@ -420,7 +421,7 @@ function connect() {
       // reach them.
       showRuntime(message);
     } else if (message.type === "state") {
-      if (windowId && message.from === windowId && message.seq < seq) return;
+      if ((message.ack || 0) < placeSeq) return;
       failure = message.error
         ? {
           slide: message.slide,
@@ -432,6 +433,11 @@ function connect() {
       show();
       warm();
     }
+  };
+  ws.onopen = () => {
+    // A connection numbers its messages from 1 again, before it sends any.
+    seq = 0;
+    placeSeq = 0;
   };
   ws.onclose = () => {
     socket = null;
