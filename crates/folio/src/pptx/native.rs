@@ -1224,5 +1224,31 @@ mod tests {
         // On a click that changes no control holding it, it appears.
         let none = super::effect(Some(alert), Class::Entrance, (2, 3), &controls);
         assert_eq!(none.preset, Preset::Appear);
+        // `#uncover("-2")` with an exit: it fades out on the click from 2
+        // to 3, and nothing goes on the click before.
+        let gone = at(3);
+        let leaving = [StepControl {
+            effects: Effects {
+                exit: Some(named("fade")),
+                ..Effects::default()
+            },
+            ..control(
+                ControlKind::Uncover,
+                gone,
+                StepSet {
+                    ranges: [(1, Some(2))].into_iter().collect(),
+                },
+                None,
+            )
+        }];
+        let controls = Controls {
+            controls: &leaving,
+            parents: &parents,
+            text: Some(BLACK),
+        };
+        let exit = super::effect(Some(gone), Class::Exit, (2, 3), &controls);
+        assert_eq!(exit.preset, Preset::Fade);
+        let early = super::effect(Some(gone), Class::Exit, (1, 2), &controls);
+        assert_eq!(early.preset, Preset::Appear);
     }
 }
