@@ -9,6 +9,11 @@
 //! which the host advances and which [`Event::Tick`] carries, so a
 //! behaviour never reads a clock and a session can be replayed exactly.
 //!
+//! A [`Session`] runs a presentation over a runtime: it turns what the
+//! host reports (moving between steps and slides, pointer input, keys,
+//! Tab, the clock moving on) into events for the elements they concern,
+//! by the delivery rules of SPEC §10.5, and records each delivery.
+//!
 //! The crate has no tokio, no threads, no file system and no clock of its
 //! own, so that it compiles to WebAssembly (SPEC §2.2, §16.1). What it needs
 //! of the compiler, the live-region sub-pipeline that evaluates and lays out
@@ -28,7 +33,9 @@
 mod clock;
 mod live;
 mod runtime;
+mod session;
 
 pub use self::clock::SessionClock;
 pub use self::live::{LiveRegions, RegionId};
 pub use self::runtime::{Behaviour, ElementId, Runtime};
+pub use self::session::{Binding, Delivery, MAX_CASCADE, Placement, Session, Slide};
