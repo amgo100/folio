@@ -1357,13 +1357,17 @@ fn an_overflowing_live_region_fails_the_build() {
 
 #[test]
 fn master_warnings_are_for_pdf_slides_only() {
-    // The master's background is not shown on PDF slides yet, so a PDF
-    // build warns of it; PowerPoint shows it, so its build does not (#902).
+    // The master's footer is not shown on PDF slides yet, so a PDF build
+    // warns of it; PowerPoint shows it, so its build does not (#902).
     let manifest = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
                     lang = \"en-GB\"\nstyles = [\"styles/main.fsty\"]\n\n\
                     [variants.slides]\ntargets = [\"pdf\", \"pptx\"]\n";
     let mut world = World::new(manifest).unwrap();
-    world.set_source("styles/main.fsty", MASTER).unwrap();
+    let master = MASTER.replace(
+        "background: #f4f1ea;",
+        "background: #f4f1ea;\n  footer { content: \"Physics\"; }",
+    );
+    world.set_source("styles/main.fsty", &master).unwrap();
     world
         .set_source("main.fol", "#slide[\n== One\n\nText.\n]\n")
         .unwrap();
@@ -2568,4 +2572,43 @@ fn growing_back_into_view_grows_once() {
         1,
         "{timing}"
     );
+}
+
+#[test]
+fn transitions_are_powerpoints_on_each_slides_first_slide() {
+    // SPEC §10.2, §11.3 (#1294): each slide's `transition` as the nearest
+    // PowerPoint transition with its duration, on the first of the slides
+    // its steps make only.
+    let styles = format!(
+        "{MASTER}\nslide {{ transition: fade 300ms; }}\n\
+         slide.wiped {{ transition: wipe(from-top); duration: 1s; }}\n\
+         slide.plain {{ transition: none; }}\n"
+    );
+    let world = world(
+        &styles,
+        "#slide[== Faded\n\n#only(\"1\")[Only on one.]\n\nOn both.\n\n#only(\"2\")[Only on two.]]\n\n\
+         #slide(class: \"wiped\")[== Wiped\n\nText.]\n\n\
+         #slide(class: \"plain\")[== Plain\n\nText.]\n",
+    );
+    let (parts, messages) = compile(&world);
+    assert!(messages.is_empty(), "{messages:?}");
+    // The first slide's steps split: the transition is on the first only.
+    let first = part(&parts, "ppt/slides/slide1.xml");
+    assert!(
+        first.contains(
+            "<p:transition p14:dur=\"300\"><p:fade/></p:transition></mc:Choice>\
+             <mc:Fallback><p:transition><p:fade/></p:transition></mc:Fallback>"
+        ),
+        "{first}"
+    );
+    let second = part(&parts, "ppt/slides/slide2.xml");
+    assert!(second.contains("Only on two."), "{second}");
+    assert!(!second.contains("p:transition"), "{second}");
+    let wiped = part(&parts, "ppt/slides/slide3.xml");
+    assert!(
+        wiped.contains("<p:transition spd=\"slow\"><p:wipe dir=\"d\"/></p:transition>"),
+        "{wiped}"
+    );
+    let plain = part(&parts, "ppt/slides/slide4.xml");
+    assert!(!plain.contains("p:transition"), "{plain}");
 }

@@ -818,6 +818,69 @@ pub fn states(
     })
 }
 
+pub use folio_core::runtime::InputSite;
+
+/// An input of a build (SPEC §10.6) with the number a live presentation
+/// keeps its value by across recompiles ([`inputs`]).
+#[derive(Debug, Clone, Eq, PartialEq, Hash)]
+#[non_exhaustive]
+pub struct Input {
+    /// The input, its name and its scope.
+    pub site: InputSite,
+    /// Its number in the live runtime: made from the node identity of its
+    /// scope ([`World::node_id`]), which instance of that node the scope
+    /// is, and its name, so that an edit that keeps the scope and the name
+    /// keeps the number, wherever in the scope the input moves and however
+    /// its call is rewritten ("Values persist across recompiles, keyed by
+    /// scope and name"). Its top bit is set, so that it is never the raw
+    /// node id ([`NodeId::into_raw`]) that numbers another dynamic element.
+    pub key: u64,
+}
+
+/// The inputs of a variant of the world's document for a target (SPEC
+/// §10.6), in document order, each with the number that a live
+/// presentation keeps its value by: what `folio present` hands the
+/// runtime's `Session::recompile` for them. The variant's hidden inputs
+/// are not among them, so live regions see their defaults; an input
+/// outside every slide, without a name, or named as an earlier one of its
+/// scope, which the build reports, is left out.
+///
+/// Fails when an edit to the world cancels it, or a query panics in a
+/// long-lived world ([`Failed`]).
+pub fn inputs(world: &World, target: Target, variant: Option<&Name>) -> Result<Vec<Input>, Failed> {
+    stage(world, || {
+        let db = world.db();
+        let build = folio_core::db::Build::new(db, world.project(), target, variant.cloned());
+        folio_core::runtime::inputs(db, build)
+            .into_iter()
+            .map(|site| {
+                // A scope made by no node of a source, as no slide is, keys
+                // by its span for as long as the span lives.
+                let scope = match world.node_id(site.scope) {
+                    Some(id) => (0, id.into_raw().get()),
+                    None => (1, site.scope.into_raw().get()),
+                };
+                let key = input_key(scope, site.scope_instance, &site.name);
+                Input { site, key }
+            })
+            .collect()
+    })
+}
+
+/// FNV-1a of an input's scope (a node id, tagged 0, or a span, tagged 1),
+/// its instance and its name, with the top bit set: a key that hash-map
+/// order and platform leave alone (SPEC §2.4).
+fn input_key((tag, scope): (u8, u64), instance: u64, name: &str) -> u64 {
+    let bytes = std::iter::once(tag)
+        .chain(scope.to_le_bytes())
+        .chain(instance.to_le_bytes())
+        .chain(name.bytes());
+    let hash = bytes.fold(0xcbf2_9ce4_8422_2325_u64, |h, b| {
+        (h ^ u64::from(b)).wrapping_mul(0x0000_0100_0000_01b3)
+    });
+    hash | 1 << 63
+}
+
 /// The style of an element that state rules match in a variant of the
 /// world's document for a target, while it is in some states, as its view
 /// reports them, in any order (SPEC §3.2, §10.5): every rule whose states

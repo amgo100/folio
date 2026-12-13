@@ -232,7 +232,15 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
     };
     // The template the master names (SPEC §11.3, D-903-1), whose master,
     // theme, slide size and layouts the deck is written on.
-    let master_decl = sheet.master();
+    // The deck's master (SPEC §11.3): the one `doc` names, or the last.
+    let master_decl = sheet
+        .deck_master(
+            styled
+                .root
+                .style
+                .value(props, props.builtin("slide-master")),
+        )
+        .map(|i| &sheet.masters[i]);
     let template = master_decl
         .and_then(|m| m.template.as_ref())
         .and_then(|t| Some((t, crate::pptx_template::load(db, build, t)?)));
@@ -251,7 +259,7 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
     };
     let scale = (size.0 as f64 / laid.0 as f64, size.1 as f64 / laid.1 as f64);
     if template.is_none() && size != laid {
-        let span = sheet.master().map_or(styled.root.span, |m| m.span);
+        let span = master_decl.map_or(styled.root.span, |m| m.span);
         diag::report(
             db,
             Diagnostic::warning(
@@ -339,7 +347,7 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
     };
     let slide_background = master_decl
         .filter(|_| template.is_none())
-        .and_then(|m| background(props, m, root_size));
+        .and_then(background);
     if let Some(Color::Rgb(rgb)) = slide_background {
         cx.under = rgb;
     }
@@ -383,6 +391,10 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
     };
 
     let mut deck_slides = Vec::with_capacity(slides.slides.len());
+    // The background of the deck's master, under what has none of its own,
+    // and the slide masters other than the deck's already warned of.
+    let master_under = cx.under;
+    let mut master_warned: HashSet<EcoString> = HashSet::new();
     // The speaker notes of slides that are no slides, waiting for one.
     let mut carried: Vec<Location> = Vec::new();
     // Where the last slide's first step slide is.
@@ -412,6 +424,41 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
         }
         let layout = layout_of(slide.layout.as_ref());
         let deck_layout = layouts.get(layout);
+        // Its background (SPEC §11.3): its own, or that of a slide master
+        // other than the deck's, whose other declarations and placeholders
+        // the presentation's one master cannot show yet (#1321).
+        let other = slide
+            .master
+            .as_ref()
+            .filter(|name| Some(*name) != slides.master.as_ref());
+        if let Some(master) = other
+            && master_warned.insert(master.clone())
+        {
+            diag::report(
+                db,
+                Diagnostic::warning(
+                    slide.span,
+                    eco_format!(
+                        "a PowerPoint file is written on one slide master yet, so this slide \
+                         is on the deck's master, taking only `{master}`'s background"
+                    ),
+                )
+                .with_code("pptx-slide-master"),
+            );
+        }
+        // On a template, the template's master is every slide's, its
+        // background included (D-903-2).
+        let slide_background = slide.background.map(rgb_color).or_else(|| {
+            let master = other.filter(|_| !cx.on_template)?;
+            sheet
+                .named(master)
+                .and_then(|i| sheet.masters[i].background())
+                .map(rgb_color)
+        });
+        cx.under = match slide_background {
+            Some(Color::Rgb(rgb)) => rgb,
+            _ => master_under,
+        };
         // Speaker notes: plain text of the selected tree, which keeps them,
         // the same on every slide a slide's steps split into.
         let notes_of: Vec<Location> = carried
@@ -431,6 +478,7 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
                 StepView::new(slide, step, styles)
             });
             let mut out = DeckSlide::new(layout);
+            out.background = slide_background;
             let body_frame = deck_layout
                 .and_then(|l| l.frame(&PlaceholderKind::Body))
                 .unwrap_or_else(|| default_body(size));
@@ -890,7 +938,7 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
     }
     // A slide of each sample of its live regions after its steps (SPEC
     // §10.6).
-    let deck_slides = samples::insert(
+    let mut deck_slides = samples::insert(
         db,
         build,
         &slides,
@@ -903,6 +951,20 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
             stepped: &mut cx.stepped,
         },
     );
+    // Each slide's transition, on the first of the slides it makes, as
+    // PDF has it on its first page only (SPEC §10.2, §11.3).
+    for (group, range, _) in &groups {
+        let transition = slides
+            .slides
+            .get(*group)
+            .and_then(|s| s.transition.as_ref())
+            .and_then(native::transition);
+        if let Some(first) = deck_slides.get_mut(range.start)
+            && !range.is_empty()
+        {
+            first.transition = transition;
+        }
+    }
     // The overflow check of live regions (SPEC §10.6).
     if build.sample(db).is_none() {
         folio_core::live::check_overflow(db, build);
@@ -1021,6 +1083,7 @@ fn scheme_colors(deck: &mut Deck, mapped: &[(ColorSlot, Rgb)]) {
     scheme(&mut deck.master.title.color);
     scheme(&mut deck.master.body.color);
     for slide in &mut deck.slides {
+        scheme(&mut slide.background);
         slide
             .title
             .iter_mut()
@@ -1620,6 +1683,8 @@ fn split(
             behind,
             notes,
             animation: _,
+            background,
+            transition,
         } = slide;
         // Every step's paragraphs go in the part of their block, never
         // back to an earlier part than the paragraph before.
@@ -1637,7 +1702,9 @@ fn split(
             let mut slide = DeckSlide::new(layout);
             slide.title = title.clone();
             slide.notes = notes.clone();
+            slide.background = background;
             if k == 0 {
+                slide.transition = transition;
                 slide.pictures = pictures.clone();
                 slide.shapes = shapes.clone();
                 slide.behind = behind.clone();
@@ -1896,19 +1963,14 @@ fn placeholder_style(props: &Properties, master: &SlideMaster, name: &str, size:
 }
 
 /// The master's `background`, where it is a colour.
-fn background(props: &Properties, master: &SlideMaster, size: Abs) -> Option<Color> {
-    master.declarations.iter().rev().find_map(|decl| {
-        if props.get(decl.prop).name.name.as_str() != "background" {
-            return None;
-        }
-        match &decl.value {
-            DeclValue::Value(declared) => match compute(declared, size).ok()? {
-                Value::Color(c) => Some(Color::Rgb(Rgb(c.r, c.g, c.b))),
-                _ => None,
-            },
-            DeclValue::Template(_) => None,
-        }
-    })
+fn background(master: &SlideMaster) -> Option<Color> {
+    master.background().map(rgb_color)
+}
+
+/// A colour as the deck writer takes it: a fixed one, which
+/// [`scheme_colors`] turns into a theme slot where one is mapped.
+fn rgb_color(c: folio_component::Color) -> Color {
+    Color::Rgb(Rgb(c.r, c.g, c.b))
 }
 
 /// The body area of a slide whose layout gives none: PowerPoint's.
@@ -1991,6 +2053,8 @@ fn one_slide(collected: &Collected) -> Slides {
             steps: 1,
             controls: Default::default(),
             transition: None,
+            master: None,
+            background: None,
         }]
         .into_iter()
         .collect(),
@@ -5291,6 +5355,9 @@ mod samples {
                     };
                     let mut slide = slide.clone();
                     offset_slide(&mut slide, offset);
+                    // A sample follows its slide's steps, so it plays no
+                    // transition of its own (SPEC §11.3).
+                    slide.transition = None;
                     out.push(slide);
                 }
                 joined.provenance.extend(made.provenance.iter().copied());

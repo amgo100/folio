@@ -458,6 +458,24 @@ drawing's parts can change on a step through `:step` rules, as the beam
 drawing's forces do above. `#animate` draws a scene over time; a PDF and
 a PowerPoint deck show its last frame.
 
+## Presenting live
+
+`folio present` shows the deck in your browser, step by step:
+
+```
+$ folio present
+Presenting slides: 20 slides at http://127.0.0.1:41877/?token=5c1f…
+Open it in a browser and press F for full screen. Press Ctrl-C to stop.
+```
+
+Open the address, press F for full screen, and move with the arrow keys,
+Page Up and Page Down (which most clickers send), Space or a click. B
+or `.` blanks the screen, L shows a pointer that follows the mouse, and
+a slide number followed by Enter goes to that slide. Every window opened
+on the address shows the same place, so a second screen follows the
+first. The project is read when the presentation starts: restart it to
+show your edits.
+
 ## Known limits at present
 
 - **Few effects play yet.** The PDF plays no `entrance` or `exit`, and
@@ -465,9 +483,10 @@ a PowerPoint deck show its last frame.
   (not on drawings written as shapes). Neither plays the `grow` and
   `pulse` of `emphasis-effect`. PowerPoint gets no `transition` yet; the
   PDF does.
-- **No live presentations yet.** `folio present` answers "not yet
-  supported", and a `live` target warns that it presents nothing. Timers,
-  controls and live regions show their fallbacks.
+- **Live presentations show steps only.** `folio present` shows the
+  slides and their steps, but no effects or transitions yet, and no
+  presenter view with speaker notes. Timers, controls and live regions
+  show their fallbacks there too.
 - **Inline formulas in PowerPoint** are written as their reading, in
   italics, with a warning; display formulas are pictures. PowerPoint
   gets editable equations later. A quantity or number alone (`#qty`,

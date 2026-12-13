@@ -229,11 +229,8 @@ fn edits_on_disk_send_only_the_pages_that_changed() {
     assert!(body.starts_with(b"\x89PNG"));
     let (status, body) = get(&preview, &format!("/?token={token}"), &[]);
     assert_eq!(status, "HTTP/1.1 200 OK");
-    assert!(
-        String::from_utf8(body)
-            .unwrap()
-            .contains("/viewer.js?token=")
-    );
+    let page = String::from_utf8(body).unwrap();
+    assert!(page.contains("/render.js?token=") && page.contains("/viewer.js?token="));
     let (status, _) = get(&preview, &format!("/page/999.png?token={token}"), &[]);
     assert_eq!(status, "HTTP/1.1 404 Not Found");
     preview.stop();
@@ -461,7 +458,7 @@ fn node(script: &str, args: &[&str]) {
 #[test]
 fn the_viewer_hashes_images_as_the_server_does() {
     // The viewer names figures to `/figure/` by `Image::content_hash`,
-    // which `contentHash` in `viewer.js` computes again. Needs Node.js only.
+    // which `contentHash` in `render.js` computes again. Needs Node.js only.
     let has_node = std::process::Command::new("node")
         .arg("--version")
         .stdout(std::process::Stdio::null())
@@ -471,7 +468,7 @@ fn the_viewer_hashes_images_as_the_server_does() {
         eprintln!("skipped: Node.js is not installed");
         return;
     }
-    let script = include_str!("../src/viewer/viewer.js");
+    let script = include_str!("../src/viewer/render.js");
     let start = script.find("function contentHash(").expect("contentHash");
     let end = start + script[start..].find("\n}\n").expect("its end") + 3;
     let mut inputs: Vec<Vec<u8>> = [0, 1, 7, 8, 9, 15, 16, 17, 1000]
@@ -2112,4 +2109,141 @@ fn an_edit_in_a_package_outside_the_project_is_rebuilt() {
     let next = updated(&events, |u| u.revision > first.revision && errors(u));
     assert!(errors(&next));
     preview.stop();
+}
+
+// ---------------------------------------------------------------------
+// `folio present` (`folio_preview::present`).
+
+/// Presents the acceptance lesson's slides, without the system's fonts.
+fn present_lesson() -> folio_preview::present::Presenter {
+    let lesson = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/corpus/lesson");
+    let options = folio_preview::present::PresentOptions::new(lesson)
+        .variant("slides")
+        .system_fonts(false);
+    folio_preview::present::Presenter::start(options).unwrap()
+}
+
+/// Opens a presentation's websocket with its token.
+fn present_socket(presenter: &folio_preview::present::Presenter) -> WebSocket<TcpStream> {
+    let url = format!("ws://{}/ws?token={}", presenter.addr(), presenter.token());
+    let stream = TcpStream::connect(presenter.addr()).unwrap();
+    stream.set_read_timeout(Some(TIMEOUT)).unwrap();
+    let (ws, _) = tungstenite::client::client(url.into_client_request().unwrap(), stream)
+        .map_err(|e| format!("{e}"))
+        .unwrap();
+    ws
+}
+
+/// Reads a presentation's messages until a text message of `kind`,
+/// counting the slides and display lists that came before it.
+fn present_message(
+    ws: &mut WebSocket<TcpStream>,
+    kind: &str,
+    slides: &mut Vec<u64>,
+    lists: &mut usize,
+) -> Value {
+    loop {
+        match ws.read().unwrap() {
+            Message::Text(text) => {
+                let message: Value = serde_json::from_str(&text).unwrap();
+                if message["type"] == "slide" {
+                    slides.push(message["slide"].as_u64().unwrap());
+                }
+                if message["type"] == kind {
+                    return message;
+                }
+            }
+            Message::Binary(bytes) => {
+                assert!(bytes.len() > 12);
+                assert!(matches!(
+                    wire::decode(&bytes[12..]).expect("a valid wire message"),
+                    wire::Message::List(_)
+                ));
+                *lists += 1;
+            }
+            _ => {}
+        }
+    }
+}
+
+#[test]
+fn a_presentation_sends_its_slides_ahead() {
+    let presenter = present_lesson();
+    assert_eq!(presenter.slides(), 20);
+    assert!(presenter.diagnostics().iter().all(|d| !d.is_error()));
+    let mut ws = present_socket(&presenter);
+    let (mut slides, mut lists) = (Vec::new(), 0);
+    let deck = present_message(&mut ws, "deck", &mut slides, &mut lists);
+    assert_eq!(deck["protocol"], 1);
+    assert_eq!(deck["variant"], "slides");
+    assert_eq!(deck["steps"].as_array().unwrap().len(), 20);
+    // The first slide and the next, before the place shown.
+    let state = present_message(&mut ws, "state", &mut slides, &mut lists);
+    assert_eq!(
+        (state["slide"].as_u64(), state["step"].as_u64()),
+        (Some(0), Some(1))
+    );
+    assert_eq!(state["blank"], false);
+    slides.sort_unstable();
+    assert_eq!(slides, [0, 1]);
+    assert!(lists >= 2);
+    // Moving to the second slide sends the third, and every window hears
+    // where the deck is.
+    let mut other = present_socket(&presenter);
+    let (mut seen, mut count) = (Vec::new(), 0);
+    present_message(&mut other, "state", &mut seen, &mut count);
+    ws.send(Message::text(r#"{"type":"go","slide":1,"step":1}"#))
+        .unwrap();
+    let moved = present_message(&mut other, "state", &mut seen, &mut count);
+    assert_eq!(moved["slide"], 1);
+    slides.clear();
+    let mut laid = 0;
+    while !slides.contains(&2) {
+        let _ = present_message(&mut ws, "slide", &mut slides, &mut laid);
+    }
+    // A place past the deck is its last step.
+    ws.send(Message::text(r#"{"type":"go","slide":99,"step":9}"#))
+        .unwrap();
+    let last = present_message(&mut other, "state", &mut seen, &mut count);
+    assert_eq!(last["slide"], 19);
+    presenter.stop();
+}
+
+#[test]
+fn a_presentation_needs_its_token() {
+    let presenter = present_lesson();
+    let addr = presenter.addr();
+    let get = |target: &str| {
+        let mut stream = TcpStream::connect(addr).unwrap();
+        stream.set_read_timeout(Some(TIMEOUT)).unwrap();
+        let request = format!("GET {target} HTTP/1.1\r\nHost: {addr}\r\n\r\n");
+        stream.write_all(request.as_bytes()).unwrap();
+        let mut response = Vec::new();
+        let _ = stream.read_to_end(&mut response);
+        String::from_utf8_lossy(&response).into_owned()
+    };
+    assert!(get("/").starts_with("HTTP/1.1 403"));
+    assert!(get("/?token=wrong").starts_with("HTTP/1.1 403"));
+    let page = get(&format!("/?token={}", presenter.token()));
+    assert!(page.starts_with("HTTP/1.1 200"));
+    assert!(page.contains("/render.js?token=") && page.contains("/present.js?token="));
+    for script in ["/render.js", "/present.js", "/present.css"] {
+        let answer = get(&format!("{script}?token={}", presenter.token()));
+        assert!(answer.starts_with("HTTP/1.1 200"), "{script}");
+    }
+    presenter.stop();
+}
+
+#[test]
+fn a_presentation_steps_within_a_frame() {
+    // The audience view in Chromium (`tests/present.cjs`): each step drawn
+    // within a frame, without holes, and a second window following.
+    // Needs Node.js with Playwright and its Chromium.
+    if !playwright() {
+        eprintln!("skipped: Node.js with Playwright is not installed");
+        return;
+    }
+    let presenter = present_lesson();
+    node("present.cjs", &[&presenter.url(), "12"]);
+    presenter.stop();
 }

@@ -113,6 +113,17 @@ pub trait RuntimeBehaviour: Send + Sync + Debug {
         let _ = (fields, state, event);
     }
 
+    /// Brings a state that a recompile keeps within the element's new
+    /// fields (SPEC §10.5, "Persistence"), such as a slider's value within
+    /// a narrowed range, so that what the element publishes and what a
+    /// later edit starts from are the same. The runtime calls it on every
+    /// element a recompile keeps, before any event the recompile sends it;
+    /// like every call it is pure, and calling it again changes nothing.
+    /// The default keeps the state as it is.
+    fn settle(&self, fields: &Instance, state: &mut StateBlob) {
+        let _ = (fields, state);
+    }
+
     /// How often the element wants [`Event::Tick`] in its current state;
     /// `None`, the default, for no ticks, such as a countdown that has not
     /// started or a slider.
@@ -428,6 +439,9 @@ pub struct RuntimeSignature {
     /// Whether it accepts `Control(Pause)` and `Control(Resume)` from the
     /// presenter.
     pub control: bool,
+    /// Its role in the accessible mirror (SPEC §10.6); `None` for the role
+    /// its first published value's kind gives ([`Role::of`]).
+    pub role: Option<Role>,
 }
 
 impl RuntimeSignature {
@@ -455,6 +469,22 @@ impl RuntimeSignature {
         self
     }
 
+    /// The same, with its role in the accessible mirror.
+    pub fn role(mut self, role: Role) -> Self {
+        self.role = Some(role);
+        self
+    }
+
+    /// Its role in the accessible mirror: the one it declares, or the one
+    /// its first published value's kind gives.
+    pub fn accessible_role(&self) -> Role {
+        self.role.unwrap_or_else(|| {
+            self.values
+                .first()
+                .map_or(Role::Status, |v| Role::of(&v.kind))
+        })
+    }
+
     /// The published value with a name.
     pub fn get(&self, name: &str) -> Option<&PublishedValue> {
         self.values.iter().find(|v| v.name.as_str() == name)
@@ -466,6 +496,58 @@ impl RuntimeSignature {
         self.values
             .iter()
             .find(|v| matches!(v.kind, ValueKind::Presses))
+    }
+}
+
+/// The role of a dynamic element in the accessible mirror (SPEC §10.6),
+/// as assistive technology names it: what the element is, which tells a
+/// screen reader how to announce it and which keys operate it.
+#[derive(Debug, Copy, Clone, Eq, PartialEq, Hash)]
+#[non_exhaustive]
+pub enum Role {
+    /// A value along a range, moved by dragging and arrow keys: a slider.
+    Slider,
+    /// A number stepped up and down: a stepper.
+    SpinButton,
+    /// Something on or off: a toggle.
+    Switch,
+    /// One of a list of options: a choice.
+    RadioGroup,
+    /// Something pressed: a button.
+    Button,
+    /// A time that counts: a countdown.
+    Timer,
+    /// A value that changes, which assistive technology reads when asked.
+    Status,
+}
+
+impl Role {
+    /// The role a published value's kind suggests, for a signature that
+    /// declares none: a slider for a number, a switch for a boolean, a
+    /// radio group for a choice, a button for a press count and a timer for
+    /// a duration.
+    pub fn of(kind: &ValueKind) -> Self {
+        match kind {
+            ValueKind::Number => Self::Slider,
+            ValueKind::Duration => Self::Timer,
+            ValueKind::Bool => Self::Switch,
+            ValueKind::Choice(_) => Self::RadioGroup,
+            ValueKind::Presses => Self::Button,
+        }
+    }
+
+    /// Its name in WAI-ARIA: `slider`, `spinbutton`, `switch`,
+    /// `radiogroup`, `button`, `timer` or `status`.
+    pub fn aria(self) -> &'static str {
+        match self {
+            Self::Slider => "slider",
+            Self::SpinButton => "spinbutton",
+            Self::Switch => "switch",
+            Self::RadioGroup => "radiogroup",
+            Self::Button => "button",
+            Self::Timer => "timer",
+            Self::Status => "status",
+        }
     }
 }
 

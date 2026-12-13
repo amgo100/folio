@@ -191,7 +191,7 @@ fn project_pin(root: Option<&Path>) -> Result<Version, String> {
 pub(crate) fn dispatch(args: &[OsString]) -> Option<ExitCode> {
     if !matches!(
         args.first()?.to_str()?,
-        "build" | "check" | "fmt" | "fonts" | "promote" | "query" | "watch"
+        "build" | "check" | "fmt" | "fonts" | "present" | "promote" | "query" | "watch"
     ) {
         return None;
     }
@@ -298,6 +298,8 @@ fn dispatch_to_pin(
 enum Feature {
     /// `folio watch`.
     Watch,
+    /// `folio present`.
+    Present,
     /// `folio query`.
     Query,
     /// `folio check --report overrides`.
@@ -324,6 +326,7 @@ impl Feature {
         let rest = &args[1..];
         match command {
             "watch" => vec![Self::Watch],
+            "present" => vec![Self::Present],
             "query" => vec![Self::Query],
             "fonts" => vec![Self::FontsLock],
             "check" => {
@@ -362,6 +365,7 @@ impl Feature {
     fn name(self) -> &'static str {
         match self {
             Self::Watch => "watch",
+            Self::Present => "present",
             Self::Query => "query",
             Self::ReportOverrides => "check --report overrides",
             Self::CheckReportExport => "check --report export",
@@ -376,6 +380,7 @@ impl Feature {
     fn command(self) -> &'static str {
         match self {
             Self::Watch => "watch",
+            Self::Present => "present",
             Self::Query => "query <selector>",
             Self::ReportOverrides => "check --report overrides",
             Self::CheckReportExport => "check --report export",
@@ -390,6 +395,7 @@ impl Feature {
     fn does(self) -> &'static str {
         match self {
             Self::Watch => "previews and writes the outputs",
+            Self::Present => "presents the slides",
             Self::Query => "queries the project",
             Self::ReportOverrides => "checks the project and lists its overrides",
             Self::CheckReportExport => "checks the project and lists its export reports",
@@ -404,6 +410,7 @@ impl Feature {
     fn differs(self) -> &'static str {
         match self {
             Self::Watch => "they",
+            Self::Present => "the slides",
             Self::Query => "the numbers",
             Self::ReportOverrides => "the diagnostics",
             Self::CheckReportExport => "the diagnostics",
@@ -418,8 +425,9 @@ impl Feature {
     /// `Err(None)` when it has not, and `Err(Some(_))` when it cannot be
     /// run or does not answer within ten seconds.
     ///
-    /// A version with `folio watch` or `folio query` shows the help of
-    /// `watch --port 0` or `query x`; one before parses them with any
+    /// A version with `folio watch`, `folio present` or `folio query` shows
+    /// the help of `watch --port 0`, `present --port 0` or `query x`; one
+    /// before parses them with any
     /// arguments and rejects them. The help of `check` cannot tell, since
     /// versions before `--report overrides` parse the flag, so the check is
     /// run on a directory that does not exist: a version without it
@@ -431,6 +439,9 @@ impl Feature {
         let missing;
         let args: Vec<&std::ffi::OsStr> = match self {
             Self::Watch => ["watch", "--port", "0", "--help"]
+                .map(|a| a.as_ref())
+                .to_vec(),
+            Self::Present => ["present", "--port", "0", "--help"]
                 .map(|a| a.as_ref())
                 .to_vec(),
             Self::Query => ["query", "x", "--help"].map(|a| a.as_ref()).to_vec(),
@@ -454,9 +465,12 @@ impl Feature {
             }
         };
         let has = |status: std::process::ExitStatus| match self {
-            Self::Watch | Self::Query | Self::FontsLock | Self::BuildCi | Self::CheckCi => {
-                status.success()
-            }
+            Self::Watch
+            | Self::Present
+            | Self::Query
+            | Self::FontsLock
+            | Self::BuildCi
+            | Self::CheckCi => status.success(),
             // Status 1: no project there, so the flag was taken. A version
             // without it says so with status 2; anything else is no
             // answer that it has it.

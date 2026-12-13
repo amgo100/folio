@@ -146,6 +146,24 @@ fn live_slide(
     })
 }
 
+/// Lays out every step of every slide of a live build, as the presenter
+/// lays them out, so that a check of the build reports what laying them out
+/// finds; a build without slides lays out its pages.
+pub(crate) fn check(db: &dyn folio_core::db::Db, build: folio_core::db::Build<'_>) {
+    let slides = folio_core::pipeline::sequence(db, build)
+        .as_ref()
+        .and_then(|sequenced| sequenced.slides.clone());
+    let Some(slides) = slides else {
+        folio_core::layout::pages(db, build);
+        return;
+    };
+    for (i, slide) in slides.slides.iter().enumerate() {
+        for step in 1..=slide.steps.max(1) {
+            folio_core::layout::slide_step_pages(db, build, i, step);
+        }
+    }
+}
+
 /// A blank page of a master: its body, empty.
 fn blank(master: folio_core::layout::PageMaster) -> Page {
     let mut fragment = folio_component::Fragment::new(master.size);
@@ -270,7 +288,8 @@ fn steps_of(slides: &Slides, slide: usize) -> u32 {
 
 /// A deck for the live target, with the slides laid out around the one
 /// shown: what the presenter keeps of a build (SPEC §10.4: all step
-/// layouts of the current and next slide precomputed).
+/// layouts of the current and next slide precomputed; SPEC §11.4: and of
+/// the slide before).
 ///
 /// A presentation is of the world's revision it was made in and of the
 /// variant's unversioned build: after an edit, make a new one, whose
@@ -309,23 +328,38 @@ impl Presentation {
         self.variant.as_ref()
     }
 
-    /// Lays out every step of slide `slide` and of the slide after it, where
-    /// they are not laid out yet, so that the presenter can move to any
-    /// step of either at once, and lets go of the layouts of the other
-    /// slides but the one before, which moving back reaches. A slide that
-    /// cannot be laid out stays without its layouts. Fails as [`slide`]
-    /// does.
-    pub fn prepare(&mut self, world: &World, slide: usize) -> Result<(), Failed> {
-        for i in [slide, slide + 1] {
-            self.lay_out(world, i)?;
-        }
+    /// Lays out every step of slide `slide`, then of the slide after it and
+    /// the slide before, where they are not laid out yet, so that the
+    /// presenter can move to any step of them at once, and lets go of the
+    /// layouts of the other slides. A slide that cannot be laid out stays
+    /// without its layouts, and the others are still laid out. Fails as
+    /// [`slide`] does, with each slide that failed.
+    pub fn prepare(&mut self, world: &World, slide: usize) -> Result<(), Vec<(usize, Failed)>> {
         let keep = slide.saturating_sub(1)..=slide + 1;
         for (i, laid) in self.laid.iter_mut().enumerate() {
             if !keep.contains(&i) {
                 *laid = None;
             }
         }
-        Ok(())
+        let mut order = vec![slide, slide + 1];
+        if slide > 0 {
+            order.push(slide - 1);
+        }
+        let failed: Vec<(usize, Failed)> = order
+            .into_iter()
+            .filter_map(|i| self.lay_out(world, i).err().map(|failed| (i, failed)))
+            .collect();
+        if failed.is_empty() {
+            Ok(())
+        } else {
+            Err(failed)
+        }
+    }
+
+    /// Lays out every step of slide `slide`, where it is not laid out yet,
+    /// and keeps the layouts of the other slides. Fails as [`slide`] does.
+    pub fn prepare_one(&mut self, world: &World, slide: usize) -> Result<(), Failed> {
+        self.lay_out(world, slide)
     }
 
     /// Lays out every step of every slide not laid out yet. Fails as

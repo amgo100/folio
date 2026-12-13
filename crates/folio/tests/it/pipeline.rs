@@ -7,7 +7,7 @@ use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
 
 use folio::style::NodeName;
-use folio::{Event, Name, Severity, Target, World};
+use folio::{Event, Name, Target, World};
 use folio_component::{Color, Value};
 
 const MANIFEST: &str = r#"
@@ -244,12 +244,12 @@ fn the_pipeline_forks_after_step_styling() {
     assert!(docx.output.is_some());
     assert!(docx.diagnostics.is_empty(), "{:?}", docx.diagnostics);
 
-    // The live target is laid out like PDF, and writes no file.
+    // The live target is laid out like PDF, and writes no file:
+    // `folio present` shows it.
     let live = logged.compile("exam", Target::Live);
     assert!(logged.take().contains_key("pages"));
     assert_eq!(live.output, None);
-    assert_eq!(live.diagnostics.len(), 1, "{:?}", live.diagnostics);
-    assert_eq!(live.diagnostics[0].severity, Severity::Warning);
+    assert!(live.diagnostics.is_empty(), "{:?}", live.diagnostics);
 }
 
 #[test]
