@@ -361,3 +361,61 @@ fn replaying_the_log_gives_the_same_countdowns() {
         assert_eq!(state(&session, id), "expired");
     }
 }
+
+#[test]
+fn the_pause_key_resumes_a_countdown_a_click_paused() {
+    // #1363: the session reads that the countdown is paused from its view
+    // (`paused`), so the first press of the pause key resumes it.
+    let mut session = Session::new([Slide::new(1)]);
+    add(
+        &mut session,
+        1,
+        0.0,
+        &[("duration", secs(30.0)), ("start", trigger("on-step"))],
+        Some(Start::Step(1)),
+    );
+    add(
+        &mut session,
+        2,
+        100.0,
+        &[("duration", secs(30.0)), ("start", trigger("on-step"))],
+        Some(Start::Step(1)),
+    );
+    session.start();
+    run_to(&mut session, 2000);
+    click(&mut session, 0.0);
+    assert_eq!(state(&session, 1), "paused");
+    assert!(!session.is_held(0), "the other countdown runs");
+
+    // Something runs: the key pauses everything.
+    log(&mut session);
+    session.pause_key();
+    assert_eq!(state(&session, 2), "paused");
+    assert!(session.is_paused(0) && session.is_held(0));
+    // Nothing runs and something is paused: the key resumes both.
+    session.pause_key();
+    assert_eq!(state(&session, 1), "running");
+    assert_eq!(state(&session, 2), "running");
+    assert!(!session.is_paused(0) && !session.is_held(0));
+    log(&mut session);
+
+    // Both paused by clicks while the slide's flag is off: the slide is
+    // held, and one press of the key resumes them.
+    click(&mut session, 0.0);
+    click(&mut session, 100.0);
+    assert!(!session.is_paused(0));
+    assert!(session.is_held(0));
+    let held = remaining(&session, 1);
+    session.pause_key();
+    assert_eq!(
+        log(&mut session),
+        [
+            (1, Event::Control(Control::Resume)),
+            (2, Event::Control(Control::Resume))
+        ]
+    );
+    run_to(&mut session, 4000);
+    assert_eq!(state(&session, 1), "running");
+    assert!(remaining(&session, 1) < held);
+    assert!(!session.is_held(0));
+}

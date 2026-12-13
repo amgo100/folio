@@ -142,6 +142,26 @@ pub fn select(db: &dyn Db, build: Build<'_>) -> Option<Selected> {
     })
 }
 
+/// The `doc` element of the document tree that Select reads for a build:
+/// the evaluated document with what generators draw (SPEC §3.2), before
+/// Select leaves out what the variant does not show; `None` when the
+/// document could not be styled.
+pub(crate) fn unselected_root<'db>(db: &'db dyn Db, build: Build<'db>) -> Option<&'db Element> {
+    let build = build.base(db);
+    let styled = styles(db, build).as_ref()?;
+    match styled.document.as_deref() {
+        Some(root) => Some(root),
+        None => document(
+            db,
+            build.project(db),
+            build.variant(db).clone(),
+            build.version(db).clone(),
+        )
+        .as_ref()
+        .map(|doc| &doc.root),
+    }
+}
+
 /// The `doc` element of the document tree that a build shows: the
 /// document tree after Select, which the stages after it read beside the
 /// styled tree; or `None` when the document could not be styled.
