@@ -187,8 +187,9 @@ fn live_slide(
 struct Holding<'a> {
     /// The slide's controls.
     controls: &'a [crate::StepControl],
-    /// Each element's parent in the build's selected tree, which the
-    /// controls' locations are of; empty where the slide has no controls.
+    /// The parent of each element in the slide, in the build's selected
+    /// tree, which the controls' locations are of; empty where the slide
+    /// has no controls.
     parents: HashMap<Location, Location>,
     /// The chains found, the first empty.
     chains: Vec<Vec<u32>>,
@@ -206,8 +207,15 @@ impl<'a> Holding<'a> {
         let parents = if slide.controls.is_empty() {
             HashMap::new()
         } else {
+            // The controls stand in the slide, so the parents of the
+            // elements in it are all a chain needs.
             folio_core::pipeline::selected_root(db, build)
-                .map(folio_core::mapping::parents_of)
+                .and_then(|root| {
+                    let wanted = std::collections::HashSet::from([slide.start]);
+                    folio_core::mapping::elements_at(root, &wanted)
+                        .first()
+                        .map(|element| folio_core::mapping::parents_of(element))
+                })
                 .unwrap_or_default()
         };
         Self {

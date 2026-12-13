@@ -2419,20 +2419,76 @@ fn effects_deck() -> (tempfile::TempDir, Vec<&'static str>) {
     );
     // Each slide: its class, what its controls hold, and the effect.
     let slides: [(&str, &str, &str); 14] = [
-        ("appear", "#uncover(\"2-\")[Appears at once.]", "entrance: appear"),
-        ("fade", "#uncover(\"2-\")[Fades in.]", "entrance: fade 300ms"),
-        ("wipe", "#uncover(\"2-\")[Wipes in from the right.]", "entrance: wipe(from-right) 300ms"),
-        ("fly", "#uncover(\"2-\")[Flies in from below.]", "entrance: fly-in(from-bottom) 300ms"),
-        ("zoom", "#uncover(\"2-\")[Zooms in.]", "entrance: zoom 300ms"),
-        ("pause", "Before the pause, #pause and after it.", "entrance: fade 300ms"),
-        ("out-fade", "#uncover(\"-1\")[Fades out.] #uncover(\"2-\")[Stays.]", "exit: fade 300ms"),
-        ("out-wipe", "#uncover(\"-1\")[Wipes out.] #uncover(\"2-\")[Stays.]", "exit: wipe 300ms"),
-        ("out-fly", "#uncover(\"-1\")[Flies out.] #uncover(\"2-\")[Stays.]", "exit: fly-in(from-top) 300ms"),
-        ("out-zoom", "#uncover(\"-1\")[Zooms out.] #uncover(\"2-\")[Stays.]", "exit: zoom 300ms"),
-        ("color", "#alert(\"2\")[Turns red.]", "emphasis-effect: color(#d62728) 300ms"),
-        ("bold", "#alert(\"2\")[Turns bold.]", "emphasis-effect: bold 300ms"),
-        ("grow", "#alert(\"2\")[Grows.]", "emphasis-effect: grow 300ms"),
-        ("pulse", "#alert(\"2\")[Pulses.]", "emphasis-effect: pulse 300ms"),
+        (
+            "appear",
+            "#uncover(\"2-\")[Appears at once.]",
+            "entrance: appear",
+        ),
+        (
+            "fade",
+            "#uncover(\"2-\")[Fades in.]",
+            "entrance: fade 300ms",
+        ),
+        (
+            "wipe",
+            "#uncover(\"2-\")[Wipes in from the right.]",
+            "entrance: wipe(from-right) 300ms",
+        ),
+        (
+            "fly",
+            "#uncover(\"2-\")[Flies in from below.]",
+            "entrance: fly-in(from-bottom) 300ms",
+        ),
+        (
+            "zoom",
+            "#uncover(\"2-\")[Zooms in.]",
+            "entrance: zoom 300ms",
+        ),
+        (
+            "pause",
+            "Before the pause, #pause and after it.",
+            "entrance: fade 300ms",
+        ),
+        (
+            "out-fade",
+            "#uncover(\"-1\")[Fades out.] #uncover(\"2-\")[Stays.]",
+            "exit: fade 300ms",
+        ),
+        (
+            "out-wipe",
+            "#uncover(\"-1\")[Wipes out.] #uncover(\"2-\")[Stays.]",
+            "exit: wipe 300ms",
+        ),
+        (
+            "out-fly",
+            "#uncover(\"-1\")[Flies out.] #uncover(\"2-\")[Stays.]",
+            "exit: fly-in(from-top) 300ms",
+        ),
+        (
+            "out-zoom",
+            "#uncover(\"-1\")[Zooms out.] #uncover(\"2-\")[Stays.]",
+            "exit: zoom 300ms",
+        ),
+        (
+            "color",
+            "#alert(\"2\")[Turns red.]",
+            "emphasis-effect: color(#d62728) 300ms",
+        ),
+        (
+            "bold",
+            "#alert(\"2\")[Turns bold.]",
+            "emphasis-effect: bold 300ms",
+        ),
+        (
+            "grow",
+            "#alert(\"2\")[Grows.]",
+            "emphasis-effect: grow 300ms",
+        ),
+        (
+            "pulse",
+            "#alert(\"2\")[Pulses.]",
+            "emphasis-effect: pulse 300ms",
+        ),
     ];
     let transitions = ["fade", "wipe(from-left)", "fly-in(from-right)", "zoom"];
     let mut main = String::from("#doc(title: [Effects])\n");
@@ -2454,7 +2510,9 @@ fn effects_deck() -> (tempfile::TempDir, Vec<&'static str>) {
         style.push_str(&format!("slide.{class} {target} {{ {effect}; }}\n"));
         if i > 0 {
             let transition = transitions[(i - 1) % transitions.len()];
-            style.push_str(&format!("slide.{class} {{ transition: {transition} 300ms; }}\n"));
+            style.push_str(&format!(
+                "slide.{class} {{ transition: {transition} 300ms; }}\n"
+            ));
             expected.push(match transition.split('(').next().unwrap() {
                 "fade" => "transition:fade",
                 "wipe" => "transition:wipe",
@@ -2540,7 +2598,12 @@ fn a_presentation_sends_each_slide_s_effects() {
     let chains = fade["chains"].as_array().unwrap();
     assert_eq!(chains[0], serde_json::json!([]));
     let held = |h: &Value| {
-        let chain = |c: &Value| chains[c.as_u64().unwrap() as usize].as_array().unwrap().clone();
+        let chain = |c: &Value| {
+            chains[c.as_u64().unwrap() as usize]
+                .as_array()
+                .unwrap()
+                .clone()
+        };
         match h {
             Value::Array(glyphs) => glyphs.iter().flat_map(chain).collect::<Vec<_>>(),
             one => chain(one),

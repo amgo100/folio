@@ -26,7 +26,7 @@
 // It reads what the view declares: `shownPage`, `at`, `slides`,
 // `listAt`, `forward`, `show` and `onPainted`; and what `render.js`
 // declares: `zoom`, `draw`, `drawGlyphs`, `drawPath`, `imageOf`,
-// `drawOriented`, `newPage`, `css`, `FRAME_THICKNESS` and
+// `drawOriented`, `css`, `FRAME_THICKNESS` and
 // `MAX_CANVAS_PIXELS`.
 "use strict";
 
@@ -161,6 +161,17 @@ function end(phase) {
 // and with what has arrived, and draws the frame they are at.
 function rebuild() {
   const effect = playing;
+  if (effect.kind === "transition") {
+    // A transition's pictures are those of the slides when it started:
+    // the canvas now holds one of its frames. At another size it ends.
+    const size = sizeOf(listAt(at) || { width: 1, height: 1 });
+    if (size.width !== effect.made.width || size.height !== effect.made.height) {
+      end("end");
+      return;
+    }
+    compose(Math.min(performance.now() - effect.start, effect.made.end));
+    return;
+  }
   const made = effect.build();
   if (!made || !made.groups.length) {
     end("end");
@@ -287,8 +298,11 @@ function paint(ctx, group, p, made) {
       break;
     case "color":
     case "bold":
-      // The emphasised look over the look before it.
-      ctx.globalAlpha = group.role === "emphasis-from" ? 1 - p : p;
+      // The emphasised look fades in over the look before it, which stays
+      // until it is wholly covered.
+      if (group.role === "emphasis-from") {
+        if (p >= 1) return;
+      } else ctx.globalAlpha = p;
       break;
     default:
       break;
@@ -419,7 +433,9 @@ function stepChange(effects, a, b, fromList, toList) {
   if (!slide) return null;
   const fromHeld = holdersOf(effects, slide, a);
   const toHeld = holdersOf(effects, slide, b);
-  const sameLayout = slide.steps[a - 1] === slide.steps[b - 1];
+  // Whether the step moves what it keeps: an `#only` that comes or goes
+  // changes the layout, and moved text is not text that comes into view.
+  const sameLayout = !effects.controls.some((c) => c.kind === "only" && changeOf(c, a, b));
   // The items of the step before, by signature, not yet matched.
   const unmatched = new Map();
   fromList.items.forEach((item, i) => {
@@ -579,15 +595,21 @@ function scaleOf(list) {
   return Math.min(zoom * dpr, Math.sqrt(MAX_CANVAS_PIXELS / Math.max(1, area)));
 }
 
+// The size in pixels at which `draw` draws a list now.
+function sizeOf(list) {
+  const scale = scaleOf(list);
+  return {
+    width: Math.max(1, Math.round(list.width * scale)),
+    height: Math.max(1, Math.round(list.height * scale)),
+  };
+}
+
 // Draws the base and the picture of each group of a step change.
 function pictures(list, groups) {
   if (!groups.length) return null;
   const scale = scaleOf(list);
-  const width = Math.max(1, Math.round(list.width * scale));
-  const height = Math.max(1, Math.round(list.height * scale));
-  const basePage = newPage(document.createElement("canvas"));
-  basePage.list = list;
-  draw(basePage);
+  const { width, height } = sizeOf(list);
+  const base = layer(list.items, width, height, scale, "#fff");
   let end = 0;
   let held = false;
   for (const group of groups) {
@@ -599,15 +621,20 @@ function pictures(list, groups) {
       group.grown = grownLayer(group, width, height, scale);
     }
   }
-  return { width, height, base: basePage.canvas, groups, end, held };
+  return { width, height, base, groups, end, held };
 }
 
-// Draws items on a transparent canvas, as `draw` draws them.
-function layer(items, width, height, scale) {
+// Draws items as `draw` draws them, on a canvas filled with `background`,
+// or transparent without one.
+function layer(items, width, height, scale, background) {
   const canvas = document.createElement("canvas");
   canvas.width = width;
   canvas.height = height;
   const ctx = canvas.getContext("2d");
+  if (background) {
+    ctx.fillStyle = background;
+    ctx.fillRect(0, 0, width, height);
+  }
   const state = { missing: 0, approximate: 0 };
   for (const item of items) {
     ctx.setTransform(1, 0, 0, 1, 0, 0);
