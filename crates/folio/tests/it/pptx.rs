@@ -1247,21 +1247,18 @@ fn an_exam_question_is_a_slide_with_its_answers_as_steps() {
     let (parts, messages) = exam_deck("markscheme");
     assert!(messages.is_empty(), "{messages:?}");
     // The question shows from step 1; each answer comes on a step of its
-    // own, in order (D-103-1): three slides for three steps.
-    assert_eq!(slide_count(&parts), 3);
-    let step = |n: usize| part(&parts, &format!("ppt/slides/slide{n}.xml")).to_owned();
-    for n in 1..=3 {
-        let slide = step(n);
-        // Its number and total as the title (D-103-2).
-        // At the master's title size: the title's run sets none.
-        assert!(
-            slide.contains(r#"<a:rPr lang="en-GB"/><a:t>Question 1 (3 marks)</a:t>"#),
-            "{slide}"
-        );
-        assert!(slide.contains(r#"<p:ph type="title"/>"#), "{slide}");
-    }
-    let hidden = |n: usize| -> Vec<bool> { paragraphs(&step(n)).iter().map(|p| p.1).collect() };
-    let texts: Vec<String> = paragraphs(&step(1)).into_iter().map(|p| p.0).collect();
+    // own, in order (D-103-1): one slide whose clicks bring in the answers
+    // (SPEC §10.4).
+    assert_eq!(slide_count(&parts), 1);
+    let slide = part(&parts, "ppt/slides/slide1.xml").to_owned();
+    // Its number and total as the title (D-103-2).
+    // At the master's title size: the title's run sets none.
+    assert!(
+        slide.contains(r#"<a:rPr lang="en-GB"/><a:t>Question 1 (3 marks)</a:t>"#),
+        "{slide}"
+    );
+    assert!(slide.contains(r#"<p:ph type="title"/>"#), "{slide}");
+    let texts: Vec<String> = paragraphs(&slide).into_iter().map(|p| p.0).collect();
     assert_eq!(texts.len(), 5, "{texts:?}");
     assert!(texts[0].starts_with("A ball is dropped"), "{texts:?}");
     // A part's marks after its text.
@@ -1270,18 +1267,34 @@ fn an_exam_question_is_a_slide_with_its_answers_as_steps() {
         "{texts:?}"
     );
     assert!(texts[3].starts_with("(b)\u{a0}State its direction") && texts[3].ends_with("[1]"));
-    assert_eq!(hidden(1), [false, false, true, false, true]);
-    assert_eq!(hidden(2), [false, false, false, false, true]);
-    assert_eq!(hidden(3), [false, false, false, false, false]);
+    // Every answer is written in view, and enters on its click.
+    let hidden: Vec<bool> = paragraphs(&slide).iter().map(|p| p.1).collect();
+    assert_eq!(hidden, [false; 5]);
+    let timing = &slide[slide.find("<p:timing>").expect("a click sequence")..];
+    assert_eq!(
+        timing.matches(r#"nodeType="clickEffect""#).count(),
+        2,
+        "{timing}"
+    );
+    assert_eq!(
+        timing.matches(r#"presetClass="entr""#).count(),
+        2,
+        "{timing}"
+    );
+    let first = timing.find("<p:pRg ").expect("an answer's paragraph");
+    let second = timing.rfind("<p:pRg ").expect("another answer's paragraph");
+    assert!(timing[first..].starts_with(r#"<p:pRg st=""#));
+    assert_ne!(
+        timing[first..first + 24],
+        timing[second..second + 24],
+        "{timing}"
+    );
     // Mark codes as bold text after the line they mark.
-    let slide = step(3);
     assert!(slide.contains(r#"b="1"/><a:t>M1</a:t>"#), "{slide}");
     assert!(texts[4].ends_with("Downwards. B1"), "{texts:?}");
-    // The note for the marker in the speaker notes, on every step.
-    for n in 1..=3 {
-        let notes = part(&parts, &format!("ppt/notesSlides/notesSlide{n}.xml"));
-        assert!(notes.contains("Accept vertically down."), "{notes}");
-    }
+    // The note for the marker in the speaker notes.
+    let notes = part(&parts, "ppt/notesSlides/notesSlide1.xml");
+    assert!(notes.contains("Accept vertically down."), "{notes}");
     assert!(!slide.contains("Accept vertically down."));
 }
 
@@ -2333,6 +2346,55 @@ fn a_picture_a_step_hides_keeps_its_space_above_the_body() {
             .unwrap()
     };
     assert_eq!(body_y(1), body_y(2));
+}
+
+/// #1291: steps that only bring whole paragraphs into view are one slide
+/// with a click for each, each paragraph entering with its control's
+/// `entrance` (SPEC §10.4).
+#[test]
+fn steps_that_reveal_paragraphs_are_clicks_on_one_slide() {
+    let world = world(
+        "uncover { entrance: wipe(from-bottom) 300ms; }\n",
+        "#slide[\n  == Reveal\n\n  First.\n\n  #uncover(\"2-\")[Second.]\n\n  \
+         #uncover(\"3-\")[Third.]\n]\n",
+    );
+    let (parts, messages) = compile(&world);
+    assert!(messages.is_empty(), "{messages:?}");
+    assert_eq!(slide_count(&parts), 1);
+    let slide = part(&parts, "ppt/slides/slide1.xml");
+    for text in ["First.", "Second.", "Third."] {
+        assert!(slide.contains(&format!("<a:t>{text}</a:t>")), "{slide}");
+    }
+    assert!(!slide.contains("<a:noFill/>"), "{slide}");
+    let timing = &slide[slide.find("<p:timing>").expect("a click sequence")..];
+    assert_eq!(timing.matches(r#"nodeType="clickEffect""#).count(), 2);
+    assert_eq!(
+        timing
+            .matches(r#"presetID="22" presetClass="entr" presetSubtype="4""#)
+            .count(),
+        2,
+        "{timing}"
+    );
+    assert!(timing.contains(r#"filter="wipe(down)""#), "{timing}");
+    assert!(timing.contains(r#"dur="300""#), "{timing}");
+    assert!(timing.contains(r#"build="p""#), "{timing}");
+}
+
+/// #1291: a step that leaves out content moves what follows it, which
+/// PowerPoint cannot animate: the steps stay slides of their own.
+#[test]
+fn steps_that_move_text_stay_slides() {
+    let world = world(
+        "",
+        "#slide[\n  == Moves\n\n  #only(\"2\")[New.]\n\n  Stays.\n]\n",
+    );
+    let (parts, messages) = compile(&world);
+    assert!(messages.is_empty(), "{messages:?}");
+    assert_eq!(slide_count(&parts), 2);
+    for n in 1..=2 {
+        let slide = part(&parts, &format!("ppt/slides/slide{n}.xml"));
+        assert!(!slide.contains("<p:timing>"), "{slide}");
+    }
 }
 
 /// The deck sections of the highest level are PowerPoint's sections,

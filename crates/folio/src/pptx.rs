@@ -823,6 +823,8 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
         let mut own_lifts: Vec<Lift> = Vec::new();
         // Whether every step with a body has its own step layout.
         let mut stepped = true;
+        // The element of each shape each step places, for the planner.
+        let mut placements = Vec::new();
         for made in std::iter::once(first)
             .chain(std::iter::from_fn(|| drafts.next_if(|d| d.group == group)))
         {
@@ -853,7 +855,7 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
                 }
             }
             own_lifts.push(own_lift);
-            place(
+            let placed = place(
                 &mut out,
                 free,
                 body_frame,
@@ -862,6 +864,7 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
                 scale,
                 &mut cx.render,
             );
+            placements.push(placed);
             steps.push((out, owners, elsewhere));
         }
         if let Some(lifted) = lifted {
@@ -880,6 +883,7 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
             }
         }
         let start = fitted.len();
+        let owners_of: Vec<Vec<Location>> = steps.iter().map(|(_, o, _)| o.clone()).collect();
         fit(
             db,
             steps,
@@ -889,7 +893,34 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
             measured,
             &mut fitted,
         );
-        let steps = slides.slides.get(group).map_or(1, |s| s.steps.max(1)) as usize;
+        let source = slides.slides.get(group);
+        // The steps PowerPoint can show on one slide are one slide with a
+        // click build sequence (SPEC §10.4), where `slide-overflow` has
+        // not split them and they have no sample slides after them, which
+        // a sample's deck takes by its step (SPEC §10.6).
+        if let Some(source) = source
+            && owners_of.len() > 1
+            && fitted.len() - start == owners_of.len()
+            && build.sample(db).is_none()
+            && folio_core::live::sample_pages(db, build, source).is_empty()
+        {
+            let made = fitted
+                .drain(start..)
+                .zip(owners_of)
+                .zip(placements)
+                .map(|((slide, owners), placed)| native::Made {
+                    slide,
+                    owners,
+                    placed,
+                })
+                .collect();
+            let controls = native::Controls {
+                controls: &source.controls,
+                parents: &cx.parents,
+            };
+            fitted.extend(native::join(made, &controls));
+        }
+        let steps = source.map_or(1, |s| s.steps.max(1)) as usize;
         groups.push((group, start..fitted.len(), steps));
     }
     // A slide of each sample of its live regions after its steps (SPEC
@@ -1624,6 +1655,7 @@ fn split(
             shapes,
             behind,
             notes,
+            animation: _,
             background,
         } = slide;
         // Every step's paragraphs go in the part of their block, never
@@ -4661,7 +4693,11 @@ fn place(
     (drawings, step): (&Drawings, u32),
     scale: (f64, f64),
     render: &mut Render<'_>,
-) {
+) -> native::Placed {
+    // The element each shape it adds shows, for the step planner.
+    let mut placed = native::Placed::default();
+    placed.shapes.resize(slide.shapes.len(), None);
+    placed.behind.resize(slide.behind.len(), None);
     // A step's own boxes over the build's.
     let plain_boxes = boxes;
     let overlaid;
@@ -4688,9 +4724,12 @@ fn place(
         {
             slide.behind.push(shape);
         }
+        placed
+            .behind
+            .resize(slide.behind.len(), Some(item.location));
     }
     if free.is_empty() {
-        return;
+        return placed;
     }
     let area = if slide.body.is_some() {
         Frame {
@@ -4711,6 +4750,7 @@ fn place(
     }
     for (i, item) in free.into_iter().enumerate() {
         let location = item.location;
+        placed.note(slide, Some(location));
         // What the build lays out but the step's pages do not, the step
         // hides or leaves out: not drawn.
         if stepped.is_some_and(|stepped| !stepped.contains_key(&location))
@@ -4950,6 +4990,8 @@ fn place(
             }
         }
     }
+    placed.note(slide, None);
+    placed
 }
 
 /// Whether a block is a template's `row`, which the text stage sets as a
@@ -5205,14 +5247,15 @@ impl folio_render::Fonts for RenderFonts<'_, '_> {
 /// sample of a region whose `live-static` is `samples`, after the slides
 /// of its slide's steps, each the slide from the deck of the build of that
 /// sample, at the step its region is last visible on.
+mod native;
+
 mod samples {
     use std::collections::HashMap;
     use std::ops::Range;
 
     use folio_core::db::{Build, Db};
     use folio_core::pipeline::slides::Slides;
-    use folio_ooxml::deck::{DeckSlide, Shape, TableCell, TextBody};
-    use folio_ooxml::provenance::ProvenanceId;
+    use folio_ooxml::deck::DeckSlide;
     use folio_syntax::Span;
 
     use super::{Location, Made};
@@ -5299,67 +5342,7 @@ mod samples {
     /// Moves the provenance ids of a slide by `offset`, as its deck's
     /// provenance follows the deck it joins.
     fn offset_slide(slide: &mut DeckSlide, offset: u32) {
-        fn id(id: &mut ProvenanceId, offset: u32) {
-            id.0 = id.0.saturating_add(offset);
-        }
-        fn body(body: &mut TextBody, offset: u32) {
-            for paragraph in &mut body.paragraphs {
-                for run in &mut paragraph.runs {
-                    id(&mut run.provenance, offset);
-                }
-                for math in &mut paragraph.math {
-                    id(&mut math.math.provenance, offset);
-                }
-            }
-        }
-        fn shape(item: &mut Shape, offset: u32) {
-            match item {
-                Shape::Text { body: text, .. } => body(text, offset),
-                Shape::Picture { picture, .. } => id(&mut picture.provenance, offset),
-                Shape::Table { table, .. } => {
-                    for (_, cells) in &mut table.rows {
-                        for cell in cells {
-                            if let TableCell::Cell { body: text, .. } = cell {
-                                body(text, offset);
-                            }
-                        }
-                    }
-                }
-                Shape::Group {
-                    panels, backdrop, ..
-                } => {
-                    for panel in panels {
-                        body(&mut panel.body, offset);
-                    }
-                    if let Some(drawing) = backdrop {
-                        drawing.provenances_mut(&mut |provenance| id(provenance, offset));
-                    }
-                }
-                Shape::Drawing { drawing, .. } => {
-                    drawing.provenances_mut(&mut |provenance| id(provenance, offset));
-                }
-                Shape::Math {
-                    body: text,
-                    fallback,
-                    ..
-                } => {
-                    body(text, offset);
-                    shape(fallback, offset);
-                }
-            }
-        }
-        for text in [&mut slide.title, &mut slide.body, &mut slide.notes]
-            .into_iter()
-            .flatten()
-        {
-            body(text, offset);
-        }
-        for (picture, _) in &mut slide.pictures {
-            id(&mut picture.provenance, offset);
-        }
-        for s in slide.shapes.iter_mut().chain(&mut slide.behind) {
-            shape(s, offset);
-        }
+        slide.provenances_mut(&mut |id| id.0 = id.0.saturating_add(offset));
     }
 }
 

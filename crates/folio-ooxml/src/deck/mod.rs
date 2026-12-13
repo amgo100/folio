@@ -26,6 +26,7 @@ use crate::xml::XmlWriter;
 use crate::{Written, ns};
 use std::collections::BTreeMap;
 
+pub mod effects;
 pub mod plan;
 
 pub use crate::pptx::Frame;
@@ -529,6 +530,9 @@ pub struct DeckSlide {
     pub behind: Vec<Shape>,
     /// Its speaker notes.
     pub notes: Option<TextBody>,
+    /// Its click build sequence: the entrances and exits of its steps
+    /// that PowerPoint plays on it (SPEC §10.4).
+    pub animation: effects::Animation,
     /// Its own background, over the master's (SPEC §11.3): `None` for the
     /// master's.
     pub background: Option<Color>,
@@ -546,7 +550,69 @@ impl DeckSlide {
             shapes: Vec::new(),
             behind: Vec::new(),
             notes: None,
+            animation: effects::Animation::default(),
             background: None,
+        }
+    }
+
+    /// Calls `f` on the provenance of everything the slide writes: its
+    /// runs, formulas, pictures and shapes, its notes included.
+    pub fn provenances_mut(&mut self, f: &mut dyn FnMut(&mut ProvenanceId)) {
+        fn body(text: &mut TextBody, f: &mut dyn FnMut(&mut ProvenanceId)) {
+            for paragraph in &mut text.paragraphs {
+                for run in &mut paragraph.runs {
+                    f(&mut run.provenance);
+                }
+                for math in &mut paragraph.math {
+                    f(&mut math.math.provenance);
+                }
+            }
+        }
+        fn shape(item: &mut Shape, f: &mut dyn FnMut(&mut ProvenanceId)) {
+            match item {
+                Shape::Text { body: text, .. } => body(text, f),
+                Shape::Picture { picture, .. } => f(&mut picture.provenance),
+                Shape::Table { table, .. } => {
+                    for (_, cells) in &mut table.rows {
+                        for cell in cells {
+                            if let TableCell::Cell { body: text, .. } = cell {
+                                body(text, f);
+                            }
+                        }
+                    }
+                }
+                Shape::Group {
+                    panels, backdrop, ..
+                } => {
+                    for panel in panels {
+                        body(&mut panel.body, f);
+                    }
+                    if let Some(drawing) = backdrop {
+                        drawing.provenances_mut(f);
+                    }
+                }
+                Shape::Drawing { drawing, .. } => drawing.provenances_mut(f),
+                Shape::Math {
+                    body: text,
+                    fallback,
+                    ..
+                } => {
+                    body(text, f);
+                    shape(fallback, f);
+                }
+            }
+        }
+        for text in [&mut self.title, &mut self.body, &mut self.notes]
+            .into_iter()
+            .flatten()
+        {
+            body(text, f);
+        }
+        for (picture, _) in &mut self.pictures {
+            f(&mut picture.provenance);
+        }
+        for item in self.shapes.iter_mut().chain(&mut self.behind) {
+            shape(item, f);
         }
     }
 }
@@ -2077,6 +2143,8 @@ impl Deck {
             id += 1;
             id - 1
         };
+        // The id and kind of each shape an effect may play on (SPEC §10.4).
+        let mut animated: Vec<(effects::Target, u32, effects::Built)> = Vec::new();
         // Backdrops behind the placeholders that hold their text.
         for shape in &slide.behind {
             let shape_id = next_id();
@@ -2086,6 +2154,7 @@ impl Deck {
         if let Some(title) = &slide.title {
             if layout.frame(&PlaceholderKind::Title).is_some() {
                 let shape_id = next_id();
+                animated.push((effects::Target::Title, shape_id, effects::Built::Text));
                 let attrs = ph(&PlaceholderKind::Title, 0)
                     .unwrap_or_else(|| vec![("type", "title".into())]);
                 let attrs: Vec<(&str, &str)> =
@@ -2099,6 +2168,7 @@ impl Deck {
             } else {
                 let frame = self.default_frame(&PlaceholderKind::Title);
                 let shape_id = next_id();
+                animated.push((effects::Target::Title, shape_id, effects::Built::Text));
                 let mut title = title.clone();
                 for paragraph in &mut title.paragraphs {
                     for run in &mut paragraph.runs {
@@ -2114,6 +2184,7 @@ impl Deck {
         if let Some(body) = &slide.body {
             if layout.frame(&PlaceholderKind::Body).is_some() {
                 let shape_id = next_id();
+                animated.push((effects::Target::Body, shape_id, effects::Built::Text));
                 let attrs = ph(&PlaceholderKind::Body, 0)
                     .unwrap_or_else(|| vec![("idx", BODY_IDX.to_string())]);
                 let attrs: Vec<(&str, &str)> =
@@ -2136,6 +2207,7 @@ impl Deck {
                     .body_frame
                     .unwrap_or_else(|| self.default_frame(&PlaceholderKind::Body));
                 let shape_id = next_id();
+                animated.push((effects::Target::Body, shape_id, effects::Built::Text));
                 let mut body = body.clone();
                 for paragraph in &mut body.paragraphs {
                     for run in &mut paragraph.runs {
@@ -2157,8 +2229,13 @@ impl Deck {
             .filter(|p| p.kind == PlaceholderKind::Picture)
             .enumerate()
             .map(|(i, p)| (i as u32, p.frame));
-        for (picture, frame) in &slide.pictures {
+        for (n, (picture, frame)) in slide.pictures.iter().enumerate() {
             let shape_id = next_id();
+            animated.push((
+                effects::Target::Picture(n),
+                shape_id,
+                effects::Built::Picture,
+            ));
             match picture_places.next() {
                 Some((i, area)) => {
                     let idx = ph(&PlaceholderKind::Picture, i as usize)
@@ -2170,8 +2247,13 @@ impl Deck {
                 None => self.write_picture(&mut w, shape_id, *frame, picture, None, cx)?,
             }
         }
-        for shape in &slide.shapes {
+        for (n, shape) in slide.shapes.iter().enumerate() {
             let shape_id = next_id();
+            animated.push((
+                effects::Target::Shape(n),
+                shape_id,
+                effects::Built::of(shape),
+            ));
             let ids: Vec<u32> = (0..shape_ids(shape)).map(|_| next_id()).collect();
             self.write_shape(&mut w, shape_id, &ids, shape, cx)?;
         }
@@ -2203,6 +2285,12 @@ impl Deck {
         w.start("p:clrMapOvr", &[]);
         w.empty("a:masterClrMapping", &[]);
         w.end("p:clrMapOvr");
+        effects::write_timing(&mut w, &slide.animation, &|target| {
+            animated
+                .iter()
+                .find(|(t, ..)| *t == target)
+                .map(|&(_, id, built)| (id, built))
+        });
         w.end("p:sld");
         Ok(w.finish())
     }
