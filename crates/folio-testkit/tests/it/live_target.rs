@@ -58,20 +58,18 @@ fn lesson_steps_are_its_pdf_step_pages() {
                 page += 1;
             }
         }
-        // Steps that look alike share a layout.
-        for (a, &i) in laid.steps.iter().enumerate() {
-            for (b, &j) in laid.steps.iter().enumerate() {
-                if i != j {
-                    assert!(
-                        laid.layouts[i].lists != laid.layouts[j].lists,
-                        "steps {} and {} of slide {} look alike",
-                        a + 1,
-                        b + 1,
-                        s + 1
-                    );
-                }
+        // Steps share a layout exactly when they look alike.
+        for a in 1..=laid.step_count() {
+            for b in 1..=laid.step_count() {
+                assert_eq!(
+                    laid.at(a).lists == laid.at(b).lists,
+                    laid.steps[a as usize - 1] == laid.steps[b as usize - 1],
+                    "steps {a} and {b} of slide {}",
+                    s + 1
+                );
             }
         }
+        assert!(laid.layouts.len() <= laid.steps.len());
     }
     while page < deck.pages.len() && deck.labels[page].sample.is_some() {
         page += 1;
@@ -93,7 +91,13 @@ fn a_presentation_prepares_the_current_and_next_slide() {
     assert!(presentation.slide(1).is_some());
     assert!(presentation.slide(2).is_some());
     assert!(presentation.slide(3).is_none());
-    assert!(presentation.layout(Position::at_slide(1)).is_some());
+    // Moving on keeps the slide before and lets go of the rest.
+    presentation.prepare(&world, 3).unwrap();
+    assert!(presentation.slide(1).is_none());
+    assert!(presentation.slide(2).is_some());
+    assert!(presentation.slide(3).is_some());
+    assert!(presentation.slide(4).is_some());
+    assert!(presentation.layout(Position::at_slide(3)).is_some());
     // The last slide has no next one.
     presentation.prepare(&world, count - 1).unwrap();
     assert!(presentation.slide(count - 1).is_some());

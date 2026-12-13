@@ -96,10 +96,32 @@ fn live_slide(
     let sequenced = folio_core::pipeline::sequence(db, build).as_ref()?;
     let slides = sequenced.slides.as_ref()?;
     let slide = slides.slides.get(index)?.clone();
+    let stepped: Vec<Vec<Page>> = (1..=slide.steps.max(1))
+        .map(|step| folio_core::layout::slide_step_pages(db, build, index, step))
+        .collect::<Option<_>>()?;
     let mut layouts: Vec<StepLayout> = Vec::new();
     let mut steps = Vec::new();
-    for step in 1..=slide.steps.max(1) {
-        let pages = folio_core::layout::slide_step_pages(db, build, index, step)?;
+    for mut pages in stepped.iter().cloned() {
+        // A step that lays nothing out is a blank page of the slide's
+        // master, as PDF's step page of it is.
+        if pages.is_empty() {
+            let master = stepped
+                .iter()
+                .flatten()
+                .next()
+                .map(|page| page.master)
+                .or_else(|| {
+                    let plain = folio_core::layout::pages(db, build).as_ref()?;
+                    let first = plain.pages_of(&[slide.start])[0].unwrap_or(0);
+                    Some(
+                        plain
+                            .pages
+                            .get(first)
+                            .map_or(plain.master, |page| page.master),
+                    )
+                })?;
+            pages.push(blank(master));
+        }
         let layout = StepLayout {
             lists: pages
                 .iter()
@@ -124,9 +146,25 @@ fn live_slide(
     })
 }
 
+/// A blank page of a master: its body, empty.
+fn blank(master: folio_core::layout::PageMaster) -> Page {
+    let mut fragment = folio_component::Fragment::new(master.size);
+    fragment.push_fragment(
+        master.body.origin,
+        folio_component::Fragment::new(master.body.size),
+    );
+    Page {
+        fragment,
+        lines: Default::default(),
+        contained: Default::default(),
+        master,
+        baselines: Default::default(),
+    }
+}
+
 /// Where a presentation stands: a slide, counted from 0, and a step of it,
 /// counted from 1.
-#[derive(Debug, Copy, Clone, Eq, PartialEq, Hash, Default)]
+#[derive(Debug, Copy, Clone, Eq, PartialEq, Hash)]
 pub struct Position {
     /// The slide, counted from 0.
     pub slide: usize,
@@ -230,9 +268,13 @@ fn steps_of(slides: &Slides, slide: usize) -> u32 {
         .map_or(1, |slide| slide.steps.max(1))
 }
 
-/// A deck for the live target, with the slides laid out so far: what the
-/// presenter keeps of a build (SPEC §10.4: all step layouts of the current
-/// and next slide precomputed).
+/// A deck for the live target, with the slides laid out around the one
+/// shown: what the presenter keeps of a build (SPEC §10.4: all step
+/// layouts of the current and next slide precomputed).
+///
+/// A presentation is of the world's revision it was made in and of the
+/// variant's unversioned build: after an edit, make a new one, whose
+/// slides the page cache serves where the edit left them as they were.
 #[derive(Debug, Clone)]
 pub struct Presentation {
     variant: Option<Name>,
@@ -269,11 +311,19 @@ impl Presentation {
 
     /// Lays out every step of slide `slide` and of the slide after it, where
     /// they are not laid out yet, so that the presenter can move to any
-    /// step of either at once. A slide that cannot be laid out stays
-    /// without its layouts. Fails as [`slide`] does.
+    /// step of either at once, and lets go of the layouts of the other
+    /// slides but the one before, which moving back reaches. A slide that
+    /// cannot be laid out stays without its layouts. Fails as [`slide`]
+    /// does.
     pub fn prepare(&mut self, world: &World, slide: usize) -> Result<(), Failed> {
         for i in [slide, slide + 1] {
             self.lay_out(world, i)?;
+        }
+        let keep = slide.saturating_sub(1)..=slide + 1;
+        for (i, laid) in self.laid.iter_mut().enumerate() {
+            if !keep.contains(&i) {
+                *laid = None;
+            }
         }
         Ok(())
     }
