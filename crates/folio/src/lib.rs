@@ -797,11 +797,12 @@ pub fn steps(
     })
 }
 
-/// What the rules on component states (SPEC §3.2, §3.5) make of a variant
-/// of the world's document for a target: the style of each element they
-/// match in each set of states its rules name, and of what it holds; or
-/// `None` when the document could not be styled. Static outputs show no
-/// element in a state; the live renderer repaints with these styles.
+/// The elements that the rules on component states (SPEC §3.2, §3.5)
+/// match in a variant of the world's document for a target, with the
+/// rules each matches and the elements it holds; or `None` when the
+/// document could not be styled. Static outputs show no element in a
+/// state; [`state_style`] gives an element's style in some, and
+/// [`repaint`] a page for them.
 ///
 /// Fails when an edit to the world cancels it, or a query panics in a
 /// long-lived world ([`Failed`]).
@@ -814,6 +815,77 @@ pub fn states(
         let db = world.db();
         let build = folio_core::db::Build::new(db, world.project(), target, variant.cloned());
         style::state_styles(db, build).clone()
+    })
+}
+
+/// The style of an element that state rules match in a variant of the
+/// world's document for a target, while it is in some states, as its view
+/// reports them, in any order (SPEC §3.2, §10.5): every rule whose states
+/// are among them applies ([`style::state_style`]). `None` where no rule
+/// applies, or the document could not be styled.
+///
+/// Fails when an edit to the world cancels it, or a query panics in a
+/// long-lived world ([`Failed`]).
+pub fn state_style(
+    world: &World,
+    target: Target,
+    variant: Option<&Name>,
+    element: folio_component::Location,
+    states: &[&str],
+) -> Result<Option<style::StateStyle>, Failed> {
+    stage(world, || {
+        let db = world.db();
+        let build = folio_core::db::Build::new(db, world.project(), target, variant.cloned());
+        let active = style::state_styles(db, build)
+            .as_ref()?
+            .element(element)?
+            .active(states);
+        style::state_style(db, build, element, active).clone()
+    })
+}
+
+/// A page of a variant of the world's document for a target repainted for
+/// an element in some states, as its view reports them (SPEC §3.5,
+/// §10.5): the page as [`deck_pages`] shows it, with what the rules on
+/// those states change painted anew, and the element's box on the page,
+/// which covers what any change of its states repaints
+/// ([`style::repaint`]). A change of state runs no layout query: it reads
+/// the pages laid out before, and styles the element in its states once
+/// for each set of them ([`state_style`]), so that coming back to states
+/// styled before runs no query at all. An element no state rule matches is
+/// the page unchanged, with no box. `None` when the page does not exist or
+/// the document could not be laid out.
+///
+/// Fails when an edit to the world cancels it, or a query panics in a
+/// long-lived world ([`Failed`]).
+pub fn repaint(
+    world: &World,
+    target: Target,
+    variant: Option<&Name>,
+    page: usize,
+    element: folio_component::Location,
+    states: &[&str],
+) -> Result<Option<style::Repainted>, Failed> {
+    stage(world, || {
+        let db = world.db();
+        let build = folio_core::db::Build::new(db, world.project(), target, variant.cloned());
+        let fragment = &layout::deck_pages(db, build)?.pages.get(page)?.fragment;
+        let Some(matched) = style::state_styles(db, build)
+            .as_ref()
+            .and_then(|s| s.element(element))
+        else {
+            return Some(style::Repainted {
+                fragment: fragment.clone(),
+                area: None,
+            });
+        };
+        let active = matched.active(states);
+        let state = if active.is_empty() {
+            None
+        } else {
+            style::state_style(db, build, element, active).as_ref()
+        };
+        Some(style::repaint(fragment, matched, state))
     })
 }
 
