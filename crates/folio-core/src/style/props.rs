@@ -335,6 +335,7 @@ pub(super) fn by_group(property: &Property) -> Option<&'static str> {
                 | "reveal"
                 | "step"
                 | "animation"
+                | "animation-frames"
                 | "slide-overflow"
                 | "slide-fit-margin"
                 | "fallback"
@@ -1136,6 +1137,15 @@ static BUILTINS: LazyLock<Vec<Property>> = LazyLock::new(|| {
     prop(
         "animation",
         any_of([PropertyType::None, kw(&["flatten"])]),
+        Value::None,
+        Layout,
+    );
+    // SPEC §10.3 (D-1295-1): sampled frames of an `#animate`, off by
+    // default; `n` samples its function at `n` evenly spaced times after
+    // `from`, from 2 to 60. The animation's own, so not inherited.
+    prop(
+        "animation-frames",
+        any_of([PropertyType::None, Int]),
         Value::None,
         Layout,
     );
