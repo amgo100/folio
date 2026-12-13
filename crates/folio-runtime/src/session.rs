@@ -285,10 +285,22 @@ impl Session {
         self.cut
     }
 
-    /// The log of everything the host reported to the session, from which
-    /// [`EventLog::replay`] makes the same session again.
+    /// The log of everything the host reported to the session since it
+    /// was made or the log was last taken, from which [`EventLog::replay`]
+    /// makes the same session again.
     pub fn log(&self) -> &EventLog {
         &self.log
+    }
+
+    /// The log so far, which the session then forgets, keeping only its
+    /// slides: a long session hands its log on in parts this way, as the
+    /// clock and the pointer add to it many times a second. The parts,
+    /// joined in order ([`EventLog::append`]), replay the whole session.
+    pub fn take_log(&mut self) -> EventLog {
+        EventLog {
+            slides: self.log.slides.clone(),
+            inputs: std::mem::take(&mut self.log.inputs),
+        }
     }
 
     /// Starts the presentation at the first step of the first slide.
@@ -637,7 +649,14 @@ pub struct EventLog {
 }
 
 impl EventLog {
-    /// A fresh session that has received the log's reports.
+    /// Joins a later part of the same session's log to this one.
+    pub fn append(&mut self, later: EventLog) {
+        self.inputs.extend(later.inputs);
+    }
+
+    /// A fresh session that has received the log's reports: its
+    /// deliveries are all those the reports made, including any the host
+    /// has taken from the session since.
     pub fn replay(&self) -> Session {
         let mut session = Session::new(self.slides.iter().copied());
         for input in &self.inputs {

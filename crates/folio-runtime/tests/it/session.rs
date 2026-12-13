@@ -819,3 +819,27 @@ fn replaying_the_log_reproduces_the_session() {
     // A replay logs the same reports again.
     assert_eq!(replayed.log().inputs.len(), log.inputs.len());
 }
+
+#[test]
+fn a_log_taken_in_parts_replays_whole() {
+    let mut session = Session::new([Slide::new(1)]);
+    add(
+        &mut session,
+        1,
+        "ticker",
+        Placement::new(0, rect(0., 0., 10., 10.)),
+    );
+    session.start();
+    session.advance_to(SessionTime::from_millis(100));
+    let mut log = session.take_log();
+    assert!(session.log().inputs.is_empty());
+    session.advance_to(SessionTime::from_millis(200));
+    session.advance_to(SessionTime::from_millis(300));
+    log.append(session.take_log());
+    let replayed = log.replay();
+    assert_eq!(replayed.deliveries(), session.deliveries());
+    assert_eq!(
+        replayed.runtime().state(ElementId(1)),
+        session.runtime().state(ElementId(1))
+    );
+}

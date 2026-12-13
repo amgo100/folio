@@ -57,17 +57,28 @@ pub(super) fn check(
             );
             continue;
         };
+        let qualified = QualifiedName::qualified(namespace.clone(), decl.element.clone());
         let mut cases: Vec<Instance> = instances
             .iter()
-            .filter(|i| i.name.name == decl.element)
+            .filter(|i| i.name == qualified)
             .cloned()
             .collect();
         if let Some(schema) = declarations
             .elements
             .iter()
             .find(|e| e.name == decl.element)
+            && let Some(instance) = instance(&namespace, schema)
         {
-            cases.push(instance(&namespace, schema));
+            cases.push(instance);
+        }
+        if cases.is_empty() {
+            report.fail(
+                Check::Replay,
+                None,
+                eco_format!(
+                    "`{element}` has no instance to replay: give one with `Suite::instance`"
+                ),
+            );
         }
         for fields in &cases {
             check_instance(element, first, second, fields, report);
@@ -76,33 +87,40 @@ pub(super) fn check(
 }
 
 /// An instance of a dynamic element with each field at its default, and a
-/// required field at a plain value of its type.
-fn instance(namespace: &Name, schema: &ElementSchema) -> Instance {
+/// required field at a plain value of its type; `None` if a required field
+/// has a type without one (a reference, an element, a function), for which
+/// a test gives instances itself.
+fn instance(namespace: &Name, schema: &ElementSchema) -> Option<Instance> {
     let mut instance = Instance::new(
         QualifiedName::qualified(namespace.clone(), schema.name.clone()),
         Location::DETACHED,
     );
-    instance.fields = schema
-        .fields
-        .iter()
-        .filter(|f| !matches!(f.ty, FieldType::Content))
-        .filter_map(|f| {
-            let value = f.default.clone().or_else(|| plain(&f.ty))?;
-            Some((f.name.clone(), value))
-        })
-        .collect();
-    instance
+    let mut fields = Vec::new();
+    for field in &schema.fields {
+        if matches!(field.ty, FieldType::Content) {
+            continue;
+        }
+        fields.push((
+            field.name.clone(),
+            field.default.clone().or_else(|| plain(&field.ty))?,
+        ));
+    }
+    instance.fields = fields.into_iter().collect();
+    Some(instance)
 }
 
 /// A plain value of a field type, for a required field.
 fn plain(ty: &FieldType) -> Option<Value> {
     Some(match ty {
         FieldType::Str => Value::Str("x".into()),
-        FieldType::Int => Value::Int(1),
+        FieldType::Int | FieldType::Any => Value::Int(1),
         FieldType::Number => Value::Number(Scalar::new(1.0)),
         FieldType::Bool => Value::Bool(false),
         FieldType::Duration => Value::Duration(Scalar::new(60.0)),
+        FieldType::Length => Value::Length(Abs::pt(10.0)),
         FieldType::Choice(options) => Value::Str(options.first()?.clone()),
+        FieldType::Array(inner) => Value::Array([plain(inner)?, plain(inner)?].into()),
+        FieldType::Dict(inner) => Value::Dict([(Name::new("x")?, plain(inner)?)].into()),
         _ => return None,
     })
 }
@@ -295,8 +313,12 @@ fn script(signature: &RuntimeSignature) -> Vec<Event> {
     for value in &signature.values {
         let mut values = vec![value.default.clone()];
         if let Some((min, max)) = value.range {
-            values.push(Value::Number(Scalar::new(min)));
-            values.push(Value::Number(Scalar::new(max)));
+            let of = |x: f64| match value.kind {
+                ValueKind::Duration => Value::Duration(Scalar::new(x)),
+                _ => Value::Number(Scalar::new(x)),
+            };
+            values.push(of(min));
+            values.push(of(max));
         }
         events.extend(values.into_iter().map(|v| Event::Input {
             name: value.name.clone(),
