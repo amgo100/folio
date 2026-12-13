@@ -1,0 +1,36 @@
+#doc(title: [Circular motion], subject: "Year 12 physics")
+
+#slide[
+  == Moving in a circle
+
+  An object moving in a circle at a constant speed is accelerating, because
+  the direction of its velocity changes.
+
+  #speaker[
+    Swing the bung on its string first, and ask the class which way it flies
+    off when the string is let go.
+
+    Expect some to say outwards; the video in the next slide settles it.
+  ]
+]
+
+#slide[
+  == Centripetal force
+
+  - The resultant force points towards the centre of the circle.
+  - Its size is $F = m v^2 / r$.#footnote[Derived in the second lesson.]
+
+  #speaker[Remind them that centripetal force is not a new kind of force.]
+]
+
+#slide[
+  == Questions
+
+  + A car rounds a bend of radius 50 m at 15 m/s. Find its acceleration.
+  + What provides the centripetal force on a satellite?
+
+  #speaker[
+    Answers: 4.5 metres per second squared towards the centre of the bend,
+    and the gravitational pull of the Earth.
+  ]
+]

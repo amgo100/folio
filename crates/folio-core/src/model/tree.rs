@@ -74,6 +74,7 @@ pub fn document(
         project,
         top: false,
         unplaced: 0,
+        slides: 0,
     };
     let mut root = model.root(content, span);
     let mut uses = Uses::default();
@@ -101,6 +102,9 @@ struct Model<'a> {
     /// How many written sections without a heading wait to be placed by
     /// a `sections` pass that knows the section around them (SPEC §4.2).
     unplaced: usize,
+    /// How many `#slide` elements stand around the element being
+    /// structured, for the check that `#speaker` stands in one.
+    slides: usize,
 }
 
 /// An element of evaluated content with its structure ([`Model::element`]),
@@ -119,6 +123,7 @@ fn model_element(db: &dyn Db, project: Project, element: Element) -> Modelled {
         project,
         top: false,
         unplaced: 0,
+        slides: 0,
     };
     let element = model.element(&element);
     Modelled {
@@ -231,6 +236,25 @@ impl Model<'_> {
                 .with_hint("it sets the fields of the whole document"),
             );
         }
+        // Speaker notes belong to a slide (SPEC §10.1, D-1014-4).
+        if super::is_speaker(&element.name) && self.slides == 0 {
+            diag::report(
+                self.db,
+                Diagnostic::error(element.span, "`#speaker` belongs in a `#slide`").with_hint(
+                    "speaker notes are the notes of the slide they stand in; write \
+                         `#speaker[..]` inside its `#slide[..]`",
+                ),
+            );
+        }
+        let slide = is_builtin_named(element, "slide");
+        self.slides += usize::from(slide);
+        let element = self.structure(element);
+        self.slides -= usize::from(slide);
+        element
+    }
+
+    /// [`Model::element`] once its place is checked.
+    fn structure(&mut self, element: &Element) -> Element {
         let mut element = element.clone();
         let Some(schema) = schema(self.db, self.project, &element.name) else {
             return element;
@@ -1171,4 +1195,9 @@ fn is_blocks(content: &Content) -> bool {
             Node::Rule(_) => true,
             _ => false,
         })
+}
+
+/// Whether an element is the built-in one of a name.
+fn is_builtin_named(element: &Element, name: &str) -> bool {
+    element.name.namespace.is_none() && element.name.name.as_str() == name
 }

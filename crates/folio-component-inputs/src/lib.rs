@@ -2,24 +2,35 @@
 //! slide (§10.6), `slider`, `stepper`, `toggle`, `choice` and `button`,
 //! and `#inputs[..]`, which groups controls in a scope of their own.
 //!
-//! This version gives the controls their static half: their schemas,
-//! their signatures (the states `focused` and `disabled`, and `dragging`
-//! for sliders and steppers; the published `value`, and a button's
-//! `presses`) and their static fallbacks, captions such as *Launch angle:
-//! 45°*, which PDF, DOCX and PPTX show. A lint checks that each control's
-//! value fits its range. Dragging and pressing come with the live runtime.
+//! Each control has a static half: its schema, its signature (the states
+//! `focused` and `disabled`, and `dragging` for sliders and steppers; the
+//! published `value`, and a button's `presses`) and its static fallback, a
+//! caption such as *Launch angle: 45°*, which PDF, DOCX and PPTX show. A
+//! lint checks that each control's value fits its range.
+//!
+//! Its live half runs in a live presentation (SPEC §10.5): the control
+//! keeps its value, whether it has the focus and whether it is being
+//! dragged in its state, changes them on pointer input and keys, and
+//! publishes its value in its view. A slider is dragged along its reserved
+//! box, which is its track, and steps by keys; a stepper steps down when
+//! its left half is clicked and up when its right half is, and by keys.
+//! A control whose `disabled` field is true shows the state `disabled` and
+//! ignores pointer input and keys.
 //!
 //! The component depends only on `folio-component` (SPEC §2.2), and is
 //! versioned with the compiler.
 
 #![forbid(unsafe_code)]
 
+mod live;
+
 use ecow::{EcoString, EcoVec, eco_format};
 use folio_component::{
     Body, Component, ComponentManifest, ComponentName, ContentKind, Declarations, ElementKind,
-    ElementSchema, FallbackPiece, FallbackWord, FieldDecl, FieldType, Instance, InstanceTree,
-    LintDiagnostic, Name, PublishedValue, RuntimeBehaviour, RuntimeDecl, RuntimeSignature,
-    StaticFallback, Target, Value, ValueKind, published_value,
+    ElementSchema, Event, FallbackPiece, FallbackWord, FieldDecl, FieldType, Instance,
+    InstanceTree, LintDiagnostic, Name, PublishedValue, RuntimeBehaviour, RuntimeDecl,
+    RuntimeSignature, StateBlob, StateDecl, StaticFallback, Target, Value, ValueKind, View,
+    published_value,
 };
 
 /// The component's name, which is also its namespace.
@@ -76,6 +87,12 @@ impl Component for Inputs {
             .map(|control| RuntimeDecl::input(name(control)))
             .collect();
         declarations.input_scopes = EcoVec::from([name(INPUTS)]);
+        // The states of each control's signature, which stylesheets
+        // address as pseudo-classes (`slider:dragging`, SPEC §3.2).
+        declarations.states = CONTROLS
+            .iter()
+            .map(|control| StateDecl::new(name(control), states(control)))
+            .collect();
         declarations
     }
 
@@ -104,6 +121,7 @@ pub fn schemas() -> EcoVec<ElementSchema> {
         let mut all = vec![
             FieldDecl::required(name("name"), FieldType::Str),
             optional("label", FieldType::Content),
+            FieldDecl::with_default(name("disabled"), FieldType::Bool, Value::Bool(false)),
         ];
         all.extend(fields);
         schema.fields = all.into_iter().collect();
@@ -163,13 +181,28 @@ pub enum Control {
     Button,
 }
 
+/// A control's states: `focused` and `disabled`, and `dragging` for a
+/// slider or a stepper.
+fn states(control: &str) -> Vec<Name> {
+    let mut states = vec![name("focused"), name("disabled")];
+    if matches!(control, SLIDER | STEPPER) {
+        states.push(name("dragging"));
+    }
+    states
+}
+
 impl RuntimeBehaviour for Control {
     fn signature(&self, fields: &Instance) -> RuntimeSignature {
-        let mut signature = RuntimeSignature::new()
-            .state(name("focused"))
-            .state(name("disabled"));
-        if matches!(self, Self::Slider | Self::Stepper) {
-            signature = signature.state(name("dragging"));
+        let element = match self {
+            Self::Slider => SLIDER,
+            Self::Stepper => STEPPER,
+            Self::Toggle => TOGGLE,
+            Self::Choice => CHOICE,
+            Self::Button => BUTTON,
+        };
+        let mut signature = RuntimeSignature::new();
+        for state in states(element) {
+            signature = signature.state(state);
         }
         let value = match self {
             Self::Slider | Self::Stepper => {
@@ -217,6 +250,23 @@ impl RuntimeBehaviour for Control {
     fn text(&self, fields: &Instance, values: &[(Name, Value)]) -> Option<EcoVec<FallbackPiece>> {
         let value = published_value(values, "value")?;
         Some(self.piece(fields, value).into_iter().collect())
+    }
+
+    fn init(&self, fields: &Instance) -> StateBlob {
+        live::Live::start(*self, fields).encode()
+    }
+
+    fn on_event(&self, fields: &Instance, state: &mut StateBlob, event: &Event) {
+        let mut live = live::Live::decode(*self, fields, state);
+        live.on_event(*self, fields, event);
+        // The state as decoded is settled within the fields now, and is
+        // kept so, so that a value clamped by an edit does not come back
+        // when the fields change again.
+        *state = live.encode();
+    }
+
+    fn view(&self, fields: &Instance, state: &StateBlob) -> View {
+        live::Live::decode(*self, fields, state).view(*self, fields)
     }
 }
 

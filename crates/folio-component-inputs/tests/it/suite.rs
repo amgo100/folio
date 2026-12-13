@@ -9,6 +9,7 @@
 mod host;
 
 use folio_component::conformance::{Sample, Suite};
+use folio_component::{Instance, Location, Name, QualifiedName, Scalar, Value};
 use folio_component_inputs::Inputs;
 use host::FolioHost;
 
@@ -47,9 +48,58 @@ pub(super) const LESSON: &str = r#"#doc(title: [Projectiles])
 ]
 "#;
 
+/// An instance of a control with fields as a document gives them, which
+/// the suite replays besides the one it makes from the schema.
+fn control(element: &str, fields: &[(&str, Value)]) -> Instance {
+    let name = |text: &str| Name::new(text).unwrap();
+    let mut instance = Instance::new(
+        QualifiedName::qualified(name("inputs"), name(element)),
+        Location::DETACHED,
+    );
+    instance.fields = fields.iter().map(|(n, v)| (name(n), v.clone())).collect();
+    instance
+}
+
 #[test]
 fn inputs_passes_the_conformance_suite() {
+    let num = |v: f64| Value::Number(Scalar::new(v));
+    let text = |t: &str| Value::Str(t.into());
     Suite::new(Inputs::new)
+        .instance(control(
+            "slider",
+            &[
+                ("name", text("angle")),
+                ("min", num(10.)),
+                ("max", num(80.)),
+                ("step", num(1.)),
+                ("value", num(45.)),
+            ],
+        ))
+        .instance(control(
+            "slider",
+            &[("name", text("speed")), ("min", num(5.)), ("max", num(25.))],
+        ))
+        .instance(control(
+            "stepper",
+            &[
+                ("name", text("n")),
+                ("min", num(1.)),
+                ("max", num(9.)),
+                ("step", Value::Int(1)),
+                ("disabled", Value::Bool(true)),
+            ],
+        ))
+        .instance(control(
+            "choice",
+            &[
+                ("name", text("planet")),
+                (
+                    "options",
+                    Value::Array([text("Earth"), text("Mars")].into_iter().collect()),
+                ),
+                ("value", text("Mars")),
+            ],
+        ))
         .sample(
             Sample::new("lesson", MANIFEST)
                 .file("styles/main.fsty", STYLES)

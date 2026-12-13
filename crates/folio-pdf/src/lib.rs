@@ -174,6 +174,27 @@ pub struct Navigation {
     /// the first page of each slide of a deck that has one (SPEC §10.4,
     /// §11.1), in page order.
     pub transitions: Vec<(usize, Transition)>,
+    /// The bookmarks that name no heading on the pages, in document order:
+    /// the deck sections of a deck whose headings are on no slide (SPEC
+    /// §11.1, §11.3), each holding the bookmarks of the headings on its
+    /// pages.
+    pub groups: Vec<BookmarkGroup>,
+}
+
+/// A bookmark of the outline that names no heading on the pages (SPEC
+/// §11.1), such as a deck section's (§11.3): it holds the bookmarks of the
+/// headings on its pages, and points at the top of its first page.
+#[derive(Debug, Clone, Eq, PartialEq, Hash)]
+pub struct BookmarkGroup {
+    /// The bookmark's text.
+    pub title: EcoString,
+    /// Its level in the outline, from 1 for a bookmark at the top. Each
+    /// heading on its pages is that many levels deeper for each group
+    /// that holds it.
+    pub level: u16,
+    /// The pages it holds, in order. A group that holds no page has no
+    /// bookmark.
+    pub pages: Range<usize>,
 }
 
 /// A page transition (SPEC §10.2, §10.4): what a viewer plays when it moves
@@ -1105,7 +1126,7 @@ fn render_checked(
     } = tagger.finish(document.info.lang.as_deref());
     inspect(&tree, &headings);
     pdf.set_tag_tree(tree);
-    let outline = tags::outline(headings);
+    let outline = tags::outline(headings, &document.navigation.groups);
     pdf.set_outline(outline);
     pdf.set_metadata(metadata(&document.info));
     Rendered {

@@ -102,7 +102,11 @@ published (SPEC §16.1).
   the document has a title.
 - **Make slides from the same source**: each `#slide[..]` is a slide.
   A heading between slides starts a section of the deck, and the other
-  text between them is notes for a handout, on no slide.
+  text between them is notes for a handout, on no slide. The sections
+  group the slides in PowerPoint's slide sorter and in the PDF's
+  bookmarks, and a heading given a `slide-layout`, such as
+  `heading[level=1] { slide-layout: "Section Header"; }`, is a slide of
+  its own that opens its section.
   `doc { presentation: handout; }` asks for a handout, which for now is
   a document of pages with the slides as blocks in it.
   A `slide-master` gives the slides their size (`slide-size: 16:9`) and

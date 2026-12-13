@@ -964,11 +964,12 @@ pub struct FirstPages {
     pub complete: bool,
 }
 
-/// Where each slide of a deck starts in its pages: the page of its
-/// `#slide` element's box, found in one walk of the pages, or the first
-/// page for the first slide; `None` for a later slide that has none, as a
-/// slide that shows nothing has none.
-fn slide_starts(pages: &Pages, slides: &Slides) -> Vec<Option<usize>> {
+/// Where each slide of a deck starts in its pages: the page of the box of
+/// its `#slide` element, or of its heading for a section-header slide,
+/// found in one walk of the pages, or the first page for the first slide;
+/// `None` for a later slide that has none, as a slide that shows nothing
+/// has none.
+pub fn slide_starts(pages: &Pages, slides: &Slides) -> Vec<Option<usize>> {
     let all: Vec<Location> = slides.slides.iter().map(|slide| slide.start).collect();
     pages
         .pages_of(&all)
