@@ -1,0 +1,409 @@
+//! The live half of the controls (SPEC §10.5, §13.5): their state in a
+//! live presentation, how pointer input and keys change it, and the view
+//! that publishes it.
+//!
+//! A control's state is its value, the width of its reserved box (from
+//! `Resize`), and whether it has the focus and whether it is being
+//! dragged. Every call is pure: the state follows from the fields and the
+//! events alone, so that replaying a session's log reproduces it.
+
+use ecow::EcoString;
+use folio_component::{Event, Instance, Key, PointerKind, Scalar, StateBlob, Value, View};
+
+use super::{Control, bounds, chosen, name, number, options, start};
+
+/// The length of an encoded state: a byte of flags, the value and the
+/// box's width.
+const LEN: usize = 17;
+
+/// The flag of a control that has the focus.
+const FOCUSED: u8 = 1;
+/// The flag of a slider being dragged, or a stepper pressed.
+const DRAGGING: u8 = 2;
+
+/// The live state of a control.
+#[derive(Debug, Copy, Clone, PartialEq)]
+pub(crate) struct Live {
+    /// Whether it has the focus.
+    focused: bool,
+    /// Whether a slider is being dragged, or a stepper pressed: from
+    /// `Down` until `Up`.
+    dragging: bool,
+    /// Its value: a slider's or stepper's number, a toggle's 1 or 0, the
+    /// index of a choice's option (or -1 for the option its fields name),
+    /// or a button's press count.
+    value: f64,
+    /// The width of its reserved box in points, 0 until it is known.
+    width: f64,
+}
+
+impl Live {
+    /// The state a control starts in: its value as its fields give it,
+    /// which its view publishes as its signature's default.
+    pub(crate) fn start(control: Control, fields: &Instance) -> Self {
+        let value = match control {
+            Control::Slider | Control::Stepper => start(fields),
+            Control::Toggle => f64::from(u8::from(matches!(
+                fields.field("value"),
+                Some(Value::Bool(true))
+            ))),
+            Control::Choice => -1.0,
+            Control::Button => 0.0,
+        };
+        Self {
+            focused: false,
+            dragging: false,
+            value,
+            width: 0.0,
+        }
+    }
+
+    /// The state that a blob holds, or the starting state where it holds
+    /// none (a blob of another length).
+    pub(crate) fn decode(control: Control, fields: &Instance, state: &StateBlob) -> Self {
+        let bytes = state.bytes();
+        if bytes.len() != LEN {
+            return Self::start(control, fields);
+        }
+        let float = |at: usize| {
+            let mut buf = [0; 8];
+            buf.copy_from_slice(&bytes[at..at + 8]);
+            f64::from_le_bytes(buf)
+        };
+        Self {
+            focused: bytes[0] & FOCUSED != 0,
+            dragging: bytes[0] & DRAGGING != 0,
+            value: float(1),
+            width: float(9),
+        }
+    }
+
+    /// The state as a blob.
+    pub(crate) fn encode(&self) -> StateBlob {
+        let mut bytes = [0; LEN];
+        bytes[0] = (u8::from(self.focused) * FOCUSED) | (u8::from(self.dragging) * DRAGGING);
+        bytes[1..9].copy_from_slice(&self.value.to_le_bytes());
+        bytes[9..17].copy_from_slice(&self.width.to_le_bytes());
+        StateBlob::from_bytes(&bytes)
+    }
+
+    /// What the control publishes: its states and its value.
+    pub(crate) fn view(&self, control: Control, fields: &Instance) -> View {
+        let mut view = View::new();
+        if disabled(fields) {
+            view = view.state(name("disabled"));
+        } else if self.focused {
+            view = view.state(name("focused"));
+        }
+        if self.dragging && matches!(control, Control::Slider | Control::Stepper) {
+            view = view.state(name("dragging"));
+        }
+        let value = match control {
+            Control::Slider | Control::Stepper => Value::Number(Scalar::new(self.value)),
+            Control::Toggle => Value::Bool(self.value != 0.0),
+            Control::Choice => self.option(fields).map_or(Value::None, Value::Str),
+            Control::Button => Value::Int(self.value as i64),
+        };
+        let published = if matches!(control, Control::Button) {
+            "presses"
+        } else {
+            "value"
+        };
+        view.value(name(published), value)
+    }
+
+    /// Changes the state in answer to an event.
+    pub(crate) fn on_event(&mut self, control: Control, fields: &Instance, event: &Event) {
+        match event {
+            Event::Resize(size) => {
+                let width = size.width.get();
+                self.width = if width.is_finite() && width > 0.0 {
+                    width
+                } else {
+                    0.0
+                };
+            }
+            Event::Focus(focused) => {
+                self.focused = *focused;
+                if !focused {
+                    self.dragging = false;
+                }
+            }
+            Event::SlideLeave => {
+                self.focused = false;
+                self.dragging = false;
+            }
+            _ if disabled(fields) => self.dragging = false,
+            Event::Pointer { kind, pos } => self.pointer(control, fields, *kind, pos.x.get()),
+            Event::Key(key) => self.key(control, fields, *key),
+            _ => {}
+        }
+    }
+
+    /// Pointer input at `x` points from the left of the box.
+    fn pointer(&mut self, control: Control, fields: &Instance, kind: PointerKind, x: f64) {
+        match (control, kind) {
+            (Control::Slider, PointerKind::Down) => {
+                self.dragging = true;
+                self.slide_to(fields, x);
+            }
+            (Control::Slider, PointerKind::Move) if self.dragging => self.slide_to(fields, x),
+            (Control::Slider, PointerKind::Up) if self.dragging => {
+                self.slide_to(fields, x);
+                self.dragging = false;
+            }
+            (Control::Stepper, PointerKind::Down) => self.dragging = true,
+            (Control::Stepper | Control::Slider, PointerKind::Up) => self.dragging = false,
+            (Control::Stepper, PointerKind::Click) => {
+                // The left half steps down, the right half up; with no box
+                // known, a click steps up.
+                let down = self.width > 0.0 && x < self.width / 2.0;
+                self.step_by(fields, if down { -1.0 } else { 1.0 });
+            }
+            (Control::Toggle | Control::Choice | Control::Button, PointerKind::Click) => {
+                self.press(control, fields);
+            }
+            _ => {}
+        }
+    }
+
+    /// A key, which the session delivers only while the control has the
+    /// focus.
+    fn key(&mut self, control: Control, fields: &Instance, key: Key) {
+        match control {
+            Control::Slider | Control::Stepper => match key {
+                Key::Right | Key::Up => self.step_by(fields, 1.0),
+                Key::Left | Key::Down => self.step_by(fields, -1.0),
+                Key::PageUp => self.step_by(fields, 10.0),
+                Key::PageDown => self.step_by(fields, -10.0),
+                Key::Home => self.set_number(fields, bounds(fields).0),
+                Key::End => self.set_number(fields, bounds(fields).1),
+                _ => {}
+            },
+            Control::Choice => {
+                let count = options(fields).len();
+                if count == 0 {
+                    return;
+                }
+                let at = self.index(fields);
+                let to = match key {
+                    Key::Right | Key::Down | Key::Enter | Key::Char(' ') => (at + 1) % count,
+                    Key::Left | Key::Up => (at + count - 1) % count,
+                    Key::Home => 0,
+                    Key::End => count - 1,
+                    _ => return,
+                };
+                self.value = to as f64;
+            }
+            Control::Toggle | Control::Button => {
+                if matches!(key, Key::Enter | Key::Char(' ')) {
+                    self.press(control, fields);
+                }
+            }
+        }
+    }
+
+    /// A click, Enter or Space on a toggle, a choice or a button: the
+    /// toggle flips, the choice moves to its next option, round from the
+    /// last to the first, and the button counts a press.
+    fn press(&mut self, control: Control, fields: &Instance) {
+        match control {
+            Control::Toggle => self.value = if self.value != 0.0 { 0.0 } else { 1.0 },
+            Control::Choice => {
+                let count = options(fields).len();
+                if count > 0 {
+                    self.value = ((self.index(fields) + 1) % count) as f64;
+                }
+            }
+            // A count past 2^53 stays there, where a float stops counting.
+            Control::Button => self.value = (self.value + 1.0).min(MAX_PRESSES),
+            Control::Slider | Control::Stepper => {}
+        }
+    }
+
+    /// The index of a choice's option now.
+    fn index(&self, fields: &Instance) -> usize {
+        if self.value >= 0.0 {
+            return self.value as usize;
+        }
+        let options = options(fields);
+        chosen(fields)
+            .and_then(|c| options.iter().position(|o| *o == c))
+            .unwrap_or(0)
+    }
+
+    /// The option a choice publishes now: the one its fields name until
+    /// it moves.
+    fn option(&self, fields: &Instance) -> Option<EcoString> {
+        if self.value < 0.0 {
+            return chosen(fields);
+        }
+        options(fields).get(self.index(fields)).cloned()
+    }
+
+    /// Moves a slider to the value at `x` along its box, the left edge its
+    /// least value and the right edge its greatest; nothing while the box
+    /// is not known.
+    fn slide_to(&mut self, fields: &Instance, x: f64) {
+        if self.width <= 0.0 || !x.is_finite() {
+            return;
+        }
+        let (min, max) = bounds(fields);
+        let at = (x / self.width).clamp(0.0, 1.0);
+        self.set_number(fields, min + at * (max - min));
+    }
+
+    /// Moves a slider or stepper by a number of its key steps.
+    fn step_by(&mut self, fields: &Instance, steps: f64) {
+        let by = key_step(fields);
+        self.set_number(fields, self.value + steps * by);
+    }
+
+    /// Sets a slider's or stepper's value, on its grid within its range.
+    fn set_number(&mut self, fields: &Instance, value: f64) {
+        self.value = snap(fields, value);
+    }
+}
+
+/// The greatest press count a button keeps: past it, a float no longer
+/// counts in ones.
+const MAX_PRESSES: f64 = 9_007_199_254_740_992.0;
+
+/// Whether a control is disabled by its `disabled` field.
+fn disabled(fields: &Instance) -> bool {
+    matches!(fields.field("disabled"), Some(Value::Bool(true)))
+}
+
+/// A slider's or stepper's `step`, where it is greater than 0.
+fn step(fields: &Instance) -> Option<f64> {
+    fields
+        .field("step")
+        .and_then(number)
+        .filter(|s| s.is_finite() && *s > 0.0)
+}
+
+/// The grid a value lies on: the control's `step`, or for a continuous
+/// slider the power of ten that divides its range into between 1,000 and
+/// 10,000 parts, so that dragging gives values such as 37.25, not
+/// 37.2518….
+fn grain(fields: &Instance) -> f64 {
+    if let Some(step) = step(fields) {
+        return step;
+    }
+    let (min, max) = bounds(fields);
+    let range = max - min;
+    if !(range.is_finite() && range > 0.0) {
+        return 1.0;
+    }
+    let mut grain = 1.0;
+    for _ in 0..400 {
+        if range / grain >= 10_000.0 {
+            grain *= 10.0;
+        } else if range / grain < 1_000.0 {
+            grain /= 10.0;
+        } else {
+            break;
+        }
+    }
+    grain
+}
+
+/// How far an arrow key moves a value: the control's `step`, or a
+/// hundredth of a continuous slider's range, on its grid.
+fn key_step(fields: &Instance) -> f64 {
+    if let Some(step) = step(fields) {
+        return step;
+    }
+    let (min, max) = bounds(fields);
+    let grain = grain(fields);
+    (((max - min) / 100.0 / grain).round() * grain).max(grain)
+}
+
+/// A value on the control's grid within its range: the nearest multiple of
+/// the grid above the least value, at most the last that the range holds,
+/// rounded to the grid's decimal places so that 0.1 × 3 is 0.3.
+fn snap(fields: &Instance, value: f64) -> f64 {
+    let (min, max) = bounds(fields);
+    if !value.is_finite() || max <= min {
+        return min;
+    }
+    let grain = grain(fields);
+    let last = ((max - min) / grain + 1e-9).floor();
+    let steps = ((value - min) / grain).round().clamp(0.0, last);
+    let value = min + steps * grain;
+    let scale = decimals(grain).max(decimals(min));
+    let value = (value * scale).round() / scale;
+    value.clamp(min, max)
+}
+
+/// Ten to the power of a number's decimal places, at most twelve: 1 for
+/// 5, 10 for 0.5, 100 for 0.25.
+fn decimals(value: f64) -> f64 {
+    let mut scale = 1.0;
+    for _ in 0..12 {
+        let scaled = value * scale;
+        if (scaled - scaled.round()).abs() <= 1e-9 * scaled.abs().max(1.0) {
+            break;
+        }
+        scale *= 10.0;
+    }
+    scale
+}
+
+#[cfg(test)]
+mod tests {
+    use folio_component::{Location, QualifiedName};
+
+    use super::*;
+
+    fn slider(fields: &[(&str, Value)]) -> Instance {
+        let mut instance = Instance::new(
+            QualifiedName::qualified(name("inputs"), name("slider")),
+            Location::DETACHED,
+        );
+        instance.fields = fields.iter().map(|(n, v)| (name(n), v.clone())).collect();
+        instance
+    }
+
+    fn num(v: f64) -> Value {
+        Value::Number(Scalar::new(v))
+    }
+
+    #[test]
+    fn values_snap_to_the_step_within_the_range() {
+        let f = slider(&[("min", num(0.0)), ("max", num(1.0)), ("step", num(0.1))]);
+        assert_eq!(snap(&f, 0.29), 0.3);
+        assert_eq!(snap(&f, 2.0), 1.0);
+        assert_eq!(snap(&f, -1.0), 0.0);
+        // The greatest value a step reaches, not the range's end.
+        let f = slider(&[("min", num(10.0)), ("max", num(25.0)), ("step", num(4.0))]);
+        assert_eq!(snap(&f, 25.0), 22.0);
+        assert_eq!(snap(&f, 12.1), 14.0);
+    }
+
+    #[test]
+    fn a_continuous_slider_has_a_fine_grid() {
+        let f = slider(&[("min", num(5.0)), ("max", num(25.0))]);
+        assert_eq!(grain(&f), 0.01);
+        assert_eq!(snap(&f, 12.345_678), 12.35);
+        assert_eq!(key_step(&f), 0.2);
+        let f = slider(&[("min", num(0.0)), ("max", num(50_000.0))]);
+        assert_eq!(grain(&f), 10.0);
+    }
+
+    #[test]
+    fn a_state_round_trips_through_its_blob() {
+        let f = slider(&[("min", num(0.0)), ("max", num(1.0))]);
+        let live = Live {
+            focused: true,
+            dragging: true,
+            value: 0.25,
+            width: 120.0,
+        };
+        assert_eq!(Live::decode(Control::Slider, &f, &live.encode()), live);
+        assert_eq!(
+            Live::decode(Control::Slider, &f, &StateBlob::new()),
+            Live::start(Control::Slider, &f)
+        );
+    }
+}
