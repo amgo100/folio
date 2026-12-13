@@ -88,7 +88,8 @@
 //!   "min": a | null, "max": b | null, "checked": c | null, "options":
 //!   [..], "states": [..], "focused": f}` with its ARIA role; how many
 //!   elements wait for the start key; and whether the presenter paused the
-//!   slide. Where `page` is true, a binary message follows, as a slide's
+//!   slide. Where `page` is true, a binary message follows, to every
+//!   window but a presenter view, as a slide's
 //!   page is sent but with `0xFFFFFFFF` for the layout and the step for the
 //!   page: the step's page painted for the elements' views, which the
 //!   window shows in place of the step's layout until the next `views`.
@@ -899,16 +900,30 @@ enum FromWindow {
     },
     /// Pointer input on the dynamic elements: `down`, `move`, `up` or
     /// `click` at a point of the slide.
-    Input { pointer: String, at: [f32; 2] },
+    Input {
+        pointer: String,
+        at: [f32; 2],
+        #[serde(default)]
+        seq: u64,
+    },
     /// A key for the focused dynamic element.
-    Key { key: String },
+    Key {
+        key: String,
+        #[serde(default)]
+        seq: u64,
+    },
     /// Tab, or Shift+Tab, through the dynamic elements.
     Tab {
         #[serde(default)]
         back: bool,
+        #[serde(default)]
+        seq: u64,
     },
     /// Escape: the focus leaves the dynamic elements.
-    Blur,
+    Blur {
+        #[serde(default)]
+        seq: u64,
+    },
     /// The window is a presenter view, which is sent the notes and the
     /// clock.
     Presenter,
@@ -1042,7 +1057,7 @@ async fn window(mut ws: WebSocketStream<TcpStream>, shared: Arc<Shared>) {
     if send_state(&mut ws, &shared).await.is_err() {
         return;
     }
-    if send_views(&mut ws, &shared).await.is_err() {
+    if send_views(&mut ws, &shared, false).await.is_err() {
         return;
     }
     loop {
@@ -1064,7 +1079,7 @@ async fn window(mut ws: WebSocketStream<TcpStream>, shared: Arc<Shared>) {
                         }
                     }
                     Ok(Note::Laid(_)) => Ok(()),
-                    Ok(Note::Views) => send_views(&mut ws, &shared).await,
+                    Ok(Note::Views) => send_views(&mut ws, &shared, presenter).await,
                     Ok(Note::Clock) if presenter => send_clock(&mut ws, &shared).await,
                     Ok(Note::Clock) => Ok(()),
                     // A window that fell behind is sent what it lacks and
@@ -1090,10 +1105,10 @@ async fn window(mut ws: WebSocketStream<TcpStream>, shared: Arc<Shared>) {
                         match result {
                             Ok(()) => match send_state(&mut ws, &shared).await {
                                 Ok(()) if presenter => match send_clock(&mut ws, &shared).await {
-                                    Ok(()) => send_views(&mut ws, &shared).await,
+                                    Ok(()) => send_views(&mut ws, &shared, true).await,
                                     Err(e) => Err(e),
                                 },
-                                Ok(()) => send_views(&mut ws, &shared).await,
+                                Ok(()) => send_views(&mut ws, &shared, false).await,
                                 Err(e) => Err(e),
                             },
                             Err(e) => Err(e),
@@ -1130,18 +1145,14 @@ async fn window(mut ws: WebSocketStream<TcpStream>, shared: Arc<Shared>) {
     }
 }
 
-/// Takes a window's message: moves the deck, blanks it or moves the
-/// pointer, and tells every window.
+/// Takes a window's message: hands what it asks of the dynamic elements
+/// to their runtime, moves the deck, blanks it or moves the pointer, and
+/// tells every window.
 fn received(shared: &Shared, from: u64, message: FromWindow) {
-    if let Some(command) = runtime_command(&message) {
-        if let Some(runtime) = &shared.runtime {
-            runtime.send(command);
-        }
-        // A presenter view's start and pause buttons number their messages,
-        // which are kept below; the rest go to the runtime alone.
-        if !matches!(message, FromWindow::Start { .. } | FromWindow::Pause { .. }) {
-            return;
-        }
+    if let Some(command) = runtime_command(&message)
+        && let Some(runtime) = &shared.runtime
+    {
+        runtime.send(command);
     }
     let moved_to = {
         let mut state = shared.state.lock().unwrap_or_else(|e| e.into_inner());
@@ -1153,7 +1164,11 @@ fn received(shared: &Shared, from: u64, message: FromWindow) {
             | FromWindow::Pointer { seq, .. }
             | FromWindow::Clock { seq, .. }
             | FromWindow::Start { seq }
-            | FromWindow::Pause { seq } => seq,
+            | FromWindow::Pause { seq }
+            | FromWindow::Input { seq, .. }
+            | FromWindow::Key { seq, .. }
+            | FromWindow::Tab { seq, .. }
+            | FromWindow::Blur { seq } => seq,
             _ => return,
         };
         state.from = from;
@@ -1211,7 +1226,12 @@ fn received(shared: &Shared, from: u64, message: FromWindow) {
                 return;
             }
             // The runtime's session took these above.
-            FromWindow::Start { .. } | FromWindow::Pause { .. } => return,
+            FromWindow::Start { .. }
+            | FromWindow::Pause { .. }
+            | FromWindow::Input { .. }
+            | FromWindow::Key { .. }
+            | FromWindow::Tab { .. }
+            | FromWindow::Blur { .. } => return,
             _ => return,
         }
     };
@@ -1231,12 +1251,12 @@ fn received(shared: &Shared, from: u64, message: FromWindow) {
 /// anything of them.
 fn runtime_command(message: &FromWindow) -> Option<Command> {
     Some(match message {
-        FromWindow::Input { pointer, at } if at.iter().all(|v| v.is_finite()) => {
+        FromWindow::Input { pointer, at, .. } if at.iter().all(|v| v.is_finite()) => {
             Command::Pointer(runtime::pointer_kind(pointer)?, *at)
         }
-        FromWindow::Key { key } => Command::Key(runtime::key(key)?),
-        FromWindow::Tab { back } => Command::Tab(*back),
-        FromWindow::Blur => Command::Blur,
+        FromWindow::Key { key, .. } => Command::Key(runtime::key(key)?),
+        FromWindow::Tab { back, .. } => Command::Tab(*back),
+        FromWindow::Blur { .. } => Command::Blur,
         FromWindow::Start { .. } => Command::Start,
         FromWindow::Pause { .. } => Command::Pause,
         _ => return None,
@@ -1272,17 +1292,19 @@ async fn send_slide(
     Ok(())
 }
 
-/// Sends what the dynamic elements of the slide shown look like, and the
+/// Sends what the dynamic elements of the slide shown look like, and,
+/// except to a presenter view, which only shows its buttons for them, the
 /// slide's page painted for them where it differs from its layout.
 async fn send_views(
     ws: &mut WebSocketStream<TcpStream>,
     shared: &Shared,
+    presenter: bool,
 ) -> Result<(), tokio_tungstenite::tungstenite::Error> {
     let Some(shown) = shared.runtime.as_ref().and_then(Runtime::shown) else {
         return Ok(());
     };
     ws.send(Message::text(shown.json.clone())).await?;
-    if let Some(page) = &shown.page {
+    if !presenter && let Some(page) = &shown.page {
         ws.send(Message::binary(page.to_vec())).await?;
     }
     Ok(())

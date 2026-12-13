@@ -16,7 +16,7 @@
 //! and their text at their published values, set in their reserved boxes
 //! without laying anything out.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use ecow::EcoString;
@@ -204,11 +204,19 @@ impl Dynamics {
             .iter()
             .filter_map(|(d, _)| Some((d.site.element.label.clone()?, d.id)))
             .collect();
+        // A label that names no placed element, such as one the variant
+        // hides, never presses: the trigger watches an id no element has,
+        // so it never fires (SPEC §10.5).
+        let taken: HashSet<ElementId> = placed.iter().map(|(d, _)| d.id).collect();
+        let nobody = (0..=u64::MAX)
+            .rev()
+            .map(ElementId)
+            .find(|id| !taken.contains(id))
+            .unwrap_or(ElementId(u64::MAX));
         let mut elements = Vec::with_capacity(placed.len());
         for (mut dynamic, on) in placed {
-            if let Some(label) = on
-                && let Some(&source) = labelled.get(&label)
-            {
+            if let Some(label) = on {
+                let source = labelled.get(&label).copied().unwrap_or(nobody);
                 dynamic.placement = dynamic.placement.start(Start::Label { source, label });
             }
             for bind in dynamic.site.bind.clone() {

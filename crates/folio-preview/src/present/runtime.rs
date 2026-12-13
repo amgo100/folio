@@ -173,6 +173,10 @@ struct Seen {
     views: Vec<(ElementId, View)>,
     focus: Option<ElementId>,
     mirror: Vec<MirrorItem>,
+    /// How many elements wait for the start key, and whether the slide
+    /// is paused, which the presenter view's buttons show.
+    waiting: usize,
+    paused: bool,
     page: Option<Arc<[u8]>>,
 }
 
@@ -255,11 +259,15 @@ impl Runner {
             .collect();
         let focus = self.session.focus();
         let mirror = self.session.mirror();
+        let waiting = self.session.waiting().len();
+        let paused = self.session.is_paused(slide);
         if let Some(last) = &self.last
             && last.place == (slide, step)
             && last.views == views
             && last.focus == focus
             && last.mirror == mirror
+            && last.waiting == waiting
+            && last.paused == paused
         {
             return;
         }
@@ -287,6 +295,8 @@ impl Runner {
             views,
             focus,
             mirror,
+            waiting,
+            paused,
             page,
         });
     }

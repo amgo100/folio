@@ -702,10 +702,24 @@ fn retext(
         Point::new(pos.x + advance(run, 0..g0), pos.y),
         FragmentItem::Text(set),
     ));
-    if g1 + 1 < run.glyphs.len() {
+    // Of those after, only the element's own move: the text around it
+    // keeps its place, as in the element's later runs (no reflow).
+    let own_end = glyphs[last..]
+        .iter()
+        .filter(|g| &g.path == path)
+        .map(|g| g.glyph + 1)
+        .max()
+        .unwrap_or(g1 + 1);
+    if g1 + 1 < own_end {
         pieces.push((
             Point::new(pos.x + advance(run, 0..g1 + 1) + delta, pos.y),
-            FragmentItem::Text(slice(run, g1 + 1..run.glyphs.len())),
+            FragmentItem::Text(slice(run, g1 + 1..own_end)),
+        ));
+    }
+    if own_end < run.glyphs.len() {
+        pieces.push((
+            Point::new(pos.x + advance(run, 0..own_end), pos.y),
+            FragmentItem::Text(slice(run, own_end..run.glyphs.len())),
         ));
     }
     let (&index, parent) = path.split_last()?;
