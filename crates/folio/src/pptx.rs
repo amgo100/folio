@@ -923,6 +923,21 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
         let steps = source.map_or(1, |s| s.steps.max(1)) as usize;
         groups.push((group, start..fitted.len(), steps));
     }
+    // The motion paths of continuous animations (SPEC §10.3), on the
+    // slides of each source slide's steps.
+    let shown = shown_steps(&groups, fitted.len());
+    motion::apply(
+        db,
+        build,
+        &mut fitted,
+        &groups,
+        &shown,
+        (&boxes, size),
+        &mut motion::Cx {
+            provenance: &mut cx.provenance,
+            render: &mut cx.render,
+        },
+    );
     // A slide of each sample of its live regions after its steps (SPEC
     // §10.6).
     let mut deck_slides = samples::insert(
@@ -1672,6 +1687,7 @@ fn split(
             animation: _,
             background,
             transition,
+            motions: _,
         } = slide;
         // Every step's paragraphs go in the part of their block, never
         // back to an earlier part than the paragraph before.
@@ -4687,6 +4703,31 @@ fn with_paragraphs_of(
     out
 }
 
+/// The steps of its source slide that each of `count` slides shows, from
+/// `groups`: a source slide made into one slide shows all its steps, and
+/// one made into a slide per step one each.
+fn shown_steps(
+    groups: &[(usize, std::ops::Range<usize>, usize)],
+    count: usize,
+) -> Vec<std::ops::RangeInclusive<u32>> {
+    let mut out = vec![1..=1; count];
+    for (_, range, steps) in groups {
+        let steps = u32::try_from((*steps).max(1)).unwrap_or(u32::MAX);
+        let n = u32::try_from(range.len()).unwrap_or(u32::MAX);
+        for (k, at) in range.clone().enumerate() {
+            let k = u32::try_from(k).unwrap_or(u32::MAX);
+            if let Some(slot) = out.get_mut(at) {
+                *slot = if n == 1 {
+                    1..=steps
+                } else {
+                    (k + 1).min(steps)..=(k + 1).min(steps)
+                };
+            }
+        }
+    }
+    out
+}
+
 fn frame_of(origin: folio_component::Point, size: folio_component::Size) -> Frame {
     Frame {
         x: emu(origin.x),
@@ -5263,6 +5304,7 @@ impl folio_render::Fonts for RenderFonts<'_, '_> {
 /// sample of a region whose `live-static` is `samples`, after the slides
 /// of its slide's steps, each the slide from the deck of the build of that
 /// sample, at the step its region is last visible on.
+mod motion;
 mod native;
 
 mod samples {

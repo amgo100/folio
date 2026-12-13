@@ -413,7 +413,7 @@ impl Debug for Content {
 
 /// Whether two values are equal but for the origins of the elements of the
 /// content they hold ([`Content::same_but_origins`]).
-fn same_but_origins(a: &Value, b: &Value) -> bool {
+pub(crate) fn same_but_origins(a: &Value, b: &Value) -> bool {
     match (a, b) {
         (Value::Content(a), Value::Content(b)) => a.same_but_origins(b),
         (Value::Array(a), Value::Array(b)) => {

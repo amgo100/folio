@@ -227,3 +227,113 @@ fn the_parts_that_do_not_depend_on_the_time_are_found() {
         [0]
     );
 }
+
+/// The slides of a PPTX build of `text`, as XML, and how many pictures its
+/// package holds.
+fn pptx_slides(text: &str) -> (Vec<String>, usize) {
+    let w = world(text);
+    let compiled = folio::compile(&w, Target::Pptx, Some(&slides())).unwrap();
+    let errors: Vec<_> = compiled
+        .diagnostics
+        .iter()
+        .filter(|d| d.severity == Severity::Error)
+        .collect();
+    assert!(errors.is_empty(), "{errors:?}");
+    let bytes = compiled.output.expect("a PPTX");
+    let mut archive = zip::ZipArchive::new(Cursor::new(bytes.to_vec())).unwrap();
+    let names: Vec<String> = (0..archive.len())
+        .map(|i| archive.by_index(i).unwrap().name().unwrap().to_string())
+        .collect();
+    let mut slides = Vec::new();
+    for n in 1.. {
+        let Ok(mut file) = archive.by_name(&format!("ppt/slides/slide{n}.xml")) else {
+            break;
+        };
+        let mut xml = String::new();
+        file.read_to_string(&mut xml).unwrap();
+        slides.push(xml);
+    }
+    let pictures = names
+        .iter()
+        .filter(|n| n.starts_with("ppt/media/") && n.ends_with(".png"))
+        .count();
+    (slides, pictures)
+}
+
+/// The frames of a slide's pictures, in EMU: `(x, y, width, height)`.
+fn picture_frames(slide: &str) -> Vec<(i64, i64, i64, i64)> {
+    let number = |s: &str, key: &str| -> i64 {
+        let at = s.find(&format!("{key}=\"")).unwrap() + key.len() + 2;
+        s[at..].split('"').next().unwrap().parse().unwrap()
+    };
+    slide
+        .split("<p:pic>")
+        .skip(1)
+        .map(|pic| {
+            let off = &pic[pic.find("<a:off ").unwrap()..];
+            let ext = &pic[pic.find("<a:ext cx").unwrap()..];
+            (
+                number(off, "x"),
+                number(off, "y"),
+                number(ext, "cx"),
+                number(ext, "cy"),
+            )
+        })
+        .collect()
+}
+
+/// A slide whose animation starts with it: the projectile of §10.3.
+fn moving(start: &str) -> String {
+    PROJECTILE.replace("start: on-step(2)", start)
+}
+
+#[test]
+fn a_translating_shape_is_a_picture_of_its_own_in_pptx() {
+    let (slides, pictures) = pptx_slides(&moving("start: on-step(1)"));
+    assert_eq!(slides.len(), 1);
+    // The drawing without the ball, and the ball.
+    assert_eq!(pictures, 2);
+    let frames = picture_frames(&slides[0]);
+    assert_eq!(frames.len(), 2, "{}", slides[0]);
+    let (drawing, ball) = (frames[0], frames[1]);
+    // The ball is cropped to itself: as wide as it is tall, about 0.3cm
+    // and its outline.
+    assert!((ball.2 - ball.3).abs() <= 1, "{ball:?}");
+    assert!(ball.2 > 100_000 && ball.2 < 150_000, "{ball:?}");
+    // It starts at the launch point, the trajectory's first point, at the
+    // left of the drawing, not where it lands at the right.
+    let centre = ball.0 + ball.2 / 2;
+    assert!((centre - drawing.0).abs() < 20_000, "{ball:?} {drawing:?}");
+}
+
+#[test]
+fn what_does_not_only_translate_keeps_its_final_state() {
+    // The ball grows as it flies: it changes otherwise.
+    let grows = moving("start: on-step(1)").replace(
+        "0.15), class: \"ball\")",
+        "0.15 + 0.01 * (t / 1s)), class: \"ball\")",
+    );
+    assert_ne!(grows, moving("start: on-step(1)"));
+    let (slides, pictures) = pptx_slides(&grows);
+    assert_eq!((slides.len(), pictures), (1, 1));
+    // A start that is not a step has no place in the build sequence.
+    for start in ["start: on-click", "start: manual"] {
+        let (slides, pictures) = pptx_slides(&moving(start));
+        assert_eq!((slides.len(), pictures), (1, 1), "{start}");
+    }
+    // Nor does a step the slide never reaches.
+    let (_, pictures) = pptx_slides(PROJECTILE);
+    assert_eq!(pictures, 1);
+}
+
+#[test]
+fn primitives_that_move_alike_move_as_one() {
+    let two = moving("start: on-step(1)").replace(
+        "class: \"ball\")\n",
+        "class: \"ball\")\n      #shape(circle(position(u: 12, angle: 50, at: t), 0.05), class: \"core\")\n",
+    );
+    assert_ne!(two, moving("start: on-step(1)"));
+    let (slides, pictures) = pptx_slides(&two);
+    assert_eq!(pictures, 2);
+    assert_eq!(picture_frames(&slides[0]).len(), 2);
+}

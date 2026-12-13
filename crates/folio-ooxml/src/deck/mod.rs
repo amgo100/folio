@@ -27,6 +27,7 @@ use crate::{Written, ns};
 use std::collections::BTreeMap;
 
 pub mod effects;
+pub mod motion;
 pub mod plan;
 pub mod transition;
 
@@ -540,6 +541,9 @@ pub struct DeckSlide {
     /// What PowerPoint plays as it moves onto the slide (SPEC §10.2,
     /// §11.3): `None` for no transition.
     pub transition: Option<transition::Transition>,
+    /// The motion paths of its continuous animations (SPEC §10.3), which
+    /// play in its build sequence beside its clicks' effects.
+    pub motions: Vec<motion::Motion>,
 }
 
 impl DeckSlide {
@@ -557,6 +561,7 @@ impl DeckSlide {
             animation: effects::Animation::default(),
             background: None,
             transition: None,
+            motions: Vec::new(),
         }
     }
 

@@ -1,0 +1,367 @@
+//! Motion paths of continuous animation in PowerPoint (SPEC §10.3, #128).
+//!
+//! The deck's slides are made from the final state of each `#animate`, as
+//! every static target shows it. Where its drawing is a picture and some of
+//! its primitives only translate (`folio_core::motion`), those are taken
+//! out of the drawing's picture and written as pictures of their own, one
+//! per group that moves alike, which PowerPoint moves along motion paths
+//! when the animation starts: on a slide before its start they stand where
+//! they start, and on the slide its start reaches they move from there to
+//! where the final state has them, in segments of equal time fitted to
+//! PowerPoint's playback ([`folio_ooxml::deck::motion::fit`]). The rest of
+//! the drawing, what does not move or changes otherwise, keeps its final
+//! state, as do drawings written as shapes (`export-as: native`) and
+//! animations that start other than on a step.
+
+use std::collections::HashMap;
+use std::ops::{Range, RangeInclusive};
+
+use folio_component::{Abs, Fragment, FragmentItem, Location, PathItem, Point, Size};
+use folio_core::db::{Build, Db};
+use folio_core::layout::drawing_items;
+use folio_core::layout::resolved::ResolvedDrawing;
+use folio_core::motion::{Animation, INTERVALS, Start, Track};
+use folio_ooxml::deck::effects::Target;
+use folio_ooxml::deck::motion::{Begin, Motion, fit, interpolate};
+use folio_ooxml::deck::{DeckPicture, DeckSlide, Shape};
+use folio_ooxml::pptx::Frame;
+use folio_ooxml::provenance::ProvenanceId;
+use folio_syntax::Span;
+
+use super::{Boxes, Render};
+
+/// Points per EMU.
+const PT_PER_EMU: f64 = 1.0 / 12_700.0;
+
+/// What [`apply`] writes to besides the slides: the deck's provenance, by
+/// id, and what exports its pictures.
+pub(super) struct Cx<'a, 'r> {
+    pub provenance: &'a mut Vec<(Span, Location)>,
+    pub render: &'a mut Render<'r>,
+}
+
+/// Writes the motion of the build's animations on its slides (see the
+/// module docs). `fitted` are the slides of `groups`, each source slide's
+/// steps a range of them with its step count, and `steps` gives the steps
+/// of the source slide each shows, in order; `boxes` are the boxes of the
+/// slides' layout, whose pictures their drawings' are, and `size` the
+/// slides' size in EMU.
+pub(super) fn apply(
+    db: &dyn Db,
+    build: Build<'_>,
+    fitted: &mut [DeckSlide],
+    groups: &[(usize, Range<usize>, usize)],
+    steps: &[RangeInclusive<u32>],
+    (boxes, size): (&Boxes, (i64, i64)),
+    cx: &mut Cx<'_, '_>,
+) {
+    // A sample's slides show the final state, as sample pages do.
+    if build.sample(db).is_some() {
+        return;
+    }
+    let animations = folio_core::motion::animations(db, build);
+    let moving: HashMap<Location, (&Animation, Vec<&Track>)> = {
+        let mut map: HashMap<Location, (&Animation, Vec<&Track>)> = HashMap::new();
+        for animation in animations.iter() {
+            for track in &animation.tracks {
+                map.entry(track.drawing)
+                    .or_insert_with(|| (animation, Vec::new()))
+                    .1
+                    .push(track);
+            }
+        }
+        map
+    };
+    if moving.is_empty() {
+        return;
+    }
+    let settled = folio_core::pipeline::settle(db, build).clone();
+    let pass = build.pass_of(db, settled);
+    let Some(lines) = folio_core::layout::lines(db, pass).as_ref() else {
+        return;
+    };
+    for (_, range, count) in groups {
+        let count = u32::try_from(*count).unwrap_or(u32::MAX).max(1);
+        for at in range.clone() {
+            let (Some(slide), Some(shown)) = (fitted.get_mut(at), steps.get(at)) else {
+                continue;
+            };
+            place(slide, shown, count, &moving, (lines, boxes), size, cx);
+        }
+    }
+}
+
+/// The moving drawings' pictures on one slide, which shows the steps
+/// `shown` of its source slide of `count` steps.
+fn place(
+    slide: &mut DeckSlide,
+    shown: &RangeInclusive<u32>,
+    count: u32,
+    moving: &HashMap<Location, (&Animation, Vec<&Track>)>,
+    (lines, boxes): (&folio_core::layout::Lines, &Boxes),
+    size: (i64, i64),
+    cx: &mut Cx<'_, '_>,
+) {
+    for index in 0..slide.shapes.len() {
+        let Shape::Picture { frame, picture } = &slide.shapes[index] else {
+            continue;
+        };
+        let Some(&(_, location)) = cx.provenance.get(picture.provenance.0 as usize) else {
+            continue;
+        };
+        let Some((animation, tracks)) = moving.get(&location) else {
+            continue;
+        };
+        // Only a start on a step has a place in the build sequence.
+        let Start::Step(start) = animation.start else {
+            continue;
+        };
+        // Started on an earlier slide, or on a step its slide does not
+        // have, which never comes: the final state, as it is.
+        if start < *shown.start() || start > count {
+            continue;
+        }
+        let (Some(resolved), Some((_, _, boxed))) =
+            (lines.maths.drawing(location), boxes.get(&location))
+        else {
+            continue;
+        };
+        let (frame, alt) = (*frame, picture.alt.clone());
+        let Some(moved) = Moved::of(resolved, tracks) else {
+            continue;
+        };
+        // The picture is of the drawing's box in its line, the drawing
+        // inside it at `at`; EMU per point of it.
+        let at =
+            super::inner_box(boxed, location, Point::zero()).map_or(Point::zero(), |(at, _)| at);
+        let scale = (
+            frame.width as f64 / boxed.size.width.to_pt().max(f64::MIN_POSITIVE),
+            frame.height as f64 / boxed.size.height.to_pt().max(f64::MIN_POSITIVE),
+        );
+        // The drawing without what moves.
+        let still = without(resolved, |item| moved.all.contains(&item));
+        let mut fragment = boxed.clone();
+        if !replace(&mut fragment, location, &drawing_items(&still)) {
+            continue;
+        }
+        let Some(image) = cx.render.export(&fragment, &alt) else {
+            continue;
+        };
+        if let Shape::Picture { picture, .. } = &mut slide.shapes[index] {
+            picture.image = image;
+        }
+        let placed = Placed { frame, at, scale };
+        let unit = [resolved.unit[0].get(), resolved.unit[1].get()];
+        for (track, items) in tracks.iter().zip(&moved.each) {
+            let Some(shape) = mover(resolved, track, items, &placed, unit, cx) else {
+                continue;
+            };
+            let target = Target::Shape(slide.shapes.len());
+            slide.shapes.push(shape);
+            if !shown.contains(&start) {
+                continue;
+            }
+            // From where it stands at the start, in points on the slide.
+            let first = track.offsets.first().copied().unwrap_or_default();
+            let samples: Vec<[f64; 2]> = track
+                .offsets
+                .iter()
+                .map(|o| {
+                    let (dx, dy) = (o[0].get() - first[0].get(), o[1].get() - first[1].get());
+                    [
+                        dx * unit[0] * scale.0 * PT_PER_EMU,
+                        -dy * unit[1] * scale.1 * PT_PER_EMU,
+                    ]
+                })
+                .collect();
+            debug_assert_eq!(samples.len(), INTERVALS + 1);
+            let slide_pt = [size.0 as f64 * PT_PER_EMU, size.1 as f64 * PT_PER_EMU];
+            let duration = (animation.duration.get() * 1000.0)
+                .round()
+                .clamp(1.0, 86_400_000.0);
+            let segments = fit(&|u| interpolate(&samples, u), slide_pt, duration as u32);
+            slide.motions.push(Motion {
+                target,
+                begin: Begin::Click(start - shown.start()),
+                segments,
+            });
+        }
+    }
+}
+
+/// The primitives of a drawing that move, by their index in it.
+struct Moved {
+    /// Each track's.
+    each: Vec<Vec<usize>>,
+    /// All of them.
+    all: Vec<usize>,
+}
+
+impl Moved {
+    fn of(resolved: &ResolvedDrawing, tracks: &[&Track]) -> Option<Self> {
+        let each: Vec<Vec<usize>> = tracks
+            .iter()
+            .map(|track| {
+                resolved
+                    .items
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, item)| {
+                        !item.hidden && track.primitives.contains(&item.provenance.location)
+                    })
+                    .map(|(i, _)| i)
+                    .collect()
+            })
+            .collect();
+        let all: Vec<usize> = each.iter().flatten().copied().collect();
+        (!all.is_empty()).then_some(Self { each, all })
+    }
+}
+
+/// The drawing with the items `hide` names hidden, their labels too: they
+/// keep their place in its box and draw nothing.
+fn without(resolved: &ResolvedDrawing, hide: impl Fn(usize) -> bool) -> ResolvedDrawing {
+    let mut out = resolved.clone();
+    for (i, item) in out.items.make_mut().iter_mut().enumerate() {
+        if hide(i) {
+            item.hidden = true;
+        }
+    }
+    let items = out.items.clone();
+    out.labels = out
+        .labels
+        .iter()
+        .filter(|label| items.get(label.item).is_none_or(|item| !item.hidden))
+        .cloned()
+        .collect();
+    out
+}
+
+/// Puts `items` in place of what the drawing's own box in `fragment`, of
+/// the instance `location`, holds: the innermost such box, or `fragment`
+/// itself where it holds none. Whether it found one.
+fn replace(fragment: &mut Fragment, location: Location, items: &[(Point, FragmentItem)]) -> bool {
+    fn inner(fragment: &mut Fragment, location: Location, items: &[(Point, FragmentItem)]) -> bool {
+        for (_, item) in fragment.items.make_mut() {
+            if let FragmentItem::Group(group) = item
+                && (inner(group, location, items)
+                    || (group.location() == location && {
+                        group.items = items.iter().cloned().collect();
+                        true
+                    }))
+            {
+                return true;
+            }
+        }
+        false
+    }
+    if inner(fragment, location, items) {
+        return true;
+    }
+    if fragment.location() == location {
+        fragment.items = items.iter().cloned().collect();
+        return true;
+    }
+    false
+}
+
+/// Where a drawing's picture is: its frame on the slide, where the drawing
+/// is in the box the picture shows, and EMU per point of that box.
+struct Placed {
+    frame: Frame,
+    at: Point,
+    scale: (f64, f64),
+}
+
+/// The picture of a track's primitives (`items`), cropped to what they
+/// draw, where they stand when the animation starts: `unit` is the points
+/// of one of the drawing's units.
+fn mover(
+    resolved: &ResolvedDrawing,
+    track: &Track,
+    items: &[usize],
+    placed: &Placed,
+    unit: [f64; 2],
+    cx: &mut Cx<'_, '_>,
+) -> Option<Shape> {
+    let alone = without(resolved, |i| !items.contains(&i));
+    // What they draw, in the drawing's coordinates: from the start of its
+    // baseline, `y` down.
+    let (mut x0, mut y0, mut x1, mut y1) = (f64::MAX, f64::MAX, f64::MIN, f64::MIN);
+    let mut see = |x: f64, y: f64| {
+        x0 = x0.min(x);
+        y0 = y0.min(y);
+        x1 = x1.max(x);
+        y1 = y1.max(y);
+    };
+    for &i in items {
+        let Some(item) = alone.items.get(i) else {
+            continue;
+        };
+        for shape in &item.marks {
+            let reach = shape.stroke.as_ref().map_or(0.0, |s| s.thickness.to_pt());
+            for part in shape.path.0.iter() {
+                let points: &[Point] = match part {
+                    PathItem::MoveTo(p) | PathItem::LineTo(p) => std::slice::from_ref(p),
+                    PathItem::CubicTo(a, b, c) => &[*a, *b, *c],
+                    PathItem::ClosePath => &[],
+                };
+                for p in points {
+                    see(p.x.to_pt() - reach, p.y.to_pt() - reach);
+                    see(p.x.to_pt() + reach, p.y.to_pt() + reach);
+                }
+            }
+        }
+    }
+    for label in alone.labels.iter() {
+        see(label.origin.x.to_pt(), label.origin.y.to_pt());
+        see(
+            (label.origin.x + label.size.width).to_pt(),
+            (label.origin.y + label.size.height).to_pt(),
+        );
+    }
+    if !(x1 > x0 && y1 > y0) {
+        return None;
+    }
+    // From the drawing's top-left corner, as its picture is.
+    let height = resolved.size.height.to_pt();
+    let (y0, y1) = (y0 + height, y1 + height);
+    let Placed { frame, at, scale } = *placed;
+    let (left, top) = (at.x.to_pt(), at.y.to_pt());
+    let drawn = drawing_items(&alone);
+    let origin = Point::new(Abs::pt(x0), Abs::pt(y0));
+    let mut fragment = Fragment::new(Size::new(Abs::pt(x1 - x0), Abs::pt(y1 - y0)));
+    fragment.items.extend(
+        drawn
+            .into_iter()
+            .map(|(at, item)| (Point::new(at.x - origin.x, at.y - origin.y), item)),
+    );
+    let first = alone.items.get(*items.first()?)?;
+    let alt = String::new();
+    let image = cx.render.export(&fragment, &alt)?;
+    let id = ProvenanceId(u32::try_from(cx.provenance.len()).ok()?);
+    cx.provenance
+        .push((first.provenance.span, first.provenance.location));
+    // Where the final state has them, moved back to where they start.
+    let start = track.offsets.first().copied().unwrap_or_default();
+    let back = (
+        start[0].get() * unit[0] * scale.0,
+        -start[1].get() * unit[1] * scale.1,
+    );
+    let at = Frame {
+        x: frame.x + ((left + x0) * scale.0 + back.0).round() as i64,
+        y: frame.y + ((top + y0) * scale.1 + back.1).round() as i64,
+        width: ((x1 - x0) * scale.0).max(1.0).round() as i64,
+        height: ((y1 - y0) * scale.1).max(1.0).round() as i64,
+    };
+    Some(Shape::Picture {
+        frame: at,
+        picture: DeckPicture {
+            image,
+            width: at.width,
+            height: at.height,
+            alt,
+            provenance: id,
+        },
+    })
+}
