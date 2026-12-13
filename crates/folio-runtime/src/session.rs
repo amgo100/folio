@@ -296,6 +296,10 @@ impl Session {
         // The state is new, so the element learns its box first, and keeps
         // the focus only where it stays on the current slide.
         let mut events = vec![(id, Event::Resize(self.placements[&id].rect.size))];
+        // A new state never saw the `Down` of a drag.
+        if self.capture == Some(id) {
+            self.capture = None;
+        }
         match self.current {
             Some((current, step)) if current == slide => {
                 if self.focus == Some(id) {
@@ -305,17 +309,11 @@ impl Session {
                         events.push((id, Event::Focus(true)));
                     }
                 }
-                if self.capture == Some(id) && self.placements[&id].is_hidden_on(step) {
-                    self.capture = None;
-                }
                 events.push((id, Event::StepEnter(step)));
             }
             _ => {
                 if self.focus == Some(id) {
                     self.focus = None;
-                }
-                if self.capture == Some(id) {
-                    self.capture = None;
                 }
             }
         }
@@ -356,9 +354,10 @@ impl Session {
     /// whose box changed size, gets `Resize`; the focused element gets
     /// `Focus(false)` if it leaves the slide shown or a step that hides it,
     /// and `Focus(true)` if it stays there in its initial state. The
-    /// captured element keeps the pointer only where it stays, kept, at the
-    /// step it was hearing: one that starts afresh, moves to another step
-    /// or leaves the slide shown releases it.
+    /// captured element keeps the pointer only where it stays, kept and
+    /// shown, at the step it was hearing: one that starts afresh, moves to
+    /// another step, leaves the slide shown or stays at a step that hides
+    /// it releases it.
     pub fn recompile(
         &mut self,
         slides: impl IntoIterator<Item = Slide>,

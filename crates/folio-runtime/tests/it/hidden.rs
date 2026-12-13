@@ -407,4 +407,7 @@ fn any_move_to_another_step_releases_the_pointer() {
     let probe = entry("probe", Placement::new(1, rect(0., 0., 50., 20.)));
     session.recompile([Slide::new(1), Slide::new(1)], [probe], Some(1));
     assert_eq!(session.capture(), None);
+    log_all(&mut session);
+    session.pointer(PointerKind::Move, pt(120., 10.));
+    assert!(log_all(&mut session).is_empty());
 }
