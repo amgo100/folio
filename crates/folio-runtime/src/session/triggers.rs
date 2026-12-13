@@ -162,7 +162,8 @@ impl Session {
             .push(HostInput::Timelines(timelines.clone()));
         let mut old = std::mem::take(&mut self.triggers.timelines);
         self.triggers.timeline_order.clear();
-        for (id, timeline) in timelines {
+        for (id, mut timeline) in timelines {
+            timeline.to = timeline.to.max(timeline.from);
             if self.placements.contains_key(&id) {
                 old.remove(&id);
                 continue;
@@ -349,34 +350,39 @@ impl Session {
         retrigger == Retrigger::Restart || !self.is_active(id)
     }
 
-    /// The start conditions of the elements and timelines of a slide whose
-    /// step was entered moving forward.
+    /// The `on-step` starts of the elements and timelines of a slide whose
+    /// steps were entered moving forward: the step moved to, and those a
+    /// jump forward passed.
     pub(super) fn step_triggers(
         &self,
         slide: usize,
-        step: u32,
+        steps: std::ops::RangeInclusive<u32>,
         events: &mut VecDeque<(ElementId, Event)>,
     ) {
-        let start = Some(Start::Step(step));
+        let on = |start: Option<&Start>| match start {
+            Some(&Start::Step(n)) if steps.contains(&n) => Some(n),
+            _ => None,
+        };
         let elements = self
             .on_slide(slide)
             .into_iter()
-            .filter(|id| self.placements[id].start == start);
-        let timelines = self.triggers.timeline_order.iter().copied().filter(|id| {
-            let (timeline, _) = &self.triggers.timelines[id];
-            timeline.slide == slide && Some(&timeline.start) == start.as_ref()
+            .filter_map(|id| Some((id, on(self.placements[&id].start.as_ref())?)));
+        let timelines = self.triggers.timeline_order.iter().filter_map(|&id| {
+            let (timeline, _) = &self.triggers.timelines[&id];
+            (timeline.slide == slide).then_some(())?;
+            Some((id, on(Some(&timeline.start))?))
         });
         // Not while running or paused, whatever `retrigger` says.
-        for id in elements.chain(timelines) {
+        for (id, n) in elements.chain(timelines) {
             if !self.is_active(id) {
-                self.push_trigger(id, Trigger::Step(step), events);
+                self.push_trigger(id, Trigger::Step(n), events);
             }
         }
     }
 
-    /// The `on-click` start of the element under a click, and of the
-    /// last timeline of the current slide that starts `on-click` and whose
-    /// box holds the point.
+    /// The `on-click` start of the element under a click, or, where no
+    /// dynamic element is under it, of the last timeline of the current
+    /// slide that starts `on-click` and whose box holds the point.
     pub(super) fn click_triggers(
         &self,
         hit: Option<ElementId>,
@@ -386,18 +392,23 @@ impl Session {
         let Some((slide, _)) = self.current else {
             return;
         };
-        let timeline = self
-            .triggers
-            .timeline_order
-            .iter()
-            .rev()
-            .copied()
-            .find(|id| {
-                let (timeline, _) = &self.triggers.timelines[id];
-                timeline.slide == slide
-                    && timeline.start == Start::Click
-                    && contains(timeline.rect, pos)
-            });
+        // A dynamic element over a timeline takes the click.
+        let timeline = hit
+            .is_none()
+            .then(|| {
+                self.triggers
+                    .timeline_order
+                    .iter()
+                    .rev()
+                    .copied()
+                    .find(|id| {
+                        let (timeline, _) = &self.triggers.timelines[id];
+                        timeline.slide == slide
+                            && timeline.start == Start::Click
+                            && contains(timeline.rect, pos)
+                    })
+            })
+            .flatten();
         let element = hit.filter(|id| self.placements[id].start == Some(Start::Click));
         for id in element.into_iter().chain(timeline) {
             if self.retriggers(id) {
@@ -489,6 +500,8 @@ impl Session {
         if self.triggers.timelines.remove(&id).is_some() {
             self.triggers.timeline_order.retain(|&t| t != id);
         }
+        let shown = self.current.map(|(slide, _)| slide);
+        self.repause(shown.filter(|&slide| self.is_paused(slide)));
     }
 
     /// The start condition of each dynamic element.
@@ -512,7 +525,9 @@ impl Session {
             Event::Triggered(_) => {
                 self.triggers.triggered.insert(id);
             }
-            Event::Control(Control::Pause) => {
+            Event::Control(Control::Pause)
+                if !element || self.runtime.signature(id).is_some_and(|sig| sig.control) =>
+            {
                 self.triggers.held.insert(id);
             }
             Event::Control(Control::Resume) => {
@@ -572,6 +587,7 @@ impl Session {
             })
             .map(|(&id, _)| id)
             .collect();
+        let reset = fresh;
         let fresh = restarted.as_slice();
         // A timeline whose number an element now has is the element.
         let placements = &self.placements;
@@ -589,14 +605,13 @@ impl Session {
             .retain(|id| present(id) && !fresh.contains(id));
         triggers
             .held
-            .retain(|id| placements.contains_key(id) && !fresh.contains(id));
+            .retain(|id| placements.contains_key(id) && !reset.contains(id));
         // The slide shown keeps its flag where the host followed it; held
         // timelines count once the host has set them again, at their new
         // slides.
         let kept = was_shown
             .filter(|(slide, _)| triggers.paused.contains(slide))
-            .and(followed)
-            .and(self.current.map(|(slide, _)| slide));
+            .and(followed.filter(|&slide| slide < self.slides.len()));
         let timelines = std::mem::take(&mut self.triggers.timelines);
         self.repause(kept);
         self.triggers.timelines = timelines;

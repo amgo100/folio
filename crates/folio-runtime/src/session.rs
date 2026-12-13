@@ -571,7 +571,12 @@ impl Session {
         if step == 0 || step > steps || self.current == Some((slide, step)) {
             return false;
         }
-        let forward = self.current.is_none_or(|old| (slide, step) > old);
+        // The steps entered moving forward, those a jump passes included.
+        let entered = match self.current {
+            Some((old, old_step)) if old == slide => (step > old_step).then_some(old_step + 1),
+            Some(old) => ((slide, step) > old).then_some(1),
+            None => Some(1),
+        };
         let mut events = VecDeque::new();
         if let Some((old, old_step)) = self.current {
             let leaving = old != slide;
@@ -591,8 +596,8 @@ impl Session {
                 .into_iter()
                 .map(|id| (id, Event::StepEnter(step))),
         );
-        if forward {
-            self.step_triggers(slide, step, &mut events);
+        if let Some(first) = entered {
+            self.step_triggers(slide, first..=step, &mut events);
         }
         self.cascade(events);
         true
