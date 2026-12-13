@@ -1029,8 +1029,7 @@ enum SlideRole {
 /// always `notes`, whatever the stylesheets say (D-1014-4).
 fn role(styled: &Styled, node: &StyledNode) -> Option<SlideRole> {
     if let NodeName::Element(name) = &node.name
-        && name.namespace.is_none()
-        && name.name.as_str() == "speaker"
+        && crate::model::is_speaker(name)
     {
         return Some(SlideRole::Notes);
     }

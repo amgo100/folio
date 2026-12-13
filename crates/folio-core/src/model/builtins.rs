@@ -5,7 +5,8 @@ use std::sync::LazyLock;
 
 use ecow::EcoVec;
 use folio_component::{
-    Body, ContentKind, CounterDecl, ElementKind, ElementSchema, FieldDecl, FieldType, Name, Value,
+    Body, ContentKind, CounterDecl, ElementKind, ElementSchema, FieldDecl, FieldType, Name,
+    QualifiedName, Value,
 };
 
 /// A built-in element.
@@ -27,6 +28,12 @@ pub fn builtins() -> &'static [Builtin] {
 /// The built-in element with a name.
 pub fn builtin(name: &str) -> Option<&'static Builtin> {
     BUILTINS.iter().find(|b| b.schema.name.as_str() == name)
+}
+
+/// Whether an element name is the built-in `speaker`, the speaker notes
+/// of a slide (SPEC §10.1, D-1014-4).
+pub fn is_speaker(name: &QualifiedName) -> bool {
+    name.namespace.is_none() && name.name.as_str() == "speaker"
 }
 
 /// Whether an instance of a kind is a block in the flow, rather than

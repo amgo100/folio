@@ -237,7 +237,7 @@ impl Model<'_> {
             );
         }
         // Speaker notes belong to a slide (SPEC §10.1, D-1014-4).
-        if is_builtin_named(element, "speaker") && self.slides == 0 {
+        if super::is_speaker(&element.name) && self.slides == 0 {
             diag::report(
                 self.db,
                 Diagnostic::error(element.span, "`#speaker` belongs in a `#slide`").with_hint(

@@ -165,6 +165,17 @@ fn a_handout_that_shows_speaker_notes_leaks() {
 }
 
 #[test]
+fn a_handout_that_keeps_the_space_of_speaker_notes_does_not_leak() {
+    // Any display mode but `block` and `inline` leaves them out of a
+    // handout, with nothing drawn for them.
+    for display in ["hidden", "answer-space", "placeholder(\"Notes\")"] {
+        let world = corpus(&format!("speaker {{ display: {display}; }}\n"));
+        let found = folio::check_leaks(&world, Target::Pdf, Some(&name("handout")), None).unwrap();
+        assert!(found.is_empty(), "{display}: {found:?}");
+    }
+}
+
+#[test]
 fn speaker_notes_are_notes_whatever_their_slide_role() {
     let world = corpus("");
     let mut world = world;
@@ -231,4 +242,3 @@ fn each_block_of_speaker_notes_is_a_paragraph() {
         assert!(notes.contains(text), "{text}: {notes}");
     }
 }
-

@@ -1641,7 +1641,7 @@ fn labels(element: &Element, of: &HashSet<Location>, out: &mut HashSet<EcoString
 
 /// Notes what a variant's selected tree shows, and writes its text.
 fn keep(element: &Element, kept: &mut Kept, text: &mut String) {
-    if kept.no_speaker && folio_core::variants::select::is_speaker(element) {
+    if kept.no_speaker && folio_core::model::is_speaker(&element.name) {
         return;
     }
     kept.locations.insert(element.location);

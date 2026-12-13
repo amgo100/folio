@@ -763,11 +763,12 @@ impl Select<'_> {
             };
         }
         let display = node.style.value(self.props, self.display);
-        // A handout leaves out speaker notes, unless a stylesheet shows
-        // them, which the leak check reports (SPEC §6.4, D-1014-4).
+        // A handout leaves out speaker notes, whatever the display mode,
+        // unless a stylesheet shows them as a block or inline, which the
+        // leak check reports (SPEC §6.4, D-1014-4).
         if self.handout
-            && element.is_some_and(is_speaker)
-            && matches!(display, None | Some(Style::Auto))
+            && element.is_some_and(|e| crate::model::is_speaker(&e.name))
+            && !matches!(display, Some(Style::Keyword(k)) if matches!(k.as_str(), "block" | "inline"))
         {
             return Shown::Removed;
         }
@@ -896,11 +897,6 @@ pub fn is_handout(props: &Properties, root: &StyledNode) -> bool {
         root.style.value(props, builtin_id!("presentation")),
         Some(Style::Keyword(k)) if k.as_str() == "handout"
     )
-}
-
-/// Whether an element is speaker notes: a `#speaker` (SPEC §10.1).
-pub fn is_speaker(element: &Element) -> bool {
-    element.name.namespace.is_none() && element.name.name.as_str() == "speaker"
 }
 
 /// Whether an element is a block, whose box `hidden` and `answer-space`

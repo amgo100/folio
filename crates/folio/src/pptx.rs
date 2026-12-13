@@ -2604,7 +2604,7 @@ impl<'a> Cx<'a> {
                 // A `#speaker`'s blocks are a paragraph each (D-1014-4);
                 // another note element is one.
                 let mut texts = Vec::new();
-                if folio_core::variants::select::is_speaker(element) {
+                if folio_core::model::is_speaker(&element.name) {
                     for (_, value) in element.fields.iter() {
                         if let folio_core::eval::Value::Content(content) = value {
                             self.note_blocks(content, font, &mut texts);
