@@ -229,3 +229,42 @@ fn states_too_far_apart_keep_their_own_boxes() {
     let (width, _) = drawing(&w);
     assert!((width - 10.0).abs() < 1.0, "{width}");
 }
+
+/// The acceptance lesson (SPEC §15) with six frames of its animation in
+/// its slides (#1322): seven states, the state at `from` and six frames,
+/// in one box.
+#[test]
+fn the_lesson_samples_six_frames_of_its_animation() {
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/corpus/lesson");
+    let mut loader = folio::loader::Loader::new(&dir).unwrap();
+    let mut w = loader.world(World::builder()).unwrap();
+    let mut warnings = Vec::new();
+    loader.load(&mut w, &mut warnings).unwrap();
+    let deck = std::fs::read_to_string(dir.join("styles/deck.fsty")).unwrap();
+    w.set_source(
+        "styles/deck.fsty",
+        &format!("{deck}\nanimate {{ animation-frames: 6; }}\n"),
+    )
+    .unwrap();
+    let slides = folio::Name::new("slides").unwrap();
+    let compiled = folio::compile(&w, Target::Pdf, Some(&slides)).unwrap();
+    let problems: Vec<_> = compiled
+        .diagnostics
+        .iter()
+        .filter(|d| d.message.contains("animation"))
+        .collect();
+    assert!(problems.is_empty(), "{problems:?}");
+    let text = folio::text(&w, Target::Pdf, Some(&slides))
+        .unwrap()
+        .unwrap();
+    let states: Vec<usize> = text
+        .paragraphs
+        .iter()
+        .flat_map(|p| &p.objects)
+        .filter_map(|o| o.drawing.as_ref())
+        .map(|d| d.states.len())
+        .filter(|n| *n > 0)
+        .collect();
+    // One animation, its final state shown with six others beside it.
+    assert_eq!(states, [6]);
+}
