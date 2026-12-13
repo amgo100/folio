@@ -1,0 +1,54 @@
+#doc(title: "Motion paths")
+
+#let g = 9.81
+#let position(u: 1, angle: 45, at: 0s) = {
+  let t = at / 1s
+  let a = angle * calc.pi / 180
+  (u * calc.cos(a) * t, u * calc.sin(a) * t - g * t * t / 2)
+}
+#let trajectory(u: 1, angle: 45, until: 0s) = range(0, 25).map(k => position(u: u, angle: angle, at: until * k / 24))
+
+// The §10.3 projectile: the ball flies along its full path as the slide
+// comes in; the path is drawn whole, as the final state shows it.
+#slide[
+  = A projectile
+
+  #animate(from: 0s, to: 2.4s, duration: 4s, start: on-step(1), t => [
+    #draw(unit: 0.5cm, alt: "The path of a ball launched at 50 degrees at 12 metres per second, until it lands.")[
+      #path(..trajectory(u: 12, angle: 50, until: t), class: "trajectory")
+      #shape(circle(position(u: 12, angle: 50, at: t), 0.3), class: "ball")
+    ]
+  ])
+]
+
+// A ball dropped from rest, with its label, starts on the slide's second
+// step, with the paragraph that comes in on it.
+#slide[
+  = Free fall
+
+  A ball is dropped from rest.
+
+  #animate(from: 0s, to: 1s, duration: 2s, start: on-step(2), t => [
+    #draw(unit: 1cm, alt: "A ball falling 4.9 metres in one second.")[
+      #path((0, 0), (0, -4.9), class: "trajectory")
+      #shape(circle((0, -g / 2 * (t / 1s) * (t / 1s)), 0.2), class: "ball")
+      #label((0.4, -g / 2 * (t / 1s) * (t / 1s)))[ball]
+    ]
+  ])
+
+  #pause
+
+  It falls $4.9$ m in the first second.
+]
+
+// A ball that grows as it rolls does not only translate: PowerPoint shows
+// its final state.
+#slide[
+  = Not a translation
+
+  #animate(to: 2s, start: on-step(1), t => [
+    #draw(unit: 1cm, alt: "A ball rolling 6 metres and growing.")[
+      #shape(circle((3 * (t / 1s), 0), 0.2 + 0.1 * (t / 1s)), class: "ball")
+    ]
+  ])
+]

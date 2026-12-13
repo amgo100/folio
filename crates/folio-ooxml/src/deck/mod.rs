@@ -2298,7 +2298,7 @@ impl Deck {
         if let Some(transition) = &slide.transition {
             transition::write(&mut w, transition);
         }
-        effects::write_timing(&mut w, &slide.animation, &|target| {
+        effects::write_timing(&mut w, &slide.animation, &slide.motions, &|target| {
             animated
                 .iter()
                 .find(|(t, ..)| *t == target)

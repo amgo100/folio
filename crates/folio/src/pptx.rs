@@ -807,6 +807,8 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
     }
     let mut fitted = Vec::with_capacity(deck_slides.len());
     let mut groups = Vec::new();
+    // The steps each slide the planner joined shows, by its index.
+    let mut shown: HashMap<usize, std::ops::RangeInclusive<u32>> = HashMap::new();
     let measured = Measured { extents: &extents };
     // The slides of one source slide's steps are fitted together.
     let mut drafts = deck_slides.into_iter().peekable();
@@ -918,14 +920,17 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
                 controls: &source.controls,
                 parents: &cx.parents,
             };
-            fitted.extend(native::join(made, &controls));
+            for (slide, steps) in native::join(made, &controls) {
+                shown.insert(fitted.len(), steps);
+                fitted.push(slide);
+            }
         }
         let steps = source.map_or(1, |s| s.steps.max(1)) as usize;
         groups.push((group, start..fitted.len(), steps));
     }
     // The motion paths of continuous animations (SPEC §10.3), on the
     // slides of each source slide's steps.
-    let shown = shown_steps(&groups, fitted.len());
+    let shown = shown_steps(&groups, fitted.len(), &shown);
     motion::apply(
         db,
         build,
@@ -4703,26 +4708,29 @@ fn with_paragraphs_of(
     out
 }
 
-/// The steps of its source slide that each of `count` slides shows, from
-/// `groups`: a source slide made into one slide shows all its steps, and
-/// one made into a slide per step one each.
+/// The steps of its source slide that each of `count` slides shows: as
+/// the planner joined them (`joined`), else from `groups`, where a source
+/// slide's slides are one per step, or one per step for each part
+/// `slide-overflow` splits it into.
 fn shown_steps(
     groups: &[(usize, std::ops::Range<usize>, usize)],
     count: usize,
+    joined: &HashMap<usize, std::ops::RangeInclusive<u32>>,
 ) -> Vec<std::ops::RangeInclusive<u32>> {
     let mut out = vec![1..=1; count];
     for (_, range, steps) in groups {
-        let steps = u32::try_from((*steps).max(1)).unwrap_or(u32::MAX);
-        let n = u32::try_from(range.len()).unwrap_or(u32::MAX);
+        let steps = (*steps).max(1);
         for (k, at) in range.clone().enumerate() {
-            let k = u32::try_from(k).unwrap_or(u32::MAX);
-            if let Some(slot) = out.get_mut(at) {
-                *slot = if n == 1 {
-                    1..=steps
-                } else {
-                    (k + 1).min(steps)..=(k + 1).min(steps)
-                };
-            }
+            let Some(slot) = out.get_mut(at) else {
+                continue;
+            };
+            *slot = match joined.get(&at) {
+                Some(shown) => shown.clone(),
+                None => {
+                    let step = u32::try_from(k % steps + 1).unwrap_or(u32::MAX);
+                    step..=step
+                }
+            };
         }
     }
     out

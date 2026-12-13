@@ -107,10 +107,22 @@ const PLACED: Frame = Frame {
 };
 
 /// The slides of a slide's steps as PowerPoint shows them: where the
-/// planner joins steps, one slide with a click for each change.
-pub(super) fn join(made: Vec<Made>, controls: &Controls<'_>) -> Vec<DeckSlide> {
+/// planner joins steps, one slide with a click for each change. Each with
+/// the steps it shows, from 1: click `k` of a joined slide brings in the
+/// `k`-th step after its first.
+pub(super) fn join(
+    made: Vec<Made>,
+    controls: &Controls<'_>,
+) -> Vec<(DeckSlide, std::ops::RangeInclusive<u32>)> {
     if made.len() < 2 {
-        return made.into_iter().map(|m| m.slide).collect();
+        return made
+            .into_iter()
+            .enumerate()
+            .map(|(k, m)| {
+                let step = u32::try_from(k + 1).unwrap_or(u32::MAX);
+                (m.slide, step..=step)
+            })
+            .collect();
     }
     let mut objects: Vec<Object<Key>> = Vec::new();
     let steps: Vec<Step<Key, Look, ()>> = made.iter().map(|m| describe(m, &mut objects)).collect();
@@ -118,15 +130,14 @@ pub(super) fn join(made: Vec<Made>, controls: &Controls<'_>) -> Vec<DeckSlide> {
     let mut out = Vec::with_capacity(planned.slides.len());
     for slide in &planned.slides {
         let range = (slide.first as usize - 1)..(slide.last() as usize);
+        let shown = slide.first..=slide.last();
         if slide.clicks.is_empty() {
-            out.push(made[range.start].slide.clone());
+            out.push((made[range.start].slide.clone(), shown));
             continue;
         }
-        out.push(joined(
-            &made[range.clone()],
-            &steps[range],
-            &slide.clicks,
-            controls,
+        out.push((
+            joined(&made[range.clone()], &steps[range], &slide.clicks, controls),
+            shown,
         ));
     }
     out
