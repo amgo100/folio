@@ -19,7 +19,8 @@ steps inside a slide are written where the content is:
 ```
 
 This is one slide with three steps. A build writes it as three pages of a
-PDF, one for each step, and as three slides of a PowerPoint deck. The same
+PDF, one for each step, and in a PowerPoint deck as slides that look like
+one slide with three steps (see [PDF and PowerPoint](#pdf-and-powerpoint)). The same
 source can also give a handout, with each slide once and space for the
 answers.
 
@@ -281,14 +282,19 @@ alert {
 `fade 300ms` or `wipe(from-left) 400ms`. A transition that names no duration
 takes the `duration` of the `#slide`. The PDF plays it
 on the slide's first page, in a viewer that shows page transitions.
-`entrance` and `exit` name effects for an element in the same way. Folio
-checks them, but no output plays them yet (see [Known
-limits](#known-limits-at-present)).
+`entrance` and `exit` name effects for an element in the same way:
+how what a step brings into view comes in, and how what it takes away
+goes. PowerPoint plays them where a step only shows or hides whole
+paragraphs, pictures or shapes (see [PDF and PowerPoint](#pdf-and-powerpoint)),
+so `entrance: fade 250ms` on `uncover` fades in what each `#uncover`
+reveals.
 
 ## PDF and PowerPoint
 
-Each step of a slide is a page of the PDF and a slide of the PowerPoint
-deck:
+Each step of a slide is a page of the PDF. In the PowerPoint deck, steps
+that only bring whole paragraphs, pictures and shapes into view, or take
+them away, are one slide with a click for each step, playing each
+element's `entrance` and `exit`; other steps are slides of their own:
 
 - **PDF.** Each page shows the slide as it stands at that step. The pages
   of a slide's steps are numbered 4a, 4b, 4c. The PDF is tagged, and meets
@@ -299,8 +305,12 @@ deck:
   PowerPoint restyles every slide. Lists become PowerPoint bullets and
   numbers, tables PowerPoint tables, and speaker notes go on the notes
   pages. Drawings, plots and display formulas are pictures, placed where
-  Folio's layout of the slide puts them. PowerPoint numbers every slide
-  in turn, so a slide's steps are slides 4, 5, 6 there.
+  Folio's layout of the slide puts them. A step that moves text, as
+  `#only` content moves what follows it, shows only part of a paragraph,
+  as text after a `#pause` in it does, or restyles something, as `#alert`
+  does, starts a slide of its own, which looks like the same slide
+  animated. PowerPoint numbers every slide in turn, so those steps are
+  slides 4, 5, 6 there.
 
 Text too long for a slide's body is fitted in PowerPoint by
 `slide-overflow`. It is read on the `#slide`, and both
@@ -465,10 +475,11 @@ show your edits.
 
 ## Known limits at present
 
-- **Few effects play yet.** `entrance` and `exit` are checked and stored,
-  but neither the PDF nor the PowerPoint deck plays them, nor the `grow`
-  and `pulse` of `emphasis-effect`. PowerPoint gets no `transition` yet;
-  the PDF does.
+- **Few effects play yet.** The PDF plays no `entrance` or `exit`, and
+  PowerPoint plays them only on whole paragraphs, pictures and shapes
+  (not on drawings written as shapes). Neither plays the `grow` and
+  `pulse` of `emphasis-effect`. PowerPoint gets no `transition` yet; the
+  PDF does.
 - **Live presentations show steps only.** `folio present` shows the
   slides and their steps, but no effects or transitions yet, and no
   presenter view with speaker notes. Timers, controls and live regions

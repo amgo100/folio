@@ -178,15 +178,57 @@ pub struct Cascade {
     /// styled without its target's overlays may differ in its rules (SPEC
     /// §6.1).
     pub target_overlays: bool,
-    /// The rules that the `title` placeholder of the build's slide master
-    /// makes, by their index in [`Self::rules`]: no selector matches them,
-    /// and the style walk applies them to the elements whose `slide-role`
-    /// is `title`, where they rank as the master does among the rules.
-    pub(super) slide_title: EcoVec<u32>,
-    /// The rules that the `body` placeholder of the build's slide master
-    /// makes, as [`Self::slide_title`]: the walk applies them to the `doc`
-    /// element where its `presentation` is `deck`.
-    pub(super) slide_body: EcoVec<u32>,
+    /// The rules that the `title` and `body` placeholders of each of the
+    /// build's slide masters make, in the order of [`SlideSheet::masters`]
+    /// (SPEC §11.3).
+    pub(super) slide_placeholders: EcoVec<MasterRules>,
+}
+
+impl Cascade {
+    /// The placeholder rules of a slide's master (SPEC §11.3): of the last
+    /// master of the name `name` gives, or where it names none, of the
+    /// deck's, the last master of the name `deck` gives, or else the last
+    /// master, as the Sequence stage chooses them. `None` where the build
+    /// defines no master.
+    pub(super) fn placeholders_of(
+        &self,
+        name: Option<&str>,
+        deck: Option<&str>,
+    ) -> Option<&MasterRules> {
+        let named = |name: Option<&str>| {
+            let name = name?;
+            self.slide_placeholders
+                .iter()
+                .rev()
+                .find(|m| m.name.as_str() == name)
+        };
+        named(name)
+            .or_else(|| named(deck))
+            .or_else(|| self.slide_placeholders.last())
+    }
+}
+
+/// The rules a slide master's placeholders make (SPEC §11.3), by their
+/// index in [`Cascade::rules`]: no selector matches them, and the style
+/// walk applies them, where they rank as the master does among the rules.
+#[derive(Debug, Clone, Eq, PartialEq, Hash)]
+pub(super) struct MasterRules {
+    /// The master's name.
+    pub(super) name: EcoString,
+    /// The rules of its `title` placeholder, which the walk applies to the
+    /// elements whose `slide-role` is `title` on its slides.
+    pub(super) title: EcoVec<u32>,
+    /// The rules of its `body` placeholder, which the walk applies to the
+    /// `doc` element of a deck whose master it is, and to a slide whose
+    /// `slide-master` makes it that slide's master.
+    pub(super) body: EcoVec<u32>,
+}
+
+impl MasterRules {
+    /// Whether its placeholders make no rule.
+    pub(super) fn is_empty(&self) -> bool {
+        self.title.is_empty() && self.body.is_empty()
+    }
 }
 
 /// What a subject compound requires most selectively.
@@ -452,13 +494,14 @@ pub fn cascade(db: &dyn Db, build: Build<'_>) -> Cascade {
             }
         }
     }
-    // The placeholders of the build's slide master style the slides' text
+    // The placeholders of each slide master style the text of its slides
     // where the master stands in the cascade (SPEC §11.3): `body` as a
-    // rule on the `doc` element, `title` on the elements whose
-    // `slide-role` is `title`, both in a build whose `presentation` is
-    // `deck`. Their rules match nothing; the walk applies them.
+    // rule on the `doc` element, or on a slide on another master than the
+    // deck's, `title` on the elements whose `slide-role` is `title`, all
+    // in a build whose `presentation` is `deck`. Their rules match
+    // nothing; the walk applies them.
     let mut placeholder_rules = Vec::new();
-    if let Some((master, origin, order)) = slides.masters.last() {
+    for (m, (master, origin, order)) in slides.masters.iter().enumerate() {
         for placeholder in &master.placeholders {
             let title = placeholder.name.as_str() == "title";
             if !title && placeholder.name.as_str() != "body" {
@@ -480,7 +523,7 @@ pub fn cascade(db: &dyn Db, build: Build<'_>) -> Cascade {
                 specificity: selector.specificity(),
                 order: *order,
             };
-            placeholder_rules.push((priority, title));
+            placeholder_rules.push((priority, title, m));
             let span = placeholder.rule.span();
             rules.push(Rule {
                 selector,
@@ -491,6 +534,15 @@ pub fn cascade(db: &dyn Db, build: Build<'_>) -> Cascade {
             });
         }
     }
+    let mut slide_placeholders: EcoVec<MasterRules> = slides
+        .masters
+        .iter()
+        .map(|(m, ..)| MasterRules {
+            name: m.name.clone(),
+            title: EcoVec::new(),
+            body: EcoVec::new(),
+        })
+        .collect();
     let slides = SlideSheet {
         masters: slides.masters.into_iter().map(|(m, ..)| m).collect(),
         layouts: slides.layouts,
@@ -546,22 +598,21 @@ pub fn cascade(db: &dyn Db, build: Build<'_>) -> Cascade {
 
     let mut needs = Needs::default();
     let mut index: BTreeMap<IndexKey, Vec<u32>> = BTreeMap::new();
-    let mut slide_title = EcoVec::new();
-    let mut slide_body = EcoVec::new();
     for (i, rule) in rules.iter().enumerate() {
         // The placeholders' rules match nothing: the walk applies them.
-        let placeholder = |title: bool| {
-            let subject = if title { SLIDE_TITLE } else { SLIDE_BODY };
-            placeholder_rules.contains(&(rule.priority, title))
+        let placeholder = placeholder_rules.iter().find(|(priority, title, _)| {
+            let subject = if *title { SLIDE_TITLE } else { SLIDE_BODY };
+            *priority == rule.priority
                 && rule.selector.subject().name
                     == Some(NodeName::Part(Name::new(subject).expect("an identifier")))
-        };
-        if placeholder(true) {
-            slide_title.push(i as u32);
-            continue;
-        }
-        if placeholder(false) {
-            slide_body.push(i as u32);
+        });
+        if let Some(&(_, title, m)) = placeholder {
+            let rules = &mut slide_placeholders.make_mut()[m];
+            if title {
+                rules.title.push(i as u32);
+            } else {
+                rules.body.push(i as u32);
+            }
             continue;
         }
         needs.add(&rule.selector);
@@ -587,8 +638,7 @@ pub fn cascade(db: &dyn Db, build: Build<'_>) -> Cascade {
         width_reported,
         slides: Arc::new(slides),
         theme: Arc::new(theme),
-        slide_title,
-        slide_body,
+        slide_placeholders,
         target_overlays: targeted,
     }
 }
@@ -2089,11 +2139,14 @@ impl<'a> Compiler<'a> {
             }
         }
         let declarations = self.declarations(values, own.into_iter());
-        // The pages of the slides take its page properties; the rest is
-        // the Office writer's (SPEC §11.3).
+        // The pages of the slides take its page properties and its
+        // `background`; the rest is the Office writer's (SPEC §11.3).
         for decl in &declarations {
             let property = self.properties.get(decl.prop);
-            if property.group != GroupId::PAGE && property.name.namespace.is_none() {
+            if property.group != GroupId::PAGE
+                && property.name.namespace.is_none()
+                && property.name.name.as_str() != "background"
+            {
                 self.warn_not_yet(
                     decl.span,
                     eco_format!(
