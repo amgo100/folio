@@ -191,7 +191,8 @@ pub(crate) struct Drawing<'a> {
 
 /// The drawings in content, in document order: the `draw` elements, each
 /// with its primitives. A drawing inside another's label counts as one of
-/// its own.
+/// its own; one inside an animation in the content is that animation's,
+/// not the content's.
 pub(crate) fn drawings(content: &Content) -> Vec<Drawing<'_>> {
     let mut out = Vec::new();
     walk_content(content, &mut out);
@@ -213,6 +214,10 @@ fn walk_content<'a>(content: &'a Content, out: &mut Vec<Drawing<'a>>) {
 }
 
 fn walk_element<'a>(element: &'a Element, out: &mut Vec<Drawing<'a>>) {
+    // An animation inside the state is an animation of its own.
+    if super::animate::is_animation(element) {
+        return;
+    }
     if is_named(element, "draw") {
         let at = out.len();
         out.push(Drawing {

@@ -13,7 +13,7 @@
 //! state, as do drawings written as shapes (`export-as: native`) and
 //! animations that start other than on a step, and drawings that a step
 //! of their slide changes. A moving picture comes into view and leaves it
-//! with its drawing's.
+//! with its drawing's, and starts to move no earlier than it does.
 
 use std::collections::HashMap;
 use std::ops::{Range, RangeInclusive};
@@ -23,7 +23,7 @@ use folio_core::db::{Build, Db};
 use folio_core::layout::drawing_items;
 use folio_core::layout::resolved::ResolvedDrawing;
 use folio_core::motion::{Animation, INTERVALS, Start, Track};
-use folio_ooxml::deck::effects::{Animated, Target};
+use folio_ooxml::deck::effects::{Animated, Class, Target};
 use folio_ooxml::deck::motion::{Begin, Motion, fit, interpolate};
 use folio_ooxml::deck::{DeckPicture, DeckSlide, Shape};
 use folio_ooxml::pptx::Frame;
@@ -104,116 +104,185 @@ fn place(
     size: (i64, i64),
     cx: &mut Cx<'_, '_>,
 ) {
-    for index in 0..slide.shapes.len() {
-        let Shape::Picture { frame, picture } = &slide.shapes[index] else {
-            continue;
-        };
-        let Some(&(_, location)) = cx.provenance.get(picture.provenance.0 as usize) else {
-            continue;
-        };
-        let Some((animation, tracks)) = moving.get(&location) else {
-            continue;
-        };
-        // Only a start on a step has a place in the build sequence.
-        let Start::Step(start) = animation.start else {
-            continue;
-        };
-        // Started on an earlier slide, or on a step its slide does not
-        // have, which never comes: the final state, as it is.
-        if start < *shown.start() || start > count {
-            continue;
-        }
-        let (Some(resolved), Some((_, _, boxed))) =
-            (lines.maths.drawing(location), boxes.get(&location))
-        else {
-            continue;
-        };
-        let (frame, alt, image) = (*frame, picture.alt.clone(), picture.image.clone());
-        let Some(moved) = Moved::of(resolved, tracks) else {
-            continue;
-        };
-        // A picture a step changes, which its step's pages draw, is left
-        // as it is: its parts are not the build's.
-        if cx.render.svg_of(boxed, Some(&alt)).as_ref() != Some(&image) {
-            continue;
-        }
-        // The picture is of the drawing's box in its line, the drawing
-        // inside it at `at`; EMU per point of it.
-        let at =
-            super::inner_box(boxed, location, Point::zero()).map_or(Point::zero(), |(at, _)| at);
-        let scale = (
-            frame.width as f64 / boxed.size.width.to_pt().max(f64::MIN_POSITIVE),
-            frame.height as f64 / boxed.size.height.to_pt().max(f64::MIN_POSITIVE),
-        );
-        // The drawing without what moves.
-        let still = without(resolved, |item| moved.all.contains(&item));
-        let mut fragment = boxed.clone();
-        if !replace(&mut fragment, location, &drawing_items(&still)) {
-            continue;
-        }
-        let Some(image) = cx.render.export(&fragment, &alt) else {
-            continue;
-        };
-        if let Shape::Picture { picture, .. } = &mut slide.shapes[index] {
-            picture.image = image;
-        }
-        let placed = Placed { frame, at, scale };
-        let unit = [resolved.unit[0].get(), resolved.unit[1].get()];
-        for (track, items) in tracks.iter().zip(&moved.each) {
-            let Some(shape) = mover(resolved, track, items, &placed, unit, cx) else {
-                continue;
-            };
-            let target = Target::Shape(slide.shapes.len());
-            slide.shapes.push(shape);
-            // It comes into view and leaves it with its drawing.
-            for click in &mut slide.animation.clicks {
-                let with: Vec<Animated> = click
-                    .iter()
-                    .filter(|a| a.target == Target::Shape(index) && a.paragraph.is_none())
-                    .map(|a| Animated {
-                        target,
-                        ..a.clone()
-                    })
-                    .collect();
-                click.extend(with);
-            }
-            if !shown.contains(&start) {
-                continue;
-            }
-            // From where it stands at the start, in points on the slide.
-            let first = track.offsets.first().copied().unwrap_or_default();
-            let samples: Vec<[f64; 2]> = track
-                .offsets
-                .iter()
-                .map(|o| {
-                    let (dx, dy) = (o[0].get() - first[0].get(), o[1].get() - first[1].get());
-                    [
-                        dx * unit[0] * scale.0 * PT_PER_EMU,
-                        -dy * unit[1] * scale.1 * PT_PER_EMU,
-                    ]
-                })
-                .collect();
-            debug_assert_eq!(samples.len(), INTERVALS + 1);
-            let slide_pt = [size.0 as f64 * PT_PER_EMU, size.1 as f64 * PT_PER_EMU];
-            let duration = (animation.duration.get() * 1000.0)
-                .round()
-                .clamp(1.0, 86_400_000.0);
-            let segments = fit(&|u| interpolate(&samples, u), slide_pt, duration as u32);
-            slide.motions.push(Motion {
-                target,
-                begin: Begin::Click(start - shown.start()),
-                segments,
-            });
-        }
+    let mut index = 0;
+    while index < slide.shapes.len() {
+        let added = moved(slide, index, shown, count, moving, (lines, boxes), size, cx);
+        index += 1 + added;
     }
 }
 
-/// The primitives of a drawing that move, by their index in it.
+/// The moving drawing's pictures of the shape at `index` on a slide, if it
+/// is the picture of a drawing that moves: put right after it, so that
+/// they stand where it stands among the slide's shapes. How many.
+#[allow(clippy::too_many_arguments)]
+fn moved(
+    slide: &mut DeckSlide,
+    index: usize,
+    shown: &RangeInclusive<u32>,
+    count: u32,
+    moving: &HashMap<Location, (&Animation, Vec<&Track>)>,
+    (lines, boxes): (&folio_core::layout::Lines, &Boxes),
+    size: (i64, i64),
+    cx: &mut Cx<'_, '_>,
+) -> usize {
+    let Shape::Picture { frame, picture } = &slide.shapes[index] else {
+        return 0;
+    };
+    let Some(&(_, location)) = cx.provenance.get(picture.provenance.0 as usize) else {
+        return 0;
+    };
+    let Some((animation, tracks)) = moving.get(&location) else {
+        return 0;
+    };
+    // Only a start on a step has a place in the build sequence.
+    let Start::Step(start) = animation.start else {
+        return 0;
+    };
+    // Started on an earlier slide, or on a step its slide does not have,
+    // which never comes: the final state, as it is.
+    if start < *shown.start() || start > count {
+        return 0;
+    }
+    let (Some(resolved), Some((_, _, boxed))) =
+        (lines.maths.drawing(location), boxes.get(&location))
+    else {
+        return 0;
+    };
+    let (frame, alt, image) = (*frame, picture.alt.clone(), picture.image.clone());
+    let Some(moved) = Moved::of(resolved, tracks) else {
+        return 0;
+    };
+    // A picture a step changes, which its step's pages draw, is left as it
+    // is: its parts are not the build's.
+    if cx.render.svg_of(boxed, Some(&alt)).as_ref() != Some(&image) {
+        return 0;
+    }
+    // The picture is of the drawing's box in its line, the drawing inside
+    // it at `at`; EMU per point of it.
+    let at = super::inner_box(boxed, location, Point::zero()).map_or(Point::zero(), |(at, _)| at);
+    let scale = (
+        frame.width as f64 / boxed.size.width.to_pt().max(f64::MIN_POSITIVE),
+        frame.height as f64 / boxed.size.height.to_pt().max(f64::MIN_POSITIVE),
+    );
+    let placed = Placed { frame, at, scale };
+    let unit = [resolved.unit[0].get(), resolved.unit[1].get()];
+    // The pictures of what moves, first: what has none stays in the
+    // drawing's.
+    let movers: Vec<(&Track, &Vec<usize>, Shape)> = tracks
+        .iter()
+        .zip(&moved.each)
+        .filter_map(|(track, items)| {
+            let shape = mover(resolved, track, items, &placed, unit, cx)?;
+            Some((*track, items, shape))
+        })
+        .collect();
+    if movers.is_empty() {
+        return 0;
+    }
+    // The drawing without them.
+    let gone: Vec<usize> = movers
+        .iter()
+        .flat_map(|(_, items, _)| items.iter().copied())
+        .collect();
+    let still = without(resolved, |item| gone.contains(&item));
+    let mut fragment = boxed.clone();
+    let replaced = replace(&mut fragment, location, &drawing_items(&still));
+    let Some(image) = replaced
+        .then(|| cx.render.export(&fragment, &alt))
+        .flatten()
+    else {
+        return 0;
+    };
+    if let Shape::Picture { picture, .. } = &mut slide.shapes[index] {
+        picture.image = image;
+    }
+    // The click that brings the drawing into view, if one does: what moves
+    // waits for it.
+    let enters = slide
+        .animation
+        .clicks
+        .iter()
+        .position(|click| {
+            click.iter().any(|a| {
+                a.target == Target::Shape(index)
+                    && a.paragraph.is_none()
+                    && a.effect.class == Class::Entrance
+            })
+        })
+        .map_or(0, |k| k as u32 + 1);
+    let added = movers.len();
+    for (n, (track, _, shape)) in movers.into_iter().enumerate() {
+        let at = index + 1 + n;
+        insert(slide, at, shape);
+        let target = Target::Shape(at);
+        // It comes into view and leaves it with its drawing.
+        for click in &mut slide.animation.clicks {
+            let with: Vec<Animated> = click
+                .iter()
+                .filter(|a| a.target == Target::Shape(index) && a.paragraph.is_none())
+                .map(|a| Animated {
+                    target,
+                    ..a.clone()
+                })
+                .collect();
+            click.extend(with);
+        }
+        if !shown.contains(&start) {
+            continue;
+        }
+        // From where it stands at the start, in points on the slide.
+        let first = track.offsets.first().copied().unwrap_or_default();
+        let samples: Vec<[f64; 2]> = track
+            .offsets
+            .iter()
+            .map(|o| {
+                let (dx, dy) = (o[0].get() - first[0].get(), o[1].get() - first[1].get());
+                [
+                    dx * unit[0] * scale.0 * PT_PER_EMU,
+                    -dy * unit[1] * scale.1 * PT_PER_EMU,
+                ]
+            })
+            .collect();
+        debug_assert_eq!(samples.len(), INTERVALS + 1);
+        let slide_pt = [size.0 as f64 * PT_PER_EMU, size.1 as f64 * PT_PER_EMU];
+        let duration = (animation.duration.get() * 1000.0)
+            .round()
+            .clamp(1.0, 86_400_000.0);
+        let segments = fit(&|u| interpolate(&samples, u), slide_pt, duration as u32);
+        slide.motions.push(Motion {
+            target,
+            begin: Begin::Click((start - shown.start()).max(enters)),
+            segments,
+        });
+    }
+    added
+}
+
+/// Puts `shape` at `at` among a slide's shapes, the effects and motions on
+/// the shapes after it following them.
+fn insert(slide: &mut DeckSlide, at: usize, shape: Shape) {
+    slide.shapes.insert(at, shape);
+    let shift = |target: &mut Target| {
+        if let Target::Shape(i) = target
+            && *i >= at
+        {
+            *i += 1;
+        }
+    };
+    for click in &mut slide.animation.clicks {
+        for animated in click {
+            shift(&mut animated.target);
+        }
+    }
+    for motion in &mut slide.motions {
+        shift(&mut motion.target);
+    }
+}
+
+/// The primitives of a drawing that move, by their index in it: each
+/// track's.
 struct Moved {
-    /// Each track's.
     each: Vec<Vec<usize>>,
-    /// All of them.
-    all: Vec<usize>,
 }
 
 impl Moved {
@@ -232,8 +301,7 @@ impl Moved {
                     .collect()
             })
             .collect();
-        let all: Vec<usize> = each.iter().flatten().copied().collect();
-        (!all.is_empty()).then_some(Self { each, all })
+        each.iter().any(|items| !items.is_empty()).then_some(Self { each })
     }
 }
 

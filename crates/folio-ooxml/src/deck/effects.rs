@@ -223,8 +223,9 @@ impl Built {
 /// id and kind on the slide, with the motion paths of its continuous
 /// animations (SPEC §10.3) beside its clicks' effects: a motion that starts
 /// with the slide in a group of its own before the clicks, that PowerPoint
-/// plays as the slide comes in, and one that starts with a click after that
-/// click's effects, as stages chained "after previous" (`motion`). An
+/// plays as the slide comes in, and one that starts with a click in that
+/// click's group, playing with its effects, each as stages chained "after
+/// previous" (`motion`). An
 /// effect or motion on a target the slide does not hold is left out, and so
 /// is a click left with none.
 pub(crate) fn write_timing(
@@ -307,8 +308,10 @@ pub(crate) fn write_timing(
         w.end("p:cond");
         w.end("p:stCondLst");
         w.start("p:childTnLst", &[]);
-        for &(motion, shape) in &starting {
-            write_motion(w, &mut ids, &mut groups, motion, shape, "afterEffect");
+        // The first after the slide's start, the others with it.
+        for (n, &(motion, shape)) in starting.iter().enumerate() {
+            let first = if n == 0 { "afterEffect" } else { "withEffect" };
+            write_motion(w, &mut ids, &mut groups, motion, shape, first);
         }
         w.end("p:childTnLst");
         w.end("p:cTn");
@@ -925,6 +928,13 @@ mod tests {
         ));
         assert_eq!(xml.matches("nodeType=\"afterEffect\"").count(), 2);
         assert!(xml.contains("<p:cond delay=\"250\"/>"));
+        // Two that start with the slide play together.
+        let two = timing_with(
+            &Animation::default(),
+            &[motion(Begin::Click(0)), motion(Begin::Click(0))],
+        );
+        assert_eq!(two.matches("nodeType=\"afterEffect\"").count(), 3);
+        assert_eq!(two.matches("nodeType=\"withEffect\"").count(), 1);
         assert!(xml.ends_with(
             "<p:bldLst><p:bldP spid=\"4\" grpId=\"0\" animBg=\"1\"/><p:bldP spid=\"4\" grpId=\"1\" animBg=\"1\"/></p:bldLst></p:timing>"
         ));

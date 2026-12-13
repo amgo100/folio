@@ -69,15 +69,26 @@ pub struct Track {
     pub offsets: EcoVec<[Scalar; 2]>,
 }
 
-/// The animations of a build's selected tree, in document order, each
-/// with what moves in it; an animation where nothing translates has no
-/// tracks.
+/// The animations of a build's document tree, in document order, each
+/// with what moves in it; an animation where nothing translates, or that
+/// does not start on a step, which alone PPTX's build sequence has a place
+/// for, has no tracks and is not sampled.
 #[salsa::tracked(returns(ref))]
 pub fn animations<'db>(db: &'db dyn Db, build: Build<'db>) -> EcoVec<Animation> {
     let build = build.base(db);
-    let Some(root) = crate::pipeline::selected_root(db, build) else {
+    // The document tree before Select, whose drawings hold every
+    // primitive the sampled states do, in the same order; Select may leave
+    // some out, which the build then does not draw.
+    let Some(document) = crate::model::document(
+        db,
+        build.project(db),
+        build.variant(db).clone(),
+        build.version(db).clone(),
+    )
+    .as_ref() else {
         return EcoVec::new();
     };
+    let root = &document.root;
     let mut found = Vec::new();
     find(root, &mut found);
     found
@@ -86,7 +97,7 @@ pub fn animations<'db>(db: &'db dyn Db, build: Build<'db>) -> EcoVec<Animation> 
         .collect()
 }
 
-/// The animation of an `animate` instance of the build's tree.
+/// The animation of an `animate` instance of the build's document tree.
 fn animation(db: &dyn Db, build: Build<'_>, element: &Element) -> Option<Animation> {
     let (from, to) = crate::eval::times(element)?;
     let duration = match element.field("duration") {
@@ -111,6 +122,16 @@ fn animation(db: &dyn Db, build: Build<'_>, element: &Element) -> Option<Animati
         },
         _ => Start::Click,
     };
+    if !matches!(start, Start::Step(_)) {
+        return Some(Animation {
+            location: element.location,
+            from: Scalar::new(from),
+            to: Scalar::new(to),
+            duration: Scalar::new(duration),
+            start,
+            tracks: EcoVec::new(),
+        });
+    }
     let project = build.project(db);
     let file = file_of(db, build, element.span);
     let key = MotionKey::new(db, project, file.clone(), element.clone(), None);

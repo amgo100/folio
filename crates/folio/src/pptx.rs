@@ -5308,13 +5308,13 @@ impl folio_render::Fonts for RenderFonts<'_, '_> {
     }
 }
 
+mod motion;
+mod native;
+
 /// The extra slides of live regions' samples (SPEC §10.6): a slide per
 /// sample of a region whose `live-static` is `samples`, after the slides
 /// of its slide's steps, each the slide from the deck of the build of that
 /// sample, at the step its region is last visible on.
-mod motion;
-mod native;
-
 mod samples {
     use std::collections::HashMap;
     use std::ops::Range;
