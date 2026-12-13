@@ -1,5 +1,5 @@
-//! The PPTX writer of SPEC §11.3: a presentation on one slide master with
-//! typed placeholders in named layouts, slides whose text goes into those
+//! The PPTX writer of SPEC §11.3: a presentation on one slide master or
+//! several, each with typed placeholders in named layouts, slides whose text goes into those
 //! placeholders, speaker notes, pictures and tables.
 //!
 //! PowerPoint has no named paragraph or character styles: only text in
@@ -1711,7 +1711,7 @@ impl Deck {
             let name = format!("/ppt/slides/slide{}.xml", i + 1);
             let part = pkg.add_part(&name, content_type::PPTX_SLIDE, Vec::new())?;
             let index = slide.layout.min(layout_count - 1);
-            let master = slide.master.min(layout_parts.len() - 1);
+            let master = self.master_index(slide);
             pkg.relate(part, rel_type::SLIDE_LAYOUT, layout_parts[master][index]);
             let mut cx = SlideCx {
                 pkg: &mut pkg,
@@ -1900,12 +1900,23 @@ impl Deck {
         std::iter::once(&self.master).chain(&self.others)
     }
 
-    /// The slide master of a slide: [`Deck::master`] where it names none
-    /// the deck has.
+    /// The slide master of a slide: [`Deck::master`] on a template, and
+    /// the last master where it names one past the deck's, as
+    /// [`Deck::master_index`] relates it.
     fn master_of(&self, slide: &DeckSlide) -> &Master {
-        match slide.master {
+        match self.master_index(slide) {
             0 => &self.master,
-            k => self.others.get(k - 1).unwrap_or(&self.master),
+            k => &self.others[k - 1],
+        }
+    }
+
+    /// The index of a slide's master among the masters the deck writes: 0
+    /// on a template, and the last where it names one past them.
+    fn master_index(&self, slide: &DeckSlide) -> usize {
+        if self.template.is_some() {
+            0
+        } else {
+            slide.master.min(self.others.len())
         }
     }
 

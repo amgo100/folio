@@ -359,9 +359,12 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
     // A template's master is every slide's (D-903-2).
     let mut others: Vec<(EcoString, Master)> = Vec::new();
     if template.is_none() {
+        // Only the slides that are slides: one that holds nothing is none
+        // (below).
         let used: HashSet<&EcoString> = slides
             .slides
             .iter()
+            .filter(|s| !(s.blocks.is_empty() && s.title.is_none() && s.pictures.is_empty()))
             .filter_map(|s| s.master.as_ref())
             .filter(|name| Some(*name) != slides.master.as_ref())
             .collect();
@@ -371,13 +374,34 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
             let other = &sheet.masters[i];
             let title = placeholder_style(props, other, "title", root_size);
             let body = placeholder_style(props, other, "body", root_size);
+            // The deck's footer is every master's: PowerPoint's footer
+            // placeholders are written from it alone.
+            if other.placeholder("footer").is_some() {
+                diag::report(
+                    db,
+                    Diagnostic::warning(
+                        other
+                            .placeholder("footer")
+                            .map_or(other.span, |p| p.rule.span()),
+                        eco_format!(
+                            "a PowerPoint file takes its footer from the deck's slide master, so \
+                             `{}`'s footer is left out of it",
+                            other.name
+                        ),
+                    )
+                    .with_code("pptx-footer-unsupported"),
+                );
+            }
+            // Its slides' text inherits its `body` placeholder, which
+            // styles them as a rule on the `#slide`, titles included.
+            let slide_base = merge(&body, &base);
             others.push((
                 other.name.clone(),
                 Master {
                     name: other.name.to_string(),
                     background: background(other),
-                    title: fonts.refer(&merge(&title, &body_master_plain(&base))),
-                    body: fonts.refer(&merge(&body, &merge(&body_style, &base))),
+                    title: fonts.refer(&merge(&title, &body_master_plain(&slide_base))),
+                    body: fonts.refer(&slide_base),
                 },
             ));
         }
@@ -447,9 +471,6 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
         }
         let layout = layout_of(slide.layout.as_ref());
         let deck_layout = layouts.get(layout);
-        // Its background (SPEC §11.3): its own, or that of a slide master
-        // other than the deck's, whose other declarations and placeholders
-        // the presentation's one master cannot show yet (#1321).
         // Its slide master (SPEC §11.3, #1321): the deck's, or another one
         // the stylesheets define, with its text styles and background.
         let other = slide
