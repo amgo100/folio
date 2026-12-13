@@ -351,6 +351,18 @@ fn a_plot_that_does_not_read_the_time_stays_as_laid_out() {
     let (laid_out, half) = painted(&world, &variant, Duration::from_secs(1));
     // The ball is drawn as two shapes, its fill and its outline.
     assert_eq!(differ(&laid_out, &half.expect("the ball moves")), 2);
+    // Nor is a plot written without children, whose final state holds the
+    // axes its generator drew.
+    let (world, variant) = one_slide(
+        r#"  #animate(to: 2s, start: on-step(1), t => [
+    #draw(unit: 1cm, alt: "A ball rolling 6 metres.")[
+      #shape(circle((3 * (t / 1s), 0), 0.2), class: "ball")
+    ]
+    #plot(x: (0, 2, "t", "s"), y: (0, 20, "v", "m s^-1"), alt: "Empty axes.")
+  ])"#,
+    );
+    let (laid_out, half) = painted(&world, &variant, Duration::from_secs(1));
+    assert_eq!(differ(&laid_out, &half.expect("the ball moves")), 2);
 }
 
 #[test]

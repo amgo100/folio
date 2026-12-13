@@ -105,7 +105,11 @@ pub fn animations(db: &dyn Db, build: Build<'_>) -> Vec<Animation> {
     let generates = |name: &QualifiedName| {
         name.namespace.is_some() && host.is_some_and(|host| host.generates(name))
     };
-    let drawn = crate::style::generated_drawings(db, build);
+    let drawn: HashMap<Location, &crate::style::GeneratedDrawing> =
+        crate::style::generated_drawings(db, build)
+            .iter()
+            .map(|site| (site.location, site))
+            .collect();
     // The instances as written, which a frame compares the states at its
     // times with.
     let written = if drawn.is_empty() {
@@ -161,9 +165,9 @@ pub fn animations(db: &dyn Db, build: Build<'_>) -> Vec<Animation> {
             generated: draws
                 .iter()
                 .filter_map(|draw| {
-                    let site = drawn.iter().find(|site| site.location == *draw)?;
+                    let site = drawn.get(draw)?;
                     let written = element_at(&written?.root, *draw)?;
-                    Some((written.clone(), site.clone()))
+                    Some((written.clone(), (*site).clone()))
                 })
                 .collect(),
             draws,
@@ -385,11 +389,13 @@ fn redrawn(
     // At the time, the instance and its children stand where they stand as
     // written, as the generator was given them for the final state.
     relocate(&mut now, written).then_some(())?;
+    // For the build's variant and version, whether or not the final state
+    // read them: the state at the time may, and the call is not memoised.
     let body = crate::eval::drawing_at_once(
         db,
         build.project(db),
         site.file.clone(),
-        site.mode.clone(),
+        Some((build.variant(db).clone(), build.version(db).clone())),
         &now,
         &site.inputs,
     )?;
@@ -546,7 +552,7 @@ fn same_content<'a>(last: &'a Content, now: &Content, cx: &mut Compare<'a>) -> b
 /// the fields of its component's elements are what it read, so only their
 /// classes and content are compared.
 fn same_element<'a>(last: &'a Element, now: &Element, cx: &mut Compare<'a>) -> bool {
-    if last.name != now.name || last.label != now.label || last.fields.len() != now.fields.len() {
+    if last.name != now.name || last.label != now.label {
         return false;
     }
     if (cx.generates)(&last.name) {
@@ -554,6 +560,9 @@ fn same_element<'a>(last: &'a Element, now: &Element, cx: &mut Compare<'a>) -> b
         // compares the state at the time with the instance as written.
         cx.generated.push((last, now.clone()));
         return true;
+    }
+    if last.fields.len() != now.fields.len() {
+        return false;
     }
     let read = cx.within && last.name.namespace.is_some();
     let primitive = is_primitive(&last.name);

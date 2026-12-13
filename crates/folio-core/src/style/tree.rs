@@ -84,16 +84,14 @@ pub struct Styled {
 }
 
 /// How a graphic generator drew an instance in the Style stage (SPEC
-/// §3.2): the file its functions are called from, what the Style stage gave
-/// it beside the instance and the variant it was drawn for, where a
-/// function it samples reads the variant.
+/// §3.2): the file its functions are called from and what the Style stage
+/// gave it beside the instance.
 #[derive(Debug, Clone, Eq, PartialEq, Hash)]
 pub struct GeneratedDrawing {
     /// The instance.
     pub location: Location,
     pub(crate) file: ProjectPath,
     pub(crate) inputs: crate::eval::DrawInputs,
-    pub(crate) mode: Option<(Option<Name>, Option<Name>)>,
 }
 
 /// The sampled states of an animation (SPEC §10.3) other than its final

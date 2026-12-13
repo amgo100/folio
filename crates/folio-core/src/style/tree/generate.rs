@@ -218,9 +218,9 @@ pub(super) fn apply_into(
             inputs.clone(),
             None,
         );
-        let (body, mode) = match drawing(db, key) {
-            Drawn::Body(body) => (Some(body.clone()), None),
-            Drawn::Nothing => (None, None),
+        let body = match drawing(db, key) {
+            Drawn::Body(body) => Some(body.clone()),
+            Drawn::Nothing => None,
             // A function the generator samples reads the variant: drawn
             // for the build's variant and version alone.
             Drawn::NeedsVariant => {
@@ -231,11 +231,11 @@ pub(super) fn apply_into(
                     file.clone(),
                     site.element.clone(),
                     inputs.clone(),
-                    mode.clone(),
+                    mode,
                 );
                 match drawing(db, key) {
-                    Drawn::Body(body) => (Some(body.clone()), mode),
-                    _ => (None, None),
+                    Drawn::Body(body) => Some(body.clone()),
+                    _ => None,
                 }
             }
         };
@@ -245,7 +245,6 @@ pub(super) fn apply_into(
                 location: site.element.location,
                 file,
                 inputs,
-                mode,
             });
         }
     }
