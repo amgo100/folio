@@ -1,12 +1,12 @@
 // The audience view of `folio present` (SPEC §10.5, §11.4): the current
 // step of the current slide, filling the window, drawn with the preview's
-// renderer (`render.js`, loaded before it). The server sends each slide's
-// step layouts before the presenter reaches it; the view moves at once
-// from the lists it has and tells the server, which tells every other
-// window, so all show the same place. It draws the layouts of the slides
-// it has once, off screen, so that their glyphs and images are fetched
-// before they are shown. The protocol is documented in `folio-preview`'s
-// `present` module.
+// renderer (`render.js`, loaded before it, with `nav.js`). The server
+// sends each slide's step layouts before the presenter reaches it; the
+// view moves at once from the lists it has and tells the server, which
+// tells every other window, so all show the same place. It draws the
+// layouts of the slides it has once, off screen, so that their glyphs and
+// images are fetched before they are shown. The protocol is documented in
+// `folio-preview`'s `present` module.
 "use strict";
 
 // The revision `painted` reports: how many places were shown.
@@ -20,12 +20,6 @@ const statusEl = q("status");
 const hintEl = q("hint");
 
 // The page on screen, as `render.js` draws pages.
-function newPage(canvas) {
-  return {
-    list: null, canvas, drawn: 0, images: false,
-    shown: null, shownList: null, holes: false, waitingSince: 0,
-  };
-}
 const shownPage = newPage(slideEl.querySelector("canvas"));
 pages = [shownPage];
 visible.add(0);
@@ -46,15 +40,6 @@ let pointing = false;
 let socket = null;
 // When the last move was asked for, for the report to tests.
 let movedAt = 0;
-
-// The list a place shows: the first page of its step's layout.
-function listAt(place) {
-  const slide = slides.get(place.slide);
-  if (!slide) return null;
-  const layout = slide.steps[Math.min(place.step, slide.steps.length) - 1];
-  const lists = slide.lists[layout];
-  return lists && lists[0] ? lists[0] : null;
-}
 
 // The scale at which a list fills the window.
 function fit(list) {
@@ -112,45 +97,13 @@ function showPointer() {
   pointerEl.style.top = `${pointer[1] * zoom}px`;
 }
 
-// Draws the layouts of the slides around the current one off screen, so
-// that their glyphs and images are here before they are shown.
-const warmed = new Map();
-function warm() {
-  for (const i of [at.slide - 1, at.slide, at.slide + 1]) {
-    const slide = slides.get(i);
-    if (!slide || !slide.complete) continue;
-    const key = `${i}@${zoom}@${window.devicePixelRatio || 1}`;
-    if (warmed.get(i) === key) continue;
-    warmed.set(i, key);
-    for (const lists of slide.lists) {
-      for (const list of lists) {
-        if (!list || list === shownPage.list) continue;
-        const page = newPage(document.createElement("canvas"));
-        page.list = list;
-        draw(page);
-      }
-    }
-  }
+// Whether the view shows a list now, which `warm` need not draw.
+function onScreen(list) {
+  return list === shownPage.list;
 }
 
 // ---------------------------------------------------------------------
 // Moving.
-
-function stepsOf(slide) {
-  return Math.max(1, steps[slide] || 1);
-}
-
-function forward(place) {
-  if (place.step < stepsOf(place.slide)) return { slide: place.slide, step: place.step + 1 };
-  if (place.slide + 1 < steps.length) return { slide: place.slide + 1, step: 1 };
-  return place;
-}
-
-function back(place) {
-  if (place.step > 1) return { slide: place.slide, step: place.step - 1 };
-  if (place.slide > 0) return { slide: place.slide - 1, step: stepsOf(place.slide - 1) };
-  return place;
-}
 
 function go(place) {
   const slide = Math.max(0, Math.min(steps.length - 1, place.slide));
@@ -198,18 +151,12 @@ window.addEventListener("keydown", (event) => {
     return;
   }
   movedAt = event.timeStamp || performance.now();
+  const move = keyMove(key, at);
   if (key === "Enter" && typed) {
     go({ slide: Number(typed) - 1, step: 1 });
     typed = "";
-  } else if (["ArrowRight", "ArrowDown", "PageDown", " ", "Enter", "n", "N"].includes(key)) {
-    go(forward(at));
-  } else if (["ArrowLeft", "ArrowUp", "PageUp", "Backspace", "p", "P"].includes(key)) {
-    go(back(at));
-  } else if (key === "Home") {
-    go({ slide: 0, step: 1 });
-  } else if (key === "End") {
-    const last = steps.length - 1;
-    go({ slide: last, step: stepsOf(last) });
+  } else if (move) {
+    go(move);
   } else if (key === "b" || key === "B" || key === ".") {
     setBlank(!blank);
   } else if (key === "l" || key === "L") {
@@ -316,28 +263,13 @@ function connect() {
   };
 }
 
-// A page of a slide's layout: the slide, layout and page as four bytes
-// each, then the display list.
+// A page of a slide's layout (`receivePage`): the current slide is shown
+// once it is all here.
 function received(data) {
-  if (data.byteLength < 12) return;
-  const view = new DataView(data);
-  const [s, l, p] = [0, 4, 8].map((o) => view.getUint32(o, true));
-  const slide = slides.get(s);
-  if (!slide || !slide.lists[l] || p >= slide.lists[l].length) return;
-  let decoded;
-  try {
-    decoded = decode(new Uint8Array(data, 12));
-  } catch (e) {
-    return;
-  }
-  if (decoded.kind !== "list") return;
-  if (slide.lists[l][p] === null) slide.left--;
-  slide.lists[l][p] = decoded.list;
-  if (slide.left === 0 && !slide.complete) {
-    slide.complete = true;
-    if (s === at.slide) show();
-    warm();
-  }
+  const s = receivePage(data);
+  if (s < 0) return;
+  if (s === at.slide) show();
+  warm();
 }
 
 hintEl.hidden = false;
