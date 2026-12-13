@@ -399,3 +399,35 @@ fn primitives_that_move_alike_move_as_one() {
     assert_eq!(pictures, 2);
     assert_eq!(picture_frames(&slides[0]).len(), 2);
 }
+
+#[test]
+fn what_the_variant_leaves_out_moves_nothing_else() {
+    // A label the build leaves out stands before the ball: the ball still
+    // moves, and only the ball.
+    let text = moving("start: on-step(1)").replace(
+        "      #shape(circle(",
+        "      #except-variant(\"slides\")[#label((0, 0))[launch]]\n      #shape(circle(",
+    );
+    assert_ne!(text, moving("start: on-step(1)"));
+    let (slides, pictures) = pptx_slides(&text);
+    assert_eq!(pictures, 2);
+    let frames = picture_frames(&slides[0]);
+    let ball = frames[1];
+    assert!((ball.2 - ball.3).abs() <= 1, "{ball:?}");
+    assert!(slides[0].contains("<p:animMotion "));
+}
+
+#[test]
+fn a_drawing_shown_later_moves_once_it_shows() {
+    // It starts on step 1, but a pause shows its drawing on step 2: the
+    // ball waits for the click that shows it.
+    let text = moving("start: on-step(1)").replace(
+        "  = The path of a ball\n",
+        "  = The path of a ball\n\n  Watch.\n\n  #pause\n",
+    );
+    let (slides, _) = pptx_slides(&text);
+    assert_eq!(slides.len(), 1);
+    let slide = &slides[0];
+    assert!(!slide.contains("evt=\"onBegin\""), "{slide}");
+    assert!(slide.contains("<p:animMotion "));
+}
