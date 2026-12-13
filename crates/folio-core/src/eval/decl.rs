@@ -22,8 +22,12 @@
 //!   counter: within heading(level: 1)
 //!   ref-key: "example"
 //!   words: (en: "Example", pl: "przykł.")
+//!   slide: true
 //! }
 //! ```
+//!
+//! `slide: true` declares a block a slide in a deck build (SPEC §11.3,
+//! D-1314-1), as a component declares one ([`folio_component::SlideDecl`]).
 
 use std::collections::{BTreeSet, VecDeque};
 
@@ -79,6 +83,8 @@ pub struct Schema {
     /// The unqualified element names in `within` and `scoped`: each must
     /// be a built-in element or a project element.
     pub names: EcoVec<NamedElement>,
+    /// Whether it starts a slide in a deck build: `slide: true` (D-1314-1).
+    pub slide: bool,
 }
 
 /// An unqualified element name in a counter, with the fields and values a
@@ -298,6 +304,11 @@ pub(crate) fn check_declared(
             }
         }
         checks.extend(schema.names.iter().cloned());
+        if schema.slide {
+            out.declarations
+                .slides
+                .push(folio_component::SlideDecl::new(name.clone()));
+        }
         out.accepted.push((path.clone(), decl.span, name.clone()));
         elements.push(schema.schema.clone());
     }
@@ -430,6 +441,7 @@ impl Checker {
         let mut counter = None;
         let mut ref_key = None;
         let mut words = None;
+        let mut slide = None;
         let mut names = EcoVec::new();
         for entry in decl.entries() {
             let key = entry.key();
@@ -456,15 +468,28 @@ impl Checker {
                 "counter" => counter = self.counter(&values, &mut names),
                 "ref-key" => ref_key = single(self).and_then(|v| self.ref_key(v)),
                 "words" => words = single(self).and_then(|v| self.words(v)),
+                "slide" => slide = single(self).and_then(|v| self.slide(v)),
                 other => self.error_hint(
                     key.span(),
                     eco_format!("unknown entry `{other}`"),
-                    "an element declaration has `kind`, `body`, `counter`, `ref-key` and `words`",
+                    "an element declaration has `kind`, `body`, `counter`, `ref-key`, `words` \
+                     and `slide`",
                 ),
             }
         }
 
         let kind = kind.unwrap_or(ElementKind::Block);
+        // Only a block starts a slide in a deck build; an element of the
+        // kind `slide` is a slide in every build (D-1314-1).
+        if let Some((true, span)) = slide
+            && kind != ElementKind::Block
+        {
+            self.error_hint(
+                span,
+                "only a block starts a slide in a deck build",
+                "declare it `kind: block`; an element of `kind: slide` is a slide in every build",
+            );
+        }
         // Without a `body` entry, an inline element takes inline content
         // and the others take blocks.
         let body = body.unwrap_or(match kind {
@@ -526,6 +551,7 @@ impl Checker {
             schema,
             words,
             names,
+            slide: slide.is_some_and(|(slide, _)| slide),
         })
     }
 
@@ -975,6 +1001,19 @@ impl Checker {
             expr.span(),
             "expected a reference key",
             "a reference key is a string that is a name, such as `\"example\"`",
+        );
+        None
+    }
+
+    /// `slide: true`.
+    fn slide(&mut self, expr: ast::Expr<'_>) -> Option<(bool, Span)> {
+        if let ast::Expr::Bool(b) = expr {
+            return Some((b.get(), expr.span()));
+        }
+        self.error_hint(
+            expr.span(),
+            "expected `true` or `false`",
+            "`slide: true` makes each instance a slide in a deck build",
         );
         None
     }

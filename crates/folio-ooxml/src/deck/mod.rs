@@ -27,6 +27,7 @@ use crate::{Written, ns};
 use std::collections::BTreeMap;
 
 pub mod effects;
+pub mod flipbook;
 pub mod motion;
 pub mod plan;
 pub mod transition;
@@ -547,6 +548,13 @@ pub struct DeckSlide {
     /// The motion paths of its continuous animations (SPEC §10.3), which
     /// play in its build sequence beside its clicks' effects.
     pub motions: Vec<motion::Motion>,
+    /// The flipbooks of its continuous animations' sampled frames (SPEC
+    /// §10.3), which play in its build sequence after its motions.
+    pub flipbooks: Vec<flipbook::Flipbook>,
+    /// How long it stays before PowerPoint moves on to the next slide by
+    /// itself, in milliseconds (`advTm`), or `None` for a click: a split
+    /// slide of a flipbook's frame (SPEC §10.3).
+    pub advance: Option<u32>,
 }
 
 impl DeckSlide {
@@ -566,6 +574,8 @@ impl DeckSlide {
             master: 0,
             transition: None,
             motions: Vec::new(),
+            flipbooks: Vec::new(),
+            advance: None,
         }
     }
 
@@ -2360,10 +2370,9 @@ impl Deck {
         w.start("p:clrMapOvr", &[]);
         w.empty("a:masterClrMapping", &[]);
         w.end("p:clrMapOvr");
-        if let Some(transition) = &slide.transition {
-            transition::write(&mut w, transition);
-        }
-        effects::write_timing(&mut w, &slide.animation, &slide.motions, &|target| {
+        transition::write(&mut w, slide.transition.as_ref(), slide.advance);
+        let animated_by = (&slide.motions[..], &slide.flipbooks[..]);
+        effects::write_timing(&mut w, &slide.animation, animated_by, &|target| {
             animated
                 .iter()
                 .find(|(t, ..)| *t == target)

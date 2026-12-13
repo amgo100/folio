@@ -189,6 +189,28 @@ parts and leaves out the question's own text, so a row holds the number,
 the answer, the notes for the marker, in a column of their own, and the
 marks.
 
+## A deck of the questions
+
+Build the mark scheme to PowerPoint as well, and it is a deck of the
+paper's questions, from the same source:
+
+```toml
+[variants.markscheme]
+targets = ["pdf", "pptx"]
+```
+
+Each question is a slide, titled *Question 1 (6 marks)*, its text and
+parts in the slide's body and each answer coming in on a click of its
+own, in order. Mark codes are bold, and the notes for the marker are the
+speaker notes. What stands outside the questions, such as the paper's
+instructions, is on no slide. The PDF is still the paper: only a
+PowerPoint or live build makes a deck of a document without `#slide`
+elements. To have the questions as PDF slides too, one page for each
+step, set `presentation: deck` on `doc` in that variant's stylesheet. A
+question written inside a `#slide` is part of that slide, so a deck of
+your own can open with a title slide and go on with questions. See
+[Slides](slides.md) for masters, layouts and steps.
+
 ## Known limits at present
 
 - In the mark-scheme table (`template: markscheme-table`), a question
@@ -196,4 +218,3 @@ marks.
   rows show them, so the column adds up to the paper's total.
 - *Turn over* at the foot of a page and *Question N continues on the next
   page* are not set yet.
-- The exam component builds PDF only.

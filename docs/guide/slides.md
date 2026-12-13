@@ -366,6 +366,17 @@ the deck:
 Folio estimates PowerPoint's line breaking, so `slide-fit-margin` (5% by
 default) keeps a share of the body free.
 
+### Questions from a paper
+
+A paper written with the [exam component](exam.md) needs no `#slide`:
+its PowerPoint build is a deck with a slide for each question, its
+answers coming in one per step, from the paper's own source. A component
+can declare an element of its own a slide like this, and so can a
+project, with `slide: true` in an `#element` declaration. Such slides
+are made in PowerPoint and live builds, and in PDF where `doc` sets
+`presentation: deck`; a PDF of the paper is otherwise the paper. A
+question inside a `#slide` is part of that slide.
+
 ### A school's own template
 
 `pptx-template` on a slide master writes the deck on a PowerPoint
@@ -510,7 +521,10 @@ drawing's parts can change on a step through `:step` rules, as the beam
 drawing's forces do above. `#animate` draws a scene over time; a PDF and
 a PowerPoint deck show its last frame. `animate { animation-frames: 6; }`
 samples its motion in six frames as well, which share one box, the union
-of theirs, so that the text around the drawing stays where it is. The
+of theirs, so that the text around the drawing stays where it is. In
+PowerPoint, where the animation starts on a step (`start: on-step(n)`) and
+does more than move its shapes, the frames play one after another when
+that step comes, over its `duration`, as a flipbook. The
 full rules are in [SPEC §10.3](../SPEC.md#103-continuous-animation).
 
 ## Presenting live

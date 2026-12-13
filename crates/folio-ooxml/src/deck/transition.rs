@@ -58,42 +58,66 @@ fn direction(side: Side) -> &'static str {
 }
 
 /// Writes a slide's `p:transition`, which the schema puts after its
-/// `p:clrMapOvr` and before its `p:timing`.
-pub(crate) fn write(w: &mut XmlWriter, transition: &Transition) {
+/// `p:clrMapOvr` and before its `p:timing`: its transition, if it has one,
+/// and `advance`, the milliseconds after which PowerPoint moves on to the
+/// next slide by itself (`advTm`), if it does; nothing with neither.
+pub(crate) fn write(w: &mut XmlWriter, transition: Option<&Transition>, advance: Option<u32>) {
+    let advance = advance.map(|ms| ms.to_string());
+    let advance = advance.as_deref();
+    let Some(transition) = transition else {
+        if advance.is_some() {
+            write_one(w, None, (None, None), advance);
+        }
+        return;
+    };
+    let preset = Some(transition.preset);
     let duration = match transition.preset {
         Preset::Appear => None,
         _ => transition.duration.map(|d| d.max(1)),
     };
     let Some(duration) = duration else {
-        write_one(w, transition.preset, None, None);
+        write_one(w, preset, (None, None), advance);
         return;
     };
     let (spd, exact) = speed(duration);
     if exact == duration {
-        write_one(w, transition.preset, Some(spd), None);
+        write_one(w, preset, (Some(spd), None), advance);
         return;
     }
     let dur = duration.to_string();
     w.start("mc:AlternateContent", &[("xmlns:mc", COMPATIBILITY)]);
     w.start("mc:Choice", &[("xmlns:p14", P14), ("Requires", "p14")]);
-    write_one(w, transition.preset, Some(spd), Some(&dur));
+    write_one(w, preset, (Some(spd), Some(&dur)), advance);
     w.end("mc:Choice");
     w.start("mc:Fallback", &[]);
-    write_one(w, transition.preset, Some(spd), None);
+    write_one(w, preset, (Some(spd), None), advance);
     w.end("mc:Fallback");
     w.end("mc:AlternateContent");
 }
 
-/// Writes one `p:transition`, with its speed (none for PowerPoint's
-/// default, `fast`) and its exact duration in `p14:dur` where given.
-fn write_one(w: &mut XmlWriter, preset: Preset, spd: Option<&str>, dur: Option<&str>) {
+/// Writes one `p:transition`: its effect, none for a slide that only moves
+/// on by itself, with its speed (none for PowerPoint's default, `fast`),
+/// its exact duration in `p14:dur` where given and `advTm` where given.
+fn write_one(
+    w: &mut XmlWriter,
+    preset: Option<Preset>,
+    (spd, dur): (Option<&str>, Option<&str>),
+    advance: Option<&str>,
+) {
     let mut attrs = Vec::new();
     if let Some(spd) = spd.filter(|s| *s != "fast") {
         attrs.push(("spd", spd));
     }
+    if let Some(advance) = advance {
+        attrs.push(("advTm", advance));
+    }
     if let Some(dur) = dur {
         attrs.push(("p14:dur", dur));
     }
+    let Some(preset) = preset else {
+        w.empty("p:transition", &attrs);
+        return;
+    };
     w.start("p:transition", &attrs);
     match preset {
         Preset::Appear => w.empty("p:cut", &[]),
@@ -114,7 +138,7 @@ mod tests {
 
     fn xml(preset: Preset, duration: Option<u32>) -> String {
         let mut w = XmlWriter::new();
-        write(&mut w, &Transition { preset, duration });
+        write(&mut w, Some(&Transition { preset, duration }), None);
         // Without the XML declaration the writer starts with.
         let text = String::from_utf8(w.finish()).unwrap();
         text.split_once('\n')
@@ -174,6 +198,36 @@ mod tests {
         );
         assert!(
             xml(Preset::Zoom, Some(800)).contains("<p:transition spd=\"med\" p14:dur=\"800\">")
+        );
+    }
+
+    #[test]
+    fn a_slide_that_moves_on_by_itself_has_an_advance_time() {
+        let mut w = XmlWriter::new();
+        write(&mut w, None, Some(667));
+        let text = String::from_utf8(w.finish()).unwrap();
+        assert!(text.ends_with("<p:transition advTm=\"667\"/>"), "{text}");
+        let mut w = XmlWriter::new();
+        let fade = Transition {
+            preset: Preset::Fade,
+            duration: Some(300),
+        };
+        write(&mut w, Some(&fade), Some(500));
+        let text = String::from_utf8(w.finish()).unwrap();
+        assert!(
+            text.contains("<p:transition advTm=\"500\" p14:dur=\"300\">"),
+            "{text}"
+        );
+        assert!(
+            text.contains("<p:transition advTm=\"500\"><p:fade/>"),
+            "{text}"
+        );
+        let mut w = XmlWriter::new();
+        write(&mut w, None, None);
+        assert!(
+            !String::from_utf8(w.finish())
+                .unwrap()
+                .contains("p:transition")
         );
     }
 

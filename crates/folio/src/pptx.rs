@@ -871,6 +871,9 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
             }
         }
     }
+    // Drawings written as shapes whose animation plays a flipbook show
+    // its state at `from` before its start (SPEC §10.3).
+    flipbook::before_planning(db, build, &deck_slides, &mut drawings);
     let mut fitted = Vec::with_capacity(deck_slides.len());
     let mut groups = Vec::new();
     // The steps each slide the planner joined shows, by its index.
@@ -1016,6 +1019,19 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
         &groups,
         &shown,
         (&boxes, size),
+        &mut motion::Cx {
+            provenance: &mut cx.provenance,
+            render: &mut cx.render,
+        },
+    );
+    // And the flipbooks of their sampled frames (SPEC §10.3).
+    let fitted = flipbook::apply(
+        db,
+        build,
+        fitted,
+        &mut groups,
+        &shown,
+        &boxes,
         &mut motion::Cx {
             provenance: &mut cx.provenance,
             render: &mut cx.render,
@@ -1777,6 +1793,8 @@ fn split(
             master,
             transition,
             motions: _,
+            flipbooks: _,
+            advance: _,
         } = slide;
         // Every step's paragraphs go in the part of their block, never
         // back to an earlier part than the paragraph before.
@@ -5393,6 +5411,7 @@ impl folio_render::Fonts for RenderFonts<'_, '_> {
     }
 }
 
+mod flipbook;
 mod motion;
 mod native;
 
