@@ -28,6 +28,7 @@ use std::collections::BTreeMap;
 
 pub mod effects;
 pub mod plan;
+pub mod transition;
 
 pub use crate::pptx::Frame;
 
@@ -539,6 +540,9 @@ pub struct DeckSlide {
     /// Its slide master: 0 for [`Deck::master`], `k` for the `k`th of
     /// [`Deck::others`]. A deck on a template has the template's alone.
     pub master: usize,
+    /// What PowerPoint plays as it moves onto the slide (SPEC §10.2,
+    /// §11.3): `None` for no transition.
+    pub transition: Option<transition::Transition>,
 }
 
 impl DeckSlide {
@@ -556,6 +560,7 @@ impl DeckSlide {
             animation: effects::Animation::default(),
             background: None,
             master: 0,
+            transition: None,
         }
     }
 
@@ -2350,6 +2355,9 @@ impl Deck {
         w.start("p:clrMapOvr", &[]);
         w.empty("a:masterClrMapping", &[]);
         w.end("p:clrMapOvr");
+        if let Some(transition) = &slide.transition {
+            transition::write(&mut w, transition);
+        }
         effects::write_timing(&mut w, &slide.animation, &|target| {
             animated
                 .iter()
