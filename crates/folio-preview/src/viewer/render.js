@@ -6,7 +6,8 @@
 // the SVG the server makes of them (`/figure/`). It keeps the pages it
 // draws in `pages`, those on screen in `visible`, and the scale in
 // `zoom`, which the script loaded after it (`viewer.js`, `present.js`)
-// fills; that script also defines `revision`, which `painted` reports.
+// fills; that script also defines `revision`, which `painted` reports,
+// and may define `onPainted`, which `painted` calls first.
 "use strict";
 
 const token = new URLSearchParams(location.search).get("token") || "";
@@ -841,6 +842,8 @@ function redrawVisible() {
 // no frame without holes to keep, or a fault), and whether every one is
 // exact, with no glyph drawn from another quarter-pixel offset.
 function painted() {
+  // The script loaded after this one may follow each paint.
+  if (typeof onPainted === "function") onPainted();
   if (typeof window.folioPainted !== "function") return;
   const dpr = window.devicePixelRatio || 1;
   let current = true;

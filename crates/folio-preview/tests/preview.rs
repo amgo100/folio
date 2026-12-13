@@ -2179,7 +2179,10 @@ fn a_presentation_sends_its_slides_ahead() {
     assert_eq!(deck["steps"].as_array().unwrap().len(), 20);
     // The first slide and the next, before the place shown.
     let state = present_message(&mut ws, "state", &mut slides, &mut lists);
-    assert_eq!((state["slide"].as_u64(), state["step"].as_u64()), (Some(0), Some(1)));
+    assert_eq!(
+        (state["slide"].as_u64(), state["step"].as_u64()),
+        (Some(0), Some(1))
+    );
     assert_eq!(state["blank"], false);
     slides.sort_unstable();
     assert_eq!(slides, [0, 1]);

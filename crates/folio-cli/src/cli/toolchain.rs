@@ -470,9 +470,7 @@ impl Feature {
             | Self::Query
             | Self::FontsLock
             | Self::BuildCi
-            | Self::CheckCi => {
-                status.success()
-            }
+            | Self::CheckCi => status.success(),
             // Status 1: no project there, so the flag was taken. A version
             // without it says so with status 2; anything else is no
             // answer that it has it.

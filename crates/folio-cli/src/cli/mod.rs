@@ -330,7 +330,6 @@ pub(crate) fn run() -> ExitCode {
         Command::Toolchain(args) => toolchain::toolchain(&args),
         Command::Fonts(args) => fonts::fonts(&args),
         Command::Components(args) => components::components(&args),
-        _ => unreachable!("every other command is rejected above"),
     }
 }
 
@@ -470,7 +469,8 @@ mod tests {
 
     #[test]
     fn present_flags() {
-        let cli = Cli::try_parse_from(["folio", "present", "--variant", "slides", "--port", "8080"]);
+        let cli =
+            Cli::try_parse_from(["folio", "present", "--variant", "slides", "--port", "8080"]);
         assert!(matches!(cli.unwrap().command, Command::Present(_)));
         assert!(Cli::try_parse_from(["folio", "present", "--anything"]).is_err());
         assert!(Cli::try_parse_from(["folio", "present", "--compiler", "current"]).is_ok());

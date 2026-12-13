@@ -3,7 +3,8 @@
 //!
 //! [`Presenter::start`] loads a project with the library's loader
 //! ([`folio::loader`]) into a long-lived [`World`] in watch mode, checks
-//! the presented build, and serves the audience view on `127.0.0.1`, with
+//! the presented variant (its live build, or else its PDF build or the
+//! first it declares), and serves the audience view on `127.0.0.1`, with
 //! the same security as the preview: the session token, the `Host` check
 //! and the `Origin` check (see "Security" in the crate's documentation).
 //! Every window shows the same place in the deck: a window that moves
@@ -82,6 +83,9 @@ use crate::Error;
 use crate::engine::FontTable;
 use crate::http;
 use crate::server::{self, RENDER};
+
+/// What the layout thread is sent to end.
+const STOP: usize = usize::MAX;
 
 /// The version of the presentation's protocol.
 pub const PRESENT_PROTOCOL: u32 = 1;
@@ -184,6 +188,8 @@ pub struct Presenter {
     diagnostics: Vec<Diagnostic>,
     files: Arc<dyn Files + Send + Sync>,
     stop: Option<watch::Sender<bool>>,
+    /// Slides to lay out, which [`STOP`] ends.
+    prepare: mpsc::Sender<usize>,
     server: Option<JoinHandle<()>>,
     layout: Option<JoinHandle<()>>,
 }
@@ -250,8 +256,8 @@ impl Presenter {
     /// errors, or it has no slides.
     pub fn start(options: PresentOptions) -> Result<Self, StartError> {
         let builder = World::builder().long_lived(true).mode(BuildMode::Watch);
-        let mut loader = Loader::new(&options.root)
-            .map_err(|e| StartError::message(e.to_string()))?;
+        let mut loader =
+            Loader::new(&options.root).map_err(|e| StartError::message(e.to_string()))?;
         let mut world = match loader.world(builder) {
             Ok(world) => world,
             Err(LoadError::Project(errors)) => {
@@ -283,7 +289,21 @@ impl Presenter {
             files: files.clone(),
             diagnostics,
         };
-        let checked = folio::check(&world, Target::Live, variant.as_ref())
+        // The live build where the variant is built for the live target;
+        // else the build of the first target it is built for, whose
+        // diagnostics are those of the same document.
+        let declared: Vec<Target> = world
+            .builds()
+            .into_iter()
+            .filter(|(v, _)| *v == variant)
+            .map(|(_, target)| target)
+            .collect();
+        let target = [Target::Live, Target::Pdf]
+            .into_iter()
+            .find(|t| declared.contains(t))
+            .or_else(|| declared.first().copied())
+            .unwrap_or(Target::Live);
+        let checked = folio::check(&world, target, variant.as_ref())
             .map_err(|_| StartError::message("the check was cancelled"))?;
         let mut diagnostics = warnings;
         diagnostics.extend(checked.diagnostics.iter().cloned());
@@ -294,7 +314,7 @@ impl Presenter {
             failed(vec![match e {
                 folio::Failed::Internal(diagnostic) => diagnostic,
                 folio::Failed::Cancelled => {
-                    Diagnostic::error(DiagSpan::detached(), "the layout was cancelled".into())
+                    Diagnostic::error(DiagSpan::detached(), "the layout was cancelled")
                 }
             }])
         };
@@ -303,7 +323,7 @@ impl Presenter {
             let mut diagnostics = diagnostics;
             diagnostics.push(Diagnostic::error(
                 DiagSpan::detached(),
-                "there is nothing to present: no `#slide` stands in the document".into(),
+                "there is nothing to present: no `#slide` stands in the document",
             ));
             return Err(failed(diagnostics));
         };
@@ -346,7 +366,7 @@ impl Presenter {
                 laid,
             }),
             notes,
-            prepare: Mutex::new(prepare_tx),
+            prepare: Mutex::new(prepare_tx.clone()),
             stop,
         });
         let slides = shared.steps.len();
@@ -377,6 +397,7 @@ impl Presenter {
             diagnostics,
             files,
             stop: Some(stop_tx),
+            prepare: prepare_tx,
             server: Some(server),
             layout: Some(layout),
         })
@@ -439,9 +460,9 @@ impl Presenter {
         if let Some(server) = self.server.take() {
             let _ = server.join();
         }
-        // The server held the last sender of slides to lay out, so the
-        // layout thread ends once it is done.
+        // The layout thread ends once it has laid out what it was asked.
         if let Some(layout) = self.layout.take() {
+            let _ = self.prepare.send(STOP);
             let _ = layout.join();
         }
     }
@@ -499,7 +520,8 @@ fn encode_laid(
                 for (p, list) in layout.lists.iter().enumerate() {
                     let mut message = Vec::new();
                     for n in [i, l, p] {
-                        message.extend_from_slice(&u32::try_from(n).unwrap_or(u32::MAX).to_le_bytes());
+                        message
+                            .extend_from_slice(&u32::try_from(n).unwrap_or(u32::MAX).to_le_bytes());
                     }
                     message.extend_from_slice(&folio_render::wire::encode(list));
                     messages.push(Arc::from(message));
@@ -521,11 +543,22 @@ fn encode_laid(
 
 /// The layout thread: lays out the slides around each slide asked for,
 /// and tells the windows of those it laid out, until the server goes.
-fn lay_out(world: World, mut presentation: Presentation, asked: mpsc::Receiver<usize>, shared: &Shared) {
+fn lay_out(
+    world: World,
+    mut presentation: Presentation,
+    asked: mpsc::Receiver<usize>,
+    shared: &Shared,
+) {
     while let Ok(mut slide) = asked.recv() {
         // Only the last of the slides asked for meanwhile matters.
         while let Ok(later) = asked.try_recv() {
             slide = later;
+            if slide == STOP {
+                break;
+            }
+        }
+        if slide == STOP {
+            return;
         }
         // The slide before, so that moving back is at once too, then the
         // slide and the next.
@@ -590,7 +623,9 @@ async fn connection(mut stream: TcpStream, shared: Arc<Shared>) {
         "/" => server::html(PAGE, &shared.token),
         "/render.js" => server::script(RENDER),
         "/present.js" => server::script(SCRIPT),
-        "/present.css" => http::response("200 OK", "text/css; charset=utf-8", &[], STYLE.as_bytes()),
+        "/present.css" => {
+            http::response("200 OK", "text/css; charset=utf-8", &[], STYLE.as_bytes())
+        }
         path => {
             if let Some(n) = path.strip_prefix("/font/") {
                 server::font(&shared.fonts, n)
@@ -638,9 +673,16 @@ async fn figure(shared: &Shared, hash: &str) -> Vec<u8> {
 #[derive(Deserialize)]
 #[serde(tag = "type", rename_all = "lowercase")]
 enum FromWindow {
-    Go { slide: usize, step: u32 },
-    Blank { on: bool },
-    Pointer { at: Option<[f32; 2]> },
+    Go {
+        slide: usize,
+        step: u32,
+    },
+    Blank {
+        on: bool,
+    },
+    Pointer {
+        at: Option<[f32; 2]>,
+    },
     #[serde(other)]
     Other,
 }

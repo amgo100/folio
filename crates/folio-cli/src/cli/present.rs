@@ -90,9 +90,7 @@ pub(crate) fn present(args: &PresentArgs) -> ExitCode {
         print(&TextFiles::new(), &[error], color);
         return ExitCode::from(FAILURE);
     }
-    let mut options = PresentOptions::new(&root)
-        .port(args.port)
-        .today(args.today);
+    let mut options = PresentOptions::new(&root).port(args.port).today(args.today);
     if let Some(variant) = &args.variant {
         options = options.variant(variant);
     }

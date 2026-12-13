@@ -30,7 +30,7 @@ use folio_core::db::{Build, Bytes, Db, build_output, component_host, source_file
 use folio_core::diag::{self, Diagnostic};
 use folio_core::eval::{Content, Element, Node, Value};
 use folio_core::fonts::{Fonts, fonts};
-use folio_core::layout::{GridLayout, Pages, deck_pages, lines, pages};
+use folio_core::layout::{GridLayout, Pages, deck_pages, lines};
 use folio_core::lint::{ContentFinder, holds_style_values};
 use folio_core::pipeline::slides::Slides;
 use folio_core::pipeline::step_styled;

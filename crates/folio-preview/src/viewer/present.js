@@ -74,25 +74,29 @@ function show() {
       shownPage.drawn = 0;
     }
     revision++;
+    const ms = movedAt ? performance.now() - movedAt : null;
+    movedAt = 0;
     const exact = draw(shownPage);
-    painted();
     statusEl.textContent = "";
-    report(exact);
+    report(exact, ms);
   } else if (slides.size) {
     statusEl.textContent = `Laying out slide ${at.slide + 1}…`;
   }
   showPointer();
 }
 
-// Tells a test that drives the view (`folioPresented`) what it shows and
-// how long the move took.
-function report(exact) {
+// Tells a test that drives the view (`folioPresented`) what it shows:
+// after each move, with how long it took to draw (`ms`), and after each
+// later paint, such as when glyphs arrive, without.
+function report(exact, ms) {
   if (typeof window.folioPresented !== "function") return;
-  const ms = movedAt ? performance.now() - movedAt : null;
-  movedAt = 0;
   window.folioPresented({
     slide: at.slide, step: at.step, holes: shownPage.holes, exact, ms,
   });
+}
+
+function onPainted() {
+  if (shownPage.list) report(shownPage.drawn > 0, null);
 }
 
 function showPointer() {
