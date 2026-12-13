@@ -383,14 +383,6 @@ static BUILTINS: LazyLock<Vec<Builtin>> = LazyLock::new(|| {
             .positional(["func"])
             .body(content(Blocks))
             .build(),
-        // A state of an animation that the Style stage samples (SPEC
-        // §10.3, `animation-frames`): `frame` is its place, 0 the state
-        // at `from` and the last the final state. The Style stage makes
-        // them; it is a block where its content holds blocks.
-        element("animation-frame", ElementKind::Inline, false)
-            .fields([FieldDecl::required(name("frame"), FieldType::Int)])
-            .body(content(Blocks))
-            .build(),
         // A rendering of a live region at a sample, or an input's caption
         // at one (SPEC §10.6): evaluation makes them, and Select keeps
         // those of the sample a build shows. `sample` is 0 for the

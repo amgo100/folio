@@ -78,22 +78,20 @@ pub struct Styled {
     /// tree is the model's.
     pub document: Option<Arc<Element>>,
     /// The states of animations sampled for `animation-frames` (SPEC
-    /// §10.3) other than the final state, which [`Self::document`] holds:
-    /// what the text stage measures an animation's box from, and shows on
-    /// the pages that show a frame.
+    /// §10.3) other than the final state, which the tree holds: what the
+    /// text stage measures an animation's box from.
     pub frames: EcoVec<AnimationStates>,
 }
 
-/// The sampled states of an animation (SPEC §10.3) that its place in the
-/// tree does not hold: the states before its final one, the state at
-/// `from` first, each an `animation-frame` element with its styled node.
-/// The animation's body holds its final state, in an `animation-frame`
-/// element of its own.
+/// The sampled states of an animation (SPEC §10.3) other than its final
+/// one, which its place in the tree holds.
 #[derive(Debug, Clone, Eq, PartialEq, Hash)]
 pub struct AnimationStates {
     /// The animation's instance.
     pub location: Location,
-    /// Its states before its final one, in the order of their times.
+    /// Its states before its final one, in the order of their times, the
+    /// state at `from` first: each the animation with the state as its
+    /// body, and its node, styled where the final state stands.
     pub states: EcoVec<(Element, StyledNode)>,
 }
 
@@ -345,13 +343,11 @@ fn style_pass(db: &dyn Db, build: Build<'_>) -> Option<(Styled, EcoVec<(Location
         return style_pass(db, build.without_sample(db)).clone();
     }
     let pre = pre_pass(db, build).as_ref()?;
-    // The states of animations with frames joined first, so that what a
-    // generator draws in a state is drawn (SPEC §10.3), then set beside
-    // the tree, which keeps each animation's final state.
-    match frames::apply(db, build, pre) {
-        Some(framed) => Some(frames::set_aside(generate::apply(db, build, &framed))),
-        None => Some(generate::apply(db, build, pre)),
-    }
+    let (mut styled, fonts) = generate::apply(db, build, pre);
+    // The sampled states of animations with frames, beside the tree,
+    // which keeps each one's final state (SPEC §10.3).
+    styled.frames = frames::states(db, build, pre);
+    Some((styled, fonts))
 }
 
 /// The styles of a build's document without what graphic generators draw,

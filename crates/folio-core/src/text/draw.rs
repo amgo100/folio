@@ -70,6 +70,16 @@ impl Counts {
     }
 }
 
+/// What a state of an animation is, as its box is shared (SPEC §10.3).
+enum State<'s> {
+    /// One `#draw` alone, with its node.
+    Drawing(&'s Element, &'s StyledNode),
+    /// One `#draw` alone, which the build leaves out.
+    Absent,
+    /// Anything else.
+    Other,
+}
+
 /// Whether an element is content for some variants.
 fn is_variant_block(element: &Element) -> bool {
     is_builtin(&element.name, "in-variant") || is_builtin(&element.name, "except-variant")
@@ -403,7 +413,13 @@ impl Collector<'_> {
     /// object is the drawing.
     pub(super) fn drawing(&mut self, element: &Element, node: &StyledNode) {
         // The other states of an animation it is the shown state of.
-        let states = self.states.take().unwrap_or_default();
+        let states = match self.states.take() {
+            Some((location, states)) if location == element.location => states,
+            other => {
+                self.states = other;
+                EcoVec::new()
+            }
+        };
         // A drawing that `hidden` or `answer-space` leaves out draws
         // nothing where it stands, not even its description: its space is
         // measured from the drawing as the variant would show it (SPEC
@@ -422,38 +438,36 @@ impl Collector<'_> {
         self.finish(builder, style, element);
     }
 
-    /// The other states of the animation `element`, whose node is `node`,
-    /// as drawings, where its stylesheets ask for frames (SPEC §10.3):
-    /// those that the tree does not hold. `None` where it has none, or
-    /// where a state is not one drawing alone, which is warned of, as its
-    /// states then keep boxes of their own.
+    /// The location of the drawing that the animation `element`, whose
+    /// node is `node`, shows, with its other states as drawings, where its
+    /// stylesheets ask for frames (SPEC §10.3). `None` where it has none,
+    /// or where the build leaves its drawing out, or where a state is not
+    /// one drawing alone, which is warned of, as its states then keep
+    /// boxes of their own.
     pub(super) fn animation_states(
         &mut self,
         element: &Element,
         node: &StyledNode,
-    ) -> Option<EcoVec<Arc<TextDrawing>>> {
+    ) -> Option<(Location, EcoVec<Arc<TextDrawing>>)> {
         let aside = self
             .animations
             .iter()
             .find(|states| states.location == element.location)?;
+        let mut shown = None;
         let mut drawings = Vec::new();
         let mut alone = true;
-        // The state the tree holds, then the others.
-        let shown = styled_children(element, node)
-            .into_iter()
-            .find_map(|(child, child_node)| match child {
-                Child::Element(e) => Some((e, child_node)),
-                Child::Part(..) => None,
-            });
-        match shown.and_then(|(e, n)| self.state_drawing(e, n)) {
-            Some(_) => {}
-            None => alone = false,
+        match self.state_drawing(element, node) {
+            State::Drawing(drawing, _) => shown = Some(drawing.location),
+            // Nothing of it is shown, so it has no box to share.
+            State::Absent => return None,
+            State::Other => alone = false,
         }
         if alone {
             for (state, state_node) in &aside.states {
                 match self.state_drawing(state, state_node) {
-                    Some((drawing, drawing_node)) => drawings.push((drawing, drawing_node)),
-                    None => {
+                    State::Drawing(drawing, drawing_node) => drawings.push((drawing, drawing_node)),
+                    State::Absent => {}
+                    State::Other => {
                         alone = false;
                         break;
                     }
@@ -477,40 +491,43 @@ impl Collector<'_> {
             }
             return None;
         }
-        Some(
-            drawings
-                .into_iter()
-                .map(|(drawing, drawing_node)| Arc::new(self.drawing_of(drawing, drawing_node)))
-                .collect(),
-        )
+        let drawings = drawings
+            .into_iter()
+            .map(|(drawing, drawing_node)| Arc::new(self.drawing_of(drawing, drawing_node)))
+            .collect();
+        Some((shown?, drawings))
     }
 
-    /// The drawing that a state of an animation, `state` with its node, is
-    /// alone, if it is one alone: its only element a drawing, with nothing
-    /// but spaces beside it.
-    fn state_drawing<'s>(
-        &self,
-        state: &'s Element,
-        node: &'s StyledNode,
-    ) -> Option<(&'s Element, &'s StyledNode)> {
+    /// The drawing that a state of an animation, the animation `state`
+    /// with the state as its body and its node, is alone, if it is one
+    /// alone: its only element a `#draw`, with nothing but spaces beside
+    /// it.
+    fn state_drawing<'s>(&self, state: &'s Element, node: &'s StyledNode) -> State<'s> {
         let Some(eval::Value::Content(body)) = state.field(BODY) else {
-            return None;
+            return State::Other;
         };
         let mut found = None;
         for item in body.nodes() {
             match item {
                 eval::Node::Space(_) | eval::Node::Parbreak(_) => {}
                 eval::Node::Element(e) if found.is_none() => found = Some(e),
-                _ => return None,
+                _ => return State::Other,
             }
         }
-        let drawing = found?;
-        if !(is_builtin(&drawing.name, "draw") || self.is_generated(&drawing.name)) {
-            return None;
+        let Some(drawing) = found else {
+            return State::Other;
+        };
+        // What a generator draws in a sampled state is not drawn, so only
+        // a `#draw` shares its box.
+        if !is_builtin(&drawing.name, "draw") {
+            return State::Other;
         }
         let mut kids = StyledChildren::new(node);
-        let drawing_node = kids.element(drawing)?;
-        Some((drawing, drawing_node))
+        match kids.element(drawing) {
+            Some(drawing_node) => State::Drawing(drawing, drawing_node),
+            // Left out of the build, by `display: none` or a step.
+            None => State::Absent,
+        }
     }
 
     /// The drawing of a `draw` element or one a component generates: its

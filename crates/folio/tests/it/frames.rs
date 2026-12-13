@@ -180,3 +180,52 @@ fn a_state_that_reads_the_variant_is_sampled_per_variant() {
         assert!((width - units * 28.35).abs() < 1.0, "{variant}: {width}");
     }
 }
+
+#[test]
+fn rules_match_every_state_as_they_match_the_final_one() {
+    // A child rule reaches the drawing of every state, which stands where
+    // the final state does.
+    let w = world(
+        "animate { animation-frames: 4; }\nanimate > draw { width: 7cm; }\n",
+        BALL,
+    );
+    assert!(diagnostics(&w).is_empty(), "{:?}", diagnostics(&w));
+    let (width, states) = drawing(&w);
+    assert_eq!(states, 4);
+    assert!((width - 7.0 * 28.35).abs() < 1.0, "{width}");
+}
+
+#[test]
+fn an_animation_the_build_does_not_show_is_not_sampled() {
+    // At 0s the function divides by zero; the build leaves the animation
+    // out, so nothing samples it.
+    let w = world(
+        "animate { animation-frames: 2; }\n.answer { display: none; }\n",
+        "Before.\n\n#animate(class: \"answer\", from: 0s, to: 2s, t => [\n  \
+           #draw(alt: \"A ball.\")[#shape(circle((1 / (t / 1s), 0), 0.5))]\n])\n",
+    );
+    assert!(
+        messages(&w, Severity::Error).is_empty(),
+        "{:?}",
+        diagnostics(&w)
+    );
+}
+
+#[test]
+fn states_too_far_apart_keep_their_own_boxes() {
+    // At 0s the ball is 20,000 units away, more than a drawing may span.
+    let w = world(
+        "animate { animation-frames: 2; }\n",
+        "#animate(from: 0s, to: 2s, t => [\n  \
+           #draw(unit: 1pt, alt: \"A ball.\")[#shape(circle((20000 - t / 1s * 10000, 0), 5))]\n])\n",
+    );
+    let warnings = messages(&w, Severity::Warning);
+    assert_eq!(warnings.len(), 1, "{warnings:?}");
+    assert!(
+        warnings[0].starts_with("the states of this animation together would be more than"),
+        "{warnings:?}"
+    );
+    // The final state, in its own box.
+    let (width, _) = drawing(&w);
+    assert!((width - 10.0).abs() < 1.0, "{width}");
+}

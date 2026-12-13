@@ -70,14 +70,11 @@ pub(super) fn apply_into(
         return pre.clone();
     };
     let (styled, fonts) = pre;
-    // The document as the first walk styled it: with the states of
-    // animations sampled where there are some (SPEC §10.3).
-    let doc_root = styled.document.as_deref().unwrap_or(&doc.root);
     let mut sites = Vec::new();
     find(
         host,
         props_of(styled),
-        doc_root,
+        &doc.root,
         &styled.root,
         true,
         &mut Vec::new(),
@@ -244,7 +241,7 @@ pub(super) fn apply_into(
             locations_in(body, &mut affected);
         }
     }
-    let root = join(doc_root, &bodies, &affected);
+    let root = join(&doc.root, &bodies, &affected);
     restyle(
         db,
         build,
@@ -450,7 +447,7 @@ fn chain_to(instance: &StyledNode, location: Location) -> Option<Vec<&StyledNode
 /// Whether a node's `display` shows its content: not `none`, nor a space
 /// or a placeholder in its place (`hidden`, `answer-space`,
 /// `placeholder(..)`, SPEC §6.3), as Select reads it.
-fn displayed(props: &Properties, node: &StyledNode) -> bool {
+pub(super) fn displayed(props: &Properties, node: &StyledNode) -> bool {
     match node.style.value(props, builtin_id!("display")) {
         Some(folio_component::Value::None) => false,
         Some(folio_component::Value::Keyword(mode)) => {

@@ -750,9 +750,9 @@ struct Collector<'a> {
     /// ([`crate::style::Styled::frames`], SPEC §10.3).
     animations: &'a EcoVec<crate::style::AnimationStates>,
     /// The other states of the animation being collected, as drawings,
-    /// which the drawing of its shown state shares its box with (SPEC
-    /// §10.3): the next drawing collected takes them.
-    states: Option<EcoVec<Arc<TextDrawing>>>,
+    /// which the drawing of its shown state, at the location given, shares
+    /// its box with (SPEC §10.3).
+    states: Option<(Location, EcoVec<Arc<TextDrawing>>)>,
     /// The build, for the text a link shows ([`crate::model::link_text`]).
     build: Build<'a>,
     /// The elements whose `width` the style stage warned of

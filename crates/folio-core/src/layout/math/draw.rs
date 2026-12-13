@@ -630,23 +630,58 @@ fn lay_out(
     // its states' boxes, each laid out on the same units, so that a slide
     // keeps one layout whichever state it shows.
     let states = on_shared_units(drawing);
-    let mut union: Option<folio_draw::Rect> = None;
-    for state in &states[1..] {
-        let (resolved, _) = resolve(state, label);
+    // A state's box, on the page in the drawing's geometry; `None` for
+    // one that draws nothing.
+    let rect = |resolved: &ResolvedDrawing| {
         if resolved.size == folio_component::Size::zero() && resolved.items.is_empty() {
-            continue;
+            return None;
         }
         let x0 = -resolved.offset.x.to_pt();
         let y1 = -resolved.offset.y.to_pt();
-        let rect = folio_draw::Rect::new(
+        Some(folio_draw::Rect::new(
             x0,
             y1 - resolved.size.height.to_pt(),
             x0 + resolved.size.width.to_pt(),
             y1,
-        );
-        union = Some(union.map_or(rect, |u| u.union(rect)));
+        ))
+    };
+    let mut union: Option<folio_draw::Rect> = None;
+    let mut own = None;
+    for (i, state) in states.iter().enumerate() {
+        let (resolved, _) = resolve(state, label);
+        let Some(r) = rect(&resolved) else {
+            continue;
+        };
+        union = Some(union.map_or(r, |u| u.union(r)));
+        if i == 0 {
+            own = union;
+        }
     }
-    let (resolved, problems) = resolve_in(&states[0], label, union);
+    // The shown state's own box is in the union, which it is laid out in
+    // again; where the union is its box, as it is.
+    if union == own {
+        union = None;
+    }
+    let mut problems = Vec::new();
+    // States that reach so far apart that one box of them all would be
+    // too large to draw keep boxes of their own.
+    if union.is_some_and(|u| u.width() > MAX_SIDE || u.height() > MAX_SIDE) {
+        union = None;
+        let span = drawing
+            .items
+            .first()
+            .map_or(folio_syntax::Span::detached(), |i| i.span);
+        problems.push(Diagnostic::warning(
+            span,
+            eco_format!(
+                "the states of this animation together would be more than {}pt across, so \
+                 each keeps a box of its own",
+                MAX_SIDE
+            ),
+        ));
+    }
+    let (resolved, mut own) = resolve_in(&states[0], label, union);
+    problems.append(&mut own);
     (lower_drawing(resolved), problems)
 }
 
