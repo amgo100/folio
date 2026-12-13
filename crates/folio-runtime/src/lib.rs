@@ -43,6 +43,6 @@ pub use self::frames::{FRAME, Frames, KEPT_MISSES, Missed};
 pub use self::live::{LiveRegionSet, LiveRegions, RENDER_CACHE, Region, RegionId, RenderKey};
 pub use self::runtime::{Behaviour, ElementId, Runtime};
 pub use self::session::{
-    Binding, Delivery, Entry, EventLog, HostInput, MAX_CASCADE, MirrorItem, Placement, Retrigger,
-    Session, Slide, Start, Timeline,
+    Binding, Delivery, Entry, EventLog, HostInput, MAX_CASCADE, MirrorItem, PAUSED, Placement,
+    Retrigger, Session, Slide, Start, Timeline,
 };

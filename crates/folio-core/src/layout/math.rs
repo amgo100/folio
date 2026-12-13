@@ -26,6 +26,7 @@ use folio_syntax::{DiagSpan, Span, SubRange, SyntaxKind};
 mod draw;
 
 pub(super) use self::draw::label_paragraphs;
+pub(crate) use self::draw::redraw;
 pub use self::draw::resolved;
 pub use self::draw::{
     MAX_BACKDROP_STACK, backdrop, backdrop_slice, drawing_items, resolve_backdrop,

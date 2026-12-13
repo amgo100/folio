@@ -685,6 +685,60 @@ fn lay_out(
     (lower_drawing(resolved), problems)
 }
 
+/// A frame of a continuous animation's drawing (SPEC §10.3): `drawing`, as
+/// the text stage collected its final state, with each primitive whose
+/// geometry `kind` gives anew moved there, drawn in the units of the final
+/// state's layout `resolved` and with its labels as that layout set them,
+/// so that only where things stand changes. What it draws is placed from
+/// the start of the final state's baseline, so that the drawing's own
+/// origin stays where it is on the page, whatever the frame's extent.
+pub(crate) fn redraw(
+    drawing: &TextDrawing,
+    resolved: &ResolvedDrawing,
+    kind: &mut dyn FnMut(&DrawItem) -> Option<DrawKind>,
+) -> EcoVec<(Point, FragmentItem)> {
+    let (ux, uy) = (resolved.unit[0].get(), resolved.unit[1].get());
+    let mut frame = TextDrawing {
+        states: EcoVec::new(),
+        ..drawing.clone()
+    };
+    if ux > 0.0 && uy > 0.0 {
+        frame.unit = Abs::pt(ux);
+        frame.aspect = folio_component::Scalar::new(uy / ux);
+        frame.width = None;
+        frame.height = None;
+        frame.fraction = None;
+    }
+    for item in frame.items.make_mut() {
+        if let Some(moved) = kind(item) {
+            item.kind = moved;
+        }
+    }
+    let set: HashMap<usize, Alone> = resolved
+        .labels
+        .iter()
+        .map(|label| {
+            let alone = Alone {
+                size: label.size,
+                baseline: Abs::zero(),
+                items: label.items.clone(),
+            };
+            (label.paragraph, alone)
+        })
+        .collect();
+    let mut label = |index: usize| set.get(&index).cloned();
+    let (moved, _) = resolve(&frame, &mut label);
+    let shift = Point::new(
+        resolved.offset.x - moved.offset.x,
+        resolved.offset.y - moved.offset.y,
+    );
+    lower_drawing(moved)
+        .items
+        .into_iter()
+        .map(|(at, item)| (at + shift, item))
+        .collect()
+}
+
 /// The shown state of an animation, `drawing`, then its other states,
 /// each without states of its own and on the same units: where `width` or
 /// `height` scales a drawing, the units that scale the union of the
