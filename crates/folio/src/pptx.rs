@@ -2642,36 +2642,42 @@ impl<'a> Cx<'a> {
 
     /// The text of blocks of speaker notes, a [`NoteText`] for each block
     /// that holds no blocks, such as a paragraph, a heading or a list's
-    /// item, and one for each run of inline content between blocks.
+    /// item, and one for each run of inline content between blocks. A
+    /// block that holds blocks gives those of each of its content fields,
+    /// and one for each of its content fields that holds none, such as a
+    /// figure's caption or a term's name.
     fn note_blocks(&self, content: &Content, font: Option<&str>, out: &mut Vec<NoteText>) {
+        let holds_blocks = |content: &Content| {
+            content
+                .nodes()
+                .iter()
+                .any(|n| matches!(n, Node::Element(e) if folio_core::model::is_block(e.kind)))
+        };
         let mut inline = NoteText::default();
         for node in content.nodes() {
             match node {
                 Node::Element(element) if folio_core::model::is_block(element.kind) => {
                     out.push(std::mem::take(&mut inline));
-                    let blocks: Vec<&Content> = element
-                        .fields
-                        .iter()
-                        .filter_map(|(_, value)| match value {
-                            folio_core::eval::Value::Content(content)
-                                if content.nodes().iter().any(|n| {
-                                    matches!(n, Node::Element(e)
-                                        if folio_core::model::is_block(e.kind))
-                                }) =>
-                            {
-                                Some(content)
-                            }
+                    let fields = || {
+                        element.fields.iter().filter_map(|(_, value)| match value {
+                            folio_core::eval::Value::Content(content) => Some(content),
                             _ => None,
                         })
-                        .collect();
-                    if blocks.is_empty() {
+                    };
+                    if fields().any(holds_blocks) {
+                        for content in fields() {
+                            if holds_blocks(content) {
+                                self.note_blocks(content, font, out);
+                            } else {
+                                let mut text = NoteText::default();
+                                self.plain_content(content, font, &mut text);
+                                out.push(text);
+                            }
+                        }
+                    } else {
                         let mut text = NoteText::default();
                         self.plain_text(element, font, &mut text);
                         out.push(text);
-                    } else {
-                        for content in blocks {
-                            self.note_blocks(content, font, out);
-                        }
                     }
                 }
                 _ => self.plain_node(node, font, &mut inline),

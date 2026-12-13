@@ -28,9 +28,10 @@
 //! them (D-1014-4), and what the project's other variants show that it
 //! does not, such as an answer written in `#if variant == "markscheme"
 //! [..]`: the instances and text nodes of their selected trees, of the
-//! same version, that its own selected tree lacks. Instances are told apart by location, which is the
-//! same in every variant (D-339-1), so of two instances made from one
-//! span, one hidden and one shown, only the hidden one counts.
+//! same version, that its own selected tree lacks. Instances are told
+//! apart by location, which is the same in every variant (D-339-1), so of
+//! two instances made from one span, one hidden and one shown, only the
+//! hidden one counts.
 //!
 //! PDF, PPTX and DOCX are checked. In PPTX, every run, picture and shape names
 //! its source node and instance (the deck's provenance), the boxes drawn as

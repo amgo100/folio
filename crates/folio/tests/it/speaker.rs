@@ -205,3 +205,30 @@ fn speaker_notes_outside_a_slide_are_an_error() {
         "{at:?} is not at the speaker notes outside the slides"
     );
 }
+
+#[test]
+fn each_block_of_speaker_notes_is_a_paragraph() {
+    let mut world = corpus("");
+    world
+        .set_source(
+            "main.fol",
+            "#slide[\n  == Forces\n\n  Text.\n\n  #speaker[\n    Ask two questions:\n\n    \
+             - What pulls the apple down?\n    - What holds the Moon up?\n\n    \
+             / Weight: the pull of the Earth.\n  ]\n]\n",
+        )
+        .unwrap();
+    let compiled = folio::compile(&world, Target::Pptx, Some(&name("slides"))).unwrap();
+    let parts = parts(&compiled.output.expect("a PPTX build writes a file"));
+    let notes = part(&parts, "ppt/notesSlides/notesSlide1.xml");
+    // A paragraph, each list item, and a term and its description.
+    for text in [
+        "<a:t>Ask two questions:</a:t>",
+        "<a:t>What pulls the apple down?</a:t>",
+        "<a:t>What holds the Moon up?</a:t>",
+        "<a:t>Weight</a:t>",
+        "<a:t>the pull of the Earth.</a:t>",
+    ] {
+        assert!(notes.contains(text), "{text}: {notes}");
+    }
+}
+

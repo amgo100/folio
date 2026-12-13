@@ -889,8 +889,6 @@ impl Select<'_> {
     }
 }
 
-/// Whether an element is a block, whose box `hidden` and `answer-space`
-/// keep ([`crate::model::is_block`]), but not the `doc` element.
 /// Whether the build whose `doc` element is styled as `root` is a handout:
 /// its `presentation` is `handout` (SPEC §11.3, D-1014-6).
 pub fn is_handout(props: &Properties, root: &StyledNode) -> bool {
@@ -905,6 +903,8 @@ pub fn is_speaker(element: &Element) -> bool {
     element.name.namespace.is_none() && element.name.name.as_str() == "speaker"
 }
 
+/// Whether an element is a block, whose box `hidden` and `answer-space`
+/// keep ([`crate::model::is_block`]), but not the `doc` element.
 pub(crate) fn is_block(element: &Element) -> bool {
     crate::model::is_block(element.kind)
         && !(element.name.namespace.is_none() && element.name.name.as_str() == "doc")
