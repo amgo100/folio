@@ -1187,7 +1187,13 @@ const EXAM: &str = "#question(marks: 3)[\n  A ball is dropped from rest.\n  \
     #part(marks: 1)[\n    State its direction.\n    #answer[Downwards. #mark(\"B1\")]\n    \
     #markscheme-note[Accept vertically down.]\n  ]\n]\n";
 
+/// The mark scheme's or paper's PowerPoint build of [`EXAM`], its source
+/// as a paper writes it: each question is a slide (D-1314-1).
 fn exam_deck(variant: &str) -> (Vec<(String, String)>, Vec<String>) {
+    exam_deck_of(variant, EXAM)
+}
+
+fn exam_deck_of(variant: &str, text: &str) -> (Vec<(String, String)>, Vec<String>) {
     let manifest = format!(
         "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
          lang = \"en-GB\"\nstyles = [\"styles/main.fsty\"]\n\n\
@@ -1195,10 +1201,7 @@ fn exam_deck(variant: &str) -> (Vec<(String, String)>, Vec<String>) {
     );
     let mut world = World::new(&manifest).unwrap();
     world.set_source("styles/main.fsty", MASTER).unwrap();
-    // A deck of questions: each question on a slide of its own.
-    world
-        .set_source("main.fol", &format!("#slide[\n{EXAM}]\n"))
-        .unwrap();
+    world.set_source("main.fol", text).unwrap();
     let variant = Name::new(variant).unwrap();
     let compiled = folio::compile(&world, Target::Pptx, Some(&variant)).unwrap();
     let messages: Vec<String> = compiled
@@ -1296,6 +1299,34 @@ fn an_exam_question_is_a_slide_with_its_answers_as_steps() {
     let notes = part(&parts, "ppt/notesSlides/notesSlide1.xml");
     assert!(notes.contains("Accept vertically down."), "{notes}");
     assert!(!slide.contains("Accept vertically down."));
+}
+
+#[test]
+fn a_paper_is_a_deck_of_its_questions() {
+    // The paper's front matter is on no slide; each question is a slide,
+    // without the warning of a document without `#slide` (D-1314-1).
+    let text = format!("Answer all questions.\n\n{EXAM}\n{EXAM}");
+    let (parts, messages) = exam_deck_of("markscheme", &text);
+    assert!(messages.is_empty(), "{messages:?}");
+    assert_eq!(slide_count(&parts), 2);
+    let first = part(&parts, "ppt/slides/slide1.xml");
+    assert!(first.contains("Question 1 (3 marks)"), "{first}");
+    assert!(!first.contains("Answer all questions."), "{first}");
+    let second = part(&parts, "ppt/slides/slide2.xml");
+    assert!(second.contains("Question 2 (3 marks)"), "{second}");
+    // A question written in a `#slide` is that slide's, and starts no
+    // other: one slide, its title the question's.
+    let (parts, messages) = exam_deck_of("markscheme", &format!("#slide[\n{EXAM}]\n"));
+    assert!(messages.is_empty(), "{messages:?}");
+    assert_eq!(slide_count(&parts), 1);
+    assert!(part(&parts, "ppt/slides/slide1.xml").contains("Question 1 (3 marks)"));
+    // A `#slide` and the questions after it are slides in document order.
+    let text = format!("#slide[== Practice]\n\n{EXAM}\n{EXAM}");
+    let (parts, messages) = exam_deck_of("markscheme", &text);
+    assert!(messages.is_empty(), "{messages:?}");
+    assert_eq!(slide_count(&parts), 3);
+    assert!(part(&parts, "ppt/slides/slide1.xml").contains("Practice"));
+    assert!(part(&parts, "ppt/slides/slide3.xml").contains("Question 2 (3 marks)"));
 }
 
 #[test]

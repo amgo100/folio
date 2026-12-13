@@ -7,5 +7,6 @@ mod conformance;
 mod dependency_direction;
 mod replay;
 mod runtime;
+mod slides;
 mod states;
 mod suite;

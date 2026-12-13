@@ -1,8 +1,10 @@
 #doc(title: [Circular motion: key ideas], subject: "Year 12 physics")
 
+// In PowerPoint each callout is a slide of its own (D-1314-1).
 #element callout(title: content = none) {
   kind: block
   body: blocks
+  slide: true
 }
 
 #element keypoint(title: content = none) {
