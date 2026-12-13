@@ -337,6 +337,18 @@ function Wait-OfficeExit {
     Start-Sleep -Milliseconds 500
   }
 }
+# Ends the job of a fresh Word that reads or sets options: lets a Word that
+# quit exit, or after a timeout ends Word and waits for one started late.
+# Returns whether a Word had to be ended (timed out, or still there), as it
+# may not have written its options; such a Word is not an export's, so it
+# does not count as one ended early ($wordKilled).
+function Stop-WordJob($done) {
+  $ended = -not $done
+  if ($done) { Wait-OfficeExit } else { Stop-Office; Start-Sleep -Seconds 2 }
+  if (@(Get-Process WINWORD -ErrorAction SilentlyContinue).Count -gt 0) { $ended = $true }
+  Stop-Office
+  $ended
+}
 # Every Word and PowerPoint process. The probe starts only when none is
 # running, so these are the ones its jobs started.
 function Stop-Office {
@@ -499,10 +511,10 @@ function Get-WordInfo {
     try { "$(Receive-Job $job)" | ConvertFrom-Json } catch { [pscustomobject]@{ error = "could not read: $_" } }
   } else { [pscustomobject]@{ error = "could not read: Word did not answer in 60 s" } }
   # Word first, as in Invoke-File: removing a job blocked in a COM call
-  # waits until Word is gone; a Word that quit is let exit.
-  if ($done) { Wait-OfficeExit }
-  Stop-Office
+  # waits until Word is gone.
+  $ended = Stop-WordJob $done
   Remove-Job $job -Force
+  if ($ended -and $null -eq $info.error) { $info | Add-Member -Force -NotePropertyName ended_early -NotePropertyValue $true }
   $info
 }
 # Puts Word's options back to what they were before the run, if a quiet
@@ -533,9 +545,9 @@ function Restore-WordOptions($now) {
     } finally { try { $word.Quit() } catch {} }
   }
   $done = Wait-Job $job -Timeout 60
-  # A Word that quit is let exit, as it writes its options then.
-  if ($done) { Wait-OfficeExit }
-  Stop-Office
+  # A Word that quit is let exit, as it writes its options then; one that
+  # had to be ended shows in the re-read below.
+  $setterEnded = Stop-WordJob $done
   Remove-Job $job -Force
   # Read again: say restored only if it is.
   $check = Get-WordInfo
@@ -548,7 +560,7 @@ function Restore-WordOptions($now) {
       "restored Word's BackgroundSave, PrintBackground and AutoRecover interval to $($script:wordBefore.background_save), $($script:wordBefore.print_background) and $($script:wordBefore.save_interval)"
     }
   } else {
-    $why = @(@($now.error, $check.error) | Where-Object { $_ }) -join "; "
+    $why = @(@($now.error, $check.error, $(if ($setterEnded) { "the Word that set them had to be ended" })) | Where-Object { $_ }) -join "; "
     $msg = "COULD NOT RESTORE Word's BackgroundSave, PrintBackground and AutoRecover interval to $($script:wordBefore.background_save), $($script:wordBefore.print_background) and $($script:wordBefore.save_interval) (now $($check.background_save), $($check.print_background) and $($check.save_interval)$(if ($why) { "; $why" })); set them in Word's Options > Advanced and > Save"
   }
   Write-Host $msg; $script:restored += $msg
@@ -728,7 +740,9 @@ else {
 }
 Write-Host "  printers: $($printers -join '; ')"
 if ($null -eq $wordBefore.error -and "$($wordBefore.save_interval)" -eq "0") {
-  Write-Host "  AutoRecover is off in Word (perhaps left so by an earlier run that was killed): if you did not turn it off, set it in Word's Options > Save"
+  $results.settings_before.autorecover_off_before = $true
+  Save-Results
+  Write-Host "  AutoRecover was off in Word before the run (perhaps left so by an earlier run that was killed) and is kept off: if you did not turn it off, set it in Word's Options > Save"
 }
 if ($wordBefore.error) {
   Write-Host "  Word's options were not read, so the probe leaves AutoRecover on in its Words: a Word ended at a timeout may leave the next Word offering to recover the probe's document, which can be discarded"
