@@ -1040,9 +1040,21 @@ pub(super) struct Styles {
     /// Whether the text [`Styles::make`] made styles for hyphenates
     /// anywhere, which turns Word's automatic hyphenation on.
     hyphenate: std::cell::Cell<bool>,
+    /// Whether a list's items take a style of their own among paragraphs
+    /// of their source that are not items, so that it can number them:
+    /// not on a Word template, whose styles no list is linked to.
+    items_apart: bool,
 }
 
 impl Styles {
+    /// Styles that put list items apart as `items_apart` says.
+    pub(super) fn new(items_apart: bool) -> Self {
+        Self {
+            items_apart,
+            ..Self::default()
+        }
+    }
+
     /// Whether the text hyphenates anywhere, once the styles are made.
     pub(super) fn hyphenate(&self) -> bool {
         self.hyphenate.get()
@@ -1188,7 +1200,9 @@ impl Styles {
             // share the main style, so that their style can number them
             // ([`super::numbering`]).
             let numbered = |i: usize| self.paragraphs[i].numbered;
-            let mixed = uses.iter().any(|&i| numbered(i)) && !uses.iter().all(|&i| numbered(i));
+            let mixed = self.items_apart
+                && uses.iter().any(|&i| numbered(i))
+                && !uses.iter().all(|&i| numbered(i));
             let item = |i: usize| mixed && numbered(i);
             // A signature that starts a page is the main one only where no
             // other is, so that a style based on the main one, and the
@@ -1220,13 +1234,15 @@ impl Styles {
                 .or_else(|| most_common(voters(true, false)))
                 .or_else(|| most_common(voters(true, true)))
                 .cloned()
-                // Else the first used, without the spaces, keeps and page
-                // break of a ruled line's place.
+                .map(|main| (main, false))
+                // Else the first used, not an item where another is, without
+                // the spaces, keeps and page break of a ruled line's place.
                 .unwrap_or_else(|| {
                     let at = uses
                         .iter()
                         .copied()
-                        .find(|&i| !self.paragraphs[i].exact)
+                        .find(|&i| !self.paragraphs[i].exact && !item(i))
+                        .or_else(|| uses.iter().copied().find(|&i| !self.paragraphs[i].exact))
                         .unwrap_or(uses[0]);
                     let mut main = signatures[at].clone();
                     if self.paragraphs[at].exact {
@@ -1237,12 +1253,12 @@ impl Styles {
                         paragraph.keep_next = Some(false);
                         paragraph.keep_lines = Some(false);
                     }
-                    main
+                    (main, item(at))
                 });
             // `Normal` is never framed: what is written in it as such
             // (pictures, rules, the paragraph after a table) would take
             // the frame, so framed paragraphs are its variants.
-            let mut main = main;
+            let (mut main, main_item) = main;
             if *source == StyleSource::Builtin(BuiltinStyle::Normal) {
                 main.paragraph.borders = Some(ParagraphBorders::default());
                 main.paragraph.shading = Some(None);
@@ -1268,7 +1284,7 @@ impl Styles {
                     first,
                     source,
                     (signature, item(i)),
-                    &(main.clone(), false),
+                    &(main.clone(), main_item),
                 ));
             }
         }

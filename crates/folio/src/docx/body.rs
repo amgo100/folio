@@ -706,12 +706,16 @@ impl<'a> Cx<'a> {
             super::fields::paragraph(self, paragraph, &start, &mut items);
         }
         // Only a paragraph that is written counts towards its styles.
-        let noting = noted.is_some();
+        // A heading's numbering stays its own: an unnumbered heading among
+        // numbered ones keeps their style.
+        let item = noted
+            .as_ref()
+            .is_some_and(|(_, signature, _, _)| signature.paragraph.outline_level.is_none());
         let style = match !written {
             false => self.note_paragraph(noted, mask),
             true => "Normal".into(),
         };
-        if written && noting && format.numbering.is_some() {
+        if written && item && format.numbering.is_some() {
             self.styles.numbered_last();
         }
         let provenance = self.id(paragraph.span, paragraph.location);

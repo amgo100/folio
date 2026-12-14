@@ -501,10 +501,8 @@ fn snapped_rows(
     let mut heights = vec![None; rows];
     let wanted: std::collections::HashSet<Location> = cells
         .iter()
-        .filter_map(|(child, place, _)| match child {
-            TextFlow::Block(cell) if place.rowspan == 1 => Some(cell.location),
-            _ => None,
-        })
+        .filter(|(_, place, _)| place.rowspan == 1)
+        .map(|(child, _, _)| location_of(cx, child))
         .collect();
     if wanted.is_empty() {
         return heights;
@@ -517,10 +515,10 @@ fn snapped_rows(
     let boxes = super::drawing::boxes(pages, &wanted);
     let step = step.max(20);
     for (child, place, _) in cells {
-        let TextFlow::Block(cell) = child else {
-            continue;
-        };
-        let Some(laid) = boxes.get(&cell.location).filter(|_| place.rowspan == 1) else {
+        let Some(laid) = boxes
+            .get(&location_of(cx, child))
+            .filter(|_| place.rowspan == 1)
+        else {
             continue;
         };
         let lines = twips(laid.size.height).div_ceil(step).max(1);
@@ -528,6 +526,14 @@ fn snapped_rows(
         *height = Some(height.unwrap_or(0).max(lines * step));
     }
     heights
+}
+
+/// The instance of a grid's child: a cell's block, or a paragraph.
+fn location_of(cx: &Cx<'_>, child: &TextFlow) -> Location {
+    match child {
+        TextFlow::Block(cell) => cell.location,
+        TextFlow::Paragraph(p) => cx.collected.paragraphs[*p].location,
+    }
 }
 
 /// The columns, cells' places, rows and header rows of a grid, as the
@@ -949,6 +955,11 @@ pub(super) fn framed<'a>(cx: &mut Cx<'a>, block: &'a TextBlock, header: &'a Text
         bottom: m.1.bottom,
         right: m.0.right + m.1.right,
     });
+    // Which Word's table style cannot say: its margins are every cell's.
+    if frame.margins.top > 0 || frame.margins.bottom > 0 {
+        let id = cx.id(block.span, block.location);
+        cx.report_direct("padding", block, DirectReason::NoStyleEquivalent, id);
+    }
     let body_format = CellFormat {
         margins: Some(Margins {
             top: 0,
