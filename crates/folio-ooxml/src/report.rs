@@ -8,7 +8,9 @@
 //! document's styles landed (the mapping report of SPEC §11.2): defined
 //! by Folio, or reused from the document's Word template. Items are kept
 //! once each, in the order first reported, so the report is the same on
-//! every run.
+//! every run. A sixth kind, how PowerPoint plays a slide's steps and
+//! animations ([`Coverage`], SPEC §11.3), the `folio` crate adds to a
+//! PPTX build's report from the deck it gives the writer.
 
 use std::collections::BTreeMap;
 
@@ -121,6 +123,209 @@ pub enum ReportItem {
         /// Whether the file embeds it (SPEC §2.5).
         embedded: bool,
     },
+    /// How PowerPoint plays one slide's steps and animations (SPEC §10.4,
+    /// §11.3): the PPTX build's animation coverage, which the Office
+    /// writer does not report itself; the `folio` crate adds it.
+    Animation(Coverage),
+}
+
+/// How PowerPoint plays a slide's steps and animations (SPEC §10.4,
+/// §11.3, #127): natively on one PowerPoint slide, as split slides, as a
+/// flipbook, or not at all. One per slide of a deck that has more than one
+/// step, a transition, a continuous animation, a dynamic element or a live
+/// region.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub struct Coverage {
+    /// The slide's number in the build's deck, from 1, as its PDF step
+    /// pages number it.
+    pub slide: u32,
+    /// The number in the PowerPoint file, from 1, of the first slide it
+    /// makes: after the splits, frame slides and samples of the slides
+    /// before it, past its own number.
+    pub powerpoint_slide: u32,
+    /// Its title's text, where it has one.
+    pub title: Option<String>,
+    /// How many steps it has (SPEC §10.1).
+    pub steps: u32,
+    /// How many PowerPoint slides it makes: one, and one more for each
+    /// split, each split frame of a flipbook, each part `slide-overflow`
+    /// splits it into and each sample of its live regions.
+    pub slides: u32,
+    /// The clicks of its build sequences: the step changes PowerPoint
+    /// plays on a slide, not by moving to the next one.
+    pub clicks: u32,
+    /// The native effects of its build sequences, by class and preset, in
+    /// the order first met: entrances, exits and emphasis effects, with
+    /// the two halves of each swap and the effects that bring the moving
+    /// pictures of motion paths into view, as PowerPoint's animation pane
+    /// lists them; the motion paths and flipbooks are not among them.
+    pub effects: Vec<EffectCount>,
+    /// The swaps among them: a paint change with no native effect, played
+    /// as a copy of the shape fading in as the shape fades out.
+    pub swaps: u32,
+    /// Each PowerPoint slide of its steps after the first, in order: the
+    /// step changes that start a slide of their own, and the parts after
+    /// the first of each step that `slide-overflow` splits. Frame slides
+    /// and sample slides are counted apart.
+    pub splits: Vec<Split>,
+    /// The motion paths of its continuous animations (SPEC §10.3): one per
+    /// group of primitives that moves alike.
+    pub motions: u32,
+    /// The flipbooks of sampled frames played on one slide, a picture per
+    /// frame.
+    pub flipbooks: u32,
+    /// The slides of flipbooks of drawings written as shapes, a slide per
+    /// frame that PowerPoint moves on from by itself (`advTm`).
+    pub frame_slides: u32,
+    /// The slides of its live regions' samples (SPEC §10.6).
+    pub samples: u32,
+    /// Its transition, as PowerPoint names the one the file writes: `Cut`,
+    /// `Fade`, `Wipe`, `Cover` or `Zoom`.
+    pub transition: Option<String>,
+    /// What PowerPoint does not play: its continuous animations, then its
+    /// dynamic elements, then its live regions, each in document order.
+    pub still: Vec<Still>,
+}
+
+impl Coverage {
+    /// The coverage of a slide numbered `slide`, of `steps` steps, that
+    /// plays nothing yet.
+    pub fn new(slide: u32, steps: u32) -> Self {
+        Self {
+            slide,
+            steps,
+            slides: 1,
+            ..Self::default()
+        }
+    }
+
+    /// How many native effects it has, of any class.
+    pub fn effect_count(&self) -> u32 {
+        self.effects.iter().map(|e| e.count).sum()
+    }
+
+    /// Counts a native effect of a class and preset.
+    pub fn effect(&mut self, class: &str, preset: &str) {
+        match self
+            .effects
+            .iter_mut()
+            .find(|e| e.class == class && e.preset == preset)
+        {
+            Some(found) => found.count += 1,
+            None => self.effects.push(EffectCount {
+                class: class.to_owned(),
+                preset: preset.to_owned(),
+                count: 1,
+            }),
+        }
+    }
+}
+
+/// How many native effects of one class and preset a slide plays
+/// ([`Coverage::effects`]).
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub struct EffectCount {
+    /// `entrance`, `exit` or `emphasis`.
+    pub class: String,
+    /// PowerPoint's name of the preset: `Appear`, `Fade`, `Wipe`, `Fly`,
+    /// `Zoom`, `Change Font Color`, `Bold Reveal`, `Grow/Shrink` or
+    /// `Pulse` (`Disappear` and `Fly Out` for the exits of `appear` and
+    /// `fly-in`).
+    pub preset: String,
+    /// How many.
+    pub count: u32,
+}
+
+/// A step change that starts a PowerPoint slide of its own
+/// ([`Coverage::splits`]).
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub struct Split {
+    /// The step the new slide shows, from 1: from 2 for a step change,
+    /// and any step for a part `slide-overflow` splits off.
+    pub step: u32,
+    /// Why.
+    pub reason: SplitReason,
+    /// What the step planner split for, where it names one: the title,
+    /// the body, a paragraph or picture by its number, or an element's
+    /// shape by the element's name.
+    pub object: Option<String>,
+}
+
+impl Split {
+    /// A split at `step`, for `reason`, of `object`.
+    pub fn new(step: u32, reason: SplitReason, object: Option<String>) -> Self {
+        Self {
+            step,
+            reason,
+            object,
+        }
+    }
+}
+
+/// Why a step starts a PowerPoint slide of its own (SPEC §10.4).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+#[non_exhaustive]
+pub enum SplitReason {
+    /// An object present before moves or is resized.
+    Moved,
+    /// The change reaches part of an object only, such as the text after a
+    /// pause in a paragraph.
+    Partial,
+    /// The change needs an effect the writer does not write: a swap of a
+    /// placeholder, an emphasis nothing undoes, or an effect on a group of
+    /// DrawingML shapes (#1402).
+    Unsupported,
+    /// Nothing in view changes, and a click must play something.
+    Still,
+    /// `slide-overflow` splits the slide into parts: each part, and each
+    /// step, is a slide of its own.
+    Overflow,
+    /// The slide's live regions have sample slides after its steps (SPEC
+    /// §10.6), which follow each step as a slide of its own.
+    Samples,
+}
+
+/// Something on a slide that PowerPoint does not play ([`Coverage::still`]).
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub struct Still {
+    /// The element: `animate`, a dynamic element such as `countdown` or
+    /// `slider`, or `live`.
+    pub element: String,
+    /// Why.
+    pub reason: StillReason,
+}
+
+impl Still {
+    /// Something of `element` that PowerPoint does not play, for `reason`.
+    pub fn new(element: &str, reason: StillReason) -> Self {
+        Self {
+            element: element.to_owned(),
+            reason,
+        }
+    }
+}
+
+/// Why PowerPoint does not play something ([`Still`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+#[non_exhaustive]
+pub enum StillReason {
+    /// A continuous animation that starts on a click on it, a press of
+    /// another element or the presenter's start key, for which PowerPoint's
+    /// build sequence has no place: its final state.
+    Start,
+    /// A continuous animation that starts on a step, shown in its final
+    /// state: it is neither a translation of a picture, which motion paths
+    /// show, nor sampled into frames (`animation-frames`), or a step of
+    /// its slide changes its drawing.
+    FinalState,
+    /// A dynamic element (SPEC §10.5), shown as its static fallback.
+    Fallback,
+    /// A live region (SPEC §10.6), shown as its static rendering.
+    Live,
 }
 
 /// The report of one written file.
