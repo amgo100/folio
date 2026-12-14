@@ -324,7 +324,11 @@ impl<'a> Holding<'a> {
         let mut at = Some(location);
         for _ in 0..=self.parents.len() {
             let Some(here) = at else { break };
-            for (i, control) in self.controls.iter().enumerate() {
+            // The controls of one element and of what was made of it, such
+            // as the paragraph of an `#uncover` that holds a whole
+            // paragraph after a `#pause`, are recorded outermost first:
+            // the nearest is the last (#1405).
+            for (i, control) in self.controls.iter().enumerate().rev() {
                 let i = u32::try_from(i).unwrap_or(u32::MAX);
                 if same_element(control.location, here) && !chain.contains(&i) {
                     chain.push(i);

@@ -937,10 +937,14 @@ fn effect(
     let mut found = None;
     for _ in 0..=controls.parents.len() {
         let Some(here) = at else { break };
+        // The controls of one element and of what was made of it, such as
+        // the paragraph of an `#uncover` that holds a whole paragraph after
+        // a `#pause`, are recorded outermost first: the nearest is the
+        // last (#1405).
         if let Some(control) = controls
             .controls
             .iter()
-            .find(|c| same_element(c.location, here) && changes(c))
+            .rfind(|c| same_element(c.location, here) && changes(c))
         {
             found = Some(control);
             break;

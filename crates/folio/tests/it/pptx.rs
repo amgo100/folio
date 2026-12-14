@@ -2695,3 +2695,64 @@ fn a_restyled_drawing_swaps_its_picture() {
     );
     assert!(timing.contains(r#"dur="300""#), "{timing}");
 }
+
+/// #1405: an `#uncover` that holds a whole paragraph after a `#pause`
+/// enters with its own entrance, not the pause's.
+#[test]
+fn an_uncover_after_a_pause_enters_with_its_own_effect() {
+    let world = world(
+        "uncover { entrance: wipe(from-left) 400ms; exit: fade 200ms; }\n",
+        "#slide[\n  == A\n\n  First. #pause\n\n  #uncover(\"2\")[Prompt.]\n\n  \
+         #uncover(\"3\")[Last.]\n]\n",
+    );
+    let (parts, messages) = compile(&world);
+    assert!(messages.is_empty(), "{messages:?}");
+    assert_eq!(slide_count(&parts), 1);
+    let slide = part(&parts, "ppt/slides/slide1.xml");
+    let timing = &slide[slide.find("<p:timing>").expect("a click sequence")..];
+    assert_eq!(
+        timing.matches(r#"presetID="22" presetClass="entr""#).count(),
+        2,
+        "{timing}"
+    );
+    assert!(!timing.contains(r#"presetID="1" presetClass="entr""#), "{timing}");
+    assert!(timing.contains(r#"presetID="10" presetClass="exit""#), "{timing}");
+}
+
+/// #1405: the live target holds the paragraph of an `#uncover` after a
+/// `#pause` by the uncover first, so that it plays the uncover's entrance,
+/// as PowerPoint does.
+#[test]
+fn live_holds_an_uncover_after_a_pause_by_the_uncover_first() {
+    use folio::ControlKind;
+    let world = world(
+        "uncover { entrance: wipe(from-left) 400ms; }\n",
+        "#slide[\n  == A\n\n  First. #pause\n\n  #uncover(\"2\")[Prompt.]\n\n  \
+         #uncover(\"3\")[Last.]\n]\n",
+    );
+    let variant = Name::new("slides").unwrap();
+    let laid = folio::live::slide(&world, Some(&variant), 0)
+        .unwrap()
+        .expect("the slide lays out");
+    let controls = &laid.slide.controls;
+    let index = |kind| {
+        controls
+            .iter()
+            .position(|c| c.kind == kind)
+            .map(|i| u32::try_from(i).unwrap())
+            .unwrap()
+    };
+    let (paused, uncover) = (index(ControlKind::Paused), index(ControlKind::Uncover));
+    let holding: Vec<&Vec<u32>> = laid
+        .chains
+        .iter()
+        .filter(|chain| chain.contains(&uncover))
+        .collect();
+    assert!(!holding.is_empty(), "{:?}", laid.chains);
+    for chain in holding {
+        // The uncover before the pause around it, where the chain has both.
+        let position = |c| chain.iter().position(|&i| i == c);
+        assert_eq!(position(uncover), Some(0), "{chain:?}");
+        assert!(position(paused).is_some(), "{chain:?}");
+    }
+}
