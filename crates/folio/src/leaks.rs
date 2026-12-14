@@ -45,8 +45,13 @@
 //! holds it (runs Word hides, comments, alternate descriptions, field
 //! instructions and results, bookmarks, document properties, headers,
 //! footers, notes, text boxes and SVG pictures); a bookmark named for a
-//! label the variant does not show is a leak by its name (D-606-1). Live
-//! clients have no writer yet, and their check comes with it (SPEC §15).
+//! label the variant does not show is a leak by its name (D-606-1). A live
+//! build is checked for what a live presentation sends its clients (#138,
+//! `live::sent`): the boxes of every step's display list, of its
+//! animations' frames and of its pages painted for dynamic elements, by
+//! provenance as a PDF's pages are, and the text a client receives,
+//! from each glyph run as the wire format carries it and the text sent as
+//! text (titles, speaker notes, the accessible mirror's).
 
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
@@ -86,8 +91,8 @@ pub const WORDS: usize = 6;
 pub const CHARS: usize = 30;
 
 /// Checks a build for leaks (SPEC §6.4): its diagnostics, each an error
-/// with the code [`LEAK`] or [`LEAK_TEXT`] at the hidden node: PDF, PPTX
-/// and DOCX builds. A build that could not be styled or written has
+/// with the code [`LEAK`] or [`LEAK_TEXT`] at the hidden node: PDF, PPTX,
+/// DOCX and live builds. A build that could not be styled or written has
 /// nothing to check.
 #[salsa::tracked(returns(ref))]
 pub(crate) fn leaks(db: &dyn Db, build: Build<'_>) -> EcoVec<Diagnostic> {
@@ -95,7 +100,7 @@ pub(crate) fn leaks(db: &dyn Db, build: Build<'_>) -> EcoVec<Diagnostic> {
         Target::Pdf => pdf_leaks(db, build).unwrap_or_default(),
         Target::Pptx => pptx_leaks(db, build).unwrap_or_default(),
         Target::Docx => docx_leaks(db, build).unwrap_or_default(),
-        Target::Live => EcoVec::new(),
+        Target::Live => live_leaks(db, build).unwrap_or_default(),
     }
 }
 
@@ -450,6 +455,111 @@ fn shown_pieces(
             false => found.drawn.push(GAP),
         }
     }
+}
+
+/// The leak check of a live build (#138): what `folio present` sends its
+/// clients ([`crate::live::sent`]). Every box it sends (each step of each
+/// slide, the frames of its animations, the pages painted for its dynamic
+/// elements) is checked by provenance as a PDF's pages are, and the text
+/// a client receives is searched: the text of each glyph run of each
+/// display list, as the wire format carries it, and the text sent as text
+/// (titles, speaker notes, section headings, the accessible mirror's).
+fn live_leaks(db: &dyn Db, build: Build<'_>) -> Option<EcoVec<Diagnostic>> {
+    let hidden = Hidden::of(db, build)?;
+    if hidden.is_empty() {
+        return Some(EcoVec::new());
+    }
+    let variant = build.variant(db).clone();
+    let mut found = Found::of(variant.as_ref().map(|v| v.as_str()), LIVE);
+    let sent = crate::live::sent::sent(db, build)?;
+    let allow: Vec<String> = build
+        .project(db)
+        .manifest(db)
+        .leaks
+        .allow
+        .iter()
+        .map(|phrase| normalise(&phrase.v))
+        .collect();
+    found.files = Some((db, build.project(db)));
+    check_sent(&hidden, &sent, &allow, &mut found);
+    for at in &sent.unlaid {
+        found.diagnostics.push(
+            Diagnostic::warning(
+                *at,
+                eco_format!(
+                    "this slide of {} was not checked for leaks, as it could not be laid out",
+                    found.variant
+                ),
+            )
+            .with_code(LEAK_UNSEARCHED),
+        );
+    }
+    Some(found.diagnostics)
+}
+
+/// What a live presentation is called in a message.
+const LIVE: &str = "live presentation";
+
+/// Checks what a live presentation sends its clients for what `hidden`
+/// holds; `allow` as for [`search`].
+fn check_sent(
+    hidden: &Hidden,
+    sent: &crate::live::sent::Sent,
+    allow: &[String],
+    found: &mut Found<'_>,
+) {
+    let instance = |location: Location| -> Option<Span> {
+        (location != Location::DETACHED && hidden.locations.contains(&location))
+            .then(|| span(location.source))
+    };
+    let node = |source: SourceRef| -> Option<Span> {
+        (!source.is_detached() && hidden.sources.contains(&source)).then(|| span(source))
+    };
+    let mut pages = Vec::with_capacity(sent.boxes.len());
+    for (fragment, what) in &sent.boxes {
+        found.sending = what;
+        exported_boxes(
+            hidden,
+            std::slice::from_ref(fragment),
+            &instance,
+            &node,
+            found,
+        );
+        pages.push(list_text(&folio_render::DisplayList::from_fragment(
+            fragment,
+        )));
+    }
+    search_in(hidden, &pages, &sent.strings, allow, found);
+}
+
+/// The text a client receives in a display list: the text of each of its
+/// glyph runs, as the wire format carries it, each line on a line of its
+/// own, and the runs of a line joined, with a space between two that stand
+/// apart, as cells or columns do.
+fn list_text(list: &folio_render::DisplayList) -> String {
+    let mut text = String::new();
+    // The baseline of the last run and where it ends.
+    let mut last: Option<(f32, f32)> = None;
+    for item in &list.items {
+        let folio_render::Command::Glyphs(glyphs) = &item.command else {
+            continue;
+        };
+        let (x, y) = (glyphs.origin.x, glyphs.origin.y);
+        match last {
+            Some((baseline, end)) if baseline == y => {
+                // A run that starts before the last ends, or past a gap
+                // of a quarter of an em, stands apart.
+                if x < end - 0.01 || x > end + glyphs.size / 4.0 {
+                    text.push(' ');
+                }
+            }
+            _ => text.push('\n'),
+        }
+        let width: f32 = glyphs.glyphs.iter().map(|g| g.advance).sum();
+        last = Some((y, x + width));
+        text.push_str(&glyphs.text);
+    }
+    text
 }
 
 /// Checks the boxes of Folio's layout that an Office file draws as
@@ -1818,6 +1928,10 @@ struct Found<'a> {
     /// the words it quotes; with none, it is not (#678). Its sources are
     /// read only when an error is reported.
     files: Option<(&'a dyn Db, Project)>,
+    /// What a live presentation sends that the boxes checked are of (`a
+    /// slide`, `a frame of an animation`), which messages name in place of
+    /// a page.
+    sending: &'static str,
 }
 
 impl<'a> Found<'a> {
@@ -1837,12 +1951,14 @@ impl<'a> Found<'a> {
             diagnostics: EcoVec::new(),
             drawn: String::new(),
             files: None,
+            sending: "a page",
         }
     }
 
     /// Reports that an item of `what` came from the hidden node `at`.
     fn provenance(&mut self, at: Span, what: &'static str) {
-        if !self.reported.insert((at, LEAK, EcoString::new())) {
+        // In a live presentation, once for each kind of box sent.
+        if !self.reported.insert((at, LEAK, self.sending.into())) {
             return;
         }
         // A PowerPoint file's boxes and text of a page are pictures on
@@ -1852,6 +1968,10 @@ impl<'a> Found<'a> {
             "Word document" => what
                 .replace("on a page", "in a picture in the document")
                 .replace("of a page", "of a picture in the document")
+                .into(),
+            LIVE => what
+                .replace("a page", self.sending)
+                .replace("an image", &format!("an image on {}", self.sending))
                 .into(),
             _ => what
                 .replace("on a page", "in a picture on a slide")
@@ -4422,5 +4542,105 @@ mod tests {
     fn text_is_compared_without_case_spaces_or_punctuation() {
         assert_eq!(normalise("Nine-teen  Point,\nSIX"), "nineteenpointsix");
         assert_eq!(normalise("Łódź 9.8 m/s²"), "łódź98ms²");
+    }
+
+    /// The exam and mark scheme of [`world`] as a deck for the live
+    /// target, the answer also a label of an animated drawing that only
+    /// the mark scheme shows.
+    fn live_world() -> World {
+        let mut world = world();
+        world
+            .set_manifest(&MANIFEST.replace("[\"pdf\"]", "[\"live\"]"))
+            .unwrap();
+        world
+            .set_source(
+                "main.fol",
+                &format!(
+                    "#doc(title: [Forces])\n\n#slide[\n= Question one\n\n\
+                     A ball is dropped from rest. Find its speed after two seconds.\n\n\
+                     #animate(from: 0s, to: 1s, duration: 2s, start: on-step(1), t => [\n\
+                       #draw(unit: 1cm, alt: \"A falling ball.\")[\n\
+                         #shape(circle((0, -4.9 * (t / 1s) * (t / 1s)), 0.2))\n\
+                         #in-variant(\"markscheme\")[#label((1, -2))[{ANSWER}]]\n\
+                       ]\n\
+                     ])\n\n\
+                     #figure(class: \"answer\")[{ANSWER}.]\n]\n"
+                ),
+            )
+            .unwrap();
+        world
+    }
+
+    /// The leaks [`check_sent`] finds in what the exam's presentation
+    /// sends, after `change` changes it, given what the mark scheme's
+    /// sends.
+    fn live_leaks(
+        change: impl FnOnce(&mut crate::live::sent::Sent, &crate::live::sent::Sent),
+    ) -> EcoVec<Diagnostic> {
+        let world = live_world();
+        let db = world.db();
+        let variant = |name: &str| Some(Name::new(name).unwrap());
+        let exam = Build::new(db, world.project(), Target::Live, variant("exam"));
+        let markscheme = Build::new(db, world.project(), Target::Live, variant("markscheme"));
+        let hidden = Hidden::of(db, exam).unwrap();
+        let mut sent = crate::live::sent::sent(db, exam).unwrap();
+        let theirs = crate::live::sent::sent(db, markscheme).unwrap();
+        // Each step's slide and the animation's frames.
+        assert!(sent.boxes.iter().any(|(_, what)| *what == "a slide"));
+        assert!(
+            sent.boxes
+                .iter()
+                .any(|(_, what)| *what == "a frame of an animation")
+        );
+        change(&mut sent, &theirs);
+        let mut found = Found::of(Some("exam"), LIVE);
+        check_sent(&hidden, &sent, &[], &mut found);
+        found.diagnostics
+    }
+
+    #[test]
+    fn what_a_live_presentation_sends_is_clean() {
+        let found = live_leaks(|_, _| {});
+        assert!(found.is_empty(), "{found:?}");
+        // And the check of the build, which makes the same.
+        let world = live_world();
+        let exam = Name::new("exam").unwrap();
+        let checked = crate::check_leaks(&world, Target::Live, Some(&exam), None).unwrap();
+        assert!(checked.is_empty(), "{checked:?}");
+    }
+
+    #[test]
+    fn hidden_text_inside_an_animated_group_sent_to_a_window_is_caught() {
+        // A frame drawn from the mark scheme's tree, as a renderer that
+        // lost the variant would draw it: the label inside the animated
+        // group is hidden by provenance and by its text.
+        let found = live_leaks(|sent, theirs| {
+            sent.boxes.extend(
+                theirs
+                    .boxes
+                    .iter()
+                    .filter(|(_, what)| *what == "a frame of an animation")
+                    .cloned(),
+            );
+        });
+        let codes: HashSet<&str> = found.iter().filter_map(|d| d.code.as_deref()).collect();
+        assert_eq!(codes, HashSet::from([LEAK, LEAK_TEXT]), "{found:?}");
+        assert!(
+            found
+                .iter()
+                .any(|d| d.message.contains("a frame of an animation")),
+            "{found:?}"
+        );
+        assert!(found.iter().all(|d| d.is_error()));
+    }
+
+    #[test]
+    fn hidden_text_sent_as_text_is_caught() {
+        // Speaker notes or a mirror's label that hold the answer.
+        let found = live_leaks(|sent, _| sent.strings.push(format!("Say: {ANSWER}.")));
+        // The figure's answer and the label's, each a hidden passage.
+        let codes: HashSet<&str> = found.iter().filter_map(|d| d.code.as_deref()).collect();
+        assert_eq!(codes, HashSet::from([LEAK_TEXT]), "{found:?}");
+        assert!(found[0].message.contains("live presentation"), "{found:?}");
     }
 }
