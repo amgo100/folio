@@ -2711,12 +2711,20 @@ fn an_uncover_after_a_pause_enters_with_its_own_effect() {
     let slide = part(&parts, "ppt/slides/slide1.xml");
     let timing = &slide[slide.find("<p:timing>").expect("a click sequence")..];
     assert_eq!(
-        timing.matches(r#"presetID="22" presetClass="entr""#).count(),
+        timing
+            .matches(r#"presetID="22" presetClass="entr""#)
+            .count(),
         2,
         "{timing}"
     );
-    assert!(!timing.contains(r#"presetID="1" presetClass="entr""#), "{timing}");
-    assert!(timing.contains(r#"presetID="10" presetClass="exit""#), "{timing}");
+    assert!(
+        !timing.contains(r#"presetID="1" presetClass="entr""#),
+        "{timing}"
+    );
+    assert!(
+        timing.contains(r#"presetID="10" presetClass="exit""#),
+        "{timing}"
+    );
 }
 
 /// #1405: the live target holds the paragraph of an `#uncover` after a
