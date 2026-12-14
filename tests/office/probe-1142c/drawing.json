@@ -1,0 +1,67 @@
+﻿{
+    "timeout":  120,
+    "files":  {
+                  "selftest-blank":  {
+                                         "timeout":  60,
+                                         "step":  "export PDF (export)",
+                                         "method":  "export",
+                                         "read_write":  false,
+                                         "wrote_pdf":  false
+                                     },
+                  "selftest-blank-text":  {
+                                              "timeout":  60,
+                                              "step":  "export PDF (export)",
+                                              "method":  "export",
+                                              "read_write":  false,
+                                              "wrote_pdf":  false
+                                          },
+                  "selftest-minimal-export":  {
+                                                  "timeout":  60,
+                                                  "step":  "export PDF (export)",
+                                                  "method":  "export",
+                                                  "read_write":  false,
+                                                  "wrote_pdf":  false
+                                              },
+                  "selftest-minimal-saveas":  {
+                                                  "timeout":  60,
+                                                  "step":  "export PDF (saveas)",
+                                                  "method":  "saveas",
+                                                  "read_write":  false,
+                                                  "wrote_pdf":  false
+                                              },
+                  "selftest-minimal-export-rw":  {
+                                                     "timeout":  60,
+                                                     "step":  "export PDF (export)",
+                                                     "method":  "export",
+                                                     "read_write":  true,
+                                                     "wrote_pdf":  false
+                                                 },
+                  "selftest-minimal-saveas-rw":  {
+                                                     "timeout":  60,
+                                                     "step":  "export PDF (saveas)",
+                                                     "method":  "saveas",
+                                                     "read_write":  true,
+                                                     "wrote_pdf":  false
+                                                 },
+                  "selftest-full-export":  {
+                                               "timeout":  60,
+                                               "step":  "export PDF (export)",
+                                               "method":  "export",
+                                               "read_write":  false,
+                                               "wrote_pdf":  false
+                                           },
+                  "selftest-extended-block-saveas":  {
+                                                         "timeout":  60,
+                                                         "step":  "export PDF (saveas)",
+                                                         "method":  "saveas",
+                                                         "read_write":  false,
+                                                         "wrote_pdf":  false
+                                                     },
+                  "selftest-pptx":  {
+                                        "app":  "PowerPoint 20527",
+                                        "export_seconds":  2.2,
+                                        "wrote_pdf":  true
+                                    }
+              },
+    "word_way":  null
+}
