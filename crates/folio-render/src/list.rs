@@ -108,8 +108,11 @@ pub struct ImageItem {
     pub image: Image,
 }
 
-/// An item of a kind this version of the wire format does not know
-/// ([`Command::Unknown`]). Only the decoder makes one.
+/// An item or overlay mark of a kind this version of the wire format does
+/// not know ([`Command::Unknown`], [`Mark::Unknown`]). Only the decoder
+/// makes one.
+///
+/// [`Mark::Unknown`]: crate::Mark::Unknown
 #[derive(Debug, Clone, PartialEq)]
 pub struct Unknown {
     pub(crate) tag: u64,
