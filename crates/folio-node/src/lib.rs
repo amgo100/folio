@@ -17,6 +17,7 @@
 
 pub mod host;
 pub mod present;
+pub mod version;
 
 #[allow(unsafe_code)]
 mod bindings;
