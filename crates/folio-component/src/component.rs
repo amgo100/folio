@@ -14,6 +14,8 @@ use crate::mapping::MappingDecl;
 use crate::names::{ComponentName, Name, Target};
 use crate::property::PropertyDecl;
 use crate::runtime::{RuntimeBehaviour, RuntimeDecl};
+use crate::slide::SlideDecl;
+use crate::state::StateDecl;
 use crate::template::TemplateDecl;
 use crate::value::Value;
 
@@ -116,9 +118,12 @@ pub trait Component: Send + Sync {
     /// elements (SPEC §3.2), named as [`Declarations::generators`] declares
     /// it: graphic primitives computed from the instance's fields and its
     /// children's, which `instance` holds with every field that has a plain
-    /// value. `cx` samples the functions its children hold and measures
-    /// text. The core calls it when it evaluates the instance, and an
-    /// instance whose view and functions are unchanged is not drawn again.
+    /// value. `cx` gives the computed values of the properties the
+    /// generator declares, samples the functions its children hold and
+    /// measures text. The core calls it in the Style stage, once the
+    /// instance's style is computed, and an instance whose view, functions,
+    /// declared property values, fonts and shown children are unchanged is
+    /// not drawn again (SPEC §3.2).
     /// `None` for an element it does not draw; a component without
     /// generators keeps the default.
     fn generate(
@@ -137,6 +142,19 @@ pub trait Component: Send + Sync {
     /// elements keeps the default.
     fn runtime(&self, element: &str) -> Option<&dyn RuntimeBehaviour> {
         let _ = element;
+        None
+    }
+
+    /// The data in a file of one of the component's formats (SPEC §3.2),
+    /// named as [`Declarations::importers`] declares it, from the file's
+    /// bytes: plain values, such as an array of rows, which the core gives
+    /// the script that read it. Like every call of a component it is pure
+    /// (SPEC §3.5): the bytes are all it reads, and the core reads the
+    /// file, tracks it as an input of the build and keeps the result while
+    /// the file is unchanged. `None` for a format it does not read; a
+    /// component without importers keeps the default.
+    fn import(&self, format: &str, bytes: &[u8]) -> Option<Result<Value, crate::ImportError>> {
+        let _ = (format, bytes);
         None
     }
 }
@@ -161,6 +179,23 @@ pub struct ComponentManifest {
     /// laid out by the core whatever the list holds
     /// ([`crate::MAPPED_TARGETS`]).
     pub targets: EcoVec<Target>,
+    /// Whether the component relies on local overrides (SPEC §5.5): a
+    /// strict project that uses one declared [`Formatting::Local`] is
+    /// warned, unless it allows local packages. [`Formatting::Strict`]
+    /// unless [`Self::with_formatting`] says otherwise.
+    pub formatting: Formatting,
+}
+
+/// Whether a component's elements and default stylesheet rely on local
+/// overrides in content (SPEC §5.5).
+#[derive(Debug, Copy, Clone, Default, Eq, PartialEq, Hash)]
+#[non_exhaustive]
+pub enum Formatting {
+    /// Its look comes from stylesheets alone, as a strict project's does.
+    #[default]
+    Strict,
+    /// It relies on local overrides.
+    Local,
 }
 
 impl ComponentManifest {
@@ -176,7 +211,14 @@ impl ComponentManifest {
             version,
             interface: INTERFACE_VERSION,
             targets: targets.into_iter().collect(),
+            formatting: Formatting::Strict,
         }
+    }
+
+    /// The manifest, with whether the component relies on local overrides.
+    pub fn with_formatting(mut self, formatting: Formatting) -> Self {
+        self.formatting = formatting;
+        self
     }
 
     /// The namespace of the component's elements and properties.
@@ -236,6 +278,15 @@ pub struct Declarations {
     /// The elements that are scopes of inputs (SPEC §10.6), such as
     /// `#inputs`: the inputs inside an instance are named within it.
     pub input_scopes: EcoVec<Name>,
+    /// The component's asset importers (SPEC §3.2): the data formats it
+    /// reads, which scripts name in `read(path, format: ..)`.
+    pub importers: EcoVec<crate::ImporterDecl>,
+    /// The named states of its elements (SPEC §3.2), which stylesheets
+    /// address as paint-only pseudo-classes (`countdown:warning`).
+    pub states: EcoVec<StateDecl>,
+    /// The elements whose instances start a slide in a deck build (SPEC
+    /// §3.2, §11.3, D-1314-1), such as the exam component's `question`.
+    pub slides: EcoVec<SlideDecl>,
 }
 
 impl Declarations {

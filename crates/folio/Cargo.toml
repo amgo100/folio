@@ -10,16 +10,19 @@ publish.workspace = true
 
 [dependencies]
 folio-component.workspace = true
+folio-draw.workspace = true
 folio-component-exam.workspace = true
 folio-component-plot.workspace = true
 folio-component-timer.workspace = true
 folio-component-inputs.workspace = true
+folio-component-multicol.workspace = true
 folio-core.workspace = true
 folio-fonts.workspace = true
 folio-math.workspace = true
 folio-ooxml.workspace = true
 folio-pdf.workspace = true
 folio-render.workspace = true
+folio-runtime.workspace = true
 folio-syntax.workspace = true
 folio-text.workspace = true
 codespan-reporting.workspace = true

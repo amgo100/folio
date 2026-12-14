@@ -1,9 +1,10 @@
 //! The export report (SPEC §2.5, §5.5, §11.2): what a DOCX or PPTX file
 //! could not say as Office says it.
 //!
-//! A writer collects four kinds of item: properties with no Office
+//! A writer collects five kinds of item: properties with no Office
 //! equivalent, which the file leaves out; direct formatting it had to use;
-//! the fonts the file's recipients need; and, for DOCX, where each of the
+//! drawings asked for as shapes and written as pictures, with why; the
+//! fonts the file's recipients need; and, for DOCX, where each of the
 //! document's styles landed (the mapping report of SPEC §11.2): defined
 //! by Folio, or reused from the document's Word template. Items are kept
 //! once each, in the order first reported, so the report is the same on
@@ -100,6 +101,19 @@ pub enum ReportItem {
         /// stylesheets name them.
         differences: Vec<String>,
     },
+    /// A drawing asked for as editable shapes (SPEC §9.4) and written as
+    /// its picture, because it holds something the shapes writer cannot
+    /// express ([`crate::shapes::coverage`]).
+    Picture {
+        /// The drawing's element.
+        element: String,
+        /// Why, as the writer's check says it.
+        reason: String,
+        /// How many drawings, for this element and reason.
+        count: u32,
+        /// Where it was first met with a known source.
+        first: Option<ProvenanceId>,
+    },
     /// A font the file uses, which recipients need unless it is embedded.
     Font {
         /// The family.
@@ -174,6 +188,32 @@ impl ExportReport {
                     property: property.to_owned(),
                     element: element.to_owned(),
                     reason,
+                    count: 1,
+                    first: at,
+                },
+            ),
+        }
+    }
+
+    /// Reports a drawing written as its picture where shapes were asked
+    /// for, and why: the [`crate::shapes::Uncovered`] reason of its
+    /// check, at its provenance.
+    pub fn picture(&mut self, element: &str, reason: &str, at: Option<ProvenanceId>) {
+        let key = (4, element.to_owned(), reason.to_owned(), 0);
+        match self.index.get(&key) {
+            Some(&i) => {
+                if let ReportItem::Picture { count, first, .. } = &mut self.items[i] {
+                    *count += 1;
+                    if first.is_none() {
+                        *first = at;
+                    }
+                }
+            }
+            None => self.push(
+                key,
+                ReportItem::Picture {
+                    element: element.to_owned(),
+                    reason: reason.to_owned(),
                     count: 1,
                     first: at,
                 },
@@ -295,5 +335,31 @@ mod tests {
             }
         );
         assert_eq!(r.fonts_needed().collect::<Vec<_>>(), ["Calibri"]);
+    }
+
+    #[test]
+    fn keeps_a_picture_for_shapes_once_per_element_and_reason() {
+        let mut r = ExportReport::new();
+        let why = "a label holding an image";
+        r.picture("draw", why, None);
+        r.picture("draw", why, Some(ProvenanceId(3)));
+        r.picture("plot", why, Some(ProvenanceId(5)));
+        assert_eq!(
+            r.items(),
+            [
+                ReportItem::Picture {
+                    element: "draw".into(),
+                    reason: why.into(),
+                    count: 2,
+                    first: Some(ProvenanceId(3)),
+                },
+                ReportItem::Picture {
+                    element: "plot".into(),
+                    reason: why.into(),
+                    count: 1,
+                    first: Some(ProvenanceId(5)),
+                },
+            ]
+        );
     }
 }

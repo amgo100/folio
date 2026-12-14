@@ -102,23 +102,31 @@
 //! the thread that compiles.
 
 mod animate;
+pub(crate) use self::animate::{FrameKey, SampledState, is_animation, sampled, start_step, times};
+pub(crate) use self::animate::{is_still as animation_is_still, state_at as animation_state_at};
 mod captures;
 mod content;
 mod decl;
 mod element;
 mod error;
 mod generate;
-pub(crate) use self::generate::is_wrapper;
+pub(crate) use self::generate::{
+    DRAWN_FROM, DrawInputs, DrawKey, Drawn, Shown, drawing, drawing_at_once, drawn_from,
+    instance_children, is_wrapper,
+};
 mod graphic;
 mod grid;
 mod library;
 mod live;
 mod math;
+mod motion;
+pub use self::motion::INTERVALS;
+pub(crate) use self::motion::{MotionKey, Sampled, drawings, sampled_motion};
 pub(crate) mod ops;
 mod runtime;
 
 pub(crate) use self::live::{
-    CHECK, MAX_CHECKS, PARTIAL, RENDERING, is_check, is_grid, rendering_shown,
+    CHECK, MAX_CHECKS, PARTIAL, RENDERING, is_check, is_grid, region_params, rendering_shown,
 };
 pub(crate) use self::runtime::{PUBLISHED, TRIGGER, fallback_word};
 
@@ -154,6 +162,7 @@ pub use self::decl::{
     Declared, PROJECT, ProjectElements, Schema, file_elements, is_project, project_component,
     project_elements,
 };
+pub(crate) use self::decl::{call_package_function, check_declared, declared_from};
 pub(crate) use self::element::canonical_fields;
 pub use self::error::{EvalError, Tracepoint};
 pub(crate) use self::graphic::{

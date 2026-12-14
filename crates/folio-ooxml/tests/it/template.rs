@@ -224,6 +224,7 @@ fn text(text: &str, id: u32) -> TextBody {
             provenance: ProvenanceId(id),
         }])],
         shrink: None,
+        columns: None,
     }
 }
 

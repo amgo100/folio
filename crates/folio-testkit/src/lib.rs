@@ -19,6 +19,9 @@
 //! - [`fuzz_template`] holds the body of the `template` fuzz target (Word
 //!   and PowerPoint templates read, and a document written on a Word one),
 //!   which [`fuzz`] registers.
+//! - [`live_budget`] draws frames of the acceptance lesson's animated
+//!   slide and live region for the live target's budgets (SPEC §10.3,
+//!   §10.6), which the benchmarks measure.
 //! - [`ooxml`] normalises DOCX and PPTX packages into golden text and
 //!   gathers the Office outputs of the corpus that `tests/office/check.py`
 //!   validates (SPEC §14.2).
@@ -39,6 +42,7 @@ pub mod fuzz;
 pub mod fuzz_image;
 pub mod fuzz_template;
 pub mod golden;
+pub mod live_budget;
 pub mod ooxml;
 pub mod refdoc;
 

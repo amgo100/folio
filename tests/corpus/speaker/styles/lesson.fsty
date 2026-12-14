@@ -1,0 +1,10 @@
+// The look the slides and the handout share.
+doc { font: "Source Serif 4"; font-size: 11pt; }
+slide-master "Lesson" {
+  slide-size: 16:9;
+  title { font-size: 32pt; }
+  body  { font-size: 20pt; }
+}
+slide-layout "Title and Content" { title: area(5%, 5%, 90%, 15%); body: area(5%, 22%, 90%, 70%); }
+heading[level=2] { slide-role: title; }
+footnote         { slide-role: notes; }

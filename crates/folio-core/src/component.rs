@@ -22,9 +22,10 @@ use crate::diag::Diagnostic;
 use crate::project::{Bindings, ComponentSource, Components};
 
 /// Errors for the components a project declares in `[components]` that the
-/// compiler cannot host, at each one's key: only registered components can
-/// be, and loading a component from a path or a published version is not
-/// implemented yet (SPEC §3.6). A build fails, as for a locked version
+/// compiler cannot host, at each one's key: a component declared by
+/// version must be registered, as components are not resolved from a
+/// registry yet (SPEC §3.6, decision on the M6 plan); one declared by path
+/// is a package, which [`crate::package::packages`] reads. A build fails, as for a locked version
 /// that is not available (SPEC §2.4), rather than at the first use of one
 /// of its names.
 pub fn unhosted(registry: &Registry, components: &Components) -> Vec<Diagnostic> {
@@ -32,19 +33,19 @@ pub fn unhosted(registry: &Registry, components: &Components) -> Vec<Diagnostic>
         .declared
         .iter()
         .filter(|decl| registry.get(decl.name.v.as_str()).is_none())
+        // A package by path is read by [`crate::package::packages`], which
+        // reports why one cannot be.
+        .filter(|decl| !matches!(decl.source, ComponentSource::Path(_)))
         .map(|decl| {
-            let from = match decl.source {
-                ComponentSource::Path(_) => "from a path",
-                ComponentSource::Version(_) => "by version",
-            };
             Diagnostic::error(
                 decl.name.span,
                 eco_format!("component `{}` cannot be loaded", decl.name.v),
             )
-            .with_hint(eco_format!(
-                "loading components {from} is not implemented yet, so its elements and \
-                 properties are not available"
-            ))
+            .with_hint(
+                "components are not resolved from a registry yet, only declared by a path: \
+                 `{ path = \"../dir\" }`, a directory that holds a package's \
+                 `folio-package.toml`",
+            )
         })
         .collect()
 }
@@ -109,6 +110,49 @@ impl ComponentHost {
             components: hosted,
             bindings: bindings.clone(),
         })
+    }
+
+    /// Hosts the packages a project declares by path (SPEC §3.4, §3.6,
+    /// D-1148-1) after the registered components, in declaration order,
+    /// with their default stylesheets, whose `render` blocks are their
+    /// templates. Returns an error, at the package's declaration, for each
+    /// package whose namespace a component in use already has; such a
+    /// package is not hosted.
+    pub fn with_packages(&mut self, packages: &[crate::package::Package]) -> Vec<Diagnostic> {
+        let mut errors = Vec::new();
+        for package in packages {
+            let namespace = package.namespace();
+            if let Some(other) = self
+                .components()
+                .find(|c| c.manifest.namespace() == namespace)
+            {
+                errors.push(
+                    Diagnostic::error(
+                        package.manifest.name.span,
+                        eco_format!(
+                            "package `{}` has the namespace `{namespace}`, which component `{}` \
+                             has too",
+                            package.manifest.name.v,
+                            other.name()
+                        ),
+                    )
+                    .with_hint("two components with the same namespace cannot be used together"),
+                );
+                continue;
+            }
+            let registered = &package.registered;
+            let stylesheet = registered
+                .declarations
+                .stylesheet
+                .as_ref()
+                .map(|text| DefaultSheet::parse(registered.name(), text));
+            self.components.push(Hosted {
+                registered: registered.clone(),
+                templates: Vec::new(),
+                stylesheet,
+            });
+        }
+        errors
     }
 
     /// Hosts the elements a project declares (SPEC §4.3) after the
@@ -759,6 +803,34 @@ impl Display for TemplateError {
 }
 
 impl std::error::Error for TemplateError {}
+
+/// The name of the argument by which a stylesheet value records the
+/// component of a qualified page-furniture call (SPEC §3.2):
+/// `exam.turn-over()` is the call `turn-over` with the one argument
+/// `namespace(exam)`, which no stylesheet writes itself.
+pub const FURNITURE_NAMESPACE: &str = "namespace";
+
+/// The argument that records the component of a qualified furniture call.
+pub fn furniture_namespace_arg(namespace: Name) -> folio_component::Value {
+    folio_component::Value::Call(
+        Name::new(FURNITURE_NAMESPACE).expect("an identifier"),
+        ecow::EcoVec::from([folio_component::Value::Keyword(namespace)]),
+    )
+}
+
+/// The namespace a furniture call's arguments name, when it is qualified
+/// (`exam.turn-over()`), or `None` for an unqualified call.
+pub fn furniture_namespace(args: &[folio_component::Value]) -> Option<&Name> {
+    match args {
+        [folio_component::Value::Call(marker, inner)] if marker.as_str() == FURNITURE_NAMESPACE => {
+            match inner.as_slice() {
+                [folio_component::Value::Keyword(namespace)] => Some(namespace),
+                _ => None,
+            }
+        }
+        _ => None,
+    }
+}
 
 #[cfg(test)]
 mod tests {

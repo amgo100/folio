@@ -665,14 +665,17 @@ dependencies = [
  "folio-component",
  "folio-component-exam",
  "folio-component-inputs",
+ "folio-component-multicol",
  "folio-component-plot",
  "folio-component-timer",
  "folio-core",
+ "folio-draw",
  "folio-fonts",
  "folio-math",
  "folio-ooxml",
  "folio-pdf",
  "folio-render",
+ "folio-runtime",
  "folio-syntax",
  "folio-text",
  "rayon",
@@ -721,6 +724,7 @@ dependencies = [
  "ecow",
  "folio",
  "folio-component",
+ "folio-testkit",
  "semver",
 ]
 
@@ -732,6 +736,20 @@ dependencies = [
  "folio",
  "folio-component",
  "folio-pdf",
+ "folio-runtime",
+ "folio-testkit",
+ "semver",
+]
+
+[[package]]
+name = "folio-component-multicol"
+version = "0.0.0"
+dependencies = [
+ "ecow",
+ "folio",
+ "folio-component",
+ "folio-testkit",
+ "proptest",
  "semver",
 ]
 
@@ -742,6 +760,8 @@ dependencies = [
  "ecow",
  "folio",
  "folio-component",
+ "folio-testkit",
+ "libm",
  "semver",
 ]
 
@@ -752,6 +772,8 @@ dependencies = [
  "ecow",
  "folio",
  "folio-component",
+ "folio-runtime",
+ "folio-testkit",
  "semver",
 ]
 
@@ -764,6 +786,7 @@ dependencies = [
  "folio-component",
  "folio-component-exam",
  "folio-component-inputs",
+ "folio-component-multicol",
  "folio-component-plot",
  "folio-component-timer",
  "folio-draw",
@@ -882,6 +905,7 @@ dependencies = [
  "folio-component",
  "folio-fonts",
  "folio-render",
+ "folio-runtime",
  "folio-syntax",
  "futures-util",
  "getrandom",
@@ -928,6 +952,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "folio-runtime"
+version = "0.0.0"
+dependencies = [
+ "ecow",
+ "folio-component",
+ "semver",
+]
+
+[[package]]
 name = "folio-syntax"
 version = "0.0.0"
 dependencies = [
@@ -949,9 +982,11 @@ dependencies = [
  "folio",
  "folio-component",
  "folio-fonts",
+ "folio-math",
  "folio-ooxml",
  "folio-preview",
  "folio-render",
+ "folio-runtime",
  "folio-syntax",
  "gungraun",
  "quick-xml 0.42.0",

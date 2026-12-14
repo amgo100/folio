@@ -3,3 +3,4 @@ doc { font: "Source Serif 4", "STIX Two Math"; font-size: 11pt; }
 heading { font: "Source Sans 3", "STIX Two Math"; numbering: "1."; }
 figure { numbering: "1"; }
 math { numbering: "(1)"; }
+section.two-col { columns: 2; column-gap: 6mm; }

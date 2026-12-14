@@ -100,9 +100,15 @@ published (SPEC §16.1).
   avoided, footnotes at the foot of the page, page references, bookmarks
   and links. The PDF is tagged for accessibility, and meets PDF/UA-1 when
   the document has a title.
-- **Make slides from the same source**: `#slide[..]` holds a slide, and a
-  `slide-break` rule in a variant's stylesheet starts a slide at each
-  heading you choose (`doc { slide-break: heading[level=2], slide; }`).
+- **Make slides from the same source**: each `#slide[..]` is a slide.
+  A heading between slides starts a section of the deck, and the other
+  text between them is notes for a handout, on no slide. The sections
+  group the slides in PowerPoint's slide sorter and in the PDF's
+  bookmarks, and a heading given a `slide-layout`, such as
+  `heading[level=1] { slide-layout: "Section Header"; }`, is a slide of
+  its own that opens its section.
+  `doc { presentation: handout; }` asks for a handout, which for now is
+  a document of pages with the slides as blocks in it.
   A `slide-master` gives the slides their size (`slide-size: 16:9`) and
   the text of their titles and bodies its style, and a `slide-layout`
   places the title and body; `slide-role` marks titles, pictures and
@@ -143,10 +149,13 @@ published (SPEC §16.1).
   content: field(doc.title) " · " slide-number(); }` becomes PowerPoint's
   footer, its slide number one PowerPoint keeps up to date.
 - **Go through a mark scheme in a lesson**: build the mark scheme as a
-  PowerPoint deck (`doc { slide-break: question; }`) and each question is
-  a slide, titled *Question 1 (6 marks)*, with its parts and their marks
+  PowerPoint deck, from the paper's own source, and each question is a
+  slide, titled *Question 1 (6 marks)*, with its parts and their marks
   as on the paper, the answers revealed one per step and the notes for the
-  marker in the speaker notes. `step: next` makes any element appear on a
+  marker in the speaker notes, while the PDF stays the paper;
+  `presentation: deck` makes PDF slides of the questions too. Your own
+  elements can be slides the same way, with `slide: true` in their
+  `#element` declaration. `step: next` makes any element appear on a
   step of its own from a stylesheet.
 - **Pictures above text stay clear of it in PowerPoint**: where a slide
   sets a picture, table or drawing above its text, the body placeholder

@@ -1,0 +1,53 @@
+page { page-size: A5; margin-top: 15mm; margin-bottom: 15mm; margin-inner: 15mm; margin-outer: 15mm; }
+doc { font: "Source Serif 4"; font-size: 10pt; justify: true; hyphenate: true; }
+heading { font-size: 13pt; space-before: 8pt; space-after: 5pt; keep-with-next: true; }
+paragraph { space-after: 3pt; }
+
+$accent: #1f5fa8;
+$accent-tint: #e8eef7;
+
+// A callout: its title in a header, its body below, and a backdrop of a
+// frame with cut corners around it all and a tab standing on its top edge
+// (SPEC §5.3). The text stays text; the backdrop stretches with the box.
+// Broken across pages, it is cut at the break (`backdrop-break: slice`, the
+// initial value): the tab stands on the first page only, and the frame is
+// open where the page breaks (#1212).
+callout {
+  padding: 9pt 8pt 6pt 8pt; space-before: 10pt; space-after: 8pt; breakable: true;
+}
+callout header { font-weight: bold; color: $accent; space-after: 2pt; }
+
+render callout {
+  header: field(title);
+  body: slot();
+  backdrop:
+    shape(polygon((0% + 4pt, 0%), (100% - 4pt, 0%), (100%, 0% + 4pt), (100%, 100% - 10pt),
+      (100% - 4pt, 100% - 6pt), (0% + 4pt, 100% - 6pt), (0%, 100% - 10pt), (0%, 0% + 4pt)),
+      class: "frame")
+    shape(polygon((0% + 4pt, 100% - 3pt), (35%, 100% - 3pt), (35% + 6pt, 100% + 4pt),
+      (0% + 4pt, 100% + 4pt)), class: "tab");
+}
+callout > backdrop shape.frame { stroke: 0.8pt $accent; fill: $accent-tint; }
+callout > backdrop shape.tab { stroke: none; fill: $accent; }
+
+// A key point: a filled box with a folded corner. Its background is drawn
+// below its backdrop; in Word a shape at the back of the backdrop's group,
+// not shading, which Word would draw over the group (#1228).
+keypoint { background: $accent-tint; padding: 6pt 8pt 6pt 8pt; space-before: 8pt; space-after: 8pt; }
+keypoint header { font-weight: bold; color: $accent; }
+render keypoint {
+  header: field(title);
+  body: slot();
+  backdrop:
+    shape(polygon((100% - 10pt, 100%), (100%, 100%), (100%, 100% - 10pt)), class: "fold");
+}
+keypoint > backdrop shape.fold { stroke: none; fill: $accent; }
+
+// An aside: a bar down its left edge, a rectangle along the box's edge,
+// which Word writes as the paragraphs' left border (#1228).
+aside { background: #f2f2f2; padding: 4pt 6pt 4pt 9pt; space-before: 8pt; space-after: 8pt; }
+render aside {
+  body: slot();
+  backdrop: shape(rect((0%, 0%), (0% + 3pt, 100%)), class: "bar");
+}
+aside > backdrop shape.bar { stroke: none; fill: $accent; }

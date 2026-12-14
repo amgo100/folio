@@ -20,10 +20,13 @@ use folio_syntax::{FileId, Span, SyntaxNode};
 use folio_text::Lang;
 
 use super::computed::{Computed, ComputedStyle, Styler, Used};
+use super::explain::Recorded;
 use super::grid::{parse_tracks, place};
 use super::overrides::{OVERRIDE_LITERAL, is_style_field, is_styled, literal_colours};
 use super::props::Properties;
-use super::rules::{Cascade, Compiler, Decl, DeclValue, Once, Origin, Rule, StepRule, cascade};
+use super::rules::{
+    Cascade, Compiler, Decl, DeclValue, Once, Origin, Rule, StateRule, StepRule, cascade,
+};
 use super::selector::{Attr, Needs, NodeName, NodeView, Position, Role, Subject};
 use super::template::{self, Expansion, Restyle, Template};
 use super::value::{Declared, Values, check_property};
@@ -35,6 +38,9 @@ use crate::model::document;
 use crate::pipeline::slides::{DEFAULT_INSET, DEFAULT_SLIDE_SIZE, SlideSheet, master_name};
 use crate::project::ProjectPath;
 use crate::text::{CellSpec, MAX_TRACKS};
+
+mod frames;
+mod generate;
 
 /// The styled document of a build: a computed style for every node of its
 /// document tree, and for the page.
@@ -55,6 +61,10 @@ pub struct Styled {
     /// variant and target, collected for step styling like those of the
     /// cascade ([`Cascade::step_rules`]).
     pub step_rules: EcoVec<StepRule>,
+    /// The rules on component states of scoped rules in content, which
+    /// apply in the variant and target, collected for state styling like
+    /// those of the cascade ([`Cascade::state_rules`]).
+    pub state_rules: EcoVec<StateRule>,
     /// The elements at whose `width` a declaration in a stylesheet or a
     /// scoped rule warned that it has no effect, which the text stage does
     /// not warn of again (SPEC §5.2).
@@ -62,6 +72,48 @@ pub struct Styled {
     /// What the stylesheets say of slides (SPEC §11.3), which the Sequence
     /// stage reads ([`crate::pipeline::slides`]).
     pub slides: Arc<SlideSheet>,
+    /// The `doc` element of the document tree with what graphic generators
+    /// draw joined to their instances (SPEC §3.2), which the styles are of
+    /// and Select reads; `None` where nothing is drawn, so the document
+    /// tree is the model's.
+    pub document: Option<Arc<Element>>,
+    /// The states of animations sampled for `animation-frames` (SPEC
+    /// §10.3) other than the final state, which the tree holds: what the
+    /// text stage measures an animation's box from.
+    pub frames: EcoVec<AnimationStates>,
+}
+
+/// How a graphic generator drew an instance in the Style stage (SPEC
+/// §3.2): the file its functions are called from and what the Style stage
+/// gave it beside the instance.
+#[derive(Debug, Clone, Eq, PartialEq, Hash)]
+pub struct GeneratedDrawing {
+    /// The instance.
+    pub location: Location,
+    pub(crate) file: ProjectPath,
+    pub(crate) inputs: crate::eval::DrawInputs,
+}
+
+/// The sampled states of an animation (SPEC §10.3) other than its final
+/// one, which its place in the tree holds.
+#[derive(Debug, Clone, Eq, PartialEq, Hash)]
+pub struct AnimationStates {
+    /// The animation's instance.
+    pub location: Location,
+    /// Its states before its final one, in the order of their times, the
+    /// state at `from` first: each the animation with the state as its
+    /// body, and its node, styled where the final state stands.
+    pub states: EcoVec<(Element, StyledNode)>,
+}
+
+impl Styled {
+    /// The sampled states of the animation at `location` before its final
+    /// one, if it has frames (SPEC §10.3).
+    pub fn animation_states(&self, location: Location) -> Option<&AnimationStates> {
+        self.frames
+            .iter()
+            .find(|states| states.location == location)
+    }
 }
 
 /// The style of a page master where it stands (SPEC §7.1): the style of
@@ -82,6 +134,9 @@ pub struct MasterStyle {
     pub header: ComputedStyle,
     /// The style of its footer.
     pub footer: ComputedStyle,
+    /// The colour its pages are filled with, behind all they show: a
+    /// slide's background (SPEC §11.3), on the masters of slides alone.
+    pub background: Option<folio_component::Color>,
 }
 
 impl Styled {
@@ -165,6 +220,17 @@ pub struct StyledNode {
 /// vectors (see [`StyledNode`]).
 pub const VECTOR_PART: &str = "vector";
 
+/// The name of the part of an `axis` element that holds the style of its
+/// ticks (SPEC §9.1): matched as a part of the axis and inheriting from it,
+/// so that `axis > tick { stroke-color: .. }` or `plot tick { .. }` styles
+/// them. The text stage finds it with [`StyledNode::part`].
+pub const TICK_PART: &str = "tick";
+
+/// The name of the part of an `axis` element that holds the style of its
+/// minor ticks, as [`TICK_PART`] does its ticks; the base stylesheet hides
+/// them (`display: none`).
+pub const MINOR_TICK_PART: &str = "minor-tick";
+
 /// The name of the part of a `footnote` element that holds the style of
 /// its note (see [`StyledNode`]).
 pub const NOTE_PART: &str = "note";
@@ -177,6 +243,13 @@ impl StyledNode {
         self.children.iter().find(
             |child| matches!(&child.name, NodeName::Part(name) if name.as_str() == VECTOR_PART),
         )
+    }
+
+    /// The child part `name` of a node, such as an axis's [`TICK_PART`].
+    pub fn part(&self, name: &str) -> Option<&StyledNode> {
+        self.children
+            .iter()
+            .find(|child| matches!(&child.name, NodeName::Part(n) if n.as_str() == name))
     }
 
     /// The style of a `footnote` element's note: its part [`NOTE_PART`].
@@ -261,7 +334,21 @@ fn match_node<'db>(db: &'db dyn Db, key: MatchKey<'db>) -> EcoVec<u32> {
 pub fn styles(db: &dyn Db, build: Build<'_>) -> Option<Styled> {
     style_pass(db, build)
         .as_ref()
-        .map(|(styled, _)| styled.clone())
+        .map(|(styled, _, _)| styled.clone())
+}
+
+/// How each instance a graphic generator drew in a build was drawn (SPEC
+/// §3.2): what the drawing was keyed on beside the instance, so that the
+/// live renderer can draw it again where an animation's state changes it
+/// (§10.3, §13.3). A query of its own, as [`font_declarations`] is, so that
+/// a change to what a generator was given that leaves its drawing as it
+/// was does not reach the stages that read styles.
+#[salsa::tracked(returns(ref))]
+pub fn generated_drawings(db: &dyn Db, build: Build<'_>) -> EcoVec<GeneratedDrawing> {
+    style_pass(db, build)
+        .as_ref()
+        .map(|(_, _, generated)| generated.clone())
+        .unwrap_or_default()
 }
 
 /// The styles of a build's document with the `font` declarations that set
@@ -270,7 +357,11 @@ pub fn styles(db: &dyn Db, build: Build<'_>) -> Option<Styled> {
 /// change to the spans of declarations alone does not reach the stages
 /// that read styles.
 #[salsa::tracked(returns(ref))]
-fn style_pass(db: &dyn Db, build: Build<'_>) -> Option<(Styled, EcoVec<(Location, Span)>)> {
+#[allow(clippy::type_complexity)]
+fn style_pass(
+    db: &dyn Db,
+    build: Build<'_>,
+) -> Option<(Styled, EcoVec<(Location, Span)>, EcoVec<GeneratedDrawing>)> {
     // A step of a deck is styled as the build is, then step by step.
     if build.step(db).is_some() {
         return style_pass(db, build.base(db)).clone();
@@ -280,6 +371,21 @@ fn style_pass(db: &dyn Db, build: Build<'_>) -> Option<(Styled, EcoVec<(Location
     if build.sample(db).is_some() {
         return style_pass(db, build.without_sample(db)).clone();
     }
+    let pre = pre_pass(db, build).as_ref()?;
+    let (mut styled, fonts, generated) = generate::apply(db, build, pre);
+    // The sampled states of animations with frames, beside the tree,
+    // which keeps each one's final state (SPEC §10.3).
+    styled.frames = frames::states(db, build, pre);
+    Some((styled, fonts, generated))
+}
+
+/// The styles of a build's document without what graphic generators draw,
+/// with the `font` declarations recorded: the first walk of
+/// [`style_pass`], which generators read the computed values of their
+/// instances and children from, in their own build and in those of the
+/// other variants of its numbering group (SPEC §3.2).
+#[salsa::tracked(returns(ref))]
+pub fn pre_pass(db: &dyn Db, build: Build<'_>) -> Option<(Styled, EcoVec<(Location, Span)>)> {
     style_build(db, build, false, true).map(|(styled, _, fonts)| (styled, fonts))
 }
 
@@ -311,7 +417,7 @@ pub fn cell_columns(db: &dyn Db, build: Build<'_>) -> EcoVec<(Location, u32)> {
 pub fn font_declarations(db: &dyn Db, build: Build<'_>) -> EcoVec<(Location, Span)> {
     style_pass(db, build)
         .as_ref()
-        .map(|(_, fonts)| fonts.clone())
+        .map(|(_, fonts, _)| fonts.clone())
         .unwrap_or_default()
 }
 
@@ -392,6 +498,14 @@ pub(crate) fn styled_with_steps<'a>(
         build.version(db).clone(),
     )
     .as_ref()?;
+    // The document with what generators draw, which the styles are of.
+    let root = match styles(db, build)
+        .as_ref()
+        .and_then(|s| s.document.as_deref())
+    {
+        Some(root) => root,
+        None => &doc.root,
+    };
     let tokens = cascade.tokens();
     let compiler = Compiler::for_cascade(db, project, cascade, &tokens);
     // What styling the build reports, it reports already; a build keeps
@@ -399,7 +513,7 @@ pub(crate) fn styled_with_steps<'a>(
     compiler.hold_once();
     let mut walker = Walker::new(db, build, cascade, &compiler, false, false);
     let mut found = Vec::new();
-    collect_rules(&doc.root, &mut found);
+    collect_rules(root, &mut found);
     walker.has_scoped = !found.is_empty();
     for node in found {
         walker.compile_scoped(node);
@@ -408,7 +522,13 @@ pub(crate) fn styled_with_steps<'a>(
     let mut reuse = HashMap::new();
     collect_nodes(base, &mut reuse);
     walker.reuse = Some((reuse, affected));
-    let root = walker.root(&doc.root);
+    // A generated instance's children as written, as the style stage saw
+    // them (SPEC §3.2).
+    if !std::ptr::eq(root, &doc.root) {
+        walker.originals = generate::originals(db, build, &doc.root);
+        walker.drawn = generate::drawn(root, &walker.originals);
+    }
+    let root = walker.root(root);
     walker.styler.finish();
     drop(compiler.take_held());
     Some(root)
@@ -420,6 +540,35 @@ pub(crate) fn styled_with_steps<'a>(
 /// When `fonts`, it records the `font` declarations that set elements'
 /// fonts ([`font_declarations`]).
 fn style_build(db: &dyn Db, build: Build<'_>, columns: bool, fonts: bool) -> Option<StyleBuild> {
+    style_walk(db, build, columns, fonts, false).map(|(built, _)| built)
+}
+
+/// What the walk used to compute the style of each element of a build, by
+/// location, the first instance of each (`explain::explain`): the build is
+/// styled as [`style_pass`] styles it, its first walk with every section
+/// walked in place, then again where graphic generators' drawings stand
+/// ([`generate::apply`]), whose records replace the first walk's. Once per
+/// revision, so that the inspector looks each element up. `None` when the
+/// document could not be built.
+#[salsa::tracked(returns(ref))]
+pub(super) fn explain_walk(db: &dyn Db, build: Build<'_>) -> Option<Arc<RecordedStyles>> {
+    let ((styled, _, fonts), mut recorded) = style_walk(db, build, false, true, true)?;
+    generate::apply_into(db, build, &(styled, fonts), Some(&mut recorded));
+    Some(Arc::new(recorded))
+}
+
+/// What [`explain_walk`] records, by element.
+pub(super) type RecordedStyles = crate::hash::FastMap<Location, Recorded>;
+
+/// [`style_build`], recording what the style of each element was computed
+/// from when `explain`.
+fn style_walk(
+    db: &dyn Db,
+    build: Build<'_>,
+    columns: bool,
+    fonts: bool,
+    explain: bool,
+) -> Option<(StyleBuild, RecordedStyles)> {
     let project = build.project(db);
     // The rules first, so that their errors are reported even when the
     // document cannot be built.
@@ -444,7 +593,8 @@ fn style_build(db: &dyn Db, build: Build<'_>, columns: bool, fonts: bool) -> Opt
     for node in found {
         walker.compile_scoped(node);
     }
-    walker.blocks = !walker.has_scoped && !columns && fonts;
+    walker.blocks = !walker.has_scoped && !columns && fonts && !explain;
+    walker.explain = explain;
 
     let page = {
         let key = MatchKey::new(db, build, super::rules::page_view(), None);
@@ -499,6 +649,7 @@ fn style_build(db: &dyn Db, build: Build<'_>, columns: bool, fonts: bool) -> Opt
                     page: style,
                     header,
                     footer,
+                    background: None,
                 });
             }
         }
@@ -517,26 +668,21 @@ fn style_build(db: &dyn Db, build: Build<'_>, columns: bool, fonts: bool) -> Opt
         masters,
         root,
         step_rules: walker.step_rules,
+        state_rules: walker.state_rules,
         width_reported: compiler.width_reported.take(),
-        slides: {
-            // The selectors of `slide-break` that scoped rules and an
-            // element's own declarations in content name too.
-            let breaks = compiler.slide_breaks.take();
-            if breaks.is_empty() {
-                cascade.slides.clone()
-            } else {
-                let mut slides = SlideSheet::clone(&cascade.slides);
-                slides.breaks.extend(breaks);
-                Arc::new(slides)
-            }
-        },
+        slides: cascade.slides.clone(),
+        document: None,
+        frames: EcoVec::new(),
     };
     let columns = walker
         .columns_in_order
         .iter()
         .map(|location| (*location, walker.cell_columns[location]))
         .collect();
-    Some((styled, columns, walker.font_declarations))
+    Some((
+        (styled, columns, walker.font_declarations),
+        walker.explained,
+    ))
 }
 
 impl<'a> Walker<'a> {
@@ -558,6 +704,7 @@ impl<'a> Walker<'a> {
             compiler,
             compiled: HashMap::new(),
             step_rules: EcoVec::new(),
+            state_rules: EcoVec::new(),
             styler: Styler::new_shared(&cascade.properties, db.style_interner()),
             memo: crate::hash::FastMap::default(),
             font_declarations: EcoVec::new(),
@@ -589,6 +736,10 @@ impl<'a> Walker<'a> {
             fixed: None,
             step_decls: None,
             reuse: None,
+            explain: false,
+            explained: RecordedStyles::default(),
+            originals: HashMap::new(),
+            drawn: HashSet::new(),
         }
     }
 }
@@ -777,6 +928,8 @@ struct Walker<'a> {
     compiled: HashMap<Span, Vec<Rule>>,
     /// The `:step` rules among them.
     step_rules: EcoVec<StepRule>,
+    /// The rules on component states among them.
+    state_rules: EcoVec<StateRule>,
     styler: Styler<'a>,
     /// Computed styles by parent style and declarations, with the `font`
     /// declaration among them that the style takes, if any.
@@ -854,6 +1007,16 @@ struct Walker<'a> {
     /// The nodes of the style stage's tree, by element, and the elements to
     /// style again: any other element keeps its node ([`styled_with_steps`]).
     reuse: Option<(HashMap<Location, &'a StyledNode>, HashSet<Location>)>,
+    /// Whether the walk records what each element's style was computed
+    /// from ([`explain_walk`]), and what it recorded.
+    explain: bool,
+    explained: RecordedStyles,
+    /// The generated instances as written, by location, whose children
+    /// `:has` sees: what their generators drew is not (SPEC §3.2).
+    originals: HashMap<Location, &'a Element>,
+    /// The elements generators drew, by location, which count among
+    /// themselves alone for positions ([`Self::kind`]).
+    drawn: HashSet<Location>,
 }
 
 /// What an expansion depends on.
@@ -954,25 +1117,51 @@ impl<'a> Walker<'a> {
             (style, font) = self.compute_with_font(parent, &matched, &local);
         }
         // In a build of slides, the `doc` element takes the style of the
-        // slide master's `body` placeholder, and a slide's title that of its
-        // `title` placeholder, where the master stands in the cascade (SPEC
-        // §11.3). A master that styles neither costs no look at a property
-        // (#967).
-        let placeholder =
-            if self.cascade.slide_body.is_empty() && self.cascade.slide_title.is_empty() {
-                &EcoVec::new()
-            } else if context.is_none() && breaks_slides(&style, self.props()) {
-                &self.cascade.slide_body
-            } else if self
-                .root_style
-                .as_ref()
-                .is_some_and(|root| breaks_slides(root, self.props()))
-                && is_slide_title(&style, self.props())
-            {
-                &self.cascade.slide_title
+        // `body` placeholder of the deck's slide master, a slide on another
+        // master that of its master's, and a slide's title that of its
+        // master's `title` placeholder, where the master stands in the
+        // cascade (SPEC §11.3). Masters that style nothing cost no look at
+        // a property (#967).
+        let placeholder = if self.cascade.slide_placeholders.iter().all(|m| m.is_empty()) {
+            EcoVec::new()
+        } else if context.is_none() {
+            // The deck of a handout is styled as a deck (SPEC §10.4).
+            if self.build.deck(self.db) || is_deck(self.db, self.build, &style, self.props()) {
+                let deck = slide_master(&style, self.props());
+                self.cascade
+                    .placeholders_of(deck, deck)
+                    .map_or_else(EcoVec::new, |m| m.body.clone())
             } else {
-                &EcoVec::new()
-            };
+                EcoVec::new()
+            }
+        } else if let Some(root) = self.root_style.as_ref().filter(|root| {
+            self.build.deck(self.db) || is_deck(self.db, self.build, root, self.props())
+        }) {
+            let props = self.props();
+            let deck = slide_master(root, props);
+            let master = self
+                .cascade
+                .placeholders_of(slide_master(&style, props), deck);
+            let mut rules = EcoVec::new();
+            // A node whose master is not its parent's, such as a slide on
+            // another master than the deck's, takes its master's body.
+            let above = self
+                .cascade
+                .placeholders_of(parent.and_then(|p| slide_master(p, props)), deck);
+            if let Some(master) = master
+                && above.map(|m| &m.name) != Some(&master.name)
+            {
+                rules.extend(master.body.iter().copied());
+            }
+            if is_slide_title(&style, props)
+                && let Some(master) = master
+            {
+                rules.extend(master.title.iter().copied());
+            }
+            rules
+        } else {
+            EcoVec::new()
+        };
         if !placeholder.is_empty() {
             let mut with: EcoVec<u32> = matched.iter().copied().collect();
             with.extend(placeholder.iter().copied());
@@ -981,6 +1170,36 @@ impl<'a> Walker<'a> {
         }
         if let (Child::Element(_), Some(font)) = (child, font) {
             self.font_declarations.push((location, font));
+        }
+        if self.explain
+            && matches!(child, Child::Element(_))
+            && !self.explained.contains_key(&location)
+        {
+            let mut rules = matched.clone();
+            if !placeholder.is_empty() {
+                rules.extend(placeholder.iter().copied());
+                rules.make_mut().sort_unstable();
+            }
+            // The scoped rule each declaration of content comes from: those
+            // of the scoped rules that match come first, in their order.
+            let mut scoped: Vec<Option<Rule>> = Vec::new();
+            if !self.scoped.is_empty() {
+                let view = self.view(siblings, i, Role::Subject, &self.scoped_needs);
+                for rule in self.scoped_hits(&view) {
+                    scoped.extend(rule.declarations.iter().map(|_| Some(rule.clone())));
+                }
+            }
+            scoped.resize(local.len(), None);
+            self.explained.insert(
+                location,
+                Recorded {
+                    parent: parent.cloned(),
+                    rules,
+                    local: local.clone(),
+                    scoped,
+                    style: style.clone(),
+                },
+            );
         }
         // What this node holds is dropped with it.
         let dropped_above = self.dropped;
@@ -1068,6 +1287,28 @@ impl<'a> Walker<'a> {
         {
             let owner = (span, location);
             children.push(self.vector_node(siblings, i, context, &style, &own, owner));
+        }
+        // An axis's ticks, as its parts (SPEC §9.1).
+        if let Child::Element(element) = child
+            && element.name.namespace.is_none()
+            && element.name.name.as_str() == "axis"
+        {
+            let owner = (span, location);
+            let view = self.view(siblings, i, Role::Context, &self.cascade.needs);
+            let context = Some(ContextKey::new(self.db, view, context));
+            // The axis stands in the chain the scoped rules of content
+            // match its parts against, as it does for its children.
+            let scoped = !self.scoped.is_empty();
+            if scoped {
+                let view = self.view(siblings, i, Role::Context, &self.scoped_needs);
+                self.scoped_chain.push(view);
+            }
+            for part in [TICK_PART, MINOR_TICK_PART] {
+                children.push(self.virtual_part(part, context, &style, owner));
+            }
+            if scoped {
+                self.scoped_chain.pop();
+            }
         }
         if let Some(note) = note {
             children.push(StyledNode {
@@ -1383,6 +1624,37 @@ impl<'a> Walker<'a> {
         }
     }
 
+    /// A part of an element that no content field makes, such as an axis's
+    /// ticks: matched as the part `name` of the element whose view as
+    /// context is `context`, inheriting from its style `style`.
+    fn virtual_part(
+        &mut self,
+        name: &str,
+        context: Option<ContextKey<'a>>,
+        style: &ComputedStyle,
+        (span, location): (Span, Location),
+    ) -> StyledNode {
+        let mut view = super::rules::page_view();
+        let part = NodeName::Part(Name::new(name).expect("an identifier"));
+        view.subject.name = part.clone();
+        let key = MatchKey::new(self.db, self.build, view.clone(), context);
+        let matched = match_node(self.db, key).clone();
+        let local = if self.scoped.is_empty() {
+            EcoVec::new()
+        } else {
+            self.scoped_decls(&view)
+        };
+        StyledNode {
+            name: part,
+            span,
+            location,
+            style: self.compute(Some(style), &matched, &local),
+            children: EcoVec::new(),
+            template: None,
+            trailer: None,
+        }
+    }
+
     fn compute(
         &mut self,
         parent: Option<&ComputedStyle>,
@@ -1517,6 +1789,7 @@ impl<'a> Walker<'a> {
             self.scoped_needs.add(&rule.selector);
         }
         self.step_rules.extend(compiled.steps);
+        self.state_rules.extend(compiled.states);
         self.compiled.insert(node.span(), compiled.rules);
     }
 
@@ -1714,6 +1987,14 @@ impl<'a> Walker<'a> {
     /// `node`, `vector_node` and the probe of `place_cells` all match
     /// scoped rules so, and must agree (#787).
     fn scoped_decls(&self, view: &NodeView) -> EcoVec<Decl> {
+        self.scoped_hits(view)
+            .into_iter()
+            .flat_map(|rule| rule.declarations.iter().cloned())
+            .collect()
+    }
+
+    /// The scoped rules that match a node, lowest priority first.
+    fn scoped_hits(&self, view: &NodeView) -> Vec<&Rule> {
         let mut chain: Vec<&NodeView> = vec![view];
         chain.extend(self.scoped_chain.iter().rev());
         let mut hits: Vec<&Rule> = self
@@ -1722,9 +2003,7 @@ impl<'a> Walker<'a> {
             .filter(|r| r.selector.matches(&chain))
             .collect();
         hits.sort_by_key(|r| r.priority);
-        hits.into_iter()
-            .flat_map(|rule| rule.declarations.iter().cloned())
-            .collect()
+        hits
     }
 
     /// Whether a style computes `display: none`.
@@ -1978,11 +2257,11 @@ impl<'a> Walker<'a> {
     /// each time.
     fn rank(&self, siblings: &[Child<'_>], i: usize) -> u32 {
         let count = || -> Arc<[u32]> {
-            let mut counts = [0u32; 3];
+            let mut counts = [0u32; 4];
             siblings
                 .iter()
                 .map(|&child| {
-                    let count = &mut counts[usize::from(kind_of(child))];
+                    let count = &mut counts[usize::from(self.kind(child))];
                     if matches!(child, Child::Element(_)) {
                         *count = count.saturating_add(1);
                     }
@@ -1999,6 +2278,17 @@ impl<'a> Walker<'a> {
             None => count(),
         };
         ranks[i]
+    }
+
+    /// What a child counts among for positions and previous siblings
+    /// ([`kind_of`]); what a generator drew counts among itself alone, so
+    /// that the children written in its instance keep the places they had
+    /// when the generator read their styles (SPEC §3.2).
+    fn kind(&self, child: Child<'_>) -> u8 {
+        match child {
+            Child::Element(element) if self.drawn.contains(&element.location) => 3,
+            _ => kind_of(child),
+        }
     }
 
     /// [`view`](Self::view), with previous siblings only if `prev`: those
@@ -2033,8 +2323,8 @@ impl<'a> Walker<'a> {
             // numbers beside it (D-648-1). First and last step past the
             // neighbours of the other kind; the index comes from ranks
             // counted once per list of siblings.
-            let kind = kind_of(siblings[i]);
-            let counted = |j: &usize| kind_of(siblings[*j]) == kind;
+            let kind = self.kind(siblings[i]);
+            let counted = |j: &usize| self.kind(siblings[*j]) == kind;
             let full = Position {
                 first: need.first && !(body.start..i).any(|j| counted(&j)),
                 last: need.last && !(i + 1..body.end).any(|j| counted(&j)),
@@ -2058,8 +2348,15 @@ impl<'a> Walker<'a> {
             (Position::default(), EcoVec::new())
         };
         let children = if need.children {
-            siblings[i]
-                .children()
+            // A generated instance's children as written (SPEC §3.2).
+            let own = match siblings[i] {
+                Child::Element(element) => match self.originals.get(&element.location) {
+                    Some(original) => Child::Element(original),
+                    None => siblings[i],
+                },
+                part => part,
+            };
+            own.children()
                 .iter()
                 .filter(|&&c| !is_transparent(c))
                 .map(|&c| {
@@ -2517,13 +2814,26 @@ fn collect_nodes<'a>(node: &'a StyledNode, out: &mut HashMap<Location, &'a Style
     }
 }
 
-/// Whether a style's `slide-break` is other than `none`: that of the `doc`
-/// element of a build that may be split into slides (SPEC §11.3).
-fn breaks_slides(style: &ComputedStyle, props: &Properties) -> bool {
-    !matches!(
-        style.value(props, builtin_id!("slide-break")),
-        Some(folio_component::Value::None) | None
-    )
+/// Whether a style's `presentation` makes a deck of the build: that of
+/// the `doc` element of a build whose slides make a deck (SPEC §11.3,
+/// D-1014-6), `deck`, or `auto` where the build may be one (D-1314-1,
+/// [`crate::pipeline::slides::auto_deck`]). The deck of a handout
+/// ([`Build::deck`]) is styled as a deck whatever it says.
+fn is_deck(db: &dyn Db, build: Build<'_>, style: &ComputedStyle, props: &Properties) -> bool {
+    match style.value(props, builtin_id!("presentation")) {
+        Some(folio_component::Value::Keyword(k)) if k.as_str() == "deck" => true,
+        Some(folio_component::Value::Keyword(k)) if k.as_str() == "handout" => false,
+        _ => *crate::pipeline::slides::auto_deck(db, build),
+    }
+}
+
+/// The slide master a style names by `slide-master` (SPEC §11.3), if it
+/// names one.
+fn slide_master<'s>(style: &'s ComputedStyle, props: &Properties) -> Option<&'s str> {
+    match style.value(props, builtin_id!("slide-master")) {
+        Some(folio_component::Value::Str(name)) => Some(name.as_str()),
+        _ => None,
+    }
 }
 
 /// Whether a style's `slide-role` is `title` (SPEC §11.3).
@@ -2642,17 +2952,23 @@ fn written(call: ast::FuncCall<'_>) -> EcoVec<Written> {
 }
 
 /// The styles of the page masters of a build's slides (SPEC §7.1,
-/// §11.3): for each layout of [`SlideSheet::layouts`], and for slides
-/// without one, the masters [`master_name`] names, each on the first page
-/// or another, on the left and the right. A slide's page is its slide
-/// master's `slide-size`, and its body the smallest rectangle that holds
-/// the layout's areas ([`SlideLayout::content`]); without a layout, the
-/// slide less 5% of its width and height at each edge, or the margins the
-/// master's declarations set. The master's page properties apply, over
-/// the rules of the default master's pages; headers and footers are the
-/// default master's.
+/// §11.3): for each slide master of [`SlideSheet::masters`] (or the
+/// default one where the stylesheets define none) and each layout of
+/// [`SlideSheet::layouts`], and for slides without one, the masters
+/// [`master_name`] names, each on the first page or another, on the left
+/// and the right. A slide's page is the `slide-size` of the deck's slide
+/// master ([`SlideSheet::deck_master`]), and its body the smallest
+/// rectangle that holds the layout's areas ([`SlideLayout::content`]);
+/// without a layout, the slide less 5% of its width and height at each
+/// edge, or the margins the slide master's declarations set. The slide
+/// master's page properties apply, over the rules of the default master's
+/// pages, and its `background` fills its pages; headers and footers are
+/// the default master's.
 ///
 /// [`SlideLayout::content`]: crate::pipeline::slides::SlideLayout::content
+/// [`SlideSheet::masters`]: crate::pipeline::slides::SlideSheet::masters
+/// [`SlideSheet::layouts`]: crate::pipeline::slides::SlideSheet::layouts
+/// [`SlideSheet::deck_master`]: crate::pipeline::slides::SlideSheet::deck_master
 #[salsa::tracked(returns(ref))]
 pub fn slide_masters(db: &dyn Db, build: Build<'_>) -> EcoVec<MasterStyle> {
     let Some(styled) = styles(db, build).as_ref() else {
@@ -2664,30 +2980,10 @@ pub fn slide_masters(db: &dyn Db, build: Build<'_>) -> EcoVec<MasterStyle> {
     let compiler = Compiler::for_cascade(db, project, cascade, &tokens);
     let mut walker = Walker::new(db, build, cascade, &compiler, false, false);
     let sheet = &cascade.slides;
-    let master = sheet.master();
-    let size = master.map_or(DEFAULT_SLIDE_SIZE, |m| m.size);
-    let span = master.map_or(Span::detached(), |m| m.span);
-    let decl = |name: &str, value: Declared| Decl {
-        prop: super::builtin_id_of(name),
-        value: DeclValue::Value(value),
-        span,
-    };
+    let deck = sheet.deck_master(styled.value(&styled.root, "slide-master"));
+    let size = deck.map_or(DEFAULT_SLIDE_SIZE, |i| sheet.masters[i].size);
     let length =
         |abs: folio_component::Abs| Declared::Value(Value::Length(crate::eval::Length::abs(abs)));
-    let margins = |body: folio_component::Rect| {
-        [
-            ("margin-top", body.origin.y),
-            (
-                "margin-bottom",
-                size.height - body.origin.y - body.size.height,
-            ),
-            ("margin-inner", body.origin.x),
-            ("margin-outer", size.width - body.origin.x - body.size.width),
-        ]
-        .into_iter()
-        .map(|(name, abs)| decl(name, length(abs.max(folio_component::Abs::zero()))))
-        .collect::<Vec<_>>()
-    };
     let inset = folio_component::Rect::new(
         folio_component::Point::new(size.width * DEFAULT_INSET, size.height * DEFAULT_INSET),
         folio_component::Size::new(
@@ -2695,53 +2991,84 @@ pub fn slide_masters(db: &dyn Db, build: Build<'_>) -> EcoVec<MasterStyle> {
             size.height * (1.0 - 2.0 * DEFAULT_INSET),
         ),
     );
-    let layouts = std::iter::once(None).chain(sheet.layouts.iter().enumerate().map(Some));
+    let masters: Vec<Option<usize>> = if sheet.masters.is_empty() {
+        vec![None]
+    } else {
+        (0..sheet.masters.len()).map(Some).collect()
+    };
     let mut out = EcoVec::new();
-    for layout in layouts {
-        // The default inset, the master's own declarations, then the
-        // layout's areas: a later declaration wins.
-        let mut decls: EcoVec<Decl> = EcoVec::new();
-        decls.push(decl(
-            "page-size",
-            Declared::List(EcoVec::from([length(size.width), length(size.height)])),
-        ));
-        decls.extend(margins(inset));
-        decls.extend(
-            master
-                .into_iter()
-                .flat_map(|m| m.declarations.iter().cloned()),
-        );
-        decls.push(decl(
-            "page-size",
-            Declared::List(EcoVec::from([length(size.width), length(size.height)])),
-        ));
-        if let Some(body) = layout.and_then(|(_, l)| l.content(size)) {
-            decls.extend(margins(body));
-        }
-        // A slide's layout is the same on every slide: decks are one-sided,
-        // and a deck has as many pages as its slides, unpadded.
-        decls.push(decl(
-            "sides",
-            Declared::Keyword(Name::new("one").expect("an identifier")),
-        ));
-        decls.push(decl("page-count-multiple", Declared::Value(Value::Int(1))));
-        for odd in [false, true] {
-            let name = master_name(layout.map(|(i, _)| i), odd);
-            for first in [false, true] {
-                for left in [false, true] {
-                    let view = master_view(None, first, left);
-                    let key = MatchKey::new(db, build, view, None);
-                    let matched = match_node(db, key).clone();
-                    let page = walker.compute(None, &matched, &decls);
-                    let default = styled.master(None, first, left);
-                    out.push(MasterStyle {
-                        name: Some(name.clone()),
-                        first,
-                        left,
-                        page,
-                        header: default.header.clone(),
-                        footer: default.footer.clone(),
-                    });
+    for m in masters {
+        let master = m.map(|m| &sheet.masters[m]);
+        let span = master.map_or(Span::detached(), |m| m.span);
+        let decl = |name: &str, value: Declared| Decl {
+            prop: super::builtin_id_of(name),
+            value: DeclValue::Value(value),
+            span,
+        };
+        let margins = |body: folio_component::Rect| {
+            [
+                ("margin-top", body.origin.y),
+                (
+                    "margin-bottom",
+                    size.height - body.origin.y - body.size.height,
+                ),
+                ("margin-inner", body.origin.x),
+                ("margin-outer", size.width - body.origin.x - body.size.width),
+            ]
+            .into_iter()
+            .map(|(name, abs)| decl(name, length(abs.max(folio_component::Abs::zero()))))
+            .collect::<Vec<_>>()
+        };
+        let background = master.and_then(|m| m.background());
+        let layouts = std::iter::once(None).chain(sheet.layouts.iter().enumerate().map(Some));
+        for layout in layouts {
+            // The default inset, the master's own declarations, then the
+            // layout's areas: a later declaration wins.
+            let mut decls: EcoVec<Decl> = EcoVec::new();
+            decls.push(decl(
+                "page-size",
+                Declared::List(EcoVec::from([length(size.width), length(size.height)])),
+            ));
+            decls.extend(margins(inset));
+            decls.extend(
+                master
+                    .into_iter()
+                    .flat_map(|m| m.declarations.iter().cloned()),
+            );
+            decls.push(decl(
+                "page-size",
+                Declared::List(EcoVec::from([length(size.width), length(size.height)])),
+            ));
+            if let Some(body) = layout.and_then(|(_, l)| l.content(size)) {
+                decls.extend(margins(body));
+            }
+            // A slide's layout is the same on every slide: decks are
+            // one-sided, and a deck has as many pages as its slides,
+            // unpadded.
+            decls.push(decl(
+                "sides",
+                Declared::Keyword(Name::new("one").expect("an identifier")),
+            ));
+            decls.push(decl("page-count-multiple", Declared::Value(Value::Int(1))));
+            for odd in [false, true] {
+                let name = master_name(m, layout.map(|(i, _)| i), odd);
+                for first in [false, true] {
+                    for left in [false, true] {
+                        let view = master_view(None, first, left);
+                        let key = MatchKey::new(db, build, view, None);
+                        let matched = match_node(db, key).clone();
+                        let page = walker.compute(None, &matched, &decls);
+                        let default = styled.master(None, first, left);
+                        out.push(MasterStyle {
+                            name: Some(name.clone()),
+                            first,
+                            left,
+                            page,
+                            header: default.header.clone(),
+                            footer: default.footer.clone(),
+                            background,
+                        });
+                    }
                 }
             }
         }
@@ -2828,6 +3155,32 @@ impl<'a> Restyler<'a> {
         out
     }
 
+    /// `style` with the `break-before` of `from`: a block that takes the
+    /// page break another asks for, as a deck section's heading in a
+    /// handout takes its first slide's (SPEC §10.4).
+    pub(crate) fn break_of(
+        &mut self,
+        style: &ComputedStyle,
+        from: &ComputedStyle,
+    ) -> ComputedStyle {
+        self.styler
+            .adopt(style, from, &[builtin_id!("break-before")])
+    }
+
+    /// `style` with `break-before: auto`.
+    pub(crate) fn no_break(&mut self, style: &ComputedStyle) -> ComputedStyle {
+        let key = (style.clone(), EcoString::from("break-before: auto"));
+        if let Some(found) = self.memo.get(&key) {
+            return found.clone();
+        }
+        let id = builtin_id!("break-before");
+        let value = DeclValue::Value(Declared::Keyword(Name::new("auto").expect("an identifier")));
+        let asked = self.styler.compute(None, [(id, &value)]);
+        let out = self.styler.adopt(style, &asked, &[id]);
+        self.memo.insert(key, out.clone());
+        out
+    }
+
     /// Gives the style interner the styles made.
     pub(crate) fn finish(self) {
         self.styler.finish();
@@ -2836,7 +3189,7 @@ impl<'a> Restyler<'a> {
 
 /// What selectors see of child `i` of `siblings`, as the style walk sees
 /// it but for the columns of a grid's blocks: for matching selectors
-/// outside the walk, those of `slide-break` (SPEC §11.3).
+/// outside the walk, those of `:step` rules (SPEC §10.2).
 pub(crate) fn plain_view(siblings: &[Child<'_>], i: usize, role: Role, needs: &Needs) -> NodeView {
     let name = name_of(siblings[i]);
     let own = needs.of(&name);

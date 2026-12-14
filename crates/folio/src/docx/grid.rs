@@ -213,7 +213,7 @@ pub(super) fn paragraph(cx: &mut Cx<'_>, index: usize, format: &mut ParagraphFor
         // which Folio does not snap, keeps its lines, so that its text
         // box is as tall as Folio's box and, where it stays in the flow,
         // is padded as a block.
-        _ if cx.note_style || cx.render.floats.open > 0 => {
+        _ if cx.note_style || cx.render.floats.open > 0 || in_float(cx) => {
             (laid, SnapKind::Block(GridAlign::Below))
         }
         GridSnap::Auto | GridSnap::Lines | GridSnap::Rows => (whole(step), SnapKind::Lines),
@@ -228,6 +228,18 @@ pub(super) fn paragraph(cx: &mut Cx<'_>, index: usize, format: &mut ParagraphFor
         .snaps
         .insert(cx.drafts.len(), Snap::new(kind, line.saturating_mul(n)));
     true
+}
+
+/// Whether the paragraph written now is a float's, out of the flow or in
+/// it, which Folio's layout does not snap to the grid: a float whose
+/// placement makes it one (`auto`, `top`, `bottom`, `page`, `wrap`), not a
+/// figure placed `here` or a margin note. Whether Word gets it out of the
+/// flow ([`super::drawing::out_of_flow`]) does not change how its lines
+/// stand.
+fn in_float(cx: &Cx<'_>) -> bool {
+    cx.enclosing
+        .iter()
+        .any(|b| super::drawing::float_kind(cx, b).is_some())
 }
 
 /// The exact height of each of `n` lines that are `height` tall together.

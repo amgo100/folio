@@ -419,6 +419,26 @@ impl Vm<'_> {
                 return Err(error.into());
             }
         }
+        // In the live runtime's own world, the region renders at the values
+        // the runtime gives it alone: it shows no samples, and the static
+        // build has checked its overflow (SPEC §10.6, "Update path").
+        if let Some(runtime) = self.project.live(self.db) {
+            let mut values = defaults;
+            for (name, value) in runtime.values(span) {
+                if let Some(i) = params.iter().position(|p| p.name == *name) {
+                    values[i] = from_plain(value);
+                }
+            }
+            let mut body = self.render_at(&func, &values, span)?;
+            // In the shape the static build gives a region with samples,
+            // so that its box at the defaults is the box laid out there.
+            if matches!(element.field("samples"), Some(Value::Array(items)) if !items.is_empty()) {
+                let block = holds_blocks(&body);
+                body = Content::node(Node::Element(rendering(0, &[], body, block, span)));
+            }
+            element.fields.insert(BODY.into(), Value::Content(body));
+            return Ok(());
+        }
         let default = self.render_at(&func, &defaults, span)?;
         let samples: Vec<Dict> = match element.field("samples") {
             Some(Value::Array(items)) => items
@@ -1024,6 +1044,20 @@ fn checked_values(value: &folio_component::PublishedValue, element: &Element) ->
     out
 }
 
+/// The names of the parameters of a live region's function, in order, as
+/// the live runtime reads them (SPEC §10.6); `None` for an element that
+/// is no region with a function of plain parameters.
+pub(crate) fn region_params(element: &Element) -> Option<Vec<EcoString>> {
+    if !is(element, LIVE) {
+        return None;
+    }
+    let Some(Value::Func(func)) = element.field("func") else {
+        return None;
+    };
+    let params = params(func, element.span).ok()?;
+    Some(params.into_iter().map(|p| p.name).collect())
+}
+
 /// The parameters of a region's function: names, one per input or bound
 /// value it reads.
 fn params(func: &Func, span: Span) -> EvalResult<Vec<Param>> {
@@ -1143,6 +1177,7 @@ fn sealed(content: &Content, span: Span) -> EvalResult<()> {
                 "heading" => Some("a heading"),
                 "cite" | "bibliography" => Some("a citation"),
                 "pause" | "only" | "uncover" | "alert" => Some("a step control"),
+                "speaker" => Some("speaker notes"),
                 LIVE => Some("a live region"),
                 _ => None,
             }

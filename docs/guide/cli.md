@@ -20,10 +20,12 @@ wrote out/main-answers.pdf
 | [`folio query`](#folio-query) | Lists elements as JSON |
 | [`folio promote`](#folio-promote) | Moves a local override into a stylesheet |
 | [`folio fonts lock`](#folio-fonts-lock) | Locks system fonts in `folio.lock` |
+| [`folio components`](#folio-components) | Lists the components a project can use |
+| [`folio components update`](#folio-components-update) | Locks the project's packages in `folio.lock` |
 | [`folio toolchain install`](#folio-toolchain-install) | Installs another compiler version |
 | [`folio lsp`](#folio-lsp) | Runs the language server for an editor |
 
-`folio --help` lists the commands, `folio <command> --help` the options of one, and `folio --version` prints the version. `folio present` and `folio components` are listed too, but at present they answer "not yet supported".
+`folio --help` lists the commands, `folio <command> --help` the options of one, and `folio --version` prints the version.
 
 ## Exit codes
 
@@ -88,7 +90,7 @@ Builds the outputs and writes them where `[output] path` says (by default `out/`
 
 - It prints `wrote <path>` for each file it writes. A build with errors writes nothing and says `did not write <path>`.
 - It never writes outside the project folder, and never over the manifest, the lockfile, a content file, a stylesheet, a hidden file or a font in `fonts/`.
-- At present PDF, Word and PowerPoint files are written. A `live` target lays the document out and warns that it presents nothing.
+- At present PDF, Word and PowerPoint files are written. A `live` target writes no file: [`folio present`](#folio-present) shows it.
 
 ## `folio check`
 
@@ -115,6 +117,7 @@ A Word or PowerPoint file cannot say everything a stylesheet says. `--report exp
 - properties Office cannot express, which the file leaves out, such as a baseline grid;
 - formatting written directly on the text rather than through a style, with why: a content override, a property Word styles cannot hold, or an element with no `export-name`;
 - for Word, where each style landed: defined by Folio, or reused from the Word template that `docx-template` on `doc` names, and what it sets or where your stylesheets differ from the template;
+- drawings asked for as editable shapes, such as a template's backdrop, that are pictures instead, with why;
 - the fonts the file uses, which recipients need installed.
 
 ```text
@@ -161,6 +164,34 @@ wrote out/main-answers.pdf
 - A variant or version the manifest does not declare is an error, as for `folio build`: nothing is previewed or written.
 - Ctrl-C stops it.
 
+## `folio present`
+
+Presents a deck live in the browser, step by step:
+
+```
+$ folio present
+Presenting slides: 20 slides at http://127.0.0.1:41877/?token=5c1f…
+Open it in a browser and press F for full screen. Press Ctrl-C to stop.
+The presenter view, with the notes, the next step and the time: http://127.0.0.1:41877/presenter?token=5c1f…
+```
+
+| Option | Meaning |
+| --- | --- |
+| `--variant <VARIANT>` | The variant to present [default: the first the manifest builds for the live target, else the first it builds for PDF] |
+| `--root <DIR>` | The project folder |
+| `--port <PORT>` | The port to serve the presentation on, on 127.0.0.1 [default: any free one] |
+| `--today <DATE>` | The date that scripts see as `today` |
+| `--compiler <VERSION>` | `current` runs the running `folio` instead of the pinned version |
+| `--color <WHEN>` | `auto`, `always` or `never` |
+
+- It checks the build first and prints its diagnostics. With errors, or with no `#slide` in the document, it presents nothing.
+- Open the printed address, token included, in a browser; like the preview, it only answers on your own computer and only with the token. Every window opened on it shows the same place.
+- Keys: → ↓ Page Down Space Enter or a click for the next step, ← ↑ Page Up Backspace for the step before, Home and End for the first and last, a slide number then Enter to go to that slide, B or `.` to blank the screen, L for a pointer that follows the mouse, F for full screen.
+- Timers and controls run in the presentation: click or drag a control, or Tab to it and use the arrow keys, Home, End or Enter; Escape leaves it. S starts a timer that waits for its start, K pauses or resumes the timers. Screen readers read the controls and their values.
+- The presenter view, at the second address, shows the current step, the next one, the slide's speaker notes (its `#speaker`, never its handout notes), the time since the first move, which you can start, pause and reset, and the slides by deck section, where a click goes to a slide. It moves the deck with the same keys, its Blank button blanks the audience's screen, and its Start and Pause buttons work as S and K. Open it on your own screen and the audience view on the projector.
+- The project is read once, when it starts: restart it to show edits.
+- Ctrl-C stops it.
+
 ## `folio fmt`
 
 Rewrites the project's `.fol` and `.fsty` files in the canonical layout. It changes only spaces and line breaks, never what a file means.
@@ -188,12 +219,12 @@ folio new slides lesson
 
 | Argument | Meaning |
 | --- | --- |
-| `<TEMPLATE>` | `exam` (a question paper and its mark scheme), `notes` or `slides` (a lesson's slides, as PDF and PowerPoint) |
+| `<TEMPLATE>` | `exam` (a question paper and its mark scheme), `notes` or `slides` (a lesson's slides, as PDF and PowerPoint, and its handout) |
 | `[DIR]` | The folder to create the project in [default: one named after the template, in the current folder] |
 
 - The project uses only bundled fonts and components that come with Folio, so it builds at once, without a network.
 - The folder may already hold other files, but `folio new` refuses, writing nothing, if it holds a `folio.toml` or a file it would write (exit code 1).
-- `slides` writes `out/main-slides.pdf` and `out/main-slides.pptx` (see [Slides](slides.md)). Any other template name is an error (exit code 2).
+- `slides` writes `out/main-slides.pdf` and `out/main-slides.pptx`, and the handout `out/main-handout.pdf` and `out/main-handout.docx` (see [Slides](slides.md)). Any other template name is an error (exit code 2).
 
 ## `folio query`
 
@@ -256,6 +287,45 @@ folio fonts lock "Libertinus Serif"
 - It skips a font whose licence forbids embedding it in a PDF.
 - It never changes an existing lock without `--update`. A locked face whose installed file has changed is an error.
 - Bundled fonts and fonts in the project's `fonts/` folder need no lock. See [fonts](#fonts).
+
+## `folio components`
+
+Lists the components a project can use: those that come with Folio and the packages it declares, with each one's version, interface version, namespace, the targets it maps its elements to, its formatting mode, and for a package its path and whether `folio.lock` locks it:
+
+```sh
+$ folio components
+exam 0.0.0: first-party; interface 1; namespace exam; targets pdf, docx, pptx; strict
+@school/house 1.0.0: package; interface 1; namespace house; targets pdf, docx, pptx, live; local; path house-style; locked at 1.0.0
+```
+
+| Argument or option | Meaning |
+| --- | --- |
+| `--json` | Print the list as one JSON document on standard output, described in [components-json.md](../components-json.md) |
+| `--root <DIR>` | The project folder |
+| `--color <WHEN>` | `auto`, `always` or `never` |
+
+- A component the project switches off with `disable` is listed as `disabled`.
+- A package with errors is left out of the list; its errors are printed, and the command ends with status 1.
+
+## `folio components update`
+
+Locks the packages the project declares in `[components]`, so that a package that changes stops the build until you lock it again:
+
+```sh
+folio components update
+```
+
+| Argument or option | Meaning |
+| --- | --- |
+| `--bind <NAME=COMPONENT>` | Bind a name written without a namespace to a component, such as `question=exam`; repeat for several |
+| `--root <DIR>` | The project folder |
+| `--color <WHEN>` | `auto`, `always` or `never` |
+
+- It records each package in `folio.lock` by its version and the hash of its files, and says what it locked.
+- It also binds the names you write without a namespace (`callout`, `question`) to the component that has each, so that a component that later adds the same name cannot change what your documents mean. A clash after an upgrade then keeps the old meaning, with a warning that names the qualified forms (`exam.question`, `house.question`). Write the qualified form where you mean the other one, or bind the name to it with `--bind`.
+- Run it after you add a package, and after a package you use changes. A changed package is an error in every build until you do: a new version, or any edit of its files.
+- It removes the locks of components the project no longer declares, and keeps every other entry of `folio.lock`.
+- It writes nothing when a package has errors.
 
 ## `folio toolchain install`
 
@@ -346,11 +416,12 @@ Without any variant, the document is built once, for PDF. See [the variants guid
 | Key | Meaning |
 | --- | --- |
 | `disable` | First-party components to switch off, such as `["exam"]`. First-party components are on by default and need no declaration. The names `exam`, `multicol`, `plot`, `timer` and `inputs` are accepted, but at present Folio has only the exam component, so disabling the others changes nothing |
-| `"<name>" = { path = ".." }` or `{ version = ".." }` | A third-party component. Accepted, but Folio cannot load one at present: the build fails with "component `<name>` cannot be loaded" |
+| `"<name>" = { path = ".." }` | A package: a folder with a `folio-package.toml`, its content files and its stylesheets, such as a school's house style. Its elements and properties are used like a component's, by name (`callout`) or by namespace (`house.callout` for `@school/house`). The path is relative to the project and may lead out of it. Lock it with [`folio components update`](#folio-components-update) |
+| `"<name>" = { version = ".." }` | A component from a registry. Accepted, but there is no registry yet: the build fails with "component `<name>` cannot be loaded" |
 
 ### `[formatting]`
 
-`mode`, `strict-paths`, `overrides-sheet`, `allow-overrides-sheet` and `allow-local-packages`: see [strict mode](stylesheets.md#strict-mode). `allow-local-packages` is accepted but warns "`allow-local-packages` is not implemented yet, so it has no effect".
+`mode`, `strict-paths`, `overrides-sheet`, `allow-overrides-sheet` and `allow-local-packages`: see [strict mode](stylesheets.md#strict-mode). `allow-local-packages = true` lets a strict project use a package declared `local` without a warning.
 
 ### `[output]`
 
@@ -370,7 +441,7 @@ A placeholder with nothing to fill it is left out with one separator next to it,
 
 ## `folio.lock`
 
-`folio.lock` sits beside `folio.toml`. It pins the fonts that a build would otherwise take from the computer, so that the project gives the same PDF everywhere. Folio writes it; do not edit it by hand.
+`folio.lock` sits beside `folio.toml`. It pins the fonts that a build would otherwise take from the computer, and the packages the project uses, so that the project gives the same PDF everywhere. Folio writes it; do not edit it by hand.
 
 ```toml
 version = 1
@@ -379,12 +450,18 @@ version = 1
 family = "Libertinus Serif"
 postscript-name = "LibertinusSerif-Regular"
 hash = "sha256:…"
+
+[[component]]
+name = "@school/house"
+version = "1.2.0"
+hash = "sha256:…"
 ```
 
 - `[[font]]` locks one font face by the SHA-256 hash of its file. `folio fonts lock` adds the entries.
+- `[[component]]` locks one package by its version and the SHA-256 hash of its files. `folio components update` adds and updates the entries. A package that is not locked is a warning (an error with `--ci`); one whose version or files changed since it was locked is an error.
 - A locked font that cannot be found, or whose file has another hash, is an error at its entry.
-- A project that uses only bundled fonts and project fonts needs no `folio.lock`. Projects made by `folio new` have none.
-- The lockfile format also has `[[component]]`, `[[package]]` and `[bindings]` entries for third-party components and packages, which Folio cannot load at present.
+- A project that uses only bundled fonts, project fonts and the components that come with Folio needs no `folio.lock`. Projects made by `folio new` have none.
+- The lockfile format also has `[[package]]` and `[bindings]` entries, which Folio does not write at present.
 
 ## Fonts
 

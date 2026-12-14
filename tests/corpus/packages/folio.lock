@@ -1,0 +1,29 @@
+version = 1
+
+[[component]]
+name = "@school/house"
+version = "1.0.0"
+hash = "sha256:f101019626f63d11f1636175fae41d015344f6ffab0cbc9fed40aaaa0f83c116"
+
+[bindings.elements]
+"answer" = "exam"
+"button" = "inputs"
+"callout" = "@school/house"
+"choice" = "inputs"
+"countdown" = "timer"
+"gridline" = "plot"
+"inputs" = "inputs"
+"keyword" = "@school/house"
+"mark" = "exam"
+"markscheme-note" = "exam"
+"part" = "exam"
+"plot" = "plot"
+"question" = "exam"
+"series" = "plot"
+"slider" = "inputs"
+"stepper" = "inputs"
+"toggle" = "inputs"
+"total-marks" = "exam"
+
+[bindings.properties]
+"accent-bar" = "@school/house"

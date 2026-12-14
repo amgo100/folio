@@ -1,0 +1,85 @@
+/* The audience view of `folio present`: the slide fills the window. */
+html, body {
+  margin: 0;
+  height: 100%;
+  background: #000;
+  overflow: hidden;
+}
+#stage {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.slide {
+  position: relative;
+  background: #fff;
+}
+.slide canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+body.idle {
+  cursor: none;
+}
+#pointer {
+  position: absolute;
+  width: 18px;
+  height: 18px;
+  margin: -9px 0 0 -9px;
+  border-radius: 50%;
+  background: rgba(230, 20, 20, 0.85);
+  box-shadow: 0 0 8px 3px rgba(255, 40, 40, 0.6);
+  pointer-events: none;
+}
+#blank {
+  position: fixed;
+  inset: 0;
+  background: #000;
+}
+#status, #hint {
+  position: fixed;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 4px 12px;
+  border-radius: 4px;
+  background: rgba(40, 40, 40, 0.85);
+  color: #eee;
+  font: 14px system-ui, sans-serif;
+  pointer-events: none;
+}
+#status {
+  bottom: 12px;
+}
+#status:empty {
+  display: none;
+}
+#hint {
+  top: 12px;
+}
+/* The dynamic elements (runtime.js): a box over each, a ring round the
+   focused one, and the accessible mirror, read but not seen. */
+#runtime {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+#runtime .dynamic {
+  position: absolute;
+  border-radius: 3px;
+}
+#runtime .dynamic.focused {
+  outline: 2px solid rgba(30, 110, 230, 0.9);
+  outline-offset: 2px;
+}
+#mirror {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  clip-path: inset(50%);
+  white-space: nowrap;
+}

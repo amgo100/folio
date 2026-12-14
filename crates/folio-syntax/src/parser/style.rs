@@ -407,7 +407,7 @@ fn compound_selector_parts(p: &mut Parser<'_>, m: Marker, in_has: bool) {
 
 /// Parses a compound selector that continues an element name already parsed
 /// at the marker, in a value: `heading[level=2]` in
-/// `slide-break: heading[level=2], slide;`.
+/// `x: heading[level=2], slide;`.
 pub(super) fn value_selector(p: &mut Parser<'_>, m: Marker) {
     compound_selector_parts(p, m, false);
 }

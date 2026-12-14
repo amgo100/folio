@@ -83,6 +83,14 @@ fn new_slides_builds() {
     assert!(pdf.starts_with(b"%PDF-"));
     let pptx = fs::read(project.join("out/main-slides.pptx")).unwrap();
     assert!(pptx.starts_with(b"PK"));
+    // The handout (`presentation: handout`), in PDF and Word, and the leak
+    // check, which keeps the speaker notes out of it.
+    let pdf = fs::read(project.join("out/main-handout.pdf")).unwrap();
+    assert!(pdf.starts_with(b"%PDF-"));
+    let docx = fs::read(project.join("out/main-handout.docx")).unwrap();
+    assert!(docx.starts_with(b"PK"));
+    let output = folio(&project, &["check", "--leaks"]);
+    assert!(output.status.success(), "{}", stderr(&output));
 }
 
 #[test]

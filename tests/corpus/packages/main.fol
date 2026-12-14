@@ -1,0 +1,17 @@
+#doc(title: [Forces: notes], subject: "Year 12 physics")
+
+= Newton's laws
+
+A body stays at rest, or moves at a constant velocity, unless a resultant force acts on it.
+
+#callout(title: [Units])[
+  Force is measured in #keyword[newtons]: one newton gives a mass of one kilogram an acceleration of one metre per second squared.
+] <c:units>
+
+The resultant force on a body is the rate of change of its momentum, so $F = m a$ for a constant mass.
+
+#house.callout(tone: "warning", title: [Sign convention])[
+  Take upwards as positive, and keep to it through the whole question.
+]
+
+As @c:units says, a force of #house.keyword[one newton] is small: about the weight of an apple.

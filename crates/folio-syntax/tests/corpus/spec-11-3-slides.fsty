@@ -1,7 +1,4 @@
 @variant slides, handout {
-  document {
-    slide-break: heading[level=2], slide;
-  }
   heading[level=1] {
     slide-layout: "Section Header";
   }

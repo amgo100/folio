@@ -754,8 +754,11 @@ LAYOUT = (
 )
 
 
-def pptx_package(path: Path, slides: list[tuple[str, list[tuple[str, str, bytes]]]]) -> None:
-    """slides: (slide XML, [(rId, target name under ppt/media, bytes)])."""
+def pptx_package(path: Path, slides: list[tuple[str, list[tuple[str, str, bytes]]]],
+                 sections: list[tuple[str, str, list[int]]] | None = None) -> None:
+    """slides: (slide XML, [(rId, target name under ppt/media, bytes)]);
+    sections: (name, id, the slides it holds, counted from 1), written as
+    PowerPoint 2010 writes its section list."""
     overrides = {
         "/ppt/presentation.xml": f"{PML}.presentation.main+xml",
         "/ppt/slideMasters/slideMaster1.xml": f"{PML}.slideMaster+xml",
@@ -772,7 +775,7 @@ def pptx_package(path: Path, slides: list[tuple[str, list[tuple[str, str, bytes]
         '<p:sldMasterIdLst><p:sldMasterId id="2147483648" r:id="rId1"/></p:sldMasterIdLst>'
         f"<p:sldIdLst>{sld_ids}</p:sldIdLst>"
         f'<p:sldSz cx="{SLIDE_W}" cy="{SLIDE_H}"/><p:notesSz cx="6858000" cy="9144000"/>'
-        "</p:presentation>"
+        f"{section_list(sections)}</p:presentation>"
     )
     pres_rels = [("rId1", "slideMaster", "slideMasters/slideMaster1.xml")]
     pres_rels += [(f"rId{i + 1}", "slide", f"slides/slide{i}.xml") for i in range(1, len(slides) + 1)]
@@ -810,6 +813,23 @@ def pptx_package(path: Path, slides: list[tuple[str, list[tuple[str, str, bytes]
         parts[f"ppt/slides/slide{i}.xml"] = xml
         parts[f"ppt/slides/_rels/slide{i}.xml.rels"] = rels(entries)
     write_package(path, parts)
+
+
+def section_list(sections: list[tuple[str, str, list[int]]] | None) -> str:
+    """The presentation's extension list holding its sections, or nothing."""
+    if not sections:
+        return ""
+    items = "".join(
+        f'<p14:section name="{name}" id="{sid}"><p14:sldIdLst>'
+        + "".join(f'<p14:sldId id="{255 + n}"/>' for n in held)
+        + "</p14:sldIdLst></p14:section>"
+        for name, sid, held in sections
+    )
+    return (
+        '<p:extLst><p:ext uri="{521415D9-36F7-43E2-AB2F-B90AF26B5E84}">'
+        '<p14:sectionLst xmlns:p14="http://schemas.microsoft.com/office/powerpoint/2010/main">'
+        f"{items}</p14:sectionLst></p:ext></p:extLst>"
+    )
 
 
 def emu(pt: float) -> int:
@@ -2405,6 +2425,32 @@ def selftest() -> None:
         (slide_xml(caption(2, "Self-test: one text box.")), [])])
 
 
+# --- §11.3: PowerPoint's sections -----------------------------------------
+
+
+def sections() -> None:
+    """Six slides in sections as Folio writes deck sections (#1016): an
+    unnamed opening section (slide 1), "Forces" (slides 2 and 3), an empty
+    section "Interlude", and "Energy" (slides 4 to 6). Each slide names the
+    section it should be in, so the slide sorter shows whether a viewer
+    kept them."""
+    names = ["", "Forces", "Forces", "Energy", "Energy", "Energy"]
+    slides = [
+        (slide_xml(caption(2, f"Slide {i}: section {name or '(unnamed)'}")), [])
+        for i, name in enumerate(names, start=1)
+    ]
+    pptx_package(
+        HERE / "pptx" / "sections.pptx",
+        slides,
+        [
+            ("", "{6A0F7B37-1D0E-4C55-9D2A-0B1E8E9A0001}", [1]),
+            ("Forces", "{6A0F7B37-1D0E-4C55-9D2A-0B1E8E9A0002}", [2, 3]),
+            ("Interlude", "{6A0F7B37-1D0E-4C55-9D2A-0B1E8E9A0003}", []),
+            ("Energy", "{6A0F7B37-1D0E-4C55-9D2A-0B1E8E9A0004}", [4, 5, 6]),
+        ],
+    )
+
+
 def main() -> None:
     columns_balance()
     baseline_grid()
@@ -2417,6 +2463,7 @@ def main() -> None:
     drawingml_pptx()
     decorations()
     selftest()
+    sections()
 
 
 if __name__ == "__main__":

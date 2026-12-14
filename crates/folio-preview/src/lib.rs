@@ -66,7 +66,7 @@
 //!
 //! | Path | What it serves |
 //! | --- | --- |
-//! | `/` | The viewer, with `/viewer.js` and `/viewer.css`: it draws the display lists on canvases, with the diagnostics, and syncs with the source |
+//! | `/` | The viewer, with `/render.js`, `/viewer.js` and `/viewer.css`: it draws the display lists on canvases, with the diagnostics, and syncs with the source |
 //! | `/ws` | The websocket |
 //! | `/page/<n>.png` | Page `n` (from 0) of the current revision, rendered by `folio-render` at 96 dpi |
 //! | `/font/<n>` | The bytes of the font file that glyph runs name as font `n`, with the font's index in it in the `X-Font-Index` header |
@@ -208,6 +208,7 @@
 
 mod engine;
 mod http;
+pub mod present;
 mod server;
 mod watch;
 
@@ -557,12 +558,15 @@ impl Preview {
         // saved meanwhile queues for the engine, which starts last. When a
         // part fails to start, those started before it are stopped: the
         // watcher and server by being dropped, the server's thread joined.
-        let pending = engine::prepare(&root, &options)?;
+        let mut pending = engine::prepare(&root, &options)?;
         let engine = pending.handle.clone();
         let watcher = match options.watch {
             true => Some(watch::Watcher::start(&root, engine.clone())?),
             false => None,
         };
+        if let Some(watcher) = &watcher {
+            pending.watch_with(watcher.clone());
+        }
         let (broadcast, _) = tokio::sync::broadcast::channel(16);
         let published = pending.published.clone();
         let (server, addr, server_thread) = server::start(

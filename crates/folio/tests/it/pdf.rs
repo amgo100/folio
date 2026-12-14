@@ -14,8 +14,8 @@ use std::path::{Path, PathBuf};
 use folio_core::text::TableRole;
 
 use folio::{
-    Diagnostic, Fragment, FragmentItem, Name, Point, Severity, SourceRef, Target, Text, TextBlock,
-    TextFlow, World,
+    Abs, Diagnostic, Fragment, FragmentItem, Name, Page, Point, Severity, SourceRef, Target, Text,
+    TextBlock, TextFlow, World,
 };
 
 /// An element instance: its source and instance number.
@@ -278,6 +278,16 @@ fn marked_text(world: &World, variant: Option<&Name>) -> String {
         tops.push(top);
         bottoms.push(bottom);
     }
+    // The floats a layout container places in its regions, such as a
+    // column float at the top of its column (SPEC §3.3, #1127), are read
+    // where they are drawn: before the first line drawn after them on
+    // their page, or at the page's end.
+    let mut float_map = HashMap::new();
+    float_block_map(&text.root, &mut float_map);
+    let mut placed = ContainerFloats::default();
+    for (i, page) in pages.pages.iter().enumerate() {
+        container_floats(&text, page, i, &floats, &moved, &notes, &maths, &mut placed);
+    }
     // The notes of a float placed out of the flow are drawn in the body,
     // after its text and before its furniture (D-80-4).
     let mut floated = HashSet::new();
@@ -303,6 +313,9 @@ fn marked_text(world: &World, variant: Option<&Name>) -> String {
         moved: &moved,
         tops: &tops,
         bottoms: &bottoms,
+        placed: &placed,
+        float_blocks: &float_map,
+        written: HashSet::new(),
         page: 0,
         out: String::new(),
     };
@@ -310,6 +323,18 @@ fn marked_text(world: &World, variant: Option<&Name>) -> String {
         w.out.push_str(top);
     }
     w.block(&text.root);
+    // A placed float whose line is written by no paragraph found here (a
+    // grid cell's) is still written, last, rather than lost.
+    let mut left: Vec<Location> = placed
+        .floats
+        .iter()
+        .filter(|l| !w.written.contains(*l))
+        .copied()
+        .collect();
+    left.sort();
+    for location in left {
+        w.placed_float(&location);
+    }
     w.reach(on_page.len());
     w.out
 }
@@ -335,6 +360,183 @@ fn moved_notes(
                 }
             }
             TextFlow::Paragraph(_) => {}
+        }
+    }
+}
+
+/// The floats that layout containers place in their regions, read where
+/// they are drawn (#1127).
+#[derive(Default)]
+struct ContainerFloats {
+    /// The floats, by location.
+    floats: HashSet<Location>,
+    /// Those drawn before a line, by the paragraph and the byte its line
+    /// starts at in the paragraph's text.
+    before: HashMap<(usize, usize), Vec<Location>>,
+    /// How far into each paragraph's text the lines drawn so far reach.
+    cursors: HashMap<usize, usize>,
+    /// Those drawn after a page's last line, by the page.
+    tails: HashMap<usize, Vec<Location>>,
+}
+
+/// What a page draws, in order, for [`container_floats`]: a line of text
+/// or a float drawn inside a block of the body.
+enum Drawn {
+    /// A line, with the text of its first run.
+    Line(String),
+    /// A line of a float's own.
+    FloatLine,
+    Float(Location),
+}
+
+/// Adds to `out` the floats page `index` draws inside the blocks of its
+/// body, such as a container's columns, rather than at its top or foot,
+/// each keyed by the first line of the body drawn after it: a run of text
+/// at a new baseline starts a line, found in the text of the paragraphs of
+/// the page's lines (`Page::lines`, in drawing order). A container breaks
+/// its lines at its regions' widths, so a line is known by where its text
+/// starts, not by its number.
+#[allow(clippy::too_many_arguments)]
+fn container_floats(
+    text: &Text,
+    page: &Page,
+    index: usize,
+    floats: &HashSet<Location>,
+    moved: &HashSet<Location>,
+    notes: &HashSet<Location>,
+    maths: &HashSet<Location>,
+    out: &mut ContainerFloats,
+) {
+    fn walk(
+        fragment: &Fragment,
+        at: Point,
+        depth: usize,
+        region: bool,
+        sets: (
+            &HashSet<Location>,
+            &HashSet<Location>,
+            &HashSet<Location>,
+            &HashSet<Location>,
+        ),
+        last: &mut Option<Abs>,
+        drawn: &mut Vec<Drawn>,
+    ) {
+        let (floats, moved, notes, maths) = sets;
+        for (pos, item) in fragment.items.iter() {
+            let p = Point::new(at.x + pos.x, at.y + pos.y);
+            match item {
+                FragmentItem::Group(group) => {
+                    let location = (group.location().source, group.location().instance);
+                    if group.artifact || notes.contains(&location) || maths.contains(&location) {
+                        continue;
+                    }
+                    // A float in a region a container filled: a part the
+                    // core laid out for it, a box of no source.
+                    if region && floats.contains(&location) && !moved.contains(&location) {
+                        drawn.push(Drawn::Float(location));
+                        // Its own lines, which the page's lines hold too.
+                        let mut inner = Vec::new();
+                        let mut own = None;
+                        walk(group, p, depth + 1, region, sets, &mut own, &mut inner);
+                        drawn.extend(inner.into_iter().map(|d| match d {
+                            Drawn::Line(_) | Drawn::FloatLine => Drawn::FloatLine,
+                            float => float,
+                        }));
+                        *last = None;
+                        continue;
+                    }
+                    let region = region || (depth >= 2 && group.source == SourceRef::DETACHED);
+                    walk(group, p, depth + 1, region, sets, last, drawn);
+                }
+                FragmentItem::Text(run) => {
+                    let new = last.is_none_or(|y| (y - p.y).to_pt().abs() > run.size.to_pt() * 0.5);
+                    if new {
+                        drawn.push(Drawn::Line(run.text.to_string()));
+                    }
+                    *last = Some(p.y);
+                }
+                _ => {}
+            }
+        }
+    }
+    let mut drawn = Vec::new();
+    let mut last = None;
+    for (pos, item) in page.fragment.items.iter() {
+        if let FragmentItem::Group(body) = item
+            && !body.artifact
+        {
+            walk(
+                body,
+                *pos,
+                1,
+                false,
+                (floats, moved, notes, maths),
+                &mut last,
+                &mut drawn,
+            );
+        }
+    }
+    if !drawn.iter().any(|d| matches!(d, Drawn::Float(_))) {
+        return;
+    }
+    // The lines drawn, found in order in the text of the page's lines'
+    // paragraphs, each from where the paragraph's last line found ends;
+    // text that is in none of them, such as a margin note's, is passed
+    // over. Each float is keyed by the first line of the body drawn after
+    // it, at the byte that line starts at in its paragraph.
+    let paragraphs: Vec<usize> = {
+        let mut out: Vec<usize> = page.lines.iter().map(|l| l.paragraph).collect();
+        out.dedup();
+        out
+    };
+    let mut current = 0;
+    let mut pending: Vec<Location> = Vec::new();
+    for item in drawn {
+        match item {
+            // A float's parts carry its location: it is read once.
+            Drawn::Float(location) => {
+                if !out.floats.contains(&location) && !pending.contains(&location) {
+                    pending.push(location);
+                }
+            }
+            Drawn::FloatLine => {}
+            Drawn::Line(run) => {
+                let run: String = run.trim().chars().take(12).collect();
+                if run.is_empty() {
+                    continue;
+                }
+                // In the current paragraph or a later one of the page's.
+                let found = (current..paragraphs.len()).find_map(|k| {
+                    let p = paragraphs[k];
+                    let from = out.cursors.get(&p).copied().unwrap_or(0);
+                    let full = text.paragraphs[p].shaped.text();
+                    let at = full.get(from..)?.find(&run)? + from;
+                    Some((k, p, at))
+                });
+                let Some((k, p, at)) = found else { continue };
+                current = k;
+                out.cursors.insert(p, at + run.len());
+                for location in pending.drain(..) {
+                    out.floats.insert(location);
+                    out.before.entry((p, at)).or_default().push(location);
+                }
+            }
+        }
+    }
+    for location in pending {
+        out.floats.insert(location);
+        out.tails.entry(index).or_default().push(location);
+    }
+}
+
+/// The blocks of floats in `block`, by their locations.
+fn float_block_map<'a>(block: &'a TextBlock, out: &mut HashMap<Location, &'a TextBlock>) {
+    if block.float {
+        out.insert((block.location.source, block.location.instance), block);
+    }
+    for child in block.children.iter() {
+        if let TextFlow::Block(child) = child {
+            float_block_map(child, out);
         }
     }
 }
@@ -538,6 +740,12 @@ struct Expected<'a> {
     moved: &'a HashSet<Location>,
     tops: &'a [String],
     bottoms: &'a [String],
+    /// The floats layout containers place in their regions, read where
+    /// they are drawn, and the blocks of floats by location.
+    placed: &'a ContainerFloats,
+    float_blocks: &'a HashMap<Location, &'a TextBlock>,
+    /// The placed floats written so far.
+    written: HashSet<Location>,
     page: usize,
     out: String,
 }
@@ -548,6 +756,12 @@ impl Expected<'_> {
     /// starts with.
     fn reach(&mut self, page: usize) {
         while self.page < page {
+            // The floats a container draws after a page's last line.
+            if let Some(tail) = self.placed.tails.get(&self.page) {
+                for location in tail.clone() {
+                    self.placed_float(&location);
+                }
+            }
             // The floats at the foot of the body come after its text. The
             // writer draws the furniture, artifacts, before the notes it
             // tags where their anchors are.
@@ -566,12 +780,30 @@ impl Expected<'_> {
     }
 
     fn block(&mut self, block: &TextBlock) {
-        let text = self.text;
         let location = (block.location.source, block.location.instance);
         // A float placed out of the flow is read where it is placed.
-        if block.float && self.moved.contains(&location) {
+        if block.float && (self.moved.contains(&location) || self.placed.floats.contains(&location))
+        {
             return;
         }
+        self.block_content(block);
+    }
+
+    /// Writes a float a layout container draws in its regions, where it is
+    /// drawn.
+    fn placed_float(&mut self, location: &Location) {
+        if !self.written.insert(*location) {
+            return;
+        }
+        if let Some(block) = self.float_blocks.get(location).copied() {
+            self.block_content(block);
+        }
+    }
+
+    /// Writes a block's content.
+    fn block_content(&mut self, block: &TextBlock) {
+        let text = self.text;
+        let location = (block.location.source, block.location.instance);
         if let Some(boxes) = self.drawn.get(&location)
             && text
                 .maths
@@ -740,6 +972,20 @@ impl Expected<'_> {
                 line.clear();
                 self.reach(page);
             }
+            // A float a container draws before this line.
+            if let Some(floats) = self.placed.before.get(&(index, at)) {
+                if !line.trim().is_empty() {
+                    if let Some(l) = starts.iter().position(|&s| s == at) {
+                        line.push_str(self.hyphen_before(index, l));
+                    }
+                    self.out.push_str(line.trim());
+                    self.out.push('\n');
+                    line.clear();
+                }
+                for location in floats.clone() {
+                    self.placed_float(&location);
+                }
+            }
             match c {
                 '\u{FFFC}' => {
                     let chunk = objects
@@ -809,10 +1055,30 @@ fn check_pdf(
     assert!(problems.is_empty(), "{name}: {problems:#?}");
     let text = String::from_utf8_lossy(&pdf);
     assert!(text.contains("<pdfuaid:part>1</pdfuaid:part>"), "{name}");
+    // A deck's title and its deck sections are on no slide (D-1014-3,
+    // D-1014-5): its headings are those its slides hold, of any level.
+    let deck = folio::slides(world, Target::Pdf, variant)
+        .ok()
+        .flatten()
+        .is_some();
+    // A handout's slides are figures (SPEC §10.4): its headings are those
+    // outside its slides, which it may not have.
+    let handout = folio::styles(world, Target::Pdf, variant)
+        .ok()
+        .flatten()
+        .is_some_and(|styled| folio_core::pipeline::slides::is_handout(&styled));
     for element in ["/S/Document", "/S/Title", "/S/Sect", "/S/H1", "/S/P"] {
-        assert!(text.contains(element), "{name} has no {element}");
+        match element {
+            "/S/Sect" | "/S/H1" if handout => {}
+            "/S/Title" if deck => {}
+            "/S/H1" if deck => assert!(
+                (1..=6).any(|level| text.contains(&format!("/S/H{level}"))),
+                "{name} has no heading"
+            ),
+            _ => assert!(text.contains(element), "{name} has no {element}"),
+        }
     }
-    assert!(text.contains("/Type/Outlines"), "{name}");
+    assert!(handout || text.contains("/Type/Outlines"), "{name}");
     assert_eq!(
         build_variant(&project(dir), variant).0,
         pdf,
@@ -822,11 +1088,13 @@ fn check_pdf(
         // A deck shows each slide per step, or once at its last step, with
         // what the step leaves out gone: the build's text is not what its
         // pages show, so only its PDF goes out, and the step-page tests
-        // check its text (`tests/it/step_pages.rs`, SPEC §10.4).
+        // check its text (`tests/it/step_pages.rs`, SPEC §10.4). So with a
+        // handout, whose slides are pictures of their last steps, which
+        // the handout tests check (`tests/it/handouts.rs`).
         let steps = folio::deck_pages(world, Target::Pdf, variant)
             .unwrap()
             .is_some_and(|pages| !pages.labels.is_empty());
-        if steps {
+        if steps || handout {
             fs::create_dir_all(out).unwrap();
             fs::write(out.join(format!("{name}.pdf")), &pdf).unwrap();
         } else {
@@ -2470,23 +2738,24 @@ fn step_pages_keep_each_slide_in_the_structure() {
     // before the title and list the last step draws: all keep their
     // nodes, in document order.
     let slide = "\
-  Sect
-    H1 \"Projectile motion\"
-    L
-      LI
-        Lbl
-        LBody
-          P
-      LI
-        Lbl
-        LBody
-          P
-            Formula alt=\"g\"
-    Div
+  Div
+    Sect
+      H1 \"Projectile motion\"
+      L
+        LI
+          Lbl
+          LBody
+            P
+        LI
+          Lbl
+          LBody
+            P
+              Formula alt=\"g\"
       Div
-        P
-    P
-    P
+        Div
+          P
+      P
+      P
 ";
     assert!(tree.contains(slide), "{tree}");
 }
@@ -2586,4 +2855,212 @@ fn a_hidden_title_drops_pdf_ua_1_with_a_warning() {
         let (_, diagnostics) = build_with("", text);
         assert!(!warned(&diagnostics), "{text:?}: {diagnostics:#?}");
     }
+}
+
+/// A figure anchored after a paragraph that runs from a set's first
+/// column into its second floats to the top of the second, above the rest
+/// of that paragraph, and is read where it is drawn, as a reader copies
+/// the page: after the first column's last line and before the second
+/// column's first (#1127).
+#[test]
+fn a_float_in_a_containers_column_is_read_where_it_is_drawn() {
+    let manifest = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
+                    lang = \"en\"\nstyles = [\"main.fsty\"]\n";
+    let mut world = World::new(manifest).unwrap();
+    world
+        .set_source(
+            "main.fsty",
+            "page { page-size: A5; }\n.two { columns: 2; column-fill: auto; }\n\
+             figure.top { placement: top; min-height: 20mm; }\n",
+        )
+        .unwrap();
+    // Words that each occur once, so that a line's text is found once.
+    let words = |seed: usize, n: usize| {
+        (0..n)
+            .map(|i| format!("w{}", seed * 1000 + i))
+            .collect::<Vec<_>>()
+            .join(" ")
+    };
+    let main = format!(
+        "#element set() {{\n  kind: block\n  body: blocks\n}}\n\n#set(class: \"two\")[\n\
+         Start {}\n\n#figure(class: \"top\")[][Caption of the figure]\n\nLong {} End.\n]\n",
+        words(0, 330),
+        words(1, 60)
+    );
+    world.set_source("main.fol", &main).unwrap();
+    let pages = folio::pages(&world, Target::Pdf, None).unwrap().unwrap();
+    // The runs of the first page with where they stand.
+    fn walk(fragment: &Fragment, at: Point, out: &mut Vec<(Point, String)>) {
+        for (pos, item) in fragment.items.iter() {
+            let p = Point::new(at.x + pos.x, at.y + pos.y);
+            match item {
+                FragmentItem::Group(group) => walk(group, p, out),
+                FragmentItem::Text(run) => out.push((p, run.text.to_string())),
+                _ => {}
+            }
+        }
+    }
+    // The page the figure is on, and its runs with where they stand.
+    let (page, mut runs) = pages
+        .pages
+        .iter()
+        .enumerate()
+        .find_map(|(i, page)| {
+            let mut runs = Vec::new();
+            walk(&page.fragment, Point::zero(), &mut runs);
+            runs.iter()
+                .any(|(_, t)| t.contains("Caption"))
+                .then_some((i, runs))
+        })
+        .unwrap();
+    runs.retain(|(_, t)| !t.trim().is_empty());
+    let caption = runs.iter().find(|(_, t)| t.contains("Caption")).unwrap().0;
+    // The figure tops the second column.
+    let middle = pages.pages[page].fragment.size.width / 2.0;
+    assert!(caption.x > middle, "{caption:?}");
+    let first_column_last = runs
+        .iter()
+        .filter(|(p, t)| p.x < middle && t.len() > 3)
+        .max_by(|a, b| a.0.y.to_pt().total_cmp(&b.0.y.to_pt()))
+        .unwrap();
+    let second_column_first = runs
+        .iter()
+        .filter(|(p, t)| p.x > middle && t.len() > 3 && !t.contains("Caption"))
+        .min_by(|a, b| a.0.y.to_pt().total_cmp(&b.0.y.to_pt()))
+        .unwrap();
+    let text = expected_text(&world, None);
+    let at = |needle: &str| {
+        text.find(needle)
+            .unwrap_or_else(|| panic!("{needle:?} in {text}"))
+    };
+    assert!(at(first_column_last.1.trim()) < at("Caption of the figure"));
+    assert!(
+        at("Caption of the figure") < at(second_column_first.1.trim()),
+        "{text}"
+    );
+    assert_eq!(text.matches("Caption of the figure").count(), 1);
+}
+
+/// The outline of a PDF as an indented list of its bookmarks' titles, two
+/// spaces a level, in order.
+fn outline_tree(pdf: &[u8]) -> String {
+    let text = String::from_utf8_lossy(pdf);
+    let mut objects: HashMap<u32, &str> = HashMap::new();
+    let mut rest: &str = &text;
+    while let Some(at) = rest.find(" 0 obj") {
+        let number = rest[..at]
+            .rsplit(|c: char| !c.is_ascii_digit())
+            .next()
+            .and_then(|n| n.parse().ok());
+        let body = &rest[at + 6..];
+        let end = body.find("endobj").unwrap_or(body.len());
+        if let Some(number) = number {
+            objects.insert(number, &body[..end]);
+        }
+        rest = &body[end..];
+    }
+    // The object a key of a dictionary refers to.
+    let reference = |dict: &str, key: &str| -> Option<u32> {
+        let at = dict.find(key)? + key.len();
+        dict[at..].trim_start().split(' ').next()?.parse().ok()
+    };
+    let title = |dict: &str| -> String {
+        let at = dict.find("/Title(").expect("a title") + 7;
+        let mut out = String::new();
+        let mut chars = dict[at..].chars();
+        while let Some(c) = chars.next() {
+            match c {
+                '\\' => out.extend(chars.next()),
+                ')' => break,
+                c => out.push(c),
+            }
+        }
+        out
+    };
+    fn walk(
+        first: Option<u32>,
+        depth: usize,
+        objects: &HashMap<u32, &str>,
+        reference: &dyn Fn(&str, &str) -> Option<u32>,
+        title: &dyn Fn(&str) -> String,
+        out: &mut String,
+    ) {
+        let mut next = first;
+        while let Some(number) = next {
+            let dict = objects[&number];
+            out.push_str(&"  ".repeat(depth));
+            out.push_str(&title(dict));
+            out.push('\n');
+            walk(
+                reference(dict, "/First"),
+                depth + 1,
+                objects,
+                reference,
+                title,
+                out,
+            );
+            next = reference(dict, "/Next");
+        }
+    }
+    let root = objects
+        .values()
+        .find(|dict| dict.contains("/Type/Outlines"))
+        .expect("an outline");
+    let mut out = String::new();
+    walk(
+        reference(root, "/First"),
+        0,
+        &objects,
+        &reference,
+        &title,
+        &mut out,
+    );
+    out
+}
+
+/// A deck's bookmarks are grouped by its deck sections (SPEC §11.1,
+/// §11.3, #1016): a section whose heading is on no slide is a bookmark of
+/// its own, holding its slides' bookmarks, and its slides' headings are
+/// still `H1`, as no heading of the section is on the pages, so the PDF
+/// keeps its PDF/UA-1 claim; a section-header slide's heading is its
+/// section's bookmark, with its slides' below it.
+#[test]
+fn deck_sections_group_the_bookmarks() {
+    let world = project(&corpus().join("lesson"));
+    let (pdf, _) = build_variant(&world, Some(&Name::new("slides").unwrap()));
+    assert!(String::from_utf8_lossy(&pdf).contains("<pdfuaid:part>1</pdfuaid:part>"));
+    let outline = outline_tree(&pdf);
+    assert!(
+        outline.starts_with(
+            "Projectile motion\nGetting started\n  Starter\n  Learning objectives\n\
+             The theory\n  Two independent motions\n"
+        ),
+        "{outline}"
+    );
+    assert!(outline.contains("Review\n  Common mistakes\n"), "{outline}");
+    let tree = structure_tree(&pdf);
+    assert!(!tree.contains("H2"), "{tree}");
+
+    let world = project(&corpus().join("slides"));
+    let (pdf, _) = build_variant(&world, Some(&Name::new("slides").unwrap()));
+    assert!(String::from_utf8_lossy(&pdf).contains("<pdfuaid:part>1</pdfuaid:part>"));
+    assert_eq!(
+        outline_tree(&pdf),
+        "Kinematics\n  Velocity\n  Acceleration\n  Summary\n"
+    );
+
+    // A section's title reads as its heading does: its formula by its
+    // reading and its image by its `alt` text, without its notes.
+    let world = world_with_wave(
+        "#doc(title: [Deck])\n\n#slide[= Opening]\n\n\
+         = Energy $E = m c^2$#footnote[See chapter 3.]\n\n#slide[== Work]\n\n\
+         == Power\n\n#slide[=== Rate]\n\n\
+         = #image(\"wave.svg\", alt: \"A wave\")\n\n== Sound\n\n#slide[=== Pitch]\n",
+    );
+    let (pdf, _) = build(&world);
+    assert!(String::from_utf8_lossy(&pdf).contains("<pdfuaid:part>1</pdfuaid:part>"));
+    assert_eq!(
+        outline_tree(&pdf),
+        "Opening\nEnergy E = m c^2\n  Work\n  Power\n    Rate\nA wave\n  Sound\n    Pitch\n"
+    );
 }

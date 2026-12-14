@@ -34,6 +34,10 @@ pub struct PageMaster {
     /// The step of the secondary grid of footnotes and margin notes
     /// (`footnote-grid`, SPEC §7.3), if the master has one.
     pub note_grid: Option<Abs>,
+    /// The colour its pages are filled with behind all they show: a
+    /// slide's background (SPEC §11.3), which only the masters of slides
+    /// have ([`crate::style::MasterStyle::background`]).
+    pub background: Option<Color>,
 }
 
 /// A master's baseline grid (SPEC §7.3): `baseline-grid` and
@@ -238,6 +242,7 @@ impl PageMaster {
                 Some(Value::Length(step)) if *step > Abs::zero() => Some(*step),
                 _ => None,
             },
+            background: None,
         };
         (master, clamped)
     }
@@ -379,6 +384,9 @@ pub struct BlockBox {
     /// Where the excess goes where it snaps as a block
     /// (`grid-snap-align`).
     pub grid_align: GridAlign,
+    /// Its template's backdrop (SPEC §5.3), drawn in each slice's border
+    /// box after its background and borders, behind its content.
+    pub backdrop: Option<Arc<crate::text::TextBackdrop>>,
 }
 
 /// How a block's lines meet the page's baseline grid (`grid-snap`, SPEC
@@ -493,8 +501,12 @@ impl Rules {
 /// Whether a block starts a new page (`break-before`).
 #[derive(Debug, Clone, Eq, PartialEq, Hash)]
 pub enum BreakBefore {
-    /// Where it falls: `auto`, and `column` in a body of one column.
+    /// Where it falls: `auto`.
     Auto,
+    /// In the next region of the layout container whose child flow holds
+    /// it, such as the next column (`column`, SPEC §13.2): where it falls
+    /// in the page's own flow.
+    Column,
     /// On a new page.
     Page,
     /// On a new odd page, after a blank even one if need be.
@@ -566,8 +578,7 @@ impl BlockBox {
                     "page" => BreakBefore::Page,
                     "odd-page" => BreakBefore::OddPage,
                     "even-page" => BreakBefore::EvenPage,
-                    // A column break needs columns, which a column set
-                    // makes (§13.2).
+                    "column" => BreakBefore::Column,
                     _ => BreakBefore::Auto,
                 },
                 Some(Value::Call(name, args)) if name.as_str() == "page" => match args.first() {
@@ -599,6 +610,9 @@ impl BlockBox {
                 Some(Value::Keyword(k)) if k.as_str() == "centre" => GridAlign::Centre,
                 _ => GridAlign::Below,
             },
+            // A template's, which no style alone gives
+            // ([`crate::layout::flow`]).
+            backdrop: None,
             extend: match value("extend") {
                 Some(Value::Keyword(k)) => match k.as_str() {
                     "outer" => Extend::Outer,
@@ -653,7 +667,7 @@ pub(super) fn length(style: &ComputedStyle, props: &Properties, name: &str) -> A
 /// `padding`: one length for every side, or two to four in CSS order
 /// (vertical and horizontal; top, horizontal and bottom; top, right,
 /// bottom and left). Negative lengths count as zero.
-fn padding(value: Option<&Value>) -> Sides<Abs> {
+pub(crate) fn padding(value: Option<&Value>) -> Sides<Abs> {
     let lengths: Vec<Abs> = match value {
         Some(Value::Length(l)) => vec![*l],
         Some(Value::Array(items)) => items
@@ -685,7 +699,7 @@ fn padding(value: Option<&Value>) -> Sides<Abs> {
 /// they are lengths: start is the left in a language written left to right
 /// and the right in one written right to left, by the block's `lang`
 /// (D-733-1, D-733-3). Negative lengths count as zero.
-fn logical(
+pub(crate) fn logical(
     mut sides: Sides<Abs>,
     start: Option<&Value>,
     end: Option<&Value>,
@@ -795,6 +809,7 @@ mod tests {
             margin_column: None,
             grid: None,
             note_grid: None,
+            background: None,
         }
     }
 

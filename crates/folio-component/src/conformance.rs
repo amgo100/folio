@@ -43,9 +43,29 @@
 //!   a [`Probe::read`] edit, which changes a field they read, runs one
 //!   again.
 //!
-//! Containers' rules (§3.3) and the replay of runtime event logs (§10.5)
-//! join the suite as checks of their own when those extension points
-//! settle.
+//! - **Containers**: each layout container the component declares keeps
+//!   the contract of §3.3, driven through regions of several shapes by a
+//!   stand-in for the core (the `containers` module): it makes progress
+//!   on a fresh region, returns `Done` only with the part that ends its
+//!   flow and `NoFit` where nothing fits, keeps states that hold only the
+//!   core's positions, is pure, asks for no negative region, names its
+//!   flow's instance
+//!   on its fragment and places the core's parts unchanged, and ends its
+//!   flow on regions of no height, regions one line tall and regions whose
+//!   parts a float takes whole. [`check_containers`] runs it alone, without
+//!   a host.
+//!
+//! - **Replay**: each dynamic element's runtime behaviour (§10.5), on the
+//!   instances a test gives ([`Suite::instance`]) and one with its fields
+//!   at their defaults, is driven through a scripted event log (a step,
+//!   pointer input, keys, every kind of trigger, its published values as
+//!   bound inputs, the presenter's controls where it accepts them, and
+//!   ticks at the rate it asks for) on two copies of the component and
+//!   twice on one, and reaches the same states, views and tick rates each
+//!   time, without a panic; its view after `init` publishes each value at
+//!   its default, its views are only in the states and publish only the
+//!   values its signature declares, and a press count never goes down.
+//!   [`check_replay`] runs it alone, without a host.
 
 use std::cell::Cell;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
@@ -69,6 +89,9 @@ use crate::registry::Registry;
 use crate::runtime::RuntimeBehaviour;
 use crate::value::Value;
 
+mod containers;
+mod replay;
+
 /// The environment variable that makes a run of the suite the child of
 /// another: it names the directory the child writes its builds to.
 pub const CHILD_ENV: &str = "FOLIO_CONFORMANCE_CHILD";
@@ -89,6 +112,8 @@ pub struct Suite {
     make: Box<dyn Fn() -> Arc<dyn Component>>,
     samples: Vec<Sample>,
     threads: bool,
+    triggers: HashMap<EcoString, Vec<Value>>,
+    instances: Vec<Instance>,
 }
 
 impl Debug for Suite {
@@ -109,7 +134,25 @@ impl Suite {
             make: Box::new(move || Arc::new(make())),
             samples: Vec::new(),
             threads: true,
+            triggers: HashMap::new(),
+            instances: Vec::new(),
         }
+    }
+
+    /// The suite, checking the layout container `container` with the
+    /// trigger values `values` rather than those it would pick from the
+    /// type of the property that opens it (an `int` checks with 2 and 3).
+    pub fn trigger(mut self, container: impl Into<EcoString>, values: Vec<Value>) -> Self {
+        self.triggers.insert(container.into(), values);
+        self
+    }
+
+    /// The suite, replaying the runtime behaviour of a dynamic element on
+    /// one more instance, its fields as a document would give them
+    /// ([`Check::Replay`]).
+    pub fn instance(mut self, instance: Instance) -> Self {
+        self.instances.push(instance);
+        self
     }
 
     /// The suite, checking the component with one more sample.
@@ -146,6 +189,8 @@ impl Suite {
             return report;
         }
         self.check_declarations(&mut report);
+        containers::check(&*(self.make)(), &self.triggers, &mut report);
+        replay::check(&*self.make, &self.instances, &mut report);
         if self.samples.is_empty() {
             report.fail(Check::Totality, None, "the suite has no samples");
             return report;
@@ -196,6 +241,48 @@ impl Suite {
             (hash(&declarations), hash(&b.declarations())),
             report,
         );
+        // A generator reads the properties of its own component and the
+        // core's, each once, never another component's (SPEC §3.2, §3.5).
+        let namespace = manifest.namespace();
+        for generator in &declarations.generators {
+            if !declarations
+                .elements
+                .iter()
+                .any(|e| e.name == generator.element)
+            {
+                report.fail(
+                    Check::Declarations,
+                    None,
+                    eco_format!(
+                        "the generator of `{}` draws no element of the component",
+                        generator.element
+                    ),
+                );
+            }
+            for (i, read) in generator.reads.iter().enumerate() {
+                if generator.reads[..i].contains(read) {
+                    report.fail(
+                        Check::Declarations,
+                        None,
+                        eco_format!(
+                            "the generator of `{}` reads `{read}` twice",
+                            generator.element
+                        ),
+                    );
+                }
+                if read.namespace.as_ref().is_some_and(|ns| *ns != namespace) {
+                    report.fail(
+                        Check::Declarations,
+                        None,
+                        eco_format!(
+                            "the generator of `{}` reads `{read}`, a property of another \
+                             component",
+                            generator.element
+                        ),
+                    );
+                }
+            }
+        }
         if let Err(errors) = Registry::new().register(self.observed()) {
             for error in errors {
                 report.fail(
@@ -304,6 +391,24 @@ impl Suite {
             let calls = observed.take();
             answers.check(&calls, at, report);
             let keyed = calls.iter().filter(|c| c.method.keyed()).count();
+            // A drawing is memoised on what its generator reads (SPEC
+            // §3.2): an edit to nothing it reads draws nothing again. The
+            // suite's paint probe sets `color`, which a generator may
+            // declare it reads.
+            let drawn = calls
+                .iter()
+                .filter(|c| c.method == Method::Generate)
+                .count();
+            if probe.kind == ProbeKind::Unread && drawn > 0 && !self.reads_color() {
+                report.fail(
+                    Check::Incremental,
+                    at,
+                    eco_format!(
+                        "{probe} changes nothing the component reads, but the generator drew \
+                         again ({drawn}×)"
+                    ),
+                );
+            }
             match probe.kind {
                 ProbeKind::Unread if keyed > 0 => report.fail(
                     Check::Incremental,
@@ -347,6 +452,16 @@ impl Suite {
             before.extend(calls);
         }
         fresh
+    }
+
+    /// Whether a generator of the component declares it reads `color`,
+    /// which the suite's paint probe sets.
+    fn reads_color(&self) -> bool {
+        (self.make)()
+            .declarations()
+            .generators
+            .iter()
+            .any(|g| g.reads.iter().any(|r| r.name.as_str() == "color"))
     }
 
     /// The probes of a sample: the two every sample gets, text after the
@@ -735,6 +850,11 @@ pub enum Check {
     Totality,
     /// Calls run again only when what they read changes.
     Incremental,
+    /// Layout containers keep the contract of the interface.
+    Containers,
+    /// Runtime behaviours replay an event log alike and keep to their
+    /// signatures.
+    Replay,
 }
 
 impl Display for Check {
@@ -744,6 +864,8 @@ impl Display for Check {
             Self::Determinism => "determinism",
             Self::Totality => "totality",
             Self::Incremental => "incremental",
+            Self::Containers => "containers",
+            Self::Replay => "replay",
         })
     }
 }
@@ -810,6 +932,33 @@ impl Report {
             self.failures.push(failure);
         }
     }
+}
+
+/// The layout-container check alone ([`Check::Containers`]): the containers
+/// `component` declares, each checked with the trigger values its opening
+/// property's type gives, without a host or samples.
+pub fn check_containers(component: &dyn Component) -> Report {
+    check_containers_with(component, &HashMap::new())
+}
+
+/// [`check_containers`], with the trigger values `triggers` gives by
+/// container name, as [`Suite::trigger`] gives them.
+pub fn check_containers_with(
+    component: &dyn Component,
+    triggers: &HashMap<EcoString, Vec<Value>>,
+) -> Report {
+    let mut report = Report::default();
+    containers::check(component, triggers, &mut report);
+    report
+}
+
+/// The replay check alone ([`Check::Replay`]): the runtime behaviours of
+/// the components `make` makes, on the given instances and one per dynamic
+/// element with its fields at their defaults, without a host or samples.
+pub fn check_replay(make: impl Fn() -> Arc<dyn Component>, instances: &[Instance]) -> Report {
+    let mut report = Report::default();
+    replay::check(&make, instances, &mut report);
+    report
 }
 
 /// A component wrapped to record the calls the compiler makes to it,

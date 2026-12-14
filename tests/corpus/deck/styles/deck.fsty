@@ -2,6 +2,15 @@
 // colour, and the rules that split the lesson into slides.
 $accent: #1f5fa8;
 
+// A second master for the recap slide, before the deck's, which is the
+// last defined: its own background and title colour (#1321).
+slide-master "Recap" {
+  slide-size: 16:9;
+  background: #1f2a44;
+  title { font: "Source Sans 3"; font-size: 36pt; color: #ffffff; }
+  body  { font: "Source Serif 4"; font-size: 22pt; color: #ffffff; }
+}
+
 slide-master "Lesson" {
   slide-size: 16:9;
   background: #f4f1ea;
@@ -16,10 +25,10 @@ slide-layout "Picture with Caption" {
   picture: area(50%, 25%, 45%, 65%);
 }
 
-doc               { slide-break: heading[level=2], slide; }
 heading[level=2]  { slide-role: title; }
 figure.photo      { slide-role: picture; slide-layout: "Picture with Caption"; }
 sidenote          { slide-role: notes; }
+slide.recap       { slide-master: "Recap"; }
 alert { emphasis-effect: color(#c0392b); }
 
 // An example with a header and a body (SPEC §5.3): grouped shapes in

@@ -15,6 +15,7 @@
 mod de;
 mod lock;
 mod manifest;
+mod package;
 mod values;
 
 use std::fmt::{self, Display, Formatter};
@@ -27,6 +28,9 @@ pub use self::lock::{Binding, Bindings, LockedFont, LockedPackage, Lockfile};
 pub use self::manifest::{
     ComponentDecl, ComponentSource, Components, Formatting, FormattingMode, Leaks, Manifest,
     NumberingGroup, Output, OutputPattern, Project, Variant,
+};
+pub use self::package::{
+    DEFAULT_ENTRY, PACKAGE_MANIFEST, PackageLint, PackageManifest, PackageProperty, PackageWords,
 };
 pub use self::values::{
     ComponentName, Date, Edition, FIRST_PARTY_COMPONENTS, Lang, Name, PathPattern, ProjectPath,

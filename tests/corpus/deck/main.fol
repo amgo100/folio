@@ -8,44 +8,54 @@
 
 #doc(title: [Waves], subject: "Year 12 physics")
 
-== Describing a wave
+#slide[
+  == Describing a wave
 
-A *progressive wave* transfers energy without transferring matter.#sidenote[Start with the slinky demonstration.]
+  A *progressive wave* transfers energy without transferring matter.#sidenote[Start with the slinky demonstration.]
 
-- The _amplitude_ is the greatest displacement from equilibrium.
-- The _wavelength_ is the distance between two adjacent crests.
-  - Both are measured in metres.
-
-== Measuring a wave
-
-+ Set up the signal generator.
-+ Measure the wavelength with a metre rule.
-+ Read the frequency from the generator.
-
-#grid(column-tracks: (auto, 1fr, 1fr))[
-  | Quantity   | Symbol | Unit |
-  |------------|--------|------|
-  | Wavelength | λ      | m    |
-  | Frequency  | f      | Hz   |
+  - The _amplitude_ is the greatest displacement from equilibrium.
+  - The _wavelength_ is the distance between two adjacent crests.
+    - Both are measured in metres.
 ]
 
-== A displacement graph
+#slide[
+  == Measuring a wave
 
-#figure(class: "photo")[#image("assets/wave.png", alt: "A sine wave over one and a half wavelengths")][Displacement against distance]
+  + Set up the signal generator.
+  + Measure the wavelength with a metre rule.
+  + Read the frequency from the generator.
 
-The graph repeats every wavelength.#sidenote[Ask where the wave is moving fastest.]
+  #grid(column-tracks: (auto, 1fr, 1fr))[
+    | Quantity   | Symbol | Unit |
+    |------------|--------|------|
+    | Wavelength | λ      | m    |
+    | Frequency  | f      | Hz   |
+  ]
+]
 
-== A circuit
+#slide[
+  == A displacement graph
 
-#figure[#image("assets/circuit.svg", alt: "A cell, a resistor and a lamp in series", width: 60%)][A series circuit]
+  #figure(class: "photo")[#image("assets/wave.png", alt: "A sine wave over one and a half wavelengths")][Displacement against distance]
 
-The current is the same everywhere in a series circuit.
+  The graph repeats every wavelength.#sidenote[Ask where the wave is moving fastest.]
+]
 
-== The wave equation
+#slide[
+  == A circuit
 
-The speed of a wave is the product of its frequency and wavelength:
+  #figure[#image("assets/circuit.svg", alt: "A cell, a resistor and a lamp in series", width: 60%)][A series circuit]
 
-$ v = f lambda $
+  The current is the same everywhere in a series circuit.
+]
+
+#slide[
+  == The wave equation
+
+  The speed of a wave is the product of its frequency and wavelength:
+
+  $ v = f lambda $
+]
 
 #slide[
   == Superposition
@@ -61,9 +71,18 @@ $ v = f lambda $
   #alert("3")[Energy is conserved throughout.]
 ]
 
-== A worked example
+#slide[
+  == A worked example
 
-#example[
-  #statement[A wave has a frequency of 50 Hz and a wavelength of 4 m. Find its speed.]
-  #solution[The speed is the frequency times the wavelength: 200 m/s.]
+  #example[
+    #statement[A wave has a frequency of 50 Hz and a wavelength of 4 m. Find its speed.]
+    #solution[The speed is the frequency times the wavelength: 200 m/s.]
+  ]
+]
+
+#slide(class: "recap")[
+  == Recap
+
+  - A wave carries energy, not matter.
+  - Its speed is its frequency times its wavelength.
 ]

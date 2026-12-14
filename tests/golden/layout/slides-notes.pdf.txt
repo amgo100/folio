@@ -1,55 +1,86 @@
 # Folio layout golden file (lengths in points): scripts/bless.sh rewrites it.
-master 419.53 × 595.28, 1 page(s)
-page 1 419.53 × 595.28, 12 line(s)
-  box (42.52, 42.52) 334.49 × 510.24 main.fol:1:2 baselines 21.81..387.04
-    box (0.00, 0.00) 334.49 × 390.72 main.fol:1:2 baselines 21.81..387.04
+master 419.53 × 595.28, 3 page(s)
+page 1 419.53 × 595.28, 4 line(s)
+  box (42.52, 42.52) 334.49 × 510.24 main.fol:1:2 baselines 21.81..303.48
+    box (0.00, 0.00) 334.49 × 305.68 main.fol:1:2 baselines 21.81..303.48
       box (0.00, 0.00) 334.49 × 31.28 main.fol:1:2 baselines 21.81..21.81 keep penalty 10000
         text (0.00, 21.81) SourceSerif4-Bold 17.60 w 91.91 10 glyph(s) "Kinematics"
-      box (0.00, 49.76) 334.49 × 340.96 main.fol:3:1 baselines 19.53..337.28
-        box (0.00, 0.00) 334.49 × 28.26 main.fol:3:1 baselines 19.53..19.53 keep penalty 10000
+      box (0.00, 49.76) 334.49 × 255.92 main.fol:5:1 baselines 19.53..253.72
+        box (0.00, 0.00) 334.49 × 28.26 main.fol:5:1 baselines 19.53..19.53 keep penalty 10000
           text (0.00, 19.53) SourceSerif4-Bold 15.40 w 80.42 10 glyph(s) "Kinematics"
-        box (0.00, 34.26) 334.49 × 22.23 main.fol:5:1 baselines 14.97..14.97
+        box (0.00, 34.26) 334.49 × 22.23 main.fol:7:1 baselines 14.97..14.97
           text (0.00, 14.97) SourceSerif4-Regular 11.00 w 240.62 48 glyph(s) "Describing motion without asking what causes it."
-        box (0.00, 72.33) 334.49 × 105.64 main.fol:7:1 baselines 17.25..98.38
-          box (0.00, 0.00) 334.49 × 25.25 main.fol:7:1 baselines 17.25..17.25 keep penalty 10000
-            text (0.00, 17.25) SourceSerif4-Bold 13.20 w 48.85 8 glyph(s) "Velocity"
-          box (0.00, 31.25) 334.49 × 22.23 main.fol:9:1 baselines 14.97..14.97
-            text (0.00, 14.97) SourceSerif4-Regular 11.00 w 224.77 47 glyph(s) "Velocity is the rate of change of displacement."
-            text (224.77, 12.28) SourceSerif4-Regular 7.70 w 3.85 1 glyph(s) "1"
-            box (0.00, 343.27) 334.49 × 13.62 main.fol:9:49 baselines 10.67..10.67
-              box (0.00, 0.00) 334.49 × 13.62 main.fol:9:58 baselines 10.67..10.67
-                text (0.00, 7.98) SourceSerif4-Regular 7.70 w 5.64 2 glyph(s) "1\u{a0}"
-                text (5.64, 10.67) SourceSerif4-Regular 8.80 w 169.35 42 glyph(s) "Remind them that displacement is a vector."
-          box (0.00, 58.98) 334.49 × 46.66 main.fol:11:1 baselines 14.97..39.40
-            box (16.50, 0.00) 317.99 × 22.23 main.fol:11:1 baselines 14.97..14.97
-              box (0.00, 0.00) 317.99 × 22.23 main.fol:11:3 baselines 14.97..14.97
-                text (0.00, 14.97) SourceSerif4-Regular 11.00 w 5.92 2 glyph(s) "•\u{a0}"
-                text (5.92, 14.97) SourceSerif4-Regular 11.00 w 170.21 35 glyph(s) "It has a magnitude and a direction."
-            box (16.50, 24.43) 317.99 × 22.23 main.fol:12:1 baselines 14.97..14.97
-              box (0.00, 0.00) 317.99 × 22.23 main.fol:12:3 baselines 14.97..14.97
-                text (0.00, 14.97) SourceSerif4-Regular 11.00 w 5.92 2 glyph(s) "•\u{a0}"
-                text (5.92, 14.97) SourceSerif4-Regular 11.00 w 155.40 33 glyph(s) "Its unit is the metre per second."
-        box (0.00, 193.81) 334.49 × 147.15 main.fol:14:1 baselines 17.25..143.46
-          box (0.00, 0.00) 334.49 × 25.25 main.fol:14:1 baselines 17.25..17.25 keep penalty 10000
-            text (0.00, 17.25) SourceSerif4-Bold 13.20 w 77.11 12 glyph(s) "Acceleration"
-          box (0.00, 31.25) 334.49 × 22.43 main.fol:16:1 baselines 14.97..14.97
-            text (0.00, 14.97) SourceSerif4-Regular 11.00 w 221.00 48 glyph(s) "Acceleration is the rate of change of velocity, "
-            box (221.00, 10.11) 20.49 × 4.98 main.fol:16:49
-              text (0.00, 4.86) NewCMMath-Regular 11.00 w 5.82 1 glyph(s) "𝑎"
-              text (8.87, 4.86) NewCMMath-Regular 11.00 w 8.56 1 glyph(s) "="
-            box (241.49, 5.12) 12.43 × 13.73 main.fol:16:49
-              text (1.10, 5.51) NewCMMath-Regular 7.70 w 6.41 1 glyph(s) "Δ"
-              text (7.51, 5.51) NewCMMath-Regular 7.70 w 3.82 1 glyph(s) "𝑣"
-              text (1.62, 13.64) NewCMMath-Regular 7.70 w 6.41 1 glyph(s) "Δ"
-              text (8.03, 13.64) NewCMMath-Regular 7.70 w 2.78 1 glyph(s) "𝑡"
-              shape (1.10, 6.88) M(0.00, 0.00) L(10.23, 0.00) L(10.23, 0.44) L(0.00, 0.44) Z fill #000000ff NonZero main.fol:16:54
-            text (253.92, 14.97) SourceSerif4-Regular 11.00 w 3.30 1 glyph(s) "."
-          box (0.00, 69.51) 334.49 × 53.48 main.fol:18:2 baselines 17.25..46.22
-            box (0.00, 0.00) 334.49 × 53.48 main.fol:19:3 baselines 17.25..46.22
-              box (0.00, 0.00) 334.49 × 25.25 main.fol:19:3 baselines 17.25..17.25 keep penalty 10000
-                text (0.00, 17.25) SourceSerif4-Bold 13.20 w 59.29 7 glyph(s) "Summary"
-              box (0.00, 31.25) 334.49 × 22.23 main.fol:21:3 baselines 14.97..14.97
-                text (0.00, 14.97) SourceSerif4-Regular 11.00 w 207.46 43 glyph(s) "Velocity and acceleration are both vectors."
-          box (0.00, 128.49) 334.49 × 18.66 main.fol:24:1 baselines 14.97..14.97
-            text (0.00, 14.97) SourceSerif4-Regular 11.00 w 53.37 10 glyph(s) "Questions?"
-    shape (0.00, 493.62) M(0.00, 0.00) L(111.50, 0.00) stroke #000000ff 0.50 Butt Miter
+        box (0.00, 61.99) 334.49 × 193.92 main.fol:9:2 baselines 191.72..191.72
+          box (0.00, 3.58) 334.49 × 188.15 main.fol:9:2
+            box (0.00, 0.00) 334.49 × 188.15 main.fol:9:2
+              box (16.72, 9.41) 301.04 × 169.33 main.fol:1:2 baselines 11.53..39.80
+                box (0.00, 5.52) 301.04 × 35.56 main.fol:1:2 baselines 6.01..34.28
+                  box (0.00, 0.00) 301.04 × 35.56 main.fol:5:1 baselines 6.01..34.28
+                    box (0.00, 0.00) 301.04 × 35.56 main.fol:9:2 baselines 6.01..34.28
+                      box (0.00, 0.00) 301.04 × 35.56 main.fol:10:3 baselines 6.01..34.28
+                        box (0.00, 0.00) 301.04 × 8.80 main.fol:10:3 baselines 6.01..6.01 keep penalty 10000
+                          text (0.00, 6.01) SourceSerif4-Bold 4.60 w 17.02 8 glyph(s) "Velocity"
+                        box (0.00, 10.89) 301.04 × 7.75 main.fol:12:3 baselines 5.22..5.22
+                          text (0.00, 5.22) SourceSerif4-Regular 3.83 w 78.32 47 glyph(s) "Velocity is the rate of change of displacement."
+                          text (78.32, 4.28) SourceSerif4-Regular 2.68 w 1.34 1 glyph(s) "1"
+                          box (0.00, 148.18) 301.04 × 4.75 main.fol:12:51 baselines 3.72..3.72
+                            box (0.00, 0.00) 301.04 × 4.75 main.fol:12:60 baselines 3.72..3.72
+                              text (0.00, 2.78) SourceSerif4-Regular 2.68 w 1.97 2 glyph(s) "1\u{a0}"
+                              text (1.97, 3.72) SourceSerif4-Regular 3.07 w 59.01 42 glyph(s) "Remind them that displacement is a vector."
+                        box (0.00, 20.55) 301.04 × 15.01 main.fol:14:3 baselines 5.22..13.73
+                          box (5.75, 0.00) 295.29 × 7.75 main.fol:14:3 baselines 5.22..5.22
+                            box (0.00, 0.00) 295.29 × 7.75 main.fol:14:5 baselines 5.22..5.22
+                              text (0.00, 5.22) SourceSerif4-Regular 3.83 w 2.06 2 glyph(s) "•\u{a0}"
+                              text (2.06, 5.22) SourceSerif4-Regular 3.83 w 59.31 35 glyph(s) "It has a magnitude and a direction."
+                          box (5.75, 8.51) 295.29 × 6.50 main.fol:15:3 baselines 5.22..5.22
+                            box (0.00, 0.00) 295.29 × 6.50 main.fol:15:5 baselines 5.22..5.22
+                              text (0.00, 5.22) SourceSerif4-Regular 3.83 w 2.06 2 glyph(s) "•\u{a0}"
+                              text (2.06, 5.22) SourceSerif4-Regular 3.83 w 54.14 33 glyph(s) "Its unit is the metre per second."
+                shape (0.00, 163.54) M(0.00, 0.00) L(100.35, 0.00) stroke #000000ff 0.17 Butt Miter
+              shape (0.25, 0.25) M(0.00, 0.00) L(333.99, 0.00) L(333.99, 187.65) L(0.00, 187.65) Z stroke #808080ff 0.50 Butt Miter
+page 2 419.53 × 595.28, 1 line(s)
+  box (42.52, 42.52) 334.49 × 510.24 main.fol:1:2 baselines 188.15..188.15
+    box (0.00, 0.00) 334.49 × 190.35 main.fol:1:2 baselines 188.15..188.15
+      box (0.00, 0.00) 334.49 × 190.35 main.fol:5:1 baselines 188.15..188.15
+        box (0.00, 0.00) 334.49 × 190.35 main.fol:18:2 baselines 188.15..188.15
+          box (0.00, 0.00) 334.49 × 188.15 main.fol:18:2
+            box (0.00, 0.00) 334.49 × 188.15 main.fol:18:2
+              box (16.72, 9.41) 301.04 × 169.33 main.fol:1:2 baselines 4.76..14.86
+                box (0.00, 0.00) 301.04 × 16.21 main.fol:1:2 baselines 4.76..14.86
+                  box (0.00, 0.00) 301.04 × 16.21 main.fol:5:1 baselines 4.76..14.86
+                    box (0.00, 0.00) 301.04 × 16.21 main.fol:18:2 baselines 4.76..14.86
+                      box (0.00, 0.00) 301.04 × 16.21 main.fol:19:3 baselines 4.76..14.86
+                        box (0.00, 0.00) 301.04 × 7.55 main.fol:19:3 baselines 4.76..4.76 keep penalty 10000
+                          text (0.00, 4.76) SourceSerif4-Bold 4.60 w 26.87 12 glyph(s) "Acceleration"
+                        box (0.00, 9.64) 301.04 × 6.57 main.fol:21:3 baselines 5.22..5.22
+                          text (0.00, 5.22) SourceSerif4-Regular 3.83 w 77.00 48 glyph(s) "Acceleration is the rate of change of velocity, "
+                          box (77.00, 3.52) 7.14 × 1.74 main.fol:21:51
+                            text (0.00, 1.69) NewCMMath-Regular 3.83 w 2.03 1 glyph(s) "𝑎"
+                            text (3.09, 1.69) NewCMMath-Regular 3.83 w 2.98 1 glyph(s) "="
+                          box (84.14, 1.79) 4.33 × 4.78 main.fol:21:51
+                            text (0.38, 1.92) NewCMMath-Regular 2.68 w 2.23 1 glyph(s) "Δ"
+                            text (2.62, 1.92) NewCMMath-Regular 2.68 w 1.33 1 glyph(s) "𝑣"
+                            text (0.56, 4.75) NewCMMath-Regular 2.68 w 2.23 1 glyph(s) "Δ"
+                            text (2.80, 4.75) NewCMMath-Regular 2.68 w 0.97 1 glyph(s) "𝑡"
+                            shape (0.38, 2.40) M(0.00, 0.00) L(3.57, 0.00) L(3.57, 0.15) L(0.00, 0.15) Z fill #000000ff NonZero main.fol:21:56
+                          text (88.47, 5.22) SourceSerif4-Regular 3.83 w 1.15 1 glyph(s) "."
+              shape (0.25, 0.25) M(0.00, 0.00) L(333.99, 0.00) L(333.99, 187.65) L(0.00, 187.65) Z stroke #808080ff 0.50 Butt Miter
+page 3 419.53 × 595.28, 2 line(s)
+  box (42.52, 42.52) 334.49 × 510.24 main.fol:1:2 baselines 188.15..214.40
+    box (0.00, 0.00) 334.49 × 218.08 main.fol:1:2 baselines 188.15..214.40
+      box (0.00, 0.00) 334.49 × 218.08 main.fol:5:1 baselines 188.15..214.40
+        box (0.00, 0.00) 334.49 × 193.92 main.fol:24:2 baselines 188.15..188.15
+          box (0.00, 0.00) 334.49 × 188.15 main.fol:24:2
+            box (0.00, 0.00) 334.49 × 188.15 main.fol:24:2
+              box (16.72, 9.41) 301.04 × 169.33 main.fol:1:2 baselines 4.76..14.86
+                box (0.00, 0.00) 301.04 × 16.14 main.fol:1:2 baselines 4.76..14.86
+                  box (0.00, 0.00) 301.04 × 16.14 main.fol:5:1 baselines 4.76..14.86
+                    box (0.00, 0.00) 301.04 × 16.14 main.fol:24:2 baselines 4.76..14.86
+                      box (0.00, 0.00) 301.04 × 16.14 main.fol:25:3 baselines 4.76..14.86
+                        box (0.00, 0.00) 301.04 × 7.55 main.fol:25:3 baselines 4.76..4.76 keep penalty 10000
+                          text (0.00, 4.76) SourceSerif4-Bold 4.60 w 20.66 7 glyph(s) "Summary"
+                        box (0.00, 9.64) 301.04 × 6.50 main.fol:27:3 baselines 5.22..5.22
+                          text (0.00, 5.22) SourceSerif4-Regular 3.83 w 72.28 43 glyph(s) "Velocity and acceleration are both vectors."
+              shape (0.25, 0.25) M(0.00, 0.00) L(333.99, 0.00) L(333.99, 187.65) L(0.00, 187.65) Z stroke #808080ff 0.50 Butt Miter
+        box (0.00, 199.42) 334.49 × 18.66 main.fol:30:1 baselines 14.97..14.97
+          text (0.00, 14.97) SourceSerif4-Regular 11.00 w 53.37 10 glyph(s) "Questions?"

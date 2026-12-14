@@ -84,9 +84,11 @@ pub use crate::variants::select::SpaceKind;
 pub use folio_text::Cache;
 
 mod draw;
+pub(crate) use self::draw::{GENERATED_WIDTH_CM, primitive_kind};
 
 pub use self::draw::{
-    DrawItem, DrawKind, DrawLabel, DrawPoint, HeadSpec, LabelAt, Look, TextDrawing,
+    BackdropItem, DrawItem, DrawKind, DrawLabel, DrawLegend, DrawPoint, HeadSpec, LabelAt,
+    LegendCorner, LegendSlot, LineFraction, Look, TextBackdrop, TextDrawing,
 };
 
 /// The shaped paragraphs of a build, in document order: an element's body
@@ -290,6 +292,10 @@ pub struct TextBlock {
     /// Whether it is the block of an element of kind `float` (SPEC §7.5),
     /// which layout places by its `placement`; `false` for parts.
     pub float: bool,
+    /// What the element's template draws behind its block (SPEC §5.3);
+    /// `None` for an element without a backdrop, for one a variant shows
+    /// as a space and for parts.
+    pub backdrop: Option<Arc<TextBackdrop>>,
 }
 
 /// What a block is in a table (SPEC §7.4).
@@ -388,6 +394,23 @@ pub struct TextObject {
     /// For the space a dynamic element keeps beside what it shows, the
     /// size of that space (SPEC §10.5).
     pub spacer: Option<Spacer>,
+    /// For a slide of a handout, the picture of the slide that layout
+    /// sizes (SPEC §10.4).
+    pub slide: Option<TextSlide>,
+}
+
+/// A slide of a handout as an object of a paragraph (SPEC §10.4): a
+/// picture of the slide at its last step, as the deck of the handout lays
+/// it out ([`crate::db::Build::deck`]), with what its element asks of its
+/// size and description.
+#[derive(Debug, Clone, Eq, PartialEq, Hash)]
+pub struct TextSlide {
+    /// The computed `width` of its `#slide` element: `auto`, the width of
+    /// its paragraph's lines, a length, or a ratio or number of that width.
+    pub width: Value,
+    /// Its description (SPEC §11.1): the text of its first heading, or
+    /// *Slide n*.
+    pub alt: EcoString,
 }
 
 /// The space a dynamic element keeps after what it shows on a static
@@ -622,6 +645,8 @@ fn collector<'a>(
         settings: HashMap::new(),
         reported: HashSet::new(),
         laid_out: matches!(build.target(db), Target::Pdf | Target::Live),
+        handout: !build.deck(db) && crate::pipeline::slides::is_handout(styled),
+        handout_slides: 0,
         pending: Vec::new(),
         trailers_set: Vec::new(),
         blocks: Vec::new(),
@@ -639,6 +664,10 @@ fn collector<'a>(
         spaces,
         measuring: None,
         measured: Vec::new(),
+        drawn_from: draw::DrawnFrom::default(),
+        animations: &styled.frames,
+        states: None,
+        in_state: false,
     }
 }
 
@@ -718,6 +747,18 @@ struct Settings {
 
 struct Collector<'a> {
     db: &'a dyn Db,
+    /// The sampled states of animations that the tree does not hold
+    /// ([`crate::style::Styled::frames`], SPEC §10.3).
+    animations: &'a EcoVec<crate::style::AnimationStates>,
+    /// The other states of the animation being collected, as drawings,
+    /// which the drawing of its shown state, at the location given, shares
+    /// its box with (SPEC §10.3).
+    states: Option<draw::ShownStates>,
+    /// Whether the drawing being collected is a sampled state of an
+    /// animation, which Select has not seen (SPEC §10.3): what it would
+    /// leave out, content for other variants and `display: none`, is left
+    /// out as it is collected.
+    in_state: bool,
     /// The build, for the text a link shows ([`crate::model::link_text`]).
     build: Build<'a>,
     /// The elements whose `width` the style stage warned of
@@ -737,6 +778,11 @@ struct Collector<'a> {
     /// Whether Folio lays the build out: only then are values that shaping
     /// and breaking cannot use, and elements it does not draw, reported.
     laid_out: bool,
+    /// Whether the build is a handout (SPEC §10.4): its slides are
+    /// pictures, each a paragraph of its own.
+    handout: bool,
+    /// The slides of a handout collected so far.
+    handout_slides: usize,
     pending: Vec<CollectedParagraph>,
     /// The element instances whose block trailer is set (SPEC §5.1).
     trailers_set: Vec<Location>,
@@ -780,6 +826,10 @@ struct Collector<'a> {
     measuring: Option<Location>,
     /// The spaces collected, as [`Text::spaces`].
     measured: Vec<TextSpace>,
+    /// While a generated drawing is collected: the instance's children it
+    /// visits, by span, and the primitives drawn from one of them, which
+    /// take its style where they stand outside it (SPEC §3.2, #1255).
+    drawn_from: draw::DrawnFrom,
 }
 
 /// An element anchored in a paragraph whose content is blocks, and for a
@@ -873,6 +923,9 @@ impl Collector<'_> {
             None
         };
         let float = part.is_none() && element.kind == ElementKind::Float;
+        if float {
+            self.float_hints(element, style);
+        }
         self.blocks.push(TextBlock {
             style: style.clone(),
             span: element.span,
@@ -883,6 +936,7 @@ impl Collector<'_> {
             children: EcoVec::new(),
             number,
             float,
+            backdrop: None,
         });
     }
 
@@ -939,7 +993,9 @@ impl Collector<'_> {
     /// Collects the paragraphs of an element and its descendants, in a
     /// block of the element's.
     fn element(&mut self, element: &Element, node: &StyledNode) {
-        if !self.sized_by_width(&element.name) {
+        if !self.sized_by_width(&element.name)
+            && !((self.handout || self.build.deck(self.db)) && element.kind == ElementKind::Slide)
+        {
             self.check_width(element, &node.style);
         }
         let space = match self.measuring {
@@ -956,6 +1012,13 @@ impl Collector<'_> {
         }
         let owner = self.own(element);
         if let Some(expansion) = &node.template {
+            // A block a variant shows as a space draws no backdrop (SPEC
+            // §5.3, §6.3).
+            if let Some(backdrop) = &expansion.backdrop
+                && space.is_none()
+            {
+                self.backdrop(element, &node.style, backdrop);
+            }
             self.templated(element, node, expansion);
             self.trailer_unplaced(element, node);
             self.owner = owner;
@@ -1074,6 +1137,7 @@ impl Collector<'_> {
                 table: None,
                 number: None,
                 float: false,
+                backdrop: None,
             });
             self.pieces(element, node, &header.items, &header.style);
             self.close();
@@ -1438,6 +1502,7 @@ impl Collector<'_> {
             table,
             number: None,
             float: false,
+            backdrop: None,
         });
         self.pieces(element, node, &block.children, &block.style);
         self.close();
@@ -1527,9 +1592,10 @@ impl Collector<'_> {
     /// previous owner.
     fn own(&mut self, element: &Element) -> Span {
         let previous = self.owner;
-        let made = ["paragraph", "list", "enum", "terms", "section"]
+        let made = ["paragraph", "list", "enum", "terms"]
             .iter()
-            .any(|name| is_builtin(&element.name, name));
+            .any(|name| is_builtin(&element.name, name))
+            || crate::model::is_made_section(element);
         if !made && !element.span.is_detached() {
             self.owner = element.span;
         }
@@ -1537,6 +1603,17 @@ impl Collector<'_> {
     }
 
     fn element_content(&mut self, element: &Element, node: &StyledNode) {
+        // A slide of a handout is a picture of the slide, in a paragraph
+        // of its own (SPEC §10.4); what it holds is on the picture only.
+        if self.handout && element.kind == ElementKind::Slide {
+            self.handout_slide(element, node);
+            return;
+        }
+        // An animation with frames shares one box among its states (SPEC
+        // §10.3).
+        if is_builtin(&element.name, "animate") {
+            self.states = self.animation_states(element, node);
+        }
         // A drawing is one object, in a paragraph of its own (SPEC §9);
         // its primitives are drawn by it alone.
         if is_builtin(&element.name, "draw") || self.is_generated(&element.name) {
@@ -2066,6 +2143,11 @@ impl Collector<'_> {
             node.location
         };
         let outer = std::mem::replace(&mut out.within, within);
+        // An inline animation holds no drawing, so its states cannot share
+        // a drawing's box, which is warned of (SPEC §10.3).
+        if is_builtin(&element.name, "animate") {
+            self.animation_states(element, node);
+        }
         let reserved = self.check_reserve(element, node);
         // A quotation mark waiting before the element is written by its
         // first text, at its start, but is not what it shows.
@@ -2109,6 +2191,22 @@ impl Collector<'_> {
                 out.push_part(&text, style, element.span, TextSource::WHOLE, false);
                 return;
             }
+        }
+        if element.kind == ElementKind::Inline
+            && node.template.as_ref().is_some_and(|t| t.backdrop.is_some())
+            && self.reported.insert("backdrop-inline".into())
+        {
+            // A backdrop draws behind a block's box (SPEC §5.3); an inline
+            // element has none.
+            diag::report(
+                self.db,
+                Diagnostic::warning(
+                    element.span,
+                    "an inline element has no box to draw a backdrop behind, so its template's \
+                     backdrop is left out",
+                )
+                .with_hint("give the backdrop to the template of a block element"),
+            );
         }
         if element.kind == ElementKind::Inline
             && let Some(expansion) = &node.template
@@ -2350,6 +2448,62 @@ impl Collector<'_> {
         }
     }
 
+    /// A slide of a handout (SPEC §10.4): a paragraph that holds its
+    /// picture, described by the text of its first heading.
+    fn handout_slide(&mut self, element: &Element, node: &StyledNode) {
+        self.handout_slides += 1;
+        // The slide in the deck of the handout, which numbers it and says
+        // what its last step, which the picture shows, leaves out.
+        let deck =
+            crate::pipeline::sequence(self.db, self.build.base(self.db).deck_of_handout(self.db))
+                .as_ref()
+                .and_then(|sequenced| sequenced.slides.clone());
+        let found = deck.as_ref().and_then(|deck| {
+            let index = deck
+                .slides
+                .iter()
+                .position(|slide| slide.start == element.location)?;
+            Some((index, &deck.slides[index]))
+        });
+        let number = found.map_or(self.handout_slides, |(index, _)| index + 1);
+        let unseen: HashSet<Location> = found
+            .map(|(_, slide)| {
+                let state = slide.state(slide.steps);
+                state.absent.into_iter().chain(state.hidden).collect()
+            })
+            .unwrap_or_default();
+        let alt = first_heading(element, &unseen)
+            .map(|title| title.split_whitespace().collect::<Vec<_>>().join(" "))
+            .filter(|title| !title.is_empty())
+            .map_or_else(|| eco_format!("Slide {number}"), EcoString::from);
+        let slide = TextSlide {
+            width: node
+                .style
+                .value(self.props, builtin_id!("width"))
+                .cloned()
+                .unwrap_or(Value::Auto),
+            alt,
+        };
+        // PowerPoint does not show a handout's slides: a deck's slides are
+        // its own (SPEC §10.4).
+        if self.build.target(self.db) == Target::Pptx {
+            self.report_once(
+                EcoString::from("handout-pptx"),
+                Diagnostic::warning(
+                    element.span,
+                    "a PowerPoint file does not show the slides of a handout, so it leaves them out",
+                )
+                .with_hint(
+                    "build the handout as a PDF or a Word document, or the deck as a PowerPoint \
+                     file",
+                ),
+            );
+        }
+        let mut builder = self.builder();
+        builder.slide_object(&node.style, element, node.location, slide);
+        self.finish(builder, &node.style, element);
+    }
+
     /// The image of an `image` element, read, with the `width` and `alt`
     /// it asks for; `None`, with an error at the element, for a file that
     /// is not an image Folio reads. Evaluation checked that the file
@@ -2550,6 +2704,7 @@ impl Collector<'_> {
             image: None,
             drawing: None,
             spacer: Some(Spacer { width, height }),
+            slide: None,
         });
         out.extend(
             at..out.text.len(),
@@ -2692,7 +2847,9 @@ impl Collector<'_> {
                     element.span,
                     eco_format!("`width` is not implemented yet for `{name}`, so it has no effect"),
                 )
-                .with_hint("only images and drawings are sized by `width` so far"),
+                .with_hint(
+                    "only images, drawings and the slides of a handout are sized by `width` so far",
+                ),
             );
         }
     }
@@ -2897,6 +3054,52 @@ impl Collector<'_> {
         settings
     }
 
+    /// Warns at a float that sets a component's property that does nothing
+    /// on a float, which the core places rather than a component's layout
+    /// container (SPEC §3.3, §7.5), with the hint the component declares
+    /// (`PropertyDecl::float_hint`), such as `column-span: all` on a figure
+    /// (D-1127-1 = C); once per build and property.
+    fn float_hints(&mut self, element: &Element, style: &ComputedStyle) {
+        let Some(host) = crate::db::component_host(self.db, self.project).as_ref() else {
+            return;
+        };
+        let props = self.props;
+        let mut found = Vec::new();
+        for component in host.components() {
+            let namespace = component.manifest.namespace();
+            for decl in &component.declarations.properties {
+                let Some(hint) = &decl.float_hint else {
+                    continue;
+                };
+                let name = QualifiedName::qualified(namespace.clone(), decl.name.clone());
+                let Some(id) = props.find(&name) else {
+                    continue;
+                };
+                let value = style.value(props, id);
+                if value.is_some_and(|v| *v != decl.initial) {
+                    found.push((name, hint.clone()));
+                }
+            }
+        }
+        // On every target, as the writers of each leave the property out.
+        for (name, hint) in found {
+            if !self.reported.insert(eco_format!("float-hint:{name}")) {
+                continue;
+            }
+            diag::report(
+                self.db,
+                Diagnostic::warning(
+                    element.span,
+                    eco_format!(
+                        "`{}` does nothing on a float, which is placed out of the flow",
+                        name.name
+                    ),
+                )
+                .with_hint(hint),
+            );
+        }
+    }
+
     fn report_once(&mut self, key: EcoString, diagnostic: Diagnostic) {
         if self.laid_out && self.reported.insert(key) {
             diag::report(self.db, diagnostic);
@@ -3015,9 +3218,24 @@ impl Builder {
             image,
             drawing: None,
             spacer: None,
+            slide: None,
         });
         let kind = math.map_or(PieceKind::Object, |m| PieceKind::Formula(m.formula));
         self.extend(start..self.text.len(), style, kind, element.span);
+    }
+
+    /// Appends the picture of a slide of a handout (SPEC §10.4).
+    fn slide_object(
+        &mut self,
+        style: &ComputedStyle,
+        element: &Element,
+        location: Location,
+        slide: TextSlide,
+    ) {
+        self.object_with(style, element, location, None, None);
+        if let Some(object) = self.objects.last_mut() {
+            object.slide = Some(slide);
+        }
     }
 
     /// Appends a range of text or an object character to the pieces: the
@@ -3245,4 +3463,63 @@ fn without(content: &Content, host: &StyledNode, except: &[QualifiedName]) -> Op
         out.pop();
     }
     Some(out.into_iter().collect())
+}
+
+/// The plain text of the first heading a slide holds, as the description
+/// of its picture in a handout (SPEC §10.4), without what its picture does
+/// not show: the elements at `unseen` and all they hold, notes and speaker
+/// notes; `None` where it holds no such heading.
+fn first_heading(element: &Element, unseen: &HashSet<Location>) -> Option<EcoString> {
+    fn skipped(element: &Element, unseen: &HashSet<Location>) -> bool {
+        unseen.contains(&element.location)
+            || element.kind == ElementKind::Note
+            || is_builtin(&element.name, "speaker")
+    }
+    fn plain(content: &Content, unseen: &HashSet<Location>, out: &mut EcoString) {
+        for node in content.nodes() {
+            match node {
+                Node::Text { text, .. } => out.push_str(text),
+                Node::Space(_) | Node::Linebreak(_) | Node::Parbreak(_) => out.push(' '),
+                Node::Element(element) if !skipped(element, unseen) => {
+                    for (key, value) in element.fields.iter() {
+                        if let eval::Value::Content(body) = value
+                            && key != "numbers"
+                        {
+                            plain(body, unseen, out);
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+    fn find(content: &Content, unseen: &HashSet<Location>) -> Option<EcoString> {
+        for node in content.nodes() {
+            let Node::Element(element) = node else {
+                continue;
+            };
+            if skipped(element, unseen) {
+                continue;
+            }
+            if is_builtin(&element.name, "heading") {
+                let mut out = EcoString::new();
+                if let Some(eval::Value::Content(body)) = element.field(BODY) {
+                    plain(body, unseen, &mut out);
+                }
+                return Some(out);
+            }
+            for (_, value) in element.fields.iter() {
+                if let eval::Value::Content(body) = value
+                    && let Some(found) = find(body, unseen)
+                {
+                    return Some(found);
+                }
+            }
+        }
+        None
+    }
+    element.fields.iter().find_map(|(_, value)| match value {
+        eval::Value::Content(body) => find(body, unseen),
+        _ => None,
+    })
 }

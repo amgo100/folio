@@ -996,6 +996,7 @@ fn remap_paragraph(paragraph: &mut Paragraph, placed: &Placed) {
             Inline::Note(mark) => remap_run(&mut mark.format),
             Inline::Mark(_)
             | Inline::Picture(_)
+            | Inline::Drawing(_)
             | Inline::Math(_)
             | Inline::PositionTab(_)
             | Inline::ClearBreak => {}

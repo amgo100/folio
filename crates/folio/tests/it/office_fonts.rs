@@ -46,6 +46,9 @@ fn compile(world: &World, target: Target) -> (Vec<u8>, Vec<String>) {
         .diagnostics
         .iter()
         .map(|d| format!("{}: {}", d.code.as_deref().unwrap_or("-"), d.message))
+        // The handout's slides are blocks of its pages until handouts are
+        // made (#1017), which it is warned of.
+        .filter(|m| !m.contains("handouts are not made yet"))
         .collect();
     (
         compiled.output.map(|b| b.to_vec()).unwrap_or_default(),
@@ -488,7 +491,7 @@ fn embedded_faces(bytes: &[u8], target: Target) -> Vec<Font> {
 fn font_messages(messages: Vec<String>) -> Vec<String> {
     messages
         .into_iter()
-        .filter(|m| !m.contains("starts a slide"))
+        .filter(|m| !m.contains("has no `#slide`"))
         .collect()
 }
 

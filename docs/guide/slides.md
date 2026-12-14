@@ -1,28 +1,31 @@
 # Slides
 
 Folio writes a lesson's slides from the same kind of source as a paper.
-Headings start slides, a stylesheet says how they look, and the steps
-inside a slide are written where the content is:
+Each slide is a `#slide[...]`, a stylesheet says how they look, and the
+steps inside a slide are written where the content is:
 
 ```fol
-== The moment of a force
+#slide[
+  == The moment of a force
 
-The moment of a force is the force times the perpendicular distance from the pivot to its line of action.
+  The moment of a force is the force times the perpendicular distance from the pivot to its line of action.
 
-#uncover("2-")[It is measured in newton metres, N m.]
+  #uncover("2-")[It is measured in newton metres, N m.]
 
-#only("3")[A longer spanner gives a larger moment for the same force.]
+  #only("3")[A longer spanner gives a larger moment for the same force.]
 
-#alert("3")[The distance is measured to the line of action.]
+  #alert("3")[The distance is measured to the line of action.]
+]
 ```
 
 This is one slide with three steps. A build writes it as three pages of a
-PDF, one for each step, and as three slides of a PowerPoint deck. The same
+PDF, one for each step, and in a PowerPoint deck as slides that look like
+one slide with three steps (see [PDF and PowerPoint](#pdf-and-powerpoint)). The same
 source can also give a handout, with each slide once and space for the
 answers.
 
 The examples on this page are in [`examples/slides`](examples/slides/):
-[`lesson`](examples/slides/lesson/) (a lesson deck and its handout) and
+[`lesson`](examples/slides/lesson/) (a lesson deck, its sections and notes, and its handout) and
 [`explore`](examples/slides/explore/) (countdowns, a slider and a graph
 it redraws). The full rules are in [SPEC §10](../SPEC.md#10-animation-and-steps)
 and [SPEC §11.3](../SPEC.md#113-pptx).
@@ -36,20 +39,23 @@ folio new slides lesson
 folio build --root lesson
 ```
 
-It writes `out/main-slides.pdf` and `out/main-slides.pptx`. A variant for
-slides lists the targets it is written to:
+It writes the slides, `out/main-slides.pdf` and `out/main-slides.pptx`,
+and a handout for the class, `out/main-handout.pdf` and
+`out/main-handout.docx`. A variant for slides lists the targets it is
+written to:
 
 ```toml
 [variants.slides]
 targets = ["pdf", "pptx"]
 ```
 
-The `lesson` example adds a handout, a second variant with a stylesheet of
-its own, in a numbering group so that both number figures alike:
+The handout is a second variant with a stylesheet of its own (see
+[The handout](#the-handout)), in a numbering group so that both number
+figures alike:
 
 ```toml
 [variants.handout]
-targets = ["pdf"]
+targets = ["pdf", "docx"]
 styles = ["styles/handout.fsty"]
 
 [numbering-groups.lesson]
@@ -57,24 +63,10 @@ variants = ["slides", "handout"]
 shared-counters = ["figure"]
 ```
 
-## Where slides start
+## Slides, sections and notes
 
-`slide-break` on `doc` names the elements that start a slide. The
-`lesson` example starts one at each level-2 heading and at each `#slide`:
-
-```fsty
-doc {
-  font: "Source Serif 4";
-  slide-break: heading[level=2], slide;
-  slide-overflow: auto;
-  slide-fit-margin: 5%;
-}
-```
-
-`#slide[...]` is a slide written out in full, whatever the stylesheet
-says. Use it for a slide whose heading should not start a slide of its
-own, or for one that holds controls (see [Timers and
-controls](#timers-and-controls)):
+A slide is a `#slide[...]`, and nothing else is. Whatever a `#slide`
+holds is on that slide, and its heading is its title:
 
 ```fol
 #slide[
@@ -86,21 +78,90 @@ controls](#timers-and-controls)):
 ]
 ```
 
-`slide-break` is `slide` by default, so a document without the rule has a
-slide only at each `#slide`. The `explore` example writes every slide
-that way.
-
-What comes before the first slide break is a slide of its own. In both
-examples it is the title slide: the document's title, and a line under
-it.
+The title slide is a `#slide` too. The `lesson` example gives it a class,
+so that a rule can put it on a layout of its own (see
+[Masters, layouts and roles](#masters-layouts-and-roles)):
 
 ```fol
-#doc(title: [Moments], subject: "Year 11 physics")
+#slide(class: "title")[
+  = Moments
 
-// The document's title and this line make the title slide.
-
-Forces and turning, lesson 4
+  Forces and turning, lesson 4
+]
 ```
+
+What stands outside the slides is on no slide, and the slides' pages and
+PowerPoint leave it out. It is one of two things:
+
+- A heading starts a *section* of the deck, which holds the slides after
+  it up to the next heading of its level or a higher one.
+- Every other block is *handout notes*, which only a handout shows (see
+  [The handout](#the-handout)). Those after a slide are its notes; those
+  after a section's heading, before its first slide, are the section's.
+
+```fol
+= Turning forces
+
+A force can make an object turn about a pivot as well as move.
+
+#slide[
+  == The moment of a force
+…
+]
+
+This is the principle of moments: for a balanced object, the clockwise moments about any point equal the anticlockwise moments.
+```
+
+The sections group the slides: in PowerPoint they are the sections of
+the slide sorter, named by their headings, which you can collapse, move
+or hide together; in the PDF each is a bookmark that holds its slides';
+and the presenter view of `folio present` lists the slides under them.
+Slides before the first section are in a section without a name.
+
+To give each section a slide that announces it, give its heading a
+layout. The heading then becomes a slide of its own, titled by it, while
+the text after it stays the section's handout notes:
+
+```fsty
+slide-layout "Section Header" {
+  title: area(10%, 30%, 80%, 40%);
+}
+
+heading[level=1] {
+  slide-layout: "Section Header";
+}
+```
+
+A heading inside a `#slide` takes the rule too, and asks for its slide's
+layout. A slide takes the first layout that it or what it holds asks
+for, the `#slide` first, so the title slide's own rule wins over its
+`= Moments`:
+
+```fsty
+slide.title {
+  slide-layout: "Title Slide";
+}
+```
+
+Speaker notes go in a `#speaker` inside the slide. They are on none of
+the slide's pages. PowerPoint shows them on the slide's notes page, a
+paragraph for each of their blocks, the presenter view of `folio present`
+shows them beside the slide, and a handout leaves them out, which the
+leak check makes sure of:
+
+```fol
+#slide[
+  == A balanced beam
+  …
+  The beam balances when the moments on each side are equal.
+
+  #uncover("2-")[Here 4 × 3 = 6 × 2, so it balances.]
+
+  #speaker[Balance a metre rule on a pivot before showing the slide.]
+]
+```
+
+A `#speaker` anywhere but in a `#slide` is an error.
 
 ## Masters, layouts and roles
 
@@ -131,17 +192,33 @@ slide-layout "Title and Content" {
 width and height. The first layout defined is the one a slide takes when
 nothing asks for another.
 
+The `lesson` example also has a layout for its title slide, one for its
+section headers and one with room for a picture:
+
+```fsty
+slide-layout "Title Slide" {
+  title: area(10%, 25%, 80%, 25%);
+  body: area(10%, 55%, 80%, 20%);
+}
+
+slide-layout "Picture with Caption" {
+  title: area(5%, 5%, 90%, 15%);
+  body: area(5%, 25%, 40%, 65%);
+  picture: area(50%, 25%, 45%, 65%);
+}
+```
+
 `slide-role` says what an element is on its slide:
 
 - `title`: the slide's title, set as the master's `title`;
 - `picture`: a picture, placed in the layout's `picture` area;
-- `notes`: speaker notes, which the slides' pages leave out and
-  PowerPoint shows on the notes page;
+- `notes`: speaker notes, as a `#speaker` always is, which suits an
+  element you want on the notes page as well as somewhere else, such as a
+  margin note;
 - `auto`, the default: body text.
 
-The `lesson` example makes headings and the document's title the titles,
-footnotes the speaker notes, and figures of the class `picture` pictures,
-on a layout with room for one:
+The `lesson` example makes headings the titles and figures of the class
+`picture` pictures, on the layout with room for one:
 
 ```fsty
 doc > title {
@@ -153,23 +230,16 @@ doc > title {
 
 heading {
   slide-role: title;
-  transition: fade 300ms;
 }
 
-footnote {
-  slide-role: notes;
+slide {
+  transition: fade 300ms;
 }
 
 figure.picture {
   slide-role: picture;
   slide-layout: "Picture with Caption";
 }
-```
-
-A speaker note is then an ordinary footnote:
-
-```fol
-Try opening the door by pushing near the hinge.#footnote[Let two students try it before the class answers.]
 ```
 
 ## Steps
@@ -203,8 +273,8 @@ Stylesheets add steps too:
   ```
 
   A rule in the content, `#rule list { reveal: true; }`, does it only for
-  the lists inside the element that holds the rule: a `#slide[...]`, or
-  the section of the heading it follows.
+  the lists inside the element that holds the rule, such as a
+  `#slide[...]`.
 - `step: next` makes an element appear on the step after the last one its
   slide has named. Worked answers appear one after another:
 
@@ -232,7 +302,8 @@ Stylesheets add steps too:
   step 2, here `#uncover("2-")`.
 
 `emphasis-effect` sets how `#alert` emphasises. `color(..)` and `bold`
-show in the PDF and in PowerPoint; `grow` and `pulse` do not show yet:
+show in the PDF and in PowerPoint; `grow` and `pulse` are motion, which
+only PowerPoint plays:
 
 ```fsty
 alert {
@@ -243,16 +314,25 @@ alert {
 `transition` names how a slide comes in: `appear`, `fade`, `wipe`,
 `fly-in` or `zoom`, optionally with a side and a duration, such as
 `fade 300ms` or `wipe(from-left) 400ms`. A transition that names no duration
-takes the `duration` of the block that starts the slide. The PDF plays it
+takes the `duration` of the `#slide`. The PDF plays it
 on the slide's first page, in a viewer that shows page transitions.
-`entrance` and `exit` name effects for an element in the same way. Folio
-checks them, but no output plays them yet (see [Known
-limits](#known-limits-at-present)).
+`entrance` and `exit` name effects for an element in the same way:
+how what a step brings into view comes in, and how what it takes away
+goes. PowerPoint plays them where a step only shows or hides whole
+paragraphs, pictures or shapes (see [PDF and PowerPoint](#pdf-and-powerpoint)),
+so `entrance: fade 250ms` on `uncover` fades in what each `#uncover`
+reveals.
 
 ## PDF and PowerPoint
 
-Each step of a slide is a page of the PDF and a slide of the PowerPoint
-deck:
+Each step of a slide is a page of the PDF. In the PowerPoint deck, steps
+that only bring whole paragraphs, pictures and shapes into view, take
+them away or emphasise them, are one slide with a click for each step,
+playing each element's `entrance` and `exit`, an `#alert` on a whole
+paragraph as its `emphasis-effect`, and a `:step` rule that restyles a
+drawing, a table or a picture outside the layout's picture placeholders
+as a fade from one copy of it to another; other steps are slides of their
+own:
 
 - **PDF.** Each page shows the slide as it stands at that step. The pages
   of a slide's steps are numbered 4a, 4b, 4c. The PDF is tagged, and meets
@@ -263,11 +343,17 @@ deck:
   PowerPoint restyles every slide. Lists become PowerPoint bullets and
   numbers, tables PowerPoint tables, and speaker notes go on the notes
   pages. Drawings, plots and display formulas are pictures, placed where
-  Folio's layout of the slide puts them. PowerPoint numbers every slide
-  in turn, so a slide's steps are slides 4, 5, 6 there.
+  Folio's layout of the slide puts them. A step that moves text, as
+  `#only` content moves what follows it, shows only part of a paragraph,
+  as text after a `#pause` in it does, restyles text in the title or the
+  body, as a `:step` rule or an `#alert` on part of a paragraph does, or
+  ends a `bold` or `grow` alert, which PowerPoint cannot undo, starts a
+  slide of its own,
+  which looks like the same slide animated. PowerPoint numbers every slide in turn, so those steps are
+  slides 4, 5, 6 there.
 
 Text too long for a slide's body is fitted in PowerPoint by
-`slide-overflow`. It is read on the block that starts the slide, and both
+`slide-overflow`. It is read on the `#slide`, and both
 it and `slide-fit-margin` are inherited, so a rule on `doc` sets them for
 the deck:
 
@@ -279,6 +365,17 @@ the deck:
 
 Folio estimates PowerPoint's line breaking, so `slide-fit-margin` (5% by
 default) keeps a share of the body free.
+
+### Questions from a paper
+
+A paper written with the [exam component](exam.md) needs no `#slide`:
+its PowerPoint build is a deck with a slide for each question, its
+answers coming in one per step, from the paper's own source. A component
+can declare an element of its own a slide like this, and so can a
+project, with `slide: true` in an `#element` declaration. Such slides
+are made in PowerPoint and live builds, and in PDF where `doc` sets
+`presentation: deck`; a PDF of the paper is otherwise the paper. A
+question inside a `#slide` is part of that slide.
 
 ### A school's own template
 
@@ -295,30 +392,43 @@ apply. The full rules are in [SPEC §11.3](../SPEC.md#113-pptx).
 
 ## The handout
 
-A second variant with its own stylesheet turns the slides into a
-handout:
+A variant whose stylesheet sets `presentation: handout` on `doc` makes a
+handout instead of slides: a document of pages for the class to keep.
 
 ```fsty
 doc {
-  animation: flatten;
+  presentation: handout;
 }
 
 figure.answer {
   display: answer-space;
   rule-lines: 2;
 }
-
-footnote {
-  display: none;
-}
 ```
 
-- `animation: flatten` shows each slide once, as its last step does.
+- Each slide is a picture of its last step, framed by a thin grey line,
+  at the top of a page.
+- The handout notes follow it, as the document's own text. The
+  document's title, the text before the first slide and each section's
+  heading and opening text stand where they are written.
+- The speaker notes are left out, and the leak check fails a handout that
+  shows them.
 - `display: answer-space` keeps the answers' space as ruled lines, as an
-  exam's answer space does (see [Variants](variants.md)).
-- `display: none` leaves out the speaker notes.
+  exam's answer space does (see [Variants](variants.md)), and the leak
+  check keeps the answers out of the handout.
 
-The leak check keeps the answers out of the handout's PDF.
+A handout is written to PDF and Word. In Word each slide is a picture
+and the notes are paragraphs in Word's styles, which you can edit.
+
+The picture is as wide as the text by default. `width` on `slide` sets
+it smaller, and `break-before` whether each slide starts a page, so
+`slide { width: 60%; break-before: auto; }` sets several slides to a
+page. `#only` content that the last step no longer shows is left out of
+the picture unless it has `handout: keep`.
+
+`animation: flatten` on `doc`, in a variant that is not a handout, is
+for printing the slides themselves: each slide once, at its last step,
+at the slide's size, with nothing between the slides.
 
 ## Timers and controls
 
@@ -326,7 +436,9 @@ The timer and inputs components come with Folio. A countdown starts on a
 step, on a button, on a click, or by hand:
 
 ```fol
-#countdown(3min, start: on-step(1), warn-at: 30s, class: "starter")#footnote[Start the countdown when the groups have their springs.]
+#countdown(3min, start: on-step(1), warn-at: 30s, class: "starter")
+
+#speaker[Start the countdown when the groups have their springs.]
 ```
 
 ```fol
@@ -407,17 +519,61 @@ Images, drawings and plots work on slides as on a page (see
 SVG with a PNG fallback, with its `alt` text as its description. A
 drawing's parts can change on a step through `:step` rules, as the beam
 drawing's forces do above. `#animate` draws a scene over time; a PDF and
-a PowerPoint deck show its last frame.
+a PowerPoint deck show its last frame. `animate { animation-frames: 6; }`
+samples its motion in six frames as well, which share one box, the union
+of theirs, so that the text around the drawing stays where it is. In a
+PDF, the slide shows the drawing where it starts up to the step the
+animation starts on, then six frame pages follow that step's page,
+labelled `4b-f1` … `4b-f6` (`4-f1` … on a slide of one step); they are
+not steps, and later steps show the last frame. A handout shows the
+last frame only. In
+PowerPoint, where the animation starts on a step (`start: on-step(n)`) and
+does more than move its shapes, the frames play one after another when
+that step comes, over its `duration`, as a flipbook. The
+full rules are in [SPEC §10.3](../SPEC.md#103-continuous-animation).
+
+## Presenting live
+
+`folio present` shows the deck in your browser, step by step:
+
+```
+$ folio present
+Presenting slides: 20 slides at http://127.0.0.1:41877/?token=5c1f…
+Open it in a browser and press F for full screen. Press Ctrl-C to stop.
+The presenter view, with the notes, the next step and the time: http://127.0.0.1:41877/presenter?token=5c1f…
+```
+
+Open the address, press F for full screen, and move with the arrow keys,
+Page Up and Page Down (which most clickers send), Space or a click. B
+or `.` blanks the screen, L shows a pointer that follows the mouse, and
+a slide number followed by Enter goes to that slide. Every window opened
+on the address shows the same place, so a second screen follows the
+first. The project is read when the presentation starts: restart it to
+show your edits.
+
+Timers count down and controls work there. Click or drag a control, or
+press Tab to reach it and use the arrow keys, Home, End or Enter;
+Escape lets go of it. S starts a timer that waits to be started and K
+pauses the timers.
+
+The second address opens the presenter view, for your own screen while
+the projector shows the first. It shows the current step and the next,
+the slide's speaker notes, the time since your first move (with buttons
+to pause and reset it), and a list of the slides grouped by the headings
+between them, where a click goes to that slide. It moves the deck with
+the same keys, its Blank button blanks the projector,
+and its Start and Pause buttons work as S and K.
 
 ## Known limits at present
 
-- **Few effects play yet.** `entrance` and `exit` are checked and stored,
-  but neither the PDF nor the PowerPoint deck plays them, nor the `grow`
-  and `pulse` of `emphasis-effect`. PowerPoint gets no `transition` yet;
-  the PDF does.
-- **No live presentations yet.** `folio present` answers "not yet
-  supported", and a `live` target warns that it presents nothing. Timers,
-  controls and live regions show their fallbacks.
+- **Few effects play yet.** The PDF plays no `entrance` or `exit`, and
+  PowerPoint plays them only on whole paragraphs, pictures and shapes
+  (not on drawings written as shapes). Neither plays the `grow` and
+  `pulse` of `emphasis-effect`. PowerPoint gets no `transition` yet; the
+  PDF does.
+- **Live presentations show no effects yet.** `folio present` shows the
+  slides, their steps, timers and controls, but no effects or
+  transitions yet. Live regions do not follow the controls there yet.
 - **Inline formulas in PowerPoint** are written as their reading, in
   italics, with a warning; display formulas are pictures. PowerPoint
   gets editable equations later. A quantity or number alone (`#qty`,
@@ -433,7 +589,8 @@ a PowerPoint deck show its last frame.
 - **`reserve` is checked, not kept.** Layout does not yet keep a dynamic
   element's or region's reserved box: the PDF shows the fallback at its
   natural size.
-- **Word.** A `docx` target checks the document and writes no file.
+- **Word is for handouts.** A deck written to Word is only its slides'
+  text, one paragraph after another; write a handout to Word instead.
 - **Hiding the document's title** (`doc > title { display: none; }`)
   makes the PDF lose its PDF/UA-1 claim without a warning (#937). Give
   the title `slide-role: title` instead, as the examples do.

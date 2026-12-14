@@ -249,7 +249,8 @@ fn scoped_rules_warn_only_when_they_apply() {
 /// Sequence stage (§10.1), so neither is reported. Drawing properties are
 /// read by drawings (SPEC §9.2), and inherit into them from any element, so
 /// they are reported nowhere. A column break in a body of one column falls
-/// where it would, with a warning (#346).
+/// where it would, without a warning: it breaks the columns of a layout
+/// container's child flow (#1180).
 #[test]
 fn properties_no_target_reads_warn_once_per_build() {
     let style = "paragraph { stroke: #ff0000; fill: #ff0000; bullet-levels: 3; \
@@ -265,34 +266,25 @@ fn properties_no_target_reads_warn_once_per_build() {
         let compiled = compile(&world, target);
         let mut got: Vec<_> = located(&world, &compiled);
         got.sort();
-        let mut expected = vec![
-            warning(&not_implemented("bullet-levels"), "bullet-levels: 3;"),
-            warning(&not_implemented("break-before"), "break-before: column;"),
-        ];
+        let mut expected = vec![warning(
+            &not_implemented("bullet-levels"),
+            "bullet-levels: 3;",
+        )];
         expected.sort();
         assert_eq!(got, expected, "{target:?}");
     }
 }
 
-/// `export-as: native` is reserved (SPEC §9.4): it is accepted, and warns
-/// that Office files get drawings as pictures; `image`, the initial value,
-/// does not warn, and another value is an error.
+/// `export-as: native` (SPEC §9.4) is read by the Office writers: it is
+/// accepted without a warning, as `image`, the initial value, is; another
+/// value is an error.
 #[test]
-fn export_as_native_falls_back_to_image() {
+fn export_as_native_is_accepted() {
     let style = "draw { export-as: native; }\n\
                  draw.plot { export-as: image; }\n";
     let good = world(style, "#draw(alt: \"A line.\")[#path((0, 0), (1, 1))]\n");
     let compiled = compile(&good, Target::Pdf);
-    let got = located(&good, &compiled);
-    assert_eq!(
-        got,
-        [warning(
-            "`export-as` is not implemented yet, so this declaration has no effect",
-            "export-as: native;"
-        )]
-    );
-    let hint = compiled.diagnostics[0].hints.join(" ");
-    assert!(hint.contains("in place of pictures"), "{hint}");
+    assert_eq!(located(&good, &compiled), []);
 
     let bad = world("draw { export-as: shapes; }\n", "Text.\n");
     let compiled = compile(&bad, Target::Pdf);

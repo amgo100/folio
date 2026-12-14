@@ -51,6 +51,54 @@
     </w:p>
     <w:p>
       <w:r>
+        <w:drawing>
+          <wp:inline distB="0" distL="0" distR="0" distT="0">
+            <wp:extent cx="4248000" cy="2389500"/>
+            <wp:effectExtent b="0" l="0" r="0" t="0"/>
+            <wp:docPr descr="Two independent motions" id="1" name="Picture 1"/>
+            <wp:cNvGraphicFramePr>
+              <a:graphicFrameLocks noChangeAspect="1"/>
+            </wp:cNvGraphicFramePr>
+            <a:graphic>
+              <a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture">
+                <pic:pic>
+                  <pic:nvPicPr>
+                    <pic:cNvPr descr="Two independent motions" id="1" name="Picture 1"/>
+                    <pic:cNvPicPr/>
+                  </pic:nvPicPr>
+                  <pic:blipFill>
+                    <a:blip r:embed="rId5">
+                      <a:extLst>
+                        <a:ext uri="{96DAC541-7B7A-43D3-8B79-37D633B846F1}">
+                          <asvg:svgBlip xmlns:asvg="http://schemas.microsoft.com/office/drawing/2016/SVG/main" r:embed="rId6"/>
+                        </a:ext>
+                      </a:extLst>
+                    </a:blip>
+                    <a:stretch>
+                      <a:fillRect/>
+                    </a:stretch>
+                  </pic:blipFill>
+                  <pic:spPr>
+                    <a:xfrm>
+                      <a:off x="0" y="0"/>
+                      <a:ext cx="4248000" cy="2389500"/>
+                    </a:xfrm>
+                    <a:prstGeom prst="rect">
+                      <a:avLst/>
+                    </a:prstGeom>
+                  </pic:spPr>
+                </pic:pic>
+              </a:graphicData>
+            </a:graphic>
+          </wp:inline>
+        </w:drawing>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Normal2"/>
+      </w:pPr>
+      <w:r>
         <w:t xml:space="preserve">A projectile moves </w:t>
       </w:r>
       <w:r>
@@ -88,7 +136,7 @@
     </w:p>
     <w:p>
       <w:pPr>
-        <w:pStyle w:val="Normal2"/>
+        <w:pStyle w:val="Normal3"/>
         <w:numPr>
           <w:ilvl w:val="0"/>
           <w:numId w:val="1"/>
@@ -101,7 +149,7 @@
     </w:p>
     <w:p>
       <w:pPr>
-        <w:pStyle w:val="Normal3"/>
+        <w:pStyle w:val="Normal4"/>
         <w:numPr>
           <w:ilvl w:val="0"/>
           <w:numId w:val="1"/>
@@ -114,13 +162,61 @@
     </w:p>
     <w:p>
       <w:pPr>
-        <w:pStyle w:val="Heading2"/>
+        <w:pStyle w:val="Heading22"/>
       </w:pPr>
       <w:r>
         <w:t xml:space="preserve">Range</w:t>
       </w:r>
     </w:p>
     <w:p>
+      <w:r>
+        <w:drawing>
+          <wp:inline distB="0" distL="0" distR="0" distT="0">
+            <wp:extent cx="4248000" cy="2389500"/>
+            <wp:effectExtent b="0" l="0" r="0" t="0"/>
+            <wp:docPr descr="Range" id="2" name="Picture 2"/>
+            <wp:cNvGraphicFramePr>
+              <a:graphicFrameLocks noChangeAspect="1"/>
+            </wp:cNvGraphicFramePr>
+            <a:graphic>
+              <a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture">
+                <pic:pic>
+                  <pic:nvPicPr>
+                    <pic:cNvPr descr="Range" id="2" name="Picture 2"/>
+                    <pic:cNvPicPr/>
+                  </pic:nvPicPr>
+                  <pic:blipFill>
+                    <a:blip r:embed="rId7">
+                      <a:extLst>
+                        <a:ext uri="{96DAC541-7B7A-43D3-8B79-37D633B846F1}">
+                          <asvg:svgBlip xmlns:asvg="http://schemas.microsoft.com/office/drawing/2016/SVG/main" r:embed="rId8"/>
+                        </a:ext>
+                      </a:extLst>
+                    </a:blip>
+                    <a:stretch>
+                      <a:fillRect/>
+                    </a:stretch>
+                  </pic:blipFill>
+                  <pic:spPr>
+                    <a:xfrm>
+                      <a:off x="0" y="0"/>
+                      <a:ext cx="4248000" cy="2389500"/>
+                    </a:xfrm>
+                    <a:prstGeom prst="rect">
+                      <a:avLst/>
+                    </a:prstGeom>
+                  </pic:spPr>
+                </pic:pic>
+              </a:graphicData>
+            </a:graphic>
+          </wp:inline>
+        </w:drawing>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Normal2"/>
+      </w:pPr>
       <w:r>
         <w:t xml:space="preserve">The range is greatest when the launch angle is 45°, ignoring air resistance. Zażółć gęślą jaźń: Polish letters need their glyphs too.</w:t>
       </w:r>
@@ -138,7 +234,11 @@
   <Relationship Id="rId2" Target="settings.xml" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/settings"/>
   <Relationship Id="rId3" Target="theme/theme1.xml" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/theme"/>
   <Relationship Id="rId4" Target="numbering.xml" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/numbering"/>
-  <Relationship Id="rId5" Target="fontTable.xml" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/fontTable"/>
+  <Relationship Id="rId5" Target="media/image1.png" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"/>
+  <Relationship Id="rId6" Target="media/image1.svg" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"/>
+  <Relationship Id="rId7" Target="media/image2.png" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"/>
+  <Relationship Id="rId8" Target="media/image2.svg" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"/>
+  <Relationship Id="rId9" Target="fontTable.xml" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/fontTable"/>
 </Relationships>
 == docProps/core.xml (Deflated, 1980-01-01 00:00:00, Unix 100644)
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
@@ -167,9 +267,6 @@
   <w:style w:default="1" w:styleId="Normal" w:type="paragraph">
     <w:name w:val="Normal"/>
     <w:qFormat/>
-    <w:pPr>
-      <w:spacing w:after="110" w:before="110"/>
-    </w:pPr>
   </w:style>
   <w:style w:default="1" w:styleId="DefaultParagraphFont" w:type="character">
     <w:name w:val="Default Paragraph Font"/>
@@ -184,7 +281,7 @@
     <w:qFormat/>
     <w:pPr>
       <w:keepNext/>
-      <w:spacing w:after="352" w:before="0"/>
+      <w:spacing w:after="352"/>
     </w:pPr>
     <w:rPr>
       <w:b/>
@@ -229,13 +326,22 @@
       <w:szCs w:val="26"/>
     </w:rPr>
   </w:style>
+  <w:style w:styleId="Heading22" w:type="paragraph">
+    <w:name w:val="Heading 2 2"/>
+    <w:basedOn w:val="Heading2"/>
+    <w:next w:val="Normal"/>
+    <w:qFormat/>
+    <w:pPr>
+      <w:pageBreakBefore/>
+    </w:pPr>
+  </w:style>
   <w:style w:styleId="Normal2" w:type="paragraph">
     <w:name w:val="Normal 2"/>
     <w:basedOn w:val="Normal"/>
-    <w:next w:val="Normal2"/>
+    <w:next w:val="Normal"/>
     <w:qFormat/>
     <w:pPr>
-      <w:spacing w:after="44"/>
+      <w:spacing w:after="110" w:before="110"/>
     </w:pPr>
   </w:style>
   <w:style w:styleId="Normal3" w:type="paragraph">
@@ -244,7 +350,16 @@
     <w:next w:val="Normal3"/>
     <w:qFormat/>
     <w:pPr>
-      <w:spacing w:before="44"/>
+      <w:spacing w:after="44" w:before="110"/>
+    </w:pPr>
+  </w:style>
+  <w:style w:styleId="Normal4" w:type="paragraph">
+    <w:name w:val="Normal 4"/>
+    <w:basedOn w:val="Normal"/>
+    <w:next w:val="Normal4"/>
+    <w:qFormat/>
+    <w:pPr>
+      <w:spacing w:after="110" w:before="44"/>
     </w:pPr>
   </w:style>
 </w:styles>
@@ -386,6 +501,14 @@
     <w:abstractNumId w:val="0"/>
   </w:num>
 </w:numbering>
+== word/media/image1.png (Stored, 1980-01-01 00:00:00, Unix 100644)
+20405 bytes, sha256 f0c8cbac9f5c528c571eae1d576eaff204ce627d164437eff8d52b330b371cf0
+== word/media/image1.svg (Deflated, 1980-01-01 00:00:00, Unix 100644)
+64340 bytes, sha256 2cb08427ea365bb7406859bd72543f7a4ea7d5e3df753bfcb4a317450dfd0657
+== word/media/image2.png (Stored, 1980-01-01 00:00:00, Unix 100644)
+13660 bytes, sha256 83ad0cafd7231388bec2b163488e9525c6e1bfc44275b065a6102f536613cf8a
+== word/media/image2.svg (Deflated, 1980-01-01 00:00:00, Unix 100644)
+37660 bytes, sha256 73dbcaa5c83291a805ce24f6b43a0d267dd08ce326d8836b5879bf68d1ebdc66
 == word/fontTable.xml (Deflated, 1980-01-01 00:00:00, Unix 100644)
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <w:fonts xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">

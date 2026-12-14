@@ -90,7 +90,7 @@ impl Logged {
 /// and the deck's pages; and Emit, which reads the pages; and the view of
 /// the first-party components' instances that their lints read; and what
 /// the document uses, which the checks of features read (#967).
-const EVAL: &str = "eval_file evaluate document uses style_pass styles select lint_variant sequence resolve_counters resolve \
+const EVAL: &str = "eval_file evaluate document uses pre_pass style_pass styles select lint_variant sequence resolve_counters resolve \
                     step_style step_styles check_fonts collect_text text lines pages deck_steps build_svg_fonts pdf_input pdf_check \
                     emit";
 

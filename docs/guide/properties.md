@@ -78,11 +78,11 @@ Applies to blocks. An element that is always inline (`strong`, `emph`, `ref`, `l
 | `background` | `none`, or a colour | `none` | no | yes |
 | `keep-with-next` | `true`, `false`: no page break between this block and the next | `false` | no | yes |
 | `keep-together` | `true`, `false`: no page break inside the block | `false` | no | yes |
-| `break-before` | `auto`, `page`, `odd-page`, `even-page`, `column`, or `page(name)`: a new page of the master `page.name` defines, for as long as the element lasts | `auto` | no | yes; `column` falls where `auto` would, with a warning |
+| `break-before` | `auto`, `page`, `odd-page`, `even-page`, `column`, or `page(name)`: a new page of the master `page.name` defines, for as long as the element lasts | `auto` | no | yes; `column` moves the content of a layout container, such as a column set, to its next region (the next column); in the page's own flow it falls where `auto` would |
 | `breakable` | `true`, `false` | `true` | no | yes |
 | `running-mark` | `auto`, `true`, `false`: the element sets a running mark, its first paragraph's text, for headers and footers; `auto` for headings and sections | `auto` | no | yes |
 | `trailer` | A render template's items set at the end of the block's first paragraphs, after an em; `align-end(..)` flush right, on a line of its own where it does not fit: `align-end("[" field(marks) "]")` | `none` | no | yes |
-| `width` | `auto`, a length, a ratio such as `60%`, or a number of line widths; above 0. A drawing takes a length: the width its geometry spans | `auto` | no | images and drawings only; a warning on other elements, at a rule that names the element or else at the element |
+| `width` | `auto`, a length, a ratio such as `60%`, or a number of line widths; above 0. A drawing's length is the width its geometry spans; its ratio or number is that part of its line's width for its whole box, labels and lines included, its geometry scaled to fit and its height keeping its shape. A handout's slide (`slide`) is a picture of the slide as wide as its lines with `auto` | `auto` | no | images, drawings and a handout's slides only; a warning on other elements, at a rule that names the element or else at the element |
 | `min-height` | A length that is not negative: the least height of the content box | `0pt` | no | yes |
 | `rule-lines` | `none`, or a number of ruled lines after the content, not negative | `none` | no | yes |
 | `rule-spacing` | A positive length: the distance between ruled lines | `8mm` | no | yes |
@@ -127,6 +127,7 @@ Applies to elements with render templates.
 | Property | Values | Initial | Inherited | At present |
 | --- | --- | --- | --- | --- |
 | `template` | `auto` (the element's default render template), `none`, or a template's name | `auto` | no | yes |
+| `backdrop-break` | `slice`, `clone`: how a block broken across pages draws its template's backdrop | `slice` | no | yes, but a block broken in a note, a table cell or a column set draws it whole on each page |
 
 ## Extent
 
@@ -148,6 +149,7 @@ Applies to floats and notes; `column-tracks`, `row-tracks`, `row-breakable` and 
 | `note-max-raise` | `auto` (as far as the top of the margin column), or a length: how far above its anchor line a margin note may move to make room for the notes after it | `auto` | no | yes |
 | `note-min-width` | A length: the narrowest margin column a margin note is set in; in a narrower one, or on a page without one, the note is an error | `20mm` | no | yes |
 | `bleed` | `none`, or `body` and a length: how far a margin figure anchored at the start of a paragraph reaches into the body, standing level with the paragraph's top; the text beside it wraps around it, `wrap-gap` from it | `none` | no | yes |
+| `float-area` | `container` or `page`: where a float inside a layout container, such as a column set, goes: the top or foot of its own column, at the column's width, or the top or foot of the page's body, at its width; a container without float areas of its own uses the page's | `container` | no | yes |
 | `max-defer` | A whole number: how many pages a float may wait after its anchor's page before a page of floats is made for it | `2` | no | yes |
 | `wrap-sides` | `auto` (text takes the wider side of a `wrap` float) or `both` | `auto` | no | `both` warns |
 | `wrap-gap` | A length: the distance between a `wrap` float and the text beside it | `6pt` | no | yes |
@@ -205,6 +207,8 @@ Applies to drawings (`#draw`) and their graphic primitives (`shape`, `path`, `ar
 | `label-position` | `auto`, `start`, `middle`, `end`, or a ratio of the line's length: where along it a label stands. `auto` is the end of a line and a shape's middle | `auto` | yes | yes |
 | `label-side` | `auto`, `center`, `above`, `below`, `left`, `right`, `above-left`, `above-right`, `below-left`, `below-right`: the side of its anchor a label prefers | `auto` | yes | yes |
 | `label-gap` | A length: the space between a label and its anchor | `3pt` | yes | yes |
+| `tick-length` | A length: how far an axis's tick reaches on each side of it, set on its parts `axis > tick` and `axis > minor-tick` (minor ticks 1pt, and hidden, by default) | `2pt` | yes | yes |
+| `legend-position` | `auto` (the corner whose block meets the least of the drawing's lines), `top-left`, `top-right`, `bottom-left`, `bottom-right`: the corner of the drawing a legend (`group(legend: true)`) stands in, inside the box its axes enclose where it has axes, set on the legend's group | `auto` | yes | yes |
 | `height` | `auto`, or a length: the height a drawing's geometry spans, by scaling its unit | `auto` | no | yes |
 | `aspect` | `auto` (1), or a number: the ratio of a drawing's `y` unit to its `x` unit | `auto` | no | yes |
 | `palette` | `auto`, `none`, a colour or a list of colours (a token may hold the list): a primitive without a line colour of its own takes the entry for its place among its siblings | `auto` | yes | yes |
@@ -219,7 +223,7 @@ Applies to elements on slides.
 | `exit` | as `entrance` | `none` | no | stored for PowerPoint and live; PDF shows no effects |
 | `emphasis-effect` | `none`, or `color(..)`, `bold`, `grow` or `pulse`, with a duration where given | `none` | no | `color(..)` and `bold` show in PDF and PowerPoint; `grow` and `pulse` are stored for live |
 | `state-effect` | `none`, or an effect of `entrance` or `emphasis-effect` | `none` | no | stored for PowerPoint and live; PDF shows no effects |
-| `transition` | as `entrance`, on a slide | `none` | no | PDF plays it on the slide's first page; stored for PowerPoint and live |
+| `transition` | as `entrance`, on a `#slide` | `none` | no | PDF plays it on the slide's first page; stored for PowerPoint and live |
 | `duration` | `auto`, or a duration such as `0.5s`: the duration of an effect that names none | `auto` | no | as the effect it times |
 
 ## Slides
@@ -230,15 +234,18 @@ Applies to slides, lists, dynamic elements and live regions.
 | --- | --- | --- | --- | --- |
 | `reveal` | `true`, `false`: on a list, whether its items appear one per step, their space kept | `false` | no | yes |
 | `step` | `none`, or `next`: on a slide, the element appears from the step after the highest its slide has named so far (the first on step 2, the next on step 3), its space kept, and nothing after it waits | `none` | no | yes |
-| `animation` | `none`, or `flatten` (on a slide or on `doc`): its slide shows once, at its last step, as a handout does | `none` | no | yes |
+| `animation` | `none`, or `flatten` (on a slide or on `doc`): its slide shows once, at its last step, as a handout's picture of it does | `none` | no | yes |
+| `animation-frames` | `none`, or a number from 2 to 60: on an `#animate`, how many frames of its motion are sampled after its state at `from`. The states share one box, the union of theirs, so what is around the drawing stays put | `none` | no | frame pages in PDF and a flipbook in PowerPoint |
 | `live-static` | `auto` or `samples` (a live region's samples on pages, or slides, of their own after its slide), `default` (its defaults alone), or `grid` (its defaults and samples side by side, at most three to a row, each captioned with its values) | `auto` | no | yes |
 | `overflow` | `auto`, `error`, `clip` or `shrink`: whether a rendering larger than its `reserve` is accepted (`clip`, `shrink`) or not: for a live region an error (`auto`, `error`), for a dynamic element a warning (`auto`) or an error | `auto` | no | checked; layout does not clip or shrink yet |
 | `reserve` | `auto`, a length, a width and a height (`6cm 2cm`), or a string measured in the element's font (`"00:00"`): the box a dynamic element occupies. `auto` is its largest rendering; a smaller box is a warning (an error with `overflow: error`) | `auto` | no | checked; layout does not keep the box yet |
 | `fallback` | On a dynamic element, what PDF, DOCX and PPTX show: `auto` (its component's: a countdown's time, a slider's caption), `caption` (its label and value), `none`, or text (`text("5 minutes")` or a string) | `auto` | no | yes |
 | `slide-role` | `auto`, `title` (the slide's title, styled by its master's `title` placeholder), `picture`, or `notes` (speaker notes, left out of the slides' pages) | `auto` | no | yes |
 | `slide-layout` | `auto`, or the name of a `slide-layout`: the layout of the slide the element is on | `auto` | no | yes |
+| `slide-master` | `auto`, or the name of a `slide-master`: on `doc`, the deck's master, and on a `#slide`, that slide's; a slide is a page of its master, styled by its placeholders | `auto` (the last master defined) | yes | yes |
+| `slide-background` | `none`, or a colour: on a `#slide`, its background, over its master's | `none` | no | yes |
 | `slide-overflow` | `auto` (shrink the text, or split the slide where half its size does not fit), `shrink`, `split`, or `error`: what PowerPoint does with text too long for a slide's body placeholder | `auto` | yes | yes |
-| `slide-break` | On `doc`: `none`, or selectors separated by commas (`heading[level=2], slide`); each block one matches starts a slide | `slide` | no | yes |
+| `presentation` | On `doc`: `auto` (a deck where the document has a `#slide`, and in PowerPoint and live builds, whose slides include a paper's questions), `deck` (a deck in every target, PDF step pages too) or `handout` (a document of pages: each slide a picture of its last step, followed by its handout notes) | `auto` | no | yes |
 | `bullet-levels` | `auto`, or a number: the levels of bullets of a slide master's `body` placeholder | `auto` | no | warns |
 | `slide-fit-margin` | A percentage: the share of a body placeholder's height kept free when its text is fitted to it | `5%` | yes | yes |
 
@@ -249,7 +256,7 @@ Applies to any element, for Office files.
 | Property | Values | Initial | Inherited | At present |
 | --- | --- | --- | --- | --- |
 | `export-name` | `none`, or the name of a Word or PowerPoint style | `none` | no | ignored |
-| `export-as` | `image` (a picture: SVG with a PNG fallback), `native` (reserved: warns, and exports a picture) | `image` | no | `native` warns |
+| `export-as` | `image` (a picture: SVG with a PNG fallback), `native` (editable Office shapes; a drawing they cannot express is its picture, listed in the export report) | `image` | no | yes |
 | `docx-template` | On `doc`: `none`, or the path of a Word template (`.dotx`), relative to the stylesheet and inside the project. A DOCX build is written on it: the template's styles of the document's style names are reused, and its theme, page setup and headers apply where the stylesheets set none ([SPEC §11.2](../SPEC.md#112-docx)). A variant can name another, or `none` | `none` | no | yes |
 | `docx-note` | On a note (`footnote`, `sidenote`, `marginfigure`): `text-box` (a text box in the margin beside its anchor's line) or `footnote` (a Word footnote; a margin figure's caption and picture in the note) in DOCX ([SPEC §11.2](../SPEC.md#112-docx)). The base stylesheet gives footnotes `footnote`; a class gives some notes the other | `text-box` | no | yes |
 | `docx-*`, `pptx-*` | Any value: any name that starts with `docx-` or `pptx-` is a property | `none` | no | ignored |
@@ -266,4 +273,41 @@ Applies to formulas and the elements around them, by inheritance.
 
 ## Component properties
 
-A component can add a group of its own, named after its namespace. The exam component, the only first-party component at present, adds no properties: it styles its elements with the properties above.
+A component can add a group of its own, named after its namespace. A stylesheet writes a component's property without its namespace (`columns: 2`) where no built-in property and no other component's has that name. The exam component adds no properties: it styles its elements with the properties above.
+
+## Multicol
+
+The multicol component sets an element's content in columns. Its properties apply to any block, and a set opens on an element whose `columns` is a number: below the text before it, part of the way down a page if need be, and up to the element's end. The columns follow the direction of the set's language, the first on the left in English and on the right in Arabic or Hebrew. They are filled in order, each as tall as the page allows, and the set continues in the first column of the next page; where a set ends on a page, its columns there are balanced, as short as they can be while they hold the rest of it.
+
+```
+section.two-col { columns: 2; column-gap: 6mm; column-rule: 0.4pt #7a7a7a; }
+```
+
+With this rule, `#section(class: "two-col")[= Notes …]` sets the section of
+`= Notes` in two columns, up to its closing bracket (see
+[Markup](markup.md)).
+
+| Property | Values | Initial | Inherited | At present |
+| --- | --- | --- | --- | --- |
+| `multicol.columns` | `auto` (no columns) or the number of columns, from 1 to 32 | `auto` | no | yes |
+| `multicol.column-gap` | The space between two columns: `normal` (1em) or a length | `normal` | no | yes |
+| `multicol.column-rule` | A line in the middle of each gap between two columns that hold text, written as a border: `none`, or a width, a style (`solid`, `dashed`, `dotted`) and a colour, each optional | `none` | no | yes |
+| `multicol.column-fill` | `balance` (the columns of a set's end as short as they can be, ending near each other) or `auto` (filled in order) | `balance` | no | yes |
+| `multicol.column-span` | `none`, or `all` for a block that spans every column of its set, such as a heading: the columns above it are balanced, and the set goes on in columns below it | `none` | no | yes; a figure takes `float-area: page` instead, and `column-span` on one is warned of |
+| `multicol.footnote-columns` | `page` (a set's footnotes at the foot of the page) or `per-column` (each at the foot of its column) | `page` | no | yes |
+| `multicol.balance-weight` | A number: how much balancing prefers equal columns to fewer awkward breaks, as the cost of one line of difference between the columns, where a widow or an orphan costs 150; at `1` a column a line taller is preferred to an awkward break | `1` | no | yes |
+
+## Plot
+
+The plot component draws its plots with the properties of [Graphics](#graphics): a rule on a `series`, `point`, `errorbar` or `fit` styles what it draws. A series or fit with a `name` (`#series(.., name: "Measured")`) has an entry in the plot's legend, which a rule on `legend` styles, hides (`legend { display: none; }`) or places (`legend { legend-position: bottom-right; }`). It adds properties of its own: one its fits read, and two for its axes, whose ticks and minor ticks `tick-length` and `axis > minor-tick` style (see [Graphics](#graphics)).
+
+```
+fit { stroke: 0.8pt dashed; show-equation: true; }
+plot { axis-style: box; axis-title-form: parentheses; }
+```
+
+| Property | Values | Initial | Inherited | At present |
+| --- | --- | --- | --- | --- |
+| `plot.show-equation` | `true` to set a fit's equation beside its curve, in the axes' quantities, each coefficient to the fit's `digits` significant figures | `false` | no | yes |
+| `plot.axis-style` | Where a plot's axes stand: `left-bottom` (at the left and the foot), `box` (there, with the plot closed at its top and right) or `crossing` (through the origin where the ranges hold it) | `left-bottom` | no | yes |
+| `plot.axis-title-form` | How an axis title joins its quantity and unit: `slash` (`v / m s⁻¹`) or `parentheses` (`v (m s⁻¹)`) | `slash` | no | yes |

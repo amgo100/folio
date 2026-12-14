@@ -14,6 +14,7 @@ from the scripts in `scripts/`.
 | `crates/folio-testkit/benches/compile.rs` | The instruction-count benchmarks of the regression gate. |
 | `crates/folio/tests/determinism/digests.txt` | The SHA-256 digests of the corpus outputs (SPEC §2.4). |
 | `crates/folio-text/tests/golden/` | Shaped paragraphs, golden files of the shaping stage. |
+| `crates/folio-component-*/tests/golden/` | Each first-party component's own golden files (#118): `<sample>-<variant>.pdf.txt`, the pages of the sample its conformance suite builds (`tests/it/suite.rs`), checked by `tests/it/golden.rs`. |
 | `crates/folio-syntax/tests/corpus/` | The parser's own corpus of `.fol` and `.fsty` files (round trips and incremental reparsing). |
 | `fuzz/` | The `cargo fuzz` targets (nightly Rust), a workspace of its own; `fuzz/regressions/<target>/` keeps inputs that once failed. |
 | `tests/golden/ooxml/` | OOXML golden files: `<name>.<docx or pptx>.txt`, the normalised text of each Office output of the corpus and of `folio-ooxml`'s minimal packages (below, Office checks). |
@@ -59,10 +60,11 @@ and say why in `tests/it/main.rs`. A branch cut before #1029 that adds
 
 | When | Command | What it checks |
 | --- | --- | --- |
-| Before every push | `scripts/check.sh` | The per-PR gate, cheapest steps first: rustfmt, cargo-deny for both workspaces, clippy, the build of every target, every test (golden files, fuzz regressions and seeds on stable, determinism, PDF/UA-1), with the corpus-wide tests in their per-PR form (below), rustdoc, the wasm32 build of `folio-render`, MSRV. |
+| Before every push | `scripts/check.sh` | The per-PR gate, cheapest steps first: rustfmt, cargo-deny for both workspaces, clippy, the build of every target, every test (golden files, fuzz regressions and seeds on stable, determinism, PDF/UA-1), with the corpus-wide tests in their per-PR form (below), rustdoc, the wasm32 builds of `folio-render` and `folio-runtime`, MSRV. |
 | On main in each epic's profiling pass and at each milestone's close; on a branch when asked | `scripts/check.sh --full` | The same steps with every test in full (`FOLIO_TEST_FULL=1`). |
 | On a branch that is performance work or changes the incremental machinery (query boundaries, cache keys, what is memoised); on main at the end of each epic, with `--base <main at the epic's start>` | `scripts/bench.sh` | The regression gate: instruction counts of the benchmarks of the group `compile` against a base (by default where the branch started); fails above 3%. A regression is found by comparing the regressed benchmark's callgrind profiles at both ends, function by function, ranked by the growth in instructions. Needs Valgrind and `gungraun-runner`. |
 | When the gate runs on a branch that changes what every compile does past Style; on main at the end of each epic, with `--base <main at the epic's start>`; and at each milestone's close | `scripts/bench.sh --reference` | The same for the group `reference`: the full compiles of the reference document, which take long under Callgrind. |
+| On a branch that changes what a frame of the live target evaluates (`#animate` frames, live regions' update path); in the passes of the live epics | `scripts/bench.sh --live` | The same for the group `live`: one frame of the acceptance lesson's animation and of its live region at a new value (#1307). |
 | On a schedule (nightly or weekly) | `scripts/fuzz.sh [seconds]` | The fuzz smoke job: each target for 60 s by default. Needs nightly Rust and `cargo-fuzz`. |
 | Nightly, on the reference machine; on a branch that is performance work; and on main at the end of each epic | `scripts/bench.sh --wall` | Wall-clock times of the M0 exit check (gated: 200 ms), the M1 exit check through `folio watch` (gated: 80 ms) and of the reference document against the targets of SPEC §14.1 (reported). |
 | After changes to PDF output | `python tests/pdf/corpus.py` | veraPDF's PDF/UA-1 profile and text extraction (`tests/pdf/README.md`). |
@@ -177,6 +179,13 @@ dev-dependencies (the file imports `std`, `ecow`, `folio` and
 cargo test -p folio-component-exam --test it suite::   # the exam runs the suite
 cargo test -p folio-component --test it suite::        # the suite itself, on a toy host
 ```
+
+All five first-party components run it (`exam`, `plot`, `multicol`,
+`timer`, `inputs`, each in `tests/it/suite.rs`), so `scripts/check.sh`
+runs it through their integration tests, and each also checks the pages
+of its sample against golden files of its own (`tests/it/golden.rs`,
+`tests/golden/`), which `scripts/bless.sh` rewrites. The components'
+golden tests use `folio-testkit` as a dev-dependency.
 
 The suite checks declarations, determinism, totality and incremental
 behaviour (the module documentation of `folio_component::conformance`
@@ -470,7 +479,7 @@ two show (they run a little longer); the exam is `refdoc::generate`'s
 document unchanged. `refdoc::Edit` holds the edits the benchmarks make:
 a word in the middle, and the body's font size.
 
-The instruction-count benchmarks (`cargo bench -p folio-testkit --bench compile`), in two groups. `scripts/bench.sh` runs the group `compile`, and `scripts/bench.sh --reference` the group `reference`; Gungraun takes the filter `compile::<group>::*`.
+The instruction-count benchmarks (`cargo bench -p folio-testkit --bench compile`), in three groups. `scripts/bench.sh` runs the group `compile`, `scripts/bench.sh --reference` the group `reference` and `scripts/bench.sh --live` the group `live`; Gungraun takes the filter `compile::<group>::*`.
 
 | Benchmark | Group | What it runs |
 | --- | --- | --- |
@@ -485,6 +494,8 @@ The instruction-count benchmarks (`cargo bench -p folio-testkit --bench compile`
 | `compile_variants one`, `three` | `compile` | The ten-page document with three variants from source to PDF in a fresh world: the teacher's variant alone, and all three one after another. |
 | `compile_paper exam_and_markscheme` | `compile` | The generated exam paper (15 questions, about ten pages) and its mark scheme from source to PDF, one after the other, in a fresh CI world, which runs the leak check in every compile: tables, render templates, answer space and hidden blocks measured in discarded layouts, the common tree, and the exam component's lints and aggregate. |
 | `parse reference` | `compile` | Parsing the reference document's markup. |
+| `animate_frame lesson` | `live` | A frame of the acceptance lesson's animated slide while its animations run (SPEC §10.3): the projectile and the growing velocity graph called at a time no frame used before, redrawn on the step's page, the page's display list encoded (`folio_testkit::live_budget`). The setup compiles the lesson for the live target and draws one frame. |
+| `region_frame lesson` | `live` | The acceptance lesson's live region at a slider value not rendered before (SPEC §10.6): its sub-pipeline, its box composed into the page, the page's display list encoded. The setup compiles the lesson, warms the region's sub-pipeline and renders one value. |
 
 Callgrind counts only the benchmark's own thread. The benchmarks run with
 one `rayon` thread (`RAYON_NUM_THREADS=1`), and with one thread
@@ -534,7 +545,11 @@ the limits of SPEC §14.1 and §15:
   record the target before D-859-1) (all but the
   M0 exit check are release criteria and only reported); and the generated
   exam paper and its mark scheme compiled as `compile_paper` does
-  (`paper`, reported only);
+  (`paper`, reported only); and one frame of the live target as the group
+  `live` counts it, the lesson compiled once and kept between runs: a
+  frame of its animated slide (`live-animate`, against 60 frames a second,
+  limit 30) and its live region at a new slider value (`live-region`,
+  against one frame, limit three), both reported only (#1307);
 - stages of the reference document's PDF build: the median and 95th
   percentile of applying the edit, `evaluate`, `document`, `style`,
   `text`, `lines`, `pages` and emit (with the build's checks), for a full

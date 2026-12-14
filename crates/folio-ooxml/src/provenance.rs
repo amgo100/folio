@@ -23,6 +23,13 @@ pub enum Emitted {
         /// The alternative text (`descr`).
         alt: String,
     },
+    /// A shape of a drawing written as editable shapes (SPEC §9.4), or a
+    /// group of them, by its name in the selection pane. Its labels' text
+    /// is logged as runs.
+    Shape {
+        /// Its name.
+        name: String,
+    },
 }
 
 /// One emitted item.
@@ -66,6 +73,9 @@ impl ProvenanceLog {
             Emitted::Picture { alt } => Emitted::Picture {
                 alt: crate::xml::xml_chars(&alt).into_owned(),
             },
+            Emitted::Shape { name } => Emitted::Shape {
+                name: crate::xml::xml_chars(&name).into_owned(),
+            },
         };
         self.entries.push(Entry {
             part: part.to_owned(),
@@ -88,7 +98,7 @@ impl ProvenanceLog {
             .iter()
             .filter_map(|entry| match &entry.emitted {
                 Emitted::Picture { alt } => Some((entry.part.as_str(), alt.as_str())),
-                Emitted::Run(_) => None,
+                Emitted::Run(_) | Emitted::Shape { .. } => None,
             })
     }
 

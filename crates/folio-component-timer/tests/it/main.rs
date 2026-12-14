@@ -5,3 +5,6 @@
 
 mod countdown;
 mod dependency_direction;
+mod golden;
+mod live;
+mod suite;

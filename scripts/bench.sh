@@ -7,6 +7,11 @@
 #                                    reference document (the benchmark group
 #                                    `reference`), which the gate leaves out:
 #                                    they take long under Callgrind
+#   scripts/bench.sh --live [--base <rev>]
+#                                    the same for one frame of the live
+#                                    target (the benchmark group `live`):
+#                                    the acceptance lesson's animation and
+#                                    live region (SPEC §10.3, §10.6, #1307)
 #   scripts/bench.sh --wall          wall-clock times against the limits
 #
 # The gate builds the benchmarks of crates/folio-testkit/benches at <rev>
@@ -58,8 +63,12 @@ while (( $# > 0 )); do
             group=reference
             shift
             ;;
+        --live)
+            group=live
+            shift
+            ;;
         *)
-            echo "usage: scripts/bench.sh [--reference] [--base <rev>] | --wall" >&2
+            echo "usage: scripts/bench.sh [--reference | --live] [--base <rev>] | --wall" >&2
             exit 2
             ;;
     esac

@@ -51,6 +51,20 @@ pub(super) struct State {
     taken: Vec<Taken>,
 }
 
+impl State {
+    /// The drafts of the notes written as text boxes in the margin, where
+    /// a drawing is its picture, as Word nests no text box in another:
+    /// those planned as boxes less those whose drafts hold a table, which
+    /// [`take`] leaves in the body (`table` tells a table's draft).
+    pub(super) fn boxed(&self, table: impl Fn(usize) -> bool) -> Vec<Range<usize>> {
+        self.boxes
+            .iter()
+            .filter(|b| !b.drafts.clone().any(&table))
+            .map(|b| b.drafts.clone())
+            .collect()
+    }
+}
+
 /// What a note becomes.
 #[derive(Debug, Copy, Clone, PartialEq, Eq)]
 enum Plan {
@@ -239,7 +253,8 @@ fn plan(
         margin: is_margin_note(note),
     };
     if !wants_footnote(cx, note) {
-        // A float's text box holds no text box: the note follows.
+        // A text box (a float out of the flow, [`super::drawing::out_of_flow`],
+        // or a note's) holds no text box: the note follows.
         if cx.render.floats.open > 0 {
             return Plan::After;
         }
@@ -680,8 +695,10 @@ struct Found {
 /// The page the anchor of a note stands on: that of the line of its
 /// paragraph (`paragraph`, as an index into the text stage's) that holds
 /// `offset`, where the pages hold as many lines of the paragraph as the
-/// build's lines break it into, else that of its first line. `None` for a
-/// paragraph no page lists, as a layout container's.
+/// build's lines break it into, else that of its first line. A layout
+/// container's paragraph, whose lines the pages number as its regions
+/// break them, not as the build's lines do, takes its first line's page
+/// (SPEC §3.3, #1185). `None` for a paragraph no page lists.
 fn anchor_page(
     pages: &folio_core::layout::Pages,
     lines: Option<&folio_core::layout::Lines>,
@@ -699,6 +716,9 @@ fn anchor_page(
         })
         .collect();
     let first = refs.first()?.0;
+    if pages.pages[first].contained.contains(&paragraph) {
+        return Some(first);
+    }
     let broken = lines.and_then(|l| l.paragraphs.get(paragraph));
     let Some(broken) = broken.filter(|b| b.lines.len() == refs.len()) else {
         return Some(first);
@@ -733,16 +753,12 @@ fn places(
     };
     let lines = folio_core::layout::lines(cx.db, pass);
     let found = super::drawing::places(pages, &wanted);
-    // As [`super::body`] anchors floats: those layout sets out of the
-    // flow, or beside it.
+    // As [`super::body`] anchors floats: those out of the flow
+    // ([`super::drawing::out_of_flow`]) that layout places.
     let floated = floats
         .list
         .iter()
-        .filter(|f| {
-            found.get(&f.location).is_some_and(|place| {
-                !matches!(f.kind, super::drawing::FloatKind::Placed) || place.out
-            })
-        })
+        .filter(|f| found.contains_key(&f.location))
         .map(|f| f.location)
         .collect();
     let paragraphs = boxes

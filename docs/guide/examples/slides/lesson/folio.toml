@@ -9,9 +9,10 @@ styles = ["styles/deck.fsty"]
 [variants.slides]
 targets = ["pdf", "pptx"]
 
-# The handout: one page per slide, with space for the answers.
+# The handout: each slide at the top of a page, with its notes and space
+# for the answers, as a PDF and a Word document.
 [variants.handout]
-targets = ["pdf"]
+targets = ["pdf", "docx"]
 styles = ["styles/handout.fsty"]
 
 # Both number figures alike.

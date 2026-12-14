@@ -414,3 +414,94 @@ fn every_element_is_tagged_on_some_page() {
     let untagged: Vec<_> = all.difference(&tagged).collect();
     assert!(untagged.is_empty(), "shown but never tagged: {untagged:?}");
 }
+
+/// Text after a pause in a drawing's label waits for its step on the PDF
+/// step pages, as text after a pause in a paragraph does (#1270): a label
+/// has no box of its own on the page.
+#[test]
+fn text_after_a_pause_in_a_drawing_label_waits_for_its_step() {
+    let world = world(
+        "",
+        "#slide[\n\
+         #draw(unit: 1cm, alt: \"A force.\")[\n\
+         \x20 #arrow((0, 0), (3, 0), label: [Force #pause Hidden])\n\
+         ]\n]\n",
+    );
+    let pages = folio::deck_pages(&world, Target::Pdf, variant("slides").as_ref())
+        .unwrap()
+        .unwrap();
+    let texts: Vec<String> = pages
+        .pages
+        .iter()
+        .map(|page| page_text(&page.fragment).0)
+        .collect();
+    assert_eq!(texts.len(), 2, "{texts:?}");
+    assert!(
+        texts[0].contains("Force") && !texts[0].contains("Hidden"),
+        "{texts:?}"
+    );
+    assert!(texts[1].contains("Hidden"), "{texts:?}");
+}
+
+/// A label's text after its pause is left out only in its own drawing's
+/// line: the same node elsewhere, in the body or in another drawing whose
+/// pause the step has reached, stays (#1270).
+#[test]
+fn a_label_s_pause_leaves_out_only_its_own_text() {
+    let world = world(
+        "",
+        "#let v = [speed]\n\n\
+         #slide[\n\
+         The #v of it.\n\n\
+         #draw(unit: 1cm, alt: \"A force.\")[\n\
+         \x20 #arrow((0, 0), (3, 0), label: [Force #pause #v])\n\
+         ]\n\n\
+         #for i in range(2) [\n\
+         \x20 #draw(unit: 1cm, alt: \"An arrow.\")[#arrow((0, 0), (1, 0), label: [F #pause G])]\n\n\
+         ]\n]\n",
+    );
+    let pages = folio::deck_pages(&world, Target::Pdf, variant("slides").as_ref())
+        .unwrap()
+        .unwrap();
+    let texts: Vec<String> = pages
+        .pages
+        .iter()
+        .map(|page| page_text(&page.fragment).0)
+        .collect();
+    assert_eq!(texts.len(), 4, "{texts:?}");
+    // Step 1: the body's `speed` shows; no label's text after its pause.
+    assert_eq!(texts[0].matches("speed").count(), 1, "{texts:?}");
+    assert_eq!(texts[0].matches('G').count(), 0, "{texts:?}");
+    // Step 2 reaches the first label's pause; step 3 the first loop
+    // drawing's, step 4 the second's.
+    assert_eq!(texts[1].matches("speed").count(), 2, "{texts:?}");
+    assert_eq!(texts[2].matches('G').count(), 1, "{texts:?}");
+    assert_eq!(texts[3].matches('G').count(), 2, "{texts:?}");
+}
+
+/// Each label of a drawing is a box of its own, so a pause in one leaves
+/// out only its own text, even where another label of the same drawing
+/// shows the same node (#1276).
+#[test]
+fn a_label_s_pause_spares_another_label_of_its_drawing() {
+    let world = world(
+        "",
+        "#let v = [speed]\n\n\
+         #slide[\n\
+         #draw(unit: 1cm, alt: \"Two arrows.\")[\n\
+         \x20 #arrow((0, 0), (3, 0), label: [#v])\n\
+         \x20 #arrow((0, 0), (0, 3), label: [Force #pause #v])\n\
+         ]\n]\n",
+    );
+    let pages = folio::deck_pages(&world, Target::Pdf, variant("slides").as_ref())
+        .unwrap()
+        .unwrap();
+    let texts: Vec<String> = pages
+        .pages
+        .iter()
+        .map(|page| page_text(&page.fragment).0)
+        .collect();
+    assert_eq!(texts.len(), 2, "{texts:?}");
+    assert_eq!(texts[0].matches("speed").count(), 1, "{texts:?}");
+    assert_eq!(texts[1].matches("speed").count(), 2, "{texts:?}");
+}

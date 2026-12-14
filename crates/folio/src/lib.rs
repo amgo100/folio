@@ -29,16 +29,23 @@
 
 #![forbid(unsafe_code)]
 
+pub mod complete;
+pub mod definition;
 pub mod diag;
 mod docx;
+pub mod explain;
 mod grid;
+pub mod hover;
 pub mod leaks;
+pub mod live;
 pub mod loader;
+mod office_shapes;
 mod pipeline;
 mod pptx;
 mod pptx_template;
 pub mod promote;
 pub mod query;
+pub mod rename;
 pub mod span_map;
 pub mod toolchain;
 mod world;
@@ -69,7 +76,7 @@ pub use folio_core::layout::{
 pub use folio_core::locate;
 pub use folio_core::model;
 pub use folio_core::pipeline::slides::{
-    Area, Placeholder, Slide, SlideLayout, SlideMaster, SlideSheet, Slides, StepState,
+    Area, DeckSection, Placeholder, Slide, SlideLayout, SlideMaster, SlideSheet, Slides, StepState,
 };
 pub use folio_core::pipeline::steps::{
     ControlKind, Effect, Effects, SlideSteps, StepControl, StepSet, StepStyle, StepStyles,
@@ -344,6 +351,13 @@ fn strict_a11y(
     if !world.strict_a11y() {
         return;
     }
+    // A template label that shows a field read nowhere is an error
+    // (SPEC §5.3, D-960-1).
+    for d in diagnostics.make_mut() {
+        if d.severity == Severity::Warning && d.code.as_deref() == Some(style::UNREAD_LABEL) {
+            d.severity = Severity::Error;
+        }
+    }
     let found = pipeline::missing_alt(world.db(), build);
     if found.errors.is_empty() {
         return;
@@ -441,6 +455,33 @@ fn own(
                 .filter(|d| !mine.contains(d)),
         );
     }
+    // A build with generated drawings styles the group's other variants
+    // without them, to find which children each shows (SPEC §3.2): what
+    // those first walks report belongs to their builds.
+    let drawn = style::styles(db, build)
+        .as_ref()
+        .is_some_and(|s| s.document.is_some());
+    let first_walks: Vec<_> = if drawn {
+        let own_first: HashSet<&Diagnostic> =
+            style::pre_pass::accumulated::<Reported>(db, build_of(variant.clone()))
+                .into_iter()
+                .map(|r| &r.0)
+                .collect();
+        world
+            .manifest()
+            .numbering_group(variant.as_ref().map_or("", Name::as_str))
+            .map(|g| g.variants.iter().map(|v| v.v.clone()).collect::<Vec<_>>())
+            .unwrap_or_default()
+            .into_iter()
+            .filter(|name| Some(name) != variant.as_ref())
+            .flat_map(|name| style::pre_pass::accumulated::<Reported>(db, build_of(Some(name))))
+            .map(|r| &r.0)
+            .filter(|d| !own_first.contains(d))
+            .collect()
+    } else {
+        Vec::new()
+    };
+    foreign.extend(first_walks);
     if foreign.is_empty() {
         return diagnostics;
     }
@@ -753,6 +794,161 @@ pub fn steps(
         let db = world.db();
         let build = folio_core::db::Build::new(db, world.project(), target, variant.cloned());
         folio_core::pipeline::step_styles(db, build).clone()
+    })
+}
+
+/// The elements that the rules on component states (SPEC §3.2, §3.5)
+/// match in a variant of the world's document for a target, with the
+/// rules each matches and the elements it holds; or `None` when the
+/// document could not be styled. Static outputs show no element in a
+/// state; [`state_style`] gives an element's style in some, and
+/// [`repaint`] a page for them.
+///
+/// Fails when an edit to the world cancels it, or a query panics in a
+/// long-lived world ([`Failed`]).
+pub fn states(
+    world: &World,
+    target: Target,
+    variant: Option<&Name>,
+) -> Result<Option<std::sync::Arc<style::StateStyles>>, Failed> {
+    stage(world, || {
+        let db = world.db();
+        let build = folio_core::db::Build::new(db, world.project(), target, variant.cloned());
+        style::state_styles(db, build).clone()
+    })
+}
+
+pub use folio_core::runtime::InputSite;
+
+/// An input of a build (SPEC §10.6) with the number a live presentation
+/// keeps its value by across recompiles ([`inputs`]).
+#[derive(Debug, Clone, Eq, PartialEq, Hash)]
+#[non_exhaustive]
+pub struct Input {
+    /// The input, its name and its scope.
+    pub site: InputSite,
+    /// Its number in the live runtime: made from the node identity of its
+    /// scope ([`World::node_id`]), which instance of that node the scope
+    /// is, and its name, so that an edit that keeps the scope and the name
+    /// keeps the number, wherever in the scope the input moves and however
+    /// its call is rewritten ("Values persist across recompiles, keyed by
+    /// scope and name"). Its top bit is set, so that it is never the raw
+    /// node id ([`NodeId::into_raw`]) that numbers another dynamic element.
+    pub key: u64,
+}
+
+/// The inputs of a variant of the world's document for a target (SPEC
+/// §10.6), in document order, each with the number that a live
+/// presentation keeps its value by: what `folio present` hands the
+/// runtime's `Session::recompile` for them. The variant's hidden inputs
+/// are not among them, so live regions see their defaults; an input
+/// outside every slide, without a name, or named as an earlier one of its
+/// scope, which the build reports, is left out.
+///
+/// Fails when an edit to the world cancels it, or a query panics in a
+/// long-lived world ([`Failed`]).
+pub fn inputs(world: &World, target: Target, variant: Option<&Name>) -> Result<Vec<Input>, Failed> {
+    stage(world, || {
+        let db = world.db();
+        let build = folio_core::db::Build::new(db, world.project(), target, variant.cloned());
+        folio_core::runtime::inputs(db, build)
+            .into_iter()
+            .map(|site| {
+                // A scope made by no node of a source, as no slide is, keys
+                // by its span for as long as the span lives.
+                let scope = match world.node_id(site.scope) {
+                    Some(id) => (0, id.into_raw().get()),
+                    None => (1, site.scope.into_raw().get()),
+                };
+                let key = input_key(scope, site.scope_instance, &site.name);
+                Input { site, key }
+            })
+            .collect()
+    })
+}
+
+/// FNV-1a of an input's scope (a node id, tagged 0, or a span, tagged 1),
+/// its instance and its name, with the top bit set: a key that hash-map
+/// order and platform leave alone (SPEC §2.4).
+fn input_key((tag, scope): (u8, u64), instance: u64, name: &str) -> u64 {
+    let bytes = std::iter::once(tag)
+        .chain(scope.to_le_bytes())
+        .chain(instance.to_le_bytes())
+        .chain(name.bytes());
+    let hash = bytes.fold(0xcbf2_9ce4_8422_2325_u64, |h, b| {
+        (h ^ u64::from(b)).wrapping_mul(0x0000_0100_0000_01b3)
+    });
+    hash | 1 << 63
+}
+
+/// The style of an element that state rules match in a variant of the
+/// world's document for a target, while it is in some states, as its view
+/// reports them, in any order (SPEC §3.2, §10.5): every rule whose states
+/// are among them applies ([`style::state_style`]). `None` where no rule
+/// applies, or the document could not be styled.
+///
+/// Fails when an edit to the world cancels it, or a query panics in a
+/// long-lived world ([`Failed`]).
+pub fn state_style(
+    world: &World,
+    target: Target,
+    variant: Option<&Name>,
+    element: folio_component::Location,
+    states: &[&str],
+) -> Result<Option<style::StateStyle>, Failed> {
+    stage(world, || {
+        let db = world.db();
+        let build = folio_core::db::Build::new(db, world.project(), target, variant.cloned());
+        let active = style::state_styles(db, build)
+            .as_ref()?
+            .element(element)?
+            .active(states);
+        style::state_style(db, build, element, active).clone()
+    })
+}
+
+/// A page of a variant of the world's document for a target repainted for
+/// an element in some states, as its view reports them (SPEC §3.5,
+/// §10.5): the page as [`deck_pages`] shows it, with what the rules on
+/// those states change painted anew, and the element's box on the page,
+/// which covers what any change of its states repaints
+/// ([`style::repaint`]). A change of state runs no layout query: it reads
+/// the pages laid out before, and styles the element in its states once
+/// for each set of them ([`state_style`]), so that coming back to states
+/// styled before runs no query at all. An element no state rule matches is
+/// the page unchanged, with no box. `None` when the page does not exist or
+/// the document could not be laid out.
+///
+/// Fails when an edit to the world cancels it, or a query panics in a
+/// long-lived world ([`Failed`]).
+pub fn repaint(
+    world: &World,
+    target: Target,
+    variant: Option<&Name>,
+    page: usize,
+    element: folio_component::Location,
+    states: &[&str],
+) -> Result<Option<style::Repainted>, Failed> {
+    stage(world, || {
+        let db = world.db();
+        let build = folio_core::db::Build::new(db, world.project(), target, variant.cloned());
+        let fragment = &layout::deck_pages(db, build)?.pages.get(page)?.fragment;
+        let Some(matched) = style::state_styles(db, build)
+            .as_ref()
+            .and_then(|s| s.element(element))
+        else {
+            return Some(style::Repainted {
+                fragment: fragment.clone(),
+                area: None,
+            });
+        };
+        let active = matched.active(states);
+        let state = if active.is_empty() {
+            None
+        } else {
+            style::state_style(db, build, element, active).as_ref()
+        };
+        Some(style::repaint(fragment, matched, state))
     })
 }
 
@@ -1822,7 +2018,8 @@ pub fn export_report(
                 .map(|item| ExportItem {
                     span: match item {
                         ReportItem::Unsupported { first, .. }
-                        | ReportItem::Direct { first, .. } => span_of(first),
+                        | ReportItem::Direct { first, .. }
+                        | ReportItem::Picture { first, .. } => span_of(first),
                         _ => None,
                     },
                     item: item.clone(),

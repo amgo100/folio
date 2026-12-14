@@ -1,3 +1,4 @@
-// The notes are a document of pages: `#slide` elements are blocks in it.
-doc { slide-break: none; }
+// The notes are a handout, a document of pages: each `#slide` a picture of
+// its last step, with the handout notes around it (SPEC §10.4).
+doc { presentation: handout; }
 page { page-size: A5; margin-top: 15mm; margin-bottom: 15mm; margin-inner: 15mm; margin-outer: 15mm; }

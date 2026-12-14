@@ -2,15 +2,26 @@
 //! the style stage compiles ([`SlideSheet`]), and the slides the Sequence
 //! stage splits a build's selected tree into ([`Slides`]).
 //!
-//! The Sequence stage ([`super::sequence()`]) reads the computed
-//! `slide-break` of the `doc` element: a list of selectors, `slide` by
-//! default, or `none`. Each block of the selected tree that one of them
-//! matches starts a slide, and the blocks before the first such block, if
-//! there are any, make a slide of their own. A `#slide[..]` element is a
-//! block like any other: it starts a slide where `slide-break` names it, as
-//! its initial value does, and the blocks after it start the next one.
-//! A build in which nothing starts a slide is not sequenced: its tree
-//! passes on unchanged, as a document of pages.
+//! Slides are explicit (D-1014-1): each `#slide[..]` element of the
+//! selected tree, an element of the kind `slide`, is a slide, whatever it
+//! holds. The one exception (D-1314-1): in a build that makes a deck, each
+//! instance of an element that a component declares a slide
+//! ([`folio_component::SlideDecl`]), such as the exam's `question`, is a
+//! slide too, with what it holds. Which builds those are the `doc`
+//! element's `presentation` says (`Presentation`): `deck` every
+//! build, and `auto`, its initial value, a build of a document with a
+//! `#slide` and a PowerPoint or live build, so that a paper's PDF is the
+//! paper and its PowerPoint file a deck of its questions. A slide inside
+//! another, of either kind, is part of it. A build in which no slide
+//! stands, or whose `presentation` is `handout` (D-1014-6), is not
+//! sequenced: its tree passes on unchanged, as a document of pages.
+//!
+//! What stands outside the slides is on no slide (D-1014-3, D-1014-5): a
+//! heading starts a deck section ([`DeckSection`]), and every other block
+//! is a handout note of the slide before it, or of its section or the
+//! deck where no slide of theirs precedes it. The slides record both for
+//! the targets that read them (PowerPoint sections, PDF bookmarks and
+//! handouts), and their pages leave them out.
 //!
 //! Sequence runs after Select, so content a variant does not show is never
 //! part of a slide. Each slide records the locations of its title, its
@@ -27,10 +38,10 @@
 //! slide starts, as it does wherever the master changes (D-77-2). Speaker
 //! notes are left out of the slides' pages.
 
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{HashMap, HashSet};
 
 use ecow::{EcoString, EcoVec, eco_format};
-use folio_component::{Abs, ElementKind, Location, Name, Point, QualifiedName, Rect, Scalar, Size};
+use folio_component::{Abs, ElementKind, Location, Name, Point, Rect, Scalar, Size};
 use folio_syntax::{Span, SyntaxNode};
 
 use super::steps::{ControlKind, Counter, Effect, Effects, StepControl};
@@ -39,18 +50,13 @@ use crate::diag::{self, Diagnostic};
 use crate::eval::Element;
 use crate::project::ProjectPath;
 use crate::style::{
-    Child, Compound, Decl, Needs, NodeName, Restyler, Role, Selector, Styled, StyledNode,
-    plain_view, slide_masters,
+    Child, Decl, MasterStyle, NodeName, Restyler, Styled, StyledNode, slide_masters,
 };
 
-/// What a build's stylesheets say of slides (SPEC §11.3): the selectors
-/// `slide-break` names, compiled, and the slide masters and layouts.
+/// What a build's stylesheets say of slides (SPEC §11.3): the slide
+/// masters and layouts.
 #[derive(Debug, Clone, Default, Eq, PartialEq, Hash)]
 pub struct SlideSheet {
-    /// The selectors that values of `slide-break` hold, compiled, by the
-    /// text of each as the computed value holds it: `heading[level=2]`,
-    /// `slide`.
-    pub breaks: BTreeMap<EcoString, Selector>,
     /// The slide masters, in cascade order.
     pub masters: EcoVec<SlideMaster>,
     /// The slide layouts, in cascade order.
@@ -58,13 +64,6 @@ pub struct SlideSheet {
 }
 
 impl SlideSheet {
-    /// The slide master of the build's slides: the last one the
-    /// stylesheets define in cascade order, as a later rule wins over an
-    /// earlier one. `None` where they define none.
-    pub fn master(&self) -> Option<&SlideMaster> {
-        self.masters.last()
-    }
-
     /// The layout of a name: the last one the stylesheets define of that
     /// name.
     pub fn layout(&self, name: &str) -> Option<&SlideLayout> {
@@ -75,6 +74,24 @@ impl SlideSheet {
     /// stylesheets define.
     pub fn default_layout(&self) -> Option<&SlideLayout> {
         self.layouts.first()
+    }
+
+    /// The index in [`Self::masters`] of the master of a name: the last
+    /// one the stylesheets define of that name.
+    pub fn named(&self, name: &str) -> Option<usize> {
+        self.masters.iter().rposition(|m| m.name == name)
+    }
+
+    /// The index in [`Self::masters`] of the deck's slide master (SPEC
+    /// §11.3, D-1014-2): the one the `doc` element's `slide-master`
+    /// names, `chosen`, or else the last one the stylesheets define, as a
+    /// later rule wins over an earlier one. `None` where they define none.
+    pub fn deck_master(&self, chosen: Option<&folio_component::Value>) -> Option<usize> {
+        match chosen {
+            Some(folio_component::Value::Str(name)) => self.named(name),
+            _ => None,
+        }
+        .or_else(|| self.masters.len().checked_sub(1))
     }
 }
 
@@ -102,6 +119,22 @@ pub struct SlideMaster {
 }
 
 impl SlideMaster {
+    /// The colour its `background` declaration fills its slides with, if
+    /// it has one (SPEC §11.3): the last one, where it is a colour.
+    pub fn background(&self) -> Option<folio_component::Color> {
+        let id = crate::style::builtin_id_of("background");
+        let decl = self.declarations.iter().rfind(|decl| decl.prop == id)?;
+        match &decl.value {
+            crate::style::DeclValue::Value(declared) => {
+                match crate::style::compute(declared, Abs::pt(12.0)).ok()? {
+                    folio_component::Value::Color(color) => Some(color),
+                    _ => None,
+                }
+            }
+            crate::style::DeclValue::Template(_) => None,
+        }
+    }
+
     /// Its placeholder of a name, if it has one.
     pub fn placeholder(&self, name: &str) -> Option<&Placeholder> {
         self.placeholders
@@ -247,7 +280,8 @@ pub fn checked_slide_size(value: &folio_component::Value) -> Result<Size, EcoStr
     }
 }
 
-/// The slides of a build (SPEC §10.1, §11.3), in document order.
+/// The slides of a build (SPEC §10.1, §11.3), in document order, with the
+/// deck sections and handout notes between them.
 #[derive(Debug, Clone, Eq, PartialEq, Hash)]
 pub struct Slides {
     /// The slide master the slides are pages of: its name, or `None` for
@@ -257,21 +291,26 @@ pub struct Slides {
     pub size: Size,
     /// The slides.
     pub slides: EcoVec<Slide>,
+    /// The deck sections (D-1014-3): one for each heading outside the
+    /// slides, in document order, whatever its level.
+    pub sections: EcoVec<DeckSection>,
+    /// The deck's own handout notes (D-1014-5): the blocks outside the
+    /// slides before the first slide and the first deck section, such as
+    /// an introduction.
+    pub handout_notes: EcoVec<Location>,
 }
 
-/// A slide: the blocks from one that starts a slide up to the next.
+/// A slide: a `#slide` element and what it holds, or an element a
+/// component declares a slide (D-1314-1), such as an exam's question.
 #[derive(Debug, Clone, Eq, PartialEq, Hash)]
 pub struct Slide {
-    /// The block that starts it: a `#slide` element, a block that
-    /// `slide-break` matches, or the first block of the document.
+    /// The `#slide` element, or the element a component declares a slide.
     pub start: Location,
-    /// That block in its source.
+    /// That element in its source.
     pub span: Span,
-    /// Whether it is a `#slide` element, whose content is the slide's.
-    pub element: bool,
-    /// The blocks the slide holds at the top: those of the tree whose
-    /// every block is on this slide, in document order. A block on several
-    /// slides is not one of them; its blocks are.
+    /// The blocks the slide holds at the top: the elements the `#slide`
+    /// holds, in document order, with a section's blocks in its place; or
+    /// the element a component declares a slide, alone.
     pub blocks: EcoVec<Location>,
     /// The layout it asks for: the first `slide-layout` of its elements, in
     /// document order, if any.
@@ -283,97 +322,200 @@ pub struct Slide {
     /// Its speaker notes: its elements whose `slide-role` is `notes`, which
     /// its pages leave out.
     pub notes: EcoVec<Location>,
+    /// Its handout notes (D-1014-5): the blocks outside the slides after
+    /// it, up to the next slide or deck section, in document order. They
+    /// are on no slide.
+    pub handout_notes: EcoVec<Location>,
+    /// The deck section it is in: an index in [`Slides::sections`], or
+    /// `None` for a slide before the first deck section.
+    pub section: Option<usize>,
     /// How many steps it has (§10.1): the highest step its controls name,
     /// and at least 1.
     pub steps: u32,
     /// Its step controls, in document order ([`super::steps`]).
     pub controls: EcoVec<StepControl>,
     /// How it is entered (SPEC §10.2): the computed `transition` of the
-    /// block that starts it.
+    /// `#slide` element.
     pub transition: Option<Effect>,
+    /// Its slide master (SPEC §11.3, D-1014-2): the name of the master its
+    /// computed `slide-master` names, or of the deck's where it names none
+    /// or one no stylesheet defines; `None` where the stylesheets define
+    /// no master.
+    pub master: Option<EcoString>,
+    /// Its own background (SPEC §11.3): the computed `slide-background` of
+    /// the `#slide` element, over its master's `background`.
+    pub background: Option<folio_component::Color>,
 }
 
-/// The name of the page master of the pages of a slide of the layout of
-/// index `layout` in [`SlideSheet::layouts`] (`None` for the slides that
-/// no layout gives areas), the slide being the first, third, fifth … of
-/// the build when not `odd` and the second, fourth … otherwise. It is an
-/// identifier, as `page(name)` takes, that starts with an underscore, as
-/// the name of no master a project defines does.
-pub fn master_name(layout: Option<usize>, odd: bool) -> EcoString {
-    match layout {
-        Some(layout) => eco_format!("_slide-{}-{layout}", u8::from(odd)),
-        None => eco_format!("_slide-{}", u8::from(odd)),
+/// A deck section (SPEC §11.3, D-1014-3): a heading outside the slides and
+/// the slides after it, up to the next heading outside them. It is on no
+/// slide.
+#[derive(Debug, Clone, Eq, PartialEq, Hash)]
+pub struct DeckSection {
+    /// The heading.
+    pub heading: Location,
+    /// That heading in its source.
+    pub span: Span,
+    /// Its level.
+    pub level: i64,
+    /// The index in [`Slides::slides`] of the first slide after it: the
+    /// section holds the slides from there up to the first of the next
+    /// section of its level or a higher one.
+    pub first: usize,
+    /// Its section-header slide (SPEC §11.3): where the heading's computed
+    /// `slide-layout` is set, the heading is a slide of its own, on that
+    /// layout and titled by it, the section's first, at this index in
+    /// [`Slides::slides`]. `None` where the heading is on no slide.
+    pub slide: Option<usize>,
+    /// The `section` element the model made of the heading, which holds
+    /// the section's slides in the sequenced tree; `None` where the
+    /// heading has none. Where the heading is on no slide, the section
+    /// shows no heading, and the PDF writer tags it as a group, not a
+    /// section, so that the headings of its slides are not a level below
+    /// one that is not there (SPEC §11.1).
+    pub holder: Option<Location>,
+    /// Its handout notes (D-1014-5): the blocks outside the slides after
+    /// its heading and before its first slide, such as its opening text.
+    pub handout_notes: EcoVec<Location>,
+}
+
+/// The name of the page master of the pages of a slide on the slide
+/// master of index `master` in [`SlideSheet::masters`] (`None` where the
+/// stylesheets define none) and of the layout of index `layout` in
+/// [`SlideSheet::layouts`] (`None` for the slides that no layout gives
+/// areas), the slide being the first, third, fifth … of the build when
+/// not `odd` and the second, fourth … otherwise. It is an identifier, as
+/// `page(name)` takes, that starts with an underscore, as the name of no
+/// master a project defines does.
+pub fn master_name(master: Option<usize>, layout: Option<usize>, odd: bool) -> EcoString {
+    let mut name = EcoString::from("_slide");
+    if let Some(master) = master {
+        name.push_str(&eco_format!("-m{master}"));
     }
+    name.push_str(&eco_format!("-{}", u8::from(odd)));
+    if let Some(layout) = layout {
+        name.push_str(&eco_format!("-{layout}"));
+    }
+    name
+}
+
+/// The name of the page master of [`master_name`] whose pages are filled
+/// with the `index`th of the slide backgrounds a build's slides set
+/// (`slide-background`, SPEC §11.3).
+fn background_name(base: &str, index: usize) -> EcoString {
+    eco_format!("{base}-b{index}")
 }
 
 /// Splits the selected tree of a build into slides (SPEC §2.1, §11.3): the
-/// styled tree with every block of each slide on the slide's page master
-/// and speaker notes left out, and the slides; or `None` when nothing
-/// starts a slide, so the build is a document of pages.
+/// styled tree with every block of each slide on the slide's page master,
+/// and speaker notes and what stands outside the slides left out, and the
+/// slides; or `None` when no slide stands in it, a `#slide` or in a deck
+/// an element a component declares a slide (D-1314-1), so the build is a
+/// document of pages. A build whose `presentation` is `handout`, other
+/// than the deck of the handout ([`Build::deck`]), is a document of pages
+/// too, and has no slides: its tree with the page breaks of its slides
+/// moved where a slide opens the deck or a deck section
+/// ([`handout_breaks`]).
 pub(crate) fn split(
     db: &dyn Db,
     build: Build<'_>,
     styled: &Styled,
     root: &Element,
-) -> Option<(Styled, Slides)> {
-    let selectors = break_selectors(db, styled)?;
-    // A document that holds no element a selector names has no slides: the
-    // initial `slide-break` names only `slide` (#967). Select keeps the
-    // names of the elements it changes, and the only element it adds,
-    // `script-number`, is inline, which starts no slide.
+) -> Option<(Styled, Option<Slides>)> {
+    // A document that holds no element of the kind `slide`, and no
+    // element a component declares a slide in a deck build of it, has no
+    // slides (#967). Select keeps the names of the elements it changes,
+    // and the only element it adds, `script-number`, is inline.
     let project = build.project(db);
-    if let Some(uses) = crate::model::uses(
-        db,
-        project,
-        build.variant(db).clone(),
-        build.version(db).clone(),
-    ) && selectors.iter().all(|s| {
-        matches!(&s.subject().name, Some(NodeName::Element(name)) if !uses.names.contains(name))
-    }) {
+    let uses = slide_uses(db, build);
+    let explicit = uses.explicit;
+    let declarable = uses.unknown || !uses.declared.is_empty();
+    let presentation = presentation(styled);
+    // Whether the elements components declare slides may start slides: in
+    // a deck, which an `auto` build is only where a `#slide` survives
+    // Select, unless its target makes decks (D-1314-1).
+    let declared = declarable
+        && match presentation {
+            Presentation::Deck => true,
+            Presentation::Auto => explicit || deck_target(db, build),
+            Presentation::Handout => false,
+        };
+    if !explicit && !declared {
         return None;
     }
-    let mut needs = Needs::default();
-    for selector in &selectors {
-        needs.add(selector);
-    }
-    let mut find = Find {
-        db,
-        project,
-        selectors: &selectors,
-        needs: &needs,
-        starts: HashSet::new(),
-        holds: HashSet::new(),
-        whole: HashSet::new(),
-        floats: HashSet::new(),
+    let find = |declared: bool| {
+        let mut find = Find {
+            db,
+            project,
+            uses: &uses,
+            declared,
+            starts: HashSet::new(),
+            components: HashSet::new(),
+            holds: HashSet::new(),
+            floats: HashSet::new(),
+        };
+        let siblings = [Child::Element(root)];
+        find.visit(&siblings, 0, &mut Vec::new(), false);
+        find
     };
-    let siblings = [Child::Element(root)];
-    find.visit(&siblings, 0, &mut Vec::new(), false);
+    // An `auto` build whose target makes no deck is one where a `#slide`
+    // stands in the selected tree: one the variant hides does not count.
+    let find = if declared && presentation == Presentation::Auto && !deck_target(db, build) {
+        let only = find(false);
+        if only.starts.is_empty() {
+            return None;
+        }
+        find(true)
+    } else {
+        find(declared)
+    };
     if find.starts.is_empty() {
         return None;
     }
-
     let sheet = &styled.slides;
+    let mut elements = HashMap::new();
+    collect_elements(root, &mut HashSet::new(), &mut elements);
     let mut plan = Plan {
         styled,
+        elements: &elements,
         starts: &find.starts,
+        components: &find.components,
         holds: &find.holds,
-        whole: &find.whole,
         slides: Vec::new(),
-        filled: false,
-        pending: false,
+        sections: Vec::new(),
+        deck_notes: Vec::new(),
+        owner: Owner::Deck,
         slide_of: HashMap::new(),
         shown: Vec::new(),
+        above: Vec::new(),
+        holds_headers: HashSet::new(),
     };
     plan.visit(&styled.root);
+    // A handout is a document build (D-1014-6): its slides are blocks of
+    // its pages, each shown as a picture of the slide that its deck lays
+    // out ([`Build::deck`], SPEC §10.4).
+    if is_handout(styled) && !build.deck(db) {
+        let root = handout_breaks(db, styled, &plan.slides, &plan.sections);
+        return Some((
+            Styled {
+                root,
+                ..styled.clone()
+            },
+            None,
+        ));
+    }
+    // The nodes that hold section-header slides hold slides too.
+    let mut holds = find.holds.clone();
+    holds.extend(plan.holds_headers.iter().cloned());
     let mut numbering = Numbering {
         db,
         styled,
         slide_of: &plan.slide_of,
-        elements: HashMap::new(),
+        holds: &holds,
+        elements: &elements,
         counters: plan.slides.iter().map(|_| Counter::new()).collect(),
         slides: &mut plan.slides,
     };
-    collect_elements(root, &mut HashSet::new(), &mut numbering.elements);
     numbering.visit(&styled.root, None, 1, false);
     for (slide, counter) in numbering.slides.iter_mut().zip(&numbering.counters) {
         slide.steps = counter.highest;
@@ -382,10 +524,64 @@ pub(crate) fn split(
     let slide_of = plan.slide_of;
     let shown = plan.shown;
 
-    // Each slide's master, by its layout (SPEC §11.3). The names alternate
-    // between the slides that show something, so that one that shows
-    // nothing does not join the slides around it on one page.
+    // Each slide's slide master (SPEC §11.3, D-1014-2): the one its
+    // `slide-master` names, else the deck's. Slides are the size of the
+    // deck's master.
+    let deck = sheet.deck_master(styled.value(&styled.root, "slide-master"));
+    let deck_size = deck.map_or(DEFAULT_SLIDE_SIZE, |i| sheet.masters[i].size);
+    // Each name that no master has is warned of once, where it is first
+    // met: on `doc`, which the slides inherit it from, or on a slide.
+    let mut unknown: HashSet<EcoString> = HashSet::new();
+    if let Some(folio_component::Value::Str(name)) = styled.value(&styled.root, "slide-master")
+        && sheet.named(name).is_none()
+        && unknown.insert(name.clone())
+    {
+        diag::report(db, undefined_master(styled.root.span, name));
+    }
+    let mut sized = HashSet::new();
+    let slide_master: Vec<Option<usize>> = slides
+        .iter()
+        .map(|slide| {
+            let Some(name) = &slide.master else {
+                return deck;
+            };
+            let Some(found) = sheet.named(name) else {
+                if unknown.insert(name.clone()) {
+                    diag::report(db, undefined_master(slide.span, name));
+                }
+                return deck;
+            };
+            let master = &sheet.masters[found];
+            if master.size != deck_size && sized.insert(found) {
+                diag::report(
+                    db,
+                    Diagnostic::warning(
+                        slide.span,
+                        eco_format!(
+                            "the slide master `{}` has another `slide-size` than the deck's, \
+                             so its slides are the deck's size",
+                            master.name
+                        ),
+                    )
+                    .with_hint("a deck's slides are one size, its own slide master's (SPEC §11.3)"),
+                );
+            }
+            Some(found)
+        })
+        .collect();
+    for (slide, master) in slides.iter_mut().zip(&slide_master) {
+        slide.master = master.map(|i| sheet.masters[i].name.clone());
+    }
+
+    // Each slide's page master, by its slide master and layout (SPEC
+    // §11.3), and its background. The names alternate between the slides
+    // that show something, so that one that shows nothing does not join
+    // the slides around it on one page.
     let mut masters = Vec::with_capacity(slides.len());
+    // The slide backgrounds other than their masters', each with the page
+    // masters it fills: their names, and those they are made from.
+    let mut backgrounds: Vec<folio_component::Color> = Vec::new();
+    let mut filled: Vec<(EcoString, EcoString, folio_component::Color)> = Vec::new();
     let mut odd = false;
     for (i, slide) in slides.iter_mut().enumerate() {
         let layout = match &slide.layout {
@@ -409,7 +605,25 @@ pub(crate) fn split(
             }
             None => (!sheet.layouts.is_empty()).then_some(0),
         };
-        masters.push(master_name(layout, odd));
+        let name = master_name(slide_master[i], layout, odd);
+        let own = slide_master[i].and_then(|m| sheet.masters[m].background());
+        match slide.background.filter(|&color| Some(color) != own) {
+            Some(color) => {
+                let index = backgrounds
+                    .iter()
+                    .position(|&c| c == color)
+                    .unwrap_or_else(|| {
+                        backgrounds.push(color);
+                        backgrounds.len() - 1
+                    });
+                let filled_name = background_name(&name, index);
+                if !filled.iter().any(|(n, ..)| *n == filled_name) {
+                    filled.push((filled_name.clone(), name, color));
+                }
+                masters.push(filled_name);
+            }
+            None => masters.push(name),
+        }
         if shown[i] {
             odd = !odd;
         }
@@ -420,6 +634,7 @@ pub(crate) fn split(
     let root = rewrite(
         &styled.root,
         styled,
+        &holds,
         &slide_of,
         &masters,
         &floats,
@@ -429,13 +644,23 @@ pub(crate) fn split(
     let made = slide_masters(db, build);
     let mut all = styled.masters.clone();
     all.extend(made.iter().cloned());
+    // The page masters of the slides with backgrounds of their own: those
+    // of their slide master and layout, filled with it.
+    for (name, base, color) in &filled {
+        for master in made.iter().filter(|m| m.name.as_ref() == Some(base)) {
+            all.push(MasterStyle {
+                name: Some(name.clone()),
+                background: Some(*color),
+                ..master.clone()
+            });
+        }
+    }
     // The page the paragraph builder breaks lines for first: that of the
     // first slide's master, which the slides of its layout share.
-    let page = made
+    let page = all
         .iter()
         .find(|m| m.name.as_ref() == Some(&masters[0]) && m.first && !m.left)
         .map_or_else(|| styled.page.clone(), |m| m.page.clone());
-    let master = sheet.master();
     Some((
         Styled {
             root,
@@ -443,12 +668,286 @@ pub(crate) fn split(
             masters: all,
             ..styled.clone()
         },
-        Slides {
-            master: master.map(|m| m.name.clone()),
-            size: master.map_or(DEFAULT_SLIDE_SIZE, |m| m.size),
+        Some(Slides {
+            master: deck.map(|i| sheet.masters[i].name.clone()),
+            size: deck_size,
             slides: slides.into_iter().collect(),
-        },
+            sections: plan.sections.into_iter().collect(),
+            handout_notes: plan.deck_notes.into_iter().collect(),
+        }),
     ))
+}
+
+/// The styled tree of a handout (SPEC §10.4) with the page break of each
+/// slide that opens the deck or a deck section moved: the slide follows
+/// the document's title and the deck's introduction, or its section's
+/// heading and opening text, on their page, and the heading of the first
+/// of the sections it opens takes the page break the slide asks for, so
+/// that a heading does not stand alone at the foot of a page; before the
+/// deck's first slide, no heading does.
+fn handout_breaks(
+    db: &dyn Db,
+    styled: &Styled,
+    slides: &[Slide],
+    sections: &[DeckSection],
+) -> StyledNode {
+    // What to restyle: each heading by the slide whose break it takes,
+    // and each slide whose break moves or goes.
+    let mut takes: HashMap<Location, Location> = HashMap::new();
+    let mut opens: HashSet<Location> = HashSet::new();
+    if let Some(first) = slides.first()
+        && first.section.is_none()
+    {
+        opens.insert(first.start);
+    }
+    for section in sections {
+        // A section-header slide is the heading itself (§11.3): the slide
+        // after it is the section's first picture.
+        let first = section.first + usize::from(section.slide.is_some());
+        let Some(slide) = slides.get(first) else {
+            continue;
+        };
+        // The first of the headings that stand before the slide takes
+        // its break.
+        if opens.contains(&slide.start) {
+            continue;
+        }
+        // Before the deck's first slide, the section's heading follows
+        // the document's title and the deck's introduction on their page,
+        // as the slide does.
+        if section.first > 0 {
+            takes.insert(section.heading, slide.start);
+        }
+        opens.insert(slide.start);
+    }
+    if opens.is_empty() {
+        return styled.root.clone();
+    }
+    let page_break = |node: &StyledNode| {
+        !matches!(
+            styled.value(node, "break-before"),
+            None | Some(folio_component::Value::Auto)
+        ) && !matches!(
+            styled.value(node, "break-before"),
+            Some(folio_component::Value::Keyword(k)) if k.as_str() == "column"
+        )
+    };
+    let mut slide_styles: HashMap<Location, &StyledNode> = HashMap::new();
+    for node in styled.nodes() {
+        if matches!(node.name, NodeName::Element(_)) && opens.contains(&node.location) {
+            slide_styles.insert(node.location, node);
+        }
+    }
+    let mut restyler = Restyler::new(db, styled);
+    let root = restyle_breaks(
+        &styled.root,
+        &takes,
+        &slide_styles,
+        &page_break,
+        &mut restyler,
+    )
+    .unwrap_or_else(|| styled.root.clone());
+    restyler.finish();
+    root
+}
+
+/// `node` with the page breaks of [`handout_breaks`]: a heading in `takes`
+/// with the break of its slide, where that is a page break, and a slide
+/// in `slides` with none; `None` where nothing in it changes, so that the
+/// subtrees it leaves are shared, not copied.
+fn restyle_breaks(
+    node: &StyledNode,
+    takes: &HashMap<Location, Location>,
+    slides: &HashMap<Location, &StyledNode>,
+    page_break: &dyn Fn(&StyledNode) -> bool,
+    restyler: &mut Restyler<'_>,
+) -> Option<StyledNode> {
+    let element = matches!(node.name, NodeName::Element(_));
+    let style = if !element {
+        None
+    } else if let Some(slide) = takes.get(&node.location).and_then(|s| slides.get(s)) {
+        page_break(slide).then(|| restyler.break_of(&node.style, &slide.style))
+    } else if slides.contains_key(&node.location) && page_break(node) {
+        Some(restyler.no_break(&node.style))
+    } else {
+        None
+    };
+    let mut children: Option<EcoVec<StyledNode>> = None;
+    for (i, child) in node.children.iter().enumerate() {
+        if let Some(changed) = restyle_breaks(child, takes, slides, page_break, restyler) {
+            children
+                .get_or_insert_with(|| node.children.clone())
+                .make_mut()[i] = changed;
+        }
+    }
+    if style.is_none() && children.is_none() {
+        return None;
+    }
+    Some(StyledNode {
+        style: style.unwrap_or_else(|| node.style.clone()),
+        children: children.unwrap_or_else(|| node.children.clone()),
+        ..node.clone()
+    })
+}
+
+/// What a build makes of a document with slides (SPEC §11.3, D-1014-6,
+/// D-1314-1): the computed `presentation` of its `doc` element. The
+/// elements components declare slides start slides only in a deck: in
+/// every build under `deck`, and under `auto` in a PowerPoint or live
+/// build and in a build where a `#slide` survives Select. A handout and
+/// its deck show `#slide`s alone, so a paper's handout is the paper.
+#[derive(Debug, Copy, Clone, Eq, PartialEq)]
+enum Presentation {
+    /// `auto`: a deck where the document has a `#slide`, and otherwise, in
+    /// a PowerPoint or live build, a deck of the elements components
+    /// declare slides; a document of pages elsewhere.
+    Auto,
+    /// `deck`: a deck in every target.
+    Deck,
+    /// `handout`: a document of pages, each `#slide` a picture.
+    Handout,
+}
+
+/// The `presentation` of a build whose styled tree is `styled`.
+fn presentation(styled: &Styled) -> Presentation {
+    match styled.value(&styled.root, "presentation") {
+        Some(folio_component::Value::Keyword(k)) if k.as_str() == "deck" => Presentation::Deck,
+        Some(folio_component::Value::Keyword(k)) if k.as_str() == "handout" => {
+            Presentation::Handout
+        }
+        _ => Presentation::Auto,
+    }
+}
+
+/// Whether a build's target makes a deck of a document whatever it holds
+/// (SPEC §11.3, D-1314-1): PowerPoint and live do; PDF and DOCX make a
+/// document of pages of a document without `#slide` under `auto`.
+fn deck_target(db: &dyn Db, build: Build<'_>) -> bool {
+    matches!(
+        build.target(db),
+        folio_component::Target::Pptx | folio_component::Target::Live
+    )
+}
+
+/// What a build's document holds of slides, before Select (D-1314-1).
+#[derive(Debug, Clone, Default, Eq, PartialEq)]
+struct SlideUses {
+    /// Whether it holds an element of the kind `slide`, or could not be
+    /// built.
+    explicit: bool,
+    /// The elements it holds that components declare slides.
+    declared: HashSet<folio_component::QualifiedName>,
+    /// Whether it could not be built, so that any element a component
+    /// declares a slide may be one.
+    unknown: bool,
+}
+
+impl SlideUses {
+    /// Whether an element is one a component declares a slide.
+    fn declares(
+        &self,
+        db: &dyn Db,
+        project: Project,
+        name: &folio_component::QualifiedName,
+    ) -> bool {
+        if self.unknown {
+            starts_slide(db, project, name)
+        } else {
+            self.declared.contains(name)
+        }
+    }
+}
+
+/// What a build's document holds of slides, before Select.
+fn slide_uses(db: &dyn Db, build: Build<'_>) -> SlideUses {
+    let project = build.project(db);
+    let Some(uses) = crate::model::uses(
+        db,
+        project,
+        build.variant(db).clone(),
+        build.version(db).clone(),
+    ) else {
+        return SlideUses {
+            explicit: true,
+            declared: HashSet::new(),
+            unknown: true,
+        };
+    };
+    let explicit = uses.names.iter().any(|name| {
+        crate::model::schema(db, project, name).map(|schema| schema.kind)
+            == Some(ElementKind::Slide)
+    });
+    let declared = uses
+        .names
+        .iter()
+        .filter(|name| starts_slide(db, project, name))
+        .cloned()
+        .collect();
+    SlideUses {
+        explicit,
+        declared,
+        unknown: false,
+    }
+}
+
+/// Whether a build whose `doc` element's `presentation` is `auto` may be
+/// a deck (SPEC §11.3, D-1314-1), for the style stage, which styles a
+/// deck's text by its slide master's placeholders before Sequence finds
+/// its slides: where its target makes decks, whatever its document
+/// holds, or its document holds a `#slide`. A `#slide` the variant hides
+/// counts, as Select comes after Style.
+#[salsa::tracked]
+pub(crate) fn auto_deck<'db>(db: &'db dyn Db, build: Build<'db>) -> bool {
+    deck_target(db, build) || slide_uses(db, build).explicit
+}
+
+/// Whether a component declares the element of a name a slide (SPEC §3.2,
+/// D-1314-1).
+fn starts_slide(db: &dyn Db, project: Project, name: &folio_component::QualifiedName) -> bool {
+    let Some(namespace) = &name.namespace else {
+        return false;
+    };
+    crate::db::component_host(db, project)
+        .as_ref()
+        .and_then(|host| {
+            host.components()
+                .find(|c| &c.manifest.namespace() == namespace)
+        })
+        .is_some_and(|c| c.starts_slide(name.name.as_str()))
+}
+
+/// Whether a build whose styled tree is `styled` makes a handout (SPEC
+/// §10.4, D-1014-6): whether `presentation` is `handout` on its `doc`.
+/// The styled tree's form of [`crate::variants::select::is_handout`].
+pub fn is_handout(styled: &Styled) -> bool {
+    crate::variants::select::is_handout(&styled.properties, &styled.root)
+}
+
+/// The slide master a slide's node names by its computed `slide-master`
+/// (SPEC §11.3), if it names one.
+fn slide_master(styled: &Styled, node: &StyledNode) -> Option<EcoString> {
+    match styled.value(node, "slide-master") {
+        Some(folio_component::Value::Str(name)) => Some(name.clone()),
+        _ => None,
+    }
+}
+
+/// A slide's own background: its node's computed `slide-background`
+/// (SPEC §11.3), if it is a colour.
+fn slide_background(styled: &Styled, node: &StyledNode) -> Option<folio_component::Color> {
+    match styled.value(node, "slide-background") {
+        Some(folio_component::Value::Color(color)) => Some(*color),
+        _ => None,
+    }
+}
+
+/// The warning that a `slide-master` names no master the stylesheets
+/// define.
+fn undefined_master(span: Span, name: &str) -> Diagnostic {
+    Diagnostic::warning(span, eco_format!("no slide master `{name}` is defined")).with_hint(
+        "a stylesheet defines a master as `slide-master \"Name\" { .. }`; the slide takes \
+             the deck's master",
+    )
 }
 
 impl Slide {
@@ -479,10 +978,14 @@ impl Slide {
 
 impl Slides {
     /// Whether each slide shows once, at its last step, as a handout does
-    /// (SPEC §10.4): where `animation` is `flatten` on the `doc` element of
-    /// `styled`, the sequenced tree, or on the `#slide` element that is the
-    /// slide.
+    /// (SPEC §10.4): every slide of the deck of a handout, and elsewhere
+    /// where `animation` is `flatten` on the `doc` element of `styled`, the
+    /// sequenced tree, or on the `#slide` element that is the slide.
     pub fn flattened(&self, styled: &Styled) -> Vec<bool> {
+        // The slides of a handout show at their last step (§10.4).
+        if is_handout(styled) {
+            return vec![true; self.slides.len()];
+        }
         let flatten = |node: &StyledNode| {
             matches!(
                 styled.value(node, "animation"),
@@ -498,10 +1001,7 @@ impl Slides {
             .collect();
         self.slides
             .iter()
-            .map(|slide| {
-                whole
-                    || (slide.element && starts.get(&slide.start).is_some_and(|node| flatten(node)))
-            })
+            .map(|slide| whole || starts.get(&slide.start).is_some_and(|node| flatten(node)))
             .collect()
     }
 }
@@ -573,7 +1073,9 @@ struct Numbering<'a> {
     db: &'a dyn Db,
     styled: &'a Styled,
     slide_of: &'a HashMap<Key, usize>,
-    elements: HashMap<Location, &'a Element>,
+    /// The nodes that hold slides, which are on none.
+    holds: &'a HashSet<Key>,
+    elements: &'a HashMap<Location, &'a Element>,
     counters: Vec<Counter>,
     slides: &'a mut Vec<Slide>,
 }
@@ -584,6 +1086,18 @@ impl Numbering<'_> {
     /// parent is a list whose items are revealed.
     fn visit(&mut self, node: &StyledNode, slide: Option<usize>, from: u32, revealed: bool) {
         let key = (node.location, node.name.clone());
+        // A node that holds slides is on none: only its slides are visited.
+        if self.holds.contains(&key) {
+            for child in &node.children {
+                if self
+                    .slide_of
+                    .contains_key(&(child.location, child.name.clone()))
+                {
+                    self.visit(child, None, 1, false);
+                }
+            }
+            return;
+        }
         let own = self.slide_of.get(&key).copied();
         let (slide, mut from) = match (own, slide) {
             (Some(own), Some(parent)) if own == parent => (Some(own), from),
@@ -738,80 +1252,36 @@ fn steps_from(step: u32) -> super::steps::StepSet {
     }
 }
 
-/// The selectors that the `doc` element's computed `slide-break` names,
-/// or `None` for `none`.
-fn break_selectors(db: &dyn Db, styled: &Styled) -> Option<Vec<Selector>> {
-    let Some(folio_component::Value::Array(items)) = styled.value(&styled.root, "slide-break")
-    else {
-        return None;
-    };
-    let selectors: Vec<Selector> = items
-        .iter()
-        .filter_map(|item| match item {
-            folio_component::Value::Str(text) => match styled.slides.breaks.get(text) {
-                Some(selector) => Some(selector.clone()),
-                // The initial value, which no stylesheet compiled.
-                None if text.as_str() == "slide" => Some(Selector {
-                    steps: EcoVec::from([(
-                        None,
-                        Compound {
-                            name: Some(NodeName::Element(QualifiedName::unqualified(
-                                Name::new("slide").expect("an identifier"),
-                            ))),
-                            ..Compound::default()
-                        },
-                    )]),
-                }),
-                // A selector compiled where the build does not keep it, as
-                // in a component's default stylesheet.
-                None => {
-                    diag::report(
-                        db,
-                        Diagnostic::warning(
-                            styled.root.span,
-                            eco_format!(
-                                "`slide-break` names `{text}`, which this build cannot read, \
-                                 so it starts no slide"
-                            ),
-                        )
-                        .with_hint("set `slide-break` in a stylesheet of the project"),
-                    );
-                    None
-                }
-            },
-            _ => None,
-        })
-        .collect();
-    (!selectors.is_empty()).then_some(selectors)
-}
-
 /// A node of the styled tree by what pairs it with the document tree: its
 /// location and its name, which tells an element from its parts.
 type Key = (Location, NodeName);
 
-/// Finds the blocks of the document tree that start slides.
+/// Finds the slides of the document tree and the nodes that hold them.
 struct Find<'a> {
     db: &'a dyn Db,
     project: Project,
-    selectors: &'a [Selector],
-    needs: &'a Needs,
-    /// The blocks that `slide-break` matches.
+    /// The elements the document holds that components declare slides.
+    uses: &'a SlideUses,
+    /// Whether the elements components declare slides start slides
+    /// ([`Presentation`]).
+    declared: bool,
+    /// The slides: the elements of the kind `slide` inside no other, and
+    /// where [`Find::declared`], the elements components declare slides
+    /// inside no slide.
     starts: HashSet<Key>,
-    /// The nodes that hold such a block, below themselves.
+    /// The slides of [`Find::starts`] that are elements components declare
+    /// slides, which are blocks of their slides themselves.
+    components: HashSet<Key>,
+    /// The nodes that hold a slide, below themselves.
     holds: HashSet<Key>,
-    /// The `#slide` elements among the starts: each is one slide, whatever
-    /// it holds.
-    whole: HashSet<Key>,
-    /// The floats, which slides set where they are written.
+    /// The floats on slides, which slides set where they are written.
     floats: HashSet<Location>,
 }
 
 impl Find<'_> {
     /// Visits child `i` of `siblings`, below the nodes `above`, inside a
-    /// `#slide` that starts a slide when `inside`: nothing there starts
-    /// another, but its floats are found. The selectors of `slide-break`
-    /// are single compounds, so a node is matched by its own view, made
-    /// only for a node whose name one of them may match.
+    /// slide when `inside`: nothing there is another slide, but its floats
+    /// are found.
     fn visit(&mut self, siblings: &[Child<'_>], i: usize, above: &mut Vec<Key>, inside: bool) {
         let child = siblings[i];
         let mut inside = inside;
@@ -820,29 +1290,26 @@ impl Find<'_> {
                 let name = NodeName::Element(element.name.clone());
                 let kind = crate::model::schema(self.db, self.project, &element.name)
                     .map(|schema| schema.kind);
-                if kind == Some(ElementKind::Float) {
+                if inside && kind == Some(ElementKind::Float) {
                     self.floats.insert(element.location);
                 }
-                let named = self
-                    .selectors
-                    .iter()
-                    .any(|s| s.subject().name.as_ref().is_none_or(|n| *n == name));
                 let key = (element.location, name);
-                let block = matches!(kind, Some(ElementKind::Block | ElementKind::Slide));
-                if named && !inside && !above.is_empty() && block {
-                    let view = plain_view(siblings, i, Role::Subject, self.needs);
-                    if self.selectors.iter().any(|s| s.matches(&[&view])) {
-                        self.holds.extend(above.iter().cloned());
-                        self.starts.insert(key.clone());
-                        // A `#slide` is one slide, whatever its blocks are.
-                        if kind == Some(ElementKind::Slide) {
-                            self.whole.insert(key.clone());
-                            inside = true;
-                        }
+                // A slide inside another is part of it, whichever starts
+                // it (D-1314-1).
+                let declared = !inside
+                    && self.declared
+                    && kind == Some(ElementKind::Block)
+                    && self.uses.declares(self.db, self.project, &element.name);
+                if (kind == Some(ElementKind::Slide) || declared) && !inside && !above.is_empty() {
+                    self.holds.extend(above.iter().cloned());
+                    self.starts.insert(key.clone());
+                    if declared {
+                        self.components.insert(key.clone());
                     }
+                    inside = true;
                 }
-                // Inline content, floats and notes hold no block that
-                // starts a slide, nor a float.
+                // Inline content, floats and notes hold no slide.
+                let block = matches!(kind, Some(ElementKind::Block | ElementKind::Slide));
                 if !above.is_empty() && !block {
                     return;
                 }
@@ -865,133 +1332,191 @@ impl Find<'_> {
     }
 }
 
+/// Whose handout notes the blocks outside the slides are, at a point of
+/// the walk (D-1014-5).
+#[derive(Debug, Copy, Clone)]
+enum Owner {
+    /// The deck's: no slide and no deck section precedes them.
+    Deck,
+    /// A deck section's, by its index: no slide of it precedes them.
+    Section(usize),
+    /// A slide's, by its index.
+    Slide(usize),
+}
+
 /// Plans the slides of a styled tree in document order: which slide each
-/// node is on.
+/// node is on, and the deck sections and handout notes between them.
 struct Plan<'a> {
     styled: &'a Styled,
+    elements: &'a HashMap<Location, &'a Element>,
     starts: &'a HashSet<Key>,
+    /// The slides that are elements components declare slides.
+    components: &'a HashSet<Key>,
     holds: &'a HashSet<Key>,
-    whole: &'a HashSet<Key>,
     slides: Vec<Slide>,
-    /// Whether the last slide has a block.
-    filled: bool,
-    /// Whether the next block starts a slide: it follows a `#slide`.
-    pending: bool,
-    /// The slide of each node whose blocks are on one slide, and of each
-    /// node that holds a block that starts one, the slide of its first
-    /// block.
+    sections: Vec<DeckSection>,
+    deck_notes: Vec<Location>,
+    /// Whose handout notes the next block outside the slides is.
+    owner: Owner,
+    /// The slide of each slide and of each node that holds one: for the
+    /// latter, its first slide's.
     slide_of: HashMap<Key, usize>,
     /// Whether each slide shows anything on its pages.
     shown: Vec<bool>,
+    /// The nodes above the one visited, outermost first.
+    above: Vec<Key>,
+    /// The nodes that hold a section-header slide, which hold slides as
+    /// those of [`Plan::holds`] do.
+    holds_headers: HashSet<Key>,
 }
 
 impl Plan<'_> {
-    /// Plans a node and what it holds; gives the slide it starts on.
-    fn visit(&mut self, node: &StyledNode) -> usize {
+    /// Plans a node and what it holds.
+    fn visit(&mut self, node: &StyledNode) {
         let key = (node.location, node.name.clone());
-        let element = matches!(node.name, NodeName::Element(_));
-        let before = self.slides.len();
-        if self.starts.contains(&key) && (self.slides.is_empty() || self.filled || self.pending) {
-            self.open(node);
-        }
-        if self.holds.contains(&key) && !self.whole.contains(&key) {
-            let mut first = None;
+        if self.holds.contains(&key) {
+            let first = self.slides.len();
+            self.above.push(key.clone());
             for child in &node.children {
-                let slide = self.visit(child);
-                first.get_or_insert(slide);
+                self.visit(child);
             }
-            let slide = match first {
-                Some(slide) => slide,
-                None => self.current(node),
-            };
-            // The node comes before its blocks in document order: where its
-            // first slide starts at it or inside it, its layout and role
-            // are that slide's, before theirs; otherwise they come after
-            // those of the slide's earlier blocks.
-            if slide >= before {
-                self.own_roles(node, slide);
-            } else {
-                self.roles(node, slide, false);
-            }
-            self.slide_of.insert(key, slide);
-            return slide;
-        }
-        let slide = self.current(node);
-        self.roles(node, slide, true);
-        if element {
-            self.slides[slide].blocks.push(node.location);
-        }
-        // What a slide's pages show: a block that is no speaker note, and no
-        // empty `#slide`.
-        let empty = self.whole.contains(&key) && node.children.is_empty();
-        if !empty && role(self.styled, node) != Some(SlideRole::Notes) {
-            self.shown[slide] = true;
-        }
-        self.slide_of.insert(key.clone(), slide);
-        self.filled = true;
-        if self.whole.contains(&key) {
-            self.pending = true;
-        }
-        slide
-    }
-
-    /// Opens a slide at `node`.
-    fn open(&mut self, node: &StyledNode) {
-        self.slides.push(Slide {
-            start: node.location,
-            span: node.span,
-            element: self.whole.contains(&(node.location, node.name.clone())),
-            blocks: EcoVec::new(),
-            layout: None,
-            title: None,
-            pictures: EcoVec::new(),
-            notes: EcoVec::new(),
-            steps: 1,
-            controls: EcoVec::new(),
-            transition: None,
-        });
-        self.shown.push(false);
-        self.filled = false;
-        self.pending = false;
-    }
-
-    /// The slide a block at `node` is on: the last one, or a new one where
-    /// there is none or a `#slide` came before.
-    fn current(&mut self, node: &StyledNode) -> usize {
-        if self.slides.is_empty() || self.pending {
-            self.open(node);
-        }
-        self.slides.len() - 1
-    }
-
-    /// Records the slide role and layout of `node`, which holds blocks that
-    /// start slides, on `slide`, the slide of its first block: they come
-    /// before those of its blocks.
-    fn own_roles(&mut self, node: &StyledNode, slide: usize) {
-        if !matches!(node.name, NodeName::Element(_)) {
+            self.above.pop();
+            self.slide_of.insert(key, first);
             return;
         }
-        let styled = self.styled;
-        let slide = &mut self.slides[slide];
-        if let Some(folio_component::Value::Str(name)) = styled.value(node, "slide-layout") {
-            slide.layout = Some(name.clone());
+        if self.starts.contains(&key) {
+            let index = self.slides.len();
+            // A `#slide` holds its blocks; an element a component declares
+            // a slide is the slide's block itself (D-1314-1).
+            let blocks = if self.components.contains(&key) {
+                EcoVec::from([node.location])
+            } else {
+                top_blocks(self.styled, node)
+            };
+            self.slides.push(Slide {
+                start: node.location,
+                span: node.span,
+                blocks,
+                layout: None,
+                title: None,
+                pictures: EcoVec::new(),
+                notes: EcoVec::new(),
+                handout_notes: EcoVec::new(),
+                section: self.sections.len().checked_sub(1),
+                steps: 1,
+                controls: EcoVec::new(),
+                transition: None,
+                master: slide_master(self.styled, node),
+                background: slide_background(self.styled, node),
+            });
+            // What a slide's pages show: anything other than speaker notes.
+            self.shown.push(node.children.iter().any(|child| {
+                !(matches!(child.name, NodeName::Element(_))
+                    && role(self.styled, child) == Some(SlideRole::Notes))
+            }));
+            self.roles(node, index);
+            self.slide_of.insert(key, index);
+            self.owner = Owner::Slide(index);
+            return;
         }
-        match role(styled, node) {
-            Some(SlideRole::Title) => slide.title = Some(node.location),
-            Some(SlideRole::Picture) => slide.pictures.insert(0, node.location),
-            Some(SlideRole::Notes) => slide.notes.insert(0, node.location),
-            None => {}
+        // Outside the slides: a heading starts a deck section, a section
+        // the model made of one is looked into, and any other element is
+        // a handout note. A part, such as the document's title, is left
+        // out with the node it belongs to.
+        let NodeName::Element(name) = &node.name else {
+            return;
+        };
+        let builtin = name.namespace.is_none();
+        if builtin && name.name.as_str() == "heading" {
+            let level = match self
+                .elements
+                .get(&node.location)
+                .and_then(|e| e.field("level"))
+            {
+                Some(crate::eval::Value::Int(level)) => *level,
+                _ => 1,
+            };
+            let holder = self
+                .above
+                .last()
+                .filter(|(_, parent)| {
+                    matches!(parent, NodeName::Element(n)
+                        if n.namespace.is_none() && n.name.as_str() == "section")
+                })
+                .map(|(location, _)| *location);
+            let section = self.sections.len();
+            // A heading whose `slide-layout` is set is a slide of its own,
+            // its section's first (SPEC §11.3).
+            let layout = match self.styled.value(node, "slide-layout") {
+                Some(folio_component::Value::Str(name)) => Some(name.clone()),
+                _ => None,
+            };
+            let header = layout.is_some();
+            self.sections.push(DeckSection {
+                heading: node.location,
+                span: node.span,
+                level,
+                first: self.slides.len(),
+                slide: header.then_some(self.slides.len()),
+                holder,
+                handout_notes: EcoVec::new(),
+            });
+            self.owner = Owner::Section(section);
+            if header {
+                let index = self.slides.len();
+                self.slides.push(Slide {
+                    start: node.location,
+                    span: node.span,
+                    blocks: EcoVec::from([node.location]),
+                    layout,
+                    title: Some(node.location),
+                    pictures: EcoVec::new(),
+                    notes: EcoVec::new(),
+                    handout_notes: EcoVec::new(),
+                    section: Some(section),
+                    steps: 1,
+                    controls: EcoVec::new(),
+                    transition: None,
+                    // The heading is the slide, so it gives what a
+                    // `#slide` element gives.
+                    master: slide_master(self.styled, node),
+                    background: slide_background(self.styled, node),
+                });
+                // Its title is the heading, whatever the heading's
+                // `slide-role`, which makes it no picture or speaker note.
+                self.shown.push(true);
+                self.slide_of.insert(key, index);
+                // What follows it up to the next slide is its section's
+                // handout notes, as it would be without the layout.
+                self.holds_headers.extend(self.above.iter().cloned());
+            }
+        } else if builtin && name.name.as_str() == "section" {
+            let first = self.slides.len();
+            self.above.push(key.clone());
+            for child in &node.children {
+                self.visit(child);
+            }
+            self.above.pop();
+            // A section that holds only section-header slides holds them
+            // as one that holds a `#slide` does.
+            if self.slides.len() > first {
+                self.slide_of.insert(key, first);
+            }
+        } else {
+            match self.owner {
+                Owner::Deck => self.deck_notes.push(node.location),
+                Owner::Section(i) => self.sections[i].handout_notes.push(node.location),
+                Owner::Slide(i) => self.slides[i].handout_notes.push(node.location),
+            }
         }
     }
 
-    /// Records the slide roles and layouts of `node`, and with `deep` of
-    /// what it holds, on slide `slide`.
-    fn roles(&mut self, node: &StyledNode, index: usize, deep: bool) {
+    /// Records the slide roles and layouts of `node` and what it holds on
+    /// slide `index`.
+    fn roles(&mut self, node: &StyledNode, index: usize) {
         let NodeName::Element(_) = node.name else {
-            if deep {
-                for child in &node.children {
-                    self.roles(child, index, deep);
-                }
+            for child in &node.children {
+                self.roles(child, index);
             }
             return;
         };
@@ -1013,12 +1538,31 @@ impl Plan<'_> {
             }
             None => {}
         }
-        if deep {
-            for child in &node.children {
-                self.roles(child, index, deep);
-            }
+        for child in &node.children {
+            self.roles(child, index);
         }
     }
+}
+
+/// The blocks at the top of a slide `node`: the elements it holds, and in
+/// place of a section, such as one that a heading on the slide opens, its
+/// own, so that a slide written as a heading and its blocks splits between
+/// them (SPEC §11.3). Speaker notes, which its pages leave out, are none.
+fn top_blocks(styled: &Styled, node: &StyledNode) -> EcoVec<Location> {
+    let mut out = EcoVec::new();
+    for child in &node.children {
+        match &child.name {
+            NodeName::Element(_) if role(styled, child) == Some(SlideRole::Notes) => {}
+            NodeName::Element(name)
+                if name.namespace.is_none() && name.name.as_str() == "section" =>
+            {
+                out.extend(top_blocks(styled, child));
+            }
+            NodeName::Element(_) => out.push(child.location),
+            _ => {}
+        }
+    }
+    out
 }
 
 /// What a node is on its slide: its computed `slide-role` (SPEC §11.3).
@@ -1032,8 +1576,14 @@ enum SlideRole {
     Notes,
 }
 
-/// The slide role of a node, if it has one.
+/// The slide role of a node, if it has one. A `#speaker` element's is
+/// always `notes`, whatever the stylesheets say (D-1014-4).
 fn role(styled: &Styled, node: &StyledNode) -> Option<SlideRole> {
+    if let NodeName::Element(name) = &node.name
+        && crate::model::is_speaker(name)
+    {
+        return Some(SlideRole::Notes);
+    }
     match styled.value(node, "slide-role")? {
         folio_component::Value::Keyword(k) => match k.as_str() {
             "title" => Some(SlideRole::Title),
@@ -1045,12 +1595,14 @@ fn role(styled: &Styled, node: &StyledNode) -> Option<SlideRole> {
     }
 }
 
-/// `node` with each node that [`Plan`] put on one slide, and each that
-/// holds a block starting one, on the master of its slide, and without the
-/// speaker notes, which the pages of slides leave out.
+/// `node` with each slide, and each node that holds one, on the master of
+/// its slide, and without the speaker notes, which the pages of slides
+/// leave out, nor what stands outside the slides: the children of a node
+/// that holds slides are only its slides and the nodes that hold them.
 fn rewrite(
     node: &StyledNode,
     styled: &Styled,
+    holds: &HashSet<Key>,
     slide_of: &HashMap<Key, usize>,
     masters: &[EcoString],
     floats: &HashSet<Location>,
@@ -1065,14 +1617,19 @@ fn rewrite(
     if matches!(node.name, NodeName::Element(_)) && floats.contains(&node.location) {
         style = restyler.here(&style);
     }
+    let holder = holds.contains(&key);
     let children = node
         .children
         .iter()
         .filter(|child| {
-            !(matches!(child.name, NodeName::Element(_))
-                && role(styled, child) == Some(SlideRole::Notes))
+            if holder {
+                slide_of.contains_key(&(child.location, child.name.clone()))
+            } else {
+                !(matches!(child.name, NodeName::Element(_))
+                    && role(styled, child) == Some(SlideRole::Notes))
+            }
         })
-        .map(|child| rewrite(child, styled, slide_of, masters, floats, restyler))
+        .map(|child| rewrite(child, styled, holds, slide_of, masters, floats, restyler))
         .collect();
     StyledNode {
         style,

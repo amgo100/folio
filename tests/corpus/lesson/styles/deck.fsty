@@ -1,5 +1,5 @@
 // The deck of the acceptance lesson: a master with a layout, the
-// rules that split the lesson into slides, and how its steps look (SPEC
+// roles of the slides' blocks, and how its steps look (SPEC
 // §10.1, §10.2, §11.3).
 $accent: #1f5fa8;
 $warm: #c0392b;
@@ -24,10 +24,10 @@ slide-layout "Title and Content" {
 
 doc {
   font: "Source Serif 4";
-  slide-break: heading[level=2], slide;
 }
 
-// The document's title makes the title slide.
+// The document's title, on no slide: the title slide is a `#slide` of
+// its own.
 doc > title {
   slide-role: title;
   font: "Source Sans 3";
@@ -37,11 +37,10 @@ doc > title {
 
 heading {
   slide-role: title;
-  transition: fade 300ms;
 }
 
-footnote {
-  slide-role: notes;
+slide {
+  transition: fade 300ms;
 }
 
 // Steps: list items fade in, answers appear one after another, and alerts
@@ -65,6 +64,12 @@ plot {
 
 plot gridline {
   display: block;
+}
+
+// The velocity–time graph that grows beside the flying ball.
+animate plot {
+  width: 60%;
+  height: 4.5cm;
 }
 
 series.measured {

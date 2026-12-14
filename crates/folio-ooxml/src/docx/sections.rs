@@ -82,6 +82,9 @@ pub enum SectionStart {
     OddPage,
     /// On the next even page, after a blank odd one if need be.
     EvenPage,
+    /// On the same page, below the section before (SPEC §13.2): Word
+    /// balances the columns of the section before it.
+    Continuous,
 }
 
 impl SectionStart {
@@ -90,6 +93,7 @@ impl SectionStart {
             Self::NextPage => "nextPage",
             Self::OddPage => "oddPage",
             Self::EvenPage => "evenPage",
+            Self::Continuous => "continuous",
         }
     }
 }
@@ -111,6 +115,30 @@ impl HeaderFooter {
     /// Whether every one of them shows nothing.
     pub fn is_empty(&self) -> bool {
         self.default.is_empty() && self.first.is_empty() && self.even.is_empty()
+    }
+}
+
+/// The text columns of a section (`w:cols`, SPEC §13.2): equal columns
+/// with a gap between each two.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct Columns {
+    /// How many: 2 to 45, Word's greatest.
+    pub count: u32,
+    /// The gap between two columns, in twentieths of a point.
+    pub space: u32,
+    /// Whether a line stands in each gap (`w:sep`).
+    pub separator: bool,
+}
+
+impl Columns {
+    /// Writes its `w:cols`.
+    fn write(&self, w: &mut XmlWriter) {
+        let (count, space) = (self.count.clamp(2, 45).to_string(), self.space.to_string());
+        let mut attrs = vec![("w:num", count.as_str()), ("w:space", space.as_str())];
+        if self.separator {
+            attrs.push(("w:sep", "1"));
+        }
+        w.empty("w:cols", &attrs);
     }
 }
 
@@ -138,6 +166,8 @@ pub struct Section {
     /// auto spacing (a table's cells, say) up to the grid where Folio
     /// does not. Exact line spacing and padding carry the grid.
     pub grid: Option<u32>,
+    /// Its text columns, `None` for one column.
+    pub columns: Option<Columns>,
 }
 
 impl Section {
@@ -285,7 +315,7 @@ fn part_xml(tag: &str, paragraphs: &[Paragraph], name: &str, log: &mut Provenanc
                         mark.provenance,
                     );
                 }
-                Inline::Picture(_) | Inline::Anchored(_) => {}
+                Inline::Picture(_) | Inline::Drawing(_) | Inline::Anchored(_) => {}
             }
         }
         w.end("w:p");
@@ -338,6 +368,10 @@ pub(crate) fn write_section(
             ("w:gutter", "0"),
         ],
     );
+    // `w:cols` stands after the margins, before `w:titlePg`.
+    if let Some(columns) = &section.columns {
+        columns.write(w);
+    }
     if section.title_page {
         w.empty("w:titlePg", &[]);
     }

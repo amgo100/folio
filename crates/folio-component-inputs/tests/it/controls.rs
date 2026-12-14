@@ -113,11 +113,7 @@ fn inputs_stand_on_an_explicit_slide() {
     let w = world("", "#slider(\"a\", min: 0, max: 1)\n");
     let found = errors(&w);
     assert_eq!(found.len(), 1, "{found:?}");
-    assert!(
-        found[0]
-            .message
-            .contains("only an explicit `#slide` can hold")
-    );
+    assert!(found[0].message.contains("only a `#slide` can hold"));
     assert!(!found[0].span.is_detached());
 
     let w = world("", "#inputs[#toggle(\"t\")]\n");
@@ -127,15 +123,13 @@ fn inputs_stand_on_an_explicit_slide() {
         "{found:?}"
     );
 
-    // A slide that a `slide-break` rule makes is no explicit slide.
-    let w = world(
-        "doc { slide-break: heading; }\n",
-        "= One\n#slider(\"a\", min: 0, max: 1)\n",
-    );
+    // An input outside the slides of a deck is a handout note, on no
+    // slide.
+    let w = world("", "#slide[One.]\n\n#slider(\"a\", min: 0, max: 1)\n");
     assert!(
         errors(&w)
             .iter()
-            .any(|d| d.message.contains("only an explicit `#slide`")),
+            .any(|d| d.message.contains("only a `#slide`")),
         "{:?}",
         errors(&w)
     );
@@ -244,7 +238,29 @@ fn content_shared_by_two_places_is_checked_in_each() {
     assert!(
         found
             .iter()
-            .any(|d| d.message.contains("only an explicit `#slide` can hold")),
+            .any(|d| d.message.contains("only a `#slide` can hold")),
         "{found:?}"
     );
+}
+
+#[test]
+fn stylesheets_address_the_controls_states() {
+    let style = "slider:dragging { color: #c00000; }\n\
+                 stepper:focused:dragging { color: #c00000; }\n\
+                 button:disabled { color: #808080; }\n";
+    let w = world(style, CONTROLS);
+    assert!(diagnostics(&w).is_empty(), "{:?}", diagnostics(&w));
+    // A toggle is never dragged: the state is not one of its own.
+    let w = world("toggle:dragging { color: #c00000; }\n", CONTROLS);
+    let found = diagnostics(&w);
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert_eq!(found[0].severity, Severity::Warning);
+    assert!(
+        found[0].message.contains("no state `dragging`"),
+        "{found:?}"
+    );
+    assert!(found[0].hints[0].contains("`:focused`"), "{found:?}");
+    // State rules repaint only.
+    let w = world("slider:focused { font-size: 20pt; }\n", CONTROLS);
+    assert_eq!(errors(&w).len(), 1, "{:?}", diagnostics(&w));
 }

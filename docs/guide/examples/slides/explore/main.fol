@@ -10,7 +10,9 @@ Forces and materials, lesson 2
 
   Hang a mass on a spring and measure how far it stretches.
 
-  #countdown(3min, start: on-step(1), warn-at: 30s, class: "starter")#footnote[Start the countdown when the groups have their springs.]
+  #countdown(3min, start: on-step(1), warn-at: 30s, class: "starter")
+
+  #speaker[Start the countdown when the groups have their springs.]
 ]
 
 #slide[

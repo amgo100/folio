@@ -268,8 +268,9 @@ fn presentational_classes() {
     assert!(coded(&local).is_empty());
 }
 
-/// Strict mode no longer warns that it is not implemented; only
-/// `allow-local-packages` still does.
+/// Strict mode no longer warns that it is not implemented, nor does
+/// `allow-local-packages`, since components declare a formatting mode
+/// (#1150).
 #[test]
 fn strict_keys_are_implemented() {
     let world = world(
@@ -285,10 +286,7 @@ fn strict_keys_are_implemented() {
         .map(|d| d.message.to_string())
         .filter(|m| m.contains("not implemented"))
         .collect();
-    assert_eq!(
-        not_implemented,
-        ["`allow-local-packages` is not implemented yet, so it has no effect"]
-    );
+    assert_eq!(not_implemented, Vec::<String>::new());
 }
 
 /// The hints that size an instance, `width` and `column-tracks`, are

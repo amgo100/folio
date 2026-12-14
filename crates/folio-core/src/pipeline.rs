@@ -77,8 +77,8 @@ pub struct Sequenced {
     /// The tree. In a build of slides each block is on the page master of
     /// its slide ([`slides::master_name`]), and speaker notes are left out.
     pub styled: Styled,
-    /// The slides, in document order, or `None` for a build whose
-    /// `slide-break` matches nothing: a document of pages.
+    /// The slides, in document order, or `None` for a build without a
+    /// `#slide`, or whose `presentation` is `handout`: a document of pages.
     pub slides: Option<Arc<Slides>>,
 }
 
@@ -119,23 +119,73 @@ pub fn select(db: &dyn Db, build: Build<'_>) -> Option<Selected> {
     let project = build.project(db);
     let variant = build.variant(db).clone();
     let doc = document(db, project, variant.clone(), build.version(db).clone()).as_ref()?;
-    let selection = crate::variants::select::select(
-        db,
-        project.manifest(db),
-        variant.as_ref(),
-        &styled.properties,
-        &doc.root,
-        &styled.root,
-        build.sample(db).unwrap_or(0),
-    );
+    // The document with what generators draw, where they draw (SPEC §3.2).
+    let root = styled.document.as_deref().unwrap_or(&doc.root);
+    let handout = crate::variants::select::is_handout(&styled.properties, &styled.root);
+    let select = |root: &Element, node: &crate::style::StyledNode| {
+        crate::variants::select::select_in(
+            db,
+            project.manifest(db),
+            variant.as_ref(),
+            &styled.properties,
+            root,
+            node,
+            build.sample(db).unwrap_or(0),
+            handout,
+        )
+    };
+    let selection = select(root, &styled.root);
+    // The sampled states of animations (SPEC §10.3), each selected as the
+    // final state is, so that a frame shows what the variant shows.
+    let frames = styled
+        .frames
+        .iter()
+        .map(|animation| crate::style::AnimationStates {
+            states: animation
+                .states
+                .iter()
+                .map(|(state, node)| {
+                    let selected = select(state, node);
+                    (
+                        selected.root.unwrap_or_else(|| state.clone()),
+                        selected.styled,
+                    )
+                })
+                .collect(),
+            ..animation.clone()
+        })
+        .collect();
     Some(Selected {
         styled: Styled {
             root: selection.styled,
+            frames,
             ..styled.clone()
         },
-        root: selection.root,
+        root: selection
+            .root
+            .or_else(|| styled.document.as_deref().cloned()),
         spaces: selection.spaces,
     })
+}
+
+/// The `doc` element of the document tree that Select reads for a build:
+/// the evaluated document with what generators draw (SPEC §3.2), before
+/// Select leaves out what the variant does not show; `None` when the
+/// document could not be styled.
+pub(crate) fn unselected_root<'db>(db: &'db dyn Db, build: Build<'db>) -> Option<&'db Element> {
+    let build = build.base(db);
+    let styled = styles(db, build).as_ref()?;
+    match styled.document.as_deref() {
+        Some(root) => Some(root),
+        None => document(
+            db,
+            build.project(db),
+            build.variant(db).clone(),
+            build.version(db).clone(),
+        )
+        .as_ref()
+        .map(|doc| &doc.root),
+    }
 }
 
 /// The `doc` element of the document tree that a build shows: the
@@ -171,7 +221,7 @@ pub fn sequence(db: &dyn Db, build: Build<'_>) -> Option<Sequenced> {
     Some(match slides::split(db, build, &selected.styled, root) {
         Some((styled, slides)) => Sequenced {
             styled,
-            slides: Some(Arc::new(slides)),
+            slides: slides.map(Arc::new),
         },
         None => Sequenced {
             styled: selected.styled.clone(),
@@ -190,6 +240,22 @@ pub fn sequence(db: &dyn Db, build: Build<'_>) -> Option<Sequenced> {
 /// build and its passes ([`resolve_counters`]).
 #[salsa::tracked(returns(ref))]
 pub fn resolve(db: &dyn Db, build: Build<'_>) -> Option<Resolved> {
+    // The deck of a handout shows the handout's page numbers, which its
+    // pass carries ([`Build::handout_deck_step`]); it settles none of its
+    // own, since the handout's pages hold what its references name.
+    if build.deck(db) {
+        let counted = resolve_counters(db, build.base(db)).as_ref()?;
+        let mut resolution = counted.resolution.clone();
+        if let Some(numbers) = build.pass(db)
+            && !resolution.page_targets().is_empty()
+        {
+            resolution.set_pages(numbers);
+        }
+        return Some(Resolved {
+            styled: counted.styled.clone(),
+            resolution,
+        });
+    }
     // A step of a deck resolves as the build does.
     if build.step(db).is_some() {
         return resolve(db, build.base(db)).clone();
@@ -219,9 +285,19 @@ pub fn resolve(db: &dyn Db, build: Build<'_>) -> Option<Resolved> {
 #[salsa::tracked(returns(ref))]
 pub fn resolve_counters(db: &dyn Db, build: Build<'_>) -> Option<Resolved> {
     let sequenced = sequence(db, build).as_ref()?;
+    // The deck of a handout numbers what it shows as the handout does,
+    // whose tree also holds what stands outside the slides (SPEC §10.4).
+    let resolution = if build.deck(db) {
+        resolve_counters(db, build.without_deck(db).base(db))
+            .as_ref()?
+            .resolution
+            .clone()
+    } else {
+        resolve_tree(db, build, &sequenced.styled)
+    };
     Some(Resolved {
         styled: sequenced.styled.clone(),
-        resolution: resolve_tree(db, build, &sequenced.styled),
+        resolution,
     })
 }
 

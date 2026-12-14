@@ -129,6 +129,9 @@ impl Registry {
         check_furniture(&mut cx, decls);
         check_mappings(&mut cx, decls);
         check_runtime(&mut cx, decls);
+        check_importers(&mut cx, decls);
+        check_states(&mut cx, decls);
+        check_slides(&mut cx, decls);
         cx.errors
     }
 }
@@ -215,6 +218,13 @@ impl Registered {
             .find(|d| d.element.as_str() == element && d.name.as_str() == field)
     }
 
+    /// The component itself, which the live runtime holds to run the
+    /// behaviours of its dynamic elements (SPEC §10.5): `folio present`
+    /// keeps it for as long as the elements run.
+    pub fn component(&self) -> &Arc<dyn Component> {
+        &self.component
+    }
+
     /// The runtime behaviour of one of the component's dynamic elements
     /// ([`Component::runtime`]), if it declares one for it.
     pub fn runtime(&self, element: &str) -> Option<&dyn crate::runtime::RuntimeBehaviour> {
@@ -230,6 +240,25 @@ impl Registered {
             .find(|r| r.element.as_str() == element)
     }
 
+    /// The named states of one of the component's elements (SPEC §3.2),
+    /// none when it declares none.
+    pub fn states(&self, element: &str) -> &[Name] {
+        self.declarations
+            .states
+            .iter()
+            .find(|s| s.element.as_str() == element)
+            .map_or(&[], |s| s.states.as_slice())
+    }
+
+    /// Whether one of the component's elements starts a slide in a deck
+    /// build (SPEC §3.2, §11.3, D-1314-1).
+    pub fn starts_slide(&self, element: &str) -> bool {
+        self.declarations
+            .slides
+            .iter()
+            .any(|s| s.element.as_str() == element)
+    }
+
     /// Whether one of the component's elements is a scope of inputs
     /// (SPEC §10.6).
     pub fn is_input_scope(&self, element: &str) -> bool {
@@ -243,6 +272,21 @@ impl Registered {
     /// it with (SPEC §3.3).
     pub fn layout_container(&self, name: &str) -> Option<&dyn LayoutContainer> {
         self.component.layout_container(name)
+    }
+
+    /// The data in a file of one of the component's formats, from its
+    /// bytes ([`Component::import`]); `None` for a format it does not
+    /// read.
+    pub fn import(&self, format: &str, bytes: &[u8]) -> Option<Result<Value, crate::ImportError>> {
+        self.component.import(format, bytes)
+    }
+
+    /// The importer the component declares for format `name`, if any.
+    pub fn importer_decl(&self, name: &str) -> Option<&crate::ImporterDecl> {
+        self.declarations
+            .importers
+            .iter()
+            .find(|i| i.name.as_str() == name)
     }
 
     /// The text of one of the component's page-furniture functions for a
@@ -415,6 +459,55 @@ fn check_furniture(cx: &mut Checker, decls: &Declarations) {
     }
 }
 
+/// Checks the asset importers: each format is declared once, has no name
+/// of the core's own readers, and lists each extension once, without a
+/// dot and in lower case.
+fn check_importers(cx: &mut Checker, decls: &Declarations) {
+    let names: Vec<&Name> = decls.importers.iter().map(|i| &i.name).collect();
+    check_unique(cx, &names, |name| {
+        eco_format!("importer `{name}` is declared twice")
+    });
+    for (n, decl) in decls.importers.iter().enumerate() {
+        for ext in &decl.extensions {
+            if let Some(other) = decls.importers[..n]
+                .iter()
+                .find(|o| o.extensions.contains(ext))
+            {
+                cx.error(eco_format!(
+                    "importers `{}` and `{}` both read the extension `{ext}`",
+                    other.name,
+                    decl.name
+                ));
+            }
+        }
+        if crate::RESERVED_FORMATS.contains(&decl.name.as_str()) {
+            cx.error(eco_format!(
+                "importer `{}` has the name of a format the core reads itself",
+                decl.name
+            ));
+        }
+        for (i, ext) in decl.extensions.iter().enumerate() {
+            let plain = !ext.is_empty()
+                && ext
+                    .chars()
+                    .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit());
+            if !plain {
+                cx.error(eco_format!(
+                    "importer `{}` declares the extension `{ext}`: an extension is lower-case \
+                     letters and digits, without the dot",
+                    decl.name
+                ));
+            }
+            if decl.extensions[..i].contains(ext) {
+                cx.error(eco_format!(
+                    "importer `{}` declares the extension `{ext}` twice",
+                    decl.name
+                ));
+            }
+        }
+    }
+}
+
 /// Checks the target mappings: each names an element of the component
 /// (one it declares, or an aggregate's), is declared once, and lists each
 /// target once, and only targets written from the styled tree.
@@ -489,6 +582,70 @@ fn check_runtime(cx: &mut Checker, decls: &Declarations) {
             cx.error(eco_format!(
                 "`{scope}` is declared an input scope and a dynamic element; a scope holds \
                  inputs and is none itself"
+            ));
+        }
+    }
+}
+
+/// Checks the states: each element's declared once, an element of the
+/// component, with each state named once and none with the name of a
+/// pseudo-class of the stylesheet language.
+fn check_states(cx: &mut Checker, decls: &Declarations) {
+    let names: Vec<&Name> = decls.states.iter().map(|s| &s.element).collect();
+    check_unique(cx, &names, |name| {
+        eco_format!("the states of `{name}` are declared twice")
+    });
+    for decl in &decls.states {
+        if !decls.elements.iter().any(|e| e.name == decl.element) {
+            cx.error(eco_format!(
+                "states are declared for `{}`, which is not an element of this component",
+                decl.element
+            ));
+        }
+        let states: Vec<&Name> = decl.states.iter().collect();
+        check_unique(cx, &states, |state| {
+            eco_format!("`{}` declares the state `{state}` twice", decl.element)
+        });
+        for state in &decl.states {
+            if crate::state::RESERVED_STATES.contains(&state.as_str()) {
+                cx.error(eco_format!(
+                    "`{}` declares the state `{state}`, which is the name of a pseudo-class of \
+                     the stylesheet language",
+                    decl.element
+                ));
+            }
+        }
+    }
+}
+
+/// Checks the slide elements: each declared once, a block of the
+/// component, and no dynamic element or input scope, which stand on a
+/// `#slide` (SPEC §10.6).
+fn check_slides(cx: &mut Checker, decls: &Declarations) {
+    let names: Vec<&Name> = decls.slides.iter().map(|s| &s.element).collect();
+    check_unique(cx, &names, |name| {
+        eco_format!("`{name}` is declared a slide element twice")
+    });
+    for decl in &decls.slides {
+        match decls.elements.iter().find(|e| e.name == decl.element) {
+            None => cx.error(eco_format!(
+                "`{}` is declared a slide element, but it is not an element of this component",
+                decl.element
+            )),
+            Some(schema) if schema.kind != ElementKind::Block => cx.error(eco_format!(
+                "`{}` is declared a slide element, but it is not a block; only a block starts \
+                 a slide",
+                decl.element
+            )),
+            Some(_) => {}
+        }
+        if decls.runtime.iter().any(|r| r.element == decl.element)
+            || decls.input_scopes.contains(&decl.element)
+        {
+            cx.error(eco_format!(
+                "`{}` is declared a slide element and a dynamic element or input scope; a slide \
+                 holds them and is none itself",
+                decl.element
             ));
         }
     }

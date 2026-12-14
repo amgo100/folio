@@ -34,12 +34,14 @@
 mod base;
 mod builtin;
 mod computed;
+mod explain;
 mod export;
 mod grid;
 mod overrides;
 mod props;
 mod rules;
 mod selector;
+mod state;
 mod template;
 mod tree;
 mod value;
@@ -48,30 +50,36 @@ pub(crate) use self::base::{Precompiled, precompiled};
 pub use self::base::{base_items, is_precompiled, rust_of_component_sheets, rust_of_rules};
 pub(crate) use self::builtin::{builtin, builtin_id, id_of as builtin_id_of};
 pub use self::computed::{Computed, ComputedStyle, PropertyGroup, StyleInterner};
+pub use self::explain::{Declaration, Explained, Explanation, PropertySource, explain};
 pub use self::export::{COLOR_SLOTS, ExportTheme, FONT_SLOTS};
 pub use self::grid::{Grow, Place, Track, parse_tracks, place};
 pub use self::overrides::{OVERRIDE_LITERAL, Override, OverrideForm, STYLED, local_overrides};
 pub(crate) use self::overrides::{is_style_field, is_styled};
 pub use self::props::{GroupId, PropId, Properties, Property};
 pub use self::rules::{
-    BASE_STYLESHEET, Block, Cascade, Decl, DeclValue, Origin, Priority, Rule, SheetRules, StepRule,
-    Steps, base_from_source, cascade, component_sheets_from_source,
+    BASE_STYLESHEET, Block, Cascade, Decl, DeclValue, Origin, Priority, Rule, SheetRules,
+    StateRule, StepRule, Steps, base_from_source, cascade, component_sheets_from_source,
 };
 pub use self::selector::{
     Attr, AttrOp, AttrTest, Combinator, Compound, NameNeeds, Need, Needs, NodeName, NodeView,
     Position, Pseudo, Role, Selector, Specificity, Subject,
 };
+pub use self::state::{
+    ElementStates, Repainted, StateStyle, StateStyles, repaint, state_style, state_styles,
+};
 pub use self::template::{
-    Arranged, Block as TemplateBlock, BlockKind, Drawing as TemplateDrawing, Drawn, Expansion,
-    HEADER_PART, OfficeClass, Piece, Template,
+    Arranged, BACKDROP_PART, Backdrop, BackdropDrawn, Block as TemplateBlock, BlockKind,
+    BoxGeometry, BoxLen, BoxPoint, Drawing as TemplateDrawing, Drawn, Expansion, HEADER_PART,
+    LabelSource, OfficeClass, Piece, Template, UNREAD_LABEL,
 };
 pub(crate) use self::tree::master_view;
+pub use self::tree::{
+    AnimationStates, GeneratedDrawing, MINOR_TICK_PART, MasterStyle, NOTE_PART, Styled, StyledNode,
+    TICK_PART, VECTOR_PART, cell_columns, font_declaration, font_declarations, generated_drawings,
+    pre_pass, slide_masters, styles,
+};
 pub(crate) use self::tree::{
     Child, Restyler, content_elements, plain_view, styled_children, styled_with_steps,
-};
-pub use self::tree::{
-    MasterStyle, NOTE_PART, Styled, StyledNode, VECTOR_PART, cell_columns, font_declaration,
-    font_declarations, slide_masters, styles,
 };
 pub(crate) use self::value::number;
 pub use self::value::{Declared, coerce, compute};

@@ -23,13 +23,15 @@
 //!   (D-549-1).
 //!
 //! What a variant does not show is what Select leaves out of its document
-//! tree or replaces ([`folio_core::variants::select`]), and what the
-//! project's other variants show that it does not, such as an answer
-//! written in `#if variant == "markscheme" [..]`: the instances and text
-//! nodes of their selected trees, of the same version, that its own
-//! selected tree lacks. Instances are told apart by location, which is the
-//! same in every variant (D-339-1), so of two instances made from one
-//! span, one hidden and one shown, only the hidden one counts.
+//! tree or replaces ([`folio_core::variants::select`]), the speaker notes
+//! of a handout (`presentation: handout`) even where a stylesheet shows
+//! them (D-1014-4), and what the project's other variants show that it
+//! does not, such as an answer written in `#if variant == "markscheme"
+//! [..]`: the instances and text nodes of their selected trees, of the
+//! same version, that its own selected tree lacks. Instances are told
+//! apart by location, which is the same in every variant (D-339-1), so of
+//! two instances made from one span, one hidden and one shown, only the
+//! hidden one counts.
 //!
 //! PDF, PPTX and DOCX are checked. In PPTX, every run, picture and shape names
 //! its source node and instance (the deck's provenance), the boxes drawn as
@@ -253,6 +255,18 @@ fn check_deck(
                 found.drawn.push(GAP);
             }
         }
+        // Drawings written as shapes (SPEC §9.4): their descriptions and
+        // their labels' text, of what the variant shows.
+        for shape in slide.shapes.iter().chain(&slide.behind) {
+            match shape {
+                folio_ooxml::deck::Shape::Drawing { drawing, .. }
+                | folio_ooxml::deck::Shape::Group {
+                    backdrop: Some(drawing),
+                    ..
+                } => shown_drawing(drawing, &shown_id, true, found),
+                _ => {}
+            }
+        }
         // The text boxes, a display formula's and its fallback's, and the
         // formulas of the title, the body, groups' panels and tables' cells.
         let mut bodies: Vec<(&folio_ooxml::deck::TextBody, bool)> = Vec::new();
@@ -308,6 +322,79 @@ fn check_deck(
     let extracted = written.and_then(folio_ooxml::extract::extract_text)?;
     search_in(hidden, &extracted.pages, &extracted.strings, allow, found);
     Some(extracted.unread)
+}
+
+/// Adds to [`Found::drawn`] the description and the labels' text of a
+/// drawing written as shapes, where `shown` says the variant shows them:
+/// its runs, and its formulas as their Office Math runs and, where the
+/// file writes them as a slide's fallback (`readings`), their readings.
+fn shown_drawing(
+    drawing: &folio_ooxml::shapes::Drawing,
+    shown: &dyn Fn(folio_ooxml::provenance::ProvenanceId) -> bool,
+    readings: bool,
+    found: &mut Found<'_>,
+) {
+    use folio_ooxml::shapes::Piece;
+    if shown(drawing.provenance) {
+        found.drawn.push_str(&drawing.alt);
+        found.drawn.push(GAP);
+    }
+    for label in drawing.labels() {
+        for piece in &label.pieces {
+            match piece {
+                Piece::Run {
+                    text, provenance, ..
+                } if shown(*provenance) => found.drawn.push_str(text),
+                Piece::Math { math, fallback, .. } if shown(math.provenance) => {
+                    if let Some(text) = folio_ooxml::omml::text(math) {
+                        found.drawn.push_str(&text);
+                        found.drawn.push(GAP);
+                    }
+                    if readings {
+                        found.drawn.push_str(fallback);
+                    }
+                }
+                _ => {}
+            }
+            found.drawn.push(GAP);
+        }
+    }
+}
+
+/// Calls `f` on every drawing a Word document's blocks write as shapes:
+/// in its paragraphs and the cells of its tables that Word writes (not
+/// those a merge continues). A drawing in a text box is written as its
+/// picture, Word nesting no text box in another.
+fn docx_drawings(
+    blocks: &[folio_ooxml::docx::Block],
+    f: &mut dyn FnMut(&folio_ooxml::shapes::Drawing),
+) {
+    use folio_ooxml::docx::{Block, Inline, RowMerge, drawing::Floated};
+    for block in blocks {
+        match block {
+            Block::Paragraph(paragraph) => {
+                for inline in &paragraph.content {
+                    match inline {
+                        Inline::Drawing(drawing) => f(&drawing.drawing),
+                        // A backdrop behind the text (SPEC §5.3).
+                        Inline::Anchored(anchored) => {
+                            if let Floated::Drawing(drawing) = &anchored.content {
+                                f(&drawing.drawing);
+                            }
+                        }
+                        _ => {}
+                    }
+                }
+            }
+            Block::Table(table) => {
+                for row in &table.rows {
+                    for cell in row.cells.iter().filter(|c| c.merge != RowMerge::Continue) {
+                        docx_drawings(&cell.content, f);
+                    }
+                }
+            }
+        }
+    }
 }
 
 /// Checks the text pieces the runs of an Office file hold
@@ -740,7 +827,10 @@ fn check_docx(
     let named = |id: folio_ooxml::provenance::ProvenanceId| made.provenance.get(id.0 as usize);
     let check = |(at, location): &(Span, Location), found: &mut Found<'_>| {
         if let Some(leak) = instance(*location).or_else(|| node(source_ref(*at))) {
-            found.provenance(leak, "the text, a field or a picture of the document");
+            found.provenance(
+                leak,
+                "the text, a field, a picture or a shape of the document",
+            );
         }
     };
     match written {
@@ -783,6 +873,14 @@ fn check_docx(
                 found.drawn.push(GAP);
             }
         }
+    }
+    // Drawings written as shapes (SPEC §9.4): their labels' text, of what
+    // the variant shows.
+    let notes = made.docx.footnotes.iter().map(|note| &note.blocks[..]);
+    for blocks in std::iter::once(&made.docx.body[..]).chain(notes) {
+        docx_drawings(blocks, &mut |drawing| {
+            shown_drawing(drawing, &shown_id, false, found)
+        });
     }
     // And the words a stylesheet's `content` gives the headers and
     // footers, which are no content: the variant shows them, as it does
@@ -1163,6 +1261,9 @@ struct Kept {
     /// ([`replaced_field_names`]) that the selected tree keeps, by
     /// instance.
     fields: HashSet<(Location, &'static str)>,
+    /// Whether speaker notes are never shown, as in a handout, even where
+    /// the selected tree keeps them (D-1014-4).
+    no_speaker: bool,
 }
 
 impl Kept {
@@ -1194,7 +1295,16 @@ impl Hidden {
     pub(crate) fn of(db: &dyn Db, build: Build<'_>) -> Option<Self> {
         let build = build.base(db);
         let shown = selected_root(db, build)?;
-        let mut kept = Kept::default();
+        // A handout shows no speaker notes, whatever its stylesheets say
+        // (D-1014-4): those it shows are leaks.
+        let mut kept = Kept {
+            no_speaker: folio_core::pipeline::select(db, build)
+                .as_ref()
+                .is_some_and(|s| {
+                    folio_core::variants::select::is_handout(&s.styled.properties, &s.styled.root)
+                }),
+            ..Kept::default()
+        };
         let mut text = String::new();
         keep(shown, &mut kept, &mut text);
         // What the builds of a deck's samples show is the variant's too
@@ -1531,6 +1641,9 @@ fn labels(element: &Element, of: &HashSet<Location>, out: &mut HashSet<EcoString
 
 /// Notes what a variant's selected tree shows, and writes its text.
 fn keep(element: &Element, kept: &mut Kept, text: &mut String) {
+    if kept.no_speaker && folio_core::model::is_speaker(&element.name) {
+        return;
+    }
     kept.locations.insert(element.location);
     kept.source(source_ref(element.span));
     for &field in replaced_field_names(element) {

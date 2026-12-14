@@ -11,8 +11,8 @@ use std::io::{Cursor, Read};
 use folio_ooxml::ZipOptions;
 use folio_ooxml::deck::{
     Bullet, Color, Deck, DeckPicture, DeckRun, DeckSlide, FontRef, FooterPiece, Frame, Layout,
-    LayoutPlaceholder, Master, Metadata, Paragraph, PlaceholderKind, Shape, Shrink, Table,
-    TableCell, TextBody, TextStyle,
+    LayoutPlaceholder, Master, Metadata, Paragraph, PlaceholderKind, Section, Shape, Shrink, Table,
+    TableCell, TextBody, TextColumns, TextStyle,
 };
 use folio_ooxml::media::Image;
 use folio_ooxml::provenance::{Emitted, ProvenanceId};
@@ -46,6 +46,7 @@ fn body(paragraphs: &[&str], id: u32) -> TextBody {
             .map(|text| Paragraph::new(vec![run(text, id)]))
             .collect(),
         shrink: None,
+        columns: None,
     }
 }
 
@@ -206,6 +207,7 @@ fn deck() -> Deck {
                 font_scale: 92_500,
                 line_reduction: 10_000,
             }),
+            columns: None,
         },
     });
     // A slide of a layout with no body: its body goes in a text box.
@@ -237,6 +239,14 @@ fn deck() -> Deck {
         footer: Vec::new(),
         template: None,
         fonts: Vec::new(),
+        pictures: Vec::new(),
+        // The title slide in an unnamed section of its own, the others in
+        // one of theirs (SPEC §11.3).
+        sections: vec![Section {
+            name: "Waves on a string".into(),
+            first: 1,
+        }],
+        others: Vec::new(),
     }
 }
 
@@ -393,6 +403,38 @@ fn deck_package() {
         presentation.contains("<p:notesMasterIdLst>"),
         "{presentation}"
     );
+    // The sections (SPEC §11.3): the title slide in an unnamed one, the
+    // others in theirs, after the presentation's other content, with ids
+    // made from the sections, as PowerPoint writes GUIDs.
+    let at = presentation.find("<p:extLst>").expect("a section list");
+    assert!(at > presentation.find("<p:notesSz").unwrap());
+    let sections = &presentation[at..];
+    assert!(
+        sections.contains(r#"<p:ext uri="{521415D9-36F7-43E2-AB2F-B90AF26B5E84}">"#),
+        "{sections}"
+    );
+    let names: Vec<&str> = sections
+        .match_indices(r#"<p14:section name=""#)
+        .map(|(i, m)| {
+            let rest = &sections[i + m.len()..];
+            &rest[..rest.find('"').unwrap()]
+        })
+        .collect();
+    assert_eq!(names, ["", "Waves on a string"]);
+    let opening = &sections[..sections.find("Waves on a string").unwrap()];
+    assert_eq!(opening.matches("<p14:sldId ").count(), 1, "{sections}");
+    assert!(opening.contains(r#"<p14:sldId id="256"/>"#), "{sections}");
+    assert_eq!(sections.matches("<p14:sldId ").count(), 3, "{sections}");
+    let ids: Vec<&str> = sections
+        .match_indices(r#" id="{"#)
+        .map(|(i, _)| &sections[i + 5..i + 43])
+        .collect();
+    assert_eq!(ids.len(), 2);
+    assert_ne!(ids[0], ids[1]);
+    assert!(
+        ids.iter().all(|id| id.ends_with('}') && id.len() == 38),
+        "{ids:?}"
+    );
 
     // Every run and picture is logged with its provenance, in file order.
     let log = written.provenance.entries();
@@ -407,6 +449,93 @@ fn deck_package() {
             .filter(|e| matches!(e.emitted, Emitted::Picture { .. }))
             .count(),
         2
+    );
+}
+
+#[test]
+fn a_body_in_columns_takes_num_col() {
+    // A column set on a slide (SPEC §13.2): PowerPoint's columns on the
+    // body's text, with the gap between them.
+    let mut deck = deck();
+    let body = deck.slides[0]
+        .body
+        .as_mut()
+        .expect("the first slide has a body");
+    body.columns = Some(TextColumns {
+        count: 2,
+        space: 457_200,
+    });
+    let written = deck.write(&ZipOptions::default()).unwrap();
+    let entries = entries(&written.bytes);
+    let slide = part(&entries, "ppt/slides/slide1.xml");
+    well_formed("ppt/slides/slide1.xml", slide.as_bytes());
+    assert!(
+        slide.contains(r#"<a:bodyPr numCol="2" spcCol="457200">"#),
+        "{slide}"
+    );
+    // The other slides' bodies keep one column.
+    let second = part(&entries, "ppt/slides/slide2.xml");
+    assert!(!second.contains("numCol"), "{second}");
+}
+
+#[test]
+fn slides_on_several_masters() {
+    // A second master (SPEC §11.3, #1321): its own part, theme and copy of
+    // the layouts, listed after the first, and a slide on it relates to
+    // its copy of the slide's layout.
+    let mut deck = deck();
+    let layouts = deck.layouts.len();
+    deck.others.push(Master {
+        name: "Recap".into(),
+        background: Some(Color::Rgb(Rgb(0x10, 0x20, 0x30))),
+        title: TextStyle {
+            size: Some(4000),
+            ..TextStyle::default()
+        },
+        body: TextStyle::default(),
+    });
+    deck.slides[1].master = 1;
+    let written = deck.write(&ZipOptions::default()).unwrap();
+    let entries = entries(&written.bytes);
+    for (name, data) in &entries {
+        if name.ends_with(".xml") || name.ends_with(".rels") {
+            well_formed(name, data);
+        }
+    }
+    let presentation = part(&entries, "ppt/presentation.xml");
+    assert_eq!(
+        presentation.matches("<p:sldMasterId ").count(),
+        2,
+        "{presentation}"
+    );
+    let second = part(&entries, "ppt/slideMasters/slideMaster2.xml");
+    assert!(second.contains(r#"name="Recap""#), "{second}");
+    assert!(second.contains("102030"), "{second}");
+    assert!(second.contains(r#"sz="4000""#), "{second}");
+    let rels = part(&entries, "ppt/slideMasters/_rels/slideMaster2.xml.rels");
+    assert!(rels.contains("theme3.xml"), "{rels}");
+    // The ids of the masters and their layouts are unique.
+    let first = part(&entries, "ppt/slideMasters/slideMaster1.xml");
+    let ids = |xml: &str, tag: &str| -> Vec<String> {
+        xml.split(tag)
+            .skip(1)
+            .map(|rest| rest.split('"').nth(1).unwrap().to_owned())
+            .collect()
+    };
+    let mut all = ids(&presentation, "<p:sldMasterId id=");
+    all.extend(ids(&first, "<p:sldLayoutId id="));
+    all.extend(ids(&second, "<p:sldLayoutId id="));
+    let count = all.len();
+    all.sort();
+    all.dedup();
+    assert_eq!(all.len(), count, "{all:?}");
+    assert_eq!(count, 2 + 2 * layouts);
+    // The second slide's layout is the second master's copy.
+    let slide = part(&entries, "ppt/slides/_rels/slide2.xml.rels");
+    let layout = deck.slides[1].layout + 1 + layouts;
+    assert!(
+        slide.contains(&format!("slideLayout{layout}.xml")),
+        "{slide}"
     );
 }
 
@@ -807,6 +936,7 @@ fn a_group_of_panels_and_lines() {
                 outline,
             },
         ],
+        backdrop: None,
     });
     let written = deck.write(&ZipOptions::default()).unwrap();
     let entries = entries(&written.bytes);

@@ -1,8 +1,10 @@
-// The students' handout (SPEC §10.4, §10.6): one page per slide in its
-// final state, the live graph as small multiples, the worked answers as
-// space to write in and the teacher's notes left out.
+// The students' handout (SPEC §10.4, §10.6): a document of pages, each
+// slide a picture of its last step at the top of a page with its handout
+// notes after it, the live graph as small multiples, the worked answers as
+// space to write in. The speaker notes (`#speaker`) are on no slide,
+// so the handout leaves them out without a rule.
 doc {
-  animation: flatten;
+  presentation: handout;
 }
 
 live {
@@ -12,10 +14,6 @@ live {
 figure.answer {
   display: answer-space;
   rule-lines: 2;
-}
-
-footnote {
-  display: none;
 }
 
 slider {

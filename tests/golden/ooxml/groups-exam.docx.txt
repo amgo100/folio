@@ -139,6 +139,15 @@
         </w:tabs>
       </w:pPr>
       <w:r>
+        <w:fldChar w:dirty="true" w:fldCharType="begin"/>
+      </w:r>
+      <w:r>
+        <w:instrText xml:space="preserve"> TOC \c &quot;Figure&quot; \h \z </w:instrText>
+      </w:r>
+      <w:r>
+        <w:fldChar w:fldCharType="separate"/>
+      </w:r>
+      <w:r>
         <w:fldChar w:fldCharType="begin"/>
       </w:r>
       <w:r>
@@ -255,6 +264,9 @@
       </w:r>
       <w:r>
         <w:t xml:space="preserve">2</w:t>
+      </w:r>
+      <w:r>
+        <w:fldChar w:fldCharType="end"/>
       </w:r>
       <w:r>
         <w:fldChar w:fldCharType="end"/>

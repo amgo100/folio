@@ -1,0 +1,2 @@
+// Drawings and plots as editable shapes in Office files (SPEC §9.4).
+draw, plot { export-as: native; }

@@ -7,7 +7,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::sync::{Arc, LazyLock};
 
 use ecow::{EcoString, EcoVec, eco_format};
-use folio_component::{Body, FieldType, Name, PropertyType, QualifiedName, Target};
+use folio_component::{Body, Effect, FieldType, Name, PropertyType, QualifiedName, Target};
 use folio_syntax::ast::{self, AstNode, SimpleSelector, StyleItem};
 use folio_syntax::{Source, Span, SyntaxNode};
 
@@ -122,6 +122,20 @@ pub struct StepRule {
 /// range is open.
 pub type Steps = EcoVec<(Option<u64>, Option<u64>)>;
 
+/// A rule on component states (SPEC §3.2, §3.5): a rule whose subject
+/// names states its element declares (`countdown:warning`), collected by
+/// the style stage and applied to an element only while it is in all of
+/// them ([`super::state_styles`]). It sets paint properties and
+/// `state-effect` only, so a change of state repaints without layout.
+#[derive(Debug, Clone, Eq, PartialEq, Hash)]
+pub struct StateRule {
+    /// The rule, with the state pseudo-classes removed from its selector
+    /// and counted in its specificity.
+    pub rule: Rule,
+    /// The states its element must be in, each once, as written.
+    pub states: EcoVec<Name>,
+}
+
 /// The rules of a build, in cascade order.
 #[derive(Debug, Clone, Eq, PartialEq)]
 pub struct Cascade {
@@ -131,6 +145,8 @@ pub struct Cascade {
     pub rules: EcoVec<Rule>,
     /// The `:step` rules, collected for step styling.
     pub step_rules: EcoVec<StepRule>,
+    /// The rules on component states, collected for state styling.
+    pub state_rules: EcoVec<StateRule>,
     /// What the rules need to see of nodes.
     pub needs: Needs,
     /// The token definitions, in source order; `Tokens::new` ranks them
@@ -152,8 +168,8 @@ pub struct Cascade {
     /// warned that it has no effect: the text stage does not warn of them
     /// again.
     pub(super) width_reported: BTreeSet<QualifiedName>,
-    /// What the stylesheets say of slides (SPEC §11.3): the selectors of
-    /// `slide-break`, and the slide masters and layouts.
+    /// What the stylesheets say of slides (SPEC §11.3): the slide masters
+    /// and layouts.
     pub slides: Arc<SlideSheet>,
     /// What the stylesheets map to the Office theme (SPEC §11.2).
     pub theme: Arc<super::ExportTheme>,
@@ -162,15 +178,57 @@ pub struct Cascade {
     /// styled without its target's overlays may differ in its rules (SPEC
     /// §6.1).
     pub target_overlays: bool,
-    /// The rules that the `title` placeholder of the build's slide master
-    /// makes, by their index in [`Self::rules`]: no selector matches them,
-    /// and the style walk applies them to the elements whose `slide-role`
-    /// is `title`, where they rank as the master does among the rules.
-    pub(super) slide_title: EcoVec<u32>,
-    /// The rules that the `body` placeholder of the build's slide master
-    /// makes, as [`Self::slide_title`]: the walk applies them to the `doc`
-    /// element where its `slide-break` is not `none`.
-    pub(super) slide_body: EcoVec<u32>,
+    /// The rules that the `title` and `body` placeholders of each of the
+    /// build's slide masters make, in the order of [`SlideSheet::masters`]
+    /// (SPEC §11.3).
+    pub(super) slide_placeholders: EcoVec<MasterRules>,
+}
+
+impl Cascade {
+    /// The placeholder rules of a slide's master (SPEC §11.3): of the last
+    /// master of the name `name` gives, or where it names none, of the
+    /// deck's, the last master of the name `deck` gives, or else the last
+    /// master, as the Sequence stage chooses them. `None` where the build
+    /// defines no master.
+    pub(super) fn placeholders_of(
+        &self,
+        name: Option<&str>,
+        deck: Option<&str>,
+    ) -> Option<&MasterRules> {
+        let named = |name: Option<&str>| {
+            let name = name?;
+            self.slide_placeholders
+                .iter()
+                .rev()
+                .find(|m| m.name.as_str() == name)
+        };
+        named(name)
+            .or_else(|| named(deck))
+            .or_else(|| self.slide_placeholders.last())
+    }
+}
+
+/// The rules a slide master's placeholders make (SPEC §11.3), by their
+/// index in [`Cascade::rules`]: no selector matches them, and the style
+/// walk applies them, where they rank as the master does among the rules.
+#[derive(Debug, Clone, Eq, PartialEq, Hash)]
+pub(super) struct MasterRules {
+    /// The master's name.
+    pub(super) name: EcoString,
+    /// The rules of its `title` placeholder, which the walk applies to the
+    /// elements whose `slide-role` is `title` on its slides.
+    pub(super) title: EcoVec<u32>,
+    /// The rules of its `body` placeholder, which the walk applies to the
+    /// `doc` element of a deck whose master it is, and to a slide whose
+    /// `slide-master` makes it that slide's master.
+    pub(super) body: EcoVec<u32>,
+}
+
+impl MasterRules {
+    /// Whether its placeholders make no rule.
+    pub(super) fn is_empty(&self) -> bool {
+        self.title.is_empty() && self.body.is_empty()
+    }
 }
 
 /// What a subject compound requires most selectively.
@@ -337,7 +395,6 @@ pub fn cascade(db: &dyn Db, build: Build<'_>) -> Cascade {
         width_reported: RefCell::new(BTreeSet::new()),
         overrides_reported: RefCell::new(BTreeSet::new()),
         held: RefCell::new(None),
-        slide_breaks: RefCell::new(BTreeMap::new()),
     };
 
     // The base stylesheet's rules, compiled ahead of time.
@@ -357,6 +414,7 @@ pub fn cascade(db: &dyn Db, build: Build<'_>) -> Cascade {
         targeted |= sheet_targeted;
     }
     let mut step_rules = Vec::new();
+    let mut state_rules = Vec::new();
     // The default stylesheet of a component, by its namespace (#386).
     let sheet_of = |namespace: &Option<Name>| ComponentText::sheet(host?, namespace.as_ref()?);
     for pending in &gather.rules {
@@ -383,6 +441,7 @@ pub fn cascade(db: &dyn Db, build: Build<'_>) -> Cascade {
             cx.lint_rule(&compiled);
             rules.extend(compiled.rules);
             step_rules.extend(compiled.steps);
+            state_rules.extend(compiled.states);
         }
     }
 
@@ -435,13 +494,14 @@ pub fn cascade(db: &dyn Db, build: Build<'_>) -> Cascade {
             }
         }
     }
-    // The placeholders of the build's slide master style the slides' text
+    // The placeholders of each slide master style the text of its slides
     // where the master stands in the cascade (SPEC §11.3): `body` as a
-    // rule on the `doc` element, `title` on the elements whose
-    // `slide-role` is `title`, both in a build whose `slide-break` is not
-    // `none`. Their rules match nothing; the walk applies them.
+    // rule on the `doc` element, or on a slide on another master than the
+    // deck's, `title` on the elements whose `slide-role` is `title`, all
+    // in a build whose `presentation` is `deck`. Their rules match
+    // nothing; the walk applies them.
     let mut placeholder_rules = Vec::new();
-    if let Some((master, origin, order)) = slides.masters.last() {
+    for (m, (master, origin, order)) in slides.masters.iter().enumerate() {
         for placeholder in &master.placeholders {
             let title = placeholder.name.as_str() == "title";
             if !title && placeholder.name.as_str() != "body" {
@@ -463,7 +523,7 @@ pub fn cascade(db: &dyn Db, build: Build<'_>) -> Cascade {
                 specificity: selector.specificity(),
                 order: *order,
             };
-            placeholder_rules.push((priority, title));
+            placeholder_rules.push((priority, title, m));
             let span = placeholder.rule.span();
             rules.push(Rule {
                 selector,
@@ -474,8 +534,16 @@ pub fn cascade(db: &dyn Db, build: Build<'_>) -> Cascade {
             });
         }
     }
+    let mut slide_placeholders: EcoVec<MasterRules> = slides
+        .masters
+        .iter()
+        .map(|(m, ..)| MasterRules {
+            name: m.name.clone(),
+            title: EcoVec::new(),
+            body: EcoVec::new(),
+        })
+        .collect();
     let slides = SlideSheet {
-        breaks: cx.slide_breaks.take(),
         masters: slides.masters.into_iter().map(|(m, ..)| m).collect(),
         layouts: slides.layouts,
     };
@@ -530,22 +598,21 @@ pub fn cascade(db: &dyn Db, build: Build<'_>) -> Cascade {
 
     let mut needs = Needs::default();
     let mut index: BTreeMap<IndexKey, Vec<u32>> = BTreeMap::new();
-    let mut slide_title = EcoVec::new();
-    let mut slide_body = EcoVec::new();
     for (i, rule) in rules.iter().enumerate() {
         // The placeholders' rules match nothing: the walk applies them.
-        let placeholder = |title: bool| {
-            let subject = if title { SLIDE_TITLE } else { SLIDE_BODY };
-            placeholder_rules.contains(&(rule.priority, title))
+        let placeholder = placeholder_rules.iter().find(|(priority, title, _)| {
+            let subject = if *title { SLIDE_TITLE } else { SLIDE_BODY };
+            *priority == rule.priority
                 && rule.selector.subject().name
                     == Some(NodeName::Part(Name::new(subject).expect("an identifier")))
-        };
-        if placeholder(true) {
-            slide_title.push(i as u32);
-            continue;
-        }
-        if placeholder(false) {
-            slide_body.push(i as u32);
+        });
+        if let Some(&(_, title, m)) = placeholder {
+            let rules = &mut slide_placeholders.make_mut()[m];
+            if title {
+                rules.title.push(i as u32);
+            } else {
+                rules.body.push(i as u32);
+            }
             continue;
         }
         needs.add(&rule.selector);
@@ -561,6 +628,7 @@ pub fn cascade(db: &dyn Db, build: Build<'_>) -> Cascade {
         properties,
         rules: rules.into_iter().collect(),
         step_rules: step_rules.into_iter().collect(),
+        state_rules: state_rules.into_iter().collect(),
         needs,
         tokens: gather.tokens.into_iter().collect(),
         index,
@@ -570,8 +638,7 @@ pub fn cascade(db: &dyn Db, build: Build<'_>) -> Cascade {
         width_reported,
         slides: Arc::new(slides),
         theme: Arc::new(theme),
-        slide_title,
-        slide_body,
+        slide_placeholders,
         target_overlays: targeted,
     }
 }
@@ -620,7 +687,6 @@ pub fn base_from_source(db: &dyn Db, project: Project) -> EcoVec<Rule> {
         width_reported: RefCell::new(BTreeSet::new()),
         overrides_reported: RefCell::new(BTreeSet::new()),
         held: RefCell::new(None),
-        slide_breaks: RefCell::new(BTreeMap::new()),
     };
     let path = ProjectPath::new(BASE_PATH).expect("a valid project path");
     let values = Values::new(cx.values, path);
@@ -644,8 +710,8 @@ pub fn base_from_source(db: &dyn Db, project: Project) -> EcoVec<Rule> {
                 );
                 cx.lint_rule(&compiled);
                 debug_assert!(
-                    compiled.steps.is_empty(),
-                    "the base sheet has no step rules"
+                    compiled.steps.is_empty() && compiled.states.is_empty(),
+                    "the base sheet has no step or state rules"
                 );
                 out.extend(compiled.rules.into_iter().map(|mut rule| {
                     rule.selector_span = Span::detached();
@@ -714,7 +780,6 @@ pub fn component_sheets_from_source(db: &dyn Db, project: Project) -> EcoVec<She
         width_reported: RefCell::new(BTreeSet::new()),
         overrides_reported: RefCell::new(BTreeSet::new()),
         held: RefCell::new(None),
-        slide_breaks: RefCell::new(BTreeMap::new()),
     };
     let mut out = EcoVec::new();
     for (component, sheet) in host.into_iter().flat_map(|h| h.stylesheets()) {
@@ -789,6 +854,9 @@ fn sheet_items<'a>(
                 cx.lint_rule(&compiled);
                 if !compiled.steps.is_empty() {
                     refuse(rule.to_untyped().span(), "a step rule");
+                }
+                if !compiled.states.is_empty() {
+                    refuse(rule.to_untyped().span(), "a state rule");
                 }
                 // What another component's presence could change: a
                 // qualified name outside the component's own namespace.
@@ -1215,6 +1283,12 @@ fn part_names(host: Option<&ComponentHost>) -> BTreeSet<Name> {
     out.extend(TEMPLATE_PARTS.iter().filter_map(|name| Name::new(name)));
     // A page's header and footer (SPEC §7.1).
     out.extend(FURNITURE.iter().filter_map(|name| Name::new(name)));
+    // An axis's ticks (SPEC §9.1).
+    out.extend(
+        [super::TICK_PART, super::MINOR_TICK_PART]
+            .iter()
+            .filter_map(|name| Name::new(name)),
+    );
     out
 }
 
@@ -1223,6 +1297,17 @@ fn part_names(host: Option<&ComponentHost>) -> BTreeSet<Name> {
 pub(super) struct Compiled {
     pub(super) rules: Vec<Rule>,
     pub(super) steps: Vec<StepRule>,
+    pub(super) states: Vec<StateRule>,
+}
+
+/// The kind of rule that applies to elements only on some steps or in
+/// some states, which a graphic generator's drawing cannot follow.
+#[derive(Debug, Clone, Copy)]
+enum Dynamic {
+    /// A `:step` rule.
+    Step,
+    /// A rule on component states.
+    State,
 }
 
 /// Compiles rules.
@@ -1261,9 +1346,6 @@ pub(super) struct Compiler<'a> {
     /// of their own, each with its own compiler, and reports the first of
     /// each across the document.
     pub(super) held: RefCell<Option<Vec<(Once, Diagnostic)>>>,
-    /// The selectors the values of `slide-break` hold, compiled, by their
-    /// text ([`SlideSheet::breaks`]).
-    pub(super) slide_breaks: RefCell<BTreeMap<EcoString, Selector>>,
 }
 
 /// What a diagnostic given once per build is given once for.
@@ -1305,7 +1387,6 @@ impl<'a> Compiler<'a> {
             width_reported: RefCell::new(cascade.width_reported.clone()),
             overrides_reported: RefCell::new(BTreeSet::new()),
             held: RefCell::new(None),
-            slide_breaks: RefCell::new(BTreeMap::new()),
         }
     }
 
@@ -1358,7 +1439,7 @@ impl<'a> Compiler<'a> {
                 continue;
             }
             let selector_span = selector.to_untyped().span();
-            let Some((selector, steps)) = self.selector(values, selector) else {
+            let Some((selector, steps, states)) = self.selector(values, selector) else {
                 continue;
             };
             let rule = Rule {
@@ -1372,6 +1453,18 @@ impl<'a> Compiler<'a> {
                 span,
                 selector_span,
             };
+            if !states.is_empty() {
+                if steps.is_some() {
+                    self.error(
+                        selector_span,
+                        "a rule cannot name both steps and states; write a `:step` rule and a \
+                         state rule",
+                    );
+                    continue;
+                }
+                out.states.push(self.state_rule(rule, states));
+                continue;
+            }
             match steps {
                 Some(steps) => {
                     // Steps are numbered before they are styled, so a step
@@ -1405,12 +1498,164 @@ impl<'a> Compiler<'a> {
                             .cloned()
                             .collect();
                     }
+                    // A generator draws before Step styling, from the
+                    // computed values of the properties it declares, so a
+                    // step rule cannot set one (SPEC §3.2, D-1129-8, D-1131-2).
+                    self.drop_generator_reads(&mut rule, Dynamic::Step);
                     out.steps.push(StepRule { rule, steps })
                 }
                 None => out.rules.push(rule),
             }
         }
         out
+    }
+
+    /// Makes a rule on component states (SPEC §3.2, §3.5): reports at its
+    /// declaration each property that affects layout, each step effect,
+    /// and each property a graphic generator reads, and leaves them out,
+    /// so that a change of state only repaints. Each state counts in its
+    /// specificity as a pseudo-class does.
+    fn state_rule(&self, mut rule: Rule, states: EcoVec<Name>) -> StateRule {
+        let state = |states: &EcoVec<Name>| {
+            states
+                .iter()
+                .map(|s| eco_format!(":{s}"))
+                .collect::<EcoString>()
+        };
+        let step_effects = [
+            super::builtin_id!("entrance"),
+            super::builtin_id!("exit"),
+            super::builtin_id!("emphasis-effect"),
+            super::builtin_id!("transition"),
+        ];
+        let refused = |decl: &Decl| {
+            self.properties.get(decl.prop).effect == Effect::Layout
+                || step_effects.contains(&decl.prop)
+        };
+        if rule.declarations.iter().any(refused) {
+            for decl in rule.declarations.iter().filter(|d| refused(d)) {
+                let property = &self.properties.get(decl.prop).name;
+                let diagnostic = if step_effects.contains(&decl.prop) {
+                    Diagnostic::error(
+                        decl.span,
+                        eco_format!(
+                            "`{property}` is the effect of a step, so it cannot be set in a \
+                             state rule"
+                        ),
+                    )
+                    .with_hint("the effect of a change of state is `state-effect`")
+                } else {
+                    Diagnostic::error(
+                        decl.span,
+                        eco_format!(
+                            "`{property}` affects layout, so it cannot be set in a state rule"
+                        ),
+                    )
+                    .with_hint(eco_format!(
+                        "a change of state repaints without laying anything out again, so \
+                         rules on `{}` may set paint properties and `state-effect` only; set \
+                         `{property}` in a rule without the state",
+                        state(&states)
+                    ))
+                };
+                self.report(diagnostic);
+            }
+            rule.declarations = rule
+                .declarations
+                .iter()
+                .filter(|d| !refused(d))
+                .cloned()
+                .collect();
+        }
+        self.drop_generator_reads(&mut rule, Dynamic::State);
+        let count = u16::try_from(states.len()).unwrap_or(u16::MAX);
+        rule.priority.specificity.1 = rule.priority.specificity.1.saturating_add(count);
+        StateRule { rule, states }
+    }
+
+    /// Reports, at each declaration of a `:step` rule, a property that a
+    /// graphic generator declares it reads, and leaves it out of the rule
+    /// (SPEC §3.2, D-1129-8, D-1131-2): a property of the generator's component
+    /// wherever the rule sets it, and a property of the core where the
+    /// rule styles an element of that component.
+    fn drop_generator_reads(&self, rule: &mut Rule, kind: Dynamic) {
+        let Some(host) = self.host else {
+            return;
+        };
+        let subject = rule
+            .selector
+            .steps
+            .last()
+            .and_then(|(_, compound)| match &compound.name {
+                Some(NodeName::Element(name)) => Some(name),
+                _ => None,
+            });
+        let mut read = Vec::new();
+        for component in host.components() {
+            let namespace = component.manifest.namespace();
+            for generator in &component.declarations.generators {
+                for name in &generator.reads {
+                    let own = QualifiedName::qualified(namespace.clone(), name.name.clone());
+                    let (id, ours) = match &name.namespace {
+                        Some(ns) => (self.properties.find(name), *ns == namespace),
+                        None => match self.properties.find(&own) {
+                            Some(id) => (Some(id), true),
+                            None => (self.properties.find(name), false),
+                        },
+                    };
+                    let Some(id) = id else {
+                        continue;
+                    };
+                    let styled =
+                        ours || subject.is_some_and(|s| s.namespace.as_ref() == Some(&namespace));
+                    if styled {
+                        read.push((id, generator.element.clone(), namespace.clone()));
+                    }
+                }
+            }
+        }
+        if read.is_empty()
+            || !rule
+                .declarations
+                .iter()
+                .any(|d| read.iter().any(|r| r.0 == d.prop))
+        {
+            return;
+        }
+        for decl in rule.declarations.iter() {
+            let Some((_, element, namespace)) = read.iter().find(|r| r.0 == decl.prop) else {
+                continue;
+            };
+            let property = self.properties.get(decl.prop).name.clone();
+            let (rule_kind, hint) = match kind {
+                Dynamic::Step => (
+                    "a `:step` rule",
+                    "a generated drawing is drawn before `:step` rules apply; set it in a rule \
+                     without `:step`, or show and hide what the drawing holds with steps",
+                ),
+                Dynamic::State => (
+                    "a state rule",
+                    "a generated drawing is drawn before state rules apply; set it in a rule \
+                     without the state",
+                ),
+            };
+            self.report(
+                Diagnostic::error(
+                    decl.span,
+                    eco_format!(
+                        "`{property}` cannot be set in {rule_kind}, as the generator of \
+                         `{namespace}.{element}` reads it"
+                    ),
+                )
+                .with_hint(hint),
+            );
+        }
+        rule.declarations = rule
+            .declarations
+            .iter()
+            .filter(|d| !read.iter().any(|r| r.0 == d.prop))
+            .cloned()
+            .collect();
     }
 
     /// Warns about the declarations of a compiled rule that set a property
@@ -1423,7 +1668,8 @@ impl<'a> Compiler<'a> {
         let first = compiled
             .rules
             .first()
-            .or_else(|| compiled.steps.first().map(|s| &s.rule));
+            .or_else(|| compiled.steps.first().map(|s| &s.rule))
+            .or_else(|| compiled.states.first().map(|s| &s.rule));
         let Some(rule) = first else {
             return;
         };
@@ -1431,6 +1677,7 @@ impl<'a> Compiler<'a> {
             .rules
             .iter()
             .chain(compiled.steps.iter().map(|s| &s.rule))
+            .chain(compiled.states.iter().map(|s| &s.rule))
             .map(|r| &r.selector)
             .collect();
         for decl in &rule.declarations {
@@ -1586,11 +1833,12 @@ impl<'a> Compiler<'a> {
                 _ => None,
             },
             // `width` sizes images and drawings: `#draw`, and the drawings
-            // a component generates, such as a plot (SPEC §9.2, §13.3).
+            // a component generates, such as a plot (SPEC §9.2, §13.3);
+            // and the picture of a slide in a handout (§10.4).
             Applies::Images => match &subject.name {
                 Some(NodeName::Element(element))
                     if !(element.namespace.is_none()
-                        && matches!(element.name.as_str(), "image" | "draw"))
+                        && matches!(element.name.as_str(), "image" | "draw" | "slide"))
                         && !self.generates_drawing(element) =>
                 {
                     Some(Inapplicable::Width(vec![element.clone()]))
@@ -1672,10 +1920,6 @@ impl<'a> Compiler<'a> {
                 DeclValue::Template(decl.to_untyped().clone())
             } else {
                 let value = if property.name.namespace.is_none()
-                    && property.name.name.as_str() == "slide-break"
-                {
-                    self.slide_break(values, decl)
-                } else if property.name.namespace.is_none()
                     && property.name.name.as_str() == "docx-template"
                 {
                     self.docx_template(values, decl)
@@ -1750,111 +1994,6 @@ impl<'a> Compiler<'a> {
             out.push(Decl { prop, value, span });
         }
         out
-    }
-
-    /// The value of a `slide-break` declaration (SPEC §11.3): `none`, or
-    /// selectors separated by commas, each an element's name or a compound
-    /// selector (`heading[level=2]`, `heading.part`). Each selector is
-    /// compiled into [`Self::slide_breaks`] by its text, which the computed
-    /// value holds as a string.
-    fn slide_break(&self, values: &Values<'_>, decl: ast::Declaration<'_>) -> Option<Declared> {
-        let groups = decl.groups();
-        let is_selector = |expr: &ast::Expr<'_>| {
-            matches!(
-                expr,
-                ast::Expr::Ident(_) | ast::Expr::CompoundSelector(_) | ast::Expr::FieldAccess(_)
-            )
-        };
-        let hint = "`slide-break` takes selectors separated by commas, such as \
-                    `heading[level=2], slide`, or `none`";
-        // `none`, or a token that gives `none` or what `slide-break` holds.
-        if let [group] = groups.as_slice()
-            && let [expr] = group.as_slice()
-            && !is_selector(expr)
-        {
-            let value = values.declaration(decl)?;
-            let valid = |v: &Declared| {
-                match v {
-                Declared::Value(eval::Value::None) => true,
-                Declared::List(items) => items
-                    .iter()
-                    .all(|i| matches!(i, Declared::Value(eval::Value::Str(text)) if self.slide_breaks.borrow().contains_key(text))),
-                _ => false,
-            }
-            };
-            if !valid(&value) {
-                self.report(
-                    Diagnostic::error(expr.span(), "wrong value for `slide-break`").with_hint(hint),
-                );
-                return None;
-            }
-            return Some(value);
-        }
-        let mut items = EcoVec::new();
-        for group in &groups {
-            let [expr] = group.as_slice() else {
-                let span = group.first().map_or(decl.to_untyped().span(), |e| e.span());
-                self.error(span, "each selector of `slide-break` names one element");
-                return None;
-            };
-            let compound = match *expr {
-                ast::Expr::Ident(ident) => Compound {
-                    name: Some(self.name(ident, None)?),
-                    ..Compound::default()
-                },
-                ast::Expr::CompoundSelector(compound) => {
-                    let (compound, steps) = self.compound(values, compound, true)?;
-                    if steps.is_some() {
-                        self.error(expr.span(), "a slide starts on every step");
-                        return None;
-                    }
-                    compound
-                }
-                // `heading.part`, or `exam.question` for an element of a
-                // component in use.
-                ast::Expr::FieldAccess(access) => {
-                    let ast::Expr::Ident(ident) = access.target() else {
-                        self.report(
-                            Diagnostic::error(expr.span(), "this is not a selector")
-                                .with_hint(hint),
-                        );
-                        return None;
-                    };
-                    let field = access.field();
-                    if self.is_namespace(ident.get()) {
-                        let qualified = QualifiedName {
-                            namespace: Name::new(ident.get()),
-                            name: Name::new(field.get())?,
-                        };
-                        Compound {
-                            name: Some(self.name(ident, Some(qualified))?),
-                            ..Compound::default()
-                        }
-                    } else {
-                        Compound {
-                            name: Some(self.name(ident, None)?),
-                            classes: EcoVec::from([field.get().clone()]),
-                            ..Compound::default()
-                        }
-                    }
-                }
-                _ => {
-                    self.report(
-                        Diagnostic::error(expr.span(), "this is not a selector").with_hint(hint),
-                    );
-                    return None;
-                }
-            };
-            let text = expr.to_untyped().full_text();
-            self.slide_breaks.borrow_mut().insert(
-                text.clone(),
-                Selector {
-                    steps: EcoVec::from([(None, compound)]),
-                },
-            );
-            items.push(Declared::Value(eval::Value::Str(text)));
-        }
-        Some(Declared::List(items))
     }
 
     /// Compiles an `@export` block (SPEC §11.2) into `theme`: `@export
@@ -2001,11 +2140,14 @@ impl<'a> Compiler<'a> {
             }
         }
         let declarations = self.declarations(values, own.into_iter());
-        // The pages of the slides take its page properties; the rest is
-        // the Office writer's (SPEC §11.3).
+        // The pages of the slides take its page properties and its
+        // `background`; the rest is the Office writer's (SPEC §11.3).
         for decl in &declarations {
             let property = self.properties.get(decl.prop);
-            if property.group != GroupId::PAGE && property.name.namespace.is_none() {
+            if property.group != GroupId::PAGE
+                && property.name.namespace.is_none()
+                && property.name.name.as_str() != "background"
+            {
                 self.warn_not_yet(
                     decl.span,
                     eco_format!(
@@ -2309,21 +2451,25 @@ impl<'a> Compiler<'a> {
         }
     }
 
-    /// Compiles a selector, and the steps of a `:step(..)` pseudo-class on
-    /// its subject.
+    /// Compiles a selector, and the steps of a `:step(..)` pseudo-class
+    /// and the component states on its subject.
     fn selector(
         &self,
         values: &Values<'_>,
         selector: ast::Selector<'_>,
-    ) -> Option<(Selector, Option<Steps>)> {
+    ) -> Option<(Selector, Option<Steps>, EcoVec<Name>)> {
         let steps_ast: Vec<_> = selector.steps().collect();
         let mut steps = EcoVec::new();
         let mut step_spec = None;
+        let mut states = EcoVec::new();
         let last = steps_ast.len().checked_sub(1)?;
         for (i, (combinator, compound)) in steps_ast.into_iter().enumerate() {
-            let (compound, spec) = self.compound(values, compound, i == last)?;
+            let (compound, spec, named) = self.compound_in_states(values, compound, i == last)?;
             if spec.is_some() {
                 step_spec = spec;
+            }
+            if i == last {
+                states = named;
             }
             steps.push((combinator, compound));
         }
@@ -2345,18 +2491,42 @@ impl<'a> Compiler<'a> {
             }
             return None;
         }
-        Some((Selector { steps }, step_spec))
+        Some((Selector { steps }, step_spec, states))
     }
 
+    /// Compiles a compound selector that names no component state, and
+    /// the steps of its `:step(..)` pseudo-class.
     fn compound(
         &self,
         values: &Values<'_>,
         compound: ast::CompoundSelector<'_>,
         subject: bool,
     ) -> Option<(Compound, Option<Steps>)> {
+        let (out, steps, states) = self.compound_in_states(values, compound, subject)?;
+        if !states.is_empty() {
+            self.error(
+                compound.span(),
+                "a component state belongs on the subject of a style rule",
+            );
+            return None;
+        }
+        Some((out, steps))
+    }
+
+    /// Compiles a compound selector, with the steps of its `:step(..)`
+    /// pseudo-class and the states of its element that it names
+    /// (`countdown:warning`, SPEC §3.2), which only the subject of a
+    /// selector may name.
+    fn compound_in_states(
+        &self,
+        values: &Values<'_>,
+        compound: ast::CompoundSelector<'_>,
+        subject: bool,
+    ) -> Option<(Compound, Option<Steps>, EcoVec<Name>)> {
         let mut parts: Vec<SimpleSelector<'_>> = compound.parts().collect();
         let mut out = Compound::default();
         let mut steps = None;
+        let mut states: EcoVec<Name> = EcoVec::new();
 
         if let Some(ident) = compound.element() {
             let qualified = match parts.first() {
@@ -2492,8 +2662,46 @@ impl<'a> Compiler<'a> {
                             steps = Some(spec.ranges().map(|r| r.bounds()).collect());
                         }
                         other => {
+                            let declared = self.element_states(out.name.as_ref());
+                            if let Some(state) = declared.iter().find(|s| s.as_str() == other) {
+                                if !subject {
+                                    self.error(
+                                        span,
+                                        eco_format!(
+                                            "`:{other}`, a component state, belongs on the \
+                                             subject of a selector: its last compound, \
+                                             outside `:has(..)`"
+                                        ),
+                                    );
+                                    return None;
+                                }
+                                if !states.contains(state) {
+                                    states.push(state.clone());
+                                }
+                                continue;
+                            }
+                            if let (false, Some(NodeName::Element(element))) =
+                                (declared.is_empty(), &out.name)
+                            {
+                                let list = declared
+                                    .iter()
+                                    .map(|s| eco_format!("`:{s}`"))
+                                    .collect::<Vec<_>>()
+                                    .join(", ");
+                                self.report(
+                                    Diagnostic::warning(
+                                        span,
+                                        eco_format!(
+                                            "`{}` has no state `{other}`; the rule is ignored",
+                                            element.name
+                                        ),
+                                    )
+                                    .with_hint(eco_format!("its states are {list}")),
+                                );
+                                return None;
+                            }
                             self.report(Diagnostic::warning(span, eco_format!("unknown pseudo-class `:{other}`; the rule is ignored"))
-                                    .with_hint("the pseudo-classes are `:first`, `:last`, `:nth(n)`, `:nth-col(n)`, `:has(..)` and `:step(..)`, and `:left` and `:right` for pages"),
+                                    .with_hint("the pseudo-classes are `:first`, `:last`, `:nth(n)`, `:nth-col(n)`, `:has(..)` and `:step(..)`, `:left` and `:right` for pages, and the states a component declares for its elements, such as `countdown:warning`"),
                             );
                             return None;
                         }
@@ -2523,7 +2731,21 @@ impl<'a> Compiler<'a> {
             );
             return None;
         }
-        Some((out, steps))
+        Some((out, steps, states))
+    }
+
+    /// The states a component declares for an element (SPEC §3.2): none
+    /// for a built-in element, a part or a page.
+    fn element_states(&self, name: Option<&NodeName>) -> &[Name] {
+        let (Some(host), Some(NodeName::Element(element))) = (self.host, name) else {
+            return &[];
+        };
+        let Some(namespace) = &element.namespace else {
+            return &[];
+        };
+        host.components()
+            .find(|c| c.manifest.namespace() == *namespace)
+            .map_or(&[], |c| c.states(element.name.as_str()))
     }
 
     /// Whether a name is the namespace of a component in use.
@@ -3067,7 +3289,9 @@ impl Inapplicable {
                         effect(&names)
                     ),
                 )
-                .with_hint("only images and drawings are sized by `width` so far")
+                .with_hint(
+                    "only images, drawings and the slides of a handout are sized by `width` so far",
+                )
             }
         }
     }

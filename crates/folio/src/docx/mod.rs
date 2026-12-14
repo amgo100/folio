@@ -52,6 +52,7 @@
 //!   one-cell table for a header and a body, tables for grids, and a
 //!   picture for graphic primitives and nested layouts.
 
+mod backdrop;
 mod body;
 mod dotx;
 mod drawing;
@@ -65,6 +66,9 @@ mod sections;
 mod styles;
 mod tables;
 mod templates;
+
+/// The columns of a block or page (SPEC §13.2), which PPTX reads too.
+pub(crate) use sections::{columns_of, multicol};
 
 use std::collections::{HashMap, HashSet};
 
@@ -194,10 +198,7 @@ pub(crate) fn document(db: &dyn Db, build: Build<'_>) -> Option<Made> {
         sections: sections::Tracker::new(styled),
         omitted: Vec::new(),
         furniture_looks: Vec::new(),
-        width: folio_core::layout::PageMaster::of(&styled.page, props)
-            .body
-            .size
-            .width,
+        width: sections::body_width(styled),
         direct: Vec::new(),
         depth: 0,
         cell: (0, 0),
@@ -210,6 +211,9 @@ pub(crate) fn document(db: &dyn Db, build: Build<'_>) -> Option<Made> {
         notes: notes::State::default(),
         grid: grid::Grid::default(),
         paragraph_at: None,
+        backdrops: Vec::new(),
+        backgrounds: Default::default(),
+        pictures: Vec::new(),
     };
     let master = folio_core::layout::PageMaster::of(&styled.master(None, false, false).page, props);
     grid::master(&mut cx, master.grid.map(|g| g.step));
@@ -241,6 +245,7 @@ pub(crate) fn document(db: &dyn Db, build: Build<'_>) -> Option<Made> {
         },
         direct: std::mem::take(&mut cx.direct),
         omitted: std::mem::take(&mut cx.omitted),
+        pictures: std::mem::take(&mut cx.pictures),
         template,
         hyphenate: cx.styles.hyphenate(),
         ..Docx::default()
@@ -581,6 +586,15 @@ struct Cx<'a> {
     grid: grid::Grid<'a>,
     /// The paragraph of the text stage written next, by index.
     paragraph_at: Option<usize>,
+    /// The elements with backdrops the walk wrote, which [`body::finish`]
+    /// anchors behind their text ([`backdrop`]).
+    backdrops: Vec<backdrop::Decorated<'a>>,
+    /// The elements whose backdrop Word anchors, whose background is a
+    /// shape at the back of the backdrop's group, not shading ([`backdrop`]).
+    backgrounds: HashSet<Location>,
+    /// The backdrops written as pictures where they could not be shapes,
+    /// for the export report.
+    pictures: Vec<folio_ooxml::shapes::Fallback>,
 }
 
 impl Cx<'_> {

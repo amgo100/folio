@@ -1,0 +1,766 @@
+== [Content_Types].xml (Deflated, 1980-01-01 00:00:00, Unix 100644)
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">
+  <Default ContentType="image/jpeg" Extension="jpeg"/>
+  <Default ContentType="image/png" Extension="png"/>
+  <Default ContentType="application/vnd.openxmlformats-package.relationships+xml" Extension="rels"/>
+  <Default ContentType="image/svg+xml" Extension="svg"/>
+  <Default ContentType="application/xml" Extension="xml"/>
+  <Override ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml" PartName="/word/document.xml"/>
+  <Override ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml" PartName="/word/styles.xml"/>
+  <Override ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.settings+xml" PartName="/word/settings.xml"/>
+  <Override ContentType="application/vnd.openxmlformats-officedocument.theme+xml" PartName="/word/theme/theme1.xml"/>
+</Types>
+== _rels/.rels (Deflated, 1980-01-01 00:00:00, Unix 100644)
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+  <Relationship Id="rId1" Target="word/document.xml" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument"/>
+</Relationships>
+== word/document.xml (Deflated, 1980-01-01 00:00:00, Unix 100644)
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<w:document xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006" xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing" xmlns:wps="http://schemas.microsoft.com/office/word/2010/wordprocessingShape">
+  <w:body>
+    <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Title"/>
+      </w:pPr>
+      <w:r>
+        <w:t xml:space="preserve">Projectile motion</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:r>
+        <mc:AlternateContent>
+          <mc:Choice xmlns:wpg="http://schemas.microsoft.com/office/word/2010/wordprocessingGroup" Requires="wpg">
+            <w:drawing>
+              <wp:inline distB="0" distL="0" distR="0" distT="0">
+                <wp:extent cx="2540000" cy="1524000"/>
+                <wp:effectExtent b="0" l="0" r="0" t="0"/>
+                <wp:docPr descr="A box, a ball and the velocity of the ball" id="1" name="draw"/>
+                <wp:cNvGraphicFramePr/>
+                <a:graphic>
+                  <a:graphicData uri="http://schemas.microsoft.com/office/word/2010/wordprocessingGroup">
+                    <wpg:wgp>
+                      <wpg:cNvGrpSpPr/>
+                      <wpg:grpSpPr>
+                        <a:xfrm>
+                          <a:off x="0" y="0"/>
+                          <a:ext cx="2540000" cy="1524000"/>
+                          <a:chOff x="0" y="0"/>
+                          <a:chExt cx="2540000" cy="1524000"/>
+                        </a:xfrm>
+                      </wpg:grpSpPr>
+                      <wpg:grpSp>
+                        <wpg:cNvPr id="2" name="group.body"/>
+                        <wpg:cNvGrpSpPr/>
+                        <wpg:grpSpPr>
+                          <a:xfrm>
+                            <a:off x="127000" y="762000"/>
+                            <a:ext cx="1270000" cy="508000"/>
+                            <a:chOff x="127000" y="762000"/>
+                            <a:chExt cx="1270000" cy="508000"/>
+                          </a:xfrm>
+                        </wpg:grpSpPr>
+                        <wps:wsp>
+                          <wps:cNvPr id="3" name="shape.box"/>
+                          <wps:cNvSpPr/>
+                          <wps:spPr>
+                            <a:xfrm>
+                              <a:off x="127000" y="762000"/>
+                              <a:ext cx="762000" cy="508000"/>
+                            </a:xfrm>
+                            <a:prstGeom prst="rect">
+                              <a:avLst/>
+                            </a:prstGeom>
+                            <a:solidFill>
+                              <a:srgbClr val="2563EB">
+                                <a:alpha val="37647"/>
+                              </a:srgbClr>
+                            </a:solidFill>
+                            <a:ln cap="flat" w="12700">
+                              <a:solidFill>
+                                <a:srgbClr val="1F2937"/>
+                              </a:solidFill>
+                              <a:prstDash val="solid"/>
+                              <a:miter lim="800000"/>
+                            </a:ln>
+                          </wps:spPr>
+                          <wps:bodyPr/>
+                        </wps:wsp>
+                        <wps:wsp>
+                          <wps:cNvPr id="4" name="shape.ball"/>
+                          <wps:cNvSpPr/>
+                          <wps:spPr>
+                            <a:xfrm>
+                              <a:off x="1143000" y="889000"/>
+                              <a:ext cx="254000" cy="254000"/>
+                            </a:xfrm>
+                            <a:prstGeom prst="ellipse">
+                              <a:avLst/>
+                            </a:prstGeom>
+                            <a:solidFill>
+                              <a:srgbClr val="2563EB"/>
+                            </a:solidFill>
+                            <a:ln>
+                              <a:noFill/>
+                            </a:ln>
+                          </wps:spPr>
+                          <wps:bodyPr/>
+                        </wps:wsp>
+                      </wpg:grpSp>
+                      <wps:wsp>
+                        <wps:cNvPr id="5" name="arrow.velocity"/>
+                        <wps:cNvSpPr/>
+                        <wps:spPr>
+                          <a:xfrm flipV="1">
+                            <a:off x="1397000" y="508000"/>
+                            <a:ext cx="762000" cy="508000"/>
+                          </a:xfrm>
+                          <a:prstGeom prst="line">
+                            <a:avLst/>
+                          </a:prstGeom>
+                          <a:noFill/>
+                          <a:ln cap="flat" w="12700">
+                            <a:solidFill>
+                              <a:srgbClr val="1F2937"/>
+                            </a:solidFill>
+                            <a:custDash>
+                              <a:ds d="300000" sp="200000"/>
+                            </a:custDash>
+                            <a:miter lim="800000"/>
+                          </a:ln>
+                        </wps:spPr>
+                        <wps:bodyPr/>
+                      </wps:wsp>
+                      <wps:wsp>
+                        <wps:cNvPr id="6" name="arrow.velocity head"/>
+                        <wps:cNvSpPr/>
+                        <wps:spPr>
+                          <a:xfrm>
+                            <a:off x="2057400" y="508000"/>
+                            <a:ext cx="101600" cy="101600"/>
+                          </a:xfrm>
+                          <a:custGeom>
+                            <a:avLst/>
+                            <a:gdLst/>
+                            <a:ahLst/>
+                            <a:cxnLst/>
+                            <a:rect b="b" l="0" r="r" t="0"/>
+                            <a:pathLst>
+                              <a:path h="101600" stroke="0" w="101600">
+                                <a:moveTo>
+                                  <a:pt x="101600" y="0"/>
+                                </a:moveTo>
+                                <a:lnTo>
+                                  <a:pt x="0" y="12700"/>
+                                </a:lnTo>
+                                <a:lnTo>
+                                  <a:pt x="38100" y="50800"/>
+                                </a:lnTo>
+                                <a:lnTo>
+                                  <a:pt x="38100" y="101600"/>
+                                </a:lnTo>
+                                <a:close/>
+                              </a:path>
+                            </a:pathLst>
+                          </a:custGeom>
+                          <a:solidFill>
+                            <a:srgbClr val="1F2937"/>
+                          </a:solidFill>
+                          <a:ln>
+                            <a:noFill/>
+                          </a:ln>
+                        </wps:spPr>
+                        <wps:bodyPr/>
+                      </wps:wsp>
+                      <wps:wsp>
+                        <wps:cNvPr id="7" name="arrow.velocity bar"/>
+                        <wps:cNvSpPr/>
+                        <wps:spPr>
+                          <a:xfrm>
+                            <a:off x="1371600" y="977900"/>
+                            <a:ext cx="50800" cy="76200"/>
+                          </a:xfrm>
+                          <a:custGeom>
+                            <a:avLst/>
+                            <a:gdLst/>
+                            <a:ahLst/>
+                            <a:cxnLst/>
+                            <a:rect b="b" l="0" r="r" t="0"/>
+                            <a:pathLst>
+                              <a:path fill="none" h="76200" w="50800">
+                                <a:moveTo>
+                                  <a:pt x="0" y="0"/>
+                                </a:moveTo>
+                                <a:lnTo>
+                                  <a:pt x="50800" y="76200"/>
+                                </a:lnTo>
+                              </a:path>
+                            </a:pathLst>
+                          </a:custGeom>
+                          <a:noFill/>
+                          <a:ln cap="flat" w="12700">
+                            <a:solidFill>
+                              <a:srgbClr val="1F2937"/>
+                            </a:solidFill>
+                            <a:prstDash val="solid"/>
+                            <a:miter lim="800000"/>
+                          </a:ln>
+                        </wps:spPr>
+                        <wps:bodyPr/>
+                      </wps:wsp>
+                      <wps:wsp>
+                        <wps:cNvPr id="8" name="shape.ground"/>
+                        <wps:cNvSpPr/>
+                        <wps:spPr>
+                          <a:xfrm>
+                            <a:off x="0" y="1270000"/>
+                            <a:ext cx="2540000" cy="127000"/>
+                          </a:xfrm>
+                          <a:custGeom>
+                            <a:avLst/>
+                            <a:gdLst/>
+                            <a:ahLst/>
+                            <a:cxnLst/>
+                            <a:rect b="b" l="0" r="r" t="0"/>
+                            <a:pathLst>
+                              <a:path h="127000" stroke="0" w="2540000">
+                                <a:moveTo>
+                                  <a:pt x="0" y="0"/>
+                                </a:moveTo>
+                                <a:lnTo>
+                                  <a:pt x="2540000" y="0"/>
+                                </a:lnTo>
+                                <a:lnTo>
+                                  <a:pt x="2540000" y="127000"/>
+                                </a:lnTo>
+                                <a:lnTo>
+                                  <a:pt x="0" y="127000"/>
+                                </a:lnTo>
+                                <a:close/>
+                              </a:path>
+                            </a:pathLst>
+                          </a:custGeom>
+                          <a:solidFill>
+                            <a:srgbClr val="E5E7EB"/>
+                          </a:solidFill>
+                          <a:ln>
+                            <a:noFill/>
+                          </a:ln>
+                        </wps:spPr>
+                        <wps:bodyPr/>
+                      </wps:wsp>
+                      <wps:wsp>
+                        <wps:cNvPr id="9" name="shape.ground hatching"/>
+                        <wps:cNvSpPr/>
+                        <wps:spPr>
+                          <a:xfrm>
+                            <a:off x="0" y="1270000"/>
+                            <a:ext cx="2413000" cy="127000"/>
+                          </a:xfrm>
+                          <a:custGeom>
+                            <a:avLst/>
+                            <a:gdLst/>
+                            <a:ahLst/>
+                            <a:cxnLst/>
+                            <a:rect b="b" l="0" r="r" t="0"/>
+                            <a:pathLst>
+                              <a:path fill="none" h="127000" w="2413000">
+                                <a:moveTo>
+                                  <a:pt x="0" y="127000"/>
+                                </a:moveTo>
+                                <a:lnTo>
+                                  <a:pt x="127000" y="0"/>
+                                </a:lnTo>
+                              </a:path>
+                              <a:path fill="none" h="127000" w="2413000">
+                                <a:moveTo>
+                                  <a:pt x="254000" y="127000"/>
+                                </a:moveTo>
+                                <a:lnTo>
+                                  <a:pt x="381000" y="0"/>
+                                </a:lnTo>
+                              </a:path>
+                              <a:path fill="none" h="127000" w="2413000">
+                                <a:moveTo>
+                                  <a:pt x="508000" y="127000"/>
+                                </a:moveTo>
+                                <a:lnTo>
+                                  <a:pt x="635000" y="0"/>
+                                </a:lnTo>
+                              </a:path>
+                              <a:path fill="none" h="127000" w="2413000">
+                                <a:moveTo>
+                                  <a:pt x="762000" y="127000"/>
+                                </a:moveTo>
+                                <a:lnTo>
+                                  <a:pt x="889000" y="0"/>
+                                </a:lnTo>
+                              </a:path>
+                              <a:path fill="none" h="127000" w="2413000">
+                                <a:moveTo>
+                                  <a:pt x="1016000" y="127000"/>
+                                </a:moveTo>
+                                <a:lnTo>
+                                  <a:pt x="1143000" y="0"/>
+                                </a:lnTo>
+                              </a:path>
+                              <a:path fill="none" h="127000" w="2413000">
+                                <a:moveTo>
+                                  <a:pt x="1270000" y="127000"/>
+                                </a:moveTo>
+                                <a:lnTo>
+                                  <a:pt x="1397000" y="0"/>
+                                </a:lnTo>
+                              </a:path>
+                              <a:path fill="none" h="127000" w="2413000">
+                                <a:moveTo>
+                                  <a:pt x="1524000" y="127000"/>
+                                </a:moveTo>
+                                <a:lnTo>
+                                  <a:pt x="1651000" y="0"/>
+                                </a:lnTo>
+                              </a:path>
+                              <a:path fill="none" h="127000" w="2413000">
+                                <a:moveTo>
+                                  <a:pt x="1778000" y="127000"/>
+                                </a:moveTo>
+                                <a:lnTo>
+                                  <a:pt x="1905000" y="0"/>
+                                </a:lnTo>
+                              </a:path>
+                              <a:path fill="none" h="127000" w="2413000">
+                                <a:moveTo>
+                                  <a:pt x="2032000" y="127000"/>
+                                </a:moveTo>
+                                <a:lnTo>
+                                  <a:pt x="2159000" y="0"/>
+                                </a:lnTo>
+                              </a:path>
+                              <a:path fill="none" h="127000" w="2413000">
+                                <a:moveTo>
+                                  <a:pt x="2286000" y="127000"/>
+                                </a:moveTo>
+                                <a:lnTo>
+                                  <a:pt x="2413000" y="0"/>
+                                </a:lnTo>
+                              </a:path>
+                            </a:pathLst>
+                          </a:custGeom>
+                          <a:noFill/>
+                          <a:ln cap="flat" w="6350">
+                            <a:solidFill>
+                              <a:srgbClr val="1F2937"/>
+                            </a:solidFill>
+                            <a:prstDash val="solid"/>
+                            <a:miter lim="800000"/>
+                          </a:ln>
+                        </wps:spPr>
+                        <wps:bodyPr/>
+                      </wps:wsp>
+                      <wps:wsp>
+                        <wps:cNvPr id="10" name="path.trajectory"/>
+                        <wps:cNvSpPr/>
+                        <wps:spPr>
+                          <a:xfrm>
+                            <a:off x="1270000" y="127000"/>
+                            <a:ext cx="1143000" cy="1079500"/>
+                          </a:xfrm>
+                          <a:custGeom>
+                            <a:avLst/>
+                            <a:gdLst/>
+                            <a:ahLst/>
+                            <a:cxnLst/>
+                            <a:rect b="b" l="0" r="r" t="0"/>
+                            <a:pathLst>
+                              <a:path fill="none" h="1079500" w="1143000">
+                                <a:moveTo>
+                                  <a:pt x="0" y="762000"/>
+                                </a:moveTo>
+                                <a:cubicBezTo>
+                                  <a:pt x="254000" y="0"/>
+                                  <a:pt x="762000" y="0"/>
+                                  <a:pt x="1143000" y="1079500"/>
+                                </a:cubicBezTo>
+                              </a:path>
+                            </a:pathLst>
+                          </a:custGeom>
+                          <a:noFill/>
+                          <a:ln cap="flat" w="12700">
+                            <a:solidFill>
+                              <a:srgbClr val="1F2937"/>
+                            </a:solidFill>
+                            <a:custDash>
+                              <a:ds d="100000" sp="200000"/>
+                            </a:custDash>
+                            <a:miter lim="800000"/>
+                          </a:ln>
+                        </wps:spPr>
+                        <wps:bodyPr/>
+                      </wps:wsp>
+                      <wps:wsp>
+                        <wps:cNvPr id="11" name="path.trajectory symbol"/>
+                        <wps:cNvSpPr/>
+                        <wps:spPr>
+                          <a:xfrm>
+                            <a:off x="1803400" y="355600"/>
+                            <a:ext cx="76200" cy="76200"/>
+                          </a:xfrm>
+                          <a:custGeom>
+                            <a:avLst/>
+                            <a:gdLst/>
+                            <a:ahLst/>
+                            <a:cxnLst/>
+                            <a:rect b="b" l="0" r="r" t="0"/>
+                            <a:pathLst>
+                              <a:path h="76200" stroke="0" w="76200">
+                                <a:moveTo>
+                                  <a:pt x="38100" y="0"/>
+                                </a:moveTo>
+                                <a:lnTo>
+                                  <a:pt x="76200" y="38100"/>
+                                </a:lnTo>
+                                <a:lnTo>
+                                  <a:pt x="38100" y="76200"/>
+                                </a:lnTo>
+                                <a:lnTo>
+                                  <a:pt x="0" y="38100"/>
+                                </a:lnTo>
+                                <a:close/>
+                              </a:path>
+                            </a:pathLst>
+                          </a:custGeom>
+                          <a:solidFill>
+                            <a:srgbClr val="DC2626"/>
+                          </a:solidFill>
+                          <a:ln>
+                            <a:noFill/>
+                          </a:ln>
+                        </wps:spPr>
+                        <wps:bodyPr/>
+                      </wps:wsp>
+                      <wps:wsp>
+                        <wps:cNvPr id="12" name="label.title"/>
+                        <wps:cNvSpPr txBox="1"/>
+                        <wps:spPr>
+                          <a:xfrm>
+                            <a:off x="127000" y="127000"/>
+                            <a:ext cx="1016000" cy="177800"/>
+                          </a:xfrm>
+                          <a:prstGeom prst="rect">
+                            <a:avLst/>
+                          </a:prstGeom>
+                          <a:noFill/>
+                          <a:ln>
+                            <a:noFill/>
+                          </a:ln>
+                        </wps:spPr>
+                        <wps:txbx>
+                          <w:txbxContent>
+                            <w:p>
+                              <w:pPr>
+                                <w:spacing w:after="0" w:before="0"/>
+                              </w:pPr>
+                              <w:r>
+                                <w:rPr>
+                                  <w:rFonts w:ascii="DejaVu Sans" w:cs="DejaVu Sans" w:eastAsia="DejaVu Sans" w:hAnsi="DejaVu Sans"/>
+                                  <w:b/>
+                                  <w:bCs/>
+                                  <w:i w:val="0"/>
+                                  <w:iCs w:val="0"/>
+                                  <w:color w:val="1F2937"/>
+                                  <w:sz w:val="20"/>
+                                  <w:szCs w:val="20"/>
+                                </w:rPr>
+                                <w:t xml:space="preserve">Box &amp; ball &lt;1&gt;</w:t>
+                              </w:r>
+                            </w:p>
+                          </w:txbxContent>
+                        </wps:txbx>
+                        <wps:bodyPr anchor="t" bIns="0" lIns="0" rIns="0" tIns="0" wrap="none">
+                          <a:noAutofit/>
+                        </wps:bodyPr>
+                      </wps:wsp>
+                      <wps:wsp>
+                        <wps:cNvPr id="13" name="arrow.velocity label"/>
+                        <wps:cNvSpPr txBox="1"/>
+                        <wps:spPr>
+                          <a:xfrm>
+                            <a:off x="1905000" y="635000"/>
+                            <a:ext cx="584200" cy="177800"/>
+                          </a:xfrm>
+                          <a:prstGeom prst="rect">
+                            <a:avLst/>
+                          </a:prstGeom>
+                          <a:noFill/>
+                          <a:ln>
+                            <a:noFill/>
+                          </a:ln>
+                        </wps:spPr>
+                        <wps:txbx>
+                          <w:txbxContent>
+                            <w:p>
+                              <w:pPr>
+                                <w:spacing w:after="0" w:before="0"/>
+                              </w:pPr>
+                              <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
+                                <m:r>
+                                  <w:rPr>
+                                    <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
+                                    <w:color w:val="1F2937"/>
+                                    <w:sz w:val="20"/>
+                                    <w:szCs w:val="20"/>
+                                  </w:rPr>
+                                  <m:t xml:space="preserve">v</m:t>
+                                </m:r>
+                                <m:r>
+                                  <w:rPr>
+                                    <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
+                                    <w:color w:val="1F2937"/>
+                                    <w:sz w:val="20"/>
+                                    <w:szCs w:val="20"/>
+                                  </w:rPr>
+                                  <m:t xml:space="preserve">=12</m:t>
+                                </m:r>
+                              </m:oMath>
+                              <w:r>
+                                <w:rPr>
+                                  <w:rFonts w:ascii="DejaVu Sans" w:cs="DejaVu Sans" w:eastAsia="DejaVu Sans" w:hAnsi="DejaVu Sans"/>
+                                  <w:b w:val="0"/>
+                                  <w:bCs w:val="0"/>
+                                  <w:i w:val="0"/>
+                                  <w:iCs w:val="0"/>
+                                  <w:color w:val="1F2937"/>
+                                  <w:sz w:val="20"/>
+                                  <w:szCs w:val="20"/>
+                                </w:rPr>
+                                <w:t xml:space="preserve"> m/s</w:t>
+                              </w:r>
+                            </w:p>
+                          </w:txbxContent>
+                        </wps:txbx>
+                        <wps:bodyPr anchor="t" bIns="0" lIns="0" rIns="0" tIns="0" wrap="none">
+                          <a:noAutofit/>
+                        </wps:bodyPr>
+                      </wps:wsp>
+                    </wpg:wgp>
+                  </a:graphicData>
+                </a:graphic>
+              </wp:inline>
+            </w:drawing>
+          </mc:Choice>
+          <mc:Fallback>
+            <w:drawing>
+              <wp:inline distB="0" distL="0" distR="0" distT="0">
+                <wp:extent cx="2540000" cy="1524000"/>
+                <wp:effectExtent b="0" l="0" r="0" t="0"/>
+                <wp:docPr descr="A box, a ball and the velocity of the ball" id="1" name="Picture 1"/>
+                <wp:cNvGraphicFramePr>
+                  <a:graphicFrameLocks noChangeAspect="1"/>
+                </wp:cNvGraphicFramePr>
+                <a:graphic>
+                  <a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture">
+                    <pic:pic>
+                      <pic:nvPicPr>
+                        <pic:cNvPr descr="A box, a ball and the velocity of the ball" id="1" name="Picture 1"/>
+                        <pic:cNvPicPr/>
+                      </pic:nvPicPr>
+                      <pic:blipFill>
+                        <a:blip r:embed="rId4"/>
+                        <a:stretch>
+                          <a:fillRect/>
+                        </a:stretch>
+                      </pic:blipFill>
+                      <pic:spPr>
+                        <a:xfrm>
+                          <a:off x="0" y="0"/>
+                          <a:ext cx="2540000" cy="1524000"/>
+                        </a:xfrm>
+                        <a:prstGeom prst="rect">
+                          <a:avLst/>
+                        </a:prstGeom>
+                      </pic:spPr>
+                    </pic:pic>
+                  </a:graphicData>
+                </a:graphic>
+              </wp:inline>
+            </w:drawing>
+          </mc:Fallback>
+        </mc:AlternateContent>
+      </w:r>
+    </w:p>
+    <w:sectPr>
+      <w:pgSz w:h="16838" w:w="11906"/>
+      <w:pgMar w:bottom="1440" w:footer="708" w:gutter="0" w:header="708" w:left="1440" w:right="1440" w:top="1440"/>
+    </w:sectPr>
+  </w:body>
+</w:document>
+== word/_rels/document.xml.rels (Deflated, 1980-01-01 00:00:00, Unix 100644)
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+  <Relationship Id="rId1" Target="styles.xml" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles"/>
+  <Relationship Id="rId2" Target="settings.xml" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/settings"/>
+  <Relationship Id="rId3" Target="theme/theme1.xml" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/theme"/>
+  <Relationship Id="rId4" Target="media/image1.png" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"/>
+</Relationships>
+== word/styles.xml (Deflated, 1980-01-01 00:00:00, Unix 100644)
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<w:styles xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
+  <w:docDefaults>
+    <w:rPrDefault>
+      <w:rPr>
+        <w:rFonts w:asciiTheme="minorHAnsi" w:cstheme="minorBidi" w:eastAsiaTheme="minorEastAsia" w:hAnsiTheme="minorHAnsi"/>
+        <w:sz w:val="22"/>
+        <w:szCs w:val="22"/>
+        <w:lang w:val="en-GB"/>
+      </w:rPr>
+    </w:rPrDefault>
+    <w:pPrDefault>
+      <w:pPr/>
+    </w:pPrDefault>
+  </w:docDefaults>
+  <w:style w:default="1" w:styleId="Normal" w:type="paragraph">
+    <w:name w:val="Normal"/>
+    <w:qFormat/>
+  </w:style>
+  <w:style w:default="1" w:styleId="DefaultParagraphFont" w:type="character">
+    <w:name w:val="Default Paragraph Font"/>
+    <w:uiPriority w:val="1"/>
+    <w:semiHidden/>
+    <w:unhideWhenUsed/>
+  </w:style>
+  <w:style w:styleId="Title" w:type="paragraph">
+    <w:name w:val="Title"/>
+    <w:basedOn w:val="Normal"/>
+    <w:next w:val="Normal"/>
+    <w:qFormat/>
+    <w:pPr>
+      <w:keepNext/>
+    </w:pPr>
+    <w:rPr>
+      <w:rFonts w:asciiTheme="majorHAnsi" w:cstheme="majorBidi" w:eastAsiaTheme="majorEastAsia" w:hAnsiTheme="majorHAnsi"/>
+      <w:sz w:val="56"/>
+      <w:szCs w:val="56"/>
+    </w:rPr>
+  </w:style>
+</w:styles>
+== word/settings.xml (Deflated, 1980-01-01 00:00:00, Unix 100644)
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<w:settings xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
+  <w:defaultTabStop w:val="720"/>
+  <w:characterSpacingControl w:val="doNotCompress"/>
+  <w:compat>
+    <w:doNotExpandShiftReturn/>
+    <w:compatSetting w:name="compatibilityMode" w:uri="http://schemas.microsoft.com/office/word" w:val="15"/>
+  </w:compat>
+</w:settings>
+== word/theme/theme1.xml (Deflated, 1980-01-01 00:00:00, Unix 100644)
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<a:theme xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" name="Folio test">
+  <a:themeElements>
+    <a:clrScheme name="Folio test">
+      <a:dk1>
+        <a:srgbClr val="000000"/>
+      </a:dk1>
+      <a:lt1>
+        <a:srgbClr val="FFFFFF"/>
+      </a:lt1>
+      <a:dk2>
+        <a:srgbClr val="44546A"/>
+      </a:dk2>
+      <a:lt2>
+        <a:srgbClr val="E7E6E6"/>
+      </a:lt2>
+      <a:accent1>
+        <a:srgbClr val="2563EB"/>
+      </a:accent1>
+      <a:accent2>
+        <a:srgbClr val="ED7D31"/>
+      </a:accent2>
+      <a:accent3>
+        <a:srgbClr val="A5A5A5"/>
+      </a:accent3>
+      <a:accent4>
+        <a:srgbClr val="FFC000"/>
+      </a:accent4>
+      <a:accent5>
+        <a:srgbClr val="5B9BD5"/>
+      </a:accent5>
+      <a:accent6>
+        <a:srgbClr val="70AD47"/>
+      </a:accent6>
+      <a:hlink>
+        <a:srgbClr val="0563C1"/>
+      </a:hlink>
+      <a:folHlink>
+        <a:srgbClr val="954F72"/>
+      </a:folHlink>
+    </a:clrScheme>
+    <a:fontScheme name="Folio test">
+      <a:majorFont>
+        <a:latin typeface="DejaVu Sans"/>
+        <a:ea typeface=""/>
+        <a:cs typeface=""/>
+      </a:majorFont>
+      <a:minorFont>
+        <a:latin typeface="DejaVu Serif"/>
+        <a:ea typeface=""/>
+        <a:cs typeface=""/>
+      </a:minorFont>
+    </a:fontScheme>
+    <a:fmtScheme name="Folio">
+      <a:fillStyleLst>
+        <a:solidFill>
+          <a:schemeClr val="phClr"/>
+        </a:solidFill>
+        <a:solidFill>
+          <a:schemeClr val="phClr"/>
+        </a:solidFill>
+        <a:solidFill>
+          <a:schemeClr val="phClr"/>
+        </a:solidFill>
+      </a:fillStyleLst>
+      <a:lnStyleLst>
+        <a:ln w="6350">
+          <a:solidFill>
+            <a:schemeClr val="phClr"/>
+          </a:solidFill>
+        </a:ln>
+        <a:ln w="12700">
+          <a:solidFill>
+            <a:schemeClr val="phClr"/>
+          </a:solidFill>
+        </a:ln>
+        <a:ln w="19050">
+          <a:solidFill>
+            <a:schemeClr val="phClr"/>
+          </a:solidFill>
+        </a:ln>
+      </a:lnStyleLst>
+      <a:effectStyleLst>
+        <a:effectStyle>
+          <a:effectLst/>
+        </a:effectStyle>
+        <a:effectStyle>
+          <a:effectLst/>
+        </a:effectStyle>
+        <a:effectStyle>
+          <a:effectLst/>
+        </a:effectStyle>
+      </a:effectStyleLst>
+      <a:bgFillStyleLst>
+        <a:solidFill>
+          <a:schemeClr val="phClr"/>
+        </a:solidFill>
+        <a:solidFill>
+          <a:schemeClr val="phClr"/>
+        </a:solidFill>
+        <a:solidFill>
+          <a:schemeClr val="phClr"/>
+        </a:solidFill>
+      </a:bgFillStyleLst>
+    </a:fmtScheme>
+  </a:themeElements>
+</a:theme>
+== word/media/image1.png (Stored, 1980-01-01 00:00:00, Unix 100644)
+73 bytes, sha256 69a3d06afdb87726b49d6100babe8e45001ea58590db7231ebe3cfcf08369bfe

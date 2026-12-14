@@ -42,7 +42,7 @@ impl GroupId {
     pub const GRAPHICS: Self = Self(8);
     /// `entrance`, `exit`, `transition`, ...
     pub const ANIMATION: Self = Self(9);
-    /// `reveal`, `slide-break`, `overflow`, ...
+    /// `reveal`, `presentation`, `overflow`, ...
     pub const SLIDES: Self = Self(10);
     /// `export-name`, `export-as`, `docx-*`, `pptx-*`.
     pub const EXPORT: Self = Self(11);
@@ -275,25 +275,20 @@ impl Properties {
 /// marker. Each entry goes with the work that reads the property: hanging
 /// markers with layout, and the others with pages and running elements
 /// (§7.1, §7.8), the baseline grid (§7.3), margin notes and floats (§7.6)
-/// and text wrap (§7.7), and `break-before: column` with multi-column
-/// layout. The properties of animation and slides (§10, §11.3) are read
+/// and text wrap (§7.7). The properties of animation and slides (§10, §11.3) are read
 /// by no target yet: they are reported too, once per build and property
 /// ([`by_group`]); drawings read those of graphics (§9.2). Export properties are not: they change
-/// only Office files, whose writers read them, but for `export-as:
-/// native`, which no writer does yet (§9.4). Nor is `width`: images read
+/// only Office files, whose writers read them. Nor is `width`: images read
 /// it, and the text stage warns of it on the elements that do not
 /// ([`crate::text`]).
 pub(super) fn not_implemented(property: &Property, value: Option<&Value>) -> Option<&'static str> {
     if property.name.namespace.is_some() {
         return None;
     }
-    // A column break where there is one column falls where it would.
+    // A column break moves a layout container's child flow to its next
+    // region; in the page's own flow it falls where it would (SPEC §13.2).
     if property.name.name.as_str() == "break-before" {
-        return match value {
-            Some(Value::Keyword(k)) if k.as_str() == "column" => Some("column breaks"),
-            Some(_) => None,
-            None => Some("column breaks"),
-        };
+        return None;
     }
     if let Some(value) = value
         && (*value == property.initial
@@ -315,8 +310,6 @@ pub(super) fn not_implemented(property: &Property, value: Option<&Value>) -> Opt
         "wrap-shape" => "text that wraps around a figure's outline",
         "wrap-sides" => "text on both sides of a figure",
         "wrap-align" => "figures level with their anchor's line",
-        // SPEC §9.4: `native` is reserved; Office files get pictures.
-        "export-as" => "editable Office shapes in place of pictures",
         _ => return by_group(property),
     })
 }
@@ -334,12 +327,15 @@ pub(super) fn by_group(property: &Property) -> Option<&'static str> {
     if property.group == GroupId::SLIDES
         && matches!(
             property.name.name.as_str(),
-            "slide-break"
+            "presentation"
                 | "slide-role"
                 | "slide-layout"
+                | "slide-master"
+                | "slide-background"
                 | "reveal"
                 | "step"
                 | "animation"
+                | "animation-frames"
                 | "slide-overflow"
                 | "slide-fit-margin"
                 | "fallback"
@@ -430,6 +426,9 @@ pub(super) fn confusable(name: &str) -> Option<EcoString> {
              it prints"
         ),
         "text-align" => "use `align`".into(),
+        "slide-break" => "slides are explicit: write each slide as a `#slide[..]`, and set \
+                          `presentation: handout` on `doc` for a document of pages (SPEC §11.3)"
+            .into(),
         "text-indent" => "use `indent`".into(),
         _ if name.starts_with("font") => eco_format!(
             "the font properties are `font`, `font-size`, `font-weight` and `font-style`"
@@ -752,6 +751,16 @@ static BUILTINS: LazyLock<Vec<Property>> = LazyLock::new(|| {
     let mut prop =
         |name: &str, ty, initial, effect| add(name, ty, initial, effect, group, inherited);
     prop("template", Any, Value::Auto, Layout);
+    // SPEC §5.3: how a block broken across pages draws its template's
+    // backdrop: `slice` (not implemented yet: drawn as `clone`, #1212) or
+    // `clone`, the whole backdrop fitted to each slice. Paint only: a
+    // backdrop changes no size and no break.
+    prop(
+        "backdrop-break",
+        kw(&["slice", "clone"]),
+        Value::Keyword(n("slice")),
+        Paint,
+    );
 
     // SPEC §7.1: the horizontal span a block is laid out in, the body or
     // the body with the margin column on one side or both. Blocks and
@@ -790,6 +799,15 @@ static BUILTINS: LazyLock<Vec<Property>> = LazyLock::new(|| {
     // floats is forced.
     prop("float-order", Any, Value::Auto, Layout);
     prop("max-defer", Int, Value::Int(2), Layout);
+    // SPEC §7.5, D-1121-1: where a float inside a layout container goes,
+    // the container's float areas (the top or foot of its column) or the
+    // page body's.
+    prop(
+        "float-area",
+        kw(&["container", "page"]),
+        word("container"),
+        Layout,
+    );
     // SPEC §7.6: margin notes. How far above its anchor's line a note may
     // move to make room for the next (`auto`: as far as the column's top,
     // D-81-3), and the narrowest margin column it is set in: in a narrower
@@ -1031,6 +1049,21 @@ static BUILTINS: LazyLock<Vec<Property>> = LazyLock::new(|| {
         Layout,
     );
     prop("label-gap", Length, pt(3.0), Layout);
+    // How far an axis's tick reaches on each side of it (SPEC §9.2): read
+    // on its parts `tick` and `minor-tick`, the latter 1pt in the base
+    // stylesheet.
+    prop("tick-length", Length, pt(2.0), Layout);
+    // The corner of the drawing a legend stands in (SPEC §9.3): `auto`
+    // for the one whose box meets the fewest of the drawing's lines.
+    prop(
+        "legend-position",
+        any_of([
+            Auto,
+            kw(&["top-left", "top-right", "bottom-left", "bottom-right"]),
+        ]),
+        Value::Auto,
+        Layout,
+    );
     // A list of colours that the primitives taking a colour from it get
     // in order (`:nth`, SPEC §9.2).
     prop(
@@ -1107,6 +1140,15 @@ static BUILTINS: LazyLock<Vec<Property>> = LazyLock::new(|| {
         Value::None,
         Layout,
     );
+    // SPEC §10.3 (D-1295-1): sampled frames of an `#animate`, off by
+    // default; `n` samples its function at `n` evenly spaced times after
+    // `from`, from 2 to 60. The animation's own, so not inherited.
+    prop(
+        "animation-frames",
+        any_of([PropertyType::None, Int]),
+        Value::None,
+        Layout,
+    );
     // SPEC §10.6: how a live region shows on a static target: its
     // samples on pages of their own, `auto` and `samples`; its defaults
     // alone, `default`; or its defaults and samples as small multiples,
@@ -1158,18 +1200,40 @@ static BUILTINS: LazyLock<Vec<Property>> = LazyLock::new(|| {
         Layout,
     );
     prop("slide-layout", any_of([Auto, Str]), Value::Auto, Layout);
-    // SPEC §11.3: the selectors of the blocks that start slides, read on
-    // the `doc` element. `#slide` elements start slides unless a variant
-    // sets it to `none` or to selectors that do not name them.
+    // SPEC §11.3 (D-1014-2): the slide's own background, read on the
+    // `#slide` element, over its slide master's `background`.
     prop(
-        "slide-break",
-        Any,
-        Value::Array(EcoVec::from([Value::Str("slide".into())])),
+        "slide-background",
+        any_of([PropertyType::None, PropertyType::Color]),
+        Value::None,
+        Paint,
+    );
+    // SPEC §11.3 (D-1014-6, D-1314-1): what a build of a document with
+    // slides makes, read on the `doc` element: `auto`, a deck where it has
+    // a `#slide` and in PowerPoint and live builds, `deck`, its slides in
+    // every target, or `handout`, a document of pages.
+    prop(
+        "presentation",
+        kw(&["auto", "deck", "handout"]),
+        word("auto"),
         Layout,
     );
     // How many levels of bullets a slide master's `body` placeholder has,
     // for the Office writer (SPEC §11.3).
     prop("bullet-levels", any_of([Auto, Int]), Value::Auto, Layout);
+
+    // SPEC §11.3 (D-1014-2): the slide master a slide is a page of, by
+    // its name: `auto`, the deck's, or a master the stylesheets define.
+    // Inherited, so that a rule on `doc` chooses the deck's master and a
+    // slide's content knows the master whose placeholders style it.
+    add(
+        "slide-master",
+        any_of([Auto, Str]),
+        Value::Auto,
+        Layout,
+        group,
+        true,
+    );
 
     // SPEC §11.3: what PowerPoint does with text too long for a slide's
     // body placeholder, and the share of its height kept free. Inherited,
@@ -1202,9 +1266,10 @@ static BUILTINS: LazyLock<Vec<Property>> = LazyLock::new(|| {
         Value::None,
         Paint,
     );
-    // SPEC §9.4: drawings and templates of graphic primitives go to Office
-    // files as pictures; `native`, editable shapes, is reserved until a
-    // component's target mapping supplies them, and warns.
+    // SPEC §9.4: drawings, generated graphics and templates' inline
+    // drawings go to Office files as pictures, or with `native` as
+    // editable shapes, a drawing the shapes writer cannot express as its
+    // picture with an export-report entry.
     prop(
         "export-as",
         kw(&["image", "native"]),

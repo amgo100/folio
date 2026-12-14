@@ -10,6 +10,7 @@
 //!   writing; the other tests here start many processes.
 
 mod cli;
+mod components;
 mod fonts;
 mod guide;
 mod guide_reference;

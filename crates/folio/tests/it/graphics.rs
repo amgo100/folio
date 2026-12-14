@@ -655,11 +655,7 @@ fn a_template_drawing_keeps_pdf_ua() {
             if let FragmentItem::Group(group) = item {
                 if group.artifact {
                     out.0 += 1;
-                    out.1 += group
-                        .items
-                        .iter()
-                        .filter(|(_, i)| matches!(i, FragmentItem::Text(_)))
-                        .count();
+                    out.1 += nested_runs(group);
                 } else {
                     artifacts(group, out);
                 }
@@ -695,9 +691,14 @@ fn template_primitives_are_checked() {
         ),
         ("arrow((0, 0))", "an arrow needs two points or more, not 1"),
         (
-            "shape(rect((0, 0), (1, 1)), label: \"x\")",
-            "a template's `shape` takes no `label` yet",
+            "shape(rect((0, 0), (1, 1)), label: 3)",
+            "a label's text is text in quotes or a field",
         ),
+        (
+            "shape(rect((0, 0), (1, 1)), label: field(nosuch))",
+            "`example` has no field `nosuch`",
+        ),
+        ("label((0, 0))", "`label` takes a point and its text"),
         (
             "shape(rect((0, 0), (1, 1)), unit: 0pt)",
             "a drawing's `unit` is a positive length",
@@ -730,17 +731,876 @@ fn template_primitives_are_checked() {
             "{call}: {errors:?}"
         );
     }
-    // A label is not drawn yet, with a warning.
-    let w = world(
-        "render example { header: row(label((0, 0)) field(title)); }\n",
-        EXAMPLE,
+}
+
+/// A template draws labels (#960): a primitive's `label`, styled as its
+/// part `label`, and a `label` primitive; their text is text in quotes or
+/// a field's value, and the drawing, labels included, stays decoration
+/// (D-960-1).
+#[test]
+fn template_labels() {
+    let template = |extra: &str| {
+        format!(
+            "render example {{ header: row(shape(circle((0, 0), 0.3), label: \"1\") \
+             field(title)); }}\n{extra}"
+        )
+    };
+    // The dot's label is a run of its own, beside the dot.
+    let (_, plain_runs, diagnostics) = template_shapes(&template(""));
+    assert!(diagnostics.is_empty(), "{diagnostics:?}");
+    let (_, no_label_runs, _) = template_shapes(
+        "render example { header: row(shape(circle((0, 0), 0.3)) field(title)); }\n",
     );
-    let warnings: Vec<String> = diagnostics(&w)
-        .into_iter()
+    assert_eq!(plain_runs.len(), no_label_runs.len() + 1);
+    // Styled through `example shape label`: on the other side of the dot.
+    let (_, right, _) = template_shapes(&template("example shape label { label-side: right; }"));
+    let (_, left, _) = template_shapes(&template("example shape label { label-side: left; }"));
+    // The label's run is the one that moves; it stands further left on
+    // the left of the dot.
+    let moved: Vec<(f64, f64)> = left
+        .iter()
+        .zip(&right)
+        .filter(|(l, r)| l != r)
+        .map(|(l, r)| (l.0, r.0))
+        .collect();
+    assert_eq!(moved.len(), 1, "{left:?} {right:?}");
+    assert!(moved[0].0 < moved[0].1, "{moved:?}");
+    // A label `display: none` hides draws nothing.
+    let (_, hidden, _) = template_shapes(&template("example shape label { display: none; }"));
+    assert_eq!(hidden.len(), no_label_runs.len());
+    // A `label` primitive, whose text is a field's value. A drawing is
+    // decoration, which no target reads, so a field shown only in a label
+    // is warned of (D-960-1 = B) ..
+    let only_label =
+        "render example { header: row(label((0, 0), field(title)) text(\" falls\")); }\n";
+    let (_, runs, diagnostics) = template_shapes(only_label);
+    assert!(!runs.is_empty());
+    let messages: Vec<String> = diagnostics.iter().map(|d| d.message.to_string()).collect();
+    assert_eq!(
+        messages,
+        [
+            "this label shows `title`, which is drawn but not read: a template's drawing is decoration"
+        ]
+    );
+    assert_eq!(diagnostics[0].severity, Severity::Warning);
+    // .. and is an error under `--strict-a11y`.
+    let mut w = world(only_label, EXAMPLE);
+    w.set_strict_a11y(true);
+    let strict = self::diagnostics(&w);
+    assert!(
+        strict
+            .iter()
+            .any(|d| d.severity == Severity::Error && d.message.contains("drawn but not read")),
+        "{strict:?}"
+    );
+    // A field the template shows as text too is read there: no warning.
+    let (_, _, diagnostics) = template_shapes(
+        "render example { header: row(label((0, 0), field(title)) field(title)); }\n",
+    );
+    assert!(diagnostics.is_empty(), "{diagnostics:?}");
+    // The label is drawn in the drawing, which is an artifact (D-960-1).
+    let w = world(&template(""), EXAMPLE);
+    let pages = folio::pages(&w, Target::Pdf, None).unwrap().unwrap();
+    fn artifact_runs(fragment: &Fragment) -> usize {
+        fragment
+            .items
+            .iter()
+            .map(|(_, item)| match item {
+                FragmentItem::Group(group) if group.artifact => nested_runs(group),
+                FragmentItem::Group(group) => artifact_runs(group),
+                _ => 0,
+            })
+            .sum()
+    }
+    assert_eq!(artifact_runs(&pages.pages[0].fragment), 1);
+}
+
+/// A template's backdrop (SPEC §5.3, #1134): primitives drawn in the
+/// element's border box, behind its content, fitted to each slice.
+#[test]
+fn backdrops() {
+    const FRAME: &str = "render example { backdrop: shape(rect((0%, 0%), (100%, 100%)), class: \"frame\") \
+                         path((0%, 100% - 6pt), (30%, 100% - 6pt), class: \"tab\"); }\n\
+                         example > backdrop shape.frame { stroke: 1pt #ff0000; }\n\
+                         example { backdrop-break: clone; padding: 6pt; }\n";
+    let w = world(FRAME, EXAMPLE);
+    let found = diagnostics(&w);
+    assert!(found.is_empty(), "{found:?}");
+    let (shapes, runs) = drawn(&w);
+    let frames: Vec<&Drawn> = shapes
+        .iter()
+        .filter(|s| s.stroke.contains("r: 255, g: 0, b: 0"))
+        .collect();
+    assert_eq!(frames.len(), 1, "{shapes:?}");
+    // The frame spans the block's border box: as wide as the body, and as
+    // tall as the padded text it holds, which stays text.
+    let ((x0, x1), (y0, y1)) = span(&frames[0].points);
+    assert!(x1 - x0 > 300.0, "{:?}", frames[0].points);
+    let inside = runs
+        .iter()
+        .filter(|(x, y)| *x > x0 && *x < x1 && *y > y0 && *y < y1)
+        .count();
+    assert!(inside >= 1, "{runs:?} {:?}", frames[0].points);
+
+    // A block broken across pages draws its backdrop on each slice.
+    let long = format!(
+        "#element example(title: content = none) {{\n  kind: block\n  body: blocks\n}}\n\n\
+         #example[{}]\n",
+        "A line of the callout that runs on. ".repeat(400)
+    );
+    let w = world(FRAME, &long);
+    let pages = folio::pages(&w, Target::Pdf, None).unwrap().unwrap();
+    assert!(pages.pages.len() >= 2);
+    for page in &pages.pages[..2] {
+        let mut shapes = Vec::new();
+        let mut runs = Vec::new();
+        walk(&page.fragment, Point::zero(), &mut shapes, &mut runs);
+        assert!(
+            shapes
+                .iter()
+                .any(|s| s.stroke.contains("r: 255, g: 0, b: 0")),
+            "{shapes:?}"
+        );
+    }
+
+    // With `slice`, the initial value, no warning: the backdrop is fitted
+    // to the slices stacked and cut at the breaks (#1212). The tab on the
+    // box's top edge stands on the first page only, and the frame is open
+    // where the page breaks: its cut outline paints nothing above the
+    // break on the second page, and its sides run to the break on the
+    // first.
+    let sliced = FRAME.replace("backdrop-break: clone; ", "")
+        + "example > backdrop path.tab { stroke: 2pt #00ff00; }\n";
+    let w = world(&sliced, EXAMPLE);
+    let messages: Vec<String> = diagnostics(&w)
+        .iter()
         .map(|d| d.message.to_string())
         .collect();
-    assert_eq!(
-        warnings,
-        ["a template does not draw `label` yet, so it is left out"]
+    assert!(
+        !messages.iter().any(|m| m.contains("not implemented")),
+        "{messages:?}"
     );
+    let w = world(&sliced, &long);
+    let pages = folio::pages(&w, Target::Pdf, None).unwrap().unwrap();
+    assert!(pages.pages.len() >= 3);
+    let red = |s: &Drawn| {
+        s.stroke.contains("r: 255, g: 0, b: 0") || s.fill.contains("r: 255, g: 0, b: 0")
+    };
+    let green = |s: &Drawn| {
+        s.stroke.contains("r: 0, g: 255, b: 0") || s.fill.contains("r: 0, g: 255, b: 0")
+    };
+    let mut tops = Vec::new();
+    for (i, page) in pages.pages.iter().enumerate().take(3) {
+        let mut shapes = Vec::new();
+        let mut runs = Vec::new();
+        walk(&page.fragment, Point::zero(), &mut shapes, &mut runs);
+        let frame: Vec<&Drawn> = shapes.iter().filter(|s| red(s)).collect();
+        assert!(!frame.is_empty(), "page {i}: {shapes:?}");
+        // The tab only where the block starts.
+        assert_eq!(shapes.iter().any(&green), i == 0, "page {i}: {shapes:?}");
+        let top = frame
+            .iter()
+            .flat_map(|s| s.points.iter().map(|p| p.1))
+            .fold(f64::INFINITY, f64::min);
+        tops.push(top);
+    }
+    // On a page the block continues on, nothing of the frame stands above
+    // the top of the body, where the slice starts: it is cut there.
+    let body_top = pages.pages[1].master.body.origin.y.to_pt();
+    assert!((tops[1] - body_top).abs() < 0.01, "{tops:?} {body_top}");
+    // The same backdrop drawn whole on each slice (`clone`) keeps its frame
+    // closed on every page, as before.
+    let w = world(FRAME, &long);
+    let pages = folio::pages(&w, Target::Pdf, None).unwrap().unwrap();
+    let mut shapes = Vec::new();
+    walk(
+        &pages.pages[1].fragment,
+        Point::zero(),
+        &mut shapes,
+        &mut Vec::new(),
+    );
+    assert!(
+        shapes
+            .iter()
+            .any(|s| s.stroke.contains("r: 255, g: 0, b: 0")),
+        "{shapes:?}"
+    );
+
+    // Word draws it as a group of shapes behind the element's text, its
+    // picture the fallback (#1144).
+    let w = world(FRAME, EXAMPLE);
+    let docx = folio::compile(&w, Target::Docx, None).unwrap();
+    assert!(
+        docx.diagnostics
+            .iter()
+            .all(|d| d.severity != Severity::Error),
+        "{:?}",
+        docx.diagnostics
+    );
+    let bytes = docx.output.expect("a DOCX file");
+    let document = zip_part(&bytes, "word/document.xml");
+    assert!(document.contains("<wpg:wgp>"), "{document}");
+    assert!(document.contains(r#"behindDoc="1""#), "{document}");
+    assert!(
+        document.contains(r#"name="example backdrop""#),
+        "{document}"
+    );
+    assert!(document.contains(r#"name="shape.frame""#), "{document}");
+
+    // A leading minus negates a relative length, and a primitive reaching
+    // too far around its box is left out with a warning, the others kept.
+    let far = "render example { backdrop: shape(rect((0%, -(0% - 2pt)), (100%, 100%)), class: \"frame\") \
+               path((0%, 0%), (10000%, 0%)); }\n\
+               example { backdrop-break: clone; }\n";
+    let w = world(far, EXAMPLE);
+    let messages: Vec<String> = diagnostics(&w)
+        .iter()
+        .map(|d| d.message.to_string())
+        .collect();
+    assert!(
+        messages
+            .iter()
+            .any(|m| m.starts_with("this backdrop primitive reaches far outside its box")),
+        "{messages:?}"
+    );
+    assert!(
+        diagnostics(&w)
+            .iter()
+            .all(|d| d.severity != Severity::Error),
+        "{messages:?}"
+    );
+    let (shapes, _) = drawn(&w);
+    let wide = shapes
+        .iter()
+        .filter(|s| span(&s.points).0.1 > 2000.0)
+        .count();
+    let frames = shapes.iter().filter(|s| s.points.len() >= 4).count();
+    assert!(wide == 0 && frames >= 1, "{shapes:?}");
+
+    // In a table's cell Word anchors no drawing: the backdrop is left out,
+    // with a warning once per build.
+    let in_cell = format!(
+        "{EXAMPLE}\n#grid(column-tracks: (1fr, 1fr))[\n  #cell[#example(title: [Cup])[A cup.]]\n  #cell[Beside it.]\n]\n"
+    );
+    let w = world(FRAME, &in_cell);
+    let docx = folio::compile(&w, Target::Docx, None).unwrap();
+    let warned = docx
+        .diagnostics
+        .iter()
+        .filter(|d| d.message.starts_with("Word anchors no drawing in a float"))
+        .count();
+    assert_eq!(warned, 1, "{:?}", docx.diagnostics);
+    let document = zip_part(&docx.output.expect("a DOCX file"), "word/document.xml");
+    // The backdrop of the element in the flow only.
+    assert_eq!(document.matches("<wpg:wgp>").count(), 1, "{document}");
+
+    // A backdrop draws primitives only, at points of its box.
+    for (part, expected) in [
+        ("\"x\"", "a backdrop holds graphic primitives only"),
+        ("field(title)", "a backdrop does not draw `field`"),
+        ("label((0%, 0%), \"x\")", "a backdrop does not draw `label`"),
+        (
+            "shape(rect((0, 0), (1, 1)))",
+            "a backdrop's coordinate is a ratio of its box",
+        ),
+        ("path((0%, 0%))", "`path` needs two points or more"),
+        (
+            "arrow((0%, 0%), (1%, 1%), label: \"x\")",
+            "a backdrop takes no `label`",
+        ),
+        (
+            "shape(circle((50%, 50%), 10%, fill: red))",
+            "a backdrop's `circle` takes only points and radii",
+        ),
+        (
+            "shape(polygon((0%, 0%), (1%, 1%), (..(2%, 2%))))",
+            "a backdrop's point is two coordinates",
+        ),
+    ] {
+        let w = world(
+            &format!("render example {{ backdrop: {part}; }}\n"),
+            EXAMPLE,
+        );
+        let errors: Vec<String> = diagnostics(&w)
+            .into_iter()
+            .filter(|d| d.severity == Severity::Error)
+            .map(|d| d.message.to_string())
+            .collect();
+        assert!(
+            errors.iter().any(|e| e.starts_with(expected)),
+            "{part}: {errors:?}"
+        );
+    }
+}
+
+/// Block decorations in Office (#1228): in Word, an element's background
+/// at the back of its backdrop's group rather than shading, and a
+/// backdrop of rectangles along the box's edges as borders; in
+/// PowerPoint, a backdrop left out of a table's cell with a warning.
+#[test]
+fn backdrops_in_office() {
+    let docx = |style: &str, text: &str| {
+        let w = world(style, text);
+        let built = folio::compile(&w, Target::Docx, None).unwrap();
+        let messages: Vec<String> = built
+            .diagnostics
+            .iter()
+            .map(|d| d.message.to_string())
+            .collect();
+        let bytes = built.output.expect("a DOCX file");
+        (
+            zip_part(&bytes, "word/document.xml"),
+            zip_part(&bytes, "word/styles.xml"),
+            messages,
+        )
+    };
+    const FRAME: &str = "render example { backdrop: shape(rect((0%, 0%), (100%, 100%)), class: \"frame\"); }\n\
+                         example > backdrop shape.frame { stroke: 1pt #ff0000; }\n\
+                         example { padding: 6pt; background: #00ff00; }\n";
+    // The background is a shape at the back of the group, not shading,
+    // which Word would draw over the group.
+    let (document, styles, _) = docx(FRAME, EXAMPLE);
+    let background = document.find(r#"name="example background""#);
+    let frame = document.find(r#"name="shape.frame""#);
+    assert!(background.is_some() && background < frame, "{document}");
+    assert!(!styles.contains(r#"w:fill="00FF00""#), "{styles}");
+    assert!(!document.contains(r#"w:fill="00FF00""#), "{document}");
+    // Where Word anchors no backdrop, the background stays shading.
+    let in_cell = format!(
+        "{EXAMPLE}\n#grid(column-tracks: (1fr, 1fr))[\n  #cell[#example(title: [Cup])[A cup.]]\n  #cell[Beside it.]\n]\n"
+    );
+    let (document, styles, _) = docx(FRAME, &in_cell);
+    assert_eq!(
+        document.matches(r#"name="example background""#).count(),
+        1,
+        "{document}"
+    );
+    assert!(
+        styles.contains(r#"w:fill="00FF00""#) || document.contains(r#"w:fill="00FF00""#),
+        "{styles}"
+    );
+
+    // A bar along the box's left edge is the paragraphs' left border, as
+    // far from the text as the bar's inner side; no group is written.
+    const BAR: &str = "render example { backdrop: shape(rect((0%, 0%), (0% + 2pt, 100%)), class: \"bar\"); }\n\
+                       example > backdrop shape.bar { stroke: none; fill: #0000ff; }\n\
+                       example { padding: 6pt; }\n";
+    let (document, styles, _) = docx(BAR, EXAMPLE);
+    assert!(!document.contains("<wpg:wgp>"), "{document}");
+    assert!(
+        styles.contains(r#"<w:left w:val="single" w:sz="16" w:space="4" w:color="0000FF"/>"#),
+        "{styles}"
+    );
+    // One that stops short of the corners, or has a line, is shapes.
+    for bar in [
+        BAR.replace("(0% + 2pt, 100%)", "(0% + 2pt, 90%)"),
+        BAR.replace("stroke: none", "stroke: 1pt #000000"),
+        BAR.replace(
+            "example { padding: 6pt; }",
+            "example { padding: 6pt; border: 1pt solid #000000; }",
+        ),
+    ] {
+        let (document, _, _) = docx(&bar, EXAMPLE);
+        assert!(document.contains("<wpg:wgp>"), "{bar}\n{document}");
+    }
+    // So is one around a block that fills its own box, which Word frames
+    // by its own frame alone.
+    let nested = EXAMPLE.replace("[A ball falls.]", "[A ball falls.\n\n- It speeds up.\n]");
+    let (document, _, _) = docx(&format!("{BAR}list {{ background: #eeeeee; }}\n"), &nested);
+    assert!(document.contains("<wpg:wgp>"), "{document}");
+
+    // PowerPoint holds a table cell's text in the cell, where no backdrop
+    // goes: it is left out with a warning once per build.
+    let w = world(FRAME, &in_cell);
+    let pptx = folio::compile(&w, Target::Pptx, None).unwrap();
+    let warned = pptx
+        .diagnostics
+        .iter()
+        .filter(|d| {
+            d.message
+                .starts_with("PowerPoint holds this element's text")
+        })
+        .count();
+    assert_eq!(warned, 1, "{:?}", pptx.diagnostics);
+}
+
+/// The text of a part of a zip package.
+fn zip_part(bytes: &[u8], name: &str) -> String {
+    use std::io::Read;
+    let mut archive = zip::ZipArchive::new(std::io::Cursor::new(bytes.to_vec())).unwrap();
+    let mut file = archive.by_name(name).unwrap();
+    let mut text = String::new();
+    file.read_to_string(&mut text).unwrap();
+    text
+}
+
+/// `export-as: native` (SPEC §5.3, §9.4): a template's inline drawing is a
+/// group of shapes in Word, its element's text staying text, where without
+/// it the element is a picture.
+#[test]
+fn a_template_drawing_with_native_export_is_shapes() {
+    let template = "render example { header: row(shape(circle((0, 0), 0.3), class: \"dot\") \
+                    field(title)); body: slot(); }\n";
+    let document = |style: &str| {
+        let w = world(style, EXAMPLE);
+        let docx = folio::compile(&w, Target::Docx, None).unwrap();
+        assert!(
+            docx.diagnostics
+                .iter()
+                .all(|d| d.severity != Severity::Error),
+            "{:?}",
+            docx.diagnostics
+        );
+        zip_part(&docx.output.expect("a DOCX file"), "word/document.xml")
+    };
+    let picture = document(template);
+    assert!(!picture.contains("<wpg:wgp>"), "{picture}");
+    // Its text is in the picture, as its description.
+    assert!(!picture.contains(">A ball falls.<"), "{picture}");
+    let native = document(&format!("{template}example {{ export-as: native; }}\n"));
+    assert!(native.contains("<wpg:wgp>"), "{native}");
+    assert!(native.contains(r#"name="shape""#), "{native}");
+    assert!(native.contains(">A ball falls.<"), "{native}");
+}
+
+#[test]
+fn an_axis_styles_its_ticks_as_its_parts() {
+    let text = "#draw(unit: 1cm)[\n  #axis((0, 0), (4, 0), ticks: (0, 2, 4), minor: (1, 3))\n]\n";
+    // The line and its ticks; minor ticks are hidden by default.
+    let plain = world("", text);
+    assert!(diagnostics(&plain).is_empty(), "{:?}", diagnostics(&plain));
+    let (shapes, runs) = drawn(&plain);
+    assert_eq!(shapes.len(), 2, "{shapes:?}");
+    assert_eq!(runs.len(), 3, "the three numbers");
+    // Shown, minor ticks are a mark of their own, shorter than the ticks.
+    let minor = world("axis > minor-tick { display: block; }", text);
+    let (shapes, runs) = drawn(&minor);
+    assert_eq!(shapes.len(), 3, "{shapes:?}");
+    assert_eq!(runs.len(), 3, "minor ticks have no numbers");
+    let reach = |d: &Drawn| {
+        let (lo, hi) = d.points.iter().fold((f64::MAX, f64::MIN), |(lo, hi), p| {
+            (lo.min(p.1), hi.max(p.1))
+        });
+        hi - lo
+    };
+    assert!(reach(&shapes[2]) < reach(&shapes[1]), "{shapes:?}");
+    // The ticks take their part's style; the axis keeps its own.
+    let red = world("axis > tick { stroke-color: #ff0000; }", text);
+    let (shapes, _) = drawn(&red);
+    assert!(!shapes[0].stroke.contains("255, g: 0, b: 0"), "{shapes:?}");
+    assert!(
+        shapes[1].stroke.contains("r: 255, g: 0, b: 0"),
+        "{shapes:?}"
+    );
+    // Ticks a rule hides draw no marks; their numbers stay.
+    let none = world("axis > tick { display: none; }", text);
+    let (shapes, runs) = drawn(&none);
+    assert_eq!(shapes.len(), 1, "{shapes:?}");
+    assert_eq!(runs.len(), 3);
+}
+
+#[test]
+fn tick_length_sets_how_far_ticks_reach() {
+    let text = "#draw(unit: 1cm)[\n  #axis((0, 0), (4, 0), ticks: (0, 2, 4), minor: (1, 3))\n]\n";
+    let reach = |d: &Drawn| {
+        let (lo, hi) = d.points.iter().fold((f64::MAX, f64::MIN), |(lo, hi), p| {
+            (lo.min(p.1), hi.max(p.1))
+        });
+        hi - lo
+    };
+    // By default a tick reaches 2pt each side and a minor tick 1pt.
+    let plain = world("axis > minor-tick { display: block; }", text);
+    let (shapes, _) = drawn(&plain);
+    assert!((reach(&shapes[1]) - 4.0).abs() < 0.01, "{shapes:?}");
+    assert!((reach(&shapes[2]) - 2.0).abs() < 0.01, "{shapes:?}");
+    // On the part `tick` it lengthens the ticks and leaves the minor ones.
+    let long = world(
+        "axis > minor-tick { display: block; } axis > tick { tick-length: 3pt; }",
+        text,
+    );
+    assert!(diagnostics(&long).is_empty(), "{:?}", diagnostics(&long));
+    let (shapes, _) = drawn(&long);
+    assert!((reach(&shapes[1]) - 6.0).abs() < 0.01, "{shapes:?}");
+    assert!((reach(&shapes[2]) - 2.0).abs() < 0.01, "{shapes:?}");
+    // On the axis it reaches the ticks, which inherit it.
+    let axis = world("axis { tick-length: 4pt; }", text);
+    let (shapes, _) = drawn(&axis);
+    assert!((reach(&shapes[1]) - 8.0).abs() < 0.01, "{shapes:?}");
+}
+
+#[test]
+fn an_axis_ticks_follow_scoped_rules_variants_and_their_length() {
+    let axis = "#axis((0, 0), (4, 0), ticks: (0, 2, 4), minor: (1, 3))";
+    // A scoped rule in content reaches an axis's ticks, as a stylesheet's
+    // does.
+    let scoped = world(
+        "",
+        &format!(
+            "#rule axis > tick {{ stroke-color: #ff0000; }}\n#draw(unit: 1cm)[\n  {axis}\n]\n"
+        ),
+    );
+    let (shapes, _) = drawn(&scoped);
+    assert!(
+        shapes[1].stroke.contains("r: 255, g: 0, b: 0"),
+        "{shapes:?}"
+    );
+    // Ticks shown as `hidden` draw no marks, as with `display: none`.
+    let text = format!("#draw(unit: 1cm)[\n  {axis}\n]\n");
+    let hidden = world("axis > tick { display: hidden; }", &text);
+    let (shapes, runs) = drawn(&hidden);
+    assert_eq!(shapes.len(), 1, "{shapes:?}");
+    assert_eq!(runs.len(), 3);
+    // A hidden tick's number still stands its length from the axis.
+    let near = world("axis > tick { display: none; }", &text);
+    let far = world("axis > tick { display: none; tick-length: 6pt; }", &text);
+    let (_, near) = drawn(&near);
+    let (_, far) = drawn(&far);
+    assert!(
+        (far[0].1 - near[0].1 - 4.0).abs() < 0.01,
+        "{near:?} {far:?}"
+    );
+}
+
+#[test]
+fn an_axis_with_too_many_minor_ticks_warns() {
+    let minor: Vec<String> = (0..250)
+        .map(|i| format!("{}", f64::from(i) / 100.0))
+        .collect();
+    let text = format!(
+        "#draw(unit: 1cm)[\n  #axis((0, 0), (4, 0), ticks: (0, 4), minor: ({}))\n]\n",
+        minor.join(", ")
+    );
+    let world = world("", &text);
+    let diagnostics = diagnostics(&world);
+    assert!(
+        diagnostics
+            .iter()
+            .any(|d| d.message.contains("more than 200 ticks")),
+        "{diagnostics:?}"
+    );
+}
+
+/// A native drawing in a figure is shapes in Word where the figure stays
+/// in the flow; in one layout places out of it, a text box, it is a
+/// picture, and the export report says why (#1242).
+#[test]
+fn a_native_drawing_in_a_figure_is_shapes_unless_in_a_text_box() {
+    let text = "Before.\n\n#figure(caption: [A force.])[\n  \
+                #draw(unit: 1cm)[#arrow((0, 0), (2, 0))]\n]\n\nAfter.\n";
+    let document = |style: &str| {
+        let w = world(&format!("draw {{ export-as: native; }}\n{style}"), text);
+        let docx = folio::compile(&w, Target::Docx, None).unwrap();
+        let report = folio::export_report(
+            &w,
+            [folio::BuildKey {
+                variant: None,
+                version: None,
+                target: Target::Docx,
+            }],
+        )
+        .unwrap();
+        (
+            zip_part(&docx.output.expect("a DOCX file"), "word/document.xml"),
+            report[0]
+                .items
+                .iter()
+                .filter_map(|i| match &i.item {
+                    folio::ReportItem::Picture { reason, .. } => Some(reason.clone()),
+                    _ => None,
+                })
+                .collect::<Vec<_>>(),
+        )
+    };
+    let (flow, pictures) = document("figure { placement: here; }");
+    assert!(flow.contains("<wpg:wgp>"), "{flow}");
+    assert!(pictures.is_empty(), "{pictures:?}");
+    // A float layout sets where it is written stays in the flow too.
+    let (auto, pictures) = document("");
+    assert!(auto.contains("<wpg:wgp>"), "{auto}");
+    assert!(pictures.is_empty(), "{pictures:?}");
+    let (boxed, pictures) = document("figure { placement: top; }");
+    assert!(!boxed.contains("<wpg:wgp>"), "{boxed}");
+    assert!(
+        pictures.iter().any(|r| r.contains("text box")),
+        "{pictures:?}"
+    );
+}
+
+/// A native drawing in a note's text box is its picture, reported; in a
+/// Word footnote, shapes (#1242).
+#[test]
+fn a_native_drawing_in_a_note_s_text_box_is_a_picture() {
+    let document = |style: &str, text: &str| {
+        let w = world(&format!("draw {{ export-as: native; }}\n{style}"), text);
+        let docx = folio::compile(&w, Target::Docx, None).unwrap();
+        let report = folio::export_report(
+            &w,
+            [folio::BuildKey {
+                variant: None,
+                version: None,
+                target: Target::Docx,
+            }],
+        )
+        .unwrap();
+        let bytes = docx.output.expect("a DOCX file");
+        (
+            {
+                // The footnotes' part, where the document has one.
+                let has_notes = zip::ZipArchive::new(std::io::Cursor::new(bytes.to_vec()))
+                    .unwrap()
+                    .by_name("word/footnotes.xml")
+                    .is_ok();
+                let mut text = zip_part(&bytes, "word/document.xml");
+                if has_notes {
+                    text += &zip_part(&bytes, "word/footnotes.xml");
+                }
+                text
+            },
+            report[0]
+                .items
+                .iter()
+                .any(|i| matches!(&i.item, folio::ReportItem::Picture { reason, .. } if reason.contains("text box"))),
+        )
+    };
+    let text = "Text.#footnote[A force: #draw(unit: 1cm)[#arrow((0, 0), (1, 0))]]\n";
+    let (footnote, reported) = document("", text);
+    assert!(footnote.contains("<wpg:wgp>"), "{footnote}");
+    assert!(!reported);
+    let boxed = "footnote { docx-note: text-box; }";
+    let (in_box, reported) = document(boxed, text);
+    assert!(!in_box.contains("<wpg:wgp>"), "{in_box}");
+    assert!(reported);
+    // A note that holds a table stays in the body, its drawing shapes.
+    let text = "Text.#footnote[A force: #draw(unit: 1cm)[#arrow((0, 0), (1, 0))]\n\n\
+                #grid(column-tracks: (auto, 1fr))[\n#cell[A] #cell[B]\n]]\n";
+    let (kept, reported) = document(boxed, text);
+    assert!(kept.contains("<wpg:wgp>"), "{kept}");
+    assert!(!reported);
+}
+
+/// A drawing with a rising line and a legend of two entries.
+const LEGEND: &str = "#draw(unit: 1cm)[
+  #path((0, 0), (4, 3))
+  #group(legend: true)[
+    #group[#path((0, 0), (1, 0)) #label((0, 0))[Measured]]
+    #group[#shape(rect((0, 0), (1, 1))) #label((0, 0))[Model]]
+  ]
+]
+";
+
+#[test]
+fn a_legend_stands_in_the_freest_corner() {
+    let plain = world("", LEGEND);
+    assert!(diagnostics(&plain).is_empty(), "{:?}", diagnostics(&plain));
+    let (shapes, runs) = drawn(&plain);
+    // The line, the legend's frame, its two samples (a swatch drawn as a
+    // fill-less outline).
+    assert_eq!(runs.len(), 2, "{runs:?}");
+    // The line rises to the top right, so the legend stands at the top
+    // left: its texts above the drawing's middle and left of it.
+    let line = &shapes[0];
+    let (lx0, lx1) = line
+        .points
+        .iter()
+        .fold((f64::MAX, f64::MIN), |(a, b), p| (a.min(p.0), b.max(p.0)));
+    let (ly0, ly1) = line
+        .points
+        .iter()
+        .fold((f64::MAX, f64::MIN), |(a, b), p| (a.min(p.1), b.max(p.1)));
+    let (mx, my) = ((lx0 + lx1) / 2.0, (ly0 + ly1) / 2.0);
+    for (x, y) in &runs {
+        assert!(*x < mx && *y < my, "{runs:?} {mx} {my}");
+    }
+    // The two texts stand one above the other.
+    assert!((runs[0].0 - runs[1].0).abs() < 0.01, "{runs:?}");
+    assert!(runs[1].1 > runs[0].1, "{runs:?}");
+    // `legend-position` names a corner: bottom right.
+    let named = world("group { legend-position: bottom-right; }", LEGEND);
+    let (_, runs) = drawn(&named);
+    for (x, y) in &runs {
+        assert!(*x > mx && *y > my, "{runs:?} {mx} {my}");
+    }
+}
+
+#[test]
+fn a_legend_texts_take_their_styled_font_size() {
+    let small = world("", LEGEND);
+    let large = world("group label { font-size: 20pt; }", LEGEND);
+    let (_, small) = drawn(&small);
+    let (_, large) = drawn(&large);
+    let gap = |r: &[(f64, f64)]| r[1].1 - r[0].1;
+    assert!(gap(&large) > gap(&small) + 5.0, "{small:?} {large:?}");
+}
+
+#[test]
+fn a_label_prefers_its_own_side_unless_a_rule_names_one() {
+    let text = |side: &str| {
+        format!("#draw(unit: 1cm)[\n  #path((0, 0), (4, 0))\n  #label((2, 2){side})[Mid]\n]\n")
+    };
+    // The label's baseline, from the line's.
+    let y = |world: &World| {
+        let (shapes, runs) = drawn(world);
+        runs[0].1 - shapes[0].points[0].1
+    };
+    // Centred on its point by default; below it with `label-side: "below"`.
+    let centred = y(&world("", &text("")));
+    let below = world("", &text(", label-side: \"below\""));
+    assert!(diagnostics(&below).is_empty(), "{:?}", diagnostics(&below));
+    assert!(y(&below) > centred + 3.0, "{} {centred}", y(&below));
+    // A rule's `label-side` wins over the field.
+    let above = y(&world(
+        "label { label-side: above; }",
+        &text(", label-side: \"below\""),
+    ));
+    assert!(above < centred - 3.0, "{above} {centred}");
+}
+
+#[test]
+fn legend_samples_follow_their_primitive_kind() {
+    let text = "#draw(unit: 1cm)[
+  #path((0, 0), (4, 0))
+  #group(legend: true)[
+    #group[#path((0, 0), (1, 1), class: \"dots\") #label((0, 0))[Data]]
+    #group[#shape(rect((0, 0), (1, 1))) #label((0, 0))[Bar]]
+  ]
+]
+";
+    // Points with no line: the sample is their symbol alone; a rule's
+    // symbol reaches the shape too, whose swatch draws none.
+    let world = world(
+        "group { stroke: none; symbol: circle; } path.dots { stroke: none; }",
+        text,
+    );
+    assert!(diagnostics(&world).is_empty(), "{:?}", diagnostics(&world));
+    let (shapes, runs) = drawn(&world);
+    assert_eq!(runs.len(), 2);
+    // The line, the dots' symbol and the bar's swatch (its line drawn by
+    // the `stroke: none` group as none, so only a fill-less outline is
+    // absent): the line and one symbol at least.
+    let symbols = shapes.iter().filter(|s| s.fill != "None").count();
+    assert_eq!(symbols, 1, "{shapes:?}");
+}
+
+#[test]
+fn two_legends_take_corners_of_their_own() {
+    let text = "#draw(unit: 1cm)[
+  #path((0, 0), (4, 0))
+  #path((0, 3), (4, 3))
+  #group(legend: true)[#group[#path((0, 0), (1, 0)) #label((0, 0))[One]]]
+  #group(legend: true)[#group[#path((0, 0), (1, 0)) #label((0, 0))[Two]]]
+]
+";
+    let world = world("", text);
+    let (_, runs) = drawn(&world);
+    assert_eq!(runs.len(), 2);
+    let apart = (runs[0].0 - runs[1].0).abs() > 10.0 || (runs[0].1 - runs[1].1).abs() > 10.0;
+    assert!(apart, "{runs:?}");
+}
+
+/// The glyph runs a box holds, in the boxes it holds too, as a drawing's
+/// label holds its text in a box of its own (#1276).
+fn nested_runs(fragment: &Fragment) -> usize {
+    fragment
+        .items
+        .iter()
+        .map(|(_, item)| match item {
+            FragmentItem::Text(_) => 1,
+            FragmentItem::Group(group) => nested_runs(group),
+            _ => 0,
+        })
+        .sum()
+}
+
+#[test]
+fn a_drawing_s_width_may_be_a_part_of_its_line() {
+    // D-1141-1 = A: a drawing's `width` is a length, a ratio or a number
+    // of line widths, as an image's is, its geometry scaled to it and its
+    // height keeping its shape. The body is 160mm wide.
+    let page = "page { page-size: 210mm 297mm; margin-inner: 25mm; margin-outer: 25mm; }\n";
+    let text = "#draw(unit: 1cm)[#shape(rect((0, 0), (4, 2)))]\n";
+    let span = |style: &str| {
+        let w = world(&format!("{page}{style}"), text);
+        assert!(diagnostics(&w).is_empty(), "{:?}", diagnostics(&w));
+        let (shapes, _) = drawn(&w);
+        let points = &shapes[0].points;
+        let (x0, x1) = points
+            .iter()
+            .fold((f64::MAX, f64::MIN), |(a, b), p| (a.min(p.0), b.max(p.0)));
+        let (y0, y1) = points
+            .iter()
+            .fold((f64::MAX, f64::MIN), |(a, b), p| (a.min(p.1), b.max(p.1)));
+        (x1 - x0, y1 - y0)
+    };
+    let body = 160.0 * 72.0 / 25.4;
+    for (style, part) in [
+        ("draw { width: 100%; }", 1.0),
+        ("draw { width: 1/2; }", 0.5),
+        ("draw { width: 0.25; }", 0.25),
+    ] {
+        let (w, h) = span(style);
+        // The rectangle spans the drawing, its stroke aside.
+        assert!(
+            (w - body * part).abs() < 1.5,
+            "{style}: {w} {}",
+            body * part
+        );
+        assert!((h - w / 2.0).abs() < 1.5, "{style}: {w} {h}");
+    }
+}
+
+#[test]
+fn a_plot_s_width_may_be_its_line_and_office_gets_the_same_size() {
+    // D-1141-1 = A: `plot { width: 100%; }`, as SPEC §13.3 writes it,
+    // fills the line, its labels included, with no warning; a Word file
+    // gets the drawing at the size the PDF has.
+    let page = "page { page-size: 210mm 297mm; margin-inner: 25mm; margin-outer: 25mm; }\n";
+    let text = "#plot(x: (0, 4, \"t\", \"s\"), y: (0, 8, \"v\", \"m s^-1\"))[\n  \
+                #series(fn: t => 2 * t, domain: (0, 4))\n]\n";
+    let w = world(&format!("{page}plot {{ width: 100%; }}\n"), text);
+    assert!(diagnostics(&w).is_empty(), "{:?}", diagnostics(&w));
+    let body = 160.0 * 72.0 / 25.4;
+    let shapes = drawn(&w).0;
+    let (x0, x1) = shapes
+        .iter()
+        .flat_map(|s| s.points.iter())
+        .fold((f64::MAX, f64::MIN), |(a, b), p| (a.min(p.0), b.max(p.0)));
+    assert!(x1 - x0 <= body + 0.5, "{} {body}", x1 - x0);
+    assert!(x1 - x0 > body * 0.8, "{} {body}", x1 - x0);
+    // In Word, a picture of the drawing's box: as wide as the line.
+    let built = folio::compile(&w, Target::Docx, None).unwrap();
+    let document = zip_part(&built.output.expect("a DOCX file"), "word/document.xml");
+    let cx: i64 = document
+        .split(r#"<wp:extent cx=""#)
+        .nth(1)
+        .and_then(|r| r.split('"').next())
+        .expect(&document)
+        .parse()
+        .unwrap();
+    let emu = body * 12_700.0;
+    assert!((cx as f64 - emu).abs() < 12_700.0, "{cx} {emu}");
+}
+
+#[test]
+fn a_drawing_its_labels_keep_wider_than_its_part_warns() {
+    // D-1141-1: a part of the line too small for a drawing's labels keeps
+    // some geometry, and says so.
+    let text =
+        "#draw(unit: 1cm)[#path((0, 0), (4, 0), label: [A label far wider than its part])]\n";
+    let w = world("draw { width: 0.02; }", text);
+    let messages: Vec<String> = diagnostics(&w)
+        .iter()
+        .map(|d| d.message.to_string())
+        .collect();
+    assert!(
+        messages
+            .iter()
+            .any(|m| m.contains("wider than the part of its line")),
+        "{messages:?}"
+    );
+    let (shapes, _) = drawn(&w);
+    let (x0, x1) = shapes[0]
+        .points
+        .iter()
+        .fold((f64::MAX, f64::MIN), |(a, b), p| (a.min(p.0), b.max(p.0)));
+    assert!(x1 - x0 > 0.5, "{shapes:?}");
 }

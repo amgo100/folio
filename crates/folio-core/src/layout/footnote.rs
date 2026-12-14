@@ -85,8 +85,8 @@ pub(super) struct NoteSet<'a> {
     /// How many of the runs were carried over.
     carried: usize,
     /// The margin notes anchored where no margin column sets them, in a
-    /// table cell or a layout container: they are not placed, and never
-    /// at the page's foot (SPEC §7.6, D-81-1).
+    /// table cell or a note, or a layout container inside one: they are
+    /// not placed, and never at the page's foot (SPEC §7.6, D-81-1).
     pub(super) unplaced: Vec<(usize, Span)>,
 }
 
@@ -237,7 +237,18 @@ impl<'a> NoteSet<'a> {
                     container.body,
                     self.page,
                 ) {
-                    self.push(note, State::START, Some(k));
+                    // Its margin notes go to the margin column with their
+                    // lines (`Laid::margin`).
+                    if note.margin.is_none() {
+                        self.push(note, State::START, Some(k));
+                    }
+                }
+            }
+            // Where no margin column sets them, in a cell or a note, they
+            // are errors, as a cell's own are (SPEC §7.6, D-81-1).
+            if !body.is_main() {
+                for (note, _) in &laid.margin {
+                    self.unplaced.push((k, note.span));
                 }
             }
             return;

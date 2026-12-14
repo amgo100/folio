@@ -1,0 +1,9 @@
+// A revision sheet: two-column sets of short questions under headings,
+// which keep with the paragraph after them, on A5 (#121).
+page { page-size: A5; margin-top: 15mm; margin-bottom: 15mm;
+       margin-inner: 15mm; margin-outer: 15mm; }
+doc { font: "Source Serif 4"; font-size: 9.5pt; leading: 2.5pt; }
+paragraph { space-after: 3pt; }
+heading { space-before: 6pt; space-after: 2pt; }
+.set { columns: 2; column-gap: 5mm; column-rule: 0.4pt #8a8a8a; }
+sheet { space-before: 3pt; space-after: 8pt; }

@@ -291,7 +291,8 @@ fn template_errors() {
 }
 
 /// A declared component the compiler cannot host is an error at its key,
-/// not a silent gap until one of its names is used (#330).
+/// not a silent gap until one of its names is used (#330); one declared by
+/// path is a package, which is not reported here.
 #[test]
 fn declared_components_that_cannot_be_hosted() {
     let registry = registry(&[&EXAM, &CIRCUITS]);
@@ -310,18 +311,13 @@ fn declared_components_that_cannot_be_hosted() {
         .collect();
     assert_eq!(
         found,
-        [
-            (
-                "component `@school/house` cannot be loaded",
-                "loading components from a path is not implemented yet, so its elements and \
-                 properties are not available"
-            ),
-            (
-                "component `tables` cannot be loaded",
-                "loading components by version is not implemented yet, so its elements and \
-                 properties are not available"
-            ),
-        ]
+        // A component by path is a package, which `folio_core::package`
+        // reads and reports on (D-1148-1).
+        [(
+            "component `tables` cannot be loaded",
+            "components are not resolved from a registry yet, only declared by a path: \
+             `{ path = \"../dir\" }`, a directory that holds a package's `folio-package.toml`"
+        )]
     );
     assert!(unhosted(&registry, &self::manifest("").components).is_empty());
 }

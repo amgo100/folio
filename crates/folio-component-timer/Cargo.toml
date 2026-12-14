@@ -18,6 +18,10 @@ semver.workspace = true
 
 [dev-dependencies]
 folio.workspace = true
+# Golden files of the component's own samples (#118).
+folio-testkit.workspace = true
+# Event-log tests of the live countdown in a session (#134).
+folio-runtime.workspace = true
 
 [lints]
 workspace = true

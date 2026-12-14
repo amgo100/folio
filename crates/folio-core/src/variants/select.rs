@@ -51,7 +51,9 @@ use crate::diag::{self, Diagnostic};
 use crate::eval::{Content, Element, Node, Value};
 use crate::locate::StyledChildren;
 use crate::project::Manifest;
-use crate::style::{NOTE_PART, NodeName, PropId, Properties, StyledNode, VECTOR_PART};
+use crate::style::{
+    MINOR_TICK_PART, NOTE_PART, NodeName, PropId, Properties, StyledNode, TICK_PART, VECTOR_PART,
+};
 
 /// What Select made of a document.
 #[derive(Debug, Clone, Eq, PartialEq, Hash)]
@@ -127,6 +129,24 @@ pub fn select(
     node: &StyledNode,
     sample: u32,
 ) -> Selection {
+    let handout = is_handout(props, node);
+    select_in(db, manifest, variant, props, root, node, sample, handout)
+}
+
+/// Selects what a variant shows of an element of a document that is not
+/// its root, as [`select`] does: a sampled state of an animation (SPEC
+/// §10.3), in a build that is a handout or not, as its root says.
+#[allow(clippy::too_many_arguments)]
+pub fn select_in(
+    db: &dyn Db,
+    manifest: &Manifest,
+    variant: Option<&Name>,
+    props: &Properties,
+    root: &Element,
+    node: &StyledNode,
+    sample: u32,
+    handout: bool,
+) -> Selection {
     let mut select = Select {
         db,
         manifest,
@@ -136,6 +156,7 @@ pub fn select(
         props,
         display: builtin_id!("display"),
         show_only: builtin_id!("show-only"),
+        handout,
         warned: HashSet::new(),
         spaces: EcoVec::new(),
     };
@@ -289,6 +310,9 @@ struct Select<'a> {
     props: &'a Properties,
     display: PropId,
     show_only: PropId,
+    /// Whether the build is a handout (`presentation: handout`), which
+    /// leaves out speaker notes (D-1014-4).
+    handout: bool,
     /// The display modes already warned of in this build.
     warned: HashSet<&'static str>,
     /// The spaces found so far.
@@ -756,7 +780,17 @@ impl Select<'_> {
                 _ => Shown::Removed,
             };
         }
-        match node.style.value(self.props, self.display) {
+        let display = node.style.value(self.props, self.display);
+        // A handout leaves out speaker notes, whatever the display mode,
+        // unless a stylesheet shows them as a block or inline, which the
+        // leak check reports (SPEC §6.4, D-1014-4).
+        if self.handout
+            && element.is_some_and(|e| crate::model::is_speaker(&e.name))
+            && !matches!(display, Some(Style::Keyword(k)) if matches!(k.as_str(), "block" | "inline"))
+        {
+            return Shown::Removed;
+        }
+        match display {
             Some(Style::None) => Shown::Removed,
             Some(Style::Keyword(mode)) => match mode.as_str() {
                 "hidden" => Shown::Space(SpaceKind::Hidden),
@@ -874,6 +908,15 @@ impl Select<'_> {
     }
 }
 
+/// Whether the build whose `doc` element is styled as `root` is a handout:
+/// its `presentation` is `handout` (SPEC §11.3, D-1014-6).
+pub fn is_handout(props: &Properties, root: &StyledNode) -> bool {
+    matches!(
+        root.style.value(props, builtin_id!("presentation")),
+        Some(Style::Keyword(k)) if k.as_str() == "handout"
+    )
+}
+
 /// Whether an element is a block, whose box `hidden` and `answer-space`
 /// keep ([`crate::model::is_block`]), but not the `doc` element.
 pub(crate) fn is_block(element: &Element) -> bool {
@@ -882,13 +925,14 @@ pub(crate) fn is_block(element: &Element) -> bool {
 }
 
 /// Whether the document model made an element to hold content: a
-/// paragraph, a list or a section (SPEC §4.2).
+/// paragraph, a list or a section made from a heading, not one written
+/// with `#section[..]` (SPEC §4.2).
 fn made(element: &Element) -> bool {
     element.name.namespace.is_none()
-        && matches!(
+        && (matches!(
             element.name.name.as_str(),
-            "paragraph" | "list" | "enum" | "terms" | "section"
-        )
+            "paragraph" | "list" | "enum" | "terms"
+        ) || crate::model::is_made_section(element))
 }
 
 /// Whether fields hold no content but spaces, breaks and scoped rules.
@@ -1079,15 +1123,15 @@ fn replaced(element: &Element, body: Content) -> Element {
 
 /// The styled node of an element or part whose content a placeholder
 /// replaced: its own style, and none of the nodes of the content it held.
-/// The parts that hold the style of a formula's vectors and of a
-/// footnote's note stay, as they are not content.
+/// The parts that hold the style of a formula's vectors, of a footnote's
+/// note and of an axis's ticks stay, as they are not content.
 fn placeholder_node(node: &StyledNode) -> StyledNode {
     let children = node
         .children
         .iter()
         .filter(|child| {
             matches!(&child.name, NodeName::Part(name)
-                if name.as_str() == NOTE_PART || name.as_str() == VECTOR_PART)
+                if [NOTE_PART, VECTOR_PART, TICK_PART, MINOR_TICK_PART].contains(&name.as_str()))
         })
         .cloned()
         .collect();

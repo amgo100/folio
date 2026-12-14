@@ -5,5 +5,5 @@ slide-master "Plain" {
   body  { font-size: 20pt; }
 }
 slide-layout "Title and Content" { title: area(5%, 5%, 90%, 15%); body: area(5%, 22%, 90%, 70%); }
-doc { slide-break: heading[level=2]; }
+doc { presentation: deck; }
 heading[level=2] { slide-role: title; }

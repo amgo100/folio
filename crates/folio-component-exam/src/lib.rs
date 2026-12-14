@@ -16,6 +16,9 @@
 //! - **Templates** ([`templates`]): `markscheme-box` for answers, `badge`
 //!   for mark codes and `markscheme-table` for questions and parts, and the
 //!   default templates that set a question's trailer and a part's marks.
+//! - **Slides** (D-1314-1): a question starts a slide when its paper is
+//!   built as a deck, so a mark scheme built to PowerPoint is a deck of its
+//!   questions, its answers revealed one per step.
 //! - **Target mappings** ([`slides`]): on PPTX a question, a part, an
 //!   answer and a note for the marker are their own text, set as
 //!   paragraphs of the slide, without the grids of their templates (SPEC
@@ -45,7 +48,7 @@ use ecow::{EcoString, EcoVec};
 use folio_component::{
     AggregateDecl, Component, ComponentManifest, ComponentName, ComputedFieldDecl, Declarations,
     ExportBlock, FieldType, Instance, InstanceTree, LintDiagnostic, LintReads, MappingDecl, Name,
-    PageView, Target, Value,
+    PageView, SlideDecl, Target, Value,
 };
 
 /// The component's name, which is also its namespace.
@@ -121,6 +124,10 @@ impl Component for Exam {
                 MappingDecl::new(name(element), targets.into_iter().flatten())
             })
             .collect();
+        // A question is a slide when its paper is built as a deck (SPEC
+        // §13.1, D-1314-1): the paper, its mark scheme and its deck of
+        // questions share one source.
+        declarations.slides = EcoVec::from([SlideDecl::new(name(elements::QUESTION))]);
         // The paper's total is its text on a slide and in Word (D-72-1).
         declarations.mappings.push(MappingDecl::new(
             name(marks::TOTAL_MARKS),

@@ -11,8 +11,10 @@
 //! - [`media`]: images, stored once each, SVG drawings with a PNG
 //!   fallback;
 //! - [`report`]: the export report;
-//! - [`provenance`]: the provenance of every run and picture, returned
-//!   beside the file for the leak check (SPEC §6.4).
+//! - [`provenance`]: the provenance of every run, picture and shape,
+//!   returned beside the file for the leak check (SPEC §6.4);
+//! - [`shapes`]: drawings as editable shapes, a DrawingML group that both
+//!   writers place (SPEC §9.4).
 //!
 //! [`docx`] is the DOCX writer of §11.2: paragraphs of runs, pictures and
 //! fields in paragraph styles, with the document's defaults, theme and
@@ -36,6 +38,7 @@ pub mod opc;
 pub mod pptx;
 pub mod provenance;
 pub mod report;
+pub mod shapes;
 pub mod template;
 pub mod theme;
 pub mod xml;

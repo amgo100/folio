@@ -1,6 +1,6 @@
 # Folio layout golden file (lengths in points): scripts/bless.sh rewrites it.
 master 419.53 × 595.28, 2 page(s)
-page 1 419.53 × 595.28, 6 line(s)
+page 1 419.53 × 595.28, 46 line(s)
   box (51.02, 51.02) 317.48 × 493.23 main.fol:1:2 baselines 28.00..462.00
     box (0.00, 0.00) 317.48 × 479.35 main.fol:1:2 baselines 28.00..462.00
       box (0.00, 0.00) 317.48 × 34.86 main.fol:1:2 baselines 28.00..28.00 keep penalty 10000
@@ -73,7 +73,7 @@ page 1 419.53 × 595.28, 6 line(s)
                     text (0.00, 18.15) SourceSerif4-Regular 10.00 w 151.65 34 glyph(s) "Air resistance changes all of this"
                     text (0.00, 32.15) SourceSerif4-Regular 10.00 w 151.65 39 glyph(s) "for light or fast objects. It slows the"
                     text (0.00, 46.15) SourceSerif4-Regular 10.00 w 151.65 32 glyph(s) "horizontal motion and limits the"
-page 2 419.53 × 595.28, 3 line(s)
+page 2 419.53 × 595.28, 16 line(s)
   box (51.02, 51.02) 317.48 × 493.23 main.fol:1:2 baselines 14.00..224.00
     box (0.00, 0.00) 317.48 × 227.35 main.fol:1:2 baselines 14.00..224.00
       box (0.00, 0.00) 317.48 × 227.35 main.fol:3:1 baselines 14.00..224.00

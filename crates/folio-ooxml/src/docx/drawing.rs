@@ -12,6 +12,7 @@ use crate::media::{Media, write_blip};
 use crate::ns;
 use crate::opc::{Error, Package, PartId};
 use crate::provenance::{Emitted, ProvenanceId, ProvenanceLog};
+use crate::shapes;
 use crate::xml::XmlWriter;
 
 use super::body::{Block, Inline, Paragraph, write_paragraph_props, write_run};
@@ -64,6 +65,20 @@ pub enum Floated {
     /// A text box of blocks, without a border, fill or inner margins,
     /// which grows to fit them. Its paragraphs hold no anchored drawings.
     TextBox(Vec<Block>),
+    /// A drawing as editable shapes (SPEC §9.4), its picture the fallback
+    /// of applications that do not read Word's groups.
+    Drawing(Box<InlineDrawing>),
+}
+
+/// A drawing in the line as editable shapes (SPEC §9.4): a Word group
+/// of its primitives and labels (`wpg:wgp`), and its picture for
+/// applications that do not read Word 2010's shapes.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct InlineDrawing {
+    /// The drawing, which [`shapes::coverage`] accepts.
+    pub drawing: shapes::Drawing,
+    /// Its picture, at its size.
+    pub fallback: Picture,
 }
 
 /// A position along one axis of the page.
@@ -87,6 +102,8 @@ pub enum Relative {
     Paragraph,
     /// The line that anchors it (down the page only).
     Line,
+    /// The column it stands in, or the table cell (across the page only).
+    Column,
     /// The margin on the inside of the page Word sets it on: the left
     /// margin of a right-hand page and the right margin of a left-hand
     /// one, where margins mirror (across the page only).
@@ -104,6 +121,7 @@ impl Relative {
             Relative::Page => "page",
             Relative::Paragraph => "paragraph",
             Relative::Line => "line",
+            Relative::Column => "column",
             Relative::InsideMargin => "insideMargin",
             Relative::OutsideMargin => "outsideMargin",
         }
@@ -151,6 +169,9 @@ pub enum Wrap {
     TopAndBottom,
     /// Beside its box (`wp:wrapSquare`), on the sides given.
     Square(WrapText),
+    /// Behind the text, which takes no notice of it (`wp:wrapNone` with
+    /// `behindDoc`): a block's backdrop (SPEC §5.3).
+    Behind,
 }
 
 /// The sides text takes beside a drawing wrapped square (`wrapText`).
@@ -259,7 +280,10 @@ pub fn write_anchor(
             ("distR", &right),
             ("simplePos", "0"),
             ("relativeHeight", &height),
-            ("behindDoc", "0"),
+            (
+                "behindDoc",
+                if frame.wrap == Wrap::Behind { "1" } else { "0" },
+            ),
             ("locked", "0"),
             ("layoutInCell", "1"),
             ("allowOverlap", if frame.overlap { "1" } else { "0" }),
@@ -278,6 +302,7 @@ pub fn write_anchor(
     match frame.wrap {
         Wrap::TopAndBottom => w.empty("wp:wrapTopAndBottom", &[]),
         Wrap::Square(text) => w.empty("wp:wrapSquare", &[("wrapText", text.as_str())]),
+        Wrap::Behind => w.empty("wp:wrapNone", &[]),
     }
     let id = id.to_string();
     w.empty(
@@ -310,11 +335,22 @@ pub(crate) fn write_inline_picture(
     id: u32,
     blip: impl FnOnce(&mut XmlWriter),
 ) {
+    w.start("w:r", &[]);
+    write_inline_picture_drawing(w, picture, id, blip);
+    w.end("w:r");
+}
+
+/// Writes an inline picture's `w:drawing`, without the run around it.
+fn write_inline_picture_drawing(
+    w: &mut XmlWriter,
+    picture: &Picture,
+    id: u32,
+    blip: impl FnOnce(&mut XmlWriter),
+) {
     let id = id.to_string();
     let name = format!("Picture {id}");
     let cx = picture.width.max(0).to_string();
     let cy = picture.height.max(0).to_string();
-    w.start("w:r", &[]);
     w.start("w:drawing", &[]);
     w.start(
         "wp:inline",
@@ -340,7 +376,6 @@ pub(crate) fn write_inline_picture(
     write_picture_graphic(w, picture, &id, &name, blip);
     w.end("wp:inline");
     w.end("w:drawing");
-    w.end("w:r");
 }
 
 /// Writes a picture's `a:graphic`: `pic:pic` at the picture's size, its
@@ -472,6 +507,66 @@ impl Parts<'_> {
         Ok(())
     }
 
+    /// Writes a drawing in the line as a Word group, its picture the
+    /// fallback, and logs its shapes, labels and picture.
+    pub(crate) fn inline_drawing(
+        &mut self,
+        w: &mut XmlWriter,
+        drawing: &InlineDrawing,
+    ) -> Result<(), Error> {
+        let id = self.next_id();
+        let ids = self
+            .media
+            .add(self.pkg, &drawing.fallback.image)?
+            .relate(self.pkg, self.part);
+        let shapes = &drawing.drawing;
+        let (cx, cy) = (
+            shapes.width.max(0).to_string(),
+            shapes.height.max(0).to_string(),
+        );
+        w.start("w:r", &[]);
+        w.start("mc:AlternateContent", &[]);
+        w.start(
+            "mc:Choice",
+            &[("xmlns:wpg", shapes::WORD_GROUP), ("Requires", "wpg")],
+        );
+        w.start("w:drawing", &[]);
+        w.start(
+            "wp:inline",
+            &[
+                ("distT", "0"),
+                ("distB", "0"),
+                ("distL", "0"),
+                ("distR", "0"),
+            ],
+        );
+        w.empty("wp:extent", &[("cx", &cx), ("cy", &cy)]);
+        w.empty(
+            "wp:effectExtent",
+            &[("l", "0"), ("t", "0"), ("r", "0"), ("b", "0")],
+        );
+        w.empty(
+            "wp:docPr",
+            &[
+                ("id", &id.to_string()),
+                ("name", &shapes.name),
+                ("descr", &shapes.alt),
+            ],
+        );
+        w.empty("wp:cNvGraphicFramePr", &[]);
+        shapes::write_word_graphic(w, shapes, &mut WordHost { parts: self });
+        w.end("wp:inline");
+        w.end("w:drawing");
+        w.end("mc:Choice");
+        w.start("mc:Fallback", &[]);
+        write_inline_picture_drawing(w, &drawing.fallback, id, |w| write_blip(w, &ids));
+        w.end("mc:Fallback");
+        w.end("mc:AlternateContent");
+        w.end("w:r");
+        self.picture_logged(&drawing.fallback);
+        Ok(())
+    }
+
     fn picture_logged(&mut self, picture: &Picture) {
         self.log.record(
             self.part_name,
@@ -510,6 +605,37 @@ pub(crate) fn write_anchored(
             w.end("w:drawing");
             w.end("w:r");
             parts.picture_logged(picture);
+        }
+        Floated::Drawing(drawing) => {
+            let ids = parts
+                .media
+                .add(parts.pkg, &drawing.fallback.image)?
+                .relate(parts.pkg, parts.part);
+            w.start("w:r", &[]);
+            w.start("mc:AlternateContent", &[]);
+            w.start(
+                "mc:Choice",
+                &[("xmlns:wpg", shapes::WORD_GROUP), ("Requires", "wpg")],
+            );
+            w.start("w:drawing", &[]);
+            write_anchor(w, &frame, id, |w| {
+                shapes::write_word_graphic(w, &drawing.drawing, &mut WordHost { parts })
+            });
+            w.end("w:drawing");
+            w.end("mc:Choice");
+            w.start("mc:Fallback", &[]);
+            w.start("w:drawing", &[]);
+            let name = id.to_string();
+            write_anchor(w, &frame, id, |w| {
+                write_picture_graphic(w, &drawing.fallback, &name, frame.name, |w| {
+                    write_blip(w, &ids)
+                })
+            });
+            w.end("w:drawing");
+            w.end("mc:Fallback");
+            w.end("mc:AlternateContent");
+            w.end("w:r");
+            parts.picture_logged(&drawing.fallback);
         }
         Floated::TextBox(blocks) => {
             let mut written = Ok(());
@@ -589,6 +715,9 @@ fn write_boxed_paragraph(
             }
             Inline::Mark(mark) => super::fields::write_mark(w, mark),
             Inline::Picture(picture) => parts.inline_picture(w, picture)?,
+            // Word nests no text box in another, and a drawing's labels
+            // are text boxes: in a text box, a drawing is its picture.
+            Inline::Drawing(drawing) => parts.inline_picture(w, &drawing.fallback)?,
             // Word takes no footnote in a text box: the mark is its text.
             Inline::Note(mark) => {
                 write_run(w, &mark.text, &mark.format);
@@ -616,4 +745,70 @@ fn write_boxed_paragraph(
     }
     w.end("w:p");
     Ok(())
+}
+
+/// What a Word group of shapes asks of its part: ids, the provenance log,
+/// and its labels written as text boxes' paragraphs.
+struct WordHost<'p, 'a> {
+    parts: &'p mut Parts<'a>,
+}
+
+impl shapes::Host for WordHost<'_, '_> {
+    fn next_id(&mut self) -> u32 {
+        self.parts.next_id()
+    }
+
+    fn shape(&mut self, name: &str, provenance: ProvenanceId) {
+        self.parts.log.record(
+            self.parts.part_name,
+            self.parts.paragraph,
+            Emitted::Shape {
+                name: name.to_owned(),
+            },
+            provenance,
+        );
+    }
+
+    fn label(&mut self, w: &mut XmlWriter, label: &shapes::Label, _fallback: bool) {
+        // A label's paragraph holds runs and formulas only, which cannot
+        // fail to write.
+        let _ = write_boxed_paragraph(w, &label_paragraph(label), self.parts);
+    }
+}
+
+/// A label's text as a paragraph of a text box: its runs and formulas in
+/// their looks, without space around it.
+fn label_paragraph(label: &shapes::Label) -> Paragraph {
+    use super::body::{MathRun, Run};
+    use super::styles::{Color, FontRef, RunFormat};
+    let mut paragraph = Paragraph::default();
+    paragraph.format.space_before = Some(0);
+    paragraph.format.space_after = Some(0);
+    let format = |look: &shapes::Look, font: bool| RunFormat {
+        font: font.then(|| FontRef::Family(look.font.clone())),
+        // In half-points.
+        size: Some(look.size.div_ceil(50)),
+        color: Some(Color::Rgb(look.color)),
+        bold: font.then_some(look.bold),
+        italic: font.then_some(look.italic),
+        ..RunFormat::default()
+    };
+    for piece in &label.pieces {
+        paragraph.content.push(match piece {
+            shapes::Piece::Run {
+                text,
+                look,
+                provenance,
+            } => Inline::Run(Run {
+                text: text.clone(),
+                format: format(look, true),
+                provenance: *provenance,
+            }),
+            shapes::Piece::Math { math, look, .. } => Inline::Math(MathRun {
+                format: format(look, false),
+                ..MathRun::new(math.clone())
+            }),
+        });
+    }
+    paragraph
 }

@@ -92,6 +92,7 @@ A rule is a selector and a block of declarations: `heading { font-size: 14pt; }`
 - An unknown element name is a warning ("unknown element `questoin`; the rule matches nothing"), and the rule is ignored.
 - There is no `~` (general sibling) selector, and `:has` looks only at direct children.
 - `:step(..)` styles the steps of a slide (`arrow:step(3-) { color: $accent; }`): each step of a slide takes the rules of its steps. Folio records every step's style; PDF shows one page per slide at present, so step pages come later.
+- A component's element can have states, such as a countdown's `warning`, written as pseudo-classes on the last compound: `countdown:warning { color: $warn; }`. A state rule may set colours and other paint properties and `state-effect` only, so a change of state never moves anything; a size or spacing in one is an error. Printed and Office outputs show no element in a state.
 
 The element names (`doc`, `title`, `heading`, `paragraph`, `list`, `list-item`, `enum`, `enum-item`, `terms`, `terms-item`, `term`, `figure`, `caption`, `grid`, `cell`, `strong`, `emph`, `raw`, `footnote`, `math`, `image` and more) are those of the [markup guide](markup.md).
 
@@ -360,7 +361,7 @@ allow-overrides-sheet = true              # the default
 | `strict-paths` | Content files that are strict, as patterns: `*` within a folder, `**` across folders, `?` and `[...]`. A pattern that names a folder names what is in it. An error unless `mode = "strict"` | Every file is strict |
 | `overrides-sheet` | The stylesheet that holds id rules for single elements | No overrides sheet |
 | `allow-overrides-sheet` | Whether the overrides sheet may hold id rules in strict mode | `true` |
-| `allow-local-packages` | Accepted, but has no effect at present: it warns "`allow-local-packages` is not implemented yet, so it has no effect" | `false` |
+| `allow-local-packages` | Whether a strict project may use a package (or component) declared `local`, one that relies on local overrides, without a warning | `false` |
 
 In a strict file, these are errors with the code `strict-mode`:
 

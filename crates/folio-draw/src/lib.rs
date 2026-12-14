@@ -14,15 +14,17 @@
 
 #![forbid(unsafe_code)]
 
+mod cut;
 mod hatch;
 mod head;
 mod label;
 mod outline;
 mod symbol;
 
+pub use self::cut::{clip_band, stroke_outline};
 pub use self::hatch::{MAX_LINES as MAX_HATCH_LINES, hatch};
 pub use self::head::{Head, HeadKind, arrow_heads};
-pub use self::label::{LabelRequest, Placed, Side, place_labels};
+pub use self::label::{LabelRequest, Placed, Side, crossings, place_labels};
 pub use self::outline::{Geometry, point_at, smooth};
 pub use self::symbol::{SymbolKind, symbol};
 

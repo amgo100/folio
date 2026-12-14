@@ -13,7 +13,7 @@ use host::FolioHost;
 
 /// A paper and its mark scheme in a numbering group, with every element
 /// of the component, the mark-scheme table and the total marks.
-const MANIFEST: &str = r#"
+pub(super) const MANIFEST: &str = r#"
 [project]
 entry = "main.fol"
 edition = "2027"
@@ -32,12 +32,13 @@ variants = ["exam", "markscheme"]
 shared-counters = ["question", "part"]
 "#;
 
-const STYLES: &str = "@variant markscheme { question.table { template: markscheme-table; } }\n";
+pub(super) const STYLES: &str =
+    "@variant markscheme { question.table { template: markscheme-table; } }\n";
 
 /// `first` is a part's marks, which the lints, the aggregate and the
 /// computed totals read; `code` is a mark's code, which none of them
 /// reads.
-const PAPER: &str = r#"#doc(title: [Forces])
+pub(super) const PAPER: &str = r#"#doc(title: [Forces])
 
 #let first = 2
 #let code = "M1"

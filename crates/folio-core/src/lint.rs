@@ -392,7 +392,15 @@ fn run_lint(
             host.components()
                 .find(|c| c.manifest.namespace() == namespace)
         })
-        .map(|component| component.lint(&view))
+        .map(|component| {
+            // A package's lints are functions of the package, which the
+            // evaluator runs (D-1148-1).
+            if crate::package::is_package(db, project, component) {
+                crate::package::lint(db, project, &namespace, &view)
+            } else {
+                component.lint(&view)
+            }
+        })
         .unwrap_or_default()
 }
 

@@ -850,3 +850,38 @@ fn a_moved_note_with_no_paragraph_on_its_page_is_reported() {
         reports[0].items
     );
 }
+
+/// One rule says what Word gets out of the flow (#1265): a figure layout
+/// sets where it stands is written in the flow, so a sidenote in it is a
+/// text box in the margin and its backdrop is anchored, as in any
+/// paragraph; a figure layout sets out of the flow is a text box, which
+/// holds neither.
+#[test]
+fn a_figure_in_the_flow_holds_notes_and_backdrops_as_the_body_does() {
+    let text = "#element example(title: content = none) {\n  kind: block\n  body: blocks\n}\n\n\
+                Some text.\n\n\
+                #figure[#example(title: [Cup])[A cup.]][A cup.#sidenote[Beside the figure.]]\n\n\
+                More text.\n";
+    let styles = |placement: &str| {
+        format!(
+            "figure {{ placement: {placement}; }}\n\
+             render example {{ backdrop: shape(rect((0%, 0%), (100%, 100%)), class: \"frame\"); }}\n\
+             example > backdrop shape.frame {{ stroke: 1pt #ff0000; }}\n\
+             example {{ padding: 6pt; }}\n"
+        )
+    };
+    let boxed = |m: &String| m.starts_with("Word anchors no drawing");
+    // Placed `auto`, where layout keeps it in the flow: the sidenote a
+    // text box of its own, the backdrop drawn.
+    let (parts, messages) = compile(&world(&styles("auto"), text));
+    assert!(!messages.iter().any(boxed), "{messages:?}");
+    let document = part(&parts, "word/document.xml");
+    assert!(document.contains(r#"name="sidenote""#), "{document}");
+    assert!(document.contains(r#"name="shape.frame""#), "{document}");
+    // Out of the flow: a text box, which holds neither.
+    let (parts, messages) = compile(&world(&styles("top"), text));
+    assert!(messages.iter().any(boxed), "{messages:?}");
+    let document = part(&parts, "word/document.xml");
+    assert!(!document.contains(r#"name="sidenote""#), "{document}");
+    assert!(!document.contains(r#"name="shape.frame""#), "{document}");
+}

@@ -1,0 +1,51 @@
+#doc(title: [Sampled frames], subject: "Year 12 physics")
+
+// SPEC §10.3: an animation whose stylesheet asks for frames. Its states
+// share one box, so the sentence under the drawing stays where it is.
+
+#let g = 9.81
+#let rad(angle) = angle * calc.pi / 180
+#let position(u: 1, angle: 45, at: 0s) = {
+  let t = at / 1s
+  let a = rad(angle)
+  (u * calc.cos(a) * t, u * calc.sin(a) * t - g * t * t / 2)
+}
+#let trajectory(u: 1, angle: 45, until: 0s) = range(0, 25).map(k => position(u: u, angle: angle, at: until * k / 24))
+
+#slide[
+  = The path is a parabola
+
+  A ball leaves the ground at 12 m/s and 50°.
+
+  #pause
+
+  #animate(from: 0s, to: 2.4s, duration: 4s, start: on-step(2), t => [
+    #draw(unit: 0.5cm, alt: "The path of a ball launched at 50 degrees at 12 metres per second, until it lands.")[
+      #path(..trajectory(u: 12, angle: 50, until: t), class: "trajectory")
+      #shape(circle(position(u: 12, angle: 50, at: t), 0.3), class: "ball")
+    ]
+  ])
+
+  It lands 14.5 m away.
+
+  #pause
+
+  The horizontal speed stays the same throughout.
+
+  #in-variant("handout")[Sketch the path in your notes and mark its highest point.]
+]
+
+// A state's box is the ball's alone, so the box the states share is the
+// union of the ball's places: the text under it stays put.
+
+#slide[
+  = A ball rolls
+
+  #animate(to: 2s, duration: 2s, t => [
+    #draw(unit: 1cm, alt: "A ball rolling to the right.")[
+      #shape(circle((t / 1s * 3, 0), 0.4), class: "ball")
+    ]
+  ])
+
+  It rolls 6 m in 2 s.
+]

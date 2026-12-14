@@ -29,13 +29,19 @@
 //!   component's element instances that [`Component::aggregate`] computes
 //!   from an [`InstanceTree`], such as an exam's total marks.
 //! - **Graphic generators**: [`GeneratorDecl`]s, elements whose instances
-//!   [`Component::generate`] draws as graphic [`Primitive`]s, sampling
-//!   functions and measuring text through a [`GraphicCx`].
+//!   [`Component::generate`] draws in the Style stage as graphic
+//!   [`Primitive`]s, reading the computed values of the properties it
+//!   declares, sampling functions and measuring text through a
+//!   [`GraphicCx`].
 //! - **Runtime behaviour**: [`RuntimeDecl`]s, dynamic elements whose
 //!   [`RuntimeBehaviour`] declares a [`RuntimeSignature`] (states and
 //!   published values, which `bind:` and triggers are checked against) and
-//!   a [`StaticFallback`] for static targets; inputs among them, and the
-//!   elements that scope inputs.
+//!   a [`StaticFallback`] for static targets, and whose live half (a
+//!   [`StateBlob`] changed by [`Event`]s, ticks and a [`View`]) the live
+//!   runtime drives; inputs among them, and the elements that scope inputs.
+//! - **States**: [`StateDecl`]s, the named states of an element, which
+//!   stylesheets address as pseudo-classes (`countdown:warning`); rules on
+//!   them may set paint properties and `state-effect` only.
 //! - **Target mappings**: the targets a component maps its elements to
 //!   ([`ComponentManifest::targets`], [`MappingDecl`]) and the fallback each
 //!   element declares for the others; [`resolve_mapping`] works out the
@@ -65,6 +71,7 @@ mod furniture;
 mod geom;
 mod graphic;
 mod image;
+mod importer;
 mod instance;
 mod lint;
 mod mapping;
@@ -72,17 +79,19 @@ mod names;
 mod property;
 mod registry;
 mod runtime;
+mod slide;
+mod state;
 mod template;
 mod text;
 mod value;
 
 pub use self::aggregate::{AggregateDecl, ComputedFieldDecl, LintReads};
 pub use self::component::{
-    Component, ComponentManifest, Declarations, INTERFACE_VERSION, SUPPORTED_INTERFACES,
+    Component, ComponentManifest, Declarations, Formatting, INTERFACE_VERSION, SUPPORTED_INTERFACES,
 };
 pub use self::container::{
-    ChildFlow, ContainerDecl, ContainerResult, ContainerState, FloatArea, FloatEdge, FlowPiece,
-    FlowPosition, IntrinsicSizes, LayoutContainer, LayoutCx, Regions,
+    BlockPeek, ChildFlow, ContainerDecl, ContainerResult, ContainerState, FloatArea, FloatEdge,
+    FlowPiece, FlowPosition, IntrinsicSizes, LayoutContainer, LayoutCx, Regions,
 };
 pub use self::draw::{
     Color, Dash, FillRule, LineCap, LineJoin, Paint, Path, PathItem, Shape, Stroke,
@@ -96,10 +105,11 @@ pub use self::fragment::{Fragment, FragmentItem, ImageBox, ObjectBox};
 pub use self::furniture::{FurnitureDecl, Mark, PageView, RESERVED_FURNITURE};
 pub use self::geom::{Abs, Em, Point, Ratio, Rect, Scalar, Size};
 pub use self::graphic::{
-    AxisTitle, GeneratorDecl, Graphic, GraphicCx, GraphicItem, GraphicPoint, GraphicProblem,
-    Primitive,
+    AxisTitle, AxisTitleForm, GeneratorDecl, Geometry, Graphic, GraphicCx, GraphicItem,
+    GraphicPoint, GraphicProblem, LabelPiece, LabelSide, LabelText, Primitive,
 };
 pub use self::image::{Image, ImageFormat, Orientation};
+pub use self::importer::{ImportError, ImporterDecl, RESERVED_FORMATS};
 pub use self::instance::{Instance, InstanceTree, Part};
 pub use self::lint::{LintDiagnostic, Related, Severity};
 pub use self::mapping::{
@@ -109,9 +119,12 @@ pub use self::names::{ComponentName, Name, QualifiedName, Target, is_ident};
 pub use self::property::{Effect, PropertyDecl};
 pub use self::registry::{Registered, Registry, RegistryError};
 pub use self::runtime::{
-    FallbackPiece, FallbackWord, PublishedValue, RuntimeBehaviour, RuntimeDecl, RuntimeSignature,
-    StaticFallback, ValueKind, published_value,
+    Control, Event, FallbackPiece, FallbackWord, Key, PointerKind, PublishedValue, Role,
+    RuntimeBehaviour, RuntimeDecl, RuntimeSignature, SessionTime, StateBlob, StaticFallback,
+    Trigger, ValueKind, View, published_value,
 };
+pub use self::slide::SlideDecl;
+pub use self::state::{RESERVED_STATES, StateDecl};
 pub use self::template::TemplateDecl;
 pub use self::text::{FontId, Glyph, GlyphRun, Location, SourceRef};
 pub use self::value::{FieldType, PropertyType, Value};

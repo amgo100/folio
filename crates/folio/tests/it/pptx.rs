@@ -17,10 +17,38 @@ slide-master "Lesson" {
 }
 slide-layout "Title and Content" { title: area(5%, 5%, 90%, 15%); body: area(5%, 22%, 90%, 70%); }
 slide-layout "Title Only" { title: area(5%, 5%, 90%, 15%); }
-doc              { slide-break: heading[level=2], slide; }
 heading[level=2] { slide-role: title; }
 sidenote         { slide-role: notes; }
 "#;
+
+/// `text` with each run of blocks that starts at a level-2 heading at the
+/// start of a line, up to the next such heading, a level-1 heading or a
+/// `#slide`, written as a `#slide` (D-1014-1): the tests write most slides
+/// as level-2 sections.
+fn explicit(text: &str) -> String {
+    let mut out = String::new();
+    let mut open = false;
+    for line in text.split_inclusive('\n') {
+        let starts = line.starts_with("== ");
+        let ends = starts || line.starts_with("= ") || line.starts_with("#slide");
+        if open && ends {
+            out.push_str("]\n\n");
+            open = false;
+        }
+        if starts {
+            out.push_str("#slide[\n");
+            open = true;
+        }
+        out.push_str(line);
+    }
+    if open {
+        if !out.ends_with('\n') {
+            out.push('\n');
+        }
+        out.push_str("]\n");
+    }
+    out
+}
 
 fn world(styles: &str, text: &str) -> World {
     let manifest = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
@@ -33,7 +61,7 @@ fn world(styles: &str, text: &str) -> World {
             &format!("doc {{ font: \"Source Serif 4\"; font-size: 11pt; }}\n{styles}"),
         )
         .unwrap();
-    world.set_source("main.fol", text).unwrap();
+    world.set_source("main.fol", &explicit(text)).unwrap();
     world
 }
 
@@ -231,7 +259,8 @@ fn layouts_by_name() {
     let styles = format!("{MASTER}\nheading[level=2].only {{ slide-layout: \"Title Only\"; }}\n");
     let world = world(
         &styles,
-        "== First\n\nIn the body.\n\n#heading(level: 2, class: \"only\")[Second]\n\nBeside the title.\n",
+        "== First\n\nIn the body.\n\n\
+         #slide[#heading(level: 2, class: \"only\")[Second]\n\nBeside the title.]\n",
     );
     let (parts, messages) = compile(&world);
     assert!(messages.is_empty(), "{messages:?}");
@@ -253,7 +282,7 @@ fn a_document_without_slides_is_one_slide() {
     assert!(
         messages
             .iter()
-            .any(|m| m.contains("nothing in this document starts a slide")),
+            .any(|m| m.contains("this document has no `#slide`")),
         "{messages:?}"
     );
     assert!(parts.iter().any(|(n, _)| n == "ppt/slides/slide1.xml"));
@@ -494,7 +523,7 @@ fn components_give_their_own_output() {
     world
         .set_source(
             "main.fol",
-            "== Revision\n\n#cards.card(topic: \"Waves\")[A wave carries energy.]\n",
+            "#slide[\n== Revision\n\n#cards.card(topic: \"Waves\")[A wave carries energy.]\n]\n",
         )
         .unwrap();
     let (parts, messages) = compile(&world);
@@ -535,7 +564,7 @@ fn grids_lettered_lists_and_text_boxes() {
         &styles,
         "== Grid\n\n#grid[\n  | a | b |\n  | c | d |\n]\n\n\
          + First.\n+ Second.\n\n\
-         #heading(level: 2, class: \"only\")[Boxed]\n\n- In a text box.\n",
+         #slide[#heading(level: 2, class: \"only\")[Boxed]\n\n- In a text box.]\n",
     );
     let (parts, messages) = compile(&world);
     assert!(messages.is_empty(), "{messages:?}");
@@ -957,7 +986,7 @@ fn text_far_too_long_splits_the_slide() {
 
     // `split` splits text that would shrink, and leaves each part at its
     // size.
-    let styles = format!("{MASTER}\nheading[level=2] {{ slide-overflow: split; }}\n");
+    let styles = format!("{MASTER}\nslide {{ slide-overflow: split; }}\n");
     let (parts, messages) = compile(&world(&styles, &items(16)));
     assert!(messages.is_empty(), "{messages:?}");
     assert_eq!(slide_count(&parts), 3);
@@ -1023,9 +1052,8 @@ fn a_slide_of_steps_splits_part_by_part() {
 #[test]
 fn a_slide_sets_its_own_overflow() {
     // The document's `error`, and a slide's own `auto`.
-    let styles = format!(
-        "{MASTER}\ndoc {{ slide-overflow: error; }}\nheading[level=2] {{ slide-overflow: auto; }}\n"
-    );
+    let styles =
+        format!("{MASTER}\ndoc {{ slide-overflow: error; }}\nslide {{ slide-overflow: auto; }}\n");
     let (parts, messages) = compile(&world(&styles, &items(12)));
     assert!(messages.is_empty(), "{messages:?}");
     assert!(font_scale(part(&parts, "ppt/slides/slide1.xml")) < 100_000);
@@ -1159,20 +1187,21 @@ const EXAM: &str = "#question(marks: 3)[\n  A ball is dropped from rest.\n  \
     #part(marks: 1)[\n    State its direction.\n    #answer[Downwards. #mark(\"B1\")]\n    \
     #markscheme-note[Accept vertically down.]\n  ]\n]\n";
 
+/// The mark scheme's or paper's PowerPoint build of [`EXAM`], its source
+/// as a paper writes it: each question is a slide (D-1314-1).
 fn exam_deck(variant: &str) -> (Vec<(String, String)>, Vec<String>) {
+    exam_deck_of(variant, EXAM)
+}
+
+fn exam_deck_of(variant: &str, text: &str) -> (Vec<(String, String)>, Vec<String>) {
     let manifest = format!(
         "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
          lang = \"en-GB\"\nstyles = [\"styles/main.fsty\"]\n\n\
          [variants.{variant}]\ntargets = [\"pptx\"]\n"
     );
     let mut world = World::new(&manifest).unwrap();
-    world
-        .set_source(
-            "styles/main.fsty",
-            &format!("{MASTER}\ndoc {{ slide-break: question; }}\n"),
-        )
-        .unwrap();
-    world.set_source("main.fol", EXAM).unwrap();
+    world.set_source("styles/main.fsty", MASTER).unwrap();
+    world.set_source("main.fol", text).unwrap();
     let variant = Name::new(variant).unwrap();
     let compiled = folio::compile(&world, Target::Pptx, Some(&variant)).unwrap();
     let messages: Vec<String> = compiled
@@ -1221,21 +1250,18 @@ fn an_exam_question_is_a_slide_with_its_answers_as_steps() {
     let (parts, messages) = exam_deck("markscheme");
     assert!(messages.is_empty(), "{messages:?}");
     // The question shows from step 1; each answer comes on a step of its
-    // own, in order (D-103-1): three slides for three steps.
-    assert_eq!(slide_count(&parts), 3);
-    let step = |n: usize| part(&parts, &format!("ppt/slides/slide{n}.xml")).to_owned();
-    for n in 1..=3 {
-        let slide = step(n);
-        // Its number and total as the title (D-103-2).
-        // At the master's title size: the title's run sets none.
-        assert!(
-            slide.contains(r#"<a:rPr lang="en-GB"/><a:t>Question 1 (3 marks)</a:t>"#),
-            "{slide}"
-        );
-        assert!(slide.contains(r#"<p:ph type="title"/>"#), "{slide}");
-    }
-    let hidden = |n: usize| -> Vec<bool> { paragraphs(&step(n)).iter().map(|p| p.1).collect() };
-    let texts: Vec<String> = paragraphs(&step(1)).into_iter().map(|p| p.0).collect();
+    // own, in order (D-103-1): one slide whose clicks bring in the answers
+    // (SPEC §10.4).
+    assert_eq!(slide_count(&parts), 1);
+    let slide = part(&parts, "ppt/slides/slide1.xml").to_owned();
+    // Its number and total as the title (D-103-2).
+    // At the master's title size: the title's run sets none.
+    assert!(
+        slide.contains(r#"<a:rPr lang="en-GB"/><a:t>Question 1 (3 marks)</a:t>"#),
+        "{slide}"
+    );
+    assert!(slide.contains(r#"<p:ph type="title"/>"#), "{slide}");
+    let texts: Vec<String> = paragraphs(&slide).into_iter().map(|p| p.0).collect();
     assert_eq!(texts.len(), 5, "{texts:?}");
     assert!(texts[0].starts_with("A ball is dropped"), "{texts:?}");
     // A part's marks after its text.
@@ -1244,19 +1270,63 @@ fn an_exam_question_is_a_slide_with_its_answers_as_steps() {
         "{texts:?}"
     );
     assert!(texts[3].starts_with("(b)\u{a0}State its direction") && texts[3].ends_with("[1]"));
-    assert_eq!(hidden(1), [false, false, true, false, true]);
-    assert_eq!(hidden(2), [false, false, false, false, true]);
-    assert_eq!(hidden(3), [false, false, false, false, false]);
+    // Every answer is written in view, and enters on its click.
+    let hidden: Vec<bool> = paragraphs(&slide).iter().map(|p| p.1).collect();
+    assert_eq!(hidden, [false; 5]);
+    let timing = &slide[slide.find("<p:timing>").expect("a click sequence")..];
+    assert_eq!(
+        timing.matches(r#"nodeType="clickEffect""#).count(),
+        2,
+        "{timing}"
+    );
+    assert_eq!(
+        timing.matches(r#"presetClass="entr""#).count(),
+        2,
+        "{timing}"
+    );
+    let first = timing.find("<p:pRg ").expect("an answer's paragraph");
+    let second = timing.rfind("<p:pRg ").expect("another answer's paragraph");
+    assert!(timing[first..].starts_with(r#"<p:pRg st=""#));
+    assert_ne!(
+        timing[first..first + 24],
+        timing[second..second + 24],
+        "{timing}"
+    );
     // Mark codes as bold text after the line they mark.
-    let slide = step(3);
     assert!(slide.contains(r#"b="1"/><a:t>M1</a:t>"#), "{slide}");
     assert!(texts[4].ends_with("Downwards. B1"), "{texts:?}");
-    // The note for the marker in the speaker notes, on every step.
-    for n in 1..=3 {
-        let notes = part(&parts, &format!("ppt/notesSlides/notesSlide{n}.xml"));
-        assert!(notes.contains("Accept vertically down."), "{notes}");
-    }
+    // The note for the marker in the speaker notes.
+    let notes = part(&parts, "ppt/notesSlides/notesSlide1.xml");
+    assert!(notes.contains("Accept vertically down."), "{notes}");
     assert!(!slide.contains("Accept vertically down."));
+}
+
+#[test]
+fn a_paper_is_a_deck_of_its_questions() {
+    // The paper's front matter is on no slide; each question is a slide,
+    // without the warning of a document without `#slide` (D-1314-1).
+    let text = format!("Answer all questions.\n\n{EXAM}\n{EXAM}");
+    let (parts, messages) = exam_deck_of("markscheme", &text);
+    assert!(messages.is_empty(), "{messages:?}");
+    assert_eq!(slide_count(&parts), 2);
+    let first = part(&parts, "ppt/slides/slide1.xml");
+    assert!(first.contains("Question 1 (3 marks)"), "{first}");
+    assert!(!first.contains("Answer all questions."), "{first}");
+    let second = part(&parts, "ppt/slides/slide2.xml");
+    assert!(second.contains("Question 2 (3 marks)"), "{second}");
+    // A question written in a `#slide` is that slide's, and starts no
+    // other: one slide, its title the question's.
+    let (parts, messages) = exam_deck_of("markscheme", &format!("#slide[\n{EXAM}]\n"));
+    assert!(messages.is_empty(), "{messages:?}");
+    assert_eq!(slide_count(&parts), 1);
+    assert!(part(&parts, "ppt/slides/slide1.xml").contains("Question 1 (3 marks)"));
+    // A `#slide` and the questions after it are slides in document order.
+    let text = format!("#slide[== Practice]\n\n{EXAM}\n{EXAM}");
+    let (parts, messages) = exam_deck_of("markscheme", &text);
+    assert!(messages.is_empty(), "{messages:?}");
+    assert_eq!(slide_count(&parts), 3);
+    assert!(part(&parts, "ppt/slides/slide1.xml").contains("Practice"));
+    assert!(part(&parts, "ppt/slides/slide3.xml").contains("Question 2 (3 marks)"));
 }
 
 #[test]
@@ -1318,14 +1388,20 @@ fn an_overflowing_live_region_fails_the_build() {
 
 #[test]
 fn master_warnings_are_for_pdf_slides_only() {
-    // The master's background is not shown on PDF slides yet, so a PDF
-    // build warns of it; PowerPoint shows it, so its build does not (#902).
+    // The master's footer is not shown on PDF slides yet, so a PDF build
+    // warns of it; PowerPoint shows it, so its build does not (#902).
     let manifest = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
                     lang = \"en-GB\"\nstyles = [\"styles/main.fsty\"]\n\n\
                     [variants.slides]\ntargets = [\"pdf\", \"pptx\"]\n";
     let mut world = World::new(manifest).unwrap();
-    world.set_source("styles/main.fsty", MASTER).unwrap();
-    world.set_source("main.fol", "== One\n\nText.\n").unwrap();
+    let master = MASTER.replace(
+        "background: #f4f1ea;",
+        "background: #f4f1ea;\n  footer { content: \"Physics\"; }",
+    );
+    world.set_source("styles/main.fsty", &master).unwrap();
+    world
+        .set_source("main.fol", "#slide[\n== One\n\nText.\n]\n")
+        .unwrap();
     let variant = Name::new("slides").unwrap();
     let warned = |target| {
         folio::compile(&world, target, Some(&variant))
@@ -1597,12 +1673,11 @@ fn a_grouped_header_keeps_the_slide_title_and_transparency() {
 
     let styles = format!(
         "{MASTER}\nexample {{ background: #e8eef7; }}\n\
-         doc {{ slide-break: example; }}\n\
          example header row {{ slide-role: title; }}\n{template}"
     );
     let titled = world(
         &styles,
-        &format!("{element}#example[\n  #statement[A ball is dropped.]\n]\n"),
+        &format!("{element}#slide[#example[\n  #statement[A ball is dropped.]\n]]\n"),
     );
     let (parts, _) = compile(&titled);
     let slide = part(&parts, "ppt/slides/slide1.xml");
@@ -1709,4 +1784,914 @@ fn step_rules_restyle_quantities_and_formulas() {
         math[..math.find("</m:oMath>").unwrap()].contains(red),
         "{math}"
     );
+}
+
+#[test]
+fn a_slide_body_in_one_column_set_takes_powerpoints_columns() {
+    // A column set on a slide (SPEC §13.2, #120): `numCol` on the body's
+    // text where the set holds all of it; one column, with a warning,
+    // where it holds only part of it.
+    let element = "#element notes() {\n  kind: block\n  body: blocks\n}\n\n";
+    let world = world(
+        &format!("{MASTER}\n.two {{ columns: 2; column-gap: 10mm; }}"),
+        &format!(
+            "{element}== Whole\n\n#notes(class: \"two\")[\nOne paragraph.\n\nAnother.\n]\n\n\
+             == Part\n\nAn introduction.\n\n#notes(class: \"two\")[\nOne.\n\nTwo.\n]\n"
+        ),
+    );
+    let (parts, messages) = compile(&world);
+    let first = part(&parts, "ppt/slides/slide1.xml");
+    // 10mm, in twentieths of a point (567), in EMU.
+    assert!(
+        first.contains(r#"<a:bodyPr numCol="2" spcCol="360045">"#),
+        "{first}"
+    );
+    let second = part(&parts, "ppt/slides/slide2.xml");
+    assert!(!second.contains("numCol"), "{second}");
+    assert!(
+        messages
+            .iter()
+            .any(|m| m.contains("PowerPoint sets this slide's body in one column")),
+        "{messages:?}"
+    );
+}
+
+#[test]
+fn a_reference_to_a_written_section_shows_its_heading_s_number() {
+    // #1251: a label on a written section names its heading.
+    let world = world(
+        &format!("{MASTER}heading {{ numbering: \"1\"; }}\n"),
+        "== Motion\n\n#section(class: \"box\")[=== Notes\n\nn] <notes>\n\nSee @notes.\n",
+    );
+    let (parts, messages) = compile(&world);
+    assert!(
+        messages.iter().all(|m| !m.contains("notes")),
+        "{messages:?}"
+    );
+    let slide = part(&parts, "ppt/slides/slide1.xml");
+    assert!(slide.contains("Section\u{a0}0.1.1<"), "{slide}");
+}
+
+#[test]
+fn a_native_drawing_shows_what_each_step_shows() {
+    // #1243: each step slide's group of shapes holds only what that step
+    // shows (SPEC §9.4, §10.4): a primitive left out by `#only` or hidden
+    // by `#uncover` is not drawn, and the rest stay where they were.
+    let world = world(
+        &format!("{MASTER}draw {{ export-as: native; }}\n"),
+        "== Forces\n\n\
+         #draw(unit: 1cm, alt: \"Two arrows.\")[\n\
+         \x20 #arrow((0, 0), (2, 0), class: \"first\")\n\
+         \x20 #only(\"2-\")[#arrow((0, 0), (0, 2), class: \"second\")]\n\
+         \x20 #uncover(\"3-\")[#arrow((0, 0), (2, 2), class: \"third\")]\n\
+         ]\n",
+    );
+    let (parts, messages) = compile(&world);
+    assert!(messages.is_empty(), "{messages:?}");
+    let arrows = |n: usize| -> Vec<&str> {
+        let slide = part(&parts, &format!("ppt/slides/slide{n}.xml"));
+        ["arrow.first", "arrow.second", "arrow.third"]
+            .into_iter()
+            .filter(|name| slide.contains(&format!("name=\"{name}\"")))
+            .collect()
+    };
+    assert_eq!(arrows(1), ["arrow.first"]);
+    assert_eq!(arrows(2), ["arrow.first", "arrow.second"]);
+    assert_eq!(arrows(3), ["arrow.first", "arrow.second", "arrow.third"]);
+    // What `#uncover` hides keeps its space: the first arrow is at the
+    // same place on steps 2 and 3, in a frame of the same place and size.
+    // (Step 1 is laid out without what `#only` leaves out, as its PDF page
+    // is, so its frame may differ: #1269.)
+    let at = |n: usize| {
+        let slide = part(&parts, &format!("ppt/slides/slide{n}.xml"));
+        let group = &slide[slide.find("name=\"draw\"").unwrap()..];
+        let frame = group[group.find("<a:off").unwrap()..][..60].to_owned();
+        let from = slide.find("name=\"arrow.first\"").unwrap();
+        let rest = &slide[from..];
+        (frame, rest[rest.find("<a:off").unwrap()..][..60].to_owned())
+    };
+    assert_eq!(at(2), at(3));
+}
+
+#[test]
+fn a_drawing_s_picture_shows_what_each_step_shows() {
+    // #1261: a drawing exported as a picture is a picture of what each
+    // step shows (SPEC §9.4, §10.4), in the same frame on every step.
+    let world = world(
+        MASTER,
+        "== Forces\n\n\
+         #draw(unit: 1cm, alt: \"Two arrows.\")[\n\
+         \x20 #arrow((0, 0), (2, 0))\n\
+         \x20 #only(\"2-\")[#arrow((0, 0), (0, 2))]\n\
+         \x20 #uncover(\"3-\")[#arrow((0, 0), (2, 2))]\n\
+         ]\n",
+    );
+    let (parts, messages) = compile(&world);
+    assert!(messages.is_empty(), "{messages:?}");
+    // Each step's picture: its SVG's paths, and its frame. The steps swap
+    // the drawing's pictures on one slide (#1293).
+    assert_eq!(slide_count(&parts), 1);
+    let pictures = deck_pictures(&parts);
+    let picture = |n: usize| -> (usize, String) {
+        let (svg, frame) = &pictures[n - 1];
+        (svg.matches("<path").count(), frame.clone())
+    };
+    let (first, frame) = picture(1);
+    let (second, frame_2) = picture(2);
+    let (third, frame_3) = picture(3);
+    // One arrow, then two, then three: each a line and a head.
+    assert!(
+        first > 0 && second > first && third > second,
+        "{first} {second} {third}"
+    );
+    assert_eq!(second - first, third - second);
+    assert_eq!(frame, frame_2);
+    assert_eq!(frame, frame_3);
+}
+
+#[test]
+fn a_native_drawing_s_label_hides_what_its_step_hides() {
+    // #1262: text a step hides in a label of a native drawing keeps its
+    // place and shows nothing (SPEC §10.4).
+    let world = world(
+        &format!("{MASTER}draw {{ export-as: native; }}\n"),
+        "== Forces\n\n\
+         #draw(unit: 1cm, alt: \"A force.\")[\n\
+         \x20 #arrow((0, 0), (3, 0), label: [Force #uncover(\"2-\")[Hidden]])\n\
+         ]\n",
+    );
+    let (parts, messages) = compile(&world);
+    assert!(messages.is_empty(), "{messages:?}");
+    // The label's runs: their text, and whether each shows.
+    let runs = |n: usize| -> Vec<(String, bool)> {
+        let slide = part(&parts, &format!("ppt/slides/slide{n}.xml"));
+        let label = &slide[slide.find("name=\"arrow label\"").unwrap()..];
+        label[..label.find("</p:txBody>").unwrap()]
+            .split("<a:r>")
+            .skip(1)
+            .map(|run| {
+                let at = run.find("<a:t>").unwrap();
+                let text = &run[at + 5..run.find("</a:t>").unwrap()];
+                (text.to_owned(), !run[..at].contains("<a:noFill/>"))
+            })
+            .collect()
+    };
+    // The same text on both steps, so it stands in the same place; the
+    // first step shows none of what it hides.
+    assert_eq!(
+        runs(1),
+        [("Force ".to_owned(), true), ("Hidden".to_owned(), false)]
+    );
+    assert_eq!(
+        runs(2),
+        [("Force ".to_owned(), true), ("Hidden".to_owned(), true)]
+    );
+}
+
+#[test]
+fn a_native_drawing_takes_its_steps_alerts_and_restyles() {
+    // #1262: an `#alert` and a `:step` rule on a primitive change its shape
+    // on its step slide only (SPEC §10.2, §10.4).
+    let world = world(
+        &format!(
+            "{MASTER}draw {{ export-as: native; }}\n\
+             alert {{ emphasis-effect: color(#c0392b); }}\n\
+             arrow.late:step(3) {{ stroke-color: #2e8b57; }}\n"
+        ),
+        "== Forces\n\n\
+         #draw(unit: 1cm, alt: \"Two arrows.\")[\n\
+         \x20 #alert(\"2\")[#arrow((0, 0), (3, 0), class: \"early\")]\n\
+         \x20 #arrow((0, 0), (0, 3), class: \"late\")\n\
+         ]\n\n\
+         #pause Three steps.\n\n#pause End.\n",
+    );
+    let (parts, messages) = compile(&world);
+    assert!(messages.is_empty(), "{messages:?}");
+    // The colour of the line of the arrow `name` on slide `n`.
+    let colour = |n: usize, name: &str| -> String {
+        let slide = part(&parts, &format!("ppt/slides/slide{n}.xml"));
+        let at = slide.find(&format!("name=\"{name}\"")).unwrap();
+        let rest = &slide[at..];
+        let line = &rest[rest.find("<a:ln").unwrap()..];
+        let srgb = &line[line.find("<a:srgbClr val=\"").unwrap() + 16..];
+        srgb[..6].to_owned()
+    };
+    assert_ne!(colour(1, "arrow.early"), "C0392B");
+    assert_eq!(colour(2, "arrow.early"), "C0392B");
+    assert_ne!(colour(3, "arrow.early"), "C0392B");
+    assert_ne!(colour(2, "arrow.late"), "2E8B57");
+    assert_eq!(colour(3, "arrow.late"), "2E8B57");
+}
+
+#[test]
+fn a_drawing_s_picture_takes_its_steps_restyles() {
+    // #1262: a `:step` rule on a primitive of a drawing exported as a
+    // picture changes that step's picture only.
+    let world = world(
+        &format!("{MASTER}arrow.late:step(2) {{ stroke-color: #2e8b57; }}\n"),
+        "== Forces\n\n\
+         #draw(unit: 1cm, alt: \"An arrow.\")[\n\
+         \x20 #arrow((0, 0), (0, 3), class: \"late\")\n\
+         ]\n\n\
+         #pause Two steps.\n",
+    );
+    let (parts, messages) = compile(&world);
+    assert!(messages.is_empty(), "{messages:?}");
+    let svgs = step_svgs(&parts, 2);
+    assert!(!svgs[0].to_lowercase().contains("2e8b57"));
+    assert!(svgs[1].to_lowercase().contains("2e8b57"));
+}
+
+#[test]
+fn a_native_shape_takes_a_fill_its_step_gives_it() {
+    // #1262: a `:step` rule that gives an outline a fill adds a mark the
+    // other steps lack; the step's shape is filled, the others not.
+    let world = world(
+        &format!(
+            "{MASTER}draw {{ export-as: native; }}\n\
+             shape.box:step(2) {{ fill: #ff0000; }}\n"
+        ),
+        "== Boxes\n\n\
+         #draw(unit: 1cm, alt: \"A box.\")[\n\
+         \x20 #shape(rect((0, 0), (2, 1)), class: \"box\")\n\
+         ]\n\n\
+         #pause Two steps.\n",
+    );
+    let (parts, messages) = compile(&world);
+    assert!(messages.is_empty(), "{messages:?}");
+    let filled = |n: usize| {
+        let slide = part(&parts, &format!("ppt/slides/slide{n}.xml"));
+        let at = slide.find("name=\"shape.box\"").unwrap();
+        let shape = &slide[at..at + slide[at..].find("</p:sp>").unwrap()];
+        shape.contains("<a:srgbClr val=\"FF0000\"/>")
+    };
+    assert!(!filled(1));
+    assert!(filled(2));
+}
+
+#[test]
+fn a_legend_a_step_leaves_out_has_no_frame() {
+    // A legend's frame, which layout draws for the legend's group, goes
+    // with the group on a step that leaves it out (#1262).
+    let world = world(
+        &format!("{MASTER}draw {{ export-as: native; }}\n"),
+        "== Paths\n\n\
+         #draw(unit: 1cm, alt: \"A line and its legend.\")[\n\
+         \x20 #path((0, 0), (4, 3))\n\
+         \x20 #only(\"2-\")[#group(legend: true)[\n\
+         \x20   #group[#path((0, 0), (1, 0)) #label((0, 0))[Measured]]\n\
+         \x20 ]]\n\
+         ]\n",
+    );
+    let (parts, messages) = compile(&world);
+    assert!(messages.is_empty(), "{messages:?}");
+    // The shapes (not groups of shapes) named `group`: the legend's frame.
+    let frames = |n: usize| {
+        part(&parts, &format!("ppt/slides/slide{n}.xml"))
+            .split("<p:nvSpPr>")
+            .skip(1)
+            .filter(|shape| {
+                let head = &shape[..shape.find('>').unwrap()];
+                head.contains("name=\"group\"")
+            })
+            .count()
+    };
+    assert_eq!(frames(1), 0);
+    assert_eq!(frames(2), 1);
+}
+
+#[test]
+fn a_drawing_s_picture_hides_the_label_text_its_step_hides() {
+    // #1269: label text a step hides is left out of the step's picture of
+    // a drawing exported as a picture, its space kept (SPEC §10.4).
+    let world = world(
+        MASTER,
+        "== Forces\n\n\
+         #draw(unit: 1cm, alt: \"A force.\")[\n\
+         \x20 #arrow((0, 0), (3, 0), label: [Force #uncover(\"2-\")[Hidden]])\n\
+         ]\n",
+    );
+    let (parts, messages) = compile(&world);
+    assert!(messages.is_empty(), "{messages:?}");
+    // The step's picture, as SVG.
+    let svgs = step_svgs(&parts, 2);
+    let (first, second) = (svgs[0].clone(), svgs[1].clone());
+    // Each glyph is drawn as a path of its own.
+    let glyphs = |svg: &str| svg.matches("<path").count();
+    assert!(
+        glyphs(&first) + "Hidden".len() <= glyphs(&second),
+        "{} {}",
+        glyphs(&first),
+        glyphs(&second)
+    );
+    // What step 1 shows stands where step 2 draws it: the hidden text
+    // keeps its space.
+    let paths = |svg: &str| -> Vec<String> {
+        svg.split("<path")
+            .skip(1)
+            .map(|p| p[..p.find("/>").unwrap_or(p.len())].to_owned())
+            .collect()
+    };
+    let later = paths(&second);
+    for path in paths(&first) {
+        assert!(later.contains(&path), "{path}");
+    }
+}
+
+/// The SVG of the picture on each slide of a compiled deck.
+fn step_svgs(parts: &[(String, String)], steps: usize) -> Vec<String> {
+    let pictures = deck_pictures(parts);
+    assert_eq!(pictures.len(), steps, "{pictures:?}");
+    pictures.into_iter().map(|(svg, _)| svg).collect()
+}
+
+/// Every picture of a deck, slide by slide in the order each holds them,
+/// as its SVG and its frame: a picture each step of a slide changes is on
+/// a slide of its own, or a copy just after the one it swaps for (#1293).
+fn deck_pictures(parts: &[(String, String)]) -> Vec<(String, String)> {
+    let mut out = Vec::new();
+    for n in 1..=slide_count(parts) {
+        let slide = part(parts, &format!("ppt/slides/slide{n}.xml"));
+        let rels = part(parts, &format!("ppt/slides/_rels/slide{n}.xml.rels"));
+        for pic in slide.split("<p:pic>").skip(1) {
+            let Some(at) = pic.find("svgBlip") else {
+                continue;
+            };
+            let id = pic[at..].split("r:embed=\"").nth(1).unwrap();
+            let id = &id[..id.find('"').unwrap()];
+            let rel = rels
+                .split("<Relationship ")
+                .find(|r| r.contains(&format!("Id=\"{id}\"")))
+                .unwrap();
+            let target = rel.split("Target=\"").nth(1).unwrap();
+            let target = &target[..target.find('"').unwrap()];
+            let svg = part(parts, &format!("ppt/{}", target.trim_start_matches("../")));
+            let frame = pic[pic.find("<a:off").unwrap()..pic.find("</a:xfrm>").unwrap()].to_owned();
+            out.push((svg.to_owned(), frame));
+        }
+    }
+    out
+}
+
+/// The paths of an SVG, each as written.
+fn svg_paths(svg: &str) -> Vec<String> {
+    svg.split("<path")
+        .skip(1)
+        .map(|p| p[..p.find("/>").unwrap_or(p.len())].to_owned())
+        .collect()
+}
+
+#[test]
+fn a_drawing_s_picture_hides_a_formula_its_step_hides() {
+    // #1269: a formula a step hides is left out of a label in the step's
+    // picture, its space kept, as the step's PDF page draws it.
+    let label = "[Force #uncover(\"2-\")[$m a$]]";
+    let world = world(
+        MASTER,
+        &format!(
+            "== Forces\n\n\
+             #draw(unit: 1cm, alt: \"A force.\")[\n\
+             \x20 #arrow((0, 0), (3, 0), label: {label})\n\
+             ]\n"
+        ),
+    );
+    let (parts, messages) = compile(&world);
+    assert!(messages.is_empty(), "{label}: {messages:?}");
+    let svgs = step_svgs(&parts, 2);
+    let (first, second) = (svg_paths(&svgs[0]), svg_paths(&svgs[1]));
+    assert!(
+        first.len() < second.len(),
+        "{label}: {} {}",
+        first.len(),
+        second.len()
+    );
+    for path in &first {
+        assert!(second.contains(path), "{label}: {path}");
+    }
+}
+
+#[test]
+fn a_drawing_s_picture_closes_up_label_text_its_step_leaves_out() {
+    // #1269: label text a step leaves out (`#only`) is not there, as on the
+    // step's PDF page: the label is set again without it.
+    let world = world(
+        MASTER,
+        "== Forces\n\n\
+         #draw(unit: 1cm, alt: \"A force.\")[\n\
+         \x20 #arrow((0, 0), (3, 0), label: [A #only(\"2\")[long words] B])\n\
+         ]\n\n\
+         #pause Two. #pause Three.\n",
+    );
+    let (parts, messages) = compile(&world);
+    assert!(messages.is_empty(), "{messages:?}");
+    let svgs = step_svgs(&parts, 3);
+    let paths: Vec<_> = svgs.iter().map(|svg| svg_paths(svg)).collect();
+    // Steps 1 and 3 leave the words out and look alike; step 2 shows them.
+    assert_eq!(paths[0], paths[2]);
+    assert!(paths[0].len() < paths[1].len());
+    // "B" moves up to "A": not every glyph of step 1 stands where step 2
+    // draws it.
+    assert!(paths[0].iter().any(|path| !paths[1].contains(path)));
+}
+
+#[test]
+fn a_flattened_slide_s_step_pictures_show_what_each_step_shows() {
+    // #1269: the PPTX writer writes a slide per step whatever `animation`
+    // says, so a slide that PDF flattens still has each step's picture of
+    // what the step shows, and the build reports nothing of PDF's pages.
+    let world = world(
+        &format!("{MASTER}doc {{ animation: flatten; }}\n"),
+        "== Forces\n\n\
+         #draw(unit: 1cm, alt: \"Two arrows.\")[\n\
+         \x20 #arrow((0, 0), (2, 0))\n\
+         \x20 #only(\"2-\")[#arrow((0, 0), (0, 2))]\n\
+         ]\n",
+    );
+    let (parts, messages) = compile(&world);
+    assert!(messages.is_empty(), "{messages:?}");
+    let paths: Vec<_> = step_svgs(&parts, 2)
+        .iter()
+        .map(|svg| svg_paths(svg))
+        .collect();
+    assert!(
+        paths[0].len() < paths[1].len(),
+        "{} {}",
+        paths[0].len(),
+        paths[1].len()
+    );
+}
+
+#[test]
+fn a_step_s_slide_places_all_its_pictures_from_the_step_s_page() {
+    // #1269: on a slide whose steps change a drawing, every picture of a
+    // step is placed from the step's page, so what the step leaves out
+    // moves the pictures after it up together, and none overlaps another.
+    let world = world(
+        MASTER,
+        "== Forces\n\n\
+         #only(\"1\")[#draw(unit: 1cm, alt: \"Tall.\")[#arrow((0, 0), (0, 3))]]\n\n\
+         #draw(unit: 1cm, alt: \"Plain.\")[#arrow((0, 0), (3, 0))]\n\n\
+         #draw(unit: 1cm, alt: \"Changing.\")[\n\
+         \x20 #arrow((0, 0), (2, 0))\n\
+         \x20 #uncover(\"2-\")[#arrow((0, 0), (2, 1))]\n\
+         ]\n",
+    );
+    let (parts, messages) = compile(&world);
+    assert!(messages.is_empty(), "{messages:?}");
+    // The frames of a slide's pictures, by description: (y, height).
+    let frames = |n: usize| -> Vec<(String, i64, i64)> {
+        let slide = part(&parts, &format!("ppt/slides/slide{n}.xml"));
+        slide
+            .split("<p:pic>")
+            .skip(1)
+            .map(|pic| {
+                let descr = &pic[pic.find("descr=\"").unwrap() + 7..];
+                let descr = descr[..descr.find('"').unwrap()].to_owned();
+                let number = |from: &str, key: &str| -> i64 {
+                    let at = &pic[pic.find(from).unwrap()..];
+                    let at = &at[at.find(key).unwrap() + key.len()..];
+                    at[..at.find('"').unwrap()].parse().unwrap()
+                };
+                (
+                    descr,
+                    number("<a:off ", " y=\""),
+                    number("<a:ext ", "cy=\""),
+                )
+            })
+            .collect()
+    };
+    let second = frames(2);
+    let find = |name: &str| second.iter().find(|(d, ..)| d == name).cloned().unwrap();
+    let (_, plain_y, plain_h) = find("Plain.");
+    let (_, changing_y, _) = find("Changing.");
+    assert!(plain_y + plain_h <= changing_y, "{second:?}");
+    // And the plain drawing moved up with the rest on step 2.
+    let first = frames(1);
+    let (_, plain_first_y, _) = first.iter().find(|(d, ..)| d == "Plain.").cloned().unwrap();
+    assert!(plain_y < plain_first_y, "{first:?} {second:?}");
+}
+
+#[test]
+fn a_native_axis_keeps_its_tick_labels_when_its_title_is_left_out() {
+    // #1269: an axis whose title a step leaves out keeps each tick label's
+    // own text, the step's labels paired with the build's by paragraph.
+    let world = world(
+        &format!("{MASTER}draw {{ export-as: native; }}\n"),
+        "== Axes\n\n\
+         #draw(unit: 1cm, alt: \"An axis.\")[\n\
+         \x20 #axis((0, 0), (4, 0), step: 1, label: [#only(\"2\")[Time]])\n\
+         \x20 #only(\"2\")[#arrow((0, 0), (1, 1))]\n\
+         ]\n",
+    );
+    let (parts, messages) = compile(&world);
+    assert!(messages.is_empty(), "{messages:?}");
+    // The texts of a slide's runs, in order.
+    let texts = |n: usize| -> Vec<String> {
+        part(&parts, &format!("ppt/slides/slide{n}.xml"))
+            .split("<a:t>")
+            .skip(1)
+            .map(|t| t[..t.find("</a:t>").unwrap()].to_owned())
+            .filter(|t| t != "Time")
+            .collect()
+    };
+    let (first, second) = (texts(1), texts(2));
+    assert_eq!(first, second);
+    assert!(!part(&parts, "ppt/slides/slide1.xml").contains(">Time<"));
+}
+
+#[test]
+fn a_step_s_body_starts_below_the_step_s_own_pictures() {
+    // #1274: on a slide whose steps change a drawing, each step's body
+    // placeholder starts below that step's pictures, as its PDF step page
+    // sets the text (D-907-1): higher on the step that leaves out a tall
+    // drawing.
+    let world = world(
+        MASTER,
+        "== Growing\n\n\
+         #only(\"2\")[#draw(unit: 1cm, alt: \"Tall.\")[#arrow((0, 0), (0, 3))]]\n\n\
+         #draw(unit: 1cm, alt: \"Changing.\")[\n\
+         \x20 #arrow((0, 0), (2, 0))\n\
+         \x20 #uncover(\"2-\")[#arrow((0, 0), (2, 1))]\n\
+         ]\n\n\
+         The text below it.\n",
+    );
+    let (parts, messages) = compile(&world);
+    assert!(messages.is_empty(), "{messages:?}");
+    let number = |s: &str, key: &str| -> i64 {
+        s.split(&format!(r#" {key}=""#))
+            .nth(1)
+            .and_then(|r| r.split('"').next())
+            .unwrap()
+            .parse()
+            .unwrap()
+    };
+    // The body's top and the lowest picture's foot on a slide.
+    let place = |n: usize| -> (i64, i64) {
+        let slide = part(&parts, &format!("ppt/slides/slide{n}.xml"));
+        let body = &slide[slide
+            .find(r#"<p:ph idx="1"/>"#)
+            .expect("a body placeholder")..];
+        let own = body
+            .split("</p:spPr>")
+            .next()
+            .filter(|p| p.contains("<a:xfrm>"))
+            .unwrap_or_else(|| panic!("no frame of its own: {body}"));
+        let foot = slide
+            .split("<p:pic>")
+            .skip(1)
+            .map(|pic| number(pic, "y") + number(pic, "cy"))
+            .max()
+            .expect("a picture");
+        (number(own, "y"), foot)
+    };
+    let (body_1, foot_1) = place(1);
+    let (body_2, foot_2) = place(2);
+    assert!(foot_1 < foot_2, "{foot_1} {foot_2}");
+    // Each below its own step's picture, the first higher than the second.
+    assert!(body_1 >= foot_1 && body_2 >= foot_2, "{body_1} {body_2}");
+    assert!(body_1 < body_2, "{body_1} {body_2}");
+    assert!(
+        body_1 - foot_1 < foot_2 - foot_1,
+        "{body_1} {foot_1} {foot_2}"
+    );
+}
+
+#[test]
+fn a_picture_a_step_hides_keeps_its_space_above_the_body() {
+    // #1274: a drawing a step hides (`#uncover`) keeps its space on the
+    // step's PDF page, so the body stands below it on that step too.
+    let world = world(
+        MASTER,
+        "== Hidden\n\n\
+         #uncover(\"2\")[#draw(unit: 1cm, alt: \"Tall.\")[#arrow((0, 0), (0, 3))]]\n\n\
+         #draw(unit: 1cm, alt: \"Changing.\")[\n\
+         \x20 #arrow((0, 0), (2, 0))\n\
+         \x20 #uncover(\"2-\")[#arrow((0, 0), (2, 1))]\n\
+         ]\n\n\
+         The text below it.\n",
+    );
+    let (parts, messages) = compile(&world);
+    assert!(messages.is_empty(), "{messages:?}");
+    let body_y = |n: usize| -> i64 {
+        let slide = part(&parts, &format!("ppt/slides/slide{n}.xml"));
+        let body = &slide[slide
+            .find(r#"<p:ph idx="1"/>"#)
+            .expect("a body placeholder")..];
+        let own = body.split("</p:spPr>").next().unwrap();
+        own.split(r#" y=""#)
+            .nth(1)
+            .and_then(|r| r.split('"').next())
+            .unwrap_or_else(|| panic!("no frame of its own: {body}"))
+            .parse()
+            .unwrap()
+    };
+    // One slide, where the steps swap the changing drawing (#1293), its
+    // body below the tall drawing that step 1 hides.
+    assert_eq!(slide_count(&parts), 1);
+    let slide = part(&parts, "ppt/slides/slide1.xml");
+    let tall = &slide[slide.find(r#"descr="Tall.""#).expect("the tall drawing")..];
+    let number = |name: &str| -> i64 {
+        let at = tall.find(&format!(" {name}=\"")).unwrap() + name.len() + 3;
+        tall[at..at + tall[at..].find('"').unwrap()]
+            .parse()
+            .unwrap()
+    };
+    assert!(body_y(1) >= number("y") + number("cy"), "{slide}");
+}
+
+/// #1291: steps that only bring whole paragraphs into view are one slide
+/// with a click for each, each paragraph entering with its control's
+/// `entrance` (SPEC §10.4).
+#[test]
+fn steps_that_reveal_paragraphs_are_clicks_on_one_slide() {
+    let world = world(
+        "uncover { entrance: wipe(from-bottom) 300ms; }\n",
+        "#slide[\n  == Reveal\n\n  First.\n\n  #uncover(\"2-\")[Second.]\n\n  \
+         #uncover(\"3-\")[Third.]\n]\n",
+    );
+    let (parts, messages) = compile(&world);
+    assert!(messages.is_empty(), "{messages:?}");
+    assert_eq!(slide_count(&parts), 1);
+    let slide = part(&parts, "ppt/slides/slide1.xml");
+    for text in ["First.", "Second.", "Third."] {
+        assert!(slide.contains(&format!("<a:t>{text}</a:t>")), "{slide}");
+    }
+    assert!(!slide.contains("<a:noFill/>"), "{slide}");
+    let timing = &slide[slide.find("<p:timing>").expect("a click sequence")..];
+    assert_eq!(timing.matches(r#"nodeType="clickEffect""#).count(), 2);
+    assert_eq!(
+        timing
+            .matches(r#"presetID="22" presetClass="entr" presetSubtype="4""#)
+            .count(),
+        2,
+        "{timing}"
+    );
+    assert!(timing.contains(r#"filter="wipe(down)""#), "{timing}");
+    assert!(timing.contains(r#"dur="300""#), "{timing}");
+    assert!(timing.contains(r#"build="p""#), "{timing}");
+}
+
+/// #1291: a step that leaves out content moves what follows it, which
+/// PowerPoint cannot animate: the steps stay slides of their own.
+#[test]
+fn steps_that_move_text_stay_slides() {
+    let world = world(
+        "",
+        "#slide[\n  == Moves\n\n  #only(\"2\")[New.]\n\n  Stays.\n]\n",
+    );
+    let (parts, messages) = compile(&world);
+    assert!(messages.is_empty(), "{messages:?}");
+    assert_eq!(slide_count(&parts), 2);
+    for n in 1..=2 {
+        let slide = part(&parts, &format!("ppt/slides/slide{n}.xml"));
+        assert!(!slide.contains("<p:timing>"), "{slide}");
+    }
+}
+
+/// The deck sections of the highest level are PowerPoint's sections,
+/// named by their headings, each holding the slides its slides made, steps
+/// included; slides before the first are in an unnamed section, and a
+/// heading with a `slide-layout` is a section-header slide, its section's
+/// first, titled by it (SPEC §11.3, #1016).
+#[test]
+fn deck_sections_are_powerpoints_sections() {
+    let styles = format!(
+        "{MASTER}\nslide-layout \"Section Header\" {{ title: area(10%, 30%, 80%, 40%); }}\n\
+         heading[level=1] {{ slide-layout: \"Section Header\"; slide-role: title; }}\n"
+    );
+    let world = world(
+        &styles,
+        "#slide[\n  == Mechanics\n]\n\n= Forces\n\nWhat pushes and pulls.\n\n\
+         #slide[\n  == Weight\n\n  W. #pause More.\n]\n\n=== Detail\n\n\
+         #slide[\n  == Friction\n]\n\n= Energy\n\n#slide[\n  == Work\n]\n",
+    );
+    let (parts, messages) = compile(&world);
+    assert!(messages.is_empty(), "{messages:?}");
+    assert_eq!(slide_count(&parts), 7);
+    // The section-header slides, on their layout, titled by the heading.
+    let header = part(&parts, "ppt/slides/slide2.xml");
+    assert!(header.contains("<a:t>Forces</a:t>"), "{header}");
+    assert!(header.contains(r#"<p:ph type="title"/>"#), "{header}");
+    assert!(!header.contains("pushes"), "{header}");
+    assert!(part(&parts, "ppt/slides/slide6.xml").contains("<a:t>Energy</a:t>"));
+    let presentation = part(&parts, "ppt/presentation.xml");
+    let sections = &presentation[presentation.find("<p14:sectionLst").expect("sections")..];
+    let section = |name: &str| -> Vec<u32> {
+        let at = sections
+            .find(&format!(r#"<p14:section name="{name}""#))
+            .unwrap_or_else(|| panic!("no section {name:?}: {sections}"));
+        let body = &sections[at..];
+        let body = &body[..body.find("</p14:section>").unwrap()];
+        body.match_indices(r#"<p14:sldId id=""#)
+            .map(|(i, m)| {
+                let rest = &body[i + m.len()..];
+                rest[..rest.find('"').unwrap()].parse().unwrap()
+            })
+            .collect()
+    };
+    assert_eq!(sections.matches("<p14:section ").count(), 3, "{sections}");
+    assert_eq!(section(""), [256]);
+    assert_eq!(section("Forces"), [257, 258, 259, 260]);
+    assert_eq!(section("Energy"), [261, 262]);
+}
+
+/// The click sequence of a slide's part.
+fn timing_of(slide: &str) -> &str {
+    &slide[slide.find("<p:timing>").expect("a click sequence")..]
+}
+
+/// #1292: an alert that colours a whole paragraph is a colour change on it,
+/// and its end a colour change back to the text's own colour, on one slide
+/// (SPEC §10.4).
+#[test]
+fn an_alert_on_a_paragraph_is_a_colour_change() {
+    let world = world(
+        "alert { emphasis-effect: color(#c0392b) 2s; }\n",
+        "#slide[\n  == Alert\n\n  Plain.\n\n  #alert(\"2\")[Warm.]\n\n  \
+         #uncover(\"3\")[More.]\n]\n",
+    );
+    let (parts, messages) = compile(&world);
+    assert!(messages.is_empty(), "{messages:?}");
+    assert_eq!(slide_count(&parts), 1);
+    let slide = part(&parts, "ppt/slides/slide1.xml");
+    let timing = timing_of(slide);
+    assert_eq!(timing.matches(r#"nodeType="clickEffect""#).count(), 2);
+    assert_eq!(
+        timing
+            .matches(r#"presetID="3" presetClass="emph" presetSubtype="2""#)
+            .count(),
+        2,
+        "{timing}"
+    );
+    // Into the alert's colour, then back, by paragraph.
+    let warm = timing.find(r#"<a:srgbClr val="C0392B"/>"#).expect("warm");
+    assert!(
+        timing[warm..].contains(r#"<p:to><a:srgbClr val="000000"/></p:to>"#),
+        "{timing}"
+    );
+    assert_eq!(timing.matches(r#"<p:pRg st="2" end="2"/>"#).count(), 2);
+    assert!(timing.contains(r#"dur="2000""#), "{timing}");
+    assert!(timing.contains(r#"presetClass="entr""#), "{timing}");
+    // The paragraph is written in its own colour, before the alert.
+    let text = &slide[..slide.find("<p:timing>").unwrap()];
+    assert!(!text.contains("C0392B"), "{text}");
+}
+
+/// #1292: nothing takes bolding away, so the step that ends a bold alert
+/// starts a slide of its own; the step that starts it is a click.
+#[test]
+fn a_bold_alert_that_ends_splits() {
+    let world = world(
+        "alert { emphasis-effect: bold; }\n",
+        "#slide[\n  == Alert\n\n  Plain.\n\n  #alert(\"2\")[Strong.]\n\n  \
+         #uncover(\"3\")[More.]\n]\n",
+    );
+    let (parts, messages) = compile(&world);
+    assert!(messages.is_empty(), "{messages:?}");
+    assert_eq!(slide_count(&parts), 2);
+    let first = part(&parts, "ppt/slides/slide1.xml");
+    let timing = timing_of(first);
+    assert!(
+        timing.contains(r#"presetID="15" presetClass="emph""#),
+        "{timing}"
+    );
+    assert!(timing.contains("<p:attrName>style.fontWeight</p:attrName>"));
+    assert!(!part(&parts, "ppt/slides/slide2.xml").contains("<p:timing>"));
+}
+
+/// #1292: a pulse plays on the step its alert starts, and its end changes
+/// nothing; growing plays on a whole shape too.
+#[test]
+fn pulses_and_growing_are_emphasis_effects() {
+    let world = world(
+        "alert { emphasis-effect: pulse; }\nalert.big { emphasis-effect: grow 1s; }\n",
+        "#slide[\n  == Alert\n\n  Plain.\n\n  #alert(\"2\")[Pulsing.]\n\n  \
+         #uncover(\"3\")[More.]\n\n  #alert(\"3\", class: \"big\")[Growing.]\n]\n",
+    );
+    let (parts, messages) = compile(&world);
+    assert!(messages.is_empty(), "{messages:?}");
+    assert_eq!(slide_count(&parts), 1);
+    let slide = part(&parts, "ppt/slides/slide1.xml");
+    let timing = timing_of(slide);
+    assert_eq!(timing.matches(r#"nodeType="clickEffect""#).count(), 2);
+    assert_eq!(
+        timing
+            .matches(r#"presetID="26" presetClass="emph""#)
+            .count(),
+        1
+    );
+    assert_eq!(
+        timing.matches(r#"presetID="6" presetClass="emph""#).count(),
+        1
+    );
+    assert!(
+        timing.contains(r#"<p:by x="150000" y="150000"/>"#),
+        "{timing}"
+    );
+    assert!(timing.contains(r#"autoRev="1""#), "{timing}");
+}
+
+/// #1292: a colour change would make a paragraph's text one colour, so an
+/// alert on a paragraph in several colours starts slides of their own.
+#[test]
+fn a_colour_alert_on_text_in_several_colours_splits() {
+    let world = world(
+        "alert { emphasis-effect: color(#c0392b); }\nemph { color: #1f77b4; }\n",
+        "#slide[\n  == Alert\n\n  Plain.\n\n  #alert(\"2\")[Some _blue_ words.]\n]\n",
+    );
+    let (parts, messages) = compile(&world);
+    assert!(messages.is_empty(), "{messages:?}");
+    assert_eq!(slide_count(&parts), 2);
+    assert!(!part(&parts, "ppt/slides/slide1.xml").contains("<p:timing>"));
+}
+
+/// #1292: what comes back into view in a growing alert grows once.
+#[test]
+fn growing_back_into_view_grows_once() {
+    let world = world(
+        "alert { emphasis-effect: grow; }\n",
+        "#slide[\n  == Alert\n\n  Plain.\n\n  \
+         #alert(\"3\")[#uncover(\"1,3\")[Back.]]\n\n  #uncover(\"2-\")[More.]\n]\n",
+    );
+    let (parts, messages) = compile(&world);
+    assert!(messages.is_empty(), "{messages:?}");
+    assert_eq!(slide_count(&parts), 1);
+    let slide = part(&parts, "ppt/slides/slide1.xml");
+    let timing = timing_of(slide);
+    assert_eq!(
+        timing.matches(r#"presetID="6" presetClass="emph""#).count(),
+        1,
+        "{timing}"
+    );
+}
+
+#[test]
+fn transitions_are_powerpoints_on_each_slides_first_slide() {
+    // SPEC §10.2, §11.3 (#1294): each slide's `transition` as the nearest
+    // PowerPoint transition with its duration, on the first of the slides
+    // its steps make only.
+    let styles = format!(
+        "{MASTER}\nslide {{ transition: fade 300ms; }}\n\
+         slide.wiped {{ transition: wipe(from-top); duration: 1s; }}\n\
+         slide.plain {{ transition: none; }}\n"
+    );
+    let world = world(
+        &styles,
+        "#slide[== Faded\n\n#only(\"1\")[Only on one.]\n\nOn both.\n\n#only(\"2\")[Only on two.]]\n\n\
+         #slide(class: \"wiped\")[== Wiped\n\nText.]\n\n\
+         #slide(class: \"plain\")[== Plain\n\nText.]\n",
+    );
+    let (parts, messages) = compile(&world);
+    assert!(messages.is_empty(), "{messages:?}");
+    // The first slide's steps split: the transition is on the first only.
+    let first = part(&parts, "ppt/slides/slide1.xml");
+    assert!(
+        first.contains(
+            "<p:transition p14:dur=\"300\"><p:fade/></p:transition></mc:Choice>\
+             <mc:Fallback><p:transition><p:fade/></p:transition></mc:Fallback>"
+        ),
+        "{first}"
+    );
+    let second = part(&parts, "ppt/slides/slide2.xml");
+    assert!(second.contains("Only on two."), "{second}");
+    assert!(!second.contains("p:transition"), "{second}");
+    let wiped = part(&parts, "ppt/slides/slide3.xml");
+    assert!(
+        wiped.contains("<p:transition spd=\"slow\"><p:wipe dir=\"d\"/></p:transition>"),
+        "{wiped}"
+    );
+    let plain = part(&parts, "ppt/slides/slide4.xml");
+    assert!(!plain.contains("p:transition"), "{plain}");
+}
+
+/// #1293: a `:step` restyle of an arrow in a drawing, which PowerPoint has
+/// no effect for, is a swap of the drawing's pictures on one slide: the
+/// copy as the step draws it fades in as the drawing fades out.
+#[test]
+fn a_restyled_drawing_swaps_its_picture() {
+    let world = world(
+        "arrow.force:step(2-) { stroke-color: #c0392b; stroke-width: 3pt; }\n",
+        "#slide[\n  == Force\n\n  \
+         #draw(unit: 1cm, alt: \"A force.\")[#arrow((0, 0), (3, 0), class: \"force\")]\n\n  \
+         #uncover(\"2-\")[It turns red.]\n]\n",
+    );
+    let (parts, messages) = compile(&world);
+    assert!(messages.is_empty(), "{messages:?}");
+    assert_eq!(slide_count(&parts), 1);
+    let slide = part(&parts, "ppt/slides/slide1.xml");
+    assert_eq!(slide.matches("<p:pic>").count(), 2, "{slide}");
+    let timing = timing_of(slide);
+    assert_eq!(timing.matches(r#"nodeType="clickEffect""#).count(), 1);
+    assert!(
+        timing.contains(r#"presetID="10" presetClass="exit""#),
+        "{timing}"
+    );
+    assert_eq!(
+        timing
+            .matches(r#"presetID="10" presetClass="entr""#)
+            .count(),
+        1,
+        "{timing}"
+    );
+    assert!(timing.contains(r#"dur="300""#), "{timing}");
 }

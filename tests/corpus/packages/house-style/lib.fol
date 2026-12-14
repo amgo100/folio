@@ -1,0 +1,21 @@
+// The elements of the house style.
+
+#element callout(
+  title: content = none,
+  tone: choice("info", "warning") = "info",
+) {
+  kind: block
+  counter: auto
+  ref-key: "callout"
+  words: (en: "Callout", pl: "Ramka")
+}
+
+#element keyword() {
+  kind: inline
+  body: inline
+}
+
+// The lint `house.callout-title`: every callout has a title.
+#let check-callout(it) = if it.title == none {
+  (message: "a callout has no title", field: "title")
+}

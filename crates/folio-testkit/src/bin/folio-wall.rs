@@ -47,6 +47,14 @@
 //! three-variant target of SPEC §14.1 compares the first with the second
 //! (1.2×, D-859-1, D-859-2), its limit the first with the third (2×).
 //!
+//! `live-animate` and `live-region` time what the live target evaluates
+//! for one frame (SPEC §10.3, §10.6, #1307), through
+//! [`folio_testkit::live_budget`]: a frame of the acceptance lesson's
+//! animation, and its live region rendered at a slider value not rendered
+//! before, each to its page's encoded display list. The lesson is compiled
+//! once and kept between runs, so that each run is a frame in the middle
+//! of a presentation.
+//!
 //! `--only SCENARIO`, which may be given more than once, runs only the
 //! scenarios named and reports them alone, without the reference document,
 //! the ratios, the stages or typing. Among them are `paper-preview`,
@@ -67,6 +75,7 @@ use folio_preview::{Event, Preview};
 use folio_render::wire;
 use folio_testkit::corpus;
 use folio_testkit::corpus::Project;
+use folio_testkit::live_budget::{AnimationFrames, RegionFrames};
 use folio_testkit::refdoc::{self, Edit, Spec};
 use tokio_tungstenite::tungstenite::{self, Message, WebSocket};
 
@@ -120,6 +129,10 @@ enum Prepared {
     /// Child processes, each with a project generated and waiting to be
     /// told to compile it ([`CHILD_VARIANT`]).
     Processes(Vec<std::process::Child>),
+    /// The acceptance lesson's animated slide, drawn frame by frame.
+    Animation(Box<AnimationFrames>),
+    /// The acceptance lesson's live region, rendered at new values.
+    Region(Box<RegionFrames>),
 }
 
 /// A copy of a corpus project served by the preview and shown by its
@@ -919,6 +932,60 @@ const WARM_FULL: Bounds = Bounds {
     gated: false,
 };
 
+/// One frame at 60 frames a second (SPEC §14.1).
+const FRAME: Duration = Duration::from_micros(16_667);
+
+/// The live scenarios' lessons, each kept once its first run made it.
+#[derive(Default)]
+struct Live {
+    animation: Option<Box<AnimationFrames>>,
+    region: Option<Box<RegionFrames>>,
+}
+
+thread_local! {
+    /// The live scenarios' lesson, kept from one run to the next: each run
+    /// draws one frame of a run that goes on, as a presentation does,
+    /// rather than compiling the lesson again ([`animation_frames`],
+    /// [`region_frames`]). `main` drops it once the scenarios have run.
+    static LIVE: std::cell::RefCell<Live> = std::cell::RefCell::new(Live::default());
+}
+
+/// The lesson's animated slide, compiled and warmed by its first use (SPEC
+/// §10.3, #1307).
+fn animation_frames() -> Prepared {
+    let kept = LIVE.with(|live| live.borrow_mut().animation.take());
+    Prepared::Animation(kept.unwrap_or_else(|| Box::new(AnimationFrames::new())))
+}
+
+/// Draws the animation's next frame, and keeps the lesson for the next
+/// run.
+fn animation_frame(prepared: Prepared) -> usize {
+    let Prepared::Animation(mut frames) = prepared else {
+        unreachable!("set up as the lesson's animated slide")
+    };
+    let bytes = frames.frame();
+    LIVE.with(|live| live.borrow_mut().animation = Some(frames));
+    bytes
+}
+
+/// The lesson's live region, compiled and warmed by its first use (SPEC
+/// §10.6, #1307).
+fn region_frames() -> Prepared {
+    let kept = LIVE.with(|live| live.borrow_mut().region.take());
+    Prepared::Region(kept.unwrap_or_else(|| Box::new(RegionFrames::new())))
+}
+
+/// Renders the region at its next values, and keeps the lesson for the
+/// next run.
+fn region_frame(prepared: Prepared) -> usize {
+    let Prepared::Region(mut frames) = prepared else {
+        unreachable!("set up as the lesson's live region")
+    };
+    let bytes = frames.frame();
+    LIVE.with(|live| live.borrow_mut().region = Some(frames));
+    bytes
+}
+
 /// The generated exam paper of the benchmarks, to compile in a fresh world.
 fn paper_project() -> Prepared {
     Prepared::Project(refdoc::generate_paper(refdoc::PAPER_QUESTIONS))
@@ -1076,6 +1143,30 @@ fn scenarios() -> Vec<Scenario> {
             setup: || Prepared::Project(refdoc::generate_variants(&Spec::REFERENCE)),
             run: compile_variants,
         },
+        Scenario {
+            name: "live-animate",
+            what: "the lesson's animated slide, a frame: projectile and graph at a time, redrawn, encoded",
+            bounds: Some(Bounds {
+                source: "continuous animation (§14.1), 60 frames a second",
+                target: Some(FRAME),
+                limit: Duration::from_micros(33_333),
+                gated: false,
+            }),
+            setup: animation_frames,
+            run: animation_frame,
+        },
+        Scenario {
+            name: "live-region",
+            what: "the lesson's live region at a new slider value: rendered, composed, encoded",
+            bounds: Some(Bounds {
+                source: "live input (§14.1), in process",
+                target: Some(FRAME),
+                limit: FRAME * 3,
+                gated: false,
+            }),
+            setup: region_frames,
+            run: region_frame,
+        },
     ]
 }
 
@@ -1111,7 +1202,11 @@ fn stage_times(prepared: Prepared) -> [Duration; STAGES.len()] {
             let took = time(|| apply(&edit, &mut world));
             (world, took)
         }
-        Prepared::Watching(_) | Prepared::Painting(_) | Prepared::Processes(_) => {
+        Prepared::Watching(_)
+        | Prepared::Painting(_)
+        | Prepared::Processes(_)
+        | Prepared::Animation(_)
+        | Prepared::Region(_) => {
             unreachable!("stages are timed on worlds")
         }
     };
@@ -1313,6 +1408,9 @@ fn main() -> ExitCode {
             scenario.what,
         );
     }
+    // The live scenarios' lessons are kept between their runs; nothing
+    // after the scenarios shares the process with them.
+    LIVE.with(|live| *live.borrow_mut() = Live::default());
     // With `--only`, the scenarios chosen are the whole report.
     if !only.is_empty() {
         return if check && failed {

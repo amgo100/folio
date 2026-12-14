@@ -1,0 +1,2 @@
+// Smaller slides, which follow the notes before them on the page.
+slide { width: 60%; break-before: auto; }

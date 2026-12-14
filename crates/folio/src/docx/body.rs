@@ -53,6 +53,17 @@ pub(super) enum Item {
         /// formula's block is, which spans the line.
         cropped: bool,
     },
+    /// A drawing with `export-as: native` (SPEC §9.4): its shapes as
+    /// layout resolves it, its picture where they cannot express it.
+    Native(Box<NativeDrawing>),
+    /// A slide of a handout (SPEC §10.4, §11.2): the picture layout sets
+    /// in its line, with its description; its description in italics
+    /// where layout has none.
+    Slide {
+        location: Location,
+        alt: String,
+        provenance: ProvenanceId,
+    },
     /// The space `hidden` or `answer-space` keeps without ruled lines:
     /// the height layout gives it.
     Space {
@@ -62,6 +73,22 @@ pub(super) enum Item {
     /// Where a table stands, by its index in [`super::tables`]'s drafts:
     /// the drafts after it, to its end, are its cells'.
     Table(usize),
+}
+
+/// A drawing written as editable shapes, with what the walk knows of it
+/// before layout resolves it.
+#[derive(Debug, Clone)]
+pub(super) struct NativeDrawing {
+    pub(super) location: Location,
+    /// Its element's name, which names the group.
+    pub(super) name: String,
+    pub(super) alt: String,
+    pub(super) provenance: ProvenanceId,
+    /// The provenance of each primitive, by its node and instance.
+    pub(super) ids: HashMap<(folio_syntax::Span, Location), ProvenanceId>,
+    /// Its labels' text as runs and formulas, by paragraph; `None` for one
+    /// the shapes writer cannot write.
+    pub(super) labels: HashMap<usize, Option<Vec<folio_ooxml::shapes::Piece>>>,
 }
 
 /// A paragraph before the pictures of layout's boxes are made.
@@ -84,7 +111,13 @@ impl<'a> Cx<'a> {
         let entered = super::sections::enter(self, block);
         self.enclosing.push(block);
         super::numbering::enter(self, block);
+        let start = self.drafts.len();
+        let placed = super::backdrop::placement(self, block);
+        if placed == super::backdrop::Placement::Anchored {
+            self.backgrounds.insert(block.location);
+        }
         self.block_inner(block);
+        super::backdrop::note(self, block, start, placed);
         super::numbering::leave(self, block);
         // The body's walk ends with its root, before any furniture's.
         if self.enclosing.len() == 1 {
@@ -103,7 +136,7 @@ impl<'a> Cx<'a> {
         let writes = |flow: &TextFlow| match flow {
             TextFlow::Paragraph(_) => true,
             TextFlow::Block(b) => {
-                !b.float
+                drawing::out_of_flow(self, b).is_none()
                     && !super::notes::is_margin_note(b)
                     && !matches!(b.element.name.as_str(), "footnote")
             }
@@ -213,13 +246,8 @@ impl<'a> Cx<'a> {
         // A float out of the flow, or beside it: its drafts become a text
         // box anchored where layout places it ([`finish`]). One inside a
         // float, a footnote or a margin note is part of what holds it.
-        let float = match own
-            && block.float
-            && self.render.floats.open == 0
-            && !self.note_style
-            && !super::notes::is_margin_note(block)
-        {
-            true => drawing::FloatKind::of(self.props, &block.style),
+        let float = match own && self.render.floats.open == 0 && !self.note_style {
+            true => drawing::out_of_flow(self, block),
             false => None,
         };
         let start = self.drafts.len();
@@ -720,6 +748,122 @@ impl<'a> Cx<'a> {
         super::notes::after_paragraph(self, paragraph);
     }
 
+    /// A drawing with `export-as: native`: the provenance of its
+    /// primitives and its labels' text, which layout places.
+    fn native(
+        &mut self,
+        object: &folio_core::text::TextObject,
+        drawing: &folio_core::text::TextDrawing,
+        provenance: ProvenanceId,
+        alt: String,
+    ) -> NativeDrawing {
+        let mut ids = HashMap::new();
+        let mut paragraphs = Vec::new();
+        for item in &drawing.items {
+            ids.insert(
+                (item.span, item.location),
+                self.id(item.span, item.location),
+            );
+            paragraphs.extend(item.label.as_ref().map(|l| l.paragraph));
+            if let folio_core::text::DrawKind::Axis { ticks, .. } = &item.kind {
+                paragraphs.extend(ticks.iter().filter_map(|(_, p)| *p));
+            }
+        }
+        let labels = paragraphs
+            .into_iter()
+            .map(|p| (p, self.label_pieces(p)))
+            .collect();
+        NativeDrawing {
+            location: object.location,
+            name: object.element.name.to_string(),
+            alt,
+            provenance,
+            ids,
+            labels,
+        }
+    }
+
+    /// A label's paragraph as the shapes writer's runs and formulas, each
+    /// in its look; `None` for one that holds what a text box cannot, such
+    /// as an image or a picture of a box.
+    fn label_pieces(&mut self, index: usize) -> Option<Vec<folio_ooxml::shapes::Piece>> {
+        use folio_ooxml::docx::{Color, FontRef};
+        use folio_ooxml::shapes::{Look, Piece};
+        let paragraph = self.collected.paragraphs.get(index)?;
+        // A note's anchor is the body's: a label with one is a picture.
+        if !paragraph.notes.is_empty() {
+            return None;
+        }
+        let start = super::numbering::Start {
+            skip: 0,
+            field: None,
+            numbered: false,
+        };
+        let context = RunContext {
+            paragraph,
+            mask: 0,
+            exported: false,
+            start: &start,
+        };
+        let mut format = ParagraphFormat::default();
+        let items = self.runs(&context, &mut format);
+        let defaults = self.defaults.run.clone();
+        let fallback_font = match &self.defaults.run.font {
+            Some(FontRef::Family(family)) => family.clone(),
+            _ => "Calibri".to_owned(),
+        };
+        let look = |run: &RunFormat| Look {
+            font: match &run.font {
+                Some(FontRef::Family(family)) => family.clone(),
+                _ => fallback_font.clone(),
+            },
+            // From half-points, the document's default where the run says
+            // nothing, as its colour.
+            size: run.size.or(defaults.size).map_or(1100, |s| s * 50),
+            color: match run.color.or(defaults.color) {
+                Some(Color::Rgb(rgb) | Color::Scheme(_, rgb)) => rgb,
+                None => Rgb(0, 0, 0),
+            },
+            bold: run.bold.unwrap_or(false),
+            italic: run.italic.unwrap_or(false),
+            hidden: false,
+        };
+        let mut pieces = Vec::new();
+        for item in items {
+            match item {
+                Item::Styled {
+                    run,
+                    math: Some(math),
+                    ..
+                } => {
+                    let fallback = folio_ooxml::omml::text(&math).unwrap_or_default();
+                    pieces.push(Piece::Math {
+                        look: look(&run.format),
+                        math: *math,
+                        fallback,
+                    });
+                }
+                Item::Styled { run, .. } | Item::Inline(Inline::Run(run)) => {
+                    pieces.push(Piece::Run {
+                        look: look(&run.format),
+                        text: run.text,
+                        provenance: run.provenance,
+                    })
+                }
+                Item::Inline(Inline::Math(math)) => {
+                    let fallback = folio_ooxml::omml::text(&math.math).unwrap_or_default();
+                    pieces.push(Piece::Math {
+                        look: look(&math.format),
+                        math: math.math,
+                        fallback,
+                    });
+                }
+                _ => return None,
+            }
+        }
+        Some(pieces)
+    }
+
     /// The runs of a paragraph, each with its complete formatting, which
     /// the styles made later turn into direct formatting; images are
     /// pictures, inline formulas Office Math.
@@ -770,20 +914,60 @@ impl<'a> Cx<'a> {
                                     "an image cannot be converted for Word, so it is left out",
                                 ),
                             }
+                        } else if let Some(slide) = &object.slide {
+                            let provenance = self.id(object.span, object.location);
+                            let laid = folio_core::layout::handout_slides(self.db, self.build)
+                                .as_ref()
+                                .is_some_and(|p| p.get(object.location).is_some());
+                            if laid {
+                                items.push(Item::Slide {
+                                    location: object.location,
+                                    alt: slide.alt.to_string(),
+                                    provenance,
+                                });
+                            } else {
+                                // Its description, as for a picture
+                                // layout has no box for.
+                                self.warn_once(
+                                    "handout-slide",
+                                    object.span,
+                                    "this slide could not be laid out for the handout, so its \
+                                     description stands in its place",
+                                );
+                                items.push(Item::Inline(Inline::Run(Run {
+                                    text: slide.alt.to_string(),
+                                    format: RunFormat {
+                                        italic: Some(true),
+                                        ..RunFormat::default()
+                                    },
+                                    provenance,
+                                })));
+                            }
                         } else if let Some(chunk) = object.math
                             && !seen_math.contains(&chunk.formula)
                         {
                             seen_math.push(chunk.formula);
                             self.inline_math(chunk.formula, &style.style, context, &mut items);
                         } else if let Some(drawing) = &object.drawing {
-                            // A picture of the drawing as layout sets it
+                            // A picture of the drawing as layout sets it,
+                            // or with `export-as: native` its shapes
                             // (SPEC §9.4).
                             let provenance = self.id(object.span, object.location);
-                            items.push(Item::Laid {
-                                location: object.location,
-                                alt: drawing.alt.as_deref().unwrap_or("").to_owned(),
-                                provenance,
-                                cropped: false,
+                            let alt = drawing.alt.as_deref().unwrap_or("").to_owned();
+                            // A native drawing in a text box is its
+                            // picture, which [`finish`] decides: only there
+                            // is it known which floats layout places out
+                            // of the flow (#1242).
+                            items.push(match drawing.native {
+                                true => Item::Native(Box::new(
+                                    self.native(object, drawing, provenance, alt),
+                                )),
+                                false => Item::Laid {
+                                    location: object.location,
+                                    alt,
+                                    provenance,
+                                    cropped: false,
+                                },
                             });
                         }
                     }
@@ -1433,38 +1617,76 @@ pub(super) fn finish(
     Vec<folio_ooxml::docx::ParagraphStyle>,
     Vec<folio_ooxml::docx::TableStyle>,
 ) {
-    let drafts = std::mem::take(&mut cx.drafts);
+    let mut drafts = std::mem::take(&mut cx.drafts);
     let floats = std::mem::take(&mut cx.render.floats);
     let made = cx.styles.make(&cx.defaults);
     let mut wanted = HashSet::new();
+    let mut natives = Vec::new();
     let mut spaces = false;
+    let mut slides = false;
     for item in drafts.iter().flat_map(|d| &d.items) {
         match item {
             Item::Laid { location, .. } => {
                 wanted.insert(*location);
             }
+            Item::Native(native) => {
+                wanted.insert(native.location);
+                natives.push(native.location);
+            }
             Item::Space { .. } => spaces = true,
+            Item::Slide { .. } => slides = true,
             Item::Inline(_) | Item::Styled { .. } | Item::Table(_) => {}
         }
     }
+    // The last layout pass of the page-number fixpoint, which lays the
+    // build out for measurement and reports nothing (SPEC §2.3): the one
+    // the boxes, the slides' pictures and the native drawings come from.
+    let (db, build) = (cx.db, cx.build);
+    let settled_pass = std::cell::OnceCell::new();
+    let pass = || {
+        *settled_pass
+            .get_or_init(|| build.pass_of(db, folio_core::pipeline::settle(db, build).clone()))
+    };
     // The boxes of display formulas on the baseline grid, whose height
     // their paragraphs take there ([`super::grid`]).
     wanted.extend(cx.grid.displays());
-    let pages =
-        match wanted.is_empty() && !spaces && floats.list.is_empty() && floats.kept.is_empty() {
-            true => None,
-            false => {
-                // The last layout pass of the page-number fixpoint, which lays
-                // the build out for measurement and reports nothing (SPEC
-                // §2.3).
-                let settled = folio_core::pipeline::settle(cx.db, cx.build).clone();
-                let pass = cx.build.pass_of(cx.db, settled);
-                folio_core::layout::pages(cx.db, pass).as_ref()
-            }
-        };
+    let pages = match wanted.is_empty()
+        && !spaces
+        && floats.list.is_empty()
+        && floats.kept.is_empty()
+        && cx.backdrops.is_empty()
+    {
+        true => None,
+        false => folio_core::layout::pages(cx.db, pass()).as_ref(),
+    };
     let boxes = pages
         .map(|p| drawing::boxes(p, &wanted))
         .unwrap_or_default();
+    // The pictures of a handout's slides, as the same layout pass set
+    // them in their lines (SPEC §10.4).
+    let slide_lines = match slides {
+        false => None,
+        true => folio_core::layout::lines(cx.db, pass()).as_ref(),
+    };
+    // The drawings written as shapes, as the same layout pass resolved
+    // them (SPEC §9.4).
+    let resolved: HashMap<Location, std::sync::Arc<folio_core::layout::resolved::ResolvedDrawing>> =
+        match natives.is_empty() {
+            true => HashMap::new(),
+            false => folio_core::layout::lines(cx.db, pass())
+                .as_ref()
+                .map(|lines| {
+                    natives
+                        .iter()
+                        .filter_map(|l| Some((*l, lines.maths.drawing(*l)?.clone())))
+                        .collect()
+                })
+                .unwrap_or_default(),
+        };
+    // Backdrops behind their elements' text (SPEC §5.3).
+    if let Some(pages) = pages {
+        super::backdrop::anchor(cx, &mut drafts, pages, &floats.paragraphs);
+    }
     let mut blocks = Vec::with_capacity(drafts.len());
     // The page break of a space of no height, which is not written: the
     // next paragraph or table starts the page instead.
@@ -1474,8 +1696,8 @@ pub(super) fn finish(
     let grid = std::mem::take(&mut cx.grid);
     let mut padder = super::grid::Padder::default();
     let mut in_table = 0;
-    // The floats anchored out of the flow, as [`anchor_floats`] chooses
-    // them; one that layout sets where it stands stays in the flow.
+    // The floats anchored out of the flow, as [`anchor_floats`] anchors
+    // them: those [`drawing::out_of_flow`] took, which layout places.
     let floated: Vec<std::ops::Range<usize>> = match pages {
         Some(pages) if !floats.list.is_empty() => {
             let locations: HashSet<Location> = floats.list.iter().map(|f| f.location).collect();
@@ -1483,15 +1705,18 @@ pub(super) fn finish(
             floats
                 .list
                 .iter()
-                .filter(|f| match places.get(&f.location) {
-                    Some(place) => !(f.kind == drawing::FloatKind::Placed && !place.out),
-                    None => false,
-                })
+                .filter(|f| places.contains_key(&f.location))
                 .map(|f| f.drafts.clone())
                 .collect()
         }
         _ => Vec::new(),
     };
+    // The drafts of notes in text boxes in the margin.
+    let boxed_notes = cx.notes.boxed(|index| {
+        drafts
+            .get(index)
+            .is_some_and(|d| d.items.iter().any(|i| matches!(i, Item::Table(_))))
+    });
     let off_flow = |index: usize| {
         floats.body.is_some_and(|body| index >= body)
             || floated.iter().any(|drafts| drafts.contains(&index))
@@ -1643,6 +1868,98 @@ pub(super) fn finish(
                             provenance,
                         })),
                         None => {}
+                    }
+                }
+                Item::Slide {
+                    location,
+                    alt,
+                    provenance,
+                } => {
+                    let picture = slide_lines
+                        .and_then(|lines| lines.maths.slide(location))
+                        .filter(|f| drawing::shown(f.size))
+                        .and_then(|f| cx.render.export(f, &alt, provenance));
+                    match picture {
+                        Some(picture) => paragraph.content.push(Inline::Picture(picture)),
+                        None => paragraph.content.push(Inline::Run(Run {
+                            text: alt,
+                            format: RunFormat {
+                                italic: Some(true),
+                                ..RunFormat::default()
+                            },
+                            provenance,
+                        })),
+                    }
+                }
+                Item::Native(native) => {
+                    let NativeDrawing {
+                        location,
+                        name,
+                        alt,
+                        provenance,
+                        ids,
+                        labels,
+                    } = *native;
+                    // Its picture, of its box as layout laid the page out,
+                    // or of the drawing itself where the page holds no box
+                    // of its own, such as a template's drawing.
+                    let own = resolved.get(&location).map(|r| {
+                        let mut fragment = folio_component::Fragment::new(r.size);
+                        fragment.items.extend(folio_core::layout::drawing_items(r));
+                        fragment
+                    });
+                    let picture = boxes
+                        .get(&location)
+                        .or(own.as_ref())
+                        .filter(|f| drawing::shown(f.size))
+                        .and_then(|f| cx.render.export(f, &alt, provenance));
+                    // In a text box (a float layout places out of the
+                    // flow, or a note's in the margin) it is its picture,
+                    // as Word nests no text box in another, and the export
+                    // report says so (#1242).
+                    let boxed = floated.iter().any(|drafts| drafts.contains(&index))
+                        || boxed_notes.iter().any(|drafts| drafts.contains(&index));
+                    let shapes = match boxed {
+                        true => Some(Err(folio_ooxml::shapes::Fallback {
+                            element: name.clone(),
+                            uncovered: folio_ooxml::shapes::Uncovered {
+                                reason: "it stands in a text box (a float out of the flow or \
+                                         a note in the margin), and Word nests no text box in \
+                                         another"
+                                    .into(),
+                                provenance,
+                            },
+                        })),
+                        false => resolved.get(&location).map(|r| {
+                            crate::office_shapes::native(r, &name, provenance, &ids, &labels)
+                        }),
+                    };
+                    match (shapes, picture) {
+                        (Some(Ok(shapes)), Some(picture)) => paragraph.content.push(
+                            Inline::Drawing(Box::new(folio_ooxml::docx::drawing::InlineDrawing {
+                                drawing: shapes,
+                                fallback: picture,
+                            })),
+                        ),
+                        (shapes, picture) => {
+                            if let Some(Err(fallback)) = shapes {
+                                cx.pictures.push(fallback);
+                            }
+                            match picture {
+                                Some(picture) => paragraph.content.push(Inline::Picture(picture)),
+                                None if !alt.is_empty() => {
+                                    paragraph.content.push(Inline::Run(Run {
+                                        text: alt,
+                                        format: RunFormat {
+                                            italic: Some(true),
+                                            ..RunFormat::default()
+                                        },
+                                        provenance,
+                                    }))
+                                }
+                                None => {}
+                            }
+                        }
                     }
                 }
                 Item::Space { location, part } => {
@@ -2010,11 +2327,12 @@ fn anchor_floats(
         .list
         .iter()
         .filter_map(|float| {
+            // Out of the flow by [`drawing::out_of_flow`], where layout
+            // places it and it writes something.
             let place = *places.get(&float.location)?;
-            match float.kind {
-                FloatKind::Placed if !place.out => None,
-                _ if blocks_of(float.drafts.clone()).is_empty() => None,
-                _ => Some((float, place)),
+            match blocks_of(float.drafts.clone()).is_empty() {
+                true => None,
+                false => Some((float, place)),
             }
         })
         .collect();

@@ -20,6 +20,7 @@ use super::vm::{FromValue, NativeFn, Vm};
 use crate::component::ComponentHost;
 use crate::db::{Bytes, FileKind, data_file, missing_source, report_read, source_file};
 use crate::locate::{Frame, item_key};
+use crate::project::ProjectPath;
 
 /// The global scope: the library, the built-in elements content can call,
 /// and the elements of the components in use, unqualified where the name
@@ -830,7 +831,13 @@ fn parse_hex(hex: &str) -> StrResult<Color> {
 /// which is not part of the data (SPEC §4.4), the span of the path, and
 /// where errors in the file point.
 fn load(vm: &mut Vm<'_>, args: &mut Args) -> EvalResult<(Bytes, Span, DataFile)> {
-    let (bytes, span, file, _) = load_named(vm, args)?;
+    let (bytes, span, file, _) = load_path(vm, args)?;
+    Ok((bytes, span, file))
+}
+
+/// [`load`], with the path of the file read.
+fn load_path(vm: &mut Vm<'_>, args: &mut Args) -> EvalResult<(Bytes, Span, DataFile, ProjectPath)> {
+    let (bytes, span, file, path) = load_named(vm, args)?;
     let (bytes, file) = match bytes.strip_prefix(BOM) {
         Some(rest) => {
             // The text after the mark is a copy, which counts too.
@@ -839,7 +846,7 @@ fn load(vm: &mut Vm<'_>, args: &mut Args) -> EvalResult<(Bytes, Span, DataFile)>
         }
         None => (bytes, file),
     };
-    Ok((bytes, span, file))
+    Ok((bytes, span, file, path))
 }
 
 /// The UTF-8 byte order mark, which some editors and Excel's "CSV UTF-8"
@@ -889,7 +896,10 @@ impl DataFile {
 /// Reads the file the first argument names, as [`load`] does, but with any
 /// byte order mark the file's text has, and gives its path in the project
 /// too.
-fn load_named(vm: &mut Vm<'_>, args: &mut Args) -> EvalResult<(Bytes, Span, DataFile, EcoString)> {
+fn load_named(
+    vm: &mut Vm<'_>,
+    args: &mut Args,
+) -> EvalResult<(Bytes, Span, DataFile, ProjectPath)> {
     let arg = args
         .eat()
         .ok_or_else(|| EvalError::new(args.span, "missing argument: path"))?;
@@ -930,7 +940,7 @@ fn load_named(vm: &mut Vm<'_>, args: &mut Args) -> EvalResult<(Bytes, Span, Data
         bail!(span, "file `{}` not found", path.as_str());
     };
     vm.alloc(bytes.len() as u64, span)?;
-    Ok((bytes, span, file, path.as_str().into()))
+    Ok((bytes, span, file, path))
 }
 
 fn load_text(vm: &mut Vm<'_>, args: &mut Args) -> EvalResult<(EcoString, Span, DataFile)> {
@@ -1007,7 +1017,8 @@ fn bib(vm: &mut Vm<'_>, args: &mut Args) -> EvalResult<Value> {
     // `bib` reads `.bib` and `.json` files, which are never sources, so a
     // mark the parser leaves out is the file's `text_start`.
     let (bytes, span, file, path) = load_named(vm, args)?;
-    let library = crate::resolve::cite::Library::parse(&path, &bytes).map_err(|err| {
+    let path = path.as_str();
+    let library = crate::resolve::cite::Library::parse(path, &bytes).map_err(|err| {
         let mut error = EvalError::new(span, eco_format!("cannot read `{path}`: {}", err.message));
         if let (Some(id), Some(range)) = (file.id, err.range) {
             error = error.with_related(DiagSpan::from_range(id, range), "here in the file");
@@ -1036,9 +1047,107 @@ fn bib(vm: &mut Vm<'_>, args: &mut Args) -> EvalResult<Value> {
     ))
 }
 
-/// `read(path)`: a file's text.
+/// `read(path)`: a file's text; `read(path, format: "name")` the data a
+/// component's importer reads in it, and `format: auto` the format the
+/// file's extension gives (SPEC §3.2).
 fn read(vm: &mut Vm<'_>, args: &mut Args) -> EvalResult<Value> {
-    load_text(vm, args).map(|(text, ..)| Value::Str(text))
+    let format: Option<Value> = args.named("format")?;
+    let Some(format) = format else {
+        return load_text(vm, args).map(|(text, ..)| Value::Str(text));
+    };
+    import(vm, args, format)
+}
+
+/// `read(path, format: ..)`: the data a component's importer reads in a
+/// file (SPEC §3.2), found by the format's name or, with `auto`, by the
+/// file's extension; the importer is given the bytes after any byte order
+/// mark, and its result is kept while the file is unchanged
+/// ([`crate::importer::imported`]).
+fn import(vm: &mut Vm<'_>, args: &mut Args, format: Value) -> EvalResult<Value> {
+    use crate::importer::{self, Asked};
+    let (bytes, span, file, path) = load_path(vm, args)?;
+    let extension = path.extension().map(str::to_lowercase).unwrap_or_default();
+    let asked = match &format {
+        Value::Str(name) => Asked::Name(name.as_str()),
+        Value::Auto => Asked::Extension(extension.as_str()),
+        other => bail!(
+            span,
+            "`format` is the name of a format or `auto`, not {}",
+            other.type_name()
+        ),
+    };
+    let Some(host) = crate::db::component_host(vm.db, vm.project).as_ref() else {
+        bail!(span, "no component in use reads data formats");
+    };
+    let components: Vec<&folio_component::Registered> = host.components().collect();
+    let (component, name) = importer::find(&components, asked)
+        .map_err(|(message, hint)| Stop::from(EvalError::new(span, message).with_hint(hint)))?;
+    // The file's input, which keys the importer's result; a source read
+    // as data has none, and is read each time.
+    let data = data_file(vm.db, vm.project, path.clone());
+    let namespace = component.manifest.namespace();
+    let read = importer::import(vm.db, vm.project, data, component, &name, &bytes);
+    let value = match read {
+        Some(Ok(value)) => value,
+        Some(Err(err)) => {
+            let message = eco_format!(
+                "cannot read `{}` as `{namespace}.{name}`: {}",
+                path.as_str(),
+                err.message
+            );
+            // Where it is text, the place as a line and column too.
+            let error = match (&err.range, std::str::from_utf8(&bytes)) {
+                (Some(range), Ok(text)) if range.start <= text.len() => {
+                    let start = text.floor_char_boundary(range.start);
+                    let end = text.ceil_char_boundary(range.end.clamp(start, text.len()));
+                    DataError::new(text, message, start..end)
+                }
+                _ => DataError {
+                    message,
+                    range: err.range.clone(),
+                    place: None,
+                },
+            };
+            return Err(error.at(span, file));
+        }
+        None => bail!(
+            span,
+            "component `{}` declares the format `{name}` but reads nothing in it",
+            component.manifest.name
+        ),
+    };
+    if let Some(kind) = importer::unsupported(&value) {
+        bail!(
+            span,
+            "the importer `{namespace}.{name}` gave {kind}, which scripts do not take from data"
+        );
+    }
+    let (count, bytes) = importer::measure(&value);
+    vm.alloc(count.saturating_mul(ITEM).saturating_add(bytes), span)?;
+    Ok(from_data(&value))
+}
+
+/// A component's plain data as a script's value: numbers, strings,
+/// booleans, `none`, arrays and dictionaries, a keyword as its text.
+fn from_data(value: &folio_component::Value) -> Value {
+    use folio_component::Value as Plain;
+    match value {
+        Plain::Bool(b) => Value::Bool(*b),
+        Plain::Int(i) => Value::Int(*i),
+        Plain::Number(n) => Value::Float(n.get().into()),
+        Plain::Str(s) => Value::Str(s.clone()),
+        Plain::Keyword(k) => Value::Str(k.as_str().into()),
+        Plain::Array(items) => Value::Array(items.iter().map(from_data).collect()),
+        // Keys are unique: the importer's result is checked for it.
+        Plain::Dict(entries) => {
+            let mut dict = Dict::new();
+            for (key, item) in entries {
+                dict.insert(key.as_str().into(), from_data(item));
+            }
+            Value::Dict(dict)
+        }
+        _ => Value::None,
+    }
 }
 
 /// `json(path)`: the data in a JSON file.

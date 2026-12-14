@@ -1,19 +1,19 @@
-//! The commands of SPEC §12.1 and their arguments. `folio build`, `folio
-//! check`, `folio watch`, `folio fmt`, `folio query`, `folio new`, `folio
-//! lsp` and `folio toolchain install` are implemented; the other commands, and the flags of `folio
-//! build` and `folio check` for later features, are parsed and rejected as
-//! not yet supported.
+//! The commands of SPEC §12.1 and their arguments. Every command is
+//! implemented; the flags of `folio build` and `folio check` for later
+//! features are parsed and rejected as not yet supported.
 
 #[macro_use]
 mod out;
 
 mod build;
 mod check;
+mod components;
 mod export;
 mod fmt;
 mod fonts;
 mod lsp;
 mod new;
+mod present;
 mod project;
 mod promote;
 mod query;
@@ -53,8 +53,8 @@ enum Command {
     New(new::NewArgs),
     /// Rebuild incrementally and serve the live preview
     Watch(watch::WatchArgs),
-    /// Run the live presentation with presenter view (not yet supported)
-    Present(Later),
+    /// Present a deck live in the browser
+    Present(present::PresentArgs),
     /// Report diagnostics without writing output: every variant and target
     /// the manifest declares, or those chosen
     Check(CheckArgs),
@@ -65,42 +65,15 @@ enum Command {
     /// Print the elements a selector matches, with their fields and
     /// numbers, as JSON
     Query(query::QueryArgs),
-    /// List the available components (not yet supported)
-    Components(Later),
+    /// List the components available to a project, or lock its packages
+    /// (`folio components update`)
+    Components(components::ComponentsArgs),
     /// Run the language server over standard input and output
     Lsp(lsp::LspArgs),
     /// Manage the compiler versions that projects pin
     Toolchain(toolchain::ToolchainArgs),
     /// Lock the fonts a project uses (`folio fonts lock`)
     Fonts(fonts::FontsArgs),
-}
-
-impl Command {
-    /// The command's name, for a command that is not supported yet.
-    fn later(&self) -> Option<&'static str> {
-        Some(match self {
-            Self::Build(_)
-            | Self::Check(_)
-            | Self::Watch(_)
-            | Self::Fmt(_)
-            | Self::Lsp(_)
-            | Self::Toolchain(_)
-            | Self::Fonts(_)
-            | Self::New(_)
-            | Self::Promote(_)
-            | Self::Query(_) => return None,
-            Self::Present(_) => "present",
-            Self::Components(_) => "components",
-        })
-    }
-}
-
-/// The arguments of a command that is not supported yet, whatever they
-/// are.
-#[derive(Debug, Args)]
-struct Later {
-    #[arg(trailing_var_arg = true, allow_hyphen_values = true, hide = true)]
-    _args: Vec<OsString>,
 }
 
 /// The arguments that `folio build` and `folio check` share: which builds,
@@ -328,11 +301,6 @@ pub(crate) fn run() -> ExitCode {
         return status;
     }
     let cli = Cli::parse_from(args);
-    let later = cli.command.later().map(|name| format!("`folio {name}`"));
-    if let Some(what) = later {
-        errln!("error: {what} is not yet supported");
-        return ExitCode::from(USAGE);
-    }
     match cli.command {
         Command::Build(args) => build::build(
             &args.project,
@@ -353,6 +321,7 @@ pub(crate) fn run() -> ExitCode {
             },
         ),
         Command::Watch(args) => watch::watch(&args),
+        Command::Present(args) => present::present(&args),
         Command::Fmt(args) => fmt::fmt(&args),
         Command::Promote(args) => promote::promote_command(&args),
         Command::Query(args) => query::query(&args),
@@ -360,7 +329,7 @@ pub(crate) fn run() -> ExitCode {
         Command::Lsp(args) => lsp::lsp(&args),
         Command::Toolchain(args) => toolchain::toolchain(&args),
         Command::Fonts(args) => fonts::fonts(&args),
-        _ => unreachable!("every other command is rejected above"),
+        Command::Components(args) => components::components(&args),
     }
 }
 
@@ -496,19 +465,15 @@ mod tests {
         assert_eq!(args.root.as_deref(), Some(std::path::Path::new("dir")));
         assert_eq!(args.diagnostics, DiagnosticsFormat::Json);
         assert!(parse(&["--variant", "exam"]).is_err());
-        assert_eq!(
-            Cli::try_parse_from(["folio", "fmt"])
-                .unwrap()
-                .command
-                .later(),
-            None
-        );
     }
 
     #[test]
-    fn later_commands_take_any_arguments() {
-        let cli = Cli::try_parse_from(["folio", "present", "--anything"]);
-        assert_eq!(cli.unwrap().command.later(), Some("present"));
+    fn present_flags() {
+        let cli =
+            Cli::try_parse_from(["folio", "present", "--variant", "slides", "--port", "8080"]);
+        assert!(matches!(cli.unwrap().command, Command::Present(_)));
+        assert!(Cli::try_parse_from(["folio", "present", "--anything"]).is_err());
+        assert!(Cli::try_parse_from(["folio", "present", "--compiler", "current"]).is_ok());
     }
 
     #[test]

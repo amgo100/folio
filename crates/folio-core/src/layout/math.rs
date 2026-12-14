@@ -14,7 +14,8 @@ use std::sync::Arc;
 
 use ecow::{EcoString, EcoVec, eco_format};
 use folio_component::{
-    Abs, FontId, Fragment, FragmentItem, ImageBox, Location, Point, Size, Value,
+    Abs, Color, FontId, Fragment, FragmentItem, ImageBox, Location, Path, PathItem, Point, Shape,
+    Size, SourceRef, Stroke, Value,
 };
 use folio_math::layout::{
     DisplayMath, InlineMath, MathFont, MathOptions, layout_display, layout_inline, layout_text,
@@ -23,8 +24,14 @@ use folio_math::tex::Locator;
 use folio_syntax::{DiagSpan, Span, SubRange, SyntaxKind};
 
 mod draw;
+pub(super) use self::draw::{shown_spans, state_items};
 
 pub(super) use self::draw::label_paragraphs;
+pub(crate) use self::draw::redraw;
+pub use self::draw::resolved;
+pub use self::draw::{
+    MAX_BACKDROP_STACK, backdrop, backdrop_slice, clip_below, drawing_items, resolve_backdrop,
+};
 
 use super::Cache;
 use super::cache::CachedMath;
@@ -36,7 +43,7 @@ use crate::image::MAX_SIDE;
 use crate::pipeline::{resolution, step_styled};
 use crate::resolve::{Resolution, Target};
 use crate::span_map::source_ref;
-use crate::text::{TextImage, TextMath, TextObject, collect_text};
+use crate::text::{TextImage, TextMath, TextObject, TextSlide, collect_text};
 
 /// How far apart an equation and its number are at least, in ems.
 const NUMBER_GUTTER: f64 = 0.5;
@@ -81,6 +88,14 @@ pub(super) struct LaidImage {
     pub metrics: ObjectMetrics,
     /// The image, drawn above the baseline.
     pub items: EcoVec<(Point, FragmentItem)>,
+    /// For a drawing, the drawing resolved, which `items` lower (SPEC
+    /// §9.4); `None` for an image.
+    pub drawing: Option<Arc<resolved::ResolvedDrawing>>,
+    /// For the drawing of an animation's state with sampled frames (SPEC
+    /// §10.3), its other states resolved in the same box, the state at
+    /// `from` first, for the writers that show each frame; empty for any
+    /// other drawing, and where the states keep boxes of their own.
+    pub states: EcoVec<Arc<resolved::ResolvedDrawing>>,
 }
 
 /// A formula laid out.
@@ -139,7 +154,7 @@ impl Maths {
             };
             return Some((metrics, &NOTHING));
         }
-        if object.image.is_some() {
+        if object.image.is_some() || object.slide.is_some() {
             let laid = self.images.0.get(&object.location)?;
             return Some((laid.metrics, &laid.items));
         }
@@ -166,6 +181,16 @@ impl Maths {
         Some((metrics, &laid.items))
     }
 
+    /// The picture of a handout's slide as layout sets it in its line
+    /// (SPEC §10.4): the slide's page, scaled and framed, at the top left
+    /// of its box.
+    pub fn slide(&self, location: Location) -> Option<&Fragment> {
+        match self.images.0.get(&location)?.items.first()? {
+            (_, FragmentItem::Group(group)) => Some(group),
+            _ => None,
+        }
+    }
+
     /// The sizes of a paragraph's objects as the paragraph builder reads
     /// them, or none when no object of it is a formula or an image.
     pub fn metrics(&self, objects: &[TextObject]) -> EcoVec<ObjectMetrics> {
@@ -176,6 +201,34 @@ impl Maths {
             .iter()
             .map(|o| self.object(o).map(|(m, _)| m).unwrap_or_default())
             .collect()
+    }
+
+    /// The drawing of the object at `location` resolved (SPEC §9.4): what
+    /// its fragments lower, which the DrawingML writer reads.
+    pub fn drawing(&self, location: Location) -> Option<&Arc<resolved::ResolvedDrawing>> {
+        self.drawings.0.get(&location)?.drawing.as_ref()
+    }
+
+    /// The other sampled states of the animation whose shown state is the
+    /// drawing at `location` (SPEC §10.3), each resolved in the box that
+    /// drawing has, the state at `from` first: what each frame shows.
+    /// Empty where it has no frames or its states keep boxes of their own.
+    pub fn drawing_states(&self, location: Location) -> &[Arc<resolved::ResolvedDrawing>] {
+        self.drawings
+            .0
+            .get(&location)
+            .map_or(&[], |laid| laid.states.as_slice())
+    }
+
+    /// The animations among the drawings with sampled frames, each with
+    /// its states in its box (SPEC §10.3), by the location of the drawing
+    /// that shows each.
+    pub(super) fn frames(&self) -> impl Iterator<Item = (Location, &LaidImage)> {
+        self.drawings
+            .0
+            .iter()
+            .filter(|(_, laid)| !laid.states.is_empty())
+            .map(|(location, laid)| (*location, laid))
     }
 
     /// The display at an index.
@@ -286,6 +339,7 @@ pub(super) fn maths(db: &dyn Db, build: Build<'_>) -> Option<Maths> {
 pub(super) fn sized(object: &TextObject) -> bool {
     object.math.is_some()
         || object.image.is_some()
+        || object.slide.is_some()
         || object.drawing.is_some()
         || object.spacer.is_some()
 }
@@ -298,11 +352,11 @@ pub(super) fn sized(object: &TextObject) -> bool {
 /// the paragraph's first line leaves where it is wider. `None` when the document could not be styled.
 fn images(db: &dyn Db, build: Build<'_>, collected: &crate::text::Collected) -> Option<Images> {
     let mut images = HashMap::new();
-    if !collected
-        .paragraphs
-        .iter()
-        .any(|p| p.objects.iter().any(|o| o.image.is_some()))
-    {
+    if !collected.paragraphs.iter().any(|p| {
+        p.objects
+            .iter()
+            .any(|o| o.image.is_some() || o.slide.is_some())
+    }) {
         return Some(Images(images));
     }
     let styled = step_styled(db, build)?;
@@ -316,12 +370,54 @@ fn images(db: &dyn Db, build: Build<'_>, collected: &crate::text::Collected) -> 
         collected.paragraphs.len(),
         &collected.maths,
     );
+    // The pictures of a handout's slides (SPEC §10.4), which a PDF handout
+    // draws and a Word handout writes as pictures; a PowerPoint handout
+    // leaves its slides out with the text stage's warning.
+    let draws = matches!(
+        build.target(db),
+        folio_component::Target::Pdf | folio_component::Target::Docx
+    );
+    let pictures = if draws
+        && collected
+            .paragraphs
+            .iter()
+            .any(|p| p.objects.iter().any(|o| o.slide.is_some()))
+    {
+        super::page::handout_slides(db, build).as_ref()
+    } else {
+        None
+    };
+    let mut warned = build.is_pass(db) || !draws;
     for (paragraph, slot) in collected.paragraphs.iter().zip(&slots) {
-        if !paragraph.objects.iter().any(|o| o.image.is_some()) {
+        if !paragraph
+            .objects
+            .iter()
+            .any(|o| o.image.is_some() || o.slide.is_some())
+        {
             continue;
         }
         let indent = super::paragraph_style(&paragraph.style, props).indent;
         for object in &paragraph.objects {
+            if let Some(slide) = &object.slide {
+                let picture = pictures.and_then(|p| p.get(object.location));
+                if picture.is_none() && !warned {
+                    warned = true;
+                    diag::report(
+                        db,
+                        Diagnostic::warning(
+                            object.span,
+                            "this slide could not be laid out for the handout, so it and any \
+                             other such slide show an empty frame",
+                        )
+                        .with_hint("build the deck to see what stops the slide"),
+                    );
+                }
+                images.insert(
+                    object.location,
+                    laid_slide(slide, picture, object, slot.width, indent),
+                );
+                continue;
+            }
             let Some(image) = &object.image else {
                 continue;
             };
@@ -353,7 +449,139 @@ pub(super) fn laid_image(
     };
     let item = FragmentItem::Image(ImageBox::new(size, image.loaded.image.clone(), location));
     let items = EcoVec::from([(Point::new(Abs::zero(), -size.height), item)]);
-    LaidImage { metrics, items }
+    LaidImage {
+        metrics,
+        items,
+        drawing: None,
+        states: EcoVec::new(),
+    }
+}
+
+/// The picture of a slide of a handout (SPEC §10.4) in lines `line` wide,
+/// the first indented by `indent`: the slide's page, `picture`, scaled to
+/// the width its `#slide` element asks for (a ratio or number of the
+/// line's width, as an image's), or with `width: auto` all the width the
+/// first line leaves, keeping its shape, and framed by a hairline. Where the deck could not be laid out, an
+/// empty frame of a 16:9 slide.
+pub(super) fn laid_slide(
+    slide: &TextSlide,
+    picture: Option<&Fragment>,
+    object: &TextObject,
+    line: Abs,
+    indent: Abs,
+) -> LaidImage {
+    let max = Abs::pt(MAX_SIDE);
+    // A ratio is of the line's width, as an image's is; with none, the
+    // width its paragraph's first line leaves, so that it fits there.
+    let first = (line - indent.max(Abs::zero())).max(Abs::zero());
+    let natural = picture.map_or_else(
+        || Size::new(Abs::pt(960.0), Abs::pt(540.0)),
+        |picture| picture.size,
+    );
+    let width = match &slide.width {
+        Value::Length(length) => *length,
+        Value::Ratio(ratio) => line * ratio.get(),
+        value => crate::style::number(value).map_or(first, |number| line * number),
+    }
+    .max(Abs::zero())
+    .min(max);
+    let scale = if natural.width > Abs::zero() {
+        width.to_pt() / natural.width.to_pt()
+    } else {
+        0.0
+    };
+    let size = Size::new(width, (natural.height * scale).max(Abs::zero()).min(max));
+    let metrics = ObjectMetrics {
+        width: size.width,
+        ascent: size.height,
+        descent: Abs::zero(),
+        shift: Abs::zero(),
+        binds: false,
+        after: None,
+    };
+    let mut group = match picture {
+        Some(picture) => scaled(picture, scale),
+        None => Fragment::new(size),
+    };
+    group.size = size;
+    group.source = source_ref(object.span);
+    group.instance = object.location.instance;
+    // A hairline around the slide, which shows its edge on white paper,
+    // inside its box, so that a picture of the box shows all of it.
+    let hairline = Abs::pt(0.5);
+    let frame = Shape::stroked(
+        Path::rect(
+            (size.width - hairline).max(Abs::zero()),
+            (size.height - hairline).max(Abs::zero()),
+        ),
+        Stroke::solid(Color::rgb(0x80, 0x80, 0x80), hairline),
+    );
+    group.items.push((
+        Point::new(hairline / 2.0, hairline / 2.0),
+        FragmentItem::shape(frame, SourceRef::DETACHED),
+    ));
+    let items = EcoVec::from([(
+        Point::new(Abs::zero(), -size.height),
+        FragmentItem::Group(group),
+    )]);
+    LaidImage {
+        metrics,
+        items,
+        drawing: None,
+        states: EcoVec::new(),
+    }
+}
+
+/// `fragment` scaled by `k` about its top-left corner: its size, the
+/// positions and sizes of what it holds, its glyphs' size, its paths and
+/// their strokes.
+pub(super) fn scaled(fragment: &Fragment, k: f64) -> Fragment {
+    let point = |p: Point| Point::new(p.x * k, p.y * k);
+    let size = |s: Size| Size::new(s.width * k, s.height * k);
+    let mut out = fragment.clone();
+    out.size = size(fragment.size);
+    out.first_baseline = fragment.first_baseline * k;
+    out.last_baseline = fragment.last_baseline * k;
+    out.items = fragment
+        .items
+        .iter()
+        .map(|(at, item)| {
+            let mut item = item.clone();
+            match &mut item {
+                FragmentItem::Group(group) => *group = scaled(group, k),
+                FragmentItem::Text(run) => run.size = run.size * k,
+                FragmentItem::Shape { shape, .. } => {
+                    for segment in shape.path.0.make_mut() {
+                        *segment = match *segment {
+                            PathItem::MoveTo(p) => PathItem::MoveTo(point(p)),
+                            PathItem::LineTo(p) => PathItem::LineTo(point(p)),
+                            PathItem::CubicTo(a, b, c) => {
+                                PathItem::CubicTo(point(a), point(b), point(c))
+                            }
+                            PathItem::ClosePath => PathItem::ClosePath,
+                        };
+                    }
+                    if let Some(stroke) = &mut shape.stroke {
+                        stroke.thickness = stroke.thickness * k;
+                        if let Some(dash) = &mut stroke.dash {
+                            for length in dash.array.make_mut() {
+                                *length = *length * k;
+                            }
+                            dash.phase = dash.phase * k;
+                        }
+                    }
+                }
+                FragmentItem::Object(object) => {
+                    object.size = size(object.size);
+                    object.baseline = object.baseline * k;
+                }
+                FragmentItem::Image(image) => image.size = size(image.size),
+                _ => {}
+            }
+            (point(*at), item)
+        })
+        .collect();
+    out
 }
 
 /// The size of an image in lines `line` wide, as [`images`] gives it.

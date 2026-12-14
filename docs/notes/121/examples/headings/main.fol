@@ -1,0 +1,46 @@
+#element sheet() {
+  kind: block
+  body: blocks
+}
+
+= Revision: thermal physics
+
+#sheet(class: "set")[
+=== Temperature
+
+Explain why the Celsius and kelvin scales have intervals of the same size, and state the temperature of absolute zero on each.
+
+=== Specific heat capacity
+
+A kettle supplies 2.2 kW to 1.5 kg of water at 18 °C. Find the time it takes to bring the water to its boiling point, assuming no energy is lost to the surroundings.
+
+=== Latent heat
+
+Explain, in terms of the energy of the molecules, why the temperature of a substance stays the same while it melts, even though energy is supplied to it all the time.
+
+=== Internal energy
+
+State what the internal energy of a system is, and explain why it rises when an ideal gas is compressed quickly.
+
+=== Ideal gases
+
+A cylinder holds 0.020 m³ of gas at 300 K and 150 kPa. The gas is heated at constant volume to 450 K. Find its new pressure, and the number of moles of gas in the cylinder.
+]
+
+#sheet(class: "set")[
+=== Kinetic theory
+
+List the assumptions of the kinetic model of an ideal gas, and explain how the pressure of a gas arises from the motion of its molecules.
+
+=== Mean kinetic energy
+
+Show that the mean kinetic energy of a molecule is proportional to the absolute temperature, and find it at 27 °C.
+
+=== Brownian motion
+
+Describe what is seen when smoke particles are viewed under a microscope, and explain how it gives evidence for the existence of molecules.
+
+=== Boltzmann constant
+
+State the relation between the Boltzmann constant, the molar gas constant and the Avogadro constant.
+]

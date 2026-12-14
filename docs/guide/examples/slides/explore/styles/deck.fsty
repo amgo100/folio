@@ -18,15 +18,10 @@ slide-layout "Title and Content" {
 
 doc {
   font: "Source Serif 4";
-  slide-break: slide;
 }
 
 heading {
   slide-role: title;
-}
-
-footnote {
-  slide-role: notes;
 }
 
 // On paper, the starter's countdown reads as words.
