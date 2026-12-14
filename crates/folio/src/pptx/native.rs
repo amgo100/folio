@@ -14,7 +14,7 @@
 //! alike. Entrances, exits, emphasis effects (#1292) and swaps of shapes
 //! that are not placeholders (#1293) are written native; swaps of a
 //! placeholder, its paragraphs' included, split, as do changes on
-//! DrawingML groups (#1142). A swapped shape has a copy for each swap, as
+//! DrawingML groups until #1402. A swapped shape has a copy for each swap, as
 //! the step the copy enters on has it, above it: the shape in view fades
 //! out as its copy fades in, as in the verified fixture, and the copy is
 //! the shape for the clicks after.

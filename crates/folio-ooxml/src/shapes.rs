@@ -307,12 +307,15 @@ pub enum EndKind {
 }
 
 /// The DrawingML line end Office draws a kind as Folio does, if any: the
-/// one table that says which heads are native. None is until #1142's
-/// probes in Word and PowerPoint say which line ends are faithful, so
-/// every head is drawn as its outline; turning one on is one line here.
+/// one table that says which heads are native. None is: in #1142's probes
+/// in Word, PowerPoint and LibreOffice, `triangle`, `open` and `dot` match
+/// a line end within 10% only at 1.2 and 2.4pt, none at 0.6pt (`open` in
+/// LibreOffice not at all), `stealth` nowhere, and no line end draws a
+/// `bar` (`tests/office/README.md`), so every head is drawn as its
+/// outline; turning one on is one line here.
 pub fn native_end(kind: EndKind) -> Option<&'static str> {
     match kind {
-        EndKind::Stealth => None,  // `stealth`, once #1142 finds it faithful.
+        EndKind::Stealth => None,  // `stealth`, narrower than DrawingML's.
         EndKind::Triangle => None, // `triangle`
         EndKind::Open => None,     // `arrow`
         EndKind::Bar => None,      // no DrawingML line end draws a bar.
