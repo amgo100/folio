@@ -1557,19 +1557,17 @@ fn write_levels(w: &mut XmlWriter, style: &TextStyle, bullets: bool) {
     }
 }
 
-/// The base text style of the master's placeholders: PowerPoint's own,
-/// in the theme's text colour, which [`Master`]'s styles override.
 /// The colour of a master's footer (SPEC §11.3): its body text's, which
 /// the master sets to read on its background, or the theme's dark text
-/// colour where it sets none. Without it PowerPoint sets the footer in
-/// the theme's dark text colour whatever the background, so a dark
-/// master's footer would not read.
+/// colour where it sets none, as [`base_style`] gives it. Without it
+/// PowerPoint sets the footer in the theme's dark text colour whatever
+/// the background, so a dark master's footer would not read.
 fn footer_color(master: &Master) -> Color {
-    base_style(&master.body, FontRef::Minor)
-        .color
-        .unwrap_or(Color::Scheme(ColorSlot::Dark1))
+    master.body.color.unwrap_or(Color::Scheme(ColorSlot::Dark1))
 }
 
+/// The base text style of the master's placeholders: PowerPoint's own,
+/// in the theme's text colour, which [`Master`]'s styles override.
 fn base_style(style: &TextStyle, font: FontRef) -> TextStyle {
     TextStyle {
         font: Some(style.font.clone().unwrap_or(font)),
