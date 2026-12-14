@@ -110,7 +110,7 @@ pub(crate) struct Made {
     pub groups: Vec<(usize, std::ops::Range<usize>, usize)>,
     /// What the step planner made of each slide's steps, by the slide's
     /// index, for the animation coverage ([`coverage`], #127).
-    pub plannings: Vec<(usize, coverage::Planning)>,
+    pub plannings: Vec<coverage::Recorded>,
     /// The boxes of Folio's layout drawn as pictures on the slides, in
     /// order: drawings, formulas and fallbacks (D-92-2), which the leak
     /// check reads as it reads a PDF's pages (SPEC §6.4).
@@ -1060,8 +1060,8 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
         // What the coverage says of the slide where the planner does not
         // join its steps (#127).
         let mut planning = match () {
-            _ if owners_of.len() < 2 => coverage::Planning::One,
             _ if overflowed => coverage::Planning::Apart(SplitReason::Overflow),
+            _ if owners_of.len() < 2 => coverage::Planning::One,
             _ if sampled() => coverage::Planning::Apart(SplitReason::Samples),
             _ => coverage::Planning::Planned,
         };
@@ -1095,7 +1095,12 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
         }
         let steps = source.map_or(1, |s| s.steps.max(1)) as usize;
         groups.push((group, start..fitted.len(), steps));
-        plannings.push((group, planning));
+        plannings.push(coverage::Recorded {
+            group,
+            planning,
+            fitted: (fitted.len() - start) as u32,
+            samples: 0,
+        });
     }
     // The motion paths of continuous animations (SPEC §10.3), on the
     // slides of each source slide's steps.
@@ -1127,6 +1132,7 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
     );
     // A slide of each sample of its live regions after its steps (SPEC
     // §10.6).
+    let unsampled: Vec<usize> = groups.iter().map(|(_, range, _)| range.len()).collect();
     let mut deck_slides = samples::insert(
         db,
         build,
@@ -1140,6 +1146,13 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
             stepped: &mut cx.stepped,
         },
     );
+    // The sample slides each slide's live regions added, for the
+    // animation coverage.
+    for (recorded, ((_, range, _), before)) in
+        plannings.iter_mut().zip(groups.iter().zip(&unsampled))
+    {
+        recorded.samples = range.len().saturating_sub(*before) as u32;
+    }
     // Each slide's transition, on the first of the slides it makes, as
     // PDF has it on its first page only (SPEC §10.2, §11.3).
     for (group, range, _) in &groups {

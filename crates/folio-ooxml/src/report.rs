@@ -140,6 +140,10 @@ pub struct Coverage {
     /// The slide's number in the build's deck, from 1, as its PDF step
     /// pages number it.
     pub slide: u32,
+    /// The number in the PowerPoint file, from 1, of the first slide it
+    /// makes: after the splits, frame slides and samples of the slides
+    /// before it, past its own number.
+    pub powerpoint_slide: u32,
     /// Its title's text, where it has one.
     pub title: Option<String>,
     /// How many steps it has (SPEC §10.1).
@@ -160,8 +164,10 @@ pub struct Coverage {
     /// The swaps among them: a paint change with no native effect, played
     /// as a copy of the shape fading in as the shape fades out.
     pub swaps: u32,
-    /// The step changes that start a PowerPoint slide of their own, in
-    /// step order.
+    /// Each PowerPoint slide of its steps after the first, in order: the
+    /// step changes that start a slide of their own, and the parts after
+    /// the first of each step that `slide-overflow` splits. Frame slides
+    /// and sample slides are counted apart.
     pub splits: Vec<Split>,
     /// The motion paths of its continuous animations (SPEC §10.3): one per
     /// group of primitives that moves alike.
@@ -236,7 +242,8 @@ pub struct EffectCount {
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub struct Split {
-    /// The step the new slide starts with, from 2.
+    /// The step the new slide shows, from 1: from 2 for a step change,
+    /// and any step for a part `slide-overflow` splits off.
     pub step: u32,
     /// Why.
     pub reason: SplitReason,
@@ -272,8 +279,8 @@ pub enum SplitReason {
     Unsupported,
     /// Nothing in view changes, and a click must play something.
     Still,
-    /// `slide-overflow` splits the slide into parts, each step of each a
-    /// slide of its own.
+    /// `slide-overflow` splits the slide into parts: each part, and each
+    /// step, is a slide of its own.
     Overflow,
     /// The slide's live regions have sample slides after its steps (SPEC
     /// §10.6), which follow each step as a slide of its own.

@@ -18,7 +18,7 @@
 //!
 //! ```text
 //! export report of slides (pptx):
-//!   main.fol:12:2: slide 3 `The range`: 4 steps on 2 slides; 2 clicks: entrance Fade ×2, exit Fade; split at step 3 (moved: paragraph 2 of the body); transition Fade
+//!   main.fol:12:2: slide 3 `The range` (PowerPoint's slide 4): 4 steps on 2 slides; 2 clicks: entrance Fade ×2, exit Fade; split at step 3 (moved: paragraph 2 of the body); transition Fade
 //!   animation coverage of 1 slide, on 2 PowerPoint slides: 3 native effects on 1 slide, 1 split, 1 transition
 //! ```
 
@@ -149,6 +149,7 @@ enum ItemEntry {
     /// How PowerPoint plays a slide's steps and animations (#127).
     Animation {
         slide: u32,
+        powerpoint_slide: u32,
         title: Option<String>,
         steps: u32,
         slides: u32,
@@ -293,6 +294,7 @@ fn entry(world: &World, item: &ExportItem) -> Option<ItemEntry> {
         },
         ReportItem::Animation(c) => ItemEntry::Animation {
             slide: c.slide,
+            powerpoint_slide: c.powerpoint_slide,
             title: c.title.clone(),
             steps: c.steps,
             slides: c.slides,
@@ -440,6 +442,11 @@ fn coverage_line(c: &Coverage) -> String {
     let mut line = format!("slide {}", c.slide);
     if let Some(title) = &c.title {
         line.push_str(&format!(" `{title}`"));
+    }
+    // Where the slides before it made more than one each, PowerPoint
+    // numbers it otherwise.
+    if c.powerpoint_slide != c.slide {
+        line.push_str(&format!(" (PowerPoint's slide {})", c.powerpoint_slide));
     }
     line.push_str(&format!(
         ": {} on {}",

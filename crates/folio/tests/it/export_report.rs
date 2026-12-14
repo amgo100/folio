@@ -179,11 +179,24 @@ fn a_docx_template_s_styles_are_reported_as_reused() {
 /// The animation coverage of a build of the acceptance lesson (SPEC §15),
 /// slide by slide, with its sum.
 fn lesson_coverage(variant: &str) -> (Vec<folio::Coverage>, folio::CoverageSummary) {
+    lesson_coverage_with(variant, "")
+}
+
+/// [`lesson_coverage`], with `rules` added to the deck's stylesheet.
+fn lesson_coverage_with(
+    variant: &str,
+    rules: &str,
+) -> (Vec<folio::Coverage>, folio::CoverageSummary) {
     let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/corpus/lesson");
     let mut loader = folio::loader::Loader::new(&dir).unwrap();
     let mut w = loader.world(World::builder()).unwrap();
     let mut warnings = Vec::new();
     loader.load(&mut w, &mut warnings).unwrap();
+    if !rules.is_empty() {
+        let deck = std::fs::read_to_string(dir.join("styles/deck.fsty")).unwrap();
+        w.set_source("styles/deck.fsty", &format!("{deck}\n{rules}\n"))
+            .unwrap();
+    }
     let key = BuildKey {
         variant: Some(Name::new(variant).unwrap()),
         version: None,
@@ -281,6 +294,8 @@ fn the_lesson_s_deck_reports_its_animation_coverage() {
     // show a static rendering.
     let explore = &coverage[13];
     assert_eq!((explore.slides, explore.samples), (3, 2));
+    // PowerPoint numbers it after the two slides the splits before it add.
+    assert_eq!((explore.slide, explore.powerpoint_slide), (14, 16));
     let still: Vec<_> = explore
         .still
         .iter()
@@ -328,4 +343,24 @@ fn the_lesson_s_native_deck_splits_where_its_groups_change() {
             Some("a shape of `draw`")
         )]
     );
+}
+
+/// With sampled frames, the projectile of the lesson's deck of editable
+/// shapes plays as a slide per frame that PowerPoint moves on from by
+/// itself (SPEC §10.3), while the plot that grows beside it, which has no
+/// frames, still keeps its final state.
+#[test]
+fn the_lesson_s_frames_are_frame_slides_in_its_native_deck() {
+    let (coverage, sum) = lesson_coverage_with("native", "animate.flight { animation-frames: 6; }");
+    let parabola = &coverage[10];
+    assert_eq!(parabola.title.as_deref(), Some("The path is a parabola"));
+    assert!(parabola.frame_slides > 0, "{parabola:?}");
+    assert_eq!(sum.frame_slides, parabola.frame_slides);
+    assert_eq!(parabola.slides, parabola.frame_slides + 1);
+    let still: Vec<_> = parabola
+        .still
+        .iter()
+        .map(|s| (s.element.as_str(), s.reason))
+        .collect();
+    assert_eq!(still, [("animate", folio::StillReason::FinalState)]);
 }

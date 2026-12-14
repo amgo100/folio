@@ -50,6 +50,21 @@ pub(crate) enum Planning {
     Joined(Planned),
 }
 
+/// What the deck's making recorded of a slide for its coverage, in the
+/// order of [`super::Made::groups`].
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub(crate) struct Recorded {
+    /// The slide's index.
+    pub group: usize,
+    /// What the step planner made of its steps.
+    pub planning: Planning,
+    /// The PowerPoint slides its steps and their parts made, before motion
+    /// paths, flipbooks and samples.
+    pub fitted: u32,
+    /// The sample slides of its live regions.
+    pub samples: u32,
+}
+
 /// The animation coverage of a PPTX build, slide by slide, each with its
 /// slide's source; empty when the deck could not be made.
 pub(crate) fn coverage(db: &dyn Db, build: Build<'_>) -> Vec<(Coverage, Span)> {
@@ -62,8 +77,8 @@ pub(crate) fn coverage(db: &dyn Db, build: Build<'_>) -> Vec<(Coverage, Span)> {
     let Some(root) = selected_root(db, build) else {
         return Vec::new();
     };
-    let plannings: HashMap<usize, &Planning> =
-        made.plannings.iter().map(|(g, p)| (*g, p)).collect();
+    let plannings: HashMap<usize, &Recorded> =
+        made.plannings.iter().map(|r| (r.group, r)).collect();
     // The location each provenance id names.
     let located = |id: ProvenanceId| made.provenance.get(id.0 as usize).map(|&(_, at)| at);
 
@@ -92,7 +107,7 @@ pub(crate) fn coverage(db: &dyn Db, build: Build<'_>) -> Vec<(Coverage, Span)> {
     // The names of the elements a split names.
     let wanted: HashSet<Location> = plannings
         .values()
-        .filter_map(|p| match p {
+        .filter_map(|r| match &r.planning {
             Planning::Joined(planned) => Some(planned),
             _ => None,
         })
@@ -126,6 +141,18 @@ pub(crate) fn coverage(db: &dyn Db, build: Build<'_>) -> Vec<(Coverage, Span)> {
         entry.push(Still::new("live", StillReason::Live));
     }
 
+    // Whether layout sampled states of a drawing, which a frame slide's
+    // shape of it shows: other drawings on a frame slide stand still.
+    let lines = std::cell::OnceCell::new();
+    let sampled = |at: Location| {
+        let lines = lines.get_or_init(|| {
+            let settled = folio_core::pipeline::settle(db, build).clone();
+            let pass = build.pass_of(db, settled);
+            folio_core::layout::lines(db, pass).as_ref()
+        });
+        lines.is_some_and(|l| !l.maths.drawing_states(at).is_empty())
+    };
+
     let mut out = Vec::new();
     for (group, range, steps) in &made.groups {
         let Some(source) = slides.slides.get(*group) else {
@@ -136,6 +163,7 @@ pub(crate) fn coverage(db: &dyn Db, build: Build<'_>) -> Vec<(Coverage, Span)> {
         let steps = u32::try_from(*steps).unwrap_or(u32::MAX);
         let mut coverage = Coverage::new(number, steps);
         coverage.slides = u32::try_from(deck.len()).unwrap_or(u32::MAX);
+        coverage.powerpoint_slide = u32::try_from(range.start + 1).unwrap_or(u32::MAX);
         coverage.title = deck.first().and_then(title);
         coverage.transition = deck
             .first()
@@ -155,7 +183,8 @@ pub(crate) fn coverage(db: &dyn Db, build: Build<'_>) -> Vec<(Coverage, Span)> {
         }
 
         // The splits.
-        match plannings.get(group) {
+        let recorded = plannings.get(group);
+        match recorded.map(|r| &r.planning) {
             Some(Planning::Joined(planned)) => {
                 coverage.swaps = planned.swaps;
                 coverage.splits = planned
@@ -168,12 +197,18 @@ pub(crate) fn coverage(db: &dyn Db, build: Build<'_>) -> Vec<(Coverage, Span)> {
                     .collect();
             }
             Some(Planning::Apart(reason)) => {
-                coverage.splits = (2..=steps).map(|s| Split::new(s, *reason, None)).collect();
+                // Each slide after the first, by the step it shows: a
+                // slide `slide-overflow` splits has as many parts on each
+                // step.
+                let fitted = recorded.map_or(steps, |r| r.fitted).max(1);
+                let parts = (fitted / steps.max(1)).max(1);
+                coverage.splits = (1..fitted)
+                    .map(|slide| Split::new(slide / parts + 1, *reason, None))
+                    .collect();
             }
             _ => {}
         }
-        coverage.samples = u32::try_from(folio_core::live::sample_pages(db, build, source).len())
-            .unwrap_or(u32::MAX);
+        coverage.samples = recorded.map_or(0, |r| r.samples);
 
         // The animations the deck plays, by the provenance of the shapes
         // it plays them on: a motion path's picture is of a primitive that
@@ -196,7 +231,8 @@ pub(crate) fn coverage(db: &dyn Db, build: Build<'_>) -> Vec<(Coverage, Span)> {
             if slide.advance.is_some() {
                 framed.extend(
                     (0..slide.shapes.len())
-                        .filter_map(|i| provenance_of(slide, Target::Shape(i)).and_then(located)),
+                        .filter_map(|i| provenance_of(slide, Target::Shape(i)).and_then(located))
+                        .filter(|&at| sampled(at)),
                 );
             }
         }

@@ -1562,6 +1562,7 @@ fn report_export_lists_a_deck_s_animation_coverage() {
         serde_json::json!({
             "kind": "animation",
             "slide": 2,
+            "powerpoint_slide": 2,
             "title": null,
             "steps": 2,
             "slides": 1,
