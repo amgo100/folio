@@ -1,0 +1,7 @@
+# Seeds for failure cases proptest has generated in the past. It is
+# automatically read and these particular cases re-run before any
+# novel cases are generated.
+#
+# It is recommended to check this file in to source control so that
+# everyone who runs the test benefits from these saved cases.
+cc 6d431eaf5e06ef070579c9f672fc98f80dff1c0f30db17d6c8fd8d2e7e78c7f9 # shrinks to picks = [(9, false), (2, true), (8, false), (2, false), (11, true), (2, false), (3, false), (3, false), (5, false), (1, true), (2, false), (1, true), (2, true), (4, false), (6, false), (5, true), (6, true), (10, false), (11, false), (10, false), (0, false), (10, false), (6, false), (5, false), (4, false), (6, false), (2, false), (7, false), (0, false), (9, true), (11, false), (4, true), (3, false), (7, true), (5, false), (0, false), (9, false), (0, false), (1, false), (1, false), (3, false), (11, false), (3, false), (11, false), (11, false), (0, false), (2, false)], per_paragraph = 7

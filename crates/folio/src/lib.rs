@@ -29,6 +29,7 @@
 
 #![forbid(unsafe_code)]
 
+pub mod caret;
 pub mod complete;
 pub mod definition;
 pub mod diag;
