@@ -36,6 +36,7 @@ pub mod definition;
 pub mod diag;
 mod docx;
 pub mod edit;
+pub mod editable;
 pub mod explain;
 mod grid;
 pub mod hover;
@@ -50,6 +51,7 @@ pub mod promote;
 pub mod query;
 pub mod rename;
 pub mod span_map;
+pub mod store;
 pub mod toolchain;
 mod world;
 

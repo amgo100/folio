@@ -17,6 +17,7 @@
 
 pub mod edit;
 pub mod host;
+pub mod store;
 pub mod version;
 
 #[allow(unsafe_code)]
