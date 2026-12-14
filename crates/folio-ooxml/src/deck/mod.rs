@@ -220,6 +220,10 @@ pub struct Paragraph {
     /// Its tab stops, from the start of its shape's text, in EMU, in
     /// order.
     pub tabs: Vec<(i64, Align)>,
+    /// The space before it, in hundredths of a point (`a:spcBef`), where
+    /// it sets one over its placeholder's: the room a shape placed between
+    /// it and the paragraph before takes (SPEC §11.3).
+    pub space_before: Option<u32>,
 }
 
 impl Paragraph {
@@ -233,6 +237,7 @@ impl Paragraph {
             hidden: false,
             math: Vec::new(),
             tabs: Vec::new(),
+            space_before: None,
         }
     }
 }
@@ -522,6 +527,9 @@ pub struct DeckSlide {
     /// below a picture above the text (D-907-1). The text stays in the
     /// placeholder, which restyles from the master.
     pub body_frame: Option<Frame>,
+    /// Where its title is on this slide, where not where its layout puts
+    /// it: above a body that starts higher than its layout's (SPEC §11.3).
+    pub title_frame: Option<Frame>,
     /// Its pictures that go in picture placeholders, in order: those its
     /// layout has no placeholder for are placed as shapes in the frame the
     /// caller gives.
@@ -565,6 +573,7 @@ impl DeckSlide {
             title: None,
             body: None,
             body_frame: None,
+            title_frame: None,
             pictures: Vec::new(),
             shapes: Vec::new(),
             behind: Vec::new(),
@@ -1438,8 +1447,17 @@ fn write_paragraph_props(w: &mut XmlWriter, paragraph: &Paragraph, own: bool) {
         attrs.push(("marL", &margin));
         attrs.push(("indent", "-342900"));
     }
+    // The space before it comes first in its properties.
+    let space = |w: &mut XmlWriter| {
+        if let Some(space) = paragraph.space_before {
+            w.start("a:spcBef", &[]);
+            w.empty("a:spcPts", &[("val", &space.min(158_400).to_string())]);
+            w.end("a:spcBef");
+        }
+    };
     // A hidden marker keeps its place in a colour no one sees.
     let hide = |w: &mut XmlWriter| {
+        space(w);
         if paragraph.hidden {
             w.start("a:buClr", &[]);
             w.start("a:srgbClr", &[("val", "000000")]);
@@ -1463,8 +1481,9 @@ fn write_paragraph_props(w: &mut XmlWriter, paragraph: &Paragraph, own: bool) {
             write_tabs(w, paragraph);
             w.end("a:pPr");
         }
-        Bullet::Inherit if !paragraph.tabs.is_empty() => {
+        Bullet::Inherit if !paragraph.tabs.is_empty() || paragraph.space_before.is_some() => {
             w.start("a:pPr", &attrs);
+            space(w);
             write_tabs(w, paragraph);
             w.end("a:pPr");
         }
@@ -1484,6 +1503,7 @@ fn write_paragraph_props(w: &mut XmlWriter, paragraph: &Paragraph, own: bool) {
             }
             attrs.push(("indent", "0"));
             w.start("a:pPr", &attrs);
+            space(w);
             w.empty("a:buNone", &[]);
             write_tabs(w, paragraph);
             w.end("a:pPr");
@@ -2242,12 +2262,21 @@ impl Deck {
                     attrs.iter().map(|(k, v)| (*k, v.as_str())).collect();
                 self.alternate(&mut w, title.has_math(), &mut |w, fallback| {
                     start_placeholder(w, shape_id, "Title", &attrs);
-                    w.empty("p:spPr", &[]);
+                    match slide.title_frame {
+                        Some(frame) => {
+                            w.start("p:spPr", &[]);
+                            write_xfrm(w, "a:xfrm", frame);
+                            w.end("p:spPr");
+                        }
+                        None => w.empty("p:spPr", &[]),
+                    }
                     self.write_text_body(w, title, cx, false, fallback);
                     w.end("p:sp");
                 });
             } else {
-                let frame = self.default_frame(&PlaceholderKind::Title);
+                let frame = slide
+                    .title_frame
+                    .unwrap_or_else(|| self.default_frame(&PlaceholderKind::Title));
                 let shape_id = next_id();
                 animated.push((effects::Target::Title, shape_id, effects::Built::Text));
                 let mut title = title.clone();
