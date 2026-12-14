@@ -173,9 +173,13 @@ fn scoped_document(
 /// from ([`scoped_document`]), from the evaluated content of the entry
 /// file, which does not change with the runtime's values: the `#doc` call,
 /// the top-level block that holds the slide, the `#slide` element or one
-/// around it, last, and before it the headings of the sections it stands
-/// in, the scoped rules that apply to it and the last `#slide` before it,
-/// in order. `None` where no top-level block holds the slide.
+/// around it, last (of the slides written at its place, as a loop's, the
+/// one after [`RegionScope::occurrence`] others), and before it the
+/// document's top-level scoped rules, which apply wherever they stand, and
+/// the headings of the sections it stands in and the last `#slide` before
+/// it, in order. `None` where no top-level block holds the slide.
+///
+/// [`RegionScope::occurrence`]: crate::live::RegionScope::occurrence
 #[salsa::tracked(returns(ref))]
 fn scoped_content(
     db: &dyn Db,
@@ -195,26 +199,34 @@ fn scoped_content(
     // lays out as it does in the whole deck, after a page break.
     let mut before: Option<(usize, usize)> = None;
     let mut doc = None;
+    // The scoped rules written at the top level apply to the whole
+    // document, wherever they stand (`Blocks::rules`).
+    let rules: Vec<Node> = content
+        .nodes()
+        .iter()
+        .filter(|node| matches!(node, Node::Rule(_)))
+        .cloned()
+        .collect();
+    // The slides written at the slide's place that come before it, as a
+    // loop's iterations, still to pass.
+    let mut earlier = scope.occurrence;
     for node in content.nodes() {
         let Node::Element(element) = node else {
-            if let Node::Rule(_) = node {
-                open.last_mut()
-                    .expect("the document's")
-                    .1
-                    .push(node.clone());
-            }
             continue;
         };
         if is_doc(&element.name) {
             doc.get_or_insert_with(|| node.clone());
             continue;
         }
-        if holds_span(element, scope.span) {
+        let written = count_span(element, scope.span);
+        if written > earlier {
             let mut out: Vec<Node> = doc.into_iter().collect();
+            out.extend(rules);
             out.extend(open.into_iter().flat_map(|(_, nodes)| nodes));
             out.push(node.clone());
             return Some(out.into_iter().collect());
         }
+        earlier -= written;
         if is_builtin_named(element, "slide") {
             keep_before(&mut open, &mut before, element);
             continue;
@@ -297,17 +309,25 @@ fn last_slide(element: &Element) -> Option<&Element> {
     last
 }
 
-/// Whether `element` is the element written at `span` or holds it in its
+/// How many elements written at `span` `element` is or holds in its
 /// content.
-fn holds_span(element: &Element, span: Span) -> bool {
-    element.span == span
-        || element.fields.iter().any(|(_, value)| match value {
-            Value::Content(content) => content.nodes().iter().any(|node| match node {
-                Node::Element(child) => holds_span(child, span),
-                _ => false,
-            }),
-            _ => false,
-        })
+fn count_span(element: &Element, span: Span) -> usize {
+    usize::from(element.span == span)
+        + element
+            .fields
+            .iter()
+            .map(|(_, value)| match value {
+                Value::Content(content) => content
+                    .nodes()
+                    .iter()
+                    .map(|node| match node {
+                        Node::Element(child) => count_span(child, span),
+                        _ => 0,
+                    })
+                    .sum(),
+                _ => 0,
+            })
+            .sum::<usize>()
 }
 
 /// The document of the live runtime's world scoped to a slide that cannot

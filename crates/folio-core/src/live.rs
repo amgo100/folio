@@ -469,21 +469,27 @@ pub struct RegionScope {
     pub slide: Location,
     /// That element in its source.
     pub span: Span,
+    /// How many slides of the deck written at `span`, as a loop's, come
+    /// before it.
+    pub occurrence: usize,
     /// The resolution of the deck's build at the defaults.
     pub resolution: std::sync::Arc<crate::resolve::Resolution>,
 }
 
 impl RegionScope {
     /// The scope of the slide whose `#slide` element is at `slide`, written
-    /// at `span`, with the deck's `resolution`.
+    /// at `span` after `occurrence` slides of the deck written there, with
+    /// the deck's `resolution`.
     pub fn new(
         slide: Location,
         span: Span,
+        occurrence: usize,
         resolution: std::sync::Arc<crate::resolve::Resolution>,
     ) -> Self {
         Self {
             slide,
             span,
+            occurrence,
             resolution,
         }
     }

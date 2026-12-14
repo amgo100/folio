@@ -63,8 +63,9 @@ pub struct LiveRegion {
     /// Whether its `overflow` accepts a rendering taller than its box.
     pub accepts_overflow: bool,
     site: RegionSite,
-    /// The `#slide` element of its slide, and where it is written.
-    slide_start: (Location, Span),
+    /// The `#slide` element of its slide, where it is written, and how
+    /// many slides of the deck written there come before it.
+    slide_start: (Location, Span, usize),
 }
 
 impl LiveRegion {
@@ -111,14 +112,36 @@ impl Regions {
         dynamics: &Dynamics,
         mut slide: impl FnMut(usize) -> Result<Option<Arc<LiveSlide>>, Failed>,
     ) -> Result<Self, Failed> {
-        let (sites, resolution) = stage(world, || {
+        let (sites, resolution, occurrences) = stage(world, || {
             let db = world.db();
             let build =
                 folio_core::db::Build::new(db, world.project(), Target::Live, variant.cloned());
             let resolution = folio_core::pipeline::resolve(db, build)
                 .as_ref()
                 .map(|resolved| Arc::new(resolved.resolution.clone()));
-            (folio_core::live::runtime_regions(db, build), resolution)
+            // How many slides written at the same place, as a loop's, come
+            // before each slide.
+            let mut seen: HashMap<Span, usize> = HashMap::new();
+            let occurrences: HashMap<Location, usize> = folio_core::pipeline::sequence(db, build)
+                .as_ref()
+                .and_then(|sequenced| sequenced.slides.as_ref())
+                .map(|slides| {
+                    slides
+                        .slides
+                        .iter()
+                        .map(|slide| {
+                            let count = seen.entry(slide.span).or_default();
+                            *count += 1;
+                            (slide.start, *count - 1)
+                        })
+                        .collect()
+                })
+                .unwrap_or_default();
+            (
+                folio_core::live::runtime_regions(db, build),
+                resolution,
+                occurrences,
+            )
         })?;
         let by_location: HashMap<Location, ElementId> = dynamics
             .elements()
@@ -214,7 +237,11 @@ impl Regions {
                 reserved: site.reserved,
                 accepts_overflow: site.accepts_overflow,
                 site,
-                slide_start: (live.slide.start, live.slide.span),
+                slide_start: (
+                    live.slide.start,
+                    live.slide.span,
+                    occurrences.get(&live.slide.start).copied().unwrap_or(0),
+                ),
             });
         }
         Ok(Self {
@@ -321,8 +348,9 @@ struct Placed {
     span: Span,
     /// Its slide in the deck, counted from 0.
     slide: usize,
-    /// The `#slide` element of its slide, and where it is written.
-    slide_start: (Location, Span),
+    /// The `#slide` element of its slide, where it is written, and how
+    /// many slides of the deck written there come before it.
+    slide_start: (Location, Span, usize),
     location: Location,
     /// The height of its box on each step of its slide, from the first
     /// ([`LiveRegion::rect_on`]); `None` on a step that hides it.
@@ -373,7 +401,7 @@ impl RegionRenderer {
     /// a scoped rendering must equal, for the tests that check it.
     pub fn in_whole_deck(mut self) -> Self {
         self.resolution = None;
-        self.scope_to((Location::DETACHED, Span::detached()));
+        self.scope_to((Location::DETACHED, Span::detached(), 0));
         self
     }
 
@@ -408,7 +436,7 @@ impl RegionRenderer {
     /// Scopes the world to the slide whose `#slide` element is at `start`
     /// ([`RegionScope`]), where the deck could be resolved and the slide's
     /// regions can render in such a world; else renders in the whole deck.
-    fn scope_to(&mut self, (start, span): (Location, Span)) {
+    fn scope_to(&mut self, (start, span, occurrence): (Location, Span, usize)) {
         let scope = match &self.resolution {
             Some(resolution) if !self.unscoped.contains(&start) => Some((start, resolution)),
             _ => None,
@@ -417,7 +445,12 @@ impl RegionRenderer {
             return;
         }
         self.world.set_live_scope(scope.map(|(start, resolution)| {
-            Arc::new(RegionScope::new(start, span, resolution.clone()))
+            Arc::new(RegionScope::new(
+                start,
+                span,
+                occurrence,
+                resolution.clone(),
+            ))
         }));
         self.scope = scope.map(|(start, _)| start);
     }
@@ -431,10 +464,10 @@ impl RegionRenderer {
     fn slide_step_pages(
         &mut self,
         slide: usize,
-        (start, span): (Location, Span),
+        (start, span, occurrence): (Location, Span, usize),
         step: u32,
     ) -> Result<Option<Vec<Page>>, NotAlone> {
-        self.scope_to((start, span));
+        self.scope_to((start, span, occurrence));
         let scoped = self.scope.is_some();
         stage(&self.world, || {
             let db = self.world.db();
@@ -503,17 +536,22 @@ impl RegionRenderer {
             })
         };
         let pages = self.slide_step_pages(slide, start, step);
-        // Not laid out in the world scoped to the slide, which holds it.
-        let failed = matches!(pages, Ok(None));
-        let mut group = found(pages.ok().flatten());
-        if group.is_none() && self.scope.is_some() {
+        let scoped = self.scope.is_some();
+        let not_alone = pages.is_err();
+        let mut group = match pages {
+            // The region's function fails at these values, as it would in
+            // the whole deck: the runtime keeps the last rendering.
+            Ok(None) if scoped => return None,
+            Ok(pages) => found(pages),
+            Err(NotAlone) => None,
+        };
+        if group.is_none() && scoped {
             // A slide that the world scoped to it does not hold, or lays
-            // out without the region's box, renders in the whole deck from
-            // now on; one that could not be laid out at these values, as
-            // where the region's function fails, only this once.
+            // out without the region's box where the whole deck has it,
+            // renders in the whole deck from now on.
             self.unscoped.insert(start.0);
             group = found(self.slide_step_pages(slide, start, step).ok().flatten());
-            if failed {
+            if group.is_none() && !not_alone {
                 self.unscoped.remove(&start.0);
             }
         }

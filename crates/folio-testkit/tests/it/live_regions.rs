@@ -456,9 +456,45 @@ fn a_region_made_in_a_loop_after_a_written_section_renders_on_its_slide() {
     // in the whole deck.
     let world = deck_of(&format!(
         "#section[\n= Before\n\n#slide[\n  = First\n\n  Text.\n]\n]\n\n\
-         #for n in (2,) [#{REGION_SLIDE}]\n"
+         #for n in (2, 3, 4) [#{REGION_SLIDE}]\n"
+    ));
+    // Each iteration's region, all written at one place, renders on its
+    // own slide.
+    let (_, regions) = dynamics_and_regions_of(&world, None);
+    assert_eq!(regions.regions().len(), 3);
+    for region in regions.regions() {
+        let mut renderer = regions.renderer(&world);
+        let rendering = renderer
+            .rendering(region.id(), 1, &[(name("angle"), Value::Int(30))], 0)
+            .expect("a rendering");
+        assert!(renderer.renders_on_its_slide(region.id()));
+        let mut whole = regions.renderer(&world).in_whole_deck();
+        let deck = whole
+            .rendering(region.id(), 1, &[(name("angle"), Value::Int(30))], 0)
+            .expect("a rendering");
+        assert_eq!(rendering, deck);
+    }
+}
+
+#[test]
+fn a_region_keeps_the_rules_of_sections_closed_before_it() {
+    // A scoped rule at the top level styles the whole document, though the
+    // section it is written in closes before the region's slide.
+    let world = deck_of(&format!(
+        "= Part A\n\n#rule live {{ font-size: 20pt; }}\n\n#slide[\n  = First\n]\n\n\
+         = Part B\n\n#let n = 2\n#{REGION_SLIDE}\n"
     ));
     check_rendered_at_30(&world, true);
+    let (_, regions) = dynamics_and_regions_of(&world, None);
+    let region = &regions.regions()[0];
+    let rendering = regions
+        .renderer(&world)
+        .rendering(region.id(), 1, &[(name("angle"), Value::Int(30))], 0)
+        .expect("a rendering");
+    assert!(
+        format!("{rendering:?}").contains("size: 20.0pt"),
+        "{rendering:?}"
+    );
 }
 
 #[test]
