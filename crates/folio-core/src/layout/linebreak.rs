@@ -28,9 +28,74 @@
 //! it, so a shape that changes from line to line (text wrap, §7.7) breaks
 //! with the same algorithm.
 
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use folio_text::BreakKind;
+
+/// A clock that the host supplies: the time since a moment of its own
+/// choosing, which only has to go forward. Line breaking reads it for a
+/// [`Deadline`] and nothing else, so no output depends on it (SPEC §2.4).
+/// A host without [`Instant`], such as WebAssembly in a browser, passes
+/// its own, reading `performance.now()` (SPEC §16.1).
+pub trait Clock: Send + Sync {
+    /// The time since the clock's start.
+    fn now(&self) -> Duration;
+}
+
+/// The process's monotonic clock, through [`Instant`], from when it was
+/// made. [`Instant::now`] panics in WebAssembly without a host clock, so
+/// hosts there pass another [`Clock`].
+#[derive(Debug, Copy, Clone)]
+pub struct SystemClock(Instant);
+
+impl SystemClock {
+    /// A clock that starts now.
+    pub fn new() -> Self {
+        Self(Instant::now())
+    }
+}
+
+impl Default for SystemClock {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl Clock for SystemClock {
+    fn now(&self) -> Duration {
+        self.0.elapsed()
+    }
+}
+
+/// When total fit gives way to first fit: a time by a host's [`Clock`].
+#[derive(Copy, Clone)]
+pub struct Deadline<'a> {
+    clock: &'a dyn Clock,
+    at: Duration,
+}
+
+impl<'a> Deadline<'a> {
+    /// The deadline `budget` from now by `clock`.
+    pub fn after(clock: &'a dyn Clock, budget: Duration) -> Self {
+        Self {
+            clock,
+            at: clock.now().saturating_add(budget),
+        }
+    }
+
+    /// Whether the deadline has passed.
+    pub fn passed(&self) -> bool {
+        self.clock.now() > self.at
+    }
+}
+
+impl std::fmt::Debug for Deadline<'_> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Deadline")
+            .field("at", &self.at)
+            .finish_non_exhaustive()
+    }
+}
 
 /// Width, stretch and shrink, in points.
 #[derive(Debug, Copy, Clone, Default, PartialEq)]
@@ -336,7 +401,7 @@ pub fn break_lines(
     paragraph: &Breakable,
     widths: &[f64],
     params: &Params,
-    deadline: Option<Instant>,
+    deadline: Option<Deadline<'_>>,
 ) -> Broken {
     assert!(!widths.is_empty(), "a paragraph needs a line width");
     let Some(last) = paragraph.candidates.last() else {
@@ -479,7 +544,7 @@ pub fn total_fit(
     widths: &[f64],
     params: &Params,
     pass: Pass,
-    deadline: Option<Instant>,
+    deadline: Option<Deadline<'_>>,
 ) -> Outcome {
     let tolerance = pass.tolerance();
     let count = paragraph.candidates.len();
@@ -498,7 +563,7 @@ pub fn total_fit(
     let mut best: Vec<(u8, usize, f64, usize)> = Vec::new();
 
     for (b, end) in paragraph.candidates.iter().enumerate() {
-        if deadline.is_some_and(|d| b % CHECK_EVERY == CHECK_EVERY - 1 && Instant::now() > d) {
+        if deadline.is_some_and(|d| b % CHECK_EVERY == CHECK_EVERY - 1 && d.passed()) {
             return Outcome::OutOfTime;
         }
         if pass == Pass::First && end.kind == BreakKind::Hyphenate {
@@ -703,7 +768,11 @@ mod tests {
     fn a_passed_deadline_breaks_greedily() {
         let widths: Vec<f64> = (0..200).map(|i| 2.0 + f64::from(i % 5)).collect();
         let p = words(&widths);
-        let past = Instant::now();
+        let clock = SystemClock::new();
+        let past = Deadline {
+            clock: &clock,
+            at: Duration::ZERO,
+        };
         let broken = break_lines(&p, &[20.0], &params(), Some(past));
         assert!(!broken.optimal);
         assert_eq!(broken.ends, greedy(&p, &[20.0], &params()));
