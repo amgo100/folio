@@ -51,26 +51,6 @@
   </p:sldIdLst>
   <p:sldSz cx="12192000" cy="6858000"/>
   <p:notesSz cx="6858000" cy="9144000"/>
-  <p:extLst>
-    <p:ext uri="{521415D9-36F7-43E2-AB2F-B90AF26B5E84}">
-      <p14:sectionLst xmlns:p14="http://schemas.microsoft.com/office/powerpoint/2010/main">
-        <p14:section id="{88201FB9-60FF-6465-16A1-2C687F0381C2}" name="">
-          <p14:sldIdLst>
-            <p14:sldId id="256"/>
-            <p14:sldId id="257"/>
-            <p14:sldId id="258"/>
-            <p14:sldId id="259"/>
-            <p14:sldId id="260"/>
-            <p14:sldId id="261"/>
-            <p14:sldId id="262"/>
-          </p14:sldIdLst>
-        </p14:section>
-        <p14:section id="{86A5F6F2-9936-91BF-7BC9-7A384DE8665E}" name="Data and formulae">
-          <p14:sldIdLst/>
-        </p14:section>
-      </p14:sectionLst>
-    </p:ext>
-  </p:extLst>
 </p:presentation>
 == ppt/_rels/presentation.xml.rels (Deflated, 1980-01-01 00:00:00, Unix 100644)
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>

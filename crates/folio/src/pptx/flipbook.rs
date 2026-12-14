@@ -14,7 +14,7 @@
 //! click are the final frame's, which stays in view.
 //!
 //! A drawing written as shapes (`export-as: native`) is a group, which
-//! takes no effects until #1142: its state at `from` is set on the steps
+//! takes no effects until #1402: its state at `from` is set on the steps
 //! before its start before the steps are planned, so that the slide splits
 //! where it starts, and from there each frame is a slide of its own that
 //! PowerPoint moves on from by itself after `duration` ÷ *n* (`advTm`), the

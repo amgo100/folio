@@ -690,8 +690,9 @@ pub struct Deck {
     /// The sections of the slides, in order (SPEC §11.3): PowerPoint's
     /// sections, which its slide sorter and outline show. Each holds the
     /// slides from its first up to the next section's first. Slides before
-    /// the first section go in an unnamed section of their own. None
-    /// writes no section list.
+    /// the first section go in an unnamed section of their own. A section
+    /// that holds no slides is not written (#1430), and a deck whose
+    /// sections hold none, or that has none, writes no section list.
     pub sections: Vec<Section>,
     /// The deck's other slide masters (SPEC §11.3, #1321), after
     /// [`Deck::master`], each written with a copy of [`Deck::layouts`] and
@@ -1903,25 +1904,39 @@ impl Deck {
 
     /// The section list (`p14:sectionLst`, in the presentation's
     /// extensions) of a deck of `count` slides, each slide in the section
-    /// whose range holds it; none for a deck without sections. Each id is
+    /// whose range holds it, and none that holds no slides; no list for a
+    /// deck without sections, or whose sections hold no slides. Each id is
     /// a GUID made from the section's name and place, so the same deck is
     /// written the same way (SPEC §2.4).
     fn write_sections(&self, w: &mut XmlWriter, count: usize) {
-        if self.sections.is_empty() {
-            return;
-        }
         // The sections as written: an unnamed one before the first where
         // slides precede it, each first clamped to the slides there are.
         let mut sections: Vec<(&str, usize)> = Vec::with_capacity(self.sections.len() + 1);
-        let opening = self.sections.first().map_or(0, |s| s.first.min(count));
-        if opening > 0 {
-            sections.push(("", 0));
-        }
+        sections.push(("", 0));
         let mut from = 0;
         for section in &self.sections {
             // A section before an earlier one's first starts there.
             from = section.first.min(count).max(from);
             sections.push((&section.name, from));
+        }
+        // A section that holds no slides is none (#1430): PowerPoint would
+        // keep it empty, as a heading after a deck's last slide would make
+        // it. One section left is the unnamed opening one, holding every
+        // slide, or none at all, and a deck of it writes no list.
+        let ends: Vec<usize> = sections
+            .iter()
+            .skip(1)
+            .map(|&(_, first)| first)
+            .chain([count])
+            .collect();
+        let sections: Vec<(&str, usize)> = sections
+            .into_iter()
+            .zip(ends)
+            .filter(|&((_, first), end)| first < end)
+            .map(|(section, _)| section)
+            .collect();
+        if matches!(sections.as_slice(), [] | [("", _)]) {
+            return;
         }
         w.start("p:extLst", &[]);
         w.start("p:ext", &[("uri", SECTION_LIST_EXT)]);

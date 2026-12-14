@@ -9,7 +9,11 @@ Standard library only. Usage:
 For PowerPoint: how each effect of effects.pptx was read, before and after
 a save; which branch each equation of math-a14.pptx took; and for each
 slide of motion-chain.pptx, how far the ball in the video is from the
-physical position. For Word: the list labels and field results Word gave numbering-gaps.docx;
+physical position. From what probe-groups-flipbook.ps1 wrote: the
+effects of group-effects.pptx and group-children.pptx as written and as
+PowerPoint read them, and for each flipbook of flipbook.pptx, in the video
+and in the slide show, the frames that showed and the times between them.
+For Word: the list labels and field results Word gave numbering-gaps.docx;
 for each column set of columns-balance.docx and columns-end.docx,
 the lines per column and the last baseline of each column on the set's
 last page; and for baseline-grid.docx, the baseline of every line that starts a
@@ -490,6 +494,163 @@ def motion_report(out: Path) -> None:
                 print(f"      {name:28} {max(e):6.1f}pt {sum(e) / len(e):6.1f}pt")
 
 
+# --- #1402 and #1325: effects on groups, and flipbooks -----------------------
+
+NODE_TRIGGERS = {"clickEffect": 1, "withEffect": 2, "afterEffect": 3}
+
+
+def written_effects(deck: Path, index: int) -> tuple[list[tuple[str, str, int]], dict[int, str]]:
+    """The effects a slide of a deck holds, in order: (preset class, node
+    type, target shape id), and its shapes' names by id."""
+    with zipfile.ZipFile(deck) as z:
+        xml = z.read(f"ppt/slides/slide{index}.xml").decode("utf-8")
+    names = {int(i): unescape(n) for i, n in re.findall(r'<p:cNvPr id="(\d+)" name="([^"]*)"', xml)}
+    effects = [(cls, node, int(spid)) for cls, node, spid in re.findall(
+        r'presetClass="(\w+)"[^>]*?nodeType="(\w+)">.*?<p:spTgt spid="(\d+)"', xml)]
+    return effects, names
+
+
+def groups_report(data: dict, out: Path) -> None:
+    """How PowerPoint read the effects of group-effects.pptx and
+    group-children.pptx against what they hold, before and after a save."""
+    here = Path(__file__).resolve().parent
+    for name in ("group-effects", "group-children"):
+        deck = data["files"].get(name, {})
+        print(f"\n{name}.pptx (PowerPoint build {data['powerpoint']})")
+        if "error" in deck:
+            print(f"  FAILED {deck['error']}")
+        if "slides" not in deck:
+            continue
+        for slide in deck["slides"]:
+            wrote, names = written_effects(here / "pptx" / f"{name}.pptx", slide["index"])
+            read = slide["effects"]
+            ok = len(read) == len(wrote)
+            print(f"  slide {slide['index']}: {len(wrote)} effects written, {len(read)} read")
+            for i, (cls, node, spid) in enumerate(wrote):
+                want = f"{names.get(spid, spid)} {cls} {node}"
+                if i >= len(read):
+                    print(f"    {want:42} -> MISSING")
+                    continue
+                e = read[i]
+                same = (e["shape"] == names.get(spid) and bool(e["exit"]) == (cls == "exit")
+                        and e["trigger"] == NODE_TRIGGERS[node])
+                ok &= same
+                kind = EFFECT_NAMES.get(e["type"], f"type {e['type']}")
+                group = f" in {e['group']}" if e.get("group") else ""
+                print(f"    {want:42} -> {e['shape']}{group}: {kind}"
+                      f"{' exit' if e['exit'] else ''}, {TRIGGERS.get(e['trigger'], e['trigger'])}, "
+                      f"{e['duration']}s{'' if same else '  DIFFERS'}")
+            print(f"    {'as written' if ok else 'NOT as written'}")
+        if "roundtrip_slides" in deck:
+            def key(slides: list) -> list:
+                return [[(e["shape"], e["type"], e["exit"], e["trigger"]) for e in s["effects"]]
+                        for s in slides]
+
+            same = key(deck["slides"]) == key(deck["roundtrip_slides"])
+            print(f"  saved again by PowerPoint and reopened: effects "
+                  f"{'unchanged' if same else 'CHANGED'}")
+        copy = out / f"{name}.roundtrip.pptx"
+        if copy.exists():
+            for slide in deck["slides"]:
+                wrote, _ = written_effects(here / "pptx" / f"{name}.pptx", slide["index"])
+                kept, _ = written_effects(copy, slide["index"])
+                targets = [t for _, _, t in wrote]
+                print(f"  slide {slide['index']}, the saved copy targets "
+                      f"{'the same shape ids' if [t for _, _, t in kept] == targets else [t for _, _, t in kept]}")
+
+
+def nearest(rgb: str, palette: dict[str, object], within: float = 80) -> object:
+    """The palette entry whose colour is nearest to `rgb`, if within."""
+    c = [int(rgb[i:i + 2], 16) for i in (0, 2, 4)]
+    best, value = None, within
+    for hexa, v in palette.items():
+        p = [int(hexa[i:i + 2], 16) for i in (0, 2, 4)]
+        d = sum((a - b) ** 2 for a, b in zip(c, p)) ** 0.5
+        if d < value:
+            best, value = v, d
+    return best
+
+
+def flipbook_report(data: dict, out: Path) -> None:
+    """For each flipbook of flipbook.pptx, in the video and in the slide
+    show: which frames showed, and how far apart they came in against the
+    interval they were written with."""
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    import generate as g
+
+    csv = out / "flipbook-frames.csv"
+    if csv.exists():
+        fps = data.get("fps", 30)
+        print(f"\nflipbook.pptx in the video ({fps} frames a second, so times to "
+              f"{1000 / fps:.0f} ms)")
+        marks = {g.FLIP_ONE: "one slide", g.FLIP_SPLIT: "split slides"}
+        bars = dict(zip(g.FLIP_BAR, g.FLIP_COUNTS))
+        runs: dict[tuple[str, int], list[tuple[float, int]]] = {}
+        for line in csv.read_text(encoding="ascii").splitlines()[1:]:
+            ms, mark, bar, left, right = line.split(",")
+            way, n = nearest(mark, marks), nearest(bar, bars)
+            if way is None or n is None or int(left) < 0:
+                continue
+            centre = (int(left) + int(right)) / 2 - g.FLIP_X
+            k = round((centre - g.FLIP_BALL / 2) / (g.FLIP_W - g.FLIP_BALL) * n)
+            runs.setdefault((way, n), []).append((float(ms), k))
+        for way in ("one slide", "split slides"):
+            for n in g.FLIP_COUNTS:
+                flip_run(f"{way}, {n} frames", runs.get((way, n), []), n,
+                         round(g.FLIP_PLAY / n))
+    show = data.get("show")
+    if not show or "log" not in show:
+        if show and "error" in show:
+            print(f"\nflipbook.pptx as a slide show: FAILED {show['error']}")
+        return
+    print("\nflipbook.pptx as a slide show (when each slide came in, by a stopwatch)")
+    log = [(ms, pos) for ms, pos in show["log"]]
+    came = {pos: ms for ms, pos in reversed(log)}  # the first time each slide came in
+    ones = len(g.FLIP_COUNTS)
+    for i, n in enumerate(g.FLIP_COUNTS, start=1):
+        if i in came and i + 1 in came:
+            print(f"  one slide, {n} frames: on screen {came[i + 1] - came[i]} ms "
+                  f"(written to move on after {g.FLIP_PLAY + 2000} ms)")
+    first = ones + 1
+    for n in g.FLIP_COUNTS:
+        interval = round(g.FLIP_PLAY / n)
+        frames = [(came.get(first + k), k) for k in range(n + 1)]
+        first += n + 1
+        seen = [(ms, k) for ms, k in frames if ms is not None]
+        flip_run(f"split slides, {n} frames", seen, n, interval)
+
+
+def flip_run(title: str, samples: list[tuple[float, int]], n: int, interval: int) -> None:
+    """The frames a run of n frames, `interval` ms apart, showed, and the
+    times between them."""
+    if not samples:
+        print(f"  {title}: not found")
+        return
+    entered: dict[int, float] = {}
+    order = []
+    for ms, k in samples:
+        if k not in entered:
+            entered[k] = ms
+            order.append(k)
+    missing = [k for k in range(n + 1) if k not in entered]
+    backwards = sum(1 for a, b in zip(order, order[1:]) if b < a)
+    gaps = [entered[k + 1] - entered[k] for k in range(1, n) if k in entered and k + 1 in entered]
+    line = f"  {title} ({interval} ms apart): {n + 1 - len(missing)} of {n + 1} frames seen"
+    if missing:
+        line += f", not seen {missing}"
+    if backwards:
+        line += f", {backwards} out of order"
+    print(line)
+    if gaps:
+        mean = sum(gaps) / len(gaps)
+        worst = max(abs(x - interval) for x in gaps)
+        print(f"      between frames: mean {mean:.0f} ms, from {min(gaps):.0f} to {max(gaps):.0f} ms, "
+              f"at most {worst:.0f} ms off")
+    if 1 in entered and n in entered:
+        print(f"      frame 1 to frame {n}: {entered[n] - entered[1]:.0f} ms "
+              f"(written {interval * (n - 1)} ms)")
+
+
 def main() -> None:
     out = Path(sys.argv[1])
     if out.suffix == ".pdf":
@@ -501,6 +662,10 @@ def main() -> None:
         effects_report(data)
         math_report(data, out)
         motion_report(out)
+    if (out / "groups-flipbook.json").exists():
+        data = json.loads((out / "groups-flipbook.json").read_text(encoding="utf-8-sig"))
+        groups_report(data, out)
+        flipbook_report(data, out)
     if not (out / "word.json").exists():
         return
     numbering_report(out / "word.json")
