@@ -1009,8 +1009,9 @@ fn animation_second(prepared: Prepared) -> usize {
     bytes
 }
 
-/// The lesson presented with every slide laid out, warmed by a pass
-/// through its deck (SPEC §14.1, #1310).
+/// The lesson presented with every slide laid out ahead (SPEC §14.1,
+/// #1310): the runs step through the deck from its first step, each
+/// step's views painted for the first time on the first pass.
 fn step_frames() -> Prepared {
     let kept = LIVE.with(|live| live.borrow_mut().step.take());
     Prepared::Step(kept.unwrap_or_else(|| Box::new(StepFrames::new())))

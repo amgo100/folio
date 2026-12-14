@@ -1,7 +1,9 @@
-//! The frames the live target's budgets measure (#1307): the harness of
-//! the benchmark group `live` and `folio-wall`'s `live-animate` and
-//! `live-region` draws frames of the acceptance lesson: each one moves the
-//! projectile, or changes the region's box, or `frame` panics.
+//! The frames the live target's budgets measure (#1307, #1310): the
+//! harness of the benchmark group `live` and `folio-wall`'s `live-animate`,
+//! `live-second`, `live-region`, `live-step` and `live-slider` draws frames
+//! of the acceptance lesson: each one moves the projectile, or changes the
+//! region's box, or `frame` panics; and it steps through the deck and
+//! drags the slider.
 
 use folio_testkit::live_budget::{AnimationFrames, RegionFrames, SliderFrames, StepFrames};
 
@@ -24,14 +26,18 @@ fn the_lessons_region_renders_new_values() {
 #[test]
 fn the_lesson_steps_through_its_deck() {
     let mut frames = StepFrames::new();
-    // Round the whole deck and on: every step moves somewhere.
-    let start = frames.at();
+    // Round the whole deck and back to its first step: every step is
+    // visited, and some are painted for their dynamic elements' views.
+    let mut seen = std::collections::HashSet::from([frames.at()]);
     let mut painted = 0;
-    for _ in 0..80 {
+    loop {
         painted += usize::from(frames.step() > 0);
+        if !seen.insert(frames.at()) {
+            break;
+        }
     }
-    assert_ne!(frames.at(), start);
-    // The countdowns' and controls' slides are painted for their views.
+    assert_eq!(frames.at(), folio::live::Position::START);
+    assert!(seen.len() > 20, "{}", seen.len());
     assert!(painted > 0);
 }
 

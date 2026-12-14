@@ -314,6 +314,17 @@ fn region_set(
     Some((regions, set))
 }
 
+/// The runtime's session of a deck, started, with the timelines of its
+/// animations, as `folio present`'s runtime makes it.
+fn session(world: &World, variant: &Name, dynamics: &Dynamics) -> Session {
+    let slide = |i| Ok(live::slide(world, Some(variant), i)?.map(Arc::new));
+    let animations = Animations::new(world, Some(variant), dynamics, slide).expect("not cancelled");
+    let mut session = dynamics.session();
+    session.set_timelines(animations.timelines());
+    session.start();
+    session
+}
+
 /// What a window shows of a step, as `folio present`'s runtime makes it
 /// (SPEC §10.5, §11.4): the step's page painted for the views of the
 /// dynamic elements on it and with its live regions' renderings composed
@@ -395,8 +406,7 @@ impl StepFrames {
         presentation.prepare_all(&world).expect("not cancelled");
         let dynamics = dynamics(&world, &variant);
         let regions = region_set(&world, &variant, &dynamics);
-        let mut session = dynamics.session();
-        session.start();
+        let session = session(&world, &variant, &dynamics);
         Self {
             world,
             presentation,
@@ -491,6 +501,10 @@ impl SliderFrames {
     /// 10° to 80° by 1°, and 5 to 20 m/s by 0.5 m/s.
     const ANGLES: i64 = 71;
     const SPEEDS: i64 = 31;
+    /// The speed's default, 12 m/s, its step from 5 m/s, which the drag
+    /// leaves out: the build rendered the defaults and the samples (30°
+    /// and 60°) at it.
+    const DEFAULT_SPEED: i64 = 14;
 
     /// The lesson presented at the step of its region's slide that first
     /// shows the region, the angle slider pressed and moved once.
@@ -528,8 +542,7 @@ impl SliderFrames {
                 .rect
         };
         let (angle, speed) = (slider("angle"), slider("speed"));
-        let mut session = dynamics.session();
-        session.start();
+        let mut session = session(&world, &variant, &dynamics);
         session.go_to(slide, step);
         let mut frames = Self {
             world,
@@ -559,7 +572,10 @@ impl SliderFrames {
     /// Drags the angle slider to its next value, a frame after the last
     /// move: the bytes of the page the window is sent. Each time the
     /// angles run out, the speed slider is clicked one step on, within
-    /// that frame, so no pair of values repeats within 2,201 moves.
+    /// that frame, to a speed other than the default, so no pair of
+    /// values repeats, nor is one the build rendered, within 2,130 moves;
+    /// after that the region's render cache may hold them, so a run
+    /// longer than that measures less than a drag.
     pub fn frame(&mut self) -> usize {
         let k = self.moved % Self::ANGLES;
         let lap = self.moved / Self::ANGLES;
@@ -572,7 +588,12 @@ impl SliderFrames {
             // value, which captures the pointer for the drag.
             self.session
                 .pointer(PointerKind::Up, Self::place(self.angle, 0, 1));
-            let speed = Self::place(self.speed, (lap + 1) % Self::SPEEDS, Self::SPEEDS);
+            // The speeds but the default's, in turn.
+            let mut index = (lap + 1) % (Self::SPEEDS - 1);
+            if index >= Self::DEFAULT_SPEED {
+                index += 1;
+            }
+            let speed = Self::place(self.speed, index, Self::SPEEDS);
             self.session.pointer(PointerKind::Down, speed);
             self.session.pointer(PointerKind::Up, speed);
             self.session
