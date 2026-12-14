@@ -678,6 +678,8 @@ dependencies = [
  "folio-runtime",
  "folio-syntax",
  "folio-text",
+ "icu_segmenter",
+ "proptest",
  "rayon",
  "salsa",
  "semver",
@@ -686,6 +688,7 @@ dependencies = [
  "sha2",
  "tempfile",
  "toml",
+ "unicode-bidi",
  "zip",
 ]
 
@@ -821,6 +824,16 @@ version = "0.0.0"
 dependencies = [
  "kurbo",
  "libm",
+]
+
+[[package]]
+name = "folio-edit"
+version = "0.0.0"
+dependencies = [
+ "ecow",
+ "folio-component",
+ "folio-syntax",
+ "proptest",
 ]
 
 [[package]]

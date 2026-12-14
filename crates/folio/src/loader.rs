@@ -283,7 +283,14 @@ impl Loader {
     /// Builds a world from the project's `folio.toml` and `folio.lock`, and
     /// leaves out the files its builds write from what it reads from then
     /// on.
+    ///
+    /// A builder given [font settings](WorldBuilder::font_settings) sets
+    /// the loader's font cache to theirs, as [`Self::with_font_cache`]
+    /// does.
     pub fn world(&mut self, builder: WorldBuilder) -> Result<World, LoadError> {
+        if let Some(settings) = builder.font_settings_given() {
+            self.font_cache = settings.cache().cloned();
+        }
         let manifest = self.read_manifest()?;
         let lockfile = self.read_lockfile()?;
         let world = builder

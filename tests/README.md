@@ -549,7 +549,16 @@ the limits of SPEC §14.1 and §15:
   `live` counts it, the lesson compiled once and kept between runs: a
   frame of its animated slide (`live-animate`, against 60 frames a second,
   limit 30) and its live region at a new slider value (`live-region`,
-  against one frame, limit three), both reported only (#1307);
+  against one frame, limit three), both reported only (#1307); and the
+  live targets of SPEC §14.1 in process (#1310): the next step of the
+  lesson presented with every step laid out ahead, the session moved and
+  its dynamic elements and region painted in (`live-step`, against one
+  frame, limit two), a second of its animation, sixty frames back to back
+  (`live-second`, against a second, limit two), and its slider dragged to
+  a new value through the runtime's session to the repainted, encoded
+  page (`live-slider`, against one frame, limit three), reported only;
+  the window's drawing of a step in Chromium is `present.cjs`'s check of
+  one frame;
 - stages of the reference document's PDF build: the median and 95th
   percentile of applying the edit, `evaluate`, `document`, `style`,
   `text`, `lines`, `pages` and emit (with the build's checks), for a full
