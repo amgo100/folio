@@ -837,10 +837,20 @@ fn blocks(
         placed.table = outer;
         let mut rows: Vec<Row> = rows;
         for (row, kept) in rows.iter_mut().zip(kept) {
-            if draft.keep_next || kept {
+            if draft.keep_next {
                 for cell in &mut row.cells {
                     folio_ooxml::docx::paragraphs_mut(&mut cell.content, &mut |p, _| {
                         p.format.keep_next = Some(true);
+                    });
+                }
+            } else if kept {
+                // Not those of the text boxes anchored in it, whose keep
+                // Word ignores.
+                for cell in &mut row.cells {
+                    folio_ooxml::docx::paragraphs_mut(&mut cell.content, &mut |p, boxed| {
+                        if !boxed {
+                            p.format.keep_next = Some(true);
+                        }
                     });
                 }
             }
