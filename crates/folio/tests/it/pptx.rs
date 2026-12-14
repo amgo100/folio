@@ -2804,14 +2804,20 @@ fn the_paragraph_after_a_display_formula_keeps_room_for_it() {
     let spaces: Vec<Option<i64>> = body
         .split("<a:p>")
         .skip(1)
-        .map(|p| p.contains("<a:spcBef>").then(|| attr(p, "<a:spcPts", "val")))
+        .map(|p| {
+            p.contains("<a:spcBef>")
+                .then(|| attr(p, "<a:spcPts", "val"))
+        })
         .collect();
     assert_eq!(spaces.len(), 2, "{body}");
     assert_eq!(spaces[0], None);
     // At least the formula's height, in hundredths of a point.
     let formula = &slide[slide.rfind("<p:sp>").unwrap()..];
     let height = attr(formula, "<a:ext ", "cy") / 127;
-    assert!(spaces[1].is_some_and(|s| s >= height), "{spaces:?} {height}");
+    assert!(
+        spaces[1].is_some_and(|s| s >= height),
+        "{spaces:?} {height}"
+    );
 }
 
 #[test]
@@ -2837,7 +2843,10 @@ fn the_body_starts_where_layout_sets_the_text_beside_a_drawing() {
     // PowerPoint's default body starts at 26.7% of the slide's height.
     let size = part(&parts, "ppt/presentation.xml");
     let slide_height = attr(size, "<p:sldSz ", "cy");
-    assert!(body_y < slide_height * 267 / 1000, "{body_y} {slide_height}");
+    assert!(
+        body_y < slide_height * 267 / 1000,
+        "{body_y} {slide_height}"
+    );
     assert!(body_y < picture_y, "{body_y} {picture_y}");
     // And the line after the drawing keeps room for it.
     assert!(body.contains("<a:spcBef>"), "{body}");

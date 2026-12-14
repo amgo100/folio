@@ -904,6 +904,7 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
         extents: &extents,
         opened: &cx.opened,
         tighter: &tighter,
+        keep_room: true,
     };
     // The slides of one source slide's steps are fitted together.
     let mut drafts = deck_slides.into_iter().peekable();
@@ -950,6 +951,7 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
                         extents,
                         opened: &cx.opened,
                         tighter: &tighter,
+                        keep_room: true,
                     },
                     None => {
                         stepped = false;
@@ -1036,7 +1038,6 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
             fitting,
             span,
             measured,
-            true,
             &mut fitted,
         );
         let source = slides.slides.get(group);
@@ -1526,13 +1527,22 @@ struct Measured<'a> {
     /// The share of its height in Folio's layout that each block's text
     /// takes in PowerPoint, by its lines' spacing.
     tighter: &'a HashMap<Location, f64>,
+    /// Whether fitting counts the room paragraphs keep for what layout
+    /// sets between them ([`Self::gaps`]).
+    keep_room: bool,
 }
 
 impl Measured<'_> {
     /// Where the text of a block starts on a page whose box of it is
     /// `frame`: at its top, or below what is laid out at its top and opens
     /// it, such as the picture of a figure whose caption is its text.
-    fn text_top(&self, owner: Location, page: usize, frame: Frame, laid: &[(Location, usize, Frame)]) -> i64 {
+    fn text_top(
+        &self,
+        owner: Location,
+        page: usize,
+        frame: Frame,
+        laid: &[(Location, usize, Frame)],
+    ) -> i64 {
         let mut top = frame.y;
         while let Some(below) = laid
             .iter()
@@ -1664,7 +1674,9 @@ impl Measured<'_> {
         for (k, (i, owner, top, bottom)) in runs.iter().enumerate() {
             // Its text, to its box's foot or the next block's top, less what
             // is laid out in it, as tall as PowerPoint sets it.
-            let end = runs.get(k + 1).map_or(*bottom, |next| (*bottom).min(next.2));
+            let end = runs
+                .get(k + 1)
+                .map_or(*bottom, |next| (*bottom).min(next.2));
             let height = (end - top - within(page, *top, end)).max(0);
             let height = (height as f64 * self.tighter.get(owner).copied().unwrap_or(1.0)) as i64;
             let Some(at) = reached else {
@@ -1691,12 +1703,7 @@ impl Measured<'_> {
     /// pages one after another. Also the width layout set the text at, the
     /// widest of the blocks. A paragraph whose block has no box starts
     /// where the one before it does.
-    fn measure(
-        &self,
-        owners: &[Location],
-        elsewhere: &[Location],
-        keep_room: bool,
-    ) -> (Vec<i64>, i64, i64) {
+    fn measure(&self, owners: &[Location], elsewhere: &[Location]) -> (Vec<i64>, i64, i64) {
         let boxes = |l: &Location| self.extents.get(l).map_or(&[][..], |e| e.as_slice());
         // Each page's stretch of text.
         let mut stretches: BTreeMap<usize, (i64, i64)> = BTreeMap::new();
@@ -1715,7 +1722,7 @@ impl Measured<'_> {
         // it leaves (a component's table, a block's display formula).
         // What stands between two paragraphs, which the second keeps room
         // for, stays too ([`Self::gaps`]).
-        let gaps: Vec<(usize, i64, i64, i64)> = match keep_room {
+        let gaps: Vec<(usize, i64, i64, i64)> = match self.keep_room {
             true => self.gaps(owners, elsewhere).into_iter().flatten().collect(),
             false => Vec::new(),
         };
@@ -1900,7 +1907,6 @@ fn fit(
     fitting: Fitting,
     span: Span,
     measured: Measured<'_>,
-    keep_room: bool,
     out: &mut Vec<DeckSlide>,
 ) {
     let room =
@@ -1917,7 +1923,7 @@ fn fit(
             if owners.len() != body.paragraphs.len() {
                 return None;
             }
-            let (mut starts, mut total, laid_width) = measured.measure(owners, elsewhere, keep_room);
+            let (mut starts, mut total, laid_width) = measured.measure(owners, elsewhere);
             if laid_width > width {
                 let ratio = laid_width as f64 / width as f64;
                 let widen = |h: i64| (h as f64 * ratio).ceil() as i64;
@@ -1974,7 +1980,11 @@ fn fit(
                 paragraph.space_before = None;
             }
         }
-        return fit(db, steps, [frame, rest], fitting, span, measured, false, out);
+        let measured = Measured {
+            keep_room: false,
+            ..measured
+        };
+        return fit(db, steps, [frame, rest], fitting, span, measured, out);
     }
     if fitting.overflow == Overflow::Error {
         diag::report(
