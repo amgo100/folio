@@ -1,0 +1,68 @@
+//! The integration tests of `folio-node`: its host API without Node, and,
+//! where `node` is on the path, the addon loaded by Node (`node` module).
+
+mod host;
+mod node;
+
+use std::path::{Path, PathBuf};
+
+use folio_node::host::Host;
+
+/// The acceptance lesson of SPEC §15.
+pub(crate) fn lesson_dir() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/corpus/lesson")
+}
+
+/// Every file of a project directory, by its path in the project with `/`
+/// between parts, in a stable order.
+pub(crate) fn project_files(root: &Path) -> Vec<(String, Vec<u8>)> {
+    fn walk(root: &Path, dir: &Path, out: &mut Vec<(String, Vec<u8>)>) {
+        let mut entries: Vec<_> = std::fs::read_dir(dir)
+            .expect("the corpus reads")
+            .map(|e| e.expect("the corpus reads").path())
+            .collect();
+        entries.sort();
+        for path in entries {
+            if path.is_dir() {
+                walk(root, &path, out);
+            } else {
+                let rel = path.strip_prefix(root).expect("inside the root");
+                let rel: Vec<_> = rel.iter().map(|p| p.to_string_lossy()).collect();
+                out.push((
+                    rel.join("/"),
+                    std::fs::read(&path).expect("the corpus reads"),
+                ));
+            }
+        }
+    }
+    let mut out = Vec::new();
+    walk(root, root, &mut out);
+    out
+}
+
+/// A project opened from memory: its manifest and lockfile, its sources
+/// as text and every other file as bytes. Nothing reads the disk after.
+pub(crate) fn open_in_memory(root: &Path) -> Host {
+    let files = project_files(root);
+    let text = |name: &str| {
+        files
+            .iter()
+            .find(|(p, _)| p == name)
+            .map(|(_, b)| String::from_utf8(b.clone()).expect("UTF-8"))
+    };
+    let manifest = text("folio.toml").expect("a manifest");
+    let lockfile = text("folio.lock");
+    let mut host = Host::new(&manifest, lockfile.as_deref()).expect("the manifest reads");
+    for (path, bytes) in files {
+        if path == "folio.toml" || path == "folio.lock" {
+            continue;
+        }
+        if path.ends_with(".fol") || path.ends_with(".fsty") {
+            let text = String::from_utf8(bytes).expect("UTF-8");
+            host.set_source(&path, &text).expect("a source path");
+        } else {
+            host.set_file(&path, bytes).expect("a file path");
+        }
+    }
+    host
+}
