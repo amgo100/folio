@@ -1869,15 +1869,20 @@ fn body_at_text(
 /// The title's frame on a slide whose body starts above the foot of its
 /// title placeholder ([`body_at_text`]): the placeholder's frame, ending
 /// where the body starts, so that the title, centred in it, keeps clear of
-/// the body as on the PDF slide. `None` where the body starts below it, or
-/// so near its top that the frame would be thinner than a line.
+/// the body as on the PDF slide, and starting higher where it would be
+/// thinner than a line. `None` where the body starts below it or above
+/// its top.
 fn title_above(title: Frame, body_top: i64) -> Option<Frame> {
-    // Never thinner than a line of a large title with its insets: there the
-    // placeholder's frame, which the PDF slide's title text fits.
+    // Never thinner than a line of a large title with its insets: a frame
+    // that would be starts higher, as far as the slide's top.
     const THINNEST: i64 = 2 * INSET_Y + 304_800;
-    (body_top >= title.y + THINNEST && body_top < title.y + title.height).then_some(Frame {
-        height: body_top - title.y,
-        ..title
+    (body_top > title.y && body_top < title.y + title.height).then(|| {
+        let y = title.y.min(body_top - THINNEST).max(0);
+        Frame {
+            y,
+            height: body_top - y,
+            ..title
+        }
     })
 }
 
