@@ -2,13 +2,12 @@
 //! of given widths, each line placed and set.
 
 use std::ops::Range;
-use std::time::Instant;
 
 use ecow::EcoVec;
 use folio_component::{Abs, Ratio};
 use folio_text::{BreakKind, ItemKind, Paragraph, Segment, SegmentKind, Shaped};
 
-use super::linebreak::{self, Breakable, Candidate, Measure, Params, Totals};
+use super::linebreak::{self, Breakable, Candidate, Deadline, Measure, Params, Totals};
 
 /// What the paragraph builder reads of a paragraph's style.
 #[derive(Debug, Copy, Clone, Eq, PartialEq, Hash)]
@@ -219,7 +218,7 @@ const HYPHEN_PENALTY: f64 = 50.0;
 pub fn layout_paragraph(
     input: &ParagraphInput<'_>,
     slots: &[LineSlot],
-    deadline: Option<Instant>,
+    deadline: Option<Deadline<'_>>,
 ) -> ParagraphLayout {
     assert!(!slots.is_empty(), "a paragraph needs a line slot");
     assert!(

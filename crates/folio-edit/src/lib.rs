@@ -1,0 +1,119 @@
+//! The editable model of Folio's editor (SPEC §12.4, "Editable model").
+//!
+//! The core holds one authoritative [`Buffer`] per open file. The page view
+//! and the source pane change it only through transactions
+//! ([`Buffer::transact`]): typed operations such as
+//! [`insert_text`](Transaction::insert_text),
+//! [`insert_element`](Transaction::insert_element),
+//! [`split_block`](Transaction::split_block),
+//! [`set_field`](Transaction::set_field) or
+//! [`wrap_in`](Transaction::wrap_in), checked against element schemas
+//! ([`Schemas`]) and made as minimal text patches, so comments and
+//! formatting elsewhere stay as they were and no editor metadata reaches
+//! the file. Each transaction is one step of the buffer's history, kept as
+//! [`Patch`]es with their inverses, so undo and redo restore the text byte
+//! for byte; one stack serves both views. Transactions in a group the
+//! host names ([`Buffer::transact_grouped`]), such as the letters of a
+//! typed word, are undone together.
+//!
+//! Saving follows the rules of §12.4: [`Buffer::is_modified`],
+//! [`Buffer::autosave_due`] after [`AUTOSAVE_IDLE`], and
+//! [`Buffer::disk_changed`], which ignores Folio's own writes, reloads an
+//! unmodified buffer and reports a conflict for a modified one. The host
+//! reads and writes files and keeps the clock; this crate has no threads,
+//! clock or file access, so a WebAssembly core can hold buffers too.
+//!
+//! Edits are [`folio_syntax::fmt::Edits`], the replacements the formatter
+//! and `folio promote` make, so every rewriter of source text speaks the
+//! same language.
+
+#![forbid(unsafe_code)]
+
+mod buffer;
+mod patch;
+mod schema;
+mod transaction;
+
+use std::fmt::{self, Display};
+use std::ops::Range;
+
+use ecow::EcoString;
+use folio_syntax::NodeId;
+
+pub use self::buffer::{AUTOSAVE_IDLE, Buffer, DiskChange, FileKind};
+pub use self::patch::Patch;
+pub use self::schema::Schemas;
+pub use self::transaction::Transaction;
+
+/// Why an operation was refused. A refused operation leaves the text as it
+/// was; a transaction that returns the error leaves the buffer as it was.
+#[derive(Debug, Clone, Eq, PartialEq)]
+#[non_exhaustive]
+pub enum EditError {
+    /// A range reaches past the end of the text or is reversed.
+    OutOfBounds(Range<usize>),
+    /// A range does not start or end at a character boundary.
+    NotCharBoundary(Range<usize>),
+    /// No node of the current tree has the id.
+    NoNode(NodeId),
+    /// The node is not a call of an element.
+    NotACall(NodeId),
+    /// No element of the schemas has the name.
+    UnknownElement(EcoString),
+    /// The element has no field of the name, and it is no field every
+    /// element accepts.
+    UnknownField {
+        /// The element.
+        element: EcoString,
+        /// The field.
+        field: EcoString,
+    },
+    /// The field has no default, so a call must give it.
+    RequiredField(EcoString),
+    /// The name is not a layout hint.
+    NotAHint(EcoString),
+    /// The value does not fit the field.
+    InvalidValue {
+        /// The field.
+        field: EcoString,
+        /// What is wrong.
+        message: EcoString,
+    },
+    /// The element has no body to wrap content in.
+    NoBody(EcoString),
+    /// The offset is not in the text of markup.
+    NotInMarkup(usize),
+    /// Typed text holds a line break.
+    LineBreakInText,
+    /// The operation would have broken the file's syntax.
+    Unbalanced,
+    /// A node cannot move to an offset inside itself.
+    MoveInsideItself,
+}
+
+impl Display for EditError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::OutOfBounds(r) => write!(f, "the range {r:?} lies outside the text"),
+            Self::NotCharBoundary(r) => write!(f, "the range {r:?} splits a character"),
+            Self::NoNode(_) => f.write_str("the node is no longer in the file"),
+            Self::NotACall(_) => f.write_str("the node is not a call of an element"),
+            Self::UnknownElement(e) => write!(f, "there is no element `{e}`"),
+            Self::UnknownField { element, field } => {
+                write!(f, "the element `{element}` has no field `{field}`")
+            }
+            Self::RequiredField(field) => write!(f, "the field `{field}` is required"),
+            Self::NotAHint(h) => write!(f, "`{h}` is not a layout hint"),
+            Self::InvalidValue { field, message } => {
+                write!(f, "invalid value for `{field}`: {message}")
+            }
+            Self::NoBody(e) => write!(f, "the element `{e}` has no body"),
+            Self::NotInMarkup(at) => write!(f, "byte {at} is not in the text of markup"),
+            Self::LineBreakInText => f.write_str("typed text cannot hold a line break"),
+            Self::Unbalanced => f.write_str("the edit would break the file's syntax"),
+            Self::MoveInsideItself => f.write_str("a node cannot move inside itself"),
+        }
+    }
+}
+
+impl std::error::Error for EditError {}

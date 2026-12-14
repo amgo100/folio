@@ -60,7 +60,7 @@ and say why in `tests/it/main.rs`. A branch cut before #1029 that adds
 
 | When | Command | What it checks |
 | --- | --- | --- |
-| Before every push | `scripts/check.sh` | The per-PR gate, cheapest steps first: rustfmt, cargo-deny for both workspaces, clippy, the build of every target, every test (golden files, fuzz regressions and seeds on stable, determinism, PDF/UA-1), with the corpus-wide tests in their per-PR form (below), rustdoc, the wasm32 builds of `folio-render` and `folio-runtime`, MSRV. |
+| Before every push | `scripts/check.sh` | The per-PR gate, cheapest steps first: rustfmt, cargo-deny for both workspaces, clippy, the build of every target, every test (golden files, fuzz regressions and seeds on stable, determinism, PDF/UA-1), with the corpus-wide tests in their per-PR form (below), rustdoc, the wasm32 builds of `folio-render` and `folio-runtime`, the wasm32 check of `folio` (`tests/wasm` runs it, by hand), MSRV. |
 | On main in each epic's profiling pass and at each milestone's close; on a branch when asked | `scripts/check.sh --full` | The same steps with every test in full (`FOLIO_TEST_FULL=1`). |
 | On a branch that is performance work or changes the incremental machinery (query boundaries, cache keys, what is memoised); on main at the end of each epic, with `--base <main at the epic's start>` | `scripts/bench.sh` | The regression gate: instruction counts of the benchmarks of the group `compile` against a base (by default where the branch started); fails above 3%. A regression is found by comparing the regressed benchmark's callgrind profiles at both ends, function by function, ranked by the growth in instructions. Needs Valgrind and `gungraun-runner`. |
 | When the gate runs on a branch that changes what every compile does past Style; on main at the end of each epic, with `--base <main at the epic's start>`; and at each milestone's close | `scripts/bench.sh --reference` | The same for the group `reference`: the full compiles of the reference document, which take long under Callgrind. |
@@ -76,7 +76,7 @@ and say why in `tests/it/main.rs`. A branch cut before #1029 that adds
 
 `scripts/check.sh` builds every target once, in the profiles `cargo test`
 runs them in (`cargo test --no-run --all-targets`), so the test step builds
-nothing more; clippy, rustdoc, the wasm32 build and the MSRV check keep
+nothing more; clippy, rustdoc, the wasm32 build and check and the MSRV check keep
 their own artifacts. After the build it removes the test and binary
 executables in `target/debug/deps` that the build did not report: those of
 earlier builds, whose hashes edits and merges changed, which would
@@ -549,7 +549,16 @@ the limits of SPEC §14.1 and §15:
   `live` counts it, the lesson compiled once and kept between runs: a
   frame of its animated slide (`live-animate`, against 60 frames a second,
   limit 30) and its live region at a new slider value (`live-region`,
-  against one frame, limit three), both reported only (#1307);
+  against one frame, limit three), both reported only (#1307); and the
+  live targets of SPEC §14.1 in process (#1310): the next step of the
+  lesson presented with every step laid out ahead, the session moved and
+  its dynamic elements and region painted in (`live-step`, against one
+  frame, limit two), a second of its animation, sixty frames back to back
+  (`live-second`, against a second, limit two), and its slider dragged to
+  a new value through the runtime's session to the repainted, encoded
+  page (`live-slider`, against one frame, limit three), reported only;
+  the window's drawing of a step in Chromium is `present.cjs`'s check of
+  one frame;
 - stages of the reference document's PDF build: the median and 95th
   percentile of applying the edit, `evaluate`, `document`, `style`,
   `text`, `lines`, `pages` and emit (with the build's checks), for a full

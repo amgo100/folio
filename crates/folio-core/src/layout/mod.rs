@@ -106,6 +106,7 @@ use folio_syntax::{DiagSpan, SubRange};
 pub use self::cache::{Cache, ExportKey, Exported, Stats, SvgFontsRead};
 pub use self::flow::{FlowStats, KEEP, UNBREAKABLE, WIDOW};
 pub use self::grid::{GridLayout, Grow, Place, Track, parse_tracks, place, size_tracks};
+pub use self::linebreak::{Clock, Deadline, SystemClock};
 pub use self::master::{
     BaselineGrid, BlockBox, BreakBefore, Extend, GridAlign, GridSnap, MAX_RULE_LINES, PageMaster,
     Region, Rules, Sides,
@@ -144,8 +145,9 @@ use crate::text::{Text, TextBlock, TextFlow, TextParagraph, TextSource, text};
 
 /// How long total fit may take for a paragraph on the editor's typing path
 /// before the paragraph is broken greedily instead (SPEC §7.2): pass
-/// `Instant::now() + TYPING_BUDGET` as the deadline of
-/// [`Cache::layout`]. Greedy breaks are not cached, so the paragraph gets
+/// [`Deadline::after`]`(clock, TYPING_BUDGET)` as the deadline of
+/// [`Cache::layout`], by a [`Clock`] of the host's ([`SystemClock`] where
+/// the process has one). Greedy breaks are not cached, so the paragraph gets
 /// total fit's breaks when it is next laid out without a deadline.
 pub const TYPING_BUDGET: Duration = Duration::from_millis(5);
 

@@ -32,8 +32,10 @@ use std::collections::{HashMap, HashSet};
 
 use ecow::EcoString;
 use folio_component::{Abs, Location, Name, Value};
+use folio_core::fonts::Fonts;
 use folio_core::style::{ComputedStyle, Properties};
 use folio_core::text::TextBlock;
+use folio_fonts::{FontStyle, FontVariant};
 use folio_ooxml::docx::{
     Align, BuiltinStyle, Color, Defaults, FontRef, ParagraphBorders, ParagraphFormat,
     ParagraphStyle, RunFormat, VertAlign,
@@ -177,6 +179,67 @@ pub(super) fn paragraph_format(props: &Properties, style: &ComputedStyle) -> Par
     }
 }
 
+/// The least height of a line of text in a computed style, as Folio's
+/// layout sets it: the ascent and descent of the face its text is set in
+/// (the first family of its `font` that the project has, in its weight
+/// and style) at its size, moved by its `baseline-shift`, and its
+/// `leading`, in twentieths of a point.
+///
+/// Folio puts `leading` between one line's descent and the next line's
+/// ascent and half of it above a paragraph's first line and below its
+/// last, so a paragraph of `n` lines of that text is `n` times this high
+/// (SPEC §7.2). Word's lines are at least this high (`atLeast`), not
+/// exactly, so that a formula or an image taller than the text makes its
+/// line taller, as in Folio, instead of being clipped (SPEC §11.2).
+pub(super) fn line_height(props: &Properties, style: &ComputedStyle, fonts: &Fonts) -> u32 {
+    let value = |name: &str| style.value(props, props.builtin(name));
+    let length = |name: &str| match value(name) {
+        Some(Value::Length(abs)) => *abs,
+        _ => Abs::zero(),
+    };
+    let families: Vec<&str> = match value("font") {
+        Some(Value::Array(items)) => items
+            .iter()
+            .filter_map(|v| match v {
+                Value::Str(s) => Some(s.as_str()),
+                _ => None,
+            })
+            .collect(),
+        Some(Value::Str(s)) => vec![s.as_str()],
+        _ => Vec::new(),
+    };
+    let weight = match value("font-weight") {
+        Some(Value::Int(n)) => u16::try_from((*n).clamp(1, 1000)).unwrap_or(400),
+        Some(Value::Keyword(k)) if k.as_str() == "bold" => 700,
+        _ => 400,
+    };
+    let italic = match value("font-style") {
+        Some(Value::Keyword(k)) if k.as_str() == "italic" => FontStyle::Italic,
+        Some(Value::Keyword(k)) if k.as_str() == "oblique" => FontStyle::Oblique,
+        _ => FontStyle::Normal,
+    };
+    let variant = FontVariant {
+        weight,
+        style: italic,
+        stretch: 1000,
+    };
+    // As layout reads a face's metrics, and without one.
+    let (ascent, descent) = families
+        .iter()
+        .find_map(|family| fonts.select(family, variant))
+        .and_then(|face| fonts.faces()[face].font())
+        .map_or((0.8, 0.2), |font| {
+            let m = font.metrics();
+            (m.to_em(m.ascender), -m.to_em(m.descender))
+        });
+    let size = length("font-size");
+    // Raised text makes its line reach higher, lowered text lower.
+    let shift = length("baseline-shift");
+    let ascent = (size * ascent + shift).max(Abs::zero());
+    let descent = (size * descent - shift).max(Abs::zero());
+    twips(ascent + descent + length("leading").max(Abs::zero())).max(20)
+}
+
 /// Whether text in a style hyphenates, as layout decides: as `hyphenate`
 /// says, or for `auto` where `justify` is on (SPEC §7.2), whatever the
 /// alignment.
@@ -263,15 +326,18 @@ const BREAK: Mask = 1 << 11;
 const FRAME: Mask = 1 << 12;
 const SHADING: Mask = 1 << 13;
 const HYPHENATE: Mask = 1 << 14;
+const LEADING: Mask = 1 << 15;
 
 /// The fields of a signature that a property sets.
 pub(super) fn mask_of(property: &str) -> Mask {
     match property {
-        "font" => FONT,
-        "font-size" => SIZE,
+        // The face and size set the least height of a line too.
+        "font" => FONT | LEADING,
+        "font-size" => SIZE | LEADING,
         "color" => COLOR,
-        "font-weight" => BOLD,
-        "font-style" => ITALIC,
+        "font-weight" => BOLD | LEADING,
+        "font-style" => ITALIC | LEADING,
+        "leading" => LEADING,
         "space-before" => SPACE_BEFORE,
         "space-after" => SPACE_AFTER,
         "align" => ALIGN,
@@ -279,7 +345,7 @@ pub(super) fn mask_of(property: &str) -> Mask {
         "hyphenate" => HYPHENATE,
         "keep-with-next" => KEEP_NEXT,
         "keep-together" => KEEP_LINES,
-        "baseline-shift" => VERT,
+        "baseline-shift" => VERT | LEADING,
         "break-before" => BREAK,
         "border" | "border-top" | "border-right" | "border-bottom" | "border-left" | "padding"
         | "padding-top" | "padding-right" | "padding-bottom" | "padding-left" | "padding-start"
@@ -344,6 +410,9 @@ impl Signature {
         if mask & HYPHENATE != 0 {
             p.hyphenate = f.hyphenate;
         }
+        if mask & LEADING != 0 {
+            p.line_at_least = f.line_at_least;
+        }
         out
     }
 }
@@ -403,6 +472,7 @@ fn complete_paragraph(paragraph: &ParagraphFormat, defaults: &Defaults) -> Parag
         ),
         outline_level: paragraph.outline_level,
         hyphenate: paragraph.hyphenate,
+        line_at_least: paragraph.line_at_least.or(defaults.paragraph.line_at_least),
         borders: Some(paragraph.borders.unwrap_or_default()),
         shading: Some(paragraph.shading.flatten()),
         ..ParagraphFormat::default()
@@ -470,6 +540,7 @@ fn paragraph_diff(mine: &ParagraphFormat, base: &ParagraphFormat) -> ParagraphFo
         align: differs(&mine.align, &base.align),
         outline_level: (level(mine) != level(base)).then_some(level(mine)),
         hyphenate: differs(&mine.hyphenate, &base.hyphenate),
+        line_at_least: differs(&mine.line_at_least, &base.line_at_least),
         borders: differs(&mine.borders, &base.borders),
         shading: differs(&mine.shading, &base.shading),
         ..ParagraphFormat::default()
@@ -532,6 +603,7 @@ fn paragraph_fields(paragraph: &ParagraphFormat) -> Vec<(&'static str, Mask)> {
         (paragraph.page_break_before.is_some(), "break-before", BREAK),
         (paragraph.borders.is_some(), "border", FRAME),
         (paragraph.shading.is_some(), "background", SHADING),
+        (paragraph.line_at_least.is_some(), "leading", LEADING),
     ] {
         if set {
             out.push((name, mask));

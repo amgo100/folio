@@ -288,38 +288,7 @@ pub(crate) fn pdf_input(db: &dyn Db, build: Build<'_>) -> Option<PdfInput> {
         .unwrap_or_default();
     // The step pages of a deck are labelled 4a, 4b … (SPEC §10.1).
     if let Some(deck) = deck_pages(db, build) {
-        navigation.page_labels = deck
-            .labels
-            .iter()
-            .map(|label| match (label.step, label.sample, label.frame) {
-                // A sample page of a live region: 4-s1 (SPEC §10.6).
-                (_, Some(sample), _) => folio_pdf::PageLabel {
-                    prefix: eco_format!("{}-s", label.slide),
-                    numbering: Some(folio_pdf::PageNumbering::Arabic),
-                    number: sample,
-                },
-                // A frame page of a continuous animation, after its step's
-                // page: 4b-f1, or 4-f1 on a slide of one step (SPEC §10.3).
-                (step, None, Some(frame)) => folio_pdf::PageLabel {
-                    prefix: match step {
-                        Some(step) => eco_format!(
-                            "{}{}-f",
-                            label.slide,
-                            folio_pdf::PageNumbering::LowerAlpha.format(step)
-                        ),
-                        None => eco_format!("{}-f", label.slide),
-                    },
-                    numbering: Some(folio_pdf::PageNumbering::Arabic),
-                    number: frame,
-                },
-                (Some(step), None, None) => folio_pdf::PageLabel {
-                    prefix: eco_format!("{}", label.slide),
-                    numbering: Some(folio_pdf::PageNumbering::LowerAlpha),
-                    number: step,
-                },
-                (None, None, None) => folio_pdf::PageLabel::arabic(label.slide),
-            })
-            .collect();
+        navigation.page_labels = deck.labels.iter().map(page_label).collect();
         // Each slide's transition, on its first page (SPEC §10.4).
         navigation.transitions = deck
             .transitions
@@ -908,6 +877,39 @@ fn document_span(db: &dyn Db, build: Build<'_>, root: Span) -> DiagSpan {
     }
     let first = source.text().chars().next().map_or(0, char::len_utf8);
     DiagSpan::from_span(root, SubRange::new(0, first))
+}
+
+/// The PDF page label of a page of a deck's step pages (SPEC §10.1, §10.3,
+/// §10.6): `4`, `4a`, `4b-f1` or `4-s1`.
+pub(crate) fn page_label(label: &folio_core::layout::SlideLabel) -> folio_pdf::PageLabel {
+    match (label.step, label.sample, label.frame) {
+        // A sample page of a live region: 4-s1 (SPEC §10.6).
+        (_, Some(sample), _) => folio_pdf::PageLabel {
+            prefix: eco_format!("{}-s", label.slide),
+            numbering: Some(folio_pdf::PageNumbering::Arabic),
+            number: sample,
+        },
+        // A frame page of a continuous animation, after its step's
+        // page: 4b-f1, or 4-f1 on a slide of one step (SPEC §10.3).
+        (step, None, Some(frame)) => folio_pdf::PageLabel {
+            prefix: match step {
+                Some(step) => eco_format!(
+                    "{}{}-f",
+                    label.slide,
+                    folio_pdf::PageNumbering::LowerAlpha.format(step)
+                ),
+                None => eco_format!("{}-f", label.slide),
+            },
+            numbering: Some(folio_pdf::PageNumbering::Arabic),
+            number: frame,
+        },
+        (Some(step), None, None) => folio_pdf::PageLabel {
+            prefix: eco_format!("{}", label.slide),
+            numbering: Some(folio_pdf::PageNumbering::LowerAlpha),
+            number: step,
+        },
+        (None, None, None) => folio_pdf::PageLabel::arabic(label.slide),
+    }
 }
 
 /// How a reader moves through a document (SPEC §11.1): a named destination

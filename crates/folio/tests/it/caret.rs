@@ -1,0 +1,382 @@
+//! Caret stops, hit-testing, selection and reading order on laid-out pages
+//! (SPEC §12.4, #143): every caret position maps to a source offset and
+//! back, ligatures and right-to-left words have stops inside them, and the
+//! caret moves through a two-column page with a float in reading order.
+
+use folio::caret::CaretMap;
+use folio::{Abs, Point, Target, World};
+use proptest::prelude::*;
+
+const MANIFEST: &str = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\n\
+                        compiler = \"0.0.0\"\nlang = \"en\"\nstyles = [\"main.fsty\"]\n";
+
+/// Narrow pages, so that a paragraph takes several lines, in a font with
+/// ligatures and Hebrew letters.
+const SHEET: &str = "page { page-size: (100mm, 150mm); margin-inner: 10mm; margin-outer: 10mm; }\n\
+                     doc { font: \"New Computer Modern\"; font-size: 10pt; }\n";
+
+fn world(sheet: &str, text: &str) -> World {
+    let mut world = World::new(MANIFEST).unwrap();
+    world.set_source("main.fsty", sheet).unwrap();
+    world.set_source("main.fol", text).unwrap();
+    world
+}
+
+fn map(world: &World) -> (CaretMap, usize) {
+    let pages = folio::pages(world, Target::Pdf, None).unwrap().unwrap();
+    let fragments: Vec<_> = pages.pages.iter().map(|p| &p.fragment).collect();
+    (CaretMap::new(world, &fragments), fragments.len())
+}
+
+/// Words of three kinds: plain, with ligatures, and Hebrew.
+const WORDS: &[&str] = &[
+    "force",
+    "office",
+    "field",
+    "affluent",
+    "efficient",
+    "wave",
+    "the",
+    "of",
+    "שלום",
+    "מים",
+    "fjord",
+    "mass",
+];
+
+/// A document of paragraphs of the words at `picks`, some bold, and where
+/// each plain word is written.
+fn document(picks: &[(usize, bool)], per_paragraph: usize) -> (String, Vec<(usize, &'static str)>) {
+    let mut text = String::new();
+    let mut written = Vec::new();
+    for (i, &(word, bold)) in picks.iter().enumerate() {
+        if i > 0 {
+            text.push_str(if i % per_paragraph == 0 { "\n\n" } else { " " });
+        }
+        let word = WORDS[word % WORDS.len()];
+        if bold {
+            text.push('*');
+        }
+        written.push((text.len(), word));
+        text.push_str(word);
+        if bold {
+            text.push('*');
+        }
+    }
+    text.push('\n');
+    (text, written)
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig::with_cases(64))]
+
+    /// Every stop maps to its offset and back, from its offset and from
+    /// where it is drawn; every grapheme boundary of every word is a stop,
+    /// in reading order, rightwards in English and leftwards in Hebrew.
+    #[test]
+    fn every_caret_position_maps_to_a_source_offset_and_back(
+        picks in prop::collection::vec((0..WORDS.len(), prop::bool::weighted(0.2)), 1..60),
+        per_paragraph in 3usize..30,
+    ) {
+        let (text, written) = document(&picks, per_paragraph);
+        let world = world(SHEET, &text);
+        let (map, _) = map(&world);
+        prop_assert!(!map.is_empty());
+        let stops = map.stops();
+        for (i, stop) in stops.iter().enumerate() {
+            prop_assert_eq!(map.path(stop), Some("main.fol"));
+            // From the offset back to a stop at that offset: this one,
+            // unless the offset has another place too.
+            let at = map.at("main.fol", stop.offset).unwrap();
+            prop_assert_eq!(stops[at].offset, stop.offset);
+            let shared = stops.iter().filter(|s| s.offset == stop.offset).count();
+            if shared == 1 {
+                prop_assert_eq!(at, i);
+            }
+            // From where it is drawn back to it, or to a stop drawn there.
+            let caret = map.caret(i).unwrap();
+            let middle = Point::new(caret.pos.x, caret.pos.y + caret.height / 2.0);
+            let hit = map.hit(caret.page, middle).unwrap();
+            prop_assert!(
+                stops[hit].offset == stop.offset
+                    || (stops[hit].page == stop.page && (stops[hit].x - stop.x).to_pt().abs() < 0.01),
+                "{:?} hit {:?}", stop, stops[hit]
+            );
+        }
+        // Reading order is source order in a document of one flow.
+        prop_assert!(stops.windows(2).all(|w| w[0].offset <= w[1].offset));
+        for (start, word) in written {
+            let places: Vec<_> = (0..=word.len())
+                .filter(|&b| word.is_char_boundary(b))
+                .map(|b| map.at("main.fol", start + b))
+                .collect();
+            prop_assert!(places.iter().all(Option::is_some), "{word} at {start}: {places:?}");
+            // Inside the word, on one line, the caret moves one way.
+            let inner: Vec<_> = places[..places.len() - 1].iter().map(|p| stops[p.unwrap()]).collect();
+            if inner.iter().all(|s| s.line == inner[0].line) {
+                let hebrew = word.chars().any(|c| ('\u{5d0}'..='\u{5ea}').contains(&c));
+                prop_assert!(inner.windows(2).all(|w| (w[1].x > w[0].x) != hebrew), "{word}: {inner:?}");
+                prop_assert!(inner.iter().all(|s| s.rtl == hebrew));
+            }
+        }
+    }
+}
+
+#[test]
+fn a_ligature_has_a_stop_between_each_of_its_letters() {
+    let world = world(SHEET, "An office.\n");
+    let (map, _) = map(&world);
+    // `ffi` is one glyph: its stops split its advance evenly.
+    let xs: Vec<Abs> = (4..=7)
+        .map(|o| map.stop(map.at("main.fol", o).unwrap()).unwrap().x)
+        .collect();
+    assert!(xs.windows(2).all(|w| w[0] < w[1]), "{xs:?}");
+    let first = (xs[1] - xs[0]).to_pt();
+    let second = (xs[2] - xs[1]).to_pt();
+    assert!((first - second).abs() < 0.01, "{xs:?}");
+}
+
+#[test]
+fn markup_and_markers_are_no_caret_stops() {
+    let world = world(SHEET, "- An *item*.\n");
+    let (map, _) = map(&world);
+    // The list's marker and the stars write no text.
+    assert!(map.at("main.fol", 0).is_none());
+    assert!(map.at("main.fol", 5).is_none());
+    assert!(map.at("main.fol", 2).is_some());
+    assert!(map.at("main.fol", 6).is_some());
+}
+
+#[test]
+fn a_selection_is_a_rectangle_per_line() {
+    let mut text = String::new();
+    for _ in 0..30 {
+        text.push_str("word ");
+    }
+    text.push('\n');
+    let world = world(SHEET, &text);
+    let (map, _) = map(&world);
+    let one = map.selection("main.fol", 5..9);
+    assert_eq!(one.len(), 1, "{one:?}");
+    let caret = map.caret(map.at("main.fol", 5).unwrap()).unwrap();
+    assert_eq!(one[0].rect.origin.x, caret.pos.x);
+    let all = map.selection("main.fol", 0..text.len());
+    let lines: Vec<_> = all.iter().map(|a| a.rect.origin.y).collect();
+    assert!(lines.len() >= 2, "{all:?}");
+    assert!(
+        lines.windows(2).all(|w| w[0] < w[1]),
+        "one rectangle per line: {all:?}"
+    );
+}
+
+#[test]
+fn a_hebrew_word_is_selected_from_its_right() {
+    let world = world(SHEET, "Peace is שלום in Hebrew.\n");
+    let (map, _) = map(&world);
+    let start = "Peace is ".len();
+    let end = start + "שלום".len();
+    let first = map.stop(map.at("main.fol", start).unwrap()).unwrap();
+    let last = map
+        .stop(map.at("main.fol", end - "ם".len()).unwrap())
+        .unwrap();
+    assert!(first.rtl && first.x > last.x, "{first:?} {last:?}");
+    let area = map.selection("main.fol", start..end);
+    assert_eq!(area.len(), 1, "{area:?}");
+    assert!(
+        (area[0].rect.origin.x + area[0].rect.size.width - first.x)
+            .to_pt()
+            .abs()
+            < 0.01
+    );
+}
+
+#[test]
+fn a_click_between_columns_finds_the_nearer_one() {
+    let (world, _) = columns();
+    let (map, _) = map(&world);
+    let stops = map.stops();
+    let middle = middle();
+    let left: Vec<usize> = (0..stops.len())
+        .filter(|&i| stops[i].page == 0 && stops[i].x < middle)
+        .collect();
+    let left = left[left.len() / 2];
+    let caret = map.caret(left).unwrap();
+    let y = caret.pos.y + caret.height / 2.0;
+    let near_left = map.hit(0, Point::new(middle - Abs::pt(8.0), y)).unwrap();
+    let near_right = map.hit(0, Point::new(middle + Abs::pt(8.0), y)).unwrap();
+    assert!(stops[near_left].x < middle);
+    assert!(stops[near_right].x > middle);
+}
+
+/// A5 with 15mm margins and two columns 12pt apart: the middle of the body.
+fn middle() -> Abs {
+    Abs::mm(15.0) + Abs::mm(118.0) / 2.0
+}
+
+const COLUMNS: &str = "page { page-size: A5; margin-top: 15mm; margin-bottom: 15mm; \
+                       margin-inner: 15mm; margin-outer: 15mm; }\n\
+                       doc { font: \"Source Serif 4\"; font-size: 11pt; }\n\
+                       .two { columns: 2; column-gap: 12pt; }\n\
+                       figure { min-height: 20mm; border: 0.5pt; placement: top; }\n";
+
+/// Notes in two columns over more than a page, with a figure anchored in
+/// the middle of the first page, and where its caption is written.
+fn columns() -> (World, usize) {
+    let mut text = String::from(
+        "#element set() {\n  kind: block\n  body: blocks\n}\n\n#set(class: \"two\")[\n",
+    );
+    let mut caption = 0;
+    for p in 0..14 {
+        if p == 3 {
+            text.push_str("#figure[][");
+            caption = text.len();
+            text.push_str("Caption of the figure]\n\n");
+        }
+        text.push_str(&format!("Paragraph {p} of force and energy, "));
+        for i in 0..30 {
+            text.push_str(["mass ", "wave ", "field ", "charge "][(p + i) % 4]);
+        }
+        text.push_str("end.\n\n");
+    }
+    text.push_str("]\n");
+    (world(COLUMNS, &text), caption)
+}
+
+#[test]
+fn the_caret_moves_in_reading_order_through_columns_floats_and_pages() {
+    let (world, caption) = columns();
+    let (map, pages) = map(&world);
+    assert!(pages >= 2, "the notes run onto a second page");
+    let stops = map.stops();
+    let middle = middle();
+
+    // Every line stays in one column.
+    let mut lines: std::collections::HashMap<usize, (bool, bool)> = Default::default();
+    for s in stops {
+        let sides = lines.entry(s.line).or_default();
+        if s.x < middle - Abs::pt(1.0) {
+            sides.0 = true;
+        }
+        if s.x > middle + Abs::pt(1.0) {
+            sides.1 = true;
+        }
+    }
+    let figure_lines: Vec<usize> = stops
+        .iter()
+        .filter(|s| (caption..=caption + 21).contains(&s.offset))
+        .map(|s| s.line)
+        .collect();
+    assert!(
+        lines
+            .iter()
+            .filter(|(l, _)| !figure_lines.contains(l))
+            .all(|(_, &(left, right))| !(left && right)),
+        "a line spans both columns"
+    );
+
+    // Walk from the first stop to the last.
+    let mut walk = vec![0];
+    while let Some(next) = map.next(*walk.last().unwrap()) {
+        walk.push(next);
+    }
+    assert_eq!(walk.len(), stops.len());
+    let mut crossings = 0;
+    let mut turned = 0;
+    for pair in walk.windows(2) {
+        let (a, b) = (stops[pair[0]], stops[pair[1]]);
+        // Pages in order, and on each the source in order.
+        assert!(a.page <= b.page);
+        if a.page == b.page {
+            assert!(a.offset <= b.offset, "{a:?} then {b:?}");
+        } else {
+            turned += 1;
+        }
+        let (ca, cb) = (map.caret(pair[0]).unwrap(), map.caret(pair[1]).unwrap());
+        // From the foot of the first column to the top of the second.
+        if a.page == b.page
+            && a.x < middle
+            && b.x > middle
+            && cb.pos.y < ca.pos.y - Abs::pt(100.0)
+            && !figure_lines.contains(&a.line)
+            && !figure_lines.contains(&b.line)
+        {
+            crossings += 1;
+        }
+    }
+    assert!(turned >= 1, "the walk reaches the next page");
+    assert!(crossings >= 2, "the walk crosses columns: {crossings}");
+    // The caption is read where the figure is anchored, between the
+    // paragraphs around it, though it is drawn at the top of its column.
+    let first = walk
+        .iter()
+        .position(|&i| stops[i].offset >= caption)
+        .unwrap();
+    let caret = map.caret(walk[first]).unwrap();
+    let before = map.caret(walk[first - 1]).unwrap();
+    assert!(
+        caret.pos.y < before.pos.y,
+        "the figure floats above its anchor"
+    );
+    let last = walk
+        .iter()
+        .rposition(|&i| (caption..=caption + 21).contains(&stops[i].offset))
+        .unwrap();
+    let after = map.caret(walk[last + 1]).unwrap();
+    assert!(
+        after.pos.y > map.caret(walk[last]).unwrap().pos.y,
+        "back down to the text after the anchor"
+    );
+}
+
+#[test]
+fn the_caret_goes_down_and_up_a_line_keeping_its_place_across() {
+    let mut text = String::new();
+    for _ in 0..30 {
+        text.push_str("word ");
+    }
+    text.push('\n');
+    let world = world(SHEET, &text);
+    let (map, _) = map(&world);
+    let start = map.at("main.fol", 7).unwrap();
+    let here = map.caret(start).unwrap();
+    let down = map.down(start, here.pos.x).unwrap();
+    let below = map.caret(down).unwrap();
+    assert!(below.pos.y > here.pos.y);
+    // The nearest stop across: no other stop of its line is nearer.
+    let line = map.stop(down).unwrap().line;
+    let gap = |i: usize| (map.stop(i).unwrap().x - here.pos.x).to_pt().abs();
+    assert!(
+        (0..map.len())
+            .filter(|&i| map.stop(i).unwrap().line == line)
+            .all(|i| gap(i) >= gap(down))
+    );
+    let back = map.up(down, here.pos.x).unwrap();
+    assert_eq!(map.stop(back).unwrap().line, map.stop(start).unwrap().line);
+    assert!(
+        map.up(start, here.pos.x).is_none(),
+        "the first line has none above"
+    );
+}
+
+#[test]
+fn down_from_the_foot_of_a_column_goes_to_the_top_of_the_next() {
+    let (world, _) = columns();
+    let (map, _) = map(&world);
+    let middle = middle();
+    let stops = map.stops();
+    // The lowest line of the first column on the first page.
+    let foot = (0..stops.len())
+        .filter(|&i| stops[i].page == 0 && stops[i].x < middle)
+        .max_by_key(|&i| map.caret(i).unwrap().pos.y)
+        .unwrap();
+    let x = stops[foot].x;
+    let next = map.down(foot, x).unwrap();
+    let (a, b) = (map.caret(foot).unwrap(), map.caret(next).unwrap());
+    assert_eq!(b.page, 0);
+    assert!(stops[next].x > middle, "into the second column");
+    assert!(b.pos.y < a.pos.y, "at its top");
+    assert_eq!(
+        map.stop(map.up(next, x).unwrap()).unwrap().line,
+        stops[foot].line
+    );
+}

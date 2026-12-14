@@ -19,7 +19,7 @@ use folio_core::eval::Limits;
 use folio_core::project::{
     Date, FormattingMode, Lockfile, Manifest, ProjectError, ProjectPath, Spanned,
 };
-use folio_fonts::{FontCache, FontFile, FontHash, SystemFont};
+use folio_fonts::{FontCache, FontFile, FontHash, FontSettings, SystemFont};
 use folio_syntax::{FileId, Lines, NodeId, NodeIds, Source, Span};
 use salsa::Setter;
 
@@ -74,6 +74,9 @@ pub struct World {
     /// Whether alt text is required, as `--strict-a11y` asks (SPEC §9.4,
     /// §11.1); [`World::set_strict_a11y`].
     strict_a11y: bool,
+    /// Where the world takes fonts from besides the bundled and project
+    /// fonts ([`WorldBuilder::font_settings`]).
+    font_settings: FontSettings,
 }
 
 /// What a long-lived world keeps of each build ([`WorldBuilder::long_lived`]),
@@ -210,6 +213,7 @@ pub struct WorldBuilder {
     limits: Limits,
     hook: Option<Hook>,
     long_lived: bool,
+    font_settings: Option<FontSettings>,
 }
 
 /// The first-party components ([`WorldBuilder::first_party`]), the bundled
@@ -224,6 +228,7 @@ impl Default for WorldBuilder {
             limits: Limits::default(),
             hook: None,
             long_lived: false,
+            font_settings: None,
         }
     }
 }
@@ -268,6 +273,27 @@ impl WorldBuilder {
     pub fn bundled_fonts(mut self, fonts: impl IntoIterator<Item = FontFile>) -> Self {
         self.bundled_fonts = fonts.into_iter().collect();
         self
+    }
+
+    /// Where the world takes fonts from besides the bundled families and
+    /// the project's font directory (SPEC §2.5): the font cache that
+    /// `folio.lock`'s fonts are found in, and whether system fonts are
+    /// discovered. Without it, the world has the command line's settings
+    /// ([`FontSettings::default`]), which [`World::load_all_fonts`] reads.
+    ///
+    /// A host that embeds the compiler sets its own: a cache in its own
+    /// data folder and no system fonts, so that a document looks the same
+    /// on every machine that runs it. A [`Loader`](crate::loader::Loader)
+    /// whose world is built with settings given here takes its font cache
+    /// from them.
+    pub fn font_settings(mut self, settings: FontSettings) -> Self {
+        self.font_settings = Some(settings);
+        self
+    }
+
+    /// The font settings given to [`Self::font_settings`], if any.
+    pub fn font_settings_given(&self) -> Option<&FontSettings> {
+        self.font_settings.as_ref()
     }
 
     /// How the world builds: in watch mode, a build that writes output (the
@@ -373,6 +399,7 @@ impl WorldBuilder {
             text_starts: Arc::default(),
             kept: self.long_lived.then(Arc::default),
             strict_a11y: false,
+            font_settings: self.font_settings.unwrap_or_default(),
         })
     }
 }
@@ -386,6 +413,7 @@ impl Debug for WorldBuilder {
             .field("limits", &self.limits)
             .field("hook", &self.hook.is_some())
             .field("long_lived", &self.long_lived)
+            .field("font_settings", &self.font_settings)
             .finish()
     }
 }
@@ -533,6 +561,30 @@ impl World {
     /// them.
     pub fn font_files(&self) -> &EcoVec<FontFile> {
         self.project.fonts(&self.db)
+    }
+
+    /// Where the world takes fonts from besides the bundled and project
+    /// fonts ([`WorldBuilder::font_settings`]).
+    pub fn font_settings(&self) -> &FontSettings {
+        &self.font_settings
+    }
+
+    /// Reads every font the world's [`font settings`](Self::font_settings)
+    /// allow: the project's font directory and the fonts that `folio.lock`
+    /// locks from the settings' font cache, as [`Self::load_fonts`] reads
+    /// them, and the system fonts when the settings discover them, which
+    /// [`Self::set_system_fonts`] sets; with discovery off, the world has
+    /// none, and a family only a system font has is unknown.
+    pub fn load_all_fonts(&mut self, root: &Path) -> io::Result<()> {
+        let settings = self.font_settings.clone();
+        let loaded = self.load_fonts(root, settings.cache());
+        self.set_system_fonts(settings.discover());
+        loaded
+    }
+
+    /// The system fonts, as [`Self::set_system_fonts`] set them.
+    pub fn system_fonts(&self) -> &EcoVec<SystemFont> {
+        self.project.system_fonts(&self.db)
     }
 
     /// Reads the fonts of the project's font directory (`fonts/` next to
@@ -1040,6 +1092,7 @@ impl World {
             text_starts: self.text_starts.clone(),
             kept: self.kept.as_ref().map(|_| Arc::default()),
             strict_a11y: self.strict_a11y,
+            font_settings: self.font_settings.clone(),
         }
     }
 
