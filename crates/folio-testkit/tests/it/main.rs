@@ -4,6 +4,7 @@
 //! `cargo test -p folio-testkit --test it <module>::`.
 
 mod containers;
+mod deck_manifest;
 mod differential;
 mod fuzz;
 mod golden;
