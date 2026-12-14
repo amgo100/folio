@@ -50,3 +50,32 @@ fn node_loads_the_addon() {
         String::from_utf8_lossy(&output.stderr)
     );
 }
+
+/// Editing through the addon (`tests/edit.mjs`): a transaction is compiled
+/// and undo restores the text.
+#[test]
+fn node_edits_a_source() {
+    if Command::new("node").arg("--version").output().is_err() {
+        eprintln!("node is not on the path: the Node editing test is skipped");
+        return;
+    }
+    let Some(addon) = addon() else {
+        eprintln!("the addon was not built beside the tests: the Node editing test is skipped");
+        return;
+    };
+    let dir = tempfile::tempdir().expect("a temporary directory");
+    let copy = dir.path().join("folio.node");
+    std::fs::copy(&addon, &copy).expect("the addon copies");
+    let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/edit.mjs");
+    let output = Command::new("node")
+        .arg(&script)
+        .arg(&copy)
+        .output()
+        .expect("node runs");
+    assert!(
+        output.status.success(),
+        "stdout:\n{}\nstderr:\n{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+}

@@ -1,0 +1,331 @@
+//! Editing a host's sources (SPEC §12.4, "Editable model"): buffers,
+//! transactions, undo and redo through [`folio::edit::Editor`], in safe
+//! Rust for the Node bindings (`bindings::edit`).
+//!
+//! An [`Editing`] holds the buffers a host opened on its [`Host`]'s
+//! sources. A transaction is a list of [`Op`]s, made as one step of the
+//! buffer's history, checked against the element schemas the project's
+//! builds use, and made on the host's world at once, so the next compile
+//! sees it. Undo restores the text byte for byte. Nodes are named by the
+//! world's node ids, the ones span maps and the inspector give the host.
+//!
+//! Every call that changes text answers with an [`EditEvent`]: the edits
+//! made, in order, and the buffer's state after them, which a host passes
+//! to its views as the editing event.
+
+use std::num::NonZeroU64;
+use std::ops::Range;
+
+use folio::NodeId;
+use folio::edit::{EditError, Editor, Edits, Transaction};
+use serde::{Deserialize, Serialize};
+
+use crate::host::{Host, HostError, HostResult};
+
+fn error(message: impl ToString) -> HostError {
+    HostError(message.to_string())
+}
+
+/// One operation of a transaction, as JSON gives it: `{"op":
+/// "insertText", "at": 12, "text": "word"}`. Offsets are bytes of the
+/// UTF-8 text as the operations before left it, a range `{"start": 0,
+/// "end": 4}`; `node` is a node id of the world.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(tag = "op", rename_all = "camelCase", rename_all_fields = "camelCase")]
+pub enum Op {
+    /// Replaces a range of the source, unchecked, as the source pane types.
+    EditSource {
+        /// The bytes replaced.
+        range: Range<usize>,
+        /// What replaces them.
+        text: String,
+    },
+    /// Inserts plain text in markup, escaped where markup would read it.
+    InsertText {
+        /// The offset.
+        at: usize,
+        /// The text, without line breaks.
+        text: String,
+    },
+    /// Splits the block at an offset.
+    SplitBlock {
+        /// The offset.
+        at: usize,
+    },
+    /// Inserts a call of an element.
+    InsertElement {
+        /// The offset.
+        at: usize,
+        /// The element, as the file's scope names it.
+        callee: String,
+        /// Its fields as name and source text of the value.
+        #[serde(default)]
+        fields: Vec<(String, String)>,
+        /// Markup of its body.
+        #[serde(default)]
+        body: Option<String>,
+    },
+    /// Sets a field of a call to source text.
+    SetField {
+        /// The call.
+        node: NonZeroU64,
+        /// The field.
+        field: String,
+        /// The value's source text.
+        value: String,
+    },
+    /// Removes a field of a call.
+    RemoveField {
+        /// The call.
+        node: NonZeroU64,
+        /// The field.
+        field: String,
+    },
+    /// Sets the classes of a call.
+    SetClass {
+        /// The call.
+        node: NonZeroU64,
+        /// The classes.
+        classes: Vec<String>,
+    },
+    /// Sets a layout hint of a call, or removes it with no value.
+    SetHint {
+        /// The call.
+        node: NonZeroU64,
+        /// The hint.
+        hint: String,
+        /// The value's source text.
+        #[serde(default)]
+        value: Option<String>,
+    },
+    /// Wraps a range of markup in an element's body.
+    WrapIn {
+        /// The bytes wrapped.
+        range: Range<usize>,
+        /// The element.
+        callee: String,
+    },
+    /// Deletes a node.
+    DeleteNode {
+        /// The node.
+        node: NonZeroU64,
+    },
+    /// Moves a node to an offset.
+    MoveNode {
+        /// The node.
+        node: NonZeroU64,
+        /// The offset, in the text before the move.
+        to: usize,
+    },
+}
+
+impl Op {
+    /// The world's node the operation names, if any.
+    fn node(&self) -> Option<NonZeroU64> {
+        match self {
+            Self::SetField { node, .. }
+            | Self::RemoveField { node, .. }
+            | Self::SetClass { node, .. }
+            | Self::SetHint { node, .. }
+            | Self::DeleteNode { node }
+            | Self::MoveNode { node, .. } => Some(*node),
+            _ => None,
+        }
+    }
+
+    /// Makes the operation, with `node` the buffer's id of its node.
+    fn apply(&self, tx: &mut Transaction<'_>, node: Option<NodeId>) -> Result<(), EditError> {
+        let node = || node.expect("operations that name nodes have one");
+        match self {
+            Self::EditSource { range, text } => tx.edit_source(range.clone(), text),
+            Self::InsertText { at, text } => tx.insert_text(*at, text),
+            Self::SplitBlock { at } => tx.split_block(*at),
+            Self::InsertElement {
+                at,
+                callee,
+                fields,
+                body,
+            } => {
+                let fields: Vec<(&str, &str)> = fields
+                    .iter()
+                    .map(|(n, v)| (n.as_str(), v.as_str()))
+                    .collect();
+                tx.insert_element(*at, callee, &fields, body.as_deref())
+            }
+            Self::SetField { field, value, .. } => tx.set_field(node(), field, value),
+            Self::RemoveField { field, .. } => tx.remove_field(node(), field),
+            Self::SetClass { classes, .. } => {
+                let classes: Vec<&str> = classes.iter().map(String::as_str).collect();
+                tx.set_class(node(), &classes)
+            }
+            Self::SetHint { hint, value, .. } => tx.set_hint(node(), hint, value.as_deref()),
+            Self::WrapIn { range, callee } => tx.wrap_in(range.clone(), callee),
+            Self::DeleteNode { .. } => tx.delete_node(node()),
+            Self::MoveNode { to, .. } => tx.move_node(node(), *to),
+        }
+    }
+}
+
+/// One replacement of an edit, in the text before it.
+#[derive(Debug, Clone, Eq, PartialEq, Serialize)]
+pub struct Replacement {
+    /// The first byte replaced.
+    pub start: usize,
+    /// The byte after the last replaced.
+    pub end: usize,
+    /// What replaces them.
+    pub text: String,
+}
+
+/// What a call that changes a buffer did: the editing event a host passes
+/// to its views.
+#[derive(Debug, Clone, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EditEvent {
+    /// The source's path.
+    pub path: String,
+    /// The edits made, in order, each a list of replacements on the text
+    /// the one before left; empty when nothing changed.
+    pub changes: Vec<Vec<Replacement>>,
+    /// The buffer's state after them.
+    pub state: BufferState,
+}
+
+/// The state of a buffer that a host's interface shows.
+#[derive(Debug, Clone, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BufferState {
+    /// The revision; equal revisions have equal text.
+    pub revision: u64,
+    /// Whether the text differs from the saved text.
+    pub modified: bool,
+    /// The label of the step undo would take back.
+    pub undo_label: Option<String>,
+    /// The label of the step redo would make again.
+    pub redo_label: Option<String>,
+}
+
+/// The buffers a host opened on its project's sources.
+#[derive(Debug, Default)]
+pub struct Editing {
+    editor: Editor,
+}
+
+impl Editing {
+    /// No buffers.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Opens a buffer on a source of the host's project, its text taken
+    /// as saved, or keeps one open. Answers its state.
+    pub fn open(&mut self, host: &Host, path: &str) -> HostResult<BufferState> {
+        self.editor.open(host.world(), path).map_err(error)?;
+        self.state(path)
+    }
+
+    /// Closes a buffer and its history; whether one was open.
+    pub fn close(&mut self, path: &str) -> bool {
+        self.editor.close(path)
+    }
+
+    /// The text of an open buffer.
+    pub fn text(&self, path: &str) -> HostResult<String> {
+        self.buffer(path).map(|b| b.text().to_owned())
+    }
+
+    /// The state of an open buffer.
+    pub fn state(&self, path: &str) -> HostResult<BufferState> {
+        let buffer = self.buffer(path)?;
+        Ok(BufferState {
+            revision: buffer.revision(),
+            modified: buffer.is_modified(),
+            undo_label: buffer.undo_label().map(str::to_owned),
+            redo_label: buffer.redo_label().map(str::to_owned),
+        })
+    }
+
+    /// Records that the host saved the buffer's text to its file.
+    pub fn saved(&mut self, path: &str) -> HostResult<BufferState> {
+        self.editor
+            .buffer_mut(path)
+            .ok_or_else(|| error(format!("`{path}` is not open for editing")))?
+            .saved();
+        self.state(path)
+    }
+
+    /// Runs `ops` as one transaction named `label`; with a `group`, merged
+    /// into the last step of the same group, as the letters of a typed
+    /// word are. A refused operation leaves the buffer and the project as
+    /// they were.
+    pub fn transact(
+        &mut self,
+        host: &mut Host,
+        path: &str,
+        label: &str,
+        group: Option<u64>,
+        ops: &[Op],
+    ) -> HostResult<EditEvent> {
+        // Nodes by the buffer's ids, which last through the transaction.
+        let nodes = ops
+            .iter()
+            .map(|op| {
+                op.node()
+                    .map(|raw| {
+                        self.editor
+                            .buffer_node(host.world(), path, NodeId::from_raw(raw))
+                            .ok_or_else(|| error(format!("no node {raw} in `{path}`")))
+                    })
+                    .transpose()
+            })
+            .collect::<HostResult<Vec<_>>>()?;
+        let changes = self
+            .editor
+            .transact(host.world_mut(), path, label, group, |tx| {
+                ops.iter()
+                    .zip(&nodes)
+                    .try_for_each(|(op, node)| op.apply(tx, *node))
+            })
+            .map_err(error)?;
+        self.event(path, changes)
+    }
+
+    /// Undoes the last step of a buffer.
+    pub fn undo(&mut self, host: &mut Host, path: &str) -> HostResult<EditEvent> {
+        let changes = self.editor.undo(host.world_mut(), path).map_err(error)?;
+        self.event(path, changes.unwrap_or_default())
+    }
+
+    /// Redoes the last undone step of a buffer.
+    pub fn redo(&mut self, host: &mut Host, path: &str) -> HostResult<EditEvent> {
+        let changes = self.editor.redo(host.world_mut(), path).map_err(error)?;
+        self.event(path, changes.unwrap_or_default())
+    }
+
+    fn buffer(&self, path: &str) -> HostResult<&folio::edit::Buffer> {
+        self.editor
+            .buffer(path)
+            .ok_or_else(|| error(format!("`{path}` is not open for editing")))
+    }
+
+    fn event(&self, path: &str, changes: Vec<Edits>) -> HostResult<EditEvent> {
+        let changes = changes
+            .iter()
+            .map(|edits| {
+                edits
+                    .iter()
+                    .map(|e| Replacement {
+                        start: e.range.start,
+                        end: e.range.end,
+                        text: e.text.to_string(),
+                    })
+                    .collect()
+            })
+            .collect();
+        Ok(EditEvent {
+            path: path.to_owned(),
+            changes,
+            state: self.state(path)?,
+        })
+    }
+}

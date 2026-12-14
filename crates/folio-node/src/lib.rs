@@ -15,6 +15,7 @@
 
 #![deny(unsafe_code)]
 
+pub mod edit;
 pub mod host;
 
 #[allow(unsafe_code)]

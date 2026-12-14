@@ -21,6 +21,8 @@ use napi_derive::napi;
 
 use crate::host::{self, HostError};
 
+mod edit;
+
 fn js(error: HostError) -> Error {
     Error::from_reason(error.0)
 }
