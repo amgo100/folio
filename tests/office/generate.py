@@ -2571,8 +2571,8 @@ def group_effects() -> None:
         ellipse = replace(g.children[1], x=20 + 160 * k / n)
         g = replace(g, children=(g.children[0], ellipse) + g.children[2:])
         shapes += group_xml(g, 10 * (k + 1), media)
-    stages = [[Effect("appear", 10 * (k + 2), dur=500), Effect("appear-out", 10 * (k + 1))]
-              for k in range(n)]
+    stages = [[Effect("appear", 10 * (k + 2), dur=500),
+               Effect("appear-out", 10 * (k + 1), dur=500)] for k in range(n)]
     slides.append((slide_xml(shapes, timing([stages])), media))
 
     slides.append(entrances_exits("Groups: entrances, then exits, no bldP (one per click)",
@@ -2694,8 +2694,10 @@ def flipbook() -> None:
             xml, m = frame_pic(n, k, 100 + k)
             shapes += xml
             media.append(m)
-        stages = [[Effect("appear", 101 + k, dur=interval), Effect("appear-out", 100 + k)]
-                  for k in range(n)]
+        # Each stage starts the longest `dur` of its effects after the one
+        # before, so both carry the interval.
+        stages = [[Effect("appear", 101 + k, dur=interval),
+                   Effect("appear-out", 100 + k, dur=interval)] for k in range(n)]
         xml = slide_xml(shapes, timing([stages], auto_first=True))
         slides.append((with_advance(xml, FLIP_PLAY + 2000), media))
     for n in FLIP_COUNTS:
