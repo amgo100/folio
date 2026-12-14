@@ -864,3 +864,28 @@ fn a_header_and_a_body_keep_the_padding_at_the_box_edges() {
         .unwrap();
     assert!(defined.contains(r#"w:before="60""#), "{defined}");
 }
+
+/// The header row is kept with the body row, so that Word never leaves a
+/// header alone at a page's foot with its body and its backdrop's slices
+/// on the next page; the body row keeps nothing with what follows (#1241).
+#[test]
+fn a_header_is_kept_with_its_body() {
+    let (document, _, _) = compile(&world(
+        "card { export-name: \"Card\"; breakable: true; }\n\
+         render card { header: field(title); body: slot(); }\n",
+        "#element card(title: content = none) { kind: block\n body: blocks }\n\n\
+         #card(title: [Worked reasoning])[Step one.\n\nStep two.]\n\nAfter.\n",
+    ));
+    let rows: Vec<&str> = document
+        .split("<w:tr>")
+        .skip(1)
+        .map(|rest| &rest[..rest.find("</w:tr>").unwrap()])
+        .collect();
+    let [head, body] = rows[..] else {
+        panic!("{document}");
+    };
+    assert_eq!(text(head), "Worked reasoning", "{head}");
+    assert!(head.contains("<w:keepNext/>"), "{head}");
+    assert!(head.contains("<w:cantSplit/>"), "{head}");
+    assert!(!body.contains("<w:keepNext/>"), "{body}");
+}

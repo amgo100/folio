@@ -19,8 +19,10 @@
 //!   keeping the padding above the header and below the body only, and
 //!   the space between them the greater of the two that meet there, as in
 //!   Folio's layout (#1241); the header's own borders, background and
-//!   padding are its cell's, formatted directly
-//!   ([`super::tables::framed`]). A header that hiding emptied is none.
+//!   padding are its cell's, formatted directly, and its paragraphs are
+//!   kept with the next, so that Word keeps the header row on the page of
+//!   the body's first line ([`super::tables::framed`]). A header that
+//!   hiding emptied is none.
 //! - **A `grid` or `row`**: a table, as a `grid` element's (SPEC §7.4),
 //!   wherever the template places it; a `rule` a paragraph with a rule
 //!   below it.

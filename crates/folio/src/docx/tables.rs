@@ -79,6 +79,10 @@ struct TableDraft {
 struct RowDraft {
     header: bool,
     cant_split: bool,
+    /// Whether every paragraph in it is kept with the next, which keeps
+    /// the row on the page of the row after it in Word: a framed table's
+    /// header row, kept with its body as Folio's layout keeps them (#1241).
+    keep_next: bool,
     min_height: Option<u32>,
     cells: Vec<CellDraft>,
 }
@@ -358,6 +362,7 @@ pub(super) fn grid<'a>(cx: &mut Cx<'a>, block: &'a TextBlock) {
         let mut row = RowDraft {
             header: r < header_rows,
             cant_split: !breakable || keep_next,
+            keep_next: false,
             min_height: layout
                 .row_mins
                 .get(r)
@@ -808,6 +813,7 @@ fn blocks(
         }
         placed.block_of[i] = first;
         let (k, draft) = draft;
+        let kept: Vec<bool> = draft.rows.iter().map(|r| r.keep_next).collect();
         let rows = draft
             .rows
             .into_iter()
@@ -830,11 +836,21 @@ fn blocks(
             .collect();
         placed.table = outer;
         let mut rows: Vec<Row> = rows;
-        if draft.keep_next {
-            for row in &mut rows {
+        for (row, kept) in rows.iter_mut().zip(kept) {
+            if draft.keep_next {
                 for cell in &mut row.cells {
                     folio_ooxml::docx::paragraphs_mut(&mut cell.content, &mut |p, _| {
                         p.format.keep_next = Some(true);
+                    });
+                }
+            } else if kept {
+                // Not those of the text boxes anchored in it, whose keep
+                // Word ignores.
+                for cell in &mut row.cells {
+                    folio_ooxml::docx::paragraphs_mut(&mut cell.content, &mut |p, boxed| {
+                        if !boxed {
+                            p.format.keep_next = Some(true);
+                        }
                     });
                 }
             }
@@ -860,7 +876,8 @@ fn blocks(
 /// Folio's layout: above the header and below the body, none between
 /// them. The header's own borders, background and padding are its cell's,
 /// formatted directly. The header row is not a repeated
-/// header row, as layout sets the header once.
+/// header row, as layout sets the header once, and is kept with the body
+/// row (`w:keepNext` on its paragraphs).
 pub(super) fn framed<'a>(cx: &mut Cx<'a>, block: &'a TextBlock, header: &'a TextBlock) {
     let index = cx.tables.drafts.len();
     cx.tables.drafts.push(None);
@@ -1011,6 +1028,7 @@ pub(super) fn framed<'a>(cx: &mut Cx<'a>, block: &'a TextBlock, header: &'a Text
         rows.push(RowDraft {
             header: false,
             cant_split: first || !breakable,
+            keep_next: false,
             min_height: None,
             cells: vec![CellDraft {
                 span: 1,
@@ -1020,6 +1038,15 @@ pub(super) fn framed<'a>(cx: &mut Cx<'a>, block: &'a TextBlock, header: &'a Text
                 content: start..cx.drafts.len(),
             }],
         });
+    }
+    // The header row kept with the body row: Word keeps the header row
+    // whole (`cantSplit`) and, with every paragraph in it kept with the
+    // next, on the page of the body's first line, so that a page Word
+    // fills differently from Folio's layout does not end with a header
+    // whose body, and the backdrop slices cut for it, start on the next
+    // (#1241).
+    if let [head, _, ..] = rows.as_mut_slice() {
+        head.keep_next = true;
     }
     // Which Word's table style cannot say, its margins being every
     // cell's: the padding split between the header and the body.
