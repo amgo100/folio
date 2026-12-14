@@ -12,13 +12,14 @@
 //! slice's page; around a one-cell table, in its cell.
 //!
 //! Where it stands down the page is the one choice that #1142's probes in
-//! Word decide ([`ANCHORING`]): from its paragraph, so that it moves with
+//! Word settled ([`ANCHORING`]): from its paragraph, so that it moves with
 //! its text where Word sets the paragraph elsewhere (the first slice up by
 //! the element's top border and padding, a later one from the top of the
-//! first paragraph that starts on its page); or every slice on its page as
-//! layout sets it, which holds only where Word paginates as Folio does. Either way Word neither
-//! grows nor shrinks a group, so a block that Word sets taller or shorter
-//! than Folio's layout does keeps a backdrop of Folio's size.
+//! first paragraph that starts on its page), rather than every slice on its
+//! page as layout sets it, which holds only where Word paginates as Folio
+//! does. Either way Word neither grows nor shrinks a group, so a block
+//! that Word sets taller or shorter than Folio's layout does keeps a
+//! backdrop of Folio's size.
 //!
 //! The element's background is a rectangle at the back of each group, not
 //! shading, which Word draws over a group behind the text; and a backdrop
@@ -48,14 +49,15 @@ enum Anchoring {
     /// Every slice on its page, where layout sets it.
     #[allow(
         dead_code,
-        reason = "the other choice of the switch, for #1142's probes"
+        reason = "the other choice of the switch, which #1142's probes turned down"
     )]
     Page,
 }
 
-/// The choice #1142's Word probe confirms or turns: whether Word keeps a
-/// group placed from its paragraph on that paragraph when it paginates
-/// otherwise than Folio. Until it reports, the SPEC's choice.
+/// The choice #1142's Word probe confirmed: Word keeps a group placed from
+/// its paragraph on that paragraph when it paginates otherwise than Folio
+/// (three paragraphs inserted before a decorated block move its group
+/// with it, within 0.5pt; `tests/office/README.md`), as SPEC §11.2 chose.
 const ANCHORING: Anchoring = Anchoring::Paragraph;
 
 /// An element with a backdrop the walk wrote, with the drafts it made.

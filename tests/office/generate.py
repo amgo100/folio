@@ -1096,9 +1096,10 @@ class Effect:
 
 
 def timing(clicks: list[list[list[Effect]]], *, auto_first: bool = False,
-           text_shapes: set[int] = frozenset()) -> str:
+           text_shapes: set[int] = frozenset(), build_list: bool = True) -> str:
     """clicks -> stages run one after another -> effects run together.
-    With auto_first, the first click group starts with the slide."""
+    With auto_first, the first click group starts with the slide. Without
+    build_list, the build list is empty (no `bldP` for any shape)."""
     ids = Ids()
     grp: dict[tuple[int, str], int] = {}
     groups = []
@@ -1132,6 +1133,8 @@ def timing(clicks: list[list[list[Effect]]], *, auto_first: bool = False,
         )
     bld = []
     for (spid, kind), g in sorted(grp.items(), key=lambda kv: (kv[0][0], kv[1])):
+        if not build_list:
+            break
         if spid in text_shapes and not kind.startswith("effect"):
             bld.append(f'<p:bldP spid="{spid}" grpId="{g}" build="p"/>')
         else:
@@ -1144,7 +1147,8 @@ def timing(clicks: list[list[list[Effect]]], *, auto_first: bool = False,
         '<p:prevCondLst><p:cond evt="onPrev" delay="0"><p:tgtEl><p:sldTgt/></p:tgtEl></p:cond>'
         '</p:prevCondLst><p:nextCondLst><p:cond evt="onNext" delay="0"><p:tgtEl><p:sldTgt/>'
         "</p:tgtEl></p:cond></p:nextCondLst></p:seq></p:childTnLst></p:cTn></p:par></p:tnLst>"
-        f'<p:bldLst>{"".join(bld)}</p:bldLst></p:timing>'
+        + (f'<p:bldLst>{"".join(bld)}</p:bldLst>' if bld else "")
+        + "</p:timing>"
     )
 
 
@@ -2451,6 +2455,261 @@ def sections() -> None:
     )
 
 
+# --- #1402: effects on DrawingML groups ------------------------------------
+
+
+def with_advance(xml: str, ms: int) -> str:
+    """The slide moves on by itself after `ms` (`advTm`), as Folio writes a
+    split slide that advances (`deck::transition`)."""
+    return xml.replace("</p:clrMapOvr>", f'</p:clrMapOvr><p:transition advTm="{ms}"/>')
+
+
+def first_ids(first: int) -> SpIds:
+    """Shape ids from `first` on."""
+    ids = SpIds()
+    ids.n = first - 1
+    return ids
+
+
+GROUP_W, GROUP_H = 160.0, 120.0
+
+
+def effect_group(name: str, x: float, y: float, rgb: str, size: float = 10) -> Group:
+    """A group as Folio writes a drawing with `export-as: native`: shapes
+    and a text box with an inline formula (`a14:m`, its picture as the
+    fallback) in a child space at twice the group's size. Its id is the
+    first `first_ids` gives; then the box, the ellipse, the arrow and the
+    text box."""
+    return Group(name, x, y, GROUP_W, GROUP_H, (0, 0, 2 * GROUP_W, 2 * GROUP_H), (
+        Shape(f"{name} box", 0, 0, 320, 240, fill="F3F4F6", stroke=Stroke(2, rgb)),
+        Shape(f"{name} ellipse", 20, 20, 120, 120, prst="ellipse", fill=rgb, stroke=None),
+        Shape(f"{name} arrow", 170, 40, 120, 80, prst="line",
+              stroke=Stroke(3, rgb, tail=("triangle", "med", "med"))),
+        TextBox(f"{name} text", 20, 150, 280, 80, name, size, "111827", wrap=True,
+                math="inline"),
+    ))
+
+
+def group_xml(g: Group, first: int, media: list) -> str:
+    """A group on a slide whose id is `first` and whose children, at any
+    depth, take the ids after it in document order (`p_item` numbers a
+    group after its children)."""
+    ids = first_ids(first)
+
+    def item(it) -> str:
+        if not isinstance(it, Group):
+            return p_item(it, ids, media)
+        spid = ids()
+        children = "".join(item(c) for c in it.children)
+        return (
+            f'<p:grpSp><p:nvGrpSpPr><p:cNvPr id="{spid}" name="{escape(it.name)}"/>'
+            "<p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr>"
+            f"<p:grpSpPr>{dml_xfrm(it.x, it.y, it.w, it.h, ch=it.ch)}</p:grpSpPr>"
+            f"{children}</p:grpSp>"
+        )
+
+    return item(g)
+
+
+def group_effects() -> None:
+    """Effects on whole groups (#1402), each slide as Folio's planner would
+    write them on a group if PowerPoint plays them as on a shape: entrances
+    then exits (slide 1), the emphasis effects the planner uses (2), a swap
+    of two copies of a group (3), a timed flipbook of groups (4), and
+    slide 1 again with no `bldP` for the groups, as PowerPoint writes
+    pictures (5). Each group's id is a multiple of 10, its children the
+    next four ids."""
+    slides = []
+    colours = ["2563EB", "DC2626", "16A34A", "CA8A04", "9333EA"]
+
+    def entrances_exits(title: str, build_list: bool) -> tuple[str, list]:
+        media: list = []
+        shapes = caption(2, title)
+        names = ["appear", "fade", "wipe", "fly", "zoom"]
+        clicks = []
+        for i, n in enumerate(names):
+            spid = 10 * (i + 1)
+            shapes += group_xml(effect_group(f"G {n}", 25 + i * 185, 200, colours[i]),
+                                spid, media)
+            clicks.append([[Effect(n, spid)]])
+        for i, n in enumerate(names):
+            clicks.append([[Effect(f"{n}-out", 10 * (i + 1))]])
+        return slide_xml(shapes, timing(clicks, build_list=build_list)), media
+
+    slides.append(entrances_exits("Groups: entrances, then exits (one per click)", True))
+
+    # Slide 2: the emphasis effects of §10.2 that the planner writes.
+    media: list = []
+    shapes = caption(2, "Groups: emphasis (one per click)")
+    clicks = []
+    for i, (n, dur) in enumerate([("font-colour", 1000), ("bold-reveal", 500),
+                                  ("grow", 1000), ("pulse", 500)]):
+        spid = 10 * (i + 1)
+        shapes += group_xml(effect_group(f"G {n}", 40 + i * 230, 200, colours[i], 12),
+                            spid, media)
+        clicks.append([[Effect(n, spid, dur=dur)]])
+    slides.append((slide_xml(shapes, timing(clicks)), media))
+
+    # Slide 3: a swap, as #1293 writes one for a shape: the group in view
+    # fades out as its copy, just above it, fades in, in 0.3 s, on one click.
+    media = []
+    shapes = caption(2, "Groups: a swap of two copies (one click)")
+    shapes += group_xml(effect_group("G before", 400, 200, "2563EB", 12), 10, media)
+    shapes += group_xml(effect_group("G after", 400, 200, "DC2626", 12), 20, media)
+    stage = [Effect("fade-out", 10, dur=300), Effect("fade", 20, dur=300)]
+    slides.append((slide_xml(shapes, timing([[stage]])), media))
+
+    # Slide 4: a timed flipbook of groups, as deck::flipbook writes one of
+    # pictures: on the click, frame 1 appears as the state at `from`
+    # disappears, then each frame "after previous", 500 ms apart.
+    media = []
+    shapes = caption(2, "Groups: a flipbook of 6 frames, 500 ms apart (one click)")
+    n = 6
+    for k in range(n + 1):
+        g = effect_group(f"G frame {k}", 400, 200, colours[k % len(colours)], 12)
+        # The ellipse moves along the box from frame to frame.
+        ellipse = replace(g.children[1], x=20 + 160 * k / n)
+        g = replace(g, children=(g.children[0], ellipse) + g.children[2:])
+        shapes += group_xml(g, 10 * (k + 1), media)
+    stages = [[Effect("appear", 10 * (k + 2), dur=500), Effect("appear-out", 10 * (k + 1))]
+              for k in range(n)]
+    slides.append((slide_xml(shapes, timing([stages])), media))
+
+    slides.append(entrances_exits("Groups: entrances, then exits, no bldP (one per click)",
+                                  False))
+    pptx_package(HERE / "pptx" / "group-effects.pptx", slides)
+
+
+def group_children() -> None:
+    """Effects on shapes inside a group (#1402), by their own ids, in a file
+    of their own in case PowerPoint will not open one: a fade entrance of
+    the ellipse, a font colour change of the text box, a wipe exit of the
+    arrow, a grow of the box, then a fade exit of the whole group, one per
+    click (slide 1); and the same on a group in a group (slide 2)."""
+    slides = []
+    media: list = []
+    shapes = caption(2, "Shapes inside a group (one per click)")
+    shapes += group_xml(effect_group("G", 300, 160, "2563EB", 12), 10, media)
+    clicks = [[[Effect("fade", 12)]], [[Effect("font-colour", 14, dur=1000)]],
+              [[Effect("wipe-out", 13)]], [[Effect("grow", 11, dur=1000)]],
+              [[Effect("fade-out", 10)]]]
+    slides.append((slide_xml(shapes, timing(clicks)), media))
+
+    media = []
+    shapes = caption(2, "Shapes inside a group in a group (one per click)")
+    inner = replace(effect_group("G inner", 40, 40, "DC2626", 12), w=GROUP_W, h=GROUP_H)
+    outer = Group("G outer", 300, 160, 2 * GROUP_W, 2 * GROUP_H,
+                  (0, 0, 2 * GROUP_W, 2 * GROUP_H),
+                  (Shape("G outer box", 0, 0, 2 * GROUP_W, 2 * GROUP_H, fill=None,
+                         stroke=Stroke(1, "6B7280", dash="dash")), inner))
+    # Ids: the outer group 10, its box 11, the inner group 12, then the
+    # inner box 13, ellipse 14, arrow 15 and text box 16.
+    shapes += group_xml(outer, 10, media)
+    clicks = [[[Effect("fade", 14)]], [[Effect("font-colour", 16, dur=1000)]],
+              [[Effect("fade-out", 12)]], [[Effect("fade-out", 10)]]]
+    slides.append((slide_xml(shapes, timing(clicks)), media))
+    pptx_package(HERE / "pptx" / "group-children.pptx", slides)
+
+
+# --- #1325: how smoothly PowerPoint plays a flipbook ------------------------
+
+FLIP_PLAY = 4000  # ms over which every flipbook plays
+FLIP_COUNTS = [6, 8, 12, 20, 24, 40]  # frames: 667, 500, 333, 200, 167 and 100 ms apart
+FLIP_X, FLIP_Y, FLIP_W, FLIP_H = 180, 240, 600, 120  # the frames' place, in points
+FLIP_BALL = 30
+FLIP_MARK = (40, 270, 60, 60)  # the square that tells the encodings apart
+FLIP_ONE, FLIP_SPLIT = "2563EB", "16A34A"  # its colour: one slide, split slides
+FLIP_BAR = ["DC2626", "CA8A04", "9333EA", "0891B2", "DB2777", "65A30D"]  # by count
+
+
+def png(width: int, height: int, pixel) -> bytes:
+    """An 8-bit RGB PNG whose pixel (x, y) is `pixel(x, y)`, (r, g, b)."""
+    import struct
+    import zlib
+
+    def chunk(kind: bytes, data: bytes) -> bytes:
+        body = kind + data
+        return struct.pack(">I", len(data)) + body + struct.pack(">I", zlib.crc32(body))
+
+    raw = b"".join(
+        b"\0" + bytes(c for x in range(width) for c in pixel(x, y)) for y in range(height)
+    )
+    return (b"\x89PNG\r\n\x1a\n"
+            + chunk(b"IHDR", struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0))
+            + chunk(b"IDAT", zlib.compress(raw, 9)) + chunk(b"IEND", b""))
+
+
+def flip_ball_x(k: int, n: int) -> float:
+    """The ball's centre in frame k of n, from the frames' left edge."""
+    return FLIP_BALL / 2 + (FLIP_W - FLIP_BALL) * k / n
+
+
+def flip_frame(k: int, n: int, bar: str) -> bytes:
+    """Frame k of n, a pixel to the point: a light strip with a grey track,
+    a bar along its top in the colour of the count, and the red ball a
+    k/n part of the way along the track."""
+    cx, cy, r = flip_ball_x(k, n), FLIP_H / 2, FLIP_BALL / 2
+    bar_rgb = tuple(int(bar[i:i + 2], 16) for i in (0, 2, 4))
+
+    def pixel(x: int, y: int) -> tuple[int, int, int]:
+        if y < 10:
+            return bar_rgb
+        if (x + 0.5 - cx) ** 2 + (y + 0.5 - cy) ** 2 <= r * r:
+            return (255, 0, 0)
+        if abs(y + 0.5 - cy) < 1.5:
+            return (156, 163, 175)
+        return (243, 244, 246)
+
+    return png(FLIP_W, FLIP_H, pixel)
+
+
+def flipbook() -> None:
+    """A flipbook of n frames over 4 s for each count of FLIP_COUNTS (#1325),
+    a red ball moving across a strip, in the two ways Folio writes one: on
+    one slide, as deck::flipbook writes pictures (each frame appears "after
+    previous" as the one before disappears, starting as the slide comes in,
+    the slide moving on after 6 s), then as split slides, as Folio writes a
+    flipbook of native drawings (a slide of the state at `from` for 1 s,
+    then a slide per frame that moves on after 4 s / n, the last after 2 s).
+    A square on the left says which way (blue: one slide; green: split
+    slides), and the bar along the top of each frame which count, so that
+    probe-groups-flipbook.ps1 can read each frame of the video back."""
+    slides = []
+    frames = {n: [flip_frame(k, n, FLIP_BAR[i]) for k in range(n + 1)]
+              for i, n in enumerate(FLIP_COUNTS)}
+
+    def mark(rgb: str) -> str:
+        return sp(3, "encoding", *FLIP_MARK, fill=rgb, line=None)
+
+    def frame_pic(n: int, k: int, spid: int) -> tuple[str, tuple[str, str, bytes]]:
+        rid = f"rId{k + 2}"
+        return (pic(spid, f"frame {k}", FLIP_X, FLIP_Y, FLIP_W, FLIP_H, rid),
+                (rid, f"flip{n}-{k}.png", frames[n][k]))
+
+    for n in FLIP_COUNTS:
+        interval = round(FLIP_PLAY / n)
+        shapes = caption(2, f"One slide: {n} frames, {interval} ms apart") + mark(FLIP_ONE)
+        media = []
+        for k in range(n + 1):
+            xml, m = frame_pic(n, k, 100 + k)
+            shapes += xml
+            media.append(m)
+        stages = [[Effect("appear", 101 + k, dur=interval), Effect("appear-out", 100 + k)]
+                  for k in range(n)]
+        xml = slide_xml(shapes, timing([stages], auto_first=True))
+        slides.append((with_advance(xml, FLIP_PLAY + 2000), media))
+    for n in FLIP_COUNTS:
+        interval = round(FLIP_PLAY / n)
+        for k in range(n + 1):
+            title = (f"Split slides: {n} frames, {interval} ms apart" if k == 0
+                     else f"Split slides: frame {k} of {n}")
+            xml, m = frame_pic(n, k, 100)
+            shapes = caption(2, title) + mark(FLIP_SPLIT) + xml
+            advance = 1000 if k == 0 else (2000 if k == n else interval)
+            slides.append((with_advance(slide_xml(shapes), advance), [m]))
+    pptx_package(HERE / "pptx" / "flipbook.pptx", slides)
+
+
 def main() -> None:
     columns_balance()
     baseline_grid()
@@ -2464,6 +2723,9 @@ def main() -> None:
     decorations()
     selftest()
     sections()
+    group_effects()
+    group_children()
+    flipbook()
 
 
 if __name__ == "__main__":

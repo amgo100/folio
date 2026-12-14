@@ -35,8 +35,9 @@ pub enum Kind<K> {
     Shape,
     /// A group of DrawingML shapes: a backdrop, a drawing written with
     /// `export-as: native`, an element written as grouped shapes. Effects
-    /// on it wait for the Office fixtures of DrawingML shapes (#1142), so
-    /// it animates only where [`Supports::groups`] says so.
+    /// on it wait for PowerPoint's results on the Office fixtures of
+    /// effects on groups (#1402, `tests/office/group-effects.pptx`), so it
+    /// animates only where [`Supports::groups`] says so.
     Group,
     /// A paragraph of the shape or group with this key, which PowerPoint
     /// animates on its own (`p:bldP`). A paint change of it with no native
