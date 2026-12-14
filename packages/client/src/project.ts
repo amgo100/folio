@@ -22,6 +22,9 @@ export interface StepLists { width: number; height: number; lists: Uint8Array[] 
 /** A font file and the index of its face. */
 export interface FontBytes { data: Uint8Array; index: number }
 
+/** The compiler version a project pins and the one that builds it (SPEC §2.4). */
+export interface Pin { pinned: string; compiler: string; matches: boolean }
+
 /** A project font: its path in the project and its bytes. */
 export interface FontInput { path: string; bytes: Uint8Array }
 
@@ -41,6 +44,7 @@ export interface DeckLike {
 /** A project as a core holds it (`folio-node`'s `Project`). */
 export interface ProjectLike {
   readonly compilerVersion: string;
+  pin(): Pin;
   setManifest(text: string): void;
   setLockfile(text: string | null): void;
   setSource(path: string, text: string): void;
@@ -73,6 +77,7 @@ class ServedDeck {
 class ServedProject {
   constructor(private readonly project: ProjectLike) {}
   compilerVersion() { return this.project.compilerVersion; }
+  pin() { return this.project.pin(); }
   setManifest(text: string) { this.project.setManifest(text); }
   setLockfile(text: string | null) { this.project.setLockfile(text); }
   setSource(path: string, text: string) { this.project.setSource(path, text); }
@@ -124,6 +129,8 @@ export class ProjectClient {
   constructor(port: MessagePort) { this.connection = new Connection(port); }
   private call<T>(method: string, ...args: unknown[]) { return this.connection.call<T>(0, method, args); }
   compilerVersion(): Promise<string> { return this.call("compilerVersion"); }
+  /** The version the project pins and whether this core builds it. */
+  pin(): Promise<Pin> { return this.call("pin"); }
   setManifest(text: string): Promise<void> { return this.call("setManifest", text); }
   setLockfile(text: string | null): Promise<void> { return this.call("setLockfile", text); }
   setSource(path: string, text: string): Promise<void> { return this.call("setSource", path, text); }

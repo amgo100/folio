@@ -27,6 +27,7 @@ class Project {
   files = new Map();
   sourcesSet = new Map();
   get compilerVersion() { return "0.0.0-test"; }
+  pin() { return { pinned: "0.0.0-test", compiler: "0.0.0-test", matches: true }; }
   setManifest() {}
   setLockfile() {}
   setSource(path, text) { this.sourcesSet.set(path, text); }
@@ -51,6 +52,7 @@ test("a client calls a project and its deck through a port", async () => {
   const client = new ProjectClient(port1);
   try {
     assert.equal(await client.compilerVersion(), "0.0.0-test");
+    assert.equal((await client.pin()).matches, true);
     await client.setSource("main.fol", "= Hello");
     assert.deepEqual(await client.sources(), ["main.fol"]);
     const bytes = Uint8Array.of(9, 8, 7);
