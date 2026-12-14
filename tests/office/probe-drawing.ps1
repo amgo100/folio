@@ -61,7 +61,7 @@ $wordJob = {
     # FileName, ConfirmConversions, ReadOnly, AddToRecentFiles, PasswordDocument,
     # PasswordTemplate, Revert, WritePasswordDocument, WritePasswordTemplate,
     # Format, Encoding, Visible, OpenAndRepair, DocumentDirection, NoEncodingDialog
-    $word.Documents.Open($p, $false, $true, $false, "", "", $false, "", "", 0, 0, $false, $false, 0, $true)
+    $word.Documents.Open([string]$p, $false, $true, $false, "", "", $false, "", "", 0, 0, $false, $false, 0, $true)
   }
   function Get-WordShape($sh) {
     $info = [ordered]@{
