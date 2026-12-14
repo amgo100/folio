@@ -324,16 +324,19 @@ impl<'a> Holding<'a> {
         let mut at = Some(location);
         for _ in 0..=self.parents.len() {
             let Some(here) = at else { break };
-            // The controls of one element and of what was made of it, such
-            // as the paragraph of an `#uncover` that holds a whole
-            // paragraph after a `#pause`, are recorded outermost first:
-            // the nearest is the last (#1405).
-            for (i, control) in self.controls.iter().enumerate().rev() {
+            // An element's own controls are nearer than those of the
+            // paragraph of its text: an `#uncover` that holds a whole
+            // paragraph after a `#pause` comes in as the uncover has it,
+            // not as the pause on its paragraph (#1405).
+            let mut level: Vec<(bool, u32)> = Vec::new();
+            for (i, control) in self.controls.iter().enumerate() {
                 let i = u32::try_from(i).unwrap_or(u32::MAX);
                 if same_element(control.location, here) && !chain.contains(&i) {
-                    chain.push(i);
+                    level.push((control.location != unmade(control.location), i));
                 }
             }
+            level.sort_by_key(|&(made, _)| made);
+            chain.extend(level.into_iter().map(|(_, i)| i));
             at = self
                 .parents
                 .get(&here)
