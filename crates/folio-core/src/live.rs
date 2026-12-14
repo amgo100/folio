@@ -443,6 +443,76 @@ fn centimetres(length: folio_component::Abs) -> String {
     format!("{tenths}cm")
 }
 
+/// Whether the deck's resolution that the live runtime's world scoped to a
+/// slide keeps ([`RegionScope`]) resolves all that the build's own content
+/// holds: a region at new values may make instances the deck at the
+/// defaults did not have, such as more list items or a reference, which the
+/// whole deck then renders. `true` outside such a world.
+#[salsa::tracked]
+pub fn resolves_alone(db: &dyn Db, build: Build<'_>) -> bool {
+    let build = build.base(db);
+    let Some(scope) = build.project(db).live_scope(db) else {
+        return true;
+    };
+    let Some(sequenced) = crate::pipeline::sequence(db, build).as_ref() else {
+        return true;
+    };
+    let own = crate::resolve::resolve_tree(db, build, &sequenced.styled);
+    scope.resolution.covers(&own)
+}
+
+/// Whether the project is the live runtime's world scoped to a slide
+/// ([`RegionScope`]): what evaluation and the stages that only ask this
+/// read, so that moving the scope from one slide to another evaluates
+/// nothing again.
+#[salsa::tracked]
+pub fn scoped(db: &dyn Db, project: crate::db::Project) -> bool {
+    project.live_scope(db).is_some()
+}
+
+/// What the live runtime's world freezes around the live regions of one
+/// slide while it renders them at new values ([`crate::db::Project::live_scope`];
+/// SPEC §10.6, "Update path"): the slide, whose top-level block the
+/// document keeps alone, after the headings of the sections around it,
+/// with its regions rendered at the runtime's values, and the resolution
+/// of the deck as the build of the defaults made it, which Resolve gives
+/// in place of its own. So the region's sub-pipeline
+/// runs Style, Select, Sequence, Step styling and Layout over that slide
+/// alone, with the counters, references and page numbers of the whole
+/// deck, and costs the same whatever the deck's length.
+#[derive(Debug, Clone, Eq, PartialEq, Hash)]
+pub struct RegionScope {
+    /// The `#slide` element (or the element a component declares a slide)
+    /// whose regions render.
+    pub slide: Location,
+    /// That element in its source.
+    pub span: Span,
+    /// How many slides of the deck written at `span`, as a loop's, come
+    /// before it.
+    pub occurrence: usize,
+    /// The resolution of the deck's build at the defaults.
+    pub resolution: std::sync::Arc<crate::resolve::Resolution>,
+}
+
+impl RegionScope {
+    /// The scope of the slide whose `#slide` element is at `slide`, written
+    /// at `span` after `occurrence` slides of the deck written there, with
+    /// the deck's `resolution`.
+    pub fn new(
+        slide: Location,
+        span: Span,
+        occurrence: usize,
+        resolution: std::sync::Arc<crate::resolve::Resolution>,
+    ) -> Self {
+        Self {
+            slide,
+            span,
+            occurrence,
+            resolution,
+        }
+    }
+}
+
 /// The values the live runtime renders live regions at, in its own world
 /// ([`crate::db::Project::live`]; SPEC §10.6, "Update path"): for each
 /// region, by the span of its `#live` call, the values of the parameters

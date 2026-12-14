@@ -61,6 +61,33 @@ pub fn lesson() -> Project {
         .expect("the lesson corpus project")
 }
 
+/// The slides of the acceptance lesson (SPEC §15).
+pub const LESSON_SLIDES: usize = 20;
+
+/// The acceptance lesson padded to `slides` slides, at least its own
+/// [`LESSON_SLIDES`], with slides of text, a list built up step by step and
+/// a formula added in a section at its end: a longer deck around the same
+/// live region and animation, which a frame of the live target should not
+/// cost more in (SPEC §10.6, "Update path"; #1396).
+pub fn padded_lesson(slides: usize) -> Project {
+    let mut project = lesson();
+    let main = project
+        .sources
+        .get_mut("main.fol")
+        .expect("the lesson's main.fol");
+    main.push_str("\n= More practice\n");
+    for n in LESSON_SLIDES + 1..=slides {
+        main.push_str(&format!(
+            "\n#slide[\n  == Practice {n}\n\n  A ball is launched at {u} m/s and {a}° above the \
+             horizontal. #pause\n\n  - Resolve its velocity into components. #pause\n  - Find \
+             its time of flight. #pause\n  - Find its range: $R = (u^2 sin 2 theta) / g$.\n]\n",
+            u = 10 + n % 7,
+            a = 20 + n % 50,
+        ));
+    }
+    project
+}
+
 /// A project in a world for presenting, with its deck's variant.
 fn presented(project: &Project) -> (World, Name) {
     (

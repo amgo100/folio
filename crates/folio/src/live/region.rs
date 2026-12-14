@@ -12,11 +12,15 @@
 //! [`RegionRenderer`] is the region's sub-pipeline, which the runtime's
 //! [`LiveRegionSet`] calls: Evaluate, Style and Layout of the region at
 //! its values, in a world of its own ([`World::detached`]) whose only
-//! input that changes is the values regions render at
-//! ([`World::set_live_values`]). Evaluation calls the region's function at
-//! those values alone, and the queries of the slide's evaluation, styling
-//! and layout run again for what that changes, while everything else, the
-//! inherited style, variant, step and references, stays as it was. What it
+//! inputs that change are the values regions render at
+//! ([`World::set_live_values`]) and the slide they stand on
+//! ([`World::set_live_scope`]). Evaluation calls the region's function at
+//! those values alone, and the document of that world holds the region's
+//! slide alone, with the sections around it: Style, Select, Sequence,
+//! Step styling and Layout run over that slide, and Resolve gives the
+//! deck's resolution as the build of the defaults made it, so that the
+//! variant, step, counters, references and page numbers stay as they were
+//! and a rendering costs the same whatever the deck's length. What it
 //! gives is the region's box ([`Rendering`]), which [`compose`] sets in
 //! place of the box on the page shown: only that box is repainted.
 
@@ -27,7 +31,8 @@ use ecow::EcoString;
 use folio_component::{
     Abs, Fragment, FragmentItem, Location, Name, Point, Rect, Size, Target, Value,
 };
-use folio_core::live::{ParamSource, RegionSite, RuntimeValues};
+use folio_core::live::{ParamSource, RegionScope, RegionSite, RuntimeValues};
+use folio_core::resolve::Resolution;
 use folio_runtime::{ElementId, LiveRegionSet, LiveRegions, Region, RegionId, RenderKey};
 use folio_syntax::Span;
 
@@ -58,6 +63,9 @@ pub struct LiveRegion {
     /// Whether its `overflow` accepts a rendering taller than its box.
     pub accepts_overflow: bool,
     site: RegionSite,
+    /// The `#slide` element of its slide, where it is written, and how
+    /// many slides of the deck written there come before it.
+    slide_start: (Location, Span, usize),
 }
 
 impl LiveRegion {
@@ -81,6 +89,10 @@ impl LiveRegion {
 pub struct Regions {
     variant: Option<Name>,
     regions: Vec<LiveRegion>,
+    /// The deck's resolution at the defaults, which the sub-pipeline keeps
+    /// frozen ([`RegionScope`]); `None` where the deck could not be
+    /// resolved, and its regions render in the whole deck.
+    resolution: Option<Arc<Resolution>>,
 }
 
 impl Regions {
@@ -100,11 +112,36 @@ impl Regions {
         dynamics: &Dynamics,
         mut slide: impl FnMut(usize) -> Result<Option<Arc<LiveSlide>>, Failed>,
     ) -> Result<Self, Failed> {
-        let sites = stage(world, || {
+        let (sites, resolution, occurrences) = stage(world, || {
             let db = world.db();
             let build =
                 folio_core::db::Build::new(db, world.project(), Target::Live, variant.cloned());
-            folio_core::live::runtime_regions(db, build)
+            let resolution = folio_core::pipeline::resolve(db, build)
+                .as_ref()
+                .map(|resolved| Arc::new(resolved.resolution.clone()));
+            // How many slides written at the same place, as a loop's, come
+            // before each slide.
+            let mut seen: HashMap<Span, usize> = HashMap::new();
+            let occurrences: HashMap<Location, usize> = folio_core::pipeline::sequence(db, build)
+                .as_ref()
+                .and_then(|sequenced| sequenced.slides.as_ref())
+                .map(|slides| {
+                    slides
+                        .slides
+                        .iter()
+                        .map(|slide| {
+                            let count = seen.entry(slide.span).or_default();
+                            *count += 1;
+                            (slide.start, *count - 1)
+                        })
+                        .collect()
+                })
+                .unwrap_or_default();
+            (
+                folio_core::live::runtime_regions(db, build),
+                resolution,
+                occurrences,
+            )
         })?;
         let by_location: HashMap<Location, ElementId> = dynamics
             .elements()
@@ -200,11 +237,17 @@ impl Regions {
                 reserved: site.reserved,
                 accepts_overflow: site.accepts_overflow,
                 site,
+                slide_start: (
+                    live.slide.start,
+                    live.slide.span,
+                    occurrences.get(&live.slide.start).copied().unwrap_or(0),
+                ),
             });
         }
         Ok(Self {
             variant: variant.cloned(),
             regions,
+            resolution,
         })
     }
 
@@ -227,10 +270,16 @@ impl Regions {
     /// `world` as it is now ([`World::detached`]): nothing of it is
     /// computed until it renders.
     pub fn renderer(&self, world: &World) -> RegionRenderer {
-        let mut world = world.detached();
-        world.set_live_values(Some(RuntimeValues::new()));
+        let mut scoped = world.detached();
+        scoped.set_live_values(Some(RuntimeValues::new()));
+        let mut whole = world.detached();
+        whole.set_live_values(Some(RuntimeValues::new()));
         RegionRenderer {
-            world,
+            world: scoped,
+            whole,
+            resolution: self.resolution.clone(),
+            scope: None,
+            unscoped: HashSet::new(),
             fonts: None,
             depths: HashMap::new(),
             values: RuntimeValues::new(),
@@ -242,6 +291,7 @@ impl Regions {
                     let placed = Placed {
                         span: r.site.span,
                         slide: r.region.slide,
+                        slide_start: r.slide_start,
                         location: r.location,
                         heights: (1..=r.boxes.len())
                             .map(|step| {
@@ -299,7 +349,11 @@ impl Rendering {
 #[derive(Debug, Clone)]
 struct Placed {
     span: Span,
+    /// Its slide in the deck, counted from 0.
     slide: usize,
+    /// The `#slide` element of its slide, where it is written, and how
+    /// many slides of the deck written there come before it.
+    slide_start: (Location, Span, usize),
     location: Location,
     /// The height of its box on each step of its slide, from the first
     /// ([`LiveRegion::rect_on`]); `None` on a step that hides it.
@@ -312,7 +366,23 @@ struct Placed {
 /// step of its slide with its values by evaluating, styling and laying out
 /// what the values change, and gives the region's box.
 pub struct RegionRenderer {
+    /// The world scoped to a slide, where regions render on their slide
+    /// alone: once scoped, it stays scoped, moved from slide to slide, so
+    /// that evaluation does not run again.
     world: World,
+    /// The world of the whole deck, where the regions of the slides that
+    /// cannot render alone render, and renderings that need the whole deck
+    /// once.
+    whole: World,
+    /// The deck's resolution at the defaults, which renderings keep
+    /// frozen; `None` where the deck could not be resolved, and regions
+    /// render in the whole deck.
+    resolution: Option<Arc<Resolution>>,
+    /// The slide whose regions the world renders ([`World::set_live_scope`]).
+    scope: Option<Location>,
+    /// The slides whose regions cannot render in a world scoped to them,
+    /// whose renderings are made in the whole deck instead.
+    unscoped: HashSet<Location>,
     /// The values each region rendered at last.
     values: RuntimeValues,
     variant: Option<Name>,
@@ -335,25 +405,108 @@ impl std::fmt::Debug for RegionRenderer {
 }
 
 impl RegionRenderer {
-    /// Lays out the slide of each region at its first step, at its
-    /// defaults, so that the first input event pays only for what it
-    /// changes.
+    /// The same sub-pipeline rendering every region in the whole deck, its
+    /// regions at their values and every other stage run again for them,
+    /// as renderings were made before they were scoped to their slide: what
+    /// a scoped rendering must equal, for the tests that check it.
+    pub fn in_whole_deck(mut self) -> Self {
+        self.resolution = None;
+        self
+    }
+
+    /// Whether the region renders in a world scoped to its slide (SPEC
+    /// §10.6, "Update path"): `false` for a region of a deck that could
+    /// not be resolved, or of a slide whose regions could not render on
+    /// their own and render in the whole deck instead.
+    pub fn renders_on_its_slide(&self, region: RegionId) -> bool {
+        self.resolution.is_some()
+            && self
+                .regions
+                .get(&region)
+                .is_some_and(|p| !self.unscoped.contains(&p.slide_start.0))
+    }
+
+    /// Lays out the deck's first slide with regions at its first step, at
+    /// its defaults, so that the first input event there pays only for
+    /// what it changes. The world is scoped to one slide at a time, so
+    /// warming the others would only be undone; each of them pays for
+    /// its first layout at its first event.
     pub fn warm(&mut self) {
-        let mut slides: Vec<usize> = self.regions.values().map(|p| p.slide).collect();
-        slides.sort_unstable();
-        slides.dedup();
-        for slide in slides {
-            let _ = stage(&self.world, || {
-                let db = self.world.db();
-                let build = folio_core::db::Build::new(
-                    db,
-                    self.world.project(),
-                    Target::Live,
-                    self.variant.clone(),
-                );
-                folio_core::layout::slide_step_pages(db, build, slide, 1);
-            });
+        let first = self
+            .regions
+            .values()
+            .map(|p| (p.slide, p.slide_start))
+            .min_by_key(|(slide, _)| *slide);
+        if let Some((slide, start)) = first {
+            if self.scope_to(start) {
+                let _ = self.scoped_pages(start.0, 1);
+            } else {
+                let _ = self.whole_pages(slide, 1);
+            }
         }
+    }
+
+    /// Scopes the scoped world to the slide whose `#slide` element is at
+    /// `start` ([`RegionScope`]), where the deck could be resolved and the
+    /// slide's regions can render in such a world; `false` where they
+    /// render in the whole deck instead.
+    fn scope_to(&mut self, (start, span, occurrence): (Location, Span, usize)) -> bool {
+        let Some(resolution) = &self.resolution else {
+            return false;
+        };
+        if self.unscoped.contains(&start) {
+            return false;
+        }
+        if self.scope != Some(start) {
+            self.world.set_live_scope(Some(Arc::new(RegionScope::new(
+                start,
+                span,
+                occurrence,
+                resolution.clone(),
+            ))));
+            self.scope = Some(start);
+        }
+        true
+    }
+
+    /// The pages of step `step` of the slide whose `#slide` element is at
+    /// `start`, laid out alone in the world scoped to it, with the regions'
+    /// values now; `Ok(None)` where it cannot be laid out at them, as where
+    /// a region's function fails.
+    fn scoped_pages(&mut self, start: Location, step: u32) -> Result<Option<Vec<Page>>, Fallback> {
+        self.world.set_live_values(Some(self.values.clone()));
+        let world = &self.world;
+        stage(world, || {
+            let db = world.db();
+            let build =
+                folio_core::db::Build::new(db, world.project(), Target::Live, self.variant.clone());
+            let Some(sequenced) = folio_core::pipeline::sequence(db, build).as_ref() else {
+                return Ok(None);
+            };
+            let slides = sequenced.slides.as_ref().map_or(&[][..], |s| &s.slides[..]);
+            let Some(index) = slides.iter().position(|s| s.start == start) else {
+                return Err(Fallback::Always);
+            };
+            if !*folio_core::live::resolves_alone(db, build) {
+                return Err(Fallback::Once);
+            }
+            Ok(folio_core::layout::slide_step_pages(db, build, index, step))
+        })
+        .unwrap_or(Ok(None))
+    }
+
+    /// The pages of step `step` of the deck's slide `slide`, laid out in the
+    /// whole deck with the regions' values now.
+    fn whole_pages(&mut self, slide: usize, step: u32) -> Option<Vec<Page>> {
+        self.whole.set_live_values(Some(self.values.clone()));
+        let world = &self.whole;
+        stage(world, || {
+            let db = world.db();
+            let build =
+                folio_core::db::Build::new(db, world.project(), Target::Live, self.variant.clone());
+            folio_core::layout::slide_step_pages(db, build, slide, step)
+        })
+        .ok()?
     }
 
     /// The region at a step of its slide with its values and the seed of
@@ -368,9 +521,10 @@ impl RegionRenderer {
         seed: u64,
     ) -> Option<Rendering> {
         let placed = self.regions.get(&region)?;
-        let (span, slide, location, accepts_overflow) = (
+        let (span, slide, start, location, accepts_overflow) = (
             placed.span,
             placed.slide,
+            placed.slide_start,
             placed.location,
             placed.accepts_overflow,
         );
@@ -389,22 +543,48 @@ impl RegionRenderer {
                 .map(|(name, value)| (EcoString::from(name.as_str()), value.clone())),
             seed,
         );
-        self.world.set_live_values(Some(self.values.clone()));
-        let pages = stage(&self.world, || {
-            let db = self.world.db();
-            let build = folio_core::db::Build::new(
-                db,
-                self.world.project(),
-                Target::Live,
-                self.variant.clone(),
-            );
-            folio_core::layout::slide_step_pages(db, build, slide, step)
-        })
-        .ok()??;
-        let group = pages.iter().find_map(|page| {
-            let (_, group) = find_box(&page.fragment, location, Point::default())?;
-            Some(group.clone())
-        })?;
+        let found = |pages: Option<Vec<Page>>| {
+            pages?.iter().find_map(|page| {
+                let (_, group) = find_box(&page.fragment, location, Point::default())?;
+                Some(group.clone())
+            })
+        };
+        let mut group = None;
+        let mut whole = true;
+        if self.scope_to(start) {
+            whole = false;
+            match self.scoped_pages(start.0, step) {
+                // The region's function fails at these values, as it would
+                // in the whole deck: the runtime keeps the last rendering.
+                Ok(None) => return None,
+                Ok(pages) => {
+                    group = found(pages);
+                    // Laid out without the region's box: unless the whole
+                    // deck has none either, the slide renders there from
+                    // now on.
+                    if group.is_none() {
+                        self.unscoped.insert(start.0);
+                        whole = true;
+                    }
+                }
+                // A slide that the scoped world does not hold renders in
+                // the whole deck from now on.
+                Err(Fallback::Always) => {
+                    self.unscoped.insert(start.0);
+                    whole = true;
+                }
+                // Values that number or refer to what the deck at the
+                // defaults has not render there this once.
+                Err(Fallback::Once) => whole = true,
+            }
+        }
+        if whole {
+            group = found(self.whole_pages(slide, step));
+            if group.is_none() {
+                self.unscoped.remove(&start.0);
+            }
+        }
+        let group = group?;
         // Overflow that the static check missed is clipped to the box.
         let (fragment, overflow) = if group.size.height > height + Abs::pt(0.01) {
             if self.fonts.is_none() {
@@ -426,6 +606,18 @@ impl RegionRenderer {
             accepted: accepts_overflow,
         })
     }
+}
+
+/// Why a slide's regions render in the whole deck rather than in the
+/// world scoped to the slide.
+#[derive(Debug)]
+enum Fallback {
+    /// The scoped world does not hold the slide, as one whose regions a
+    /// closure call made: always.
+    Always,
+    /// The deck's resolution does not resolve what the regions make at
+    /// these values: this once.
+    Once,
 }
 
 impl LiveRegions for RegionRenderer {

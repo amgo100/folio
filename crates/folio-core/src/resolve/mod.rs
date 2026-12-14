@@ -578,6 +578,37 @@ impl Resolution {
         }
     }
 
+    /// Whether this resolution numbers, marks and resolves every instance
+    /// that `other` does: what the live runtime's world scoped to a slide
+    /// checks of the deck's resolution against that of the slide's own
+    /// content, which a region at new values may add to (SPEC §10.6).
+    pub fn covers(&self, other: &Resolution) -> bool {
+        other
+            .numbers
+            .iter()
+            .all(|n| self.index.numbers.contains_key(&n.target))
+            && other
+                .markers
+                .iter()
+                .all(|m| self.index.markers.contains_key(&m.location))
+            && other
+                .references
+                .iter()
+                .all(|r| self.index.references.contains_key(&r.location))
+            && other
+                .queries
+                .iter()
+                .all(|q| self.index.queries.contains_key(&q.location))
+            && other
+                .citations
+                .iter()
+                .all(|c| self.index.citations.contains_key(&c.location))
+            && other
+                .footnotes
+                .iter()
+                .all(|f| self.footnotes.iter().any(|g| g.location == f.location))
+    }
+
     fn reindex(&mut self) {
         let mut index = Index::default();
         for (i, n) in self.numbers.iter().enumerate() {
