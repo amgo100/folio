@@ -632,15 +632,20 @@ impl<'a> Cx<'a> {
     }
 
     /// Starts a Word table cell, whose blocks are those `enclosing` gets
-    /// from now on, and returns the cell it is in, for [`Self::leave_cell`].
-    pub(super) fn enter_cell(&mut self) -> (usize, usize) {
+    /// from now on and the spaces at whose edges meet what is around them
+    /// as `edges` says, and returns the cell it is in, for
+    /// [`Self::leave_cell`].
+    pub(super) fn enter_cell(
+        &mut self,
+        edges: styles::CellEdges,
+    ) -> (usize, usize, styles::CellEdges) {
         self.cells += 1;
         self.render.cells.push(self.drafts.len());
-        std::mem::replace(&mut self.cell, (self.enclosing.len(), self.cells))
+        std::mem::replace(&mut self.cell, (self.enclosing.len(), self.cells, edges))
     }
 
     /// Ends a Word table cell, back in the cell `around`.
-    pub(super) fn leave_cell(&mut self, around: (usize, usize)) {
+    pub(super) fn leave_cell(&mut self, around: (usize, usize, styles::CellEdges)) {
         self.render.cells.pop();
         self.cell = around;
     }
@@ -701,10 +706,21 @@ impl<'a> Cx<'a> {
             super::fields::paragraph(self, paragraph, &start, &mut items);
         }
         // Only a paragraph that is written counts towards its styles.
+        // A heading's numbering stays its own: an unnumbered heading among
+        // numbered ones keeps their style.
+        let item = noted
+            .as_ref()
+            .is_some_and(|(_, signature, _, _)| signature.paragraph.outline_level.is_none());
         let style = match !written {
             false => self.note_paragraph(noted, mask),
             true => "Normal".into(),
         };
+        if written
+            && item
+            && let Some(reference) = format.numbering
+        {
+            self.styles.numbered_last(reference.level);
+        }
         let provenance = self.id(paragraph.span, paragraph.location);
         // Only what is written is reported.
         if written && let Some(block) = self.enclosing.last().copied() {

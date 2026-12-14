@@ -15,8 +15,11 @@
 //!   (not a repeated header row, as layout sets it once) and the rest the
 //!   row below, framed as the element's box is: its borders the table's,
 //!   its padding the cell margins and its background the cells' fill, in
-//!   a table style named by its `export-name`; the header's own borders,
-//!   background and padding are its cell's, formatted directly
+//!   a table style named by its `export-name`, each cell's own margins
+//!   keeping the padding above the header and below the body only, and
+//!   the space between them the greater of the two that meet there, as in
+//!   Folio's layout (#1241); the header's own borders, background and
+//!   padding are its cell's, formatted directly
 //!   ([`super::tables::framed`]). A header that hiding emptied is none.
 //! - **A `grid` or `row`**: a table, as a `grid` element's (SPEC §7.4),
 //!   wherever the template places it; a `rule` a paragraph with a rule

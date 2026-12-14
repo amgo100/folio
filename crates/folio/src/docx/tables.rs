@@ -6,6 +6,9 @@
 //! layout places them, spanning columns and rows. Each cell's content is
 //! written as the body's is, so a paragraph, an image, a formula or a
 //! table in a cell is kept.
+//! The spaces at the top and foot of a cell are dropped, as layout drops
+//! them, and the rows of a grid with `grid-snap: rows` on a baseline grid
+//! are at least as tall as layout makes them.
 //!
 //! How a grid looks is its table style's: the grid's borders the table's
 //! outer borders, and the look most of its cells share (their borders,
@@ -22,7 +25,7 @@ use std::collections::HashMap;
 use std::ops::Range;
 
 use folio_component::{Abs, Location, Paint, Stroke, Value};
-use folio_core::layout::{BlockBox, GridLayout, Place, Sides};
+use folio_core::layout::{BlockBox, GridLayout, GridSnap, Place, Sides};
 use folio_core::style::ComputedStyle;
 use folio_core::text::{CellSpec, MAX_TRACKS, TableRole, TextBlock, TextFlow};
 use folio_ooxml::docx::tables::{
@@ -34,7 +37,7 @@ use folio_ooxml::theme::Rgb;
 
 use super::Cx;
 use super::body::{Draft, Item};
-use super::styles::twips;
+use super::styles::{CellEdges, twips};
 
 /// What the tables of a document keep track of while it is written.
 #[derive(Default)]
@@ -284,6 +287,15 @@ pub(super) fn grid<'a>(cx: &mut Cx<'a>, block: &'a TextBlock) {
         .unwrap_or_default();
     let grid_box = BlockBox::of(&block.style, props, block.span, Abs::zero(), Abs::zero());
     let grid_look = CellLook::of(&grid_box);
+    // With `grid-snap: rows` on a page with a baseline grid, each row is
+    // whole grid lines tall in Folio's layout (SPEC §7.3, §7.4): in Word,
+    // that height at least.
+    let snapped = match grid_box.grid_snap {
+        GridSnap::Rows => {
+            super::grid::row_step(cx).map(|step| snapped_rows(cx, &cells, rows, step))
+        }
+        _ => None,
+    };
     let header_rows = layout.header_rows.min(rows);
     let header_rule = value(props, &block.style, "header-rule").and_then(rule);
     let look = Look {
@@ -350,7 +362,8 @@ pub(super) fn grid<'a>(cx: &mut Cx<'a>, block: &'a TextBlock) {
                 .row_mins
                 .get(r)
                 .filter(|h| h.to_pt() > 0.0)
-                .map(|h| twips(*h)),
+                .map(|h| twips(*h))
+                .max(snapped.as_ref().and_then(|s| s[r])),
             cells: Vec::new(),
         };
         let mut c = 0;
@@ -429,7 +442,7 @@ pub(super) fn grid<'a>(cx: &mut Cx<'a>, block: &'a TextBlock) {
             cx.depth = 0;
             // The blocks outside a cell give its paragraphs no spaces or
             // keeps.
-            let around = cx.enter_cell();
+            let around = cx.enter_cell(CellEdges::Dropped);
             match child {
                 TextFlow::Block(cell) => {
                     let id = cx.id(cell.span, cell.location);
@@ -473,6 +486,54 @@ pub(super) fn grid<'a>(cx: &mut Cx<'a>, block: &'a TextBlock) {
         end: cx.drafts.len(),
         keep_next,
     });
+}
+
+/// The height of each of a grid's `rows` with `grid-snap: rows`, in
+/// twentieths of a point, as the last layout pass sets it: as many lines
+/// of the grid of `step` as its tallest cell takes (SPEC §7.4). A row
+/// whose cells all span others, or that layout does not show, has none.
+fn snapped_rows(
+    cx: &mut Cx<'_>,
+    cells: &[(&TextFlow, Place, CellLook)],
+    rows: usize,
+    step: u32,
+) -> Vec<Option<u32>> {
+    let mut heights = vec![None; rows];
+    let wanted: std::collections::HashSet<Location> = cells
+        .iter()
+        .filter(|(_, place, _)| place.rowspan == 1)
+        .map(|(child, _, _)| location_of(cx, child))
+        .collect();
+    if wanted.is_empty() {
+        return heights;
+    }
+    let settled = folio_core::pipeline::settle(cx.db, cx.build).clone();
+    let pass = cx.build.pass_of(cx.db, settled);
+    let Some(pages) = folio_core::layout::pages(cx.db, pass).as_ref() else {
+        return heights;
+    };
+    let boxes = super::drawing::boxes(pages, &wanted);
+    let step = step.max(20);
+    for (child, place, _) in cells {
+        let Some(laid) = boxes
+            .get(&location_of(cx, child))
+            .filter(|_| place.rowspan == 1)
+        else {
+            continue;
+        };
+        let lines = twips(laid.size.height).div_ceil(step).max(1);
+        let height = &mut heights[place.row];
+        *height = Some(height.unwrap_or(0).max(lines * step));
+    }
+    heights
+}
+
+/// The instance of a grid's child: a cell's block, or a paragraph.
+fn location_of(cx: &Cx<'_>, child: &TextFlow) -> Location {
+    match child {
+        TextFlow::Block(cell) => cell.location,
+        TextFlow::Paragraph(p) => cx.collected.paragraphs[*p].location,
+    }
 }
 
 /// The columns, cells' places, rows and header rows of a grid, as the
@@ -795,8 +856,10 @@ fn blocks(
 /// table is framed as the element's box is: its borders the table's, its
 /// padding the cell margins and its background the cells' fill, in a
 /// table style named by the element's `export-name`, else its element's
-/// name, as a grid's is. The header's own borders, background and padding
-/// are its cell's, formatted directly. The header row is not a repeated
+/// name, as a grid's is. Each cell's margins say where the padding is in
+/// Folio's layout: above the header and below the body, none between
+/// them. The header's own borders, background and padding are its cell's,
+/// formatted directly. The header row is not a repeated
 /// header row, as layout sets the header once.
 pub(super) fn framed<'a>(cx: &mut Cx<'a>, block: &'a TextBlock, header: &'a TextBlock) {
     let index = cx.tables.drafts.len();
@@ -873,13 +936,6 @@ pub(super) fn framed<'a>(cx: &mut Cx<'a>, block: &'a TextBlock, header: &'a Text
         direct.push("background");
     }
     if head.margins != Margins::default() {
-        let m = (&frame.margins, &head.margins);
-        head_format.margins = Some(Margins {
-            top: m.0.top + m.1.top,
-            left: m.0.left + m.1.left,
-            bottom: m.0.bottom + m.1.bottom,
-            right: m.0.right + m.1.right,
-        });
         direct.push("padding");
     }
     if !direct.is_empty() {
@@ -888,6 +944,24 @@ pub(super) fn framed<'a>(cx: &mut Cx<'a>, block: &'a TextBlock, header: &'a Text
             cx.report_direct(property, header, DirectReason::NoStyleEquivalent, id);
         }
     }
+    // The element's padding is the cells' margins only where it is in
+    // Folio's layout: above the header and below the body, not between
+    // them, where the style's margins would apply to both cells (#1241).
+    // The header's own padding is inside its cell's.
+    let m = (&frame.margins, &head.margins);
+    head_format.margins = Some(Margins {
+        top: m.0.top + m.1.top,
+        left: m.0.left + m.1.left,
+        bottom: m.1.bottom,
+        right: m.0.right + m.1.right,
+    });
+    let body_format = CellFormat {
+        margins: Some(Margins {
+            top: 0,
+            ..frame.margins
+        }),
+        ..CellFormat::default()
+    };
     let name = super::styles::export_name(props, &block.style)
         .unwrap_or_else(|| block.element.name.to_string());
     let width = twips(cx.width).max(20);
@@ -897,21 +971,41 @@ pub(super) fn framed<'a>(cx: &mut Cx<'a>, block: &'a TextBlock, header: &'a Text
     );
     let (outer, depth) = (cx.width, cx.depth);
     let mut rows = Vec::with_capacity(2);
-    for (first, format) in [(true, head_format), (false, CellFormat::default())] {
+    let mut header_cell = 0;
+    for (first, format) in [(true, head_format), (false, body_format)] {
         let margins = format.margins.unwrap_or(look.margins);
         let start = cx.drafts.len();
         cx.width = (outer - super::styles::points(margins.left + margins.right)).max(Abs::pt(1.0));
         cx.depth = 0;
         // Nor do the element's and those around it its cells'.
-        let around = cx.enter_cell();
+        // A header's own padding or border below it parts what is inside
+        // it from the body.
+        let edges = match first {
+            false if head.margins.bottom == 0 && head.bottom.is_none() => {
+                CellEdges::Body(header_cell)
+            }
+            _ => CellEdges::Kept,
+        };
+        let around = cx.enter_cell(edges);
         match first {
-            true => cx.block(header),
+            true => {
+                header_cell = cx.cell.1;
+                cx.block(header);
+            }
             false => super::templates::body(cx, block),
         }
         cx.leave_cell(around);
         (cx.width, cx.depth) = (outer, depth);
-        // A body that hiding left empty is no row.
+        // A body that hiding left empty is no row: the padding below it is
+        // the header's.
         if !first && start == cx.drafts.len() {
+            if let Some(margins) = rows
+                .first_mut()
+                .and_then(|r: &mut RowDraft| r.cells.first_mut())
+                .and_then(|c| c.format.margins.as_mut())
+            {
+                margins.bottom += frame.margins.bottom;
+            }
             continue;
         }
         rows.push(RowDraft {
@@ -926,6 +1020,12 @@ pub(super) fn framed<'a>(cx: &mut Cx<'a>, block: &'a TextBlock, header: &'a Text
                 content: start..cx.drafts.len(),
             }],
         });
+    }
+    // Which Word's table style cannot say, its margins being every
+    // cell's: the padding split between the header and the body.
+    if rows.len() > 1 && (frame.margins.top > 0 || frame.margins.bottom > 0) {
+        let id = cx.id(block.span, block.location);
+        cx.report_direct("padding", block, DirectReason::NoStyleEquivalent, id);
     }
     cx.tables.drafts[index] = Some(TableDraft {
         name,

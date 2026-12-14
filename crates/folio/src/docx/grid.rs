@@ -19,7 +19,9 @@
 //!   Folio's: Folio's line count for each paragraph, from the last layout
 //!   pass, sets its height.
 //!
-//! A table's cells do not snap, as in Folio's layout, and a paragraph
+//! A table's cells do not snap, as in Folio's layout, but the rows of one
+//! with `grid-snap: rows` are at least as tall as layout makes them, whole
+//! grid lines (`w:trHeight`; [`row_step`]), and a paragraph
 //! after a table is taken to start on the grid, as is one whose height is
 //! not known (a component's text). Floats, notes and furniture are out of
 //! the body's flow. Each section with a grid records its pitch as its
@@ -145,6 +147,16 @@ pub(super) fn starts(cx: &mut Cx<'_>, starts: Vec<usize>) {
 /// body's flow: not in a table's cell, whose lines do not snap.
 pub(super) fn gridded(cx: &Cx<'_>) -> bool {
     cx.grid.step(cx.drafts.len()).is_some() && cx.cell.1 == 0
+}
+
+/// The step of the grid, in twentieths of a point, that the rows of a
+/// table written now with `grid-snap: rows` are whole lines of: in the
+/// body's flow on a page with a grid, as Folio's layout snaps them, not in
+/// a cell, a note or a float.
+pub(super) fn row_step(cx: &Cx<'_>) -> Option<u32> {
+    (gridded(cx) && !cx.note_style && !in_float(cx))
+        .then(|| cx.grid.step(cx.drafts.len()))
+        .flatten()
 }
 
 /// Notes how the draft written next meets the grid.

@@ -63,6 +63,12 @@
         <w:tc>
           <w:tcPr>
             <w:tcW w:type="dxa" w:w="6690"/>
+            <w:tcMar>
+              <w:top w:type="dxa" w:w="180"/>
+              <w:left w:type="dxa" w:w="160"/>
+              <w:bottom w:type="dxa" w:w="0"/>
+              <w:right w:type="dxa" w:w="160"/>
+            </w:tcMar>
           </w:tcPr>
           <w:p>
             <w:pPr>
@@ -262,8 +268,17 @@
         <w:tc>
           <w:tcPr>
             <w:tcW w:type="dxa" w:w="6690"/>
+            <w:tcMar>
+              <w:top w:type="dxa" w:w="0"/>
+              <w:left w:type="dxa" w:w="160"/>
+              <w:bottom w:type="dxa" w:w="120"/>
+              <w:right w:type="dxa" w:w="160"/>
+            </w:tcMar>
           </w:tcPr>
           <w:p>
+            <w:pPr>
+              <w:pStyle w:val="Normal4"/>
+            </w:pPr>
             <w:r>
               <w:t xml:space="preserve">The resultant force on an object in uniform circular motion points to the centre of the circle. It does not do work on the object, so its speed stays the same.</w:t>
             </w:r>
@@ -329,7 +344,7 @@
           </w:p>
           <w:p>
             <w:pPr>
-              <w:pStyle w:val="Normal4"/>
+              <w:pStyle w:val="Normal5"/>
               <w:numPr>
                 <w:ilvl w:val="0"/>
                 <w:numId w:val="1"/>
@@ -395,7 +410,7 @@
           </w:p>
           <w:p>
             <w:pPr>
-              <w:pStyle w:val="Normal5"/>
+              <w:pStyle w:val="Normal6"/>
               <w:numPr>
                 <w:ilvl w:val="0"/>
                 <w:numId w:val="1"/>
@@ -468,10 +483,16 @@
         <w:tc>
           <w:tcPr>
             <w:tcW w:type="dxa" w:w="6690"/>
+            <w:tcMar>
+              <w:top w:type="dxa" w:w="120"/>
+              <w:left w:type="dxa" w:w="160"/>
+              <w:bottom w:type="dxa" w:w="0"/>
+              <w:right w:type="dxa" w:w="160"/>
+            </w:tcMar>
           </w:tcPr>
           <w:p>
             <w:pPr>
-              <w:pStyle w:val="Normal6"/>
+              <w:pStyle w:val="Normal7"/>
             </w:pPr>
             <w:r>
               <mc:AlternateContent>
@@ -627,8 +648,17 @@
         <w:tc>
           <w:tcPr>
             <w:tcW w:type="dxa" w:w="6690"/>
+            <w:tcMar>
+              <w:top w:type="dxa" w:w="0"/>
+              <w:left w:type="dxa" w:w="160"/>
+              <w:bottom w:type="dxa" w:w="120"/>
+              <w:right w:type="dxa" w:w="160"/>
+            </w:tcMar>
           </w:tcPr>
           <w:p>
+            <w:pPr>
+              <w:pStyle w:val="Normal8"/>
+            </w:pPr>
             <w:r>
               <w:t xml:space="preserve">The speed stays the same; the velocity does not.</w:t>
             </w:r>
@@ -638,7 +668,7 @@
     </w:tbl>
     <w:p>
       <w:pPr>
-        <w:pStyle w:val="Normal7"/>
+        <w:pStyle w:val="Normal9"/>
       </w:pPr>
       <w:r>
         <w:t xml:space="preserve">A car turning a corner on a level road relies on friction between its tyres and the road to provide the centripetal force.</w:t>
@@ -668,6 +698,12 @@
         <w:tc>
           <w:tcPr>
             <w:tcW w:type="dxa" w:w="6690"/>
+            <w:tcMar>
+              <w:top w:type="dxa" w:w="180"/>
+              <w:left w:type="dxa" w:w="160"/>
+              <w:bottom w:type="dxa" w:w="0"/>
+              <w:right w:type="dxa" w:w="160"/>
+            </w:tcMar>
           </w:tcPr>
           <w:p>
             <w:pPr>
@@ -732,8 +768,17 @@
         <w:tc>
           <w:tcPr>
             <w:tcW w:type="dxa" w:w="6690"/>
+            <w:tcMar>
+              <w:top w:type="dxa" w:w="0"/>
+              <w:left w:type="dxa" w:w="160"/>
+              <w:bottom w:type="dxa" w:w="120"/>
+              <w:right w:type="dxa" w:w="160"/>
+            </w:tcMar>
           </w:tcPr>
           <w:p>
+            <w:pPr>
+              <w:pStyle w:val="Normal4"/>
+            </w:pPr>
             <w:r>
               <w:t xml:space="preserve">Step </w:t>
             </w:r>
@@ -1321,10 +1366,10 @@
   <w:style w:styleId="Normal4" w:type="paragraph">
     <w:name w:val="Normal 4"/>
     <w:basedOn w:val="Normal"/>
-    <w:next w:val="Normal4"/>
+    <w:next w:val="Normal"/>
     <w:qFormat/>
     <w:pPr>
-      <w:spacing w:before="40"/>
+      <w:spacing w:before="60"/>
     </w:pPr>
   </w:style>
   <w:style w:styleId="Normal5" w:type="paragraph">
@@ -1333,11 +1378,20 @@
     <w:next w:val="Normal5"/>
     <w:qFormat/>
     <w:pPr>
-      <w:spacing w:after="100" w:before="40"/>
+      <w:spacing w:before="40"/>
     </w:pPr>
   </w:style>
   <w:style w:styleId="Normal6" w:type="paragraph">
     <w:name w:val="Normal 6"/>
+    <w:basedOn w:val="Normal"/>
+    <w:next w:val="Normal6"/>
+    <w:qFormat/>
+    <w:pPr>
+      <w:spacing w:after="100" w:before="40"/>
+    </w:pPr>
+  </w:style>
+  <w:style w:styleId="Normal7" w:type="paragraph">
+    <w:name w:val="Normal 7"/>
     <w:basedOn w:val="Normal"/>
     <w:next w:val="Normal"/>
     <w:qFormat/>
@@ -1350,8 +1404,17 @@
       <w:color w:val="1F5FA8"/>
     </w:rPr>
   </w:style>
-  <w:style w:styleId="Normal7" w:type="paragraph">
-    <w:name w:val="Normal 7"/>
+  <w:style w:styleId="Normal8" w:type="paragraph">
+    <w:name w:val="Normal 8"/>
+    <w:basedOn w:val="Normal"/>
+    <w:next w:val="Normal"/>
+    <w:qFormat/>
+    <w:pPr>
+      <w:spacing w:before="20"/>
+    </w:pPr>
+  </w:style>
+  <w:style w:styleId="Normal9" w:type="paragraph">
+    <w:name w:val="Normal 9"/>
     <w:basedOn w:val="Normal"/>
     <w:next w:val="Normal"/>
     <w:qFormat/>

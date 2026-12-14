@@ -628,6 +628,7 @@
       <w:tr>
         <w:trPr>
           <w:cantSplit/>
+          <w:trHeight w:hRule="atLeast" w:val="280"/>
           <w:tblHeader/>
         </w:trPr>
         <w:tc>
@@ -673,6 +674,7 @@
       <w:tr>
         <w:trPr>
           <w:cantSplit/>
+          <w:trHeight w:hRule="atLeast" w:val="280"/>
         </w:trPr>
         <w:tc>
           <w:tcPr>
@@ -717,6 +719,7 @@
       <w:tr>
         <w:trPr>
           <w:cantSplit/>
+          <w:trHeight w:hRule="atLeast" w:val="280"/>
         </w:trPr>
         <w:tc>
           <w:tcPr>
@@ -761,6 +764,7 @@
       <w:tr>
         <w:trPr>
           <w:cantSplit/>
+          <w:trHeight w:hRule="atLeast" w:val="280"/>
         </w:trPr>
         <w:tc>
           <w:tcPr>
@@ -881,7 +885,7 @@
     <w:qFormat/>
     <w:pPr>
       <w:suppressAutoHyphens/>
-      <w:spacing w:before="90" w:line="307" w:lineRule="atLeast"/>
+      <w:spacing w:line="307" w:lineRule="atLeast"/>
       <w:jc w:val="left"/>
     </w:pPr>
     <w:rPr>
@@ -903,7 +907,7 @@
     <w:pPr>
       <w:keepNext/>
       <w:suppressAutoHyphens w:val="0"/>
-      <w:spacing w:after="320" w:before="0" w:line="499" w:lineRule="atLeast"/>
+      <w:spacing w:after="320" w:line="499" w:lineRule="atLeast"/>
       <w:jc w:val="both"/>
     </w:pPr>
     <w:rPr>
@@ -1046,7 +1050,7 @@
     <w:qFormat/>
     <w:pPr>
       <w:suppressAutoHyphens w:val="0"/>
-      <w:spacing w:before="0" w:line="323" w:lineRule="atLeast"/>
+      <w:spacing w:line="323" w:lineRule="atLeast"/>
       <w:jc w:val="both"/>
     </w:pPr>
     <w:rPr>
@@ -1061,7 +1065,7 @@
     <w:qFormat/>
     <w:pPr>
       <w:suppressAutoHyphens w:val="0"/>
-      <w:spacing w:before="0" w:line="279" w:lineRule="atLeast"/>
+      <w:spacing w:line="279" w:lineRule="atLeast"/>
       <w:jc w:val="center"/>
     </w:pPr>
     <w:rPr>

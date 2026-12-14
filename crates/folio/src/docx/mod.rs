@@ -172,6 +172,9 @@ pub(crate) fn document(db: &dyn Db, build: Build<'_>) -> Option<Made> {
     let page = sections::page_setup(styled);
     let mappings = folio_core::mapping::target_mappings(db, build).as_ref();
     let exports = folio_core::mapping::component_exports(db, build).as_ref();
+    // A Word template's own styles are not linked to lists
+    // ([`numbering::finish`]).
+    let template = dotx::template(db, build, styled);
     let mut cx = Cx {
         db,
         build,
@@ -180,7 +183,7 @@ pub(crate) fn document(db: &dyn Db, build: Build<'_>) -> Option<Made> {
         provenance: Vec::new(),
         warned: HashSet::new(),
         drafts: Vec::new(),
-        styles: Styles::default(),
+        styles: Styles::new(template.is_none()),
         inline: inline_nodes(&styled.root, props),
         masks: override_masks(root, db, build),
         defaults,
@@ -204,7 +207,7 @@ pub(crate) fn document(db: &dyn Db, build: Build<'_>) -> Option<Made> {
         width: sections::body_width(styled),
         direct: Vec::new(),
         depth: 0,
-        cell: (0, 0),
+        cell: (0, 0, styles::CellEdges::Kept),
         cells: 0,
         note_style: false,
         tables: tables::Tables::default(),
@@ -227,7 +230,6 @@ pub(crate) fn document(db: &dyn Db, build: Build<'_>) -> Option<Made> {
     let (mut body, exported, mut styles, table_styles) = body::finish(&mut cx);
     let (mirrored, even_and_odd) = (made.mirrored, made.even_and_odd);
     let sections = sections::finish(&mut cx, made, &mut body, &styles);
-    let template = dotx::template(db, build, styled);
     let numbering = numbering::finish(&mut cx, &mut body, &mut styles, template.is_some());
     let (title, subject) = crate::pipeline::doc_metadata(db, build);
     let mut docx = Docx {
@@ -569,8 +571,9 @@ struct Cx<'a> {
     depth: u8,
     /// The first of `enclosing` inside the Word table cell being written,
     /// which the blocks outside give no spaces or keeps, and that cell's
-    /// number (both 0 outside tables).
-    cell: (usize, usize),
+    /// number (both 0 outside tables), and how the spaces at its edges
+    /// meet what is around them.
+    cell: (usize, usize, styles::CellEdges),
     /// The Word table cells written so far.
     cells: usize,
     /// Whether the blocks being written are a footnote's.
