@@ -1,0 +1,19 @@
+{
+  "name": "@folio/client",
+  "version": "0.0.0",
+  "private": true,
+  "description": "A typed API to a Folio core over a MessagePort (SPEC §12.4).",
+  "license": "Apache-2.0",
+  "type": "module",
+  "exports": {
+    ".": "./dist/index.js"
+  },
+  "types": "./dist/index.d.ts",
+  "scripts": {
+    "build": "tsc -p .",
+    "test": "tsc -p . && node --test test/client.test.mjs"
+  },
+  "devDependencies": {
+    "typescript": "^6.0.0"
+  }
+}
