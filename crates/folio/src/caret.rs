@@ -397,6 +397,38 @@ impl CaretMap {
         index.checked_sub(1).filter(|_| index <= self.stops.len())
     }
 
+    /// The stop on the line after the line of stop `index` in reading
+    /// order, nearest `x` across it: where the caret goes down a line,
+    /// keeping the place across it had (`x`) when it started going up or
+    /// down. From the last line of a column it goes to the first of the
+    /// next column, and from the last of a page to the first of the next.
+    /// The line after is that of the stop after the line's last: a line's
+    /// stops follow each other in reading order, since its text is one
+    /// stretch of source, except where a function writes text of its
+    /// definition into it.
+    pub fn down(&self, index: usize, x: Abs) -> Option<usize> {
+        let line = &self.lines[self.stops.get(index)?.line];
+        let next = *line.stops.last()? + 1;
+        self.nearest(self.stops.get(next)?.line, x)
+    }
+
+    /// The stop on the line before the line of stop `index` in reading
+    /// order, nearest `x` across it, as [`down`](Self::down) goes down.
+    pub fn up(&self, index: usize, x: Abs) -> Option<usize> {
+        let line = &self.lines[self.stops.get(index)?.line];
+        let before = line.stops.first()?.checked_sub(1)?;
+        self.nearest(self.stops[before].line, x)
+    }
+
+    /// The stop of a line nearest `x` across it.
+    fn nearest(&self, line: usize, x: Abs) -> Option<usize> {
+        self.lines[line]
+            .stops
+            .iter()
+            .copied()
+            .min_by_key(|&i| (self.stops[i].x - x).max(x - self.stops[i].x))
+    }
+
     /// The stop nearest a point of page `page`, as a click places a caret:
     /// on the line whose band holds the point, or else the nearest line,
     /// the nearest of its stops across. Lines side by side, as in columns,
@@ -413,10 +445,8 @@ impl CaretMap {
                     distance(l.left, l.right, point.x),
                 )
             })?;
-        line.stops
-            .iter()
-            .copied()
-            .min_by_key(|&i| (self.stops[i].x - point.x).max(point.x - self.stops[i].x))
+        let line = self.stops[*line.stops.first()?].line;
+        self.nearest(line, point.x)
     }
 
     /// The rectangles that show the bytes `bytes` of the file at `path`
