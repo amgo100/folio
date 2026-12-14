@@ -2,11 +2,11 @@
 //! the breaks with the least demerits, every paragraph is broken, and
 //! first fit stands in when total fit runs out of time.
 
-use std::time::Instant;
+use std::time::Duration;
 
 use folio_core::layout::linebreak::{
-    Breakable, Candidate, Outcome, Params, Pass, Totals, break_lines, demerits, fitness, greedy,
-    total_fit,
+    Breakable, Candidate, Deadline, Outcome, Params, Pass, SystemClock, Totals, break_lines,
+    demerits, fitness, greedy, total_fit,
 };
 use folio_text::BreakKind;
 use proptest::prelude::*;
@@ -306,14 +306,16 @@ proptest! {
         widths in widths(),
     ) {
         let p = paragraph(&pieces, 2.5, 1.0);
-        let past = break_lines(&p, &widths, &params, Some(Instant::now()));
+        let clock = SystemClock::new();
+        let past = Deadline::after(&clock, Duration::ZERO);
+        let past = break_lines(&p, &widths, &params, Some(past));
         if past.optimal {
             // Too few candidates to reach a check of the deadline.
             prop_assert_eq!(past.ends, break_lines(&p, &widths, &params, None).ends);
         } else {
             prop_assert_eq!(past.ends, greedy(&p, &widths, &params));
         }
-        let far = Instant::now() + std::time::Duration::from_secs(3600);
+        let far = Deadline::after(&clock, Duration::from_secs(3600));
         prop_assert!(break_lines(&p, &widths, &params, Some(far)).optimal);
     }
 }

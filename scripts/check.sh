@@ -118,6 +118,11 @@ RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps --all-features --lock
 step "wasm32 build of folio-render and folio-runtime"
 cargo build -p folio-render -p folio-runtime --target wasm32-unknown-unknown --locked
 
+# The whole compiler runs in WebAssembly too, on one thread, with a clock
+# the host passes in (#1390, SPEC §16.1; tests/wasm runs it).
+step "wasm32 check of folio"
+cargo check -p folio --target wasm32-unknown-unknown --locked
+
 if $fast; then
     # Not "all checks passed": a push needs the gate without --fast.
     step "fast checks passed (cargo-deny and MSRV skipped)"
