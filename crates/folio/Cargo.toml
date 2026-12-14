@@ -28,6 +28,9 @@ folio-text.workspace = true
 codespan-reporting.workspace = true
 ecow = { workspace = true, features = ["serde"] }
 ed25519-dalek.workspace = true
+# Caret stops at grapheme boundaries and the direction of one-glyph runs
+# (`caret`).
+icu_segmenter.workspace = true
 rayon.workspace = true
 salsa.workspace = true
 semver.workspace = true
@@ -35,8 +38,10 @@ serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true
 toml.workspace = true
+unicode-bidi.workspace = true
 
 [dev-dependencies]
+proptest.workspace = true
 tempfile.workspace = true
 # `tests/it/pptx.rs` reads the presentations PPTX builds write.
 zip.workspace = true
