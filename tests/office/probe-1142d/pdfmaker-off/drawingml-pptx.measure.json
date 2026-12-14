@@ -1,0 +1,5441 @@
+{
+ "fixture": "drawingml.pptx",
+ "application": "PowerPoint 20527",
+ "results": [
+  {
+   "panel": "geometry",
+   "page": 1,
+   "kind": "bbox",
+   "name": "rect",
+   "rgb": "B45309",
+   "box": [
+    20,
+    30,
+    120,
+    80
+   ],
+   "grow": [
+    0.5,
+    0.5
+   ],
+   "found": true,
+   "delta": [
+    0.01999999999999602,
+    -0.020000000000010232,
+    -0.020000000000038654,
+    -0.020000000000010232
+   ],
+   "ok": true
+  },
+  {
+   "panel": "geometry",
+   "page": 1,
+   "kind": "bbox",
+   "name": "roundRect",
+   "rgb": "BE185D",
+   "box": [
+    170,
+    30,
+    120,
+    80
+   ],
+   "grow": [
+    0.5,
+    0.5
+   ],
+   "found": true,
+   "delta": [
+    0.01999999999998181,
+    -0.020000000000010232,
+    -0.020000000000038654,
+    -0.020000000000010232
+   ],
+   "ok": true
+  },
+  {
+   "panel": "geometry",
+   "page": 1,
+   "kind": "corner",
+   "name": "roundRect",
+   "rgb": "BE185D",
+   "corner": [
+    170,
+    30
+   ],
+   "radius": 20.053565645486028,
+   "w": 1,
+   "ok": true
+  },
+  {
+   "panel": "geometry",
+   "page": 1,
+   "kind": "bbox",
+   "name": "ellipse",
+   "rgb": "4338CA",
+   "box": [
+    320,
+    30,
+    160,
+    80
+   ],
+   "grow": [
+    0.5,
+    0.5
+   ],
+   "found": true,
+   "delta": [
+    0.01999999999998181,
+    -0.020000000000010232,
+    -0.06000000000005912,
+    -0.020000000000010232
+   ],
+   "ok": true
+  },
+  {
+   "panel": "geometry",
+   "page": 1,
+   "kind": "bbox",
+   "name": "line",
+   "rgb": "0F766E",
+   "box": [
+    20,
+    140,
+    120,
+    60
+   ],
+   "grow": [
+    0.447213595499958,
+    0.894427190999916
+   ],
+   "found": true,
+   "delta": [
+    0.08721359549995356,
+    0.05442719099988835,
+    -0.08721359549994645,
+    -0.054427190999945196
+   ],
+   "ok": true
+  },
+  {
+   "panel": "geometry",
+   "page": 1,
+   "kind": "samples",
+   "name": "line",
+   "rgb": "0F766E",
+   "points": [
+    [
+     26,
+     143,
+     true
+    ],
+    [
+     134,
+     197,
+     true
+    ],
+    [
+     26,
+     197,
+     false
+    ],
+    [
+     134,
+     143,
+     false
+    ]
+   ],
+   "ok": true
+  },
+  {
+   "panel": "geometry",
+   "page": 1,
+   "kind": "bbox",
+   "name": "line flipV",
+   "rgb": "A16207",
+   "box": [
+    170,
+    140,
+    120,
+    60
+   ],
+   "grow": [
+    0.447213595499958,
+    0.894427190999916
+   ],
+   "found": true,
+   "delta": [
+    0.08721359549994645,
+    0.05442719099988835,
+    -0.08721359549991803,
+    -0.054427190999945196
+   ],
+   "ok": true
+  },
+  {
+   "panel": "geometry",
+   "page": 1,
+   "kind": "samples",
+   "name": "line flipV",
+   "rgb": "A16207",
+   "points": [
+    [
+     176,
+     197,
+     true
+    ],
+    [
+     284,
+     143,
+     true
+    ],
+    [
+     176,
+     143,
+     false
+    ],
+    [
+     284,
+     197,
+     false
+    ]
+   ],
+   "ok": true
+  },
+  {
+   "panel": "geometry",
+   "page": 1,
+   "kind": "bbox",
+   "name": "line horizontal",
+   "rgb": "7C2D12",
+   "box": [
+    320,
+    170,
+    160,
+    0
+   ],
+   "grow": [
+    0.0,
+    1.0
+   ],
+   "found": true,
+   "delta": [
+    0.0,
+    0.03999999999999204,
+    -0.03999999999996362,
+    -0.040000000000020464
+   ],
+   "ok": true
+  },
+  {
+   "panel": "geometry",
+   "page": 1,
+   "kind": "bbox",
+   "name": "bezier circle",
+   "rgb": "1D4ED8",
+   "box": [
+    20,
+    230,
+    100,
+    100
+   ],
+   "grow": [
+    0.5,
+    0.5
+   ],
+   "found": true,
+   "delta": [
+    0.01999999999999602,
+    0.01999999999998181,
+    -0.060000000000002274,
+    -0.06000000000005912
+   ],
+   "ok": true
+  },
+  {
+   "panel": "geometry",
+   "page": 1,
+   "kind": "area",
+   "name": "bezier circle",
+   "rgb": "BFDBFE",
+   "box": [
+    20,
+    230,
+    100,
+    100
+   ],
+   "expected": 7697.68739945839,
+   "area": 7675.2576,
+   "ratio": 0.9970861638964491,
+   "ok": true
+  },
+  {
+   "panel": "geometry",
+   "page": 1,
+   "kind": "bbox",
+   "name": "preset circle",
+   "rgb": "15803D",
+   "box": [
+    140,
+    230,
+    100,
+    100
+   ],
+   "grow": [
+    0.5,
+    0.5
+   ],
+   "found": true,
+   "delta": [
+    0.01999999999998181,
+    0.01999999999998181,
+    -0.06000000000005912,
+    -0.06000000000005912
+   ],
+   "ok": true
+  },
+  {
+   "panel": "geometry",
+   "page": 1,
+   "kind": "area",
+   "name": "preset circle",
+   "rgb": "BBF7D0",
+   "box": [
+    140,
+    230,
+    100,
+    100
+   ],
+   "expected": 7697.68739945839,
+   "area": 7661.5488,
+   "ratio": 0.9953052653890656,
+   "ok": true
+  },
+  {
+   "panel": "geometry",
+   "page": 1,
+   "kind": "bbox",
+   "name": "open wave",
+   "rgb": "B91C1C",
+   "box": [
+    260,
+    259.79277898,
+    120,
+    40.41444204000001
+   ],
+   "grow": [
+    0.75,
+    0.75
+   ],
+   "found": true,
+   "delta": [
+    0.14999999999997726,
+    -0.0027789800000164178,
+    -0.27000000000003865,
+    -0.03722102000006089
+   ],
+   "ok": true
+  },
+  {
+   "panel": "geometry",
+   "page": 1,
+   "kind": "absent",
+   "name": "open wave",
+   "rgb": "FECACA",
+   "points": [
+    [
+     278.24,
+     269.92
+    ],
+    [
+     347.36,
+     290.08
+    ]
+   ],
+   "filled": 0,
+   "ok": true
+  },
+  {
+   "panel": "geometry",
+   "page": 1,
+   "kind": "fill_rule",
+   "name": "pentagram",
+   "rgb": "E9D5FF",
+   "inside": [
+    455,
+    284
+   ],
+   "control": [
+    455,
+    248
+   ],
+   "inside_filled": false,
+   "control_filled": true,
+   "rule": "even-odd"
+  },
+  {
+   "panel": "geometry",
+   "page": 1,
+   "kind": "fill_rule",
+   "name": "nested same",
+   "rgb": "FED7AA",
+   "inside": [
+    60,
+    410
+   ],
+   "control": [
+    30,
+    380
+   ],
+   "inside_filled": false,
+   "control_filled": true,
+   "rule": "even-odd"
+  },
+  {
+   "panel": "geometry",
+   "page": 1,
+   "kind": "fill_rule",
+   "name": "nested opposite",
+   "rgb": "A5F3FC",
+   "inside": [
+    180,
+    410
+   ],
+   "control": [
+    150,
+    380
+   ],
+   "inside_filled": false,
+   "control_filled": true,
+   "rule": "even-odd"
+  },
+  {
+   "panel": "geometry",
+   "page": 1,
+   "kind": "fill_rule",
+   "name": "nested paths",
+   "rgb": "D9F99D",
+   "inside": [
+    300,
+    410
+   ],
+   "control": [
+    270,
+    380
+   ],
+   "inside_filled": true,
+   "control_filled": true,
+   "rule": "nonzero or separate fills"
+  },
+  {
+   "panel": "strokes",
+   "page": 2,
+   "kind": "dash",
+   "name": "dash solid",
+   "rgb": "1E3A8A",
+   "from": [
+    170,
+    34
+   ],
+   "to": [
+    530,
+    34
+   ],
+   "w": 2.0,
+   "found": true,
+   "start": -2.842170943040401e-14,
+   "end": 0.0,
+   "pattern": [
+    180.0
+   ]
+  },
+  {
+   "panel": "strokes",
+   "page": 2,
+   "kind": "dash",
+   "name": "dash dot",
+   "rgb": "1E3A8A",
+   "from": [
+    170,
+    56
+   ],
+   "to": [
+    530,
+    56
+   ],
+   "w": 2.0,
+   "found": true,
+   "start": -2.842170943040401e-14,
+   "end": -6.0,
+   "pattern": [
+    1.02,
+    3.0,
+    0.96,
+    3.0,
+    1.02,
+    3.0,
+    1.02,
+    3.0
+   ]
+  },
+  {
+   "panel": "strokes",
+   "page": 2,
+   "kind": "dash",
+   "name": "dash dash",
+   "rgb": "1E3A8A",
+   "from": [
+    170,
+    78
+   ],
+   "to": [
+    530,
+    78
+   ],
+   "w": 2.0,
+   "found": true,
+   "start": -2.842170943040401e-14,
+   "end": -2.0400000000000773,
+   "pattern": [
+    4.02,
+    3.0,
+    3.96,
+    3.0,
+    4.02,
+    3.0,
+    4.02,
+    3.0
+   ]
+  },
+  {
+   "panel": "strokes",
+   "page": 2,
+   "kind": "dash",
+   "name": "dash lgDash",
+   "rgb": "1E3A8A",
+   "from": [
+    170,
+    100
+   ],
+   "to": [
+    530,
+    100
+   ],
+   "w": 2.0,
+   "found": true,
+   "start": -2.842170943040401e-14,
+   "end": 0.0,
+   "pattern": [
+    7.98,
+    3.0,
+    8.04,
+    3.0,
+    7.98,
+    3.0,
+    7.98,
+    3.0
+   ]
+  },
+  {
+   "panel": "strokes",
+   "page": 2,
+   "kind": "dash",
+   "name": "dash dashDot",
+   "rgb": "1E3A8A",
+   "from": [
+    170,
+    122
+   ],
+   "to": [
+    530,
+    122
+   ],
+   "w": 2.0,
+   "found": true,
+   "start": -2.842170943040401e-14,
+   "end": 0.0,
+   "pattern": [
+    4.02,
+    3.0,
+    0.96,
+    3.0,
+    4.02,
+    3.0,
+    1.02,
+    3.0
+   ]
+  },
+  {
+   "panel": "strokes",
+   "page": 2,
+   "kind": "dash",
+   "name": "dash lgDashDot",
+   "rgb": "1E3A8A",
+   "from": [
+    170,
+    144
+   ],
+   "to": [
+    530,
+    144
+   ],
+   "w": 2.0,
+   "found": true,
+   "start": -2.842170943040401e-14,
+   "end": -6.0,
+   "pattern": [
+    7.98,
+    3.0,
+    1.02,
+    3.0,
+    7.98,
+    3.0,
+    1.02,
+    3.0
+   ]
+  },
+  {
+   "panel": "strokes",
+   "page": 2,
+   "kind": "dash",
+   "name": "dash lgDashDotDot",
+   "rgb": "1E3A8A",
+   "from": [
+    170,
+    166
+   ],
+   "to": [
+    530,
+    166
+   ],
+   "w": 2.0,
+   "found": true,
+   "start": -2.842170943040401e-14,
+   "end": -2.0400000000000773,
+   "pattern": [
+    7.98,
+    3.0,
+    1.02,
+    3.0,
+    1.02,
+    3.0,
+    7.98,
+    3.0
+   ]
+  },
+  {
+   "panel": "strokes",
+   "page": 2,
+   "kind": "dash",
+   "name": "dash sysDash",
+   "rgb": "1E3A8A",
+   "from": [
+    170,
+    188
+   ],
+   "to": [
+    530,
+    188
+   ],
+   "w": 2.0,
+   "found": true,
+   "start": -2.842170943040401e-14,
+   "end": -2.0400000000000773,
+   "pattern": [
+    3.0,
+    1.02,
+    3.0,
+    0.96,
+    3.0,
+    1.02,
+    3.0,
+    1.02
+   ]
+  },
+  {
+   "panel": "strokes",
+   "page": 2,
+   "kind": "dash",
+   "name": "dash sysDot",
+   "rgb": "1E3A8A",
+   "from": [
+    170,
+    210
+   ],
+   "to": [
+    530,
+    210
+   ],
+   "w": 2.0,
+   "found": true,
+   "start": -2.842170943040401e-14,
+   "end": -2.0400000000000773,
+   "pattern": [
+    1.02,
+    0.96,
+    1.02,
+    1.02,
+    0.96,
+    1.02,
+    1.02,
+    0.96
+   ]
+  },
+  {
+   "panel": "strokes",
+   "page": 2,
+   "kind": "dash",
+   "name": "dash sysDashDot",
+   "rgb": "1E3A8A",
+   "from": [
+    170,
+    232
+   ],
+   "to": [
+    530,
+    232
+   ],
+   "w": 2.0,
+   "found": true,
+   "start": -2.842170943040401e-14,
+   "end": -2.0400000000000773,
+   "pattern": [
+    3.0,
+    1.02,
+    0.96,
+    1.02,
+    3.0,
+    1.02,
+    0.96,
+    1.02
+   ]
+  },
+  {
+   "panel": "strokes",
+   "page": 2,
+   "kind": "dash",
+   "name": "dash sysDashDotDot",
+   "rgb": "1E3A8A",
+   "from": [
+    170,
+    254
+   ],
+   "to": [
+    530,
+    254
+   ],
+   "w": 2.0,
+   "found": true,
+   "start": -2.842170943040401e-14,
+   "end": -2.0400000000000773,
+   "pattern": [
+    3.0,
+    1.02,
+    0.96,
+    1.02,
+    1.02,
+    0.96,
+    3.0,
+    1.02
+   ]
+  },
+  {
+   "panel": "strokes",
+   "page": 2,
+   "kind": "dash",
+   "name": "dash custDash 3 2 (Folio dashed)",
+   "rgb": "1E3A8A",
+   "from": [
+    170,
+    276
+   ],
+   "to": [
+    530,
+    276
+   ],
+   "w": 2.0,
+   "found": true,
+   "start": -2.842170943040401e-14,
+   "end": -3.9600000000000364,
+   "pattern": [
+    3.0,
+    1.98,
+    3.0,
+    2.04,
+    3.0,
+    1.98,
+    3.0,
+    1.98
+   ]
+  },
+  {
+   "panel": "strokes",
+   "page": 2,
+   "kind": "dash",
+   "name": "dash custDash 3 2, round cap",
+   "rgb": "1E3A8A",
+   "from": [
+    170,
+    298
+   ],
+   "to": [
+    530,
+    298
+   ],
+   "w": 2.0,
+   "found": true,
+   "start": -0.9600000000000364,
+   "end": -5.040000000000077,
+   "pattern": [
+    2.94,
+    2.04,
+    3.0,
+    2.04,
+    2.94,
+    2.04,
+    2.94,
+    2.04
+   ]
+  },
+  {
+   "panel": "strokes",
+   "page": 2,
+   "kind": "dash",
+   "name": "dash custDash 0.00001 2, round cap (Folio dotted)",
+   "rgb": "1E3A8A",
+   "from": [
+    170,
+    320
+   ],
+   "to": [
+    530,
+    320
+   ],
+   "w": 2.0,
+   "found": true,
+   "start": -0.9600000000000364,
+   "end": -5.040000000000077,
+   "pattern": [
+    0.96,
+    2.04,
+    0.96,
+    2.04,
+    0.96,
+    2.04,
+    0.96,
+    2.04
+   ]
+  },
+  {
+   "panel": "strokes",
+   "page": 2,
+   "kind": "dash",
+   "name": "dash sysDot, round cap",
+   "rgb": "1E3A8A",
+   "from": [
+    170,
+    342
+   ],
+   "to": [
+    530,
+    342
+   ],
+   "w": 2.0,
+   "found": true,
+   "start": -0.9600000000000364,
+   "end": -3.0,
+   "pattern": [
+    0.96,
+    1.02,
+    0.96,
+    1.08,
+    0.96,
+    1.02,
+    0.96,
+    1.02
+   ]
+  },
+  {
+   "panel": "strokes",
+   "page": 2,
+   "kind": "dash",
+   "name": "dash custDash 4 1 1 1",
+   "rgb": "1E3A8A",
+   "from": [
+    170,
+    364
+   ],
+   "to": [
+    530,
+    364
+   ],
+   "w": 2.0,
+   "found": true,
+   "start": -2.842170943040401e-14,
+   "end": -2.0400000000000773,
+   "pattern": [
+    4.02,
+    0.96,
+    1.02,
+    1.02,
+    3.96,
+    1.02,
+    1.02,
+    0.96
+   ]
+  },
+  {
+   "panel": "strokes",
+   "page": 2,
+   "kind": "cap",
+   "name": "cap flat",
+   "rgb": "9D174D",
+   "from": [
+    20,
+    420
+   ],
+   "to": [
+    60,
+    420
+   ],
+   "w": 8,
+   "left": 7.105427357601002e-15,
+   "right": -0.04000000000000625
+  },
+  {
+   "panel": "strokes",
+   "page": 2,
+   "kind": "cap",
+   "name": "cap rnd",
+   "rgb": "9D174D",
+   "from": [
+    90,
+    420
+   ],
+   "to": [
+    130,
+    420
+   ],
+   "w": 8,
+   "left": 4.000000000000014,
+   "right": 4.0
+  },
+  {
+   "panel": "strokes",
+   "page": 2,
+   "kind": "cap",
+   "name": "cap sq",
+   "rgb": "9D174D",
+   "from": [
+    160,
+    420
+   ],
+   "to": [
+    200,
+    420
+   ],
+   "w": 8,
+   "left": 4.0400000000000205,
+   "right": 3.9599999999999795
+  },
+  {
+   "panel": "strokes",
+   "page": 2,
+   "kind": "join",
+   "name": "join miter",
+   "rgb": "065F46",
+   "apex": [
+    250,
+    440
+   ],
+   "w": 6,
+   "beyond_apex": 6.599999999999966
+  },
+  {
+   "panel": "strokes",
+   "page": 2,
+   "kind": "join",
+   "name": "join round",
+   "rgb": "065F46",
+   "apex": [
+    310,
+    440
+   ],
+   "w": 6,
+   "beyond_apex": 2.999999999999943
+  },
+  {
+   "panel": "strokes",
+   "page": 2,
+   "kind": "join",
+   "name": "join bevel",
+   "rgb": "065F46",
+   "apex": [
+    370,
+    440
+   ],
+   "w": 6,
+   "beyond_apex": 1.3199999999999363
+  },
+  {
+   "panel": "strokes",
+   "page": 2,
+   "kind": "colour",
+   "name": "alpha fill over white",
+   "point": [
+    450,
+    425
+   ],
+   "expected": [
+    237,
+    147,
+    147
+   ],
+   "rgb": [
+    237,
+    146,
+    146
+   ],
+   "ok": true
+  },
+  {
+   "panel": "strokes",
+   "page": 2,
+   "kind": "colour",
+   "name": "alpha fill over black",
+   "point": [
+    426,
+    425
+   ],
+   "expected": [
+    110,
+    19,
+    19
+   ],
+   "rgb": [
+    110,
+    19,
+    19
+   ],
+   "ok": true
+  },
+  {
+   "panel": "strokes",
+   "page": 2,
+   "kind": "colour",
+   "name": "alpha line over white",
+   "point": [
+    500,
+    425
+   ],
+   "expected": [
+    237,
+    147,
+    147
+   ],
+   "rgb": [
+    237,
+    146,
+    146
+   ],
+   "ok": true
+  },
+  {
+   "panel": "line-ends-0.6",
+   "page": 3,
+   "kind": "line_end",
+   "name": "end 0.6 triangle sm sm",
+   "type": "triangle",
+   "size": [
+    "sm",
+    "sm"
+   ],
+   "w": 0.6,
+   "from": [
+    76,
+    83.0
+   ],
+   "to": [
+    110,
+    83.0
+   ],
+   "found": true,
+   "line": 0.6,
+   "width": 3.96,
+   "length": 3.96,
+   "tip": -0.060000000000002274
+  },
+  {
+   "panel": "line-ends-0.6",
+   "page": 3,
+   "kind": "line_end",
+   "name": "end 0.6 triangle sm med",
+   "type": "triangle",
+   "size": [
+    "sm",
+    "med"
+   ],
+   "w": 0.6,
+   "from": [
+    128,
+    83.0
+   ],
+   "to": [
+    162,
+    83.0
+   ],
+   "found": true,
+   "line": 0.6,
+   "width": 3.96,
+   "length": 5.88,
+   "tip": -0.10000000000002274
+  },
+  {
+   "panel": "line-ends-0.6",
+   "page": 3,
+   "kind": "line_end",
+   "name": "end 0.6 triangle sm lg",
+   "type": "triangle",
+   "size": [
+    "sm",
+    "lg"
+   ],
+   "w": 0.6,
+   "from": [
+    180,
+    83.0
+   ],
+   "to": [
+    214,
+    83.0
+   ],
+   "found": true,
+   "line": 0.6,
+   "width": 3.96,
+   "length": 9.84,
+   "tip": -0.14000000000001478
+  },
+  {
+   "panel": "line-ends-0.6",
+   "page": 3,
+   "kind": "line_end",
+   "name": "end 0.6 triangle med sm",
+   "type": "triangle",
+   "size": [
+    "med",
+    "sm"
+   ],
+   "w": 0.6,
+   "from": [
+    232,
+    83.0
+   ],
+   "to": [
+    266,
+    83.0
+   ],
+   "found": true,
+   "line": 0.6,
+   "width": 5.88,
+   "length": 3.96,
+   "tip": -0.060000000000002274
+  },
+  {
+   "panel": "line-ends-0.6",
+   "page": 3,
+   "kind": "line_end",
+   "name": "end 0.6 triangle med med",
+   "type": "triangle",
+   "size": [
+    "med",
+    "med"
+   ],
+   "w": 0.6,
+   "from": [
+    284,
+    83.0
+   ],
+   "to": [
+    318,
+    83.0
+   ],
+   "found": true,
+   "line": 0.6,
+   "width": 6.0,
+   "length": 5.9399999999999995,
+   "tip": -0.040000000000020464
+  },
+  {
+   "panel": "line-ends-0.6",
+   "page": 3,
+   "kind": "line_end",
+   "name": "end 0.6 triangle med lg",
+   "type": "triangle",
+   "size": [
+    "med",
+    "lg"
+   ],
+   "w": 0.6,
+   "from": [
+    336,
+    83.0
+   ],
+   "to": [
+    370,
+    83.0
+   ],
+   "found": true,
+   "line": 0.6,
+   "width": 6.0,
+   "length": 9.84,
+   "tip": -0.1400000000000432
+  },
+  {
+   "panel": "line-ends-0.6",
+   "page": 3,
+   "kind": "line_end",
+   "name": "end 0.6 triangle lg sm",
+   "type": "triangle",
+   "size": [
+    "lg",
+    "sm"
+   ],
+   "w": 0.6,
+   "from": [
+    388,
+    83.0
+   ],
+   "to": [
+    422,
+    83.0
+   ],
+   "found": true,
+   "line": 0.6,
+   "width": 9.959999999999999,
+   "length": 4.02,
+   "tip": -5.684341886080802e-14
+  },
+  {
+   "panel": "line-ends-0.6",
+   "page": 3,
+   "kind": "line_end",
+   "name": "end 0.6 triangle lg med",
+   "type": "triangle",
+   "size": [
+    "lg",
+    "med"
+   ],
+   "w": 0.6,
+   "from": [
+    440,
+    83.0
+   ],
+   "to": [
+    474,
+    83.0
+   ],
+   "found": true,
+   "line": 0.6,
+   "width": 9.959999999999999,
+   "length": 5.9399999999999995,
+   "tip": -0.03999999999996362
+  },
+  {
+   "panel": "line-ends-0.6",
+   "page": 3,
+   "kind": "line_end",
+   "name": "end 0.6 triangle lg lg",
+   "type": "triangle",
+   "size": [
+    "lg",
+    "lg"
+   ],
+   "w": 0.6,
+   "from": [
+    492,
+    83.0
+   ],
+   "to": [
+    526,
+    83.0
+   ],
+   "found": true,
+   "line": 0.6,
+   "width": 9.959999999999999,
+   "length": 9.9,
+   "tip": -0.08000000000015461
+  },
+  {
+   "panel": "line-ends-0.6",
+   "page": 3,
+   "kind": "line_end",
+   "name": "end 0.6 stealth sm sm",
+   "type": "stealth",
+   "size": [
+    "sm",
+    "sm"
+   ],
+   "w": 0.6,
+   "from": [
+    76,
+    149.0
+   ],
+   "to": [
+    110,
+    149.0
+   ],
+   "found": true,
+   "line": 0.6,
+   "width": 3.96,
+   "length": 3.9,
+   "tip": -0.060000000000002274
+  },
+  {
+   "panel": "line-ends-0.6",
+   "page": 3,
+   "kind": "line_end",
+   "name": "end 0.6 stealth sm med",
+   "type": "stealth",
+   "size": [
+    "sm",
+    "med"
+   ],
+   "w": 0.6,
+   "from": [
+    128,
+    149.0
+   ],
+   "to": [
+    162,
+    149.0
+   ],
+   "found": true,
+   "line": 0.6,
+   "width": 3.96,
+   "length": 5.819999999999999,
+   "tip": -0.10000000000002274
+  },
+  {
+   "panel": "line-ends-0.6",
+   "page": 3,
+   "kind": "line_end",
+   "name": "end 0.6 stealth sm lg",
+   "type": "stealth",
+   "size": [
+    "sm",
+    "lg"
+   ],
+   "w": 0.6,
+   "from": [
+    180,
+    149.0
+   ],
+   "to": [
+    214,
+    149.0
+   ],
+   "found": true,
+   "line": 0.6,
+   "width": 3.96,
+   "length": 9.78,
+   "tip": -0.14000000000001478
+  },
+  {
+   "panel": "line-ends-0.6",
+   "page": 3,
+   "kind": "line_end",
+   "name": "end 0.6 stealth med sm",
+   "type": "stealth",
+   "size": [
+    "med",
+    "sm"
+   ],
+   "w": 0.6,
+   "from": [
+    232,
+    149.0
+   ],
+   "to": [
+    266,
+    149.0
+   ],
+   "found": true,
+   "line": 0.6,
+   "width": 5.88,
+   "length": 3.9,
+   "tip": -0.060000000000002274
+  },
+  {
+   "panel": "line-ends-0.6",
+   "page": 3,
+   "kind": "line_end",
+   "name": "end 0.6 stealth med med",
+   "type": "stealth",
+   "size": [
+    "med",
+    "med"
+   ],
+   "w": 0.6,
+   "from": [
+    284,
+    149.0
+   ],
+   "to": [
+    318,
+    149.0
+   ],
+   "found": true,
+   "line": 0.6,
+   "width": 6.0,
+   "length": 5.9399999999999995,
+   "tip": -0.040000000000020464
+  },
+  {
+   "panel": "line-ends-0.6",
+   "page": 3,
+   "kind": "line_end",
+   "name": "end 0.6 stealth med lg",
+   "type": "stealth",
+   "size": [
+    "med",
+    "lg"
+   ],
+   "w": 0.6,
+   "from": [
+    336,
+    149.0
+   ],
+   "to": [
+    370,
+    149.0
+   ],
+   "found": true,
+   "line": 0.6,
+   "width": 6.0,
+   "length": 9.84,
+   "tip": -0.1400000000000432
+  },
+  {
+   "panel": "line-ends-0.6",
+   "page": 3,
+   "kind": "line_end",
+   "name": "end 0.6 stealth lg sm",
+   "type": "stealth",
+   "size": [
+    "lg",
+    "sm"
+   ],
+   "w": 0.6,
+   "from": [
+    388,
+    149.0
+   ],
+   "to": [
+    422,
+    149.0
+   ],
+   "found": true,
+   "line": 0.6,
+   "width": 9.84,
+   "length": 3.96,
+   "tip": -5.684341886080802e-14
+  },
+  {
+   "panel": "line-ends-0.6",
+   "page": 3,
+   "kind": "line_end",
+   "name": "end 0.6 stealth lg med",
+   "type": "stealth",
+   "size": [
+    "lg",
+    "med"
+   ],
+   "w": 0.6,
+   "from": [
+    440,
+    149.0
+   ],
+   "to": [
+    474,
+    149.0
+   ],
+   "found": true,
+   "line": 0.6,
+   "width": 9.959999999999999,
+   "length": 5.9399999999999995,
+   "tip": -0.03999999999996362
+  },
+  {
+   "panel": "line-ends-0.6",
+   "page": 3,
+   "kind": "line_end",
+   "name": "end 0.6 stealth lg lg",
+   "type": "stealth",
+   "size": [
+    "lg",
+    "lg"
+   ],
+   "w": 0.6,
+   "from": [
+    492,
+    149.0
+   ],
+   "to": [
+    526,
+    149.0
+   ],
+   "found": true,
+   "line": 0.6,
+   "width": 9.959999999999999,
+   "length": 9.9,
+   "tip": -0.08000000000015461
+  },
+  {
+   "panel": "line-ends-0.6",
+   "page": 3,
+   "kind": "line_end",
+   "name": "end 0.6 arrow sm sm",
+   "type": "arrow",
+   "size": [
+    "sm",
+    "sm"
+   ],
+   "w": 0.6,
+   "from": [
+    76,
+    215.0
+   ],
+   "to": [
+    110,
+    215.0
+   ],
+   "found": true,
+   "line": 0.6,
+   "width": 5.52,
+   "length": 4.8,
+   "tip": -0.060000000000002274
+  },
+  {
+   "panel": "line-ends-0.6",
+   "page": 3,
+   "kind": "line_end",
+   "name": "end 0.6 arrow sm med",
+   "type": "arrow",
+   "size": [
+    "sm",
+    "med"
+   ],
+   "w": 0.6,
+   "from": [
+    128,
+    215.0
+   ],
+   "to": [
+    162,
+    215.0
+   ],
+   "found": true,
+   "line": 0.6,
+   "width": 5.52,
+   "length": 6.96,
+   "tip": -0.10000000000002274
+  },
+  {
+   "panel": "line-ends-0.6",
+   "page": 3,
+   "kind": "line_end",
+   "name": "end 0.6 arrow sm lg",
+   "type": "arrow",
+   "size": [
+    "sm",
+    "lg"
+   ],
+   "w": 0.6,
+   "from": [
+    180,
+    215.0
+   ],
+   "to": [
+    214,
+    215.0
+   ],
+   "found": true,
+   "line": 0.6,
+   "width": 5.52,
+   "length": 10.26,
+   "tip": -0.14000000000001478
+  },
+  {
+   "panel": "line-ends-0.6",
+   "page": 3,
+   "kind": "line_end",
+   "name": "end 0.6 arrow med sm",
+   "type": "arrow",
+   "size": [
+    "med",
+    "sm"
+   ],
+   "w": 0.6,
+   "from": [
+    232,
+    215.0
+   ],
+   "to": [
+    266,
+    215.0
+   ],
+   "found": true,
+   "line": 0.6,
+   "width": 7.56,
+   "length": 4.68,
+   "tip": -0.060000000000002274
+  },
+  {
+   "panel": "line-ends-0.6",
+   "page": 3,
+   "kind": "line_end",
+   "name": "end 0.6 arrow med med",
+   "type": "arrow",
+   "size": [
+    "med",
+    "med"
+   ],
+   "w": 0.6,
+   "from": [
+    284,
+    215.0
+   ],
+   "to": [
+    318,
+    215.0
+   ],
+   "found": true,
+   "line": 0.6,
+   "width": 7.56,
+   "length": 6.84,
+   "tip": -0.040000000000020464
+  },
+  {
+   "panel": "line-ends-0.6",
+   "page": 3,
+   "kind": "line_end",
+   "name": "end 0.6 arrow med lg",
+   "type": "arrow",
+   "size": [
+    "med",
+    "lg"
+   ],
+   "w": 0.6,
+   "from": [
+    336,
+    215.0
+   ],
+   "to": [
+    370,
+    215.0
+   ],
+   "found": true,
+   "line": 0.6,
+   "width": 7.56,
+   "length": 10.02,
+   "tip": -0.08000000000004093
+  },
+  {
+   "panel": "line-ends-0.6",
+   "page": 3,
+   "kind": "line_end",
+   "name": "end 0.6 arrow lg sm",
+   "type": "arrow",
+   "size": [
+    "lg",
+    "sm"
+   ],
+   "w": 0.6,
+   "from": [
+    388,
+    215.0
+   ],
+   "to": [
+    422,
+    215.0
+   ],
+   "found": true,
+   "line": 0.6,
+   "width": 10.559999999999999,
+   "length": 4.68,
+   "tip": -5.684341886080802e-14
+  },
+  {
+   "panel": "line-ends-0.6",
+   "page": 3,
+   "kind": "line_end",
+   "name": "end 0.6 arrow lg med",
+   "type": "arrow",
+   "size": [
+    "lg",
+    "med"
+   ],
+   "w": 0.6,
+   "from": [
+    440,
+    215.0
+   ],
+   "to": [
+    474,
+    215.0
+   ],
+   "found": true,
+   "line": 0.6,
+   "width": 10.559999999999999,
+   "length": 6.72,
+   "tip": -0.03999999999996362
+  },
+  {
+   "panel": "line-ends-0.6",
+   "page": 3,
+   "kind": "line_end",
+   "name": "end 0.6 arrow lg lg",
+   "type": "arrow",
+   "size": [
+    "lg",
+    "lg"
+   ],
+   "w": 0.6,
+   "from": [
+    492,
+    215.0
+   ],
+   "to": [
+    526,
+    215.0
+   ],
+   "found": true,
+   "line": 0.6,
+   "width": 10.559999999999999,
+   "length": 9.84,
+   "tip": -0.08000000000015461
+  },
+  {
+   "panel": "line-ends-0.6",
+   "page": 3,
+   "kind": "line_end",
+   "name": "end 0.6 oval sm sm",
+   "type": "oval",
+   "size": [
+    "sm",
+    "sm"
+   ],
+   "w": 0.6,
+   "from": [
+    76,
+    281.0
+   ],
+   "to": [
+    110,
+    281.0
+   ],
+   "found": true,
+   "line": 0.6,
+   "width": 3.96,
+   "length": 3.9,
+   "tip": 1.9799999999999898
+  },
+  {
+   "panel": "line-ends-0.6",
+   "page": 3,
+   "kind": "line_end",
+   "name": "end 0.6 oval sm med",
+   "type": "oval",
+   "size": [
+    "sm",
+    "med"
+   ],
+   "w": 0.6,
+   "from": [
+    128,
+    281.0
+   ],
+   "to": [
+    162,
+    281.0
+   ],
+   "found": true,
+   "line": 0.6,
+   "width": 3.96,
+   "length": 5.9399999999999995,
+   "tip": 3.019999999999982
+  },
+  {
+   "panel": "line-ends-0.6",
+   "page": 3,
+   "kind": "line_end",
+   "name": "end 0.6 oval sm lg",
+   "type": "oval",
+   "size": [
+    "sm",
+    "lg"
+   ],
+   "w": 0.6,
+   "from": [
+    180,
+    281.0
+   ],
+   "to": [
+    214,
+    281.0
+   ],
+   "found": true,
+   "line": 0.6,
+   "width": 3.96,
+   "length": 9.9,
+   "tip": 5.019999999999982
+  },
+  {
+   "panel": "line-ends-0.6",
+   "page": 3,
+   "kind": "line_end",
+   "name": "end 0.6 oval med sm",
+   "type": "oval",
+   "size": [
+    "med",
+    "sm"
+   ],
+   "w": 0.6,
+   "from": [
+    232,
+    281.0
+   ],
+   "to": [
+    266,
+    281.0
+   ],
+   "found": true,
+   "line": 0.6,
+   "width": 6.0,
+   "length": 3.96,
+   "tip": 1.9800000000000182
+  },
+  {
+   "panel": "line-ends-0.6",
+   "page": 3,
+   "kind": "line_end",
+   "name": "end 0.6 oval med med",
+   "type": "oval",
+   "size": [
+    "med",
+    "med"
+   ],
+   "w": 0.6,
+   "from": [
+    284,
+    281.0
+   ],
+   "to": [
+    318,
+    281.0
+   ],
+   "found": true,
+   "line": 0.6,
+   "width": 6.0,
+   "length": 6.0,
+   "tip": 3.019999999999982
+  },
+  {
+   "panel": "line-ends-0.6",
+   "page": 3,
+   "kind": "line_end",
+   "name": "end 0.6 oval med lg",
+   "type": "oval",
+   "size": [
+    "med",
+    "lg"
+   ],
+   "w": 0.6,
+   "from": [
+    336,
+    281.0
+   ],
+   "to": [
+    370,
+    281.0
+   ],
+   "found": true,
+   "line": 0.6,
+   "width": 6.0,
+   "length": 9.959999999999999,
+   "tip": 5.019999999999982
+  },
+  {
+   "panel": "line-ends-0.6",
+   "page": 3,
+   "kind": "line_end",
+   "name": "end 0.6 oval lg sm",
+   "type": "oval",
+   "size": [
+    "lg",
+    "sm"
+   ],
+   "w": 0.6,
+   "from": [
+    388,
+    281.0
+   ],
+   "to": [
+    422,
+    281.0
+   ],
+   "found": true,
+   "line": 0.6,
+   "width": 9.959999999999999,
+   "length": 3.96,
+   "tip": 1.9799999999999613
+  },
+  {
+   "panel": "line-ends-0.6",
+   "page": 3,
+   "kind": "line_end",
+   "name": "end 0.6 oval lg med",
+   "type": "oval",
+   "size": [
+    "lg",
+    "med"
+   ],
+   "w": 0.6,
+   "from": [
+    440,
+    281.0
+   ],
+   "to": [
+    474,
+    281.0
+   ],
+   "found": true,
+   "line": 0.6,
+   "width": 9.959999999999999,
+   "length": 6.0,
+   "tip": 3.019999999999982
+  },
+  {
+   "panel": "line-ends-0.6",
+   "page": 3,
+   "kind": "line_end",
+   "name": "end 0.6 oval lg lg",
+   "type": "oval",
+   "size": [
+    "lg",
+    "lg"
+   ],
+   "w": 0.6,
+   "from": [
+    492,
+    281.0
+   ],
+   "to": [
+    526,
+    281.0
+   ],
+   "found": true,
+   "line": 0.6,
+   "width": 9.959999999999999,
+   "length": 10.02,
+   "tip": 5.019999999999868
+  },
+  {
+   "panel": "line-ends-0.6",
+   "page": 3,
+   "kind": "line_end",
+   "name": "end 0.6 diamond sm sm",
+   "type": "diamond",
+   "size": [
+    "sm",
+    "sm"
+   ],
+   "w": 0.6,
+   "from": [
+    76,
+    347.0
+   ],
+   "to": [
+    110,
+    347.0
+   ],
+   "found": true,
+   "line": 0.6,
+   "width": 3.96,
+   "length": 3.54,
+   "tip": 1.9799999999999898
+  },
+  {
+   "panel": "line-ends-0.6",
+   "page": 3,
+   "kind": "line_end",
+   "name": "end 0.6 diamond sm med",
+   "type": "diamond",
+   "size": [
+    "sm",
+    "med"
+   ],
+   "w": 0.6,
+   "from": [
+    128,
+    347.0
+   ],
+   "to": [
+    162,
+    347.0
+   ],
+   "found": true,
+   "line": 0.6,
+   "width": 3.96,
+   "length": 5.279999999999999,
+   "tip": 2.9599999999999795
+  },
+  {
+   "panel": "line-ends-0.6",
+   "page": 3,
+   "kind": "line_end",
+   "name": "end 0.6 diamond sm lg",
+   "type": "diamond",
+   "size": [
+    "sm",
+    "lg"
+   ],
+   "w": 0.6,
+   "from": [
+    180,
+    347.0
+   ],
+   "to": [
+    214,
+    347.0
+   ],
+   "found": true,
+   "line": 0.6,
+   "width": 3.96,
+   "length": 8.76,
+   "tip": 4.899999999999977
+  },
+  {
+   "panel": "line-ends-0.6",
+   "page": 3,
+   "kind": "line_end",
+   "name": "end 0.6 diamond med sm",
+   "type": "diamond",
+   "size": [
+    "med",
+    "sm"
+   ],
+   "w": 0.6,
+   "from": [
+    232,
+    347.0
+   ],
+   "to": [
+    266,
+    347.0
+   ],
+   "found": true,
+   "line": 0.6,
+   "width": 5.88,
+   "length": 3.6599999999999997,
+   "tip": 1.9800000000000182
+  },
+  {
+   "panel": "line-ends-0.6",
+   "page": 3,
+   "kind": "line_end",
+   "name": "end 0.6 diamond med med",
+   "type": "diamond",
+   "size": [
+    "med",
+    "med"
+   ],
+   "w": 0.6,
+   "from": [
+    284,
+    347.0
+   ],
+   "to": [
+    318,
+    347.0
+   ],
+   "found": true,
+   "line": 0.6,
+   "width": 6.0,
+   "length": 5.52,
+   "tip": 2.9599999999999795
+  },
+  {
+   "panel": "line-ends-0.6",
+   "page": 3,
+   "kind": "line_end",
+   "name": "end 0.6 diamond med lg",
+   "type": "diamond",
+   "size": [
+    "med",
+    "lg"
+   ],
+   "w": 0.6,
+   "from": [
+    336,
+    347.0
+   ],
+   "to": [
+    370,
+    347.0
+   ],
+   "found": true,
+   "line": 0.6,
+   "width": 6.0,
+   "length": 9.18,
+   "tip": 4.9599999999999795
+  },
+  {
+   "panel": "line-ends-0.6",
+   "page": 3,
+   "kind": "line_end",
+   "name": "end 0.6 diamond lg sm",
+   "type": "diamond",
+   "size": [
+    "lg",
+    "sm"
+   ],
+   "w": 0.6,
+   "from": [
+    388,
+    347.0
+   ],
+   "to": [
+    422,
+    347.0
+   ],
+   "found": true,
+   "line": 0.6,
+   "width": 9.84,
+   "length": 3.78,
+   "tip": 1.9799999999999613
+  },
+  {
+   "panel": "line-ends-0.6",
+   "page": 3,
+   "kind": "line_end",
+   "name": "end 0.6 diamond lg med",
+   "type": "diamond",
+   "size": [
+    "lg",
+    "med"
+   ],
+   "w": 0.6,
+   "from": [
+    440,
+    347.0
+   ],
+   "to": [
+    474,
+    347.0
+   ],
+   "found": true,
+   "line": 0.6,
+   "width": 9.959999999999999,
+   "length": 5.7,
+   "tip": 2.9600000000000364
+  },
+  {
+   "panel": "line-ends-0.6",
+   "page": 3,
+   "kind": "line_end",
+   "name": "end 0.6 diamond lg lg",
+   "type": "diamond",
+   "size": [
+    "lg",
+    "lg"
+   ],
+   "w": 0.6,
+   "from": [
+    492,
+    347.0
+   ],
+   "to": [
+    526,
+    347.0
+   ],
+   "found": true,
+   "line": 0.6,
+   "width": 9.959999999999999,
+   "length": 9.54,
+   "tip": 4.959999999999923
+  },
+  {
+   "panel": "line-ends-0.6",
+   "page": 3,
+   "kind": "line_end",
+   "name": "end 0.6 Folio stealth",
+   "type": "Folio",
+   "size": "stealth",
+   "w": 0.6,
+   "from": [
+    76,
+    413.0
+   ],
+   "to": [
+    110,
+    413.0
+   ],
+   "found": true,
+   "line": 0.6,
+   "width": 3.84,
+   "length": 4.8,
+   "tip": -0.060000000000002274
+  },
+  {
+   "panel": "line-ends-0.6",
+   "page": 3,
+   "kind": "line_end",
+   "name": "end 0.6 Folio triangle",
+   "type": "Folio",
+   "size": "triangle",
+   "w": 0.6,
+   "from": [
+    128,
+    413.0
+   ],
+   "to": [
+    162,
+    413.0
+   ],
+   "found": true,
+   "line": 0.6,
+   "width": 3.36,
+   "length": 4.8,
+   "tip": -0.10000000000002274
+  },
+  {
+   "panel": "line-ends-0.6",
+   "page": 3,
+   "kind": "line_end",
+   "name": "end 0.6 Folio open",
+   "type": "Folio",
+   "size": "open",
+   "w": 0.6,
+   "from": [
+    180,
+    413.0
+   ],
+   "to": [
+    214,
+    413.0
+   ],
+   "found": true,
+   "line": 0.6,
+   "width": 4.92,
+   "length": 5.88,
+   "tip": 0.6999999999999886
+  },
+  {
+   "panel": "line-ends-0.6",
+   "page": 3,
+   "kind": "line_end",
+   "name": "end 0.6 Folio bar",
+   "type": "Folio",
+   "size": "bar",
+   "w": 0.6,
+   "from": [
+    232,
+    413.0
+   ],
+   "to": [
+    266,
+    413.0
+   ],
+   "found": true,
+   "line": 0.6,
+   "width": 4.92,
+   "length": 0.6,
+   "tip": 0.30000000000001137
+  },
+  {
+   "panel": "line-ends-0.6",
+   "page": 3,
+   "kind": "line_end",
+   "name": "end 0.6 Folio dot",
+   "type": "Folio",
+   "size": "dot",
+   "w": 0.6,
+   "from": [
+    284,
+    413.0
+   ],
+   "to": [
+    318,
+    413.0
+   ],
+   "found": true,
+   "line": 0.6,
+   "width": 4.92,
+   "length": 4.8,
+   "tip": 2.419999999999959
+  },
+  {
+   "panel": "line-ends-1.2",
+   "page": 4,
+   "kind": "line_end",
+   "name": "end 1.2 triangle sm sm",
+   "type": "triangle",
+   "size": [
+    "sm",
+    "sm"
+   ],
+   "w": 1.2,
+   "from": [
+    76,
+    83.0
+   ],
+   "to": [
+    110,
+    83.0
+   ],
+   "found": true,
+   "line": 1.2,
+   "width": 3.96,
+   "length": 3.96,
+   "tip": -0.060000000000002274
+  },
+  {
+   "panel": "line-ends-1.2",
+   "page": 4,
+   "kind": "line_end",
+   "name": "end 1.2 triangle sm med",
+   "type": "triangle",
+   "size": [
+    "sm",
+    "med"
+   ],
+   "w": 1.2,
+   "from": [
+    128,
+    83.0
+   ],
+   "to": [
+    162,
+    83.0
+   ],
+   "found": true,
+   "line": 1.2,
+   "width": 3.96,
+   "length": 5.88,
+   "tip": -0.10000000000002274
+  },
+  {
+   "panel": "line-ends-1.2",
+   "page": 4,
+   "kind": "line_end",
+   "name": "end 1.2 triangle sm lg",
+   "type": "triangle",
+   "size": [
+    "sm",
+    "lg"
+   ],
+   "w": 1.2,
+   "from": [
+    180,
+    83.0
+   ],
+   "to": [
+    214,
+    83.0
+   ],
+   "found": true,
+   "line": 1.2,
+   "width": 3.96,
+   "length": 9.84,
+   "tip": -0.14000000000001478
+  },
+  {
+   "panel": "line-ends-1.2",
+   "page": 4,
+   "kind": "line_end",
+   "name": "end 1.2 triangle med sm",
+   "type": "triangle",
+   "size": [
+    "med",
+    "sm"
+   ],
+   "w": 1.2,
+   "from": [
+    232,
+    83.0
+   ],
+   "to": [
+    266,
+    83.0
+   ],
+   "found": true,
+   "line": 1.2,
+   "width": 5.88,
+   "length": 3.96,
+   "tip": -0.060000000000002274
+  },
+  {
+   "panel": "line-ends-1.2",
+   "page": 4,
+   "kind": "line_end",
+   "name": "end 1.2 triangle med med",
+   "type": "triangle",
+   "size": [
+    "med",
+    "med"
+   ],
+   "w": 1.2,
+   "from": [
+    284,
+    83.0
+   ],
+   "to": [
+    318,
+    83.0
+   ],
+   "found": true,
+   "line": 1.2,
+   "width": 6.0,
+   "length": 5.9399999999999995,
+   "tip": -0.040000000000020464
+  },
+  {
+   "panel": "line-ends-1.2",
+   "page": 4,
+   "kind": "line_end",
+   "name": "end 1.2 triangle med lg",
+   "type": "triangle",
+   "size": [
+    "med",
+    "lg"
+   ],
+   "w": 1.2,
+   "from": [
+    336,
+    83.0
+   ],
+   "to": [
+    370,
+    83.0
+   ],
+   "found": true,
+   "line": 1.2,
+   "width": 6.0,
+   "length": 9.84,
+   "tip": -0.1400000000000432
+  },
+  {
+   "panel": "line-ends-1.2",
+   "page": 4,
+   "kind": "line_end",
+   "name": "end 1.2 triangle lg sm",
+   "type": "triangle",
+   "size": [
+    "lg",
+    "sm"
+   ],
+   "w": 1.2,
+   "from": [
+    388,
+    83.0
+   ],
+   "to": [
+    422,
+    83.0
+   ],
+   "found": true,
+   "line": 1.2,
+   "width": 9.959999999999999,
+   "length": 4.02,
+   "tip": -5.684341886080802e-14
+  },
+  {
+   "panel": "line-ends-1.2",
+   "page": 4,
+   "kind": "line_end",
+   "name": "end 1.2 triangle lg med",
+   "type": "triangle",
+   "size": [
+    "lg",
+    "med"
+   ],
+   "w": 1.2,
+   "from": [
+    440,
+    83.0
+   ],
+   "to": [
+    474,
+    83.0
+   ],
+   "found": true,
+   "line": 1.2,
+   "width": 9.959999999999999,
+   "length": 5.9399999999999995,
+   "tip": -0.03999999999996362
+  },
+  {
+   "panel": "line-ends-1.2",
+   "page": 4,
+   "kind": "line_end",
+   "name": "end 1.2 triangle lg lg",
+   "type": "triangle",
+   "size": [
+    "lg",
+    "lg"
+   ],
+   "w": 1.2,
+   "from": [
+    492,
+    83.0
+   ],
+   "to": [
+    526,
+    83.0
+   ],
+   "found": true,
+   "line": 1.2,
+   "width": 9.959999999999999,
+   "length": 9.9,
+   "tip": -0.08000000000015461
+  },
+  {
+   "panel": "line-ends-1.2",
+   "page": 4,
+   "kind": "line_end",
+   "name": "end 1.2 stealth sm sm",
+   "type": "stealth",
+   "size": [
+    "sm",
+    "sm"
+   ],
+   "w": 1.2,
+   "from": [
+    76,
+    149.0
+   ],
+   "to": [
+    110,
+    149.0
+   ],
+   "found": true,
+   "line": 1.2,
+   "width": 3.96,
+   "length": 3.9,
+   "tip": -0.060000000000002274
+  },
+  {
+   "panel": "line-ends-1.2",
+   "page": 4,
+   "kind": "line_end",
+   "name": "end 1.2 stealth sm med",
+   "type": "stealth",
+   "size": [
+    "sm",
+    "med"
+   ],
+   "w": 1.2,
+   "from": [
+    128,
+    149.0
+   ],
+   "to": [
+    162,
+    149.0
+   ],
+   "found": true,
+   "line": 1.2,
+   "width": 3.96,
+   "length": 5.819999999999999,
+   "tip": -0.10000000000002274
+  },
+  {
+   "panel": "line-ends-1.2",
+   "page": 4,
+   "kind": "line_end",
+   "name": "end 1.2 stealth sm lg",
+   "type": "stealth",
+   "size": [
+    "sm",
+    "lg"
+   ],
+   "w": 1.2,
+   "from": [
+    180,
+    149.0
+   ],
+   "to": [
+    214,
+    149.0
+   ],
+   "found": true,
+   "line": 1.2,
+   "width": 3.96,
+   "length": 9.78,
+   "tip": -0.14000000000001478
+  },
+  {
+   "panel": "line-ends-1.2",
+   "page": 4,
+   "kind": "line_end",
+   "name": "end 1.2 stealth med sm",
+   "type": "stealth",
+   "size": [
+    "med",
+    "sm"
+   ],
+   "w": 1.2,
+   "from": [
+    232,
+    149.0
+   ],
+   "to": [
+    266,
+    149.0
+   ],
+   "found": true,
+   "line": 1.2,
+   "width": 5.88,
+   "length": 3.9,
+   "tip": -0.060000000000002274
+  },
+  {
+   "panel": "line-ends-1.2",
+   "page": 4,
+   "kind": "line_end",
+   "name": "end 1.2 stealth med med",
+   "type": "stealth",
+   "size": [
+    "med",
+    "med"
+   ],
+   "w": 1.2,
+   "from": [
+    284,
+    149.0
+   ],
+   "to": [
+    318,
+    149.0
+   ],
+   "found": true,
+   "line": 1.2,
+   "width": 6.0,
+   "length": 5.9399999999999995,
+   "tip": -0.040000000000020464
+  },
+  {
+   "panel": "line-ends-1.2",
+   "page": 4,
+   "kind": "line_end",
+   "name": "end 1.2 stealth med lg",
+   "type": "stealth",
+   "size": [
+    "med",
+    "lg"
+   ],
+   "w": 1.2,
+   "from": [
+    336,
+    149.0
+   ],
+   "to": [
+    370,
+    149.0
+   ],
+   "found": true,
+   "line": 1.2,
+   "width": 6.0,
+   "length": 9.84,
+   "tip": -0.1400000000000432
+  },
+  {
+   "panel": "line-ends-1.2",
+   "page": 4,
+   "kind": "line_end",
+   "name": "end 1.2 stealth lg sm",
+   "type": "stealth",
+   "size": [
+    "lg",
+    "sm"
+   ],
+   "w": 1.2,
+   "from": [
+    388,
+    149.0
+   ],
+   "to": [
+    422,
+    149.0
+   ],
+   "found": true,
+   "line": 1.2,
+   "width": 9.84,
+   "length": 3.96,
+   "tip": -5.684341886080802e-14
+  },
+  {
+   "panel": "line-ends-1.2",
+   "page": 4,
+   "kind": "line_end",
+   "name": "end 1.2 stealth lg med",
+   "type": "stealth",
+   "size": [
+    "lg",
+    "med"
+   ],
+   "w": 1.2,
+   "from": [
+    440,
+    149.0
+   ],
+   "to": [
+    474,
+    149.0
+   ],
+   "found": true,
+   "line": 1.2,
+   "width": 9.959999999999999,
+   "length": 5.9399999999999995,
+   "tip": -0.03999999999996362
+  },
+  {
+   "panel": "line-ends-1.2",
+   "page": 4,
+   "kind": "line_end",
+   "name": "end 1.2 stealth lg lg",
+   "type": "stealth",
+   "size": [
+    "lg",
+    "lg"
+   ],
+   "w": 1.2,
+   "from": [
+    492,
+    149.0
+   ],
+   "to": [
+    526,
+    149.0
+   ],
+   "found": true,
+   "line": 1.2,
+   "width": 9.959999999999999,
+   "length": 9.9,
+   "tip": -0.08000000000015461
+  },
+  {
+   "panel": "line-ends-1.2",
+   "page": 4,
+   "kind": "line_end",
+   "name": "end 1.2 arrow sm sm",
+   "type": "arrow",
+   "size": [
+    "sm",
+    "sm"
+   ],
+   "w": 1.2,
+   "from": [
+    76,
+    215.0
+   ],
+   "to": [
+    110,
+    215.0
+   ],
+   "found": true,
+   "line": 1.2,
+   "width": 6.12,
+   "length": 5.64,
+   "tip": -0.060000000000002274
+  },
+  {
+   "panel": "line-ends-1.2",
+   "page": 4,
+   "kind": "line_end",
+   "name": "end 1.2 arrow sm med",
+   "type": "arrow",
+   "size": [
+    "sm",
+    "med"
+   ],
+   "w": 1.2,
+   "from": [
+    128,
+    215.0
+   ],
+   "to": [
+    162,
+    215.0
+   ],
+   "found": true,
+   "line": 1.2,
+   "width": 6.24,
+   "length": 8.04,
+   "tip": -0.10000000000002274
+  },
+  {
+   "panel": "line-ends-1.2",
+   "page": 4,
+   "kind": "line_end",
+   "name": "end 1.2 arrow sm lg",
+   "type": "arrow",
+   "size": [
+    "sm",
+    "lg"
+   ],
+   "w": 1.2,
+   "from": [
+    180,
+    215.0
+   ],
+   "to": [
+    214,
+    215.0
+   ],
+   "found": true,
+   "line": 1.2,
+   "width": 6.24,
+   "length": 11.7,
+   "tip": -0.14000000000001478
+  },
+  {
+   "panel": "line-ends-1.2",
+   "page": 4,
+   "kind": "line_end",
+   "name": "end 1.2 arrow med sm",
+   "type": "arrow",
+   "size": [
+    "med",
+    "sm"
+   ],
+   "w": 1.2,
+   "from": [
+    232,
+    215.0
+   ],
+   "to": [
+    266,
+    215.0
+   ],
+   "found": true,
+   "line": 1.2,
+   "width": 8.16,
+   "length": 5.46,
+   "tip": -0.060000000000002274
+  },
+  {
+   "panel": "line-ends-1.2",
+   "page": 4,
+   "kind": "line_end",
+   "name": "end 1.2 arrow med med",
+   "type": "arrow",
+   "size": [
+    "med",
+    "med"
+   ],
+   "w": 1.2,
+   "from": [
+    284,
+    215.0
+   ],
+   "to": [
+    318,
+    215.0
+   ],
+   "found": true,
+   "line": 1.2,
+   "width": 8.16,
+   "length": 7.739999999999999,
+   "tip": -0.040000000000020464
+  },
+  {
+   "panel": "line-ends-1.2",
+   "page": 4,
+   "kind": "line_end",
+   "name": "end 1.2 arrow med lg",
+   "type": "arrow",
+   "size": [
+    "med",
+    "lg"
+   ],
+   "w": 1.2,
+   "from": [
+    336,
+    215.0
+   ],
+   "to": [
+    370,
+    215.0
+   ],
+   "found": true,
+   "line": 1.2,
+   "width": 8.16,
+   "length": 11.16,
+   "tip": -0.08000000000004093
+  },
+  {
+   "panel": "line-ends-1.2",
+   "page": 4,
+   "kind": "line_end",
+   "name": "end 1.2 arrow lg sm",
+   "type": "arrow",
+   "size": [
+    "lg",
+    "sm"
+   ],
+   "w": 1.2,
+   "from": [
+    388,
+    215.0
+   ],
+   "to": [
+    422,
+    215.0
+   ],
+   "found": true,
+   "line": 1.2,
+   "width": 11.16,
+   "length": 5.34,
+   "tip": -5.684341886080802e-14
+  },
+  {
+   "panel": "line-ends-1.2",
+   "page": 4,
+   "kind": "line_end",
+   "name": "end 1.2 arrow lg med",
+   "type": "arrow",
+   "size": [
+    "lg",
+    "med"
+   ],
+   "w": 1.2,
+   "from": [
+    440,
+    215.0
+   ],
+   "to": [
+    474,
+    215.0
+   ],
+   "found": true,
+   "line": 1.2,
+   "width": 11.16,
+   "length": 7.5,
+   "tip": -0.03999999999996362
+  },
+  {
+   "panel": "line-ends-1.2",
+   "page": 4,
+   "kind": "line_end",
+   "name": "end 1.2 arrow lg lg",
+   "type": "arrow",
+   "size": [
+    "lg",
+    "lg"
+   ],
+   "w": 1.2,
+   "from": [
+    492,
+    215.0
+   ],
+   "to": [
+    526,
+    215.0
+   ],
+   "found": true,
+   "line": 1.2,
+   "width": 11.16,
+   "length": 10.74,
+   "tip": -0.08000000000015461
+  },
+  {
+   "panel": "line-ends-1.2",
+   "page": 4,
+   "kind": "line_end",
+   "name": "end 1.2 oval sm sm",
+   "type": "oval",
+   "size": [
+    "sm",
+    "sm"
+   ],
+   "w": 1.2,
+   "from": [
+    76,
+    281.0
+   ],
+   "to": [
+    110,
+    281.0
+   ],
+   "found": true,
+   "line": 1.2,
+   "width": 3.96,
+   "length": 3.7199999999999998,
+   "tip": 1.9799999999999898
+  },
+  {
+   "panel": "line-ends-1.2",
+   "page": 4,
+   "kind": "line_end",
+   "name": "end 1.2 oval sm med",
+   "type": "oval",
+   "size": [
+    "sm",
+    "med"
+   ],
+   "w": 1.2,
+   "from": [
+    128,
+    281.0
+   ],
+   "to": [
+    162,
+    281.0
+   ],
+   "found": true,
+   "line": 1.2,
+   "width": 3.96,
+   "length": 5.7,
+   "tip": 3.019999999999982
+  },
+  {
+   "panel": "line-ends-1.2",
+   "page": 4,
+   "kind": "line_end",
+   "name": "end 1.2 oval sm lg",
+   "type": "oval",
+   "size": [
+    "sm",
+    "lg"
+   ],
+   "w": 1.2,
+   "from": [
+    180,
+    281.0
+   ],
+   "to": [
+    214,
+    281.0
+   ],
+   "found": true,
+   "line": 1.2,
+   "width": 3.96,
+   "length": 9.42,
+   "tip": 5.019999999999982
+  },
+  {
+   "panel": "line-ends-1.2",
+   "page": 4,
+   "kind": "line_end",
+   "name": "end 1.2 oval med sm",
+   "type": "oval",
+   "size": [
+    "med",
+    "sm"
+   ],
+   "w": 1.2,
+   "from": [
+    232,
+    281.0
+   ],
+   "to": [
+    266,
+    281.0
+   ],
+   "found": true,
+   "line": 1.2,
+   "width": 6.0,
+   "length": 3.9,
+   "tip": 1.9800000000000182
+  },
+  {
+   "panel": "line-ends-1.2",
+   "page": 4,
+   "kind": "line_end",
+   "name": "end 1.2 oval med med",
+   "type": "oval",
+   "size": [
+    "med",
+    "med"
+   ],
+   "w": 1.2,
+   "from": [
+    284,
+    281.0
+   ],
+   "to": [
+    318,
+    281.0
+   ],
+   "found": true,
+   "line": 1.2,
+   "width": 6.0,
+   "length": 5.88,
+   "tip": 3.019999999999982
+  },
+  {
+   "panel": "line-ends-1.2",
+   "page": 4,
+   "kind": "line_end",
+   "name": "end 1.2 oval med lg",
+   "type": "oval",
+   "size": [
+    "med",
+    "lg"
+   ],
+   "w": 1.2,
+   "from": [
+    336,
+    281.0
+   ],
+   "to": [
+    370,
+    281.0
+   ],
+   "found": true,
+   "line": 1.2,
+   "width": 6.0,
+   "length": 9.78,
+   "tip": 5.019999999999982
+  },
+  {
+   "panel": "line-ends-1.2",
+   "page": 4,
+   "kind": "line_end",
+   "name": "end 1.2 oval lg sm",
+   "type": "oval",
+   "size": [
+    "lg",
+    "sm"
+   ],
+   "w": 1.2,
+   "from": [
+    388,
+    281.0
+   ],
+   "to": [
+    422,
+    281.0
+   ],
+   "found": true,
+   "line": 1.2,
+   "width": 9.959999999999999,
+   "length": 3.96,
+   "tip": 1.9799999999999613
+  },
+  {
+   "panel": "line-ends-1.2",
+   "page": 4,
+   "kind": "line_end",
+   "name": "end 1.2 oval lg med",
+   "type": "oval",
+   "size": [
+    "lg",
+    "med"
+   ],
+   "w": 1.2,
+   "from": [
+    440,
+    281.0
+   ],
+   "to": [
+    474,
+    281.0
+   ],
+   "found": true,
+   "line": 1.2,
+   "width": 9.959999999999999,
+   "length": 5.9399999999999995,
+   "tip": 3.019999999999982
+  },
+  {
+   "panel": "line-ends-1.2",
+   "page": 4,
+   "kind": "line_end",
+   "name": "end 1.2 oval lg lg",
+   "type": "oval",
+   "size": [
+    "lg",
+    "lg"
+   ],
+   "w": 1.2,
+   "from": [
+    492,
+    281.0
+   ],
+   "to": [
+    526,
+    281.0
+   ],
+   "found": true,
+   "line": 1.2,
+   "width": 9.959999999999999,
+   "length": 9.9,
+   "tip": 5.019999999999868
+  },
+  {
+   "panel": "line-ends-1.2",
+   "page": 4,
+   "kind": "line_end",
+   "name": "end 1.2 diamond sm sm",
+   "type": "diamond",
+   "size": [
+    "sm",
+    "sm"
+   ],
+   "w": 1.2,
+   "from": [
+    76,
+    347.0
+   ],
+   "to": [
+    110,
+    347.0
+   ],
+   "found": true,
+   "line": 1.2,
+   "width": 3.96,
+   "length": 3.06,
+   "tip": 1.9799999999999898
+  },
+  {
+   "panel": "line-ends-1.2",
+   "page": 4,
+   "kind": "line_end",
+   "name": "end 1.2 diamond sm med",
+   "type": "diamond",
+   "size": [
+    "sm",
+    "med"
+   ],
+   "w": 1.2,
+   "from": [
+    128,
+    347.0
+   ],
+   "to": [
+    162,
+    347.0
+   ],
+   "found": true,
+   "line": 1.2,
+   "width": 3.96,
+   "length": 4.56,
+   "tip": 2.9599999999999795
+  },
+  {
+   "panel": "line-ends-1.2",
+   "page": 4,
+   "kind": "line_end",
+   "name": "end 1.2 diamond sm lg",
+   "type": "diamond",
+   "size": [
+    "sm",
+    "lg"
+   ],
+   "w": 1.2,
+   "from": [
+    180,
+    347.0
+   ],
+   "to": [
+    214,
+    347.0
+   ],
+   "found": true,
+   "line": 1.2,
+   "width": 3.96,
+   "length": 7.56,
+   "tip": 4.899999999999977
+  },
+  {
+   "panel": "line-ends-1.2",
+   "page": 4,
+   "kind": "line_end",
+   "name": "end 1.2 diamond med sm",
+   "type": "diamond",
+   "size": [
+    "med",
+    "sm"
+   ],
+   "w": 1.2,
+   "from": [
+    232,
+    347.0
+   ],
+   "to": [
+    266,
+    347.0
+   ],
+   "found": true,
+   "line": 1.2,
+   "width": 5.88,
+   "length": 3.36,
+   "tip": 1.9800000000000182
+  },
+  {
+   "panel": "line-ends-1.2",
+   "page": 4,
+   "kind": "line_end",
+   "name": "end 1.2 diamond med med",
+   "type": "diamond",
+   "size": [
+    "med",
+    "med"
+   ],
+   "w": 1.2,
+   "from": [
+    284,
+    347.0
+   ],
+   "to": [
+    318,
+    347.0
+   ],
+   "found": true,
+   "line": 1.2,
+   "width": 6.0,
+   "length": 5.04,
+   "tip": 2.9599999999999795
+  },
+  {
+   "panel": "line-ends-1.2",
+   "page": 4,
+   "kind": "line_end",
+   "name": "end 1.2 diamond med lg",
+   "type": "diamond",
+   "size": [
+    "med",
+    "lg"
+   ],
+   "w": 1.2,
+   "from": [
+    336,
+    347.0
+   ],
+   "to": [
+    370,
+    347.0
+   ],
+   "found": true,
+   "line": 1.2,
+   "width": 6.0,
+   "length": 8.4,
+   "tip": 4.9599999999999795
+  },
+  {
+   "panel": "line-ends-1.2",
+   "page": 4,
+   "kind": "line_end",
+   "name": "end 1.2 diamond lg sm",
+   "type": "diamond",
+   "size": [
+    "lg",
+    "sm"
+   ],
+   "w": 1.2,
+   "from": [
+    388,
+    347.0
+   ],
+   "to": [
+    422,
+    347.0
+   ],
+   "found": true,
+   "line": 1.2,
+   "width": 9.84,
+   "length": 3.5999999999999996,
+   "tip": 1.9799999999999613
+  },
+  {
+   "panel": "line-ends-1.2",
+   "page": 4,
+   "kind": "line_end",
+   "name": "end 1.2 diamond lg med",
+   "type": "diamond",
+   "size": [
+    "lg",
+    "med"
+   ],
+   "w": 1.2,
+   "from": [
+    440,
+    347.0
+   ],
+   "to": [
+    474,
+    347.0
+   ],
+   "found": true,
+   "line": 1.2,
+   "width": 9.959999999999999,
+   "length": 5.3999999999999995,
+   "tip": 2.9600000000000364
+  },
+  {
+   "panel": "line-ends-1.2",
+   "page": 4,
+   "kind": "line_end",
+   "name": "end 1.2 diamond lg lg",
+   "type": "diamond",
+   "size": [
+    "lg",
+    "lg"
+   ],
+   "w": 1.2,
+   "from": [
+    492,
+    347.0
+   ],
+   "to": [
+    526,
+    347.0
+   ],
+   "found": true,
+   "line": 1.2,
+   "width": 9.959999999999999,
+   "length": 9.06,
+   "tip": 4.959999999999923
+  },
+  {
+   "panel": "line-ends-1.2",
+   "page": 4,
+   "kind": "line_end",
+   "name": "end 1.2 Folio stealth",
+   "type": "Folio",
+   "size": "stealth",
+   "w": 1.2,
+   "from": [
+    76,
+    413.0
+   ],
+   "to": [
+    110,
+    413.0
+   ],
+   "found": true,
+   "line": 1.2,
+   "width": 4.56,
+   "length": 5.7,
+   "tip": -0.060000000000002274
+  },
+  {
+   "panel": "line-ends-1.2",
+   "page": 4,
+   "kind": "line_end",
+   "name": "end 1.2 Folio triangle",
+   "type": "Folio",
+   "size": "triangle",
+   "w": 1.2,
+   "from": [
+    128,
+    413.0
+   ],
+   "to": [
+    162,
+    413.0
+   ],
+   "found": true,
+   "line": 1.2,
+   "width": 4.08,
+   "length": 5.7,
+   "tip": -0.10000000000002274
+  },
+  {
+   "panel": "line-ends-1.2",
+   "page": 4,
+   "kind": "line_end",
+   "name": "end 1.2 Folio open",
+   "type": "Folio",
+   "size": "open",
+   "w": 1.2,
+   "from": [
+    180,
+    413.0
+   ],
+   "to": [
+    214,
+    413.0
+   ],
+   "found": true,
+   "line": 1.2,
+   "width": 6.359999999999999,
+   "length": 7.8,
+   "tip": 1.4199999999999875
+  },
+  {
+   "panel": "line-ends-1.2",
+   "page": 4,
+   "kind": "line_end",
+   "name": "end 1.2 Folio bar",
+   "type": "Folio",
+   "size": "bar",
+   "w": 1.2,
+   "from": [
+    232,
+    413.0
+   ],
+   "to": [
+    266,
+    413.0
+   ],
+   "found": true,
+   "line": 1.2,
+   "width": 5.76,
+   "length": 1.2,
+   "tip": 0.6000000000000227
+  },
+  {
+   "panel": "line-ends-1.2",
+   "page": 4,
+   "kind": "line_end",
+   "name": "end 1.2 Folio dot",
+   "type": "Folio",
+   "size": "dot",
+   "w": 1.2,
+   "from": [
+    284,
+    413.0
+   ],
+   "to": [
+    318,
+    413.0
+   ],
+   "found": true,
+   "line": 1.2,
+   "width": 5.76,
+   "length": 5.64,
+   "tip": 2.8999999999999773
+  },
+  {
+   "panel": "line-ends-2.4",
+   "page": 5,
+   "kind": "line_end",
+   "name": "end 2.4 triangle sm sm",
+   "type": "triangle",
+   "size": [
+    "sm",
+    "sm"
+   ],
+   "w": 2.4,
+   "from": [
+    76,
+    83.0
+   ],
+   "to": [
+    110,
+    83.0
+   ],
+   "found": true,
+   "line": 2.4,
+   "width": 4.8,
+   "length": 4.74,
+   "tip": -0.060000000000002274
+  },
+  {
+   "panel": "line-ends-2.4",
+   "page": 5,
+   "kind": "line_end",
+   "name": "end 2.4 triangle sm med",
+   "type": "triangle",
+   "size": [
+    "sm",
+    "med"
+   ],
+   "w": 2.4,
+   "from": [
+    128,
+    83.0
+   ],
+   "to": [
+    162,
+    83.0
+   ],
+   "found": true,
+   "line": 2.4,
+   "width": 4.8,
+   "length": 7.08,
+   "tip": -0.10000000000002274
+  },
+  {
+   "panel": "line-ends-2.4",
+   "page": 5,
+   "kind": "line_end",
+   "name": "end 2.4 triangle sm lg",
+   "type": "triangle",
+   "size": [
+    "sm",
+    "lg"
+   ],
+   "w": 2.4,
+   "from": [
+    180,
+    83.0
+   ],
+   "to": [
+    214,
+    83.0
+   ],
+   "found": true,
+   "line": 2.4,
+   "width": 4.8,
+   "length": 11.879999999999999,
+   "tip": -0.14000000000001478
+  },
+  {
+   "panel": "line-ends-2.4",
+   "page": 5,
+   "kind": "line_end",
+   "name": "end 2.4 triangle med sm",
+   "type": "triangle",
+   "size": [
+    "med",
+    "sm"
+   ],
+   "w": 2.4,
+   "from": [
+    232,
+    83.0
+   ],
+   "to": [
+    266,
+    83.0
+   ],
+   "found": true,
+   "line": 2.4,
+   "width": 7.199999999999999,
+   "length": 4.74,
+   "tip": -0.060000000000002274
+  },
+  {
+   "panel": "line-ends-2.4",
+   "page": 5,
+   "kind": "line_end",
+   "name": "end 2.4 triangle med med",
+   "type": "triangle",
+   "size": [
+    "med",
+    "med"
+   ],
+   "w": 2.4,
+   "from": [
+    284,
+    83.0
+   ],
+   "to": [
+    318,
+    83.0
+   ],
+   "found": true,
+   "line": 2.4,
+   "width": 7.199999999999999,
+   "length": 7.14,
+   "tip": -0.040000000000020464
+  },
+  {
+   "panel": "line-ends-2.4",
+   "page": 5,
+   "kind": "line_end",
+   "name": "end 2.4 triangle med lg",
+   "type": "triangle",
+   "size": [
+    "med",
+    "lg"
+   ],
+   "w": 2.4,
+   "from": [
+    336,
+    83.0
+   ],
+   "to": [
+    370,
+    83.0
+   ],
+   "found": true,
+   "line": 2.4,
+   "width": 7.199999999999999,
+   "length": 11.879999999999999,
+   "tip": -0.1400000000000432
+  },
+  {
+   "panel": "line-ends-2.4",
+   "page": 5,
+   "kind": "line_end",
+   "name": "end 2.4 triangle lg sm",
+   "type": "triangle",
+   "size": [
+    "lg",
+    "sm"
+   ],
+   "w": 2.4,
+   "from": [
+    388,
+    83.0
+   ],
+   "to": [
+    422,
+    83.0
+   ],
+   "found": true,
+   "line": 2.4,
+   "width": 11.879999999999999,
+   "length": 4.8,
+   "tip": -5.684341886080802e-14
+  },
+  {
+   "panel": "line-ends-2.4",
+   "page": 5,
+   "kind": "line_end",
+   "name": "end 2.4 triangle lg med",
+   "type": "triangle",
+   "size": [
+    "lg",
+    "med"
+   ],
+   "w": 2.4,
+   "from": [
+    440,
+    83.0
+   ],
+   "to": [
+    474,
+    83.0
+   ],
+   "found": true,
+   "line": 2.4,
+   "width": 11.879999999999999,
+   "length": 7.14,
+   "tip": -0.03999999999996362
+  },
+  {
+   "panel": "line-ends-2.4",
+   "page": 5,
+   "kind": "line_end",
+   "name": "end 2.4 triangle lg lg",
+   "type": "triangle",
+   "size": [
+    "lg",
+    "lg"
+   ],
+   "w": 2.4,
+   "from": [
+    492,
+    83.0
+   ],
+   "to": [
+    526,
+    83.0
+   ],
+   "found": true,
+   "line": 2.4,
+   "width": 12.0,
+   "length": 11.94,
+   "tip": -0.08000000000015461
+  },
+  {
+   "panel": "line-ends-2.4",
+   "page": 5,
+   "kind": "line_end",
+   "name": "end 2.4 stealth sm sm",
+   "type": "stealth",
+   "size": [
+    "sm",
+    "sm"
+   ],
+   "w": 2.4,
+   "from": [
+    76,
+    149.0
+   ],
+   "to": [
+    110,
+    149.0
+   ],
+   "found": true,
+   "line": 2.4,
+   "width": 4.68,
+   "length": 4.62,
+   "tip": -0.060000000000002274
+  },
+  {
+   "panel": "line-ends-2.4",
+   "page": 5,
+   "kind": "line_end",
+   "name": "end 2.4 stealth sm med",
+   "type": "stealth",
+   "size": [
+    "sm",
+    "med"
+   ],
+   "w": 2.4,
+   "from": [
+    128,
+    149.0
+   ],
+   "to": [
+    162,
+    149.0
+   ],
+   "found": true,
+   "line": 2.4,
+   "width": 4.8,
+   "length": 7.08,
+   "tip": -0.10000000000002274
+  },
+  {
+   "panel": "line-ends-2.4",
+   "page": 5,
+   "kind": "line_end",
+   "name": "end 2.4 stealth sm lg",
+   "type": "stealth",
+   "size": [
+    "sm",
+    "lg"
+   ],
+   "w": 2.4,
+   "from": [
+    180,
+    149.0
+   ],
+   "to": [
+    214,
+    149.0
+   ],
+   "found": true,
+   "line": 2.4,
+   "width": 4.8,
+   "length": 11.76,
+   "tip": -0.14000000000001478
+  },
+  {
+   "panel": "line-ends-2.4",
+   "page": 5,
+   "kind": "line_end",
+   "name": "end 2.4 stealth med sm",
+   "type": "stealth",
+   "size": [
+    "med",
+    "sm"
+   ],
+   "w": 2.4,
+   "from": [
+    232,
+    149.0
+   ],
+   "to": [
+    266,
+    149.0
+   ],
+   "found": true,
+   "line": 2.4,
+   "width": 7.08,
+   "length": 4.68,
+   "tip": -0.060000000000002274
+  },
+  {
+   "panel": "line-ends-2.4",
+   "page": 5,
+   "kind": "line_end",
+   "name": "end 2.4 stealth med med",
+   "type": "stealth",
+   "size": [
+    "med",
+    "med"
+   ],
+   "w": 2.4,
+   "from": [
+    284,
+    149.0
+   ],
+   "to": [
+    318,
+    149.0
+   ],
+   "found": true,
+   "line": 2.4,
+   "width": 7.199999999999999,
+   "length": 7.14,
+   "tip": -0.040000000000020464
+  },
+  {
+   "panel": "line-ends-2.4",
+   "page": 5,
+   "kind": "line_end",
+   "name": "end 2.4 stealth med lg",
+   "type": "stealth",
+   "size": [
+    "med",
+    "lg"
+   ],
+   "w": 2.4,
+   "from": [
+    336,
+    149.0
+   ],
+   "to": [
+    370,
+    149.0
+   ],
+   "found": true,
+   "line": 2.4,
+   "width": 7.199999999999999,
+   "length": 11.82,
+   "tip": -0.1400000000000432
+  },
+  {
+   "panel": "line-ends-2.4",
+   "page": 5,
+   "kind": "line_end",
+   "name": "end 2.4 stealth lg sm",
+   "type": "stealth",
+   "size": [
+    "lg",
+    "sm"
+   ],
+   "w": 2.4,
+   "from": [
+    388,
+    149.0
+   ],
+   "to": [
+    422,
+    149.0
+   ],
+   "found": true,
+   "line": 2.4,
+   "width": 11.76,
+   "length": 4.74,
+   "tip": -5.684341886080802e-14
+  },
+  {
+   "panel": "line-ends-2.4",
+   "page": 5,
+   "kind": "line_end",
+   "name": "end 2.4 stealth lg med",
+   "type": "stealth",
+   "size": [
+    "lg",
+    "med"
+   ],
+   "w": 2.4,
+   "from": [
+    440,
+    149.0
+   ],
+   "to": [
+    474,
+    149.0
+   ],
+   "found": true,
+   "line": 2.4,
+   "width": 11.879999999999999,
+   "length": 7.14,
+   "tip": -0.03999999999996362
+  },
+  {
+   "panel": "line-ends-2.4",
+   "page": 5,
+   "kind": "line_end",
+   "name": "end 2.4 stealth lg lg",
+   "type": "stealth",
+   "size": [
+    "lg",
+    "lg"
+   ],
+   "w": 2.4,
+   "from": [
+    492,
+    149.0
+   ],
+   "to": [
+    526,
+    149.0
+   ],
+   "found": true,
+   "line": 2.4,
+   "width": 11.879999999999999,
+   "length": 11.82,
+   "tip": -0.08000000000015461
+  },
+  {
+   "panel": "line-ends-2.4",
+   "page": 5,
+   "kind": "line_end",
+   "name": "end 2.4 arrow sm sm",
+   "type": "arrow",
+   "size": [
+    "sm",
+    "sm"
+   ],
+   "w": 2.4,
+   "from": [
+    76,
+    215.0
+   ],
+   "to": [
+    110,
+    215.0
+   ],
+   "found": true,
+   "line": 2.4,
+   "width": 8.4,
+   "length": 8.16,
+   "tip": -0.060000000000002274
+  },
+  {
+   "panel": "line-ends-2.4",
+   "page": 5,
+   "kind": "line_end",
+   "name": "end 2.4 arrow sm med",
+   "type": "arrow",
+   "size": [
+    "sm",
+    "med"
+   ],
+   "w": 2.4,
+   "from": [
+    128,
+    215.0
+   ],
+   "to": [
+    162,
+    215.0
+   ],
+   "found": true,
+   "line": 2.4,
+   "width": 8.4,
+   "length": 11.4,
+   "tip": -0.10000000000002274
+  },
+  {
+   "panel": "line-ends-2.4",
+   "page": 5,
+   "kind": "line_end",
+   "name": "end 2.4 arrow sm lg",
+   "type": "arrow",
+   "size": [
+    "sm",
+    "lg"
+   ],
+   "w": 2.4,
+   "from": [
+    180,
+    215.0
+   ],
+   "to": [
+    214,
+    215.0
+   ],
+   "found": true,
+   "line": 2.4,
+   "width": 8.4,
+   "length": 16.32,
+   "tip": -0.14000000000001478
+  },
+  {
+   "panel": "line-ends-2.4",
+   "page": 5,
+   "kind": "line_end",
+   "name": "end 2.4 arrow med sm",
+   "type": "arrow",
+   "size": [
+    "med",
+    "sm"
+   ],
+   "w": 2.4,
+   "from": [
+    232,
+    215.0
+   ],
+   "to": [
+    266,
+    215.0
+   ],
+   "found": true,
+   "line": 2.4,
+   "width": 10.799999999999999,
+   "length": 7.739999999999999,
+   "tip": -0.060000000000002274
+  },
+  {
+   "panel": "line-ends-2.4",
+   "page": 5,
+   "kind": "line_end",
+   "name": "end 2.4 arrow med med",
+   "type": "arrow",
+   "size": [
+    "med",
+    "med"
+   ],
+   "w": 2.4,
+   "from": [
+    284,
+    215.0
+   ],
+   "to": [
+    318,
+    215.0
+   ],
+   "found": true,
+   "line": 2.4,
+   "width": 10.799999999999999,
+   "length": 10.74,
+   "tip": -0.040000000000020464
+  },
+  {
+   "panel": "line-ends-2.4",
+   "page": 5,
+   "kind": "line_end",
+   "name": "end 2.4 arrow med lg",
+   "type": "arrow",
+   "size": [
+    "med",
+    "lg"
+   ],
+   "w": 2.4,
+   "from": [
+    336,
+    215.0
+   ],
+   "to": [
+    370,
+    215.0
+   ],
+   "found": true,
+   "line": 2.4,
+   "width": 10.799999999999999,
+   "length": 15.24,
+   "tip": -0.08000000000004093
+  },
+  {
+   "panel": "line-ends-2.4",
+   "page": 5,
+   "kind": "line_end",
+   "name": "end 2.4 arrow lg sm",
+   "type": "arrow",
+   "size": [
+    "lg",
+    "sm"
+   ],
+   "w": 2.4,
+   "from": [
+    388,
+    215.0
+   ],
+   "to": [
+    422,
+    215.0
+   ],
+   "found": true,
+   "line": 2.4,
+   "width": 14.399999999999999,
+   "length": 7.56,
+   "tip": -5.684341886080802e-14
+  },
+  {
+   "panel": "line-ends-2.4",
+   "page": 5,
+   "kind": "line_end",
+   "name": "end 2.4 arrow lg med",
+   "type": "arrow",
+   "size": [
+    "lg",
+    "med"
+   ],
+   "w": 2.4,
+   "from": [
+    440,
+    215.0
+   ],
+   "to": [
+    474,
+    215.0
+   ],
+   "found": true,
+   "line": 2.4,
+   "width": 14.399999999999999,
+   "length": 10.2,
+   "tip": -0.03999999999996362
+  },
+  {
+   "panel": "line-ends-2.4",
+   "page": 5,
+   "kind": "line_end",
+   "name": "end 2.4 arrow lg lg",
+   "type": "arrow",
+   "size": [
+    "lg",
+    "lg"
+   ],
+   "w": 2.4,
+   "from": [
+    492,
+    215.0
+   ],
+   "to": [
+    526,
+    215.0
+   ],
+   "found": true,
+   "line": 2.4,
+   "width": 14.399999999999999,
+   "length": 14.399999999999999,
+   "tip": -0.08000000000015461
+  },
+  {
+   "panel": "line-ends-2.4",
+   "page": 5,
+   "kind": "line_end",
+   "name": "end 2.4 oval sm sm",
+   "type": "oval",
+   "size": [
+    "sm",
+    "sm"
+   ],
+   "w": 2.4,
+   "from": [
+    76,
+    281.0
+   ],
+   "to": [
+    110,
+    281.0
+   ],
+   "found": true,
+   "line": 2.4,
+   "width": 4.8,
+   "length": 3.96,
+   "tip": 2.4000000000000057
+  },
+  {
+   "panel": "line-ends-2.4",
+   "page": 5,
+   "kind": "line_end",
+   "name": "end 2.4 oval sm med",
+   "type": "oval",
+   "size": [
+    "sm",
+    "med"
+   ],
+   "w": 2.4,
+   "from": [
+    128,
+    281.0
+   ],
+   "to": [
+    162,
+    281.0
+   ],
+   "found": true,
+   "line": 2.4,
+   "width": 4.8,
+   "length": 5.9399999999999995,
+   "tip": 3.619999999999976
+  },
+  {
+   "panel": "line-ends-2.4",
+   "page": 5,
+   "kind": "line_end",
+   "name": "end 2.4 oval sm lg",
+   "type": "oval",
+   "size": [
+    "sm",
+    "lg"
+   ],
+   "w": 2.4,
+   "from": [
+    180,
+    281.0
+   ],
+   "to": [
+    214,
+    281.0
+   ],
+   "found": true,
+   "line": 2.4,
+   "width": 4.8,
+   "length": 9.84,
+   "tip": 5.980000000000018
+  },
+  {
+   "panel": "line-ends-2.4",
+   "page": 5,
+   "kind": "line_end",
+   "name": "end 2.4 oval med sm",
+   "type": "oval",
+   "size": [
+    "med",
+    "sm"
+   ],
+   "w": 2.4,
+   "from": [
+    232,
+    281.0
+   ],
+   "to": [
+    266,
+    281.0
+   ],
+   "found": true,
+   "line": 2.4,
+   "width": 7.199999999999999,
+   "length": 4.4399999999999995,
+   "tip": 2.3999999999999773
+  },
+  {
+   "panel": "line-ends-2.4",
+   "page": 5,
+   "kind": "line_end",
+   "name": "end 2.4 oval med med",
+   "type": "oval",
+   "size": [
+    "med",
+    "med"
+   ],
+   "w": 2.4,
+   "from": [
+    284,
+    281.0
+   ],
+   "to": [
+    318,
+    281.0
+   ],
+   "found": true,
+   "line": 2.4,
+   "width": 7.199999999999999,
+   "length": 6.72,
+   "tip": 3.6200000000000045
+  },
+  {
+   "panel": "line-ends-2.4",
+   "page": 5,
+   "kind": "line_end",
+   "name": "end 2.4 oval med lg",
+   "type": "oval",
+   "size": [
+    "med",
+    "lg"
+   ],
+   "w": 2.4,
+   "from": [
+    336,
+    281.0
+   ],
+   "to": [
+    370,
+    281.0
+   ],
+   "found": true,
+   "line": 2.4,
+   "width": 7.199999999999999,
+   "length": 11.16,
+   "tip": 5.979999999999961
+  },
+  {
+   "panel": "line-ends-2.4",
+   "page": 5,
+   "kind": "line_end",
+   "name": "end 2.4 oval lg sm",
+   "type": "oval",
+   "size": [
+    "lg",
+    "sm"
+   ],
+   "w": 2.4,
+   "from": [
+    388,
+    281.0
+   ],
+   "to": [
+    422,
+    281.0
+   ],
+   "found": true,
+   "line": 2.4,
+   "width": 12.0,
+   "length": 4.68,
+   "tip": 2.3999999999999204
+  },
+  {
+   "panel": "line-ends-2.4",
+   "page": 5,
+   "kind": "line_end",
+   "name": "end 2.4 oval lg med",
+   "type": "oval",
+   "size": [
+    "lg",
+    "med"
+   ],
+   "w": 2.4,
+   "from": [
+    440,
+    281.0
+   ],
+   "to": [
+    474,
+    281.0
+   ],
+   "found": true,
+   "line": 2.4,
+   "width": 12.0,
+   "length": 7.02,
+   "tip": 3.6200000000000045
+  },
+  {
+   "panel": "line-ends-2.4",
+   "page": 5,
+   "kind": "line_end",
+   "name": "end 2.4 oval lg lg",
+   "type": "oval",
+   "size": [
+    "lg",
+    "lg"
+   ],
+   "w": 2.4,
+   "from": [
+    492,
+    281.0
+   ],
+   "to": [
+    526,
+    281.0
+   ],
+   "found": true,
+   "line": 2.4,
+   "width": 12.0,
+   "length": 11.7,
+   "tip": 5.9799999999999045
+  },
+  {
+   "panel": "line-ends-2.4",
+   "page": 5,
+   "kind": "line_end",
+   "name": "end 2.4 diamond sm sm",
+   "type": "diamond",
+   "size": [
+    "sm",
+    "sm"
+   ],
+   "w": 2.4,
+   "from": [
+    76,
+    347.0
+   ],
+   "to": [
+    110,
+    347.0
+   ],
+   "found": true,
+   "line": 2.4,
+   "width": 4.74,
+   "length": 3.0,
+   "tip": 2.4000000000000057
+  },
+  {
+   "panel": "line-ends-2.4",
+   "page": 5,
+   "kind": "line_end",
+   "name": "end 2.4 diamond sm med",
+   "type": "diamond",
+   "size": [
+    "sm",
+    "med"
+   ],
+   "w": 2.4,
+   "from": [
+    128,
+    347.0
+   ],
+   "to": [
+    162,
+    347.0
+   ],
+   "found": true,
+   "line": 2.4,
+   "width": 4.8,
+   "length": 4.4399999999999995,
+   "tip": 3.559999999999974
+  },
+  {
+   "panel": "line-ends-2.4",
+   "page": 5,
+   "kind": "line_end",
+   "name": "end 2.4 diamond sm lg",
+   "type": "diamond",
+   "size": [
+    "sm",
+    "lg"
+   ],
+   "w": 2.4,
+   "from": [
+    180,
+    347.0
+   ],
+   "to": [
+    214,
+    347.0
+   ],
+   "found": true,
+   "line": 2.4,
+   "width": 4.8,
+   "length": 7.319999999999999,
+   "tip": 5.919999999999959
+  },
+  {
+   "panel": "line-ends-2.4",
+   "page": 5,
+   "kind": "line_end",
+   "name": "end 2.4 diamond med sm",
+   "type": "diamond",
+   "size": [
+    "med",
+    "sm"
+   ],
+   "w": 2.4,
+   "from": [
+    232,
+    347.0
+   ],
+   "to": [
+    266,
+    347.0
+   ],
+   "found": true,
+   "line": 2.4,
+   "width": 7.08,
+   "length": 3.5999999999999996,
+   "tip": 2.3999999999999773
+  },
+  {
+   "panel": "line-ends-2.4",
+   "page": 5,
+   "kind": "line_end",
+   "name": "end 2.4 diamond med med",
+   "type": "diamond",
+   "size": [
+    "med",
+    "med"
+   ],
+   "w": 2.4,
+   "from": [
+    284,
+    347.0
+   ],
+   "to": [
+    318,
+    347.0
+   ],
+   "found": true,
+   "line": 2.4,
+   "width": 7.199999999999999,
+   "length": 5.34,
+   "tip": 3.5600000000000023
+  },
+  {
+   "panel": "line-ends-2.4",
+   "page": 5,
+   "kind": "line_end",
+   "name": "end 2.4 diamond med lg",
+   "type": "diamond",
+   "size": [
+    "med",
+    "lg"
+   ],
+   "w": 2.4,
+   "from": [
+    336,
+    347.0
+   ],
+   "to": [
+    370,
+    347.0
+   ],
+   "found": true,
+   "line": 2.4,
+   "width": 7.199999999999999,
+   "length": 8.94,
+   "tip": 5.979999999999961
+  },
+  {
+   "panel": "line-ends-2.4",
+   "page": 5,
+   "kind": "line_end",
+   "name": "end 2.4 diamond lg sm",
+   "type": "diamond",
+   "size": [
+    "lg",
+    "sm"
+   ],
+   "w": 2.4,
+   "from": [
+    388,
+    347.0
+   ],
+   "to": [
+    422,
+    347.0
+   ],
+   "found": true,
+   "line": 2.4,
+   "width": 11.879999999999999,
+   "length": 4.08,
+   "tip": 2.3999999999999204
+  },
+  {
+   "panel": "line-ends-2.4",
+   "page": 5,
+   "kind": "line_end",
+   "name": "end 2.4 diamond lg med",
+   "type": "diamond",
+   "size": [
+    "lg",
+    "med"
+   ],
+   "w": 2.4,
+   "from": [
+    440,
+    347.0
+   ],
+   "to": [
+    474,
+    347.0
+   ],
+   "found": true,
+   "line": 2.4,
+   "width": 12.0,
+   "length": 6.06,
+   "tip": 3.5599999999999454
+  },
+  {
+   "panel": "line-ends-2.4",
+   "page": 5,
+   "kind": "line_end",
+   "name": "end 2.4 diamond lg lg",
+   "type": "diamond",
+   "size": [
+    "lg",
+    "lg"
+   ],
+   "w": 2.4,
+   "from": [
+    492,
+    347.0
+   ],
+   "to": [
+    526,
+    347.0
+   ],
+   "found": true,
+   "line": 2.4,
+   "width": 12.0,
+   "length": 10.139999999999999,
+   "tip": 5.9799999999999045
+  },
+  {
+   "panel": "line-ends-2.4",
+   "page": 5,
+   "kind": "line_end",
+   "name": "end 2.4 Folio stealth",
+   "type": "Folio",
+   "size": "stealth",
+   "w": 2.4,
+   "from": [
+    76,
+    413.0
+   ],
+   "to": [
+    110,
+    413.0
+   ],
+   "found": true,
+   "line": 2.4,
+   "width": 6.0,
+   "length": 7.5,
+   "tip": -0.060000000000002274
+  },
+  {
+   "panel": "line-ends-2.4",
+   "page": 5,
+   "kind": "line_end",
+   "name": "end 2.4 Folio triangle",
+   "type": "Folio",
+   "size": "triangle",
+   "w": 2.4,
+   "from": [
+    128,
+    413.0
+   ],
+   "to": [
+    162,
+    413.0
+   ],
+   "found": true,
+   "line": 2.4,
+   "width": 5.279999999999999,
+   "length": 7.5,
+   "tip": -0.10000000000002274
+  },
+  {
+   "panel": "line-ends-2.4",
+   "page": 5,
+   "kind": "line_end",
+   "name": "end 2.4 Folio open",
+   "type": "Folio",
+   "size": "open",
+   "w": 2.4,
+   "from": [
+    180,
+    413.0
+   ],
+   "to": [
+    214,
+    413.0
+   ],
+   "found": true,
+   "line": 2.4,
+   "width": 9.24,
+   "length": 11.639999999999999,
+   "tip": 2.8600000000000136
+  },
+  {
+   "panel": "line-ends-2.4",
+   "page": 5,
+   "kind": "line_end",
+   "name": "end 2.4 Folio bar",
+   "type": "Folio",
+   "size": "bar",
+   "w": 2.4,
+   "from": [
+    232,
+    413.0
+   ],
+   "to": [
+    266,
+    413.0
+   ],
+   "found": true,
+   "line": 2.4,
+   "width": 7.56,
+   "length": 2.4,
+   "tip": 1.1999999999999886
+  },
+  {
+   "panel": "line-ends-2.4",
+   "page": 5,
+   "kind": "line_end",
+   "name": "end 2.4 Folio dot",
+   "type": "Folio",
+   "size": "dot",
+   "w": 2.4,
+   "from": [
+    284,
+    413.0
+   ],
+   "to": [
+    318,
+    413.0
+   ],
+   "found": true,
+   "line": 2.4,
+   "width": 7.56,
+   "length": 7.14,
+   "tip": 3.7999999999999545
+  },
+  {
+   "panel": "text-boxes",
+   "page": 6,
+   "kind": "text",
+   "name": "TB1",
+   "box": [
+    20,
+    40,
+    240,
+    30
+   ],
+   "insets": [
+    0,
+    0,
+    0,
+    0
+   ],
+   "size": 18,
+   "math": null,
+   "wrap": false,
+   "below": 4,
+   "words": "TB1 exact place, zero insets",
+   "fallback_picture": false,
+   "first_x": 0.0,
+   "first_top": 3.0799999999999983,
+   "lines": 1,
+   "bottom_past_box": -8.920000000000002
+  },
+  {
+   "panel": "text-boxes",
+   "page": 6,
+   "kind": "text",
+   "name": "TB2",
+   "box": [
+    290,
+    40,
+    240,
+    30
+   ],
+   "insets": [
+    7.2,
+    3.6,
+    7.2,
+    3.6
+   ],
+   "size": 18,
+   "math": null,
+   "wrap": false,
+   "below": 4,
+   "words": "TB2 insets 7.2 and 3.6pt",
+   "fallback_picture": false,
+   "first_x": 0.05000000000001137,
+   "first_top": 3.0800000000000125,
+   "lines": 1,
+   "bottom_past_box": -5.319999999999993
+  },
+  {
+   "panel": "text-boxes",
+   "page": 6,
+   "kind": "text",
+   "name": "TB3",
+   "box": [
+    20,
+    100,
+    240,
+    60
+   ],
+   "insets": [
+    0,
+    0,
+    0,
+    0
+   ],
+   "size": 12,
+   "math": null,
+   "wrap": true,
+   "below": 4,
+   "words": "TB3 wrapped in a box of fixed width that breaks onto further lines at the box's edge",
+   "fallback_picture": false,
+   "first_x": 0.0,
+   "first_top": 1.8400000000000034,
+   "lines": 2,
+   "bottom_past_box": -32.120000000000005
+  },
+  {
+   "panel": "text-boxes",
+   "page": 6,
+   "kind": "text",
+   "name": "TB4",
+   "box": [
+    290,
+    100,
+    240,
+    20
+   ],
+   "insets": [
+    0,
+    0,
+    0,
+    0
+   ],
+   "size": 12,
+   "math": null,
+   "wrap": true,
+   "below": 40,
+   "words": "TB4 two lines in a box one line tall, without autofit, so that the second runs out of it below",
+   "fallback_picture": false,
+   "first_x": 0.05000000000001137,
+   "first_top": 1.8400000000000034,
+   "lines": 2,
+   "bottom_past_box": 7.8799999999999955
+  },
+  {
+   "panel": "text-math",
+   "page": 7,
+   "kind": "text",
+   "name": "TB5",
+   "box": [
+    20,
+    40,
+    500,
+    30
+   ],
+   "insets": [
+    0,
+    0,
+    0,
+    0
+   ],
+   "size": 18,
+   "math": "inline",
+   "wrap": false,
+   "below": 4,
+   "words": "TB5 Kinetic energy is \ud835\udc38 k = 2 \ud835\udc5a\ud835\udc63 2 in joules.",
+   "fallback_picture": false,
+   "first_x": 0.0,
+   "first_top": 1.6400000000000006,
+   "lines": 2,
+   "bottom_past_box": -2.9295999999999935
+  },
+  {
+   "panel": "text-math",
+   "page": 7,
+   "kind": "text",
+   "name": "TB6",
+   "box": [
+    20,
+    100,
+    500,
+    90
+   ],
+   "insets": [
+    0,
+    0,
+    0,
+    0
+   ],
+   "size": 18,
+   "math": "display",
+   "wrap": false,
+   "below": 4,
+   "words": "TB6 a \u0394\ud835\udc60 display formula follows \ud835\udc63= , \ud835\udc65 12 \u0394\ud835\udc61",
+   "fallback_picture": false,
+   "first_x": 0.0,
+   "first_top": 3.0999999999999943,
+   "lines": 3,
+   "bottom_past_box": -37.48400000000001
+  },
+  {
+   "panel": "groups",
+   "page": 8,
+   "kind": "bbox",
+   "name": "G1 rect",
+   "rgb": "1D4ED8",
+   "box": [
+    20.0,
+    40.0,
+    240.0,
+    160.0
+   ],
+   "grow": [
+    0.5,
+    0.5
+   ],
+   "found": true,
+   "delta": [
+    0.01999999999999602,
+    0.060000000000002274,
+    -0.020000000000038654,
+    -0.020000000000010232
+   ],
+   "ok": true
+  },
+  {
+   "panel": "groups",
+   "page": 8,
+   "kind": "thickness",
+   "name": "G1 rect",
+   "rgb": "1D4ED8",
+   "at": [
+    140.0,
+    40.0
+   ],
+   "w": 1,
+   "thickness": 0.96,
+   "ok": true
+  },
+  {
+   "panel": "groups",
+   "page": 8,
+   "kind": "bbox",
+   "name": "G1 ellipse",
+   "rgb": "B91C1C",
+   "box": [
+    40.0,
+    60.0,
+    80.0,
+    80.0
+   ],
+   "grow": [
+    0.5,
+    0.5
+   ],
+   "found": true,
+   "delta": [
+    0.060000000000002274,
+    -0.020000000000010232,
+    -0.060000000000002274,
+    -0.020000000000010232
+   ],
+   "ok": true
+  },
+  {
+   "panel": "groups",
+   "page": 8,
+   "kind": "thickness",
+   "name": "G1 ellipse",
+   "rgb": "B91C1C",
+   "at": [
+    80.0,
+    60.0
+   ],
+   "w": 1,
+   "thickness": 0.96,
+   "ok": true
+  },
+  {
+   "panel": "groups",
+   "page": 8,
+   "kind": "bbox",
+   "name": "G2 rect",
+   "rgb": "7E22CE",
+   "box": [
+    290.0,
+    40.0,
+    120.0,
+    80.0
+   ],
+   "grow": [
+    0.5,
+    0.5
+   ],
+   "found": true,
+   "delta": [
+    0.01999999999998181,
+    0.060000000000002274,
+    -0.020000000000038654,
+    0.060000000000002274
+   ],
+   "ok": true
+  },
+  {
+   "panel": "groups",
+   "page": 8,
+   "kind": "thickness",
+   "name": "G2 rect",
+   "rgb": "7E22CE",
+   "at": [
+    350.0,
+    40.0
+   ],
+   "w": 1,
+   "thickness": 0.96,
+   "ok": true
+  },
+  {
+   "panel": "groups",
+   "page": 8,
+   "kind": "bbox",
+   "name": "G2 ellipse",
+   "rgb": "C2410C",
+   "box": [
+    330.0,
+    60.0,
+    40.0,
+    40.0
+   ],
+   "grow": [
+    0.5,
+    0.5
+   ],
+   "found": true,
+   "delta": [
+    -0.020000000000038654,
+    -0.020000000000010232,
+    0.01999999999998181,
+    0.01999999999998181
+   ],
+   "ok": true
+  },
+  {
+   "panel": "groups",
+   "page": 8,
+   "kind": "thickness",
+   "name": "G2 ellipse",
+   "rgb": "C2410C",
+   "at": [
+    350.0,
+    60.0
+   ],
+   "w": 1,
+   "thickness": 0.96,
+   "ok": true
+  },
+  {
+   "panel": "groups",
+   "page": 8,
+   "kind": "bbox",
+   "name": "G3 rect",
+   "rgb": "0E7490",
+   "box": [
+    20.0,
+    240.0,
+    240.0,
+    160.0
+   ],
+   "grow": [
+    0.5,
+    0.5
+   ],
+   "found": true,
+   "delta": [
+    0.01999999999999602,
+    -0.020000000000038654,
+    -0.020000000000038654,
+    0.01999999999998181
+   ],
+   "ok": true
+  },
+  {
+   "panel": "groups",
+   "page": 8,
+   "kind": "thickness",
+   "name": "G3 rect",
+   "rgb": "0E7490",
+   "at": [
+    140.0,
+    240.0
+   ],
+   "w": 1,
+   "thickness": 1.08,
+   "ok": true
+  },
+  {
+   "panel": "groups",
+   "page": 8,
+   "kind": "bbox",
+   "name": "G3 inner rect",
+   "rgb": "4D7C0F",
+   "box": [
+    150.0,
+    250.0,
+    100.0,
+    140.0
+   ],
+   "grow": [
+    0.5,
+    0.5
+   ],
+   "found": true,
+   "delta": [
+    -0.020000000000010232,
+    0.060000000000002274,
+    0.01999999999998181,
+    0.060000000000002274
+   ],
+   "ok": true
+  },
+  {
+   "panel": "groups",
+   "page": 8,
+   "kind": "thickness",
+   "name": "G3 inner rect",
+   "rgb": "4D7C0F",
+   "at": [
+    200.0,
+    250.0
+   ],
+   "w": 1,
+   "thickness": 0.96,
+   "ok": true
+  },
+  {
+   "panel": "groups",
+   "page": 8,
+   "kind": "bbox",
+   "name": "G3 inner ellipse",
+   "rgb": "BE185D",
+   "box": [
+    160.0,
+    270.0,
+    80.0,
+    80.0
+   ],
+   "grow": [
+    0.5,
+    0.5
+   ],
+   "found": true,
+   "delta": [
+    0.060000000000002274,
+    -0.020000000000038654,
+    -0.060000000000002274,
+    -0.020000000000038654
+   ],
+   "ok": true
+  },
+  {
+   "panel": "groups",
+   "page": 8,
+   "kind": "thickness",
+   "name": "G3 inner ellipse",
+   "rgb": "BE185D",
+   "at": [
+    200.0,
+    270.0
+   ],
+   "w": 1,
+   "thickness": 0.96,
+   "ok": true
+  },
+  {
+   "panel": "groups",
+   "page": 8,
+   "kind": "bbox",
+   "name": "G4 ellipse",
+   "rgb": "A16207",
+   "box": [
+    290.0,
+    240.0,
+    240.0,
+    80.0
+   ],
+   "grow": [
+    0.5,
+    0.5
+   ],
+   "found": true,
+   "delta": [
+    0.01999999999998181,
+    -0.020000000000038654,
+    -0.01999999999998181,
+    -0.020000000000038654
+   ],
+   "ok": true
+  },
+  {
+   "panel": "groups",
+   "page": 8,
+   "kind": "thickness",
+   "name": "G4 ellipse",
+   "rgb": "A16207",
+   "at": [
+    410.0,
+    240.0
+   ],
+   "w": 1,
+   "thickness": 0.96,
+   "ok": true
+  },
+  {
+   "panel": "groups",
+   "page": 8,
+   "kind": "word_width",
+   "name": "G0 text",
+   "word": "G0",
+   "width": 10.20599999999996
+  },
+  {
+   "panel": "groups",
+   "page": 8,
+   "kind": "word_width",
+   "name": "G1 text",
+   "word": "G1",
+   "width": 10.205999999999989
+  },
+  {
+   "panel": "groups",
+   "page": 8,
+   "kind": "word_width",
+   "name": "G4 text",
+   "word": "G4",
+   "width": 10.20599999999996
+  },
+  {
+   "kind": "line_end_match",
+   "w": 0.6,
+   "head": "stealth",
+   "width": 3.84,
+   "length": 4.8,
+   "type": "stealth",
+   "size": [
+    "sm",
+    "sm"
+   ],
+   "error": 0.1875,
+   "faithful": false
+  },
+  {
+   "kind": "line_end_match",
+   "w": 0.6,
+   "head": "triangle",
+   "width": 3.36,
+   "length": 4.8,
+   "type": "triangle",
+   "size": [
+    "sm",
+    "sm"
+   ],
+   "error": 0.1785714285714286,
+   "faithful": false
+  },
+  {
+   "kind": "line_end_match",
+   "w": 0.6,
+   "head": "open",
+   "width": 4.92,
+   "length": 5.88,
+   "type": "arrow",
+   "size": [
+    "sm",
+    "sm"
+   ],
+   "error": 0.18367346938775508,
+   "faithful": false
+  },
+  {
+   "kind": "line_end_match",
+   "w": 0.6,
+   "head": "dot",
+   "width": 4.92,
+   "length": 4.8,
+   "type": "oval",
+   "size": [
+    "sm",
+    "sm"
+   ],
+   "error": 0.19512195121951215,
+   "faithful": false
+  },
+  {
+   "kind": "line_end_match",
+   "w": 0.6,
+   "head": "bar",
+   "width": 4.92,
+   "length": 0.6
+  },
+  {
+   "kind": "line_end_match",
+   "w": 1.2,
+   "head": "stealth",
+   "width": 4.56,
+   "length": 5.7,
+   "type": "stealth",
+   "size": [
+    "sm",
+    "med"
+   ],
+   "error": 0.13157894736842102,
+   "faithful": false
+  },
+  {
+   "kind": "line_end_match",
+   "w": 1.2,
+   "head": "triangle",
+   "width": 4.08,
+   "length": 5.7,
+   "type": "triangle",
+   "size": [
+    "sm",
+    "med"
+   ],
+   "error": 0.03157894736842093,
+   "faithful": true
+  },
+  {
+   "kind": "line_end_match",
+   "w": 1.2,
+   "head": "open",
+   "width": 6.359999999999999,
+   "length": 7.8,
+   "type": "arrow",
+   "size": [
+    "sm",
+    "med"
+   ],
+   "error": 0.03076923076923066,
+   "faithful": true
+  },
+  {
+   "kind": "line_end_match",
+   "w": 1.2,
+   "head": "dot",
+   "width": 5.76,
+   "length": 5.64,
+   "type": "oval",
+   "size": [
+    "med",
+    "med"
+   ],
+   "error": 0.042553191489361764,
+   "faithful": true
+  },
+  {
+   "kind": "line_end_match",
+   "w": 1.2,
+   "head": "bar",
+   "width": 5.76,
+   "length": 1.2
+  },
+  {
+   "kind": "line_end_match",
+   "w": 2.4,
+   "head": "stealth",
+   "width": 6.0,
+   "length": 7.5,
+   "type": "stealth",
+   "size": [
+    "med",
+    "med"
+   ],
+   "error": 0.19999999999999996,
+   "faithful": false
+  },
+  {
+   "kind": "line_end_match",
+   "w": 2.4,
+   "head": "triangle",
+   "width": 5.279999999999999,
+   "length": 7.5,
+   "type": "triangle",
+   "size": [
+    "sm",
+    "med"
+   ],
+   "error": 0.09090909090909083,
+   "faithful": true
+  },
+  {
+   "kind": "line_end_match",
+   "w": 2.4,
+   "head": "open",
+   "width": 9.24,
+   "length": 11.639999999999999,
+   "type": "arrow",
+   "size": [
+    "sm",
+    "med"
+   ],
+   "error": 0.09090909090909094,
+   "faithful": true
+  },
+  {
+   "kind": "line_end_match",
+   "w": 2.4,
+   "head": "dot",
+   "width": 7.56,
+   "length": 7.14,
+   "type": "oval",
+   "size": [
+    "med",
+    "med"
+   ],
+   "error": 0.05882352941176472,
+   "faithful": true
+  },
+  {
+   "kind": "line_end_match",
+   "w": 2.4,
+   "head": "bar",
+   "width": 7.56,
+   "length": 2.4
+  }
+ ]
+}

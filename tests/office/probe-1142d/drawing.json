@@ -1,0 +1,77 @@
+﻿{
+    "timeout":  120,
+    "files":  {
+                  "selftest-blank-export-visible":  {
+                                                        "timeout":  60,
+                                                        "step":  "export (export-visible)",
+                                                        "method":  "export-visible",
+                                                        "read_write":  false,
+                                                        "wrote_file":  false
+                                                    },
+                  "selftest-blank-export-full":  {
+                                                     "timeout":  60,
+                                                     "step":  "export (export-full)",
+                                                     "method":  "export-full",
+                                                     "read_write":  false,
+                                                     "wrote_file":  false
+                                                 },
+                  "selftest-blank-export":  {
+                                                "timeout":  60,
+                                                "step":  "export (export)",
+                                                "method":  "export",
+                                                "read_write":  false,
+                                                "wrote_file":  false
+                                            },
+                  "selftest-blank-saveas":  {
+                                                "timeout":  60,
+                                                "step":  "export (saveas)",
+                                                "method":  "saveas",
+                                                "read_write":  false,
+                                                "wrote_file":  false
+                                            },
+                  "selftest-blank-export-nopdfmaker":  {
+                                                           "app":  "Word 16.0 build 16.0.20527",
+                                                           "method":  "export-nopdfmaker",
+                                                           "read_write":  false,
+                                                           "com_addins":  [
+                                                                              "OneNote Linked Notes Add-In [OneNote.WordAddinTakeNotesButton] connected: True",
+                                                                              "OneNote Notes about Word Documents [OneNote.WordAddinTakeNotesService] connected: False",
+                                                                              "Acrobat PDFMaker Office COM Addin [PDFMaker.OfficeAddin] connected: True"
+                                                                          ],
+                                                           "disconnected":  [
+
+                                                                            ],
+                                                           "error":  "This add-in is installed for all users on this computer and can only be connected or disconnected by an administrator.",
+                                                           "wrote_file":  false
+                                                       },
+                  "selftest-blank-xps":  {
+                                             "timeout":  60,
+                                             "step":  "export (xps)",
+                                             "method":  "xps",
+                                             "read_write":  false,
+                                             "wrote_file":  false
+                                         },
+                  "selftest-pptx":  {
+                                        "app":  "PowerPoint 20527",
+                                        "export_seconds":  1.9,
+                                        "wrote_file":  true
+                                    }
+              },
+    "settings_before":  {
+                            "registry":  {
+                                             "HKCU:\\Software\\Microsoft\\Office\\Word\\Addins\\PDFMaker.OfficeAddin\\LoadBehavior":  3,
+                                             "HKCU:\\Software\\Microsoft\\Office\\16.0\\Word\\Addins\\PDFMaker.OfficeAddin\\LoadBehavior":  "no key",
+                                             "HKLM:\\Software\\Microsoft\\Office\\Word\\Addins\\PDFMaker.OfficeAddin\\LoadBehavior":  3,
+                                             "HKLM:\\Software\\WOW6432Node\\Microsoft\\Office\\Word\\Addins\\PDFMaker.OfficeAddin\\LoadBehavior":  3
+                                         },
+                            "word_resiliency_items":  [
+
+                                                      ],
+                            "pdfmaker_in_word":  "could not read: Argument: \u00271\u0027 should be a System.Management.Automation.PSReference. Use [ref]."
+                        },
+    "settings_restored":  [
+
+                          ],
+    "word_way":  null,
+    "pdfmaker_in_word_after":  "could not read: Argument: \u00271\u0027 should be a System.Management.Automation.PSReference. Use [ref]."
+}
