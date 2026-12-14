@@ -938,8 +938,9 @@ fn pieces_text(pieces: &[FooterPiece]) -> String {
 /// Where one of the footer's placeholders is written (SPEC §11.3).
 #[derive(Debug, Clone, Copy)]
 enum FooterOn {
-    /// The master, which places and styles it.
-    Master,
+    /// The master, which places and styles it, its text in this colour
+    /// ([`footer_color`]).
+    Master(Color),
     /// A layout, which holds what the master's holds (#1099).
     Layout,
     /// A slide, of this number.
@@ -1558,6 +1559,17 @@ fn write_levels(w: &mut XmlWriter, style: &TextStyle, bullets: bool) {
 
 /// The base text style of the master's placeholders: PowerPoint's own,
 /// in the theme's text colour, which [`Master`]'s styles override.
+/// The colour of a master's footer (SPEC §11.3): its body text's, which
+/// the master sets to read on its background, or the theme's dark text
+/// colour where it sets none. Without it PowerPoint sets the footer in
+/// the theme's dark text colour whatever the background, so a dark
+/// master's footer would not read.
+fn footer_color(master: &Master) -> Color {
+    base_style(&master.body, FontRef::Minor)
+        .color
+        .unwrap_or(Color::Scheme(ColorSlot::Dark1))
+}
+
 fn base_style(style: &TextStyle, font: FontRef) -> TextStyle {
     TextStyle {
         font: Some(style.font.clone().unwrap_or(font)),
@@ -2010,8 +2022,10 @@ impl Deck {
         // off (#1067).
         if !self.footer.is_empty() {
             let split = FooterSplit::new(&self.footer);
-            self.write_footer(&mut w, 4, &split, FooterPlace::Text, FooterOn::Master);
-            self.write_footer(&mut w, 5, &split, FooterPlace::Number, FooterOn::Master);
+            let color = footer_color(master);
+            let on = FooterOn::Master(color);
+            self.write_footer(&mut w, 4, &split, FooterPlace::Text, on);
+            self.write_footer(&mut w, 5, &split, FooterPlace::Number, on);
         }
         w.end("p:spTree");
         w.end("p:cSld");
@@ -2401,7 +2415,7 @@ impl Deck {
     ) {
         let number = match on {
             FooterOn::Slide(number) => Some(number),
-            FooterOn::Master | FooterOn::Layout => None,
+            FooterOn::Master(_) | FooterOn::Layout => None,
         };
         let (kind, idx, name, align) = match place {
             FooterPlace::Text => ("ftr", FOOTER_IDX, "Footer Placeholder", "ctr"),
@@ -2412,7 +2426,7 @@ impl Deck {
         start_placeholder(w, id, &format!("{name} {id}"), ph);
         match on {
             FooterOn::Slide(_) | FooterOn::Layout => w.empty("p:spPr", &[]),
-            FooterOn::Master => {
+            FooterOn::Master(_) => {
                 let (width, height) = self.size;
                 // The number at the right, a sixth of the slide wide or a
                 // quarter with words beside it, and the text centred
@@ -2449,11 +2463,13 @@ impl Deck {
                 w.empty("a:bodyPr", &[]);
                 w.empty("a:lstStyle", &[]);
             }
-            FooterOn::Master => {
+            FooterOn::Master(color) => {
                 w.empty("a:bodyPr", &[("anchor", "ctr")]);
                 w.start("a:lstStyle", &[]);
                 w.start("a:lvl1pPr", &[("algn", align)]);
-                w.empty("a:defRPr", &[("sz", "1200")]);
+                w.start("a:defRPr", &[("sz", "1200")]);
+                write_fill(w, color);
+                w.end("a:defRPr");
                 w.end("a:lvl1pPr");
                 w.end("a:lstStyle");
             }

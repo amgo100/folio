@@ -226,7 +226,7 @@ fn every_level_and_the_footer_take_the_masters_styles() {
         "{master}"
     );
     assert!(
-        master.contains(r#"<a:lstStyle><a:lvl1pPr algn="ctr"><a:defRPr sz="1200"/>"#),
+        master.contains(r#"<a:lstStyle><a:lvl1pPr algn="ctr"><a:defRPr sz="1200"><a:solidFill>"#),
         "{master}"
     );
 
