@@ -155,7 +155,11 @@ pub struct ProjectErrors {
 }
 
 impl ProjectErrors {
-    fn new(manifest: Option<&str>, lockfile: Option<&str>, errors: Vec<ProjectError>) -> Self {
+    pub(crate) fn new(
+        manifest: Option<&str>,
+        lockfile: Option<&str>,
+        errors: Vec<ProjectError>,
+    ) -> Self {
         let mut files = TextFiles::new();
         if let Some(text) = manifest {
             files.insert(World::MANIFEST, MANIFEST, text);
@@ -311,23 +315,7 @@ impl Loader {
     /// ([`World::versioned_builds`]). [`Self::world`] and [`Self::update`]
     /// do this for their worlds' manifests.
     pub fn set_outputs(&mut self, world: &World) {
-        self.output_builds = world
-            .versioned_builds()
-            .iter()
-            .filter_map(|build| {
-                let path = world.manifest().versioned_output_path(
-                    build.variant.as_ref(),
-                    build.version.as_ref(),
-                    build.target,
-                )?;
-                let path = ProjectPath::new(&path)?;
-                let mut name: Vec<String> = Vec::new();
-                name.extend(build.variant.as_ref().map(|v| v.as_str().to_owned()));
-                name.extend(build.version.as_ref().map(|v| format!("version {v}")));
-                name.push(build.target.as_str().to_owned());
-                Some((path.as_str().to_owned(), name.join(", ").into()))
-            })
-            .collect();
+        self.output_builds = output_builds(world);
         self.outputs = self.output_builds.keys().cloned().collect();
     }
 
@@ -1222,11 +1210,35 @@ fn same_file(a_path: &Path, b_path: &Path) -> bool {
     }
 }
 
+/// The project paths of the files that the builds of the world's manifest
+/// write, each version of a shuffled paper among them
+/// ([`World::versioned_builds`]), with the build that writes each, as
+/// messages name it: `markscheme, pdf`.
+pub(crate) fn output_builds(world: &World) -> BTreeMap<String, ecow::EcoString> {
+    world
+        .versioned_builds()
+        .iter()
+        .filter_map(|build| {
+            let path = world.manifest().versioned_output_path(
+                build.variant.as_ref(),
+                build.version.as_ref(),
+                build.target,
+            )?;
+            let path = ProjectPath::new(&path)?;
+            let mut name: Vec<String> = Vec::new();
+            name.extend(build.variant.as_ref().map(|v| v.as_str().to_owned()));
+            name.extend(build.version.as_ref().map(|v| format!("version {v}")));
+            name.push(build.target.as_str().to_owned());
+            Some((path.as_str().to_owned(), name.join(", ").into()))
+        })
+        .collect()
+}
+
 /// The byte order mark, which the loader leaves out of a source's text.
 const BOM: &str = "\u{FEFF}";
 
 /// Whether a project path names a source: a `.fol` or `.fsty` file.
-fn is_source(path: &str) -> bool {
+pub(crate) fn is_source(path: &str) -> bool {
     matches!(
         Path::new(path).extension().and_then(|e| e.to_str()),
         Some("fol" | "fsty")
@@ -1257,7 +1269,7 @@ fn set_all(
 /// had it differently. A source that was not taken, or is not UTF-8, is
 /// recorded as unreadable with why, which a build that names it reports;
 /// leaves out files whose paths a document cannot name.
-fn set(
+pub(crate) fn set(
     world: &mut World,
     file: ProjectFile,
     changed: &mut BTreeSet<String>,
@@ -1343,7 +1355,7 @@ fn set_data(
 
 /// Removes a source, data file or unreadable source from a world. Returns
 /// whether there was one.
-fn remove(world: &mut World, path: &str) -> bool {
+pub(crate) fn remove(world: &mut World, path: &str) -> bool {
     let source = world.remove_source(path);
     let file = world.remove_file(path);
     // An output's mark is the loader's to keep ([`Loader::mark_outputs`]),
@@ -1357,7 +1369,7 @@ fn remove(world: &mut World, path: &str) -> bool {
 
 /// Whether a project path names a hidden file or directory, or one in a
 /// hidden directory.
-fn is_hidden(path: &str) -> bool {
+pub(crate) fn is_hidden(path: &str) -> bool {
     path.split('/').any(|name| name.starts_with('.'))
 }
 

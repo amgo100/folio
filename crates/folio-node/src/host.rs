@@ -134,6 +134,21 @@ impl Host {
         })
     }
 
+    /// A host on a world built elsewhere, such as from a store
+    /// ([`crate::store`]).
+    pub(crate) fn from_world(world: World) -> Self {
+        Self {
+            world,
+            decks: Vec::new(),
+        }
+    }
+
+    /// The world, to change: the decks made before are released first.
+    pub(crate) fn world_mut(&mut self) -> &mut World {
+        self.release_decks();
+        &mut self.world
+    }
+
     /// Takes the world handles of the decks made before an edit, which
     /// would otherwise wait for them for ever, and forgets the decks.
     fn release_decks(&mut self) {
