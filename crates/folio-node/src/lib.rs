@@ -16,6 +16,7 @@
 #![deny(unsafe_code)]
 
 pub mod host;
+pub mod store;
 pub mod version;
 
 #[allow(unsafe_code)]

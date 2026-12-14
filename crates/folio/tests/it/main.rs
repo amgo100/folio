@@ -122,6 +122,7 @@ mod stages;
 mod states;
 mod step_pages;
 mod steps;
+mod store;
 mod strict;
 mod strict_a11y;
 mod stuck_pages;

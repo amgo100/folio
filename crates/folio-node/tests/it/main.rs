@@ -4,6 +4,7 @@
 mod compat;
 mod host;
 mod node;
+mod store;
 
 use std::path::{Path, PathBuf};
 
