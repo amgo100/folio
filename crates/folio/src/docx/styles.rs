@@ -34,8 +34,8 @@ use ecow::EcoString;
 use folio_component::{Abs, Location, Name, Value};
 use folio_core::fonts::Fonts;
 use folio_core::style::{ComputedStyle, Properties};
-use folio_fonts::{FontStyle, FontVariant};
 use folio_core::text::TextBlock;
+use folio_fonts::{FontStyle, FontVariant};
 use folio_ooxml::docx::{
     Align, BuiltinStyle, Color, Defaults, FontRef, ParagraphBorders, ParagraphFormat,
     ParagraphStyle, RunFormat, VertAlign,
@@ -182,7 +182,8 @@ pub(super) fn paragraph_format(props: &Properties, style: &ComputedStyle) -> Par
 /// The least height of a line of text in a computed style, as Folio's
 /// layout sets it: the ascent and descent of the face its text is set in
 /// (the first family of its `font` that the project has, in its weight
-/// and style) at its size, and its `leading`, in twentieths of a point.
+/// and style) at its size, moved by its `baseline-shift`, and its
+/// `leading`, in twentieths of a point.
 ///
 /// Folio puts `leading` between one line's descent and the next line's
 /// ascent and half of it above a paragraph's first line and below its
@@ -232,7 +233,11 @@ pub(super) fn line_height(props: &Properties, style: &ComputedStyle, fonts: &Fon
             (m.to_em(m.ascender), -m.to_em(m.descender))
         });
     let size = length("font-size");
-    twips(size * (ascent + descent) + length("leading").max(Abs::zero())).max(20)
+    // Raised text makes its line reach higher, lowered text lower.
+    let shift = length("baseline-shift");
+    let ascent = (size * ascent + shift).max(Abs::zero());
+    let descent = (size * descent - shift).max(Abs::zero());
+    twips(ascent + descent + length("leading").max(Abs::zero())).max(20)
 }
 
 /// Whether text in a style hyphenates, as layout decides: as `hyphenate`
@@ -340,7 +345,7 @@ pub(super) fn mask_of(property: &str) -> Mask {
         "hyphenate" => HYPHENATE,
         "keep-with-next" => KEEP_NEXT,
         "keep-together" => KEEP_LINES,
-        "baseline-shift" => VERT,
+        "baseline-shift" => VERT | LEADING,
         "break-before" => BREAK,
         "border" | "border-top" | "border-right" | "border-bottom" | "border-left" | "padding"
         | "padding-top" | "padding-right" | "padding-bottom" | "padding-left" | "padding-start"
@@ -467,9 +472,7 @@ fn complete_paragraph(paragraph: &ParagraphFormat, defaults: &Defaults) -> Parag
         ),
         outline_level: paragraph.outline_level,
         hyphenate: paragraph.hyphenate,
-        line_at_least: paragraph
-            .line_at_least
-            .or(defaults.paragraph.line_at_least),
+        line_at_least: paragraph.line_at_least.or(defaults.paragraph.line_at_least),
         borders: Some(paragraph.borders.unwrap_or_default()),
         shading: Some(paragraph.shading.flatten()),
         ..ParagraphFormat::default()

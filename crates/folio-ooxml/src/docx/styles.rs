@@ -929,7 +929,8 @@ mod tests {
             let mut w = XmlWriter::new();
             format.write_inner(&mut w);
             let xml = String::from_utf8(w.finish()).unwrap();
-            xml.split_once("?>\n").map_or(xml.clone(), |(_, x)| x.to_owned())
+            xml.split_once("?>\n")
+                .map_or(xml.clone(), |(_, x)| x.to_owned())
         };
         let at_least = ParagraphFormat {
             line_at_least: Some(404),
