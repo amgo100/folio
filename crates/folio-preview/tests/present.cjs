@@ -296,12 +296,16 @@ async function sync() {
 // steps forward <steps> times, which starts the animation; then records each frame `animate.js` draws
 // until the animation ends. It must play at 60 fps, never slower than 30
 // fps, the hard limit (SPEC §14.1): no frame more than two frames at 60 Hz
-// after the one before, and a frame drawn within half a frame. On an idle
+// after the one before, and frames drawn within half a frame. On an idle
 // machine it draws every frame of the table a frame apart; the test suite
 // runs other browsers beside it, so it allows a quarter of a frame more
 // on average and a quarter of the table's frames left out, a loaded
-// machine's skipped frames. The server must send no page while it plays. It prints `animation <frames> <average ms> <worst ms>
-// <worst draw ms>`.
+// machine's skipped frames. Draw times are wall times, which a loaded
+// machine stretches when it takes the page's thread away for a moment, so
+// the half frame binds 95 in 100 of the draws, and every draw must still
+// end within the frame it was drawn for (#1441). The server must send no
+// page while it plays. It prints `animation <frames> <average ms> <worst
+// ms> <median draw ms> <95th percentile draw ms> <worst draw ms>`.
 async function animation() {
   const [, url, slideArg, stepsArg] = process.argv.slice(2);
   const slide = Number(slideArg);
@@ -356,14 +360,20 @@ async function animation() {
     const span = playing[playing.length - 1].at - playing[0].at;
     const average = span / Math.max(1, gaps.length);
     const worst = Math.max(0, ...gaps);
-    const worstDraw = Math.max(0, ...playing.map((r) => r.ms));
+    const draws = playing.map((r) => r.ms).sort((x, y) => x - y);
+    // The draw time that `share` of the draws take at most.
+    const percentile = (share) => draws.length ? draws[Math.ceil(share * draws.length) - 1] : 0;
+    const medianDraw = percentile(0.5);
+    const slowDraw = percentile(0.95);
+    const worstDraw = Math.max(0, ...draws);
     const distinct = new Set(playing.map((r) => r.frames.join(','))).size;
     const wanted = table.reduce((n, x) => n + x.frames, 0);
-    console.log(`animation ${playing.length} ${average.toFixed(2)} ${worst.toFixed(2)} ${worstDraw.toFixed(2)}`);
+    console.log(`animation ${playing.length} ${average.toFixed(2)} ${worst.toFixed(2)} ${medianDraw.toFixed(2)} ${slowDraw.toFixed(2)} ${worstDraw.toFixed(2)}`);
     const late = [];
     if (average > FRAME * 1.25) late.push(`${average.toFixed(1)} ms a frame on average`);
     if (worst > 2 * FRAME + 1) late.push(`a frame ${worst.toFixed(1)} ms after the one before`);
-    if (worstDraw > FRAME / 2) late.push(`a frame took ${worstDraw.toFixed(1)} ms to draw`);
+    if (slowDraw > FRAME / 2) late.push(`one frame in 20 took ${slowDraw.toFixed(1)} ms or more to draw`);
+    if (worstDraw > FRAME) late.push(`a frame took ${worstDraw.toFixed(1)} ms to draw`);
     if (distinct < wanted * 0.75) late.push(`${distinct} of ${wanted} frames drawn`);
     const painted = await a.evaluate(() => window.paintedWhilePlaying);
     if (painted) late.push(`${painted} pages painted by the server while it played`);

@@ -748,3 +748,27 @@ fn a_heading_with_a_slide_layout_is_a_section_header_slide() {
     assert_eq!(found.slides.len(), 3);
     assert!(found.sections.iter().all(|s| s.slide.is_none()));
 }
+
+#[test]
+fn references_on_slides_number_what_stands_outside_them() {
+    // A slide refers to equations of a formula sheet that is on no slide,
+    // a handout note: the deck numbers them as the document does
+    // (D-1014-3), so the reference shows the number, not `??`.
+    let text = "#slide[Use equation (@eq:a[]) and (@eq:b[]).]\n\n\
+                = Formulae\n\n\
+                $ v = u + a t <eq:a> $\n\n\
+                $ s = u t <eq:b> $\n";
+    let world = world("", "", text);
+    assert_eq!(slides(&world, "slides").unwrap().slides.len(), 1);
+    let texts = texts(&pages(&world, "slides"));
+    assert_eq!(texts.len(), 1, "{texts:?}");
+    assert_eq!(texts[0], "Use equation ( 1 ) and ( 2 ).");
+    assert!(!texts[0].contains("??"), "{texts:?}");
+    let messages = messages(&world, "slides");
+    assert!(
+        !messages
+            .iter()
+            .any(|m| m.contains("no element has the label")),
+        "{messages:?}"
+    );
+}
