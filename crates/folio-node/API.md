@@ -1,0 +1,37 @@
+# folio-node API versions
+
+The host API of `folio-node` has a version of its own, `version().api`
+(`src/version.rs`), which the TypeScript modules share (SPEC §2.2, §12.4,
+D-1376-4, D-1385-1). It is not the compiler version, `version().compiler`,
+which fixes output (SPEC §2.4).
+
+- Before 1.0, a minor version may break: a host written against `0.x.y`
+  runs on `0.x.z` for `z ≥ y`. From 1.0, only a major version may break.
+  `compatible(wanted)` answers this for a host.
+- `tests/api-surface.json` records the API of this version: each export and
+  the methods and getters of each class. `tests/compat.mjs` checks an addon
+  against a recorded surface; `cargo test -p folio-node` runs it with
+  `--exact`, so a change to the API changes that file, the version and this
+  list together. A host keeps a surface of the names it calls and runs
+  `compat.mjs` against it to check the addon it bundles.
+- A project that pins another compiler version builds with the addon's
+  compiler: `Project.pin()` reports it, and every build carries a
+  `compiler-pin` warning. The host keeps the outputs it built, with the
+  compiler version that made them, as the record (SPEC §2.4, D-1385-2).
+
+Each version lists what it adds and, before 1.0, what it breaks.
+
+## 0.1.1
+
+Adds `Editor` (SPEC §12.4, #141): buffers on a `Project`'s sources
+(`open`, `close`, `text`, `state`, `saved`), transactions of operations
+given as plain objects (`transact`, with an optional undo group), and
+`undo` and `redo`. Each call that changes text answers with the editing
+event: the edits made and the buffer's state. Nothing breaks.
+
+## 0.1.0
+
+The first versioned API: `Project` (manifest, lockfile, sources, files and
+fonts in memory; builds, `compile`, `compileAll`, `deck`, `pin`,
+`compilerVersion`), `Deck` (outline, step display lists, thumbnails, fonts
+and a runtime session), `version()` and `compatible()`.

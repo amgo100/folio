@@ -22,6 +22,7 @@ use napi_derive::napi;
 use crate::host::{self, HostError};
 
 mod edit;
+mod version;
 
 fn js(error: HostError) -> Error {
     Error::from_reason(error.0)
@@ -88,6 +89,14 @@ impl JsProject {
     #[napi(getter)]
     pub fn compiler_version(&self) -> &'static str {
         folio::VERSION
+    }
+
+    /// The project's compiler pin against the addon's compiler. Where they
+    /// differ, the addon still builds, and every build carries a
+    /// `compiler-pin` warning (SPEC §2.4).
+    #[napi]
+    pub fn pin(&self) -> version::JsPin {
+        version::pin(self)
     }
 
     /// A project from its `folio.toml` and, if it has one, its

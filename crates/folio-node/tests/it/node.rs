@@ -9,7 +9,7 @@ use std::process::Command;
 /// The addon the test build made: the `cdylib` beside the test executable
 /// (`target/<profile>/deps/`), where `cargo test` builds it without copying
 /// it up to `target/<profile>/`, whose copy may be older.
-fn addon() -> Option<PathBuf> {
+pub(crate) fn addon() -> Option<PathBuf> {
     let exe = std::env::current_exe().ok()?;
     let deps = exe.parent()?;
     let name = if cfg!(target_os = "windows") {
