@@ -16,6 +16,7 @@
 #![deny(unsafe_code)]
 
 pub mod host;
+pub mod store;
 
 #[allow(unsafe_code)]
 mod bindings;
