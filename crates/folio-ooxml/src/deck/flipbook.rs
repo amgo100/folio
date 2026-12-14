@@ -5,9 +5,11 @@
 //! The slide holds each state as a shape of its own, the state at `from`
 //! first and the final state last, all at the same frame. When the
 //! flipbook starts, with a click of the build sequence or as the slide
-//! comes in, the state at `from` leaves as frame 1 comes in, and each
-//! further frame comes in "after previous", an interval later, as the one
-//! before it leaves: Appear and Disappear, which take no time, each a
+//! comes in, the state at `from` stays in view for an interval and then
+//! leaves as frame 1 comes in, and each further frame comes in "after
+//! previous", an interval later, as the one before it leaves, so that
+//! frame `k` comes in `k` intervals after the start and the final state at
+//! the animation's `duration` (#1325): Appear and Disappear, which take no time, each a
 //! build group of its own, as every effect on a whole shape is
 //! ([`super::effects`]). A frame other than the state at `from` is out of
 //! view until the flipbook brings it in, as PowerPoint keeps a shape
@@ -33,10 +35,11 @@ pub struct Flipbook {
 impl Flipbook {
     /// When each frame after the state at `from` comes in, in
     /// milliseconds from the flipbook's start, with the frame it takes the
-    /// place of: frame `k` at `(k − 1) ·` [`Self::interval`].
+    /// place of: frame `k` at `k ·` [`Self::interval`], so that the state at
+    /// `from` is in view for an interval too (#1325).
     pub fn stages(&self) -> impl Iterator<Item = (u64, Target, Target)> + '_ {
         self.frames.windows(2).enumerate().map(|(k, pair)| {
-            let at = k as u64 * u64::from(self.interval);
+            let at = (k as u64 + 1) * u64::from(self.interval);
             (at, pair[1], pair[0])
         })
     }
@@ -57,9 +60,9 @@ mod tests {
         assert_eq!(
             stages,
             vec![
-                (0, Target::Shape(1), Target::Shape(0)),
-                (500, Target::Shape(2), Target::Shape(1)),
-                (1000, Target::Shape(3), Target::Shape(2)),
+                (500, Target::Shape(1), Target::Shape(0)),
+                (1000, Target::Shape(2), Target::Shape(1)),
+                (1500, Target::Shape(3), Target::Shape(2)),
             ]
         );
     }

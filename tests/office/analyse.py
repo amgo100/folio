@@ -646,6 +646,9 @@ def flip_run(title: str, samples: list[tuple[float, int]], n: int, interval: int
         worst = max(abs(x - interval) for x in gaps)
         print(f"      between frames: mean {mean:.0f} ms, from {min(gaps):.0f} to {max(gaps):.0f} ms, "
               f"at most {worst:.0f} ms off")
+    if 0 in entered and 1 in entered:
+        # Frame 0 is in view one interval before frame 1 comes in (#1325).
+        print(f"      frame 0 to frame 1: {entered[1] - entered[0]:.0f} ms (written {interval} ms)")
     if 1 in entered and n in entered:
         print(f"      frame 1 to frame {n}: {entered[n] - entered[1]:.0f} ms "
               f"(written {interval * (n - 1)} ms)")

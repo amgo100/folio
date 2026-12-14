@@ -529,7 +529,12 @@ not steps, and later steps show the last frame. A handout shows the
 last frame only. In
 PowerPoint, where the animation starts on a step (`start: on-step(n)`) and
 does more than move its shapes, the frames play one after another when
-that step comes, over its `duration`, as a flipbook. The
+that step comes, over its `duration`, as a flipbook, its first state
+held as long as each frame. A drawing of pictures keeps time in
+PowerPoint at any count. A drawing written as shapes
+(`export-as: native`) plays as a slide per frame, and PowerPoint takes a
+little longer over each slide change, so a run of many frames runs late:
+keep those to 12 frames or fewer. The
 full rules are in [SPEC §10.3](../SPEC.md#103-continuous-animation).
 
 ## Presenting live

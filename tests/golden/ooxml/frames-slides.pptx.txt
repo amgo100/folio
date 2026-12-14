@@ -1071,7 +1071,7 @@
                               <p:par>
                                 <p:cTn fill="hold" grpId="0" id="10" nodeType="withEffect" presetClass="entr" presetID="1" presetSubtype="0">
                                   <p:stCondLst>
-                                    <p:cond delay="0"/>
+                                    <p:cond delay="667"/>
                                   </p:stCondLst>
                                   <p:childTnLst>
                                     <p:set>
@@ -1098,7 +1098,7 @@
                               <p:par>
                                 <p:cTn fill="hold" grpId="1" id="12" nodeType="withEffect" presetClass="exit" presetID="1" presetSubtype="0">
                                   <p:stCondLst>
-                                    <p:cond delay="0"/>
+                                    <p:cond delay="667"/>
                                   </p:stCondLst>
                                   <p:childTnLst>
                                     <p:set>
@@ -1128,7 +1128,7 @@
                         <p:par>
                           <p:cTn fill="hold" id="14">
                             <p:stCondLst>
-                              <p:cond delay="667"/>
+                              <p:cond delay="1334"/>
                             </p:stCondLst>
                             <p:childTnLst>
                               <p:par>
@@ -1191,7 +1191,7 @@
                         <p:par>
                           <p:cTn fill="hold" id="19">
                             <p:stCondLst>
-                              <p:cond delay="1334"/>
+                              <p:cond delay="2001"/>
                             </p:stCondLst>
                             <p:childTnLst>
                               <p:par>
@@ -1254,7 +1254,7 @@
                         <p:par>
                           <p:cTn fill="hold" id="24">
                             <p:stCondLst>
-                              <p:cond delay="2001"/>
+                              <p:cond delay="2668"/>
                             </p:stCondLst>
                             <p:childTnLst>
                               <p:par>
@@ -1317,7 +1317,7 @@
                         <p:par>
                           <p:cTn fill="hold" id="29">
                             <p:stCondLst>
-                              <p:cond delay="2668"/>
+                              <p:cond delay="3335"/>
                             </p:stCondLst>
                             <p:childTnLst>
                               <p:par>
@@ -1380,7 +1380,7 @@
                         <p:par>
                           <p:cTn fill="hold" id="34">
                             <p:stCondLst>
-                              <p:cond delay="3335"/>
+                              <p:cond delay="4002"/>
                             </p:stCondLst>
                             <p:childTnLst>
                               <p:par>
