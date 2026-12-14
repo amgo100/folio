@@ -51,9 +51,15 @@
 //! for one frame (SPEC §10.3, §10.6, #1307), through
 //! [`folio_testkit::live_budget`]: a frame of the acceptance lesson's
 //! animation, and its live region rendered at a slider value not rendered
-//! before, each to its page's encoded display list. The lesson is compiled
-//! once and kept between runs, so that each run is a frame in the middle
-//! of a presentation.
+//! before, each to its page's encoded display list. `live-step`,
+//! `live-second` and `live-slider` time the live targets of SPEC §14.1
+//! in process (#1310): the next step as `folio present`'s runtime makes
+//! it with every step laid out ahead (the session moved, the dynamic
+//! elements and regions painted in), a second of the animation (sixty
+//! frames back to back), and a drag of the slider through the runtime's
+//! session to its repainted, encoded page. The lesson is compiled once
+//! and kept between runs, so that each run is a frame in the middle of a
+//! presentation.
 //!
 //! `--only SCENARIO`, which may be given more than once, runs only the
 //! scenarios named and reports them alone, without the reference document,
@@ -75,7 +81,7 @@ use folio_preview::{Event, Preview};
 use folio_render::wire;
 use folio_testkit::corpus;
 use folio_testkit::corpus::Project;
-use folio_testkit::live_budget::{AnimationFrames, RegionFrames};
+use folio_testkit::live_budget::{AnimationFrames, RegionFrames, SliderFrames, StepFrames};
 use folio_testkit::refdoc::{self, Edit, Spec};
 use tokio_tungstenite::tungstenite::{self, Message, WebSocket};
 
@@ -133,6 +139,10 @@ enum Prepared {
     Animation(Box<AnimationFrames>),
     /// The acceptance lesson's live region, rendered at new values.
     Region(Box<RegionFrames>),
+    /// The acceptance lesson presented step by step.
+    Step(Box<StepFrames>),
+    /// The acceptance lesson's slider, dragged.
+    Slider(Box<SliderFrames>),
 }
 
 /// A copy of a corpus project served by the preview and shown by its
@@ -940,6 +950,8 @@ const FRAME: Duration = Duration::from_micros(16_667);
 struct Live {
     animation: Option<Box<AnimationFrames>>,
     region: Option<Box<RegionFrames>>,
+    step: Option<Box<StepFrames>>,
+    slider: Option<Box<SliderFrames>>,
 }
 
 thread_local! {
@@ -983,6 +995,51 @@ fn region_frame(prepared: Prepared) -> usize {
     };
     let bytes = frames.frame();
     LIVE.with(|live| live.borrow_mut().region = Some(frames));
+    bytes
+}
+
+/// A second of the lesson's animation: sixty frames back to back, at 60
+/// frames a second (SPEC §14.1, #1310).
+fn animation_second(prepared: Prepared) -> usize {
+    let Prepared::Animation(mut frames) = prepared else {
+        unreachable!("set up as the lesson's animated slide")
+    };
+    let bytes = (0..60).map(|_| frames.frame()).sum();
+    LIVE.with(|live| live.borrow_mut().animation = Some(frames));
+    bytes
+}
+
+/// The lesson presented with every slide laid out, warmed by a pass
+/// through its deck (SPEC §14.1, #1310).
+fn step_frames() -> Prepared {
+    let kept = LIVE.with(|live| live.borrow_mut().step.take());
+    Prepared::Step(kept.unwrap_or_else(|| Box::new(StepFrames::new())))
+}
+
+/// Moves to the next step, and keeps the lesson for the next run.
+fn next_step(prepared: Prepared) -> usize {
+    let Prepared::Step(mut frames) = prepared else {
+        unreachable!("set up as the lesson presented")
+    };
+    let bytes = frames.step();
+    LIVE.with(|live| live.borrow_mut().step = Some(frames));
+    bytes
+}
+
+/// The lesson's slider, pressed and moved once (SPEC §14.1, #1310).
+fn slider_frames() -> Prepared {
+    let kept = LIVE.with(|live| live.borrow_mut().slider.take());
+    Prepared::Slider(kept.unwrap_or_else(|| Box::new(SliderFrames::new())))
+}
+
+/// Drags the slider to its next value, and keeps the lesson for the next
+/// run.
+fn slider_move(prepared: Prepared) -> usize {
+    let Prepared::Slider(mut frames) = prepared else {
+        unreachable!("set up as the lesson's slider")
+    };
+    let bytes = frames.frame();
+    LIVE.with(|live| live.borrow_mut().slider = Some(frames));
     bytes
 }
 
@@ -1167,6 +1224,42 @@ fn scenarios() -> Vec<Scenario> {
             setup: region_frames,
             run: region_frame,
         },
+        Scenario {
+            name: "live-step",
+            what: "the lesson presented, every step laid out ahead: the next step moved to and painted",
+            bounds: Some(Bounds {
+                source: "next step on screen (§14.1), in process",
+                target: Some(FRAME),
+                limit: FRAME * 2,
+                gated: false,
+            }),
+            setup: step_frames,
+            run: next_step,
+        },
+        Scenario {
+            name: "live-second",
+            what: "the lesson's animated slide, sixty frames back to back: a second at 60 fps",
+            bounds: Some(Bounds {
+                source: "continuous animation (§14.1), 60 frames in a second",
+                target: Some(Duration::from_secs(1)),
+                limit: Duration::from_secs(2),
+                gated: false,
+            }),
+            setup: animation_frames,
+            run: animation_second,
+        },
+        Scenario {
+            name: "live-slider",
+            what: "the lesson's slider dragged to a new value: session, region, page painted, encoded",
+            bounds: Some(Bounds {
+                source: "live input (§14.1), in process",
+                target: Some(FRAME),
+                limit: FRAME * 3,
+                gated: false,
+            }),
+            setup: slider_frames,
+            run: slider_move,
+        },
     ]
 }
 
@@ -1206,7 +1299,9 @@ fn stage_times(prepared: Prepared) -> [Duration; STAGES.len()] {
         | Prepared::Painting(_)
         | Prepared::Processes(_)
         | Prepared::Animation(_)
-        | Prepared::Region(_) => {
+        | Prepared::Region(_)
+        | Prepared::Step(_)
+        | Prepared::Slider(_) => {
             unreachable!("stages are timed on worlds")
         }
     };
