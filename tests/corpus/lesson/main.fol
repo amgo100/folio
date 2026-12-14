@@ -4,7 +4,12 @@
 // built up step by step (§10.1, §10.2), with a countdown and controls
 // (§13.4, §13.5), a slider-driven graph (§10.6), drawings and plots (§9,
 // §13.3) and an animation (§10.3), as step pages, a PowerPoint deck
-// (§11.3) and a handout (§10.4).
+// (§11.3) and a handout (§10.4). It exercises what M7 adds (#1309):
+// entrance, exit and emphasis effects of every kind PowerPoint plays
+// natively, swaps of restyled shapes, slide transitions, the countdown's
+// four start modes and `retrigger`, every kind of control with state
+// rules, the slider-driven graph, the projectile's motion and the plot
+// series that grows beside it.
 
 #let g = 9.81
 #let rad(angle) = angle * calc.pi / 180
@@ -29,7 +34,7 @@ These notes go with the slides of today's lesson. The worked answers are left as
 
 // The title slide.
 
-#slide[
+#slide(class: "title")[
   = Projectile motion
 
   Year 12 physics: mechanics, lesson 7
@@ -41,7 +46,7 @@ These notes go with the slides of today's lesson. The worked answers are left as
 // section's handout notes.
 = Getting started
 
-#slide[
+#slide(class: "activity")[
   == Starter
 
   A ball is thrown across a field. Sketch its path, and mark the forces on it at the top. #pause
@@ -74,11 +79,13 @@ These notes go with the slides of today's lesson. The worked answers are left as
 #slide[
   == Two independent motions
 
+  // Shown from the first step, and bolded when the third point comes in.
+  #alert("3", class: "key")[Treat each direction on its own, then join them through $t$.]
+
   + Horizontally, no force acts: the velocity is _constant_. #pause
   + Vertically, the weight acts: the acceleration is $g$, downwards. #pause
   + The two motions share only the _time_.
 
-  #alert("3")[Treat each direction on its own, then join them through $t$.]
 ]
 
 #slide[
@@ -130,7 +137,7 @@ These notes go with the slides of today's lesson. The worked answers are left as
 #slide[
   == Time of flight
 
-  The ball lands when $y = 0$ again: #pause
+  #alert("3", class: "pulse")[The ball lands when $y = 0$ again:] #pause
 
   $ u_y t - 1/2 g t^2 = 0 $ <eq:land>
 
@@ -148,12 +155,16 @@ Learn the time of flight, @eq:flight, by heart: the range and the greatest heigh
 
   $ R = u_x t = (2 u^2 sin theta cos theta) / g = (u^2 sin 2 theta) / g $ <eq:range>
 
+  // A prompt that comes in with the equation and leaves, keeping its
+  // place, as the answer comes in.
+  #uncover("2")[Where is $sin 2 theta$ greatest?]
+
   #pause The range is greatest when $sin 2 theta = 1$, that is at $theta = 45 degree$.
 ]
 
 The range is the same for two launch angles that add up to 90°, such as 30° and 60°.
 
-#slide[
+#slide(class: "activity")[
   == Worked example
 
   A football is kicked at #qty(15, "m s^-1") at 40° to the level ground. Find
@@ -161,6 +172,10 @@ The range is the same for two launch angles that add up to 90°, such as 30° an
   + its time of flight,
   + its range,
   + its greatest height.
+
+  // A click on the countdown starts it, and a click while it runs starts
+  // it again (`retrigger: restart`, the default).
+  #countdown(3min, start: on-click, class: "try")
 
   #figure(class: "answer")[$t = (2 times 15 times sin 40 degree) / 9.81 = qty(1.97, "s")$]
 
@@ -209,7 +224,7 @@ The range is the same for two launch angles that add up to 90°, such as 30° an
 
 The model leaves out the air. These slides test it against a class's measurements.
 
-#slide[
+#slide(class: "lab")[
   == Measuring the range
 
   A class launched a ball at #qty(12, "m s^-1") from a spring launcher, five times at each angle, and took the mean range.
@@ -222,7 +237,7 @@ The model leaves out the air. These slides test it against a class's measurement
   ] <fig:measured>
 ]
 
-#slide[
+#slide(class: "activity")[
   == Explore: launch angle and speed
 
   #slider("angle", label: [Launch angle], min: 10, max: 80, step: 1, value: 45, unit: "deg")
@@ -249,7 +264,7 @@ The model leaves out the air. These slides test it against a class's measurement
   - Its range is shorter, and the best angle is less than 45°. #pause
   - A spinning ball can also be lifted or pushed down by the air.
 
-  #alert("3")[We neglect air resistance in every question unless it is mentioned.]
+  #alert("3", class: "grow")[We neglect air resistance in every question unless it is mentioned.]
 
   // Longer than its slide on purpose (SPEC §11.3): PowerPoint gets it
   // shrunk to fit, and the PDF continues it on a second page of the slide's
@@ -270,7 +285,7 @@ The model leaves out the air. These slides test it against a class's measurement
   - Taking the greatest height at half the range when the ball lands at a different height from the one it was launched at, where the path is no longer symmetrical about its middle.
 ]
 
-#slide[
+#slide(class: "activity")[
   == Practice
 
   A stone is thrown horizontally at #qty(8, "m s^-1") from the top of a cliff #qty(20, "m") high. #pause
@@ -294,7 +309,7 @@ The model leaves out the air. These slides test it against a class's measurement
   #figure(class: "answer")[$v = sqrt(8^2 + (9.81 times 2.02)^2) = qty(21.4, "m s^-1")$]
 ]
 
-#slide[
+#slide(class: "summary")[
   == Summary
 
   #rule list { reveal: true; }
@@ -303,12 +318,20 @@ The model leaves out the air. These slides test it against a class's measurement
   - Its vertical acceleration is $g$, downwards.
   - The time of flight links the two motions.
   - On level ground, the range is greatest at 45°.
+
+  // Started from the presenter view or the start key, when the class is
+  // ready; pressing it again does not restart it.
+  #countdown(1min, start: manual, retrigger: "ignore")
 ]
 
-#slide[
+#slide(class: "activity")[
   == Exit ticket
 
   #choice("angle", label: [Which launch angle gives the greatest range on level ground?], options: ("30°", "45°", "60°"))
+
+  #stepper("confidence", label: [Confidence, from 1 to 5], min: 1, max: 5, value: 3)
+
+  #toggle("help", label: [I would like more help])
 
   #button("done", label: [I have answered]) <done>
 
