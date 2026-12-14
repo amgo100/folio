@@ -408,3 +408,30 @@ fn layout_keeps_the_reserved_box() {
     let w = world("", "#slide[Left #countdown(5min) right.]\n");
     assert!(boxes(&w).is_empty(), "{:?}", boxes(&w));
 }
+
+/// The countdown's states are pseudo-classes of stylesheets (SPEC §13.4,
+/// #1309): rules on them are accepted, a state it does not have is warned
+/// of, and they repaint only.
+#[test]
+fn stylesheets_address_the_countdown_states() {
+    let text = "#slide[#countdown(5min, warn-at: 1min)]\n";
+    let style = "countdown:warning { color: #c00000; }\n\
+                 countdown:expired { color: #c00000; state-effect: pulse 1s; }\n\
+                 countdown:waiting, countdown:running, countdown:paused { color: #000000; }\n";
+    let w = world(style, text);
+    assert!(diagnostics(&w).is_empty(), "{:?}", diagnostics(&w));
+    let w = world("countdown:dragging { color: #c00000; }\n", text);
+    let found = diagnostics(&w);
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert_eq!(found[0].severity, Severity::Warning);
+    assert!(
+        found[0].message.contains("no state `dragging`"),
+        "{found:?}"
+    );
+    let w = world("countdown:warning { font-size: 20pt; }\n", text);
+    let found = diagnostics(&w);
+    assert!(
+        found.iter().any(|d| d.severity == Severity::Error),
+        "{found:?}"
+    );
+}

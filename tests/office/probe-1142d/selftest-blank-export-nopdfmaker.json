@@ -1,0 +1,14 @@
+﻿{
+    "app":  "Word 16.0 build 16.0.20527",
+    "method":  "export-nopdfmaker",
+    "read_write":  false,
+    "com_addins":  [
+                       "OneNote Linked Notes Add-In [OneNote.WordAddinTakeNotesButton] connected: True",
+                       "OneNote Notes about Word Documents [OneNote.WordAddinTakeNotesService] connected: False",
+                       "Acrobat PDFMaker Office COM Addin [PDFMaker.OfficeAddin] connected: True"
+                   ],
+    "disconnected":  [
+
+                     ],
+    "error":  "This add-in is installed for all users on this computer and can only be connected or disconnected by an administrator."
+}

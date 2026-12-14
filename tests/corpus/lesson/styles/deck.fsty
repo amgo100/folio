@@ -96,3 +96,62 @@ shape.ball {
 path.trajectory {
   stroke-color: $accent;
 }
+
+// What M7 adds (#1309). Slide transitions by the kind of slide, besides
+// the fade of every other slide.
+slide.title {
+  transition: zoom 500ms;
+}
+
+slide.activity {
+  transition: wipe(from-right) 400ms;
+}
+
+slide.lab {
+  transition: fly-in(from-bottom) 400ms;
+}
+
+// Entrance and exit effects: what `#uncover` shows wipes in from the left
+// and fades out as it leaves, the worked answers zoom in, and the
+// summary's points fly in from the left.
+uncover {
+  entrance: wipe(from-left) 400ms;
+  exit: fade 200ms;
+}
+
+figure.answer {
+  entrance: zoom 300ms;
+}
+
+slide.summary list-item {
+  entrance: fly-in(from-left) 300ms;
+}
+
+// The other emphasis effects.
+alert.key {
+  emphasis-effect: bold;
+}
+
+alert.pulse {
+  emphasis-effect: pulse 600ms;
+}
+
+alert.grow {
+  emphasis-effect: grow 400ms;
+}
+
+// States of the dynamic elements (SPEC §13.4, §13.5), paint only: the
+// countdowns warn and expire in the warm colour, pulsing as they expire,
+// and a control shows that it has the focus or is being dragged.
+countdown:warning {
+  color: $warm;
+}
+
+countdown:expired {
+  color: $warm;
+  state-effect: pulse 1s;
+}
+
+slider:dragging, stepper:dragging, button:focused, toggle:focused, choice:focused {
+  color: $accent;
+}
