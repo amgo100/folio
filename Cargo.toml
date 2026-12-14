@@ -40,6 +40,14 @@ folio-testkit = { path = "crates/folio-testkit" }
 folio = { path = "crates/folio" }
 folio-lsp = { path = "crates/folio-lsp" }
 folio-preview = { path = "crates/folio-preview" }
+# The Node.js addon for host applications (SPEC §12.4): N-API bindings,
+# their attribute macros and the build script that links the addon. The
+# default features load N-API's symbols when Node loads the addon
+# (`dyn-symbols`), so the crate's tests link without Node; `serde-json`
+# passes structured answers to JavaScript as plain objects.
+napi = { version = "3.17.0", features = ["serde-json"] }
+napi-derive = "3.8.0"
+napi-build = "2.7.0"
 # The command line (SPEC §12.1).
 clap = { version = "4.6.10", features = ["derive"] }
 codespan-reporting = "0.13.1"
