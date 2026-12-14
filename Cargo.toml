@@ -46,8 +46,11 @@ folio-edit = { path = "crates/folio-edit" }
 # default features load N-API's symbols when Node loads the addon
 # (`dyn-symbols`), so the crate's tests link without Node; `serde-json`
 # passes structured answers to JavaScript as plain objects.
+# `napi-derive` keeps `strict` (arguments checked against their Rust
+# types) but not `type-def`: the TypeScript modules declare their own types
+# (`packages/`), so nothing reads generated declarations.
 napi = { version = "3.17.0", features = ["serde-json"] }
-napi-derive = "3.8.0"
+napi-derive = { version = "3.8.0", default-features = false, features = ["strict"] }
 napi-build = "2.7.0"
 # The command line (SPEC §12.1).
 clap = { version = "4.6.10", features = ["derive"] }
