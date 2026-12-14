@@ -2642,7 +2642,7 @@
           </w:tcPr>
           <w:p>
             <w:pPr>
-              <w:pStyle w:val="Normal9"/>
+              <w:pStyle w:val="Normal8"/>
               <w:numPr>
                 <w:ilvl w:val="0"/>
                 <w:numId w:val="1"/>
@@ -2655,7 +2655,7 @@
           </w:p>
           <w:p>
             <w:pPr>
-              <w:pStyle w:val="Normal10"/>
+              <w:pStyle w:val="Normal9"/>
               <w:numPr>
                 <w:ilvl w:val="0"/>
                 <w:numId w:val="1"/>
@@ -2709,7 +2709,7 @@
           </w:tcPr>
           <w:p>
             <w:pPr>
-              <w:pStyle w:val="Normal11"/>
+              <w:pStyle w:val="Normal10"/>
             </w:pPr>
             <w:r>
               <w:t xml:space="preserve">Holding the pendulum. The stand was weighed down:</w:t>
@@ -2918,7 +2918,7 @@
   <w:style w:styleId="Normal8" w:type="paragraph">
     <w:name w:val="Normal 8"/>
     <w:basedOn w:val="Normal"/>
-    <w:next w:val="Normal"/>
+    <w:next w:val="Normal8"/>
     <w:qFormat/>
     <w:pPr>
       <w:jc w:val="both"/>
@@ -2930,21 +2930,12 @@
     <w:next w:val="Normal9"/>
     <w:qFormat/>
     <w:pPr>
+      <w:spacing w:before="40"/>
       <w:jc w:val="both"/>
     </w:pPr>
   </w:style>
   <w:style w:styleId="Normal10" w:type="paragraph">
     <w:name w:val="Normal 10"/>
-    <w:basedOn w:val="Normal"/>
-    <w:next w:val="Normal10"/>
-    <w:qFormat/>
-    <w:pPr>
-      <w:spacing w:before="40"/>
-      <w:jc w:val="both"/>
-    </w:pPr>
-  </w:style>
-  <w:style w:styleId="Normal11" w:type="paragraph">
-    <w:name w:val="Normal 11"/>
     <w:basedOn w:val="Normal"/>
     <w:next w:val="Normal"/>
     <w:qFormat/>

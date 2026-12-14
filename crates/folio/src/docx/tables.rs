@@ -955,11 +955,6 @@ pub(super) fn framed<'a>(cx: &mut Cx<'a>, block: &'a TextBlock, header: &'a Text
         bottom: m.1.bottom,
         right: m.0.right + m.1.right,
     });
-    // Which Word's table style cannot say: its margins are every cell's.
-    if frame.margins.top > 0 || frame.margins.bottom > 0 {
-        let id = cx.id(block.span, block.location);
-        cx.report_direct("padding", block, DirectReason::NoStyleEquivalent, id);
-    }
     let body_format = CellFormat {
         margins: Some(Margins {
             top: 0,
@@ -983,9 +978,13 @@ pub(super) fn framed<'a>(cx: &mut Cx<'a>, block: &'a TextBlock, header: &'a Text
         cx.width = (outer - super::styles::points(margins.left + margins.right)).max(Abs::pt(1.0));
         cx.depth = 0;
         // Nor do the element's and those around it its cells'.
+        // A header's own padding or border below it parts what is inside
+        // it from the body.
         let edges = match first {
-            true => CellEdges::Kept,
-            false => CellEdges::Body(header_cell),
+            false if head.margins.bottom == 0 && head.bottom.is_none() => {
+                CellEdges::Body(header_cell)
+            }
+            _ => CellEdges::Kept,
         };
         let around = cx.enter_cell(edges);
         match first {
@@ -1021,6 +1020,12 @@ pub(super) fn framed<'a>(cx: &mut Cx<'a>, block: &'a TextBlock, header: &'a Text
                 content: start..cx.drafts.len(),
             }],
         });
+    }
+    // Which Word's table style cannot say, its margins being every
+    // cell's: the padding split between the header and the body.
+    if rows.len() > 1 && (frame.margins.top > 0 || frame.margins.bottom > 0) {
+        let id = cx.id(block.span, block.location);
+        cx.report_direct("padding", block, DirectReason::NoStyleEquivalent, id);
     }
     cx.tables.drafts[index] = Some(TableDraft {
         name,

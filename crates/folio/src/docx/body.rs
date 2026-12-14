@@ -715,8 +715,11 @@ impl<'a> Cx<'a> {
             false => self.note_paragraph(noted, mask),
             true => "Normal".into(),
         };
-        if written && item && format.numbering.is_some() {
-            self.styles.numbered_last();
+        if written
+            && item
+            && let Some(reference) = format.numbering
+        {
+            self.styles.numbered_last(reference.level);
         }
         let provenance = self.id(paragraph.span, paragraph.location);
         // Only what is written is reported.

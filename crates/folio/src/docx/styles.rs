@@ -1008,10 +1008,11 @@ struct ParagraphUse {
     /// stands: it takes no style, and the page break its place gives goes
     /// before the table ([`Made::starts_page`]).
     table: bool,
-    /// Whether it is an item of a Word list, numbered by its style where
-    /// every paragraph of that style is one: among a source's paragraphs
-    /// that are not all items, the items take a style of their own.
-    numbered: bool,
+    /// The level of the Word list it is an item of, if it is one, which
+    /// its style numbers where every paragraph of that style is an item of
+    /// that level: among a named source's paragraphs that are not all
+    /// items, the items of each level take a style of their own.
+    numbered: Option<u8>,
 }
 
 /// An instance of an inline element with an export name.
@@ -1130,15 +1131,16 @@ impl Styles {
             flow,
             exact: false,
             table: false,
-            numbered: false,
+            numbered: None,
         });
         format!("{PROVISIONAL}{}", self.paragraphs.len() - 1)
     }
 
-    /// Notes that the paragraph noted last is an item of a Word list.
-    pub(super) fn numbered_last(&mut self) {
+    /// Notes that the paragraph noted last is an item of a Word list, at
+    /// `level`.
+    pub(super) fn numbered_last(&mut self, level: u8) {
         if let Some(last) = self.paragraphs.last_mut() {
-            last.numbered = true;
+            last.numbered = Some(level);
         }
     }
 
@@ -1188,22 +1190,25 @@ impl Styles {
                 .filter(|p| !p.table)
                 .map(|p| &p.source),
         );
-        // A paragraph's group: its signature, and whether it is a list's
-        // item among paragraphs of its source that are not all items.
-        let mut groups: Vec<Group<StyleSource, (Signature, bool)>> = Vec::new();
+        // A paragraph's group: its signature, and the level of the list it
+        // is an item of, among paragraphs of its source that are not all
+        // items.
+        let mut groups: Vec<Group<StyleSource, (Signature, Option<u8>)>> = Vec::new();
         let mut paragraph_group = vec![None; self.paragraphs.len()];
         for source in &paragraph_sources {
             let uses: Vec<usize> = (0..self.paragraphs.len())
                 .filter(|&i| !self.paragraphs[i].table && self.paragraphs[i].source == *source)
                 .collect();
-            // Where only some of them are a list's items, the items do not
-            // share the main style, so that their style can number them
-            // ([`super::numbering`]).
+            // Where only some of an export name's paragraphs are a list's
+            // items, the items of each level do not share the main style,
+            // so that their style can number them ([`super::numbering`]).
+            // `Normal`'s many lists could not share one.
             let numbered = |i: usize| self.paragraphs[i].numbered;
             let mixed = self.items_apart
-                && uses.iter().any(|&i| numbered(i))
-                && !uses.iter().all(|&i| numbered(i));
-            let item = |i: usize| mixed && numbered(i);
+                && matches!(source, StyleSource::Named(_))
+                && uses.iter().any(|&i| numbered(i).is_some())
+                && !uses.iter().all(|&i| numbered(i).is_some());
+            let item = |i: usize| numbered(i).filter(|_| mixed);
             // A signature that starts a page is the main one only where no
             // other is, so that a style based on the main one, and the
             // pictures and formulas written in `Normal`, do not start one.
@@ -1223,7 +1228,7 @@ impl Styles {
                             || paragraph.shading.flatten().is_some();
                         used.mask == 0
                             && !used.exact
-                            && !item(i)
+                            && item(i).is_none()
                             && starts == breaks
                             && frame == framed
                     })
@@ -1234,14 +1239,14 @@ impl Styles {
                 .or_else(|| most_common(voters(true, false)))
                 .or_else(|| most_common(voters(true, true)))
                 .cloned()
-                .map(|main| (main, false))
+                .map(|main| (main, None))
                 // Else the first used, not an item where another is, without
                 // the spaces, keeps and page break of a ruled line's place.
                 .unwrap_or_else(|| {
                     let at = uses
                         .iter()
                         .copied()
-                        .find(|&i| !self.paragraphs[i].exact && !item(i))
+                        .find(|&i| !self.paragraphs[i].exact && item(i).is_none())
                         .or_else(|| uses.iter().copied().find(|&i| !self.paragraphs[i].exact))
                         .unwrap_or(uses[0]);
                     let mut main = signatures[at].clone();
