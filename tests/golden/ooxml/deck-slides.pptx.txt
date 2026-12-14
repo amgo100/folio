@@ -229,7 +229,11 @@
           <a:bodyPr anchor="ctr"/>
           <a:lstStyle>
             <a:lvl1pPr algn="ctr">
-              <a:defRPr sz="1200"/>
+              <a:defRPr sz="1200">
+                <a:solidFill>
+                  <a:srgbClr val="000000"/>
+                </a:solidFill>
+              </a:defRPr>
             </a:lvl1pPr>
           </a:lstStyle>
           <a:p>
@@ -263,7 +267,11 @@
           <a:bodyPr anchor="ctr"/>
           <a:lstStyle>
             <a:lvl1pPr algn="r">
-              <a:defRPr sz="1200"/>
+              <a:defRPr sz="1200">
+                <a:solidFill>
+                  <a:srgbClr val="000000"/>
+                </a:solidFill>
+              </a:defRPr>
             </a:lvl1pPr>
           </a:lstStyle>
           <a:p>
@@ -1133,7 +1141,11 @@
           <a:bodyPr anchor="ctr"/>
           <a:lstStyle>
             <a:lvl1pPr algn="ctr">
-              <a:defRPr sz="1200"/>
+              <a:defRPr sz="1200">
+                <a:solidFill>
+                  <a:srgbClr val="FFFFFF"/>
+                </a:solidFill>
+              </a:defRPr>
             </a:lvl1pPr>
           </a:lstStyle>
           <a:p>
@@ -1167,7 +1179,11 @@
           <a:bodyPr anchor="ctr"/>
           <a:lstStyle>
             <a:lvl1pPr algn="r">
-              <a:defRPr sz="1200"/>
+              <a:defRPr sz="1200">
+                <a:solidFill>
+                  <a:srgbClr val="FFFFFF"/>
+                </a:solidFill>
+              </a:defRPr>
             </a:lvl1pPr>
           </a:lstStyle>
           <a:p>
