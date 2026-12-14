@@ -696,6 +696,8 @@ dependencies = [
  "folio-runtime",
  "folio-syntax",
  "folio-text",
+ "icu_segmenter",
+ "proptest",
  "rayon",
  "salsa",
  "semver",
@@ -704,6 +706,7 @@ dependencies = [
  "sha2",
  "tempfile",
  "toml",
+ "unicode-bidi",
  "zip",
 ]
 
