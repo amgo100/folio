@@ -2039,7 +2039,6 @@ dependencies = [
  "convert_case",
  "proc-macro2",
  "quote",
- "semver",
  "syn 3.0.10",
 ]
 
