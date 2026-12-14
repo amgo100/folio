@@ -43,14 +43,22 @@ if (!args.includes('--browser')) {
     if (url === '/') body = `<!DOCTYPE html><script type="module">
       import init, { Harness } from '/pkg/web/folio_wasm_harness.js';
       import { run } from '/script.mjs';
-      await init();
-      const files = new Map();
-      for (const p of ${listing}) files.set(p, new Uint8Array(await (await fetch('/project/' + p)).arrayBuffer()));
-      try { window.lines = run(Harness, files, () => performance.now(), ${JSON.stringify(opts)}); }
-      catch (e) { window.lines = ['error: ' + e]; }
+      try {
+        await init();
+        const files = new Map();
+        for (const p of ${listing}) {
+          const url = '/project/' + p.split('/').map(encodeURIComponent).join('/');
+          files.set(p, new Uint8Array(await (await fetch(url)).arrayBuffer()));
+        }
+        window.lines = run(Harness, files, () => performance.now(), ${JSON.stringify(opts)});
+      } catch (e) { window.lines = ['error: ' + e]; }
     </script>`;
     else if (url.startsWith('/project/')) body = files.get(url.slice(9));
-    else body = fs.readFileSync(path.join(here, url));
+    else {
+      const file = path.resolve(here, '.' + url);
+      if (file.startsWith(here + path.sep) && fs.existsSync(file) && fs.statSync(file).isFile()) body = fs.readFileSync(file);
+    }
+    if (body === undefined) { res.writeHead(404); res.end(); return; }
     res.writeHead(200, { 'content-type': types[path.extname(url)] ?? 'text/html' });
     res.end(body);
   });

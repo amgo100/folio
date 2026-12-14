@@ -64,9 +64,14 @@ impl Harness {
             other => return Err(format!("unknown target {other}")),
         };
         let variant = Name::new(variant).ok_or("not a variant name")?;
-        let compiled = folio::compile(&self.world, target, Some(&variant))
-            .map_err(|_| "cancelled".to_string())?;
-        let output = compiled.output.as_deref().unwrap_or_default();
+        let compiled =
+            folio::compile(&self.world, target, Some(&variant)).map_err(|e| format!("{e:?}"))?;
+        let Some(output) = compiled.output.as_deref() else {
+            return Ok(format!(
+                "no output, {} diagnostics",
+                compiled.diagnostics.len()
+            ));
+        };
         let errors = compiled
             .diagnostics
             .iter()

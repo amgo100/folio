@@ -73,7 +73,9 @@ fn main() -> Result<(), String> {
         h.compile("pdf", &variant)
     })?;
     for i in 1..=3 {
-        h.replace(&source, &edit, &format!("{edit} {i}"))?;
+        if !h.replace(&source, &edit, &format!("{edit} {i}"))? {
+            return Err(format!("no \"{edit}\" in {source} to edit"));
+        }
         time(&format!("pdf {variant}, edit {i}"), &mut || {
             h.compile("pdf", &variant)
         })?;

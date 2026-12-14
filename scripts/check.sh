@@ -3,8 +3,8 @@
 # so that a failure in a quick step shows within minutes: rustfmt,
 # cargo-deny for both workspaces, clippy, then the build and the tests
 # (including the dependency-direction check, golden files and fuzz
-# regressions), rustdoc, the WebAssembly build of folio-render and the
-# MSRV check.
+# regressions), rustdoc, the WebAssembly build of folio-render and
+# folio-runtime, the WebAssembly check of folio and the MSRV check.
 #
 # Usage: scripts/check.sh [--full] [--fast]
 #   (none)  the per-PR gate: every test, with the corpus-wide tests in

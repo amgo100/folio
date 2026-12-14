@@ -26,7 +26,9 @@ export function run(Harness, files, now, opts) {
   }
   time(`pdf ${opts.variant}, unchanged`, () => h.compile('pdf', opts.variant));
   for (let i = 1; i <= 3; i++) {
-    h.replace(opts.source, opts.edit, `${opts.edit} ${i}`);
+    if (!h.replace(opts.source, opts.edit, `${opts.edit} ${i}`)) {
+      throw new Error(`no "${opts.edit}" in ${opts.source} to edit`);
+    }
     time(`pdf ${opts.variant}, edit ${i}`, () => h.compile('pdf', opts.variant));
   }
   const slides = time(`present ${opts.deck}`, () => h.present(opts.deck));
