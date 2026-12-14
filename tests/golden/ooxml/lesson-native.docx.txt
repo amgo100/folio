@@ -149,6 +149,22 @@
       </w:r>
     </w:p>
     <w:p>
+      <w:r>
+        <w:t xml:space="preserve">Treat each direction on its own, then join them through </w:t>
+      </w:r>
+      <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
+        <m:r>
+          <w:rPr>
+            <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
+          </w:rPr>
+          <m:t xml:space="preserve">t</m:t>
+        </m:r>
+      </m:oMath>
+      <w:r>
+        <w:t xml:space="preserve">.</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
       <w:pPr>
         <w:pStyle w:val="Normal2"/>
         <w:numPr>
@@ -203,6 +219,11 @@
           <w:numId w:val="2"/>
         </w:numPr>
         <w:ind w:hanging="360" w:left="360"/>
+        <w:sectPr>
+          <w:type w:val="nextPage"/>
+          <w:pgSz w:h="10800" w:orient="landscape" w:w="19200"/>
+          <w:pgMar w:bottom="864" w:footer="192" w:gutter="0" w:header="30" w:left="960" w:right="960" w:top="540"/>
+        </w:sectPr>
       </w:pPr>
       <w:r>
         <w:t xml:space="preserve">The two motions share only the </w:t>
@@ -214,29 +235,6 @@
         </w:rPr>
         <w:t xml:space="preserve">time</w:t>
       </w:r>
-      <w:r>
-        <w:t xml:space="preserve">.</w:t>
-      </w:r>
-    </w:p>
-    <w:p>
-      <w:pPr>
-        <w:sectPr>
-          <w:type w:val="nextPage"/>
-          <w:pgSz w:h="10800" w:orient="landscape" w:w="19200"/>
-          <w:pgMar w:bottom="864" w:footer="192" w:gutter="0" w:header="30" w:left="960" w:right="960" w:top="540"/>
-        </w:sectPr>
-      </w:pPr>
-      <w:r>
-        <w:t xml:space="preserve">Treat each direction on its own, then join them through </w:t>
-      </w:r>
-      <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
-        <m:r>
-          <w:rPr>
-            <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
-          </w:rPr>
-          <m:t xml:space="preserve">t</m:t>
-        </m:r>
-      </m:oMath>
       <w:r>
         <w:t xml:space="preserve">.</w:t>
       </w:r>
@@ -2231,6 +2229,43 @@
       <w:bookmarkEnd w:id="1048580"/>
     </w:p>
     <w:p>
+      <w:r>
+        <w:t xml:space="preserve">Where is </w:t>
+      </w:r>
+      <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
+        <m:func>
+          <m:fName>
+            <m:r>
+              <m:rPr>
+                <m:sty m:val="p"/>
+              </m:rPr>
+              <w:rPr>
+                <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
+              </w:rPr>
+              <m:t xml:space="preserve">sin</m:t>
+            </m:r>
+          </m:fName>
+          <m:e>
+            <m:r>
+              <w:rPr>
+                <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
+              </w:rPr>
+              <m:t xml:space="preserve">2</m:t>
+            </m:r>
+          </m:e>
+        </m:func>
+        <m:r>
+          <w:rPr>
+            <w:rFonts w:ascii="Cambria Math" w:cs="Cambria Math" w:eastAsia="Cambria Math" w:hAnsi="Cambria Math"/>
+          </w:rPr>
+          <m:t xml:space="preserve">θ</m:t>
+        </m:r>
+      </m:oMath>
+      <w:r>
+        <w:t xml:space="preserve"> greatest?</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
       <w:pPr>
         <w:sectPr>
           <w:type w:val="nextPage"/>
@@ -2359,6 +2394,14 @@
       </w:pPr>
       <w:r>
         <w:t xml:space="preserve">its greatest height.</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:r>
+        <w:rPr>
+          <w:rFonts w:ascii="Source Code Pro" w:cs="Source Code Pro" w:eastAsia="Source Code Pro" w:hAnsi="Source Code Pro"/>
+        </w:rPr>
+        <w:t xml:space="preserve">03:00</w:t>
       </w:r>
     </w:p>
     <w:p>
@@ -13018,6 +13061,13 @@
           <w:numId w:val="1"/>
         </w:numPr>
         <w:ind w:hanging="360" w:left="360"/>
+      </w:pPr>
+      <w:r>
+        <w:t xml:space="preserve">On level ground, the range is greatest at 45°.</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr>
         <w:sectPr>
           <w:type w:val="nextPage"/>
           <w:pgSz w:h="10800" w:orient="landscape" w:w="19200"/>
@@ -13025,7 +13075,10 @@
         </w:sectPr>
       </w:pPr>
       <w:r>
-        <w:t xml:space="preserve">On level ground, the range is greatest at 45°.</w:t>
+        <w:rPr>
+          <w:rFonts w:ascii="Source Code Pro" w:cs="Source Code Pro" w:eastAsia="Source Code Pro" w:hAnsi="Source Code Pro"/>
+        </w:rPr>
+        <w:t xml:space="preserve">01:00</w:t>
       </w:r>
     </w:p>
     <w:p>
@@ -13039,6 +13092,19 @@
     <w:p>
       <w:r>
         <w:t xml:space="preserve">Which launch angle gives the greatest range on level ground?: 30°</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:r>
+        <w:t xml:space="preserve">Confidence, from 1 to 5: </w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve">3</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:r>
+        <w:t xml:space="preserve">I would like more help: off</w:t>
       </w:r>
     </w:p>
     <w:p>
