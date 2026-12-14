@@ -30,7 +30,10 @@ const PAGE: &str = include_str!("viewer/index.html");
 const SCRIPT: &str = include_str!("viewer/viewer.js");
 /// The drawing of display lists that the preview's viewer and the
 /// presentation's views share.
-pub(crate) const RENDER: &str = include_str!("viewer/render.js");
+pub(crate) const RENDER: &str = concat!(
+    include_str!("viewer/folio-viewer.js"),
+    include_str!("viewer/render.js")
+);
 const STYLE: &str = include_str!("viewer/viewer.css");
 
 /// A handle that stops the server.
