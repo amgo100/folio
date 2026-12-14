@@ -865,7 +865,7 @@ fn joined(
                     // unless the click plays that emphasis already.
                     let element = match key {
                         Key::Paragraph(p) => made[n + 1].owners.get(p).copied(),
-                        Key::Shape(owner, _) => owner,
+                        Key::Shape(owner, _) | Key::Behind(owner, _) => owner,
                         _ => None,
                     };
                     let emphasised = actions

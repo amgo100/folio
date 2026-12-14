@@ -14,13 +14,13 @@
 //! click are the final frame's, which stays in view.
 //!
 //! A drawing written as shapes (`export-as: native`) is a group, whose
-//! flipbook is not yet written on one slide, though PowerPoint plays one of
-//! groups there (#1402): its state at `from` is set on the steps before its
-//! start before the steps are planned, and the planner splits the slide
-//! where it starts (`super::native`), and from there each frame is a slide of its own that
-//! PowerPoint moves on from by itself after `duration` ÷ *n* (`advTm`), the
-//! last, the final state, keeping the slide's clicks. A state that shapes
-//! cannot express is its picture there.
+//! flipbook is not yet written on one slide, though PowerPoint plays one
+//! of groups there (#1402): its state at `from` is set on the steps before
+//! its start before the steps are planned, the planner splits the slide
+//! where it starts (`super::native`), and from there each frame is a slide
+//! of its own that PowerPoint moves on from by itself after `duration` ÷
+//! *n* (`advTm`), the last, the final state, keeping the slide's clicks. A
+//! state that shapes cannot express is its picture there.
 //!
 //! An animation that does not start on a step keeps its final state, as
 //! for motion paths, and so does a drawing that a step of its slide
@@ -95,8 +95,9 @@ fn lines<'db>(db: &'db dyn Db, build: Build<'db>) -> Option<&'db folio_core::lay
 
 /// Before the steps are planned: each drawing written as shapes whose
 /// animation plays a flipbook takes its state at `from` on the steps of its
-/// slide before its start (see the module docs). Those drawings, which the
-/// planner splits the slide for where they start (`super::native`).
+/// slide before its start (see the module docs). Returns those drawings:
+/// the planner splits their slide where they change (`super::native`),
+/// so that the split slides start where the animation does.
 pub(super) fn before_planning(
     db: &dyn Db,
     build: Build<'_>,

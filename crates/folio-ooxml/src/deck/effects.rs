@@ -232,7 +232,7 @@ impl Built {
             super::Shape::Text { .. } | super::Shape::Math { .. } => Self::Text,
             // A group of DrawingML shapes is built as a picture: PowerPoint
             // plays effects on a whole group as on one, with a `bldP` as
-            // `tests/office/group-effects.pptx` writes it (#1402).
+            // `tests/office/pptx/group-effects.pptx` writes it (#1402).
             super::Shape::Picture { .. }
             | super::Shape::Drawing { .. }
             | super::Shape::Group { .. } => Self::Picture,

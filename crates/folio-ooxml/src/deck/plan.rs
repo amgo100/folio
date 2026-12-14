@@ -36,15 +36,16 @@ pub enum Kind<K> {
     /// A group of DrawingML shapes: a backdrop, a drawing written with
     /// `export-as: native`, an element written as grouped shapes. PowerPoint
     /// plays effects on a whole group as on a shape
-    /// (`tests/office/group-effects.pptx`, #1402), where
+    /// (`tests/office/pptx/group-effects.pptx`, #1402), where
     /// [`Supports::groups`] says the writer writes them.
     Group,
     /// A paragraph of the shape or group with this key, which PowerPoint
     /// animates on its own (`p:bldP`). A paint change of it with no native
     /// effect swaps the whole of that shape. A paragraph of a group is in
     /// one of the group's children, whose effects PowerPoint drops
-    /// (`tests/office/group-children.pptx`, #1402): it has none of its own,
-    /// and comes and goes only with its group.
+    /// (`tests/office/pptx/group-children.pptx`, #1402): it has none of its
+    /// own, and comes and goes only with its group: a change of its look
+    /// swaps the group, and any other change of it alone splits.
     Paragraph(K),
 }
 
