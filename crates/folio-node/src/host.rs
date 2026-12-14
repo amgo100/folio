@@ -164,13 +164,6 @@ impl Host {
         &self.world
     }
 
-    /// The world to edit, for the editing calls ([`crate::edit`]): takes
-    /// the decks' handles first, as every edit does.
-    pub(crate) fn world_mut(&mut self) -> &mut World {
-        self.release_decks();
-        &mut self.world
-    }
-
     /// Replaces the manifest. Fails with its errors, keeping the old one.
     pub fn set_manifest(&mut self, text: &str) -> HostResult<()> {
         self.release_decks();
