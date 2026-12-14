@@ -266,7 +266,10 @@ impl Host {
             build: BuildInfo::from(key),
             output,
             has_errors: diagnostics.iter().any(Diagnostic::is_error),
-            diagnostics: folio::diag::to_json(&self.world, diagnostics),
+            diagnostics: folio::diag::to_json(
+                &self.world,
+                &crate::version::with_pin_warning(&self.world, diagnostics),
+            ),
         }
     }
 
