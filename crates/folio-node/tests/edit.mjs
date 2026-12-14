@@ -1,0 +1,44 @@
+// Editing through the addon (SPEC §12.4): `node edit.mjs <folio.node>`.
+// A transaction changes the source and the next compile sees it, and undo
+// restores the text byte for byte.
+import assert from "node:assert/strict";
+import { createRequire } from "node:module";
+
+const require = createRequire(import.meta.url);
+const { Project, Editor } = require(process.argv[2]);
+
+const manifest =
+  '[project]\nentry = "main.fol"\nedition = "2027"\ncompiler = "0.0.0"\nlang = "en-GB"\n';
+const main = "// a comment\nHello world.\n\n#question(marks: 2)[Find it.]\n";
+const edited = "// a comment\nHello big world.\n\n#question(marks: 2)[Find it.]\n";
+
+const project = new Project(manifest, null);
+project.setSource("main.fol", main);
+const pdf = (p) => p.compile("pdf").output;
+const before = pdf(project);
+
+const editor = new Editor();
+assert.equal(editor.open(project, "main.fol").modified, false);
+const event = editor.transact(project, "main.fol", "Typing", [
+  { op: "insertText", at: main.indexOf("world"), text: "big " },
+], 1);
+assert.equal(event.path, "main.fol");
+assert.deepEqual(event.changes, [[{ start: 13 + 6, end: 13 + 6, text: "big " }]]);
+assert.equal(event.state.modified, true);
+assert.equal(event.state.undoLabel, "Typing");
+assert.equal(editor.text("main.fol"), edited);
+
+const fresh = new Project(manifest, null);
+fresh.setSource("main.fol", edited);
+assert.ok(pdf(project).equals(pdf(fresh)));
+
+const undone = editor.undo(project, "main.fol");
+assert.equal(undone.state.modified, false);
+assert.equal(editor.text("main.fol"), main);
+assert.ok(pdf(project).equals(before));
+
+assert.throws(() =>
+  editor.transact(project, "main.fol", "Bad", [{ op: "insertElement", at: 0, callee: "nothing-here" }]),
+);
+assert.equal(editor.text("main.fol"), main);
+console.log("editing through the addon: ok");

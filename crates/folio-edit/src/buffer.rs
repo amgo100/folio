@@ -108,6 +108,40 @@ impl Buffer {
         }
     }
 
+    /// The buffer of a file whose text and syntax tree a host already
+    /// holds, as a compiler's world does, so that the buffer's spans are
+    /// the host's: `on_disk` marks the text as the file's saved text.
+    pub fn from_source(kind: FileKind, source: Source, on_disk: bool) -> Self {
+        let mut ids = NodeIds::new();
+        ids.insert(source.root());
+        let disk = on_disk.then(|| EcoString::from(source.text()));
+        Self {
+            source,
+            ids,
+            kind,
+            undo: Vec::new(),
+            redo: Vec::new(),
+            revision: 0,
+            last_revision: 0,
+            saved: on_disk.then_some(0),
+            disk,
+        }
+    }
+
+    /// Takes the host's syntax tree of the buffer's current text, so that
+    /// the spans of both agree after the host made the same edits; node
+    /// ids carry over by the tree diff. Returns `false`, changing nothing,
+    /// where the source is another file's or holds other text.
+    pub fn adopt(&mut self, source: Source) -> bool {
+        if source.id() != self.source.id() || source.text() != self.source.text() {
+            return false;
+        }
+        let old = self.source.root().clone();
+        self.source = source;
+        self.ids.update(&old, self.source.root());
+        true
+    }
+
     /// The file's id.
     pub fn id(&self) -> FileId {
         self.source.id()

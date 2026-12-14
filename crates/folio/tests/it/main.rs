@@ -41,6 +41,7 @@ mod docx_styles;
 mod docx_tables;
 mod docx_template;
 mod docx_templates;
+mod edit;
 mod editable;
 mod elements;
 mod eval;

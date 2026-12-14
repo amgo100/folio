@@ -1,0 +1,77 @@
+//! Editing a host's sources (SPEC §12.4): a transaction through the host
+//! API changes the source and the next compile sees it, as a project given
+//! the edited text from the start would build it, and undo restores the
+//! text byte for byte. The `node` module runs the same through Node.
+
+use folio_node::edit::{Editing, Op};
+use folio_node::host::Host;
+
+const MANIFEST: &str = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\n\
+                        compiler = \"0.0.0\"\nlang = \"en-GB\"\n";
+
+fn host(main: &str) -> Host {
+    let mut host = Host::new(MANIFEST, None).unwrap();
+    host.set_source("main.fol", main).unwrap();
+    host
+}
+
+fn pdf(host: &Host) -> Vec<u8> {
+    let built = host.compile(None, "pdf", None).unwrap();
+    assert!(!built.has_errors, "{}", built.diagnostics);
+    built.output.expect("a PDF")
+}
+
+#[test]
+fn a_transaction_is_compiled_and_undo_restores_it() {
+    let main = "// a comment\nHello world.\n\n#question(marks: 2)[Find it.]\n";
+    let mut host = host(main);
+    let before = pdf(&host);
+    let mut editing = Editing::new();
+    let state = editing.open(&host, "main.fol").unwrap();
+    assert!(!state.modified);
+
+    let ops: Vec<Op> = serde_json::from_str(&format!(
+        r#"[{{"op": "insertText", "at": {}, "text": "big "}},
+            {{"op": "editSource", "range": {{"start": 0, "end": 12}}, "text": "// note"}}]"#,
+        main.find("world").unwrap()
+    ))
+    .unwrap();
+    let event = editing
+        .transact(&mut host, "main.fol", "Typing", Some(7), &ops)
+        .unwrap();
+    assert_eq!(event.changes.len(), 2);
+    assert!(event.state.modified);
+    assert_eq!(event.state.undo_label.as_deref(), Some("Typing"));
+    let edited = "// note\nHello big world.\n\n#question(marks: 2)[Find it.]\n";
+    assert_eq!(editing.text("main.fol").unwrap(), edited);
+    assert_eq!(pdf(&host), pdf(&self::host(edited)));
+    assert_ne!(pdf(&host), before);
+
+    let event = editing.undo(&mut host, "main.fol").unwrap();
+    assert!(!event.state.modified);
+    assert_eq!(editing.text("main.fol").unwrap(), main);
+    assert_eq!(pdf(&host), before);
+    let event = editing.redo(&mut host, "main.fol").unwrap();
+    assert_eq!(event.changes.len(), 2);
+    assert_eq!(pdf(&host), pdf(&self::host(edited)));
+}
+
+/// A refused operation leaves the buffer and the project as they were,
+/// the operations before it in the transaction included.
+#[test]
+fn a_refused_transaction_changes_nothing() {
+    let main = "Hello.\n";
+    let mut host = host(main);
+    let mut editing = Editing::new();
+    editing.open(&host, "main.fol").unwrap();
+    let ops: Vec<Op> = serde_json::from_str(
+        r#"[{"op": "insertText", "at": 0, "text": "Oh, "},
+            {"op": "insertElement", "at": 0, "callee": "nothing-here"}]"#,
+    )
+    .unwrap();
+    let refused = editing.transact(&mut host, "main.fol", "Insert", None, &ops);
+    assert!(refused.is_err());
+    assert_eq!(editing.text("main.fol").unwrap(), main);
+    assert_eq!(host.world().source("main.fol").unwrap().text(), main);
+    assert!(editing.state("main.fol").unwrap().undo_label.is_none());
+}

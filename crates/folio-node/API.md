@@ -21,6 +21,14 @@ which fixes output (SPEC §2.4).
 
 Each version lists what it adds and, before 1.0, what it breaks.
 
+## 0.1.2
+
+Adds `Editor` (SPEC §12.4, #141): buffers on a `Project`'s sources
+(`open`, `close`, `text`, `state`, `saved`), transactions of operations
+given as plain objects (`transact`, with an optional undo group), and
+`undo` and `redo`. Each call that changes text answers with the editing
+event: the edits made and the buffer's state. Breaks nothing.
+
 ## 0.1.1
 
 Adds `PresentSession` (#1381): a presentation session a host drives, with

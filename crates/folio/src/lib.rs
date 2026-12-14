@@ -35,6 +35,7 @@ pub mod deck_manifest;
 pub mod definition;
 pub mod diag;
 mod docx;
+pub mod edit;
 pub mod editable;
 pub mod explain;
 mod grid;
