@@ -5,6 +5,7 @@ mod compat;
 mod edit;
 mod host;
 mod node;
+mod present;
 mod store;
 
 use std::path::{Path, PathBuf};

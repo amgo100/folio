@@ -1,5 +1,5 @@
 {
-  "api": "0.1.1",
+  "api": "0.1.2",
   "exports": {
     "Deck": [
       "advanceTo",
@@ -30,6 +30,27 @@
       "text",
       "transact",
       "undo"
+    ],
+    "PresentSession": [
+      "audience",
+      "blur",
+      "checkLeaks",
+      "frame",
+      "goTo",
+      "isStale",
+      "key",
+      "next",
+      "outline",
+      "painted",
+      "pause",
+      "pointer",
+      "presenter",
+      "previous",
+      "slideCount",
+      "start",
+      "step",
+      "tab",
+      "tick"
     ],
     "Project": [
       "builds",

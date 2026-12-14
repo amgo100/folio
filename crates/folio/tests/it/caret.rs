@@ -380,3 +380,38 @@ fn down_from_the_foot_of_a_column_goes_to_the_top_of_the_next() {
         stops[foot].line
     );
 }
+
+/// The overlay of a page (#144) holds the selection's rectangles on that
+/// page and then the caret, as tall as its line, and nothing for a page
+/// that holds neither.
+#[test]
+fn overlay_of_a_page() {
+    let text = "A field of force.\n";
+    let world = world(SHEET, text);
+    let (map, pages) = map(&world);
+    let stop = map.at("main.fol", 4).unwrap();
+    let caret = map.caret(stop).unwrap();
+    let overlay = map.overlay(caret.page, Some(stop), Some(("main.fol", 2..7)));
+    let areas = map.selection("main.fol", 2..7);
+    assert!(!areas.is_empty());
+    assert_eq!(overlay.marks.len(), areas.len() + 1);
+    let folio_render::Mark::Caret { x, y, height } = overlay.marks[areas.len()] else {
+        panic!("the caret last");
+    };
+    assert_eq!(x, caret.pos.x.to_pt() as f32);
+    assert_eq!(y, caret.pos.y.to_pt() as f32);
+    assert_eq!(height, caret.height.to_pt() as f32);
+    for (mark, area) in overlay.marks.iter().zip(&areas) {
+        let folio_render::Mark::Selection(rect) = mark else {
+            panic!("a selection's rectangle");
+        };
+        assert_eq!(rect.x, area.rect.origin.x.to_pt() as f32);
+        assert_eq!(rect.width, area.rect.size.width.to_pt() as f32);
+    }
+    assert!(
+        map.overlay(pages, Some(stop), Some(("main.fol", 2..7)))
+            .marks
+            .is_empty()
+    );
+    assert!(map.overlay(caret.page, None, None).marks.is_empty());
+}

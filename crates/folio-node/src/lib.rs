@@ -17,6 +17,7 @@
 
 pub mod edit;
 pub mod host;
+pub mod present;
 pub mod store;
 pub mod version;
 

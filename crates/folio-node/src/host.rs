@@ -434,7 +434,7 @@ impl Deck {
 
     /// Runs `f` on the deck's world, or fails when the project changed
     /// since the deck was made.
-    fn with_world<T>(&self, f: impl FnOnce(&World) -> HostResult<T>) -> HostResult<T> {
+    pub(crate) fn with_world<T>(&self, f: impl FnOnce(&World) -> HostResult<T>) -> HostResult<T> {
         let world = self.world.lock().unwrap_or_else(|e| e.into_inner());
         match &*world {
             Some(world) => f(world),
@@ -576,6 +576,34 @@ impl Deck {
             return Ok(None);
         };
         Ok(face.font().map(|font| (font.data().to_vec(), font.index())))
+    }
+
+    // ---- What `crate::present` reads ----
+
+    /// The session of the deck's dynamic elements.
+    pub(crate) fn session(&self) -> &Session {
+        &self.session
+    }
+
+    /// The deck's variant.
+    pub(crate) fn variant(&self) -> Option<&Name> {
+        self.presentation.variant()
+    }
+
+    /// How many steps a slide has, at least 1; `None` past the last.
+    pub(crate) fn steps_of(&self, slide: usize) -> Option<u32> {
+        self.presentation
+            .slides()
+            .slides
+            .get(slide)
+            .map(|s| s.steps.max(1))
+    }
+
+    /// The size of a slide's pages in points.
+    pub(crate) fn slide_size(&self, slide: usize) -> Option<(f32, f32)> {
+        let laid = self.presentation.slide(slide)?;
+        let layout = laid.at(1);
+        layout.lists.first().map(|l| (l.width, l.height))
     }
 
     // ---- The session (SPEC §10.5) ----

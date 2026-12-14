@@ -491,6 +491,48 @@ impl CaretMap {
     }
 }
 
+impl CaretMap {
+    /// The editor's overlay of page `page` (SPEC §12.4): the caret at
+    /// stop `caret`, where that stop is on the page, then the rectangles of
+    /// the selection of bytes `selection.1` of the file at `selection.0`
+    /// that are on the page, as [`selection`](Self::selection) gives them.
+    /// The selection is painted first, so the caret stays on top.
+    pub fn overlay(
+        &self,
+        page: usize,
+        caret: Option<usize>,
+        selection: Option<(&str, Range<usize>)>,
+    ) -> folio_render::Overlay {
+        let pt = |abs: Abs| abs.to_pt() as f32;
+        let mut marks = Vec::new();
+        if let Some((path, bytes)) = selection {
+            marks.extend(
+                self.selection(path, bytes)
+                    .into_iter()
+                    .filter(|area| area.page == page)
+                    .map(|area| {
+                        folio_render::Mark::Selection(folio_render::Rect {
+                            x: pt(area.rect.origin.x),
+                            y: pt(area.rect.origin.y),
+                            width: pt(area.rect.size.width),
+                            height: pt(area.rect.size.height),
+                        })
+                    }),
+            );
+        }
+        if let Some(caret) = caret.and_then(|index| self.caret(index))
+            && caret.page == page
+        {
+            marks.push(folio_render::Mark::Caret {
+                x: pt(caret.pos.x),
+                y: pt(caret.pos.y),
+                height: pt(caret.height),
+            });
+        }
+        folio_render::Overlay { marks }
+    }
+}
+
 /// How the text of the node a glyph names maps to its file: not at all
 /// where the start of its text maps to the whole node, as a marker's or an
 /// escape's does.
