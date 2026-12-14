@@ -1585,7 +1585,27 @@ impl Measured<'_> {
         elsewhere: &[Location],
     ) -> Vec<Option<(usize, i64, i64, i64)>> {
         let boxes = |l: &Location| self.extents.get(l).map_or(&[][..], |e| e.as_slice());
-        let laid = self.laid(owners, elsewhere);
+        // What is laid out across the text's column, not beside it.
+        let column = owners
+            .iter()
+            .flat_map(boxes)
+            .fold(None, |c: Option<(i64, i64)>, (_, f)| {
+                let (from, to) = c.unwrap_or((f.x, f.x + f.width));
+                Some((from.min(f.x), to.max(f.x + f.width)))
+            });
+        let Some((left, right)) = column else {
+            return vec![None; owners.len()];
+        };
+        let laid: Vec<(Location, usize, Frame)> = self
+            .laid(owners, elsewhere)
+            .into_iter()
+            .filter(|(_, _, f)| {
+                // Wholly beside the text's middle half, a box stands beside
+                // it, not across it.
+                let quarter = (right - left) / 4;
+                f.x < right - quarter && f.x + f.width > left + quarter
+            })
+            .collect();
         // The height of what is laid within a stretch of a page, merged.
         let within = |page: usize, from: i64, to: i64| -> i64 {
             let mut cuts: Vec<(i64, i64)> = laid
@@ -1850,9 +1870,12 @@ fn body_at_text(
 /// title placeholder ([`body_at_text`]): the placeholder's frame, ending
 /// where the body starts, so that the title, centred in it, keeps clear of
 /// the body as on the PDF slide. `None` where the body starts below it, or
-/// above its top.
+/// so near its top that the frame would be thinner than a line.
 fn title_above(title: Frame, body_top: i64) -> Option<Frame> {
-    (body_top > title.y && body_top < title.y + title.height).then_some(Frame {
+    // Never thinner than a line of a large title with its insets: there the
+    // placeholder's frame, which the PDF slide's title text fits.
+    const THINNEST: i64 = 2 * INSET_Y + 304_800;
+    (body_top >= title.y + THINNEST && body_top < title.y + title.height).then_some(Frame {
         height: body_top - title.y,
         ..title
     })
@@ -1911,17 +1934,24 @@ fn fit(
     // The room the tallest step keeps between its paragraphs for what
     // layout sets there (D-1432-1), which no shrinking of its text makes
     // smaller.
-    let kept = match (&steps[tallest], keep_room && measures[tallest].is_some()) {
-        ((_, owners, elsewhere), true) => measured
-            .gaps(owners, elsewhere)
-            .into_iter()
-            .flatten()
-            .map(|(_, from, to, _)| to - from)
-            .sum::<i64>()
-            .min(most),
-        _ => 0,
-    };
-    let shrunk = shrinking(shrink_scale(available - kept, most - kept));
+    // That is the room its paragraphs keep before them, as each step's
+    // own layout set it: the most any step keeps.
+    let kept = steps
+        .iter()
+        .map(|(slide, ..)| {
+            slide
+                .body
+                .iter()
+                .flat_map(|b| &b.paragraphs)
+                .filter_map(|p| p.space_before)
+                .map(|space| i64::from(space) * 127)
+                .sum::<i64>()
+        })
+        .max()
+        .unwrap_or(0)
+        .min(most);
+    let ratio = shrink_scale(available - kept, most - kept);
+    let shrunk = shrinking(ratio);
     let scale = f64::from(shrunk.font_scale) / 100_000.0;
     let shrinks = match fitting.overflow {
         Overflow::Shrink => true,
@@ -1932,7 +1962,7 @@ fn fit(
     // paragraphs even with its text shrunk, as its PDF slide overflows
     // too, keeps no room for them rather than split around them: its text
     // is fitted as before (D-1432-1).
-    if kept > 0 && !shrinks {
+    if kept > 0 && (!shrinks || kept >= available || ratio < MIN_SCALE) {
         let mut steps = steps;
         for (slide, ..) in &mut steps {
             for paragraph in slide.body.iter_mut().flat_map(|b| &mut b.paragraphs) {
