@@ -156,8 +156,8 @@ Learn the time of flight, @eq:flight, by heart: the range and the greatest heigh
   $ R = u_x t = (2 u^2 sin theta cos theta) / g = (u^2 sin 2 theta) / g $ <eq:range>
 
   // A prompt that comes in with the equation and fades out, keeping its
-  // place, as the answer comes in. (In PowerPoint it comes in as the
-  // pause before it has it, #1405.)
+  // place, as the answer comes in. It wipes in as its own `#uncover` has
+  // it, not as the pause before it (#1405).
   #uncover("2")[Where is $sin 2 theta$ greatest?]
 
   #pause The range is greatest when $sin 2 theta = 1$, that is at $theta = 45 degree$.
