@@ -334,7 +334,9 @@ fn a_header_above_a_grid_is_a_paragraph_and_a_table() {
     let blocks = top_level(&document);
     assert_eq!(blocks.len(), 3, "{blocks:#?}");
     assert_eq!(text(blocks[0]), "Forces");
-    assert_eq!(paragraph_styles(blocks[0]), ["Card"]);
+    // A variant of `Card`: the grid's cells, more of them and without the
+    // spaces their edges drop, give `Card` its look.
+    assert_eq!(paragraph_styles(blocks[0]), ["Card2"]);
     assert!(blocks[1].starts_with("<w:tbl>"), "{}", blocks[1]);
     assert_eq!(blocks[1].matches("<w:gridCol ").count(), 2, "{}", blocks[1]);
     assert_eq!(text(blocks[1]), "xPairs of forces.");
@@ -818,4 +820,47 @@ fn a_float_in_a_template_grid_stays_in_its_cell() {
     let blocks = top_level(&document);
     let table = blocks.iter().find(|b| b.starts_with("<w:tbl>")).unwrap();
     assert_eq!(text(table), "LeftRight.Aside.", "{table}");
+}
+
+/// The element's padding is its cells' margins only where it is in
+/// Folio's layout, above the header and below the body, and the space
+/// between them is the greater of the two that meet, not their sum
+/// (#1241).
+#[test]
+fn a_header_and_a_body_keep_the_padding_at_the_box_edges() {
+    let (document, styles, _) = compile(&world(
+        "card { padding: 9pt 8pt 6pt 8pt; export-name: \"Card\"; }\n\
+         card header { space-after: 2pt; }\n\
+         card paragraph { space-before: 5pt; }\n\
+         render card { header: field(title); body: slot(); }\n",
+        "#element card(title: content = none) { kind: block\n body: blocks }\n\n\
+         #card(title: [Remember])[First.]\n",
+    ));
+    let margins: Vec<&str> = document
+        .split("<w:tcMar>")
+        .skip(1)
+        .map(|rest| &rest[..rest.find("</w:tcMar>").unwrap()])
+        .collect();
+    assert_eq!(
+        margins,
+        [
+            r#"<w:top w:w="180" w:type="dxa"/><w:left w:w="160" w:type="dxa"/><w:bottom w:w="0" w:type="dxa"/><w:right w:w="160" w:type="dxa"/>"#,
+            r#"<w:top w:w="0" w:type="dxa"/><w:left w:w="160" w:type="dxa"/><w:bottom w:w="120" w:type="dxa"/><w:right w:w="160" w:type="dxa"/>"#,
+        ],
+        "{document}"
+    );
+    // The body's first paragraph adds 3pt to the header's 2pt: 5pt, as
+    // Folio collapses them.
+    let paragraph = document
+        .split("<w:p>")
+        .find(|p| p.contains("First."))
+        .unwrap();
+    let [style] = paragraph_styles(paragraph)[..] else {
+        panic!("{paragraph}");
+    };
+    let defined = styles
+        .split("<w:style ")
+        .find(|s| s.contains(&format!(r#"w:styleId="{style}""#)))
+        .unwrap();
+    assert!(defined.contains(r#"w:before="60""#), "{defined}");
 }
