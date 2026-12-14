@@ -2274,8 +2274,13 @@ impl Deck {
         // The id and kind of each shape an effect may play on (SPEC §10.4).
         let mut animated: Vec<(effects::Target, u32, effects::Built)> = Vec::new();
         // Backdrops behind the placeholders that hold their text.
-        for shape in &slide.behind {
+        for (n, shape) in slide.behind.iter().enumerate() {
             let shape_id = next_id();
+            animated.push((
+                effects::Target::Behind(n),
+                shape_id,
+                effects::Built::of(shape),
+            ));
             let ids: Vec<u32> = (0..shape_ids(shape)).map(|_| next_id()).collect();
             self.write_shape(&mut w, shape_id, &ids, shape, cx)?;
         }

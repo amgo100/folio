@@ -295,7 +295,8 @@ fn provenance_of(slide: &DeckSlide, target: Target) -> Option<ProvenanceId> {
             Shape::Drawing { drawing, .. } => Some(drawing.provenance),
             _ => None,
         },
-        Target::Title | Target::Body => None,
+        // A backdrop's group, behind the placeholders.
+        Target::Behind(_) | Target::Title | Target::Body => None,
     }
 }
 

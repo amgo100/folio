@@ -1858,8 +1858,12 @@ fn a_native_drawing_shows_what_each_step_shows() {
     );
     let (parts, messages) = compile(&world);
     assert!(messages.is_empty(), "{messages:?}");
+    // The steps swap the drawing's groups on one slide where its frame
+    // stays (#1402).
+    let groups = deck_groups(&parts, "draw");
+    assert_eq!(groups.len(), 3, "{groups:?}");
     let arrows = |n: usize| -> Vec<&str> {
-        let slide = part(&parts, &format!("ppt/slides/slide{n}.xml"));
+        let slide = &groups[n - 1];
         ["arrow.first", "arrow.second", "arrow.third"]
             .into_iter()
             .filter(|name| slide.contains(&format!("name=\"{name}\"")))
@@ -1873,7 +1877,7 @@ fn a_native_drawing_shows_what_each_step_shows() {
     // (Step 1 is laid out without what `#only` leaves out, as its PDF page
     // is, so its frame may differ: #1269.)
     let at = |n: usize| {
-        let slide = part(&parts, &format!("ppt/slides/slide{n}.xml"));
+        let slide = &groups[n - 1];
         let group = &slide[slide.find("name=\"draw\"").unwrap()..];
         let frame = group[group.find("<a:off").unwrap()..][..60].to_owned();
         let from = slide.find("name=\"arrow.first\"").unwrap();
@@ -1920,6 +1924,95 @@ fn a_drawing_s_picture_shows_what_each_step_shows() {
 }
 
 #[test]
+fn a_native_drawing_enters_and_swaps_as_a_whole_group() {
+    // #1402: PowerPoint plays effects on a whole group as on a shape, so a
+    // drawing written as shapes comes into view by its group's entrance
+    // and a step that restyles part of one swaps its group, on one slide.
+    let world = world(
+        &format!(
+            "{MASTER}draw {{ export-as: native; }}\n\
+             arrow.late:step(2) {{ stroke-color: #2e8b57; }}\n"
+        ),
+        "== Forces\n\n\
+         #uncover(\"2\")[#draw(unit: 1cm, alt: \"Entering.\")[#arrow((0, 0), (0, 3))]]\n\n\
+         #draw(unit: 1cm, alt: \"Changing.\")[\n\
+         \x20 #arrow((0, 0), (2, 0), class: \"late\")\n\
+         ]\n\n\
+         The text below it.\n",
+    );
+    let (parts, messages) = compile(&world);
+    assert!(messages.is_empty(), "{messages:?}");
+    assert_eq!(slide_count(&parts), 1);
+    let slide = part(&parts, "ppt/slides/slide1.xml");
+    let groups = deck_groups(&parts, "draw");
+    // Each group's id, and how many of the timing's effects name it.
+    let id = |group: &str| {
+        let at = group.find("<p:cNvPr id=\"").unwrap() + 13;
+        group[at..at + group[at..].find('"').unwrap()].to_owned()
+    };
+    let described = |alt: &str| -> Vec<String> {
+        groups
+            .iter()
+            .filter(|g| g.contains(&format!("descr=\"{alt}\"")))
+            .map(|g| id(g))
+            .collect()
+    };
+    let timing = &slide[slide.find("<p:timing>").expect("a timing")..];
+    let on = |id: &str| timing.matches(&format!("<p:spTgt spid=\"{id}\"")).count();
+    // The changing drawing and its copy, which fade out and in on the
+    // click; the other drawing, which enters on it.
+    let changing = described("Changing.");
+    let entering = described("Entering.");
+    assert_eq!((changing.len(), entering.len()), (2, 1), "{groups:?}");
+    for group in changing.iter().chain(&entering) {
+        assert!(on(group) >= 1, "{group} in {timing}");
+        assert!(
+            timing.contains(&format!("<p:bldP spid=\"{group}\"")),
+            "{timing}"
+        );
+    }
+    // No child of a group has an effect of its own.
+    for group in &groups {
+        for (at, _) in group.match_indices("<p:cNvPr id=\"").skip(1) {
+            let at = at + 13;
+            let child = &group[at..at + group[at..].find('"').unwrap()];
+            assert_eq!(on(child), 0, "{child} in {timing}");
+        }
+    }
+}
+
+#[test]
+fn a_backdrop_comes_into_view_with_its_text() {
+    // #1402: a backdrop behind the body's text is a group, which enters
+    // whole as its element's paragraph does, on one slide.
+    let world = world(
+        &format!(
+            "{MASTER}render example {{ backdrop: shape(rect((0%, 0%), (100%, 100%)), \
+             class: \"frame\"); }}\n\
+             example > backdrop shape.frame {{ stroke: 1pt #ff0000; }}\n"
+        ),
+        "#element example() {\n  kind: block\n  body: blocks\n}\n\n\
+         == Framed\n\n\
+         First.\n\n\
+         #uncover(\"2-\")[#example[Framed text.]]\n",
+    );
+    let (parts, messages) = compile(&world);
+    assert!(messages.is_empty(), "{messages:?}");
+    assert_eq!(slide_count(&parts), 1);
+    let slide = part(&parts, "ppt/slides/slide1.xml");
+    let group = &slide[..slide
+        .find("name=\"example backdrop\"")
+        .expect("the backdrop's group")];
+    let at = group.rfind("<p:cNvPr id=\"").unwrap() + 13;
+    let id = &group[at..at + group[at..].find('"').unwrap()];
+    let timing = &slide[slide.find("<p:timing>").expect("a timing")..];
+    assert!(
+        timing.contains(&format!("<p:spTgt spid=\"{id}\"")),
+        "{id} in {timing}"
+    );
+}
+
+#[test]
 fn a_native_drawing_s_label_hides_what_its_step_hides() {
     // #1262: text a step hides in a label of a native drawing keeps its
     // place and shows nothing (SPEC §10.4).
@@ -1933,8 +2026,12 @@ fn a_native_drawing_s_label_hides_what_its_step_hides() {
     let (parts, messages) = compile(&world);
     assert!(messages.is_empty(), "{messages:?}");
     // The label's runs: their text, and whether each shows.
+    // The step swaps the drawing's group on one slide (#1402).
+    assert_eq!(slide_count(&parts), 1);
+    let groups = deck_groups(&parts, "draw");
+    assert_eq!(groups.len(), 2, "{groups:?}");
     let runs = |n: usize| -> Vec<(String, bool)> {
-        let slide = part(&parts, &format!("ppt/slides/slide{n}.xml"));
+        let slide = &groups[n - 1];
         let label = &slide[slide.find("name=\"arrow label\"").unwrap()..];
         label[..label.find("</p:txBody>").unwrap()]
             .split("<a:r>")
@@ -1977,9 +2074,13 @@ fn a_native_drawing_takes_its_steps_alerts_and_restyles() {
     );
     let (parts, messages) = compile(&world);
     assert!(messages.is_empty(), "{messages:?}");
-    // The colour of the line of the arrow `name` on slide `n`.
+    // The drawing's group as step `n` has it: the steps swap its groups
+    // on one slide (#1402).
+    let groups = deck_groups(&parts, "draw");
+    assert_eq!(groups.len(), 3, "{groups:?}");
+    // The colour of the line of the arrow `name` on step `n`.
     let colour = |n: usize, name: &str| -> String {
-        let slide = part(&parts, &format!("ppt/slides/slide{n}.xml"));
+        let slide = &groups[n - 1];
         let at = slide.find(&format!("name=\"{name}\"")).unwrap();
         let rest = &slide[at..];
         let line = &rest[rest.find("<a:ln").unwrap()..];
@@ -2029,8 +2130,12 @@ fn a_native_shape_takes_a_fill_its_step_gives_it() {
     );
     let (parts, messages) = compile(&world);
     assert!(messages.is_empty(), "{messages:?}");
+    // The step swaps the drawing's group on one slide (#1402).
+    assert_eq!(slide_count(&parts), 1);
+    let groups = deck_groups(&parts, "draw");
+    assert_eq!(groups.len(), 2, "{groups:?}");
     let filled = |n: usize| {
-        let slide = part(&parts, &format!("ppt/slides/slide{n}.xml"));
+        let slide = &groups[n - 1];
         let at = slide.find("name=\"shape.box\"").unwrap();
         let shape = &slide[at..at + slide[at..].find("</p:sp>").unwrap()];
         shape.contains("<a:srgbClr val=\"FF0000\"/>")
@@ -2113,6 +2218,43 @@ fn step_svgs(parts: &[(String, String)], steps: usize) -> Vec<String> {
     let pictures = deck_pictures(parts);
     assert_eq!(pictures.len(), steps, "{pictures:?}");
     pictures.into_iter().map(|(svg, _)| svg).collect()
+}
+
+/// Every group of shapes named `name` of a deck (a drawing written as
+/// shapes is one), slide by slide in the order each holds them: a group
+/// each step of a slide changes is on a slide of its own, or a copy just
+/// after the one it swaps for (#1293, #1402).
+fn deck_groups(parts: &[(String, String)], name: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    for n in 1..=slide_count(parts) {
+        let slide = part(parts, &format!("ppt/slides/slide{n}.xml"));
+        // The top-level groups, by the depth of their tags.
+        let mut depth = 0usize;
+        let mut start = 0usize;
+        let mut at = 0usize;
+        while let Some(found) = slide[at..].find("p:grpSp>") {
+            let tag = at + found;
+            let open = slide[..tag].ends_with('<');
+            let close = slide[..tag].ends_with("</");
+            if open {
+                if depth == 0 {
+                    start = tag - 1;
+                }
+                depth += 1;
+            } else if close {
+                depth -= 1;
+                if depth == 0 {
+                    let group = &slide[start..tag + "p:grpSp>".len()];
+                    let head = &group[..group.find("</p:nvGrpSpPr>").unwrap()];
+                    if head.contains(&format!("name=\"{name}\"")) {
+                        out.push(group.to_owned());
+                    }
+                }
+            }
+            at = tag + 1;
+        }
+    }
+    out
 }
 
 /// Every picture of a deck, slide by slide in the order each holds them,

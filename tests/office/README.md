@@ -277,9 +277,16 @@ Word 16.0 build 20527 (Microsoft 365) on Windows 11, 14 December 2026, through `
 
 **The Word hang was the probe.** Every Word export through COM had timed out (runs two to four above, and a fifth on accf0fcd in which `SaveAs2` to a plain `.docx` hung too, with every COM add-in disconnected). The cause: `Join-Path` returns a string wrapped in a PowerShell object, and Word's `SaveAs2` and `ExportAsFixedFormat` wait forever when given one. A literal path, or the same path cast to `[string]`, saves in 0.3s and exports a PDF in 1.5s; VBScript's save was instant; PowerPoint is not affected. The probe now casts every path it gives Word. `measure.py` writes its report as UTF-8, as a cp1252 Windows console cannot print the math it reads from the PDFs.
 
-### Effects on groups (§10.4, #1402) and flipbooks (§10.3, #1325): not yet run
+### Effects on groups (§10.4, #1402)
 
-`probe-groups-flipbook.ps1` has not run yet. The three files pass the Open XML SDK validator and open in LibreOffice 24.2 (which shows each formula's fallback picture), December 2026.
+`probe-groups-flipbook.ps1` on ab905558, PowerPoint 16.0 build 20527, December 2026 (results posted on #1402):
+
+- **`group-effects.pptx` works.** All five slides play as written: entrances and exits (Appear, Fade, Wipe, Fly, Zoom), emphasis (Change Font Colour, Bold Reveal, Grow/Shrink, Pulse), the swap of two copies and the six-frame chain. Each effect reads back on its group, slide 5 (no `bldP`) as slide 1, and after a save and a re-open every effect is unchanged on the same shape ids. The writer gives whole groups entrances, exits, emphasis and swaps, keeping a `bldP` as for a picture.
+- **`group-children.pptx`: PowerPoint does not keep effects on a group's children.** Of the five effects of slide 1 (on the ellipse, text box, arrow and box inside group G, and on G) PowerPoint reads one: a fade on click, retargeted from the ellipse to G; the other four are dropped. Of the four of slide 2 (nested groups) it reads one, the inner ellipse's entrance, on the outer group. The saved copy has no targets left. So the writer never writes an effect on part of a group: a change of part of a drawing written as shapes swaps the whole group, or splits.
+
+### Flipbooks (§10.3, #1325): not yet recorded
+
+The three files pass the Open XML SDK validator and open in LibreOffice 24.2 (which shows each formula's fallback picture), December 2026.
 
 ## Notes for the writers
 

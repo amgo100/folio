@@ -320,28 +320,33 @@ fn the_lesson_s_deck_reports_its_animation_coverage() {
 }
 
 /// In the lesson's deck of editable shapes, the drawings and plots are
-/// groups of DrawingML shapes, which take no effects until #1402: the
-/// slides whose steps change them split, and PowerPoint read 34 effects on
-/// 11 slides from its 28 slides, as the coverage says.
+/// groups of DrawingML shapes, which PowerPoint animates whole as it does
+/// pictures (#1402): the deck plays as the deck of pictures does, its
+/// groups' changes swapped, not split, and only the steps that move the
+/// body split.
 #[test]
-fn the_lesson_s_native_deck_splits_where_its_groups_change() {
+fn the_lesson_s_native_deck_animates_its_groups_whole() {
     let (coverage, sum) = lesson_coverage("native");
-    assert_eq!((sum.slides, sum.powerpoint_slides), (20, 28));
-    assert_eq!((sum.effects, sum.slides_with_effects), (34, 11));
-    assert_eq!((sum.swaps, sum.splits, sum.motions), (0, 6, 0));
-    let forces = &coverage[4];
-    let splits: Vec<_> = forces
+    assert_eq!((sum.slides, sum.powerpoint_slides), (20, 24));
+    assert_eq!((sum.effects, sum.slides_with_effects), (44, 14));
+    assert_eq!((sum.swaps, sum.splits, sum.motions), (4, 2, 0));
+    assert!(coverage[4].splits.is_empty(), "{:?}", coverage[4]);
+    let resolving = &coverage[5];
+    assert_eq!(
+        resolving.title.as_deref(),
+        Some("Resolving the launch velocity")
+    );
+    let splits: Vec<_> = resolving
         .splits
         .iter()
         .map(|s| (s.step, s.reason, s.object.as_deref()))
         .collect();
     assert_eq!(
         splits,
-        [(
-            2,
-            folio::SplitReason::Unsupported,
-            Some("a shape of `draw`")
-        )]
+        [
+            (2, folio::SplitReason::Moved, Some("the body")),
+            (3, folio::SplitReason::Moved, Some("the body")),
+        ]
     );
 }
 
