@@ -118,7 +118,8 @@ A Word or PowerPoint file cannot say everything a stylesheet says. `--report exp
 - formatting written directly on the text rather than through a style, with why: a content override, a property Word styles cannot hold, or an element with no `export-name`;
 - for Word, where each style landed: defined by Folio, or reused from the Word template that `docx-template` on `doc` names, and what it sets or where your stylesheets differ from the template;
 - drawings asked for as editable shapes, such as a template's backdrop, that are pictures instead, with why;
-- the fonts the file uses, which recipients need installed.
+- the fonts the file uses, which recipients need installed;
+- for PowerPoint, how each slide with steps or animation plays: the clicks and native effects of its build sequence, each step that starts a slide of its own and why, its motion paths, flipbooks, sample slides and transition, and what PowerPoint does not play, such as a countdown, which shows its static fallback. The deck's totals end the list.
 
 ```text
 $ folio check --report export
@@ -132,7 +133,17 @@ export report of notes (pptx):
   font Source Serif 4: not embedded, recipients need it
 ```
 
-A property listed with a place in a file points at the first content it was met on. `folio check` writes the files in memory to make the report, so it lists the same as `folio build`. A build with errors writes no file, so it has no report.
+For a deck, the slides come last:
+
+```text
+export report of slides (pptx):
+  font Source Serif 4: not embedded, recipients need it
+  main.fol:7:2: slide 2: 2 steps on 1 slide; 1 click: entrance Appear; transition Fade
+  main.fol:13:2: slide 3: 3 steps on 2 slides; 1 click: entrance Fade; split at step 3 (moved: the body)
+  animation coverage of 2 slides, on 3 PowerPoint slides: 2 native effects on 2 slides, 1 split, 1 transition
+```
+
+A property listed with a place in a file points at the first content it was met on, and a slide at its `#slide`. `folio check` writes the files in memory to make the report, so it lists the same as `folio build`. A build with errors writes no file, so it has no report.
 
 ## `folio watch`
 

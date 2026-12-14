@@ -52,6 +52,7 @@ use folio_ooxml::deck::{
 };
 use folio_ooxml::media::Image;
 use folio_ooxml::provenance::ProvenanceId;
+use folio_ooxml::report::SplitReason;
 use folio_ooxml::theme::{ColorSlot, FontSlot, Rgb, Theme};
 use folio_syntax::Span;
 
@@ -107,6 +108,9 @@ pub(crate) struct Made {
     /// slide's index, with its number of steps: a slide per step of each
     /// part a slide too long for its body is split into, part by part.
     pub groups: Vec<(usize, std::ops::Range<usize>, usize)>,
+    /// What the step planner made of each slide's steps, by the slide's
+    /// index, for the animation coverage ([`coverage`], #127).
+    pub plannings: Vec<(usize, coverage::Planning)>,
     /// The boxes of Folio's layout drawn as pictures on the slides, in
     /// order: drawings, formulas and fallbacks (D-92-2), which the leak
     /// check reads as it reads a PDF's pages (SPEC §6.4).
@@ -880,6 +884,9 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
     flipbook::before_planning(db, build, &deck_slides, &mut drawings);
     let mut fitted = Vec::with_capacity(deck_slides.len());
     let mut groups = Vec::new();
+    // What the step planner made of each slide's steps, for the animation
+    // coverage (#127).
+    let mut plannings = Vec::new();
     // The steps each slide the planner joined shows, by its index.
     let mut shown: HashMap<usize, std::ops::RangeInclusive<u32>> = HashMap::new();
     // How much shorter PowerPoint sets each block's lines than Folio does:
@@ -1045,11 +1052,21 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
         // click build sequence (SPEC §10.4), where `slide-overflow` has
         // not split them and they have no sample slides after them, which
         // a sample's deck takes by its step (SPEC §10.6).
+        let overflowed = fitted.len() - start != owners_of.len();
+        let sampled = || {
+            build.sample(db).is_some()
+                || source.is_some_and(|s| !folio_core::live::sample_pages(db, build, s).is_empty())
+        };
+        // What the coverage says of the slide where the planner does not
+        // join its steps (#127).
+        let mut planning = match () {
+            _ if owners_of.len() < 2 => coverage::Planning::One,
+            _ if overflowed => coverage::Planning::Apart(SplitReason::Overflow),
+            _ if sampled() => coverage::Planning::Apart(SplitReason::Samples),
+            _ => coverage::Planning::Planned,
+        };
         if let Some(source) = source
-            && owners_of.len() > 1
-            && fitted.len() - start == owners_of.len()
-            && build.sample(db).is_none()
-            && folio_core::live::sample_pages(db, build, source).is_empty()
+            && matches!(planning, coverage::Planning::Planned)
         {
             let made = fitted
                 .drain(start..)
@@ -1069,13 +1086,16 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
                 parents: &cx.parents,
                 text,
             };
-            for (slide, steps) in native::join(made, &controls) {
+            let (joined, planned) = native::join(made, &controls);
+            for (slide, steps) in joined {
                 shown.insert(fitted.len(), steps);
                 fitted.push(slide);
             }
+            planning = coverage::Planning::Joined(planned);
         }
         let steps = source.map_or(1, |s| s.steps.max(1)) as usize;
         groups.push((group, start..fitted.len(), steps));
+        plannings.push((group, planning));
     }
     // The motion paths of continuous animations (SPEC §10.3), on the
     // slides of each source slide's steps.
@@ -1188,6 +1208,7 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
         },
         provenance: cx.provenance,
         groups,
+        plannings,
         exported: cx.render.exported,
         pieces: cx.pieces,
         stepped: cx.stepped,
@@ -5737,6 +5758,7 @@ impl folio_render::Fonts for RenderFonts<'_, '_> {
     }
 }
 
+pub(crate) mod coverage;
 mod flipbook;
 mod motion;
 mod native;

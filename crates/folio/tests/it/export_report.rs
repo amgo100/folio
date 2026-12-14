@@ -175,3 +175,157 @@ fn a_docx_template_s_styles_are_reported_as_reused() {
         .collect();
     assert!(reused.contains(&"heading 1"), "{:?}", docx.items);
 }
+
+/// The animation coverage of a build of the acceptance lesson (SPEC §15),
+/// slide by slide, with its sum.
+fn lesson_coverage(variant: &str) -> (Vec<folio::Coverage>, folio::CoverageSummary) {
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/corpus/lesson");
+    let mut loader = folio::loader::Loader::new(&dir).unwrap();
+    let mut w = loader.world(World::builder()).unwrap();
+    let mut warnings = Vec::new();
+    loader.load(&mut w, &mut warnings).unwrap();
+    let key = BuildKey {
+        variant: Some(Name::new(variant).unwrap()),
+        version: None,
+        target: Target::Pptx,
+    };
+    let reports = folio::export_report(&w, [key]).unwrap();
+    let report = &reports[0];
+    let coverage = report
+        .items
+        .iter()
+        .filter_map(|i| match &i.item {
+            ReportItem::Animation(c) => Some(c.clone()),
+            _ => None,
+        })
+        .collect();
+    (coverage, report.coverage_summary().unwrap())
+}
+
+/// The effects of a deck's slides by class and preset, in sum.
+fn effects(coverage: &[folio::Coverage]) -> Vec<(String, String, u32)> {
+    let mut out: Vec<(String, String, u32)> = Vec::new();
+    for effect in coverage.iter().flat_map(|c| &c.effects) {
+        match out
+            .iter_mut()
+            .find(|(c, p, _)| *c == effect.class && *p == effect.preset)
+        {
+            Some(found) => found.2 += effect.count,
+            None => out.push((effect.class.clone(), effect.preset.clone(), effect.count)),
+        }
+    }
+    out.sort();
+    out
+}
+
+/// The animation coverage of the acceptance lesson's PowerPoint deck
+/// (#127) agrees with what PowerPoint read from it on Windows (the
+/// comments of #127, 14 Dec 2026): 24 slides from 20, and 44 effects on
+/// 14 slides beside the motion path of the projectile, which PowerPoint's
+/// count of 51 effects on 15 slides takes as its seven segments.
+#[test]
+fn the_lesson_s_deck_reports_its_animation_coverage() {
+    let (coverage, sum) = lesson_coverage("slides");
+    assert_eq!(coverage.len(), 20);
+    assert_eq!((sum.slides, sum.powerpoint_slides, sum.steps), (20, 24, 49));
+    assert_eq!((sum.effects, sum.slides_with_effects), (44, 14));
+    assert_eq!((sum.swaps, sum.motions, sum.flipbooks), (4, 1, 0));
+    assert_eq!((sum.splits, sum.samples, sum.transitions), (2, 2, 20));
+    let s = |class: &str, preset: &str, n: u32| (class.to_owned(), preset.to_owned(), n);
+    assert_eq!(
+        effects(&coverage),
+        [
+            s("emphasis", "Bold Reveal", 1),
+            s("emphasis", "Change Font Color", 1),
+            s("emphasis", "Grow/Shrink", 1),
+            s("emphasis", "Pulse", 1),
+            s("entrance", "Appear", 15),
+            s("entrance", "Fade", 9),
+            s("entrance", "Fly In", 3),
+            s("entrance", "Wipe", 2),
+            s("entrance", "Zoom", 6),
+            s("exit", "Fade", 5),
+        ]
+    );
+
+    // The slide whose steps move the body splits at each.
+    let resolving = &coverage[5];
+    assert_eq!(
+        resolving.title.as_deref(),
+        Some("Resolving the launch velocity")
+    );
+    assert_eq!(resolving.slides, 3);
+    let splits: Vec<_> = resolving
+        .splits
+        .iter()
+        .map(|s| (s.step, s.reason, s.object.as_deref()))
+        .collect();
+    assert_eq!(
+        splits,
+        [
+            (2, folio::SplitReason::Moved, Some("the body")),
+            (3, folio::SplitReason::Moved, Some("the body")),
+        ]
+    );
+    // The projectile moves along a motion path; the plot that grows
+    // beside it keeps its final state.
+    let parabola = &coverage[10];
+    assert_eq!(parabola.motions, 1);
+    let still: Vec<_> = parabola
+        .still
+        .iter()
+        .map(|s| (s.element.as_str(), s.reason))
+        .collect();
+    assert_eq!(still, [("animate", folio::StillReason::FinalState)]);
+    // The explorer's live region has two sample slides; it and its sliders
+    // show a static rendering.
+    let explore = &coverage[13];
+    assert_eq!((explore.slides, explore.samples), (3, 2));
+    let still: Vec<_> = explore
+        .still
+        .iter()
+        .map(|s| (s.element.as_str(), s.reason))
+        .collect();
+    assert_eq!(
+        still,
+        [
+            ("slider", folio::StillReason::Fallback),
+            ("slider", folio::StillReason::Fallback),
+            ("live", folio::StillReason::Live),
+        ]
+    );
+    // A countdown is its static fallback.
+    assert!(
+        coverage[1]
+            .still
+            .iter()
+            .any(|s| s.element == "countdown" && s.reason == folio::StillReason::Fallback)
+    );
+    assert_eq!(coverage[0].transition.as_deref(), Some("Zoom"));
+}
+
+/// In the lesson's deck of editable shapes, the drawings and plots are
+/// groups of DrawingML shapes, which take no effects until #1402: the
+/// slides whose steps change them split, and PowerPoint read 34 effects on
+/// 11 slides from its 28 slides, as the coverage says.
+#[test]
+fn the_lesson_s_native_deck_splits_where_its_groups_change() {
+    let (coverage, sum) = lesson_coverage("native");
+    assert_eq!((sum.slides, sum.powerpoint_slides), (20, 28));
+    assert_eq!((sum.effects, sum.slides_with_effects), (34, 11));
+    assert_eq!((sum.swaps, sum.splits, sum.motions), (0, 6, 0));
+    let forces = &coverage[4];
+    let splits: Vec<_> = forces
+        .splits
+        .iter()
+        .map(|s| (s.step, s.reason, s.object.as_deref()))
+        .collect();
+    assert_eq!(
+        splits,
+        [(
+            2,
+            folio::SplitReason::Unsupported,
+            Some("a shape of `draw`")
+        )]
+    );
+}

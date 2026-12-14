@@ -37,6 +37,7 @@ use folio_ooxml::deck::plan::{self, Action, Kind, Object, Seen, Step, Supports};
 use folio_ooxml::deck::transition::Transition;
 use folio_ooxml::deck::{Color, DeckPicture, DeckSlide, Frame, Paragraph, Shape, TextBody};
 use folio_ooxml::provenance::ProvenanceId;
+use folio_ooxml::report::SplitReason;
 
 /// The native animation the writer writes: entrances, exits and emphasis
 /// effects on shapes, pictures and paragraphs.
@@ -154,9 +155,9 @@ const PLACED: Frame = Frame {
 pub(super) fn join(
     made: Vec<Made>,
     controls: &Controls<'_>,
-) -> Vec<(DeckSlide, std::ops::RangeInclusive<u32>)> {
+) -> (Vec<(DeckSlide, std::ops::RangeInclusive<u32>)>, Planned) {
     if made.len() < 2 {
-        return made
+        let slides = made
             .into_iter()
             .enumerate()
             .map(|(k, m)| {
@@ -164,6 +165,7 @@ pub(super) fn join(
                 (m.slide, step..=step)
             })
             .collect();
+        return (slides, Planned::default());
     }
     let mut objects: Vec<Object<Key>> = Vec::new();
     let mut steps: Vec<Step<Key, Look, Emph>> = made
@@ -172,6 +174,7 @@ pub(super) fn join(
         .collect();
     pulses(&mut steps);
     let planned = plan::plan_with(&objects, &steps, SUPPORTS, &writes);
+    let summary = Planned::of(&planned);
     let mut out = Vec::with_capacity(planned.slides.len());
     for slide in &planned.slides {
         let range = (slide.first as usize - 1)..(slide.last() as usize);
@@ -185,7 +188,72 @@ pub(super) fn join(
             shown,
         ));
     }
-    out
+    (out, summary)
+}
+
+/// What the step planner made of a slide's steps, for the PPTX build's
+/// animation coverage (`super::coverage`, #127): where it split and why,
+/// and how many swaps it plays.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Hash)]
+pub(crate) struct Planned {
+    /// Each split: the step that starts a slide, why, and the part it
+    /// split for, where the reason names one.
+    pub splits: Vec<(u32, SplitReason, Option<Part>)>,
+    /// How many swaps its clicks play.
+    pub swaps: u32,
+}
+
+impl Planned {
+    fn of(plan: &plan::Plan<Key, Emph>) -> Self {
+        let mut out = Self::default();
+        for slide in &plan.slides {
+            out.swaps += slide
+                .clicks
+                .iter()
+                .flatten()
+                .filter(|a| matches!(a, Action::Swap(_)))
+                .count() as u32;
+            let Some(reason) = &slide.split else {
+                continue;
+            };
+            let (reason, key) = match reason {
+                plan::Reason::Moved(key) => (SplitReason::Moved, Some(key)),
+                plan::Reason::Partial(key) => (SplitReason::Partial, Some(key)),
+                plan::Reason::Unsupported(key) => (SplitReason::Unsupported, Some(key)),
+                plan::Reason::Still => (SplitReason::Still, None),
+            };
+            out.splits
+                .push((slide.first, reason, key.map(|&key| Part::of(key))));
+        }
+        out
+    }
+}
+
+/// A part of a slide a split names ([`Planned::splits`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub(crate) enum Part {
+    /// The title.
+    Title,
+    /// The body.
+    Body,
+    /// A paragraph of the body, by its place, from 0.
+    Paragraph(usize),
+    /// A picture in a placeholder, by its order, from 0.
+    Picture(usize),
+    /// A shape of an element, where the writer knows which.
+    Shape(Option<Location>),
+}
+
+impl Part {
+    fn of(key: Key) -> Self {
+        match key {
+            Key::Title => Self::Title,
+            Key::Body => Self::Body,
+            Key::Paragraph(n) => Self::Paragraph(n),
+            Key::Picture(n) => Self::Picture(n),
+            Key::Shape(at, _) | Key::Behind(at, _) => Self::Shape(at),
+        }
+    }
 }
 
 /// Holds each pulse on after its alert ends, so that its end changes

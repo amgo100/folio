@@ -1939,7 +1939,10 @@ pub fn overrides(
 
 // ---- The export report (SPEC §2.5, §11.2) ----
 
-pub use folio_ooxml::report::{DirectReason, ReportItem, ReportStyleKind, StyleOrigin};
+pub use folio_ooxml::report::{
+    Coverage, DirectReason, EffectCount, ReportItem, ReportStyleKind, Split, SplitReason, Still,
+    StillReason, StyleOrigin,
+};
 
 /// The export report of one DOCX or PPTX build ([`export_report`]): what
 /// its file could not say as Office says it (SPEC §2.5, §11.2).
@@ -1951,8 +1954,75 @@ pub struct ExportReport {
     /// Its items, in the order the writer first reported them: the
     /// properties left out and written as direct formatting, the fonts
     /// the file uses, and for DOCX where each style landed (the mapping
-    /// report).
+    /// report); then, for PPTX, the animation coverage of each slide that
+    /// has steps or animates ([`ReportItem::Animation`], #127).
     pub items: Vec<ExportItem>,
+}
+
+impl ExportReport {
+    /// The animation coverage of the report's deck in sum (#127), or
+    /// `None` where no slide has steps or animates, as in every DOCX
+    /// build.
+    pub fn coverage_summary(&self) -> Option<CoverageSummary> {
+        let mut sum = CoverageSummary::default();
+        for item in &self.items {
+            let ReportItem::Animation(c) = &item.item else {
+                continue;
+            };
+            sum.slides += 1;
+            sum.powerpoint_slides += c.slides;
+            sum.steps += c.steps;
+            sum.clicks += c.clicks;
+            let effects = c.effect_count();
+            sum.effects += effects;
+            sum.slides_with_effects += u32::from(effects > 0);
+            sum.swaps += c.swaps;
+            sum.splits += c.splits.len() as u32;
+            sum.motions += c.motions;
+            sum.flipbooks += c.flipbooks;
+            sum.frame_slides += c.frame_slides;
+            sum.samples += c.samples;
+            sum.transitions += u32::from(c.transition.is_some());
+            sum.still += c.still.len() as u32;
+        }
+        (sum.slides > 0).then_some(sum)
+    }
+}
+
+/// The animation coverage of a deck in sum ([`ExportReport::coverage_summary`]):
+/// the totals of its slides' [`Coverage`] entries, over the slides that
+/// have steps or animate.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub struct CoverageSummary {
+    /// The slides with an entry.
+    pub slides: u32,
+    /// The PowerPoint slides they make.
+    pub powerpoint_slides: u32,
+    /// Their steps.
+    pub steps: u32,
+    /// The clicks of their build sequences.
+    pub clicks: u32,
+    /// Their native effects, the halves of swaps included.
+    pub effects: u32,
+    /// The slides with a native effect.
+    pub slides_with_effects: u32,
+    /// The swaps among the effects.
+    pub swaps: u32,
+    /// The step changes that start a PowerPoint slide.
+    pub splits: u32,
+    /// The motion paths.
+    pub motions: u32,
+    /// The flipbooks played on one slide.
+    pub flipbooks: u32,
+    /// The slides of flipbooks' frames.
+    pub frame_slides: u32,
+    /// The slides of live regions' samples.
+    pub samples: u32,
+    /// The slides with a transition.
+    pub transitions: u32,
+    /// What PowerPoint does not play.
+    pub still: u32,
 }
 
 /// One item of an [`ExportReport`], with where in the source it was
@@ -2020,7 +2090,7 @@ pub fn export_report(
                 let (span, _) = provenance?.get(id.0 as usize)?;
                 (!span.is_detached()).then_some(*span)
             };
-            let items = report
+            let mut items: Vec<ExportItem> = report
                 .items()
                 .iter()
                 .map(|item| ExportItem {
@@ -2033,6 +2103,15 @@ pub fn export_report(
                     item: item.clone(),
                 })
                 .collect();
+            // The animation coverage of a deck, slide by slide (#127).
+            if key.target == Target::Pptx {
+                items.extend(pptx::coverage::coverage(db, build).into_iter().map(
+                    |(coverage, span)| ExportItem {
+                        item: ReportItem::Animation(coverage),
+                        span: (!span.is_detached()).then_some(span),
+                    },
+                ));
+            }
             out.push(ExportReport {
                 build: key.clone(),
                 items,
