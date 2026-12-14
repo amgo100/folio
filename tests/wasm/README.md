@@ -9,7 +9,7 @@ which only keeps the library type-checking for the target
 (`cargo check -p folio --target wasm32-unknown-unknown`).
 
 - `src/lib.rs`: `Harness`, a world built from files handed over as text and
-  bytes, with the bundled fonts only; builds summarised by an FNV-1a hash
+  bytes, with the bundled fonts only (`FontSettings::isolated()`); builds summarised by an FNV-1a hash
   of their output; an edit; a live presentation stepped slide by slide.
 - `script.mjs`: the measurements, the same in Node and Chromium.
 - `node.mjs`: runs them in Node, or in Chromium with `--browser` (through
@@ -45,9 +45,10 @@ Nothing in the library stops it running there:
   1.13). The page cache's waits on other calls' paragraphs never block
   with one thread, since no other call holds a paragraph.
 - **Fonts.** The bundled fonts are compiled in, and a host passes others as
-  bytes (`World::set_fonts`); the memory-mapped font cache and system-font
-  discovery are only reached through `World::load_fonts` and
-  `set_system_fonts`, which a host in WebAssembly does not call.
+  bytes (`World::set_fonts`). The harness's world has
+  `FontSettings::isolated()` (#1384): no memory-mapped font cache and no
+  system-font discovery, which are only reached through
+  `World::load_fonts` and `set_system_fonts` in any case.
 - `getrandom`, through `zip`, imports `crypto.getRandomValues` from
   `wasm-bindgen`'s glue; the module needs that glue to instantiate.
 

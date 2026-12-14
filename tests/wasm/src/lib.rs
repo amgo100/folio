@@ -4,7 +4,7 @@
 //! stepped slide by slide. `src/main.rs` runs the same calls natively.
 
 use folio::live::{Position, Presentation};
-use folio::{Name, Severity, Target, World};
+use folio::{FontSettings, Name, Severity, Target, World};
 use wasm_bindgen::prelude::*;
 
 /// A world and, once opened, a presentation of it.
@@ -17,10 +17,14 @@ pub struct Harness {
 #[wasm_bindgen]
 impl Harness {
     /// A world of the project whose manifest is `manifest`, with the
-    /// bundled fonts and no other files yet.
+    /// bundled fonts only (no font cache, no system fonts) and no other
+    /// files yet.
     #[wasm_bindgen(constructor)]
     pub fn new(manifest: &str) -> Result<Harness, String> {
-        let world = World::new(manifest).map_err(|e| format!("{e:?}"))?;
+        let world = World::builder()
+            .font_settings(FontSettings::isolated())
+            .build(manifest, None)
+            .map_err(|e| format!("{e:?}"))?;
         Ok(Self {
             world,
             presentation: None,

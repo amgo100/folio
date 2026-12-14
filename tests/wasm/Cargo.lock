@@ -476,6 +476,7 @@ dependencies = [
  "folio-runtime",
  "folio-syntax",
  "folio-text",
+ "icu_segmenter",
  "rayon",
  "salsa",
  "semver",
@@ -483,6 +484,7 @@ dependencies = [
  "serde_json",
  "sha2",
  "toml",
+ "unicode-bidi",
 ]
 
 [[package]]
