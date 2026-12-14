@@ -5,8 +5,8 @@
 // (§13.4, §13.5), a slider-driven graph (§10.6), drawings and plots (§9,
 // §13.3) and an animation (§10.3), as step pages, a PowerPoint deck
 // (§11.3) and a handout (§10.4). It exercises what M7 adds (#1309):
-// entrance, exit and emphasis effects of every kind PowerPoint plays
-// natively, swaps of restyled shapes, slide transitions, the countdown's
+// entrance and emphasis effects of every kind PowerPoint plays natively,
+// a fade exit, swaps of restyled shapes, slide transitions, the countdown's
 // four start modes and `retrigger`, every kind of control with state
 // rules, the slider-driven graph, the projectile's motion and the plot
 // series that grows beside it.
@@ -155,8 +155,9 @@ Learn the time of flight, @eq:flight, by heart: the range and the greatest heigh
 
   $ R = u_x t = (2 u^2 sin theta cos theta) / g = (u^2 sin 2 theta) / g $ <eq:range>
 
-  // A prompt that comes in with the equation and leaves, keeping its
-  // place, as the answer comes in.
+  // A prompt that comes in with the equation and fades out, keeping its
+  // place, as the answer comes in. (In PowerPoint it comes in as the
+  // pause before it has it, #1405.)
   #uncover("2")[Where is $sin 2 theta$ greatest?]
 
   #pause The range is greatest when $sin 2 theta = 1$, that is at $theta = 45 degree$.
@@ -175,7 +176,7 @@ The range is the same for two launch angles that add up to 90°, such as 30° an
 
   // A click on the countdown starts it, and a click while it runs starts
   // it again (`retrigger: restart`, the default).
-  #countdown(3min, start: on-click, class: "try")
+  #countdown(3min, start: on-click)
 
   #figure(class: "answer")[$t = (2 times 15 times sin 40 degree) / 9.81 = qty(1.97, "s")$]
 
