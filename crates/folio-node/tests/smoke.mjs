@@ -82,4 +82,11 @@ deck.key("Enter");
 deck.tab();
 deck.blur();
 
+// An edit while the deck is open: the deck goes stale and lets go of the
+// project, and a new deck opens.
+project.setSource("main.fol", text("main.fol") + "\n// An edit.\n");
+assert.equal(deck.isStale, true);
+assert.throws(() => deck.outline());
+assert.equal(project.deck("slides").isStale, false);
+
 console.log(`ok: ${built.length} builds, ${deck.slideCount} slides, ${steps} steps`);

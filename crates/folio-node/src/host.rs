@@ -10,10 +10,18 @@
 //! each step's display lists in the wire format of `folio-render`, a PNG
 //! of any step at a given width, the deck's outline, and a session of its
 //! dynamic elements that takes the host's events.
+//!
+//! A deck holds a handle on the project's database only until the project
+//! changes: every edit through the [`Host`] first takes the handles of the
+//! decks it made, since an edit waits for every other handle to go
+//! (`World`'s documentation). A deck made before an edit keeps its
+//! session and the step layouts it holds, and answers anything that needs
+//! the project again (its outline, thumbnails, fonts and painted pages)
+//! with an error that asks for the deck to be opened again.
 
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, Weak};
 
-use folio::live::{Dynamics, LiveSlide, Outline, Presentation};
+use folio::live::{Animations, Dynamics, LiveSlide, Outline, Presentation};
 use folio::{
     Abs, BuildKey, Diagnostic, FontFile, FontOrigin, Name, Point, Target, World, WorldBuilder,
 };
@@ -70,6 +78,9 @@ pub fn target(text: &str) -> HostResult<Target> {
 #[derive(Debug)]
 pub struct Host {
     world: World,
+    /// The world handles of the decks this host made, taken back before
+    /// each edit.
+    decks: Vec<Weak<Mutex<Option<World>>>>,
 }
 
 /// One build of a project: its variant, version and target.
@@ -117,7 +128,20 @@ impl Host {
             .long_lived(true)
             .build(manifest, lockfile)
             .map_err(project_errors)?;
-        Ok(Self { world })
+        Ok(Self {
+            world,
+            decks: Vec::new(),
+        })
+    }
+
+    /// Takes the world handles of the decks made before an edit, which
+    /// would otherwise wait for them for ever, and forgets the decks.
+    fn release_decks(&mut self) {
+        for deck in self.decks.drain(..) {
+            if let Some(deck) = deck.upgrade() {
+                deck.lock().unwrap_or_else(|e| e.into_inner()).take();
+            }
+        }
     }
 
     /// The world, for embedders in Rust.
@@ -127,17 +151,20 @@ impl Host {
 
     /// Replaces the manifest. Fails with its errors, keeping the old one.
     pub fn set_manifest(&mut self, text: &str) -> HostResult<()> {
+        self.release_decks();
         self.world.set_manifest(text).map_err(project_errors)
     }
 
     /// Replaces the lockfile, or removes it with `None`.
     pub fn set_lockfile(&mut self, text: Option<&str>) -> HostResult<()> {
+        self.release_decks();
         self.world.set_lockfile(text).map_err(project_errors)
     }
 
     /// Sets the text of a source file (`.fol` or `.fsty`) at a path in the
     /// project, such as `main.fol`.
     pub fn set_source(&mut self, path: &str, text: &str) -> HostResult<()> {
+        self.release_decks();
         self.world
             .set_source(path, text)
             .map(drop)
@@ -146,12 +173,14 @@ impl Host {
 
     /// Removes a source file; whether there was one.
     pub fn remove_source(&mut self, path: &str) -> bool {
+        self.release_decks();
         self.world.remove_source(path)
     }
 
     /// Sets the bytes of another file of the project, such as an image or
     /// a data file.
     pub fn set_file(&mut self, path: &str, bytes: Vec<u8>) -> HostResult<()> {
+        self.release_decks();
         self.world
             .set_file(path, bytes)
             .map_err(|e| error(e.to_string()))
@@ -159,6 +188,7 @@ impl Host {
 
     /// Removes a file; whether there was one.
     pub fn remove_file(&mut self, path: &str) -> bool {
+        self.release_decks();
         self.world.remove_file(path)
     }
 
@@ -166,6 +196,7 @@ impl Host {
     /// `fonts/Serif-Regular.otf`) and its bytes, in place of those set
     /// before. The bundled fonts stay.
     pub fn set_fonts(&mut self, fonts: Vec<(String, Vec<u8>)>) {
+        self.release_decks();
         self.world.set_fonts(
             fonts
                 .into_iter()
@@ -243,9 +274,14 @@ impl Host {
     /// stands; `None` when nothing in it starts a slide. After an edit,
     /// open the deck again: the page cache serves the slides the edit left
     /// as they were.
-    pub fn deck(&self, variant: Option<&str>) -> HostResult<Option<Deck>> {
+    pub fn deck(&mut self, variant: Option<&str>) -> HostResult<Option<Deck>> {
         let variant = optional_name(variant, "variant")?;
-        Deck::new(self.world.clone(), variant)
+        let deck = Deck::new(self.world.clone(), variant)?;
+        if let Some(deck) = &deck {
+            self.decks.retain(|d| d.strong_count() > 0);
+            self.decks.push(Arc::downgrade(&deck.world));
+        }
+        Ok(deck)
     }
 }
 
@@ -340,7 +376,9 @@ pub struct Views {
 /// §10.5, §11.4). The session starts at the deck's first step.
 #[derive(Debug)]
 pub struct Deck {
-    world: World,
+    /// The project at the revision the deck was made in, until the host
+    /// changes it.
+    world: Arc<Mutex<Option<World>>>,
     presentation: Presentation,
     dynamics: Dynamics,
     session: Session,
@@ -359,14 +397,42 @@ impl Deck {
             Ok(presentation.slide(i).cloned())
         })
         .map_err(failed)?;
+        let animations = Animations::new(&world, variant.as_ref(), &dynamics, |i| {
+            Ok(presentation.slide(i).cloned())
+        })
+        .map_err(failed)?;
         let mut session = dynamics.session();
+        // The timelines of `#animate`, so that their start conditions and
+        // the presenter's keys reach them.
+        session.set_timelines(animations.timelines());
         session.start();
         Ok(Some(Self {
-            world,
+            world: Arc::new(Mutex::new(Some(world))),
             presentation,
             dynamics,
             session,
         }))
+    }
+
+    /// Runs `f` on the deck's world, or fails when the project changed
+    /// since the deck was made.
+    fn with_world<T>(&self, f: impl FnOnce(&World) -> HostResult<T>) -> HostResult<T> {
+        let world = self.world.lock().unwrap_or_else(|e| e.into_inner());
+        match &*world {
+            Some(world) => f(world),
+            None => Err(error(
+                "the project changed since the deck was opened: open the deck again",
+            )),
+        }
+    }
+
+    /// Whether the project changed since the deck was made, so that what
+    /// needs the project fails until the deck is opened again.
+    pub fn is_stale(&self) -> bool {
+        self.world
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .is_none()
     }
 
     /// How many slides the deck has.
@@ -377,7 +443,7 @@ impl Deck {
     /// Each slide's steps, title and speaker notes, and the deck sections.
     pub fn outline(&self) -> HostResult<DeckOutline> {
         let Outline { slides, sections } =
-            self.presentation.outline(&self.world).map_err(failed)?;
+            self.with_world(|world| self.presentation.outline(world).map_err(failed))?;
         let steps = |i: usize| {
             self.presentation
                 .slides()
@@ -446,8 +512,9 @@ impl Deck {
         })
     }
 
-    /// A PNG of the first page of a step, `width` pixels wide, on white:
-    /// a thumbnail of the step as the live target lays it out.
+    /// A PNG of the first page of a step, `width` pixels wide (at most
+    /// [`MAX_THUMBNAIL`]), on white: a thumbnail of the step as the live
+    /// target lays it out.
     pub fn thumbnail(&self, slide: usize, step: u32, width: u32) -> HostResult<Vec<u8>> {
         let laid = self.laid(slide)?;
         self.check_step(laid, step)?;
@@ -460,12 +527,17 @@ impl Deck {
     }
 
     fn png(&self, list: &DisplayList, width: u32) -> HostResult<Vec<u8>> {
-        if width == 0 || list.width <= 0.0 {
-            return Err(error("a thumbnail needs a width of at least one pixel"));
+        if width == 0 || width > MAX_THUMBNAIL || list.width <= 0.0 {
+            return Err(error(format!(
+                "a thumbnail is 1 to {MAX_THUMBNAIL} pixels wide, not {width}"
+            )));
         }
-        let fonts = folio::fonts(&self.world).map_err(failed)?;
-        let svg = folio::svg_fonts(&self.world, Target::Live, self.presentation.variant())
-            .map_err(failed)?;
+        let (fonts, svg) = self.with_world(|world| {
+            let fonts = folio::fonts(world).map_err(failed)?;
+            let svg = folio::svg_fonts(world, Target::Live, self.presentation.variant())
+                .map_err(failed)?;
+            Ok((fonts, svg))
+        })?;
         let table = FontTable::new(&fonts, svg);
         let options = folio_render::Options {
             scale: width as f32 / list.width,
@@ -481,7 +553,7 @@ impl Deck {
     /// The bytes of the font a display list names by id, with its index in
     /// its file, so that a host can draw glyph runs itself.
     pub fn font(&self, id: u32) -> HostResult<Option<(Vec<u8>, u32)>> {
-        let fonts = folio::fonts(&self.world).map_err(failed)?;
+        let fonts = self.with_world(|world| folio::fonts(world).map_err(failed))?;
         let Some(face) = usize::try_from(id).ok().and_then(|i| fonts.faces().get(i)) else {
             return Ok(None);
         };
@@ -592,7 +664,9 @@ impl Deck {
     /// The display list of the slide shown, painted for its elements'
     /// views (their states and published values in their reserved boxes),
     /// encoded; `None` where the views change nothing on it, so that the
-    /// step's own list from [`Deck::step`] stands.
+    /// step's own list from [`Deck::step`] stands. Live regions (SPEC
+    /// §10.6) and `#animate` frames are not painted yet: they show as laid
+    /// out.
     pub fn painted(&self) -> HostResult<Option<Vec<u8>>> {
         let Some((slide, step)) = self.session.current() else {
             return Ok(None);
@@ -602,16 +676,21 @@ impl Deck {
             return Ok(None);
         };
         let runtime = self.session.runtime();
-        let painted = self
-            .dynamics
-            .paint(&self.world, page, slide, step, |id: ElementId| {
-                runtime.view(id)
-            })
-            .map_err(failed)?;
+        let painted = self.with_world(|world| {
+            self.dynamics
+                .paint(world, page, slide, step, |id: ElementId| runtime.view(id))
+                .map_err(failed)
+        })?;
         Ok(painted
             .map(|page| folio_render::wire::encode(&DisplayList::from_fragment(&page.fragment))))
     }
 }
+
+/// The largest integer JavaScript's numbers hold exactly: 2^53 − 1.
+const MAX_SAFE_INTEGER: u64 = (1 << 53) - 1;
+
+/// The widest thumbnail [`Deck::thumbnail`] makes, in pixels.
+pub const MAX_THUMBNAIL: u32 = 4096;
 
 /// A view's published values as JSON.
 fn values(view: &View) -> serde_json::Map<String, serde_json::Value> {
@@ -621,7 +700,12 @@ fn values(view: &View) -> serde_json::Map<String, serde_json::Value> {
             let json = match value {
                 Value::Number(n) => serde_json::Value::from(n.get()),
                 Value::Duration(s) => serde_json::Value::from(s.get()),
-                Value::Int(n) => serde_json::Value::from(*n),
+                // An integer JavaScript's numbers hold exactly, else as a
+                // string, as element ids are.
+                Value::Int(n) if n.unsigned_abs() <= MAX_SAFE_INTEGER => {
+                    serde_json::Value::from(*n)
+                }
+                Value::Int(n) => serde_json::Value::from(n.to_string()),
                 Value::Bool(b) => serde_json::Value::from(*b),
                 Value::Str(s) => serde_json::Value::from(s.as_str()),
                 _ => return None,

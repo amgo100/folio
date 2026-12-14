@@ -181,8 +181,11 @@ impl JsProject {
 
     /// The deck of a variant for the live target, or `null` when nothing
     /// in it starts a slide.
+    ///
+    /// A deck made before an edit keeps its session, but what needs the
+    /// project again fails until it is opened again (`isStale`).
     #[napi]
-    pub fn deck(&self, variant: Option<String>) -> Result<Option<JsDeck>> {
+    pub fn deck(&mut self, variant: Option<String>) -> Result<Option<JsDeck>> {
         self.host
             .deck(variant.as_deref())
             .map(|deck| deck.map(|deck| JsDeck { deck }))
@@ -223,6 +226,12 @@ impl JsDeck {
     #[napi(getter)]
     pub fn slide_count(&self) -> u32 {
         u32::try_from(self.deck.slide_count()).unwrap_or(u32::MAX)
+    }
+
+    /// Whether the project changed since the deck was opened.
+    #[napi(getter)]
+    pub fn is_stale(&self) -> bool {
+        self.deck.is_stale()
     }
 
     /// Each slide's steps, title and speaker notes, and the deck sections.

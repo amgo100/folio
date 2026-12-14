@@ -68,7 +68,7 @@ fn a_bad_manifest_is_an_error() {
 
 #[test]
 fn steps_through_the_deck() {
-    let host = open_in_memory(&lesson_dir());
+    let mut host = open_in_memory(&lesson_dir());
     let mut deck = host
         .deck(Some("slides"))
         .expect("lays out")
@@ -104,7 +104,7 @@ fn steps_through_the_deck() {
 
 #[test]
 fn the_session_takes_events() {
-    let host = open_in_memory(&lesson_dir());
+    let mut host = open_in_memory(&lesson_dir());
     let mut deck = host
         .deck(Some("slides"))
         .expect("lays out")
@@ -140,4 +140,42 @@ fn the_session_takes_events() {
     if let Some(list) = deck.painted().expect("paints") {
         assert!(!list.is_empty());
     }
+}
+
+#[test]
+fn an_edit_does_not_wait_for_an_open_deck() {
+    let mut host = open_in_memory(&lesson_dir());
+    let mut old = host
+        .deck(Some("slides"))
+        .expect("lays out")
+        .expect("a deck");
+    assert!(!old.is_stale());
+    let main = host
+        .world()
+        .source("main.fol")
+        .expect("the entry file")
+        .text()
+        .to_owned();
+    // Would wait for ever if the open deck kept its handle.
+    host.set_source("main.fol", &format!("{main}\n// An edit.\n"))
+        .expect("a source");
+    assert!(old.is_stale());
+    assert!(old.outline().is_err());
+    assert!(old.thumbnail(0, 1, 100).is_err());
+    // What the deck holds still answers, and its session still moves.
+    assert!(old.step(0, 1).is_ok());
+    assert!(old.forward());
+    let new = host
+        .deck(Some("slides"))
+        .expect("lays out")
+        .expect("a deck");
+    assert!(!new.is_stale());
+    assert_eq!(
+        new.outline().expect("an outline").slides.len(),
+        old.slide_count()
+    );
+    assert!(
+        new.thumbnail(0, 1, folio_node::host::MAX_THUMBNAIL + 1)
+            .is_err()
+    );
 }
