@@ -1,5 +1,6 @@
-// The wire format of display lists (`folio_render::wire`, version 2; SPEC
-// §12.2), decoded into plain objects that `draw` reads.
+// The wire format of display lists (`folio_render::wire`, versions 2 and 3;
+// SPEC §12.2), decoded into plain objects that `draw` reads. An editor's
+// overlay, the kind version 3 added, is recognised but not read yet (#144).
 
 /** A colour with 8-bit channels, alpha 255 opaque. */
 export interface Paint { r: number; g: number; b: number; a: number }
@@ -47,8 +48,12 @@ export type Item = GlyphsItem | PathItem | FrameItem | BoxItem | ImageItem | Unk
 /** A page or step: its size in points and its items in paint order. */
 export interface DisplayList { width: number; height: number; items: Item[] }
 
-/** A decoded message: a whole list, or a span map alone (not read yet). */
-export type Message = { kind: "list"; list: DisplayList } | { kind: "spans" };
+/** A decoded message: a whole list, or a span map or an editor's overlay
+ * alone (neither read yet). */
+export type Message =
+  | { kind: "list"; list: DisplayList }
+  | { kind: "spans" }
+  | { kind: "overlay" };
 
 /** Bytes that are not a display list this version reads. */
 export class DecodeError extends Error {}
@@ -114,9 +119,12 @@ export function decode(bytes: Uint8Array): Message {
     throw new DecodeError("not a display list");
   }
   const version = r.u8();
-  if (version !== 2) throw new DecodeError(`display list format version ${version} is not supported`);
+  if (version !== 2 && version !== 3) {
+    throw new DecodeError(`display list format version ${version} is not supported`);
+  }
   const kind = r.u8();
   if (kind === 1) return { kind: "spans" };
+  if (kind === 2 && version >= 3) return { kind: "overlay" };
   if (kind !== 0) throw new DecodeError(`unknown display list message kind ${kind}`);
   const width = r.f32();
   const height = r.f32();

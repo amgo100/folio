@@ -510,6 +510,48 @@ fn the_viewer_bundle_is_built_from_its_sources() {
 }
 
 #[test]
+fn the_client_calls_a_core_through_a_message_port() {
+    // @folio/client (`packages/client`) calls a stand-in core with the
+    // shapes of folio-node's `Project` and `Deck` through a MessageChannel
+    // (`packages/client/test/client.test.mjs`, #1380). Needs Node.js and
+    // TypeScript's `tsc`; without them it says so and passes.
+    let has = |program: &str| {
+        std::process::Command::new(program)
+            .arg("--version")
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .status()
+            .is_ok_and(|s| s.success())
+    };
+    if !has("node") || !has("tsc") {
+        eprintln!("skipped: Node.js or tsc is not installed");
+        return;
+    }
+    let package = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../packages/client");
+    let out = std::env::temp_dir().join(format!("folio-client-check-{}", std::process::id()));
+    let status = std::process::Command::new("tsc")
+        .current_dir(&package)
+        .args(["-p", ".", "--outDir"])
+        .arg(&out)
+        .status()
+        .unwrap();
+    assert!(status.success(), "tsc failed on packages/client");
+    let output = std::process::Command::new("node")
+        .current_dir(&package)
+        .args(["--test", "test/client.test.mjs"])
+        .env("FOLIO_CLIENT_DIST", &out)
+        .output()
+        .unwrap();
+    let _ = std::fs::remove_dir_all(&out);
+    assert!(
+        output.status.success(),
+        "{}{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+}
+
+#[test]
 fn the_viewer_hashes_images_as_the_server_does() {
     // The viewer names figures to `/figure/` by `Image::content_hash`,
     // which `contentHash` in @folio/viewer computes again. Needs Node.js only.

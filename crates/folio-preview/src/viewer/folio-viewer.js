@@ -4,8 +4,9 @@
 "use strict";
 (() => {
 // ---- wire.ts
-// The wire format of display lists (`folio_render::wire`, version 2; SPEC
-// §12.2), decoded into plain objects that `draw` reads.
+// The wire format of display lists (`folio_render::wire`, versions 2 and 3;
+// SPEC §12.2), decoded into plain objects that `draw` reads. An editor's
+// overlay, the kind version 3 added, is recognised but not read yet (#144).
 /** Bytes that are not a display list this version reads. */
 class DecodeError extends Error {
 }
@@ -78,11 +79,14 @@ function decode(bytes) {
         throw new DecodeError("not a display list");
     }
     const version = r.u8();
-    if (version !== 2)
+    if (version !== 2 && version !== 3) {
         throw new DecodeError(`display list format version ${version} is not supported`);
+    }
     const kind = r.u8();
     if (kind === 1)
         return { kind: "spans" };
+    if (kind === 2 && version >= 3)
+        return { kind: "overlay" };
     if (kind !== 0)
         throw new DecodeError(`unknown display list message kind ${kind}`);
     const width = r.f32();
