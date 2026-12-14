@@ -245,39 +245,52 @@ impl Animations {
         let Some(animated) = self.items.iter().find(|a| a.id == id) else {
             return Ok(times.iter().map(|_| Vec::new()).collect());
         };
-        let draws = &animated.animation.draws;
         stage(world, || {
             let db = world.db();
             let build =
                 folio_core::db::Build::new(db, world.project(), Target::Live, self.variant.clone());
-            let stepped = build.base(db).with_step(db, step.max(1));
-            times
-                .iter()
-                .map(|&t| {
-                    let none = || draws.iter().map(|_| None).collect();
-                    if animated.animation.still || t == animated.animation.to {
-                        return none();
-                    }
-                    let Some(frame) = folio_core::runtime::frame(db, build, &animated.animation, t)
-                    else {
-                        return none();
-                    };
-                    let Some(painted) = folio_core::runtime::paint_frames(
-                        db,
-                        stepped,
-                        &page.fragment,
-                        &[(&animated.animation, &frame)],
-                    ) else {
-                        return none();
-                    };
-                    draws
-                        .iter()
-                        .map(|&draw| innermost(&painted, draw).cloned())
-                        .collect()
-                })
-                .collect()
+            sample_frames(db, build, &animated.animation, page, step, times)
         })
     }
+}
+
+/// [`Animations::sample`] on the database: an animation's drawings at each
+/// of `times` on the page of a step of its slide, in a live build. The
+/// leak check reads the frames as the presenter sends them (SPEC §6.4).
+pub(crate) fn sample_frames(
+    db: &dyn folio_core::db::Db,
+    build: folio_core::db::Build<'_>,
+    animation: &folio_core::runtime::Animation,
+    page: &Page,
+    step: u32,
+    times: &[Duration],
+) -> Vec<Vec<Option<Fragment>>> {
+    let draws = &animation.draws;
+    let stepped = build.base(db).with_step(db, step.max(1));
+    times
+        .iter()
+        .map(|&t| {
+            let none = || draws.iter().map(|_| None).collect();
+            if animation.still || t == animation.to {
+                return none();
+            }
+            let Some(frame) = folio_core::runtime::frame(db, build, animation, t) else {
+                return none();
+            };
+            let Some(painted) = folio_core::runtime::paint_frames(
+                db,
+                stepped,
+                &page.fragment,
+                &[(animation, &frame)],
+            ) else {
+                return none();
+            };
+            draws
+                .iter()
+                .map(|&draw| innermost(&painted, draw).cloned())
+                .collect()
+        })
+        .collect()
 }
 
 /// The innermost box of an instance in a fragment, the first in painting

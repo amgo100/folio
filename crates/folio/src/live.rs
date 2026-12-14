@@ -34,6 +34,7 @@ use crate::{Failed, Page, Slide, Slides, World, stage};
 mod animate;
 mod dynamic;
 mod region;
+pub(crate) mod sent;
 
 pub use self::animate::{Animated, Animations};
 pub use self::dynamic::{Dynamic, Dynamics};
