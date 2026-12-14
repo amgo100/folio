@@ -482,6 +482,18 @@ fn live_leaks(db: &dyn Db, build: Build<'_>) -> Option<EcoVec<Diagnostic>> {
         .collect();
     found.files = Some((db, build.project(db)));
     check_sent(&hidden, &sent, &allow, &mut found);
+    for at in &sent.unlaid {
+        found.diagnostics.push(
+            Diagnostic::warning(
+                *at,
+                eco_format!(
+                    "this slide of {} was not checked for leaks, as it could not be laid out",
+                    found.variant
+                ),
+            )
+            .with_code(LEAK_UNSEARCHED),
+        );
+    }
     Some(found.diagnostics)
 }
 
@@ -521,23 +533,31 @@ fn check_sent(
 }
 
 /// The text a client receives in a display list: the text of each of its
-/// glyph runs, as the wire format carries it, the runs of a line joined
-/// and each line on a line of its own.
+/// glyph runs, as the wire format carries it, each line on a line of its
+/// own, and the runs of a line joined, with a space between two that stand
+/// apart, as cells or columns do.
 fn list_text(list: &folio_render::DisplayList) -> String {
     let mut text = String::new();
-    let mut baseline = None;
+    // The baseline of the last run and where it ends.
+    let mut last: Option<(f32, f32)> = None;
     for item in &list.items {
-        match &item.command {
-            folio_render::Command::Glyphs(glyphs) => {
-                if baseline != Some(glyphs.origin.y) {
-                    text.push('\n');
+        let folio_render::Command::Glyphs(glyphs) = &item.command else {
+            continue;
+        };
+        let (x, y) = (glyphs.origin.x, glyphs.origin.y);
+        match last {
+            Some((baseline, end)) if baseline == y => {
+                // A run that starts before the last ends, or past a gap
+                // of a quarter of an em, stands apart.
+                if x < end - 0.01 || x > end + glyphs.size / 4.0 {
+                    text.push(' ');
                 }
-                baseline = Some(glyphs.origin.y);
-                text.push_str(&glyphs.text);
             }
-            // What follows a box starts a word of its own.
-            _ => baseline = None,
+            _ => text.push('\n'),
         }
+        let width: f32 = glyphs.glyphs.iter().map(|g| g.advance).sum();
+        last = Some((y, x + width));
+        text.push_str(&glyphs.text);
     }
     text
 }
@@ -1937,7 +1957,8 @@ impl<'a> Found<'a> {
 
     /// Reports that an item of `what` came from the hidden node `at`.
     fn provenance(&mut self, at: Span, what: &'static str) {
-        if !self.reported.insert((at, LEAK, EcoString::new())) {
+        // In a live presentation, once for each kind of box sent.
+        if !self.reported.insert((at, LEAK, self.sending.into())) {
             return;
         }
         // A PowerPoint file's boxes and text of a page are pictures on

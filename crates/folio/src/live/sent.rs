@@ -50,6 +50,10 @@ pub(crate) struct Sent {
     /// The text sent as text: titles, speaker notes, section headings, and
     /// the accessible mirror's names, options, units and values.
     pub strings: Vec<String>,
+    /// The slides that could not be laid out, by the span of their
+    /// element, whose content was not checked: the presenter shows why in
+    /// their place, but may send them once an edit lets them be laid out.
+    pub unlaid: Vec<folio_syntax::Span>,
 }
 
 /// What the presentation of a live build sends its clients; `None` where
@@ -63,12 +67,17 @@ pub(crate) fn sent(db: &dyn Db, build: Build<'_>) -> Option<Sent> {
     let mut laid = Vec::with_capacity(slides.slides.len());
     for index in 0..slides.slides.len() {
         let slide = live_slide(db, build, index);
-        if let Some(slide) = &slide {
-            for layout in &slide.layouts {
-                for page in &layout.pages {
-                    sent.boxes.push((page.fragment.clone(), "a slide"));
+        match &slide {
+            Some(slide) => {
+                for layout in &slide.layouts {
+                    for page in &layout.pages {
+                        sent.boxes.push((page.fragment.clone(), "a slide"));
+                    }
                 }
             }
+            None => sent.unlaid.push(folio_core::span_map::span(
+                slides.slides[index].start.source,
+            )),
         }
         laid.push(slide);
     }
@@ -103,8 +112,11 @@ pub(crate) fn sent(db: &dyn Db, build: Build<'_>) -> Option<Sent> {
             }
         }
     }
-    // The dynamic elements, painted for the views they start with.
+    // The dynamic elements, painted for the views they start with: each
+    // step's page painted for the elements it shows, together, as
+    // `Dynamics::paint` paints it.
     let host = folio_core::db::component_host(db, build.project(db)).as_ref();
+    let mut views = Vec::new();
     for site in folio_core::runtime::sites(db, build) {
         if let Some(name) = &site.accessible_name {
             sent.strings.push(name.to_string());
@@ -132,14 +144,36 @@ pub(crate) fn sent(db: &dyn Db, build: Build<'_>) -> Option<Sent> {
         let view = behaviour.view(&site.fields, &behaviour.init(&site.fields));
         sent.strings
             .extend(view.values.iter().filter_map(|(_, value)| text(value)));
-        let Some(Some(slide)) = laid.get(site.slide) else {
+        views.push((site, view));
+    }
+    for (index, slide) in laid.iter().enumerate() {
+        let Some(slide) = slide else { continue };
+        let on: Vec<&(folio_core::runtime::Site, folio_component::View)> = views
+            .iter()
+            .filter(|(site, _)| site.slide == index)
+            .collect();
+        if on.is_empty() {
             continue;
-        };
+        }
+        // Steps that share a layout show the same elements: an element is
+        // hidden on a step whose first page does not place it.
         for layout in &slide.layouts {
+            let Some(first) = layout.pages.first() else {
+                continue;
+            };
+            let shown: Vec<_> = on
+                .iter()
+                .filter(|(site, _)| folio_core::runtime::area(&first.fragment, site).is_some())
+                .collect();
             for page in &layout.pages {
-                if let Some(painted) =
-                    folio_core::runtime::paint(db, build, &page.fragment, &site, &view)
-                {
+                let mut painted: Option<Fragment> = None;
+                for (site, view) in &shown {
+                    let base = painted.as_ref().unwrap_or(&page.fragment);
+                    if let Some(next) = folio_core::runtime::paint(db, build, base, site, view) {
+                        painted = Some(next);
+                    }
+                }
+                if let Some(painted) = painted {
                     sent.boxes
                         .push((painted, "a slide painted for its dynamic elements"));
                 }
