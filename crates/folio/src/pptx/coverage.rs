@@ -155,7 +155,8 @@ pub(crate) fn coverage(db: &dyn Db, build: Build<'_>) -> Vec<(Coverage, Span)> {
 
     let mut out = Vec::new();
     for (group, range, steps) in &made.groups {
-        let Some(source) = slides.slides.get(*group) else {
+        // A slide that made no PowerPoint slide has nothing to play.
+        let Some(source) = slides.slides.get(*group).filter(|_| !range.is_empty()) else {
             continue;
         };
         let deck: &[DeckSlide] = made.deck.slides.get(range.clone()).unwrap_or_default();
@@ -198,12 +199,11 @@ pub(crate) fn coverage(db: &dyn Db, build: Build<'_>) -> Vec<(Coverage, Span)> {
             }
             Some(Planning::Apart(reason)) => {
                 // Each slide after the first, by the step it shows: a
-                // slide `slide-overflow` splits has as many parts on each
-                // step.
+                // slide `slide-overflow` splits is written part by part,
+                // each part a slide per step.
                 let fitted = recorded.map_or(steps, |r| r.fitted).max(1);
-                let parts = (fitted / steps.max(1)).max(1);
                 coverage.splits = (1..fitted)
-                    .map(|slide| Split::new(slide / parts + 1, *reason, None))
+                    .map(|slide| Split::new(slide % steps.max(1) + 1, *reason, None))
                     .collect();
             }
             _ => {}

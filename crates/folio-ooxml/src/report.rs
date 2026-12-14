@@ -183,7 +183,8 @@ pub struct Coverage {
     /// Its transition, as PowerPoint names the one the file writes: `Cut`,
     /// `Fade`, `Wipe`, `Cover` or `Zoom`.
     pub transition: Option<String>,
-    /// What PowerPoint does not play, in document order.
+    /// What PowerPoint does not play: its continuous animations, then its
+    /// dynamic elements, then its live regions, each in document order.
     pub still: Vec<Still>,
 }
 
