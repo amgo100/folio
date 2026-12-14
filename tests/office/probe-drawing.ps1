@@ -148,7 +148,7 @@ $wordJob = {
       if ($blankText) { [void]$doc.Content.InsertAfter("Self-test: one paragraph of text.") }
     } elseif ($readWrite) {
       # A copy of its own, opened for editing rather than read-only.
-      $source = Join-Path $dest "$key.source.docx"
+      $source = [string](Join-Path $dest "$key.source.docx")
       Copy-Item $path $source -Force
       $doc = $word.Documents.Open($source, $false, $false, $false)
     } else {
@@ -161,10 +161,11 @@ $wordJob = {
     }
     Step "export ($method)"
     $clock = [Diagnostics.Stopwatch]::StartNew()
-    $pdf = Join-Path $dest "$key.pdf"
-    # The ways of exporting (#1142). On the maintainer's
-    # machine Word's COM-driven PDF export hangs with Acrobat's PDFMaker
-    # add-in loaded, while Save As PDF by hand works.
+    # Every path given to Word is cast to [string]: Join-Path returns a
+    # PSObject-wrapped string, and Word's SaveAs2 and ExportAsFixedFormat
+    # wait forever on one (#1142, found on Word 16.0 build 20527).
+    $pdf = [string](Join-Path $dest "$key.pdf")
+    # The ways of exporting (#1142), kept as a self-test of the machine.
     switch ($method) {
       "saveas" { $doc.SaveAs2($pdf, 17) }  # wdFormatPDF
       "export" { $doc.ExportAsFixedFormat($pdf, 17) }  # wdExportFormatPDF
@@ -206,7 +207,7 @@ $wordJob = {
           $word.Options.PrintBackground = $info.options_before.print_background
         }
       }
-      "xps" { $doc.ExportAsFixedFormat((Join-Path $dest "$key.xps"), 18) }  # wdExportFormatXPS
+      "xps" { $doc.ExportAsFixedFormat([string](Join-Path $dest "$key.xps"), 18) }  # wdExportFormatXPS
       default { throw "unknown way of exporting: $method" }
     }
     $info.export_seconds = [math]::Round($clock.Elapsed.TotalSeconds, 1)
@@ -219,7 +220,7 @@ $wordJob = {
     if ($key -like "decorations*") { $info.lines = Get-Lines $doc }
     if (-not $edit) {
       Step "save copy"
-      $copy = Join-Path $dest "$key.roundtrip.docx"
+      $copy = [string](Join-Path $dest "$key.roundtrip.docx")
       $doc.SaveAs2($copy, 16)  # wdFormatDocumentDefault
       $doc.Close(0)
       Step "reopen copy"

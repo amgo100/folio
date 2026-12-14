@@ -569,6 +569,9 @@ def run(path: Path, app: str, out: Path | None) -> None:
 
 
 def main() -> None:
+    # Words read from the PDFs hold math and other letters a Windows console's
+    # code page (cp1252) cannot print: write UTF-8, replacing what still fails.
+    sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     args = sys.argv[1:]
     out = None
     if "--json" in args:
