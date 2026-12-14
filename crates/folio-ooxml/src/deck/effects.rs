@@ -182,6 +182,9 @@ pub enum Target {
     Picture(usize),
     /// The shape of this index in [`super::DeckSlide::shapes`].
     Shape(usize),
+    /// The shape of this index in [`super::DeckSlide::behind`]: a group,
+    /// such as a backdrop, behind the placeholders that hold its text.
+    Behind(usize),
 }
 
 /// An effect on a whole shape, or on one of its paragraphs.
@@ -227,9 +230,9 @@ impl Built {
     pub(crate) fn of(shape: &super::Shape) -> Self {
         match shape {
             super::Shape::Text { .. } | super::Shape::Math { .. } => Self::Text,
-            // Groups of DrawingML shapes take no effects until PowerPoint
-            // plays them in #1402's fixtures (`plan::Supports::groups`);
-            // built as a picture.
+            // A group of DrawingML shapes is built as a picture: PowerPoint
+            // plays effects on a whole group as on one, with a `bldP` as
+            // `tests/office/group-effects.pptx` writes it (#1402).
             super::Shape::Picture { .. }
             | super::Shape::Drawing { .. }
             | super::Shape::Group { .. } => Self::Picture,

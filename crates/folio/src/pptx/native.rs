@@ -13,8 +13,14 @@
 //! or split, so two steps whose paragraphs share their places set them
 //! alike. Entrances, exits, emphasis effects (#1292) and swaps of shapes
 //! that are not placeholders (#1293) are written native; swaps of a
-//! placeholder, its paragraphs' included, split, as do changes on
-//! DrawingML groups until #1402. A swapped shape has a copy for each swap, as
+//! placeholder, its paragraphs' included, split. A group of DrawingML shapes
+//! (a drawing written as shapes, a grouped template element, a backdrop)
+//! takes its effects whole, as PowerPoint plays them on a group (#1402):
+//! an effect on part of one, which PowerPoint drops, is never written, so a
+//! step that changes part of a group swaps the whole group, and a backdrop
+//! behind the placeholders, which has no copy, splits where its paint
+//! changes. A drawing whose flipbook runs as split slides
+//! (`super::flipbook`) splits where it starts. A swapped shape has a copy for each swap, as
 //! the step the copy enters on has it, above it: the shape in view fades
 //! out as its copy fades in, as in the verified fixture, and the copy is
 //! the shape for the clicks after.
@@ -38,14 +44,10 @@ use folio_ooxml::deck::transition::Transition;
 use folio_ooxml::deck::{Color, DeckPicture, DeckSlide, Frame, Paragraph, Shape, TextBody};
 use folio_ooxml::provenance::ProvenanceId;
 
-/// The native animation the writer writes: entrances, exits and emphasis
-/// effects on shapes, pictures and paragraphs.
-const SUPPORTS: Supports = Supports {
-    appear: true,
-    emphasis: true,
-    swaps: true,
-    ..Supports::NONE
-};
+/// The native animation the writer writes: entrances, exits, emphasis
+/// effects and swaps on shapes, pictures, paragraphs and whole groups of
+/// DrawingML shapes.
+const SUPPORTS: Supports = Supports::ALL;
 
 /// The element each shape a step's slide holds outside its placeholders
 /// shows, by its index in [`DeckSlide::shapes`] and [`DeckSlide::behind`],
@@ -94,6 +96,11 @@ pub(super) struct Controls<'a> {
     /// The colour of body text that sets none, where Folio knows it: the
     /// colour a colour change takes it back to.
     pub text: Option<Color>,
+    /// The drawings written as shapes whose flipbook runs as split slides
+    /// from its start (SPEC §10.3), which show their state at `from` before
+    /// it: the change to the start's state splits, as those slides need,
+    /// instead of swapping the group.
+    pub flipbooks: &'a std::collections::HashSet<Location>,
 }
 
 /// A part of a slide, as the planner keys it.
@@ -171,6 +178,16 @@ pub(super) fn join(
         .map(|m| describe(m, &mut objects, controls))
         .collect();
     pulses(&mut steps);
+    // A drawing whose flipbook runs as split slides keeps them: any change
+    // of it splits, as it did before groups took effects.
+    let writes = |action: &Action<Key, Emph>| {
+        let key = match action {
+            Action::Enter(key) | Action::Exit(key) | Action::Swap(key) => key,
+            Action::Emphasis { key, .. } => key,
+        };
+        let flipping = matches!(key, Key::Shape(Some(at), _) if controls.flipbooks.contains(at));
+        !flipping && writes(action)
+    };
     let planned = plan::plan_with(&objects, &steps, SUPPORTS, &writes);
     let mut out = Vec::with_capacity(planned.slides.len());
     for slide in &planned.slides {
@@ -710,6 +727,7 @@ fn joined(
         .collect();
     // The index of each shape and copy in the slide's shapes.
     let mut first: HashMap<Key, usize> = HashMap::new();
+    let mut behind: HashMap<Key, usize> = HashMap::new();
     let mut copies: HashMap<(usize, Key), usize> = HashMap::new();
     slide.shapes.clear();
     slide.behind.clear();
@@ -718,7 +736,10 @@ fn joined(
             continue;
         };
         match key {
-            Key::Behind(..) => slide.behind.push(item),
+            Key::Behind(..) => {
+                behind.insert(key, slide.behind.len());
+                slide.behind.push(item);
+            }
             _ => {
                 first.insert(key, slide.shapes.len());
                 slide.shapes.push(item);
@@ -742,7 +763,7 @@ fn joined(
             Key::Paragraph(p) => (Target::Body, Some(p as u32)),
             Key::Picture(p) => (Target::Picture(p), None),
             Key::Shape(..) => (Target::Shape(*current.get(&key)?), None),
-            Key::Behind(..) => return None,
+            Key::Behind(..) => (Target::Behind(*behind.get(&key)?), None),
         })
     };
     slide.animation = Animation {
@@ -817,7 +838,7 @@ fn joined(
                             };
                             let element = match *key {
                                 Key::Paragraph(p) => made[at].owners.get(p).copied(),
-                                Key::Shape(owner, _) => owner,
+                                Key::Shape(owner, _) | Key::Behind(owner, _) => owner,
                                 _ => None,
                             };
                             let steps = (made[n].step, made[n + 1].step);
@@ -1133,6 +1154,7 @@ mod tests {
             controls: &controls,
             parents: &parents,
             text: Some(BLACK),
+            flipbooks: &std::collections::HashSet::new(),
         };
         let made = |alerted: Vec<Location>| Made {
             slide: DeckSlide::new(0),
@@ -1229,6 +1251,7 @@ mod tests {
             controls: &controls,
             parents: &parents,
             text: Some(BLACK),
+            flipbooks: &std::collections::HashSet::new(),
         };
         // The alert holds it nearest, but the uncover brings it in.
         let entrance = super::effect(Some(alert), Class::Entrance, (1, 2), &controls);
@@ -1257,6 +1280,7 @@ mod tests {
             controls: &leaving,
             parents: &parents,
             text: Some(BLACK),
+            flipbooks: &std::collections::HashSet::new(),
         };
         let exit = super::effect(Some(gone), Class::Exit, (2, 3), &controls);
         assert_eq!(exit.preset, Preset::Fade);

@@ -877,7 +877,9 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
     }
     // Drawings written as shapes whose animation plays a flipbook show
     // its state at `from` before its start (SPEC §10.3).
-    flipbook::before_planning(db, build, &deck_slides, &mut drawings);
+    // A change of one of those drawings splits its slide, so that the
+    // flipbook's split slides start there.
+    let flipbooks = flipbook::before_planning(db, build, &deck_slides, &mut drawings);
     let mut fitted = Vec::with_capacity(deck_slides.len());
     let mut groups = Vec::new();
     // The steps each slide the planner joined shows, by its index.
@@ -1068,6 +1070,7 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
                 controls: &source.controls,
                 parents: &cx.parents,
                 text,
+                flipbooks: &flipbooks,
             };
             for (slide, steps) in native::join(made, &controls) {
                 shown.insert(fitted.len(), steps);

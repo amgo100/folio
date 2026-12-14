@@ -34,14 +34,17 @@ pub enum Kind<K> {
     /// picture or a table.
     Shape,
     /// A group of DrawingML shapes: a backdrop, a drawing written with
-    /// `export-as: native`, an element written as grouped shapes. Effects
-    /// on it wait for PowerPoint's results on the Office fixtures of
-    /// effects on groups (#1402, `tests/office/group-effects.pptx`), so it
-    /// animates only where [`Supports::groups`] says so.
+    /// `export-as: native`, an element written as grouped shapes. PowerPoint
+    /// plays effects on a whole group as on a shape
+    /// (`tests/office/group-effects.pptx`, #1402), where
+    /// [`Supports::groups`] says the writer writes them.
     Group,
     /// A paragraph of the shape or group with this key, which PowerPoint
     /// animates on its own (`p:bldP`). A paint change of it with no native
-    /// effect swaps the whole of that shape.
+    /// effect swaps the whole of that shape. A paragraph of a group is in
+    /// one of the group's children, whose effects PowerPoint drops
+    /// (`tests/office/group-children.pptx`, #1402): it has none of its own,
+    /// and comes and goes only with its group.
     Paragraph(K),
 }
 
@@ -129,8 +132,10 @@ pub struct Supports {
     pub emphasis: bool,
     /// Swaps between two copies of a shape ([`Action::Swap`]).
     pub swaps: bool,
-    /// Any action on a group of DrawingML shapes, or on a paragraph of one
-    /// ([`Kind::Group`]).
+    /// Any action on a whole group of DrawingML shapes ([`Kind::Group`]),
+    /// and a swap of one for a paint change of its paragraphs. An effect
+    /// on a paragraph of a group alone is never written: PowerPoint drops
+    /// effects on a group's children.
     pub groups: bool,
 }
 
@@ -373,12 +378,24 @@ fn holder<K>(object: &Object<K>) -> &K {
     }
 }
 
-/// Whether an object is, or is in, a group of DrawingML shapes.
-fn in_group<K: Eq + Hash>(object: &Object<K>, kinds: &Kinds<'_, K>) -> bool {
+/// Whether the writer can write an action on an object as far as groups
+/// go: an action on a whole group, or a swap of the group a paragraph is
+/// in, where it writes actions on groups; never an effect on a paragraph
+/// of a group alone, which PowerPoint drops as it drops effects on a
+/// group's children (#1402).
+fn on_group<K: Eq + Hash, E>(
+    object: &Object<K>,
+    action: &Action<K, E>,
+    kinds: &Kinds<'_, K>,
+    supports: Supports,
+) -> bool {
     match &object.kind {
-        Kind::Group => true,
-        Kind::Shape => false,
-        Kind::Paragraph(of) => matches!(kinds.get(of), Some(Kind::Group)),
+        Kind::Group => supports.groups,
+        Kind::Shape => true,
+        Kind::Paragraph(of) => match kinds.get(of) {
+            Some(Kind::Group) => supports.groups && matches!(action, Action::Swap(_)),
+            _ => true,
+        },
     }
 }
 
@@ -429,11 +446,11 @@ where
         }
         let state = on.states.get(key);
         let visible = state.is_some_and(|s| s.visible);
-        let group = supports.groups || !in_group(object, kinds);
+        let group = |action: &Action<K, E>| on_group(object, action, kinds, supports);
         let Some(seen) = is else {
             if visible {
                 let action = Action::Exit(key.clone());
-                let writable = supports.appear && group && writes(&action);
+                let writable = supports.appear && group(&action) && writes(&action);
                 actions.push((object, action, writable));
             }
             continue;
@@ -444,7 +461,7 @@ where
             let shape = holder(object);
             if !swapped.contains(&shape) {
                 let action = Action::Swap(shape.clone());
-                let writable = supports.swaps && group && writes(&action);
+                let writable = supports.swaps && group(&action) && writes(&action);
                 actions.push((object, action, writable));
                 swapped.push(shape);
             }
@@ -452,7 +469,7 @@ where
         }
         if !visible {
             let action = Action::Enter(key.clone());
-            let writable = supports.appear && group && writes(&action);
+            let writable = supports.appear && group(&action) && writes(&action);
             actions.push((object, action, writable));
         }
         if let Some((_, emphasis)) = written
@@ -463,7 +480,7 @@ where
                 from: emphasis.clone(),
                 to: seen.emphasis.clone(),
             };
-            let writable = supports.emphasis && group && writes(&action);
+            let writable = supports.emphasis && group(&action) && writes(&action);
             actions.push((object, action, writable));
         }
     }
@@ -995,11 +1012,54 @@ mod tests {
             },
         );
         assert_eq!(planned.slides[1].split, Some(Reason::Unsupported("text")));
+        // PowerPoint drops effects on a group's children (#1402): a
+        // paragraph of a group does not come into view on its own.
+        let planned = plan(&objects, &steps, Supports::ALL);
+        assert_eq!(planned.slides[1].split, Some(Reason::Unsupported("text")));
+    }
+
+    #[test]
+    fn whole_groups_animate_as_shapes() {
+        // A group comes and goes with its paragraphs, and a paint change
+        // of a paragraph of it swaps the whole group (#1402).
+        let objects = vec![
+            Object::group("drawing"),
+            Object::paragraph("label", "drawing"),
+        ];
+        let steps = vec![
+            step(&[]),
+            step(&[
+                ("drawing", seen(0, true, 0, None)),
+                ("label", seen(0, true, 0, None)),
+            ]),
+            step(&[
+                ("drawing", seen(0, true, 0, None)),
+                ("label", seen(0, true, 1, None)),
+            ]),
+            step(&[]),
+        ];
         let planned = plan(&objects, &steps, Supports::ALL);
         assert_eq!(
             slides(&planned),
-            vec![(1, None, vec![vec![Action::Enter("text")]])]
+            vec![(
+                1,
+                None,
+                vec![
+                    vec![Action::Enter("drawing")],
+                    vec![Action::Swap("drawing")],
+                    vec![Action::Exit("drawing")],
+                ]
+            )]
         );
+        let planned = plan(
+            &objects,
+            &steps,
+            Supports {
+                groups: false,
+                ..Supports::ALL
+            },
+        );
+        assert_eq!(planned.slides.len(), 4);
     }
 
     #[test]

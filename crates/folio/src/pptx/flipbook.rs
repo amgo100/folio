@@ -13,10 +13,11 @@
 //! start, `duration` ÷ *n* apart. The effects on the drawing after that
 //! click are the final frame's, which stays in view.
 //!
-//! A drawing written as shapes (`export-as: native`) is a group, which
-//! takes no effects until #1402: its state at `from` is set on the steps
-//! before its start before the steps are planned, so that the slide splits
-//! where it starts, and from there each frame is a slide of its own that
+//! A drawing written as shapes (`export-as: native`) is a group, whose
+//! flipbook is not yet written on one slide, though PowerPoint plays one of
+//! groups there (#1402): its state at `from` is set on the steps before its
+//! start before the steps are planned, and the planner splits the slide
+//! where it starts (`super::native`), and from there each frame is a slide of its own that
 //! PowerPoint moves on from by itself after `duration` ÷ *n* (`advTm`), the
 //! last, the final state, keeping the slide's clicks. A state that shapes
 //! cannot express is its picture there.
@@ -94,27 +95,28 @@ fn lines<'db>(db: &'db dyn Db, build: Build<'db>) -> Option<&'db folio_core::lay
 
 /// Before the steps are planned: each drawing written as shapes whose
 /// animation plays a flipbook takes its state at `from` on the steps of its
-/// slide before its start (see the module docs), so that the slide splits
-/// where it starts.
+/// slide before its start (see the module docs). Those drawings, which the
+/// planner splits the slide for where they start (`super::native`).
 pub(super) fn before_planning(
     db: &dyn Db,
     build: Build<'_>,
     drafts: &[Draft],
     drawings: &mut Drawings,
-) {
+) -> HashSet<Location> {
+    let mut flipping = HashSet::new();
     if build.sample(db).is_some() || drawings.is_empty() {
-        return;
+        return flipping;
     }
     let animations = folio_core::motion::animations(db, build);
     if animations.is_empty() {
-        return;
+        return flipping;
     }
     let Some(lines) = lines(db, build) else {
-        return;
+        return flipping;
     };
     let framed = Framed::of(animations, lines);
     if framed.by_drawing.is_empty() {
-        return;
+        return flipping;
     }
     // The steps of each source slide.
     let mut counts: HashMap<usize, u32> = HashMap::new();
@@ -140,6 +142,9 @@ pub(super) fn before_planning(
             // a state with labels, whose text the shapes have only for the
             // final state, keeps it.
             let count = counts.get(&draft.group).copied().unwrap_or(0);
+            if start <= count {
+                flipping.insert(free.location);
+            }
             if draft.step < start
                 && start <= count
                 && let Some(first) = states.first()
@@ -149,6 +154,7 @@ pub(super) fn before_planning(
             }
         }
     }
+    flipping
 }
 
 /// Writes the flipbooks of the build's animations on its slides (see the
