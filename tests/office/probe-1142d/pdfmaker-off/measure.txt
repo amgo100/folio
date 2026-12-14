@@ -1,0 +1,254 @@
+﻿Word's way of exporting: none worked in the self-test
+  selftest-blank-export-visible: timeout after 60 s at export (export-visible)
+  selftest-blank-export-full: timeout after 60 s at export (export-full)
+  selftest-blank-export: timeout after 60 s at export (export)
+  selftest-blank-saveas: timeout after 60 s at export (saveas)
+  selftest-blank-export-nopdfmaker: timeout after 60 s at export (export-nopdfmaker)
+  selftest-blank-xps: timeout after 60 s at export (xps)
+  selftest-pptx: exported in 1.5 s
+
+drawingml-pptx.pdf: drawingml.pptx (PowerPoint 20527)
+  geometry (page 1)
+    rect: box ok (l t r b +0.02, -0.02, -0.02, -0.02)
+    roundRect: box ok (l t r b +0.02, -0.02, -0.02, -0.02)
+    roundRect: corner radius 20.1 (20 written)
+    ellipse: box ok (l t r b +0.02, -0.02, -0.06, -0.02)
+    line: box ok (l t r b +0.09, +0.05, -0.09, -0.05)
+    line: direction ok
+    line flipV: box ok (l t r b +0.09, +0.05, -0.09, -0.05)
+    line flipV: direction ok
+    line horizontal: box ok (l t r b +0.00, +0.04, -0.04, -0.04)
+    bezier circle: box ok (l t r b +0.02, +0.02, -0.06, -0.06)
+    bezier circle: filled area 0.997 of a circle
+    preset circle: box ok (l t r b +0.02, +0.02, -0.06, -0.06)
+    preset circle: filled area 0.995 of a circle
+    open wave: box ok (l t r b +0.15, -0.00, -0.27, -0.04)
+    open wave: not filled
+    pentagram: even-odd
+    nested same: even-odd
+    nested opposite: even-odd
+    nested paths: nonzero or separate fills
+  strokes (page 2)
+    dash solid: [180.0] widths, ink from -0.00 to +0.00
+    dash dot: [1.02, 3.0, 0.96, 3.0, 1.02, 3.0, 1.02, 3.0] widths (ECMA [1, 3]), ink from -0.00 to -6.00
+    dash dash: [4.02, 3.0, 3.96, 3.0, 4.02, 3.0, 4.02, 3.0] widths (ECMA [4, 3]), ink from -0.00 to -2.04
+    dash lgDash: [7.98, 3.0, 8.04, 3.0, 7.98, 3.0, 7.98, 3.0] widths (ECMA [8, 3]), ink from -0.00 to +0.00
+    dash dashDot: [4.02, 3.0, 0.96, 3.0, 4.02, 3.0, 1.02, 3.0] widths (ECMA [4, 3, 1, 3]), ink from -0.00 to +0.00
+    dash lgDashDot: [7.98, 3.0, 1.02, 3.0, 7.98, 3.0, 1.02, 3.0] widths (ECMA [8, 3, 1, 3]), ink from -0.00 to -6.00
+    dash lgDashDotDot: [7.98, 3.0, 1.02, 3.0, 1.02, 3.0, 7.98, 3.0] widths (ECMA [8, 3, 1, 3, 1, 3]), ink from -0.00 to -2.04
+    dash sysDash: [3.0, 1.02, 3.0, 0.96, 3.0, 1.02, 3.0, 1.02] widths (ECMA [3, 1]), ink from -0.00 to -2.04
+    dash sysDot: [1.02, 0.96, 1.02, 1.02, 0.96, 1.02, 1.02, 0.96] widths (ECMA [1, 1]), ink from -0.00 to -2.04
+    dash sysDashDot: [3.0, 1.02, 0.96, 1.02, 3.0, 1.02, 0.96, 1.02] widths (ECMA [3, 1, 1, 1]), ink from -0.00 to -2.04
+    dash sysDashDotDot: [3.0, 1.02, 0.96, 1.02, 1.02, 0.96, 3.0, 1.02] widths (ECMA [3, 1, 1, 1, 1, 1]), ink from -0.00 to -2.04
+    dash custDash 3 2 (Folio dashed): [3.0, 1.98, 3.0, 2.04, 3.0, 1.98, 3.0, 1.98] widths, ink from -0.00 to -3.96
+    dash custDash 3 2, round cap: [2.94, 2.04, 3.0, 2.04, 2.94, 2.04, 2.94, 2.04] widths, ink from -0.96 to -5.04
+    dash custDash 0.00001 2, round cap (Folio dotted): [0.96, 2.04, 0.96, 2.04, 0.96, 2.04, 0.96, 2.04] widths, ink from -0.96 to -5.04
+    dash sysDot, round cap: [0.96, 1.02, 0.96, 1.08, 0.96, 1.02, 0.96, 1.02] widths (ECMA [1, 1]), ink from -0.96 to -3.00
+    dash custDash 4 1 1 1: [4.02, 0.96, 1.02, 1.02, 3.96, 1.02, 1.02, 0.96] widths, ink from -0.00 to -2.04
+    cap flat: beyond its ends by 0.00 and -0.04
+    cap rnd: beyond its ends by 4.00 and 4.00
+    cap sq: beyond its ends by 4.04 and 3.96
+    join miter: 6.60 beyond the apex
+    join round: 3.00 beyond the apex
+    join bevel: 1.32 beyond the apex
+    alpha fill over white: (237, 146, 146) (expected about (237, 147, 147))
+    alpha fill over black: (110, 19, 19) (expected about (110, 19, 19))
+    alpha line over white: (237, 146, 146) (expected about (237, 147, 147))
+  line-ends-0.6 (page 3)
+    end 0.6 triangle sm sm: width 3.96 (6.6 w), length 3.96 (6.6 w), tip -0.06
+    end 0.6 triangle sm med: width 3.96 (6.6 w), length 5.88 (9.8 w), tip -0.10
+    end 0.6 triangle sm lg: width 3.96 (6.6 w), length 9.84 (16.4 w), tip -0.14
+    end 0.6 triangle med sm: width 5.88 (9.8 w), length 3.96 (6.6 w), tip -0.06
+    end 0.6 triangle med med: width 6.00 (10.0 w), length 5.94 (9.9 w), tip -0.04
+    end 0.6 triangle med lg: width 6.00 (10.0 w), length 9.84 (16.4 w), tip -0.14
+    end 0.6 triangle lg sm: width 9.96 (16.6 w), length 4.02 (6.7 w), tip -0.00
+    end 0.6 triangle lg med: width 9.96 (16.6 w), length 5.94 (9.9 w), tip -0.04
+    end 0.6 triangle lg lg: width 9.96 (16.6 w), length 9.90 (16.5 w), tip -0.08
+    end 0.6 stealth sm sm: width 3.96 (6.6 w), length 3.90 (6.5 w), tip -0.06
+    end 0.6 stealth sm med: width 3.96 (6.6 w), length 5.82 (9.7 w), tip -0.10
+    end 0.6 stealth sm lg: width 3.96 (6.6 w), length 9.78 (16.3 w), tip -0.14
+    end 0.6 stealth med sm: width 5.88 (9.8 w), length 3.90 (6.5 w), tip -0.06
+    end 0.6 stealth med med: width 6.00 (10.0 w), length 5.94 (9.9 w), tip -0.04
+    end 0.6 stealth med lg: width 6.00 (10.0 w), length 9.84 (16.4 w), tip -0.14
+    end 0.6 stealth lg sm: width 9.84 (16.4 w), length 3.96 (6.6 w), tip -0.00
+    end 0.6 stealth lg med: width 9.96 (16.6 w), length 5.94 (9.9 w), tip -0.04
+    end 0.6 stealth lg lg: width 9.96 (16.6 w), length 9.90 (16.5 w), tip -0.08
+    end 0.6 arrow sm sm: width 5.52 (9.2 w), length 4.80 (8.0 w), tip -0.06
+    end 0.6 arrow sm med: width 5.52 (9.2 w), length 6.96 (11.6 w), tip -0.10
+    end 0.6 arrow sm lg: width 5.52 (9.2 w), length 10.26 (17.1 w), tip -0.14
+    end 0.6 arrow med sm: width 7.56 (12.6 w), length 4.68 (7.8 w), tip -0.06
+    end 0.6 arrow med med: width 7.56 (12.6 w), length 6.84 (11.4 w), tip -0.04
+    end 0.6 arrow med lg: width 7.56 (12.6 w), length 10.02 (16.7 w), tip -0.08
+    end 0.6 arrow lg sm: width 10.56 (17.6 w), length 4.68 (7.8 w), tip -0.00
+    end 0.6 arrow lg med: width 10.56 (17.6 w), length 6.72 (11.2 w), tip -0.04
+    end 0.6 arrow lg lg: width 10.56 (17.6 w), length 9.84 (16.4 w), tip -0.08
+    end 0.6 oval sm sm: width 3.96 (6.6 w), length 3.90 (6.5 w), tip +1.98
+    end 0.6 oval sm med: width 3.96 (6.6 w), length 5.94 (9.9 w), tip +3.02
+    end 0.6 oval sm lg: width 3.96 (6.6 w), length 9.90 (16.5 w), tip +5.02
+    end 0.6 oval med sm: width 6.00 (10.0 w), length 3.96 (6.6 w), tip +1.98
+    end 0.6 oval med med: width 6.00 (10.0 w), length 6.00 (10.0 w), tip +3.02
+    end 0.6 oval med lg: width 6.00 (10.0 w), length 9.96 (16.6 w), tip +5.02
+    end 0.6 oval lg sm: width 9.96 (16.6 w), length 3.96 (6.6 w), tip +1.98
+    end 0.6 oval lg med: width 9.96 (16.6 w), length 6.00 (10.0 w), tip +3.02
+    end 0.6 oval lg lg: width 9.96 (16.6 w), length 10.02 (16.7 w), tip +5.02
+    end 0.6 diamond sm sm: width 3.96 (6.6 w), length 3.54 (5.9 w), tip +1.98
+    end 0.6 diamond sm med: width 3.96 (6.6 w), length 5.28 (8.8 w), tip +2.96
+    end 0.6 diamond sm lg: width 3.96 (6.6 w), length 8.76 (14.6 w), tip +4.90
+    end 0.6 diamond med sm: width 5.88 (9.8 w), length 3.66 (6.1 w), tip +1.98
+    end 0.6 diamond med med: width 6.00 (10.0 w), length 5.52 (9.2 w), tip +2.96
+    end 0.6 diamond med lg: width 6.00 (10.0 w), length 9.18 (15.3 w), tip +4.96
+    end 0.6 diamond lg sm: width 9.84 (16.4 w), length 3.78 (6.3 w), tip +1.98
+    end 0.6 diamond lg med: width 9.96 (16.6 w), length 5.70 (9.5 w), tip +2.96
+    end 0.6 diamond lg lg: width 9.96 (16.6 w), length 9.54 (15.9 w), tip +4.96
+    end 0.6 Folio stealth: width 3.84 (6.4 w), length 4.80 (8.0 w), tip -0.06
+    end 0.6 Folio triangle: width 3.36 (5.6 w), length 4.80 (8.0 w), tip -0.10
+    end 0.6 Folio open: width 4.92 (8.2 w), length 5.88 (9.8 w), tip +0.70
+    end 0.6 Folio bar: width 4.92 (8.2 w), length 0.60 (1.0 w), tip +0.30
+    end 0.6 Folio dot: width 4.92 (8.2 w), length 4.80 (8.0 w), tip +2.42
+  line-ends-1.2 (page 4)
+    end 1.2 triangle sm sm: width 3.96 (3.3 w), length 3.96 (3.3 w), tip -0.06
+    end 1.2 triangle sm med: width 3.96 (3.3 w), length 5.88 (4.9 w), tip -0.10
+    end 1.2 triangle sm lg: width 3.96 (3.3 w), length 9.84 (8.2 w), tip -0.14
+    end 1.2 triangle med sm: width 5.88 (4.9 w), length 3.96 (3.3 w), tip -0.06
+    end 1.2 triangle med med: width 6.00 (5.0 w), length 5.94 (5.0 w), tip -0.04
+    end 1.2 triangle med lg: width 6.00 (5.0 w), length 9.84 (8.2 w), tip -0.14
+    end 1.2 triangle lg sm: width 9.96 (8.3 w), length 4.02 (3.3 w), tip -0.00
+    end 1.2 triangle lg med: width 9.96 (8.3 w), length 5.94 (5.0 w), tip -0.04
+    end 1.2 triangle lg lg: width 9.96 (8.3 w), length 9.90 (8.2 w), tip -0.08
+    end 1.2 stealth sm sm: width 3.96 (3.3 w), length 3.90 (3.2 w), tip -0.06
+    end 1.2 stealth sm med: width 3.96 (3.3 w), length 5.82 (4.8 w), tip -0.10
+    end 1.2 stealth sm lg: width 3.96 (3.3 w), length 9.78 (8.2 w), tip -0.14
+    end 1.2 stealth med sm: width 5.88 (4.9 w), length 3.90 (3.2 w), tip -0.06
+    end 1.2 stealth med med: width 6.00 (5.0 w), length 5.94 (5.0 w), tip -0.04
+    end 1.2 stealth med lg: width 6.00 (5.0 w), length 9.84 (8.2 w), tip -0.14
+    end 1.2 stealth lg sm: width 9.84 (8.2 w), length 3.96 (3.3 w), tip -0.00
+    end 1.2 stealth lg med: width 9.96 (8.3 w), length 5.94 (5.0 w), tip -0.04
+    end 1.2 stealth lg lg: width 9.96 (8.3 w), length 9.90 (8.2 w), tip -0.08
+    end 1.2 arrow sm sm: width 6.12 (5.1 w), length 5.64 (4.7 w), tip -0.06
+    end 1.2 arrow sm med: width 6.24 (5.2 w), length 8.04 (6.7 w), tip -0.10
+    end 1.2 arrow sm lg: width 6.24 (5.2 w), length 11.70 (9.8 w), tip -0.14
+    end 1.2 arrow med sm: width 8.16 (6.8 w), length 5.46 (4.5 w), tip -0.06
+    end 1.2 arrow med med: width 8.16 (6.8 w), length 7.74 (6.4 w), tip -0.04
+    end 1.2 arrow med lg: width 8.16 (6.8 w), length 11.16 (9.3 w), tip -0.08
+    end 1.2 arrow lg sm: width 11.16 (9.3 w), length 5.34 (4.5 w), tip -0.00
+    end 1.2 arrow lg med: width 11.16 (9.3 w), length 7.50 (6.2 w), tip -0.04
+    end 1.2 arrow lg lg: width 11.16 (9.3 w), length 10.74 (9.0 w), tip -0.08
+    end 1.2 oval sm sm: width 3.96 (3.3 w), length 3.72 (3.1 w), tip +1.98
+    end 1.2 oval sm med: width 3.96 (3.3 w), length 5.70 (4.8 w), tip +3.02
+    end 1.2 oval sm lg: width 3.96 (3.3 w), length 9.42 (7.9 w), tip +5.02
+    end 1.2 oval med sm: width 6.00 (5.0 w), length 3.90 (3.2 w), tip +1.98
+    end 1.2 oval med med: width 6.00 (5.0 w), length 5.88 (4.9 w), tip +3.02
+    end 1.2 oval med lg: width 6.00 (5.0 w), length 9.78 (8.2 w), tip +5.02
+    end 1.2 oval lg sm: width 9.96 (8.3 w), length 3.96 (3.3 w), tip +1.98
+    end 1.2 oval lg med: width 9.96 (8.3 w), length 5.94 (5.0 w), tip +3.02
+    end 1.2 oval lg lg: width 9.96 (8.3 w), length 9.90 (8.2 w), tip +5.02
+    end 1.2 diamond sm sm: width 3.96 (3.3 w), length 3.06 (2.6 w), tip +1.98
+    end 1.2 diamond sm med: width 3.96 (3.3 w), length 4.56 (3.8 w), tip +2.96
+    end 1.2 diamond sm lg: width 3.96 (3.3 w), length 7.56 (6.3 w), tip +4.90
+    end 1.2 diamond med sm: width 5.88 (4.9 w), length 3.36 (2.8 w), tip +1.98
+    end 1.2 diamond med med: width 6.00 (5.0 w), length 5.04 (4.2 w), tip +2.96
+    end 1.2 diamond med lg: width 6.00 (5.0 w), length 8.40 (7.0 w), tip +4.96
+    end 1.2 diamond lg sm: width 9.84 (8.2 w), length 3.60 (3.0 w), tip +1.98
+    end 1.2 diamond lg med: width 9.96 (8.3 w), length 5.40 (4.5 w), tip +2.96
+    end 1.2 diamond lg lg: width 9.96 (8.3 w), length 9.06 (7.6 w), tip +4.96
+    end 1.2 Folio stealth: width 4.56 (3.8 w), length 5.70 (4.8 w), tip -0.06
+    end 1.2 Folio triangle: width 4.08 (3.4 w), length 5.70 (4.8 w), tip -0.10
+    end 1.2 Folio open: width 6.36 (5.3 w), length 7.80 (6.5 w), tip +1.42
+    end 1.2 Folio bar: width 5.76 (4.8 w), length 1.20 (1.0 w), tip +0.60
+    end 1.2 Folio dot: width 5.76 (4.8 w), length 5.64 (4.7 w), tip +2.90
+  line-ends-2.4 (page 5)
+    end 2.4 triangle sm sm: width 4.80 (2.0 w), length 4.74 (2.0 w), tip -0.06
+    end 2.4 triangle sm med: width 4.80 (2.0 w), length 7.08 (3.0 w), tip -0.10
+    end 2.4 triangle sm lg: width 4.80 (2.0 w), length 11.88 (5.0 w), tip -0.14
+    end 2.4 triangle med sm: width 7.20 (3.0 w), length 4.74 (2.0 w), tip -0.06
+    end 2.4 triangle med med: width 7.20 (3.0 w), length 7.14 (3.0 w), tip -0.04
+    end 2.4 triangle med lg: width 7.20 (3.0 w), length 11.88 (5.0 w), tip -0.14
+    end 2.4 triangle lg sm: width 11.88 (5.0 w), length 4.80 (2.0 w), tip -0.00
+    end 2.4 triangle lg med: width 11.88 (5.0 w), length 7.14 (3.0 w), tip -0.04
+    end 2.4 triangle lg lg: width 12.00 (5.0 w), length 11.94 (5.0 w), tip -0.08
+    end 2.4 stealth sm sm: width 4.68 (1.9 w), length 4.62 (1.9 w), tip -0.06
+    end 2.4 stealth sm med: width 4.80 (2.0 w), length 7.08 (3.0 w), tip -0.10
+    end 2.4 stealth sm lg: width 4.80 (2.0 w), length 11.76 (4.9 w), tip -0.14
+    end 2.4 stealth med sm: width 7.08 (3.0 w), length 4.68 (1.9 w), tip -0.06
+    end 2.4 stealth med med: width 7.20 (3.0 w), length 7.14 (3.0 w), tip -0.04
+    end 2.4 stealth med lg: width 7.20 (3.0 w), length 11.82 (4.9 w), tip -0.14
+    end 2.4 stealth lg sm: width 11.76 (4.9 w), length 4.74 (2.0 w), tip -0.00
+    end 2.4 stealth lg med: width 11.88 (5.0 w), length 7.14 (3.0 w), tip -0.04
+    end 2.4 stealth lg lg: width 11.88 (5.0 w), length 11.82 (4.9 w), tip -0.08
+    end 2.4 arrow sm sm: width 8.40 (3.5 w), length 8.16 (3.4 w), tip -0.06
+    end 2.4 arrow sm med: width 8.40 (3.5 w), length 11.40 (4.8 w), tip -0.10
+    end 2.4 arrow sm lg: width 8.40 (3.5 w), length 16.32 (6.8 w), tip -0.14
+    end 2.4 arrow med sm: width 10.80 (4.5 w), length 7.74 (3.2 w), tip -0.06
+    end 2.4 arrow med med: width 10.80 (4.5 w), length 10.74 (4.5 w), tip -0.04
+    end 2.4 arrow med lg: width 10.80 (4.5 w), length 15.24 (6.4 w), tip -0.08
+    end 2.4 arrow lg sm: width 14.40 (6.0 w), length 7.56 (3.1 w), tip -0.00
+    end 2.4 arrow lg med: width 14.40 (6.0 w), length 10.20 (4.2 w), tip -0.04
+    end 2.4 arrow lg lg: width 14.40 (6.0 w), length 14.40 (6.0 w), tip -0.08
+    end 2.4 oval sm sm: width 4.80 (2.0 w), length 3.96 (1.7 w), tip +2.40
+    end 2.4 oval sm med: width 4.80 (2.0 w), length 5.94 (2.5 w), tip +3.62
+    end 2.4 oval sm lg: width 4.80 (2.0 w), length 9.84 (4.1 w), tip +5.98
+    end 2.4 oval med sm: width 7.20 (3.0 w), length 4.44 (1.8 w), tip +2.40
+    end 2.4 oval med med: width 7.20 (3.0 w), length 6.72 (2.8 w), tip +3.62
+    end 2.4 oval med lg: width 7.20 (3.0 w), length 11.16 (4.7 w), tip +5.98
+    end 2.4 oval lg sm: width 12.00 (5.0 w), length 4.68 (1.9 w), tip +2.40
+    end 2.4 oval lg med: width 12.00 (5.0 w), length 7.02 (2.9 w), tip +3.62
+    end 2.4 oval lg lg: width 12.00 (5.0 w), length 11.70 (4.9 w), tip +5.98
+    end 2.4 diamond sm sm: width 4.74 (2.0 w), length 3.00 (1.2 w), tip +2.40
+    end 2.4 diamond sm med: width 4.80 (2.0 w), length 4.44 (1.8 w), tip +3.56
+    end 2.4 diamond sm lg: width 4.80 (2.0 w), length 7.32 (3.0 w), tip +5.92
+    end 2.4 diamond med sm: width 7.08 (3.0 w), length 3.60 (1.5 w), tip +2.40
+    end 2.4 diamond med med: width 7.20 (3.0 w), length 5.34 (2.2 w), tip +3.56
+    end 2.4 diamond med lg: width 7.20 (3.0 w), length 8.94 (3.7 w), tip +5.98
+    end 2.4 diamond lg sm: width 11.88 (5.0 w), length 4.08 (1.7 w), tip +2.40
+    end 2.4 diamond lg med: width 12.00 (5.0 w), length 6.06 (2.5 w), tip +3.56
+    end 2.4 diamond lg lg: width 12.00 (5.0 w), length 10.14 (4.2 w), tip +5.98
+    end 2.4 Folio stealth: width 6.00 (2.5 w), length 7.50 (3.1 w), tip -0.06
+    end 2.4 Folio triangle: width 5.28 (2.2 w), length 7.50 (3.1 w), tip -0.10
+    end 2.4 Folio open: width 9.24 (3.9 w), length 11.64 (4.8 w), tip +2.86
+    end 2.4 Folio bar: width 7.56 (3.1 w), length 2.40 (1.0 w), tip +1.20
+    end 2.4 Folio dot: width 7.56 (3.1 w), length 7.14 (3.0 w), tip +3.80
+  text-boxes (page 6)
+    TB1: first word at +0.00, +3.08 from the inset corner, 1 lines, bottom -8.92 past the box; text 'TB1 exact place, zero insets'
+    TB2: first word at +0.05, +3.08 from the inset corner, 1 lines, bottom -5.32 past the box; text 'TB2 insets 7.2 and 3.6pt'
+    TB3: first word at +0.00, +1.84 from the inset corner, 2 lines, bottom -32.12 past the box; text "TB3 wrapped in a box of fixed width that breaks onto further lines at the box's edge"
+    TB4: first word at +0.05, +1.84 from the inset corner, 2 lines, bottom +7.88 past the box; text 'TB4 two lines in a box one line tall, without autofit, so that the second runs out of it b'
+  text-math (page 7)
+    TB5: first word at +0.00, +1.64 from the inset corner, 2 lines, bottom -2.93 past the box, no fallback picture; text 'TB5 Kinetic energy is 𝐸 k = 2 𝑚𝑣 2 in joules.'
+    TB6: first word at +0.00, +3.10 from the inset corner, 3 lines, bottom -37.48 past the box, no fallback picture; text 'TB6 a Δ𝑠 display formula follows 𝑣= , 𝑥 12 Δ𝑡'
+  groups (page 8)
+    G1 rect: box ok (l t r b +0.02, +0.06, -0.02, -0.02)
+    G1 rect: line 0.96 thick (1 written)
+    G1 ellipse: box ok (l t r b +0.06, -0.02, -0.06, -0.02)
+    G1 ellipse: line 0.96 thick (1 written)
+    G2 rect: box ok (l t r b +0.02, +0.06, -0.02, +0.06)
+    G2 rect: line 0.96 thick (1 written)
+    G2 ellipse: box ok (l t r b -0.02, -0.02, +0.02, +0.02)
+    G2 ellipse: line 0.96 thick (1 written)
+    G3 rect: box ok (l t r b +0.02, -0.02, -0.02, +0.02)
+    G3 rect: line 1.08 thick (1 written)
+    G3 inner rect: box ok (l t r b -0.02, +0.06, +0.02, +0.06)
+    G3 inner rect: line 0.96 thick (1 written)
+    G3 inner ellipse: box ok (l t r b +0.06, -0.02, -0.06, -0.02)
+    G3 inner ellipse: line 0.96 thick (1 written)
+    G4 ellipse: box ok (l t r b +0.02, -0.02, -0.02, -0.02)
+    G4 ellipse: line 0.96 thick (1 written)
+    G0 text: word 10.21 wide
+    G1 text: word 10.21 wide
+    G4 text: word 10.21 wide
+  Folio's heads against the closest line end of their type (faithful within 10% in width and length)
+    0.6pt stealth (3.84 x 4.80): stealth sm/sm off by 19% drawn
+    0.6pt triangle (3.36 x 4.80): triangle sm/sm off by 18% drawn
+    0.6pt open (4.92 x 5.88): arrow sm/sm off by 18% drawn
+    0.6pt dot (4.92 x 4.80): oval sm/sm off by 20% drawn
+    0.6pt bar: no line end type; drawn
+    1.2pt stealth (4.56 x 5.70): stealth sm/med off by 13% drawn
+    1.2pt triangle (4.08 x 5.70): triangle sm/med off by 3% faithful
+    1.2pt open (6.36 x 7.80): arrow sm/med off by 3% faithful
+    1.2pt dot (5.76 x 5.64): oval med/med off by 4% faithful
+    1.2pt bar: no line end type; drawn
+    2.4pt stealth (6.00 x 7.50): stealth med/med off by 20% drawn
+    2.4pt triangle (5.28 x 7.50): triangle sm/med off by 9% faithful
+    2.4pt open (9.24 x 11.64): arrow sm/med off by 9% faithful
+    2.4pt dot (7.56 x 7.14): oval med/med off by 6% faithful
+    2.4pt bar: no line end type; drawn
+
