@@ -4,6 +4,7 @@
 //! and the source pane change it only through transactions
 //! ([`Buffer::transact`]): typed operations such as
 //! [`insert_text`](Transaction::insert_text),
+//! [`insert_element`](Transaction::insert_element),
 //! [`split_block`](Transaction::split_block),
 //! [`set_field`](Transaction::set_field) or
 //! [`wrap_in`](Transaction::wrap_in), checked against element schemas
@@ -11,7 +12,9 @@
 //! formatting elsewhere stay as they were and no editor metadata reaches
 //! the file. Each transaction is one step of the buffer's history, kept as
 //! [`Patch`]es with their inverses, so undo and redo restore the text byte
-//! for byte; one stack serves both views.
+//! for byte; one stack serves both views. Transactions in a group the
+//! host names ([`Buffer::transact_grouped`]), such as the letters of a
+//! typed word, are undone together.
 //!
 //! Saving follows the rules of §12.4: [`Buffer::is_modified`],
 //! [`Buffer::autosave_due`] after [`AUTOSAVE_IDLE`], and

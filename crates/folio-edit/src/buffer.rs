@@ -54,6 +54,8 @@ pub struct Buffer {
 struct Step {
     label: EcoString,
     patches: Vec<Patch>,
+    /// The group of edits the step was made in, if any.
+    group: Option<u64>,
     before: u64,
     after: u64,
 }
@@ -154,6 +156,33 @@ impl Buffer {
         label: impl Into<EcoString>,
         f: impl FnOnce(&mut Transaction<'_>) -> Result<(), EditError>,
     ) -> Result<Vec<Edits>, EditError> {
+        self.transact_in(schemas, label, None, f)
+    }
+
+    /// Runs a transaction as [`transact`](Self::transact) does, merged into
+    /// the last step of the history where that step was made in the same
+    /// `group`, so that undo takes them back together: the characters of a
+    /// word typed one by one, say. The host chooses groups; it starts a new
+    /// one where the caret moves, typing pauses or another kind of edit
+    /// comes between. A step is not merged into once the buffer was saved after
+    /// it, or while an undone step could be redone.
+    pub fn transact_grouped(
+        &mut self,
+        schemas: &dyn Schemas,
+        label: impl Into<EcoString>,
+        group: u64,
+        f: impl FnOnce(&mut Transaction<'_>) -> Result<(), EditError>,
+    ) -> Result<Vec<Edits>, EditError> {
+        self.transact_in(schemas, label, Some(group), f)
+    }
+
+    fn transact_in(
+        &mut self,
+        schemas: &dyn Schemas,
+        label: impl Into<EcoString>,
+        group: Option<u64>,
+        f: impl FnOnce(&mut Transaction<'_>) -> Result<(), EditError>,
+    ) -> Result<Vec<Edits>, EditError> {
         let before = (self.source.clone(), self.ids.clone());
         let mut tx = Transaction::new(self, schemas);
         let result = f(&mut tx);
@@ -167,7 +196,7 @@ impl Buffer {
             return Ok(Vec::new());
         }
         let changes = patches.iter().map(|p| p.forward().clone()).collect();
-        self.push(label.into(), patches);
+        self.push(label.into(), patches, group);
         Ok(changes)
     }
 
@@ -264,19 +293,35 @@ impl Buffer {
             let patch = Patch::new(self.text(), edits.clone())
                 .expect("a diff lies on character boundaries");
             self.apply(patch.forward());
-            self.push("Reload from disk".into(), vec![patch]);
+            self.push("Reload from disk".into(), vec![patch], None);
         }
         self.disk = Some(on_disk.into());
         self.saved = Some(self.revision);
         edits
     }
 
-    /// Adds a step to the history, dropping what could be redone.
-    fn push(&mut self, label: EcoString, patches: Vec<Patch>) {
+    /// Adds a step to the history, or merges the patches into the last
+    /// step where both are of the same group (see
+    /// [`transact_grouped`](Self::transact_grouped)).
+    fn push(&mut self, label: EcoString, mut patches: Vec<Patch>, group: Option<u64>) {
         self.last_revision += 1;
+        let saved_at_last = self.saved == Some(self.revision);
+        if let Some(last) = self.undo.last_mut()
+            && group.is_some()
+            && last.group == group
+            && last.after == self.revision
+            && self.redo.is_empty()
+            && !saved_at_last
+        {
+            last.patches.append(&mut patches);
+            last.after = self.last_revision;
+            self.revision = last.after;
+            return;
+        }
         let step = Step {
             label,
             patches,
+            group,
             before: self.revision,
             after: self.last_revision,
         };
