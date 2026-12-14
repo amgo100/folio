@@ -134,6 +134,21 @@ impl Host {
         })
     }
 
+    /// A host on a world built elsewhere, such as from a store
+    /// ([`crate::store`]).
+    pub(crate) fn from_world(world: World) -> Self {
+        Self {
+            world,
+            decks: Vec::new(),
+        }
+    }
+
+    /// The world, to change: the decks made before are released first.
+    pub(crate) fn world_mut(&mut self) -> &mut World {
+        self.release_decks();
+        &mut self.world
+    }
+
     /// Takes the world handles of the decks made before an edit, which
     /// would otherwise wait for them for ever, and forgets the decks.
     fn release_decks(&mut self) {
@@ -419,7 +434,7 @@ impl Deck {
 
     /// Runs `f` on the deck's world, or fails when the project changed
     /// since the deck was made.
-    fn with_world<T>(&self, f: impl FnOnce(&World) -> HostResult<T>) -> HostResult<T> {
+    pub(crate) fn with_world<T>(&self, f: impl FnOnce(&World) -> HostResult<T>) -> HostResult<T> {
         let world = self.world.lock().unwrap_or_else(|e| e.into_inner());
         match &*world {
             Some(world) => f(world),
@@ -561,6 +576,34 @@ impl Deck {
             return Ok(None);
         };
         Ok(face.font().map(|font| (font.data().to_vec(), font.index())))
+    }
+
+    // ---- What `crate::present` reads ----
+
+    /// The session of the deck's dynamic elements.
+    pub(crate) fn session(&self) -> &Session {
+        &self.session
+    }
+
+    /// The deck's variant.
+    pub(crate) fn variant(&self) -> Option<&Name> {
+        self.presentation.variant()
+    }
+
+    /// How many steps a slide has, at least 1; `None` past the last.
+    pub(crate) fn steps_of(&self, slide: usize) -> Option<u32> {
+        self.presentation
+            .slides()
+            .slides
+            .get(slide)
+            .map(|s| s.steps.max(1))
+    }
+
+    /// The size of a slide's pages in points.
+    pub(crate) fn slide_size(&self, slide: usize) -> Option<(f32, f32)> {
+        let laid = self.presentation.slide(slide)?;
+        let layout = laid.at(1);
+        layout.lists.first().map(|l| (l.width, l.height))
     }
 
     // ---- The session (SPEC §10.5) ----

@@ -2,8 +2,11 @@
 //! where `node` is on the path, the addon loaded by Node (`node` module).
 
 mod compat;
+mod edit;
 mod host;
 mod node;
+mod present;
+mod store;
 
 use std::path::{Path, PathBuf};
 

@@ -35,6 +35,8 @@ pub mod deck_manifest;
 pub mod definition;
 pub mod diag;
 mod docx;
+pub mod edit;
+pub mod editable;
 pub mod explain;
 mod grid;
 pub mod hover;
@@ -48,7 +50,9 @@ mod pptx_template;
 pub mod promote;
 pub mod query;
 pub mod rename;
+pub mod served;
 pub mod span_map;
+pub mod store;
 pub mod toolchain;
 mod world;
 

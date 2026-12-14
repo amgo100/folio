@@ -3,5 +3,6 @@
 //! (#1029). Run one module with
 //! `cargo test -p folio-render --test it <module>::`.
 
+mod overlay;
 mod render;
 mod wire;

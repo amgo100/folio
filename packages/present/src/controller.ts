@@ -1,0 +1,247 @@
+// The session controller: runs in the host's core process beside the
+// `folio-node` addon and keeps every window in step (SPEC §12.4).
+
+import type {
+  AudienceMessage,
+  AudienceState,
+  Command,
+  Place,
+  PresenterMessage,
+  PresenterState,
+  StepLists,
+  Viewport,
+} from "./protocol.ts";
+
+/**
+ * The part of `folio-node`'s `PresentSession` the controller drives. A
+ * test may pass a stand-in.
+ */
+export interface PresentCore {
+  readonly isStale: boolean;
+  outline(): unknown;
+  step(slide: number, step: number): StepLists;
+  painted(): Uint8Array | null;
+  goTo(slide: number, step: number): boolean;
+  next(): boolean;
+  previous(): boolean;
+  start(): void;
+  pause(): void;
+  tick(microsSinceStart: number): void;
+  pointer(kind: string, x: number, y: number, viewport: Viewport): void;
+  key(name: string): void;
+  tab(backwards?: boolean): void;
+  blur(): void;
+  frame(tookMicros: number, painted: boolean): boolean;
+  audience(): AudienceState | null;
+  presenter(): PresenterState | null;
+  checkLeaks(): { hasErrors: boolean; diagnostics: string };
+}
+
+/** The end of a MessageChannel a window holds the other end of. */
+export interface PortLike {
+  postMessage(message: unknown): void;
+  addEventListener(type: "message", listener: (event: { data: unknown }) => void): void;
+  removeEventListener?(type: "message", listener: (event: { data: unknown }) => void): void;
+  start?(): void;
+  close?(): void;
+}
+
+/** What a window may do through its channel. */
+export interface ChannelOptions {
+  /**
+   * Whether the window may move through the deck and press the start
+   * and pause keys. Pointer and keyboard input for the slide's elements
+   * is always taken, from any window.
+   */
+  navigate?: boolean;
+}
+
+type Role = "audience" | "presenter";
+
+interface Channel {
+  role: Role;
+  port: PortLike;
+  navigate: boolean;
+  /** The step whose lists the window has, as `slide:step`. */
+  has: string | null;
+  listener: (event: { data: unknown }) => void;
+}
+
+/** Raised where an audience window is refused because the live build leaks. */
+export class LeakError extends Error {
+  readonly diagnostics: string;
+  constructor(diagnostics: string) {
+    super("the live build shows the audience what its variant hides: no audience window opens");
+    this.name = "LeakError";
+    this.diagnostics = diagnostics;
+  }
+}
+
+const key = (p: Place) => `${p.slide}:${p.step}`;
+
+/**
+ * Keeps every window of a presentation in step: windows report their input
+ * through their channel, the controller hands it to the one session, and
+ * after each change sends every window its state, with a sequence number
+ * that only goes up. Audience windows get only what the audience sees.
+ */
+export class SessionController {
+  readonly #core: PresentCore;
+  readonly #channels = new Set<Channel>();
+  #seq = 0;
+  #leaks: { hasErrors: boolean; diagnostics: string } | null = null;
+
+  constructor(core: PresentCore) {
+    this.#core = core;
+  }
+
+  /** The sequence number of the last state sent. */
+  get seq(): number {
+    return this.#seq;
+  }
+
+  /**
+   * Opens an audience window's channel. Runs the live build's leak check
+   * first, once, and refuses the window with a `LeakError` where it finds
+   * an error.
+   */
+  attachAudience(port: PortLike, options: ChannelOptions = {}): () => void {
+    this.#leaks ??= this.#core.checkLeaks();
+    if (this.#leaks.hasErrors) {
+      throw new LeakError(this.#leaks.diagnostics);
+    }
+    return this.#attach("audience", port, options.navigate ?? true);
+  }
+
+  /** Opens a presenter window's channel; it is sent the outline first. */
+  attachPresenter(port: PortLike, options: ChannelOptions = {}): () => void {
+    const detach = this.#attach("presenter", port, options.navigate ?? true, () => {
+      const message: PresenterMessage = { type: "outline", outline: this.#core.outline() };
+      port.postMessage(message);
+    });
+    return detach;
+  }
+
+  /** A tick of the host's clock, in microseconds since the session started. */
+  tick(microsSinceStart: number): void {
+    this.#core.tick(microsSinceStart);
+    this.#broadcast();
+  }
+
+  /** Runs a command as if a navigating window had sent it. */
+  command(command: Command): void {
+    this.#run(command, true);
+    this.#broadcast();
+  }
+
+  /** Closes every channel. */
+  close(): void {
+    for (const channel of [...this.#channels]) {
+      this.#detach(channel);
+    }
+  }
+
+  #attach(role: Role, port: PortLike, navigate: boolean, first?: () => void): () => void {
+    const channel: Channel = {
+      role,
+      port,
+      navigate,
+      has: null,
+      listener: (event) => this.#receive(channel, event.data),
+    };
+    this.#channels.add(channel);
+    port.addEventListener("message", channel.listener);
+    port.start?.();
+    first?.();
+    this.#send(channel, this.#seq);
+    return () => this.#detach(channel);
+  }
+
+  #detach(channel: Channel): void {
+    if (this.#channels.delete(channel)) {
+      channel.port.removeEventListener?.("message", channel.listener);
+      channel.port.close?.();
+    }
+  }
+
+  #receive(channel: Channel, data: unknown): void {
+    try {
+      if (this.#run(data as Command, channel.navigate)) {
+        this.#broadcast();
+      }
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      channel.port.postMessage({ type: "error", message });
+    }
+  }
+
+  /** Runs a command; whether it may have changed the state. */
+  #run(command: Command, navigate: boolean): boolean {
+    const core = this.#core;
+    switch (command?.type) {
+      case "goTo":
+        return navigate && core.goTo(command.slide, command.step);
+      case "next":
+        return navigate && core.next();
+      case "previous":
+        return navigate && core.previous();
+      case "start":
+        if (navigate) core.start();
+        return navigate;
+      case "pause":
+        if (navigate) core.pause();
+        return navigate;
+      case "pointer":
+        core.pointer(command.kind, command.x, command.y, command.viewport);
+        return true;
+      case "key":
+        core.key(command.key);
+        return true;
+      case "tab":
+        core.tab(command.backwards ?? false);
+        return true;
+      case "blur":
+        core.blur();
+        return true;
+      case "frame":
+        // Only paints of the latest state count against the budget.
+        if (command.seq === this.#seq) {
+          core.frame(command.took, command.painted);
+        }
+        return false;
+      default:
+        throw new Error(`not a command: ${JSON.stringify(command)}`);
+    }
+  }
+
+  #broadcast(): void {
+    this.#seq += 1;
+    for (const channel of this.#channels) {
+      this.#send(channel, this.#seq);
+    }
+  }
+
+  #send(channel: Channel, seq: number): void {
+    const core = this.#core;
+    if (channel.role === "audience") {
+      const state = core.audience();
+      if (!state) return;
+      const message: AudienceMessage = { type: "state", seq, state, painted: core.painted() };
+      if (channel.has !== key(state.place)) {
+        message.step = core.step(state.place.slide, state.place.step);
+        channel.has = key(state.place);
+      }
+      channel.port.postMessage(message);
+    } else {
+      const state = core.presenter();
+      if (!state) return;
+      const message: PresenterMessage = { type: "state", seq, state, painted: core.painted() };
+      if (channel.has !== key(state.place)) {
+        message.step = core.step(state.place.slide, state.place.step);
+        message.nextStep = state.next ? core.step(state.next.slide, state.next.step) : null;
+        channel.has = key(state.place);
+      }
+      channel.port.postMessage(message);
+    }
+  }
+}

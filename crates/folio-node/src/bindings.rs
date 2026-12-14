@@ -21,6 +21,7 @@ use napi_derive::napi;
 
 use crate::host::{self, HostError};
 
+mod edit;
 mod version;
 
 fn js(error: HostError) -> Error {
@@ -38,7 +39,7 @@ fn index(n: u32) -> usize {
 /// A project held in memory (`host::Host`).
 #[napi(js_name = "Project")]
 pub struct JsProject {
-    host: host::Host,
+    pub(crate) host: host::Host,
 }
 
 /// What one build gave (`host::Built`).
