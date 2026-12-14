@@ -30,6 +30,7 @@
 #![forbid(unsafe_code)]
 
 pub mod complete;
+pub mod deck_manifest;
 pub mod definition;
 pub mod diag;
 mod docx;
@@ -101,6 +102,7 @@ pub use folio_text::{
     Shaped, mark_breaks,
 };
 
+pub use self::deck_manifest::{DeckManifest, deck_manifest};
 pub use self::grid::{GridOverlay, grid_overlay};
 pub use self::world::{Event, Snapshot, World, WorldBuilder, WorldError};
 
