@@ -76,11 +76,7 @@ pub fn package_root(name: &ComponentName, path: &RelativePath) -> Option<Project
     if !leaves_project(path) {
         return ProjectPath::new(path.as_str());
     }
-    let name = name.as_str();
-    match name.strip_prefix('@') {
-        Some(_) => ProjectPath::new(name),
-        None => ProjectPath::new(&format!("@{name}")),
-    }
+    served_root(name)
 }
 
 /// Whether a package's path leaves the project: whether it starts with a
@@ -117,12 +113,25 @@ pub fn packages(db: &dyn Db, project: Project) -> EcoVec<Package> {
     let manifest = project.manifest(db);
     let mut out: EcoVec<Package> = EcoVec::new();
     for decl in &manifest.components.declared {
-        let ComponentSource::Path(path) = &decl.source else {
-            continue;
-        };
         if registry.get(decl.name.v.as_str()).is_some() {
             continue;
         }
+        let path = match &decl.source {
+            ComponentSource::Path(path) => path.clone(),
+            // A package a host serves (SPEC §3.2, #1387): its files are in
+            // the world under its served root, put there by the host. One
+            // the host does not serve is reported as a component that
+            // cannot be loaded ([`crate::component::unhosted`]).
+            ComponentSource::Version(req) => {
+                let Some(package) = served_package(db, project, &decl.name.v, req) else {
+                    continue;
+                };
+                check_pin(db, project, &package, decl.name.span);
+                out.push(package);
+                continue;
+            }
+        };
+        let path = &path;
         let at = decl.name.span;
         // The namespace of the project's own elements (SPEC §4.3).
         if decl.name.v.namespace().as_str() == crate::eval::PROJECT {
@@ -171,7 +180,7 @@ pub fn packages(db: &dyn Db, project: Project) -> EcoVec<Package> {
             );
             continue;
         }
-        if let Some(package) = read_package(db, project, &decl.name.v, at, &path.v, root) {
+        if let Some(package) = read_package(db, project, &decl.name.v, at, path.v.as_str(), root) {
             // A namespace that a component in use or another package has.
             let namespace = package.namespace();
             let taken = registry
@@ -225,6 +234,61 @@ pub fn packages(db: &dyn Db, project: Project) -> EcoVec<Package> {
         }
     }
     out
+}
+
+/// Where the files of a package that a host serves are in the world: the
+/// package's name, which starts with `@` (`@school/house`), or `@` and the
+/// name for an unscoped one (`@house`), as for a package declared by a
+/// path outside the project.
+pub fn served_root(name: &ComponentName) -> Option<ProjectPath> {
+    let name = name.as_str();
+    match name.strip_prefix('@') {
+        Some(_) => ProjectPath::new(name),
+        None => ProjectPath::new(&format!("@{name}")),
+    }
+}
+
+/// Whether the host serves a package of this name: whether the world has
+/// its manifest under its served root ([`served_root`]).
+pub fn is_served(db: &dyn Db, project: Project, name: &ComponentName) -> bool {
+    served_root(name)
+        .and_then(|root| ProjectPath::new(&format!("{}/{PACKAGE_MANIFEST}", root.as_str())))
+        .is_some_and(|path| data_file(db, project, path).is_some())
+}
+
+/// A package declared by version that the host serves, read from its
+/// served root and checked against the version the project asks for;
+/// `None` when the host does not serve it, or after reporting why it
+/// cannot be used.
+fn served_package(
+    db: &dyn Db,
+    project: Project,
+    name: &ComponentName,
+    req: &crate::project::Spanned<semver::VersionReq>,
+) -> Option<Package> {
+    if !is_served(db, project, name) {
+        return None;
+    }
+    let root = served_root(name)?;
+    let shown = root.as_str().to_owned();
+    let package = read_package(db, project, name, req.span, &shown, root)?;
+    if !req.v.matches(&package.manifest.version.v) {
+        diag::report(
+            db,
+            Diagnostic::error(
+                req.span,
+                eco_format!(
+                    "the host serves package `{name}` at version {}, which does not match {}",
+                    package.manifest.version.v,
+                    req.v
+                ),
+            )
+            .with_related(package.manifest.version.span, "the package's version")
+            .with_hint("serve a version that matches, or change the version the project asks for"),
+        );
+        return None;
+    }
+    Some(package)
 }
 
 /// Warns, in a strict project that does not allow local packages (SPEC
@@ -644,7 +708,7 @@ fn read_package(
     project: Project,
     name: &ComponentName,
     at: DiagSpan,
-    path: &RelativePath,
+    path: &str,
     root: ProjectPath,
 ) -> Option<Package> {
     let join = |rel: &str| ProjectPath::new(&format!("{}/{rel}", root.as_str()));
@@ -655,10 +719,7 @@ fn read_package(
             db,
             Diagnostic::error(
                 at,
-                eco_format!(
-                    "package `{name}` has no `{PACKAGE_MANIFEST}` in `{}`",
-                    path.as_str()
-                ),
+                eco_format!("package `{name}` has no `{PACKAGE_MANIFEST}` in `{}`", path),
             )
             .with_hint(eco_format!(
                 "a package's directory holds its manifest, `{PACKAGE_MANIFEST}`, with its name \
