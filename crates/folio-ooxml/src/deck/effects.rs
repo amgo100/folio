@@ -412,7 +412,7 @@ pub(crate) fn write_timing(
                 let grp = groups[..at].iter().filter(|g| g.shape == shape).count();
                 let target = Element { shape, paragraph };
                 let node = if n == 0 { "clickEffect" } else { "withEffect" };
-                write_effect(w, &mut ids, effect, target, grp, node);
+                write_effect(w, &mut ids, effect, target, grp, (node, 0));
             }
             w.end("p:childTnLst");
             w.end("p:cTn");
@@ -502,16 +502,24 @@ fn write_flipbook(
             .position(|t| *t == target)
             .and_then(|i| shapes.get(i).copied())
     };
-    for (k, (at, coming, going)) in flipbook.stages().enumerate() {
+    let mut first_stage = true;
+    for (at, coming, going) in flipbook.stages() {
         let (Some(coming), Some(going)) = (shape_of(coming), shape_of(going)) else {
             continue;
         };
+        // The first stage written opens the flipbook.
+        let opening = std::mem::take(&mut first_stage);
         w.start("p:par", &[]);
         let stage = ids.next();
         w.start("p:cTn", &[("id", &stage), ("fill", "hold")]);
-        start_at(w, &at.to_string());
+        // The first stage starts with the flipbook and waits an interval in
+        // its effects' own delay, as PowerPoint writes a delayed first
+        // effect; each later one starts at its time after the flipbook's
+        // start, the end of the one before (#1325).
+        let (begin, delay) = if opening { (0, at) } else { (at, 0) };
+        start_at(w, &begin.to_string());
         w.start("p:childTnLst", &[]);
-        let node = if k == 0 { first } else { "afterEffect" };
+        let node = if opening { first } else { "afterEffect" };
         let effects = [
             (coming, Class::Entrance, node),
             (going, Class::Exit, "withEffect"),
@@ -533,7 +541,7 @@ fn write_flipbook(
                 shape,
                 paragraph: None,
             };
-            write_effect(w, ids, effect, target, grp, node);
+            write_effect(w, ids, effect, target, grp, (node, delay));
         }
         w.end("p:childTnLst");
         w.end("p:cTn");
@@ -618,14 +626,15 @@ fn start_at(w: &mut XmlWriter, delay: &str) {
     w.end("p:stCondLst");
 }
 
-/// One effect: its preset's time node and the behaviours that play it.
+/// One effect: its preset's time node, of node type `node` and starting
+/// `delay` milliseconds after its stage, and the behaviours that play it.
 fn write_effect(
     w: &mut XmlWriter,
     ids: &mut Ids,
     effect: Effect,
     target: Element,
     group: usize,
-    node: &str,
+    (node, delay): (&str, u64),
 ) {
     let (preset, subtype) = effect.preset.preset();
     let class = match effect.class {
@@ -648,7 +657,7 @@ fn write_effect(
             ("nodeType", node),
         ],
     );
-    start_at(w, "0");
+    start_at(w, &delay.to_string());
     w.start("p:childTnLst", &[]);
     let duration = effect.duration.max(1);
     let entrance = effect.class == Class::Entrance;
@@ -1163,13 +1172,19 @@ mod tests {
             &resolve,
         );
         let xml = String::from_utf8(w.finish()).unwrap();
-        // On the click, with the title's entrance: frame 1 appears as the
-        // state at `from` disappears, then frame 2, 400 ms later, after
-        // previous, as frame 1 disappears.
+        // On the click, with the title's entrance: the state at `from`
+        // stays 400 ms, then frame 1 appears as it disappears, each with
+        // that delay of its own, then frame 2, 400 ms later, after
+        // previous, as frame 1 disappears (#1325).
         assert_eq!(xml.matches("<p:cond delay=\"indefinite\"/>").count(), 1);
         assert_eq!(xml.matches("nodeType=\"clickEffect\"").count(), 1);
         assert_eq!(xml.matches("nodeType=\"afterEffect\"").count(), 1);
-        assert!(xml.contains("<p:cond delay=\"400\"/>"), "{xml}");
+        assert!(
+            xml.contains("nodeType=\"withEffect\"><p:stCondLst><p:cond delay=\"400\"/>"),
+            "{xml}"
+        );
+        assert_eq!(xml.matches("<p:cond delay=\"400\"/>").count(), 2, "{xml}");
+        assert!(xml.contains("<p:cond delay=\"800\"/>"), "{xml}");
         let entrances: Vec<&str> = xml
             .split("presetClass=\"entr\"")
             .skip(1)
