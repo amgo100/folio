@@ -73,6 +73,7 @@
           <w:p>
             <w:pPr>
               <w:pStyle w:val="Normal3"/>
+              <w:keepNext/>
             </w:pPr>
             <w:r>
               <mc:AlternateContent>
@@ -493,6 +494,7 @@
           <w:p>
             <w:pPr>
               <w:pStyle w:val="Normal7"/>
+              <w:keepNext/>
             </w:pPr>
             <w:r>
               <mc:AlternateContent>
@@ -708,6 +710,7 @@
           <w:p>
             <w:pPr>
               <w:pStyle w:val="Normal3"/>
+              <w:keepNext/>
             </w:pPr>
             <w:r>
               <w:drawing>
