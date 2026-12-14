@@ -11,7 +11,9 @@
 //! [`wire`] encodes lists in one compact, versioned binary format, which the
 //! preview's websocket, Folio Studio's `MessagePort` and live clients use
 //! unchanged. [`render`] rasterises a list at a scale, [`rasterize_glyph`]
-//! one glyph at a size for clients that draw lists themselves, and [`svg`]
+//! one glyph at a size for clients that draw lists themselves,
+//! [`render_overlay`] a page with an editor's [`Overlay`] (caret,
+//! selection, handles, override and diagnostic marks) on top, and [`svg`]
 //! writes a list as SVG; [`Image::png`] encodes a rendering as PNG.
 //! [`export`] makes of a fragment, such as a drawing, the SVG file and PNG
 //! fallback that Office files show (SPEC §9.4).
@@ -46,6 +48,7 @@
 mod export;
 mod image;
 mod list;
+mod overlay;
 mod raster;
 mod svg;
 pub mod wire;
@@ -55,9 +58,10 @@ pub use self::list::{
     Command, DisplayList, FRAME_THICKNESS, GlyphItem, GlyphSpan, Glyphs, Hit, ImageItem, Item,
     PathShape, Point, Rect, Segment, Span, SpanMap, SpanMismatch, Stroke, Unknown,
 };
+pub use self::overlay::{ACCENT, Handle, HandleKind, Mark, OVERRIDE, Overlay, SELECTION, Severity};
 pub use self::raster::{
     FontBytes, Fonts, GlyphBitmap, Image, MAX_SIDE, Options, Outlines, RenderError,
-    rasterize_glyph, render,
+    rasterize_glyph, render, render_overlay,
 };
 pub use self::svg::svg;
 /// The font database of [`Fonts::svg_fonts`], as `usvg` reads it.

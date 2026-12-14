@@ -32,7 +32,8 @@ const RETRY_AFTER = 2000;
 const SHOW_AFTER = 1000;
 
 // ---------------------------------------------------------------------
-// The wire format (`folio_render::wire`, version 2).
+// The wire format (`folio_render::wire`, versions 2 and 3; overlays, the
+// kind version 3 added, are not drawn here yet).
 
 class DecodeError extends Error {}
 
@@ -97,7 +98,7 @@ function decode(bytes) {
     throw new DecodeError("not a display list");
   }
   const version = r.u8();
-  if (version !== 2) throw new DecodeError(`display list format version ${version} is not supported`);
+  if (version !== 2 && version !== 3) throw new DecodeError(`display list format version ${version} is not supported`);
   const kind = r.u8();
   if (kind === 1) return { kind: "spans" };
   if (kind !== 0) throw new DecodeError(`unknown display list message kind ${kind}`);
