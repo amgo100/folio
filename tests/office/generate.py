@@ -2673,8 +2673,8 @@ def flipbook() -> None:
     one slide, as deck::flipbook writes pictures (each frame appears "after
     previous" as the one before disappears, frame 1 an interval after the
     slide comes in, the slide moving on after 6 s), then as split slides, as Folio writes a
-    flipbook of native drawings (a slide of the state at `from` for 1 s,
-    then a slide per frame that moves on after 4 s / n, the last after 2 s).
+    flipbook of native drawings (a slide per state that moves on after
+    4 s / n, the state at `from` first, the last after 2 s).
     A square on the left says which way (blue: one slide; green: split
     slides), and the bar along the top of each frame which count, so that
     probe-groups-flipbook.ps1 can read each frame of the video back."""
@@ -2713,7 +2713,7 @@ def flipbook() -> None:
                      else f"Split slides: frame {k} of {n}")
             xml, m = frame_pic(n, k, 100)
             shapes = caption(2, title) + mark(FLIP_SPLIT) + xml
-            advance = 1000 if k == 0 else (2000 if k == n else interval)
+            advance = 2000 if k == n else interval
             slides.append((with_advance(slide_xml(shapes), advance), [m]))
     pptx_package(HERE / "pptx" / "flipbook.pptx", slides)
 

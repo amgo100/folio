@@ -502,10 +502,13 @@ fn write_flipbook(
             .position(|t| *t == target)
             .and_then(|i| shapes.get(i).copied())
     };
-    for (k, (at, coming, going)) in flipbook.stages().enumerate() {
+    let mut first_stage = true;
+    for (at, coming, going) in flipbook.stages() {
         let (Some(coming), Some(going)) = (shape_of(coming), shape_of(going)) else {
             continue;
         };
+        // The first stage written opens the flipbook.
+        let opening = std::mem::take(&mut first_stage);
         w.start("p:par", &[]);
         let stage = ids.next();
         w.start("p:cTn", &[("id", &stage), ("fill", "hold")]);
@@ -513,10 +516,10 @@ fn write_flipbook(
         // its effects' own delay, as PowerPoint writes a delayed first
         // effect; each later one starts at its time after the flipbook's
         // start, the end of the one before (#1325).
-        let (begin, delay) = if k == 0 { (0, at) } else { (at, 0) };
+        let (begin, delay) = if opening { (0, at) } else { (at, 0) };
         start_at(w, &begin.to_string());
         w.start("p:childTnLst", &[]);
-        let node = if k == 0 { first } else { "afterEffect" };
+        let node = if opening { first } else { "afterEffect" };
         let effects = [
             (coming, Class::Entrance, node),
             (going, Class::Exit, "withEffect"),
@@ -1176,9 +1179,10 @@ mod tests {
         assert_eq!(xml.matches("<p:cond delay=\"indefinite\"/>").count(), 1);
         assert_eq!(xml.matches("nodeType=\"clickEffect\"").count(), 1);
         assert_eq!(xml.matches("nodeType=\"afterEffect\"").count(), 1);
-        assert!(xml.contains(
-            "nodeType=\"withEffect\"><p:stCondLst><p:cond delay=\"400\"/>"
-        ), "{xml}");
+        assert!(
+            xml.contains("nodeType=\"withEffect\"><p:stCondLst><p:cond delay=\"400\"/>"),
+            "{xml}"
+        );
         assert_eq!(xml.matches("<p:cond delay=\"400\"/>").count(), 2, "{xml}");
         assert!(xml.contains("<p:cond delay=\"800\"/>"), "{xml}");
         let entrances: Vec<&str> = xml

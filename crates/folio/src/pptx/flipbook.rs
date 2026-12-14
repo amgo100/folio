@@ -20,8 +20,7 @@
 //! PowerPoint moves on from by itself after `duration` ÷ *n* (`advTm`),
 //! the state at `from` first, as on one slide, and the last, the final
 //! state, keeping the slide's clicks. PowerPoint takes a little longer
-//! than `advTm` over each slide change (SPEC §16.2, #1325), which the
-//! export report says. A state that shapes
+//! than `advTm` over each slide change (SPEC §16.2, #1325). A state that shapes
 //! cannot express is its picture there.
 //!
 //! An animation that does not start on a step keeps its final state, as
