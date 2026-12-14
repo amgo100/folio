@@ -775,6 +775,11 @@ pub(super) fn contents(cx: &mut Cx<'_>, block: &TextBlock) -> bool {
     let run = super::styles::run_format(cx.props, &block.style, &cx.refs);
     let look = ParagraphFormat {
         align: super::styles::paragraph_format(cx.props, &block.style).align,
+        line_at_least: Some(super::styles::line_height(
+            cx.props,
+            &block.style,
+            cx.faces,
+        )),
         ..ParagraphFormat::default()
     };
     for (k, entry) in entries.iter().enumerate() {

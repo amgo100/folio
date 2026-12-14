@@ -557,9 +557,15 @@ impl<'a> Cx<'a> {
             .fold(0, |m, f| m | f);
         let (props, refs) = (self.props, &self.refs);
         let run = styles::run_format(props, style, refs);
+        // Its lines at least as high as Folio sets them.
+        let line_at_least = Some(styles::line_height(props, style, self.faces));
         if self.note_style {
             let source = StyleSource::Builtin(folio_ooxml::docx::BuiltinStyle::FootnoteText);
-            let signature = Signature::new(&run, &ParagraphFormat::default(), &self.defaults);
+            let format = ParagraphFormat {
+                line_at_least,
+                ..ParagraphFormat::default()
+            };
+            let signature = Signature::new(&run, &format, &self.defaults);
             return (Some((source, signature, None, None)), mask);
         }
         let found = self
@@ -576,6 +582,7 @@ impl<'a> Cx<'a> {
                 .enclosing
                 .last()
                 .and_then(|b| styles::paragraph_format(props, &b.style).align),
+            line_at_least,
             ..ParagraphFormat::default()
         };
         // The frame and fill of a template of block properties only
@@ -2655,4 +2662,5 @@ fn merge_paragraph(format: &mut ParagraphFormat, direct: &ParagraphFormat) {
     format.align = format.align.or(direct.align);
     format.borders = format.borders.or(direct.borders);
     format.shading = format.shading.or(direct.shading);
+    format.line_at_least = format.line_at_least.or(direct.line_at_least);
 }

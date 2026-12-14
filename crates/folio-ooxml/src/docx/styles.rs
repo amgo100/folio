@@ -317,6 +317,10 @@ pub struct ParagraphFormat {
     /// The height of every line, in twentieths of a point: exactly that
     /// high, as ruled answer lines are.
     pub line_exact: Option<u32>,
+    /// The least height of every line, in twentieths of a point: a line
+    /// whose text or objects need more is as tall as they need, as
+    /// Folio's lines are. [`Self::line_exact`] wins where both are set.
+    pub line_at_least: Option<u32>,
     /// The indent from the start, in twentieths of a point. A frame's
     /// sides ([`Self::borders`]) indent the paragraph further when it is
     /// written, by their space and width, so that the frame stands inside
@@ -371,7 +375,10 @@ impl ParagraphFormat {
             (self.page_break_before.is_some(), "break-before"),
             (self.space_before.is_some(), "space-before"),
             (self.space_after.is_some(), "space-after"),
-            (self.line_exact.is_some(), "leading"),
+            (
+                self.line_exact.is_some() || self.line_at_least.is_some(),
+                "leading",
+            ),
             (
                 self.indent_start.is_some() || self.hanging.is_some(),
                 "padding-start",
@@ -475,10 +482,14 @@ impl ParagraphFormat {
         if let Some(hyphenate) = self.hyphenate {
             on_off(w, "w:suppressAutoHyphens", !hyphenate);
         }
-        if self.space_before.is_some() || self.space_after.is_some() || self.line_exact.is_some() {
+        let line = match (self.line_exact, self.line_at_least) {
+            (Some(line), _) => Some((line.to_string(), "exact")),
+            (None, Some(line)) => Some((line.to_string(), "atLeast")),
+            (None, None) => None,
+        };
+        if self.space_before.is_some() || self.space_after.is_some() || line.is_some() {
             let before = self.space_before.map(|v| v.to_string());
             let after = self.space_after.map(|v| v.to_string());
-            let line = self.line_exact.map(|v| v.to_string());
             let mut attrs: Vec<(&str, &str)> = Vec::new();
             if let Some(before) = &before {
                 attrs.push(("w:before", before));
@@ -486,9 +497,9 @@ impl ParagraphFormat {
             if let Some(after) = &after {
                 attrs.push(("w:after", after));
             }
-            if let Some(line) = &line {
+            if let Some((line, rule)) = &line {
                 attrs.push(("w:line", line));
-                attrs.push(("w:lineRule", "exact"));
+                attrs.push(("w:lineRule", rule));
             }
             w.empty("w:spacing", &attrs);
         }
@@ -910,6 +921,34 @@ mod tests {
         assert_eq!(beyond.bold, Some(false));
         // Off where the base does not set it says nothing.
         assert_eq!(beyond.italic, None);
+    }
+
+    #[test]
+    fn lines_are_exact_or_at_least() {
+        let write = |format: &ParagraphFormat| {
+            let mut w = XmlWriter::new();
+            format.write_inner(&mut w);
+            let xml = String::from_utf8(w.finish()).unwrap();
+            xml.split_once("?>\n").map_or(xml.clone(), |(_, x)| x.to_owned())
+        };
+        let at_least = ParagraphFormat {
+            line_at_least: Some(404),
+            ..ParagraphFormat::default()
+        };
+        assert_eq!(
+            write(&at_least),
+            r#"<w:spacing w:line="404" w:lineRule="atLeast"/>"#
+        );
+        // Exact lines, such as the baseline grid's, win.
+        let exact = ParagraphFormat {
+            line_exact: Some(480),
+            ..at_least.clone()
+        };
+        assert_eq!(
+            write(&exact),
+            r#"<w:spacing w:line="480" w:lineRule="exact"/>"#
+        );
+        assert_eq!(at_least.properties(), ["leading"]);
     }
 
     #[test]

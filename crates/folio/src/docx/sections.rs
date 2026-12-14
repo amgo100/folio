@@ -794,7 +794,8 @@ fn furniture(
         single => std::slice::from_ref(single),
     };
     let run = styles::run_format(props, style, &cx.refs);
-    let paragraph = styles::paragraph_format(props, style);
+    let mut paragraph = styles::paragraph_format(props, style);
+    paragraph.line_at_least = Some(styles::line_height(props, style, cx.faces));
     let key = (part, value.clone(), run.clone(), paragraph.clone(), page);
     if let Some((_, draft)) = cx.furniture_looks.iter().find(|(k, _)| *k == key) {
         return *draft;
