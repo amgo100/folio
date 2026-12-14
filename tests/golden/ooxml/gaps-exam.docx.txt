@@ -670,6 +670,7 @@
     </w:rPrDefault>
     <w:pPrDefault>
       <w:pPr>
+        <w:spacing w:line="455" w:lineRule="atLeast"/>
         <w:jc w:val="both"/>
       </w:pPr>
     </w:pPrDefault>
@@ -697,7 +698,7 @@
     <w:qFormat/>
     <w:pPr>
       <w:keepLines w:val="0"/>
-      <w:spacing w:after="352" w:before="0"/>
+      <w:spacing w:after="352" w:before="0" w:line="646" w:lineRule="atLeast"/>
       <w:jc w:val="both"/>
     </w:pPr>
     <w:rPr>
@@ -727,7 +728,7 @@
         <w:ilvl w:val="0"/>
         <w:numId w:val="1"/>
       </w:numPr>
-      <w:spacing w:after="154" w:before="370"/>
+      <w:spacing w:after="154" w:before="370" w:line="583" w:lineRule="atLeast"/>
       <w:jc w:val="both"/>
       <w:outlineLvl w:val="0"/>
     </w:pPr>
