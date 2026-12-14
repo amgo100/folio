@@ -63,16 +63,19 @@ const DEFAULTS: &str = "live-defaults";
 /// The body of a live region `element` of the live runtime's world scoped
 /// to a slide (SPEC §10.6, "Update path"), as evaluation made it, rendered
 /// at `values`, by parameter, the others at their defaults, in a call of
-/// its function alone; `None` where the call fails or the element is no
-/// such region. `file` is the file whose code made it.
+/// its function alone: `Some(None)` where the call fails, and `None` where
+/// the element is no such region or cannot render alone, as one a closure
+/// call made. `file` is the file whose code made it, `origin` the
+/// origin of the call that made the slide around it.
 pub(crate) fn live_body_at(
     db: &dyn crate::db::Db,
     project: crate::db::Project,
     file: crate::project::ProjectPath,
     mode: super::Mode,
+    origin: crate::locate::Origin,
     element: &Element,
     values: &[(EcoString, folio_component::Value)],
-) -> Option<Content> {
+) -> Option<Option<Content>> {
     if !is(element, LIVE) {
         return None;
     }
@@ -94,9 +97,10 @@ pub(crate) fn live_body_at(
         }
     }
     let mut vm = Vm::new(db, project, file, mode, 0, super::Scope::default());
+    vm.origin = origin;
     let body = vm.live_body(func, &args, element, span);
     vm.forget_made();
-    body.ok()
+    Some(body.ok())
 }
 
 /// Whether an element is a rendering of a region's small multiples,
@@ -468,13 +472,18 @@ impl Vm<'_> {
         // the world is scoped to a slide, the document renders the regions
         // at their values ([`live_body_at`]), so that a change of values
         // evaluates nothing here again: the region renders at its defaults,
-        // which it keeps for that.
-        if self.project.live_scope(self.db).is_some() {
+        // which it keeps for that. A region a closure call makes is
+        // rendered at its values in the whole deck instead: what it makes
+        // takes its place from the calls around it as they return, which a
+        // call of its function alone cannot repeat.
+        if *crate::live::scoped(self.db, self.project) {
             let body = self.live_body(&func, &defaults, element, span)?;
-            element.fields.insert(
-                DEFAULTS.into(),
-                Value::Array(defaults.into_iter().collect()),
-            );
+            if !self.origin.is_open() {
+                element.fields.insert(
+                    DEFAULTS.into(),
+                    Value::Array(defaults.into_iter().collect()),
+                );
+            }
             element.fields.insert(BODY.into(), Value::Content(body));
             return Ok(());
         }
@@ -591,8 +600,6 @@ impl Vm<'_> {
         Ok(())
     }
 
-    /// The content a region's function makes from `values`, checked to be
-    /// sealed.
     /// The body of a region in the live runtime's world: its rendering at
     /// `values`, one per parameter, alone.
     fn live_body(
@@ -612,6 +619,8 @@ impl Vm<'_> {
         Ok(body)
     }
 
+    /// The content a region's function makes from `values`, checked to be
+    /// sealed.
     fn render_at(&mut self, func: &Func, values: &[Value], span: Span) -> EvalResult<Content> {
         let args = Args::new(
             span,

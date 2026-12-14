@@ -389,18 +389,18 @@ impl RegionRenderer {
                 .is_some_and(|p| !self.unscoped.contains(&p.slide_start.0))
     }
 
-    /// Lays out the slide of each region at its first step, at its
-    /// defaults, so that the first input event pays only for what it
-    /// changes.
+    /// Lays out the deck's first slide with regions at its first step, at
+    /// its defaults, so that the first input event there pays only for
+    /// what it changes. The world is scoped to one slide at a time, so
+    /// warming the others would only be undone; each of them pays for
+    /// its first layout at its first event.
     pub fn warm(&mut self) {
-        let mut slides: Vec<(usize, (Location, Span))> = self
+        let first = self
             .regions
             .values()
             .map(|p| (p.slide, p.slide_start))
-            .collect();
-        slides.sort_unstable_by_key(|(slide, _)| *slide);
-        slides.dedup();
-        for (slide, start) in slides {
+            .min_by_key(|(slide, _)| *slide);
+        if let Some((slide, start)) = first {
             let _ = self.slide_step_pages(slide, start, 1);
         }
     }
@@ -425,13 +425,15 @@ impl RegionRenderer {
     /// The pages of step `step` of the deck's slide `slide`, whose `#slide`
     /// element is at `start` and written at `span`, laid out with the
     /// regions' values now: in the world scoped to that slide, where it is
-    /// the only slide, or else in the whole deck.
+    /// the only slide, or else in the whole deck. `Err` where the world
+    /// scoped to the slide does not hold it, as for a slide whose regions
+    /// cannot render alone; `Ok(None)` where the slide cannot be laid out.
     fn slide_step_pages(
         &mut self,
         slide: usize,
         (start, span): (Location, Span),
         step: u32,
-    ) -> Option<Vec<Page>> {
+    ) -> Result<Option<Vec<Page>>, NotAlone> {
         self.scope_to((start, span));
         let scoped = self.scope.is_some();
         stage(&self.world, || {
@@ -443,19 +445,20 @@ impl RegionRenderer {
                 self.variant.clone(),
             );
             let index = if scoped {
-                folio_core::pipeline::sequence(db, build)
-                    .as_ref()?
-                    .slides
-                    .as_ref()?
-                    .slides
-                    .iter()
-                    .position(|s| s.start == start)?
+                let Some(sequenced) = folio_core::pipeline::sequence(db, build).as_ref() else {
+                    return Ok(None);
+                };
+                let slides = sequenced.slides.as_ref().map_or(&[][..], |s| &s.slides[..]);
+                match slides.iter().position(|s| s.start == start) {
+                    Some(index) => index,
+                    None => return Err(NotAlone),
+                }
             } else {
                 slide
             };
-            folio_core::layout::slide_step_pages(db, build, index, step)
+            Ok(folio_core::layout::slide_step_pages(db, build, index, step))
         })
-        .ok()?
+        .unwrap_or(Ok(None))
     }
 
     /// The region at a step of its slide with its values and the seed of
@@ -499,12 +502,20 @@ impl RegionRenderer {
                 Some(group.clone())
             })
         };
-        let mut group = found(self.slide_step_pages(slide, start, step));
-        // A slide whose regions cannot render on their own, or not as the
-        // whole deck places them, renders in the whole deck from now on.
+        let pages = self.slide_step_pages(slide, start, step);
+        // Not laid out in the world scoped to the slide, which holds it.
+        let failed = matches!(pages, Ok(None));
+        let mut group = found(pages.ok().flatten());
         if group.is_none() && self.scope.is_some() {
+            // A slide that the world scoped to it does not hold, or lays
+            // out without the region's box, renders in the whole deck from
+            // now on; one that could not be laid out at these values, as
+            // where the region's function fails, only this once.
             self.unscoped.insert(start.0);
-            group = found(self.slide_step_pages(slide, start, step));
+            group = found(self.slide_step_pages(slide, start, step).ok().flatten());
+            if failed {
+                self.unscoped.remove(&start.0);
+            }
         }
         let group = group?;
         // Overflow that the static check missed is clipped to the box.
@@ -529,6 +540,11 @@ impl RegionRenderer {
         })
     }
 }
+
+/// What [`RegionRenderer`]'s layout of a slide gives where the world
+/// scoped to the slide does not hold it.
+#[derive(Debug)]
+struct NotAlone;
 
 impl LiveRegions for RegionRenderer {
     type Rendering = Arc<Rendering>;

@@ -243,7 +243,7 @@ pub fn resolve(db: &dyn Db, build: Build<'_>) -> Option<Resolved> {
     // In the live runtime's world, the deck's resolution as it was, page
     // numbers included: nothing is counted or settled again for a change
     // of live values (SPEC §10.6, "Update path").
-    if build.project(db).live_scope(db).is_some() {
+    if *crate::live::scoped(db, build.project(db)) {
         return resolve_counters(db, build.base(db)).clone();
     }
     // The deck of a handout shows the handout's page numbers, which its

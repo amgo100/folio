@@ -67,7 +67,7 @@ pub fn document(
 ) -> Option<Document> {
     // In the live runtime's world scoped to a slide, that slide alone, its
     // regions at the runtime's values (SPEC §10.6, "Update path").
-    if project.live_scope(db).is_some() {
+    if *crate::live::scoped(db, project) {
         return scoped_document(db, project, variant, version);
     }
     let content = evaluate(db, project, variant, version).as_ref()?;
@@ -108,25 +108,32 @@ pub fn document(
 /// evaluation of the document, which renders the regions at their
 /// defaults, is left as it was, and the block is structured and located
 /// on its own, as [`document`] locates a block whose instances no block
-/// before it counted. `None` where the document cannot be evaluated, the
-/// slide is not found at the top level or in a block of it, or a region's
-/// function fails at the values: the live runtime then renders in the
-/// whole document.
+/// before it counted. `None` where the document cannot be evaluated or a
+/// region's function fails at the values. Where the slide is not found at
+/// the top level or in a block of it, a region cannot render alone, or the
+/// slide is not located as the whole document locates it, the document
+/// holds no slide, which tells the live runtime to render that slide's
+/// regions in the whole document.
 fn scoped_document(
     db: &dyn Db,
     project: Project,
     variant: Option<Name>,
     version: Option<Name>,
 ) -> Option<Document> {
-    let scoped = scoped_content(db, project, variant.clone(), version.clone()).as_ref()?;
+    let scope = project.live_scope(db).as_ref()?;
+    let Some(scoped) = scoped_content(db, project, variant.clone(), version.clone()) else {
+        return without_slides(db, project, variant, version);
+    };
     let mut nodes: Vec<Node> = scoped.nodes().to_vec();
     if let Some(values) = project.live(db) {
         let Some(Node::Element(block)) = nodes.last_mut() else {
             return None;
         };
-        let mode = crate::eval::Mode::Variant(variant, version);
-        if !render_regions(db, project, &mode, block, values) {
-            return None;
+        let mode = crate::eval::Mode::Variant(variant.clone(), version.clone());
+        match render_regions(db, project, &mode, block, values, Origin::ROOT) {
+            Some(true) => {}
+            Some(false) => return None,
+            None => return without_slides(db, project, variant, version),
         }
     }
     let content: Content = nodes.into_iter().collect();
@@ -150,6 +157,12 @@ fn scoped_document(
         &mut root,
         Origin::ROOT,
     );
+    // Content that an earlier block also made is numbered by the blocks
+    // before it in the whole document, which are not here: the slide must
+    // keep the location the whole document gives it.
+    if !has_location(&root, scope.span, scope.slide) {
+        return without_slides(db, project, variant, version);
+    }
     Some(Document {
         root,
         uses: Arc::new(uses),
@@ -203,12 +216,7 @@ fn scoped_content(
             return Some(out.into_iter().collect());
         }
         if is_builtin_named(element, "slide") {
-            if let Some((section, index)) = before.take() {
-                open[section].1.remove(index);
-            }
-            let section = open.len() - 1;
-            open[section].1.push(node.clone());
-            before = Some((section, open[section].1.len() - 1));
+            keep_before(&mut open, &mut before, element);
             continue;
         }
         // A heading opens a section, and a written section closes those of
@@ -225,6 +233,11 @@ fn scoped_content(
                 _ => around + 1,
             }
         } else {
+            // A block that holds slides, as a wrapper would, gives its last
+            // slide as the one before.
+            if let Some(slide) = last_slide(element) {
+                keep_before(&mut open, &mut before, slide);
+            }
             continue;
         };
         while open.len() > 1 && open.last().is_some_and(|(l, _)| *l >= level) {
@@ -241,9 +254,47 @@ fn scoped_content(
         }
         if !is_section(element) {
             open.push((level, vec![node.clone()]));
+        } else if let Some(slide) = last_slide(element) {
+            // A written section closes where it ends, so its last slide
+            // stands in the section around it.
+            keep_before(&mut open, &mut before, slide);
         }
     }
     None
+}
+
+/// Keeps `slide` as the last `#slide` before the slide of the scope, in the
+/// innermost open section, in place of the one kept before.
+fn keep_before(
+    open: &mut [(i64, Vec<Node>)],
+    before: &mut Option<(usize, usize)>,
+    slide: &Element,
+) {
+    if let Some((section, index)) = before.take() {
+        open[section].1.remove(index);
+    }
+    let section = open.len() - 1;
+    open[section].1.push(Node::Element(slide.clone()));
+    *before = Some((section, open[section].1.len() - 1));
+}
+
+/// The last `#slide` element inside `element`, in document order.
+fn last_slide(element: &Element) -> Option<&Element> {
+    let mut last = None;
+    for (_, value) in element.fields.iter() {
+        if let Value::Content(content) = value {
+            for node in content.nodes() {
+                if let Node::Element(child) = node {
+                    if is_builtin_named(child, "slide") {
+                        last = Some(child);
+                    } else if let Some(slide) = last_slide(child) {
+                        last = Some(slide);
+                    }
+                }
+            }
+        }
+    }
+    last
 }
 
 /// Whether `element` is the element written at `span` or holds it in its
@@ -259,36 +310,92 @@ fn holds_span(element: &Element, span: Span) -> bool {
         })
 }
 
+/// The document of the live runtime's world scoped to a slide that cannot
+/// render there ([`scoped_document`]): the `#doc` call alone, which holds
+/// no slide.
+fn without_slides(
+    db: &dyn Db,
+    project: Project,
+    variant: Option<Name>,
+    version: Option<Name>,
+) -> Option<Document> {
+    let content = evaluate(db, project, variant, version).as_ref()?;
+    let doc: Content = content
+        .nodes()
+        .iter()
+        .filter(|node| matches!(node, Node::Element(e) if is_doc(&e.name)))
+        .take(1)
+        .cloned()
+        .collect();
+    let entry = project.manifest(db).project.entry.v.clone();
+    let span = source_file(db, project, entry)
+        .map_or(Span::detached(), |file| file.source(db).root().span());
+    let mut model = Model {
+        db,
+        project,
+        top: false,
+        unplaced: 0,
+        slides: 0,
+    };
+    let root = model.root(&doc, span);
+    Some(Document {
+        root,
+        uses: Arc::new(Uses::default()),
+    })
+}
+
+/// Whether `element` or an element inside it has span `span` and location
+/// `location`.
+fn has_location(element: &Element, span: Span, location: Location) -> bool {
+    if element.span == span && element.location == location {
+        return true;
+    }
+    element.fields.iter().any(|(_, value)| {
+        matches!(value, Value::Content(content) if content.nodes().iter().any(|node| {
+            matches!(node, Node::Element(child) if has_location(child, span, location))
+        }))
+    })
+}
+
 /// Renders each live region in `element` at the values `values` gives it
 /// ([`crate::eval::live_body_at`]), in place of its body at the defaults;
-/// a region given none keeps that body. `false` where a rendering fails.
+/// a region given none keeps that body. `origin` is the origin of the
+/// slide around `element`, in which its regions render. `Some(false)`
+/// where a rendering fails, and `None` where a region cannot render alone.
 fn render_regions(
     db: &dyn Db,
     project: Project,
     mode: &crate::eval::Mode,
     element: &mut Element,
     values: &crate::live::RuntimeValues,
-) -> bool {
+    origin: Origin,
+) -> Option<bool> {
+    // A region renders as the slide around it is made, in the origin of
+    // that slide's call (`eval::live`).
+    let origin = if is_builtin_named(element, "slide") {
+        element.origin
+    } else {
+        origin
+    };
     if element.name.namespace.is_none() && element.name.name.as_str() == "live" {
         let given = values.values(element.span);
         if given.is_empty() {
-            return true;
+            return Some(true);
         }
-        let Some(file) = element.span.id().and_then(|id| {
+        let file = element.span.id().and_then(|id| {
             project
                 .sources(db)
                 .iter()
                 .find(|(_, file)| file.source(db).id() == id)
                 .map(|(path, _)| path.clone())
-        }) else {
-            return false;
-        };
-        let Some(body) = crate::eval::live_body_at(db, project, file, mode.clone(), element, given)
-        else {
-            return false;
+        })?;
+        let body =
+            crate::eval::live_body_at(db, project, file, mode.clone(), origin, element, given)?;
+        let Some(body) = body else {
+            return Some(false);
         };
         element.fields.insert(BODY.into(), Value::Content(body));
-        return true;
+        return Some(true);
     }
     let keys: Vec<EcoString> = element
         .fields
@@ -296,7 +403,7 @@ fn render_regions(
         .filter(|(_, value)| matches!(value, Value::Content(_)))
         .map(|(key, _)| key.clone())
         .collect();
-    let mut rendered = true;
+    let mut rendered = Some(true);
     for key in keys {
         element.fields.update(&key, false, |value| {
             if let Value::Content(content) = value
@@ -306,7 +413,9 @@ fn render_regions(
                     .any(|n| matches!(n, Node::Element(_)))
             {
                 for child in content.elements_mut() {
-                    rendered = rendered && render_regions(db, project, mode, child, values);
+                    if rendered == Some(true) {
+                        rendered = render_regions(db, project, mode, child, values, origin);
+                    }
                 }
             }
         });

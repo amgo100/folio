@@ -405,3 +405,69 @@ fn a_region_keeps_the_decks_references() {
     assert!(text.contains("30"), "{text}");
     assert_scoped_as_whole(&world, None, &[&[], &[("angle", Value::Int(30))]]);
 }
+
+/// A deck of `text` with no stylesheet rules, checked to compile.
+fn deck_of(text: &str) -> folio::World {
+    let mut world = folio::World::new(MANIFEST).unwrap();
+    world.set_source("styles/main.fsty", "").unwrap();
+    world.set_source("main.fol", text).unwrap();
+    let compiled = folio::compile(&world, folio::Target::Pdf, None).unwrap();
+    assert!(
+        compiled
+            .diagnostics
+            .iter()
+            .all(|d| d.severity != folio::Severity::Error),
+        "{:?}",
+        compiled.diagnostics
+    );
+    world
+}
+
+/// Renders the first region of `world` at `angle` 30, checking that it
+/// renders on its slide alone where `alone` and in the whole deck
+/// otherwise, and as the whole deck renders it either way.
+fn check_rendered_at_30(world: &folio::World, alone: bool) {
+    let (_, regions) = dynamics_and_regions_of(world, None);
+    let region = &regions.regions()[0];
+    let mut renderer = regions.renderer(world);
+    let rendering = renderer
+        .rendering(region.id(), 1, &[(name("angle"), Value::Int(30))], 0)
+        .expect("a rendering");
+    assert_eq!(renderer.renders_on_its_slide(region.id()), alone);
+    let text = texts(&rendering.fragment).concat();
+    assert!(text.contains("30"), "{text}");
+    let mut whole = regions.renderer(world).in_whole_deck();
+    let deck = whole
+        .rendering(region.id(), 1, &[(name("angle"), Value::Int(30))], 0)
+        .expect("a rendering");
+    assert_eq!(rendering, deck);
+}
+
+/// A slide with a slider and a region that reads it.
+const REGION_SLIDE: &str = "slide[\n  = Slide #n\n\n  #slider(\"angle\", label: [Angle], \
+                            min: 10, max: 80, step: 1, value: 45)\n\n  \
+                            #live(reserve: (100%, 4cm), (angle) => [At #angle degrees.])\n]";
+
+#[test]
+fn a_region_made_in_a_loop_after_a_written_section_renders_on_its_slide() {
+    // The region's slide is made by a loop's iteration, so its elements'
+    // origins are those of the iteration, and the slide before it is
+    // inside a written section: on its slide alone the region renders as
+    // in the whole deck.
+    let world = deck_of(&format!(
+        "#section[\n= Before\n\n#slide[\n  = First\n\n  Text.\n]\n]\n\n\
+         #for n in (2,) [#{REGION_SLIDE}]\n"
+    ));
+    check_rendered_at_30(&world, true);
+}
+
+#[test]
+fn a_region_a_closure_call_makes_renders_in_the_whole_deck() {
+    // What a closure call makes takes its place from the call as it
+    // returns, which rendering the region's function alone cannot repeat:
+    // the region renders in the whole deck.
+    let world = deck_of(&format!(
+        "#slide[\n  = First\n]\n\n#let make(n) = {REGION_SLIDE}\n\n#make(2)\n"
+    ));
+    check_rendered_at_30(&world, false);
+}

@@ -443,6 +443,15 @@ fn centimetres(length: folio_component::Abs) -> String {
     format!("{tenths}cm")
 }
 
+/// Whether the project is the live runtime's world scoped to a slide
+/// ([`RegionScope`]): what evaluation and the stages that only ask this
+/// read, so that moving the scope from one slide to another evaluates
+/// nothing again.
+#[salsa::tracked]
+pub fn scoped(db: &dyn Db, project: crate::db::Project) -> bool {
+    project.live_scope(db).is_some()
+}
+
 /// What the live runtime's world freezes around the live regions of one
 /// slide while it renders them at new values ([`crate::db::Project::live_scope`];
 /// SPEC §10.6, "Update path"): the slide, whose top-level block the
