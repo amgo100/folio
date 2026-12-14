@@ -592,6 +592,14 @@ impl Presenter {
             .map_err(|_| StartError::message("the check was cancelled"))?;
         let mut diagnostics = warnings;
         diagnostics.extend(checked.diagnostics.iter().cloned());
+        // What the windows are sent is checked for leaks where the
+        // project's builds are (SPEC §6.4, #138): the check of a world in
+        // watch mode leaves it out, as it does for every edit.
+        if folio::checks_leaks_by_default(&world) {
+            let leaks = folio::check_leaks(&world, Target::Live, variant.as_ref(), None)
+                .map_err(|_| StartError::message("the leak check was cancelled"))?;
+            diagnostics.extend(leaks.iter().cloned());
+        }
         if diagnostics.iter().any(Diagnostic::is_error) {
             return Err(failed(diagnostics));
         }
