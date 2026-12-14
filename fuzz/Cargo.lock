@@ -518,6 +518,7 @@ dependencies = [
  "folio-component-timer",
  "folio-core",
  "folio-draw",
+ "folio-edit",
  "folio-fonts",
  "folio-math",
  "folio-ooxml",
@@ -526,6 +527,7 @@ dependencies = [
  "folio-runtime",
  "folio-syntax",
  "folio-text",
+ "icu_segmenter",
  "rayon",
  "salsa",
  "semver",
@@ -533,6 +535,7 @@ dependencies = [
  "serde_json",
  "sha2",
  "toml",
+ "unicode-bidi",
 ]
 
 [[package]]
@@ -628,6 +631,15 @@ version = "0.0.0"
 dependencies = [
  "kurbo",
  "libm",
+]
+
+[[package]]
+name = "folio-edit"
+version = "0.0.0"
+dependencies = [
+ "ecow",
+ "folio-component",
+ "folio-syntax",
 ]
 
 [[package]]

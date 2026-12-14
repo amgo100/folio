@@ -151,6 +151,19 @@ pub struct Project {
     #[default]
     #[returns(ref)]
     pub live: Option<crate::live::RuntimeValues>,
+    /// In the world of a live presentation's runtime, the slide whose live
+    /// regions it renders, with what is frozen around them (SPEC §10.6,
+    /// "Update path"): the document holds that slide alone, its regions
+    /// rendered at the values of [`Project::live`] by their functions
+    /// alone, and Resolve gives the deck's resolution as it was, so that a
+    /// change of live values runs no stage over the rest of the deck.
+    /// `None`, the default, in every other world. [`Durability::MEDIUM`]:
+    /// it changes only when the runtime renders on another slide, so that a
+    /// change of values alone ([`Project::live`]) leaves the evaluation as
+    /// it was.
+    #[default]
+    #[returns(ref)]
+    pub live_scope: Option<Arc<crate::live::RegionScope>>,
 }
 
 /// A content (`.fol`) or stylesheet (`.fsty`) file.
@@ -949,10 +962,17 @@ pub fn build_files(db: &dyn Db, build: Build<'_>) -> EcoVec<SourceFile> {
 /// declaration leaves equal, so such an edit does not re-run it.
 #[salsa::tracked(returns(ref))]
 pub fn component_host(db: &dyn Db, project: Project) -> Option<ComponentHost> {
-    for error in
-        crate::component::unhosted(project.components(db), &project.manifest(db).components)
-    {
-        diag::report(db, error);
+    let components = &project.manifest(db).components;
+    for error in crate::component::unhosted(project.components(db), components) {
+        // A package declared by version that the host serves (#1387).
+        let served = components.declared.iter().any(|decl| {
+            decl.name.span == error.span
+                && matches!(decl.source, crate::project::ComponentSource::Version(_))
+                && crate::package::is_served(db, project, &decl.name.v)
+        });
+        if !served {
+            diag::report(db, error);
+        }
     }
     let host = ComponentHost::new(
         project.components(db),

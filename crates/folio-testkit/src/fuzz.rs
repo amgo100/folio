@@ -1661,6 +1661,7 @@ pub fn wire(data: &[u8]) {
     let bytes = match &message {
         Message::List(list) => wire::encode(list),
         Message::Spans(spans) => wire::encode_spans(spans),
+        Message::Overlay(overlay) => wire::encode_overlay(overlay),
     };
     assert_eq!(
         wire::decode(&bytes),

@@ -43,7 +43,23 @@
 //! that the two agree.
 //! Every other change raises [`VERSION`], and a decoder rejects a version
 //! it does not know. Version 2 widened a span's instance from 32 to 64
-//! bits, a key of the instance's origin (SPEC §2.3).
+//! bits, a key of the instance's origin (SPEC §2.3). Version 3 added the
+//! kind [`Message::Overlay`] (`2`), an editor's marks over a page
+//! ([`Overlay`]); its lists and span maps are those of version 2, so a
+//! decoder of version 3 reads messages of version 2 too.
+//!
+//! An overlay is the number of its marks and each mark as a tag, the byte
+//! length of its body, and the body: the caret (tag 0) its `x`, `y` and
+//! height; a selection's rectangle (1) its box; a handle (2) a byte for its
+//! kind (block, breadcrumb, drag, snap), its box, its span and its
+//! element's name; an override marker (3) its box and span; a diagnostic's
+//! mark (4) its box and a severity byte (error, warning, info). As with a
+//! list's items, a decoder keeps a mark whose tag it does not know as
+//! [`Mark::Unknown`] and skips the bytes at the end of a body it does not
+//! read.
+//!
+//! [`Overlay`]: crate::Overlay
+//! [`Mark::Unknown`]: crate::Mark::Unknown
 //!
 //! [`Command::Unknown`]: crate::Command::Unknown
 
@@ -58,6 +74,7 @@ use crate::list::{
     Command, DisplayList, GlyphItem, Glyphs, ImageItem, Item, PathShape, Point, Rect, Segment,
     Span, SpanMap, Stroke, Unknown,
 };
+use crate::overlay::{Handle, HandleKind, Mark, Overlay, Severity};
 
 /// The byte that names an image's format.
 fn format_byte(format: ImageFormat) -> u8 {
@@ -75,10 +92,21 @@ fn format_byte(format: ImageFormat) -> u8 {
 pub const MAGIC: [u8; 3] = *b"FDL";
 
 /// The version of the format this crate writes and reads.
-pub const VERSION: u8 = 2;
+pub const VERSION: u8 = 3;
+
+/// The oldest version this crate still reads: its messages are those of
+/// [`VERSION`] without overlays.
+pub const OLDEST_VERSION: u8 = 2;
 
 const KIND_LIST: u8 = 0;
 const KIND_SPANS: u8 = 1;
+const KIND_OVERLAY: u8 = 2;
+
+const MARK_CARET: u64 = 0;
+const MARK_SELECTION: u64 = 1;
+const MARK_HANDLE: u64 = 2;
+const MARK_OVERRIDE: u64 = 3;
+const MARK_DIAGNOSTIC: u64 = 4;
 
 const TAG_GLYPHS: u64 = 0;
 const TAG_PATH: u64 = 1;
@@ -107,6 +135,8 @@ pub enum Message {
     /// The span map of a list the receiver already has
     /// ([`DisplayList::set_spans`]).
     Spans(SpanMap),
+    /// An editor's marks over a page whose list the receiver has.
+    Overlay(Overlay),
 }
 
 /// Encodes a whole display list, with the bytes of every image.
@@ -185,6 +215,63 @@ pub fn encode_spans(spans: &SpanMap) -> Vec<u8> {
     w.buf
 }
 
+/// Encodes an editor's overlay of a page.
+///
+/// Its lengths must be finite: [`decode`] refuses a message with one that
+/// is not.
+pub fn encode_overlay(overlay: &Overlay) -> Vec<u8> {
+    let mut w = Writer::header(KIND_OVERLAY);
+    w.uint(overlay.marks.len() as u64);
+    let mut body = Writer::default();
+    for mark in &overlay.marks {
+        body.buf.clear();
+        let tag = match mark {
+            Mark::Caret { x, y, height } => {
+                body.f32(*x);
+                body.f32(*y);
+                body.f32(*height);
+                MARK_CARET
+            }
+            Mark::Selection(rect) => {
+                body.rect(*rect);
+                MARK_SELECTION
+            }
+            Mark::Handle(handle) => {
+                body.buf.push(match handle.kind {
+                    HandleKind::Block => 0,
+                    HandleKind::Breadcrumb => 1,
+                    HandleKind::Drag => 2,
+                    HandleKind::Snap => 3,
+                });
+                body.rect(handle.rect);
+                body.span(handle.span);
+                body.uint(handle.element.len() as u64);
+                body.buf.extend_from_slice(handle.element.as_bytes());
+                MARK_HANDLE
+            }
+            Mark::Override { rect, span } => {
+                body.rect(*rect);
+                body.span(*span);
+                MARK_OVERRIDE
+            }
+            Mark::Diagnostic { rect, severity } => {
+                body.rect(*rect);
+                body.buf.push(match severity {
+                    Severity::Error => 0,
+                    Severity::Warning => 1,
+                    Severity::Info => 2,
+                });
+                MARK_DIAGNOSTIC
+            }
+            Mark::Unknown(unknown) => unknown.tag,
+        };
+        w.uint(tag);
+        w.uint(body.buf.len() as u64);
+        w.buf.extend_from_slice(&body.buf);
+    }
+    w.buf
+}
+
 /// The images a receiver has been sent whole, by content hash and format,
 /// which the lists sent after them on the same channel name without their
 /// bytes ([`decode_with`], [`encode_with`]).
@@ -248,12 +335,13 @@ pub fn decode_with(bytes: &[u8], images: &mut Images) -> Result<Message, DecodeE
         return Err(DecodeError::Magic);
     }
     let version = r.u8()?;
-    if version != VERSION {
+    if !(OLDEST_VERSION..=VERSION).contains(&version) {
         return Err(DecodeError::Version(version));
     }
     let message = match r.u8()? {
         KIND_LIST => Message::List(r.list(images)?),
         KIND_SPANS => Message::Spans(r.spans()?),
+        KIND_OVERLAY if version >= 3 => Message::Overlay(r.overlay()?),
         kind => return Err(DecodeError::Kind(kind)),
     };
     if r.pos != bytes.len() {
@@ -296,7 +384,7 @@ impl Display for DecodeError {
             Self::Magic => f.write_str("not a display list: the magic bytes are missing"),
             Self::Version(v) => write!(
                 f,
-                "display list format version {v} is not supported (this is version {VERSION})"
+                "display list format version {v} is not supported (this reads versions {OLDEST_VERSION} to {VERSION})"
             ),
             Self::Kind(k) => write!(f, "unknown display list message kind {k}"),
             Self::Truncated => f.write_str("the display list ends early"),
@@ -716,6 +804,64 @@ impl<'a> Reader<'a> {
             span,
             items,
         })
+    }
+
+    fn overlay(&mut self) -> Result<Overlay, DecodeError> {
+        // A tag and a length.
+        let count = self.count(2)?;
+        let mut marks = Vec::with_capacity(count.min(PREALLOCATE));
+        for _ in 0..count {
+            let tag = self.uint()?;
+            let len = usize::try_from(self.uint()?).map_err(|_| DecodeError::Overflow)?;
+            let mut body = Reader {
+                bytes: self.take(len)?,
+                pos: 0,
+            };
+            marks.push(match tag {
+                MARK_CARET => Mark::Caret {
+                    x: body.f32()?,
+                    y: body.f32()?,
+                    height: body.f32()?,
+                },
+                MARK_SELECTION => Mark::Selection(body.rect()?),
+                MARK_HANDLE => {
+                    let kind = match body.u8()? {
+                        0 => HandleKind::Block,
+                        1 => HandleKind::Breadcrumb,
+                        2 => HandleKind::Drag,
+                        3 => HandleKind::Snap,
+                        _ => return Err(DecodeError::Invalid),
+                    };
+                    let rect = body.rect()?;
+                    let span = body.span()?;
+                    let len = body.count(1)?;
+                    let element =
+                        std::str::from_utf8(body.take(len)?).map_err(|_| DecodeError::Text)?;
+                    Mark::Handle(Handle {
+                        kind,
+                        rect,
+                        span,
+                        element: element.into(),
+                    })
+                }
+                MARK_OVERRIDE => Mark::Override {
+                    rect: body.rect()?,
+                    span: body.span()?,
+                },
+                MARK_DIAGNOSTIC => Mark::Diagnostic {
+                    rect: body.rect()?,
+                    severity: match body.u8()? {
+                        0 => Severity::Error,
+                        1 => Severity::Warning,
+                        2 => Severity::Info,
+                        _ => return Err(DecodeError::Invalid),
+                    },
+                },
+                // A mark of a later version: its body is skipped.
+                tag => Mark::Unknown(Unknown { tag }),
+            });
+        }
+        Ok(Overlay { marks })
     }
 
     fn spans(&mut self) -> Result<SpanMap, DecodeError> {

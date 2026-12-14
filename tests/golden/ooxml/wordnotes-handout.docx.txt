@@ -485,6 +485,7 @@
     </w:rPrDefault>
     <w:pPrDefault>
       <w:pPr>
+        <w:spacing w:line="445" w:lineRule="atLeast"/>
         <w:jc w:val="both"/>
       </w:pPr>
     </w:pPrDefault>
@@ -509,7 +510,7 @@
     <w:qFormat/>
     <w:pPr>
       <w:keepNext/>
-      <w:spacing w:after="352" w:before="0"/>
+      <w:spacing w:after="352" w:before="0" w:line="626" w:lineRule="atLeast"/>
     </w:pPr>
     <w:rPr>
       <w:b/>
@@ -525,7 +526,7 @@
     <w:qFormat/>
     <w:pPr>
       <w:keepNext/>
-      <w:spacing w:after="154" w:before="370"/>
+      <w:spacing w:after="154" w:before="370" w:line="565" w:lineRule="atLeast"/>
       <w:outlineLvl w:val="0"/>
     </w:pPr>
     <w:rPr>
@@ -542,7 +543,7 @@
     <w:qFormat/>
     <w:pPr>
       <w:suppressAutoHyphens/>
-      <w:spacing w:before="70"/>
+      <w:spacing w:before="70" w:line="356" w:lineRule="atLeast"/>
       <w:jc w:val="left"/>
     </w:pPr>
     <w:rPr>
@@ -556,7 +557,7 @@
     <w:next w:val="Normal"/>
     <w:qFormat/>
     <w:pPr>
-      <w:spacing w:after="0" w:before="0"/>
+      <w:spacing w:after="0" w:before="0" w:line="384" w:lineRule="atLeast"/>
     </w:pPr>
     <w:rPr>
       <w:sz w:val="18"/>
@@ -569,7 +570,7 @@
     <w:next w:val="Normal"/>
     <w:qFormat/>
     <w:pPr>
-      <w:spacing w:before="62"/>
+      <w:spacing w:before="62" w:line="356" w:lineRule="atLeast"/>
     </w:pPr>
     <w:rPr>
       <w:sz w:val="18"/>
@@ -582,12 +583,21 @@
     <w:next w:val="Normal"/>
     <w:qFormat/>
     <w:pPr>
-      <w:spacing w:after="0" w:before="0"/>
+      <w:spacing w:after="0" w:before="0" w:line="356" w:lineRule="atLeast"/>
     </w:pPr>
     <w:rPr>
       <w:sz w:val="18"/>
       <w:szCs w:val="18"/>
     </w:rPr>
+  </w:style>
+  <w:style w:styleId="FootnoteText2" w:type="paragraph">
+    <w:name w:val="Footnote Text 2"/>
+    <w:basedOn w:val="FootnoteText"/>
+    <w:next w:val="Normal"/>
+    <w:qFormat/>
+    <w:pPr>
+      <w:spacing w:line="384" w:lineRule="atLeast"/>
+    </w:pPr>
   </w:style>
   <w:style w:styleId="MarginNote" w:type="paragraph">
     <w:name w:val="Margin Note"/>
@@ -596,7 +606,7 @@
     <w:qFormat/>
     <w:pPr>
       <w:suppressAutoHyphens/>
-      <w:spacing w:before="70"/>
+      <w:spacing w:before="70" w:line="356" w:lineRule="atLeast"/>
       <w:jc w:val="left"/>
     </w:pPr>
     <w:rPr>
@@ -900,7 +910,7 @@
     </w:p>
     <w:p>
       <w:pPr>
-        <w:pStyle w:val="FootnoteText"/>
+        <w:pStyle w:val="FootnoteText2"/>
       </w:pPr>
       <w:r>
         <w:t xml:space="preserve">Figure 2: A wave, in a footnote.</w:t>

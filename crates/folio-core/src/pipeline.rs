@@ -240,6 +240,12 @@ pub fn sequence(db: &dyn Db, build: Build<'_>) -> Option<Sequenced> {
 /// build and its passes ([`resolve_counters`]).
 #[salsa::tracked(returns(ref))]
 pub fn resolve(db: &dyn Db, build: Build<'_>) -> Option<Resolved> {
+    // In the live runtime's world, the deck's resolution as it was, page
+    // numbers included: nothing is counted or settled again for a change
+    // of live values (SPEC §10.6, "Update path").
+    if *crate::live::scoped(db, build.project(db)) {
+        return resolve_counters(db, build.base(db)).clone();
+    }
     // The deck of a handout shows the handout's page numbers, which its
     // pass carries ([`Build::handout_deck_step`]); it settles none of its
     // own, since the handout's pages hold what its references name.
@@ -285,6 +291,15 @@ pub fn resolve(db: &dyn Db, build: Build<'_>) -> Option<Resolved> {
 #[salsa::tracked(returns(ref))]
 pub fn resolve_counters(db: &dyn Db, build: Build<'_>) -> Option<Resolved> {
     let sequenced = sequence(db, build).as_ref()?;
+    // In the live runtime's world, the slide whose regions render stands
+    // alone in the document, with the resolution of the whole deck
+    // ([`crate::live::RegionScope`]).
+    if let Some(scope) = build.project(db).live_scope(db) {
+        return Some(Resolved {
+            styled: sequenced.styled.clone(),
+            resolution: (*scope.resolution).clone(),
+        });
+    }
     // The deck of a handout numbers what it shows as the handout does,
     // whose tree also holds what stands outside the slides (SPEC §10.4).
     let resolution = if build.deck(db) {

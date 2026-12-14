@@ -371,7 +371,8 @@ fn report_export_lists_the_export_reports() {
         "export report of notes (docx):\n  \
          style `Normal` (paragraph): Folio's `Normal`; sets space-before, space-after\n  \
          style `heading 1` (paragraph): Folio's `Heading1`, based on `Normal`; \
-         sets font-size, font-weight, keep-with-next, space-before, space-after\n  \
+         sets font-size, font-weight, keep-with-next, space-before, space-after, \
+         leading\n  \
          style `Normal 2` (paragraph): Folio's `Normal2`, based on `Normal`; \
          sets space-before, space-after, align\n  \
          main.fol:5:43: direct formatting (content override): break-before on paragraph\n  \
@@ -472,7 +473,8 @@ fn report_export_in_the_json_document() {
             "id": "Heading1",
             "based_on": "Normal",
             "differences": [
-                "font-size", "font-weight", "keep-with-next", "space-before", "space-after"
+                "font-size", "font-weight", "keep-with-next", "space-before", "space-after",
+                "leading"
             ],
         })
     );

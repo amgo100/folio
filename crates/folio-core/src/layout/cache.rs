@@ -8,7 +8,7 @@ use std::fmt::{self, Debug, Formatter};
 use std::hash::{BuildHasherDefault, Hash, Hasher};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use ecow::{EcoString, EcoVec};
 use folio_component::{Abs, FontId, Fragment, FragmentItem};
@@ -20,6 +20,7 @@ use folio_text::{Glyph, Lang, Paragraph, Segment, SegmentKind, Shaped, TextFont}
 
 use super::flow::Alone;
 use super::grid::{GridKey, GridLayout};
+use super::linebreak::Deadline;
 use super::math::LaidImage;
 use super::paragraph::{
     LineSlot, Measures, ObjectMetrics, ParagraphInput, ParagraphLayout, ParagraphStyle,
@@ -429,7 +430,7 @@ impl Cache {
         &self,
         input: &ParagraphInput<'_>,
         slots: &[LineSlot],
-        deadline: Option<Instant>,
+        deadline: Option<Deadline<'_>>,
     ) -> Arc<ParagraphLayout> {
         let now = self.clock.load(Ordering::Relaxed);
         let key = Key::new(input, slots);

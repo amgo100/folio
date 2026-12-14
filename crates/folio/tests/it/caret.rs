@@ -327,3 +327,91 @@ fn the_caret_moves_in_reading_order_through_columns_floats_and_pages() {
         "back down to the text after the anchor"
     );
 }
+
+#[test]
+fn the_caret_goes_down_and_up_a_line_keeping_its_place_across() {
+    let mut text = String::new();
+    for _ in 0..30 {
+        text.push_str("word ");
+    }
+    text.push('\n');
+    let world = world(SHEET, &text);
+    let (map, _) = map(&world);
+    let start = map.at("main.fol", 7).unwrap();
+    let here = map.caret(start).unwrap();
+    let down = map.down(start, here.pos.x).unwrap();
+    let below = map.caret(down).unwrap();
+    assert!(below.pos.y > here.pos.y);
+    // The nearest stop across: no other stop of its line is nearer.
+    let line = map.stop(down).unwrap().line;
+    let gap = |i: usize| (map.stop(i).unwrap().x - here.pos.x).to_pt().abs();
+    assert!(
+        (0..map.len())
+            .filter(|&i| map.stop(i).unwrap().line == line)
+            .all(|i| gap(i) >= gap(down))
+    );
+    let back = map.up(down, here.pos.x).unwrap();
+    assert_eq!(map.stop(back).unwrap().line, map.stop(start).unwrap().line);
+    assert!(
+        map.up(start, here.pos.x).is_none(),
+        "the first line has none above"
+    );
+}
+
+#[test]
+fn down_from_the_foot_of_a_column_goes_to_the_top_of_the_next() {
+    let (world, _) = columns();
+    let (map, _) = map(&world);
+    let middle = middle();
+    let stops = map.stops();
+    // The lowest line of the first column on the first page.
+    let foot = (0..stops.len())
+        .filter(|&i| stops[i].page == 0 && stops[i].x < middle)
+        .max_by_key(|&i| map.caret(i).unwrap().pos.y)
+        .unwrap();
+    let x = stops[foot].x;
+    let next = map.down(foot, x).unwrap();
+    let (a, b) = (map.caret(foot).unwrap(), map.caret(next).unwrap());
+    assert_eq!(b.page, 0);
+    assert!(stops[next].x > middle, "into the second column");
+    assert!(b.pos.y < a.pos.y, "at its top");
+    assert_eq!(
+        map.stop(map.up(next, x).unwrap()).unwrap().line,
+        stops[foot].line
+    );
+}
+
+/// The overlay of a page (#144) holds the selection's rectangles on that
+/// page and then the caret, as tall as its line, and nothing for a page
+/// that holds neither.
+#[test]
+fn overlay_of_a_page() {
+    let text = "A field of force.\n";
+    let world = world(SHEET, text);
+    let (map, pages) = map(&world);
+    let stop = map.at("main.fol", 4).unwrap();
+    let caret = map.caret(stop).unwrap();
+    let overlay = map.overlay(caret.page, Some(stop), Some(("main.fol", 2..7)));
+    let areas = map.selection("main.fol", 2..7);
+    assert!(!areas.is_empty());
+    assert_eq!(overlay.marks.len(), areas.len() + 1);
+    let folio_render::Mark::Caret { x, y, height } = overlay.marks[areas.len()] else {
+        panic!("the caret last");
+    };
+    assert_eq!(x, caret.pos.x.to_pt() as f32);
+    assert_eq!(y, caret.pos.y.to_pt() as f32);
+    assert_eq!(height, caret.height.to_pt() as f32);
+    for (mark, area) in overlay.marks.iter().zip(&areas) {
+        let folio_render::Mark::Selection(rect) = mark else {
+            panic!("a selection's rectangle");
+        };
+        assert_eq!(rect.x, area.rect.origin.x.to_pt() as f32);
+        assert_eq!(rect.width, area.rect.size.width.to_pt() as f32);
+    }
+    assert!(
+        map.overlay(pages, Some(stop), Some(("main.fol", 2..7)))
+            .marks
+            .is_empty()
+    );
+    assert!(map.overlay(caret.page, None, None).marks.is_empty());
+}

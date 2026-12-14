@@ -1,0 +1,25 @@
+//! Folio as a Node.js native addon (SPEC §2.2, §12.4): the core that host
+//! applications and Folio Studio load in a utility process of their own.
+//!
+//! The addon opens a project from sources and files held in memory, with no
+//! folder on disk, compiles any build to its output's bytes and diagnostics
+//! in memory, and presents a variant's deck: each step's display lists in
+//! `folio-render`'s wire format, PNG thumbnails, the deck's outline, and a
+//! session of its dynamic elements that takes the host's events (SPEC
+//! §10.5, §11.4).
+//!
+//! [`host`] is that API in safe Rust, which the tests use without Node; the
+//! `bindings` module exposes it to JavaScript through napi-rs. It is the
+//! crate's one exception to `unsafe_code` (SPEC §14.2), confined to what
+//! napi-rs's macros generate.
+
+#![deny(unsafe_code)]
+
+pub mod edit;
+pub mod host;
+pub mod present;
+pub mod store;
+pub mod version;
+
+#[allow(unsafe_code)]
+mod bindings;

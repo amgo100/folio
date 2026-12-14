@@ -318,3 +318,51 @@ fn operations_see_each_other() {
     assert_eq!(buffer.text(), "#question[Q]");
     assert!(!buffer.can_undo());
 }
+
+#[test]
+fn insert_element() {
+    check("A b", "A #term[]b", |tx, _| {
+        tx.insert_element(2, "term", &[], None)
+    });
+    check(
+        "Q\n\n",
+        "Q\n\n#question(marks: 2, level: \"core\")[Text]",
+        |tx, _| {
+            tx.insert_element(
+                3,
+                "question",
+                &[("marks", "2"), ("level", "\"core\"")],
+                Some("Text"),
+            )
+        },
+    );
+    check("See ", "See #image(path: \"a.png\")", |tx, _| {
+        tx.insert_element(4, "image", &[("path", "\"a.png\"")], None)
+    });
+    check("x", "x#exam.part[]", |tx, _| {
+        tx.insert_element(1, "exam.part", &[], None)
+    });
+    let required = refused("x", |tx, _| tx.insert_element(1, "image", &[], None));
+    assert_eq!(required, EditError::RequiredField("path".into()));
+    let no_body = refused("x", |tx, _| {
+        tx.insert_element(1, "image", &[("path", "\"a\"")], Some("b"))
+    });
+    assert_eq!(no_body, EditError::NoBody("image".into()));
+    let twice = refused("x", |tx, _| {
+        tx.insert_element(1, "question", &[("marks", "1"), ("marks", "2")], None)
+    });
+    assert!(matches!(twice, EditError::InvalidValue { .. }));
+    let ty = refused("x", |tx, _| {
+        tx.insert_element(1, "question", &[("marks", "\"1\"")], None)
+    });
+    assert!(matches!(ty, EditError::InvalidValue { .. }));
+    let code = refused("#question(marks: 1)[x]", |tx, _| {
+        tx.insert_element(17, "term", &[], None)
+    });
+    assert!(matches!(
+        code,
+        EditError::NotInMarkup(17) | EditError::Unbalanced
+    ));
+    let body = refused("x", |tx, _| tx.insert_element(1, "term", &[], Some("a]")));
+    assert_eq!(body, EditError::Unbalanced);
+}

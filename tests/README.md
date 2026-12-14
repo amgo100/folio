@@ -60,7 +60,7 @@ and say why in `tests/it/main.rs`. A branch cut before #1029 that adds
 
 | When | Command | What it checks |
 | --- | --- | --- |
-| Before every push | `scripts/check.sh` | The per-PR gate, cheapest steps first: rustfmt, cargo-deny for both workspaces, clippy, the build of every target, every test (golden files, fuzz regressions and seeds on stable, determinism, PDF/UA-1), with the corpus-wide tests in their per-PR form (below), rustdoc, the wasm32 builds of `folio-render` and `folio-runtime`, MSRV. |
+| Before every push | `scripts/check.sh` | The per-PR gate, cheapest steps first: rustfmt, cargo-deny for both workspaces, clippy, the build of every target, every test (golden files, fuzz regressions and seeds on stable, determinism, PDF/UA-1), with the corpus-wide tests in their per-PR form (below), rustdoc, the wasm32 builds of `folio-render` and `folio-runtime`, the wasm32 check of `folio` (`tests/wasm` runs it, by hand), MSRV. |
 | On main in each epic's profiling pass and at each milestone's close; on a branch when asked | `scripts/check.sh --full` | The same steps with every test in full (`FOLIO_TEST_FULL=1`). |
 | On a branch that is performance work or changes the incremental machinery (query boundaries, cache keys, what is memoised); on main at the end of each epic, with `--base <main at the epic's start>` | `scripts/bench.sh` | The regression gate: instruction counts of the benchmarks of the group `compile` against a base (by default where the branch started); fails above 3%. A regression is found by comparing the regressed benchmark's callgrind profiles at both ends, function by function, ranked by the growth in instructions. Needs Valgrind and `gungraun-runner`. |
 | When the gate runs on a branch that changes what every compile does past Style; on main at the end of each epic, with `--base <main at the epic's start>`; and at each milestone's close | `scripts/bench.sh --reference` | The same for the group `reference`: the full compiles of the reference document, which take long under Callgrind. |
@@ -76,7 +76,7 @@ and say why in `tests/it/main.rs`. A branch cut before #1029 that adds
 
 `scripts/check.sh` builds every target once, in the profiles `cargo test`
 runs them in (`cargo test --no-run --all-targets`), so the test step builds
-nothing more; clippy, rustdoc, the wasm32 build and the MSRV check keep
+nothing more; clippy, rustdoc, the wasm32 build and check and the MSRV check keep
 their own artifacts. After the build it removes the test and binary
 executables in `target/debug/deps` that the build did not report: those of
 earlier builds, whose hashes edits and merges changed, which would

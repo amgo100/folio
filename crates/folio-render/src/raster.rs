@@ -16,6 +16,7 @@ use skrifa::{FontRef, GlyphId, MetadataProvider};
 use tiny_skia as sk;
 
 use crate::list::{Command, DisplayList, FRAME_THICKNESS, Glyphs, PathShape, Segment};
+use crate::overlay::Overlay;
 
 /// The fonts that a display list's glyph runs name by [`FontId`].
 pub trait Fonts {
@@ -221,6 +222,45 @@ pub fn render(
     outlines: &mut Outlines,
     options: &Options,
 ) -> Result<Image, RenderError> {
+    let pixmap = draw_list(list, fonts, outlines, options)?;
+    Ok(to_image(&pixmap))
+}
+
+/// Renders a page's display list with an editor's overlay on top (SPEC
+/// §12.4), as [`render`] renders the list alone.
+///
+/// The caret is a bar one pixel wide at least; a selection's rectangles are
+/// filled in [`SELECTION`](crate::overlay::SELECTION); a block handle is its
+/// box outlined, with a grip at its top-left corner; a breadcrumb anchor its
+/// box outlined in dashes; a drag handle a filled grip at the box's left;
+/// a snap target its line; an override marker a bar along the left of its
+/// box; and a diagnostic's mark a wavy line under its box in the colour of
+/// its severity. An element's name is not drawn: a client sets it as text
+/// beside the handle, in its own interface font.
+///
+/// # Errors
+///
+/// As [`render`].
+pub fn render_overlay(
+    list: &DisplayList,
+    overlay: &Overlay,
+    fonts: &dyn Fonts,
+    outlines: &mut Outlines,
+    options: &Options,
+) -> Result<Image, RenderError> {
+    let mut pixmap = draw_list(list, fonts, outlines, options)?;
+    for mark in &overlay.marks {
+        crate::overlay::draw(&mut pixmap, mark, options.scale);
+    }
+    Ok(to_image(&pixmap))
+}
+
+fn draw_list(
+    list: &DisplayList,
+    fonts: &dyn Fonts,
+    outlines: &mut Outlines,
+    options: &Options,
+) -> Result<sk::Pixmap, RenderError> {
     let width = (list.width * options.scale).ceil();
     let height = (list.height * options.scale).ceil();
     let side = |v: f32| (v >= 1.0 && v <= MAX_SIDE as f32).then_some(v as u32);
@@ -280,6 +320,10 @@ pub fn render(
             Command::Box(_) | Command::Unknown(_) => {}
         }
     }
+    Ok(pixmap)
+}
+
+fn to_image(pixmap: &sk::Pixmap) -> Image {
     let rgba = pixmap
         .pixels()
         .iter()
@@ -288,11 +332,11 @@ pub fn render(
             [c.red(), c.green(), c.blue(), c.alpha()]
         })
         .collect();
-    Ok(Image {
-        width: w,
-        height: h,
+    Image {
+        width: pixmap.width(),
+        height: pixmap.height(),
         rgba,
-    })
+    }
 }
 
 fn paint(color: Color) -> sk::Paint<'static> {

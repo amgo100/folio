@@ -3,8 +3,8 @@
 # so that a failure in a quick step shows within minutes: rustfmt,
 # cargo-deny for both workspaces, clippy, then the build and the tests
 # (including the dependency-direction check, golden files and fuzz
-# regressions), rustdoc, the WebAssembly build of folio-render and the
-# MSRV check.
+# regressions), rustdoc, the WebAssembly build of folio-render and
+# folio-runtime, the WebAssembly check of folio and the MSRV check.
 #
 # Usage: scripts/check.sh [--full] [--fast]
 #   (none)  the per-PR gate: every test, with the corpus-wide tests in
@@ -117,6 +117,11 @@ RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps --all-features --lock
 # file system, so that they compile to WebAssembly (SPEC §2.2, §16.1).
 step "wasm32 build of folio-render and folio-runtime"
 cargo build -p folio-render -p folio-runtime --target wasm32-unknown-unknown --locked
+
+# The whole compiler runs in WebAssembly too, on one thread, with a clock
+# the host passes in (#1390, SPEC §16.1; tests/wasm runs it).
+step "wasm32 check of folio"
+cargo check -p folio --target wasm32-unknown-unknown --locked
 
 if $fast; then
     # Not "all checks passed": a push needs the gate without --fast.

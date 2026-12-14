@@ -117,6 +117,77 @@ impl<'a> Transaction<'a> {
         self.edit_checked(edits)
     }
 
+    /// Inserts a call of an element at a byte offset in markup, as the
+    /// insert menu does: `#question(marks: 2)[]`. `fields` are names and
+    /// values written as script source, checked as
+    /// [`set_field`](Self::set_field) checks them, and must give every
+    /// field the element requires. `body` is markup source for the body,
+    /// an empty one where the element has a body and none is given; an
+    /// element without a body takes none.
+    pub fn insert_element(
+        &mut self,
+        at: usize,
+        callee: &str,
+        fields: &[(&str, &str)],
+        body: Option<&str>,
+    ) -> Result<(), EditError> {
+        check_range(self.text(), &(at..at))?;
+        if !callee.split('.').all(is_ident) {
+            return Err(EditError::UnknownElement(callee.into()));
+        }
+        let schema = self.schema(callee)?;
+        let mut call = eco_format!("#{callee}");
+        for (i, (field, value)) in fields.iter().enumerate() {
+            let ty = field_type(schema, field)?;
+            check_value(field, ty, value)?;
+            if fields[..i].iter().any(|(f, _)| f == field) {
+                return Err(EditError::InvalidValue {
+                    field: (*field).into(),
+                    message: "given twice".into(),
+                });
+            }
+            call.push_str(if i == 0 { "(" } else { ", " });
+            call.push_str(&eco_format!("{field}: {value}"));
+        }
+        if let Some(missing) = schema
+            .fields
+            .iter()
+            .find(|f| f.default.is_none() && !fields.iter().any(|(n, _)| *n == f.name.as_str()))
+        {
+            return Err(EditError::RequiredField(missing.name.as_str().into()));
+        }
+        let has_body = !matches!(schema.body, Body::None);
+        match (has_body, body) {
+            (false, Some(_)) => return Err(EditError::NoBody(callee.into())),
+            (false, None) if fields.is_empty() => call.push_str("()"),
+            (false, None) => call.push(')'),
+            (true, body) => {
+                if !fields.is_empty() {
+                    call.push(')');
+                }
+                call.push_str(&eco_format!("[{}]", body.unwrap_or_default()));
+            }
+        }
+        let end = at + call.len();
+        let mut edits = Edits::new();
+        edits.insert(at, call.as_str());
+        self.edit_checked(edits)?;
+        let placed = LinkedNode::new(self.buffer.source.root())
+            .leaf_at(at, Side::After)
+            .is_some_and(|leaf| {
+                leaf.kind() == SyntaxKind::Hash
+                    && leaf.parent_kind() == Some(SyntaxKind::Markup)
+                    && leaf.next_sibling().is_some_and(|call| {
+                        call.kind() == SyntaxKind::FuncCall && call.range().end == end
+                    })
+            });
+        if !placed {
+            self.revert();
+            return Err(EditError::NotInMarkup(at));
+        }
+        Ok(())
+    }
+
     /// Sets a field of the element a call makes (`#question(marks: 3)[..]`)
     /// to a value written as script source (`"3"`, `"\"hard\""`, `"(1, 2)"`):
     /// its value is replaced where the call gives the field, or the field

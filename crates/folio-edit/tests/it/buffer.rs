@@ -162,3 +162,64 @@ fn a_reload_that_splits_a_character_diffs_on_boundaries() {
     buffer.undo();
     assert_eq!(buffer.text(), "zażółć");
 }
+
+#[test]
+fn typing_in_one_group_is_one_step() {
+    let mut buffer = open("a");
+    for (i, c) in ["b", "c", "d"].into_iter().enumerate() {
+        buffer
+            .transact_grouped(&schemas(), "Typing", 7, |tx| tx.insert_text(1 + i, c))
+            .unwrap();
+    }
+    buffer
+        .transact_grouped(&schemas(), "Typing", 8, |tx| tx.insert_text(4, " e"))
+        .unwrap();
+    assert_eq!(buffer.text(), "abcd e");
+    buffer.undo();
+    assert_eq!(buffer.text(), "abcd");
+    buffer.undo();
+    assert_eq!(buffer.text(), "a");
+    assert!(!buffer.can_undo());
+    assert!(!buffer.is_modified());
+    buffer.redo();
+    assert_eq!(buffer.text(), "abcd");
+}
+
+#[test]
+fn a_group_breaks_at_a_save_and_after_undo() {
+    let mut buffer = open("a");
+    buffer
+        .transact_grouped(&schemas(), "Typing", 1, |tx| tx.insert_text(1, "b"))
+        .unwrap();
+    buffer.saved();
+    buffer
+        .transact_grouped(&schemas(), "Typing", 1, |tx| tx.insert_text(2, "c"))
+        .unwrap();
+    buffer.undo();
+    assert_eq!(buffer.text(), "ab");
+    assert!(!buffer.is_modified(), "back at the saved text");
+    buffer
+        .transact_grouped(&schemas(), "Typing", 1, |tx| tx.insert_text(2, "d"))
+        .unwrap();
+    buffer.undo();
+    assert_eq!(
+        buffer.text(),
+        "ab",
+        "the step before the undo was not merged into"
+    );
+    buffer.undo();
+    assert_eq!(buffer.text(), "a");
+}
+
+#[test]
+fn ungrouped_steps_never_merge() {
+    let mut buffer = open("a");
+    buffer
+        .transact(&schemas(), "One", |tx| tx.insert_text(1, "b"))
+        .unwrap();
+    buffer
+        .transact(&schemas(), "Two", |tx| tx.insert_text(2, "c"))
+        .unwrap();
+    buffer.undo();
+    assert_eq!(buffer.text(), "ab");
+}

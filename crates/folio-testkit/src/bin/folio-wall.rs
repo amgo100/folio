@@ -59,7 +59,9 @@
 //! frames back to back), and a drag of the slider through the runtime's
 //! session to its repainted, encoded page. The lesson is compiled once
 //! and kept between runs, so that each run is a frame in the middle of a
-//! presentation.
+//! presentation. `live-region-long` is `live-region` in the lesson
+//! padded to 80 slides, which a region's sub-pipeline, running on the
+//! region's slide alone, should render in the same time (#1396).
 //!
 //! `--only SCENARIO`, which may be given more than once, runs only the
 //! scenarios named and reports them alone, without the reference document,
@@ -81,7 +83,7 @@ use folio_preview::{Event, Preview};
 use folio_render::wire;
 use folio_testkit::corpus;
 use folio_testkit::corpus::Project;
-use folio_testkit::live_budget::{AnimationFrames, RegionFrames, SliderFrames, StepFrames};
+use folio_testkit::live_budget::{self, AnimationFrames, RegionFrames, SliderFrames, StepFrames};
 use folio_testkit::refdoc::{self, Edit, Spec};
 use tokio_tungstenite::tungstenite::{self, Message, WebSocket};
 
@@ -950,6 +952,8 @@ const FRAME: Duration = Duration::from_micros(16_667);
 struct Live {
     animation: Option<Box<AnimationFrames>>,
     region: Option<Box<RegionFrames>>,
+    /// The same region in the lesson padded to [`LONG_DECK`] slides.
+    region_long: Option<Box<RegionFrames>>,
     step: Option<Box<StepFrames>>,
     slider: Option<Box<SliderFrames>>,
 }
@@ -995,6 +999,29 @@ fn region_frame(prepared: Prepared) -> usize {
     };
     let bytes = frames.frame();
     LIVE.with(|live| live.borrow_mut().region = Some(frames));
+    bytes
+}
+
+/// The slides of the padded lesson of `live-region-long`.
+const LONG_DECK: usize = 80;
+
+/// The lesson's live region in the lesson padded to [`LONG_DECK`] slides,
+/// compiled and warmed by its first use (SPEC §10.6, #1396).
+fn long_region_frames() -> Prepared {
+    let kept = LIVE.with(|live| live.borrow_mut().region_long.take());
+    Prepared::Region(
+        kept.unwrap_or_else(|| Box::new(RegionFrames::of(&live_budget::padded_lesson(LONG_DECK)))),
+    )
+}
+
+/// Renders the padded lesson's region at its next values, and keeps the
+/// lesson for the next run.
+fn long_region_frame(prepared: Prepared) -> usize {
+    let Prepared::Region(mut frames) = prepared else {
+        unreachable!("set up as the padded lesson's live region")
+    };
+    let bytes = frames.frame();
+    LIVE.with(|live| live.borrow_mut().region_long = Some(frames));
     bytes
 }
 
@@ -1224,6 +1251,18 @@ fn scenarios() -> Vec<Scenario> {
             }),
             setup: region_frames,
             run: region_frame,
+        },
+        Scenario {
+            name: "live-region-long",
+            what: "the same in the lesson padded to 80 slides, which should cost no more (#1396)",
+            bounds: Some(Bounds {
+                source: "live input (§14.1), in process",
+                target: Some(FRAME),
+                limit: FRAME * 3,
+                gated: false,
+            }),
+            setup: long_region_frames,
+            run: long_region_frame,
         },
         Scenario {
             name: "live-step",

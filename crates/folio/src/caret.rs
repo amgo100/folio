@@ -397,6 +397,38 @@ impl CaretMap {
         index.checked_sub(1).filter(|_| index <= self.stops.len())
     }
 
+    /// The stop on the line after the line of stop `index` in reading
+    /// order, nearest `x` across it: where the caret goes down a line,
+    /// keeping the place across it had (`x`) when it started going up or
+    /// down. From the last line of a column it goes to the first of the
+    /// next column, and from the last of a page to the first of the next.
+    /// The line after is that of the stop after the line's last: a line's
+    /// stops follow each other in reading order, since its text is one
+    /// stretch of source, except where a function writes text of its
+    /// definition into it.
+    pub fn down(&self, index: usize, x: Abs) -> Option<usize> {
+        let line = &self.lines[self.stops.get(index)?.line];
+        let next = *line.stops.last()? + 1;
+        self.nearest(self.stops.get(next)?.line, x)
+    }
+
+    /// The stop on the line before the line of stop `index` in reading
+    /// order, nearest `x` across it, as [`down`](Self::down) goes down.
+    pub fn up(&self, index: usize, x: Abs) -> Option<usize> {
+        let line = &self.lines[self.stops.get(index)?.line];
+        let before = line.stops.first()?.checked_sub(1)?;
+        self.nearest(self.stops[before].line, x)
+    }
+
+    /// The stop of a line nearest `x` across it.
+    fn nearest(&self, line: usize, x: Abs) -> Option<usize> {
+        self.lines[line]
+            .stops
+            .iter()
+            .copied()
+            .min_by_key(|&i| (self.stops[i].x - x).max(x - self.stops[i].x))
+    }
+
     /// The stop nearest a point of page `page`, as a click places a caret:
     /// on the line whose band holds the point, or else the nearest line,
     /// the nearest of its stops across. Lines side by side, as in columns,
@@ -413,10 +445,8 @@ impl CaretMap {
                     distance(l.left, l.right, point.x),
                 )
             })?;
-        line.stops
-            .iter()
-            .copied()
-            .min_by_key(|&i| (self.stops[i].x - point.x).max(point.x - self.stops[i].x))
+        let line = self.stops[*line.stops.first()?].line;
+        self.nearest(line, point.x)
     }
 
     /// The rectangles that show the bytes `bytes` of the file at `path`
@@ -458,6 +488,48 @@ impl CaretMap {
                 }
             })
             .collect()
+    }
+}
+
+impl CaretMap {
+    /// The editor's overlay of page `page` (SPEC §12.4): the caret at
+    /// stop `caret`, where that stop is on the page, then the rectangles of
+    /// the selection of bytes `selection.1` of the file at `selection.0`
+    /// that are on the page, as [`selection`](Self::selection) gives them.
+    /// The selection is painted first, so the caret stays on top.
+    pub fn overlay(
+        &self,
+        page: usize,
+        caret: Option<usize>,
+        selection: Option<(&str, Range<usize>)>,
+    ) -> folio_render::Overlay {
+        let pt = |abs: Abs| abs.to_pt() as f32;
+        let mut marks = Vec::new();
+        if let Some((path, bytes)) = selection {
+            marks.extend(
+                self.selection(path, bytes)
+                    .into_iter()
+                    .filter(|area| area.page == page)
+                    .map(|area| {
+                        folio_render::Mark::Selection(folio_render::Rect {
+                            x: pt(area.rect.origin.x),
+                            y: pt(area.rect.origin.y),
+                            width: pt(area.rect.size.width),
+                            height: pt(area.rect.size.height),
+                        })
+                    }),
+            );
+        }
+        if let Some(caret) = caret.and_then(|index| self.caret(index))
+            && caret.page == page
+        {
+            marks.push(folio_render::Mark::Caret {
+                x: pt(caret.pos.x),
+                y: pt(caret.pos.y),
+                height: pt(caret.height),
+            });
+        }
+        folio_render::Overlay { marks }
     }
 }
 

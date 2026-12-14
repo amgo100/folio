@@ -519,8 +519,10 @@ fn read_paragraph_property(paragraph: &mut ParagraphFormat, name: &str, start: &
             if let Some(v) = twips("after") {
                 paragraph.space_after = Some(v);
             }
-            if attr(start, "lineRule").as_deref() == Some("exact") {
-                paragraph.line_exact = twips("line");
+            match attr(start, "lineRule").as_deref() {
+                Some("exact") => paragraph.line_exact = twips("line"),
+                Some("atLeast") => paragraph.line_at_least = twips("line"),
+                _ => {}
             }
         }
         "ind" => {
@@ -1018,7 +1020,11 @@ fn merge_paragraph(mine: &ParagraphFormat, base: &ParagraphFormat) -> ParagraphF
     out.page_break_before = out.page_break_before.or(base.page_break_before);
     out.space_before = out.space_before.or(base.space_before);
     out.space_after = out.space_after.or(base.space_after);
-    out.line_exact = out.line_exact.or(base.line_exact);
+    // A style that says its line spacing says it whole.
+    if out.line_exact.is_none() && out.line_at_least.is_none() {
+        out.line_exact = base.line_exact;
+        out.line_at_least = base.line_at_least;
+    }
     out.indent_start = out.indent_start.or(base.indent_start);
     out.align = out.align.or(base.align);
     out.outline_level = out.outline_level.or(base.outline_level);
@@ -1179,7 +1185,11 @@ fn differences(
         paragraph.space_after.unwrap_or(0) != t_paragraph.space_after.unwrap_or(0),
         "space-after",
     );
-    check(paragraph.line_exact != t_paragraph.line_exact, "leading");
+    check(
+        paragraph.line_exact != t_paragraph.line_exact
+            || paragraph.line_at_least != t_paragraph.line_at_least,
+        "leading",
+    );
     check(
         paragraph.indent_start.unwrap_or(0) != t_paragraph.indent_start.unwrap_or(0),
         "padding-start",

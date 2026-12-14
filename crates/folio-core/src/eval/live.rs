@@ -55,6 +55,53 @@ pub(crate) const CHECK: &str = "check";
 pub(crate) const PARTIAL: &str = "partial";
 /// The field of a rendering that holds a region's small multiples.
 pub(crate) const GRID: &str = "grid";
+/// The field of a live region, in the live runtime's world scoped to a
+/// slide, that holds the defaults of its parameters, in order, at which
+/// [`live_body_at`] renders those the runtime gives no value.
+const DEFAULTS: &str = "live-defaults";
+
+/// The body of a live region `element` of the live runtime's world scoped
+/// to a slide (SPEC §10.6, "Update path"), as evaluation made it, rendered
+/// at `values`, by parameter, the others at their defaults, in a call of
+/// its function alone: `Some(None)` where the call fails, and `None` where
+/// the element is no such region or cannot render alone, as one a closure
+/// call made. `file` is the file whose code made it, `origin` the
+/// origin of the call that made the slide around it.
+pub(crate) fn live_body_at(
+    db: &dyn crate::db::Db,
+    project: crate::db::Project,
+    file: crate::project::ProjectPath,
+    mode: super::Mode,
+    origin: crate::locate::Origin,
+    element: &Element,
+    values: &[(EcoString, folio_component::Value)],
+) -> Option<Option<Content>> {
+    if !is(element, LIVE) {
+        return None;
+    }
+    let span = element.span;
+    let Some(Value::Func(func)) = element.field("func") else {
+        return None;
+    };
+    let Some(Value::Array(defaults)) = element.field(DEFAULTS) else {
+        return None;
+    };
+    let params = params(func, span).ok()?;
+    if params.len() != defaults.len() {
+        return None;
+    }
+    let mut args: Vec<Value> = defaults.as_slice().to_vec();
+    for (name, value) in values {
+        if let Some(i) = params.iter().position(|p| p.name == *name) {
+            args[i] = from_plain(value);
+        }
+    }
+    let mut vm = Vm::new(db, project, file, mode, 0, super::Scope::default());
+    vm.origin = origin;
+    let body = vm.live_body(func, &args, element, span);
+    vm.forget_made();
+    Some(body.ok())
+}
 
 /// Whether an element is a rendering of a region's small multiples,
 /// which a build of the defaults shows where `live-static` is `grid`.
@@ -421,7 +468,25 @@ impl Vm<'_> {
         }
         // In the live runtime's own world, the region renders at the values
         // the runtime gives it alone: it shows no samples, and the static
-        // build has checked its overflow (SPEC §10.6, "Update path").
+        // build has checked its overflow (SPEC §10.6, "Update path"). Where
+        // the world is scoped to a slide, the document renders the regions
+        // at their values ([`live_body_at`]), so that a change of values
+        // evaluates nothing here again: the region renders at its defaults,
+        // which it keeps for that. A region a closure call makes is
+        // rendered at its values in the whole deck instead: what it makes
+        // takes its place from the calls around it as they return, which a
+        // call of its function alone cannot repeat.
+        if *crate::live::scoped(self.db, self.project) {
+            let body = self.live_body(&func, &defaults, element, span)?;
+            if !self.origin.is_open() {
+                element.fields.insert(
+                    DEFAULTS.into(),
+                    Value::Array(defaults.into_iter().collect()),
+                );
+            }
+            element.fields.insert(BODY.into(), Value::Content(body));
+            return Ok(());
+        }
         if let Some(runtime) = self.project.live(self.db) {
             let mut values = defaults;
             for (name, value) in runtime.values(span) {
@@ -429,13 +494,7 @@ impl Vm<'_> {
                     values[i] = from_plain(value);
                 }
             }
-            let mut body = self.render_at(&func, &values, span)?;
-            // In the shape the static build gives a region with samples,
-            // so that its box at the defaults is the box laid out there.
-            if matches!(element.field("samples"), Some(Value::Array(items)) if !items.is_empty()) {
-                let block = holds_blocks(&body);
-                body = Content::node(Node::Element(rendering(0, &[], body, block, span)));
-            }
+            let body = self.live_body(&func, &values, element, span)?;
             element.fields.insert(BODY.into(), Value::Content(body));
             return Ok(());
         }
@@ -539,6 +598,25 @@ impl Vm<'_> {
         body.extend(checks);
         element.fields.insert(BODY.into(), Value::Content(body));
         Ok(())
+    }
+
+    /// The body of a region in the live runtime's world: its rendering at
+    /// `values`, one per parameter, alone.
+    fn live_body(
+        &mut self,
+        func: &Func,
+        values: &[Value],
+        element: &Element,
+        span: Span,
+    ) -> EvalResult<Content> {
+        let mut body = self.render_at(func, values, span)?;
+        // In the shape the static build gives a region with samples, so
+        // that its box at the defaults is the box laid out there.
+        if matches!(element.field("samples"), Some(Value::Array(items)) if !items.is_empty()) {
+            let block = holds_blocks(&body);
+            body = Content::node(Node::Element(rendering(0, &[], body, block, span)));
+        }
+        Ok(body)
     }
 
     /// The content a region's function makes from `values`, checked to be

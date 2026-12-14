@@ -1086,6 +1086,7 @@
     </w:rPrDefault>
     <w:pPrDefault>
       <w:pPr>
+        <w:spacing w:line="404" w:lineRule="atLeast"/>
         <w:jc w:val="both"/>
       </w:pPr>
     </w:pPrDefault>
@@ -1110,7 +1111,7 @@
     <w:qFormat/>
     <w:pPr>
       <w:keepNext/>
-      <w:spacing w:after="320" w:before="0"/>
+      <w:spacing w:after="320" w:before="0" w:line="569" w:lineRule="atLeast"/>
     </w:pPr>
     <w:rPr>
       <w:b/>
@@ -1126,7 +1127,7 @@
     <w:qFormat/>
     <w:pPr>
       <w:keepNext/>
-      <w:spacing w:before="160"/>
+      <w:spacing w:before="160" w:line="486" w:lineRule="atLeast"/>
       <w:outlineLvl w:val="0"/>
     </w:pPr>
     <w:rPr>
@@ -1151,7 +1152,7 @@
     <w:next w:val="Normal"/>
     <w:qFormat/>
     <w:pPr>
-      <w:spacing w:before="56"/>
+      <w:spacing w:before="56" w:line="323" w:lineRule="atLeast"/>
       <w:jc w:val="left"/>
     </w:pPr>
     <w:rPr>
@@ -1165,7 +1166,7 @@
     <w:next w:val="Normal"/>
     <w:qFormat/>
     <w:pPr>
-      <w:spacing w:before="64"/>
+      <w:spacing w:before="64" w:line="323" w:lineRule="atLeast"/>
       <w:jc w:val="left"/>
     </w:pPr>
     <w:rPr>
@@ -1179,7 +1180,7 @@
     <w:next w:val="Normal"/>
     <w:qFormat/>
     <w:pPr>
-      <w:spacing w:after="0" w:before="0"/>
+      <w:spacing w:after="0" w:before="0" w:line="349" w:lineRule="atLeast"/>
     </w:pPr>
     <w:rPr>
       <w:sz w:val="16"/>
@@ -1201,7 +1202,7 @@
     <w:next w:val="Normal"/>
     <w:qFormat/>
     <w:pPr>
-      <w:spacing w:after="0" w:before="0"/>
+      <w:spacing w:after="0" w:before="0" w:line="349" w:lineRule="atLeast"/>
       <w:jc w:val="center"/>
     </w:pPr>
     <w:rPr>
