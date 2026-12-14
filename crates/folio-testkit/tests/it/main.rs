@@ -8,6 +8,7 @@ mod deck_manifest;
 mod differential;
 mod fuzz;
 mod golden;
+mod host_fonts;
 mod leaks;
 mod live_animate;
 mod live_budget;
