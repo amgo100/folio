@@ -1,0 +1,86 @@
+// The headless core of a page view: one display list drawn on one canvas
+// at a scale, keeping its last frame without holes while the next waits for
+// glyphs or images (SPEC §12.2). It handles no input and no transport.
+
+import { type AnyCanvas, createCanvas, context } from "./canvas.js";
+import { drawList, type Resources } from "./draw.js";
+import type { DisplayList } from "./wire.js";
+
+/** The most pixels a page's canvas holds; past it, a page is drawn at a lower resolution. */
+export const MAX_CANVAS_PIXELS = 16 * 1024 * 1024;
+/** How long a page keeps its last frame without holes while the next waits, in ms. */
+export const SHOW_AFTER = 1000;
+
+/** What a call of `PageView.draw` showed. */
+export interface Painted {
+  /** Whether the canvas shows the current list. */
+  current: boolean;
+  /** Whether the frame shown has holes: glyphs or images not here yet. */
+  holes: boolean;
+  /** Whether the frame shown is exact: no holes, no glyph from another offset. */
+  exact: boolean;
+}
+
+/** One page or step drawn on one canvas. */
+export class PageView {
+  /** The list shown, or null before the first. */
+  list: DisplayList | null = null;
+  private scratch: AnyCanvas | null = null;
+  private shown: string | null = null;
+  private shownList: DisplayList | null = null;
+  private waitingSince = 0;
+  private lateTimer: ReturnType<typeof setTimeout> | 0 = 0;
+
+  /**
+   * A view drawing on `canvas` with `resources`; `redraw` is called when a
+   * frame kept for a while should be drawn again with what it has.
+   */
+  constructor(readonly canvas: AnyCanvas, readonly resources: Resources, private readonly redraw: () => void) {}
+
+  /** Shows another list; its glyphs may be of other fonts, so the last frame is not kept. */
+  setList(list: DisplayList | null, keepFrame = true): void {
+    this.list = list;
+    if (!keepFrame) this.shown = null;
+  }
+
+  /** Draws the list at `scale` canvas pixels per point. */
+  draw(scale: number): Painted {
+    const list = this.list;
+    if (!list) return { current: true, holes: false, exact: true };
+    const area = list.width * list.height;
+    scale = Math.min(scale, Math.sqrt(MAX_CANVAS_PIXELS / Math.max(1, area)));
+    const width = Math.max(1, Math.round(list.width * scale));
+    const height = Math.max(1, Math.round(list.height * scale));
+    const scratch = this.scratch ??= createCanvas(width, height);
+    if (scratch.width !== width) scratch.width = width;
+    if (scratch.height !== height) scratch.height = height;
+    const state = drawList(context(scratch), list, scale, this.resources);
+    const holes = state.missing > 0 || state.waiting;
+    const size = `${width}x${height}`;
+    const kept = this.shown === size;
+    const now = Date.now();
+    if (holes && kept && !this.waitingSince) this.waitingSince = now;
+    const late = holes && kept && now - this.waitingSince >= SHOW_AFTER;
+    if (!holes || !kept || late) {
+      const canvas = this.canvas;
+      if (canvas.width !== width) canvas.width = width;
+      if (canvas.height !== height) canvas.height = height;
+      const out = context(canvas);
+      out.setTransform(1, 0, 0, 1, 0, 0);
+      out.drawImage(scratch, 0, 0);
+      this.shown = holes ? null : size;
+      this.shownList = list;
+      this.waitingSince = 0;
+    } else if (!this.lateTimer) {
+      this.lateTimer = setTimeout(() => {
+        this.lateTimer = 0;
+        this.redraw();
+      }, Math.max(0, this.waitingSince + SHOW_AFTER - now));
+    }
+    return {
+      current: this.shownList === list,
+      holes: this.shownList === list && holes,
+      exact: this.shownList === list && !holes && state.approximate === 0,
+    };
+  }
+}
