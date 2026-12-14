@@ -1027,6 +1027,8 @@ impl World {
         .durability(Durability::HIGH)
         .live(project.live(old).clone())
         .live_durability(Durability::LOW)
+        .live_scope(project.live_scope(old).clone())
+        .live_scope_durability(Durability::MEDIUM)
         .new(&db);
         World {
             db,
@@ -1056,6 +1058,23 @@ impl World {
             .set_live(&mut self.db)
             .with_durability(Durability::LOW)
             .to(values);
+    }
+
+    /// Sets the slide whose live regions the live runtime renders in a
+    /// world of its own ([`World::detached`]; SPEC §10.6, "Update path"),
+    /// with what stays frozen around them: the world's documents then hold
+    /// that slide alone, and Resolve gives the resolution `scope` carries,
+    /// so that a change of live values ([`World::set_live_values`]) runs
+    /// no stage over the rest of the deck. `None`, as in every world the
+    /// runtime does not render in, keeps the whole document.
+    pub fn set_live_scope(&mut self, scope: Option<Arc<folio_core::live::RegionScope>>) {
+        if self.project.live_scope(&self.db) == &scope {
+            return;
+        }
+        self.project
+            .set_live_scope(&mut self.db)
+            .with_durability(Durability::MEDIUM)
+            .to(scope);
     }
 
     /// Whether the world serves a long-lived process

@@ -304,3 +304,104 @@ fn dynamics_and_regions_of(world: &folio::World, variant: Option<&Name>) -> (Dyn
     let regions = Regions::new(world, variant, &dynamics, slide).unwrap();
     (dynamics, regions)
 }
+
+/// Renders the first region of `world`'s deck at each of `values`, through
+/// its sub-pipeline on its slide alone and through the whole deck, and
+/// checks that both give the same box (SPEC §10.6, "Update path"; #1396).
+fn assert_scoped_as_whole(
+    world: &folio::World,
+    variant: Option<&Name>,
+    values: &[&[(&str, Value)]],
+) {
+    let (_, regions) = dynamics_and_regions_of(world, variant);
+    let region = &regions.regions()[0];
+    let mut scoped = regions.renderer(world);
+    let mut whole = regions.renderer(world).in_whole_deck();
+    for values in values {
+        let values: Vec<(Name, Value)> = values.iter().map(|(n, v)| (name(n), v.clone())).collect();
+        let step = (1..)
+            .find(|&step| region.rect_on(step).is_some())
+            .expect("a step that shows it");
+        let alone = scoped
+            .rendering(region.id(), step, &values, 7)
+            .expect("a rendering");
+        assert!(
+            scoped.renders_on_its_slide(region.id()),
+            "rendered on its slide alone"
+        );
+        let deck = whole
+            .rendering(region.id(), step, &values, 7)
+            .expect("a rendering");
+        assert!(!whole.renders_on_its_slide(region.id()));
+        assert_eq!(alone, deck, "at {values:?}");
+    }
+}
+
+#[test]
+fn a_region_renders_on_its_slide_as_in_the_whole_deck() {
+    let (world, variant) = deck();
+    assert_scoped_as_whole(
+        &world,
+        Some(&variant),
+        &[
+            &[],
+            &[("angle", Value::Int(30))],
+            &[("angle", Value::Int(72))],
+        ],
+    );
+}
+
+#[test]
+fn the_lessons_region_renders_on_its_slide_as_in_the_whole_deck() {
+    let variant = name("slides");
+    let speed = |s: f64| Value::Number(s.into());
+    let values: &[&[(&str, Value)]] = &[
+        &[("angle", Value::Int(45)), ("speed", speed(12.0))],
+        &[("angle", Value::Int(10)), ("speed", speed(19.5))],
+        &[("angle", Value::Int(63)), ("speed", speed(7.25))],
+    ];
+    let lesson = folio_testkit::live_budget::lesson();
+    assert_scoped_as_whole(&lesson.world(BuildMode::Ci), Some(&variant), values);
+    // In a longer deck, as in the lesson.
+    let padded = folio_testkit::live_budget::padded_lesson(40);
+    assert_scoped_as_whole(&padded.world(BuildMode::Ci), Some(&variant), values);
+}
+
+#[test]
+fn a_region_keeps_the_decks_references() {
+    // Two figures before the region's slide, and in the region a reference
+    // to the second: on the region's slide alone, the reference keeps the
+    // number the whole deck gives the figure, as the region's references
+    // resolve once against the static document (SPEC §10.6).
+    let text = "= Before\n\n#slide[\n  #figure[One.][The first.] <fig:one>\n]\n\n\
+                #slide[\n  #figure[Two.][The second.] <fig:two>\n]\n\n= The region\n\n\
+                #slide[\n  #slider(\"angle\", label: [Angle], min: 10, max: 80, step: 1, \
+                value: 45)\n\n  #live(reserve: (100%, 4cm), (angle) => [As @fig:two \
+                shows, at #angle degrees.])\n]\n";
+    let mut world = folio::World::new(MANIFEST).unwrap();
+    world
+        .set_source("styles/main.fsty", "figure { numbering: \"1\"; }\n")
+        .unwrap();
+    world.set_source("main.fol", text).unwrap();
+    let compiled = folio::compile(&world, folio::Target::Pdf, None).unwrap();
+    assert!(
+        compiled
+            .diagnostics
+            .iter()
+            .all(|d| d.severity != folio::Severity::Error),
+        "{:?}",
+        compiled.diagnostics
+    );
+    let (_, regions) = dynamics_and_regions_of(&world, None);
+    let region = &regions.regions()[0];
+    let mut renderer = regions.renderer(&world);
+    let rendering = renderer
+        .rendering(region.id(), 1, &[(name("angle"), Value::Int(30))], 0)
+        .expect("a rendering");
+    assert!(renderer.renders_on_its_slide(region.id()));
+    // The reference's number is bound to its word by a no-break space.
+    let text = texts(&rendering.fragment).concat().replace('\u{a0}', " ");
+    assert!(text.contains("Figure 2"), "{text}");
+    assert!(text.contains("30"), "{text}");
+    assert_scoped_as_whole(&world, None, &[&[], &[("angle", Value::Int(30))]]);
+}

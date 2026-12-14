@@ -151,6 +151,19 @@ pub struct Project {
     #[default]
     #[returns(ref)]
     pub live: Option<crate::live::RuntimeValues>,
+    /// In the world of a live presentation's runtime, the slide whose live
+    /// regions it renders, with what is frozen around them (SPEC §10.6,
+    /// "Update path"): the document holds that slide alone, its regions
+    /// rendered at the values of [`Project::live`] by their functions
+    /// alone, and Resolve gives the deck's resolution as it was, so that a
+    /// change of live values runs no stage over the rest of the deck.
+    /// `None`, the default, in every other world. [`Durability::MEDIUM`]:
+    /// it changes only when the runtime renders on another slide, so that a
+    /// change of values alone ([`Project::live`]) leaves the evaluation as
+    /// it was.
+    #[default]
+    #[returns(ref)]
+    pub live_scope: Option<Arc<crate::live::RegionScope>>,
 }
 
 /// A content (`.fol`) or stylesheet (`.fsty`) file.

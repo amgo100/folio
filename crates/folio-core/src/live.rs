@@ -443,6 +443,43 @@ fn centimetres(length: folio_component::Abs) -> String {
     format!("{tenths}cm")
 }
 
+/// What the live runtime's world freezes around the live regions of one
+/// slide while it renders them at new values ([`crate::db::Project::live_scope`];
+/// SPEC §10.6, "Update path"): the slide, whose top-level block the
+/// document keeps alone, after the headings of the sections around it,
+/// with its regions rendered at the runtime's values, and the resolution
+/// of the deck as the build of the defaults made it, which Resolve gives
+/// in place of its own. So the region's sub-pipeline
+/// runs Style, Select, Sequence, Step styling and Layout over that slide
+/// alone, with the counters, references and page numbers of the whole
+/// deck, and costs the same whatever the deck's length.
+#[derive(Debug, Clone, Eq, PartialEq, Hash)]
+pub struct RegionScope {
+    /// The `#slide` element (or the element a component declares a slide)
+    /// whose regions render.
+    pub slide: Location,
+    /// That element in its source.
+    pub span: Span,
+    /// The resolution of the deck's build at the defaults.
+    pub resolution: std::sync::Arc<crate::resolve::Resolution>,
+}
+
+impl RegionScope {
+    /// The scope of the slide whose `#slide` element is at `slide`, written
+    /// at `span`, with the deck's `resolution`.
+    pub fn new(
+        slide: Location,
+        span: Span,
+        resolution: std::sync::Arc<crate::resolve::Resolution>,
+    ) -> Self {
+        Self {
+            slide,
+            span,
+            resolution,
+        }
+    }
+}
+
 /// The values the live runtime renders live regions at, in its own world
 /// ([`crate::db::Project::live`]; SPEC §10.6, "Update path"): for each
 /// region, by the span of its `#live` call, the values of the parameters
