@@ -12,10 +12,20 @@
 //!   style `heading 1` (paragraph): Folio's `Heading1`, based on `Normal`; sets font-size
 //!   font Source Serif 4: not embedded, recipients need it
 //! ```
+//!
+//! A deck's report ends with its animation coverage (#127): a line per
+//! slide that has steps or animates, then the totals.
+//!
+//! ```text
+//! export report of slides (pptx):
+//!   main.fol:12:2: slide 3 `The range` (PowerPoint's slide 4): 4 steps on 2 slides; 2 clicks: entrance Fade ×2, exit Fade; split at step 3 (moved: paragraph 2 of the body); transition Fade
+//!   animation coverage of 1 slide, on 2 PowerPoint slides: 3 native effects on 1 slide, 1 split, 1 transition
+//! ```
 
 use folio::diag::{Files, Location, locate};
 use folio::{
-    BuildKey, DirectReason, ExportItem, Failed, ReportItem, ReportStyleKind, StyleOrigin, World,
+    BuildKey, Coverage, CoverageSummary, DirectReason, ExportItem, Failed, ReportItem,
+    ReportStyleKind, SplitReason, StillReason, StyleOrigin, World,
 };
 use folio_syntax::DiagSpan;
 use serde::Serialize;
@@ -30,6 +40,73 @@ pub(super) struct ExportEntry {
     build: BuildName,
     /// Its items, in the order the writer first reported them.
     items: Vec<ItemEntry>,
+    /// The animation coverage of a deck in sum, where a slide has steps or
+    /// animates.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    coverage: Option<SummaryEntry>,
+}
+
+/// [`CoverageSummary`] in the JSON document.
+#[derive(Debug, Clone, Serialize)]
+struct SummaryEntry {
+    slides: u32,
+    powerpoint_slides: u32,
+    steps: u32,
+    clicks: u32,
+    effects: u32,
+    slides_with_effects: u32,
+    swaps: u32,
+    splits: u32,
+    motions: u32,
+    flipbooks: u32,
+    frame_slides: u32,
+    samples: u32,
+    transitions: u32,
+    still: u32,
+}
+
+impl From<CoverageSummary> for SummaryEntry {
+    fn from(s: CoverageSummary) -> Self {
+        Self {
+            slides: s.slides,
+            powerpoint_slides: s.powerpoint_slides,
+            steps: s.steps,
+            clicks: s.clicks,
+            effects: s.effects,
+            slides_with_effects: s.slides_with_effects,
+            swaps: s.swaps,
+            splits: s.splits,
+            motions: s.motions,
+            flipbooks: s.flipbooks,
+            frame_slides: s.frame_slides,
+            samples: s.samples,
+            transitions: s.transitions,
+            still: s.still,
+        }
+    }
+}
+
+/// A native effect count of a slide in the JSON document.
+#[derive(Debug, Clone, Serialize)]
+struct EffectEntry {
+    class: String,
+    preset: String,
+    count: u32,
+}
+
+/// A split of a slide in the JSON document.
+#[derive(Debug, Clone, Serialize)]
+struct SplitEntry {
+    step: u32,
+    reason: &'static str,
+    object: Option<String>,
+}
+
+/// Something PowerPoint does not play, in the JSON document.
+#[derive(Debug, Clone, Serialize)]
+struct StillEntry {
+    element: String,
+    reason: &'static str,
 }
 
 /// One item of an export report in the JSON document.
@@ -69,6 +146,25 @@ enum ItemEntry {
     },
     /// A font the file uses.
     Font { family: String, embedded: bool },
+    /// How PowerPoint plays a slide's steps and animations (#127).
+    Animation {
+        slide: u32,
+        powerpoint_slide: u32,
+        title: Option<String>,
+        steps: u32,
+        slides: u32,
+        clicks: u32,
+        effects: Vec<EffectEntry>,
+        swaps: u32,
+        splits: Vec<SplitEntry>,
+        motions: u32,
+        flipbooks: u32,
+        frame_slides: u32,
+        samples: u32,
+        transition: Option<String>,
+        still: Vec<StillEntry>,
+        location: Option<Location>,
+    },
 }
 
 /// Lists the export reports of the DOCX and PPTX builds among `clean`,
@@ -100,6 +196,7 @@ pub(super) fn report_export(
         .map(|r| ExportEntry {
             build: BuildName::from(&r.build),
             items: r.items.iter().filter_map(|i| entry(world, i)).collect(),
+            coverage: r.coverage_summary().map(SummaryEntry::from),
         })
         .collect();
     if report.export(entries) {
@@ -111,7 +208,8 @@ pub(super) fn report_export(
             r.build.version.as_ref().map(|v| v.as_str()),
             r.build.target.as_str(),
         );
-        let lines: Vec<String> = r.items.iter().filter_map(|i| line(world, i)).collect();
+        let mut lines: Vec<String> = r.items.iter().filter_map(|i| line(world, i)).collect();
+        lines.extend(r.coverage_summary().map(|s| summary_line(&s)));
         if lines.is_empty() {
             outln!("export report of {name}: nothing to report");
             continue;
@@ -193,6 +291,51 @@ fn entry(world: &World, item: &ExportItem) -> Option<ItemEntry> {
         } => ItemEntry::Font {
             family: family.clone(),
             embedded: *embedded,
+        },
+        ReportItem::Animation(c) => ItemEntry::Animation {
+            slide: c.slide,
+            powerpoint_slide: c.powerpoint_slide,
+            title: c.title.clone(),
+            steps: c.steps,
+            slides: c.slides,
+            clicks: c.clicks,
+            effects: c
+                .effects
+                .iter()
+                .map(|e| EffectEntry {
+                    class: e.class.clone(),
+                    preset: e.preset.clone(),
+                    count: e.count,
+                })
+                .collect(),
+            swaps: c.swaps,
+            splits: c
+                .splits
+                .iter()
+                .filter_map(|s| {
+                    Some(SplitEntry {
+                        step: s.step,
+                        reason: split_name(s.reason)?,
+                        object: s.object.clone(),
+                    })
+                })
+                .collect(),
+            motions: c.motions,
+            flipbooks: c.flipbooks,
+            frame_slides: c.frame_slides,
+            samples: c.samples,
+            transition: c.transition.clone(),
+            still: c
+                .still
+                .iter()
+                .filter_map(|s| {
+                    Some(StillEntry {
+                        element: s.element.clone(),
+                        reason: still_name(s.reason)?,
+                    })
+                })
+                .collect(),
+            location: location(world, item),
         },
         _ => return None,
     })
@@ -281,6 +424,144 @@ fn line(world: &World, item: &ExportItem) -> Option<String> {
             true => format!("font {family}: embedded"),
             false => format!("font {family}: not embedded, recipients need it"),
         },
+        ReportItem::Animation(c) => format!("{}{}", at(), coverage_line(c)),
+        _ => return None,
+    })
+}
+
+/// A number of things, in the singular or the plural.
+fn count(n: u32, one: &str, many: &str) -> String {
+    match n {
+        1 => format!("1 {one}"),
+        n => format!("{n} {many}"),
+    }
+}
+
+/// A slide's animation coverage as a line of the listing.
+fn coverage_line(c: &Coverage) -> String {
+    let mut line = format!("slide {}", c.slide);
+    if let Some(title) = &c.title {
+        line.push_str(&format!(" `{title}`"));
+    }
+    // Where the slides before it made more than one each, PowerPoint
+    // numbers it otherwise.
+    if c.powerpoint_slide != c.slide {
+        line.push_str(&format!(" (PowerPoint's slide {})", c.powerpoint_slide));
+    }
+    line.push_str(&format!(
+        ": {} on {}",
+        count(c.steps, "step", "steps"),
+        count(c.slides, "slide", "slides")
+    ));
+    let mut parts = Vec::new();
+    if c.clicks > 0 || !c.effects.is_empty() {
+        let effects: Vec<String> = c
+            .effects
+            .iter()
+            .map(|e| match e.count {
+                1 => format!("{} {}", e.class, e.preset),
+                n => format!("{} {} ×{n}", e.class, e.preset),
+            })
+            .collect();
+        let mut part = count(c.clicks, "click", "clicks");
+        if !effects.is_empty() {
+            part.push_str(&format!(": {}", effects.join(", ")));
+        }
+        if c.swaps > 0 {
+            part.push_str(&format!(
+                " ({} among them)",
+                count(c.swaps, "swap", "swaps")
+            ));
+        }
+        parts.push(part);
+    }
+    for split in &c.splits {
+        let Some(reason) = split_name(split.reason) else {
+            continue;
+        };
+        let reason = match &split.object {
+            Some(object) => format!("{reason}: {object}"),
+            None => reason.to_owned(),
+        };
+        parts.push(format!("split at step {} ({reason})", split.step));
+    }
+    if c.motions > 0 {
+        parts.push(count(c.motions, "motion path", "motion paths"));
+    }
+    if c.flipbooks > 0 {
+        parts.push(count(c.flipbooks, "flipbook", "flipbooks"));
+    }
+    if c.frame_slides > 0 {
+        parts.push(count(c.frame_slides, "frame slide", "frame slides"));
+    }
+    if c.samples > 0 {
+        parts.push(count(c.samples, "sample slide", "sample slides"));
+    }
+    if let Some(transition) = &c.transition {
+        parts.push(format!("transition {transition}"));
+    }
+    for still in &c.still {
+        let why = match still_name(still.reason) {
+            Some("start") => "not played: starts other than on a step",
+            Some("final-state") => "not played: its final state",
+            Some("fallback") => "not played: its static fallback",
+            Some("live") => "not played: its static rendering",
+            _ => continue,
+        };
+        parts.push(format!("{} {why}", still.element));
+    }
+    if !parts.is_empty() {
+        line.push_str("; ");
+        line.push_str(&parts.join("; "));
+    }
+    line
+}
+
+/// A deck's animation coverage in sum, as the last line of its listing.
+fn summary_line(s: &CoverageSummary) -> String {
+    let mut line = format!(
+        "animation coverage of {}, on {}: {} on {}",
+        count(s.slides, "slide", "slides"),
+        count(s.powerpoint_slides, "PowerPoint slide", "PowerPoint slides"),
+        count(s.effects, "native effect", "native effects"),
+        count(s.slides_with_effects, "slide", "slides"),
+    );
+    for (n, one, many) in [
+        (s.splits, "split", "splits"),
+        (s.motions, "motion path", "motion paths"),
+        (s.flipbooks, "flipbook", "flipbooks"),
+        (s.frame_slides, "frame slide", "frame slides"),
+        (s.samples, "sample slide", "sample slides"),
+        (s.transitions, "transition", "transitions"),
+        (s.still, "thing not played", "things not played"),
+    ] {
+        if n > 0 {
+            line.push_str(&format!(", {}", count(n, one, many)));
+        }
+    }
+    line
+}
+
+/// Why a step starts a slide, as the JSON document names it.
+fn split_name(reason: SplitReason) -> Option<&'static str> {
+    Some(match reason {
+        SplitReason::Moved => "moved",
+        SplitReason::Partial => "partial",
+        SplitReason::Unsupported => "unsupported",
+        SplitReason::Still => "still",
+        SplitReason::Overflow => "overflow",
+        SplitReason::Samples => "samples",
+        _ => return None,
+    })
+}
+
+/// Why PowerPoint does not play something, as the JSON document names it.
+fn still_name(reason: StillReason) -> Option<&'static str> {
+    Some(match reason {
+        StillReason::Start => "start",
+        StillReason::FinalState => "final-state",
+        StillReason::Fallback => "fallback",
+        StillReason::Live => "live",
         _ => return None,
     })
 }

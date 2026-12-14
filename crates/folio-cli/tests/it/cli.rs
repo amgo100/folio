@@ -1510,3 +1510,81 @@ fn strict_a11y_requires_alt_text() {
     let output = folio(dir.path(), &["check", "--strict-a11y"]);
     assert!(output.status.success(), "{}", stderr(&output));
 }
+
+/// A deck of two slides, the second of two steps.
+fn deck_project() -> tempfile::TempDir {
+    let manifest = format!(
+        "{MANIFEST}styles = [\"styles/main.fsty\"]\n\n\
+         [variants.slides]\ntargets = [\"pptx\"]\n"
+    );
+    project(&[
+        ("folio.toml", &manifest),
+        (
+            "styles/main.fsty",
+            "doc { font: \"Source Serif 4\"; font-size: 10pt; }\n\
+             slide { transition: fade 300ms; }\n",
+        ),
+        (
+            "main.fol",
+            "#slide[\n  = Forces\n\n  One.\n]\n\n\
+             #slide[\n  = Motion\n\n  Two. #pause\n\n  Three.\n]\n",
+        ),
+    ])
+}
+
+/// A deck's export report ends with its animation coverage (#127): a line
+/// per slide that has steps or animates, then the totals; in the JSON
+/// document, an `animation` item per slide and the `coverage` in sum.
+#[test]
+fn report_export_lists_a_deck_s_animation_coverage() {
+    let dir = deck_project();
+    let output = folio(dir.path(), &["check", "--report", "export"]);
+    assert!(output.status.success(), "{}", stderr(&output));
+    assert_eq!(
+        String::from_utf8_lossy(&output.stdout),
+        "export report of slides (pptx):\n  \
+         font Source Serif 4: not embedded, recipients need it\n  \
+         main.fol:1:2: slide 1: 1 step on 1 slide; transition Fade\n  \
+         main.fol:7:2: slide 2: 2 steps on 1 slide; 1 click: entrance Appear; transition Fade\n  \
+         animation coverage of 2 slides, on 2 PowerPoint slides: \
+         1 native effect on 1 slide, 2 transitions\n"
+    );
+    let output = folio(
+        dir.path(),
+        &["check", "--report", "export", "--diagnostics", "json"],
+    );
+    let document: serde_json::Value = serde_json::from_slice(&output.stderr).unwrap();
+    let export = &document["export"][0];
+    let items = export["items"].as_array().unwrap();
+    let second = items.iter().find(|i| i["slide"] == 2).unwrap();
+    assert_eq!(
+        *second,
+        serde_json::json!({
+            "kind": "animation",
+            "slide": 2,
+            "powerpoint_slide": 2,
+            "title": null,
+            "steps": 2,
+            "slides": 1,
+            "clicks": 1,
+            "effects": [{ "class": "entrance", "preset": "Appear", "count": 1 }],
+            "swaps": 0,
+            "splits": [],
+            "motions": 0,
+            "flipbooks": 0,
+            "frame_slides": 0,
+            "samples": 0,
+            "transition": "Fade",
+            "still": [],
+            "location": {
+                "path": "main.fol",
+                "bytes": { "start": 31, "end": 75 },
+                "start": { "line": 7, "column": 2 },
+                "end": { "line": 13, "column": 2 },
+            },
+        })
+    );
+    assert_eq!(export["coverage"]["powerpoint_slides"], 2);
+    assert_eq!(export["coverage"]["effects"], 1);
+    assert_eq!(export["coverage"]["transitions"], 2);
+}
