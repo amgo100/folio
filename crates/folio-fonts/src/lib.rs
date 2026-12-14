@@ -39,6 +39,7 @@ mod file;
 mod font;
 mod hash;
 mod office;
+mod settings;
 
 pub use self::book::{FaceKey, FontBook};
 pub use self::bundled::{BUNDLED_FAMILIES, bundled};
@@ -53,3 +54,4 @@ pub use self::font::{
 };
 pub use self::hash::FontHash;
 pub use self::office::{EmbedError, OfficeFace, OfficeStyle, office_face};
+pub use self::settings::FontSettings;

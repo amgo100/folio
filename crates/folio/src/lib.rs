@@ -29,6 +29,7 @@
 
 #![forbid(unsafe_code)]
 
+pub mod caret;
 pub mod complete;
 pub mod definition;
 pub mod diag;
@@ -91,8 +92,9 @@ pub use folio_core::resolve::{
 pub use folio_core::style;
 pub use folio_core::text::{SegmentStyle, Text, TextBlock, TextFlow, TextParagraph, TextSource};
 pub use folio_fonts::{
-    BUNDLED_FAMILIES, FaceKey, FontCache, FontFile, FontHash, FontOrigin, FontStyle, FontVariant,
-    PROJECT_FONT_DIR, SystemFont, bundled as bundled_fonts, project_fonts, system_fonts,
+    BUNDLED_FAMILIES, FaceKey, FontCache, FontFile, FontHash, FontOrigin, FontSettings, FontStyle,
+    FontVariant, PROJECT_FONT_DIR, SystemFont, bundled as bundled_fonts, project_fonts,
+    system_fonts,
 };
 pub use folio_pdf::SvgFonts;
 pub use folio_syntax::{FileId, NodeId, Source, Span};
