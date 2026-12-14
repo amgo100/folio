@@ -452,6 +452,69 @@ fn deck_package() {
     );
 }
 
+/// The names of the sections of a deck's `presentation.xml`, each with its
+/// slides' ids, or `None` without a section list.
+fn section_list(deck: &Deck) -> Option<Vec<(String, Vec<String>)>> {
+    let entries = entries(&deck.write(&ZipOptions::default()).unwrap().bytes);
+    let presentation = part(&entries, "ppt/presentation.xml");
+    let at = presentation.find("<p14:sectionLst")?;
+    let list = &presentation[at..];
+    Some(
+        list.split("<p14:section name=\"")
+            .skip(1)
+            .map(|section| {
+                let name = section[..section.find('"').unwrap()].to_string();
+                let ids = section
+                    .split("<p14:sldId id=\"")
+                    .skip(1)
+                    .map(|id| id[..id.find('"').unwrap()].to_string())
+                    .collect();
+                (name, ids)
+            })
+            .collect(),
+    )
+}
+
+/// A section that holds no slides, such as one for a heading after a
+/// deck's last slide, is not written (SPEC §11.3, #1430).
+#[test]
+fn sections_without_slides_are_left_out() {
+    let ids = |ids: &[&str]| ids.iter().map(|id| id.to_string()).collect::<Vec<_>>();
+    let section = |name: &str, first| Section {
+        name: name.into(),
+        first,
+    };
+
+    // A heading after the last slide: no section, and no unnamed one.
+    let mut d = deck();
+    d.sections = vec![section("Data and formulae", 3)];
+    assert_eq!(section_list(&d), None);
+
+    // Empty sections between others and at the end are left out; the
+    // others keep their slides.
+    d.sections = vec![
+        section("Waves on a string", 1),
+        section("Interlude", 2),
+        section("Standing waves", 2),
+        section("Appendix", 3),
+    ];
+    assert_eq!(
+        section_list(&d).unwrap(),
+        [
+            (String::new(), ids(&["256"])),
+            ("Waves on a string".into(), ids(&["257"])),
+            ("Standing waves".into(), ids(&["258"])),
+        ]
+    );
+
+    // A section from the first slide: no unnamed one before it.
+    d.sections = vec![section("Waves", 0), section("Appendix", 3)];
+    assert_eq!(
+        section_list(&d).unwrap(),
+        [("Waves".into(), ids(&["256", "257", "258"]))]
+    );
+}
+
 #[test]
 fn a_body_in_columns_takes_num_col() {
     // A column set on a slide (SPEC §13.2): PowerPoint's columns on the
