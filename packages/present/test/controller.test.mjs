@@ -1,0 +1,141 @@
+// The controller with a stand-in core: windows stay in step, audience
+// windows get only audience states, non-navigating windows cannot move the
+// deck, and a leaking build opens no audience window.
+
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { MessageChannel } from "node:worker_threads";
+
+import { LeakError, PresentWindow, SessionController } from "../src/index.ts";
+
+function fakeCore({ leaks = false } = {}) {
+  const place = { slide: 0, step: 1 };
+  const log = [];
+  let value = 0;
+  const steps = [2, 1];
+  return {
+    log,
+    isStale: false,
+    outline: () => ({ slides: steps.map((s) => ({ steps: s, title: "T", notes: ["secret note"] })) }),
+    step: (slide, step) => ({ width: 100, height: 50, lists: [new Uint8Array([slide, step])] }),
+    painted: () => null,
+    goTo: (slide, step) => ((place.slide = slide), (place.step = step), true),
+    next: () => {
+      if (place.step < steps[place.slide]) place.step++;
+      else if (place.slide + 1 < steps.length) (place.slide++, (place.step = 1));
+      else return false;
+      return true;
+    },
+    previous: () => false,
+    start: () => log.push("start"),
+    pause: () => log.push("pause"),
+    tick: (t) => log.push(`tick ${t}`),
+    pointer: (kind, x, y, vp) => {
+      // The slide is 100 points wide: map as the addon does.
+      value = ((x - vp.x) / vp.width) * 100;
+      log.push(`pointer ${kind}`);
+    },
+    key: () => {},
+    tab: () => {},
+    blur: () => {},
+    frame: (took, painted) => (log.push(`frame ${took}`), painted && took < 16667),
+    audience: () => ({
+      place: { ...place },
+      now: 0,
+      elements: [{ id: "1", rect: [0, 0, 100, 10], hidden: false, focused: false, states: [], values: { value } }],
+    }),
+    presenter: () => ({
+      place: { ...place },
+      next: null,
+      now: 0,
+      elements: [{ id: "1", label: "angle", rect: [0, 0, 100, 10], hidden: false, focused: false, states: [], values: { value } }],
+      waiting: [],
+      held: false,
+      missed_count: 0,
+      missed: [],
+    }),
+    checkLeaks: () => ({ hasErrors: leaks, diagnostics: "[]" }),
+  };
+}
+
+const settle = () => new Promise((r) => setTimeout(r, 20));
+
+test("windows stay in step while either drags", async () => {
+  const core = fakeCore();
+  const controller = new SessionController(core);
+  const a = new MessageChannel();
+  const p = new MessageChannel();
+  controller.attachAudience(a.port1);
+  controller.attachPresenter(p.port1);
+  const audience = new PresentWindow(a.port2);
+  const presenter = new PresentWindow(p.port2);
+  const seen = [];
+  presenter.subscribe((m) => seen.push(m.type));
+  await settle();
+  assert.equal(seen[0], "outline");
+
+  // The audience screen is 1000 wide, the presenter's thumbnail 200.
+  audience.pointer("down", 500, 5, { x: 0, y: 0, width: 1000, height: 500 });
+  await settle();
+  assert.equal(presenter.state.state.elements[0].values.value, 50);
+  presenter.pointer("move", 10 + 150, 5, { x: 10, y: 0, width: 200, height: 100 });
+  await settle();
+  assert.equal(audience.state.state.elements[0].values.value, 75);
+  assert.equal(audience.state.seq, presenter.state.seq);
+
+  presenter.send({ type: "next" });
+  await settle();
+  assert.deepEqual(audience.state.state.place, { slide: 0, step: 2 });
+  assert.deepEqual([...audience.step.lists[0]], [0, 2]);
+  controller.close();
+});
+
+test("an audience window gets no presenter data", async () => {
+  const controller = new SessionController(fakeCore());
+  const a = new MessageChannel();
+  controller.attachAudience(a.port1);
+  const messages = [];
+  a.port2.on("message", (m) => messages.push(m));
+  await settle();
+  const text = JSON.stringify(messages);
+  assert.ok(!text.includes("secret note"));
+  assert.ok(!text.includes("angle"));
+  assert.ok(!text.includes("waiting"));
+  controller.close();
+});
+
+test("a window without navigation moves nothing but its elements", async () => {
+  const core = fakeCore();
+  const controller = new SessionController(core);
+  const a = new MessageChannel();
+  controller.attachAudience(a.port1, { navigate: false });
+  const w = new PresentWindow(a.port2);
+  w.send({ type: "next" });
+  w.send({ type: "start" });
+  w.pointer("click", 1, 1, { x: 0, y: 0, width: 100, height: 50 });
+  await settle();
+  assert.deepEqual(w.state.state.place, { slide: 0, step: 1 });
+  assert.ok(!core.log.includes("start"));
+  assert.ok(core.log.includes("pointer click"));
+  controller.close();
+});
+
+test("the host's clock and paint times reach the core", async () => {
+  const core = fakeCore();
+  const controller = new SessionController(core);
+  const a = new MessageChannel();
+  controller.attachAudience(a.port1);
+  const w = new PresentWindow(a.port2);
+  controller.tick(1000);
+  await settle();
+  w.painted(20000);
+  await settle();
+  assert.ok(core.log.includes("tick 1000"));
+  assert.ok(core.log.includes("frame 20000"));
+  controller.close();
+});
+
+test("a leaking build opens no audience window", () => {
+  const controller = new SessionController(fakeCore({ leaks: true }));
+  assert.throws(() => controller.attachAudience(new MessageChannel().port1), LeakError);
+});

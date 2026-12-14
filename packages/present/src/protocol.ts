@@ -1,0 +1,125 @@
+// The messages between a host's core process and its windows (SPEC
+// §12.4): what a window sends the session controller, and what the
+// controller sends each kind of window.
+//
+// Every window that shows a step stays in step by the rule of `folio
+// present` (#137): the core process holds the one session, each window
+// reports its input, and every change goes to every window with a
+// sequence number that only goes up, so a window draws the latest state
+// and drops older ones.
+
+/** A step of a slide: slides counted from 0, steps from 1. */
+export interface Place {
+  slide: number;
+  step: number;
+}
+
+/** The box a window draws the slide in, in the window's own units. */
+export interface Viewport {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+/** A dynamic element as the audience sees it. */
+export interface AudienceElement {
+  id: string;
+  /** Its reserved box on the slide in points: x, y, width, height. */
+  rect: [number, number, number, number];
+  hidden: boolean;
+  focused: boolean;
+  states: string[];
+  values: Record<string, number | boolean | string>;
+}
+
+/** What an audience window is sent: nothing the audience does not see. */
+export interface AudienceState {
+  place: Place;
+  /** The session's time in microseconds. */
+  now: number;
+  elements: AudienceElement[];
+}
+
+/** A dynamic element as the presenter sees it. */
+export interface PresenterElement {
+  id: string;
+  label: string | null;
+  rect: [number, number, number, number];
+  hidden: boolean;
+  focused: boolean;
+  states: string[];
+  values: Record<string, number | boolean | string>;
+}
+
+/** What a presenter window is sent. */
+export interface PresenterState {
+  place: Place;
+  next: Place | null;
+  now: number;
+  elements: PresenterElement[];
+  /** The elements and timelines waiting for the start key. */
+  waiting: string[];
+  /** Whether the slide is held. */
+  held: boolean;
+  missed_count: number;
+  missed: { at: number; took: number | null }[];
+}
+
+/** A step's display lists in `folio-render`'s wire format. */
+export interface StepLists {
+  width: number;
+  height: number;
+  lists: Uint8Array[];
+}
+
+/** What a window sends the controller. */
+export type Command =
+  | { type: "goTo"; slide: number; step: number }
+  | { type: "next" }
+  | { type: "previous" }
+  | { type: "start" }
+  | { type: "pause" }
+  | {
+      type: "pointer";
+      kind: "down" | "move" | "up" | "click";
+      x: number;
+      y: number;
+      viewport: Viewport;
+    }
+  | { type: "key"; key: string }
+  | { type: "tab"; backwards?: boolean }
+  | { type: "blur" }
+  /** How long the window took to paint state `seq`, in microseconds. */
+  | { type: "frame"; seq: number; took: number; painted: boolean };
+
+/** What the controller sends an audience window. */
+export type AudienceMessage =
+  | {
+      type: "state";
+      seq: number;
+      state: AudienceState;
+      /** The step's lists, sent when the step shown changes. */
+      step?: StepLists;
+      /** The slide painted for its elements' views, where they change it. */
+      painted?: Uint8Array | null;
+    }
+  | { type: "error"; message: string };
+
+/** What the controller sends a presenter window. */
+export type PresenterMessage =
+  | {
+      type: "state";
+      seq: number;
+      state: PresenterState;
+      step?: StepLists;
+      /** The lists of the next step, sent with the step shown's. */
+      nextStep?: StepLists | null;
+      painted?: Uint8Array | null;
+    }
+  | {
+      type: "outline";
+      /** Each slide's steps, title and speaker notes, and the sections. */
+      outline: unknown;
+    }
+  | { type: "error"; message: string };
