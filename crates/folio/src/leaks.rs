@@ -47,7 +47,7 @@
 //! footers, notes, text boxes and SVG pictures); a bookmark named for a
 //! label the variant does not show is a leak by its name (D-606-1). A live
 //! build is checked for what a live presentation sends its clients (#138,
-//! [`crate::live::sent`]): the boxes of every step's display list, of its
+//! `live::sent`): the boxes of every step's display list, of its
 //! animations' frames and of its pages painted for dynamic elements, by
 //! provenance as a PDF's pages are, and the text a client receives,
 //! from each glyph run as the wire format carries it and the text sent as
