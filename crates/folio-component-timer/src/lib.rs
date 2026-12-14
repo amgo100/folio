@@ -22,7 +22,7 @@ use folio_component::{
     Body, Component, ComponentManifest, ComponentName, ContentKind, Control, Declarations,
     ElementKind, ElementSchema, Event, FallbackPiece, FieldDecl, FieldType, Instance, Name,
     PointerKind, PublishedValue, RuntimeBehaviour, RuntimeDecl, RuntimeSignature, SessionTime,
-    StateBlob, StaticFallback, Target, Trigger, Value, ValueKind, View, published_value,
+    StateBlob, StateDecl, StaticFallback, Target, Trigger, Value, ValueKind, View, published_value,
 };
 
 /// The component's name, which is also its namespace.
@@ -71,6 +71,12 @@ impl Component for Timer {
         declarations.elements = schemas();
         declarations.stylesheet = Some(EcoString::from(SHEET));
         declarations.runtime = EcoVec::from([RuntimeDecl::new(name(COUNTDOWN))]);
+        // The states of its signature, which stylesheets address as
+        // pseudo-classes (`countdown:warning`, SPEC §3.2, §13.4).
+        declarations.states = EcoVec::from([StateDecl::new(
+            name(COUNTDOWN),
+            STATES.iter().map(|state| name(state)),
+        )]);
         declarations
     }
 
