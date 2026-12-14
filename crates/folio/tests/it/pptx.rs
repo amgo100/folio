@@ -2495,6 +2495,40 @@ fn deck_sections_are_powerpoints_sections() {
     assert_eq!(section("Energy"), [261, 262]);
 }
 
+/// A deck section that holds no slides, such as a mark scheme's data
+/// sheet after its questions, is no PowerPoint section, and a deck whose
+/// sections hold none has no section list, so no unnamed one either
+/// (SPEC §11.3, #1430).
+#[test]
+fn deck_sections_without_slides_are_no_sections() {
+    let sections = |source: &str| -> Vec<String> {
+        let world = world(MASTER, source);
+        let (parts, messages) = compile(&world);
+        assert!(messages.is_empty(), "{messages:?}");
+        let presentation = part(&parts, "ppt/presentation.xml");
+        presentation
+            .match_indices(r#"<p14:section name=""#)
+            .map(|(i, m)| {
+                let rest = &presentation[i + m.len()..];
+                rest[..rest.find('"').unwrap()].to_string()
+            })
+            .collect()
+    };
+    // Only a heading after the last slide: no section list.
+    assert!(
+        sections("#slide[\n  == One\n]\n\n#slide[\n  == Two\n]\n\n= Data and formulae\n\nData.\n")
+            .is_empty()
+    );
+    // An empty section between two others, and one at the end, are none.
+    assert_eq!(
+        sections(
+            "= Forces\n\n#slide[\n  == Weight\n]\n\n= Interlude\n\n= Energy\n\n\
+             #slide[\n  == Work\n]\n\n= Appendix\n"
+        ),
+        ["Forces", "Energy"]
+    );
+}
+
 /// The click sequence of a slide's part.
 fn timing_of(slide: &str) -> &str {
     &slide[slide.find("<p:timing>").expect("a click sequence")..]
