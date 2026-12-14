@@ -1,0 +1,167 @@
+//! The leak check of live clients (SPEC §6.4, #138): what `folio present`
+//! sends its windows (the display lists of every step, the frames of each
+//! animation's table, the pages painted for dynamic elements, the speaker
+//! notes and the accessible mirror) holds nothing the variant does not
+//! show. The unit tests of `folio::leaks` send a window what another
+//! variant shows, and check that it is caught.
+
+use std::fs;
+use std::path::{Path, PathBuf};
+
+use folio::leaks::{LEAK, LEAK_TEXT, LEAK_UNSEARCHED};
+use folio::loader::Loader;
+use folio::{Diagnostic, Name, Target, World};
+
+const MANIFEST: &str = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\n\
+                        compiler = \"0.0.0\"\nlang = \"en\"\n\
+                        styles = [\"deck.fsty\"]\n\n\
+                        [variants.lesson]\ntargets = [\"pdf\", \"live\"]\n\n\
+                        [variants.answers]\ntargets = [\"pdf\", \"live\"]\n";
+
+const STYLE: &str = "figure { placement: here; }\n\
+                     figure.answer { display: none; }\n\
+                     @variant answers { figure.answer { display: block; } }\n";
+
+/// An answer of more than six words.
+const ANSWER: &str = "The ball lands twenty two metres from the cliff";
+
+/// A deck whose answer the lesson hides: in a figure, and as the label of
+/// an animated drawing on the slide, inside the animation's group, which
+/// every frame of its table draws again.
+fn deck() -> World {
+    let mut world = World::new(MANIFEST).unwrap();
+    world.set_source("deck.fsty", STYLE).unwrap();
+    world
+        .set_source(
+            "main.fol",
+            &format!(
+                "#doc(title: [Projectiles])\n\n\
+                 #slide[\n= A projectile\n\n\
+                 A ball is thrown from a cliff. Where does it land?\n\n\
+                 #animate(from: 0s, to: 1s, duration: 2s, start: on-step(1), t => [\n\
+                   #draw(unit: 1cm, alt: \"A ball in flight.\")[\n\
+                     #shape(circle((3 * (t / 1s), 0), 0.2), class: \"ball\")\n\
+                     #label((3 * (t / 1s), 0.5))[ball]\n\
+                     #in-variant(\"answers\")[#label((0, -1))[{ANSWER} at the end]]\n\
+                   ]\n\
+                 ])\n\n\
+                 #figure(class: \"answer\")[{ANSWER}.]\n\n\
+                 #speaker[Ask where it lands before showing the answer.]\n]\n"
+            ),
+        )
+        .unwrap();
+    world
+}
+
+fn live_leaks(world: &World, variant: &str) -> Vec<Diagnostic> {
+    let variant = Name::new(variant).unwrap();
+    folio::check_leaks(world, Target::Live, Some(&variant), None)
+        .unwrap()
+        .to_vec()
+}
+
+#[test]
+fn hidden_text_inside_an_animated_group_is_not_sent() {
+    // The lesson's slide, the frames of its animation and its notes hold
+    // nothing of the answer; the answers show it all.
+    let world = deck();
+    assert_eq!(live_leaks(&world, "lesson"), []);
+    assert_eq!(live_leaks(&world, "answers"), []);
+    // The animation moves, so its frames are among what is checked.
+    let lesson = Name::new("lesson").unwrap();
+    let mut presentation = folio::live::Presentation::new(&world, Some(&lesson))
+        .unwrap()
+        .unwrap();
+    presentation.prepare_all(&world).unwrap();
+    let dynamics = folio::live::Dynamics::new(&world, Some(&lesson), |i| {
+        Ok(presentation.slide(i).cloned())
+    })
+    .unwrap();
+    let animations = folio::live::Animations::new(&world, Some(&lesson), &dynamics, |i| {
+        Ok(presentation.slide(i).cloned())
+    })
+    .unwrap();
+    assert_eq!(animations.items().len(), 1);
+    assert!(!animations.items()[0].is_still());
+}
+
+#[test]
+fn a_live_build_is_checked_by_default() {
+    // With the two variants in a numbering group, every build of the
+    // project runs the leak check, the live builds too, and finds them
+    // clean.
+    let mut world = deck();
+    world
+        .set_manifest(&format!(
+            "{MANIFEST}\n[numbering-groups.lesson]\nvariants = [\"lesson\", \"answers\"]\n"
+        ))
+        .unwrap();
+    assert!(folio::checks_leaks_by_default(&world));
+    let lesson = Name::new("lesson").unwrap();
+    let checked = folio::check(&world, Target::Live, Some(&lesson)).unwrap();
+    assert!(
+        !checked.diagnostics.iter().any(Diagnostic::is_error),
+        "{:?}",
+        checked.diagnostics
+    );
+}
+
+/// The corpus directory.
+fn corpus() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/corpus")
+}
+
+/// A world with a corpus project, read as `folio present` reads it.
+fn project(dir: &Path) -> World {
+    let mut loader = Loader::new(dir).unwrap();
+    let mut world = loader.world(World::builder()).unwrap();
+    let mut warnings = Vec::new();
+    loader.load(&mut world, &mut warnings).unwrap();
+    world.load_fonts(dir, None).unwrap();
+    world
+}
+
+/// Every variant of every corpus deck that `folio present` could show,
+/// the acceptance lesson among them, sends its windows nothing it hides.
+#[test]
+fn the_corpus_decks_send_no_leaks() {
+    let mut dirs: Vec<PathBuf> = fs::read_dir(corpus())
+        .unwrap()
+        .map(|e| e.unwrap().path())
+        .filter(|p| p.join("folio.toml").is_file())
+        .collect();
+    dirs.sort();
+    let mut checked = Vec::new();
+    for dir in dirs {
+        let world = project(&dir);
+        let mut variants: Vec<Option<Name>> = world.builds().into_iter().map(|(v, _)| v).collect();
+        variants.dedup();
+        for variant in variants {
+            if folio::live::outline(&world, variant.as_ref())
+                .unwrap()
+                .is_none()
+            {
+                continue;
+            }
+            let found = folio::check_leaks(&world, Target::Live, variant.as_ref(), None).unwrap();
+            let bad: Vec<_> = found
+                .iter()
+                .filter(|d| {
+                    [LEAK, LEAK_TEXT, LEAK_UNSEARCHED].contains(&d.code.as_deref().unwrap_or(""))
+                })
+                .collect();
+            assert!(bad.is_empty(), "{} {variant:?}: {bad:#?}", dir.display());
+            checked.push(format!(
+                "{}:{}",
+                dir.file_name().unwrap().to_string_lossy(),
+                variant.as_ref().map_or("", |v| v.as_str())
+            ));
+        }
+    }
+    for build in ["lesson:slides", "motion:slides"] {
+        assert!(
+            checked.iter().any(|c| c == build),
+            "{build} not checked: {checked:?}"
+        );
+    }
+}
