@@ -665,6 +665,55 @@ fn a_footer_on_every_slide() {
 }
 
 #[test]
+fn each_masters_footer_reads_on_its_background() {
+    // #1433: a master's footer placeholders are set in its body text's
+    // colour, so a dark master's footer is light like its text; a master
+    // whose body sets no colour writes the theme's dark text colour.
+    let mut deck = deck();
+    deck.footer = vec![
+        FooterPiece::Text("Waves \u{b7} ".into()),
+        FooterPiece::SlideNumber,
+    ];
+    deck.others.push(Master {
+        name: "Recap".into(),
+        background: Some(Color::Rgb(Rgb(0x1f, 0x2a, 0x44))),
+        title: TextStyle::default(),
+        body: TextStyle {
+            color: Some(Color::Rgb(Rgb(0xff, 0xff, 0xff))),
+            ..TextStyle::default()
+        },
+    });
+    deck.slides[1].master = 1;
+    let written = deck.write(&ZipOptions::default()).unwrap();
+    let entries = entries(&written.bytes);
+    for (master, fill) in [
+        (
+            "ppt/slideMasters/slideMaster1.xml",
+            r#"<a:schemeClr val="tx1"/>"#,
+        ),
+        (
+            "ppt/slideMasters/slideMaster2.xml",
+            r#"<a:srgbClr val="FFFFFF"/>"#,
+        ),
+    ] {
+        let master = part(&entries, master);
+        let shapes = shapes(&master);
+        for kind in ["ftr", "sldNum"] {
+            let shape = shapes
+                .iter()
+                .find(|s| s.contains(&format!(r#"type="{kind}""#)))
+                .expect("a footer placeholder");
+            assert!(
+                shape.contains(&format!(
+                    r#"<a:defRPr sz="1200"><a:solidFill>{fill}</a:solidFill></a:defRPr>"#
+                )),
+                "{shape}"
+            );
+        }
+    }
+}
+
+#[test]
 fn layouts_hold_the_footers_text_and_field() {
     // #1099: PowerPoint copies a layout's footer and slide-number
     // placeholders onto the slides when Header & Footer turns them on
@@ -920,14 +969,15 @@ fn layout_placeholders_inherit_the_masters_text_styles() {
             format!(r#"<a:p><a:pPr lvl="{level}"/><a:r><a:rPr lang="en-GB"/><a:t>{text}</a:t>"#);
         assert!(body.contains(&paragraph), "{body}");
     }
-    // The footer's size and alignment are the master footer's own.
+    // The footer's size, colour and alignment are the master footer's
+    // own (#1433).
     let footer = shapes(&master)
         .into_iter()
         .find(|s| s.contains(r#"type="ftr""#))
         .unwrap();
     assert!(
         footer.contains(
-            r#"<a:lstStyle><a:lvl1pPr algn="ctr"><a:defRPr sz="1200"/></a:lvl1pPr></a:lstStyle>"#
+            r#"<a:lstStyle><a:lvl1pPr algn="ctr"><a:defRPr sz="1200"><a:solidFill><a:schemeClr val="tx1"/></a:solidFill></a:defRPr></a:lvl1pPr></a:lstStyle>"#
         ),
         "{footer}"
     );
