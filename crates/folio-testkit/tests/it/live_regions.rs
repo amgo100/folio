@@ -507,3 +507,39 @@ fn a_region_a_closure_call_makes_renders_in_the_whole_deck() {
     ));
     check_rendered_at_30(&world, false);
 }
+
+#[test]
+fn a_region_that_numbers_more_at_new_values_renders_them_numbered() {
+    // At 4, the region makes enum items the deck at the defaults does not
+    // have, which the deck's frozen numbers cannot number: that rendering
+    // is made in the whole deck, as the slide's others still are alone.
+    let world = deck_of(
+        "#slide[\n  = First\n]\n\n#slide[\n  #slider(\"angle\", label: [Count], min: 1, max: 5, \
+         step: 1, value: 2)\n\n  #live(reserve: (100%, 6cm), (angle) => [#for i in range(angle) \
+         [+ Step #i\n]])\n]\n",
+    );
+    let (_, regions) = dynamics_and_regions_of(&world, None);
+    let region = &regions.regions()[0];
+    let mut renderer = regions.renderer(&world);
+    let mut whole = regions.renderer(&world).in_whole_deck();
+    for angle in [2, 4, 1] {
+        let values = [(name("angle"), Value::Int(angle))];
+        let alone = renderer
+            .rendering(region.id(), 1, &values, 0)
+            .expect("a rendering");
+        assert!(renderer.renders_on_its_slide(region.id()));
+        let deck = whole
+            .rendering(region.id(), 1, &values, 0)
+            .expect("a rendering");
+        assert_eq!(alone, deck, "at {angle}");
+    }
+    let values = [(name("angle"), Value::Int(4))];
+    let text = texts(
+        &renderer
+            .rendering(region.id(), 1, &values, 0)
+            .unwrap()
+            .fragment,
+    )
+    .concat();
+    assert!(text.contains('4'), "{text}");
+}

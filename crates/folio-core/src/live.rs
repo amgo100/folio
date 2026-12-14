@@ -443,6 +443,24 @@ fn centimetres(length: folio_component::Abs) -> String {
     format!("{tenths}cm")
 }
 
+/// Whether the deck's resolution that the live runtime's world scoped to a
+/// slide keeps ([`RegionScope`]) resolves all that the build's own content
+/// holds: a region at new values may make instances the deck at the
+/// defaults did not have, such as more list items or a reference, which the
+/// whole deck then renders. `true` outside such a world.
+#[salsa::tracked]
+pub fn resolves_alone(db: &dyn Db, build: Build<'_>) -> bool {
+    let build = build.base(db);
+    let Some(scope) = build.project(db).live_scope(db) else {
+        return true;
+    };
+    let Some(sequenced) = crate::pipeline::sequence(db, build).as_ref() else {
+        return true;
+    };
+    let own = crate::resolve::resolve_tree(db, build, &sequenced.styled);
+    scope.resolution.covers(&own)
+}
+
 /// Whether the project is the live runtime's world scoped to a slide
 /// ([`RegionScope`]): what evaluation and the stages that only ask this
 /// read, so that moving the scope from one slide to another evaluates

@@ -270,10 +270,13 @@ impl Regions {
     /// `world` as it is now ([`World::detached`]): nothing of it is
     /// computed until it renders.
     pub fn renderer(&self, world: &World) -> RegionRenderer {
-        let mut world = world.detached();
-        world.set_live_values(Some(RuntimeValues::new()));
+        let mut scoped = world.detached();
+        scoped.set_live_values(Some(RuntimeValues::new()));
+        let mut whole = world.detached();
+        whole.set_live_values(Some(RuntimeValues::new()));
         RegionRenderer {
-            world,
+            world: scoped,
+            whole,
             resolution: self.resolution.clone(),
             scope: None,
             unscoped: HashSet::new(),
@@ -363,7 +366,14 @@ struct Placed {
 /// step of its slide with its values by evaluating, styling and laying out
 /// what the values change, and gives the region's box.
 pub struct RegionRenderer {
+    /// The world scoped to a slide, where regions render on their slide
+    /// alone: once scoped, it stays scoped, moved from slide to slide, so
+    /// that evaluation does not run again.
     world: World,
+    /// The world of the whole deck, where the regions of the slides that
+    /// cannot render alone render, and renderings that need the whole deck
+    /// once.
+    whole: World,
     /// The deck's resolution at the defaults, which renderings keep
     /// frozen; `None` where the deck could not be resolved, and regions
     /// render in the whole deck.
@@ -401,7 +411,6 @@ impl RegionRenderer {
     /// a scoped rendering must equal, for the tests that check it.
     pub fn in_whole_deck(mut self) -> Self {
         self.resolution = None;
-        self.scope_to((Location::DETACHED, Span::detached(), 0));
         self
     }
 
@@ -429,69 +438,75 @@ impl RegionRenderer {
             .map(|p| (p.slide, p.slide_start))
             .min_by_key(|(slide, _)| *slide);
         if let Some((slide, start)) = first {
-            let _ = self.slide_step_pages(slide, start, 1);
+            if self.scope_to(start) {
+                let _ = self.scoped_pages(start.0, 1);
+            } else {
+                let _ = self.whole_pages(slide, 1);
+            }
         }
     }
 
-    /// Scopes the world to the slide whose `#slide` element is at `start`
-    /// ([`RegionScope`]), where the deck could be resolved and the slide's
-    /// regions can render in such a world; else renders in the whole deck.
-    fn scope_to(&mut self, (start, span, occurrence): (Location, Span, usize)) {
-        let scope = match &self.resolution {
-            Some(resolution) if !self.unscoped.contains(&start) => Some((start, resolution)),
-            _ => None,
+    /// Scopes the scoped world to the slide whose `#slide` element is at
+    /// `start` ([`RegionScope`]), where the deck could be resolved and the
+    /// slide's regions can render in such a world; `false` where they
+    /// render in the whole deck instead.
+    fn scope_to(&mut self, (start, span, occurrence): (Location, Span, usize)) -> bool {
+        let Some(resolution) = &self.resolution else {
+            return false;
         };
-        if self.scope == scope.map(|(start, _)| start) {
-            return;
+        if self.unscoped.contains(&start) {
+            return false;
         }
-        self.world.set_live_scope(scope.map(|(start, resolution)| {
-            Arc::new(RegionScope::new(
+        if self.scope != Some(start) {
+            self.world.set_live_scope(Some(Arc::new(RegionScope::new(
                 start,
                 span,
                 occurrence,
                 resolution.clone(),
-            ))
-        }));
-        self.scope = scope.map(|(start, _)| start);
+            ))));
+            self.scope = Some(start);
+        }
+        true
     }
 
-    /// The pages of step `step` of the deck's slide `slide`, whose `#slide`
-    /// element is at `start` and written at `span`, laid out with the
-    /// regions' values now: in the world scoped to that slide, where it is
-    /// the only slide, or else in the whole deck. `Err` where the world
-    /// scoped to the slide does not hold it, as for a slide whose regions
-    /// cannot render alone; `Ok(None)` where the slide cannot be laid out.
-    fn slide_step_pages(
-        &mut self,
-        slide: usize,
-        (start, span, occurrence): (Location, Span, usize),
-        step: u32,
-    ) -> Result<Option<Vec<Page>>, NotAlone> {
-        self.scope_to((start, span, occurrence));
-        let scoped = self.scope.is_some();
-        stage(&self.world, || {
-            let db = self.world.db();
-            let build = folio_core::db::Build::new(
-                db,
-                self.world.project(),
-                Target::Live,
-                self.variant.clone(),
-            );
-            let index = if scoped {
-                let Some(sequenced) = folio_core::pipeline::sequence(db, build).as_ref() else {
-                    return Ok(None);
-                };
-                let slides = sequenced.slides.as_ref().map_or(&[][..], |s| &s.slides[..]);
-                match slides.iter().position(|s| s.start == start) {
-                    Some(index) => index,
-                    None => return Err(NotAlone),
-                }
-            } else {
-                slide
+    /// The pages of step `step` of the slide whose `#slide` element is at
+    /// `start`, laid out alone in the world scoped to it, with the regions'
+    /// values now; `Ok(None)` where it cannot be laid out at them, as where
+    /// a region's function fails.
+    fn scoped_pages(&mut self, start: Location, step: u32) -> Result<Option<Vec<Page>>, Fallback> {
+        self.world.set_live_values(Some(self.values.clone()));
+        let world = &self.world;
+        stage(world, || {
+            let db = world.db();
+            let build =
+                folio_core::db::Build::new(db, world.project(), Target::Live, self.variant.clone());
+            let Some(sequenced) = folio_core::pipeline::sequence(db, build).as_ref() else {
+                return Ok(None);
             };
+            let slides = sequenced.slides.as_ref().map_or(&[][..], |s| &s.slides[..]);
+            let Some(index) = slides.iter().position(|s| s.start == start) else {
+                return Err(Fallback::Always);
+            };
+            if !*folio_core::live::resolves_alone(db, build) {
+                return Err(Fallback::Once);
+            }
             Ok(folio_core::layout::slide_step_pages(db, build, index, step))
         })
         .unwrap_or(Ok(None))
+    }
+
+    /// The pages of step `step` of the deck's slide `slide`, laid out in the
+    /// whole deck with the regions' values now.
+    fn whole_pages(&mut self, slide: usize, step: u32) -> Option<Vec<Page>> {
+        self.whole.set_live_values(Some(self.values.clone()));
+        let world = &self.whole;
+        stage(world, || {
+            let db = world.db();
+            let build =
+                folio_core::db::Build::new(db, world.project(), Target::Live, self.variant.clone());
+            folio_core::layout::slide_step_pages(db, build, slide, step)
+        })
+        .ok()?
     }
 
     /// The region at a step of its slide with its values and the seed of
@@ -528,30 +543,44 @@ impl RegionRenderer {
                 .map(|(name, value)| (EcoString::from(name.as_str()), value.clone())),
             seed,
         );
-        self.world.set_live_values(Some(self.values.clone()));
         let found = |pages: Option<Vec<Page>>| {
             pages?.iter().find_map(|page| {
                 let (_, group) = find_box(&page.fragment, location, Point::default())?;
                 Some(group.clone())
             })
         };
-        let pages = self.slide_step_pages(slide, start, step);
-        let scoped = self.scope.is_some();
-        let not_alone = pages.is_err();
-        let mut group = match pages {
-            // The region's function fails at these values, as it would in
-            // the whole deck: the runtime keeps the last rendering.
-            Ok(None) if scoped => return None,
-            Ok(pages) => found(pages),
-            Err(NotAlone) => None,
-        };
-        if group.is_none() && scoped {
-            // A slide that the world scoped to it does not hold, or lays
-            // out without the region's box where the whole deck has it,
-            // renders in the whole deck from now on.
-            self.unscoped.insert(start.0);
-            group = found(self.slide_step_pages(slide, start, step).ok().flatten());
-            if group.is_none() && !not_alone {
+        let mut group = None;
+        let mut whole = true;
+        if self.scope_to(start) {
+            whole = false;
+            match self.scoped_pages(start.0, step) {
+                // The region's function fails at these values, as it would
+                // in the whole deck: the runtime keeps the last rendering.
+                Ok(None) => return None,
+                Ok(pages) => {
+                    group = found(pages);
+                    // Laid out without the region's box: unless the whole
+                    // deck has none either, the slide renders there from
+                    // now on.
+                    if group.is_none() {
+                        self.unscoped.insert(start.0);
+                        whole = true;
+                    }
+                }
+                // A slide that the scoped world does not hold renders in
+                // the whole deck from now on.
+                Err(Fallback::Always) => {
+                    self.unscoped.insert(start.0);
+                    whole = true;
+                }
+                // Values that number or refer to what the deck at the
+                // defaults has not render there this once.
+                Err(Fallback::Once) => whole = true,
+            }
+        }
+        if whole {
+            group = found(self.whole_pages(slide, step));
+            if group.is_none() {
                 self.unscoped.remove(&start.0);
             }
         }
@@ -579,10 +608,17 @@ impl RegionRenderer {
     }
 }
 
-/// What [`RegionRenderer`]'s layout of a slide gives where the world
-/// scoped to the slide does not hold it.
+/// Why a slide's regions render in the whole deck rather than in the
+/// world scoped to the slide.
 #[derive(Debug)]
-struct NotAlone;
+enum Fallback {
+    /// The scoped world does not hold the slide, as one whose regions a
+    /// closure call made: always.
+    Always,
+    /// The deck's resolution does not resolve what the regions make at
+    /// these values: this once.
+    Once,
+}
 
 impl LiveRegions for RegionRenderer {
     type Rendering = Arc<Rendering>;

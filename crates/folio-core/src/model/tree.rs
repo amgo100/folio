@@ -130,7 +130,7 @@ fn scoped_document(
             return None;
         };
         let mode = crate::eval::Mode::Variant(variant.clone(), version.clone());
-        match render_regions(db, project, &mode, block, values, Origin::ROOT) {
+        match render_regions(db, project, &mode, block, values, None) {
             Some(true) => {}
             Some(false) => return None,
             None => return without_slides(db, project, variant, version),
@@ -290,20 +290,41 @@ fn keep_before(
     *before = Some((section, open[section].1.len() - 1));
 }
 
-/// The last `#slide` element inside `element`, in document order.
-fn last_slide(element: &Element) -> Option<&Element> {
-    let mut last = None;
-    for (_, value) in element.fields.iter() {
-        if let Value::Content(content) = value {
-            for node in content.nodes() {
-                if let Node::Element(child) = node {
-                    if is_builtin_named(child, "slide") {
-                        last = Some(child);
-                    } else if let Some(slide) = last_slide(child) {
-                        last = Some(slide);
+/// The elements in `element`'s fields, in content and in arrays of
+/// content, as evaluation finds the live regions in them.
+fn children(element: &Element) -> Vec<&Element> {
+    fn add<'e>(value: &'e Value, out: &mut Vec<&'e Element>) {
+        match value {
+            Value::Content(content) => {
+                for node in content.nodes() {
+                    if let Node::Element(child) = node {
+                        out.push(child);
                     }
                 }
             }
+            Value::Array(items) => {
+                for item in items.iter() {
+                    add(item, out);
+                }
+            }
+            _ => {}
+        }
+    }
+    let mut out = Vec::new();
+    for (_, value) in element.fields.iter() {
+        add(value, &mut out);
+    }
+    out
+}
+
+/// The last `#slide` element inside `element`, in document order.
+fn last_slide(element: &Element) -> Option<&Element> {
+    let mut last = None;
+    for child in children(element) {
+        if is_builtin_named(child, "slide") {
+            last = Some(child);
+        } else if let Some(slide) = last_slide(child) {
+            last = Some(slide);
         }
     }
     last
@@ -313,20 +334,9 @@ fn last_slide(element: &Element) -> Option<&Element> {
 /// content.
 fn count_span(element: &Element, span: Span) -> usize {
     usize::from(element.span == span)
-        + element
-            .fields
-            .iter()
-            .map(|(_, value)| match value {
-                Value::Content(content) => content
-                    .nodes()
-                    .iter()
-                    .map(|node| match node {
-                        Node::Element(child) => count_span(child, span),
-                        _ => 0,
-                    })
-                    .sum(),
-                _ => 0,
-            })
+        + children(element)
+            .into_iter()
+            .map(|child| count_span(child, span))
             .sum::<usize>()
 }
 
@@ -367,33 +377,28 @@ fn without_slides(
 /// Whether `element` or an element inside it has span `span` and location
 /// `location`.
 fn has_location(element: &Element, span: Span, location: Location) -> bool {
-    if element.span == span && element.location == location {
-        return true;
-    }
-    element.fields.iter().any(|(_, value)| {
-        matches!(value, Value::Content(content) if content.nodes().iter().any(|node| {
-            matches!(node, Node::Element(child) if has_location(child, span, location))
-        }))
-    })
+    (element.span == span && element.location == location)
+        || children(element)
+            .into_iter()
+            .any(|child| has_location(child, span, location))
 }
 
 /// Renders each live region in `element` at the values `values` gives it
 /// ([`crate::eval::live_body_at`]), in place of its body at the defaults;
 /// a region given none keeps that body. `origin` is the origin of the
-/// slide around `element`, in which its regions render. `Some(false)`
-/// where a rendering fails, and `None` where a region cannot render alone.
+/// `#slide` around `element`, in which evaluation renders its regions as
+/// it makes the slide. `Some(false)` where a rendering fails, and `None`
+/// where a region cannot render alone, as one outside a `#slide`.
 fn render_regions(
     db: &dyn Db,
     project: Project,
     mode: &crate::eval::Mode,
     element: &mut Element,
     values: &crate::live::RuntimeValues,
-    origin: Origin,
+    origin: Option<Origin>,
 ) -> Option<bool> {
-    // A region renders as the slide around it is made, in the origin of
-    // that slide's call (`eval::live`).
     let origin = if is_builtin_named(element, "slide") {
-        element.origin
+        Some(element.origin)
     } else {
         origin
     };
@@ -410,7 +415,7 @@ fn render_regions(
                 .map(|(path, _)| path.clone())
         })?;
         let body =
-            crate::eval::live_body_at(db, project, file, mode.clone(), origin, element, given)?;
+            crate::eval::live_body_at(db, project, file, mode.clone(), origin?, element, given)?;
         let Some(body) = body else {
             return Some(false);
         };
@@ -420,27 +425,59 @@ fn render_regions(
     let keys: Vec<EcoString> = element
         .fields
         .iter()
-        .filter(|(_, value)| matches!(value, Value::Content(_)))
+        .filter(|(_, value)| matches!(value, Value::Content(_) | Value::Array(_)))
         .map(|(key, _)| key.clone())
         .collect();
     let mut rendered = Some(true);
     for key in keys {
         element.fields.update(&key, false, |value| {
-            if let Value::Content(content) = value
-                && content
-                    .nodes()
-                    .iter()
-                    .any(|n| matches!(n, Node::Element(_)))
-            {
-                for child in content.elements_mut() {
-                    if rendered == Some(true) {
-                        rendered = render_regions(db, project, mode, child, values, origin);
-                    }
-                }
-            }
+            rendered = render_value(db, project, mode, value, values, origin);
         });
+        if rendered != Some(true) {
+            break;
+        }
     }
     rendered
+}
+
+/// [`render_regions`] for the elements in a field's value: its content,
+/// or the content in an array.
+fn render_value(
+    db: &dyn Db,
+    project: Project,
+    mode: &crate::eval::Mode,
+    value: &mut Value,
+    values: &crate::live::RuntimeValues,
+    origin: Option<Origin>,
+) -> Option<bool> {
+    match value {
+        Value::Content(content)
+            if content
+                .nodes()
+                .iter()
+                .any(|n| matches!(n, Node::Element(_))) =>
+        {
+            for child in content.elements_mut() {
+                let rendered = render_regions(db, project, mode, child, values, origin);
+                if rendered != Some(true) {
+                    return rendered;
+                }
+            }
+            Some(true)
+        }
+        Value::Array(items) => {
+            for i in 0..items.len() {
+                let rendered = items.update(i, |item| {
+                    render_value(db, project, mode, item, values, origin)
+                });
+                if rendered != Some(true) {
+                    return rendered;
+                }
+            }
+            Some(true)
+        }
+        _ => Some(true),
+    }
 }
 
 struct Model<'a> {
