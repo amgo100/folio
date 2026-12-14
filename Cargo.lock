@@ -824,6 +824,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "folio-edit"
+version = "0.0.0"
+dependencies = [
+ "ecow",
+ "folio-component",
+ "folio-syntax",
+ "proptest",
+]
+
+[[package]]
 name = "folio-fonts"
 version = "0.0.0"
 dependencies = [

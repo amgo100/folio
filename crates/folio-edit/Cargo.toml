@@ -1,0 +1,23 @@
+[package]
+name = "folio-edit"
+description = "The editable model of Folio's editor: buffers, typed transactions and exact undo"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+license.workspace = true
+publish.workspace = true
+
+# Free of threads and clocks, like `folio-render` and `folio-runtime`, so
+# that a WebAssembly build of the core can hold the buffers too (SPEC §2.2,
+# §12.4). The host passes the time where saving rules need it.
+[dependencies]
+ecow.workspace = true
+folio-component.workspace = true
+folio-syntax.workspace = true
+
+[dev-dependencies]
+proptest.workspace = true
+
+[lints]
+workspace = true
