@@ -402,6 +402,10 @@ impl CaretMap {
     /// keeping the place across it had (`x`) when it started going up or
     /// down. From the last line of a column it goes to the first of the
     /// next column, and from the last of a page to the first of the next.
+    /// The line after is that of the stop after the line's last: a line's
+    /// stops follow each other in reading order, since its text is one
+    /// stretch of source, except where a function writes text of its
+    /// definition into it.
     pub fn down(&self, index: usize, x: Abs) -> Option<usize> {
         let line = &self.lines[self.stops.get(index)?.line];
         let next = *line.stops.last()? + 1;
