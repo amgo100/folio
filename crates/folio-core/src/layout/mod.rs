@@ -743,10 +743,12 @@ pub mod codes {
 
 /// The codes of the layout diagnostics that a front end shows only when
 /// asked to (SPEC §7.9): underfull lines, and widow, orphan, keep and
-/// unbreakable constraints that a page break relaxed. Content that runs
-/// off its line or page ([`codes::OVERFULL_LINE`],
+/// unbreakable constraints that a page break relaxed, and, from Resolve,
+/// a page reference in a deck to a target on no slide, which shows its
+/// normal form ([`crate::resolve::PAGE_REF_OFF_SLIDES`], D-1447-1).
+/// Content that runs off its line or page ([`codes::OVERFULL_LINE`],
 /// [`codes::PAGE_OVERFLOW`]) is not among them: it is always shown.
-pub const DETAIL_CODES: [&str; 8] = [
+pub const DETAIL_CODES: [&str; 9] = [
     codes::UNDERFULL_LINE,
     codes::WIDOW,
     codes::ORPHAN,
@@ -755,6 +757,7 @@ pub const DETAIL_CODES: [&str; 8] = [
     codes::BROKEN_UNBREAKABLE,
     codes::WRAP_MOVED,
     codes::NOTE_DISPLACED,
+    crate::resolve::PAGE_REF_OFF_SLIDES,
 ];
 
 /// Reports a paragraph's overfull and underfull lines (SPEC §7.9).

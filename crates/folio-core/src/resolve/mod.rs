@@ -53,7 +53,10 @@
 //!   page its target is on (`page 4`), which only layout knows. Resolve
 //!   gives each the page numbers of the pass before
 //!   ([`Resolution::set_pages`]), in the bounded fixpoint of
-//!   [`page_refs`].
+//!   [`page_refs`]. In a deck ([`resolve_deck`]) a page has no meaning: a
+//!   page-number reference shows its target's slide (`slide 3`), or, for
+//!   a target on no slide, what the normal form shows, with a warning
+//!   (D-1447-1). Neither waits for layout.
 //!
 //! - **Measured content** (SPEC §6.3): the content that a `hidden` or
 //!   `answer-space` block measures, which Select keeps out of the tree, is
@@ -643,10 +646,80 @@ impl Resolution {
 /// element without a node is not counted, and its label names nothing.
 /// Reports references that do not resolve.
 pub fn resolve_tree(db: &dyn Db, build: Build<'_>, styled: &Styled) -> Resolution {
+    resolve_with(db, build, styled, None)
+}
+
+/// Resolves a deck's tree as [`resolve_tree`] does, except its page-number
+/// references (D-1447-1): a deck has slides, not pages, so a reference to
+/// a target on a slide shows the slide's number after the word `slide` in
+/// its language (*slide 3*, *slajd 3*), or after its supplement; and a
+/// reference to a target on no slide, such as a formula sheet among the
+/// handout notes, shows what the reference's normal form shows (*Equation
+/// (1)*), with a warning that front ends show only with every layout
+/// diagnostic ([`PAGE_REF_OFF_SLIDES`]). Neither is a page reference that
+/// waits for layout. `slides` are the deck's, and `sequenced` its
+/// sequenced tree, whose slides' blocks hold the elements on them.
+pub fn resolve_deck(
+    db: &dyn Db,
+    build: Build<'_>,
+    styled: &Styled,
+    sequenced: &StyledNode,
+    slides: &crate::pipeline::slides::Slides,
+) -> Resolution {
+    resolve_with(db, build, styled, Some(slide_numbers(sequenced, slides)))
+}
+
+/// The code of the warning at a page-number reference in a deck to a
+/// target on no slide, which shows the reference's normal form instead
+/// (D-1447-1). Front ends show it only with every layout diagnostic, as
+/// `folio check --layout` asks ([`crate::layout::DETAIL_CODES`]).
+pub const PAGE_REF_OFF_SLIDES: &str = "page-ref-off-slides";
+
+/// The slide, counted from 1, of each element instance in the sequenced
+/// tree of a deck that stands on a slide: the `#slide` element or the
+/// element that starts it, and every element inside its blocks.
+fn slide_numbers(
+    sequenced: &StyledNode,
+    slides: &crate::pipeline::slides::Slides,
+) -> HashMap<Location, u32> {
+    let mut starts: HashMap<Location, u32> = HashMap::new();
+    for (i, slide) in slides.slides.iter().enumerate() {
+        let n = u32::try_from(i + 1).unwrap_or(u32::MAX);
+        starts.entry(slide.start).or_insert(n);
+        for block in &slide.blocks {
+            starts.entry(*block).or_insert(n);
+        }
+    }
+    fn walk(
+        node: &StyledNode,
+        slide: Option<u32>,
+        starts: &HashMap<Location, u32>,
+        out: &mut HashMap<Location, u32>,
+    ) {
+        let slide = starts.get(&node.location).copied().or(slide);
+        if let Some(n) = slide {
+            out.entry(node.location).or_insert(n);
+        }
+        for child in &node.children {
+            walk(child, slide, starts, out);
+        }
+    }
+    let mut out = HashMap::new();
+    walk(sequenced, None, &starts, &mut out);
+    out
+}
+
+fn resolve_with(
+    db: &dyn Db,
+    build: Build<'_>,
+    styled: &Styled,
+    slide_numbers: Option<HashMap<Location, u32>>,
+) -> Resolution {
     let Some(root) = crate::pipeline::selected_root(db, build) else {
         return Resolution::default();
     };
     let mut walk = Walk::new(db, build, &styled.properties);
+    walk.slide_numbers = slide_numbers;
     walk.shared = shared(db, build, &mut walk);
     walk.out.footnotes_per_page = page_resets(db, build, styled);
     if walk.out.footnotes_per_page {
@@ -1008,6 +1081,10 @@ struct Walk<'a> {
     /// The labels in footnotes, notes and floats left out, each with the
     /// name of the element left out.
     left_out_labels: HashMap<EcoString, QualifiedName>,
+    /// In a deck, the slide each element instance on a slide stands on,
+    /// counted from 1, which its page-number references show instead of a
+    /// page ([`resolve_deck`], D-1447-1); `None` for a build of pages.
+    slide_numbers: Option<HashMap<Location, u32>>,
     /// The footnotes empty as written, found when first needed.
     written_empty: Option<HashSet<Location>>,
 }
@@ -1140,6 +1217,7 @@ impl<'a> Walk<'a> {
             in_float: 0,
             held: 0,
             left_out_labels: HashMap::new(),
+            slide_numbers: None,
             written_empty: None,
         }
     }
@@ -2116,7 +2194,7 @@ impl Walk<'_> {
                 .find(|l| r.quiet && l.label == r.label)
                 .cloned()
         });
-        let page = r.page.then(|| self.page_word(&r));
+        let mut page = r.page.then(|| self.page_word(&r));
         self.measuring = r.quiet || silent;
         let (target, text) = match labelled {
             None => {
@@ -2124,6 +2202,15 @@ impl Walk<'_> {
                     self.missing(&r);
                 }
                 (None, EcoString::from(UNRESOLVED))
+            }
+            // In a deck, a page-number reference shows a slide, or its
+            // normal form (D-1447-1).
+            Some(labelled) if page.is_some() && self.slide_numbers.is_some() => {
+                page = None;
+                (
+                    Some(labelled.target),
+                    self.deck_page_reference(&r, &labelled),
+                )
             }
             // The page is set once a pass has measured it.
             Some(labelled) if page.is_some() => (Some(labelled.target), UNRESOLVED.into()),
@@ -2202,6 +2289,54 @@ impl Walk<'_> {
             Some((word, false)) => eco_format!("{word}{NBSP}{shown}"),
             None => shown,
         }
+    }
+
+    /// The text of a page-number reference in a deck (D-1447-1): its
+    /// target's slide after its word, or, for a target on no slide, the
+    /// reference's normal form, with a warning.
+    fn deck_page_reference(&mut self, r: &PendingRef, labelled: &Labelled) -> EcoString {
+        let slide = self
+            .slide_numbers
+            .as_ref()
+            .and_then(|slides| slides.get(&labelled.target.location))
+            .copied();
+        if let Some(slide) = slide {
+            let word = match &r.supplement {
+                Some(supplement) => supplement.clone(),
+                None => locale::word(&r.lang, "slide")
+                    .map(|w| w.text.into())
+                    .unwrap_or_default(),
+            };
+            return if word.is_empty() {
+                eco_format!("{slide}")
+            } else {
+                eco_format!("{word}{NBSP}{slide}")
+            };
+        }
+        // The normal form, as `form: "normal"` writes it: the supplement,
+        // written for a page, is left out.
+        let normal = PendingRef {
+            supplement: None,
+            page: false,
+            ..r.clone()
+        };
+        let text = self.reference_text(&normal, labelled);
+        self.report(
+            Diagnostic::warning(
+                r.span,
+                eco_format!(
+                    "`<{}>` is on no slide, so this page reference in a deck shows \
+                     the reference's normal form, `{text}`",
+                    r.label
+                ),
+            )
+            .with_code(PAGE_REF_OFF_SLIDES)
+            .with_hint(
+                "a deck has slides, not pages: a page reference shows the slide its \
+                 target stands on; refer to it without `form: \"page\"` to say so plainly",
+            ),
+        );
+        text
     }
 
     /// The word before the page number of a page-number reference: its

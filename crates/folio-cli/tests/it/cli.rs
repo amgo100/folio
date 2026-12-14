@@ -1470,10 +1470,16 @@ fn folio_check_layout_shows_every_layout_diagnostic() {
     let plain = codes(&["check"]);
     assert_eq!(plain, ["page-overflow", "overfull-line"]);
     let all = codes(&["check", "--layout"]);
-    for code in folio::layout::DETAIL_CODES {
+    // The fixture is a document of pages, so it has every detail code but
+    // that of a page reference in a deck (D-1447-1).
+    let detail: Vec<&str> = folio::layout::DETAIL_CODES
+        .into_iter()
+        .filter(|c| *c != "page-ref-off-slides")
+        .collect();
+    for code in &detail {
         assert!(all.iter().any(|c| c == code), "{code}: {all:?}");
     }
-    assert_eq!(all.len(), plain.len() + folio::layout::DETAIL_CODES.len());
+    assert_eq!(all.len(), plain.len() + detail.len());
     assert_eq!(codes(&["build"]), plain);
 }
 

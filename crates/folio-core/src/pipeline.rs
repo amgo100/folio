@@ -307,19 +307,20 @@ pub fn resolve_counters(db: &dyn Db, build: Build<'_>) -> Option<Resolved> {
             .as_ref()?
             .resolution
             .clone()
-    } else if sequenced.slides.is_some() {
+    } else if let Some(slides) = &sequenced.slides {
         // A deck numbers what it shows as the document does: on the
         // selected tree, which also holds what stands on no slide (handout
         // notes, deck sections and speaker notes), so that a reference on
         // a slide to an equation of a formula sheet outside the slides has
         // its number (D-1014-3), as in the handout of the same source. The
         // slides' page masters still say which counters restart per page.
+        // Its page references show slides (D-1447-1).
         let selected = select(db, build).as_ref()?;
         let full = Styled {
             root: selected.styled.root.clone(),
             ..sequenced.styled.clone()
         };
-        resolve_tree(db, build, &full)
+        crate::resolve::resolve_deck(db, build, &full, &sequenced.styled.root, slides)
     } else {
         resolve_tree(db, build, &sequenced.styled)
     };
