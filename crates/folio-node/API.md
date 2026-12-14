@@ -21,6 +21,13 @@ which fixes output (SPEC §2.4).
 
 Each version lists what it adds and, before 1.0, what it breaks.
 
+## 0.1.1
+
+Adds `PresentSession` (#1381): a presentation session a host drives, with
+navigation, the start and pause keys, host clock ticks, pointer input
+mapped from a window's box, paint times against the frame budget, audience
+and presenter states and the live leak check. Breaks nothing.
+
 ## 0.1.0
 
 The first versioned API: `Project` (manifest, lockfile, sources, files and

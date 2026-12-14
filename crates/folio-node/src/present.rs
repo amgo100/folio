@@ -1,0 +1,368 @@
+//! A presentation session that a host drives (SPEC §10.5, §12.4): the
+//! host draws its own audience and presenter windows and owns the keyboard
+//! and the clock, and the session follows what the host reports.
+//!
+//! A [`Present`] wraps a [`Deck`] with what a host's windows need beyond
+//! the deck's own calls:
+//!
+//! - navigation that answers with where the session stands, and the step
+//!   after it, which a presenter window shows beside the current one;
+//! - the clock as the host's ticks, so that a simulated clock works as
+//!   well as a real one ([`Present::tick`]);
+//! - pointer input from any window, mapped from the box the host draws the
+//!   slide in to the slide's points ([`Viewport`]), so that a slider
+//!   dragged in a presenter window's thumbnail moves as one dragged on the
+//!   audience screen;
+//! - the one-frame budget: the host reports how long each paint took and
+//!   the session keeps the count of missed frames ([`Present::frame`]);
+//! - two states, one per kind of window: [`AudienceState`], which carries
+//!   only what the audience sees (no source labels, no speaker notes, no
+//!   values of elements the step hides), and [`PresenterState`], which adds
+//!   the next step, the elements waiting for the start key, whether the
+//!   slide is held and the missed frames;
+//! - the leak check of the live build (SPEC §6.4, #138) through
+//!   [`folio::check_leaks`], which a host runs before it opens an audience
+//!   window: what the audience state and the step lists carry is what that
+//!   check reads (`folio::live::sent`).
+//!
+//! `@folio/present` (`packages/present`) is the controller that keeps
+//! every window in step over MessagePorts on top of this API.
+
+use std::time::Duration;
+
+use folio::{Diagnostic, Target};
+use folio_runtime::Frames;
+use serde::Serialize;
+
+use crate::host::{Deck, ElementView, HostError, HostResult, Views};
+
+#[allow(unsafe_code)]
+mod js;
+
+/// The box a window draws a slide in, in that window's own units (CSS
+/// pixels, say): its left and top edges, width and height.
+#[derive(Debug, Copy, Clone, PartialEq)]
+pub struct Viewport {
+    /// The left edge.
+    pub x: f64,
+    /// The top edge.
+    pub y: f64,
+    /// The width, more than 0.
+    pub width: f64,
+    /// The height, more than 0.
+    pub height: f64,
+}
+
+impl Viewport {
+    /// A box from its edges and size; an error unless its size is finite
+    /// and more than 0 and its edges finite.
+    pub fn new(x: f64, y: f64, width: f64, height: f64) -> HostResult<Self> {
+        let finite = [x, y, width, height].iter().all(|v| v.is_finite());
+        if !finite || width <= 0.0 || height <= 0.0 {
+            return Err(HostError(format!(
+                "a viewport has a finite place and a size more than 0, not {x}, {y}, {width} × {height}"
+            )));
+        }
+        Ok(Self {
+            x,
+            y,
+            width,
+            height,
+        })
+    }
+
+    /// A point of the window as a point of a slide `size` points large,
+    /// stretched as the box stretches the slide. Points outside the box map
+    /// outside the slide, so that a drag the session has captured goes on
+    /// past the box's edge.
+    pub fn to_slide(&self, x: f64, y: f64, size: (f32, f32)) -> (f64, f64) {
+        (
+            (x - self.x) / self.width * f64::from(size.0),
+            (y - self.y) / self.height * f64::from(size.1),
+        )
+    }
+}
+
+/// A step of a slide: slides counted from 0, steps from 1.
+#[derive(Debug, Copy, Clone, Eq, PartialEq, Serialize)]
+pub struct Place {
+    /// The slide.
+    pub slide: usize,
+    /// The step.
+    pub step: u32,
+}
+
+/// A dynamic element as the audience sees it.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct AudienceElement {
+    /// Its number, as a string.
+    pub id: String,
+    /// Its reserved box on the slide in points: x, y, width, height.
+    pub rect: [f64; 4],
+    /// Whether the step shown hides it; a hidden element carries no
+    /// states and no values.
+    pub hidden: bool,
+    /// Whether it has the focus.
+    pub focused: bool,
+    /// The states it is in.
+    pub states: Vec<String>,
+    /// Its published values, by name.
+    pub values: serde_json::Map<String, serde_json::Value>,
+}
+
+impl From<&ElementView> for AudienceElement {
+    fn from(view: &ElementView) -> Self {
+        let shown = !view.hidden;
+        Self {
+            id: view.id.clone(),
+            rect: view.rect,
+            hidden: view.hidden,
+            focused: shown && view.focused,
+            states: if shown {
+                view.states.clone()
+            } else {
+                Vec::new()
+            },
+            values: if shown {
+                view.values.clone()
+            } else {
+                serde_json::Map::new()
+            },
+        }
+    }
+}
+
+/// What an audience window is sent: where the session stands and its
+/// elements' views, nothing the audience does not see.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct AudienceState {
+    /// The step shown.
+    pub place: Place,
+    /// The session's time in microseconds.
+    pub now: u64,
+    /// The dynamic elements of the slide shown, in document order.
+    pub elements: Vec<AudienceElement>,
+}
+
+/// A missed frame, as the presenter view warns of it.
+#[derive(Debug, Copy, Clone, PartialEq, Serialize)]
+pub struct MissedFrame {
+    /// The session time of the update, in microseconds.
+    pub at: u64,
+    /// How long it took in microseconds, or `None` for an update that gave
+    /// no rendering.
+    pub took: Option<u64>,
+}
+
+/// What a presenter window is sent: the audience's state and what only
+/// the presenter sees.
+#[derive(Debug, Clone, Serialize)]
+pub struct PresenterState {
+    /// The step shown.
+    pub place: Place,
+    /// The step after it, or `None` at the deck's last.
+    pub next: Option<Place>,
+    /// The session's time in microseconds.
+    pub now: u64,
+    /// The dynamic elements of the slide shown with their source labels
+    /// and values, hidden ones included.
+    pub elements: Vec<ElementView>,
+    /// The elements and timelines of the slide shown that wait for the
+    /// start key, by number.
+    pub waiting: Vec<String>,
+    /// Whether the slide is held: paused by the presenter, or still with
+    /// something on it paused.
+    pub held: bool,
+    /// How many paints have missed the one-frame budget in all.
+    pub missed_count: u64,
+    /// The latest of them.
+    pub missed: Vec<MissedFrame>,
+}
+
+/// A presentation session that a host drives (the module's documentation).
+#[derive(Debug)]
+pub struct Present {
+    deck: Deck,
+    frames: Frames<()>,
+}
+
+impl Present {
+    /// A session of a deck, at the deck's first step, with the one-frame
+    /// budget of SPEC §10.5.
+    pub fn new(deck: Deck) -> Self {
+        Self {
+            deck,
+            frames: Frames::default(),
+        }
+    }
+
+    /// The deck, for its step lists, thumbnails, fonts and outline.
+    pub fn deck(&self) -> &Deck {
+        &self.deck
+    }
+
+    /// The step the session shows.
+    pub fn place(&self) -> Option<Place> {
+        self.deck
+            .session()
+            .current()
+            .map(|(slide, step)| Place { slide, step })
+    }
+
+    /// The step after the one shown, or `None` at the deck's last.
+    pub fn next(&self) -> Option<Place> {
+        let Place { slide, step } = self.place()?;
+        if step < self.deck.steps_of(slide)? {
+            return Some(Place {
+                slide,
+                step: step + 1,
+            });
+        }
+        self.deck.steps_of(slide + 1).map(|_| Place {
+            slide: slide + 1,
+            step: 1,
+        })
+    }
+
+    /// Moves to a step of a slide; whether it moved.
+    pub fn go_to(&mut self, slide: usize, step: u32) -> bool {
+        self.deck.go_to(slide, step)
+    }
+
+    /// The next step; whether it moved.
+    pub fn next_step(&mut self) -> bool {
+        self.deck.forward()
+    }
+
+    /// The step before; whether it moved.
+    pub fn previous_step(&mut self) -> bool {
+        self.deck.back()
+    }
+
+    /// The presenter's start key.
+    pub fn start(&mut self) {
+        self.deck.start_key();
+    }
+
+    /// The presenter's pause key.
+    pub fn pause(&mut self) {
+        self.deck.pause_key();
+    }
+
+    /// A tick of the host's clock: the session's time in microseconds
+    /// since it started. The host's clock may be simulated; an earlier
+    /// time than the last is ignored.
+    pub fn tick(&mut self, micros: u64) {
+        self.deck.advance_to(micros);
+    }
+
+    /// Pointer input at a point of a window that draws the slide shown in
+    /// `viewport` (`down`, `move`, `up` or `click`), mapped to the slide's
+    /// points.
+    pub fn pointer(&mut self, kind: &str, x: f64, y: f64, viewport: Viewport) -> HostResult<()> {
+        let Some(place) = self.place() else {
+            return Ok(());
+        };
+        let size = self
+            .deck
+            .slide_size(place.slide)
+            .ok_or_else(|| HostError(format!("slide {} has no page", place.slide)))?;
+        let (x, y) = viewport.to_slide(x, y, size);
+        self.deck.pointer(kind, x, y)
+    }
+
+    /// A key for the focused element, as `KeyboardEvent.key` names it.
+    pub fn key(&mut self, name: &str) -> HostResult<()> {
+        self.deck.key(name)
+    }
+
+    /// Tab, or Shift+Tab with `backwards`.
+    pub fn tab(&mut self, backwards: bool) {
+        self.deck.tab(backwards);
+    }
+
+    /// Escape: the focus leaves the focused element.
+    pub fn blur(&mut self) {
+        self.deck.blur();
+    }
+
+    /// Reports how long the host took to paint the last update, in
+    /// microseconds, and whether it painted it at all; whether it was
+    /// within the one-frame budget.
+    pub fn frame(&mut self, took_micros: u64, painted: bool) -> bool {
+        let at = self.deck.session().runtime().now();
+        let took = Duration::from_micros(took_micros);
+        let in_time = painted && took <= self.frames.budget();
+        self.frames.offer(at, took, painted.then_some(()));
+        in_time
+    }
+
+    /// What an audience window is sent, or `None` before the session
+    /// starts.
+    pub fn audience(&self) -> Option<AudienceState> {
+        let Views {
+            slide,
+            step,
+            now,
+            elements,
+        } = self.deck.views()?;
+        Some(AudienceState {
+            place: Place { slide, step },
+            now,
+            elements: elements.iter().map(AudienceElement::from).collect(),
+        })
+    }
+
+    /// What a presenter window is sent, or `None` before the session
+    /// starts.
+    pub fn presenter(&self) -> Option<PresenterState> {
+        let Views {
+            slide,
+            step,
+            now,
+            elements,
+        } = self.deck.views()?;
+        let session = self.deck.session();
+        Some(PresenterState {
+            place: Place { slide, step },
+            next: self.next(),
+            now,
+            elements,
+            waiting: session
+                .waiting()
+                .into_iter()
+                .map(|id| id.0.to_string())
+                .collect(),
+            held: session.is_held(slide),
+            missed_count: self.frames.missed_count(),
+            missed: self
+                .frames
+                .missed()
+                .iter()
+                .map(|m| MissedFrame {
+                    at: m.at.as_micros(),
+                    took: m.took.map(duration_micros),
+                })
+                .collect(),
+        })
+    }
+
+    /// The leak check of the deck's live build (SPEC §6.4): its
+    /// diagnostics as a JSON array, each as `docs/diagnostics-json.md`
+    /// writes one, and whether any is an error. A host opens audience
+    /// windows only where none is.
+    pub fn check_leaks(&self) -> HostResult<(String, bool)> {
+        let variant = self.deck.variant().cloned();
+        self.deck.with_world(|world| {
+            let diagnostics = folio::check_leaks(world, Target::Live, variant.as_ref(), None)
+                .map_err(|_| HostError("the leak check was cancelled".into()))?;
+            let has_errors = diagnostics.iter().any(Diagnostic::is_error);
+            let json = folio::diag::to_json(world, &diagnostics);
+            Ok((json, has_errors))
+        })
+    }
+}
+
+fn duration_micros(d: Duration) -> u64 {
+    u64::try_from(d.as_micros()).unwrap_or(u64::MAX)
+}
