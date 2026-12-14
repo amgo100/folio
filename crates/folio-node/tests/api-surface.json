@@ -1,0 +1,43 @@
+{
+  "api": "0.1.0",
+  "exports": {
+    "Deck": [
+      "advanceTo",
+      "back",
+      "blur",
+      "font",
+      "forward",
+      "goTo",
+      "isStale",
+      "key",
+      "outline",
+      "painted",
+      "pauseKey",
+      "pointer",
+      "slideCount",
+      "startKey",
+      "step",
+      "tab",
+      "thumbnail",
+      "views"
+    ],
+    "Project": [
+      "builds",
+      "compile",
+      "compileAll",
+      "compilerVersion",
+      "deck",
+      "pin",
+      "removeFile",
+      "removeSource",
+      "setFile",
+      "setFonts",
+      "setLockfile",
+      "setManifest",
+      "setSource",
+      "sources"
+    ],
+    "compatible": "function",
+    "version": "function"
+  }
+}
