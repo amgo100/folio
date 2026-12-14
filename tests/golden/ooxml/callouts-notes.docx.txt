@@ -1244,6 +1244,7 @@
     </w:rPrDefault>
     <w:pPrDefault>
       <w:pPr>
+        <w:spacing w:line="404" w:lineRule="atLeast"/>
         <w:jc w:val="both"/>
       </w:pPr>
     </w:pPrDefault>
@@ -1268,7 +1269,7 @@
     <w:qFormat/>
     <w:pPr>
       <w:keepNext/>
-      <w:spacing w:after="320" w:before="0"/>
+      <w:spacing w:after="320" w:before="0" w:line="569" w:lineRule="atLeast"/>
     </w:pPr>
     <w:rPr>
       <w:b/>
@@ -1284,7 +1285,7 @@
     <w:qFormat/>
     <w:pPr>
       <w:keepNext/>
-      <w:spacing w:after="100" w:before="160"/>
+      <w:spacing w:after="100" w:before="160" w:line="486" w:lineRule="atLeast"/>
       <w:outlineLvl w:val="0"/>
     </w:pPr>
     <w:rPr>

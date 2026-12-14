@@ -155,6 +155,7 @@ pub(crate) fn document(db: &dyn Db, build: Build<'_>) -> Option<Made> {
     if run.color == Some(folio_ooxml::docx::Color::Rgb(Rgb(0, 0, 0))) {
         run.color = None;
     }
+    let faces = folio_core::fonts::fonts(db, build.project(db));
     let defaults = Defaults {
         run: run.or(&Defaults::default().run),
         paragraph: ParagraphFormat {
@@ -162,6 +163,8 @@ pub(crate) fn document(db: &dyn Db, build: Build<'_>) -> Option<Made> {
             align: styles::paragraph_format(props, &styled.root.style)
                 .align
                 .filter(|a| *a != folio_ooxml::docx::Align::Start),
+            // Its lines as high as Folio sets the document's own text.
+            line_at_least: Some(styles::line_height(props, &styled.root.style, faces)),
             ..ParagraphFormat::default()
         },
     };
@@ -193,7 +196,7 @@ pub(crate) fn document(db: &dyn Db, build: Build<'_>) -> Option<Made> {
             .map(|s| ((s.location, s.part.clone()), s))
             .collect(),
         enclosing: Vec::new(),
-        faces: folio_core::fonts::fonts(db, build.project(db)),
+        faces,
         page,
         sections: sections::Tracker::new(styled),
         omitted: Vec::new(),
