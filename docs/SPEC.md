@@ -1931,18 +1931,19 @@ M0's tested tasks took about an hour each, which calibrates that class; the othe
 | M4 — Slides | 18 | 41 | 82 |
 | M5 — DOCX | 12 | 36 | 72 |
 | M6 — Components and graphics | 44 | 65 | 130 |
-| M7 — Animation and live | 13 | 33 | 66 |
+| M7 — Animation and live | 52 | 92 | 184 |
 | E1 — Embedding | 12 | 21 | 42 |
 | S1 — Editor core | 12 | 26 | 52 |
 | S2 — Folio Studio beta | 13 | 42 | 84 |
 | M8 — 1.0 | 4 | 17 | 34 |
-| **M1 to 1.0** | **174** | **372** | **744** |
+| **M1 to 1.0** | **213** | **431** | **862** |
 
 - Reuse is assumed as in §2.2: Typst's parser (done in M0), krilla and Typst's math layout. The adaptation of the math layout was confirmed in M1 (§16.2).
 - The assumption checks of M0 add no redesign. The Office assumptions held, page transitions became an enhancement that nothing depends on, and krilla's missing features are contributed upstream or patched in a vendored copy (§16.2), which is agent work.
 - Studio's figures are the least certain, because every screen needs the maintainer's judgement.
 - M6 grew from 10 tasks to 44 in 7 epics when it was planned in detail (10 December 2026): freezing the two interfaces became the work it needs (floats and tables in containers, every primitive and core services for generators, the resolved drawing), block decorations and the DrawingML writer that exports them were added (D-1129-3, D-1129-4), and the full plot component, the conformance suite, packages and the language server were split into a task per feature. Most of the new tasks are tested; the judged ones are multicol and its balancing, decorations, the plot's legend and its corpus project, the research one the balancing default, and the external ones the Office fixtures, multicol, decorations and native drawings in Word and PowerPoint.
-- Calendar time follows from the hours available. At 4, 8 or 15 hours a week, Release 0.1 (66 hours) comes about 17, 8 or 4 weeks after M0, and 1.0 about 93, 47 or 25 weeks after, by the likely figures.
+- M7 grew from 13 tasks to 44 in 7 epics when it was planned in detail (13 December 2026), and to 52 as filed, with eight follow-ups (#1314, #1321–#1325, #1363, #1396). Explicit slides, deck sections, speaker and handout notes became an epic of their own (D-1014-1); PowerPoint animation was split into a step planner and a task per kind of effect; the runtime, the live target and the timer and inputs were split into a task per part of §10.5; and the decision on sampled frames (D-1295-1) added their PDF pages and PowerPoint flipbook. Most of the new tasks are tested; the judged ones are `folio present`'s audience and presenter views, continuous animation and effects drawn live, PDF handouts and the move of the lesson, guide and template to explicit slides; the external ones PowerPoint's playback of effects, swaps, transitions, motion paths and flipbooks, Word's handouts and the inputs' accessible mirror in assistive technology; the research ones the sampled-frames decision, the evaluation budgets, the flipbook probe and the live benchmarks; and the acceptance one the lesson's live features. The Office fixtures of graphics (#1142) and the Word callout slices (#1241), moved from M6, stay counted there.
+- Calendar time follows from the hours available. At 4, 8 or 15 hours a week, Release 0.1 (66 hours) comes about 17, 8 or 4 weeks after M0, and 1.0 about 108, 54 or 29 weeks after, by the likely figures.
 
 ## 16. Open questions and assumptions
 
