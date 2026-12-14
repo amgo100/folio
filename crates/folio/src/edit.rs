@@ -64,7 +64,10 @@ impl folio_edit::Schemas for WorldSchemas<'_> {
 }
 
 /// Why the editor refused a call. A refused call leaves the buffer and
-/// the world as they were.
+/// the world as they were, with one exception that no buffer's own edits
+/// give cause to: where the world cannot take the buffer's new text
+/// ([`Self::World`], or [`Self::Diverged`] after the edit), the buffer
+/// keeps the step, and the host closes it and opens it again.
 #[derive(Debug, Clone, Eq, PartialEq)]
 #[non_exhaustive]
 pub enum EditorError {
