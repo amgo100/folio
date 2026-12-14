@@ -111,6 +111,7 @@ mod script_dates;
 mod script_number_siblings;
 mod script_numbers;
 mod select;
+mod served_packages;
 mod shared_values;
 mod shuffle;
 mod sized;
