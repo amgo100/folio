@@ -6720,7 +6720,7 @@
                             </p:stCondLst>
                             <p:childTnLst>
                               <p:par>
-                                <p:cTn fill="hold" grpId="0" id="5" nodeType="clickEffect" presetClass="entr" presetID="1" presetSubtype="0">
+                                <p:cTn fill="hold" grpId="0" id="5" nodeType="clickEffect" presetClass="entr" presetID="22" presetSubtype="8">
                                   <p:stCondLst>
                                     <p:cond delay="0"/>
                                   </p:stCondLst>
@@ -6747,18 +6747,30 @@
                                         <p:strVal val="visible"/>
                                       </p:to>
                                     </p:set>
+                                    <p:animEffect filter="wipe(left)" transition="in">
+                                      <p:cBhvr>
+                                        <p:cTn dur="400" id="7"/>
+                                        <p:tgtEl>
+                                          <p:spTgt spid="3">
+                                            <p:txEl>
+                                              <p:pRg end="1" st="1"/>
+                                            </p:txEl>
+                                          </p:spTgt>
+                                        </p:tgtEl>
+                                      </p:cBhvr>
+                                    </p:animEffect>
                                   </p:childTnLst>
                                 </p:cTn>
                               </p:par>
                               <p:par>
-                                <p:cTn fill="hold" grpId="0" id="7" nodeType="withEffect" presetClass="entr" presetID="1" presetSubtype="0">
+                                <p:cTn fill="hold" grpId="0" id="8" nodeType="withEffect" presetClass="entr" presetID="1" presetSubtype="0">
                                   <p:stCondLst>
                                     <p:cond delay="0"/>
                                   </p:stCondLst>
                                   <p:childTnLst>
                                     <p:set>
                                       <p:cBhvr>
-                                        <p:cTn dur="1" fill="hold" id="8">
+                                        <p:cTn dur="1" fill="hold" id="9">
                                           <p:stCondLst>
                                             <p:cond delay="0"/>
                                           </p:stCondLst>
@@ -6784,26 +6796,26 @@
                     </p:cTn>
                   </p:par>
                   <p:par>
-                    <p:cTn fill="hold" id="9">
+                    <p:cTn fill="hold" id="10">
                       <p:stCondLst>
                         <p:cond delay="indefinite"/>
                       </p:stCondLst>
                       <p:childTnLst>
                         <p:par>
-                          <p:cTn fill="hold" id="10">
+                          <p:cTn fill="hold" id="11">
                             <p:stCondLst>
                               <p:cond delay="0"/>
                             </p:stCondLst>
                             <p:childTnLst>
                               <p:par>
-                                <p:cTn fill="hold" grpId="1" id="11" nodeType="clickEffect" presetClass="exit" presetID="10" presetSubtype="0">
+                                <p:cTn fill="hold" grpId="1" id="12" nodeType="clickEffect" presetClass="exit" presetID="10" presetSubtype="0">
                                   <p:stCondLst>
                                     <p:cond delay="0"/>
                                   </p:stCondLst>
                                   <p:childTnLst>
                                     <p:animEffect filter="fade" transition="out">
                                       <p:cBhvr>
-                                        <p:cTn dur="200" id="12"/>
+                                        <p:cTn dur="200" id="13"/>
                                         <p:tgtEl>
                                           <p:spTgt spid="3">
                                             <p:txEl>
@@ -6815,7 +6827,7 @@
                                     </p:animEffect>
                                     <p:set>
                                       <p:cBhvr>
-                                        <p:cTn dur="1" fill="hold" id="13">
+                                        <p:cTn dur="1" fill="hold" id="14">
                                           <p:stCondLst>
                                             <p:cond delay="199"/>
                                           </p:stCondLst>
@@ -6839,14 +6851,14 @@
                                 </p:cTn>
                               </p:par>
                               <p:par>
-                                <p:cTn fill="hold" grpId="0" id="14" nodeType="withEffect" presetClass="entr" presetID="1" presetSubtype="0">
+                                <p:cTn fill="hold" grpId="0" id="15" nodeType="withEffect" presetClass="entr" presetID="1" presetSubtype="0">
                                   <p:stCondLst>
                                     <p:cond delay="0"/>
                                   </p:stCondLst>
                                   <p:childTnLst>
                                     <p:set>
                                       <p:cBhvr>
-                                        <p:cTn dur="1" fill="hold" id="15">
+                                        <p:cTn dur="1" fill="hold" id="16">
                                           <p:stCondLst>
                                             <p:cond delay="0"/>
                                           </p:stCondLst>
