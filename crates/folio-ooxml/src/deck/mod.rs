@@ -220,6 +220,10 @@ pub struct Paragraph {
     /// Its tab stops, from the start of its shape's text, in EMU, in
     /// order.
     pub tabs: Vec<(i64, Align)>,
+    /// The space before it, in hundredths of a point (`a:spcBef`), where
+    /// it sets one over its placeholder's: the room a shape placed between
+    /// it and the paragraph before takes (SPEC §11.3).
+    pub space_before: Option<u32>,
 }
 
 impl Paragraph {
@@ -233,6 +237,7 @@ impl Paragraph {
             hidden: false,
             math: Vec::new(),
             tabs: Vec::new(),
+            space_before: None,
         }
     }
 }
@@ -522,6 +527,9 @@ pub struct DeckSlide {
     /// below a picture above the text (D-907-1). The text stays in the
     /// placeholder, which restyles from the master.
     pub body_frame: Option<Frame>,
+    /// Where its title is on this slide, where not where its layout puts
+    /// it: above a body that starts higher than its layout's (SPEC §11.3).
+    pub title_frame: Option<Frame>,
     /// Its pictures that go in picture placeholders, in order: those its
     /// layout has no placeholder for are placed as shapes in the frame the
     /// caller gives.
@@ -565,6 +573,7 @@ impl DeckSlide {
             title: None,
             body: None,
             body_frame: None,
+            title_frame: None,
             pictures: Vec::new(),
             shapes: Vec::new(),
             behind: Vec::new(),
@@ -681,8 +690,9 @@ pub struct Deck {
     /// The sections of the slides, in order (SPEC §11.3): PowerPoint's
     /// sections, which its slide sorter and outline show. Each holds the
     /// slides from its first up to the next section's first. Slides before
-    /// the first section go in an unnamed section of their own. None
-    /// writes no section list.
+    /// the first section go in an unnamed section of their own. A section
+    /// that holds no slides is not written (#1430), and a deck whose
+    /// sections hold none, or that has none, writes no section list.
     pub sections: Vec<Section>,
     /// The deck's other slide masters (SPEC §11.3, #1321), after
     /// [`Deck::master`], each written with a copy of [`Deck::layouts`] and
@@ -938,8 +948,9 @@ fn pieces_text(pieces: &[FooterPiece]) -> String {
 /// Where one of the footer's placeholders is written (SPEC §11.3).
 #[derive(Debug, Clone, Copy)]
 enum FooterOn {
-    /// The master, which places and styles it.
-    Master,
+    /// The master, which places and styles it, its text in this colour
+    /// ([`footer_color`]).
+    Master(Color),
     /// A layout, which holds what the master's holds (#1099).
     Layout,
     /// A slide, of this number.
@@ -1438,8 +1449,17 @@ fn write_paragraph_props(w: &mut XmlWriter, paragraph: &Paragraph, own: bool) {
         attrs.push(("marL", &margin));
         attrs.push(("indent", "-342900"));
     }
+    // The space before it comes first in its properties.
+    let space = |w: &mut XmlWriter| {
+        if let Some(space) = paragraph.space_before {
+            w.start("a:spcBef", &[]);
+            w.empty("a:spcPts", &[("val", &space.min(158_400).to_string())]);
+            w.end("a:spcBef");
+        }
+    };
     // A hidden marker keeps its place in a colour no one sees.
     let hide = |w: &mut XmlWriter| {
+        space(w);
         if paragraph.hidden {
             w.start("a:buClr", &[]);
             w.start("a:srgbClr", &[("val", "000000")]);
@@ -1463,8 +1483,9 @@ fn write_paragraph_props(w: &mut XmlWriter, paragraph: &Paragraph, own: bool) {
             write_tabs(w, paragraph);
             w.end("a:pPr");
         }
-        Bullet::Inherit if !paragraph.tabs.is_empty() => {
+        Bullet::Inherit if !paragraph.tabs.is_empty() || paragraph.space_before.is_some() => {
             w.start("a:pPr", &attrs);
+            space(w);
             write_tabs(w, paragraph);
             w.end("a:pPr");
         }
@@ -1484,6 +1505,7 @@ fn write_paragraph_props(w: &mut XmlWriter, paragraph: &Paragraph, own: bool) {
             }
             attrs.push(("indent", "0"));
             w.start("a:pPr", &attrs);
+            space(w);
             w.empty("a:buNone", &[]);
             write_tabs(w, paragraph);
             w.end("a:pPr");
@@ -1554,6 +1576,15 @@ fn write_levels(w: &mut XmlWriter, style: &TextStyle, bullets: bool) {
         write_run_props(w, "a:defRPr", None, style);
         w.end(&name);
     }
+}
+
+/// The colour of a master's footer (SPEC §11.3): its body text's, which
+/// the master sets to read on its background, or the theme's dark text
+/// colour where it sets none, as [`base_style`] gives it. Without it
+/// PowerPoint sets the footer in the theme's dark text colour whatever
+/// the background, so a dark master's footer would not read.
+fn footer_color(master: &Master) -> Color {
+    master.body.color.unwrap_or(Color::Scheme(ColorSlot::Dark1))
 }
 
 /// The base text style of the master's placeholders: PowerPoint's own,
@@ -1873,25 +1904,39 @@ impl Deck {
 
     /// The section list (`p14:sectionLst`, in the presentation's
     /// extensions) of a deck of `count` slides, each slide in the section
-    /// whose range holds it; none for a deck without sections. Each id is
+    /// whose range holds it, and none that holds no slides; no list for a
+    /// deck without sections, or whose sections hold no slides. Each id is
     /// a GUID made from the section's name and place, so the same deck is
     /// written the same way (SPEC §2.4).
     fn write_sections(&self, w: &mut XmlWriter, count: usize) {
-        if self.sections.is_empty() {
-            return;
-        }
         // The sections as written: an unnamed one before the first where
         // slides precede it, each first clamped to the slides there are.
         let mut sections: Vec<(&str, usize)> = Vec::with_capacity(self.sections.len() + 1);
-        let opening = self.sections.first().map_or(0, |s| s.first.min(count));
-        if opening > 0 {
-            sections.push(("", 0));
-        }
+        sections.push(("", 0));
         let mut from = 0;
         for section in &self.sections {
             // A section before an earlier one's first starts there.
             from = section.first.min(count).max(from);
             sections.push((&section.name, from));
+        }
+        // A section that holds no slides is none (#1430): PowerPoint would
+        // keep it empty, as a heading after a deck's last slide would make
+        // it. One section left is the unnamed opening one, holding every
+        // slide, or none at all, and a deck of it writes no list.
+        let ends: Vec<usize> = sections
+            .iter()
+            .skip(1)
+            .map(|&(_, first)| first)
+            .chain([count])
+            .collect();
+        let sections: Vec<(&str, usize)> = sections
+            .into_iter()
+            .zip(ends)
+            .filter(|&((_, first), end)| first < end)
+            .map(|(section, _)| section)
+            .collect();
+        if matches!(sections.as_slice(), [] | [("", _)]) {
+            return;
         }
         w.start("p:extLst", &[]);
         w.start("p:ext", &[("uri", SECTION_LIST_EXT)]);
@@ -2010,8 +2055,10 @@ impl Deck {
         // off (#1067).
         if !self.footer.is_empty() {
             let split = FooterSplit::new(&self.footer);
-            self.write_footer(&mut w, 4, &split, FooterPlace::Text, FooterOn::Master);
-            self.write_footer(&mut w, 5, &split, FooterPlace::Number, FooterOn::Master);
+            let color = footer_color(master);
+            let on = FooterOn::Master(color);
+            self.write_footer(&mut w, 4, &split, FooterPlace::Text, on);
+            self.write_footer(&mut w, 5, &split, FooterPlace::Number, on);
         }
         w.end("p:spTree");
         w.end("p:cSld");
@@ -2242,12 +2289,21 @@ impl Deck {
                     attrs.iter().map(|(k, v)| (*k, v.as_str())).collect();
                 self.alternate(&mut w, title.has_math(), &mut |w, fallback| {
                     start_placeholder(w, shape_id, "Title", &attrs);
-                    w.empty("p:spPr", &[]);
+                    match slide.title_frame {
+                        Some(frame) => {
+                            w.start("p:spPr", &[]);
+                            write_xfrm(w, "a:xfrm", frame);
+                            w.end("p:spPr");
+                        }
+                        None => w.empty("p:spPr", &[]),
+                    }
                     self.write_text_body(w, title, cx, false, fallback);
                     w.end("p:sp");
                 });
             } else {
-                let frame = self.default_frame(&PlaceholderKind::Title);
+                let frame = slide
+                    .title_frame
+                    .unwrap_or_else(|| self.default_frame(&PlaceholderKind::Title));
                 let shape_id = next_id();
                 animated.push((effects::Target::Title, shape_id, effects::Built::Text));
                 let mut title = title.clone();
@@ -2401,7 +2457,7 @@ impl Deck {
     ) {
         let number = match on {
             FooterOn::Slide(number) => Some(number),
-            FooterOn::Master | FooterOn::Layout => None,
+            FooterOn::Master(_) | FooterOn::Layout => None,
         };
         let (kind, idx, name, align) = match place {
             FooterPlace::Text => ("ftr", FOOTER_IDX, "Footer Placeholder", "ctr"),
@@ -2412,7 +2468,7 @@ impl Deck {
         start_placeholder(w, id, &format!("{name} {id}"), ph);
         match on {
             FooterOn::Slide(_) | FooterOn::Layout => w.empty("p:spPr", &[]),
-            FooterOn::Master => {
+            FooterOn::Master(_) => {
                 let (width, height) = self.size;
                 // The number at the right, a sixth of the slide wide or a
                 // quarter with words beside it, and the text centred
@@ -2449,11 +2505,13 @@ impl Deck {
                 w.empty("a:bodyPr", &[]);
                 w.empty("a:lstStyle", &[]);
             }
-            FooterOn::Master => {
+            FooterOn::Master(color) => {
                 w.empty("a:bodyPr", &[("anchor", "ctr")]);
                 w.start("a:lstStyle", &[]);
                 w.start("a:lvl1pPr", &[("algn", align)]);
-                w.empty("a:defRPr", &[("sz", "1200")]);
+                w.start("a:defRPr", &[("sz", "1200")]);
+                write_fill(w, color);
+                w.end("a:defRPr");
                 w.end("a:lvl1pPr");
                 w.end("a:lstStyle");
             }

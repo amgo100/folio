@@ -226,7 +226,7 @@ fn every_level_and_the_footer_take_the_masters_styles() {
         "{master}"
     );
     assert!(
-        master.contains(r#"<a:lstStyle><a:lvl1pPr algn="ctr"><a:defRPr sz="1200"/>"#),
+        master.contains(r#"<a:lstStyle><a:lvl1pPr algn="ctr"><a:defRPr sz="1200"><a:solidFill>"#),
         "{master}"
     );
 
@@ -1139,15 +1139,25 @@ fn the_body_starts_below_a_picture_above_its_text() {
         top + height
     );
     assert!(body.contains("The text below it."), "{body}");
-    // Text above the picture: the body stays where the layout puts it.
+    // Text above the picture: the body starts where layout sets the text,
+    // above the picture, and the caption below it keeps the picture's room
+    // before it (D-1432-1).
     let slide = part(&parts, "ppt/slides/slide2.xml");
     let body = &slide[slide
         .find(r#"<p:ph idx="1"/>"#)
         .expect("a body placeholder")..];
-    assert!(
-        body.starts_with(r#"<p:ph idx="1"/></p:nvPr></p:nvSpPr><p:spPr/>"#),
-        "{body}"
-    );
+    let picture = &slide[slide.find("<p:pic>").expect("a picture")..];
+    assert!(off(body, "y") < off(picture, "y"), "{body}");
+    let caption = &body[body.rfind("<a:p>").unwrap()..];
+    assert!(caption.contains(">A box<"), "{body}");
+    let room: i64 = caption
+        .split(r#"<a:spcPts val=""#)
+        .nth(1)
+        .and_then(|r| r.split('"').next())
+        .unwrap_or_else(|| panic!("no room before the caption: {body}"))
+        .parse()
+        .unwrap();
+    assert!(room >= off(picture, "cy") / 127, "{room} {body}");
 }
 
 /// Dynamic elements (SPEC §10.5) show their static fallbacks: what their
@@ -2495,6 +2505,40 @@ fn deck_sections_are_powerpoints_sections() {
     assert_eq!(section("Energy"), [261, 262]);
 }
 
+/// A deck section that holds no slides, such as a mark scheme's data
+/// sheet after its questions, is no PowerPoint section, and a deck whose
+/// sections hold none has no section list, so no unnamed one either
+/// (SPEC §11.3, #1430).
+#[test]
+fn deck_sections_without_slides_are_no_sections() {
+    let sections = |source: &str| -> Vec<String> {
+        let world = world(MASTER, source);
+        let (parts, messages) = compile(&world);
+        assert!(messages.is_empty(), "{messages:?}");
+        let presentation = part(&parts, "ppt/presentation.xml");
+        presentation
+            .match_indices(r#"<p14:section name=""#)
+            .map(|(i, m)| {
+                let rest = &presentation[i + m.len()..];
+                rest[..rest.find('"').unwrap()].to_string()
+            })
+            .collect()
+    };
+    // Only a heading after the last slide: no section list.
+    assert!(
+        sections("#slide[\n  == One\n]\n\n#slide[\n  == Two\n]\n\n= Data and formulae\n\nData.\n")
+            .is_empty()
+    );
+    // An empty section between two others, and one at the end, are none.
+    assert_eq!(
+        sections(
+            "= Forces\n\n#slide[\n  == Weight\n]\n\n= Interlude\n\n= Energy\n\n\
+             #slide[\n  == Work\n]\n\n= Appendix\n"
+        ),
+        ["Forces", "Energy"]
+    );
+}
+
 /// The click sequence of a slide's part.
 fn timing_of(slide: &str) -> &str {
     &slide[slide.find("<p:timing>").expect("a click sequence")..]
@@ -2694,4 +2738,150 @@ fn a_restyled_drawing_swaps_its_picture() {
         "{timing}"
     );
     assert!(timing.contains(r#"dur="300""#), "{timing}");
+}
+
+/// #1405: an `#uncover` that holds a whole paragraph after a `#pause`
+/// enters with its own entrance, not the pause's.
+#[test]
+fn an_uncover_after_a_pause_enters_with_its_own_effect() {
+    let world = world(
+        "uncover { entrance: wipe(from-left) 400ms; exit: fade 200ms; }\n",
+        "#slide[\n  == A\n\n  First. #pause\n\n  #uncover(\"2\")[Prompt.]\n\n  \
+         #uncover(\"3\")[Last.]\n]\n",
+    );
+    let (parts, messages) = compile(&world);
+    assert!(messages.is_empty(), "{messages:?}");
+    assert_eq!(slide_count(&parts), 1);
+    let slide = part(&parts, "ppt/slides/slide1.xml");
+    let timing = &slide[slide.find("<p:timing>").expect("a click sequence")..];
+    assert_eq!(
+        timing
+            .matches(r#"presetID="22" presetClass="entr""#)
+            .count(),
+        2,
+        "{timing}"
+    );
+    assert!(
+        !timing.contains(r#"presetID="1" presetClass="entr""#),
+        "{timing}"
+    );
+    assert!(
+        timing.contains(r#"presetID="10" presetClass="exit""#),
+        "{timing}"
+    );
+}
+
+/// #1405: the live target holds the paragraph of an `#uncover` after a
+/// `#pause` by the uncover first, so that it plays the uncover's entrance,
+/// as PowerPoint does.
+#[test]
+fn live_holds_an_uncover_after_a_pause_by_the_uncover_first() {
+    use folio::ControlKind;
+    let world = world(
+        "uncover { entrance: wipe(from-left) 400ms; }\n",
+        "#slide[\n  == A\n\n  First. #pause\n\n  #uncover(\"2\")[Prompt.]\n\n  \
+         #uncover(\"3\")[Last.]\n]\n",
+    );
+    let variant = Name::new("slides").unwrap();
+    let laid = folio::live::slide(&world, Some(&variant), 0)
+        .unwrap()
+        .expect("the slide lays out");
+    let controls = &laid.slide.controls;
+    let index = |kind| {
+        controls
+            .iter()
+            .position(|c| c.kind == kind)
+            .map(|i| u32::try_from(i).unwrap())
+            .unwrap()
+    };
+    let (paused, uncover) = (index(ControlKind::Paused), index(ControlKind::Uncover));
+    let holding: Vec<&Vec<u32>> = laid
+        .chains
+        .iter()
+        .filter(|chain| chain.contains(&uncover))
+        .collect();
+    assert!(!holding.is_empty(), "{:?}", laid.chains);
+    for chain in holding {
+        // The uncover before the pause around it, where the chain has both.
+        let position = |c| chain.iter().position(|&i| i == c);
+        assert_eq!(position(uncover), Some(0), "{chain:?}");
+        assert!(position(paused).is_some(), "{chain:?}");
+    }
+}
+
+/// A number after `key="` in `s`, from where `from` first stands.
+fn attr(s: &str, from: &str, key: &str) -> i64 {
+    let at = &s[s.find(from).unwrap_or_else(|| panic!("no {from}"))..];
+    let at = &at[at.find(&format!(r#"{key}=""#)).unwrap() + key.len() + 2..];
+    at[..at.find('"').unwrap()].parse().unwrap()
+}
+
+#[test]
+fn the_paragraph_after_a_display_formula_keeps_room_for_it() {
+    // #1432: a display formula between two paragraphs is a text box where
+    // layout sets it, and the paragraph after it starts below it: it keeps
+    // the room before it (D-1432-1), as PowerPoint sets the body's text
+    // without the formula.
+    let world = world(
+        MASTER,
+        "== The range\n\n\
+         The range is the distance travelled in the time of flight:\n\n\
+         $ R = (u^2 sin 2 theta) / g $\n\n\
+         The range is greatest when $sin 2 theta = 1$.\n",
+    );
+    let (parts, messages) = compile(&world);
+    assert!(messages.is_empty(), "{messages:?}");
+    let slide = part(&parts, "ppt/slides/slide1.xml");
+    // The paragraphs of the body, with the space before each.
+    let body = &slide[slide.find("<p:ph idx=\"1\"/>").unwrap()..];
+    let body = &body[..body.find("</p:sp>").unwrap()];
+    let spaces: Vec<Option<i64>> = body
+        .split("<a:p>")
+        .skip(1)
+        .map(|p| {
+            p.contains("<a:spcBef>")
+                .then(|| attr(p, "<a:spcPts", "val"))
+        })
+        .collect();
+    assert_eq!(spaces.len(), 2, "{body}");
+    assert_eq!(spaces[0], None);
+    // At least the formula's height, in hundredths of a point.
+    let formula = &slide[slide.rfind("<p:sp>").unwrap()..];
+    let height = attr(formula, "<a:ext ", "cy") / 127;
+    assert!(
+        spaces[1].is_some_and(|s| s >= height),
+        "{spaces:?} {height}"
+    );
+}
+
+#[test]
+fn the_body_starts_where_layout_sets_the_text_beside_a_drawing() {
+    // #1432: on a slide of PowerPoint's default layout, whose body Folio
+    // sets higher than the placeholder, the body starts where layout sets
+    // its text, so that a drawing placed below the text stays clear of it.
+    let world = world(
+        "",
+        "#slide[\n\
+         \x20 A projectile.\n\n\
+         \x20 #draw(unit: 1cm, alt: \"A path.\")[#arrow((0, 0), (6, 2))]\n\n\
+         \x20 It lands far away.\n\
+         ]\n",
+    );
+    let (parts, messages) = compile(&world);
+    assert!(messages.is_empty(), "{messages:?}");
+    let slide = part(&parts, "ppt/slides/slide1.xml");
+    let body = &slide[slide.find("<p:ph idx=\"1\"/>").unwrap()..];
+    let body_y = attr(body, "<a:off ", "y");
+    let picture = &slide[slide.find("<p:pic>").unwrap()..];
+    let picture_y = attr(picture, "<a:off ", "y");
+    // PowerPoint's default body starts at 26.7% of the slide's height.
+    let size = part(&parts, "ppt/presentation.xml");
+    let slide_height = attr(size, "<p:sldSz ", "cy");
+    assert!(
+        body_y < slide_height * 267 / 1000,
+        "{body_y} {slide_height}"
+    );
+    assert!(body_y < picture_y, "{body_y} {picture_y}");
+    // And the line after the drawing keeps room for it.
+    assert!(body.contains("<a:spcBef>"), "{body}");
 }

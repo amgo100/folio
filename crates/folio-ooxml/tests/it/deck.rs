@@ -452,6 +452,69 @@ fn deck_package() {
     );
 }
 
+/// The names of the sections of a deck's `presentation.xml`, each with its
+/// slides' ids, or `None` without a section list.
+fn section_list(deck: &Deck) -> Option<Vec<(String, Vec<String>)>> {
+    let entries = entries(&deck.write(&ZipOptions::default()).unwrap().bytes);
+    let presentation = part(&entries, "ppt/presentation.xml");
+    let at = presentation.find("<p14:sectionLst")?;
+    let list = &presentation[at..];
+    Some(
+        list.split("<p14:section name=\"")
+            .skip(1)
+            .map(|section| {
+                let name = section[..section.find('"').unwrap()].to_string();
+                let ids = section
+                    .split("<p14:sldId id=\"")
+                    .skip(1)
+                    .map(|id| id[..id.find('"').unwrap()].to_string())
+                    .collect();
+                (name, ids)
+            })
+            .collect(),
+    )
+}
+
+/// A section that holds no slides, such as one for a heading after a
+/// deck's last slide, is not written (SPEC §11.3, #1430).
+#[test]
+fn sections_without_slides_are_left_out() {
+    let ids = |ids: &[&str]| ids.iter().map(|id| id.to_string()).collect::<Vec<_>>();
+    let section = |name: &str, first| Section {
+        name: name.into(),
+        first,
+    };
+
+    // A heading after the last slide: no section, and no unnamed one.
+    let mut d = deck();
+    d.sections = vec![section("Data and formulae", 3)];
+    assert_eq!(section_list(&d), None);
+
+    // Empty sections between others and at the end are left out; the
+    // others keep their slides.
+    d.sections = vec![
+        section("Waves on a string", 1),
+        section("Interlude", 2),
+        section("Standing waves", 2),
+        section("Appendix", 3),
+    ];
+    assert_eq!(
+        section_list(&d).unwrap(),
+        [
+            (String::new(), ids(&["256"])),
+            ("Waves on a string".into(), ids(&["257"])),
+            ("Standing waves".into(), ids(&["258"])),
+        ]
+    );
+
+    // A section from the first slide: no unnamed one before it.
+    d.sections = vec![section("Waves", 0), section("Appendix", 3)];
+    assert_eq!(
+        section_list(&d).unwrap(),
+        [("Waves".into(), ids(&["256", "257", "258"]))]
+    );
+}
+
 #[test]
 fn a_body_in_columns_takes_num_col() {
     // A column set on a slide (SPEC §13.2): PowerPoint's columns on the
@@ -599,6 +662,55 @@ fn a_footer_on_every_slide() {
         number.contains(r#"type="slidenum"><a:rPr lang="en-GB"/><a:t>2</a:t></a:fld>"#),
         "{number}"
     );
+}
+
+#[test]
+fn each_masters_footer_reads_on_its_background() {
+    // #1433: a master's footer placeholders are set in its body text's
+    // colour, so a dark master's footer is light like its text; a master
+    // whose body sets no colour writes the theme's dark text colour.
+    let mut deck = deck();
+    deck.footer = vec![
+        FooterPiece::Text("Waves \u{b7} ".into()),
+        FooterPiece::SlideNumber,
+    ];
+    deck.others.push(Master {
+        name: "Recap".into(),
+        background: Some(Color::Rgb(Rgb(0x1f, 0x2a, 0x44))),
+        title: TextStyle::default(),
+        body: TextStyle {
+            color: Some(Color::Rgb(Rgb(0xff, 0xff, 0xff))),
+            ..TextStyle::default()
+        },
+    });
+    deck.slides[1].master = 1;
+    let written = deck.write(&ZipOptions::default()).unwrap();
+    let entries = entries(&written.bytes);
+    for (master, fill) in [
+        (
+            "ppt/slideMasters/slideMaster1.xml",
+            r#"<a:schemeClr val="tx1"/>"#,
+        ),
+        (
+            "ppt/slideMasters/slideMaster2.xml",
+            r#"<a:srgbClr val="FFFFFF"/>"#,
+        ),
+    ] {
+        let master = part(&entries, master);
+        let shapes = shapes(&master);
+        for kind in ["ftr", "sldNum"] {
+            let shape = shapes
+                .iter()
+                .find(|s| s.contains(&format!(r#"type="{kind}""#)))
+                .expect("a footer placeholder");
+            assert!(
+                shape.contains(&format!(
+                    r#"<a:defRPr sz="1200"><a:solidFill>{fill}</a:solidFill></a:defRPr>"#
+                )),
+                "{shape}"
+            );
+        }
+    }
 }
 
 #[test]
@@ -857,14 +969,15 @@ fn layout_placeholders_inherit_the_masters_text_styles() {
             format!(r#"<a:p><a:pPr lvl="{level}"/><a:r><a:rPr lang="en-GB"/><a:t>{text}</a:t>"#);
         assert!(body.contains(&paragraph), "{body}");
     }
-    // The footer's size and alignment are the master footer's own.
+    // The footer's size, colour and alignment are the master footer's
+    // own (#1433).
     let footer = shapes(&master)
         .into_iter()
         .find(|s| s.contains(r#"type="ftr""#))
         .unwrap();
     assert!(
         footer.contains(
-            r#"<a:lstStyle><a:lvl1pPr algn="ctr"><a:defRPr sz="1200"/></a:lvl1pPr></a:lstStyle>"#
+            r#"<a:lstStyle><a:lvl1pPr algn="ctr"><a:defRPr sz="1200"><a:solidFill><a:schemeClr val="tx1"/></a:solidFill></a:defRPr></a:lvl1pPr></a:lstStyle>"#
         ),
         "{footer}"
     );

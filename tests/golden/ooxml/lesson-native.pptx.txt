@@ -7111,8 +7111,8 @@
             </p:nvSpPr>
             <p:spPr>
               <a:xfrm>
-                <a:off x="609600" y="3766312"/>
-                <a:ext cx="10972800" cy="2543048"/>
+                <a:off x="609600" y="3974592"/>
+                <a:ext cx="10972800" cy="2334768"/>
               </a:xfrm>
             </p:spPr>
             <p:txBody>
@@ -7195,8 +7195,8 @@
             </p:nvSpPr>
             <p:spPr>
               <a:xfrm>
-                <a:off x="609600" y="3766312"/>
-                <a:ext cx="10972800" cy="2543048"/>
+                <a:off x="609600" y="3974592"/>
+                <a:ext cx="10972800" cy="2334768"/>
               </a:xfrm>
             </p:spPr>
             <p:txBody>
@@ -8432,7 +8432,12 @@
             <p:ph type="title"/>
           </p:nvPr>
         </p:nvSpPr>
-        <p:spPr/>
+        <p:spPr>
+          <a:xfrm>
+            <a:off x="609600" y="342900"/>
+            <a:ext cx="10972800" cy="732536"/>
+          </a:xfrm>
+        </p:spPr>
         <p:txBody>
           <a:bodyPr/>
           <a:lstStyle/>
@@ -8460,7 +8465,12 @@
                 <p:ph idx="1"/>
               </p:nvPr>
             </p:nvSpPr>
-            <p:spPr/>
+            <p:spPr>
+              <a:xfrm>
+                <a:off x="609600" y="1075436"/>
+                <a:ext cx="10972800" cy="5233924"/>
+              </a:xfrm>
+            </p:spPr>
             <p:txBody>
               <a:bodyPr>
                 <a:normAutofit/>
@@ -8508,6 +8518,9 @@
               </a:p>
               <a:p>
                 <a:pPr indent="0" marL="0">
+                  <a:spcBef>
+                    <a:spcPts val="7478"/>
+                  </a:spcBef>
                   <a:buNone/>
                 </a:pPr>
                 <a:r>
@@ -8560,7 +8573,12 @@
                 <p:ph idx="1"/>
               </p:nvPr>
             </p:nvSpPr>
-            <p:spPr/>
+            <p:spPr>
+              <a:xfrm>
+                <a:off x="609600" y="1075436"/>
+                <a:ext cx="10972800" cy="5233924"/>
+              </a:xfrm>
+            </p:spPr>
             <p:txBody>
               <a:bodyPr>
                 <a:normAutofit/>
@@ -8590,6 +8608,9 @@
               </a:p>
               <a:p>
                 <a:pPr indent="0" marL="0">
+                  <a:spcBef>
+                    <a:spcPts val="7478"/>
+                  </a:spcBef>
                   <a:buNone/>
                 </a:pPr>
                 <a:r>
@@ -9235,7 +9256,12 @@
             <p:ph type="title"/>
           </p:nvPr>
         </p:nvSpPr>
-        <p:spPr/>
+        <p:spPr>
+          <a:xfrm>
+            <a:off x="609600" y="342900"/>
+            <a:ext cx="10972800" cy="732536"/>
+          </a:xfrm>
+        </p:spPr>
         <p:txBody>
           <a:bodyPr/>
           <a:lstStyle/>
@@ -9263,7 +9289,12 @@
                 <p:ph idx="1"/>
               </p:nvPr>
             </p:nvSpPr>
-            <p:spPr/>
+            <p:spPr>
+              <a:xfrm>
+                <a:off x="609600" y="1075436"/>
+                <a:ext cx="10972800" cy="5233924"/>
+              </a:xfrm>
+            </p:spPr>
             <p:txBody>
               <a:bodyPr>
                 <a:normAutofit/>
@@ -9281,6 +9312,9 @@
               </a:p>
               <a:p>
                 <a:pPr indent="0" marL="0">
+                  <a:spcBef>
+                    <a:spcPts val="8215"/>
+                  </a:spcBef>
                   <a:buNone/>
                 </a:pPr>
                 <a:r>
@@ -9454,7 +9488,12 @@
                 <p:ph idx="1"/>
               </p:nvPr>
             </p:nvSpPr>
-            <p:spPr/>
+            <p:spPr>
+              <a:xfrm>
+                <a:off x="609600" y="1075436"/>
+                <a:ext cx="10972800" cy="5233924"/>
+              </a:xfrm>
+            </p:spPr>
             <p:txBody>
               <a:bodyPr>
                 <a:normAutofit/>
@@ -9472,6 +9511,9 @@
               </a:p>
               <a:p>
                 <a:pPr indent="0" marL="0">
+                  <a:spcBef>
+                    <a:spcPts val="8215"/>
+                  </a:spcBef>
                   <a:buNone/>
                 </a:pPr>
                 <a:r>
@@ -9930,7 +9972,7 @@
                             </p:stCondLst>
                             <p:childTnLst>
                               <p:par>
-                                <p:cTn fill="hold" grpId="0" id="5" nodeType="clickEffect" presetClass="entr" presetID="1" presetSubtype="0">
+                                <p:cTn fill="hold" grpId="0" id="5" nodeType="clickEffect" presetClass="entr" presetID="22" presetSubtype="8">
                                   <p:stCondLst>
                                     <p:cond delay="0"/>
                                   </p:stCondLst>
@@ -9957,18 +9999,30 @@
                                         <p:strVal val="visible"/>
                                       </p:to>
                                     </p:set>
+                                    <p:animEffect filter="wipe(left)" transition="in">
+                                      <p:cBhvr>
+                                        <p:cTn dur="400" id="7"/>
+                                        <p:tgtEl>
+                                          <p:spTgt spid="3">
+                                            <p:txEl>
+                                              <p:pRg end="1" st="1"/>
+                                            </p:txEl>
+                                          </p:spTgt>
+                                        </p:tgtEl>
+                                      </p:cBhvr>
+                                    </p:animEffect>
                                   </p:childTnLst>
                                 </p:cTn>
                               </p:par>
                               <p:par>
-                                <p:cTn fill="hold" grpId="0" id="7" nodeType="withEffect" presetClass="entr" presetID="1" presetSubtype="0">
+                                <p:cTn fill="hold" grpId="0" id="8" nodeType="withEffect" presetClass="entr" presetID="1" presetSubtype="0">
                                   <p:stCondLst>
                                     <p:cond delay="0"/>
                                   </p:stCondLst>
                                   <p:childTnLst>
                                     <p:set>
                                       <p:cBhvr>
-                                        <p:cTn dur="1" fill="hold" id="8">
+                                        <p:cTn dur="1" fill="hold" id="9">
                                           <p:stCondLst>
                                             <p:cond delay="0"/>
                                           </p:stCondLst>
@@ -9994,26 +10048,26 @@
                     </p:cTn>
                   </p:par>
                   <p:par>
-                    <p:cTn fill="hold" id="9">
+                    <p:cTn fill="hold" id="10">
                       <p:stCondLst>
                         <p:cond delay="indefinite"/>
                       </p:stCondLst>
                       <p:childTnLst>
                         <p:par>
-                          <p:cTn fill="hold" id="10">
+                          <p:cTn fill="hold" id="11">
                             <p:stCondLst>
                               <p:cond delay="0"/>
                             </p:stCondLst>
                             <p:childTnLst>
                               <p:par>
-                                <p:cTn fill="hold" grpId="1" id="11" nodeType="clickEffect" presetClass="exit" presetID="10" presetSubtype="0">
+                                <p:cTn fill="hold" grpId="1" id="12" nodeType="clickEffect" presetClass="exit" presetID="10" presetSubtype="0">
                                   <p:stCondLst>
                                     <p:cond delay="0"/>
                                   </p:stCondLst>
                                   <p:childTnLst>
                                     <p:animEffect filter="fade" transition="out">
                                       <p:cBhvr>
-                                        <p:cTn dur="200" id="12"/>
+                                        <p:cTn dur="200" id="13"/>
                                         <p:tgtEl>
                                           <p:spTgt spid="3">
                                             <p:txEl>
@@ -10025,7 +10079,7 @@
                                     </p:animEffect>
                                     <p:set>
                                       <p:cBhvr>
-                                        <p:cTn dur="1" fill="hold" id="13">
+                                        <p:cTn dur="1" fill="hold" id="14">
                                           <p:stCondLst>
                                             <p:cond delay="199"/>
                                           </p:stCondLst>
@@ -10049,14 +10103,14 @@
                                 </p:cTn>
                               </p:par>
                               <p:par>
-                                <p:cTn fill="hold" grpId="0" id="14" nodeType="withEffect" presetClass="entr" presetID="1" presetSubtype="0">
+                                <p:cTn fill="hold" grpId="0" id="15" nodeType="withEffect" presetClass="entr" presetID="1" presetSubtype="0">
                                   <p:stCondLst>
                                     <p:cond delay="0"/>
                                   </p:stCondLst>
                                   <p:childTnLst>
                                     <p:set>
                                       <p:cBhvr>
-                                        <p:cTn dur="1" fill="hold" id="15">
+                                        <p:cTn dur="1" fill="hold" id="16">
                                           <p:stCondLst>
                                             <p:cond delay="0"/>
                                           </p:stCondLst>
@@ -11214,8 +11268,8 @@
             </p:nvSpPr>
             <p:spPr>
               <a:xfrm>
-                <a:off x="609600" y="4124316"/>
-                <a:ext cx="10972800" cy="2185044"/>
+                <a:off x="609600" y="4205596"/>
+                <a:ext cx="10972800" cy="2103764"/>
               </a:xfrm>
             </p:spPr>
             <p:txBody>
@@ -11483,8 +11537,8 @@
             </p:nvSpPr>
             <p:spPr>
               <a:xfrm>
-                <a:off x="609600" y="4124316"/>
-                <a:ext cx="10972800" cy="2185044"/>
+                <a:off x="609600" y="4205596"/>
+                <a:ext cx="10972800" cy="2103764"/>
               </a:xfrm>
             </p:spPr>
             <p:txBody>
@@ -33265,7 +33319,12 @@
             <p:ph type="title"/>
           </p:nvPr>
         </p:nvSpPr>
-        <p:spPr/>
+        <p:spPr>
+          <a:xfrm>
+            <a:off x="609600" y="342900"/>
+            <a:ext cx="10972800" cy="732536"/>
+          </a:xfrm>
+        </p:spPr>
         <p:txBody>
           <a:bodyPr/>
           <a:lstStyle/>
@@ -33291,7 +33350,12 @@
             <p:ph idx="1"/>
           </p:nvPr>
         </p:nvSpPr>
-        <p:spPr/>
+        <p:spPr>
+          <a:xfrm>
+            <a:off x="609600" y="1075436"/>
+            <a:ext cx="10972800" cy="5233924"/>
+          </a:xfrm>
+        </p:spPr>
         <p:txBody>
           <a:bodyPr>
             <a:normAutofit/>
@@ -33321,6 +33385,9 @@
           </a:p>
           <a:p>
             <a:pPr indent="0" marL="0">
+              <a:spcBef>
+                <a:spcPts val="24556"/>
+              </a:spcBef>
               <a:buNone/>
             </a:pPr>
             <a:r>
@@ -37896,7 +37963,12 @@
             <p:ph type="title"/>
           </p:nvPr>
         </p:nvSpPr>
-        <p:spPr/>
+        <p:spPr>
+          <a:xfrm>
+            <a:off x="609600" y="342900"/>
+            <a:ext cx="10972800" cy="732536"/>
+          </a:xfrm>
+        </p:spPr>
         <p:txBody>
           <a:bodyPr/>
           <a:lstStyle/>
@@ -37922,7 +37994,12 @@
             <p:ph idx="1"/>
           </p:nvPr>
         </p:nvSpPr>
-        <p:spPr/>
+        <p:spPr>
+          <a:xfrm>
+            <a:off x="609600" y="1075436"/>
+            <a:ext cx="10972800" cy="5233924"/>
+          </a:xfrm>
+        </p:spPr>
         <p:txBody>
           <a:bodyPr>
             <a:normAutofit/>
@@ -37952,6 +38029,9 @@
           </a:p>
           <a:p>
             <a:pPr indent="0" marL="0">
+              <a:spcBef>
+                <a:spcPts val="24556"/>
+              </a:spcBef>
               <a:buNone/>
             </a:pPr>
             <a:r>
@@ -43175,7 +43255,12 @@
                 <p:ph idx="1"/>
               </p:nvPr>
             </p:nvSpPr>
-            <p:spPr/>
+            <p:spPr>
+              <a:xfrm>
+                <a:off x="609600" y="1621536"/>
+                <a:ext cx="10972800" cy="4687824"/>
+              </a:xfrm>
+            </p:spPr>
             <p:txBody>
               <a:bodyPr>
                 <a:normAutofit/>
@@ -43215,6 +43300,9 @@
               </a:p>
               <a:p>
                 <a:pPr indent="0" marL="0">
+                  <a:spcBef>
+                    <a:spcPts val="21777"/>
+                  </a:spcBef>
                   <a:buNone/>
                 </a:pPr>
                 <a:r>
@@ -43277,7 +43365,12 @@
                 <p:ph idx="1"/>
               </p:nvPr>
             </p:nvSpPr>
-            <p:spPr/>
+            <p:spPr>
+              <a:xfrm>
+                <a:off x="609600" y="1621536"/>
+                <a:ext cx="10972800" cy="4687824"/>
+              </a:xfrm>
+            </p:spPr>
             <p:txBody>
               <a:bodyPr>
                 <a:normAutofit/>
@@ -43317,6 +43410,9 @@
               </a:p>
               <a:p>
                 <a:pPr indent="0" marL="0">
+                  <a:spcBef>
+                    <a:spcPts val="21777"/>
+                  </a:spcBef>
                   <a:buNone/>
                 </a:pPr>
                 <a:r>
@@ -46755,7 +46851,12 @@
                 <p:ph idx="1"/>
               </p:nvPr>
             </p:nvSpPr>
-            <p:spPr/>
+            <p:spPr>
+              <a:xfrm>
+                <a:off x="609600" y="1621536"/>
+                <a:ext cx="10972800" cy="4687824"/>
+              </a:xfrm>
+            </p:spPr>
             <p:txBody>
               <a:bodyPr>
                 <a:normAutofit/>
@@ -46795,6 +46896,9 @@
               </a:p>
               <a:p>
                 <a:pPr indent="0" marL="0">
+                  <a:spcBef>
+                    <a:spcPts val="21777"/>
+                  </a:spcBef>
                   <a:buNone/>
                 </a:pPr>
                 <a:r>
@@ -46857,7 +46961,12 @@
                 <p:ph idx="1"/>
               </p:nvPr>
             </p:nvSpPr>
-            <p:spPr/>
+            <p:spPr>
+              <a:xfrm>
+                <a:off x="609600" y="1621536"/>
+                <a:ext cx="10972800" cy="4687824"/>
+              </a:xfrm>
+            </p:spPr>
             <p:txBody>
               <a:bodyPr>
                 <a:normAutofit/>
@@ -46897,6 +47006,9 @@
               </a:p>
               <a:p>
                 <a:pPr indent="0" marL="0">
+                  <a:spcBef>
+                    <a:spcPts val="21777"/>
+                  </a:spcBef>
                   <a:buNone/>
                 </a:pPr>
                 <a:r>
@@ -50323,7 +50435,12 @@
                 <p:ph idx="1"/>
               </p:nvPr>
             </p:nvSpPr>
-            <p:spPr/>
+            <p:spPr>
+              <a:xfrm>
+                <a:off x="609600" y="1621536"/>
+                <a:ext cx="10972800" cy="4687824"/>
+              </a:xfrm>
+            </p:spPr>
             <p:txBody>
               <a:bodyPr>
                 <a:normAutofit/>
@@ -50363,6 +50480,9 @@
               </a:p>
               <a:p>
                 <a:pPr indent="0" marL="0">
+                  <a:spcBef>
+                    <a:spcPts val="21777"/>
+                  </a:spcBef>
                   <a:buNone/>
                 </a:pPr>
                 <a:r>
@@ -50425,7 +50545,12 @@
                 <p:ph idx="1"/>
               </p:nvPr>
             </p:nvSpPr>
-            <p:spPr/>
+            <p:spPr>
+              <a:xfrm>
+                <a:off x="609600" y="1621536"/>
+                <a:ext cx="10972800" cy="4687824"/>
+              </a:xfrm>
+            </p:spPr>
             <p:txBody>
               <a:bodyPr>
                 <a:normAutofit/>
@@ -50465,6 +50590,9 @@
               </a:p>
               <a:p>
                 <a:pPr indent="0" marL="0">
+                  <a:spcBef>
+                    <a:spcPts val="21777"/>
+                  </a:spcBef>
                   <a:buNone/>
                 </a:pPr>
                 <a:r>

@@ -227,8 +227,9 @@ impl Built {
     pub(crate) fn of(shape: &super::Shape) -> Self {
         match shape {
             super::Shape::Text { .. } | super::Shape::Math { .. } => Self::Text,
-            // Groups of DrawingML shapes take no effects until #1142
-            // verifies them (`plan::Supports::groups`); built as a picture.
+            // Groups of DrawingML shapes take no effects until PowerPoint
+            // plays them in #1402's fixtures (`plan::Supports::groups`);
+            // built as a picture.
             super::Shape::Picture { .. }
             | super::Shape::Drawing { .. }
             | super::Shape::Group { .. } => Self::Picture,

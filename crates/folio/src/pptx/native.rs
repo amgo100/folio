@@ -14,7 +14,7 @@
 //! alike. Entrances, exits, emphasis effects (#1292) and swaps of shapes
 //! that are not placeholders (#1293) are written native; swaps of a
 //! placeholder, its paragraphs' included, split, as do changes on
-//! DrawingML groups (#1142). A swapped shape has a copy for each swap, as
+//! DrawingML groups until #1402. A swapped shape has a copy for each swap, as
 //! the step the copy enters on has it, above it: the shape in view fades
 //! out as its copy fades in, as in the verified fixture, and the copy is
 //! the shape for the clicks after.
@@ -937,10 +937,15 @@ fn effect(
     let mut found = None;
     for _ in 0..=controls.parents.len() {
         let Some(here) = at else { break };
+        // An element's own controls are nearer than those of what was made
+        // of it: an `#uncover` that holds a whole paragraph after a
+        // `#pause` comes in as the uncover has it, not as the pause on its
+        // paragraph (#1405).
         if let Some(control) = controls
             .controls
             .iter()
-            .find(|c| same_element(c.location, here) && changes(c))
+            .filter(|c| same_element(c.location, here) && changes(c))
+            .min_by_key(|c| made(c.location))
         {
             found = Some(control);
             break;
@@ -980,6 +985,13 @@ fn millis(seconds: Option<folio_component::Scalar>) -> u32 {
             Effect::DURATION
         }
     })
+}
+
+/// Whether a location is that of what was made of an element, such as the
+/// paragraph of its text.
+fn made(at: Location) -> bool {
+    const MADE: u64 = 0b11 << 62;
+    at.instance & MADE != 0
 }
 
 /// Whether a location is an element's, or that of what was made of it,
