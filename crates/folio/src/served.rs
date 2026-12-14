@@ -36,23 +36,39 @@ pub fn serve(
     files: impl IntoIterator<Item = (String, Vec<u8>)>,
 ) -> Result<BTreeSet<String>, WorldError> {
     let root = root(name).ok_or_else(|| WorldError::InvalidPath(name.into()))?;
-    let mut changed = BTreeSet::new();
-    let mut kept = BTreeSet::new();
+    // Every file is checked before the world changes, so a set that
+    // cannot be served leaves the world as it was.
+    let mut checked = Vec::new();
     for (path, bytes) in files {
         let path = format!("{root}/{path}");
-        kept.insert(path.clone());
-        if crate::loader::is_source(&path) {
-            let text = String::from_utf8(bytes)
-                .map_err(|_| WorldError::InvalidPath(path.as_str().into()))?;
-            if world.source(&path).is_some_and(|s| s.text() == text) {
-                continue;
-            }
-            world.set_source(&path, &text)?;
+        if crate::ProjectPath::new(&path).is_none() {
+            return Err(WorldError::InvalidPath(path.into()));
+        }
+        let content = if crate::loader::is_source(&path) {
+            Ok(String::from_utf8(bytes)
+                .map_err(|_| WorldError::InvalidPath(path.as_str().into()))?)
         } else {
-            if world.file(&path).is_some_and(|b| *b == *bytes) {
-                continue;
+            Err(bytes)
+        };
+        checked.push((path, content));
+    }
+    let mut changed = BTreeSet::new();
+    let mut kept = BTreeSet::new();
+    for (path, content) in checked {
+        kept.insert(path.clone());
+        match content {
+            Ok(text) => {
+                if world.source(&path).is_some_and(|s| s.text() == text) {
+                    continue;
+                }
+                world.set_source(&path, &text)?;
             }
-            world.set_file(&path, bytes)?;
+            Err(bytes) => {
+                if world.file(&path).is_some_and(|b| *b == *bytes) {
+                    continue;
+                }
+                world.set_file(&path, bytes)?;
+            }
         }
         changed.insert(path);
     }
@@ -136,6 +152,7 @@ pub fn update_report(
     let current = served(world, name);
     serve(world, name, files)?;
     let after = pages(world);
+    // What was served before was served, so it serves again.
     serve(world, name, current)?;
 
     let mut out = Vec::new();

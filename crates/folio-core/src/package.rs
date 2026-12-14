@@ -116,22 +116,11 @@ pub fn packages(db: &dyn Db, project: Project) -> EcoVec<Package> {
         if registry.get(decl.name.v.as_str()).is_some() {
             continue;
         }
-        let path = match &decl.source {
-            ComponentSource::Path(path) => path.clone(),
-            // A package a host serves (SPEC §3.2, #1387): its files are in
-            // the world under its served root, put there by the host. One
-            // the host does not serve is reported as a component that
-            // cannot be loaded ([`crate::component::unhosted`]).
-            ComponentSource::Version(req) => {
-                let Some(package) = served_package(db, project, &decl.name.v, req) else {
-                    continue;
-                };
-                check_pin(db, project, &package, decl.name.span);
-                out.push(package);
-                continue;
-            }
-        };
-        let path = &path;
+        if matches!(decl.source, ComponentSource::Version(_))
+            && !is_served(db, project, &decl.name.v)
+        {
+            continue;
+        }
         let at = decl.name.span;
         // The namespace of the project's own elements (SPEC §4.3).
         if decl.name.v.namespace().as_str() == crate::eval::PROJECT {
@@ -150,37 +139,15 @@ pub fn packages(db: &dyn Db, project: Project) -> EcoVec<Package> {
             );
             continue;
         }
-        let Some(root) = package_root(&decl.name.v, &path.v) else {
-            diag::report(
-                db,
-                Diagnostic::error(
-                    path.span,
-                    eco_format!("package `{}` cannot be the project directory", decl.name.v),
-                )
-                .with_hint("put the package in a directory of its own"),
-            );
-            continue;
+        let package = match &decl.source {
+            ComponentSource::Path(path) => read_by_path(db, project, &decl.name.v, at, path, &out),
+            // A package a host serves (SPEC §3.2, #1387): its files are in
+            // the world under its served root, put there by the host. One
+            // the host does not serve is reported as a component that
+            // cannot be loaded ([`crate::component::unhosted`]).
+            ComponentSource::Version(req) => served_package(db, project, &decl.name.v, req),
         };
-        // Two packages whose files would share a root.
-        if let Some(other) = out
-            .iter()
-            .find(|p| is_under(&root, &p.root) || is_under(&p.root, &root))
-        {
-            diag::report(
-                db,
-                Diagnostic::error(
-                    path.span,
-                    eco_format!(
-                        "the files of package `{}` would be among those of package `{}`",
-                        decl.name.v,
-                        other.manifest.name.v
-                    ),
-                )
-                .with_hint("give each package a directory of its own"),
-            );
-            continue;
-        }
-        if let Some(package) = read_package(db, project, &decl.name.v, at, path.v.as_str(), root) {
+        if let Some(package) = package {
             // A namespace that a component in use or another package has.
             let namespace = package.namespace();
             let taken = registry
@@ -234,6 +201,49 @@ pub fn packages(db: &dyn Db, project: Project) -> EcoVec<Package> {
         }
     }
     out
+}
+
+/// Reads a package declared by a path, after checking that its root is
+/// not the project directory and holds no other package's files.
+fn read_by_path(
+    db: &dyn Db,
+    project: Project,
+    name: &ComponentName,
+    at: DiagSpan,
+    path: &crate::project::Spanned<RelativePath>,
+    out: &[Package],
+) -> Option<Package> {
+    let Some(root) = package_root(name, &path.v) else {
+        diag::report(
+            db,
+            Diagnostic::error(
+                path.span,
+                eco_format!("package `{}` cannot be the project directory", name),
+            )
+            .with_hint("put the package in a directory of its own"),
+        );
+        return None;
+    };
+    // Two packages whose files would share a root.
+    if let Some(other) = out
+        .iter()
+        .find(|p| is_under(&root, &p.root) || is_under(&p.root, &root))
+    {
+        diag::report(
+            db,
+            Diagnostic::error(
+                path.span,
+                eco_format!(
+                    "the files of package `{}` would be among those of package `{}`",
+                    name,
+                    other.manifest.name.v
+                ),
+            )
+            .with_hint("give each package a directory of its own"),
+        );
+        return None;
+    }
+    read_package(db, project, name, at, path.v.as_str(), root)
 }
 
 /// Where the files of a package that a host serves are in the world: the
