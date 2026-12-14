@@ -112,17 +112,18 @@ fn a_growing_line_is_a_flipbook_on_one_slide() {
     let images: std::collections::HashSet<&String> = shown.iter().map(|(_, i)| i).collect();
     assert_eq!(images.len(), 5);
     assert_eq!(pngs, 5);
-    // It plays as the slide comes in: each frame appears as the one before
-    // disappears, 750 ms apart.
+    // It plays as the slide comes in: the state at `from` stays 750 ms,
+    // then each frame appears as the one before disappears, 750 ms apart,
+    // the final state at the animation's 3 s (#1325).
     assert!(slide.contains("evt=\"onBegin\""), "{slide}");
     assert_eq!(slide.matches("presetClass=\"entr\"").count(), 4);
     assert_eq!(slide.matches("presetClass=\"exit\"").count(), 4);
     assert_eq!(slide.matches("nodeType=\"afterEffect\"").count(), 4);
     let delays = stage_delays(slide);
-    for at in [750, 1500, 2250] {
+    for at in [750, 1500, 2250, 3000] {
         assert!(delays.contains(&at), "{at}: {delays:?}");
     }
-    assert!(!delays.contains(&3000), "{delays:?}");
+    assert!(!delays.contains(&3750), "{delays:?}");
     // No motion paths: the line does not only move.
     assert!(!slide.contains("<p:animMotion "));
 }
@@ -196,18 +197,21 @@ fn a_start_that_is_not_a_step_keeps_the_final_state() {
 fn native_shapes_split_into_a_slide_per_frame() {
     let style = format!("{FRAMES}draw {{ export-as: native; }}\n");
     let (slides, _) = pptx_slides(&style, &growing("on-step(1)", "", ""));
-    // A slide for each frame: the first three move on by themselves after
-    // 750 ms, the last, the final state, waits for a click.
-    assert_eq!(slides.len(), 4, "{slides:?}");
-    for slide in &slides[..3] {
+    // A slide for each frame, the state at `from` first: the first four
+    // move on by themselves after 750 ms, so that the final state comes in
+    // at the animation's 3 s (#1325); the last, the final state, waits for
+    // a click.
+    assert_eq!(slides.len(), 5, "{slides:?}");
+    for slide in &slides[..4] {
         assert!(slide.contains("<p:transition advTm=\"750\"/>"), "{slide}");
         assert!(slide.contains("<p:grpSp>"), "{slide}");
     }
-    assert!(!slides[3].contains("advTm"));
-    assert!(slides[3].contains("<p:grpSp>"));
+    assert!(!slides[4].contains("advTm"));
+    assert!(slides[4].contains("<p:grpSp>"));
     // Each a different state.
-    assert_ne!(slides[0], slides[1]);
-    assert_ne!(slides[2], slides[3]);
+    let group = |slide: &str| slide[slide.find("<p:grpSp>").unwrap()..].to_owned();
+    let groups: std::collections::HashSet<String> = slides.iter().map(|s| group(s)).collect();
+    assert_eq!(groups.len(), 5);
 }
 
 #[test]
@@ -215,12 +219,20 @@ fn native_shapes_before_the_start_show_the_state_at_from() {
     let style = format!("{FRAMES}draw {{ export-as: native; }}\n");
     let text = growing("on-step(2)", "", "\n  #pause\n\n  It grew.\n");
     let (slides, _) = pptx_slides(&style, &text);
-    // The first step at the start, then a slide per frame: the change of a
-    // group of shapes splits the steps.
-    assert_eq!(slides.len(), 5, "{slides:?}");
+    // The first step at the start, then a slide per frame, the state at
+    // `from` again first, so that it stays 750 ms after the click (#1325):
+    // the change of a group of shapes splits the steps.
+    assert_eq!(slides.len(), 6, "{slides:?}");
     assert!(!slides[0].contains("advTm"));
     assert!(slides[1].contains("advTm=\"750\""));
-    assert_ne!(slides[0], slides[4]);
+    // The same state: the group of shapes alone, as the paragraph beside
+    // it comes in with the next step.
+    let group = |slide: &str| {
+        let at = slide.find("<p:grpSp>").unwrap();
+        slide[at..at + slide[at..].find("</p:grpSp>").unwrap()].to_owned()
+    };
+    assert_eq!(group(&slides[0]), group(&slides[1]));
+    assert_ne!(slides[0], slides[5]);
     // The paragraph comes in with the second step, so every frame shows
     // it, and nothing waits for a click.
     assert!(slides.iter().all(|s| !s.contains("<p:timing>")));
@@ -281,14 +293,15 @@ fn shapes_and_pictures_that_start_together_play_together() {
     let end = second.rfind("  ])\n").unwrap() + 5;
     let text = text.replacen("  ])\n", &format!("  ])\n\n{}", &second[at..end]), 1);
     let (slides, pngs) = pptx_slides(&style, &text);
-    // Four slides, a frame of both on each: four pictures of the second,
-    // and the first's shapes different on each.
-    assert_eq!(slides.len(), 4, "{slides:?}");
-    assert_eq!(pngs, 4);
+    // Five slides, a state of both on each, the state at `from` first:
+    // five pictures of the second, and the first's shapes different on
+    // each.
+    assert_eq!(slides.len(), 5, "{slides:?}");
+    assert_eq!(pngs, 5);
     let group = |slide: &str| slide[slide.find("<p:grpSp>").unwrap()..].to_owned();
     let groups: std::collections::HashSet<String> = slides.iter().map(|s| group(s)).collect();
-    assert_eq!(groups.len(), 4);
+    assert_eq!(groups.len(), 5);
     // The last shows the final state, with no flipbook left to play.
-    assert!(!slides[3].contains("<p:timing>"));
-    assert_eq!(pictures(&slides[3]).len(), 1);
+    assert!(!slides[4].contains("<p:timing>"));
+    assert_eq!(pictures(&slides[4]).len(), 1);
 }

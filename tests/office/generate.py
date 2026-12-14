@@ -1066,8 +1066,12 @@ def effect_def(kind: str, dur: int = 500, rgb: str = "DC2626", path: str = ""):
 
 
 class Effect:
-    def __init__(self, kind: str, spid: int, *, para_index: int | None = None, **kw) -> None:
+    def __init__(self, kind: str, spid: int, *, para_index: int | None = None,
+                 delay: int = 0, **kw) -> None:
         self.kind, self.spid, self.para_index, self.kw = kind, spid, para_index, kw
+        # Milliseconds from the start of its stage, as PowerPoint writes an
+        # effect's own delay (`TriggerDelayTime`).
+        self.delay = delay
         self.cls, self.preset, self.subtype, self.build, self.grouped, _ = effect_def(kind, **kw)
 
     def xml(self, ids: Ids, node_type: str, grp: dict[tuple[int, str], int]) -> str:
@@ -1087,7 +1091,7 @@ class Effect:
         return (
             f'<p:par><p:cTn id="{ctn}" presetID="{self.preset}" presetClass="{self.cls}" '
             f'presetSubtype="{self.subtype}" fill="hold"{grp_attr} nodeType="{node_type}">'
-            '<p:stCondLst><p:cond delay="0"/></p:stCondLst>'
+            f'<p:stCondLst><p:cond delay="{self.delay}"/></p:stCondLst>'
             f"<p:childTnLst>{self.build(ids, target)}</p:childTnLst></p:cTn></p:par>"
         )
 
@@ -1126,7 +1130,7 @@ def timing(clicks: list[list[list[Effect]]], *, auto_first: bool = False,
                 f'<p:cond delay="{offset}"/></p:stCondLst><p:childTnLst>{"".join(pars)}'
                 "</p:childTnLst></p:cTn></p:par>"
             )
-            offset += max(e.duration() for e in effects)
+            offset += max(e.delay + e.duration() for e in effects)
         groups.append(
             f'<p:par><p:cTn id="{outer}" fill="hold"><p:stCondLst>{start}</p:stCondLst>'
             f'<p:childTnLst>{"".join(inner)}</p:childTnLst></p:cTn></p:par>'
@@ -2667,10 +2671,10 @@ def flipbook() -> None:
     """A flipbook of n frames over 4 s for each count of FLIP_COUNTS (#1325),
     a red ball moving across a strip, in the two ways Folio writes one: on
     one slide, as deck::flipbook writes pictures (each frame appears "after
-    previous" as the one before disappears, starting as the slide comes in,
-    the slide moving on after 6 s), then as split slides, as Folio writes a
-    flipbook of native drawings (a slide of the state at `from` for 1 s,
-    then a slide per frame that moves on after 4 s / n, the last after 2 s).
+    previous" as the one before disappears, frame 1 an interval after the
+    slide comes in, the slide moving on after 6 s), then as split slides, as Folio writes a
+    flipbook of native drawings (a slide per state that moves on after
+    4 s / n, the state at `from` first, the last after 2 s).
     A square on the left says which way (blue: one slide; green: split
     slides), and the bar along the top of each frame which count, so that
     probe-groups-flipbook.ps1 can read each frame of the video back."""
@@ -2695,9 +2699,11 @@ def flipbook() -> None:
             shapes += xml
             media.append(m)
         # Each stage starts the longest `dur` of its effects after the one
-        # before, so both carry the interval.
-        stages = [[Effect("appear", 101 + k, dur=interval),
-                   Effect("appear-out", 100 + k, dur=interval)] for k in range(n)]
+        # before, so both carry the interval; the first waits an interval
+        # too, so that the state at `from` is in view for one (#1325).
+        stages = [[Effect("appear", 101 + k, dur=interval, delay=interval if k == 0 else 0),
+                   Effect("appear-out", 100 + k, dur=interval, delay=interval if k == 0 else 0)]
+                  for k in range(n)]
         xml = slide_xml(shapes, timing([stages], auto_first=True))
         slides.append((with_advance(xml, FLIP_PLAY + 2000), media))
     for n in FLIP_COUNTS:
@@ -2707,7 +2713,7 @@ def flipbook() -> None:
                      else f"Split slides: frame {k} of {n}")
             xml, m = frame_pic(n, k, 100)
             shapes = caption(2, title) + mark(FLIP_SPLIT) + xml
-            advance = 1000 if k == 0 else (2000 if k == n else interval)
+            advance = 2000 if k == n else interval
             slides.append((with_advance(slide_xml(shapes), advance), [m]))
     pptx_package(HERE / "pptx" / "flipbook.pptx", slides)
 

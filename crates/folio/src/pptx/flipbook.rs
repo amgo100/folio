@@ -19,8 +19,10 @@
 //! its start before the steps are planned, the planner splits the slide
 //! where it starts (`super::native`), and from there each frame is a slide
 //! of its own that PowerPoint moves on from by itself after `duration` ÷
-//! *n* (`advTm`), the last, the final state, keeping the slide's clicks. A
-//! state that shapes cannot express is its picture there.
+//! *n* (`advTm`), the state at `from` first, as on one slide, and the last,
+//! the final state, keeping the slide's clicks. PowerPoint takes a little
+//! longer than `advTm` over each slide change (SPEC §16.2, #1325). A state
+//! that shapes cannot express is its picture there.
 //!
 //! An animation that does not start on a step keeps its final state, as
 //! for motion paths, and so does a drawing that a step of its slide
@@ -516,17 +518,18 @@ fn starting_native<'a>(
 }
 
 /// The frame an animation of `frames` frames shows on split slide `k` of a
-/// run of `run`, from 1: ⌈k · frames / run⌉, as PDF's frame pages share a
+/// run of `run`, from 0, the state at `from`: ⌈k · frames / run⌉, as PDF's frame pages share a
 /// run (SPEC §10.3).
 fn frame_at(k: usize, frames: usize, run: usize) -> usize {
     (k * frames).div_ceil(run.max(1))
 }
 
 /// The split slides of a slide whose drawings written as shapes start with
-/// it, `natives`: as many as the most frames among them but one, each
-/// showing every animation that starts with it at its frame there and
-/// moving on by itself; the slide itself shows the last frame, the final
-/// state. Pictures that start later, or after the slide, show their state
+/// it, `natives`: as many as the most frames among them, each showing
+/// every animation that starts with it at its frame there and moving on by
+/// itself, the first its state at `from`, so that each frame, as on one
+/// slide, comes in an interval after the one before (#1325); the slide
+/// itself shows the last frame, the final state. Pictures that start later, or after the slide, show their state
 /// at `from` on them.
 fn split_slides(
     slide: &DeckSlide,
@@ -544,8 +547,8 @@ fn split_slides(
     let plans: Vec<(usize, Plan<'_>)> = (0..slide.shapes.len())
         .filter_map(|index| Some((index, plan(slide, index, at, framed, boxes, cx)?)))
         .collect();
-    let mut out = Vec::with_capacity(run.saturating_sub(1));
-    for k in 1..run {
+    let mut out = Vec::with_capacity(run);
+    for k in 0..run {
         let mut split = slide.clone();
         for native in natives {
             let frames = native.states.len();

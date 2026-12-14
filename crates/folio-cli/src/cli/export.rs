@@ -492,7 +492,12 @@ fn coverage_line(c: &Coverage) -> String {
         parts.push(count(c.flipbooks, "flipbook", "flipbooks"));
     }
     if c.frame_slides > 0 {
-        parts.push(count(c.frame_slides, "frame slide", "frame slides"));
+        // PowerPoint takes 10–33 ms longer than each frame's time over each
+        // slide change, so a long run plays late (SPEC §16.2, #1325).
+        parts.push(format!(
+            "{}, which PowerPoint plays a little late",
+            count(c.frame_slides, "frame slide", "frame slides")
+        ));
     }
     if c.samples > 0 {
         parts.push(count(c.samples, "sample slide", "sample slides"));
