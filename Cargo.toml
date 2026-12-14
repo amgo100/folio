@@ -40,6 +40,7 @@ folio-testkit = { path = "crates/folio-testkit" }
 folio = { path = "crates/folio" }
 folio-lsp = { path = "crates/folio-lsp" }
 folio-preview = { path = "crates/folio-preview" }
+folio-edit = { path = "crates/folio-edit" }
 # The Node.js addon for host applications (SPEC §12.4): N-API bindings,
 # their attribute macros and the build script that links the addon. The
 # default features load N-API's symbols when Node loads the addon

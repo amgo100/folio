@@ -856,3 +856,73 @@ fn spaces_are_set_in_a_font_too() {
     let location = folio::diag::locate(&world, error.span).unwrap();
     assert_eq!(&text[location.bytes], "Plain text.");
 }
+
+/// A host's font settings (SPEC §2.5, #1384): the font cache in the
+/// directory it gives, which the loader takes `folio.lock`'s fonts from,
+/// and no system fonts.
+#[test]
+fn a_host_chooses_the_font_cache_and_turns_system_fonts_off() {
+    let root = tempfile::tempdir().unwrap();
+    let data = tempfile::tempdir().unwrap();
+    let settings = folio::FontSettings::isolated().cache_dir(Some(data.path().join("fonts")));
+    let cache = settings.cache().unwrap();
+    let hash = cache.insert(&bundled(SERIF)).unwrap();
+    assert!(cache.path(hash).starts_with(data.path()));
+    assert!(cache.path(hash).is_file());
+
+    fs::write(root.path().join("folio.toml"), MANIFEST).unwrap();
+    fs::write(
+        root.path().join("folio.lock"),
+        lock("SourceSerif4-Regular", hash),
+    )
+    .unwrap();
+    fs::create_dir(root.path().join("styles")).unwrap();
+    fs::write(
+        root.path().join("styles/main.fsty"),
+        "doc { font: \"Source Serif 4\"; }\n",
+    )
+    .unwrap();
+    fs::write(
+        root.path().join("main.fol"),
+        "= Forces\n\nA ball is thrown.\n",
+    )
+    .unwrap();
+
+    let mut loader = folio::loader::Loader::new(root.path()).unwrap();
+    let mut world = loader
+        .world(
+            World::builder()
+                .bundled_fonts([])
+                .mode(BuildMode::Ci)
+                .font_settings(settings.clone()),
+        )
+        .unwrap();
+    let mut warnings = Vec::new();
+    loader.load(&mut world, &mut warnings).unwrap();
+    assert!(warnings.is_empty(), "{warnings:?}");
+    world.load_all_fonts(root.path()).unwrap();
+    assert!(world.system_fonts().is_empty());
+
+    let compiled = compile(&world);
+    assert!(
+        compiled.diagnostics.is_empty(),
+        "{:?}",
+        compiled.diagnostics
+    );
+    let fonts = folio::fonts(&world).unwrap();
+    assert_eq!(fonts.faces()[0].origin, FontOrigin::Cache);
+    assert_eq!(fonts.faces()[0].pin, Pin::Locked);
+
+    // Without a cache, the locked font is missing.
+    let mut loader = folio::loader::Loader::new(root.path()).unwrap();
+    let mut world = loader
+        .world(
+            World::builder()
+                .bundled_fonts([])
+                .mode(BuildMode::Ci)
+                .font_settings(folio::FontSettings::isolated()),
+        )
+        .unwrap();
+    loader.load(&mut world, &mut Vec::new()).unwrap();
+    assert!(compile(&world).has_errors());
+}
