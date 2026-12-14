@@ -39,13 +39,16 @@
       </w:r>
     </w:p>
     <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Normal2"/>
+      </w:pPr>
       <w:r>
         <w:t xml:space="preserve">Each block below starts a page in the PDF, and so in Word, whatever the first thing it writes is.</w:t>
       </w:r>
     </w:p>
     <w:p>
       <w:pPr>
-        <w:pStyle w:val="Normal2"/>
+        <w:pStyle w:val="Normal3"/>
       </w:pPr>
       <m:oMathPara xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
         <m:oMathParaPr>
@@ -75,7 +78,7 @@
     </w:p>
     <w:p>
       <w:pPr>
-        <w:pStyle w:val="Normal3"/>
+        <w:pStyle w:val="Normal4"/>
         <w:keepNext/>
       </w:pPr>
       <w:r>
@@ -84,17 +87,6 @@
     </w:p>
     <w:p>
       <w:pPr>
-        <w:pStyle w:val="Normal4"/>
-        <w:keepNext/>
-        <w:pBdr>
-          <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
-          <w:between w:color="000000" w:space="1" w:sz="4" w:val="single"/>
-        </w:pBdr>
-        <w:spacing w:line="510" w:lineRule="exact"/>
-      </w:pPr>
-    </w:p>
-    <w:p>
-      <w:pPr>
         <w:pStyle w:val="Normal5"/>
         <w:keepNext/>
         <w:pBdr>
@@ -106,7 +98,6 @@
     </w:p>
     <w:p>
       <w:pPr>
-        <w:pStyle w:val="Normal5"/>
         <w:keepNext/>
         <w:pBdr>
           <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
@@ -117,7 +108,16 @@
     </w:p>
     <w:p>
       <w:pPr>
-        <w:pStyle w:val="Normal5"/>
+        <w:keepNext/>
+        <w:pBdr>
+          <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
+          <w:between w:color="000000" w:space="1" w:sz="4" w:val="single"/>
+        </w:pBdr>
+        <w:spacing w:line="510" w:lineRule="exact"/>
+      </w:pPr>
+    </w:p>
+    <w:p>
+      <w:pPr>
         <w:pBdr>
           <w:bottom w:color="000000" w:space="1" w:sz="4" w:val="single"/>
           <w:between w:color="000000" w:space="1" w:sz="4" w:val="single"/>
@@ -229,12 +229,16 @@
       </w:pPr>
     </w:p>
     <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Normal2"/>
+      </w:pPr>
       <w:r>
         <w:t xml:space="preserve">A wide page for a wide table.</w:t>
       </w:r>
     </w:p>
     <w:p>
       <w:pPr>
+        <w:pStyle w:val="Normal2"/>
         <w:sectPr>
           <w:type w:val="nextPage"/>
           <w:pgSz w:h="8391" w:orient="landscape" w:w="11906"/>
@@ -246,6 +250,9 @@
       </w:r>
     </w:p>
     <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Normal2"/>
+      </w:pPr>
       <w:r>
         <w:t xml:space="preserve">Back on the document’s own pages.</w:t>
       </w:r>
@@ -291,9 +298,6 @@
   <w:style w:default="1" w:styleId="Normal" w:type="paragraph">
     <w:name w:val="Normal"/>
     <w:qFormat/>
-    <w:pPr>
-      <w:spacing w:after="60"/>
-    </w:pPr>
   </w:style>
   <w:style w:default="1" w:styleId="DefaultParagraphFont" w:type="character">
     <w:name w:val="Default Paragraph Font"/>
@@ -340,8 +344,7 @@
     <w:next w:val="Normal"/>
     <w:qFormat/>
     <w:pPr>
-      <w:pageBreakBefore/>
-      <w:spacing w:after="0" w:before="120"/>
+      <w:spacing w:after="60"/>
     </w:pPr>
   </w:style>
   <w:style w:styleId="Normal3" w:type="paragraph">
@@ -350,7 +353,8 @@
     <w:next w:val="Normal"/>
     <w:qFormat/>
     <w:pPr>
-      <w:spacing w:after="120"/>
+      <w:pageBreakBefore/>
+      <w:spacing w:before="120"/>
     </w:pPr>
   </w:style>
   <w:style w:styleId="Normal4" w:type="paragraph">
@@ -359,8 +363,7 @@
     <w:next w:val="Normal"/>
     <w:qFormat/>
     <w:pPr>
-      <w:pageBreakBefore/>
-      <w:spacing w:after="0"/>
+      <w:spacing w:after="120"/>
     </w:pPr>
   </w:style>
   <w:style w:styleId="Normal5" w:type="paragraph">
@@ -369,7 +372,7 @@
     <w:next w:val="Normal"/>
     <w:qFormat/>
     <w:pPr>
-      <w:spacing w:after="0"/>
+      <w:pageBreakBefore/>
     </w:pPr>
   </w:style>
   <w:style w:default="1" w:styleId="FolioTable" w:type="table">

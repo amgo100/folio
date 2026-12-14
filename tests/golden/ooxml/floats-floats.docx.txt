@@ -1472,6 +1472,7 @@
     <w:next w:val="Normal"/>
     <w:qFormat/>
     <w:pPr>
+      <w:spacing w:after="0" w:before="0"/>
       <w:jc w:val="center"/>
     </w:pPr>
   </w:style>

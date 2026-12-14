@@ -1392,6 +1392,9 @@
             <w:tcW w:type="dxa" w:w="2855"/>
           </w:tcPr>
           <w:p>
+            <w:pPr>
+              <w:pStyle w:val="Normal7"/>
+            </w:pPr>
             <w:r>
               <w:t xml:space="preserve">Quantity</w:t>
             </w:r>
@@ -1402,6 +1405,9 @@
             <w:tcW w:type="dxa" w:w="7213"/>
           </w:tcPr>
           <w:p>
+            <w:pPr>
+              <w:pStyle w:val="Normal7"/>
+            </w:pPr>
             <w:r>
               <w:t xml:space="preserve">Horizontal</w:t>
             </w:r>
@@ -1412,6 +1418,9 @@
             <w:tcW w:type="dxa" w:w="7213"/>
           </w:tcPr>
           <w:p>
+            <w:pPr>
+              <w:pStyle w:val="Normal7"/>
+            </w:pPr>
             <w:r>
               <w:t xml:space="preserve">Vertical</w:t>
             </w:r>
@@ -1427,6 +1436,9 @@
             <w:tcW w:type="dxa" w:w="2855"/>
           </w:tcPr>
           <w:p>
+            <w:pPr>
+              <w:pStyle w:val="Normal7"/>
+            </w:pPr>
             <w:r>
               <w:t xml:space="preserve">Acceleration</w:t>
             </w:r>
@@ -1437,6 +1449,9 @@
             <w:tcW w:type="dxa" w:w="7213"/>
           </w:tcPr>
           <w:p>
+            <w:pPr>
+              <w:pStyle w:val="Normal7"/>
+            </w:pPr>
             <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
               <m:r>
                 <w:rPr>
@@ -1452,6 +1467,9 @@
             <w:tcW w:type="dxa" w:w="7213"/>
           </w:tcPr>
           <w:p>
+            <w:pPr>
+              <w:pStyle w:val="Normal7"/>
+            </w:pPr>
             <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
               <m:r>
                 <w:rPr>
@@ -1478,6 +1496,9 @@
             <w:tcW w:type="dxa" w:w="2855"/>
           </w:tcPr>
           <w:p>
+            <w:pPr>
+              <w:pStyle w:val="Normal7"/>
+            </w:pPr>
             <w:r>
               <w:t xml:space="preserve">Velocity</w:t>
             </w:r>
@@ -1488,6 +1509,9 @@
             <w:tcW w:type="dxa" w:w="7213"/>
           </w:tcPr>
           <w:p>
+            <w:pPr>
+              <w:pStyle w:val="Normal7"/>
+            </w:pPr>
             <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
               <m:sSub>
                 <m:e>
@@ -1539,6 +1563,9 @@
             <w:tcW w:type="dxa" w:w="7213"/>
           </w:tcPr>
           <w:p>
+            <w:pPr>
+              <w:pStyle w:val="Normal7"/>
+            </w:pPr>
             <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
               <m:sSub>
                 <m:e>
@@ -1607,6 +1634,9 @@
             <w:tcW w:type="dxa" w:w="2855"/>
           </w:tcPr>
           <w:p>
+            <w:pPr>
+              <w:pStyle w:val="Normal7"/>
+            </w:pPr>
             <w:r>
               <w:t xml:space="preserve">Displacement</w:t>
             </w:r>
@@ -1617,6 +1647,9 @@
             <w:tcW w:type="dxa" w:w="7213"/>
           </w:tcPr>
           <w:p>
+            <w:pPr>
+              <w:pStyle w:val="Normal7"/>
+            </w:pPr>
             <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
               <m:r>
                 <w:rPr>
@@ -1662,6 +1695,9 @@
             <w:tcW w:type="dxa" w:w="7213"/>
           </w:tcPr>
           <w:p>
+            <w:pPr>
+              <w:pStyle w:val="Normal7"/>
+            </w:pPr>
             <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
               <m:r>
                 <w:rPr>
@@ -1754,7 +1790,7 @@
     </w:tbl>
     <w:p>
       <w:pPr>
-        <w:pStyle w:val="Normal7"/>
+        <w:pStyle w:val="Normal8"/>
         <w:sectPr>
           <w:type w:val="nextPage"/>
           <w:pgSz w:h="10800" w:orient="landscape" w:w="19200"/>
@@ -1830,7 +1866,7 @@
     </w:p>
     <w:p>
       <w:pPr>
-        <w:pStyle w:val="Normal8"/>
+        <w:pStyle w:val="Normal7"/>
       </w:pPr>
       <w:bookmarkStart w:id="1048578" w:name="eq_land"/>
       <m:oMathPara xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
@@ -1944,7 +1980,7 @@
     </w:p>
     <w:p>
       <w:pPr>
-        <w:pStyle w:val="Normal8"/>
+        <w:pStyle w:val="Normal7"/>
         <w:sectPr>
           <w:type w:val="nextPage"/>
           <w:pgSz w:h="10800" w:orient="landscape" w:w="19200"/>
@@ -2033,7 +2069,7 @@
     </w:p>
     <w:p>
       <w:pPr>
-        <w:pStyle w:val="Normal8"/>
+        <w:pStyle w:val="Normal7"/>
       </w:pPr>
       <w:bookmarkStart w:id="1048580" w:name="eq_range"/>
       <m:oMathPara xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
@@ -2648,7 +2684,7 @@
     </w:p>
     <w:p>
       <w:pPr>
-        <w:pStyle w:val="Normal8"/>
+        <w:pStyle w:val="Normal7"/>
       </w:pPr>
       <w:r>
         <mc:AlternateContent>
@@ -13262,7 +13298,7 @@
     <w:next w:val="Normal"/>
     <w:qFormat/>
     <w:pPr>
-      <w:spacing w:before="400"/>
+      <w:spacing w:after="0" w:before="0"/>
     </w:pPr>
   </w:style>
   <w:style w:styleId="Normal8" w:type="paragraph">
@@ -13271,7 +13307,7 @@
     <w:next w:val="Normal"/>
     <w:qFormat/>
     <w:pPr>
-      <w:spacing w:after="0" w:before="0"/>
+      <w:spacing w:before="400"/>
     </w:pPr>
   </w:style>
   <w:style w:styleId="Normal9" w:type="paragraph">

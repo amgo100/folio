@@ -204,7 +204,7 @@ pub(crate) fn document(db: &dyn Db, build: Build<'_>) -> Option<Made> {
         width: sections::body_width(styled),
         direct: Vec::new(),
         depth: 0,
-        cell: (0, 0),
+        cell: (0, 0, styles::CellEdges::Kept),
         cells: 0,
         note_style: false,
         tables: tables::Tables::default(),
@@ -569,8 +569,9 @@ struct Cx<'a> {
     depth: u8,
     /// The first of `enclosing` inside the Word table cell being written,
     /// which the blocks outside give no spaces or keeps, and that cell's
-    /// number (both 0 outside tables).
-    cell: (usize, usize),
+    /// number (both 0 outside tables), and how the spaces at its edges
+    /// meet what is around them.
+    cell: (usize, usize, styles::CellEdges),
     /// The Word table cells written so far.
     cells: usize,
     /// Whether the blocks being written are a footnote's.

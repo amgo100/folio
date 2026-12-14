@@ -653,6 +653,26 @@ struct Around {
     starts: Starts,
 }
 
+/// How the spaces at the edges of a Word table cell meet what is around
+/// them, as Folio's layout has them.
+#[derive(Debug, Copy, Clone, Default, PartialEq, Eq)]
+pub(super) enum CellEdges {
+    /// They stay: outside tables, in a text box, and in the header of a
+    /// template of a header and a body, where the element's padding
+    /// stands between them and the box's edges.
+    #[default]
+    Kept,
+    /// They are dropped, as layout drops the spaces at the top and foot of
+    /// a grid's cell (SPEC §7.4).
+    Dropped,
+    /// The body of a template of a header and a body, after the header in
+    /// the cell numbered here: the space before its first paragraph
+    /// collapses with the space after the header's last, as the two meet
+    /// in one block in Folio's layout, where Word, a cell's edge between
+    /// them, would add them up.
+    Body(usize),
+}
+
 /// The blocks around a paragraph of the body, outermost first, which the
 /// paragraph formatting of its signature comes from once every paragraph
 /// is known ([`Styles::make`]): Folio's spaces, keeps and page breaks are
@@ -667,6 +687,8 @@ pub(super) struct Flow {
     /// The Word table cell it is in, by the order cells are written (0
     /// outside tables).
     cell: usize,
+    /// How the spaces at that cell's edges meet what is around them.
+    edges: CellEdges,
     /// The one of `blocks` that gives the paragraph its style, whose
     /// spaces and keeps every paragraph in it takes; none for `Normal`.
     source: Option<usize>,
@@ -683,12 +705,13 @@ pub(super) struct Flow {
 /// first, of which the one at `source` gives its style (none for
 /// `Normal`), in the Word table cell `cell` (0 outside tables) whose blocks
 /// are those of `enclosing` from `from` on: a grid's cell, or the cell of a
-/// template of a header and a body (SPEC §5.3).
+/// template of a header and a body (SPEC §5.3), whose edges meet the
+/// spaces there as `edges` says.
 pub(super) fn flow(
     props: &Properties,
     enclosing: &[&TextBlock],
     source: Option<usize>,
-    (from, cell): (usize, usize),
+    (from, cell, edges): (usize, usize, CellEdges),
 ) -> Flow {
     let mut master = None;
     let blocks = enclosing
@@ -727,6 +750,7 @@ pub(super) fn flow(
         blocks,
         from: from.min(enclosing.len()),
         cell,
+        edges,
         source,
         master,
         hyphenate,
@@ -884,6 +908,53 @@ fn flow_into(paragraphs: &[ParagraphUse], signatures: &mut [Signature]) {
             *space = Some(space.unwrap_or(0).max(after));
         }
     }
+    cell_edges(paragraphs, signatures);
+}
+
+/// The spaces at the edges of Word table cells, in `signatures`, as
+/// Folio's layout has them ([`CellEdges`]): none at the top and foot of a
+/// grid's cell, and the space between a template's header and its body
+/// the greater of the two that meet there, not their sum.
+fn cell_edges(paragraphs: &[ParagraphUse], signatures: &mut [Signature]) {
+    // The first and last paragraph (or table) of each cell.
+    let mut ends: HashMap<usize, (usize, usize)> = HashMap::new();
+    for (i, used) in paragraphs.iter().enumerate() {
+        if let Some(flow) = used.flow.as_ref().filter(|f| f.cell != 0) {
+            ends.entry(flow.cell)
+                .and_modify(|(_, last)| *last = i)
+                .or_insert((i, i));
+        }
+    }
+    let mut cells: Vec<(usize, usize)> = ends.values().copied().collect();
+    cells.sort_unstable();
+    for (first, last) in cells {
+        let edges = paragraphs[first].flow.as_ref().map(|f| f.edges);
+        match edges {
+            Some(CellEdges::Dropped) => {
+                // A table's spaces go on the paragraphs beside it in the
+                // cell, so one at an edge has none to drop.
+                if !paragraphs[first].table {
+                    signatures[first].paragraph.space_before = Some(0);
+                }
+                if !paragraphs[last].table {
+                    signatures[last].paragraph.space_after = Some(0);
+                }
+            }
+            Some(CellEdges::Body(header)) => {
+                let Some(&(_, end)) = ends.get(&header) else {
+                    continue;
+                };
+                if paragraphs[first].table || paragraphs[end].table {
+                    continue;
+                }
+                let after = signatures[end].paragraph.space_after.unwrap_or(0);
+                let space = &mut signatures[first].paragraph.space_before;
+                let before = space.unwrap_or(0);
+                *space = Some(before.max(after) - after);
+            }
+            Some(CellEdges::Kept) | None => {}
+        }
+    }
 }
 
 /// Whether each paragraph hyphenates, in `signatures`, where any does,
@@ -937,6 +1008,10 @@ struct ParagraphUse {
     /// stands: it takes no style, and the page break its place gives goes
     /// before the table ([`Made::starts_page`]).
     table: bool,
+    /// Whether it is an item of a Word list, numbered by its style where
+    /// every paragraph of that style is one: among a source's paragraphs
+    /// that are not all items, the items take a style of their own.
+    numbered: bool,
 }
 
 /// An instance of an inline element with an export name.
@@ -1043,8 +1118,16 @@ impl Styles {
             flow,
             exact: false,
             table: false,
+            numbered: false,
         });
         format!("{PROVISIONAL}{}", self.paragraphs.len() - 1)
+    }
+
+    /// Notes that the paragraph noted last is an item of a Word list.
+    pub(super) fn numbered_last(&mut self) {
+        if let Some(last) = self.paragraphs.last_mut() {
+            last.numbered = true;
+        }
     }
 
     /// Notes the instance at `location` of an inline element with an
@@ -1093,12 +1176,20 @@ impl Styles {
                 .filter(|p| !p.table)
                 .map(|p| &p.source),
         );
-        let mut groups: Vec<Group<StyleSource, Signature>> = Vec::new();
+        // A paragraph's group: its signature, and whether it is a list's
+        // item among paragraphs of its source that are not all items.
+        let mut groups: Vec<Group<StyleSource, (Signature, bool)>> = Vec::new();
         let mut paragraph_group = vec![None; self.paragraphs.len()];
         for source in &paragraph_sources {
             let uses: Vec<usize> = (0..self.paragraphs.len())
                 .filter(|&i| !self.paragraphs[i].table && self.paragraphs[i].source == *source)
                 .collect();
+            // Where only some of them are a list's items, the items do not
+            // share the main style, so that their style can number them
+            // ([`super::numbering`]).
+            let numbered = |i: usize| self.paragraphs[i].numbered;
+            let mixed = uses.iter().any(|&i| numbered(i)) && !uses.iter().all(|&i| numbered(i));
+            let item = |i: usize| mixed && numbered(i);
             // A signature that starts a page is the main one only where no
             // other is, so that a style based on the main one, and the
             // pictures and formulas written in `Normal`, do not start one.
@@ -1116,7 +1207,11 @@ impl Styles {
                             .borders
                             .is_some_and(|b| b != ParagraphBorders::default())
                             || paragraph.shading.flatten().is_some();
-                        used.mask == 0 && !used.exact && starts == breaks && frame == framed
+                        used.mask == 0
+                            && !used.exact
+                            && !item(i)
+                            && starts == breaks
+                            && frame == framed
                     })
                     .map(move |&i| &signatures_ref[i])
             };
@@ -1168,7 +1263,13 @@ impl Styles {
                     paragraph.shading = Some(None);
                 }
                 let signature = signatures[i].masked(self.paragraphs[i].mask, &main);
-                paragraph_group[i] = Some(group_of(&mut groups, first, source, signature, &main));
+                paragraph_group[i] = Some(group_of(
+                    &mut groups,
+                    first,
+                    source,
+                    (signature, item(i)),
+                    &(main.clone(), false),
+                ));
             }
         }
         // Main styles first, so that export names keep their own names.
@@ -1228,7 +1329,8 @@ impl Styles {
         let mut defaults_signature = Signature::defaults(defaults);
         // Word hyphenates what no style says otherwise.
         defaults_signature.paragraph.hyphenate = hyphenate.then_some(true);
-        let normal = main_of(&normal_source).map_or(&defaults_signature, |n| &groups[n].signature);
+        let normal =
+            main_of(&normal_source).map_or(&defaults_signature, |n| &groups[n].signature.0);
         let mut styles = Vec::new();
         for group in &groups {
             let mut style = ParagraphStyle::new(&group.id, &group.name);
@@ -1239,14 +1341,15 @@ impl Styles {
             // A style based on no other is based on `Normal`, and `Normal`
             // on the defaults.
             let base_signature = match base {
-                Some(b) => &groups[b].signature,
+                Some(b) => &groups[b].signature.0,
                 None if group.main && group.source == normal_source => &defaults_signature,
                 None => normal,
             };
             style.based_on = base.map(|b| groups[b].id.clone());
-            style.run = run_diff(&group.signature.run, &base_signature.run);
+            let signature = &group.signature.0;
+            style.run = run_diff(&signature.run, &base_signature.run);
             style.run.vert = None;
-            style.paragraph = paragraph_diff(&group.signature.paragraph, &base_signature.paragraph);
+            style.paragraph = paragraph_diff(&signature.paragraph, &base_signature.paragraph);
             styles.push(style);
         }
         // `Normal` first, as Word lists it.
@@ -1360,7 +1463,7 @@ impl Styles {
             styles,
             paragraph_style: paragraph_group
                 .iter()
-                .map(|g| g.map(|g| (groups[g].id.clone(), groups[g].signature.clone())))
+                .map(|g| g.map(|g| (groups[g].id.clone(), groups[g].signature.0.clone())))
                 .collect(),
             paragraph_signature: signatures,
             paragraph_mask: self.paragraphs.iter().map(|p| p.mask).collect(),

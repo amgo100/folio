@@ -356,7 +356,7 @@
     </w:p>
     <w:p>
       <w:pPr>
-        <w:pStyle w:val="Normal2"/>
+        <w:pStyle w:val="Normal6"/>
         <w:numPr>
           <w:ilvl w:val="0"/>
           <w:numId w:val="1"/>
@@ -381,7 +381,7 @@
     </w:p>
     <w:p>
       <w:pPr>
-        <w:pStyle w:val="Normal6"/>
+        <w:pStyle w:val="Normal7"/>
         <w:numPr>
           <w:ilvl w:val="0"/>
           <w:numId w:val="1"/>
@@ -394,7 +394,7 @@
     </w:p>
     <w:p>
       <w:pPr>
-        <w:pStyle w:val="Normal7"/>
+        <w:pStyle w:val="Normal8"/>
         <w:numPr>
           <w:ilvl w:val="0"/>
           <w:numId w:val="1"/>
@@ -420,7 +420,7 @@
     </w:p>
     <w:p>
       <w:pPr>
-        <w:pStyle w:val="Normal8"/>
+        <w:pStyle w:val="Normal9"/>
         <w:ind w:left="360"/>
       </w:pPr>
       <w:r>
@@ -437,7 +437,7 @@
     </w:p>
     <w:p>
       <w:pPr>
-        <w:pStyle w:val="Normal9"/>
+        <w:pStyle w:val="Normal10"/>
         <w:ind w:left="360"/>
       </w:pPr>
       <w:r>
@@ -454,7 +454,7 @@
     </w:p>
     <w:p>
       <w:pPr>
-        <w:pStyle w:val="Normal9"/>
+        <w:pStyle w:val="Normal10"/>
         <w:ind w:left="360"/>
       </w:pPr>
       <w:r>
@@ -471,7 +471,7 @@
     </w:p>
     <w:p>
       <w:pPr>
-        <w:pStyle w:val="Normal9"/>
+        <w:pStyle w:val="Normal10"/>
         <w:ind w:left="360"/>
       </w:pPr>
       <w:r>
@@ -494,7 +494,7 @@
     </w:p>
     <w:p>
       <w:pPr>
-        <w:pStyle w:val="Normal9"/>
+        <w:pStyle w:val="Normal10"/>
         <w:ind w:left="360"/>
       </w:pPr>
       <w:r>
@@ -511,7 +511,7 @@
     </w:p>
     <w:p>
       <w:pPr>
-        <w:pStyle w:val="Normal9"/>
+        <w:pStyle w:val="Normal10"/>
         <w:ind w:left="360"/>
       </w:pPr>
       <w:r>
@@ -528,7 +528,7 @@
     </w:p>
     <w:p>
       <w:pPr>
-        <w:pStyle w:val="Normal9"/>
+        <w:pStyle w:val="Normal10"/>
         <w:ind w:left="360"/>
       </w:pPr>
       <w:r>
@@ -545,7 +545,7 @@
     </w:p>
     <w:p>
       <w:pPr>
-        <w:pStyle w:val="Normal9"/>
+        <w:pStyle w:val="Normal10"/>
         <w:ind w:left="360"/>
       </w:pPr>
       <w:r>
@@ -568,7 +568,7 @@
     </w:p>
     <w:p>
       <w:pPr>
-        <w:pStyle w:val="Normal9"/>
+        <w:pStyle w:val="Normal10"/>
         <w:ind w:left="360"/>
       </w:pPr>
       <w:r>
@@ -585,7 +585,7 @@
     </w:p>
     <w:p>
       <w:pPr>
-        <w:pStyle w:val="Normal9"/>
+        <w:pStyle w:val="Normal10"/>
         <w:ind w:left="360"/>
       </w:pPr>
       <w:r>
@@ -602,7 +602,7 @@
     </w:p>
     <w:p>
       <w:pPr>
-        <w:pStyle w:val="Normal9"/>
+        <w:pStyle w:val="Normal10"/>
         <w:ind w:left="360"/>
       </w:pPr>
       <w:r>
@@ -619,7 +619,7 @@
     </w:p>
     <w:p>
       <w:pPr>
-        <w:pStyle w:val="Normal9"/>
+        <w:pStyle w:val="Normal10"/>
         <w:ind w:left="360"/>
       </w:pPr>
       <w:r>
@@ -636,7 +636,7 @@
     </w:p>
     <w:p>
       <w:pPr>
-        <w:pStyle w:val="Normal9"/>
+        <w:pStyle w:val="Normal10"/>
         <w:ind w:left="360"/>
       </w:pPr>
       <w:r>
@@ -653,7 +653,7 @@
     </w:p>
     <w:p>
       <w:pPr>
-        <w:pStyle w:val="Normal9"/>
+        <w:pStyle w:val="Normal10"/>
         <w:ind w:left="360"/>
       </w:pPr>
       <w:r>
@@ -670,7 +670,7 @@
     </w:p>
     <w:p>
       <w:pPr>
-        <w:pStyle w:val="Normal9"/>
+        <w:pStyle w:val="Normal10"/>
         <w:ind w:left="360"/>
       </w:pPr>
       <w:r>
@@ -679,7 +679,7 @@
     </w:p>
     <w:p>
       <w:pPr>
-        <w:pStyle w:val="Normal10"/>
+        <w:pStyle w:val="Normal11"/>
         <w:ind w:left="360"/>
         <w:sectPr>
           <w:type w:val="nextPage"/>
@@ -806,7 +806,7 @@
   <w:style w:styleId="Normal2" w:type="paragraph">
     <w:name w:val="Normal 2"/>
     <w:basedOn w:val="Normal"/>
-    <w:next w:val="Normal2"/>
+    <w:next w:val="Normal"/>
     <w:qFormat/>
     <w:pPr>
       <w:spacing w:before="100" w:line="324" w:lineRule="atLeast"/>
@@ -865,7 +865,7 @@
     <w:next w:val="Normal6"/>
     <w:qFormat/>
     <w:pPr>
-      <w:spacing w:before="40" w:line="324" w:lineRule="atLeast"/>
+      <w:spacing w:before="100" w:line="324" w:lineRule="atLeast"/>
     </w:pPr>
     <w:rPr>
       <w:sz w:val="20"/>
@@ -878,7 +878,7 @@
     <w:next w:val="Normal7"/>
     <w:qFormat/>
     <w:pPr>
-      <w:spacing w:after="100" w:before="40" w:line="324" w:lineRule="atLeast"/>
+      <w:spacing w:before="40" w:line="324" w:lineRule="atLeast"/>
     </w:pPr>
     <w:rPr>
       <w:sz w:val="20"/>
@@ -887,6 +887,19 @@
   </w:style>
   <w:style w:styleId="Normal8" w:type="paragraph">
     <w:name w:val="Normal 8"/>
+    <w:basedOn w:val="Normal"/>
+    <w:next w:val="Normal8"/>
+    <w:qFormat/>
+    <w:pPr>
+      <w:spacing w:after="100" w:before="40" w:line="324" w:lineRule="atLeast"/>
+    </w:pPr>
+    <w:rPr>
+      <w:sz w:val="20"/>
+      <w:szCs w:val="20"/>
+    </w:rPr>
+  </w:style>
+  <w:style w:styleId="Normal9" w:type="paragraph">
+    <w:name w:val="Normal 9"/>
     <w:basedOn w:val="Normal"/>
     <w:next w:val="Normal"/>
     <w:qFormat/>
@@ -898,8 +911,8 @@
       <w:bCs/>
     </w:rPr>
   </w:style>
-  <w:style w:styleId="Normal9" w:type="paragraph">
-    <w:name w:val="Normal 9"/>
+  <w:style w:styleId="Normal10" w:type="paragraph">
+    <w:name w:val="Normal 10"/>
     <w:basedOn w:val="Normal"/>
     <w:next w:val="Normal"/>
     <w:qFormat/>
@@ -911,8 +924,8 @@
       <w:bCs/>
     </w:rPr>
   </w:style>
-  <w:style w:styleId="Normal10" w:type="paragraph">
-    <w:name w:val="Normal 10"/>
+  <w:style w:styleId="Normal11" w:type="paragraph">
+    <w:name w:val="Normal 11"/>
     <w:basedOn w:val="Normal"/>
     <w:next w:val="Normal"/>
     <w:qFormat/>

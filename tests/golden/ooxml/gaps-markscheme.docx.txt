@@ -56,11 +56,7 @@
           </w:tcPr>
           <w:p>
             <w:pPr>
-              <w:pStyle w:val="Question"/>
-              <w:numPr>
-                <w:ilvl w:val="0"/>
-                <w:numId w:val="2"/>
-              </w:numPr>
+              <w:pStyle w:val="Question2"/>
             </w:pPr>
           </w:p>
         </w:tc>
@@ -70,7 +66,7 @@
           </w:tcPr>
           <w:p>
             <w:pPr>
-              <w:pStyle w:val="Question2"/>
+              <w:pStyle w:val="Question"/>
             </w:pPr>
             <w:r>
               <w:t xml:space="preserve">A car accelerates uniformly from rest.</w:t>
@@ -78,7 +74,7 @@
           </w:p>
           <w:p>
             <w:pPr>
-              <w:pStyle w:val="Part"/>
+              <w:pStyle w:val="Part2"/>
               <w:tabs>
                 <w:tab w:pos="9184" w:val="right"/>
               </w:tabs>
@@ -140,11 +136,7 @@
           </w:tcPr>
           <w:p>
             <w:pPr>
-              <w:pStyle w:val="Question"/>
-              <w:numPr>
-                <w:ilvl w:val="0"/>
-                <w:numId w:val="2"/>
-              </w:numPr>
+              <w:pStyle w:val="Question2"/>
             </w:pPr>
           </w:p>
         </w:tc>
@@ -154,7 +146,7 @@
           </w:tcPr>
           <w:p>
             <w:pPr>
-              <w:pStyle w:val="Question2"/>
+              <w:pStyle w:val="Question"/>
             </w:pPr>
             <w:r>
               <w:t xml:space="preserve">A ball is dropped from a height of 5 m.</w:t>
@@ -208,11 +200,7 @@
           </w:tcPr>
           <w:p>
             <w:pPr>
-              <w:pStyle w:val="Question"/>
-              <w:numPr>
-                <w:ilvl w:val="0"/>
-                <w:numId w:val="2"/>
-              </w:numPr>
+              <w:pStyle w:val="Question2"/>
             </w:pPr>
           </w:p>
         </w:tc>
@@ -222,7 +210,7 @@
           </w:tcPr>
           <w:p>
             <w:pPr>
-              <w:pStyle w:val="Question2"/>
+              <w:pStyle w:val="Question"/>
             </w:pPr>
             <w:r>
               <w:t xml:space="preserve">A worked example for the marker.</w:t>
@@ -276,11 +264,7 @@
           </w:tcPr>
           <w:p>
             <w:pPr>
-              <w:pStyle w:val="Question"/>
-              <w:numPr>
-                <w:ilvl w:val="0"/>
-                <w:numId w:val="2"/>
-              </w:numPr>
+              <w:pStyle w:val="Question2"/>
             </w:pPr>
           </w:p>
         </w:tc>
@@ -290,7 +274,7 @@
           </w:tcPr>
           <w:p>
             <w:pPr>
-              <w:pStyle w:val="Question2"/>
+              <w:pStyle w:val="Question"/>
             </w:pPr>
             <w:r>
               <w:t xml:space="preserve">A stone is thrown upwards.</w:t>
@@ -298,7 +282,7 @@
           </w:p>
           <w:p>
             <w:pPr>
-              <w:pStyle w:val="Part"/>
+              <w:pStyle w:val="Part2"/>
               <w:tabs>
                 <w:tab w:pos="9184" w:val="right"/>
               </w:tabs>
@@ -314,7 +298,7 @@
           </w:p>
           <w:p>
             <w:pPr>
-              <w:pStyle w:val="Part"/>
+              <w:pStyle w:val="Part2"/>
               <w:tabs>
                 <w:tab w:pos="9184" w:val="right"/>
               </w:tabs>
@@ -376,11 +360,7 @@
           </w:tcPr>
           <w:p>
             <w:pPr>
-              <w:pStyle w:val="Question"/>
-              <w:numPr>
-                <w:ilvl w:val="0"/>
-                <w:numId w:val="2"/>
-              </w:numPr>
+              <w:pStyle w:val="Question2"/>
             </w:pPr>
           </w:p>
         </w:tc>
@@ -390,7 +370,7 @@
           </w:tcPr>
           <w:p>
             <w:pPr>
-              <w:pStyle w:val="Question2"/>
+              <w:pStyle w:val="Question"/>
             </w:pPr>
             <w:r>
               <w:t xml:space="preserve">A trolley runs down a ramp.</w:t>
@@ -444,11 +424,7 @@
           </w:tcPr>
           <w:p>
             <w:pPr>
-              <w:pStyle w:val="Question"/>
-              <w:numPr>
-                <w:ilvl w:val="0"/>
-                <w:numId w:val="2"/>
-              </w:numPr>
+              <w:pStyle w:val="Question2"/>
             </w:pPr>
           </w:p>
         </w:tc>
@@ -458,7 +434,7 @@
           </w:tcPr>
           <w:p>
             <w:pPr>
-              <w:pStyle w:val="Question2"/>
+              <w:pStyle w:val="Question"/>
             </w:pPr>
             <w:r>
               <w:t xml:space="preserve">A second worked example.</w:t>
@@ -512,11 +488,7 @@
           </w:tcPr>
           <w:p>
             <w:pPr>
-              <w:pStyle w:val="Question"/>
-              <w:numPr>
-                <w:ilvl w:val="0"/>
-                <w:numId w:val="2"/>
-              </w:numPr>
+              <w:pStyle w:val="Question2"/>
             </w:pPr>
           </w:p>
         </w:tc>
@@ -526,7 +498,7 @@
           </w:tcPr>
           <w:p>
             <w:pPr>
-              <w:pStyle w:val="Question2"/>
+              <w:pStyle w:val="Question"/>
             </w:pPr>
             <w:r>
               <w:t xml:space="preserve">A pendulum swings.</w:t>
@@ -910,26 +882,29 @@
       <w:szCs w:val="31"/>
     </w:rPr>
   </w:style>
-  <w:style w:styleId="Question" w:type="paragraph">
-    <w:name w:val="Question"/>
-    <w:basedOn w:val="Normal"/>
-    <w:next w:val="Question"/>
-    <w:qFormat/>
-    <w:pPr>
-      <w:keepNext w:val="0"/>
-      <w:keepLines w:val="0"/>
-      <w:spacing w:after="0" w:before="0"/>
-      <w:jc w:val="both"/>
-    </w:pPr>
-  </w:style>
   <w:style w:styleId="Question2" w:type="paragraph">
     <w:name w:val="Question 2"/>
     <w:basedOn w:val="Question"/>
+    <w:next w:val="Question2"/>
+    <w:qFormat/>
+    <w:pPr>
+      <w:keepNext w:val="0"/>
+      <w:numPr>
+        <w:ilvl w:val="0"/>
+        <w:numId w:val="2"/>
+      </w:numPr>
+      <w:spacing w:after="0"/>
+    </w:pPr>
+  </w:style>
+  <w:style w:styleId="Question" w:type="paragraph">
+    <w:name w:val="Question"/>
+    <w:basedOn w:val="Normal"/>
     <w:next w:val="Normal"/>
     <w:qFormat/>
     <w:pPr>
-      <w:keepNext/>
-      <w:spacing w:after="110" w:before="110"/>
+      <w:keepLines w:val="0"/>
+      <w:spacing w:before="0"/>
+      <w:jc w:val="both"/>
     </w:pPr>
   </w:style>
   <w:style w:styleId="Question3" w:type="paragraph">
@@ -938,6 +913,7 @@
     <w:next w:val="Normal"/>
     <w:qFormat/>
     <w:pPr>
+      <w:keepNext w:val="0"/>
       <w:spacing w:after="330"/>
       <w:jc w:val="right"/>
     </w:pPr>
@@ -948,8 +924,17 @@
     <w:next w:val="Normal"/>
     <w:qFormat/>
     <w:pPr>
-      <w:spacing w:after="110"/>
+      <w:keepNext w:val="0"/>
       <w:jc w:val="right"/>
+    </w:pPr>
+  </w:style>
+  <w:style w:styleId="Part2" w:type="paragraph">
+    <w:name w:val="Part 2"/>
+    <w:basedOn w:val="Part"/>
+    <w:next w:val="Part2"/>
+    <w:qFormat/>
+    <w:pPr>
+      <w:spacing w:after="110"/>
     </w:pPr>
   </w:style>
   <w:style w:styleId="Part" w:type="paragraph">
@@ -958,11 +943,12 @@
     <w:next w:val="Part"/>
     <w:qFormat/>
     <w:pPr>
+      <w:keepNext w:val="0"/>
       <w:numPr>
         <w:ilvl w:val="1"/>
         <w:numId w:val="2"/>
       </w:numPr>
-      <w:spacing w:after="110" w:before="110"/>
+      <w:spacing w:after="0" w:before="110"/>
     </w:pPr>
   </w:style>
   <w:style w:styleId="Normal2" w:type="paragraph">
@@ -1219,6 +1205,7 @@
     <w:lvl w:ilvl="0">
       <w:start w:val="1"/>
       <w:numFmt w:val="decimal"/>
+      <w:pStyle w:val="Question2"/>
       <w:suff w:val="nothing"/>
       <w:lvlText w:val="%1"/>
       <w:lvlJc w:val="left"/>
