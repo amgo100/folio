@@ -119,6 +119,7 @@ Most diagnostics have no code yet. These have one:
 | `broken-keep-together` | warning | A page break falls inside a block despite `keep-together`. At the block. |
 | `broken-unbreakable` | warning | A page break falls inside a block despite `breakable: false`. At the block. |
 | `page-overflow` | warning | Something is taller than the space a page has for it. At what does not fit. |
+| `page-ref-off-slides` | warning | In a build with slides, a page reference (`#ref(<l>, form: "page")`) to a target on no slide, such as a formula sheet among the handout notes: a deck has no pages, so it shows the reference's normal form (SPEC §4.5, D-1447-1). At the reference. |
 | `layout-stuck` | error | A page made no progress, which only a bug in Folio's page builder causes: layout left out what it was stuck on rather than making the same page without end (#836): the content it stood at, or, at the end of the document, the first footnote carried over, else the first float waiting. At what was left out: the grid of the row or the innermost block with a place in a source, or the footnote or float. |
 | `mapping-fallback` | warning | In a DOCX or PPTX build, a component's element that its component does not map to the target, exported by the generic mapping it declares instead: as its render template exports, as a picture or as its text (SPEC §3.5). Once per build, element and mapping, at the first instance exported that way. |
 | `mapping-placeholder` | warning | In a DOCX or PPTX build, a component's element that its component does not map to the target and that has nothing the generic mapping can show (no template, and no content to flatten to text), so a placeholder stands in its place (SPEC §3.5). Once per build and element, at the first such instance. |
@@ -147,7 +148,7 @@ Most diagnostics have no code yet. These have one:
 | `tex-unsupported` | error | A LaTeX formula uses a command Folio knows and does not read, such as `\tag` or `\color`; the hint says what to write instead. At the command. |
 | `tex-syntax` | error | A LaTeX formula is not well formed: an unclosed brace, a missing argument, a double superscript, an environment without its end. At the place in the formula. |
 
-`folio build` and `folio check` leave out `underfull-line`, `widow`, `orphan`, `broken-keep-with-next`, `broken-keep-together` and `broken-unbreakable`; `folio check --layout` includes them (SPEC §7.9).
+`folio build` and `folio check` leave out `underfull-line`, `widow`, `orphan`, `broken-keep-with-next`, `broken-keep-together`, `broken-unbreakable` and `page-ref-off-slides`; `folio check --layout` includes them (SPEC §7.9).
 
 ### A location
 

@@ -141,7 +141,9 @@ A label is letters, digits, `-`, `_` and `:`, such as `fig:ramp` or
 *??*.
 
 `#ref(<sec:angular>, form: "page")` prints the page the element starts on,
-such as *page 2*.
+such as *page 2*. In slides it prints the slide instead, such as *slide 3*;
+an element on no slide, such as a formula sheet after the slides, is
+referred to as `@label` would refer to it.
 
 ## Links
 

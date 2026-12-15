@@ -2495,7 +2495,7 @@
                 </a:r>
                 <a:r>
                   <a:rPr lang="en-GB"/>
-                  <a:t>page ??</a:t>
+                  <a:t>Equation 1</a:t>
                 </a:r>
                 <a:r>
                   <a:rPr lang="en-GB"/>
@@ -3207,7 +3207,7 @@
                 </a:r>
                 <a:r>
                   <a:rPr lang="en-GB"/>
-                  <a:t>page ??</a:t>
+                  <a:t>Equation 1</a:t>
                 </a:r>
                 <a:r>
                   <a:rPr lang="en-GB"/>
@@ -10649,7 +10649,7 @@
                 </a:r>
                 <a:r>
                   <a:rPr lang="en-GB"/>
-                  <a:t>page 2</a:t>
+                  <a:t>slide 2</a:t>
                 </a:r>
                 <a:r>
                   <a:rPr lang="en-GB"/>
@@ -10946,7 +10946,7 @@
                 </a:r>
                 <a:r>
                   <a:rPr lang="en-GB"/>
-                  <a:t>page 2</a:t>
+                  <a:t>slide 2</a:t>
                 </a:r>
                 <a:r>
                   <a:rPr lang="en-GB"/>

@@ -772,3 +772,41 @@ fn references_on_slides_number_what_stands_outside_them() {
         "{messages:?}"
     );
 }
+
+#[test]
+fn page_references_in_a_deck_show_slides() {
+    // A deck has slides, not pages (D-1447-1): a page reference to a
+    // target on a slide shows its slide, its supplement replacing the word;
+    // one to a target on no slide, a formula sheet among the handout notes,
+    // shows its normal form with a detail warning, never `??`.
+    let text = "#slide[= Motion <first>\n\nA slide.]\n\n\
+                #slide[See #ref(<first>, form: \"page\"), \
+                #ref(<fig>, [p.], form: \"page\") and #ref(<eq:a>, form: \"page\").\n\n\
+                #figure(caption: [A ball.])[Ball] <fig>]\n\n\
+                = Formulae\n\n\
+                $ v = u + a t <eq:a> $\n";
+    let world = world("", "", text);
+    assert_eq!(slides(&world, "slides").unwrap().slides.len(), 2);
+    let texts = texts(&pages(&world, "slides"));
+    let joined = texts.join(" ");
+    for shown in ["slide\u{a0}1", "p.\u{a0}2", "Equation\u{a0}1"] {
+        assert!(joined.contains(shown), "{shown}: {texts:?}");
+    }
+    assert!(!joined.contains("??"), "{texts:?}");
+    let diagnostics = folio::compile(&world, Target::Pdf, variant("slides").as_ref())
+        .unwrap()
+        .diagnostics;
+    let off: Vec<_> = diagnostics
+        .iter()
+        .filter(|d| d.code.as_deref() == Some("page-ref-off-slides"))
+        .collect();
+    assert_eq!(off.len(), 1, "{diagnostics:?}");
+    assert!(
+        off[0].message.contains("`<eq:a>` is on no slide"),
+        "{off:?}"
+    );
+    assert!(
+        !diagnostics.iter().any(|d| d.message.contains("on no page")),
+        "{diagnostics:?}"
+    );
+}

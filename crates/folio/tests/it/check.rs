@@ -339,7 +339,12 @@ fn only_serious_layout_diagnostics_are_shown_by_default() {
     );
     let mut codes = layout_codes(&all.diagnostics);
     codes.sort();
-    let mut expected: Vec<&str> = folio::layout::DETAIL_CODES.to_vec();
+    // The fixture is a document of pages: every detail code but that of a
+    // page reference in a deck (D-1447-1).
+    let mut expected: Vec<&str> = folio::layout::DETAIL_CODES
+        .into_iter()
+        .filter(|c| *c != "page-ref-off-slides")
+        .collect();
     expected.extend(["overfull-line", "page-overflow"]);
     expected.sort();
     assert_eq!(codes, expected);
