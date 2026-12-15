@@ -15,11 +15,14 @@
 //! Word settled ([`ANCHORING`]): from its paragraph, so that it moves with
 //! its text where Word sets the paragraph elsewhere (the first slice up by
 //! the element's top border and padding, a later one from the top of the
-//! first paragraph that starts on its page), rather than every slice on its
+//! first paragraph that starts on its page less how far below the slice's
+//! top layout sets it, over what goes on from the page before), rather
+//! than every slice on its
 //! page as layout sets it, which holds only where Word paginates as Folio
 //! does. Either way Word neither grows nor shrinks a group, so a block
 //! that Word sets taller or shorter than Folio's layout does keeps a
-//! backdrop of Folio's size.
+//! backdrop of Folio's size. So its frame follows Folio's pages, which
+//! the export report says of each decorated element (D-1241-1).
 //!
 //! The element's background is a rectangle at the back of each group, not
 //! shading, which Word draws over a group behind the text; and a backdrop
@@ -257,28 +260,26 @@ fn skipped(cx: &mut Cx<'_>, block: &TextBlock) {
 }
 
 /// The slices of each wanted element's box, in order: each its page,
-/// where its top-left corner stands on the page, and its size. Each
+/// where its top-left corner stands on the page, and its fragment. Each
 /// outermost fragment of a box is a slice: one a page, or one a region
 /// where a layout container sets it in several, such as columns.
-fn slices(
-    pages: &folio_core::layout::Pages,
+fn slices<'p>(
+    pages: &'p folio_core::layout::Pages,
     wanted: &[Location],
-) -> HashMap<Location, Vec<(usize, Point, Size)>> {
-    fn walk(
-        fragment: &Fragment,
+) -> HashMap<Location, Vec<(usize, Point, &'p Fragment)>> {
+    fn walk<'p>(
+        fragment: &'p Fragment,
         at: Point,
         page: usize,
         wanted: &[Location],
-        out: &mut HashMap<Location, Vec<(usize, Point, Size)>>,
+        out: &mut HashMap<Location, Vec<(usize, Point, &'p Fragment)>>,
     ) {
         if fragment.artifact {
             return;
         }
         let location = fragment.location();
         if wanted.contains(&location) {
-            out.entry(location)
-                .or_default()
-                .push((page, at, fragment.size));
+            out.entry(location).or_default().push((page, at, fragment));
             return;
         }
         for (offset, item) in &fragment.items {
@@ -360,17 +361,21 @@ pub(super) fn anchor(
         // layout does.
         let stacked = Size::new(
             laid.iter()
-                .map(|(_, _, size)| size.width)
+                .map(|(_, _, slice)| slice.size.width)
                 .fold(Abs::zero(), Abs::max),
             laid.iter()
-                .fold(Abs::zero(), |sum, (_, _, size)| sum + size.height),
+                .fold(Abs::zero(), |sum, (_, _, slice)| sum + slice.size.height),
         );
         let sliced = drawn.slice
             && laid.len() > 1
             && stacked.height.to_pt() <= folio_core::layout::MAX_BACKDROP_STACK;
         let mut above = Abs::zero();
         let last = laid.len().saturating_sub(1);
-        for (k, &(page, at, size)) in laid.iter().enumerate() {
+        // Whether a slice of it is anchored, which the export report says
+        // follows Folio's pages (D-1241-1).
+        let mut framed = false;
+        for (k, &(page, at, slice)) in laid.iter().enumerate() {
+            let size = slice.size;
             let offset = above;
             above += size.height;
             // The draft the slice's group is anchored at.
@@ -403,6 +408,18 @@ pub(super) fn anchor(
                 continue;
             };
             after = draft;
+            // How far below the slice's top its anchor paragraph starts: a
+            // later slice's, below what goes on from the page before, such
+            // as the lines of a paragraph broken across the pages, which
+            // the group must reach up over (#1241).
+            let below = match k {
+                0 => Abs::zero(),
+                _ => paragraphs
+                    .get(&draft)
+                    .and_then(|&p| cx.collected.paragraphs.get(p))
+                    .and_then(|p| top_of(slice, p.location))
+                    .unwrap_or(Abs::zero()),
+            };
             // The backdrop resolved for the slice: fitted to the slice with
             // `clone`; with `slice`, fitted to the slices stacked, moved up
             // by the slices above, the primitives the slice holds whole
@@ -536,7 +553,7 @@ pub(super) fn anchor(
                     provenance: id,
                 })
             };
-            let at_place = place(in_cell, inset_left, inset_top, at, k);
+            let at_place = place(in_cell, inset_left, inset_top, below, at, k);
             let mut anchors = Vec::new();
             if !shapes.items.is_empty() {
                 // Its picture, the fallback of applications that do not read
@@ -584,6 +601,7 @@ pub(super) fn anchor(
                     id,
                 ));
             }
+            framed |= !anchors.is_empty();
             // In drawing order: the group, then the cut parts above it.
             for anchored in anchors.into_iter().rev() {
                 drafts[draft]
@@ -591,19 +609,25 @@ pub(super) fn anchor(
                     .insert(0, Item::Inline(Inline::Anchored(Box::new(anchored))));
             }
         }
+        if framed {
+            cx.from_pages.push((block.element.name.to_string(), id));
+        }
     }
 }
 
 /// Where the `k`th slice of an element's box stands, `at` on its page:
 /// across the page where layout sets it, or in a one-cell table's cell
 /// from the cell less the element's left border and padding; down the page
-/// as [`ANCHORING`] says, a later slice from the top of its paragraph, as
-/// it starts at the page's top with no border or padding of its own,
-/// unless a paragraph goes on from the page before above it.
+/// as [`ANCHORING`] says, a later slice from the top of its paragraph less
+/// `below`, how far below the slice's top layout sets that paragraph: the
+/// slice starts at the page's top with no border or padding of its own,
+/// and above its paragraph stands what goes on from the page before, such
+/// as the rest of a paragraph broken across the pages (#1241).
 fn place(
     in_cell: bool,
     inset_left: Abs,
     inset_top: Abs,
+    below: Abs,
     at: Point,
     k: usize,
 ) -> (Position, Position) {
@@ -613,10 +637,33 @@ fn place(
     };
     let vertical = match (ANCHORING, k) {
         (Anchoring::Paragraph, 0) => Position::Offset(Relative::Paragraph, -emu(inset_top)),
-        (Anchoring::Paragraph, _) => Position::Offset(Relative::Paragraph, 0),
+        (Anchoring::Paragraph, _) => Position::Offset(Relative::Paragraph, -emu(below)),
         (Anchoring::Page, _) => Position::Offset(Relative::Page, emu(at.y)),
     };
     (horizontal, vertical)
+}
+
+/// How far below the top of `slice` the first box of the element instance
+/// `location` inside it starts, in the order its boxes are painted; `None`
+/// where no box inside it is that instance's.
+fn top_of(slice: &Fragment, location: Location) -> Option<Abs> {
+    fn walk(fragment: &Fragment, y: Abs, location: Location) -> Option<Abs> {
+        for (offset, item) in &fragment.items {
+            if let FragmentItem::Group(group) = item {
+                if group.artifact {
+                    continue;
+                }
+                if group.location() == location {
+                    return Some(y + offset.y);
+                }
+                if let Some(found) = walk(group, y + offset.y, location) {
+                    return Some(found);
+                }
+            }
+        }
+        None
+    }
+    walk(slice, Abs::zero(), location).map(|y| y.max(Abs::zero()))
 }
 
 /// A slice's drawing anchored behind the text, `size` large, where

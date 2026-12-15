@@ -1033,6 +1033,104 @@ fn backdrops() {
     }
 }
 
+/// A later slice of a decorated block broken across pages reaches up, in
+/// Word, over the lines of a paragraph that goes on from the page before,
+/// so that every line Folio frames is framed (#1241); and the export
+/// report says the frame follows Folio's pages (D-1241-1).
+#[test]
+fn a_continued_slice_frames_the_lines_carried_over() {
+    const FRAME: &str = "render example { backdrop: shape(rect((0%, 0%), (100%, 100%)), class: \"frame\"); }\n\
+                         example > backdrop shape.frame { stroke: 1pt #ff0000; }\n\
+                         example { padding: 6pt; backdrop-break: clone; }\n";
+    // Paragraphs of 4 to 12 sentences, so that pages do not break
+    // between them alone.
+    let sentence = "A step of the reasoning that runs on for several lines of the callout. ";
+    let paragraphs: String = (0..30)
+        .map(|i| format!("  {}\n\n", sentence.repeat(4 + (i * 7) % 9)))
+        .collect();
+    let text = format!(
+        "#element example(title: content = none) {{\n  kind: block\n  body: blocks\n}}\n\n\
+         #example[\n{paragraphs}]\n"
+    );
+    let w = world(FRAME, &text);
+    let pages = folio::pages(&w, Target::Pdf, None).unwrap().unwrap();
+    // The pages Folio starts inside a paragraph, which the test needs.
+    let continued: Vec<usize> = pages
+        .pages
+        .iter()
+        .enumerate()
+        .skip(1)
+        .filter(|(_, p)| p.lines.first().is_some_and(|l| l.line > 0))
+        .map(|(i, _)| i)
+        .collect();
+    assert!(
+        !continued.is_empty(),
+        "no page starts inside a paragraph: {:?}",
+        pages
+            .pages
+            .iter()
+            .map(|p| p.lines.iter().take(2).copied().collect::<Vec<_>>())
+            .collect::<Vec<_>>()
+    );
+    let docx = folio::compile(&w, Target::Docx, None).unwrap();
+    let document = zip_part(&docx.output.expect("a DOCX file"), "word/document.xml");
+    // Each slice's group, in order: its vertical offset from its paragraph.
+    let mut offsets = Vec::new();
+    for anchor in document.split("<wp:anchor ").skip(1) {
+        let anchor = &anchor[..anchor.find("</wp:anchor>").unwrap()];
+        if !anchor.contains(r#"name="example backdrop""#) {
+            continue;
+        }
+        let vertical = &anchor[anchor.find("<wp:positionV").unwrap()..];
+        let at = vertical.find("<wp:posOffset>").unwrap() + "<wp:posOffset>".len();
+        let end = vertical.find("</wp:posOffset>").unwrap();
+        offsets.push(vertical[at..end].parse::<i64>().unwrap());
+    }
+    // Each group is in `mc:AlternateContent`, anchored again in its
+    // fallback.
+    let offsets: Vec<i64> = offsets.into_iter().step_by(2).collect();
+    assert_eq!(
+        offsets.len(),
+        pages.pages.len(),
+        "{offsets:?} {:?}",
+        docx.diagnostics
+            .iter()
+            .map(|d| d.message.to_string())
+            .collect::<Vec<_>>()
+    );
+    // The first slice up by the padding; on each page Folio starts inside
+    // a paragraph, the slice up over that paragraph's lines, at least one
+    // line of 10pt text (12,700 EMU a point); elsewhere from its paragraph.
+    assert_eq!(offsets[0], -6 * 12_700, "{offsets:?}");
+    for (k, &offset) in offsets.iter().enumerate().skip(1) {
+        match continued.contains(&k) {
+            true => assert!(offset <= -10 * 12_700, "slice {k}: {offsets:?}"),
+            false => assert!(
+                offset <= 0 && offset > -10 * 12_700,
+                "slice {k}: {offsets:?}"
+            ),
+        }
+    }
+    let report = folio::export_report(
+        &w,
+        [folio::BuildKey {
+            variant: None,
+            version: None,
+            target: Target::Docx,
+        }],
+    )
+    .unwrap();
+    let placed: Vec<(String, u32)> = report[0]
+        .items
+        .iter()
+        .filter_map(|i| match &i.item {
+            folio::ReportItem::FromPages { element, count, .. } => Some((element.clone(), *count)),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(placed, [("example".to_owned(), 1)], "{:?}", report[0].items);
+}
+
 /// Block decorations in Office (#1228): in Word, an element's background
 /// at the back of its backdrop's group rather than shading, and a
 /// backdrop of rectangles along the box's edges as borders; in
