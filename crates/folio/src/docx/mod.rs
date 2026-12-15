@@ -605,7 +605,7 @@ struct Cx<'a> {
     pictures: Vec<folio_ooxml::shapes::Fallback>,
     /// The decorated blocks whose frames are placed from Folio's pages,
     /// for the export report (D-1241-1).
-    from_pages: Vec<(String, folio_ooxml::provenance::ProvenanceId)>,
+    from_pages: Vec<(String, ProvenanceId)>,
 }
 
 impl Cx<'_> {
