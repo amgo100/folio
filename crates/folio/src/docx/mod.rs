@@ -220,6 +220,7 @@ pub(crate) fn document(db: &dyn Db, build: Build<'_>) -> Option<Made> {
         backdrops: Vec::new(),
         backgrounds: Default::default(),
         pictures: Vec::new(),
+        from_pages: Vec::new(),
     };
     let master = folio_core::layout::PageMaster::of(&styled.master(None, false, false).page, props);
     grid::master(&mut cx, master.grid.map(|g| g.step));
@@ -251,6 +252,7 @@ pub(crate) fn document(db: &dyn Db, build: Build<'_>) -> Option<Made> {
         direct: std::mem::take(&mut cx.direct),
         omitted: std::mem::take(&mut cx.omitted),
         pictures: std::mem::take(&mut cx.pictures),
+        from_pages: std::mem::take(&mut cx.from_pages),
         template,
         hyphenate: cx.styles.hyphenate(),
         ..Docx::default()
@@ -601,6 +603,9 @@ struct Cx<'a> {
     /// The backdrops written as pictures where they could not be shapes,
     /// for the export report.
     pictures: Vec<folio_ooxml::shapes::Fallback>,
+    /// The decorated blocks whose frames are placed from Folio's pages,
+    /// for the export report (D-1241-1).
+    from_pages: Vec<(String, folio_ooxml::provenance::ProvenanceId)>,
 }
 
 impl Cx<'_> {

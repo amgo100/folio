@@ -109,6 +109,10 @@ pub struct Docx {
     /// The drawings written as pictures where shapes were asked for, for
     /// the export report.
     pub pictures: Vec<crate::shapes::Fallback>,
+    /// The decorated blocks whose frames are placed from Folio's pages,
+    /// each its element and where it was met, for the export report
+    /// ([`crate::report::ReportItem::FromPages`]).
+    pub from_pages: Vec<(String, ProvenanceId)>,
     /// The Word template the document is written on (SPEC §11.2,
     /// `docx-template`), if any.
     pub template: Option<DocxTemplate>,
@@ -165,6 +169,7 @@ impl Default for Docx {
             direct: Vec::new(),
             omitted: Vec::new(),
             pictures: Vec::new(),
+            from_pages: Vec::new(),
             template: None,
             fonts: Vec::new(),
             footnotes: Vec::new(),
@@ -316,6 +321,9 @@ impl Docx {
                 &fallback.uncovered.reason,
                 Some(fallback.uncovered.provenance),
             );
+        }
+        for (element, at) in &self.from_pages {
+            report.from_pages(element, Some(*at));
         }
         crate::fonts::add_docx(&mut pkg, document, &self.fonts)?;
         crate::fonts::report(&self.fonts, &mut report);

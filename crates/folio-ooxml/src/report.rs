@@ -1,14 +1,15 @@
 //! The export report (SPEC §2.5, §5.5, §11.2): what a DOCX or PPTX file
 //! could not say as Office says it.
 //!
-//! A writer collects five kinds of item: properties with no Office
+//! A writer collects six kinds of item: properties with no Office
 //! equivalent, which the file leaves out; direct formatting it had to use;
-//! drawings asked for as shapes and written as pictures, with why; the
+//! drawings asked for as shapes and written as pictures, with why; block
+//! decorations a Word file draws as Folio's pages set them; the
 //! fonts the file's recipients need; and, for DOCX, where each of the
 //! document's styles landed (the mapping report of SPEC §11.2): defined
 //! by Folio, or reused from the document's Word template. Items are kept
 //! once each, in the order first reported, so the report is the same on
-//! every run. A sixth kind, how PowerPoint plays a slide's steps and
+//! every run. A seventh kind, how PowerPoint plays a slide's steps and
 //! animations ([`Coverage`], SPEC §11.3), the `folio` crate adds to a
 //! PPTX build's report from the deck it gives the writer.
 
@@ -114,6 +115,20 @@ pub enum ReportItem {
         /// How many drawings, for this element and reason.
         count: u32,
         /// Where it was first met with a known source.
+        first: Option<ProvenanceId>,
+    },
+    /// A block decoration a Word file draws as Folio's pages set it
+    /// (SPEC §5.3, §11.2, D-1241-1): a group per slice of the element's
+    /// box, sized and broken where Folio's layout breaks it, anchored at
+    /// its paragraphs. Word neither grows nor splits it, so the frame
+    /// follows Folio's pages and can drift from the text after edits in
+    /// Word. One per element, with how many blocks.
+    FromPages {
+        /// The decorated element.
+        element: String,
+        /// How many blocks of it.
+        count: u32,
+        /// Where the first was met with a known source.
         first: Option<ProvenanceId>,
     },
     /// A font the file uses, which recipients need unless it is embedded.
@@ -426,6 +441,30 @@ impl ExportReport {
         }
     }
 
+    /// Reports a decorated block whose Word frame is placed from Folio's
+    /// pages ([`ReportItem::FromPages`]), counted per element.
+    pub fn from_pages(&mut self, element: &str, at: Option<ProvenanceId>) {
+        let key = (5, element.to_owned(), String::new(), 0);
+        match self.index.get(&key) {
+            Some(&i) => {
+                if let ReportItem::FromPages { count, first, .. } = &mut self.items[i] {
+                    *count += 1;
+                    if first.is_none() {
+                        *first = at;
+                    }
+                }
+            }
+            None => self.push(
+                key,
+                ReportItem::FromPages {
+                    element: element.to_owned(),
+                    count: 1,
+                    first: at,
+                },
+            ),
+        }
+    }
+
     /// Reports a font the file uses. A font reported as embedded once stays
     /// embedded.
     pub fn font(&mut self, family: &str, embedded: bool) {
@@ -540,6 +579,29 @@ mod tests {
             }
         );
         assert_eq!(r.fonts_needed().collect::<Vec<_>>(), ["Calibri"]);
+    }
+
+    #[test]
+    fn counts_frames_from_pages_per_element() {
+        let mut r = ExportReport::new();
+        r.from_pages("callout", None);
+        r.from_pages("callout", Some(ProvenanceId(2)));
+        r.from_pages("aside", Some(ProvenanceId(4)));
+        assert_eq!(
+            r.items(),
+            [
+                ReportItem::FromPages {
+                    element: "callout".into(),
+                    count: 2,
+                    first: Some(ProvenanceId(2)),
+                },
+                ReportItem::FromPages {
+                    element: "aside".into(),
+                    count: 1,
+                    first: Some(ProvenanceId(4)),
+                },
+            ]
+        );
     }
 
     #[test]

@@ -144,6 +144,12 @@ enum ItemEntry {
         count: u32,
         location: Option<Location>,
     },
+    /// A block decoration a Word file draws as Folio's pages set it.
+    FromPages {
+        element: String,
+        count: u32,
+        location: Option<Location>,
+    },
     /// A font the file uses.
     Font { family: String, embedded: bool },
     /// How PowerPoint plays a slide's steps and animations (#127).
@@ -286,6 +292,11 @@ fn entry(world: &World, item: &ExportItem) -> Option<ItemEntry> {
             count: *count,
             location: location(world, item),
         },
+        ReportItem::FromPages { element, count, .. } => ItemEntry::FromPages {
+            element: element.clone(),
+            count: *count,
+            location: location(world, item),
+        },
         ReportItem::Font {
             family, embedded, ..
         } => ItemEntry::Font {
@@ -415,6 +426,12 @@ fn line(world: &World, item: &ExportItem) -> Option<String> {
             ..
         } => format!(
             "{}a picture, not shapes: {element}, for {reason}{}",
+            at(),
+            times(*count)
+        ),
+        ReportItem::FromPages { element, count, .. } => format!(
+            "{}frame placed from Folio's pages: {element}; it follows Folio's page breaks and can \
+             drift from the text after edits in Word{}",
             at(),
             times(*count)
         ),
