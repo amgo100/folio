@@ -14,7 +14,7 @@ const out = join(root, "../../crates/folio-preview/src/viewer/folio-viewer.js");
 // The compiled modules: `dist`, or the directory after `--dist`.
 const at = process.argv.indexOf("--dist");
 const dist = at > 0 ? process.argv[at + 1] : join(root, "dist");
-const modules = ["wire", "canvas", "glyphs", "images", "draw", "page", "port", "element"];
+const modules = ["wire", "hit", "canvas", "glyphs", "images", "draw", "page", "port", "element"];
 
 const names = [];
 let body = "";

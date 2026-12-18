@@ -3,10 +3,11 @@
 // handles no keys.
 
 import { GlyphCache, type GlyphRequest } from "./glyphs.js";
+import { type Hit, hitTest, type SourceHit, sourceAt } from "./hit.js";
 import { type FigureLoader, ImageCache } from "./images.js";
 import { PageView, type Painted } from "./page.js";
 import { PortTransport } from "./port.js";
-import { decode, type DisplayList } from "./wire.js";
+import { decode, type DisplayList, type Point, withSpans } from "./wire.js";
 
 /** The event a `<folio-page>` fires after each paint, its detail a `Painted`. */
 export const PAINTED_EVENT = "folio-painted";
@@ -62,6 +63,7 @@ export class FolioPageElement extends HTMLElement {
     transport.onList = (bytes) => {
       const message = decode(bytes);
       if (message.kind === "list") this.show(message.list);
+      else if (message.kind === "spans" && this.pending) withSpans(this.pending, message.spans);
     };
     this.useSource(transport.glyphs);
   }
@@ -72,6 +74,35 @@ export class FolioPageElement extends HTMLElement {
     if (!this.view) return;
     this.view.setList(list);
     this.schedule();
+  }
+
+  /** The list shown, or null before the first. */
+  get list(): DisplayList | null {
+    return this.pending;
+  }
+
+  /** A point of the viewport (`clientX`, `clientY`) as a point of the page, in points. */
+  pointAt(clientX: number, clientY: number): Point | null {
+    const list = this.pending;
+    if (!list) return null;
+    const box = this.canvasEl.getBoundingClientRect();
+    if (!(box.width > 0 && box.height > 0)) return null;
+    return {
+      x: ((clientX - box.left) / box.width) * list.width,
+      y: ((clientY - box.top) / box.height) * list.height,
+    };
+  }
+
+  /** The items and glyphs at a point of the viewport, topmost first (`hitTest`). */
+  hitTest(clientX: number, clientY: number): Hit[] {
+    const at = this.pointAt(clientX, clientY);
+    return at && this.pending ? hitTest(this.pending, at.x, at.y) : [];
+  }
+
+  /** The source a point of the viewport shows (`sourceAt`), for a host to resolve. */
+  sourceAt(clientX: number, clientY: number): SourceHit | null {
+    const at = this.pointAt(clientX, clientY);
+    return at && this.pending ? sourceAt(this.pending, at.x, at.y) : null;
   }
 
   private schedule(): void {

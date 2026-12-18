@@ -5,8 +5,10 @@
 (() => {
 // ---- wire.ts
 // The wire format of display lists (`folio_render::wire`, versions 2 and 3;
-// SPEC §12.2), decoded into plain objects that `draw` reads. An editor's
-// overlay, the kind version 3 added, is recognised but not read yet (#144).
+// SPEC §12.2), decoded into plain objects that `draw` reads, and their span
+// maps, which `hit` reads: read from a list's bytes the first time they are
+// asked for (`spanMap`), or sent alone (`withSpans`). An editor's overlay,
+// the kind version 3 added, is recognised but not read yet (#144).
 /** Bytes that are not a display list this version reads. */
 class DecodeError extends Error {
 }
@@ -66,6 +68,48 @@ class Reader {
         return { r, g, b, a };
     }
     span() { this.uint(); this.uint(); }
+    // An unsigned varint as a bigint, exact to 64 bits.
+    big() {
+        let value = 0n;
+        let shift = 0n;
+        for (let i = 0; i < 10; i++) {
+            const byte = this.u8();
+            value |= BigInt(byte & 0x7f) << shift;
+            if ((byte & 0x80) === 0) {
+                if (value >= 1n << 64n)
+                    throw new DecodeError("a number in the display list is out of range");
+                return value;
+            }
+            shift += 7n;
+        }
+        throw new DecodeError("a number in the display list is out of range");
+    }
+    // A zigzag-encoded signed varint as a bigint.
+    bigInt() {
+        const v = this.big();
+        return v & 1n ? -((v + 1n) >> 1n) : v >> 1n;
+    }
+    spanOf() { return { source: this.big(), instance: this.big() }; }
+    // A range as the distance of its start from `base` and of its end from its start.
+    range(base) {
+        const start = base + this.int();
+        const end = start + this.int();
+        if (!(start >= 0 && end >= start && end <= 0xffffffff)) {
+            throw new DecodeError("a range in the display list is out of range");
+        }
+        return [start, end];
+    }
+    // A glyph's span-map entry, as differences from the previous glyph's
+    // node and the end of its bytes (`Writer::glyph_source`).
+    glyphSource(prev) {
+        const source = BigInt.asUintN(64, prev.source + this.bigInt());
+        if (source !== prev.source)
+            prev.end = 0;
+        const bytes = this.range(prev.end);
+        prev.source = source;
+        prev.end = bytes[1];
+        return { source, bytes };
+    }
     skip(n) {
         if (n > this.left())
             throw new DecodeError("the display list ends early");
@@ -84,7 +128,7 @@ function decode(bytes) {
     }
     const kind = r.u8();
     if (kind === 1)
-        return { kind: "spans" };
+        return { kind: "spans", spans: spansMessage(r) };
     if (kind === 2 && version >= 3)
         return { kind: "overlay" };
     if (kind !== 0)
@@ -94,12 +138,16 @@ function decode(bytes) {
     r.span();
     const count = r.count(2);
     const items = [];
+    const bodies = new Uint32Array(count);
+    const tags = new Uint32Array(count);
     for (let i = 0; i < count; i++) {
         const tag = r.uint();
         const len = r.uint();
         if (len > r.left())
             throw new DecodeError("an item is longer than the message");
         const end = r.pos + len;
+        bodies[i] = r.pos;
+        tags[i] = tag;
         const body = new Reader(bytes.subarray(r.pos, end));
         body.span();
         items.push(command(tag, body));
@@ -107,7 +155,108 @@ function decode(bytes) {
     }
     if (r.left() !== 0)
         throw new DecodeError("bytes follow the display list");
-    return { kind: "list", list: { width, height, items } };
+    return { kind: "list", list: { width, height, items, raw: { bytes, bodies, tags } } };
+}
+// A span map sent alone (`encode_spans`): the fragment's span, then each
+// item's span and its glyphs' entries.
+function spansMessage(r) {
+    const span = r.spanOf();
+    const count = r.count(3);
+    const items = [];
+    for (let i = 0; i < count; i++) {
+        const item = r.spanOf();
+        const n = r.count(3);
+        const prev = { source: item.source, end: 0 };
+        const glyphs = new Array(n);
+        for (let g = 0; g < n; g++)
+            glyphs[g] = { ...r.glyphSource(prev), text: [0, 0] };
+        items.push({ span: item, text: "", glyphs });
+    }
+    if (r.left() !== 0)
+        throw new DecodeError("bytes follow the span map");
+    return { span, items };
+}
+const TEXT = new TextDecoder("utf-8", { fatal: true });
+/**
+ * The span map of a decoded list: the one sent after it (`withSpans`), or
+ * read from the bytes it was decoded from, once. Null for a list that was
+ * not decoded from bytes and has none.
+ */
+function spanMap(list) {
+    if (list.spans)
+        return list.spans;
+    const raw = list.raw;
+    if (!raw)
+        return null;
+    const r = new Reader(raw.bytes);
+    r.pos = 5 + 8; // The header (magic, version, kind) and the list's size.
+    const span = r.spanOf();
+    const items = new Array(list.items.length);
+    for (let i = 0; i < list.items.length; i++) {
+        r.pos = raw.bodies[i];
+        const item = r.spanOf();
+        let text = "";
+        const glyphs = [];
+        if (raw.tags[i] === 0) {
+            r.skip(8); // The origin.
+            r.uint(); // The font.
+            r.skip(4); // The size.
+            r.paint();
+            const len = r.count(1);
+            try {
+                text = TEXT.decode(r.bytes.subarray(r.pos, r.pos + len));
+            }
+            catch {
+                throw new DecodeError("a glyph run's text is not UTF-8");
+            }
+            r.pos += len;
+            const n = r.count(6);
+            let textEnd = 0;
+            const prev = { source: item.source, end: 0 };
+            for (let g = 0; g < n; g++) {
+                r.uint(); // The id.
+                r.skip(4); // The advance.
+                const flags = r.u8();
+                if (flags & 1)
+                    r.skip(4);
+                if (flags & 2)
+                    r.skip(4);
+                const range = r.range(textEnd);
+                textEnd = range[1];
+                glyphs.push({ ...r.glyphSource(prev), text: range });
+            }
+        }
+        items[i] = { span: item, text, glyphs };
+    }
+    list.spans = { span, items };
+    return list.spans;
+}
+/**
+ * Gives a list the span map sent alone for it, for a page that looks the
+ * same after an edit but whose sources moved (`Message::Spans`). Throws a
+ * `DecodeError` when the map has another number of items or glyphs than
+ * the list, as `DisplayList::set_spans` refuses it. The run texts and the
+ * glyphs' ranges of them, which a span map does not carry, are kept.
+ */
+function withSpans(list, spans) {
+    if (spans.items.length !== list.items.length) {
+        throw new DecodeError("the span map has another number of items than the display list");
+    }
+    const old = spanMap(list);
+    const items = spans.items.map((entry, i) => {
+        const item = list.items[i];
+        const count = item.kind === "glyphs" ? item.glyphs.length : 0;
+        if (entry.glyphs.length !== count) {
+            throw new DecodeError("the span map has another number of glyphs than the display list");
+        }
+        const before = old?.items[i];
+        return {
+            span: entry.span,
+            text: before?.text ?? entry.text,
+            glyphs: entry.glyphs.map((g, k) => ({ ...g, text: before?.glyphs[k]?.text ?? g.text })),
+        };
+    });
+    list.spans = { span: spans.span, items };
 }
 const CAPS = ["butt", "round", "square"];
 const JOINS = ["miter", "round", "bevel"];
@@ -173,7 +322,7 @@ function command(tag, r) {
             return { kind: "path", segments, fill, evenOdd, stroke };
         }
         case 2: return { kind: "frame", rect: r.rect() };
-        case 3: return { kind: "box" }; // Draws nothing.
+        case 3: return { kind: "box", rect: r.rect() }; // Draws nothing.
         case 4: { // Image
             const rect = r.rect();
             const format = r.u8();
@@ -252,6 +401,165 @@ function contentHash(bytes) {
     mul(0xff51afd7, 0xed558ccd);
     l = (l ^ (h >>> 1)) >>> 0;
     return h.toString(16).padStart(8, "0") + l.toString(16).padStart(8, "0");
+}
+
+// ---- hit.ts
+// Hit-testing on display lists and their span maps (SPEC §12.2): which
+// items and glyphs a point of a page shows, topmost first, and the source
+// node of what it shows, for a host to resolve to a place in a file (as the
+// preview's server does for a click) or to select. The geometry is that of
+// `folio_render::DisplayList::hit`, in the same `f32` arithmetic, so that a
+// viewer and the core agree on what a point shows.
+const f32 = Math.fround;
+const inRect = (r, x, y) => x >= r.x && x <= f32(r.x + r.width) && y >= r.y && y <= f32(r.y + r.height);
+/** The bounds of a path's points, control points included. */
+function pathBounds(segments) {
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+    for (const seg of segments) {
+        for (let i = 1; i < seg.length; i++) {
+            const p = seg[i];
+            x0 = Math.min(x0, p.x);
+            y0 = Math.min(y0, p.y);
+            x1 = Math.max(x1, p.x);
+            y1 = Math.max(y1, p.y);
+        }
+    }
+    if (x0 === Infinity)
+        return null;
+    return { x: x0, y: y0, width: f32(x1 - x0), height: f32(y1 - y0) };
+}
+/**
+ * The items whose box contains a point, in points from the page's top-left
+ * corner, topmost first: glyphs by the box from their pen position to the
+ * next, a font size high above the baseline and a quarter of it below;
+ * paths by the bounds of their points, widened by as far as their stroke
+ * reaches; frames, images and fragments' boxes by their box.
+ */
+function hitTest(list, x, y) {
+    const hits = [];
+    if (!(Number.isFinite(x) && Number.isFinite(y)))
+        return hits;
+    x = f32(x);
+    y = f32(y);
+    for (let index = list.items.length - 1; index >= 0; index--) {
+        const item = list.items[index];
+        switch (item.kind) {
+            case "glyphs": {
+                const pens = [];
+                let pen = item.origin.x;
+                for (const g of item.glyphs) {
+                    pens.push(pen);
+                    pen = f32(pen + g.advance);
+                }
+                for (let g = item.glyphs.length - 1; g >= 0; g--) {
+                    const glyph = item.glyphs[g];
+                    // `pen + dx - dx`, as the core computes it from the placed glyph.
+                    const start = f32(f32(pens[g] + glyph.dx) - glyph.dx);
+                    const area = {
+                        x: Math.min(start, f32(start + glyph.advance)),
+                        y: f32(item.origin.y - item.size),
+                        width: Math.abs(glyph.advance),
+                        height: f32(item.size * 1.25),
+                    };
+                    if (inRect(area, x, y))
+                        hits.push({ item: index, glyph: g });
+                }
+                break;
+            }
+            case "path": {
+                const s = item.stroke;
+                // A stroke reaches half its width past the path, and a miter join
+                // up to the miter limit times that.
+                let reach = 0;
+                if (s) {
+                    const half = f32(Math.abs(s.thickness) / 2);
+                    reach = s.join === "miter" ? f32(half * Math.max(s.miterLimit, 1)) : half;
+                }
+                const b = pathBounds(item.segments);
+                if (b && inRect({
+                    x: f32(b.x - reach), y: f32(b.y - reach),
+                    width: f32(b.width + f32(2 * reach)), height: f32(b.height + f32(2 * reach)),
+                }, x, y))
+                    hits.push({ item: index, glyph: null });
+                break;
+            }
+            case "frame":
+            case "box":
+            case "image":
+                if (inRect(item.rect, x, y))
+                    hits.push({ item: index, glyph: null });
+                break;
+            default:
+                break;
+        }
+    }
+    return hits;
+}
+/**
+ * What a point shows (the preview's source sync, SPEC §12.2): the topmost
+ * glyph or item at the point whose node is known, a glyph by the node and
+ * bytes of the text it shows, any other item by its node. Null where the
+ * point shows no source, or the list has no span map.
+ */
+function sourceAt(list, x, y) {
+    const hits = hitTest(list, x, y);
+    if (hits.length === 0)
+        return null;
+    const spans = spanMap(list);
+    if (!spans)
+        return null;
+    for (const hit of hits) {
+        const entry = spans.items[hit.item];
+        if (!entry)
+            continue;
+        const glyphSpan = hit.glyph === null ? null : entry.glyphs[hit.glyph] ?? null;
+        const source = glyphSpan ? glyphSpan.source : entry.span.source;
+        if (source !== 0n)
+            return { ...hit, span: entry.span, glyphSpan, source };
+    }
+    return null;
+}
+/**
+ * The areas of a list that show a node, in points: each glyph's box whose
+ * node is `source` and whose bytes meet `bytes` (`[start, end)`; any bytes
+ * when left out), and the box of each other item made from that node. What
+ * a viewer marks when a host reveals a place (SPEC §12.2).
+ */
+function areasOf(list, source, bytes) {
+    const spans = spanMap(list);
+    if (!spans)
+        return [];
+    const areas = [];
+    const meets = (b) => !bytes
+        || (b[0] < bytes[1] && bytes[0] < b[1]) || (b[0] === b[1] && b[0] >= bytes[0] && b[0] <= bytes[1]);
+    list.items.forEach((item, i) => {
+        const entry = spans.items[i];
+        if (!entry)
+            return;
+        if (item.kind === "glyphs") {
+            let pen = item.origin.x;
+            item.glyphs.forEach((g, k) => {
+                const s = entry.glyphs[k];
+                if (s && s.source === source && meets(s.bytes)) {
+                    areas.push({
+                        x: Math.min(pen, pen + g.advance), y: item.origin.y - item.size,
+                        width: Math.abs(g.advance), height: item.size * 1.25,
+                    });
+                }
+                pen = f32(pen + g.advance);
+            });
+        }
+        else if (entry.span.source === source && !bytes) {
+            if (item.kind === "frame" || item.kind === "box" || item.kind === "image")
+                areas.push(item.rect);
+            else if (item.kind === "path") {
+                const b = pathBounds(item.segments);
+                if (b)
+                    areas.push(b);
+            }
+        }
+    });
+    return areas;
 }
 
 // ---- canvas.ts
@@ -857,6 +1165,30 @@ class PageView {
         };
     }
 }
+/**
+ * Draws a page or step as a thumbnail `width` pixels wide (its height in
+ * proportion), with `resources`, once the glyphs and images it needs are
+ * there or `wait` has passed, and gives the canvas and whether it has
+ * holes. Glyphs at the thumbnail's size are asked for as any page's are.
+ */
+async function drawThumbnail(list, resources, width, options = {}) {
+    const scale = Math.max(1, Math.round(width)) / Math.max(1e-3, list.width);
+    const w = Math.max(1, Math.round(list.width * scale));
+    const h = Math.max(1, Math.round(list.height * scale));
+    const canvas = options.canvas ?? createCanvas(w, h);
+    if (canvas.width !== w)
+        canvas.width = w;
+    if (canvas.height !== h)
+        canvas.height = h;
+    const until = Date.now() + (options.wait ?? SHOW_AFTER);
+    for (;;) {
+        const state = drawList(context(canvas), list, scale, resources);
+        const holes = state.missing > 0 || state.waiting;
+        if (!holes || Date.now() >= until)
+            return { canvas, holes };
+        await new Promise((resolve) => setTimeout(resolve, 16));
+    }
+}
 
 // ---- port.ts
 // A transport over a MessagePort, so that a viewer draws what a core in a
@@ -958,6 +1290,8 @@ class FolioPageElement extends HTMLElement {
             const message = decode(bytes);
             if (message.kind === "list")
                 this.show(message.list);
+            else if (message.kind === "spans" && this.pending)
+                withSpans(this.pending, message.spans);
         };
         this.useSource(transport.glyphs);
     }
@@ -968,6 +1302,33 @@ class FolioPageElement extends HTMLElement {
             return;
         this.view.setList(list);
         this.schedule();
+    }
+    /** The list shown, or null before the first. */
+    get list() {
+        return this.pending;
+    }
+    /** A point of the viewport (`clientX`, `clientY`) as a point of the page, in points. */
+    pointAt(clientX, clientY) {
+        const list = this.pending;
+        if (!list)
+            return null;
+        const box = this.canvasEl.getBoundingClientRect();
+        if (!(box.width > 0 && box.height > 0))
+            return null;
+        return {
+            x: ((clientX - box.left) / box.width) * list.width,
+            y: ((clientY - box.top) / box.height) * list.height,
+        };
+    }
+    /** The items and glyphs at a point of the viewport, topmost first (`hitTest`). */
+    hitTest(clientX, clientY) {
+        const at = this.pointAt(clientX, clientY);
+        return at && this.pending ? hitTest(this.pending, at.x, at.y) : [];
+    }
+    /** The source a point of the viewport shows (`sourceAt`), for a host to resolve. */
+    sourceAt(clientX, clientY) {
+        const at = this.pointAt(clientX, clientY);
+        return at && this.pending ? sourceAt(this.pending, at.x, at.y) : null;
     }
     schedule() {
         if (this.frame)
@@ -994,5 +1355,5 @@ function defineFolioPage(name = "folio-page") {
         customElements.define(name, FolioPageElement);
 }
 
-globalThis.FolioViewer = Object.freeze({ DecodeError, FRAME_THICKNESS, FolioPageElement, GLYPHS_PER_REQUEST, GlyphCache, ImageCache, MAX_CANVAS_PIXELS, MAX_GLYPH_SIZE, PAINTED_EVENT, PageView, PortTransport, RASTER_TYPES, RETRY_AFTER, SHOW_AFTER, contentHash, context, createCanvas, css, decode, decodeRaster, defineFolioPage, drawGlyphs, drawList, drawOriented, drawPath, drawState, withoutExif });
+globalThis.FolioViewer = Object.freeze({ DecodeError, FRAME_THICKNESS, FolioPageElement, GLYPHS_PER_REQUEST, GlyphCache, ImageCache, MAX_CANVAS_PIXELS, MAX_GLYPH_SIZE, PAINTED_EVENT, PageView, PortTransport, RASTER_TYPES, RETRY_AFTER, SHOW_AFTER, areasOf, contentHash, context, createCanvas, css, decode, decodeRaster, defineFolioPage, drawGlyphs, drawList, drawOriented, drawPath, drawState, drawThumbnail, hitTest, pathBounds, sourceAt, spanMap, withSpans, withoutExif });
 })();

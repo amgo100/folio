@@ -13,9 +13,6 @@
   "types": "./dist/index.d.ts",
   "scripts": {
     "build": "tsc -p . && node scripts/bundle.mjs",
-    "check": "tsc -p . && node scripts/bundle.mjs --check"
-  },
-  "devDependencies": {
-    "typescript": "^6.0.0"
+    "check": "tsc -p . && node scripts/bundle.mjs --check && node --test test/*.test.mjs"
   }
 }

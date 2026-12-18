@@ -5,3 +5,5 @@ __pycache__/
 /tests/corpus/*/out/
 # What `folio build` writes for a guide example built in place.
 /docs/guide/examples/**/out/
+# The npm workspace of packages/.
+/node_modules/

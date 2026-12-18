@@ -84,3 +84,34 @@ export class PageView {
     };
   }
 }
+
+/** How a thumbnail is drawn. */
+export interface ThumbnailOptions {
+  /** The canvas to draw on; a new one when left out. */
+  canvas?: AnyCanvas;
+  /** How long to wait for glyphs and images, in ms: `SHOW_AFTER` when left out. */
+  wait?: number;
+}
+
+/**
+ * Draws a page or step as a thumbnail `width` pixels wide (its height in
+ * proportion), with `resources`, once the glyphs and images it needs are
+ * there or `wait` has passed, and gives the canvas and whether it has
+ * holes. Glyphs at the thumbnail's size are asked for as any page's are.
+ */
+export async function drawThumbnail(list: DisplayList, resources: Resources, width: number,
+  options: ThumbnailOptions = {}): Promise<{ canvas: AnyCanvas; holes: boolean }> {
+  const scale = Math.max(1, Math.round(width)) / Math.max(1e-3, list.width);
+  const w = Math.max(1, Math.round(list.width * scale));
+  const h = Math.max(1, Math.round(list.height * scale));
+  const canvas = options.canvas ?? createCanvas(w, h);
+  if (canvas.width !== w) canvas.width = w;
+  if (canvas.height !== h) canvas.height = h;
+  const until = Date.now() + (options.wait ?? SHOW_AFTER);
+  for (;;) {
+    const state = drawList(context(canvas), list, scale, resources);
+    const holes = state.missing > 0 || state.waiting;
+    if (!holes || Date.now() >= until) return { canvas, holes };
+    await new Promise((resolve) => setTimeout(resolve, 16));
+  }
+}
