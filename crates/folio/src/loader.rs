@@ -446,8 +446,12 @@ impl Loader {
             .chain(packages.iter().flat_map(|p| &p.files))
             .map(|f| f.path.clone())
             .collect();
+        let served = host_served(world, found.iter().map(String::as_str));
         for path in world.paths_under("") {
-            if !found.contains(&path) && remove(world, &path) {
+            if !found.contains(&path)
+                && !served.iter().any(|root| is_under(&path, root))
+                && remove(world, &path)
+            {
                 changed.insert(path);
             }
         }
@@ -618,6 +622,17 @@ impl Loader {
         }
         update.changed.extend(self.mark_outputs(world));
         Ok(update)
+    }
+
+    /// The paths in the world of the files of the packages read from
+    /// outside the project at the last load: what the loader as a store
+    /// ([`crate::store`]) lists beside the project's own.
+    pub(crate) fn package_files(&self, warnings: &mut Vec<Diagnostic>) -> Vec<String> {
+        self.package_roots
+            .iter()
+            .flat_map(|(root, dir)| scan_package(root, dir, warnings))
+            .map(|file| file.path)
+            .collect()
     }
 
     /// The directories of the packages read from outside the project, with
@@ -845,8 +860,15 @@ impl Loader {
             self.links.extend(found.links);
             self.aliases.extend(found.aliases);
             let found: BTreeSet<&str> = files.iter().map(|f| f.path.as_str()).collect();
+            // The files of packages outside the project and of those the
+            // host serves are not the directory's.
+            let mut kept = host_served(world, found.iter().copied());
+            kept.extend(self.package_roots.keys().cloned());
             for path in world.paths_under(rel) {
-                if !found.contains(path.as_str()) && remove(world, &path) {
+                if !found.contains(path.as_str())
+                    && !kept.iter().any(|root| is_under(&path, root))
+                    && remove(world, &path)
+                {
                     update.changed.insert(path);
                 }
             }
@@ -1234,6 +1256,27 @@ pub(crate) fn output_builds(world: &World) -> BTreeMap<String, ecow::EcoString> 
         .collect()
 }
 
+/// The roots of the packages the world's manifest declares by version that
+/// the host serves ([`crate::served`]) and that none of `found`, the files
+/// a folder or store holds, lie under: a read of every file keeps the files
+/// there, which the host set with [`crate::served::serve`] and sets again
+/// only when it serves another set.
+pub(crate) fn host_served<'a>(
+    world: &World,
+    found: impl IntoIterator<Item = &'a str> + Clone,
+) -> Vec<String> {
+    world
+        .manifest()
+        .components
+        .declared
+        .iter()
+        .filter(|decl| matches!(decl.source, ComponentSource::Version(_)))
+        .filter_map(|decl| folio_core::package::served_root(&decl.name.v))
+        .map(|root| root.as_str().to_owned())
+        .filter(|root| !found.clone().into_iter().any(|path| is_under(path, root)))
+        .collect()
+}
+
 /// The byte order mark, which the loader leaves out of a source's text.
 const BOM: &str = "\u{FEFF}";
 
@@ -1476,6 +1519,180 @@ pub fn package_bindings(world: &World) -> Vec<NameBinding> {
 }
 
 pub use folio_core::package::NameBinding;
+
+/// What [`lock_components`] locks: the new `folio.lock`, what changed in
+/// it, and the warnings reading the packages found.
+#[derive(Debug, Clone)]
+#[non_exhaustive]
+pub struct Locked {
+    /// The lockfile with every package locked and every name bound.
+    pub lockfile: crate::Lockfile,
+    /// What changed, one line each (`locked `@school/house` at version
+    /// 1.2.0`); empty when the lockfile already locked everything as it is.
+    pub notes: Vec<String>,
+    /// Problems reading the packages that keep none from being locked.
+    pub warnings: Vec<Diagnostic>,
+    /// Whether the project declares any package to lock.
+    pub declares_packages: bool,
+}
+
+/// Why [`lock_components`] locked nothing.
+#[derive(Debug, Clone)]
+#[non_exhaustive]
+pub enum LockError {
+    /// A package has errors that keep it from being hosted; with every
+    /// problem found.
+    Problems(Vec<Diagnostic>),
+    /// A requested binding is not `NAME=COMPONENT` or names nothing: the
+    /// message.
+    Bind(String),
+}
+
+impl Display for LockError {
+    fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Problems(problems) => {
+                let errors: Vec<&str> = problems
+                    .iter()
+                    .filter(|d| d.severity == crate::Severity::Error)
+                    .map(|d| d.message.as_str())
+                    .collect();
+                write!(f, "nothing was locked: {}", errors.join("; "))
+            }
+            Self::Bind(message) => f.write_str(message),
+        }
+    }
+}
+
+impl std::error::Error for LockError {}
+
+/// Locks the packages a world's project declares in its `folio.lock`, as
+/// `folio components update` does (SPEC §3.6, §4.1), packages declared by
+/// a path and those a host serves ([`crate::served`]) alike: each at its
+/// version and the hash of its files, the locks of components the project
+/// no longer declares removed, the bindings of unqualified names the
+/// compiler records and then those `bind` asks for (`NAME=COMPONENT`,
+/// such as `question=exam`), every other entry kept. Returns the new
+/// lockfile, which the caller writes; the world is not changed.
+pub fn lock_components(world: &World, bind: &[&str]) -> Result<Locked, LockError> {
+    let (pins, problems) = package_pins(world);
+    if problems
+        .iter()
+        .any(|d| d.severity == crate::Severity::Error)
+    {
+        return Err(LockError::Problems(problems));
+    }
+    let mut lock = world.lockfile().clone();
+    let mut notes: Vec<String> = Vec::new();
+    for pin in &pins {
+        let name = pin.name.as_str();
+        match lock.component(name) {
+            None => notes.push(format!("locked `{name}` at version {}", pin.version)),
+            Some(old) if old.version.v != pin.version => notes.push(format!(
+                "locked `{name}` again, at version {} (it was {})",
+                pin.version, old.version.v
+            )),
+            Some(old) if old.hash.v.0 != pin.hash => notes.push(format!(
+                "locked `{name}` again, at version {}: its files changed",
+                pin.version
+            )),
+            Some(_) => {}
+        }
+        lock.set_component(pin.name.clone(), pin.version.clone(), pin.hash);
+    }
+    // The locks of components the project no longer declares.
+    let declared: Vec<String> = world
+        .manifest()
+        .components
+        .declared
+        .iter()
+        .map(|d| d.name.v.as_str().to_owned())
+        .collect();
+    let stale: Vec<String> = lock
+        .components
+        .iter()
+        .map(|c| c.name.v.as_str().to_owned())
+        .filter(|name| !declared.contains(name))
+        .collect();
+    for name in stale {
+        lock.remove_component(&name);
+        notes.push(format!(
+            "removed the lock of `{name}`, which the project no longer declares"
+        ));
+    }
+
+    // The bindings of unqualified names (SPEC §3.6): those the compiler
+    // records, then those asked for.
+    let mut bindings = package_bindings(world);
+    for request in bind {
+        let Some((name, component)) = request.split_once('=') else {
+            return Err(LockError::Bind(format!(
+                "`--bind {request}` is not `NAME=COMPONENT`, such as `question=exam`"
+            )));
+        };
+        match requested_bindings(world, name.trim(), component.trim()) {
+            Ok(found) => {
+                for wanted in found {
+                    bindings.retain(|b| !(b.property == wanted.property && b.name == wanted.name));
+                    bindings.push(wanted);
+                }
+            }
+            Err(message) => return Err(LockError::Bind(format!("`--bind {request}`: {message}"))),
+        }
+    }
+    let old = lock.bindings.clone();
+    for property in [false, true] {
+        let before = match property {
+            false => &old.elements,
+            true => &old.properties,
+        };
+        for binding in before {
+            if !bindings
+                .iter()
+                .any(|b| b.property == property && b.name == binding.name.v)
+            {
+                lock.remove_binding(property, binding.name.v.as_str());
+                notes.push(format!(
+                    "removed the binding of `{}`, as `{}` no longer has it",
+                    binding.name.v, binding.component.v
+                ));
+            }
+        }
+    }
+    let mut bound = 0;
+    for binding in &bindings {
+        let before = match binding.property {
+            false => old.element(binding.name.as_str()),
+            true => old.property(binding.name.as_str()),
+        };
+        match before {
+            Some(component) if component == &binding.component => continue,
+            Some(component) => notes.push(format!(
+                "bound `{}` to `{}` (it was bound to `{component}`)",
+                binding.name, binding.component
+            )),
+            None => bound += 1,
+        }
+        lock.set_binding(
+            binding.property,
+            binding.name.clone(),
+            binding.component.clone(),
+        );
+    }
+    if bound > 0 {
+        notes.push(format!(
+            "bound {bound} unqualified {} to the components that have {}",
+            if bound == 1 { "name" } else { "names" },
+            if bound == 1 { "it" } else { "them" }
+        ));
+    }
+    Ok(Locked {
+        lockfile: lock,
+        notes,
+        warnings: problems,
+        declares_packages: !pins.is_empty(),
+    })
+}
 
 /// The problems found hosting the components of a world's project (its
 /// packages among them), other than those about package pins

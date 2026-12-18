@@ -714,3 +714,56 @@ fn the_loader_warns_of_paths_it_cannot_read() {
     );
     assert!(world.source("@school/house/notes.fol").is_none());
 }
+
+/// A package outside the project is in the project's store under its root
+/// in the world (#1386): the folder as a store lists and writes its files
+/// in the package's directory, and a snapshot of it opens as the same
+/// project with nothing on disk.
+#[test]
+fn a_package_outside_the_project_is_in_the_store() {
+    use folio::store::{self, MemoryStore, SourceStore};
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().join("notes");
+    let house = dir.path().join("house-style");
+    write(
+        &root,
+        "folio.toml",
+        &manifest("").replace("path = \"house\"", "path = \"../house-style\""),
+    );
+    write(&root, "main.fol", MAIN);
+    write(&root, "styles/main.fsty", STYLE);
+    write(&house, "folio-package.toml", PACKAGE);
+    write(&house, "lib.fol", LIB);
+    write(&house, "blocks/inline.fol", INLINE);
+    write(&house, "house.fsty", SHEET);
+    let mut loader = folio::loader::Loader::new(&root).unwrap();
+    let mut world = loader.world(World::builder()).unwrap();
+    loader.load(&mut world, &mut Vec::new()).unwrap();
+
+    let mut snapshot = MemoryStore::snapshot(&mut loader).unwrap();
+    for path in [
+        "@school/house/folio-package.toml",
+        "@school/house/lib.fol",
+        "@school/house/blocks/inline.fol",
+        "main.fol",
+    ] {
+        assert!(snapshot.files().contains_key(path), "{path}");
+    }
+    let pdf = |world: &World| folio::compile(world, Target::Pdf, None).unwrap().output;
+    let stored = store::world(&mut snapshot, World::builder()).unwrap();
+    assert_eq!(diagnostics(&stored), Vec::<String>::new());
+    assert_eq!(pdf(&stored), pdf(&world));
+
+    // A write through the folder lands in the package's directory.
+    loader
+        .write(
+            "@school/house/house.fsty",
+            b"callout { space-before: 9pt; }\n",
+        )
+        .unwrap();
+    assert_eq!(
+        fs::read_to_string(house.join("house.fsty")).unwrap(),
+        "callout { space-before: 9pt; }\n"
+    );
+    assert!(!root.join("@school").exists());
+}

@@ -180,3 +180,133 @@ fn a_store_update_removes_files_and_rereads_the_manifest() {
     assert!(update.errors.is_some());
     assert!(!update.changed.contains("folio.toml"));
 }
+
+/// §12.4's saving over a store (#1386): a buffer saves and autosaves
+/// through the store, its own write coming back changes nothing, a change
+/// made outside reloads an unmodified buffer and is a conflict for a
+/// modified one, which keeps its text in the world too.
+#[test]
+fn an_editor_saves_through_a_store() {
+    use folio::edit::{Editor, StoreChange};
+    use std::time::Duration;
+
+    let mut memory = MemoryStore::new();
+    memory.insert(
+        "folio.toml",
+        "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n",
+    );
+    memory.insert("main.fol", "Hello world.\n");
+    let mut world = store::world(&mut memory, World::builder()).unwrap();
+    let mut editor = Editor::new();
+    editor.open(&world, "main.fol").unwrap();
+    let text = |world: &World| world.source("main.fol").unwrap().text().to_owned();
+    let stored =
+        |memory: &MemoryStore| String::from_utf8(memory.files()["main.fol"].clone()).unwrap();
+
+    editor
+        .transact(&mut world, "main.fol", "Typing", None, |tx| {
+            tx.insert_text(0, "Big ")
+        })
+        .unwrap();
+    assert!(
+        editor
+            .autosave(&mut memory, &mut world, Duration::from_millis(300))
+            .unwrap()
+            .is_empty()
+    );
+    assert_eq!(
+        editor
+            .autosave(&mut memory, &mut world, Duration::from_secs(1))
+            .unwrap(),
+        ["main.fol"]
+    );
+    assert_eq!(stored(&memory), "Big Hello world.\n");
+    assert!(!editor.buffer("main.fol").unwrap().is_modified());
+
+    let own = editor
+        .store_changed(&mut memory, &mut world, &["main.fol"])
+        .unwrap();
+    assert_eq!(own.buffers, [("main.fol".into(), StoreChange::Unchanged)]);
+    assert!(own.update.changed.is_empty(), "{:?}", own.update.changed);
+
+    memory.insert("main.fol", "Theirs.\n");
+    let reloaded = editor
+        .store_changed(&mut memory, &mut world, &[""])
+        .unwrap();
+    assert!(matches!(
+        reloaded.buffers[..],
+        [(_, StoreChange::Reloaded(_))]
+    ));
+    assert_eq!(text(&world), "Theirs.\n");
+    assert_eq!(editor.buffer("main.fol").unwrap().text(), "Theirs.\n");
+
+    editor
+        .transact(&mut world, "main.fol", "Typing", None, |tx| {
+            tx.insert_text(0, "Mine. ")
+        })
+        .unwrap();
+    memory.insert("main.fol", "Someone else's.\n");
+    let conflict = editor
+        .store_changed(&mut memory, &mut world, &["main.fol"])
+        .unwrap();
+    assert_eq!(
+        conflict.buffers,
+        [("main.fol".into(), StoreChange::Conflict)]
+    );
+    assert_eq!(text(&world), "Mine. Theirs.\n");
+    // The transaction checks still pass: the world holds the buffer's text.
+    editor
+        .transact(&mut world, "main.fol", "Typing", None, |tx| {
+            tx.insert_text(0, "A ")
+        })
+        .unwrap();
+    editor.save(&mut memory, &mut world, "main.fol").unwrap();
+    assert_eq!(stored(&memory), "A Mine. Theirs.\n");
+
+    // Gone from the store: a modified buffer keeps its text, in the world
+    // too, and goes on editing.
+    editor
+        .transact(&mut world, "main.fol", "Typing", None, |tx| {
+            tx.insert_text(0, "B ")
+        })
+        .unwrap();
+    memory.remove("main.fol").unwrap();
+    let kept = editor
+        .store_changed(&mut memory, &mut world, &[""])
+        .unwrap();
+    assert_eq!(kept.buffers, [("main.fol".into(), StoreChange::Conflict)]);
+    assert_eq!(text(&world), "B A Mine. Theirs.\n");
+    editor
+        .transact(&mut world, "main.fol", "Typing", None, |tx| {
+            tx.insert_text(0, "C ")
+        })
+        .unwrap();
+    editor.save(&mut memory, &mut world, "main.fol").unwrap();
+    assert_eq!(stored(&memory), "C B A Mine. Theirs.\n");
+
+    // A file saved elsewhere with a byte order mark reloads without it.
+    memory.insert("main.fol", "\u{FEFF}With a mark.\n");
+    let marked = editor
+        .store_changed(&mut memory, &mut world, &["main.fol"])
+        .unwrap();
+    assert!(matches!(
+        marked.buffers[..],
+        [(_, StoreChange::Reloaded(_))]
+    ));
+    assert_eq!(text(&world), "With a mark.\n");
+    editor
+        .transact(&mut world, "main.fol", "Typing", None, |tx| {
+            tx.insert_text(0, "D ")
+        })
+        .unwrap();
+    editor.save(&mut memory, &mut world, "main.fol").unwrap();
+
+    // Gone from the store: an unmodified buffer closes.
+    memory.remove("main.fol").unwrap();
+    let removed = editor
+        .store_changed(&mut memory, &mut world, &["main.fol"])
+        .unwrap();
+    assert_eq!(removed.buffers, [("main.fol".into(), StoreChange::Removed)]);
+    assert!(editor.buffer("main.fol").is_none());
+    assert!(world.source("main.fol").is_none());
+}

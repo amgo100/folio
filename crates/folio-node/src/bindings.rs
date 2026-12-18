@@ -366,3 +366,8 @@ impl JsDeck {
         Ok(self.deck.painted().map_err(js)?.map(Buffer::from))
     }
 }
+
+// After `JsProject` and `JsEditor`, whose methods they add: napi-rs reads
+// a class before the impl blocks that add to it.
+mod served;
+mod store;

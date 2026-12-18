@@ -16,8 +16,11 @@
 use std::num::NonZeroU64;
 use std::ops::Range;
 
+use std::time::Duration;
+
 use folio::NodeId;
-use folio::edit::{EditError, Editor, Edits, Transaction};
+use folio::edit::{EditError, Editor, Edits, StoreChange, Transaction};
+use folio::store::SourceStore;
 use serde::{Deserialize, Serialize};
 
 use crate::host::{Host, HostError, HostResult};
@@ -205,6 +208,36 @@ pub struct BufferState {
     pub redo_label: Option<String>,
 }
 
+/// What a change in the host's store did ([`Editing::store_changed`]).
+#[derive(Debug, Clone, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StoreEvent {
+    /// The project paths whose contents the project now has differently.
+    pub changed: Vec<String>,
+    /// What happened to each open buffer at or under the paths.
+    pub buffers: Vec<BufferChange>,
+    /// The errors of a `folio.toml` or `folio.lock` the project did not
+    /// take, one per line; the project keeps the last valid one.
+    pub errors: Option<String>,
+}
+
+/// What a change in the store did to one open buffer.
+#[derive(Debug, Clone, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BufferChange {
+    /// The source's path.
+    pub path: String,
+    /// `unchanged` (the store holds what the buffer saved, such as its own
+    /// write), `reloaded` (an unmodified buffer took the store's text),
+    /// `conflict` (a modified buffer kept its text, for the host to ask
+    /// about) or `removed` (the file is gone and the unmodified buffer was
+    /// closed).
+    pub change: &'static str,
+    /// The editing event of the buffer, with the reload's edits; `null`
+    /// for a closed buffer.
+    pub event: Option<EditEvent>,
+}
+
 /// The buffers a host opened on its project's sources.
 #[derive(Debug, Default)]
 pub struct Editing {
@@ -300,6 +333,80 @@ impl Editing {
     pub fn redo(&mut self, host: &mut Host, path: &str) -> HostResult<EditEvent> {
         let changes = self.editor.redo(host.world_mut(), path).map_err(error)?;
         self.event(path, changes.unwrap_or_default())
+    }
+
+    /// Saves a buffer through the store (SPEC §12.4): its text written,
+    /// the project in step and the buffer marked saved. Answers its state.
+    pub fn save(
+        &mut self,
+        host: &mut Host,
+        store: &mut dyn SourceStore,
+        path: &str,
+    ) -> HostResult<BufferState> {
+        self.editor
+            .save(store, host.world_mut(), path)
+            .map_err(error)?;
+        self.state(path)
+    }
+
+    /// Saves every modified buffer through the store when the editor has
+    /// been idle for `idle` by the host's clock, at least
+    /// [`folio::edit::AUTOSAVE_IDLE`]; the paths saved.
+    pub fn autosave(
+        &mut self,
+        host: &mut Host,
+        store: &mut dyn SourceStore,
+        idle: Duration,
+    ) -> HostResult<Vec<String>> {
+        self.editor
+            .autosave(store, host.world_mut(), idle)
+            .map_err(error)
+    }
+
+    /// Takes in the paths the store says changed outside the editor
+    /// ([`folio::edit::Editor::store_changed`]): the project is brought in
+    /// step, and each open buffer at or under them is unchanged, reloaded,
+    /// in conflict or closed.
+    pub fn store_changed(
+        &mut self,
+        host: &mut Host,
+        store: &mut dyn SourceStore,
+        paths: &[&str],
+    ) -> HostResult<StoreEvent> {
+        let changes = self
+            .editor
+            .store_changed(store, host.world_mut(), paths)
+            .map_err(error)?;
+        // The buffers changed whether or not the project took a new
+        // manifest, so the host hears of both.
+        let errors = changes
+            .update
+            .errors
+            .map(|errors| crate::store::load_error(folio::loader::LoadError::Project(errors)).0);
+        let mut buffers = Vec::new();
+        for (path, change) in changes.buffers {
+            let (kind, edits) = match change {
+                StoreChange::Reloaded(edits) => ("reloaded", vec![edits]),
+                StoreChange::Conflict => ("conflict", Vec::new()),
+                StoreChange::Removed => ("removed", Vec::new()),
+                _ => ("unchanged", Vec::new()),
+            };
+            let event = if kind == "removed" {
+                None
+            } else {
+                Some(self.event(&path, edits)?)
+            };
+            buffers.push(BufferChange {
+                path,
+                change: kind,
+                event,
+            });
+        }
+        Ok(StoreEvent {
+            changed: changes.update.changed.into_iter().collect(),
+            buffers,
+            errors,
+        })
     }
 
     fn buffer(&self, path: &str) -> HostResult<&folio::edit::Buffer> {

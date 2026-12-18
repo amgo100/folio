@@ -79,3 +79,32 @@ fn node_edits_a_source() {
         String::from_utf8_lossy(&output.stderr)
     );
 }
+
+/// A project in a store the host implements in JavaScript, saving and
+/// autosave through it, and packages the host serves (`tests/store.mjs`).
+#[test]
+fn node_keeps_a_project_in_a_host_store() {
+    if Command::new("node").arg("--version").output().is_err() {
+        eprintln!("node is not on the path: the Node store test is skipped");
+        return;
+    }
+    let Some(addon) = addon() else {
+        eprintln!("the addon was not built beside the tests: the Node store test is skipped");
+        return;
+    };
+    let dir = tempfile::tempdir().expect("a temporary directory");
+    let copy = dir.path().join("folio.node");
+    std::fs::copy(&addon, &copy).expect("the addon copies");
+    let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/store.mjs");
+    let output = Command::new("node")
+        .arg(&script)
+        .arg(&copy)
+        .output()
+        .expect("node runs");
+    assert!(
+        output.status.success(),
+        "stdout:\n{}\nstderr:\n{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+}
