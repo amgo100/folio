@@ -134,6 +134,10 @@ assert.ok(Buffer.isBuffer(live.painted()));
 const frames = live.animationFrames(flight.id, [flight.from, flight.to]);
 assert.equal(frames.length, 2);
 assert.ok(frames.every((f) => Buffer.isBuffer(f) && f.length > 0));
+const glyphs = live.glyphs(0, 24, ["3.0", "4.1", "5"]);
+assert.equal(glyphs.readUInt32LE(0), 3);
+assert.equal(live.glyphs(9999, 24, ["3.0"]), null);
+assert.throws(() => live.glyphs(0, 24, ["3.9"]));
 const manifest = project.deckManifest("pdf", "slides");
 assert.equal(manifest.slides.length, live.slideCount);
 

@@ -110,7 +110,14 @@ impl JsPresent {
         })
     }
 
-    /// The slide shown painted for its elements' views, or `null`.
+    /// Glyphs of a font the display lists name, as `Deck.glyphs` gives
+    /// them.
+    #[napi]
+    pub fn glyphs(&self, font: u32, size: f64, glyphs: Vec<String>) -> Result<Option<Buffer>> {
+        crate::bindings::glyph_message(self.present.deck(), font, size, &glyphs)
+    }
+
+    /// The slide shown painted at the session's time, or `null`.
     #[napi]
     pub fn painted(&mut self) -> Result<Option<Buffer>> {
         Ok(self

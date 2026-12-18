@@ -32,7 +32,9 @@ free to edit. Adds the export report of DOCX and PPTX builds as
 writes each), the deck manifest (`Project.deckManifest`), and, on
 `Deck`, live regions and `#animate` drawings painted by `painted()`,
 `regionsDue()`, `animations()`, `animationFrames(id, times)` and
-`isLaidOut(slide)`. A deck now lays its slides out on demand: when it
+`isLaidOut(slide)`, and glyph masks for `@folio/viewer`'s
+`GlyphRequest` on `Deck` and `PresentSession` (`glyphs(font, size,
+["id.sub", …])`, the message the preview's `/glyphs/` answers with). A deck now lays its slides out on demand: when it
 opens, the first two and those its dynamic elements, animations and live
 regions stand on; around the slide the session shows as it moves; and
 any slide `step` or `thumbnail` asks for. A deck the project changed

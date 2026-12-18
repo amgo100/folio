@@ -114,3 +114,31 @@ fn live_regions_are_painted_at_their_inputs_values() {
     assert_eq!(again, after);
     assert_eq!(deck.regions_due(), None);
 }
+
+#[test]
+fn glyph_masks_come_as_the_previews_message() {
+    let (_host, deck) = lesson_deck();
+    let wanted: Vec<(u16, u8)> = (1..60).map(|id| (id, (id % 4) as u8)).collect();
+    let message = deck
+        .glyphs(0, 32.0, &wanted)
+        .expect("rasterises")
+        .expect("font 0");
+    let count = u32::from_le_bytes(message[..4].try_into().expect("a count"));
+    assert_eq!(count as usize, wanted.len());
+    let mut at = 4;
+    let mut drawn = 0;
+    for &(id, sub) in &wanted {
+        let u16_at = |i: usize| u16::from_le_bytes([message[i], message[i + 1]]);
+        let u32_at = |i: usize| u32::from_le_bytes(message[i..i + 4].try_into().expect("4 bytes"));
+        assert_eq!((u16_at(at), message[at + 2]), (id, sub));
+        let (width, height) = (u32_at(at + 12), u32_at(at + 16));
+        at += 20 + (width * height) as usize;
+        drawn += usize::from(width > 0);
+    }
+    assert_eq!(at, message.len());
+    assert!(drawn > 0, "some glyphs have outlines");
+    assert_eq!(deck.glyphs(9_999, 32.0, &wanted).expect("no error"), None);
+    assert!(deck.glyphs(0, 0.0, &wanted).is_err());
+    assert!(folio_node::glyphs::parse_glyph("12.3").is_ok());
+    assert!(folio_node::glyphs::parse_glyph("12.4").is_err());
+}

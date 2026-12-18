@@ -34,6 +34,24 @@ fn json<T: serde::Serialize>(value: &T) -> Result<serde_json::Value> {
     serde_json::to_value(value).map_err(|e| Error::from_reason(e.to_string()))
 }
 
+/// The glyph message of a deck's glyphs, for `Deck` and `PresentSession`.
+pub(crate) fn glyph_message(
+    deck: &host::Deck,
+    font: u32,
+    size: f64,
+    glyphs: &[String],
+) -> Result<Option<Buffer>> {
+    let wanted = glyphs
+        .iter()
+        .map(|g| crate::glyphs::parse_glyph(g))
+        .collect::<host::HostResult<Vec<_>>>()
+        .map_err(js)?;
+    Ok(deck
+        .glyphs(font, size as f32, &wanted)
+        .map_err(js)?
+        .map(Buffer::from))
+}
+
 fn index(n: u32) -> usize {
     usize::try_from(n).unwrap_or(usize::MAX)
 }
@@ -350,6 +368,15 @@ impl JsDeck {
                 data: Buffer::from(data),
                 index,
             }))
+    }
+
+    /// Glyphs of a font the display lists name, rasterised at `size`
+    /// pixels, each written `id.sub` (`sub` the quarter-pixel offset, 0 to
+    /// 3), as the glyph message `@folio/viewer`'s `GlyphRequest` takes;
+    /// `null` where the deck has no such font.
+    #[napi]
+    pub fn glyphs(&self, font: u32, size: f64, glyphs: Vec<String>) -> Result<Option<Buffer>> {
+        glyph_message(&self.deck, font, size, &glyphs)
     }
 
     /// Moves to a step of a slide; whether it moved.

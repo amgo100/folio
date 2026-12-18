@@ -512,6 +512,8 @@ pub struct Deck {
     /// What paints the slide shown beyond its dynamic elements: its
     /// animations and live regions.
     paint: crate::paint::Painter,
+    /// The fonts the display lists name, read once.
+    fonts: std::sync::OnceLock<Arc<FontTable>>,
 }
 
 impl Deck {
@@ -564,6 +566,7 @@ impl Deck {
             dynamics,
             session,
             paint,
+            fonts: std::sync::OnceLock::new(),
         }))
     }
 
@@ -718,22 +721,45 @@ impl Deck {
                 "a thumbnail is 1 to {MAX_THUMBNAIL} pixels wide, not {width}"
             )));
         }
-        let (fonts, svg) = self.with_world(|world| {
-            let fonts = folio::fonts(world).map_err(failed)?;
-            let svg = folio::svg_fonts(world, Target::Live, self.presentation.variant())
-                .map_err(failed)?;
-            Ok((fonts, svg))
-        })?;
-        let table = FontTable::new(&fonts, svg);
+        let table = self.font_table()?;
         let options = folio_render::Options {
             scale: width as f32 / list.width,
             // The default background: white.
             ..folio_render::Options::default()
         };
         let mut outlines = folio_render::Outlines::new();
-        folio_render::render(list, &table, &mut outlines, &options)
+        folio_render::render(list, &*table, &mut outlines, &options)
             .and_then(|image| image.png())
             .map_err(|e| error(e.to_string()))
+    }
+
+    /// The fonts the deck's display lists name, read from the project the
+    /// first time and kept, so that a stale deck still draws.
+    fn font_table(&self) -> HostResult<Arc<FontTable>> {
+        if let Some(table) = self.fonts.get() {
+            return Ok(table.clone());
+        }
+        let table = self.with_world(|world| {
+            let fonts = folio::fonts(world).map_err(failed)?;
+            let svg = folio::svg_fonts(world, Target::Live, self.presentation.variant())
+                .map_err(failed)?;
+            Ok(Arc::new(FontTable::new(&fonts, svg)))
+        })?;
+        Ok(self.fonts.get_or_init(|| table).clone())
+    }
+
+    /// Glyphs of a font the display lists name, rasterised at `size`
+    /// pixels, each `(id, sub)` with `sub` the quarter-pixel offset of its
+    /// origin, as the glyph message of [`crate::glyphs`]; `None` where the
+    /// deck has no such font.
+    pub fn glyphs(
+        &self,
+        font: u32,
+        size: f32,
+        wanted: &[(u16, u8)],
+    ) -> HostResult<Option<Vec<u8>>> {
+        let table = self.font_table()?;
+        crate::glyphs::message(&*table, font, size, wanted)
     }
 
     /// The bytes of the font a display list names by id, with its index in
@@ -1040,6 +1066,14 @@ fn pointer_kind(name: &str) -> Option<PointerKind> {
 struct FontTable {
     faces: Vec<(folio::Face, std::sync::OnceLock<Option<folio_fonts::Font>>)>,
     svg: Option<folio::SvgFonts>,
+}
+
+impl std::fmt::Debug for FontTable {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("FontTable")
+            .field("faces", &self.faces.len())
+            .finish()
+    }
 }
 
 impl FontTable {
