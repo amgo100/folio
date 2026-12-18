@@ -554,7 +554,7 @@ impl Cx<'_> {
             column_breaks: self.columns,
             until,
         };
-        let (out, run, read) = layout_page(&page);
+        let (out, run, read, _) = layout_page(&page);
         // The leaves the region's layout read, with the boundary after the
         // last where it read that (as the page cache records a page).
         match run.leaves.get(read) {

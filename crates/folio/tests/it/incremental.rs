@@ -918,3 +918,176 @@ fn a_backdrop_edit_draws_its_block_again() {
         before = Some(hashes);
     }
 }
+
+/// The entry file of a deck a host composes from sources (#1383): it
+/// includes each source, in `order`.
+fn composed_main(order: &[usize]) -> String {
+    order
+        .iter()
+        .map(|i| format!("#include \"part{i}.fol\"\n"))
+        .collect()
+}
+
+/// Source `i` of a composed deck: a deck section of two slides, the
+/// second labelled and built up in two steps.
+fn composed_part(i: usize) -> String {
+    format!(
+        "= Activity {i} <act{i}>\n\n\
+         #slide[\n  == The question of activity {i} <q{i}>\n\n  \
+         The first slide of activity {i} says little about $v = u + a t$.\n]\n\n\
+         #slide[\n  == Working for activity {i}\n\n  \
+         A point of activity {i}.\n\n  #pause\n\n  \
+         Another point of activity {i}.\n] <work{i}>\n\n"
+    )
+}
+
+/// A world of a deck composed from `n` sources in memory.
+fn composed(n: usize) -> World {
+    let mut world = World::builder()
+        .build(
+            "[project]\nentry = \"main.fol\"\nedition = \"2027\"\n\
+             compiler = \"0.0.0\"\nlang = \"en\"\nstyles = [\"main.fsty\"]\n",
+            None,
+        )
+        .unwrap();
+    for i in 0..n {
+        world
+            .set_source(&format!("part{i}.fol"), &composed_part(i))
+            .unwrap();
+    }
+    let order: Vec<usize> = (0..n).collect();
+    world
+        .set_source("main.fol", &composed_main(&order))
+        .unwrap();
+    world
+        .set_source(
+            "main.fsty",
+            "doc { font: \"Source Serif 4\"; font-size: 20pt; }\n",
+        )
+        .unwrap();
+    world
+}
+
+/// The display lists of every step of every slide of a world's deck, as
+/// a host that opens it lays it out: slide by slide, each step's pages.
+fn deck_lists(world: &World) -> Vec<Vec<folio_render::DisplayList>> {
+    let mut deck = folio::live::Presentation::new(world, None)
+        .unwrap()
+        .expect("a deck");
+    deck.prepare_all(world).unwrap();
+    (0..deck.slides().slides.len())
+        .map(|s| {
+            let slide = deck.slide(s).unwrap();
+            (1..=slide.step_count())
+                .flat_map(|t| slide.at(t).lists.iter().map(|list| (**list).clone()))
+                .collect()
+        })
+        .collect()
+}
+
+#[test]
+fn an_edit_to_one_source_of_a_composed_deck_breaks_only_its_slide_again() {
+    let mut world = composed(20);
+    let before = deck_lists(&world);
+    assert_eq!(before.len(), 40);
+    let (pages, flow) = (world.page_stats(), world.flow_stats());
+    // Words of the first slide of the eighth source, on one line still.
+    let part = composed_part(7);
+    let at = find(&part, "says little").start;
+    world
+        .edit_source("part7.fol", at..at + "says".len(), "tells")
+        .unwrap();
+    let after = deck_lists(&world);
+    let changed: Vec<usize> = (0..40).filter(|&s| before[s] != after[s]).collect();
+    assert_eq!(changed, vec![14], "slides that changed");
+    // Every slide but the edited one is the page cache's, at each step:
+    // one page is broken again, once for the step builds that share it.
+    let (pages, flow) = (
+        world.page_stats().misses - pages.misses,
+        (
+            world.flow_stats().built - flow.built,
+            world.flow_stats().reused - flow.reused,
+        ),
+    );
+    assert_eq!(pages, 1, "pages broken again");
+    // The flows of the two step builds build only the edited source's
+    // section again, and take the other nineteen from the flows before.
+    assert!(
+        flow.0 <= 2 && flow.0 + flow.1 == 40,
+        "top-level blocks built and reused: {flow:?}"
+    );
+    assert_eq!(after, deck_lists(&fresh_composed(&world, 20)));
+}
+
+#[test]
+fn a_reorder_of_two_sources_of_a_composed_deck_breaks_no_slide_again() {
+    let mut world = composed(20);
+    let before = deck_lists(&world);
+    let (pages, flow) = (world.page_stats(), world.flow_stats());
+    // The host swaps the fourth and thirteenth activities.
+    let mut order: Vec<usize> = (0..20).collect();
+    order.swap(3, 12);
+    world
+        .set_source("main.fol", &composed_main(&order))
+        .unwrap();
+    let after = deck_lists(&world);
+    // Each slide is the one it was, in its new place: the slides before a
+    // moved source's are kept although what follows them changed.
+    let moved: Vec<_> = order
+        .iter()
+        .flat_map(|&i| [&before[2 * i], &before[2 * i + 1]])
+        .collect();
+    assert_eq!(after.iter().collect::<Vec<_>>(), moved);
+    assert_eq!(
+        world.page_stats().misses - pages.misses,
+        0,
+        "pages broken again"
+    );
+    // Only the two moved sections are built again in the step builds'
+    // flows, since their paragraphs moved in the text; the other eighteen
+    // are taken from the flows before.
+    let built = world.flow_stats().built - flow.built;
+    let reused = world.flow_stats().reused - flow.reused;
+    assert!(
+        built <= 4 && built + reused == 40,
+        "top-level blocks built and reused: {built}, {reused}"
+    );
+    let mut fresh = composed(20);
+    fresh
+        .set_source("main.fol", &composed_main(&order))
+        .unwrap();
+    assert_eq!(after, deck_lists(&fresh));
+}
+
+/// A fresh world of the sources of `world`, a composed deck of `n`.
+fn fresh_composed(world: &World, n: usize) -> World {
+    let mut fresh = composed(n);
+    for i in 0..n {
+        let path = format!("part{i}.fol");
+        fresh
+            .set_source(&path, world.source(&path).unwrap().text())
+            .unwrap();
+    }
+    fresh
+}
+
+#[test]
+fn a_label_names_the_slide_a_host_jumps_to_in_a_composed_deck() {
+    let mut world = composed(20);
+    let at = |world: &World, label: &str| folio::live::labelled_slide(world, None, label).unwrap();
+    // A `#slide`'s own label, an element's on a slide, and a deck
+    // section's heading, whose first slide it names.
+    assert_eq!(at(&world, "work5"), Some(11));
+    assert_eq!(at(&world, "q5"), Some(10));
+    assert_eq!(at(&world, "<q5>"), Some(10));
+    assert_eq!(at(&world, "act5"), Some(10));
+    assert_eq!(at(&world, "act99"), None);
+    // The labels follow their sources when the host reorders them.
+    let mut order: Vec<usize> = (0..20).collect();
+    order.swap(5, 0);
+    world
+        .set_source("main.fol", &composed_main(&order))
+        .unwrap();
+    assert_eq!(at(&world, "work5"), Some(1));
+    assert_eq!(at(&world, "act0"), Some(10));
+}

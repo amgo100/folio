@@ -118,6 +118,14 @@ impl JsPresent {
         self.present.go_to(index(slide), step)
     }
 
+    /// Moves to the first step of the slide a label names (a `#slide`, an
+    /// element on one, or a deck section's heading); whether it moved.
+    /// Throws when nothing on a slide has the label.
+    #[napi]
+    pub fn go_to_label(&mut self, label: String) -> Result<bool> {
+        self.present.go_to_label(&label).map_err(js)
+    }
+
     /// The next step; whether it moved.
     #[napi]
     pub fn next(&mut self) -> bool {

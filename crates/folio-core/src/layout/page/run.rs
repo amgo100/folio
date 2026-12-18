@@ -2089,9 +2089,12 @@ fn notes_only(run: &mut Run<'_>, notes: &NoteSet<'_>, height: Abs) -> Option<usi
     (bottom + carried.height > height - reserved).then_some(read)
 }
 
-/// Breaks and assembles a page; returns it with the run it read and the
-/// leaf of the run after the last whose boundary after it was read.
-pub(super) fn layout_page<'a>(page: &'a PageRequest<'a>) -> (PageOut, Run<'a>, usize) {
+/// Breaks and assembles a page; returns it with the run it read, the
+/// leaf of the run after the last whose boundary after it was read, and
+/// whether the page ends at a forced break before that leaf, which starts
+/// an item of the flow the page read nothing else of: the page read only
+/// the boundary before it (#1383).
+pub(super) fn layout_page<'a>(page: &'a PageRequest<'a>) -> (PageOut, Run<'a>, usize, bool) {
     let first = page.state == State::START
         && page.queue.is_empty()
         && page.floats.is_empty()
@@ -2360,5 +2363,15 @@ pub(super) fn layout_page<'a>(page: &'a PageRequest<'a>) -> (PageOut, Run<'a>, u
         bleeds,
         slices: slices.into_iter().collect(),
     };
-    (out, run, found.read)
+    let at_break = found.forced
+        && !float_page
+        && found.end > 0
+        && found.end == found.read
+        && run.leaves.get(found.read).is_some_and(|leaf| {
+            leaf.item != run.leaves[found.end - 1].item
+                && leaf.line.as_ref().is_none_or(|(_, line)| *line == 0)
+                && leaf.piece.is_none()
+                && leaf.container.is_none()
+        });
+    (out, run, found.read, at_break)
 }

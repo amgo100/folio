@@ -751,6 +751,75 @@ fn live_outline(db: &dyn folio_core::db::Db, build: folio_core::db::Build<'_>) -
     })
 }
 
+/// The slide a label names in a variant of the world's document for the
+/// live target, counted from 0, for a host that jumps to it (#1383): the
+/// slide whose `#slide` element has the label or holds the element that
+/// has it; or, for the heading of a deck section, the section's header
+/// slide where it has one, else its first slide. `None` where no element
+/// the variant shows has the label, where its element is on no slide and
+/// starts no deck section, or where nothing in the document starts a
+/// slide. Fails as [`slide`] does.
+pub fn labelled_slide(
+    world: &World,
+    variant: Option<&Name>,
+    label: &str,
+) -> Result<Option<usize>, Failed> {
+    stage(world, || {
+        let db = world.db();
+        let build = folio_core::db::Build::new(db, world.project(), Target::Live, variant.cloned());
+        live_labelled(db, build, label)
+    })
+}
+
+/// [`labelled_slide`] on the database.
+fn live_labelled(
+    db: &dyn folio_core::db::Db,
+    build: folio_core::db::Build<'_>,
+    label: &str,
+) -> Option<usize> {
+    let sequenced = folio_core::pipeline::sequence(db, build).as_ref()?;
+    let slides = sequenced.slides.as_ref()?;
+    let target = folio_core::pipeline::resolution(db, build)?
+        .label(
+            label
+                .strip_prefix('<')
+                .and_then(|l| l.strip_suffix('>'))
+                .unwrap_or(label),
+        )?
+        .target
+        .location;
+    let starts: HashMap<Location, usize> = slides
+        .slides
+        .iter()
+        .enumerate()
+        .map(|(i, slide)| (slide.start, i))
+        .collect();
+    let sections: HashMap<Location, usize> = slides
+        .sections
+        .iter()
+        .filter(|section| section.first < slides.slides.len() || section.slide.is_some())
+        .flat_map(|section| {
+            let at = section.slide.unwrap_or(section.first);
+            std::iter::once((section.heading, at)).chain(section.holder.map(|h| (h, at)))
+        })
+        .collect();
+    // The label's element, then the elements it is in, innermost first:
+    // the first that starts a slide, or the heading of a deck section.
+    if let Some(&at) = starts.get(&target).or_else(|| sections.get(&target)) {
+        return Some(at);
+    }
+    let root = folio_core::pipeline::selected_root(db, build)?;
+    let parents = folio_core::mapping::parents_of(root);
+    let mut at = target;
+    while let Some(&parent) = parents.get(&at) {
+        if let Some(&slide) = starts.get(&parent) {
+            return Some(slide);
+        }
+        at = parent;
+    }
+    None
+}
+
 /// The text of an element's content fields as each reads
 /// ([`folio_core::model::reading`]), white space collapsed.
 fn element_text(

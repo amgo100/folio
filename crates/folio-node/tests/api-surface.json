@@ -1,5 +1,5 @@
 {
-  "api": "0.1.2",
+  "api": "0.1.3",
   "exports": {
     "Deck": [
       "advanceTo",
@@ -37,6 +37,7 @@
       "checkLeaks",
       "frame",
       "goTo",
+      "goToLabel",
       "isStale",
       "key",
       "next",
