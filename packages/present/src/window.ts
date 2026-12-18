@@ -22,6 +22,7 @@ export class PresentWindow<M extends Message = Message> {
   #seq = -1;
   #state: Extract<M, { type: "state" }> | null = null;
   #step: StepLists | null = null;
+  #nextStep: StepLists | null = null;
   readonly #listeners = new Set<(message: M) => void>();
 
   constructor(port: PortLike) {
@@ -38,6 +39,11 @@ export class PresentWindow<M extends Message = Message> {
   /** The lists of the step the latest state shows. */
   get step(): StepLists | null {
     return this.#step;
+  }
+
+  /** In a presenter window, the lists of the step after the latest state's, or null at the deck's end. */
+  get nextStep(): StepLists | null {
+    return this.#nextStep;
   }
 
   /** Calls `listener` with each message it keeps: newer states, the outline, errors. */
@@ -86,10 +92,15 @@ export class PresentWindow<M extends Message = Message> {
     this.send({ type: "clock", action });
   }
 
-  /** Reports how long the window took to paint the latest state, in microseconds. */
-  painted(took: number, painted = true): void {
-    if (this.#state) {
-      this.send({ type: "frame", seq: this.#state.seq, took, painted });
+  /**
+   * Reports how long the window took to paint a state, in microseconds:
+   * the latest, or the one numbered `seq`. The session counts only paints
+   * of the latest state against its budget.
+   */
+  painted(took: number, painted = true, seq?: number): void {
+    const at = seq ?? this.#state?.seq;
+    if (at !== undefined) {
+      this.send({ type: "frame", seq: at, took, painted });
     }
   }
 
@@ -104,6 +115,7 @@ export class PresentWindow<M extends Message = Message> {
       this.#seq = state.seq;
       this.#state = state as Extract<M, { type: "state" }>;
       if (state.step) this.#step = state.step;
+      if ("nextStep" in state && state.nextStep !== undefined) this.#nextStep = state.nextStep;
     }
     for (const listener of this.#listeners) listener(message);
   }

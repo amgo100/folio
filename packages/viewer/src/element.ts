@@ -7,7 +7,7 @@ import { type Hit, hitTest, type SourceHit, sourceAt } from "./hit.js";
 import { type FigureLoader, ImageCache } from "./images.js";
 import { PageView, type Painted } from "./page.js";
 import { PortTransport } from "./port.js";
-import { decode, type DisplayList, type Point, withSpans } from "./wire.js";
+import { decode, DecodeError, type DisplayList, type Point, withSpans } from "./wire.js";
 
 /** The event a `<folio-page>` fires after each paint, its detail a `Painted`. */
 export const PAINTED_EVENT = "folio-painted";
@@ -63,7 +63,15 @@ export class FolioPageElement extends HTMLElement {
     transport.onList = (bytes) => {
       const message = decode(bytes);
       if (message.kind === "list") this.show(message.list);
-      else if (message.kind === "spans" && this.pending) withSpans(this.pending, message.spans);
+      else if (message.kind === "spans" && this.pending) {
+        // A port keeps its messages in order, so a span map is the list's
+        // that came before it; one that does not fit it is dropped.
+        try {
+          withSpans(this.pending, message.spans);
+        } catch (e) {
+          if (!(e instanceof DecodeError)) throw e;
+        }
+      }
     };
     this.useSource(transport.glyphs);
   }

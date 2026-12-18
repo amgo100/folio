@@ -122,6 +122,9 @@ const visible = new Set();
 // How many frames with holes were shown before SHOW_AFTER since the last
 // report (`painted`).
 let earlyHoles = 0;
+// The canvas every page is drawn on first, and copied from to the page's
+// own canvas once the frame is fit to show: one for every page's view.
+const scratch = document.createElement("canvas");
 
 // Draws a page at the current zoom through its `FolioViewer.PageView`. A
 // frame with holes (glyphs or images not here yet) does not replace the
@@ -134,7 +137,7 @@ function draw(page) {
   const { list, canvas } = page;
   if (!list || !canvas) return true;
   if (!page.view || page.view.canvas !== canvas) {
-    page.view = new FolioViewer.PageView(canvas, { glyphs, images: imageCache }, () => redrawVisible());
+    page.view = new FolioViewer.PageView(canvas, { glyphs, images: imageCache }, () => redrawVisible(), scratch);
   }
   const view = page.view;
   if (view.list !== list) view.setList(list);

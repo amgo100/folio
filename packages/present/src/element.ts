@@ -22,6 +22,7 @@ export interface SlideSource {
 const STYLE = `
 :host { display: block; position: relative; }
 folio-page { display: block; width: 100%; }
+folio-page.empty { visibility: hidden; }
 .blank { position: absolute; inset: 0; background: #000; display: none; }
 .blank.on { display: block; }
 .laser { position: absolute; width: 12px; height: 12px; margin: -6px 0 0 -6px; border-radius: 50%;
@@ -54,6 +55,7 @@ export class FolioSlideElement extends HTMLElement {
   #screen: Screen = { blank: false, laser: null };
   #seq = -1;
   #receivedAt = 0;
+  #shownSeq = -1;
   #reported = -1;
   #pressed = false;
 
@@ -98,7 +100,7 @@ export class FolioSlideElement extends HTMLElement {
     this.#window = window;
     this.#seq = -1;
     this.#step = window?.step ?? null;
-    this.#nextStep = null;
+    this.#nextStep = window?.nextStep ?? null;
     this.#painted = null;
     this.#paintedKey = null;
     if (!window) return;
@@ -133,7 +135,6 @@ export class FolioSlideElement extends HTMLElement {
   #receive(message: Message): void {
     if (message.type !== "state" || message.seq < this.#seq) return;
     this.#seq = message.seq;
-    this.#receivedAt = performance.now();
     if (message.step) this.#step = message.step;
     if ("nextStep" in message && message.nextStep !== undefined) this.#nextStep = message.nextStep;
     // A painted slide comes with every state, copied: it is the one shown
@@ -154,14 +155,25 @@ export class FolioSlideElement extends HTMLElement {
     // The slide painted for its elements' views stands for the step's own
     // list; neither is decoded again while it is the same.
     const from: Uint8Array | StepLists | null = !next && this.#painted ? this.#painted : step;
-    if (!from) return;
     if (this.#shown?.from !== from) {
-      const bytes = from instanceof Uint8Array ? from : from.lists[0];
-      if (!bytes) return;
-      const message = decode(bytes);
-      if (message.kind !== "list") return;
-      this.#shown = { from, list: message.list };
-      this.#page.show(message.list);
+      const bytes = !from ? null : from instanceof Uint8Array ? from : from.lists[0] ?? null;
+      const message = bytes ? decode(bytes) : null;
+      if (message?.kind === "list" && from) {
+        this.#shown = { from, list: message.list };
+        // Its paint is timed from the state that brought it.
+        this.#shownSeq = this.#seq;
+        this.#receivedAt = performance.now();
+        this.#page.show(message.list);
+      } else {
+        // Nothing to show: the next step at the deck's end.
+        this.#shown = null;
+      }
+    }
+    this.#page.classList.toggle("empty", !this.#shown);
+    if (!this.#shown) {
+      this.#blank.classList.remove("on");
+      this.#laser.classList.remove("on");
+      return;
     }
     const screen = next ? { blank: false, laser: null } : this.#screen;
     this.#blank.classList.toggle("on", screen.blank);
@@ -176,9 +188,10 @@ export class FolioSlideElement extends HTMLElement {
   #onPainted(painted: Painted): void {
     const window = this.#window;
     if (!window || this.show === "next" || this.hasAttribute("no-frames")) return;
-    if (!painted.current || this.#reported === this.#seq) return;
-    this.#reported = this.#seq;
-    window.painted(Math.round((performance.now() - this.#receivedAt) * 1000), !painted.holes);
+    // Each list shown is reported once, against the state that brought it.
+    if (!painted.current || !this.#shown || this.#reported === this.#shownSeq) return;
+    this.#reported = this.#shownSeq;
+    window.painted(Math.round((performance.now() - this.#receivedAt) * 1000), !painted.holes, this.#shownSeq);
   }
 
   #onPointer(kind: "down" | "move" | "up" | "click", event: PointerEvent): void {

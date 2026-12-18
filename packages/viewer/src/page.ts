@@ -41,9 +41,15 @@ export class PageView {
 
   /**
    * A view drawing on `canvas` with `resources`; `redraw` is called when a
-   * frame kept for a while should be drawn again with what it has.
+   * frame kept for a while should be drawn again with what it has. Frames
+   * are drawn on `scratch` first: views that draw one after another, as a
+   * viewer's pages do, may share one, so that each page holds one canvas,
+   * not two; a view makes its own when none is given.
    */
-  constructor(readonly canvas: AnyCanvas, readonly resources: Resources, private readonly redraw: () => void) {}
+  constructor(readonly canvas: AnyCanvas, readonly resources: Resources, private readonly redraw: () => void,
+    scratch?: AnyCanvas) {
+    this.scratch = scratch ?? null;
+  }
 
   /**
    * Shows another list. With `keepFrame` false, its glyphs may be of other

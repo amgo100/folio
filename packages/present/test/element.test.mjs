@@ -64,6 +64,7 @@ const page = `<!doctype html>
 <style>body { margin: 0 } folio-slide { width: 400px } #b { width: 200px; margin-top: 20px }</style>
 <folio-slide id="a" interactive></folio-slide>
 <folio-slide id="b" interactive></folio-slide>
+<folio-slide id="c" show="next"></folio-slide>
 <script type="module">
   import { SessionController, PresentWindow } from "/present/index.ts";
   import { defineFolioSlide } from "/present/element.ts";
@@ -95,6 +96,13 @@ const page = `<!doctype html>
     el.source = { glyphs: async () => null };
     el.presentWindow = windows[id];
   }
+  // A next-step view attached after its window had its first state: the
+  // deck has no next step, so it shows nothing.
+  setTimeout(() => {
+    const next = document.getElementById("c");
+    next.source = { glyphs: async () => null };
+    next.presentWindow = windows.b;
+  }, 50);
   window.test = { log, windows, controller };
 </script>`;
 
@@ -172,6 +180,9 @@ test("two <folio-slide> windows stay in step", { skip: !chromium && "Playwright'
     for (const [x, y] of lasers) {
       assert.ok(Math.abs(x - 0.25) < 0.02 && Math.abs(y - 0.2) < 0.02, JSON.stringify(lasers));
     }
+    const nextHidden = await tab.evaluate(() =>
+      document.getElementById("c").shadowRoot.querySelector("folio-page").classList.contains("empty"));
+    assert.equal(nextHidden, true, "the next-step view shows nothing at the deck's end");
     assert.deepEqual(problems, []);
   } finally {
     await browser.close();

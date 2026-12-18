@@ -1161,12 +1161,16 @@ class PageView {
     lateTimer = 0;
     /**
      * A view drawing on `canvas` with `resources`; `redraw` is called when a
-     * frame kept for a while should be drawn again with what it has.
+     * frame kept for a while should be drawn again with what it has. Frames
+     * are drawn on `scratch` first: views that draw one after another, as a
+     * viewer's pages do, may share one, so that each page holds one canvas,
+     * not two; a view makes its own when none is given.
      */
-    constructor(canvas, resources, redraw) {
+    constructor(canvas, resources, redraw, scratch) {
         this.canvas = canvas;
         this.resources = resources;
         this.redraw = redraw;
+        this.scratch = scratch ?? null;
     }
     /**
      * Shows another list. With `keepFrame` false, its glyphs may be of other
@@ -1270,7 +1274,9 @@ async function drawThumbnail(list, resources, width, options = {}) {
 // worker, a utility process or another window sends, without a server.
 //
 // The core posts:
-//   { type: "list", bytes }            a display list (wire format) to show
+//   { type: "list", bytes }            a display list (wire format) to show,
+//                                      or a span map alone for the list
+//                                      sent before it
 //   { type: "glyphs", id, bytes }      an answer: a glyph message, or null
 //                                      when the core has no such font
 // The viewer posts:
@@ -1365,8 +1371,17 @@ class FolioPageElement extends HTMLElement {
             const message = decode(bytes);
             if (message.kind === "list")
                 this.show(message.list);
-            else if (message.kind === "spans" && this.pending)
-                withSpans(this.pending, message.spans);
+            else if (message.kind === "spans" && this.pending) {
+                // A port keeps its messages in order, so a span map is the list's
+                // that came before it; one that does not fit it is dropped.
+                try {
+                    withSpans(this.pending, message.spans);
+                }
+                catch (e) {
+                    if (!(e instanceof DecodeError))
+                        throw e;
+                }
+            }
         };
         this.useSource(transport.glyphs);
     }
