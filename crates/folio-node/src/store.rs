@@ -3,6 +3,11 @@
 //! [`folio::store`] reads a store, and saves through the store, so the
 //! host's copy and the compiler's world never disagree. A snapshot is the
 //! store's files, which the host keeps and opens later.
+//!
+//! [`open`], [`load`], [`update`] and [`save`] do the same over any
+//! [`SourceStore`], such as one the host implements over its own database
+//! (in JavaScript, through the bindings), so the host's store is the
+//! project's only copy.
 
 use folio::World;
 use folio::loader::LoadError;
@@ -10,7 +15,7 @@ use folio::store::{self, MemoryStore, SourceStore};
 
 use crate::host::{Host, HostError, HostResult};
 
-fn load_error(error: LoadError) -> HostError {
+pub(crate) fn load_error(error: LoadError) -> HostError {
     match error {
         LoadError::Project(errors) => HostError(
             errors
@@ -22,6 +27,51 @@ fn load_error(error: LoadError) -> HostError {
         ),
         other => HostError(other.to_string()),
     }
+}
+
+/// A host on a project read from a store: its `folio.toml`, `folio.lock`
+/// and every other file of it. Fails with the errors of `folio.toml` or
+/// `folio.lock`, one per line.
+pub fn open(store: &mut dyn SourceStore) -> HostResult<Host> {
+    let world = store::world(store, World::builder().long_lived(true)).map_err(load_error)?;
+    Ok(Host::from_world(world))
+}
+
+/// Reads every file of the store into the host's project again, removing
+/// those the store no longer has; the paths that changed.
+pub fn load(host: &mut Host, store: &mut dyn SourceStore) -> HostResult<Vec<String>> {
+    let changed = store::load(store, host.world_mut()).map_err(load_error)?;
+    Ok(changed.into_iter().collect())
+}
+
+/// Brings the host's project in step with the store at the paths the host
+/// says changed, as [`store::update`] does; the paths that changed. A
+/// `folio.toml` or `folio.lock` with errors fails with them, the project
+/// keeping the last valid one.
+pub fn update(
+    host: &mut Host,
+    store: &mut dyn SourceStore,
+    paths: &[&str],
+) -> HostResult<Vec<String>> {
+    let update = store::update(store, host.world_mut(), paths).map_err(load_error)?;
+    if let Some(errors) = update.errors {
+        return Err(load_error(LoadError::Project(errors)));
+    }
+    Ok(update.changed.into_iter().collect())
+}
+
+/// Saves a file through the store, as [`StoredProject::save`] does.
+pub fn save(
+    host: &mut Host,
+    store: &mut dyn SourceStore,
+    path: &str,
+    bytes: &[u8],
+) -> HostResult<Vec<String>> {
+    let update = store::save(store, host.world_mut(), path, bytes).map_err(load_error)?;
+    if let Some(errors) = update.errors {
+        return Err(load_error(LoadError::Project(errors)));
+    }
+    Ok(update.changed.into_iter().collect())
 }
 
 /// A [`Host`] on a project read from a store of files in memory, which

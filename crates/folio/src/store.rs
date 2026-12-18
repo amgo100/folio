@@ -19,6 +19,13 @@
 //! contents changes nothing, so an edit reaches the same incremental
 //! results.
 //!
+//! A package that the manifest declares by a path outside the project
+//! (`path = "../house"`) has its files in the store under its root in the
+//! world (`@school/house/lib.fol`, [`folio_core::package::package_root`]),
+//! as in the world, so a store holds everything a project's builds read.
+//! The files of a package the host serves ([`crate::served`]) are kept by a
+//! [`load`] unless the store holds files under the package's root itself.
+//!
 //! [`MemoryStore`] keeps the files in memory; it is also how a host takes
 //! a snapshot of any store ([`MemoryStore::snapshot`]). [`Loader`]
 //! implements the trait over a project directory, so the folder that the
@@ -119,8 +126,11 @@ impl SourceStore for MemoryStore {
 }
 
 /// The project directory as a store: the files [`Loader::read_files`]
-/// finds, `folio.toml`, `folio.lock` and the fonts. Writing creates the
-/// directories a path needs.
+/// finds, `folio.toml`, `folio.lock`, the fonts, and the files of the
+/// packages outside the project that the loader last read, under their
+/// roots in the world ([`Loader::package_dirs`]), which it reads and
+/// writes in the package's directory. Writing creates the directories a
+/// path needs.
 impl SourceStore for Loader {
     fn paths(&mut self) -> io::Result<Vec<String>> {
         let mut warnings = Vec::new();
@@ -143,6 +153,9 @@ impl SourceStore for Loader {
                 paths.push(path.to_string());
             }
         }
+        // The packages outside the project that the last load read, under
+        // their roots in the world (`@school/house/lib.fol`).
+        paths.extend(self.package_files(&mut warnings));
         Ok(paths)
     }
 
@@ -161,7 +174,7 @@ impl SourceStore for Loader {
         let Some(path) = checked(path) else {
             return Err(invalid(path));
         };
-        let disk = self.root().join(path.as_str());
+        let disk = self.disk_path(path.as_str());
         if let Some(dir) = disk.parent() {
             fs::create_dir_all(dir)?;
         }
@@ -172,12 +185,18 @@ impl SourceStore for Loader {
         let Some(path) = checked(path) else {
             return Ok(false);
         };
-        match fs::remove_file(self.root().join(path.as_str())) {
+        match fs::remove_file(self.disk_path(path.as_str())) {
             Ok(()) => Ok(true),
             Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(false),
             Err(e) => Err(e),
         }
     }
+}
+
+/// Whether a path is `dir` or under it.
+fn under(path: &str, dir: &str) -> bool {
+    path.strip_prefix(dir)
+        .is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))
 }
 
 /// A path the world could hold, or `folio.toml` and `folio.lock`.
@@ -284,8 +303,14 @@ pub fn load(store: &mut dyn SourceStore, world: &mut World) -> Result<BTreeSet<S
         .filter(|path| matches!(kind(path, &outputs), Kind::File))
         .map(String::as_str)
         .collect();
+    // What the host serves through `served::serve` stays, unless the store
+    // holds the package's files itself.
+    let served = loader::host_served(world, found.iter().copied());
     for path in world.paths_under("") {
-        if !found.contains(path.as_str()) && loader::remove(world, &path) {
+        if !found.contains(path.as_str())
+            && !served.iter().any(|root| under(&path, root))
+            && loader::remove(world, &path)
+        {
             changed.insert(path);
         }
     }
@@ -302,7 +327,8 @@ pub fn load(store: &mut dyn SourceStore, world: &mut World) -> Result<BTreeSet<S
 /// `folio.lock` read again (a valid one replaces the world's, the errors of
 /// one that is not are in [`Update::errors`]), and the fonts read again when
 /// a path in the font directory or the lockfile changed. A path that names
-/// a directory updates every file under it.
+/// a directory updates every file under it, and the empty path every file
+/// of the store.
 pub fn update(
     store: &mut dyn SourceStore,
     world: &mut World,
@@ -317,6 +343,7 @@ pub fn update(
         }
         fonts |= name == LOCKFILE;
         let new = text(store, name)?;
+        let before = (world.manifest().clone(), world.lockfile().clone());
         let result = if name == MANIFEST {
             match &new {
                 Some(text) => world.set_manifest(text),
@@ -326,6 +353,8 @@ pub fn update(
             world.set_lockfile(new.as_deref())
         };
         match result {
+            // The same file saved again changes nothing.
+            Ok(()) if before == (world.manifest().clone(), world.lockfile().clone()) => {}
             Ok(()) => {
                 update.changed.insert(name.to_owned());
             }
@@ -355,7 +384,7 @@ pub fn update(
         let under: Vec<&str> = all
             .iter()
             .map(String::as_str)
-            .filter(|p| *p == path || p.strip_prefix(path).is_some_and(|r| r.starts_with('/')))
+            .filter(|p| path.is_empty() || under(p, path))
             .collect();
         // A path the store no longer has, with everything under it.
         for gone in world.paths_under(path) {

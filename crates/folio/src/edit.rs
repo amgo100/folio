@@ -19,15 +19,27 @@
 //! transaction by the buffer's. [`Editor::buffer_node`] and
 //! [`Editor::world_node`] translate between them through the span both
 //! trees share.
+//!
+//! Saving follows §12.4 over a [`SourceStore`], so Studio on a folder (the
+//! project's [`crate::loader::Loader`] is a store) and a host that keeps
+//! its project in a store of its own save alike: [`Editor::save`] writes a
+//! buffer through the store, [`Editor::autosave`] writes the buffers idle
+//! for [`AUTOSAVE_IDLE`], and [`Editor::store_changed`] takes in the paths
+//! the store says changed: Folio's own writes change nothing, an
+//! unmodified buffer reloads and a modified one is a conflict that keeps
+//! its text, in the buffer and in the world.
 
 use std::collections::BTreeMap;
 use std::fmt::{self, Display};
+use std::time::Duration;
 
 use ecow::EcoString;
 use folio_component::ElementSchema;
 use folio_syntax::NodeId;
 pub use folio_syntax::fmt::{Edit, Edits};
 
+use crate::loader::{LoadError, Update};
+use crate::store::{self, SourceStore};
 use crate::{World, WorldError};
 
 pub use folio_edit::{
@@ -83,6 +95,9 @@ pub enum EditorError {
     Edit(EditError),
     /// The world refused an edit.
     World(EcoString),
+    /// The store could not be read or written, or the file it holds has
+    /// errors.
+    Store(EcoString),
 }
 
 impl Display for EditorError {
@@ -94,7 +109,7 @@ impl Display for EditorError {
                 write!(f, "`{path}` was changed outside the editor; open it again")
             }
             Self::Edit(error) => error.fmt(f),
-            Self::World(message) => f.write_str(message),
+            Self::World(message) | Self::Store(message) => f.write_str(message),
         }
     }
 }
@@ -104,6 +119,12 @@ impl std::error::Error for EditorError {}
 impl From<EditError> for EditorError {
     fn from(error: EditError) -> Self {
         Self::Edit(error)
+    }
+}
+
+impl From<LoadError> for EditorError {
+    fn from(error: LoadError) -> Self {
+        Self::Store(error.to_string().into())
     }
 }
 
@@ -235,6 +256,124 @@ impl Editor {
         Ok(Some(changes))
     }
 
+    /// Saves the buffer at `path` through the store (SPEC §12.4): writes
+    /// its text, brings the world in step, as [`store::save`] does, and
+    /// marks the buffer saved, so its own write coming back through
+    /// [`Self::store_changed`] changes nothing.
+    pub fn save(
+        &mut self,
+        store: &mut dyn SourceStore,
+        world: &mut World,
+        path: &str,
+    ) -> Result<(), EditorError> {
+        let buffer = self.checked(world, path)?;
+        let text = buffer.text().to_owned();
+        store::save(store, world, path, text.as_bytes())?;
+        let buffer = self.checked(world, path)?;
+        buffer.saved();
+        if let Some(source) = world.source(path) {
+            buffer.adopt(source);
+        }
+        Ok(())
+    }
+
+    /// Saves every modified buffer through the store when the host's clock
+    /// says the editor has been idle for `idle`, at least
+    /// [`AUTOSAVE_IDLE`] ([`Buffer::autosave_due`]). Returns the paths
+    /// saved, in path order.
+    pub fn autosave(
+        &mut self,
+        store: &mut dyn SourceStore,
+        world: &mut World,
+        idle: Duration,
+    ) -> Result<Vec<String>, EditorError> {
+        let due: Vec<String> = self
+            .buffers
+            .iter()
+            .filter(|(_, buffer)| buffer.autosave_due(idle))
+            .map(|(path, _)| path.to_string())
+            .collect();
+        for path in &due {
+            self.save(store, world, path)?;
+        }
+        Ok(due)
+    }
+
+    /// Takes in the paths a store says changed outside the editor, as
+    /// [`store::update`] does, and applies §12.4's rules to the open
+    /// buffers at or under them ([`Buffer::disk_changed`]): a file that
+    /// holds what the buffer last saved or read, such as the editor's own
+    /// write, changes nothing; an unmodified buffer reloads the file's
+    /// text as a step undo can take back; a modified one keeps its text,
+    /// in the buffer and the world, and is a conflict for the host to ask
+    /// about ([`Buffer::reload`] or another save). A file the store no
+    /// longer has closes an unmodified buffer and is a conflict for a
+    /// modified one, whose text the world keeps.
+    pub fn store_changed(
+        &mut self,
+        store: &mut dyn SourceStore,
+        world: &mut World,
+        paths: &[&str],
+    ) -> Result<StoreChanges, EditorError> {
+        let affected: Vec<EcoString> = self
+            .buffers
+            .keys()
+            .filter(|path| {
+                paths.iter().any(|p| {
+                    p.is_empty()
+                        || path
+                            .strip_prefix(*p)
+                            .is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))
+                })
+            })
+            .cloned()
+            .collect();
+        // What each buffer does, and the text of those that keep theirs,
+        // which the world keeps too: the update reads it in place of the
+        // store's, so the source stays as it is, with its file id.
+        let mut buffers = Vec::new();
+        let mut kept = BTreeMap::new();
+        for path in affected {
+            let on_disk = store
+                .read(&path)
+                .map_err(|e| EditorError::Store(e.to_string().into()))?
+                .map(|bytes| String::from_utf8_lossy(&bytes).into_owned());
+            let buffer = self.buffers.get_mut(&path).expect("an open buffer");
+            let change = match on_disk {
+                None if !buffer.is_modified() => {
+                    self.buffers.remove(&path);
+                    StoreChange::Removed
+                }
+                None => StoreChange::Conflict,
+                Some(text) => match buffer.disk_changed(&text) {
+                    DiskChange::Unchanged => StoreChange::Unchanged,
+                    DiskChange::Reloaded(edits) => StoreChange::Reloaded(edits),
+                    DiskChange::Conflict => StoreChange::Conflict,
+                },
+            };
+            if matches!(change, StoreChange::Unchanged | StoreChange::Conflict) {
+                let text = self.buffers[&path].text().as_bytes().to_vec();
+                kept.insert(path.to_string(), text);
+            }
+            buffers.push((path.to_string(), change));
+        }
+        let mut overlay = Kept { store, kept };
+        let update = store::update(&mut overlay, world, paths)?;
+        for (path, change) in &buffers {
+            if let StoreChange::Reloaded(_) = change
+                && let Some(buffer) = self.buffers.get_mut(path.as_str())
+            {
+                let source = world
+                    .source(path)
+                    .ok_or_else(|| EditorError::NoSource(path.as_str().into()))?;
+                if !buffer.adopt(source) {
+                    return Err(EditorError::Diverged(path.as_str().into()));
+                }
+            }
+        }
+        Ok(StoreChanges { update, buffers })
+    }
+
     /// The open buffer at `path`, checked to hold the world's text.
     fn checked(&mut self, world: &World, path: &str) -> Result<&mut Buffer, EditorError> {
         let buffer = self
@@ -247,6 +386,70 @@ impl Editor {
             None => Err(EditorError::NoSource(path.into())),
         }
     }
+}
+
+/// A store with the text of the buffers that keep theirs in place of the
+/// store's files at their paths ([`Editor::store_changed`]).
+struct Kept<'a> {
+    store: &'a mut dyn SourceStore,
+    kept: BTreeMap<String, Vec<u8>>,
+}
+
+impl SourceStore for Kept<'_> {
+    fn paths(&mut self) -> std::io::Result<Vec<String>> {
+        let mut paths = self.store.paths()?;
+        for path in self.kept.keys() {
+            if !paths.contains(path) {
+                paths.push(path.clone());
+            }
+        }
+        Ok(paths)
+    }
+
+    fn read(&self, path: &str) -> std::io::Result<Option<Vec<u8>>> {
+        match self.kept.get(path) {
+            Some(text) => Ok(Some(text.clone())),
+            None => self.store.read(path),
+        }
+    }
+
+    fn write(&mut self, path: &str, bytes: &[u8]) -> std::io::Result<()> {
+        self.store.write(path, bytes)
+    }
+
+    fn remove(&mut self, path: &str) -> std::io::Result<bool> {
+        self.store.remove(path)
+    }
+}
+
+/// What a change in the store did to an open buffer
+/// ([`Editor::store_changed`]).
+#[derive(Debug, Clone, Eq, PartialEq)]
+#[non_exhaustive]
+pub enum StoreChange {
+    /// The store holds what the buffer last saved or read: nothing to do.
+    Unchanged,
+    /// The buffer was unmodified and now holds the store's text; the edits
+    /// made it, so views can follow.
+    Reloaded(Edits),
+    /// The buffer has unsaved edits and kept them; the world keeps them
+    /// too. The host asks the user, then reloads or saves over the file.
+    Conflict,
+    /// The store no longer has the file, and the unmodified buffer was
+    /// closed.
+    Removed,
+}
+
+/// What [`Editor::store_changed`] did.
+#[derive(Debug, Clone, Default)]
+#[non_exhaustive]
+pub struct StoreChanges {
+    /// What changed in the world, as [`store::update`] reports it: the
+    /// sources whose buffers kept their text are not among them.
+    pub update: Update,
+    /// What happened to each open buffer at or under the paths, in path
+    /// order.
+    pub buffers: Vec<(String, StoreChange)>,
 }
 
 /// Makes a buffer's edits on the world's source, as the buffer made them,

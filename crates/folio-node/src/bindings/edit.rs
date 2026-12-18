@@ -15,7 +15,7 @@ use crate::edit::{Editing, Op};
 /// The buffers a host opened on a project's sources (`edit::Editing`).
 #[napi(js_name = "Editor")]
 pub struct JsEditor {
-    editing: Editing,
+    pub(super) editing: Editing,
 }
 
 /// A group number from JavaScript: a whole number from 0 up.

@@ -2,7 +2,7 @@
 //! version whose files the host puts in the world, and the report of which
 //! pages a new version of it changes.
 
-use folio::served::{self, PageChanges};
+use folio::served::{self, PageChanges, Unit};
 use folio::{Severity, Target, World};
 
 const MANIFEST: &str = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\n\
@@ -156,4 +156,171 @@ fn the_update_report_lists_exactly_the_pages_a_style_edit_changes() {
     )
     .unwrap();
     assert!(none.is_empty(), "{none:?}");
+}
+
+/// A project whose notes are built for PDF, Word and PowerPoint, in two
+/// versions, against the served package; its callout on the last slide.
+fn office_world() -> World {
+    let manifest = MANIFEST
+        .replace(
+            "compiler = \"0.0.0\"\n",
+            "compiler = \"0.0.0\"\nversions = [\"A\", \"B\"]\n",
+        )
+        .replace(
+            "targets = [\"pdf\"]",
+            "targets = [\"pdf\", \"docx\", \"pptx\"]",
+        );
+    let mut world = World::builder().build(&manifest, None).unwrap();
+    world
+        .set_source(
+            "main.fol",
+            "#slide[= One\n\nThe first slide.]\n\n#slide[= Two\n\nThe second slide.]\n\n\
+             #slide[= Three\n\n#callout(title: [Units])[Force is measured in newtons.]]\n",
+        )
+        .unwrap();
+    world.set_source("main.fsty", SHEET).unwrap();
+    served::serve(
+        &mut world,
+        "@school/house",
+        package("1.2.0", "callout { color: #c00000; }"),
+    )
+    .unwrap();
+    world
+}
+
+/// The update report covers every build in every version (#1387): PDF
+/// pages, the PowerPoint slides whose parts change, and a Word document as
+/// a whole, with the package parts that differ.
+#[test]
+fn the_update_report_covers_office_builds_and_versions() {
+    let mut world = office_world();
+    let report = served::update_report(
+        &mut world,
+        "@school/house",
+        package("1.2.1", "callout { color: #0000c0; }"),
+    )
+    .unwrap();
+    let mut seen: Vec<(String, Target)> = report
+        .iter()
+        .map(|c| (c.version.as_ref().unwrap().to_string(), c.target))
+        .collect();
+    seen.sort();
+    assert_eq!(
+        seen,
+        [
+            ("A".into(), Target::Pdf),
+            ("A".into(), Target::Docx),
+            ("A".into(), Target::Pptx),
+            ("B".into(), Target::Pdf),
+            ("B".into(), Target::Docx),
+            ("B".into(), Target::Pptx),
+        ]
+    );
+    for changes in &report {
+        match changes.target {
+            Target::Pptx => {
+                assert_eq!(changes.unit, Unit::Slide);
+                assert_eq!((changes.before, changes.after), (3, 3));
+                assert_eq!(
+                    changes.changed,
+                    [3],
+                    "only the callout's slide: {changes:?}"
+                );
+                assert!(
+                    changes.parts.iter().any(|p| p == "ppt/slides/slide3.xml"),
+                    "{changes:?}"
+                );
+            }
+            Target::Docx => {
+                assert_eq!(changes.unit, Unit::Document);
+                assert_eq!(changes.changed, [1]);
+                assert!(!changes.parts.is_empty());
+            }
+            _ => {
+                assert_eq!(changes.unit, Unit::Page);
+                assert!(changes.parts.is_empty());
+            }
+        }
+    }
+}
+
+/// A served package is locked in `folio.lock` as a package by path is, and
+/// a build checks the pin: a new version served without locking it again
+/// is reported (#1387).
+#[test]
+fn a_served_package_is_locked() {
+    let mut world = world();
+    served::serve(
+        &mut world,
+        "@school/house",
+        package("1.2.0", "callout { color: #c00000; }"),
+    )
+    .unwrap();
+    let locked = folio::loader::lock_components(&world, &[]).unwrap();
+    assert!(locked.declares_packages);
+    assert!(
+        locked
+            .notes
+            .iter()
+            .any(|n| n == "locked `@school/house` at version 1.2.0"),
+        "{:?}",
+        locked.notes
+    );
+    let text = locked.lockfile.to_text();
+    world.set_lockfile(Some(&text)).unwrap();
+    assert_eq!(errors(&world), Vec::<String>::new());
+    let again = folio::loader::lock_components(&world, &[]).unwrap();
+    assert!(again.notes.is_empty(), "{:?}", again.notes);
+
+    // Another version served: the pin no longer holds until it is locked.
+    served::serve(
+        &mut world,
+        "@school/house",
+        package("1.2.1", "callout { color: #0000c0; }"),
+    )
+    .unwrap();
+    let all: Vec<String> = folio::compile(
+        &world,
+        Target::Pdf,
+        Some(&folio::Name::new("notes").unwrap()),
+    )
+    .unwrap()
+    .diagnostics
+    .iter()
+    .filter(|d| d.code.as_deref() == Some(folio_core::package::PIN_CODE))
+    .map(|d| d.message.to_string())
+    .collect();
+    assert!(!all.is_empty(), "the pin is checked");
+    let relocked = folio::loader::lock_components(&world, &[]).unwrap();
+    assert!(
+        relocked
+            .notes
+            .iter()
+            .any(|n| n.contains("locked `@school/house` again, at version 1.2.1")),
+        "{:?}",
+        relocked.notes
+    );
+}
+
+/// A full read of a store keeps the files of a package the host serves,
+/// which the store does not hold (#1387).
+#[test]
+fn a_full_load_keeps_what_the_host_serves() {
+    use folio::store::{self, MemoryStore};
+    let mut memory = MemoryStore::new();
+    memory.insert("folio.toml", MANIFEST);
+    memory.insert("main.fol", main_text());
+    memory.insert("main.fsty", SHEET);
+    let mut world = store::world(&mut memory, World::builder()).unwrap();
+    served::serve(
+        &mut world,
+        "@school/house",
+        package("1.2.0", "callout { color: #c00000; }"),
+    )
+    .unwrap();
+    assert_eq!(errors(&world), Vec::<String>::new());
+    let changed = store::load(&mut memory, &mut world).unwrap();
+    assert!(changed.is_empty(), "{changed:?}");
+    assert_eq!(served::served(&world, "@school/house").len(), 3);
+    assert_eq!(errors(&world), Vec::<String>::new());
 }
