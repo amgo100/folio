@@ -17,6 +17,9 @@
 
 pub mod edit;
 pub mod host;
+pub mod jobs;
+mod manifest;
+pub mod paint;
 pub mod present;
 pub mod store;
 pub mod version;

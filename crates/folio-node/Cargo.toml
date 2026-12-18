@@ -21,6 +21,7 @@ folio-render.workspace = true
 folio-runtime.workspace = true
 napi.workspace = true
 napi-derive.workspace = true
+rayon.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 

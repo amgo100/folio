@@ -21,13 +21,13 @@
 
 use std::sync::{Arc, Mutex, Weak};
 
-use folio::live::{Animations, Dynamics, LiveSlide, Outline, Presentation};
+use folio::live::{Animations, Dynamics, LiveSlide, Outline, Presentation, Regions};
 use folio::{
     Abs, BuildKey, Diagnostic, FontFile, FontOrigin, Name, Point, Target, World, WorldBuilder,
 };
 use folio_component::{Key, PointerKind, SessionTime, Value, View};
 use folio_render::DisplayList;
-use folio_runtime::{ElementId, Session};
+use folio_runtime::Session;
 use serde::Serialize;
 
 /// A host error: a message for the host application.
@@ -51,8 +51,8 @@ fn error(message: impl Into<String>) -> HostError {
 
 /// The error of a compilation an edit cancelled. The host's calls run one
 /// at a time, so it is seen only when the host edits from another thread.
-fn cancelled() -> HostError {
-    error("the compilation was cancelled by an edit")
+pub(crate) fn cancelled() -> HostError {
+    error("the compilation was cancelled, by an edit or by its caller")
 }
 
 /// A name as Folio writes variants and versions, checked.
@@ -78,9 +78,9 @@ pub fn target(text: &str) -> HostResult<Target> {
 #[derive(Debug)]
 pub struct Host {
     world: World,
-    /// The world handles of the decks this host made, taken back before
-    /// each edit.
-    decks: Vec<Weak<Mutex<Option<World>>>>,
+    /// The world handles of the decks and the jobs ([`crate::jobs`]) this
+    /// host made, taken back before each edit.
+    decks: Vec<Weak<Mutex<Slot>>>,
 }
 
 /// One build of a project: its variant, version and target.
@@ -117,6 +117,11 @@ pub struct Built {
     /// Its diagnostics as a JSON array, each as `docs/diagnostics-json.md`
     /// writes one.
     pub diagnostics: String,
+    /// The export report of a DOCX or PPTX build that wrote its file, as
+    /// a JSON object: its `items` and a deck's `coverage`, as the JSON
+    /// document's `export` writes them (`docs/diagnostics-json.md`);
+    /// `None` for other targets and for a build with errors.
+    pub report: Option<String>,
 }
 
 impl Host {
@@ -150,13 +155,27 @@ impl Host {
     }
 
     /// Takes the world handles of the decks made before an edit, which
-    /// would otherwise wait for them for ever, and forgets the decks.
+    /// would otherwise wait for them for ever, and forgets the decks. A
+    /// deck still being made in the background ([`crate::jobs`]) is told
+    /// too, and gives its handle up when it is done.
     fn release_decks(&mut self) {
         for deck in self.decks.drain(..) {
             if let Some(deck) = deck.upgrade() {
-                deck.lock().unwrap_or_else(|e| e.into_inner()).take();
+                deck.lock().unwrap_or_else(|e| e.into_inner()).release();
             }
         }
+    }
+
+    /// A new slot for a deck's or a job's world handle, which the next
+    /// edit empties, holding `world` until then, if given.
+    pub(crate) fn slot(&mut self, world: Option<World>) -> Arc<Mutex<Slot>> {
+        let slot = Arc::new(Mutex::new(Slot {
+            world,
+            released: false,
+        }));
+        self.decks.retain(|d| d.strong_count() > 0);
+        self.decks.push(Arc::downgrade(&slot));
+        slot
     }
 
     /// The world, for embedders in Rust.
@@ -240,11 +259,7 @@ impl Host {
         target_name: &str,
         version: Option<&str>,
     ) -> HostResult<Built> {
-        let key = BuildKey {
-            variant: optional_name(variant, "variant")?,
-            version: optional_name(version, "version")?,
-            target: target(target_name)?,
-        };
+        let key = Self::build_key(variant, target_name, version)?;
         let compiled = folio::compile_versioned(
             &self.world,
             key.target,
@@ -252,11 +267,25 @@ impl Host {
             key.version.as_ref(),
         )
         .map_err(|_| cancelled())?;
-        Ok(self.built(
+        Ok(built(
+            &self.world,
             &key,
             compiled.output.map(|b| b.to_vec()),
             &compiled.diagnostics,
         ))
+    }
+
+    /// A build named as [`Host::compile`] takes it, checked.
+    pub(crate) fn build_key(
+        variant: Option<&str>,
+        target_name: &str,
+        version: Option<&str>,
+    ) -> HostResult<BuildKey> {
+        Ok(BuildKey {
+            variant: optional_name(variant, "variant")?,
+            version: optional_name(version, "version")?,
+            target: target(target_name)?,
+        })
     }
 
     /// Compiles every build the manifest declares, in every version, in
@@ -267,7 +296,8 @@ impl Host {
             .into_iter()
             .map(|out| {
                 let compiled = out.result.map_err(|_| cancelled())?;
-                Ok(self.built(
+                Ok(built(
+                    &self.world,
                     &out.build,
                     compiled.output.map(|b| b.to_vec()),
                     &compiled.diagnostics,
@@ -276,30 +306,96 @@ impl Host {
             .collect()
     }
 
-    fn built(&self, key: &BuildKey, output: Option<Vec<u8>>, diagnostics: &[Diagnostic]) -> Built {
-        Built {
-            build: BuildInfo::from(key),
-            output,
-            has_errors: diagnostics.iter().any(Diagnostic::is_error),
-            diagnostics: folio::diag::to_json(
-                &self.world,
-                &crate::version::with_pin_warning(&self.world, diagnostics),
-            ),
-        }
-    }
-
     /// The deck of a variant for the live target, at the project as it
     /// stands; `None` when nothing in it starts a slide. After an edit,
     /// open the deck again: the page cache serves the slides the edit left
     /// as they were.
     pub fn deck(&mut self, variant: Option<&str>) -> HostResult<Option<Deck>> {
         let variant = optional_name(variant, "variant")?;
-        let deck = Deck::new(self.world.clone(), variant)?;
-        if let Some(deck) = &deck {
-            self.decks.retain(|d| d.strong_count() > 0);
-            self.decks.push(Arc::downgrade(&deck.world));
+        let slot = self.slot(None);
+        Deck::new(self.world.clone(), variant, slot)
+    }
+
+    /// The manifest of a variant's deck in a target's build (#1382): its
+    /// pages in order with their slides, steps and labels, and its slides
+    /// and sections, as a JSON object ([`crate::manifest`]); `None` when
+    /// nothing in it starts a slide.
+    pub fn deck_manifest(
+        &self,
+        target_name: &str,
+        variant: Option<&str>,
+    ) -> HostResult<Option<String>> {
+        let target = target(target_name)?;
+        let variant = optional_name(variant, "variant")?;
+        let manifest =
+            folio::deck_manifest(&self.world, target, variant.as_ref()).map_err(failed)?;
+        Ok(manifest.map(|m| crate::manifest::to_json(&m)))
+    }
+}
+
+/// What a build gave, with its diagnostics and export report as JSON.
+pub(crate) fn built(
+    world: &World,
+    key: &BuildKey,
+    output: Option<Vec<u8>>,
+    diagnostics: &[Diagnostic],
+) -> Built {
+    let has_errors = diagnostics.iter().any(Diagnostic::is_error);
+    // The report comes from the write that made the output, so it costs
+    // nothing here; a build with errors wrote no file and has none.
+    let report = match key.target {
+        Target::Docx | Target::Pptx if !has_errors && output.is_some() => {
+            folio::export_report(world, [key.clone()])
+                .ok()
+                .and_then(|reports| reports.into_iter().next())
+                .and_then(|r| {
+                    serde_json::to_string(&folio::export_json::report_json(world, &r)).ok()
+                })
         }
-        Ok(deck)
+        _ => None,
+    };
+    Built {
+        build: BuildInfo::from(key),
+        output,
+        has_errors,
+        diagnostics: folio::diag::to_json(
+            world,
+            &crate::version::with_pin_warning(world, diagnostics),
+        ),
+        report,
+    }
+}
+
+/// Where a deck keeps its handle on the project's database: the world it
+/// was made at, until the host changes the project.
+#[derive(Debug, Default)]
+pub(crate) struct Slot {
+    world: Option<World>,
+    /// Whether the host changed the project since the slot was made.
+    released: bool,
+}
+
+impl Slot {
+    /// Takes the world, for a job that starts: `None` where the project
+    /// changed since the slot was made.
+    pub(crate) fn take(&mut self) -> Option<World> {
+        self.world.take()
+    }
+
+    /// Lets the world go: the project changes.
+    fn release(&mut self) {
+        self.world = None;
+        self.released = true;
+    }
+
+    /// Keeps a deck's world, unless the project changed while the deck
+    /// was made; whether it kept it.
+    pub(crate) fn keep(&mut self, world: World) -> bool {
+        if self.released {
+            return false;
+        }
+        self.world = Some(world);
+        true
     }
 }
 
@@ -308,7 +404,7 @@ fn project_errors(errors: Vec<folio::ProjectError>) -> HostError {
     error(lines.join("\n"))
 }
 
-fn failed(failed: folio::Failed) -> HostError {
+pub(crate) fn failed(failed: folio::Failed) -> HostError {
     error(failed.to_string())
 }
 
@@ -392,55 +488,87 @@ pub struct Views {
 /// A variant's slides for the live target, made at one revision of a
 /// [`Host`]'s project, with a session of its dynamic elements (SPEC
 /// §10.5, §11.4). The session starts at the deck's first step.
+///
+/// A deck lays its slides out on demand (SPEC §11.4): when it opens, the
+/// first slide and the one after it, and the slides its dynamic elements,
+/// animations and live regions stand on, which it needs to place them;
+/// as the session moves, the slide shown and the slides beside it, letting
+/// go of the others; and any slide a host asks for ([`Deck::step`],
+/// [`Deck::thumbnail`]), kept until the session moves again. The page
+/// cache serves a slide laid out again as it was.
 #[derive(Debug)]
 pub struct Deck {
     /// The project at the revision the deck was made in, until the host
     /// changes it.
-    world: Arc<Mutex<Option<World>>>,
+    world: Arc<Mutex<Slot>>,
     presentation: Presentation,
     dynamics: Dynamics,
     session: Session,
+    /// What paints the slide shown beyond its dynamic elements: its
+    /// animations and live regions.
+    paint: crate::paint::Painter,
 }
 
 impl Deck {
-    fn new(world: World, variant: Option<Name>) -> HostResult<Option<Self>> {
+    /// The deck of a variant at `world`, which it keeps in `slot` until
+    /// the host changes the project; `None` when nothing in it starts a
+    /// slide. Fails as the stages do, and as cancelled where the project
+    /// changed while it was made.
+    pub(crate) fn new(
+        world: World,
+        variant: Option<Name>,
+        slot: Arc<Mutex<Slot>>,
+    ) -> HostResult<Option<Self>> {
         let Some(mut presentation) = Presentation::new(&world, variant.as_ref()).map_err(failed)?
         else {
             return Ok(None);
         };
-        // Every slide is laid out once, which `Dynamics` needs to place
-        // the elements, and which the host's thumbnails read.
-        presentation.prepare_all(&world).map_err(failed)?;
-        let dynamics = Dynamics::new(&world, variant.as_ref(), |i| {
-            Ok(presentation.slide(i).cloned())
+        let variant = variant.as_ref();
+        // The slides that hold dynamic elements, animations and live
+        // regions are laid out to place them, through the presentation,
+        // which keeps them until the session moves.
+        let dynamics = Dynamics::new(&world, variant, |i| lay_out(&mut presentation, &world, i))
+            .map_err(failed)?;
+        let animations = Animations::new(&world, variant, &dynamics, |i| {
+            lay_out(&mut presentation, &world, i)
         })
         .map_err(failed)?;
-        let animations = Animations::new(&world, variant.as_ref(), &dynamics, |i| {
-            Ok(presentation.slide(i).cloned())
+        // A deck whose live regions cannot be found shows them as laid
+        // out, as `folio present` does.
+        let regions = Regions::new(&world, variant, &dynamics, |i| {
+            lay_out(&mut presentation, &world, i)
         })
-        .map_err(failed)?;
+        .unwrap_or_default();
         let mut session = dynamics.session();
         // The timelines of `#animate`, so that their start conditions and
         // the presenter's keys reach them.
         session.set_timelines(animations.timelines());
         session.start();
+        let paint = crate::paint::Painter::new(&world, animations, regions);
+        // The first slide and the one after it, ready to show.
+        presentation
+            .prepare(&world, 0)
+            .map_err(|mut slides| failed(slides.remove(0).1))?;
+        let kept = slot.lock().unwrap_or_else(|e| e.into_inner()).keep(world);
+        if !kept {
+            return Err(cancelled());
+        }
         Ok(Some(Self {
-            world: Arc::new(Mutex::new(Some(world))),
+            world: slot,
             presentation,
             dynamics,
             session,
+            paint,
         }))
     }
 
     /// Runs `f` on the deck's world, or fails when the project changed
     /// since the deck was made.
     pub(crate) fn with_world<T>(&self, f: impl FnOnce(&World) -> HostResult<T>) -> HostResult<T> {
-        let world = self.world.lock().unwrap_or_else(|e| e.into_inner());
-        match &*world {
+        let slot = self.world.lock().unwrap_or_else(|e| e.into_inner());
+        match &slot.world {
             Some(world) => f(world),
-            None => Err(error(
-                "the project changed since the deck was opened: open the deck again",
-            )),
+            None => Err(stale()),
         }
     }
 
@@ -450,6 +578,7 @@ impl Deck {
         self.world
             .lock()
             .unwrap_or_else(|e| e.into_inner())
+            .world
             .is_none()
     }
 
@@ -490,12 +619,46 @@ impl Deck {
         })
     }
 
-    fn laid(&self, slide: usize) -> HostResult<&Arc<LiveSlide>> {
-        self.presentation.slide(slide).ok_or_else(|| {
-            error(format!(
-                "the deck has no slide {slide} that can be laid out"
-            ))
-        })
+    /// Slide `slide` with its step layouts, laid out now where it is not
+    /// yet: which needs the project as the deck was made.
+    fn laid(&mut self, slide: usize) -> HostResult<Arc<LiveSlide>> {
+        if let Some(laid) = self.presentation.slide(slide) {
+            return Ok(laid.clone());
+        }
+        if slide >= self.slide_count() {
+            return Err(no_slide(slide));
+        }
+        let slot = self.world.lock().unwrap_or_else(|e| e.into_inner());
+        let world = slot.world.as_ref().ok_or_else(stale)?;
+        self.presentation
+            .prepare_one(world, slide)
+            .map_err(failed)?;
+        drop(slot);
+        self.presentation
+            .slide(slide)
+            .cloned()
+            .ok_or_else(|| no_slide(slide))
+    }
+
+    /// Whether slide `slide` is laid out now, so that [`Deck::step`] and
+    /// [`Deck::thumbnail`] answer without laying it out.
+    pub fn is_laid_out(&self, slide: usize) -> bool {
+        self.presentation.slide(slide).is_some()
+    }
+
+    /// Lays out the slide the session shows and the slides beside it,
+    /// where they are not laid out yet, and lets go of the others: what
+    /// the session moving asks for. A stale deck keeps what it holds.
+    fn follow(&mut self) {
+        let Some((slide, _)) = self.session.current() else {
+            return;
+        };
+        let slot = self.world.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(world) = &slot.world {
+            // A slide that cannot be laid out stays without its layouts,
+            // and the calls that need it say why.
+            let _ = self.presentation.prepare(world, slide);
+        }
     }
 
     fn check_step(&self, slide: &LiveSlide, step: u32) -> HostResult<()> {
@@ -511,9 +674,9 @@ impl Deck {
 
     /// The display lists of a step of a slide (slides counted from 0,
     /// steps from 1), as the live target lays it out.
-    pub fn step(&self, slide: usize, step: u32) -> HostResult<StepLists> {
+    pub fn step(&mut self, slide: usize, step: u32) -> HostResult<StepLists> {
         let laid = self.laid(slide)?;
-        self.check_step(laid, step)?;
+        self.check_step(&laid, step)?;
         let layout = laid.at(step);
         let (width, height) = layout
             .lists
@@ -533,9 +696,9 @@ impl Deck {
     /// A PNG of the first page of a step, `width` pixels wide (at most
     /// [`MAX_THUMBNAIL`]), on white: a thumbnail of the step as the live
     /// target lays it out.
-    pub fn thumbnail(&self, slide: usize, step: u32, width: u32) -> HostResult<Vec<u8>> {
+    pub fn thumbnail(&mut self, slide: usize, step: u32, width: u32) -> HostResult<Vec<u8>> {
         let laid = self.laid(slide)?;
-        self.check_step(laid, step)?;
+        self.check_step(&laid, step)?;
         let list = laid
             .at(step)
             .lists
@@ -600,8 +763,8 @@ impl Deck {
     }
 
     /// The size of a slide's pages in points.
-    pub(crate) fn slide_size(&self, slide: usize) -> Option<(f32, f32)> {
-        let laid = self.presentation.slide(slide)?;
+    pub(crate) fn slide_size(&mut self, slide: usize) -> Option<(f32, f32)> {
+        let laid = self.laid(slide).ok()?;
         let layout = laid.at(1);
         layout.lists.first().map(|l| (l.width, l.height))
     }
@@ -610,17 +773,23 @@ impl Deck {
 
     /// Moves the session to a step of a slide; whether it moved.
     pub fn go_to(&mut self, slide: usize, step: u32) -> bool {
-        self.session.go_to(slide, step)
+        let moved = self.session.go_to(slide, step);
+        self.follow();
+        moved
     }
 
     /// The next step; whether it moved.
     pub fn forward(&mut self) -> bool {
-        self.session.forward()
+        let moved = self.session.forward();
+        self.follow();
+        moved
     }
 
     /// The step before; whether it moved.
     pub fn back(&mut self) -> bool {
-        self.session.back()
+        let moved = self.session.back();
+        self.follow();
+        moved
     }
 
     /// Moves the session clock on to a time in microseconds since the
@@ -707,13 +876,19 @@ impl Deck {
         })
     }
 
-    /// The display list of the slide shown, painted for its elements'
-    /// views (their states and published values in their reserved boxes),
-    /// encoded; `None` where the views change nothing on it, so that the
-    /// step's own list from [`Deck::step`] stands. Live regions (SPEC
-    /// §10.6) and `#animate` frames are not painted yet: they show as laid
-    /// out.
-    pub fn painted(&self) -> HostResult<Option<Vec<u8>>> {
+    /// The display list of the slide shown, painted for what changes on
+    /// it at the session's time, encoded: its dynamic elements' views (their
+    /// states and published values in their reserved boxes), its `#animate`
+    /// drawings where their timelines stand (SPEC §10.3), and its live
+    /// regions rendered at what their inputs and bound values are now (SPEC
+    /// §10.6). `None` where none of these changes anything on it, so that
+    /// the step's own list from [`Deck::step`] stands.
+    ///
+    /// A live region renders again at most as often as SPEC §10.6 allows
+    /// (each input change once a frame, bound values ten times a second):
+    /// [`Deck::regions_due`] says when a change it holds back is due, and
+    /// the host paints again then.
+    pub fn painted(&mut self) -> HostResult<Option<Vec<u8>>> {
         let Some((slide, step)) = self.session.current() else {
             return Ok(None);
         };
@@ -721,15 +896,74 @@ impl Deck {
         let Some(page) = laid.at(step).pages.first() else {
             return Ok(None);
         };
-        let runtime = self.session.runtime();
-        let painted = self.with_world(|world| {
-            self.dynamics
-                .paint(world, page, slide, step, |id: ElementId| runtime.view(id))
-                .map_err(failed)
-        })?;
+        let slot = self.world.lock().unwrap_or_else(|e| e.into_inner());
+        let world = slot.world.as_ref().ok_or_else(stale)?;
+        let painted = self
+            .paint
+            .paint(world, &self.dynamics, &self.session, page, slide, step)?;
         Ok(painted
             .map(|page| folio_render::wire::encode(&DisplayList::from_fragment(&page.fragment))))
     }
+
+    /// When a live region of the slide shown holds back a change that is
+    /// due, in microseconds of the session's time: paint again then. `None`
+    /// where none waits.
+    pub fn regions_due(&self) -> Option<u64> {
+        self.paint.due().map(SessionTime::as_micros)
+    }
+
+    /// Where the timelines of the slide shown's animations that move stand
+    /// (SPEC §10.3), in document order, for a host that draws their
+    /// frames itself ([`Deck::animation_frames`]).
+    pub fn animations(&self) -> Vec<crate::paint::AnimationInfo> {
+        self.session
+            .current()
+            .map(|(slide, _)| self.paint.animations(&self.session, slide))
+            .unwrap_or_default()
+    }
+
+    /// The step shown with one of its slide's animations drawn at each of
+    /// `times` (microseconds of the animation's own time, from its `from`
+    /// to its `to`), each the step's page as an encoded display list: a
+    /// table of frames a host samples once and draws itself as its clock
+    /// runs, as `folio present`'s windows do. At most
+    /// [`crate::paint::MAX_FRAMES`] times. The dynamic elements and live
+    /// regions are as laid out in each frame.
+    pub fn animation_frames(&mut self, id: &str, times: &[u64]) -> HostResult<Vec<Vec<u8>>> {
+        let Some((slide, step)) = self.session.current() else {
+            return Ok(Vec::new());
+        };
+        let laid = self.laid(slide)?;
+        let Some(page) = laid.at(step).pages.first() else {
+            return Ok(Vec::new());
+        };
+        let id = crate::paint::element_id(id)?;
+        let slot = self.world.lock().unwrap_or_else(|e| e.into_inner());
+        let world = slot.world.as_ref().ok_or_else(stale)?;
+        self.paint.frames(world, page, slide, step, id, times)
+    }
+}
+
+/// The error of a call that needs the project after it changed.
+fn stale() -> HostError {
+    error("the project changed since the deck was opened: open the deck again")
+}
+
+fn no_slide(slide: usize) -> HostError {
+    error(format!(
+        "the deck has no slide {slide} that can be laid out"
+    ))
+}
+
+/// Lays out slide `i` of a presentation for the stages that place what
+/// stands on it, keeping it laid out.
+fn lay_out(
+    presentation: &mut Presentation,
+    world: &World,
+    i: usize,
+) -> Result<Option<Arc<LiveSlide>>, folio::Failed> {
+    presentation.prepare_one(world, i)?;
+    Ok(presentation.slide(i).cloned())
 }
 
 /// The largest integer JavaScript's numbers hold exactly: 2^53 − 1.

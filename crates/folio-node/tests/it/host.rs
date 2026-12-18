@@ -165,7 +165,7 @@ fn an_edit_does_not_wait_for_an_open_deck() {
     // What the deck holds still answers, and its session still moves.
     assert!(old.step(0, 1).is_ok());
     assert!(old.forward());
-    let new = host
+    let mut new = host
         .deck(Some("slides"))
         .expect("lays out")
         .expect("a deck");
