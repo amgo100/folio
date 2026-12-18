@@ -19,6 +19,13 @@ export interface Painted {
   holes: boolean;
   /** Whether the frame shown is exact: no holes, no glyph from another offset. */
   exact: boolean;
+  /**
+   * Whether this call showed a frame with holes before `SHOW_AFTER` ran
+   * out: on a canvas that had no frame without holes to keep, or a fault.
+   */
+  early: boolean;
+  /** Whether the list has images, which the view must draw again when one is ready. */
+  images: boolean;
 }
 
 /** One page or step drawn on one canvas. */
@@ -28,6 +35,7 @@ export class PageView {
   private scratch: AnyCanvas | null = null;
   private shown: string | null = null;
   private shownList: DisplayList | null = null;
+  private shownHoles = false;
   private waitingSince = 0;
   private lateTimer: ReturnType<typeof setTimeout> | 0 = 0;
 
@@ -37,16 +45,29 @@ export class PageView {
    */
   constructor(readonly canvas: AnyCanvas, readonly resources: Resources, private readonly redraw: () => void) {}
 
-  /** Shows another list; its glyphs may be of other fonts, so the last frame is not kept. */
+  /**
+   * Shows another list. With `keepFrame` false, its glyphs may be of other
+   * fonts, so the last frame is not kept while it waits.
+   */
   setList(list: DisplayList | null, keepFrame = true): void {
     this.list = list;
     if (!keepFrame) this.shown = null;
   }
 
+  /** Draws the next frame from nothing, keeping no frame while it waits. */
+  forget(): void {
+    this.shown = null;
+  }
+
+  /** Waits afresh for what the list lacks, as when the page is shown again. */
+  rewait(): void {
+    this.waitingSince = 0;
+  }
+
   /** Draws the list at `scale` canvas pixels per point. */
   draw(scale: number): Painted {
     const list = this.list;
-    if (!list) return { current: true, holes: false, exact: true };
+    if (!list) return { current: true, holes: false, exact: true, early: false, images: false };
     const area = list.width * list.height;
     scale = Math.min(scale, Math.sqrt(MAX_CANVAS_PIXELS / Math.max(1, area)));
     const width = Math.max(1, Math.round(list.width * scale));
@@ -61,6 +82,7 @@ export class PageView {
     const now = Date.now();
     if (holes && kept && !this.waitingSince) this.waitingSince = now;
     const late = holes && kept && now - this.waitingSince >= SHOW_AFTER;
+    let early = false;
     if (!holes || !kept || late) {
       const canvas = this.canvas;
       if (canvas.width !== width) canvas.width = width;
@@ -70,6 +92,8 @@ export class PageView {
       out.drawImage(scratch, 0, 0);
       this.shown = holes ? null : size;
       this.shownList = list;
+      this.shownHoles = holes;
+      early = holes && !late;
       this.waitingSince = 0;
     } else if (!this.lateTimer) {
       this.lateTimer = setTimeout(() => {
@@ -77,10 +101,14 @@ export class PageView {
         this.redraw();
       }, Math.max(0, this.waitingSince + SHOW_AFTER - now));
     }
+    const current = this.shownList === list;
     return {
-      current: this.shownList === list,
-      holes: this.shownList === list && holes,
-      exact: this.shownList === list && !holes && state.approximate === 0,
+      current,
+      // The frame on the canvas: this one, or the one kept while it waits.
+      holes: current ? holes : this.shownHoles,
+      exact: current && !holes && state.approximate === 0,
+      early,
+      images: state.images,
     };
   }
 }

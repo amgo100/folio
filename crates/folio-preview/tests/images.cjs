@@ -38,7 +38,7 @@ async function main() {
       // The decoded images are forgotten, so that the viewer decodes them
       // again from the bytes it kept.
       const first = await page.evaluate(() => {
-        imageCache = new Map();
+        imageCache.prune(new Set());
         return revision;
       });
       const text = fs.readFileSync(file, 'utf8');
@@ -147,7 +147,7 @@ async function exifCheck(page, problems, figures) {
       drawn,
       stored: await size(jpeg.bytes),
       turned: await size(turned),
-      stripped: await size(withoutExif(turned)),
+      stripped: await size(FolioViewer.withoutExif(turned)),
     };
   });
   // Red then blue, as each orientation shows them: left to right, or top

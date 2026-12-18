@@ -847,16 +847,24 @@ function decodeRaster(item) {
     const bytes = item.format === 0 ? withoutExif(item.bytes) : item.bytes;
     return createImageBitmap(new Blob([bytes], { type }));
 }
+/** How many times a figure is asked for again after a failure that may pass. */
+const IMAGE_RETRIES = 3;
 /**
  * A cache of a viewer's images by content hash: rasters decoded from their
  * bytes, figures through a loader, or left out where there is none. Bytes a
- * list left out as known are found by their key among those seen before.
+ * list left out as known are found by their key among those seen before. A
+ * figure that fails to load is asked for again after `RETRY_AFTER`, waiting
+ * twice as long each time, `IMAGE_RETRIES` times; after that, when the host
+ * calls `retryFailed`, as a viewer does with each revision.
  */
 class ImageCache {
     onChange;
     figures;
     entries = new Map();
     bytes = new Map();
+    failures = new Map();
+    // The keys of the SVG figures, whose text the core sets in the fonts of SVG text.
+    svg = new Set();
     constructor(onChange, figures) {
         this.onChange = onChange;
         this.figures = figures;
@@ -875,9 +883,13 @@ class ImageCache {
             this.bytes.set(`${key}/${item.format}`, bytes);
         const request = {};
         this.entries.set(key, { pending: request });
-        const settle = (source) => {
+        // Whether this request is still the one the cache waits for.
+        const current = () => {
             const now = this.entries.get(key);
-            if (!now || !("pending" in now) || now.pending !== request) {
+            return now !== undefined && "pending" in now && now.pending === request;
+        };
+        const settle = (source) => {
+            if (!current()) {
                 if (source && "close" in source)
                     source.close();
                 return;
@@ -885,31 +897,75 @@ class ImageCache {
             this.entries.set(key, { source });
             this.onChange();
         };
-        let loading;
         if (item.format < RASTER_TYPES.length) {
-            loading = bytes.length === 0 ? Promise.resolve(null) : decodeRaster({ ...item, bytes });
+            // Bytes that do not decode never will.
+            const decoding = bytes.length === 0 ? Promise.resolve(null) : decodeRaster({ ...item, bytes });
+            decoding.then(settle, () => settle(null));
         }
         else if ((item.format === 4 || item.format === 5) && this.figures) {
-            loading = this.figures(key, item.format);
+            if (item.format === 4)
+                this.svg.add(key);
+            this.figures(key, item.format).then((source) => {
+                if (current())
+                    this.failures.delete(key);
+                settle(source);
+            }, () => {
+                if (!current())
+                    return;
+                const failures = (this.failures.get(key) || 0) + 1;
+                this.failures.set(key, failures);
+                if (failures > IMAGE_RETRIES)
+                    return settle(null);
+                setTimeout(() => {
+                    if (!current())
+                        return;
+                    this.entries.delete(key);
+                    this.onChange();
+                }, RETRY_AFTER * 2 ** (failures - 1));
+            });
         }
         else {
-            loading = Promise.resolve(null); // A format of a later version.
+            settle(null); // A format of a later version.
         }
-        loading.then(settle, () => settle(null));
         return undefined;
+    }
+    /** Forgets the figures that failed to load, so that they are asked for again when next drawn. */
+    retryFailed() {
+        for (const key of this.failures.keys()) {
+            const entry = this.entries.get(key);
+            if (entry && "source" in entry && entry.source === null)
+                this.entries.delete(key);
+        }
+        this.failures.clear();
+    }
+    /**
+     * Drops the SVG figures, whose text is set in the fonts of SVG text, so
+     * that they are loaded again when next drawn: for when those fonts
+     * change. Returns whether there were any.
+     */
+    dropFigures() {
+        const had = this.svg.size > 0;
+        for (const key of this.svg)
+            this.drop(key);
+        this.svg.clear();
+        return had;
     }
     /** Drops the images whose keys `keep` does not hold. */
     prune(keep) {
-        for (const [key, entry] of this.entries) {
-            if (keep.has(key))
-                continue;
-            if ("source" in entry && entry.source && "close" in entry.source)
-                entry.source.close();
-            this.entries.delete(key);
-        }
+        for (const key of [...this.entries.keys()])
+            if (!keep.has(key))
+                this.drop(key);
         for (const key of this.bytes.keys())
             if (!keep.has(key.split("/")[0]))
                 this.bytes.delete(key);
+    }
+    drop(key) {
+        const entry = this.entries.get(key);
+        if (entry && "source" in entry && entry.source && "close" in entry.source)
+            entry.source.close();
+        this.entries.delete(key);
+        this.failures.delete(key);
+        this.svg.delete(key);
     }
 }
 
@@ -1100,6 +1156,7 @@ class PageView {
     scratch = null;
     shown = null;
     shownList = null;
+    shownHoles = false;
     waitingSince = 0;
     lateTimer = 0;
     /**
@@ -1111,17 +1168,28 @@ class PageView {
         this.resources = resources;
         this.redraw = redraw;
     }
-    /** Shows another list; its glyphs may be of other fonts, so the last frame is not kept. */
+    /**
+     * Shows another list. With `keepFrame` false, its glyphs may be of other
+     * fonts, so the last frame is not kept while it waits.
+     */
     setList(list, keepFrame = true) {
         this.list = list;
         if (!keepFrame)
             this.shown = null;
     }
+    /** Draws the next frame from nothing, keeping no frame while it waits. */
+    forget() {
+        this.shown = null;
+    }
+    /** Waits afresh for what the list lacks, as when the page is shown again. */
+    rewait() {
+        this.waitingSince = 0;
+    }
     /** Draws the list at `scale` canvas pixels per point. */
     draw(scale) {
         const list = this.list;
         if (!list)
-            return { current: true, holes: false, exact: true };
+            return { current: true, holes: false, exact: true, early: false, images: false };
         const area = list.width * list.height;
         scale = Math.min(scale, Math.sqrt(MAX_CANVAS_PIXELS / Math.max(1, area)));
         const width = Math.max(1, Math.round(list.width * scale));
@@ -1139,6 +1207,7 @@ class PageView {
         if (holes && kept && !this.waitingSince)
             this.waitingSince = now;
         const late = holes && kept && now - this.waitingSince >= SHOW_AFTER;
+        let early = false;
         if (!holes || !kept || late) {
             const canvas = this.canvas;
             if (canvas.width !== width)
@@ -1150,6 +1219,8 @@ class PageView {
             out.drawImage(scratch, 0, 0);
             this.shown = holes ? null : size;
             this.shownList = list;
+            this.shownHoles = holes;
+            early = holes && !late;
             this.waitingSince = 0;
         }
         else if (!this.lateTimer) {
@@ -1158,10 +1229,14 @@ class PageView {
                 this.redraw();
             }, Math.max(0, this.waitingSince + SHOW_AFTER - now));
         }
+        const current = this.shownList === list;
         return {
-            current: this.shownList === list,
-            holes: this.shownList === list && holes,
-            exact: this.shownList === list && !holes && state.approximate === 0,
+            current,
+            // The frame on the canvas: this one, or the one kept while it waits.
+            holes: current ? holes : this.shownHoles,
+            exact: current && !holes && state.approximate === 0,
+            early,
+            images: state.images,
         };
     }
 }
@@ -1355,5 +1430,5 @@ function defineFolioPage(name = "folio-page") {
         customElements.define(name, FolioPageElement);
 }
 
-globalThis.FolioViewer = Object.freeze({ DecodeError, FRAME_THICKNESS, FolioPageElement, GLYPHS_PER_REQUEST, GlyphCache, ImageCache, MAX_CANVAS_PIXELS, MAX_GLYPH_SIZE, PAINTED_EVENT, PageView, PortTransport, RASTER_TYPES, RETRY_AFTER, SHOW_AFTER, areasOf, contentHash, context, createCanvas, css, decode, decodeRaster, defineFolioPage, drawGlyphs, drawList, drawOriented, drawPath, drawState, drawThumbnail, hitTest, pathBounds, sourceAt, spanMap, withSpans, withoutExif });
+globalThis.FolioViewer = Object.freeze({ DecodeError, FRAME_THICKNESS, FolioPageElement, GLYPHS_PER_REQUEST, GlyphCache, IMAGE_RETRIES, ImageCache, MAX_CANVAS_PIXELS, MAX_GLYPH_SIZE, PAINTED_EVENT, PageView, PortTransport, RASTER_TYPES, RETRY_AFTER, SHOW_AFTER, areasOf, contentHash, context, createCanvas, css, decode, decodeRaster, defineFolioPage, drawGlyphs, drawList, drawOriented, drawPath, drawState, drawThumbnail, hitTest, pathBounds, sourceAt, spanMap, withSpans, withoutExif });
 })();

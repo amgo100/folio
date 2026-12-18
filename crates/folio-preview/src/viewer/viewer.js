@@ -32,7 +32,7 @@ const observer = new IntersectionObserver((entries) => {
     else {
       visible.delete(i);
       // Shown again, it waits afresh for what it lacks.
-      if (pages[i]) pages[i].waitingSince = 0;
+      if (pages[i]) pages[i].rewait = true;
     }
   }
   redrawVisible();
@@ -65,10 +65,10 @@ function pageElement(i) {
   observer.observe(el);
   page = {
     list: null, el, canvas, img: null, size: null, marks: [], drawn: 0, images: false, grid: null,
-    // The size of the frame without holes the canvas shows, the list it
-    // shows, whether that has holes, and since when a frame with holes
-    // has waited to replace it (`draw`).
-    shown: null, shownList: null, holes: false, waitingSince: 0,
+    // Its `FolioViewer.PageView` (`draw`), what that last showed, and
+    // whether its next frame keeps no frame (`forgotten`) or waits afresh
+    // (`rewait`).
+    view: null, current: false, holes: false, forgotten: false, rewait: false,
     // The content hashes of the images of the last list sent for the page.
     imageKeys: [],
   };
@@ -102,7 +102,7 @@ function setZoom(value) {
 function showImage(page, i, revision) {
   if (page.list) page.size = { width: page.list.width, height: page.list.height };
   // The canvas, hidden behind the image, no longer holds a frame to keep.
-  page.shown = null;
+  page.forgotten = true;
   page.list = null;
   if (!page.img) {
     page.img = document.createElement("img");
@@ -323,6 +323,12 @@ function showDiagnostics(marked) {
 // The revision being received: its update message and lists by page.
 let incoming = null;
 
+// Content hash and format (`hash/format`) → the bytes of the images of the
+// pages the viewer has, which later lists name alone: the server sends an
+// image whole once and then names it while the client's pages show it
+// (the viewer says it keeps them in `visible`).
+let knownImages = new Map();
+
 function connect() {
   const ws = new WebSocket(`ws://${location.host}/ws?token=${encodeURIComponent(token)}`);
   ws.binaryType = "arraybuffer";
@@ -392,8 +398,7 @@ function apply({ update, frames }) {
     // fetched before it was known (while disconnected) are dropped too.
     // The pages are drawn again at the end, from the lists of this update.
     figureGeneration = update.figures;
-    if (figureKeys.size > 0) {
-      dropFigures(false);
+    if (imageCache.dropFigures()) {
       for (const page of pages) if (page && page.images) page.drawn = 0;
     }
   }
