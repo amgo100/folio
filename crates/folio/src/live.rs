@@ -794,12 +794,24 @@ fn live_labelled(
         .enumerate()
         .map(|(i, slide)| (slide.start, i))
         .collect();
+    // A section holds the slides from its first up to the first of the
+    // next section of its level or a higher one; one that holds none and
+    // has no header slide names none.
     let sections: HashMap<Location, usize> = slides
         .sections
         .iter()
-        .filter(|section| section.first < slides.slides.len() || section.slide.is_some())
-        .flat_map(|section| {
-            let at = section.slide.unwrap_or(section.first);
+        .enumerate()
+        .filter_map(|(k, section)| {
+            let end = slides.sections[k + 1..]
+                .iter()
+                .find(|next| next.level <= section.level)
+                .map_or(slides.slides.len(), |next| next.first);
+            let at = section
+                .slide
+                .or((section.first < end).then_some(section.first))?;
+            Some((section, at))
+        })
+        .flat_map(|(section, at)| {
             std::iter::once((section.heading, at)).chain(section.holder.map(|h| (h, at)))
         })
         .collect();

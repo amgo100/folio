@@ -1090,4 +1090,13 @@ fn a_label_names_the_slide_a_host_jumps_to_in_a_composed_deck() {
         .unwrap();
     assert_eq!(at(&world, "work5"), Some(1));
     assert_eq!(at(&world, "act0"), Some(10));
+    // A section that holds no slide names none.
+    world
+        .set_source(
+            "main.fol",
+            &format!("= Empty <empty>\n\n{}", composed_main(&order)),
+        )
+        .unwrap();
+    assert_eq!(at(&world, "empty"), None);
+    assert_eq!(at(&world, "act5"), Some(0));
 }
