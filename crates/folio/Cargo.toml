@@ -40,12 +40,14 @@ serde_json.workspace = true
 sha2.workspace = true
 toml.workspace = true
 unicode-bidi.workspace = true
+# `served::update_report` compares the parts of the Office packages a
+# build writes; `tests/it/pptx.rs` reads the presentations PPTX builds
+# write.
+zip.workspace = true
 
 [dev-dependencies]
 proptest.workspace = true
 tempfile.workspace = true
-# `tests/it/pptx.rs` reads the presentations PPTX builds write.
-zip.workspace = true
 
 [lints]
 workspace = true

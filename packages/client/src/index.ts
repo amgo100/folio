@@ -3,3 +3,4 @@
 
 export * from "./rpc.js";
 export * from "./project.js";
+export * from "./worker.js";

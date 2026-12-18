@@ -19,122 +19,50 @@ const q = (id) => document.getElementById(id);
 // from @folio/viewer. SHOW_AFTER is how long a page keeps showing its last
 // frame without holes while its new frame waits for glyphs or images.
 const {
-  FRAME_THICKNESS, MAX_CANVAS_PIXELS, RASTER_TYPES, RETRY_AFTER, SHOW_AFTER,
-  decode, contentHash, withoutExif, drawOriented, drawPath: drawPathWith, css,
+  FRAME_THICKNESS, MAX_CANVAS_PIXELS, SHOW_AFTER, decode, drawOriented, drawPath: drawPathWith, css,
 } = FolioViewer;
 
 // ---------------------------------------------------------------------
 // Images.
 
-// Content hash → { source } once settled, `source` an ImageBitmap or an
-// <img> to draw, or null when the image cannot be shown; { pending } while
-// it is decoded or fetched, or waits to be fetched again, `pending` an
-// object that names the request.
-let imageCache = new Map();
-// Content hash and format (`hash/format`) → the bytes of the images of the
-// pages the viewer has,
-// which later lists name alone: the server sends an image whole once and
-// then names it while the client's pages show it (the viewer says it
-// keeps them in `visible`).
-let knownImages = new Map();
-// Content hash → how many times fetching a figure has failed.
-const imageFailures = new Map();
-// How many times a figure is fetched again after a failure that may pass.
-const IMAGE_RETRIES = 3;
-// The content hashes of the SVG figures in `imageCache`, which the server
-// converts with the fonts of SVG text.
-const figureKeys = new Set();
 // The server's figure generation: when it changes, the fonts of SVG text
 // have changed, and every figure is fetched again (#532).
 let figureGeneration = null;
 
-// Drops the figures the viewer has, so that the pages that show them are
-// drawn with them fetched again, if `repaint`.
-function dropFigures(repaint) {
-  for (const key of figureKeys) {
-    const entry = imageCache.get(key);
-    if (entry && entry.source && entry.source.close) entry.source.close();
-    imageCache.delete(key);
-    imageFailures.delete(key);
-  }
-  figureKeys.clear();
-  if (repaint) repaintImages();
-}
-
-// The image of a list item to draw, or undefined while it is not ready
-// (the page is drawn again when it is); null when it cannot be shown.
-// An item's bytes are hashed when it is first drawn, so pages that are
-// not shown cost nothing.
-function imageOf(item) {
-  if (item.key === null) item.key = contentHash(item.bytes);
-  const key = item.key;
-  const cached = imageCache.get(key);
-  if (cached) return cached.pending ? undefined : cached.source;
-  const request = {};
-  imageCache.set(key, { pending: request });
-  // Whether this request is still the one the cache waits for.
-  const current = () => {
-    const entry = imageCache.get(key);
-    return entry !== undefined && entry.pending === request;
-  };
-  const settle = (source) => {
-    if (!current()) {
-      if (source && source.close) source.close();
-      return;
-    }
-    imageCache.set(key, { source });
-    repaintImages();
-  };
-  if (item.format < RASTER_TYPES.length) {
-    const type = RASTER_TYPES[item.format];
-    const bytes = item.format === 0 ? withoutExif(item.bytes) : item.bytes;
-    createImageBitmap(new Blob([bytes], { type })).then(
-      (bitmap) => settle(bitmap),
-      () => settle(null), // Bytes that do not decode never will.
-    );
-  } else if (item.format === 4 || item.format === 5) {
-    // A PDF figure carries its fonts; an SVG figure's text is set in the
-    // fonts of SVG text.
-    if (item.format === 4) figureKeys.add(key);
+// The images of the pages, by content hash (`FolioViewer.ImageCache`):
+// rasters decoded from the bytes in the lists, figures fetched from
+// `/figure/` as SVG, again after a failure that may pass, a few times,
+// waiting longer each time, and after that with the next revision.
+const imageCache = new FolioViewer.ImageCache(() => repaintImages(), (key, format) =>
+  new Promise((resolve, reject) => {
     const img = new Image();
     img.decoding = "async";
-    img.onload = () => {
-      if (current()) imageFailures.delete(key);
-      settle(img);
-    };
-    img.onerror = () => {
-      if (!current()) return;
-      // A failure that may pass (the network, the server): fetched again
-      // after a while, a few times, waiting longer each time; after that,
-      // with the next revision.
-      const failures = (imageFailures.get(key) || 0) + 1;
-      imageFailures.set(key, failures);
-      if (failures > IMAGE_RETRIES) return settle(null);
-      setTimeout(() => {
-        if (!current()) return;
-        imageCache.delete(key);
-        repaintImages();
-      }, RETRY_AFTER * 2 ** (failures - 1));
-    };
+    img.onload = () => resolve(img);
+    img.onerror = () => reject(new Error("the figure did not load"));
     // The figure generation in the URL of an SVG figure, as the browser
     // reuses an image a document has loaded from the same URL whatever its
-    // caching says.
-    const figures = item.format === 4 ? `figures=${figureGeneration}&` : "";
+    // caching says. A PDF figure carries its fonts.
+    const figures = format === 4 ? `figures=${figureGeneration}&` : "";
     img.src = `/figure/${key}.svg?${figures}token=${encodeURIComponent(token)}`;
-  } else {
-    imageCache.set(key, { source: null }); // A format of a later version.
-  }
-  return undefined;
+  }));
+
+// The image of a list item to draw (for `effects.js`), or undefined while
+// it is not ready (the page is drawn again when it is); null when it
+// cannot be shown.
+function imageOf(item) {
+  return imageCache.get(item);
+}
+
+// Drops the SVG figures the viewer has, so that the pages that show them
+// are drawn with them fetched again, if `repaint`.
+function dropFigures(repaint) {
+  if (imageCache.dropFigures() && repaint) repaintImages();
 }
 
 // Figures that could not be fetched are asked for again with each
 // revision.
 function retryFailedImages() {
-  for (const key of imageFailures.keys()) {
-    const entry = imageCache.get(key);
-    if (entry && !entry.pending && entry.source === null) imageCache.delete(key);
-    imageFailures.delete(key);
-  }
+  imageCache.retryFailed();
 }
 
 // Draws again the pages with images, once one is ready or asked for again.
@@ -152,13 +80,7 @@ function pruneImages() {
     if (!page || !page.list) continue;
     for (const item of page.list.items) if (item.kind === "image" && item.key) used.add(item.key);
   }
-  for (const [key, entry] of imageCache) {
-    if (used.has(key)) continue;
-    if (entry.source && entry.source.close) entry.source.close();
-    imageCache.delete(key);
-    imageFailures.delete(key);
-    figureKeys.delete(key);
-  }
+  imageCache.prune(used);
 }
 
 // ---------------------------------------------------------------------
@@ -197,71 +119,46 @@ let pages = [];
 let zoom = 0; // CSS pixels per point; 0 until the first fit.
 const visible = new Set();
 
-// The canvas every page is drawn on first, and copied from to the page's
-// own canvas once the frame is fit to show.
-const scratch = document.createElement("canvas");
-// When a page that kept its last frame is drawn again to show what it has,
-// and the time it is due.
-let lateTimer = 0;
-let lateAt = 0;
 // How many frames with holes were shown before SHOW_AFTER since the last
 // report (`painted`).
 let earlyHoles = 0;
+// The canvas every page is drawn on first, and copied from to the page's
+// own canvas once the frame is fit to show: one for every page's view.
+const scratch = document.createElement("canvas");
 
-// Draws a page at the current zoom. A frame with holes (glyphs or images
-// not here yet) does not replace the last frame shown without holes at
-// the same size: the old pixels stay until what is missing arrives, or for
-// SHOW_AFTER at most (SPEC §12.2). A glyph at a quarter-pixel offset not
-// here yet is drawn from another offset of it that is, which is no hole,
-// and drawn again exactly when it comes. Returns whether the frame shown
-// is exact.
+// Draws a page at the current zoom through its `FolioViewer.PageView`. A
+// frame with holes (glyphs or images not here yet) does not replace the
+// last frame shown without holes at the same size: the old pixels stay
+// until what is missing arrives, or for SHOW_AFTER at most (SPEC §12.2). A
+// glyph at a quarter-pixel offset not here yet is drawn from another
+// offset of it that is, which is no hole, and drawn again exactly when it
+// comes. Returns whether the frame shown is exact.
 function draw(page) {
   const { list, canvas } = page;
   if (!list || !canvas) return true;
-  const dpr = window.devicePixelRatio || 1;
-  const area = list.width * list.height;
-  const scale = Math.min(zoom * dpr, Math.sqrt(MAX_CANVAS_PIXELS / Math.max(1, area)));
-  const width = Math.max(1, Math.round(list.width * scale));
-  const height = Math.max(1, Math.round(list.height * scale));
-  if (scratch.width !== width) scratch.width = width;
-  if (scratch.height !== height) scratch.height = height;
-  const state = FolioViewer.drawList(scratch.getContext("2d"), list, scale, { glyphs, images: { get: imageOf } });
-  const waiting = state.waiting;
-  page.images = state.images;
-  const holes = state.missing > 0 || waiting;
-  const exact = !holes && state.approximate === 0;
-  const now = Date.now();
-  const size = `${width}x${height}`;
-  // The page's canvas holds a frame without holes at this size.
-  const kept = page.shown === size;
-  if (holes && kept && !page.waitingSince) page.waitingSince = now;
-  const late = holes && kept && now - page.waitingSince >= SHOW_AFTER;
-  if (!holes || !kept || late) {
-    if (canvas.width !== width) canvas.width = width;
-    if (canvas.height !== height) canvas.height = height;
-    const out = canvas.getContext("2d");
-    out.setTransform(1, 0, 0, 1, 0, 0);
-    out.drawImage(scratch, 0, 0);
-    page.shown = holes ? null : size;
-    page.shownList = list;
-    page.holes = holes;
-    // Holes shown before SHOW_AFTER, for whatever reason: not those shown
-    // because what was missing took too long. Reported once.
-    if (holes && !late) earlyHoles++;
-    page.waitingSince = 0;
-  } else {
-    const due = page.waitingSince + SHOW_AFTER;
-    if (!lateTimer || due < lateAt) {
-      clearTimeout(lateTimer);
-      lateAt = due;
-      lateTimer = setTimeout(() => {
-        lateTimer = 0;
-        redrawVisible();
-      }, Math.max(0, due - now));
-    }
+  if (!page.view || page.view.canvas !== canvas) {
+    page.view = new FolioViewer.PageView(canvas, { glyphs, images: imageCache }, () => redrawVisible(), scratch);
   }
-  page.drawn = exact ? zoom * dpr : 0;
-  return exact;
+  const view = page.view;
+  if (view.list !== list) view.setList(list);
+  if (page.forgotten) {
+    view.forget();
+    page.forgotten = false;
+  }
+  if (page.rewait) {
+    view.rewait();
+    page.rewait = false;
+  }
+  const dpr = window.devicePixelRatio || 1;
+  const shown = view.draw(zoom * dpr);
+  page.images = shown.images;
+  page.holes = shown.holes;
+  page.current = shown.current;
+  // Holes shown before SHOW_AFTER, for whatever reason: not those shown
+  // because what was missing took too long. Reported once.
+  if (shown.early) earlyHoles++;
+  page.drawn = shown.exact ? zoom * dpr : 0;
+  return shown.exact;
 }
 
 // Draws a run's glyphs (for `effects.js`); counts in `state` those not
@@ -279,7 +176,7 @@ function drawPath(ctx, shape, scale) {
 // so its last frame is not kept either.
 function forget(page) {
   page.drawn = 0;
-  page.shown = null;
+  page.forgotten = true;
 }
 
 function redrawVisible() {
@@ -311,7 +208,7 @@ function painted() {
   for (const i of visible) {
     const page = pages[i];
     if (!page || !page.list) continue;
-    if (page.shownList !== page.list) current = false;
+    if (!page.current) current = false;
     if (page.holes) holes = true;
     if (page.drawn !== zoom * dpr) exact = false;
   }

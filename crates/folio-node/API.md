@@ -21,13 +21,13 @@ which fixes output (SPEC §2.4).
 
 Each version lists what it adds and, before 1.0, what it breaks.
 
-## 0.1.3
+## 0.1.4
 
 Adds calls off the JavaScript thread, each a promise that an
 `AbortSignal` or an edit of the project cancels: `Project.compileAsync`,
 `compileAllAsync` and `deckAsync`. A cancelled promise rejects with an
-`AbortError` where the job had not started, else with an error whose
-`code` is `Cancelled`. Adds the export report of DOCX and PPTX builds as
+error whose `code` is `Cancelled`; a pending promise leaves the project
+free to edit. Adds the export report of DOCX and PPTX builds as
 `Built.report` (a JSON object, as the diagnostics document's `export`
 writes each), the deck manifest (`Project.deckManifest`), and, on
 `Deck`, live regions and `#animate` drawings painted by `painted()`,
@@ -38,6 +38,21 @@ regions stand on; around the slide the session shows as it moves; and
 any slide `step` or `thumbnail` asks for. A deck the project changed
 since still answers for the slides it holds, and fails for the others
 with "open the deck again". Breaks nothing.
+
+## 0.1.3
+
+Adds a project kept in the host's own store (SPEC §12.4, #1386) and
+packages the host serves (SPEC §3.2, #1387). A store is any object with
+`paths()`, `read(path)`, `write(path, bytes)` and `remove(path)`, which
+the addon calls synchronously during the call it is given to; `Project.open(store)`
+(a static factory, so not in the recorded surface, which lists prototypes)
+reads a project from one, and `load`, `update` and `save` keep the project
+in step with it. `MemoryStore` is a store in memory, and
+`MemoryStore.snapshot(store)` (static) copies any store. `Editor.save`,
+`autosave` and `storeChanged` follow §12.4's saving rules over a store.
+`Project.serve`, `served`, `updateReport` (the pages, slides or documents
+of every build and version a new version of a package changes) and
+`lockComponents` (the new `folio.lock`) serve packages. Breaks nothing.
 
 ## 0.1.2
 

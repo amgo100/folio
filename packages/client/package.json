@@ -11,9 +11,7 @@
   "types": "./dist/index.d.ts",
   "scripts": {
     "build": "tsc -p .",
-    "test": "tsc -p . && node --test test/client.test.mjs"
-  },
-  "devDependencies": {
-    "typescript": "^6.0.0"
+    "test": "tsc -p . && node --test test/client.test.mjs",
+    "check": "tsc -p . && node --test test/*.test.mjs"
   }
 }

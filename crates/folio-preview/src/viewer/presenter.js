@@ -235,7 +235,7 @@ function report(exact) {
     slide: at.slide,
     step: at.step,
     next,
-    nextShown: !!nextPage.list && nextPage.shownList === nextPage.list,
+    nextShown: !!nextPage.list && nextPage.current,
     notes: slide ? slide.notes : [],
     // Whether the notes and the sections have come.
     outline: outline.slides.length === steps.length && steps.length > 0,

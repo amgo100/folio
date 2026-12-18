@@ -552,6 +552,94 @@ fn the_client_calls_a_core_through_a_message_port() {
 }
 
 #[test]
+fn the_viewer_hit_tests_as_the_core_does() {
+    // @folio/viewer's `hitTest` and `sourceAt` find the items, glyphs and
+    // nodes at a point that `DisplayList::hit` and the server's click find
+    // (SPEC §12.2, #1380), at a grid of points on every page of the
+    // acceptance exam, its glyph runs, rules, images and boxes
+    // (`tests/viewer-hit.cjs`). Needs Node.js only.
+    let has_node = std::process::Command::new("node")
+        .arg("--version")
+        .stdout(std::process::Stdio::null())
+        .status()
+        .is_ok_and(|s| s.success());
+    if !has_node {
+        eprintln!("skipped: Node.js is not installed");
+        return;
+    }
+    let dir = project("acceptance");
+    let (preview, events) = start(dir.path(), |o| o.watch(false));
+    let first = updated(&events, |u| u.pages > 0);
+    let mut ws = connect(&preview, preview.token(), None).unwrap();
+    let received = receive_from(&mut ws, first.revision);
+    let mut input = String::new();
+    for (_, message) in &received.frames {
+        let wire::Message::List(list) = message else {
+            continue;
+        };
+        let mut points = Vec::new();
+        // Every 9pt, and through the middle of every fifth glyph's box,
+        // where the runs are.
+        let mut at = Vec::new();
+        for i in 0..(list.width / 9.0) as usize {
+            for j in 0..(list.height / 9.0) as usize {
+                at.push((i as f32 * 9.0 + 0.5, j as f32 * 9.0 + 0.25));
+            }
+        }
+        for item in &list.items {
+            if let folio_render::Command::Glyphs(run) = &item.command {
+                for (p, glyph) in run.positioned().step_by(5) {
+                    at.push((
+                        p.x - glyph.dx + glyph.advance / 2.0,
+                        run.origin.y - run.size / 3.0,
+                    ));
+                }
+            }
+        }
+        for (x, y) in at {
+            let hit = list.hit(x, y);
+            let hits: Vec<(usize, Option<usize>)> = hit.iter().map(|h| (h.item, h.glyph)).collect();
+            // The server's click: the topmost hit whose node is known.
+            let source = hit.into_iter().find_map(|hit| {
+                let item = &list.items[hit.item];
+                let node = match (&item.command, hit.glyph) {
+                    (folio_render::Command::Glyphs(run), Some(g)) => run.glyphs[g].source.0,
+                    _ => item.span.source,
+                };
+                (!node.is_detached()).then(|| (hit.item, hit.glyph, node.0.to_string()))
+            });
+            points.push(serde_json::json!({ "x": x, "y": y, "hits": hits, "source": source }));
+        }
+        let hex: String = wire::encode(list)
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect();
+        input.push_str(&format!("{hex} {}\n", Value::from(points)));
+    }
+    assert!(!input.is_empty(), "no pages");
+    let bundle = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/viewer/folio-viewer.js");
+    let mut child = std::process::Command::new("node")
+        .current_dir(tests_dir())
+        .arg("viewer-hit.cjs")
+        .arg(&bundle)
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut stdin = child.stdin.take().unwrap();
+    let writer = std::thread::spawn(move || stdin.write_all(input.as_bytes()));
+    let output = child.wait_with_output().unwrap();
+    writer.join().unwrap().unwrap();
+    assert!(
+        output.status.success(),
+        "{}{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+}
+
+#[test]
 fn the_viewer_hashes_images_as_the_server_does() {
     // The viewer names figures to `/figure/` by `Image::content_hash`,
     // which `contentHash` in @folio/viewer computes again. Needs Node.js only.

@@ -1,0 +1,18 @@
+{
+  "name": "folio-packages",
+  "version": "0.0.0",
+  "private": true,
+  "description": "The npm workspace of Folio's TypeScript packages (packages/): `npm ci`, then `npm run check`, which scripts/check.sh runs.",
+  "license": "Apache-2.0",
+  "workspaces": [
+    "packages/viewer",
+    "packages/client",
+    "packages/present"
+  ],
+  "scripts": {
+    "check": "npm run check --workspaces"
+  },
+  "devDependencies": {
+    "typescript": "6.0.3"
+  }
+}

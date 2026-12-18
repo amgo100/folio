@@ -122,7 +122,7 @@ function effectFailed(error, fromPicture) {
   if (playing && playing.kind === "transition" && playing.made) spareCanvas = playing.made.base;
   else if (fromPicture && fromPicture !== shownPage.canvas) spareCanvas = fromPicture;
   playing = null;
-  shownPage.shown = null;
+  shownPage.forgotten = true;
   shownPage.drawn = 0;
   if (shownPage.list) draw(shownPage);
   if (typeof window.folioEffects === "function") {
@@ -221,7 +221,7 @@ function end(phase) {
   if (phase === "end") {
     // The canvas holds the effects' last frame, not the view's: it is
     // drawn again, not kept.
-    shownPage.shown = null;
+    shownPage.forgotten = true;
     shownPage.drawn = 0;
     if (shownPage.list) draw(shownPage);
   }
@@ -668,7 +668,7 @@ function swapCanvas() {
   fresh.height = old.height;
   old.replaceWith(fresh);
   shownPage.canvas = fresh;
-  shownPage.shown = null;
+  shownPage.forgotten = true;
   shownPage.drawn = 0;
   return old;
 }

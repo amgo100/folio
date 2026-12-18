@@ -21,6 +21,7 @@ pub mod jobs;
 mod manifest;
 pub mod paint;
 pub mod present;
+pub mod served;
 pub mod store;
 pub mod version;
 

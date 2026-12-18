@@ -1,5 +1,5 @@
 {
-  "api": "0.1.3",
+  "api": "0.1.4",
   "exports": {
     "Deck": [
       "advanceTo",
@@ -26,14 +26,24 @@
       "views"
     ],
     "Editor": [
+      "autosave",
       "close",
       "open",
       "redo",
+      "save",
       "saved",
       "state",
+      "storeChanged",
       "text",
       "transact",
       "undo"
+    ],
+    "MemoryStore": [
+      "files",
+      "paths",
+      "read",
+      "remove",
+      "write"
     ],
     "PresentSession": [
       "audience",
@@ -66,15 +76,22 @@
       "deck",
       "deckAsync",
       "deckManifest",
+      "load",
+      "lockComponents",
       "pin",
       "removeFile",
       "removeSource",
+      "save",
+      "serve",
+      "served",
       "setFile",
       "setFonts",
       "setLockfile",
       "setManifest",
       "setSource",
-      "sources"
+      "sources",
+      "update",
+      "updateReport"
     ],
     "compatible": "function",
     "version": "function"
