@@ -11,7 +11,10 @@
 function newPage(canvas) {
   return {
     list: null, canvas, drawn: 0, images: false,
-    shown: null, shownList: null, holes: false, waitingSince: 0,
+    // Its `FolioViewer.PageView` (`draw`), what that last showed, and
+    // whether its next frame keeps no frame (`forgotten`) or waits afresh
+    // (`rewait`).
+    view: null, current: false, holes: false, forgotten: false, rewait: false,
   };
 }
 

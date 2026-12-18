@@ -1,6 +1,8 @@
 // The wire format of display lists (`folio_render::wire`, versions 2 and 3;
-// SPEC §12.2), decoded into plain objects that `draw` reads. An editor's
-// overlay, the kind version 3 added, is recognised but not read yet (#144).
+// SPEC §12.2), decoded into plain objects that `draw` reads, and their span
+// maps, which `hit` reads: read from a list's bytes the first time they are
+// asked for (`spanMap`), or sent alone (`withSpans`). An editor's overlay,
+// the kind version 3 added, is recognised but not read yet (#144).
 
 /** A colour with 8-bit channels, alpha 255 opaque. */
 export interface Paint { r: number; g: number; b: number; a: number }
@@ -29,8 +31,8 @@ export interface PathItem {
 }
 /** An object's frame, drawn where no stage lays its content out. */
 export interface FrameItem { kind: "frame"; rect: Rect }
-/** A fragment's box, which draws nothing. */
-export interface BoxItem { kind: "box" }
+/** A fragment's box, which draws nothing but is hit. */
+export interface BoxItem { kind: "box"; rect: Rect }
 /**
  * An image: `format` 0–3 a raster (JPEG, PNG, WebP, GIF), 4 an SVG figure,
  * 5 a PDF figure. `key` is its content hash, `known` whether its bytes were
@@ -45,14 +47,43 @@ export interface UnknownItem { kind: "unknown" }
 /** An item of a display list. */
 export type Item = GlyphsItem | PathItem | FrameItem | BoxItem | ImageItem | UnknownItem;
 
-/** A page or step: its size in points and its items in paint order. */
-export interface DisplayList { width: number; height: number; items: Item[] }
+/**
+ * A page or step: its size in points and its items in paint order. A
+ * decoded list keeps the bytes it was read from, so that its span map is
+ * read only when a hit test or a host asks for it (`spanMap`).
+ */
+export interface DisplayList {
+  width: number; height: number; items: Item[];
+  /** The span map sent alone after the list (`withSpans`), or read from its bytes. */
+  spans?: SpanMap;
+  /** Where each item's body starts in `bytes`, and the bytes: for `spanMap`. */
+  raw?: { bytes: Uint8Array; bodies: Uint32Array; tags: Uint32Array };
+}
 
-/** A decoded message: a whole list, or a span map or an editor's overlay
- * alone (neither read yet). */
+/**
+ * The node an item or glyph was made from (`folio_render::Span`): the node's
+ * `SourceRef` and which instance of its element, keys only the core
+ * interprets. Both are 64-bit, so bigints; a `source` of `0n` is no node.
+ */
+export interface Span { source: bigint; instance: bigint }
+
+/**
+ * A glyph's entry of the span map: the node whose text it shows and the
+ * bytes of that text (`bytes`, `[start, end)`), and the bytes of its run's
+ * text it shows (`text`): more than one character for a ligature.
+ */
+export interface GlyphSpan { source: bigint; bytes: [number, number]; text: [number, number] }
+
+/** An item's entry of the span map: its span, and for a glyph run its text and glyphs' entries. */
+export interface ItemSpans { span: Span; text: string; glyphs: GlyphSpan[] }
+
+/** The span map of a list: the span of its fragment and an entry per item. */
+export interface SpanMap { span: Span; items: ItemSpans[] }
+
+/** A decoded message: a whole list, a span map alone, or an editor's overlay (not read yet). */
 export type Message =
   | { kind: "list"; list: DisplayList }
-  | { kind: "spans" }
+  | { kind: "spans"; spans: SpanMap }
   | { kind: "overlay" };
 
 /** Bytes that are not a display list this version reads. */
@@ -106,6 +137,46 @@ class Reader {
     return { r, g, b, a };
   }
   span(): void { this.uint(); this.uint(); }
+  // An unsigned varint as a bigint, exact to 64 bits.
+  big(): bigint {
+    let value = 0n;
+    let shift = 0n;
+    for (let i = 0; i < 10; i++) {
+      const byte = this.u8();
+      value |= BigInt(byte & 0x7f) << shift;
+      if ((byte & 0x80) === 0) {
+        if (value >= 1n << 64n) throw new DecodeError("a number in the display list is out of range");
+        return value;
+      }
+      shift += 7n;
+    }
+    throw new DecodeError("a number in the display list is out of range");
+  }
+  // A zigzag-encoded signed varint as a bigint.
+  bigInt(): bigint {
+    const v = this.big();
+    return v & 1n ? -((v + 1n) >> 1n) : v >> 1n;
+  }
+  spanOf(): Span { return { source: this.big(), instance: this.big() }; }
+  // A range as the distance of its start from `base` and of its end from its start.
+  range(base: number): [number, number] {
+    const start = base + this.int();
+    const end = start + this.int();
+    if (!(start >= 0 && end >= start && end <= 0xffffffff)) {
+      throw new DecodeError("a range in the display list is out of range");
+    }
+    return [start, end];
+  }
+  // A glyph's span-map entry, as differences from the previous glyph's
+  // node and the end of its bytes (`Writer::glyph_source`).
+  glyphSource(prev: { source: bigint; end: number }): { source: bigint; bytes: [number, number] } {
+    const source = BigInt.asUintN(64, prev.source + this.bigInt());
+    if (source !== prev.source) prev.end = 0;
+    const bytes = this.range(prev.end);
+    prev.source = source;
+    prev.end = bytes[1];
+    return { source, bytes };
+  }
   skip(n: number): void {
     if (n > this.left()) throw new DecodeError("the display list ends early");
     this.pos += n;
@@ -123,7 +194,7 @@ export function decode(bytes: Uint8Array): Message {
     throw new DecodeError(`display list format version ${version} is not supported`);
   }
   const kind = r.u8();
-  if (kind === 1) return { kind: "spans" };
+  if (kind === 1) return { kind: "spans", spans: spansMessage(r) };
   if (kind === 2 && version >= 3) return { kind: "overlay" };
   if (kind !== 0) throw new DecodeError(`unknown display list message kind ${kind}`);
   const width = r.f32();
@@ -131,18 +202,120 @@ export function decode(bytes: Uint8Array): Message {
   r.span();
   const count = r.count(2);
   const items: Item[] = [];
+  const bodies = new Uint32Array(count);
+  const tags = new Uint32Array(count);
   for (let i = 0; i < count; i++) {
     const tag = r.uint();
     const len = r.uint();
     if (len > r.left()) throw new DecodeError("an item is longer than the message");
     const end = r.pos + len;
+    bodies[i] = r.pos;
+    tags[i] = tag;
     const body = new Reader(bytes.subarray(r.pos, end));
     body.span();
     items.push(command(tag, body));
     r.pos = end; // Fields a later version appends are skipped.
   }
   if (r.left() !== 0) throw new DecodeError("bytes follow the display list");
-  return { kind: "list", list: { width, height, items } };
+  return { kind: "list", list: { width, height, items, raw: { bytes, bodies, tags } } };
+}
+
+// A span map sent alone (`encode_spans`): the fragment's span, then each
+// item's span and its glyphs' entries.
+function spansMessage(r: Reader): SpanMap {
+  const span = r.spanOf();
+  const count = r.count(3);
+  const items: ItemSpans[] = [];
+  for (let i = 0; i < count; i++) {
+    const item = r.spanOf();
+    const n = r.count(3);
+    const prev = { source: item.source, end: 0 };
+    const glyphs: GlyphSpan[] = new Array(n);
+    for (let g = 0; g < n; g++) glyphs[g] = { ...r.glyphSource(prev), text: [0, 0] };
+    items.push({ span: item, text: "", glyphs });
+  }
+  if (r.left() !== 0) throw new DecodeError("bytes follow the span map");
+  return { span, items };
+}
+
+const TEXT = new TextDecoder("utf-8", { fatal: true });
+
+/**
+ * The span map of a decoded list: the one sent after it (`withSpans`), or
+ * read from the bytes it was decoded from, once. Null for a list that was
+ * not decoded from bytes and has none.
+ */
+export function spanMap(list: DisplayList): SpanMap | null {
+  if (list.spans) return list.spans;
+  const raw = list.raw;
+  if (!raw) return null;
+  const r = new Reader(raw.bytes);
+  r.pos = 5 + 8; // The header (magic, version, kind) and the list's size.
+  const span = r.spanOf();
+  const items: ItemSpans[] = new Array(list.items.length);
+  for (let i = 0; i < list.items.length; i++) {
+    r.pos = raw.bodies[i];
+    const item = r.spanOf();
+    let text = "";
+    const glyphs: GlyphSpan[] = [];
+    if (raw.tags[i] === 0) {
+      r.skip(8); // The origin.
+      r.uint(); // The font.
+      r.skip(4); // The size.
+      r.paint();
+      const len = r.count(1);
+      try {
+        text = TEXT.decode(r.bytes.subarray(r.pos, r.pos + len));
+      } catch {
+        throw new DecodeError("a glyph run's text is not UTF-8");
+      }
+      r.pos += len;
+      const n = r.count(6);
+      let textEnd = 0;
+      const prev = { source: item.source, end: 0 };
+      for (let g = 0; g < n; g++) {
+        r.uint(); // The id.
+        r.skip(4); // The advance.
+        const flags = r.u8();
+        if (flags & 1) r.skip(4);
+        if (flags & 2) r.skip(4);
+        const range = r.range(textEnd);
+        textEnd = range[1];
+        glyphs.push({ ...r.glyphSource(prev), text: range });
+      }
+    }
+    items[i] = { span: item, text, glyphs };
+  }
+  list.spans = { span, items };
+  return list.spans;
+}
+
+/**
+ * Gives a list the span map sent alone for it, for a page that looks the
+ * same after an edit but whose sources moved (`Message::Spans`). Throws a
+ * `DecodeError` when the map has another number of items or glyphs than
+ * the list, as `DisplayList::set_spans` refuses it. The run texts and the
+ * glyphs' ranges of them, which a span map does not carry, are kept.
+ */
+export function withSpans(list: DisplayList, spans: SpanMap): void {
+  if (spans.items.length !== list.items.length) {
+    throw new DecodeError("the span map has another number of items than the display list");
+  }
+  const old = spanMap(list);
+  const items = spans.items.map((entry, i) => {
+    const item = list.items[i];
+    const count = item.kind === "glyphs" ? item.glyphs.length : 0;
+    if (entry.glyphs.length !== count) {
+      throw new DecodeError("the span map has another number of glyphs than the display list");
+    }
+    const before = old?.items[i];
+    return {
+      span: entry.span,
+      text: before?.text ?? entry.text,
+      glyphs: entry.glyphs.map((g, k) => ({ ...g, text: before?.glyphs[k]?.text ?? g.text })),
+    };
+  });
+  list.spans = { span: spans.span, items };
 }
 
 const CAPS: CanvasLineCap[] = ["butt", "round", "square"];
@@ -201,7 +374,7 @@ function command(tag: number, r: Reader): Item {
       return { kind: "path", segments, fill, evenOdd, stroke };
     }
     case 2: return { kind: "frame", rect: r.rect() };
-    case 3: return { kind: "box" }; // Draws nothing.
+    case 3: return { kind: "box", rect: r.rect() }; // Draws nothing.
     case 4: { // Image
       const rect = r.rect();
       const format = r.u8();

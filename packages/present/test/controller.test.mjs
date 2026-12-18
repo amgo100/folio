@@ -139,3 +139,73 @@ test("a leaking build opens no audience window", () => {
   const controller = new SessionController(fakeCore({ leaks: true }));
   assert.throws(() => controller.attachAudience(new MessageChannel().port1), LeakError);
 });
+
+test("the blank screen, the pointer and the clock reach every window", async () => {
+  const core = fakeCore();
+  const controller = new SessionController(core);
+  const a = new MessageChannel();
+  const p = new MessageChannel();
+  const v = new MessageChannel();
+  controller.attachAudience(a.port1);
+  controller.attachPresenter(p.port1);
+  // A window that may not navigate: it may not blank or point either.
+  controller.attachAudience(v.port1, { navigate: false });
+  const audience = new PresentWindow(a.port2);
+  const presenter = new PresentWindow(p.port2);
+  const viewer = new PresentWindow(v.port2);
+  await settle();
+  assert.deepEqual(audience.state.screen, { blank: false, laser: null });
+  assert.equal("clock" in audience.state, false, "the audience is not sent the clock");
+  assert.deepEqual(presenter.state.clock, { elapsed: 0, running: false });
+
+  // The clock waits for the first move.
+  controller.tick(1_000_000);
+  await settle();
+  assert.deepEqual(presenter.state.clock, { elapsed: 0, running: false });
+  presenter.send({ type: "next" });
+  await settle();
+  controller.tick(3_500_000);
+  await settle();
+  assert.deepEqual(presenter.state.clock, { elapsed: 2_500_000, running: true });
+
+  viewer.blank(true);
+  await settle();
+  assert.equal(audience.state.screen.blank, false);
+  presenter.blank(true);
+  await settle();
+  assert.equal(audience.state.screen.blank, true);
+  assert.equal(viewer.state.screen.blank, true);
+
+  // The pointer from a 200-wide thumbnail of a 100-point slide, at the
+  // same place of the slide on every window.
+  presenter.laser(150, 25, { x: 100, y: 0, width: 200, height: 100 });
+  await settle();
+  assert.deepEqual(audience.state.screen.laser, [25, 12.5]);
+  // Moving to another slide hides it.
+  presenter.send({ type: "goTo", slide: 1, step: 1 });
+  await settle();
+  assert.equal(audience.state.screen.laser, null);
+  presenter.laser(150, 25, { x: 100, y: 0, width: 200, height: 100 });
+  await settle();
+  presenter.laser();
+  await settle();
+  assert.equal(audience.state.screen.laser, null);
+
+  // Paused, reset, run again; only a presenter changes it.
+  presenter.clock("pause");
+  await settle();
+  controller.tick(5_000_000);
+  await settle();
+  assert.deepEqual(presenter.state.clock, { elapsed: 2_500_000, running: false });
+  audience.clock("reset");
+  await settle();
+  assert.equal(presenter.state.clock.elapsed, 2_500_000);
+  presenter.clock("reset");
+  presenter.clock("resume");
+  await settle();
+  controller.tick(6_000_000);
+  await settle();
+  assert.deepEqual(presenter.state.clock, { elapsed: 1_000_000, running: true });
+  controller.close();
+  for (const w of [audience, presenter, viewer]) w.close();
+});

@@ -10,13 +10,25 @@ own audience and presenter windows and owns the keyboard and the clock.
   a sequence number that only goes up. Audience windows get only what the
   audience sees, and open only after the live build's leak check passes.
   The host's clock reaches the session through `tick`.
+  Beside the session's state, every window is sent the screen (`blank`, and
+  the presenter's pointer, `laser`, in points of the slide) and presenters
+  the presentation's clock (`elapsed` on the host's clock, `running`),
+  which starts at the first move, as `folio present`'s does.
 - `PresentWindow` is a window's end: it sends input (`pointer` in the
   window's own coordinates with the box it draws the slide in, keys,
-  navigation, paint times) and keeps the latest state.
-
-Drawing the step's display lists is `@folio/viewer`'s.
+  navigation, `blank`, `laser`, `clock`, paint times) and keeps the latest
+  state.
+- `<folio-slide>` (`./element`, for browsers and bundlers) shows a
+  window's step, or a presenter's next step (`show="next"`), drawn by
+  @folio/viewer's `<folio-page>`, with the blank screen and the pointer
+  over it; with `interactive` its pointer input goes to the slide's
+  elements, with `laser` it moves the pointer. It reports its paint times
+  and handles no keys. `./react` wraps it for React (`createFolioSlide`,
+  which takes React as an argument).
 
 Plain TypeScript with erasable syntax only, so Node runs it directly.
 `tsc -p tsconfig.json` type-checks it; `node --test test/*.test.mjs` runs
-its tests with a stand-in core, and `cargo test -p folio-node --test it
+its tests with a stand-in core (`test/element.test.mjs` in Chromium through
+Playwright, skipped without it), `npm run check` in the workspace root runs
+both in `scripts/check.sh`, and `cargo test -p folio-node --test it
 present::` runs them and `test/addon.mjs` on the real addon.
