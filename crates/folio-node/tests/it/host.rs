@@ -161,7 +161,9 @@ fn an_edit_does_not_wait_for_an_open_deck() {
         .expect("a source");
     assert!(old.is_stale());
     assert!(old.outline().is_err());
-    assert!(old.thumbnail(0, 1, 100).is_err());
+    // It still draws what it holds, from the fonts it read when it opened.
+    assert!(old.thumbnail(0, 1, 100).is_ok());
+    assert!(old.glyphs(0, 24.0, &[(3, 0)]).expect("glyphs").is_some());
     // What the deck holds still answers, and its session still moves.
     assert!(old.step(0, 1).is_ok());
     assert!(old.forward());

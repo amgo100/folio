@@ -556,6 +556,10 @@ impl Deck {
         presentation
             .prepare(&world, 0)
             .map_err(|mut slides| failed(slides.remove(0).1))?;
+        // The fonts the lists name, read now so that a deck an edit made
+        // stale still draws what it holds.
+        let fonts = std::sync::OnceLock::new();
+        let _ = fonts.set(font_table(&world, presentation.variant())?);
         let kept = slot.lock().unwrap_or_else(|e| e.into_inner()).keep(world);
         if !kept {
             return Err(cancelled());
@@ -566,7 +570,7 @@ impl Deck {
             dynamics,
             session,
             paint,
-            fonts: std::sync::OnceLock::new(),
+            fonts,
         }))
     }
 
@@ -733,19 +737,13 @@ impl Deck {
             .map_err(|e| error(e.to_string()))
     }
 
-    /// The fonts the deck's display lists name, read from the project the
-    /// first time and kept, so that a stale deck still draws.
+    /// The fonts the deck's display lists name, read when it was made, so
+    /// that a stale deck still draws.
     fn font_table(&self) -> HostResult<Arc<FontTable>> {
-        if let Some(table) = self.fonts.get() {
-            return Ok(table.clone());
+        match self.fonts.get() {
+            Some(table) => Ok(table.clone()),
+            None => self.with_world(|world| font_table(world, self.presentation.variant())),
         }
-        let table = self.with_world(|world| {
-            let fonts = folio::fonts(world).map_err(failed)?;
-            let svg = folio::svg_fonts(world, Target::Live, self.presentation.variant())
-                .map_err(failed)?;
-            Ok(Arc::new(FontTable::new(&fonts, svg)))
-        })?;
-        Ok(self.fonts.get_or_init(|| table).clone())
     }
 
     /// Glyphs of a font the display lists name, rasterised at `size`
@@ -765,11 +763,11 @@ impl Deck {
     /// The bytes of the font a display list names by id, with its index in
     /// its file, so that a host can draw glyph runs itself.
     pub fn font(&self, id: u32) -> HostResult<Option<(Vec<u8>, u32)>> {
-        let fonts = self.with_world(|world| folio::fonts(world).map_err(failed))?;
-        let Some(face) = usize::try_from(id).ok().and_then(|i| fonts.faces().get(i)) else {
-            return Ok(None);
-        };
-        Ok(face.font().map(|font| (font.data().to_vec(), font.index())))
+        let table = self.font_table()?;
+        Ok(
+            folio_render::Fonts::font(&*table, folio_component::FontId(id))
+                .map(|font| (font.data.to_vec(), font.index)),
+        )
     }
 
     // ---- What `crate::present` reads ----
@@ -973,6 +971,13 @@ impl Deck {
         let world = slot.world.as_ref().ok_or_else(stale)?;
         self.paint.frames(world, page, slide, step, id, times)
     }
+}
+
+/// The fonts a variant's live display lists name.
+fn font_table(world: &World, variant: Option<&Name>) -> HostResult<Arc<FontTable>> {
+    let fonts = folio::fonts(world).map_err(failed)?;
+    let svg = folio::svg_fonts(world, Target::Live, variant).map_err(failed)?;
+    Ok(Arc::new(FontTable::new(&fonts, svg)))
 }
 
 /// The error of a call that needs the project after it changed.
