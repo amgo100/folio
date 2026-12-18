@@ -160,6 +160,14 @@ fn look(world: &World, build: &BuildKey) -> Look {
         Target::Docx | Target::Pptx => Look::Package(
             crate::compile_versioned(world, build.target, variant, version)
                 .ok()
+                // A query that panicked in a long-lived world answers with
+                // the last output it kept, which is not this one.
+                .filter(|compiled| {
+                    !compiled
+                        .diagnostics
+                        .iter()
+                        .any(|d| d.code.as_deref() == Some("internal-error"))
+                })
                 .and_then(|compiled| compiled.output)
                 .and_then(|bytes| parts(&bytes)),
         ),
@@ -271,11 +279,13 @@ fn reached(parts: &BTreeMap<String, Vec<u8>>, part: &str) -> BTreeSet<String> {
 /// notes), differ; a Word build, which Word paginates itself, lists the
 /// document as one unit when any part differs. Office builds also list the
 /// parts that differ. The live target, which shows the PDF build's pages,
-/// is left out. The world is left serving what it served before. Builds
-/// that do not change are left out; a build that cannot be made before or
-/// after is listed with every page it has as changed.
+/// is left out. The builds are made in a world of their own
+/// ([`World::detached`]), so the world, its caches, the outputs a
+/// long-lived world keeps and the decks made on it are left as they were.
+/// Builds that do not change are left out; a build that cannot be made
+/// before or after is listed with every page it has as changed.
 pub fn update_report(
-    world: &mut World,
+    world: &World,
     name: &str,
     files: Vec<(String, Vec<u8>)>,
 ) -> Result<Vec<PageChanges>, WorldError> {
@@ -285,12 +295,11 @@ pub fn update_report(
         .filter(|b| b.target != Target::Live)
         .collect();
     let looks = |world: &World| -> Vec<Look> { builds.iter().map(|b| look(world, b)).collect() };
-    let before = looks(world);
-    let current = served(world, name);
-    serve(world, name, files)?;
-    let after = looks(world);
-    // What was served before was served, so it serves again.
-    serve(world, name, current)?;
+    let mut report = world.detached();
+    let before = looks(&report);
+    serve(&mut report, name, files)?;
+    let after = looks(&report);
+    drop(report);
 
     let mut out = Vec::new();
     for ((build, before), after) in builds.into_iter().zip(before).zip(after) {
@@ -319,7 +328,8 @@ pub fn update_report(
             }
             _ => unreachable!("a build looks the same way before and after"),
         }
-        if changes.changed.is_empty() && changes.before == changes.after {
+        if changes.changed.is_empty() && changes.before == changes.after && changes.parts.is_empty()
+        {
             continue;
         }
         out.push(changes);
@@ -347,6 +357,12 @@ fn package_changes(
     if changes.target == Target::Pptx {
         changes.unit = Unit::Slide;
         let (sb, sa) = (slides(b), slides(a));
+        // The presentation part holds the slide size, and the embedded
+        // fonts every slide's text is drawn in: a change to either changes
+        // every slide.
+        let deck = differ
+            .iter()
+            .any(|p| p == "ppt/presentation.xml" || p.starts_with("ppt/fonts/"));
         changes.before = sb.len();
         changes.after = sa.len();
         changes.changed = if failed {
@@ -358,7 +374,7 @@ fn package_changes(
                     if let Some(old) = sb.get(i) {
                         reach.extend(reached(b, old));
                     }
-                    sb.get(i) != Some(&sa[i]) || reach.iter().any(|p| differ.contains(p))
+                    deck || sb.get(i) != Some(&sa[i]) || reach.iter().any(|p| differ.contains(p))
                 })
                 .map(|i| i + 1)
                 .collect()

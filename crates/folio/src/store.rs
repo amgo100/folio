@@ -337,8 +337,10 @@ pub fn update(
     let mut update = Update::default();
     let mut fonts = false;
     let mut outputs = loader::output_builds(world);
+    // The empty path is every file, the manifest and lockfile among them.
+    let all_files = paths.contains(&"");
     for name in [MANIFEST, LOCKFILE] {
-        if !paths.contains(&name) {
+        if !all_files && !paths.contains(&name) {
             continue;
         }
         fonts |= name == LOCKFILE;
@@ -379,29 +381,35 @@ pub fn update(
     let all = store
         .paths()
         .map_err(|e| io_error("the store's files", e))?;
+    // What the host serves stays, unless the store holds the package's
+    // files itself, as in `load`.
+    let served = loader::host_served(world, all.iter().map(String::as_str));
+    let kept = |path: &str| served.iter().any(|root| under(path, root));
     let mut files = BTreeSet::new();
     for &path in paths {
-        let under: Vec<&str> = all
+        let inside: BTreeSet<&str> = all
             .iter()
             .map(String::as_str)
             .filter(|p| path.is_empty() || under(p, path))
             .collect();
         // A path the store no longer has, with everything under it.
         for gone in world.paths_under(path) {
-            if !under.contains(&gone.as_str())
+            if !inside.contains(&gone.as_str())
                 && !matches!(kind(&gone, &outputs), Kind::Font)
+                && !kept(&gone)
                 && loader::remove(world, &gone)
             {
                 update.changed.insert(gone);
             }
         }
-        if !under.contains(&path)
+        if !inside.contains(&path)
             && world.paths_under(path).is_empty()
+            && !kept(path)
             && loader::remove(world, path)
         {
             update.changed.insert(path.to_owned());
         }
-        for p in under {
+        for p in inside {
             match kind(p, &outputs) {
                 Kind::File => {
                     files.insert(p);
@@ -410,7 +418,9 @@ pub fn update(
                 Kind::Project | Kind::Ignored => {}
             }
         }
-        fonts |= path == PROJECT_FONT_DIR || matches!(kind(path, &outputs), Kind::Font);
+        fonts |= path.is_empty()
+            || path == PROJECT_FONT_DIR
+            || matches!(kind(path, &outputs), Kind::Font);
     }
     set_files(store, world, files.into_iter(), &mut update.changed)?;
     if fonts && set_fonts(store, world, &all, &outputs)? {

@@ -77,14 +77,14 @@ impl From<PageChanges> for BuildChanges {
 
 /// Which pages of which builds change if the host serves `files` for the
 /// package `name` in place of what it serves now
-/// ([`folio::served::update_report`]); the project keeps serving what it
-/// served.
+/// ([`folio::served::update_report`]), made in a world of their own: the
+/// project and its decks are left as they were.
 pub fn update_report(
-    host: &mut Host,
+    host: &Host,
     name: &str,
     files: Vec<(String, Vec<u8>)>,
 ) -> HostResult<Vec<BuildChanges>> {
-    served::update_report(host.world_mut(), name, files)
+    served::update_report(host.world(), name, files)
         .map(|report| report.into_iter().map(BuildChanges::from).collect())
         .map_err(error)
 }

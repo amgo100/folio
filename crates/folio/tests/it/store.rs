@@ -284,6 +284,20 @@ fn an_editor_saves_through_a_store() {
     editor.save(&mut memory, &mut world, "main.fol").unwrap();
     assert_eq!(stored(&memory), "C B A Mine. Theirs.\n");
 
+    // A file saved elsewhere with a byte order mark reloads without it.
+    memory.insert("main.fol", "\u{FEFF}With a mark.\n");
+    let marked = editor
+        .store_changed(&mut memory, &mut world, &["main.fol"])
+        .unwrap();
+    assert!(matches!(marked.buffers[..], [(_, StoreChange::Reloaded(_))]));
+    assert_eq!(text(&world), "With a mark.\n");
+    editor
+        .transact(&mut world, "main.fol", "Typing", None, |tx| {
+            tx.insert_text(0, "D ")
+        })
+        .unwrap();
+    editor.save(&mut memory, &mut world, "main.fol").unwrap();
+
     // Gone from the store: an unmodified buffer closes.
     memory.remove("main.fol").unwrap();
     let removed = editor

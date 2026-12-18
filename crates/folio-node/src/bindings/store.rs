@@ -169,8 +169,10 @@ impl JsEditor {
         store: Object<'_>,
         idle_ms: f64,
     ) -> Result<Vec<String>> {
-        let idle = if idle_ms.is_finite() && idle_ms > 0.0 {
-            Duration::from_secs_f64(idle_ms / 1000.0)
+        // A negative or unknown time is no idle time; one past what a
+        // duration holds is the longest.
+        let idle = if idle_ms > 0.0 {
+            Duration::try_from_secs_f64(idle_ms / 1000.0).unwrap_or(Duration::MAX)
         } else {
             Duration::ZERO
         };
@@ -183,7 +185,9 @@ impl JsEditor {
     /// Takes in paths that changed in the store outside the editor: the
     /// project is brought in step, and each open buffer at or under them
     /// is `unchanged` (its own write), `reloaded`, in `conflict` (it keeps
-    /// its unsaved text) or `removed`. Answers `{ changed, buffers }`.
+    /// its unsaved text) or `removed`. Answers `{ changed, buffers, errors
+    /// }`, `errors` those of a `folio.toml` or `folio.lock` the project did
+    /// not take, or `null`.
     #[napi]
     pub fn store_changed(
         &mut self,

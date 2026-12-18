@@ -44,11 +44,11 @@ impl JsProject {
     /// change. The project keeps serving what it served.
     #[napi]
     pub fn update_report(
-        &mut self,
+        &self,
         name: String,
         package: Vec<JsStoredFile>,
     ) -> Result<serde_json::Value> {
-        json(&crate::served::update_report(&mut self.host, &name, files(package)).map_err(js)?)
+        json(&crate::served::update_report(&self.host, &name, files(package)).map_err(js)?)
     }
 
     /// Locks the packages the project declares, served ones among them, in

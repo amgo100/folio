@@ -125,7 +125,7 @@ fn the_update_report_lists_exactly_the_pages_a_style_edit_changes() {
     assert!(count >= 2, "the document has {count} pages");
 
     let report = served::update_report(
-        &mut world,
+        &world,
         "@school/house",
         package("1.2.1", "callout { color: #0000c0; }"),
     )
@@ -150,7 +150,7 @@ fn the_update_report_lists_exactly_the_pages_a_style_edit_changes() {
 
     // An edit that changes nothing on the pages reports nothing.
     let none = served::update_report(
-        &mut world,
+        &world,
         "@school/house",
         package("1.2.1", "callout { color: #c00000; }"),
     )
@@ -193,9 +193,9 @@ fn office_world() -> World {
 /// a whole, with the package parts that differ.
 #[test]
 fn the_update_report_covers_office_builds_and_versions() {
-    let mut world = office_world();
+    let world = office_world();
     let report = served::update_report(
-        &mut world,
+        &world,
         "@school/house",
         package("1.2.1", "callout { color: #0000c0; }"),
     )
@@ -321,6 +321,14 @@ fn a_full_load_keeps_what_the_host_serves() {
     assert_eq!(errors(&world), Vec::<String>::new());
     let changed = store::load(&mut memory, &mut world).unwrap();
     assert!(changed.is_empty(), "{changed:?}");
+    // So does an update of every file, which reads the manifest again.
+    memory.insert("folio.toml", MANIFEST.replace("lang = \"en\"", "lang = \"pl\""));
+    let update = store::update(&mut memory, &mut world, &[""]).unwrap();
+    assert_eq!(
+        update.changed.iter().collect::<Vec<_>>(),
+        ["folio.toml"],
+        "{update:?}"
+    );
     assert_eq!(served::served(&world, "@school/house").len(), 3);
     assert_eq!(errors(&world), Vec::<String>::new());
 }

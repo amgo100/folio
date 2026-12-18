@@ -216,6 +216,9 @@ pub struct StoreEvent {
     pub changed: Vec<String>,
     /// What happened to each open buffer at or under the paths.
     pub buffers: Vec<BufferChange>,
+    /// The errors of a `folio.toml` or `folio.lock` the project did not
+    /// take, one per line; the project keeps the last valid one.
+    pub errors: Option<String>,
 }
 
 /// What a change in the store did to one open buffer.
@@ -374,11 +377,12 @@ impl Editing {
             .editor
             .store_changed(store, host.world_mut(), paths)
             .map_err(error)?;
-        if let Some(errors) = changes.update.errors {
-            return Err(crate::store::load_error(folio::loader::LoadError::Project(
-                errors,
-            )));
-        }
+        // The buffers changed whether or not the project took a new
+        // manifest, so the host hears of both.
+        let errors = changes
+            .update
+            .errors
+            .map(|errors| crate::store::load_error(folio::loader::LoadError::Project(errors)).0);
         let mut buffers = Vec::new();
         for (path, change) in changes.buffers {
             let (kind, edits) = match change {
@@ -401,6 +405,7 @@ impl Editing {
         Ok(StoreEvent {
             changed: changes.update.changed.into_iter().collect(),
             buffers,
+            errors,
         })
     }
 

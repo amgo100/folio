@@ -308,7 +308,11 @@ impl Editor {
     /// in the buffer and the world, and is a conflict for the host to ask
     /// about ([`Buffer::reload`] or another save). A file the store no
     /// longer has closes an unmodified buffer and is a conflict for a
-    /// modified one, whose text the world keeps.
+    /// modified one, whose text the world keeps; so does a file that is not
+    /// UTF-8, which the world cannot take. A byte order mark is left out,
+    /// as the loader leaves it out. The buffers change only once the
+    /// world has taken the update: a store that fails leaves them as they
+    /// were.
     pub fn store_changed(
         &mut self,
         store: &mut dyn SourceStore,
@@ -330,20 +334,18 @@ impl Editor {
             .collect();
         // What each buffer does, and the text of those that keep theirs,
         // which the world keeps too: the update reads it in place of the
-        // store's, so the source stays as it is, with its file id.
-        let mut buffers = Vec::new();
+        // store's, so the source stays as it is, with its file id. The
+        // buffers change only once the update has gone through.
+        let mut decided = Vec::new();
         let mut kept = BTreeMap::new();
         for path in affected {
             let on_disk = store
                 .read(&path)
                 .map_err(|e| EditorError::Store(e.to_string().into()))?
-                .map(|bytes| String::from_utf8_lossy(&bytes).into_owned());
-            let buffer = self.buffers.get_mut(&path).expect("an open buffer");
+                .and_then(source_text);
+            let mut buffer = self.buffers[&path].clone();
             let change = match on_disk {
-                None if !buffer.is_modified() => {
-                    self.buffers.remove(&path);
-                    StoreChange::Removed
-                }
+                None if !buffer.is_modified() => StoreChange::Removed,
                 None => StoreChange::Conflict,
                 Some(text) => match buffer.disk_changed(&text) {
                     DiskChange::Unchanged => StoreChange::Unchanged,
@@ -352,24 +354,31 @@ impl Editor {
                 },
             };
             if matches!(change, StoreChange::Unchanged | StoreChange::Conflict) {
-                let text = self.buffers[&path].text().as_bytes().to_vec();
-                kept.insert(path.to_string(), text);
+                kept.insert(path.to_string(), buffer.text().as_bytes().to_vec());
             }
-            buffers.push((path.to_string(), change));
+            decided.push((path, buffer, change));
         }
         let mut overlay = Kept { store, kept };
         let update = store::update(&mut overlay, world, paths)?;
-        for (path, change) in &buffers {
-            if let StoreChange::Reloaded(_) = change
-                && let Some(buffer) = self.buffers.get_mut(path.as_str())
-            {
-                let source = world
-                    .source(path)
-                    .ok_or_else(|| EditorError::NoSource(path.as_str().into()))?;
-                if !buffer.adopt(source) {
-                    return Err(EditorError::Diverged(path.as_str().into()));
+        let mut buffers = Vec::new();
+        for (path, mut buffer, change) in decided {
+            match change {
+                StoreChange::Removed => {
+                    self.buffers.remove(&path);
+                }
+                _ => {
+                    if let StoreChange::Reloaded(_) = change {
+                        let source = world
+                            .source(&path)
+                            .ok_or_else(|| EditorError::NoSource(path.clone()))?;
+                        if !buffer.adopt(source) {
+                            return Err(EditorError::Diverged(path));
+                        }
+                    }
+                    self.buffers.insert(path.clone(), buffer);
                 }
             }
+            buffers.push((path.to_string(), change));
         }
         Ok(StoreChanges { update, buffers })
     }
@@ -386,6 +395,17 @@ impl Editor {
             None => Err(EditorError::NoSource(path.into())),
         }
     }
+}
+
+/// A source's text as the world takes it from a file's bytes: without a
+/// byte order mark; `None` for bytes that are not UTF-8, which the world
+/// does not take as a source.
+fn source_text(bytes: Vec<u8>) -> Option<String> {
+    let text = String::from_utf8(bytes).ok()?;
+    Some(match text.strip_prefix('\u{FEFF}') {
+        Some(rest) => rest.to_owned(),
+        None => text,
+    })
 }
 
 /// A store with the text of the buffers that keep theirs in place of the
