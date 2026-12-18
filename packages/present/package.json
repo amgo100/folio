@@ -6,11 +6,16 @@
   "license": "Apache-2.0",
   "type": "module",
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./element": "./src/element.ts",
+    "./react": "./src/react.ts"
   },
   "scripts": {
     "typecheck": "tsc -p tsconfig.json",
-    "test": "node --test test/*.test.mjs",
-    "check": "tsc -p tsconfig.json && node --test test/*.test.mjs"
+    "test": "node --disable-warning=ExperimentalWarning --test test/*.test.mjs",
+    "check": "tsc -p tsconfig.json && node --disable-warning=ExperimentalWarning --test test/*.test.mjs"
+  },
+  "dependencies": {
+    "@folio/viewer": "0.0.0"
   }
 }

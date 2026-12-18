@@ -4,10 +4,12 @@
 import type {
   AudienceMessage,
   AudienceState,
+  Clock,
   Command,
   Place,
   PresenterMessage,
   PresenterState,
+  Screen,
   StepLists,
   Viewport,
 } from "./protocol.ts";
@@ -79,6 +81,39 @@ export class LeakError extends Error {
 
 const key = (p: Place) => `${p.slide}:${p.step}`;
 
+/** The presentation's clock on the host's clock, in microseconds. */
+class ElapsedClock {
+  counted = 0;
+  since: number | null = null;
+  started = false;
+
+  elapsed(now: number): number {
+    return this.counted + (this.since === null ? 0 : Math.max(0, now - this.since));
+  }
+
+  /** Starts it unless it has run before; whether it started. */
+  start(now: number): boolean {
+    if (this.started) return false;
+    this.run(true, now);
+    return true;
+  }
+
+  run(on: boolean, now: number): void {
+    if (on && this.since === null) {
+      this.since = now;
+      this.started = true;
+    } else if (!on && this.since !== null) {
+      this.counted = this.elapsed(now);
+      this.since = null;
+    }
+  }
+
+  reset(now: number): void {
+    this.counted = 0;
+    if (this.since !== null) this.since = now;
+  }
+}
+
 /**
  * Keeps every window of a presentation in step: windows report their input
  * through their channel, the controller hands it to the one session, and
@@ -90,6 +125,11 @@ export class SessionController {
   readonly #channels = new Set<Channel>();
   #seq = 0;
   #leaks: { hasErrors: boolean; diagnostics: string } | null = null;
+  #blank = false;
+  #laser: [number, number] | null = null;
+  readonly #clock = new ElapsedClock();
+  /** The host's clock at its last tick, in microseconds since the session started. */
+  #now = 0;
 
   constructor(core: PresentCore) {
     this.#core = core;
@@ -125,13 +165,25 @@ export class SessionController {
   /** A tick of the host's clock, in microseconds since the session started. */
   tick(microsSinceStart: number): void {
     this.#core.tick(microsSinceStart);
+    // The clock never runs back.
+    this.#now = Math.max(this.#now, microsSinceStart);
     this.#broadcast();
   }
 
-  /** Runs a command as if a navigating window had sent it. */
+  /** Runs a command as if a navigating presenter window had sent it. */
   command(command: Command): void {
-    this.#run(command, true);
+    this.#run(command, true, "presenter");
     this.#broadcast();
+  }
+
+  /** The screen every window shows over the slide. */
+  get screen(): Screen {
+    return { blank: this.#blank, laser: this.#laser };
+  }
+
+  /** The presentation's clock at the host's last tick. */
+  get clock(): Clock {
+    return { elapsed: this.#clock.elapsed(this.#now), running: this.#clock.since !== null };
   }
 
   /** Closes every channel. */
@@ -166,7 +218,7 @@ export class SessionController {
 
   #receive(channel: Channel, data: unknown): void {
     try {
-      if (this.#run(data as Command, channel.navigate)) {
+      if (this.#run(data as Command, channel.navigate, channel.role)) {
         this.#broadcast();
       }
     } catch (error) {
@@ -176,15 +228,37 @@ export class SessionController {
   }
 
   /** Runs a command; whether it may have changed the state. */
-  #run(command: Command, navigate: boolean): boolean {
+  #run(command: Command, navigate: boolean, role: Role): boolean {
     const core = this.#core;
     switch (command?.type) {
       case "goTo":
-        return navigate && core.goTo(command.slide, command.step);
+        return navigate && this.#move(() => core.goTo(command.slide, command.step));
       case "next":
-        return navigate && core.next();
+        return navigate && this.#move(() => core.next());
       case "previous":
-        return navigate && core.previous();
+        return navigate && this.#move(() => core.previous());
+      case "blank":
+        if (!navigate || this.#blank === Boolean(command.on)) return false;
+        this.#blank = Boolean(command.on);
+        return true;
+      case "laser": {
+        if (!navigate) return false;
+        const at = command.at;
+        const next = Array.isArray(at) && at.length === 2 && at.every((v) => Number.isFinite(v))
+          ? [at[0], at[1]] as [number, number] : null;
+        if (next === this.#laser || (next && this.#laser && next[0] === this.#laser[0] && next[1] === this.#laser[1])) {
+          return false;
+        }
+        this.#laser = next;
+        return true;
+      }
+      case "clock":
+        if (!navigate || role !== "presenter") return false;
+        if (command.action === "pause") this.#clock.run(false, this.#now);
+        else if (command.action === "resume") this.#clock.run(true, this.#now);
+        else if (command.action === "reset") this.#clock.reset(this.#now);
+        else throw new Error(`not a clock action: ${String(command.action)}`);
+        return true;
       case "start":
         if (navigate) core.start();
         return navigate;
@@ -214,6 +288,22 @@ export class SessionController {
     }
   }
 
+  /**
+   * Moves through the deck; whether it moved. The first move starts the
+   * clock, and the pointer stays only on the same slide.
+   */
+  #move(go: () => boolean): boolean {
+    const before = this.#place();
+    if (!go()) return false;
+    this.#clock.start(this.#now);
+    if (before?.slide !== this.#place()?.slide) this.#laser = null;
+    return true;
+  }
+
+  #place(): Place | null {
+    return this.#core.presenter()?.place ?? null;
+  }
+
   #broadcast(): void {
     this.#seq += 1;
     for (const channel of this.#channels) {
@@ -226,7 +316,7 @@ export class SessionController {
     if (channel.role === "audience") {
       const state = core.audience();
       if (!state) return;
-      const message: AudienceMessage = { type: "state", seq, state, painted: core.painted() };
+      const message: AudienceMessage = { type: "state", seq, state, screen: this.screen, painted: core.painted() };
       if (channel.has !== key(state.place)) {
         message.step = core.step(state.place.slide, state.place.step);
         channel.has = key(state.place);
@@ -235,7 +325,9 @@ export class SessionController {
     } else {
       const state = core.presenter();
       if (!state) return;
-      const message: PresenterMessage = { type: "state", seq, state, painted: core.painted() };
+      const message: PresenterMessage = {
+        type: "state", seq, state, screen: this.screen, clock: this.clock, painted: core.painted(),
+      };
       if (channel.has !== key(state.place)) {
         message.step = core.step(state.place.slide, state.place.step);
         message.nextStep = state.next ? core.step(state.next.slide, state.next.step) : null;

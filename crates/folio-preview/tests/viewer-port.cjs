@@ -49,9 +49,7 @@ async function run() {
   // of size / 10, standing on its baseline.
   const channel = new MessageChannel();
   let requests = 0;
-  channel.port1.onmessage = (event) => {
-    const { id, size, glyphs } = event.data;
-    requests++;
+  const masks = (size, glyphs) => {
     const side = Math.max(1, Math.round(size / 2));
     const parts = [];
     for (const g of glyphs) {
@@ -66,7 +64,12 @@ async function run() {
     const bytes = new Uint8Array(4 + parts.reduce((n, p) => n + p.length, 0));
     let at = 0;
     for (const p of [count, ...parts]) { bytes.set(p, at); at += p.length; }
-    channel.port1.postMessage({ type: "glyphs", id, bytes });
+    return bytes;
+  };
+  channel.port1.onmessage = (event) => {
+    const { id, size, glyphs } = event.data;
+    requests++;
+    channel.port1.postMessage({ type: "glyphs", id, bytes: masks(size, glyphs) });
   };
 
   const el = document.createElement("folio-page");
@@ -80,8 +83,20 @@ async function run() {
   const detail = await Promise.race([painted, new Promise((r) => setTimeout(() => r(null), 10000))]);
   const canvas = el.shadowRoot.querySelector("canvas");
   const px = (x, y) => [...canvas.getContext("2d").getImageData(x, y, 1, 1).data];
+  // A hit on the square, in the viewport: the path, topmost.
+  const box = el.getBoundingClientRect();
+  const hit = el.hitTest(box.left + 40, box.top + 40);
+  // A thumbnail 50 pixels wide, with glyphs of its own size.
+  const resources = {
+    glyphs: new FolioViewer.GlyphCache({ request: async (_font, size, part) => masks(size, part), onChange() {} }),
+    images: new FolioViewer.ImageCache(() => {}),
+  };
+  const thumb = await FolioViewer.drawThumbnail(el.list, resources, 50);
+  const tpx = (x, y) => [...thumb.canvas.getContext("2d").getImageData(x, y, 1, 1).data];
   return { detail, requests, width: canvas.width, height: canvas.height,
-    square: px(40, 40), outside: px(5, 5), glyph: px(101, 58), between: px(140, 20) };
+    square: px(40, 40), outside: px(5, 5), glyph: px(101, 58), between: px(140, 20), hit,
+    thumb: { width: thumb.canvas.width, height: thumb.canvas.height, holes: thumb.holes,
+      square: tpx(10, 10), outside: tpx(2, 2), glyph: tpx(25, 14) } };
 }
 
 (async () => {
@@ -100,6 +115,10 @@ async function run() {
     else if (!same(r.glyph, [0, 0, 0, 255])) failed = `the glyph is ${r.glyph}`;
     else if (!same(r.between, [255, 255, 255, 255])) failed = `above the glyphs is ${r.between}`;
     else if (r.requests < 1) failed = "no glyphs were asked for";
+    else if (JSON.stringify(r.hit) !== '[{"item":0,"glyph":null}]') failed = `the hit is ${JSON.stringify(r.hit)}`;
+    else if (r.thumb.width !== 50 || r.thumb.height !== 25 || r.thumb.holes) failed = `the thumbnail is ${JSON.stringify(r.thumb)}`;
+    else if (!same(r.thumb.square, [255, 0, 0, 255]) || !same(r.thumb.outside, [255, 255, 255, 255])
+      || !same(r.thumb.glyph, [0, 0, 0, 255])) failed = `the thumbnail draws ${JSON.stringify(r.thumb)}`;
     console.log(JSON.stringify(r));
   } finally {
     await browser.close();

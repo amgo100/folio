@@ -56,6 +56,36 @@ export class PresentWindow<M extends Message = Message> {
     this.send({ type: "pointer", kind, x, y, viewport });
   }
 
+  /** Blanks every window's screen, or shows it again. */
+  blank(on: boolean): void {
+    this.send({ type: "blank", on });
+  }
+
+  /**
+   * Shows the presenter's pointer at a point of this window, which draws
+   * the slide in `viewport`, or hides it (no arguments). The point is sent
+   * in points of the slide, so that every window shows it at the same
+   * place of the slide whatever size it draws it at.
+   */
+  laser(x?: number, y?: number, viewport?: Viewport): void {
+    const step = this.#step;
+    if (x === undefined || y === undefined || !viewport || !step
+      || !(viewport.width > 0 && viewport.height > 0)) {
+      this.send({ type: "laser", at: null });
+      return;
+    }
+    const at: [number, number] = [
+      ((x - viewport.x) / viewport.width) * step.width,
+      ((y - viewport.y) / viewport.height) * step.height,
+    ];
+    this.send({ type: "laser", at });
+  }
+
+  /** Pauses the presentation's clock, runs it again or sets it back to zero (from a presenter). */
+  clock(action: "pause" | "resume" | "reset"): void {
+    this.send({ type: "clock", action });
+  }
+
   /** Reports how long the window took to paint the latest state, in microseconds. */
   painted(took: number, painted = true): void {
     if (this.#state) {

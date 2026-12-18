@@ -66,6 +66,26 @@ export interface PresenterState {
   missed: { at: number; took: number | null }[];
 }
 
+/**
+ * What every window shows over the slide: whether the screen is blanked,
+ * and where the presenter's pointer (a laser dot) is, in points from the
+ * slide's top-left corner, or null where it is hidden.
+ */
+export interface Screen {
+  blank: boolean;
+  laser: [number, number] | null;
+}
+
+/**
+ * The presentation's clock, which a presenter sees: the time it has taken
+ * in microseconds of the host's clock, and whether it runs. It starts at
+ * the first move through the deck, as `folio present`'s does.
+ */
+export interface Clock {
+  elapsed: number;
+  running: boolean;
+}
+
 /** A step's display lists in `folio-render`'s wire format. */
 export interface StepLists {
   width: number;
@@ -90,6 +110,12 @@ export type Command =
   | { type: "key"; key: string }
   | { type: "tab"; backwards?: boolean }
   | { type: "blur" }
+  /** Blanks the screen, or shows it again. */
+  | { type: "blank"; on: boolean }
+  /** Shows the pointer at a point of the slide in points, moves it, or hides it (`null`). */
+  | { type: "laser"; at: [number, number] | null }
+  /** Pauses the presentation's clock, runs it again, or sets it back to zero (presenters only). */
+  | { type: "clock"; action: "pause" | "resume" | "reset" }
   /** How long the window took to paint state `seq`, in microseconds. */
   | { type: "frame"; seq: number; took: number; painted: boolean };
 
@@ -99,6 +125,7 @@ export type AudienceMessage =
       type: "state";
       seq: number;
       state: AudienceState;
+      screen: Screen;
       /** The step's lists, sent when the step shown changes. */
       step?: StepLists;
       /** The slide painted for its elements' views, where they change it. */
@@ -112,6 +139,8 @@ export type PresenterMessage =
       type: "state";
       seq: number;
       state: PresenterState;
+      screen: Screen;
+      clock: Clock;
       step?: StepLists;
       /** The lists of the next step, sent with the step shown's. */
       nextStep?: StepLists | null;
