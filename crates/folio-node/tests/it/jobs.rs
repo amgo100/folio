@@ -159,3 +159,40 @@ fn the_deck_manifest_lines_up_with_the_deck() {
     assert!(slides.iter().all(|s| s["node"].is_string()), "{json}");
     assert!(host.deck_manifest("epub", None).is_err());
 }
+
+#[test]
+fn an_abort_after_a_deck_is_made_changes_nothing() {
+    let mut host = open_in_memory(&lesson_dir());
+    let job = host.deck_job(Some("slides")).expect("a job");
+    let cancel = job.cancel();
+    let mut deck = job.run().expect("lays out").expect("a deck");
+    cancel.cancel();
+    // Laying out a slide the deck does not hold yet runs queries on its
+    // handle, which the late request must not stop.
+    let last = deck.slide_count() - 1;
+    assert!(!deck.is_laid_out(last));
+    assert!(deck.step(last, 1).is_ok());
+    assert!(deck.thumbnail(0, 1, 64).is_ok());
+}
+
+#[test]
+fn an_edit_while_a_deck_is_made_cancels_it() {
+    let mut host = open_in_memory(&lesson_dir());
+    let main = host
+        .world()
+        .source("main.fol")
+        .expect("the entry file")
+        .text()
+        .to_owned();
+    let job = host.deck_job(Some("slides")).expect("a job");
+    let making = thread::spawn(move || job.run());
+    host.set_source("main.fol", &format!("{main}\n// An edit.\n"))
+        .expect("a source");
+    // Whether the edit came before the job started, while it ran or after
+    // it was made, the deck is not one of the project as it is now.
+    match making.join().expect("no panic") {
+        Ok(Some(deck)) => assert!(deck.is_stale()),
+        Ok(None) => panic!("the lesson has slides"),
+        Err(error) => assert!(is_cancelled(&error), "{error}"),
+    }
+}

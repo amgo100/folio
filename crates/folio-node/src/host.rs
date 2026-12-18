@@ -405,7 +405,12 @@ fn project_errors(errors: Vec<folio::ProjectError>) -> HostError {
 }
 
 pub(crate) fn failed(failed: folio::Failed) -> HostError {
-    error(failed.to_string())
+    match failed {
+        // One error for a cancellation, whatever stage it stopped, so that
+        // a host can tell it from a failure ([`crate::jobs::is_cancelled`]).
+        folio::Failed::Cancelled => cancelled(),
+        failed => error(failed.to_string()),
+    }
 }
 
 /// A slide of a deck as [`Deck::outline`] gives it.

@@ -36,15 +36,21 @@ pub struct Cancel {
 #[derive(Debug, Default)]
 struct Cancels {
     requested: bool,
+    /// Whether the job has answered, after which a request does nothing.
+    done: bool,
     /// The cancellers of the handles the job runs on.
     cancellers: Vec<Canceller>,
 }
 
 impl Cancel {
     /// Asks the job to stop: it fails as cancelled, at once where it is
-    /// running and when it starts otherwise.
+    /// running and when it starts otherwise. Once it has answered, this
+    /// does nothing.
     pub fn cancel(&self) {
         let mut inner = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+        if inner.done {
+            return;
+        }
         inner.requested = true;
         for canceller in &inner.cancellers {
             canceller.cancel();
@@ -70,11 +76,17 @@ impl Cancel {
         inner.cancellers.push(canceller);
     }
 
-    /// The job's answer, or cancelled where it was asked to stop.
+    /// The job's answer, or cancelled where it was asked to stop. The
+    /// handles it ran on are no longer watched: a request after the
+    /// answer, such as an abort once a deck is made, changes nothing, and
+    /// a deck keeps its handle uncancelled.
     fn answer<T>(&self, result: HostResult<T>) -> HostResult<T> {
-        if self.is_requested() {
+        let mut inner = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+        inner.cancellers.clear();
+        if inner.requested {
             return Err(cancelled());
         }
+        inner.done = true;
         result
     }
 }
