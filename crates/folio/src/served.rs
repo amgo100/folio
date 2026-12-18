@@ -276,7 +276,7 @@ fn reached(parts: &BTreeMap<String, Vec<u8>>, part: &str) -> BTreeSet<String> {
 /// builds compare their pages' content hashes ([`Pages::changed`]); a
 /// PowerPoint build lists the slides whose parts, or any part they reach
 /// through their relationships (layouts, masters, themes, pictures,
-/// notes), differ; a Word build, which Word paginates itself, lists the
+/// notes), differ, and every slide where the slide size does; a Word build, which Word paginates itself, lists the
 /// document as one unit when any part differs. Office builds also list the
 /// parts that differ. The live target, which shows the PDF build's pages,
 /// is left out. The builds are made in a world of their own
@@ -357,12 +357,17 @@ fn package_changes(
     if changes.target == Target::Pptx {
         changes.unit = Unit::Slide;
         let (sb, sa) = (slides(b), slides(a));
-        // The presentation part holds the slide size, and the embedded
-        // fonts every slide's text is drawn in: a change to either changes
-        // every slide.
-        let deck = differ
-            .iter()
-            .any(|p| p == "ppt/presentation.xml" || p.starts_with("ppt/fonts/"));
+        // The presentation part holds the slide size, which every slide is
+        // drawn at. Its slide and section lists, and the embedded fonts,
+        // which are subsets of the text, change with the slides that
+        // change them.
+        let size = |parts: &BTreeMap<String, Vec<u8>>| {
+            let xml = String::from_utf8_lossy(parts.get("ppt/presentation.xml")?);
+            let start = xml.find("<p:sldSz")?;
+            let len = xml[start..].find("/>")?;
+            Some(xml[start..start + len].to_owned())
+        };
+        let deck = size(b) != size(a);
         changes.before = sb.len();
         changes.after = sa.len();
         changes.changed = if failed {

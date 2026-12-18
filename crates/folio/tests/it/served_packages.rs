@@ -322,7 +322,10 @@ fn a_full_load_keeps_what_the_host_serves() {
     let changed = store::load(&mut memory, &mut world).unwrap();
     assert!(changed.is_empty(), "{changed:?}");
     // So does an update of every file, which reads the manifest again.
-    memory.insert("folio.toml", MANIFEST.replace("lang = \"en\"", "lang = \"pl\""));
+    memory.insert(
+        "folio.toml",
+        MANIFEST.replace("lang = \"en\"", "lang = \"pl\""),
+    );
     let update = store::update(&mut memory, &mut world, &[""]).unwrap();
     assert_eq!(
         update.changed.iter().collect::<Vec<_>>(),

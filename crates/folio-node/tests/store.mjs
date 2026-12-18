@@ -88,12 +88,19 @@ assert.ok(project.compile("pdf", "notes").output.equals(pdfBefore));
 const locked = project.lockComponents();
 assert.match(locked.lockfile, /@school\/house/);
 assert.ok(locked.notes.some((n) => n.includes("locked `@school/house` at version 1.2.0")));
-assert.deepEqual(project.save(store, "folio.lock", Buffer.from(locked.lockfile)), []);
+assert.deepEqual(project.save(store, "folio.lock", Buffer.from(locked.lockfile)), { changed: [], errors: null });
 assert.equal(project.lockComponents().lockfile, null, "nothing left to lock");
 
 // A save through the store, and one of the same bytes.
-assert.deepEqual(project.save(store, "main.fsty", Buffer.from("page { page-size: A4; }\n")), ["main.fsty"]);
-assert.deepEqual(project.save(store, "main.fsty", Buffer.from("page { page-size: A4; }\n")), []);
+assert.deepEqual(project.save(store, "main.fsty", Buffer.from("page { page-size: A4; }\n")).changed, ["main.fsty"]);
+assert.deepEqual(project.save(store, "main.fsty", Buffer.from("page { page-size: A4; }\n")).changed, []);
+// A broken manifest is reported beside what else changed; the project keeps the last valid one.
+store.write("folio.toml", Buffer.from("[project\n"));
+store.write("main.fsty", Buffer.from("page { page-size: A5; }\n"));
+const broken = project.update(store, [""]);
+assert.deepEqual(broken.changed, ["main.fsty"]);
+assert.ok(broken.errors);
+assert.deepEqual(project.save(store, "folio.toml", Buffer.from(manifest)).errors, null);
 
 // An editor saving and autosaving through the store.
 const editor = new Editor();

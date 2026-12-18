@@ -289,7 +289,10 @@ fn an_editor_saves_through_a_store() {
     let marked = editor
         .store_changed(&mut memory, &mut world, &["main.fol"])
         .unwrap();
-    assert!(matches!(marked.buffers[..], [(_, StoreChange::Reloaded(_))]));
+    assert!(matches!(
+        marked.buffers[..],
+        [(_, StoreChange::Reloaded(_))]
+    ));
     assert_eq!(text(&world), "With a mark.\n");
     editor
         .transact(&mut world, "main.fol", "Typing", None, |tx| {

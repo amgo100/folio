@@ -122,20 +122,28 @@ impl JsProject {
     }
 
     /// Brings the project in step with the store at the paths that changed
-    /// in it, a directory standing for every file under it; the paths that
-    /// changed. A `folio.toml` or `folio.lock` with errors fails with them.
+    /// in it, a directory standing for every file under it and `""` for
+    /// every file. Answers `{ changed, errors }`: the paths whose contents
+    /// changed, and the errors of a `folio.toml` or `folio.lock` the
+    /// project did not take, or `null`.
     #[napi]
-    pub fn update(&mut self, store: Object<'_>, changed: Vec<String>) -> Result<Vec<String>> {
+    pub fn update(&mut self, store: Object<'_>, changed: Vec<String>) -> Result<serde_json::Value> {
         let mut store = JsStore { object: &store };
-        crate::store::update(&mut self.host, &mut store, &paths(&changed)).map_err(js)
+        json(&crate::store::update(&mut self.host, &mut store, &paths(&changed)).map_err(js)?)
     }
 
-    /// Writes a file through the store and brings the project in step; the
-    /// paths that changed, none for a save that changes nothing.
+    /// Writes a file through the store and brings the project in step.
+    /// Answers `{ changed, errors }` as `update` does: no paths for a save
+    /// that changes nothing.
     #[napi]
-    pub fn save(&mut self, store: Object<'_>, path: String, bytes: Buffer) -> Result<Vec<String>> {
+    pub fn save(
+        &mut self,
+        store: Object<'_>,
+        path: String,
+        bytes: Buffer,
+    ) -> Result<serde_json::Value> {
         let mut store = JsStore { object: &store };
-        crate::store::save(&mut self.host, &mut store, &path, &bytes).map_err(js)
+        json(&crate::store::save(&mut self.host, &mut store, &path, &bytes).map_err(js)?)
     }
 }
 
