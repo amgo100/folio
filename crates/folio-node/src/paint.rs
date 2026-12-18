@@ -4,7 +4,7 @@
 //! their inputs' values, all on one page for a host that draws a display
 //! list as it is given ([`crate::host::Deck::painted`]); and, for a host
 //! that runs animations itself, as `folio present`'s windows do, a table of
-//! an animation's frames ([`Painter::frames`]).
+//! an animation's frames ([`crate::host::Deck::animation_frames`]).
 //!
 //! The live regions render through the sub-pipeline of
 //! [`folio::live::Regions`], in a world detached from the project's
@@ -23,8 +23,9 @@ use serde::Serialize;
 
 use crate::host::{HostError, HostResult, failed};
 
-/// The most times [`Painter::frames`] draws in one call: half a minute at
-/// sixty frames a second, as `folio present` samples an animation.
+/// The most times [`crate::host::Deck::animation_frames`] draws in one
+/// call: half a minute at sixty frames a second, as `folio present`
+/// samples an animation.
 pub const MAX_FRAMES: usize = 1800;
 
 /// An element's number from the string a host was given.

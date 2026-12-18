@@ -318,7 +318,7 @@ impl Host {
 
     /// The manifest of a variant's deck in a target's build (#1382): its
     /// pages in order with their slides, steps and labels, and its slides
-    /// and sections, as a JSON object ([`crate::manifest`]); `None` when
+    /// and sections, as a JSON object; `None` when
     /// nothing in it starts a slide.
     pub fn deck_manifest(
         &self,
