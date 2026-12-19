@@ -52,6 +52,11 @@ export interface ProjectInfo {
   revision: number;
   /** Which project this is: it goes up each time one is opened. */
   epoch: number;
+  /**
+   * The compiler version the project pins and the addon's, which builds
+   * it; null before a project is open.
+   */
+  pin: { pinned: string; compiler: string; matches: boolean } | null;
 }
 
 /** The editing event of a transaction, undo, redo or reload (`folio-node`'s `Editor`). */

@@ -12,6 +12,7 @@ mod host;
 mod jobs;
 mod language;
 mod math;
+mod mirror;
 mod node;
 mod page_edit;
 mod pages;
