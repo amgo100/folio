@@ -134,18 +134,29 @@ export class EditorSession {
   }
 
   private emit(change: Change): void {
-    for (const listener of this.listeners) listener(change);
+    for (const listener of this.listeners) {
+      try {
+        listener(change);
+      } catch (error) {
+        // A listener that throws reaches `onError`, not the queue.
+        this.report(error);
+      }
+    }
+  }
+
+  private report(error: unknown): void {
+    try {
+      this.onError(error);
+    } catch {
+      // A host's handler that throws does not stop the session.
+    }
   }
 
   /** Runs `task` after every call before it; a failure goes to `onError`. */
   private run<T>(task: () => Promise<T>): Promise<T | undefined> {
     this.queued++;
     const result = this.chain.then(task).catch((error) => {
-      try {
-        this.onError(error);
-      } catch {
-        // A host's handler that throws does not stop the session.
-      }
+      this.report(error);
       return undefined;
     }).finally(() => {
       this.queued--;
@@ -153,7 +164,8 @@ export class EditorSession {
       if (this.autoLayout && this.stale && !this.failed) void this.run(() => this.relayout());
       else this.emit({ kind: "idle" });
     });
-    this.chain = result;
+    // The queue goes on whatever a call or a listener did.
+    this.chain = result.catch(() => undefined);
     return result;
   }
 
@@ -743,9 +755,12 @@ export class EditorSession {
   private async endComposition(): Promise<EditEvent | null> {
     const comp = this.composition;
     if (!comp) return null;
-    const event = await this.commit(sliceBytes(this.texts.get(comp.path) ?? "", comp.start, comp.end));
-    this.emit({ kind: "composition" });
-    return event;
+    try {
+      return await this.commit(sliceBytes(this.texts.get(comp.path) ?? "", comp.start, comp.end));
+    } finally {
+      // Ended whether or not the core took its text.
+      this.emit({ kind: "composition" });
+    }
   }
 
   /** `compositionCommit`, run in the queue. */

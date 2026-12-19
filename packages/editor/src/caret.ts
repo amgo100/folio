@@ -248,9 +248,21 @@ export class CaretMap {
   selection(path: string, start: number, end: number): Area[] {
     const file = this.fileOf.get(path);
     if (file === undefined) return [];
-    const parts = this.segments
-      .filter((s) => s.file === file && start <= s.start && s.end <= end)
-      .map((s) => ({ line: s.line, left: s.left, right: s.right }));
+    const chosen = (s: CaretSegment) => s.file === file && start <= s.start && s.end <= end;
+    const parts = this.segments.filter(chosen).map((s) => ({ line: s.line, left: s.left, right: s.right }));
+    // Two stretches of a line are one rectangle where they touch, or where
+    // nothing that is not selected stands between them, as the space
+    // around a formula's symbols.
+    const lines = new Set(parts.map((p) => p.line));
+    const others = new Map<number, [number, number][]>();
+    for (const s of this.segments) {
+      if (!lines.has(s.line) || chosen(s)) continue;
+      const list = others.get(s.line) ?? [];
+      list.push([s.left, s.right]);
+      others.set(s.line, list);
+    }
+    const apart = (line: number, from: number, to: number) => to - from >= 0.01
+      && (others.get(line) ?? []).some(([left, right]) => right > from + 0.01 && left < to);
     parts.sort((a, b) => {
       const la = this.lines[a.line]!;
       const lb = this.lines[b.line]!;
@@ -259,7 +271,7 @@ export class CaretMap {
     const out: { line: number; left: number; right: number }[] = [];
     for (const p of parts) {
       const last = out[out.length - 1];
-      if (last && last.line === p.line && p.left - last.right < 0.01) last.right = Math.max(last.right, p.right);
+      if (last && last.line === p.line && !apart(p.line, last.right, p.left)) last.right = Math.max(last.right, p.right);
       else out.push({ ...p });
     }
     return out.map(({ line, left, right }) => {
@@ -342,7 +354,9 @@ export class CaretMap {
       if (s.start < at) continue;
       if (at >= 0 && s.start > at) {
         const gap = decoder.decode(bytes.subarray(at, s.start));
-        if (/\n[ \t\r]*\n/u.test(gap)) out += "\n";
+        let block = /\n[ \t\r]*\n/u.test(gap);
+        for (let i = at; i < s.start && !block; i++) if (bytes[i] === 0x0a && endsBlock(bytes, i)) block = true;
+        if (block) out += "\n";
         else if (/\s/u.test(gap)) out += " ";
       }
       out += decoder.decode(bytes.subarray(s.start, s.end));

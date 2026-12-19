@@ -353,3 +353,22 @@ test("text the core refuses where the caret is leaves the source as it was", asy
   assert.equal(text(), "abcd\n");
   assert.equal(errors.length, 2);
 });
+
+test("copied text keeps the breaks between list items, and a selection spans what is between", () => {
+  const text = "- first\n- second\n";
+  const seg = (start, end, line, left) => ({ line, file: 0, start, end, left, right: left + (end - start) * 6 });
+  const map = new CaretMap({
+    paths: ["main.fol"],
+    lines: [{ page: 0, top: 0, bottom: 14, left: 0, right: 100, size: 11 }, { page: 0, top: 14, bottom: 28, left: 0, right: 100, size: 11 }],
+    stops: [],
+    // Two words, and a symbol with space around it that no segment covers.
+    segments: [seg(2, 7, 0, 10), seg(10, 16, 1, 10)],
+  });
+  assert.equal(map.shown("main.fol", text, 0, text.length), "first\nsecond");
+  const gapped = new CaretMap({
+    paths: ["main.fol"], lines: [{ page: 0, top: 0, bottom: 14, left: 0, right: 100, size: 11 }], stops: [],
+    segments: [seg(0, 1, 0, 0), seg(2, 3, 0, 20), seg(4, 5, 0, 40)],
+  });
+  assert.equal(gapped.selection("main.fol", 0, 5).length, 1, "nothing unselected between: one rectangle");
+  assert.equal(gapped.selection("main.fol", 0, 1).length + gapped.selection("main.fol", 4, 5).length, 2);
+});
