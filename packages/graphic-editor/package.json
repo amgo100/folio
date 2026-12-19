@@ -1,0 +1,16 @@
+{
+  "name": "@folio/graphic-editor",
+  "version": "0.0.0",
+  "private": true,
+  "description": "The graphic editor of Folio's editor: a drawing's parts selected and dragged, points, whole primitives and labels written back to the source, headless, over a core (SPEC \u00a79.6, \u00a712.4)",
+  "license": "Apache-2.0",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "node --disable-warning=ExperimentalWarning --test test/*.test.mjs",
+    "check": "tsc -p tsconfig.json && node --disable-warning=ExperimentalWarning --test test/*.test.mjs"
+  }
+}

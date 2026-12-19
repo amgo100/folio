@@ -41,6 +41,7 @@ pub mod edit;
 pub mod editable;
 pub mod explain;
 pub mod export_json;
+pub mod graphic;
 mod grid;
 pub mod handles;
 pub mod hover;

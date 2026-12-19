@@ -6,6 +6,7 @@ mod check;
 mod compat;
 mod docx_outline;
 mod edit;
+mod graphic;
 mod host;
 mod jobs;
 mod language;

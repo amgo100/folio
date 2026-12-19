@@ -66,7 +66,7 @@ class FakeProject {
   definition(path, byte) { return [{ kind: "source", path, range: { start: byte, end: byte } }]; }
   rename(path, byte, to) { return { from: "a", to, files: [], asked: [path, byte] }; }
   sourceAt(target, variant, version, page, x, y) { return { asked: [target, variant, version, page, x, y] }; }
-  // Accessibility and export (API 0.2.18).
+  // Accessibility and export (API 0.2.19).
   pageMirror(target, variant, version, page) {
     return page > 0 ? null : [{ role: "paragraph", level: null, kind: null, text: `${target} ${variant}`, children: [] }];
   }

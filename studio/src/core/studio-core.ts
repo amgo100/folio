@@ -106,7 +106,7 @@ export interface AddonProject {
     y: number): unknown;
   /** The DOCX outline of a variant, from API 0.2.15. */
   docxOutline?(variant: string | null, version: string | null): unknown;
-  /** The accessible mirror of a page and the file a build writes, from API 0.2.18. */
+  /** The accessible mirror of a page and the file a build writes, from API 0.2.19. */
   pageMirror?(target: string, variant: string | null, version: string | null, page: number): unknown;
   outputPath?(target: string, variant: string | null, version: string | null): string | null;
   /** The compiler version the project pins and the addon's (API 0.1.0). */
@@ -434,7 +434,7 @@ export class StudioCore {
   async exportBuilds(builds: Build[] | null): Promise<Exported> {
     const project = this.need();
     if (!project.outputPath || !(project.compileAsync || project.compile)) {
-      throw new Error("this addon cannot export: it needs folio-node 0.2.18 or later");
+      throw new Error("this addon cannot export: it needs folio-node 0.2.19 or later");
     }
     const outputPath = project.outputPath.bind(project);
     const chosen = builds ?? project.builds().filter((b) => b.target !== "live");

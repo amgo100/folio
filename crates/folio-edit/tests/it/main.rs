@@ -1,6 +1,7 @@
 //! The integration tests of `folio-edit`, one executable (tests/README.md).
 
 mod buffer;
+mod graphic;
 mod markup;
 mod math;
 mod operations;
