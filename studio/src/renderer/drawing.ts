@@ -89,6 +89,8 @@ export class DrawingEditing {
   private busy = 0;
   /** The events of the graphic editor's edits, which it follows itself. */
   private readonly made = new WeakSet<object>();
+  /** How many of the next text events are a linked change of the graphic editor's own, which it follows itself. */
+  private taking = 0;
   /** The part whose rule the status line names. */
   private described: unknown = undefined;
   private readonly stops: (() => void)[] = [];
@@ -128,6 +130,12 @@ export class DrawingEditing {
         // source pane, undo): the drawing's place follows it and its parts
         // are read again. The graphic editor's own edits it has followed.
         if (this.made.has(change.event)) return;
+        if (this.taking > 0) {
+          // The next of a linked change's own events, which the session
+          // applies one per file, in order, in the task that makes them.
+          this.taking -= 1;
+          return;
+        }
         const before = graphic.state.graphic;
         graphic.sourceChanged(change.event as GraphicEvent);
         if (change.event.path === before?.path && this.busy === 0) void graphic.refresh().catch(this.onError);
@@ -179,9 +187,6 @@ export class DrawingEditing {
   private async openAt(e: MouseEvent): Promise<void> {
     const at = this.at(e);
     if (!at) return;
-    // A version of a shuffled paper is laid out apart from the drawing's
-    // reading, which knows no versions.
-    if (this.core.build.version !== null && this.core.build.version !== undefined) return;
     // A drawing's parts are placed on the variant's own pages, which
     // hidden content kept on these moves.
     if (this.core.ghosts) {
@@ -232,6 +237,26 @@ export class DrawingEditing {
         // first, so that the edit is shown as unsaved and saved with the rest.
         if (session.state(path) === null) await session.load(path);
         return take(await core.transact(path, label, [{ op: "editSource", range, text }], group ?? null));
+      },
+      // A change of two files (a label drag in strict mode writes the
+      // overrides sheet and the drawing's file) as one step of the
+      // session's history: undo takes back both (#156).
+      change: async (label, change) => {
+        check();
+        let mine = false;
+        try {
+          return await session.changeFrom(label, async () => {
+            // The session applies the change's events, one per file, before
+            // it answers: the graphic editor follows them itself.
+            if (!open()) return null;
+            this.taking = change.files.length;
+            mine = true;
+            return change;
+          }) as GraphicEvent[];
+        } finally {
+          // A change the core refused part of leaves none to skip.
+          if (mine) this.taking = 0;
+        }
       },
     };
   }

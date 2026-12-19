@@ -458,9 +458,12 @@ fn part_rules(
     world: &World,
     target: Target,
     variant: Option<&Name>,
+    version: Option<&Name>,
     location: Location,
 ) -> Result<Vec<PartRule>, Failed> {
-    let Some(explanation) = crate::explain::explain(world, target, variant, location)? else {
+    let Some(explanation) =
+        crate::explain::explain_versioned(world, target, variant, version, location)?
+    else {
         return Ok(Vec::new());
     };
     let own = |origin: Origin| {
@@ -580,10 +583,25 @@ pub fn graphic(
     path: &str,
     byte: usize,
 ) -> Result<Option<Graphic>, Failed> {
+    graphic_versioned(world, target, variant, None, path, byte)
+}
+
+/// The drawing written around byte `byte` of `path`, as [`graphic`] reads
+/// it, in a version of a shuffled paper (SPEC §6.2): placed on that
+/// version's pages, where shuffling may have moved it, its parts' rules
+/// read in that version's build. Without a version it is [`graphic`].
+pub fn graphic_versioned(
+    world: &World,
+    target: Target,
+    variant: Option<&Name>,
+    version: Option<&Name>,
+    path: &str,
+    byte: usize,
+) -> Result<Option<Graphic>, Failed> {
     let Some(source) = world.source(path) else {
         return Ok(None);
     };
-    let Some(document) = crate::document(world, variant)? else {
+    let Some(document) = crate::document_versioned(world, variant, version)? else {
         return Ok(None);
     };
     let mut found = Vec::new();
@@ -604,13 +622,24 @@ pub fn graphic(
         return Ok(None);
     };
     let location = found.element.location;
-    let Some(lines) = crate::lines(world, target, variant)? else {
-        return Ok(None);
-    };
-    let Some(resolved) = lines.maths.drawing(location).cloned() else {
-        return Ok(None);
-    };
-    let Some(pages) = crate::pages(world, target, variant)? else {
+    let Some((resolved, pages)) = crate::stage(world, || {
+        let db = world.db();
+        let build = folio_core::db::Build::versioned(
+            db,
+            world.project(),
+            target,
+            variant.cloned(),
+            version.cloned(),
+        );
+        let resolved = folio_core::layout::lines(db, build)
+            .as_ref()?
+            .maths
+            .drawing(location)
+            .cloned()?;
+        let pages = folio_core::layout::pages(db, build).clone()?;
+        Some((resolved, pages))
+    })?
+    else {
         return Ok(None);
     };
     let Some((page, frame, baseline)) = pages.pages.iter().enumerate().find_map(|(i, p)| {
@@ -683,7 +712,7 @@ pub fn graphic(
                     .collect()
             })
             .unwrap_or_default();
-        let rules = part_rules(world, target, variant, item.provenance.location)?;
+        let rules = part_rules(world, target, variant, version, item.provenance.location)?;
         graphic.parts.push(Part {
             element: item.provenance.element.to_string().into(),
             classes: element

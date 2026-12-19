@@ -1,4 +1,4 @@
-// Tables on the page view, on the real addon (#150, API 0.2.29): the
+// Tables on the page view, on the real addon (#150, API 0.2.30): the
 // tables corpus opened from memory, an edge between two of its grid's
 // columns dragged, two cells merged and a row added, each one undo step,
 // laid out again by the addon.

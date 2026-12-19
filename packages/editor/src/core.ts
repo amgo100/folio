@@ -61,7 +61,7 @@ export type Op =
   | { op: "deleteRow"; at: number }
   | { op: "insertColumn"; at: number; right?: boolean }
   | { op: "deleteColumn"; at: number }
-  // Merged cells, API 0.2.29 or later.
+  // Merged cells, API 0.2.30 or later.
   | { op: "mergeCells"; range: ByteRange }
   | { op: "splitCell"; at: number }
   | { op: "moveBlocks"; first: number; last: number; to: number; after?: boolean };
@@ -176,7 +176,7 @@ export interface EditorCore {
   resizeObject?(element: InstanceRef, page: number, width: number): StyleChange | Promise<StyleChange>;
   /**
    * The columns of the innermost grid around a point of page `page` of
-   * the pages laid out last (`Project.tableColumns`, API 0.2.29): its box
+   * the pages laid out last (`Project.tableColumns`, API 0.2.30): its box
    * and its columns' edges, or null where no grid is there. Optional, with
    * `resizeColumn`.
    */
@@ -370,7 +370,7 @@ export interface AddonProject {
   noteAnchor?(pages: AddonPages, page: number, x: number, y: number, element?: number): NoteCaret | null;
   addNote?(pages: AddonPages, page: number, x: number, y: number, kind: string): BlockDrop | null;
   moveNote?(pages: AddonPages, element: number, page: number, x: number, y: number): BlockDrop | null;
-  /** A grid's columns on a page, and the change a drag of one of their edges makes (API 0.2.29 or later). */
+  /** A grid's columns on a page, and the change a drag of one of their edges makes (API 0.2.30 or later). */
   tableColumns?(pages: AddonPages, page: number, x: number, y: number): AddonColumns | null;
   resizeColumn?(pages: AddonPages, element: number, page: number, edge: number, x: number): StyleChange;
 }

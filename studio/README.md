@@ -26,6 +26,20 @@ Screen readers read the page in view through its accessible mirror, a
 document of the page's headings, paragraphs, lists, tables, figures and
 formulas in reading order, built from the semantic tree (#158).
 
+*View → Present* (*F5*) presents the slides of the variant the window
+shows (#154): a presenter window with the current and next step, the
+speaker notes, the clock, the blank screen and the pointer, and an
+audience window, full screen on a second display where there is one. The
+core process runs one `folio-node` `PresentSession` driven by
+`@folio/present`'s `SessionController` (`src/core/present.ts`), ticked 60
+times a second; an edit made while presenting opens the deck again, the
+windows staying on their step. Arrows, Page Up and Down, Space and Enter
+move through the deck (or go to a slider or choice with the keyboard),
+Tab moves between its controls, B blanks the screen, S presses the start
+key, and Escape ends the presentation. The core loads `@folio/present`'s
+controller from a copy the build strips of its types
+(`scripts/build.mjs`).
+
 Studio keeps a log of every touch of source (#160): an edit typed in the
 source pane (a run of typing counts once), *Edit source* taken from the
 pages, and an inspector field written as source because no widget can show

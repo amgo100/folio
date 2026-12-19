@@ -106,9 +106,28 @@ pub fn explain(
     variant: Option<&Name>,
     location: Location,
 ) -> Result<Option<Explanation>, Failed> {
+    explain_versioned(world, target, variant, None, location)
+}
+
+/// [`explain`] in a version of a shuffled paper (SPEC §6.4), whose
+/// element instances its own loop iterations made. Without a version it
+/// is [`explain`].
+pub fn explain_versioned(
+    world: &World,
+    target: Target,
+    variant: Option<&Name>,
+    version: Option<&Name>,
+    location: Location,
+) -> Result<Option<Explanation>, Failed> {
     crate::stage(world, || {
         let db = world.db();
-        let build = folio_core::db::Build::new(db, world.project(), target, variant.cloned());
+        let build = folio_core::db::Build::versioned(
+            db,
+            world.project(),
+            target,
+            variant.cloned(),
+            version.cloned(),
+        );
         folio_core::style::explain(db, build, location)
     })
 }

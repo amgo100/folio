@@ -1185,7 +1185,7 @@ The core reads a drawing as an editor edits it (`folio::graphic`, #156): its box
 - **Labels.** A label dragged along its line (an arrow, a path, an axis) sets `label-position` to where it was let go: `start`, `middle` or `end` within 3% of them, else a whole percentage of the line's length; its side is left as it is (D-156-2). The change is made as a style edit of the element alone (§5.4, §5.5): a local override on its call in local mode, an id rule of the overrides sheet in strict mode, with a generated label where it has none. A free label's point is dragged instead.
 - **Snapping.** Drags snap to the snapping grid of the innermost component element around the drawing that declares one in its editor affordances (§3.2), in the drawing's units; elsewhere to a tenth of a unit (D-156-1). While a drag lasts, page positions map to the drawing as they did when it started, since layout moves a drawing on its page as it grows (D-156-4).
 
-The front end (`@folio/graphic-editor`) turns pointer events in page points into these edits, each drag one undo step. A test edits the free-body diagram above by drags alone, in local and in strict mode, into clean source that builds.
+In a version of a shuffled paper (§6.4) a drawing is read on that version's pages, where shuffling moved it (`graphic_versioned`); its parts' rules are the variant's. The front end (`@folio/graphic-editor`) turns pointer events in page points into these edits, each drag one undo step, a strict-mode label drag's two files included where the host links them (Studio's session undoes both together). A test edits the free-body diagram above by drags alone, in local and in strict mode, into clean source that builds.
 
 ## 10. Animation, dynamic content and inputs
 
@@ -1289,7 +1289,7 @@ A drawing can depend on a time parameter, passed as a function argument in code 
 
 ### 10.5 Live renderer and dynamic components
 
-`folio present`, the presentation mode of Folio Studio and host applications, through `@folio/present` (§12.4), run the `live` target: a full-screen view with a presenter view (notes, next step, elapsed time), keyboard and clicker navigation, a pointer, and a blank-screen key. Presenter and audience windows share one state.
+`folio present`, the presentation mode of Folio Studio and host applications, through `@folio/present` (§12.4), run the `live` target: a full-screen view with a presenter view (notes, next step, elapsed time), keyboard and clicker navigation, a pointer, and a blank-screen key. Presenter and audience windows share one state. Folio Studio presents the variant its window shows (*View › Present*, F5; #154), the audience full screen on a second display where there is one, and opens the deck again after an edit made while presenting, its windows staying on their step.
 
 A **dynamic element** is an instance of a component element with runtime behaviour, such as a countdown or a slider. Its component implements the Runtime behaviour extension point (§3.2) through an object-safe interface with serialised state, which can also be expressed for WebAssembly:
 

@@ -53,6 +53,8 @@ interface Bridge {
   status(): Promise<{ root: string | null; problem: string | null }>;
   onCommand(listener: (command: string) => void): void;
   onProblem(listener: (problem: string) => void): void;
+  /** Presents a variant's slides (#154). */
+  present(variant: string | null): void;
 }
 
 declare global {
@@ -768,8 +770,16 @@ export class StudioWindow {
     else if (command === "undo" || command === "redo") void this.history(command);
     else if (command === "select-all" && inEditor) void session?.selectAll();
     else if (command === "select-all" && document.activeElement === this.compareEditor) void this.compare?.session.selectAll();
+    else if (command === "present") this.present();
     else if (command === "formula") void this.math?.insertAtCaret().catch((e) => this.status(e instanceof Error ? e.message : String(e)));
     else if (session) void this.format(session, command);
+  }
+
+  /** Presents the slides of the variant this window shows, in presentation mode (#154). */
+  private present(): void {
+    if (!this.session) return;
+    window.studio.present(this.client.build.variant);
+    this.status("Presenting: Escape in a presentation window ends it.");
   }
 
   /** Runs a Format menu command on the page's caret, then gives the page the keyboard. */
@@ -914,6 +924,7 @@ export class StudioWindow {
       { id: "edit-source", title: "Go: Edit Source at the Caret", disabled: closed, run: () => this.editSourceAtCaret() },
       { id: "touches-clear", title: "View: Clear the Source-Touch Log", disabled: this.touches.touches.length === 0 ? "No source was touched." : undefined,
         run: () => this.touches.clear() },
+      { id: "present", title: "View: Present", shortcut: "F5", disabled: closed, run: () => this.present() },
       { id: "zoom-in", title: "View: Zoom In", shortcut: key("Ctrl+="), run: () => this.stepZoom(1) },
       { id: "zoom-out", title: "View: Zoom Out", shortcut: key("Ctrl+-"), run: () => this.stepZoom(-1) },
       { id: "zoom-reset", title: "View: Actual Size", shortcut: key("Ctrl+0"), run: () => this.setZoom(1) },

@@ -59,7 +59,7 @@ Three layers:
   `deleteColumn` change the table row or cell at the caret (API 0.2.28),
   resolving with whether the core made the change; `mergeCells` merges the
   cells from the selection's start to its end and `splitCell` splits the
-  merged cell at the caret (API 0.2.29). Hovering a cell of a grid shows a
+  merged cell at the caret (API 0.2.30). Hovering a cell of a grid shows a
   grip on each edge between its columns, which a drag moves (`Resize
   column`; `tableColumns`, `resizeColumn`). It is
   themed by CSS custom properties (`--folio-editor-caret-color`,

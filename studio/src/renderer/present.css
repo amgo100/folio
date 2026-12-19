@@ -1,0 +1,19 @@
+/* Presentation mode's windows (#154). */
+html, body { margin: 0; height: 100%; font: 14px system-ui, sans-serif; }
+body { background: #1e1e1e; color: #eee; overflow: hidden; }
+.audience { position: fixed; inset: 0; background: #000; display: flex; align-items: center; justify-content: center; }
+.audience[hidden], .presenter[hidden] { display: none; }
+.presenter { display: grid; grid-template-columns: 3fr 2fr; grid-template-rows: auto 1fr; height: 100%; gap: 12px;
+  padding: 12px; box-sizing: border-box; }
+.bar { grid-column: 1 / -1; display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+.bar #place { font-weight: 600; margin-right: auto; }
+.clock { font: 600 24px ui-monospace, monospace; }
+.bar button { font: inherit; padding: 4px 10px; background: #333; color: #eee; border: 1px solid #777; border-radius: 4px; }
+.bar button[aria-pressed="true"] { background: #2b5fab; }
+.bar button:focus-visible { outline: 3px solid #ffbf47; outline-offset: 2px; }
+.now { display: flex; align-items: flex-start; justify-content: center; min-height: 0; }
+.side { display: flex; flex-direction: column; gap: 12px; min-height: 0; }
+.side h2 { font-size: 13px; text-transform: uppercase; letter-spacing: 0.05em; margin: 0 0 6px; color: #bbb; }
+.notes { font-size: 20px; line-height: 1.4; overflow: auto; max-height: 50vh; white-space: pre-wrap; }
+folio-slide { background: #fff; }
+.error { position: fixed; left: 12px; right: 12px; bottom: 12px; margin: 0; padding: 10px; background: #8b1a1a; color: #fff; }
