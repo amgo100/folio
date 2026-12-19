@@ -234,7 +234,13 @@ impl Project {
     ) -> Result<JsValue, JsError> {
         let found = self
             .host
-            .inspect(target, variant.as_deref(), path, byte as usize, end.map(|e| e as usize))
+            .inspect(
+                target,
+                variant.as_deref(),
+                path,
+                byte as usize,
+                end.map(|e| e as usize),
+            )
             .map_err(js)?;
         json(&found)
     }
@@ -251,7 +257,13 @@ impl Project {
     ) -> Result<JsValue, JsError> {
         let found = self
             .host
-            .styles(target, variant.as_deref(), path, byte as usize, end.map(|e| e as usize))
+            .styles(
+                target,
+                variant.as_deref(),
+                path,
+                byte as usize,
+                end.map(|e| e as usize),
+            )
             .map_err(js)?;
         json(&found)
     }
