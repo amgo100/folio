@@ -572,3 +572,23 @@ test("a change made in two files is undone and redone in both as one step", asyn
   assert.equal(core.files.get("main.fol"), "#figure(id: <f>)[A]\n");
   assert.equal(core.files.get("overrides.fsty"), "#f { placement: top; }\n");
 });
+
+test("a linked change is not redone once one of its files is edited", async () => {
+  const core = toyCore({ "main.fol": "#figure[A]\n", "overrides.fsty": "" });
+  const session = new EditorSession(core);
+  session.onError = (e) => failures.push(e);
+  await session.open("main.fol");
+  await session.changeFrom("Place float", async () => ({
+    files: [
+      { path: "main.fol", range: { start: 7, end: 7 }, text: "(id: <f>)" },
+      { path: "overrides.fsty", range: { start: 0, end: 0 }, text: "#f {}\n" },
+    ],
+  }));
+  await session.undo();
+  await session.move("lineEnd");
+  await session.insertText("x");
+  await session.settled();
+  await session.undo();
+  await session.redo();
+  assert.equal(core.files.get("overrides.fsty"), "", "the rule's step stays undone");
+});

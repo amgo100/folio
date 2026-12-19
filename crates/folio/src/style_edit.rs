@@ -1158,7 +1158,10 @@ fn format_with(
     if hint
         && call.is_some()
         && folio_core::lint::SIZING_HINTS.contains(&property)
-        && matches!(formatting, ElementFormatting::IdRule { .. })
+        && matches!(
+            formatting,
+            ElementFormatting::IdRule { .. } | ElementFormatting::ClassesOnly
+        )
     {
         formatting = ElementFormatting::Overrides;
     }

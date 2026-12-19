@@ -796,6 +796,9 @@ export class EditorSession {
     const path = event.path;
     if (event.changes.length > 0) {
       this.hint = null;
+      // A new edit of a file ends the links of its earlier changes: its
+      // history no longer holds their steps on top.
+      if (!history) this.linked = this.linked.filter((l) => !l.revisions.has(path));
       // An edit (not an undo or redo) clears the buffer's redo stack; one
       // from elsewhere may be an undo or redo, which the state tells.
       if (!history && this.cancelled?.path === path && (!foreign || event.state.redoLabel === null)) {
