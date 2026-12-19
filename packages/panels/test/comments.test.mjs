@@ -155,3 +155,14 @@ test("a change acts on the comment it was asked for after edits move ids", async
   assert.deepEqual(errors, []);
   panel.dispose();
 });
+
+test("a comment asked for before an edit goes on the text it was asked for", async () => {
+  const { session, panel, editing, errors } = await setup();
+  const edited = session.edit("main.fol", "Edit source", [{ op: "editSource", range: { start: 0, end: 0 }, text: "Now. " }]);
+  const added = panel.add({ start: bytes("A ball is "), end: bytes("A ball is dropped") }, "From where?");
+  await Promise.all([edited, added]);
+  assert.equal(panel.comments[0].quote, "dropped");
+  assert.match(editing.files.get("main.fol"), /^Now\. A ball is dropped\/\*\?/u);
+  assert.deepEqual(errors, []);
+  panel.dispose();
+});

@@ -146,6 +146,13 @@ pub fn remarks(root: &SyntaxNode, text: &str) -> Remarks {
     found
 }
 
+/// The bytes of the block comments in a parsed source, in order.
+pub fn block_comments(root: &SyntaxNode) -> Vec<Range<usize>> {
+    let mut out = Vec::new();
+    collect(root, 0, &mut out);
+    out.into_iter().map(|(range, _)| range).collect()
+}
+
 /// Collects the block comments under `node`, which starts at byte `at`.
 fn collect(node: &SyntaxNode, at: usize, out: &mut Vec<(Range<usize>, String)>) {
     if node.kind() == SyntaxKind::BlockComment {

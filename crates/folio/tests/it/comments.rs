@@ -116,6 +116,22 @@ fn docx_writes_word_comments_on_what_the_variant_shows() {
 }
 
 #[test]
+fn content_shown_twice_carries_its_comment_once() {
+    let main =
+        "#let g = [gravity/*? Adam: Units? */]\n\nFirst #g here.\n\nBetween.\n\nThen #g again.\n";
+    let mut world = world(main);
+    world.set_export_comments(true);
+    let exam = parts(&world, "exam");
+    let document = part(&exam, "word/document.xml").unwrap();
+    let start = document.find("<w:commentRangeStart w:id=\"0\"/>").unwrap();
+    let end = document.find("<w:commentRangeEnd w:id=\"0\"/>").unwrap();
+    let between = &document[start..end];
+    assert!(between.contains(">gravity<"), "{between}");
+    assert!(!between.contains("Between."), "{between}");
+    assert_eq!(document.matches("<w:commentRangeEnd ").count(), 1);
+}
+
+#[test]
 fn a_stretch_partly_hidden_is_not_written() {
     let main = "/*{*/Find its speed.\n\n#figure(class: \"answer\")[Twenty metres per second.]/*}? Adam: Check it. */\n";
     let mut world = world(main);

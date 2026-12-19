@@ -24,7 +24,7 @@ pub struct Comment {
     pub id: String,
     /// The bytes of the text it is on (empty where there is none).
     pub range: Range<usize>,
-    /// The text it is on.
+    /// The text it is on, without the comments in it.
     pub quote: String,
     /// Whether it is resolved.
     pub resolved: bool,
@@ -119,12 +119,26 @@ fn id_of(remark: &Remark) -> String {
 /// The comments in a source, in the order of their remarks.
 pub fn comments(source: &Source) -> Vec<Comment> {
     let text = source.text();
+    let blocks = remark::block_comments(source.root());
+    let quote = |range: &Range<usize>| {
+        let mut quote = String::new();
+        let mut at = range.start;
+        for block in blocks
+            .iter()
+            .filter(|b| b.start >= range.start && b.end <= range.end)
+        {
+            quote.push_str(&text[at..block.start]);
+            at = block.end;
+        }
+        quote.push_str(&text[at..range.end]);
+        quote
+    };
     remark::remarks(source.root(), text)
         .remarks
         .into_iter()
         .map(|r| Comment {
             id: id_of(&r),
-            quote: text[r.range.clone()].to_string(),
+            quote: quote(&r.range),
             range: r.range,
             resolved: r.resolved,
             note: r.note,
@@ -180,7 +194,9 @@ pub fn edits(source: &Source, change: Change) -> Result<Vec<TextEdit>, CommentsE
             {
                 return Err(CommentsError::Range(range));
             }
-            let range = before_slashes(text, range.start)..before_slashes(text, range.end);
+            let blocks = remark::block_comments(source.root());
+            let range =
+                place(text, &blocks, range.start, true)..place(text, &blocks, range.end, false);
             let range = range.start..range.end.max(range.start);
             let word_start = text[..range.end]
                 .char_indices()
@@ -195,6 +211,22 @@ pub fn edits(source: &Source, change: Change) -> Result<Vec<TextEdit>, CommentsE
                     text: remark::write(false, false, &note, &[]),
                 }]
             } else {
+                // A stretch holds other stretches whole or not at all, so
+                // that openers and closers still pair as they did.
+                let crosses = remarks.iter().any(|r| {
+                    let Some(opener) = &r.opener else {
+                        return false;
+                    };
+                    let outer = opener.start..r.comment.end;
+                    let inner = opener.end..r.comment.start;
+                    let apart = range.end <= outer.start || range.start >= outer.end;
+                    let around = range.start <= outer.start && range.end >= outer.end;
+                    let within = range.start >= inner.start && range.end <= inner.end;
+                    !(apart || around || within)
+                });
+                if crosses {
+                    return Err(CommentsError::Place(range));
+                }
                 vec![
                     TextEdit {
                         range: range.end..range.end,
@@ -267,13 +299,26 @@ pub fn edits(source: &Source, change: Change) -> Result<Vec<TextEdit>, CommentsE
     Ok(edits)
 }
 
-/// A place moved back before the `/` and `\\` written directly before it,
-/// where a comment would start a line comment or be escaped.
-fn before_slashes(text: &str, at: usize) -> usize {
-    let Some(head) = text.get(..at) else {
+/// Where a remark goes for a place: out of any comment it is in (to its
+/// start for the start of a stretch, else its end), then back before the
+/// `/`, `\\` and `*` written directly before it, after which a comment
+/// would start a line comment, be escaped or end a comment, though not
+/// back into a comment.
+fn place(text: &str, blocks: &[Range<usize>], at: usize, start: bool) -> usize {
+    if at > text.len() {
         return at;
-    };
-    head.trim_end_matches(['/', '\\']).len()
+    }
+    let mut at = at;
+    if let Some(block) = blocks.iter().find(|b| b.start < at && at < b.end) {
+        at = if start { block.start } else { block.end };
+    }
+    while at > 0
+        && matches!(text.as_bytes()[at - 1], b'/' | b'\\' | b'*')
+        && !blocks.iter().any(|b| b.end == at)
+    {
+        at -= 1;
+    }
+    at
 }
 
 fn check_note(note: &Note) -> Result<(), CommentsError> {
@@ -459,6 +504,65 @@ mod tests {
             ),
             Err(CommentsError::Note(_))
         ));
+    }
+
+    #[test]
+    fn remarks_go_around_bold_text_and_other_remarks() {
+        let text = "a *bold* b";
+        let at = text.find("bold").unwrap();
+        let made = change(
+            text,
+            Change::Add {
+                range: at..at + 4,
+                note: note("Adam", "Why?"),
+            },
+        );
+        assert_eq!(
+            comments(&Source::detached(&made))[0].note.text,
+            "Why?",
+            "{made}"
+        );
+        let text = "/*{*/from rest/*}? x */ and on";
+        let at = text.find("from").unwrap();
+        let made = change(
+            text,
+            Change::Add {
+                range: at..at + 4,
+                note: note("Adam", "Where?"),
+            },
+        );
+        let listed = comments(&Source::detached(&made));
+        assert_eq!(listed.len(), 2, "{made}");
+        assert!(listed.iter().any(|c| c.quote == "from"), "{made}");
+        // A stretch's quote leaves out the remarks inside it.
+        assert!(listed.iter().any(|c| c.quote == "from rest"), "{made}");
+    }
+
+    #[test]
+    fn stretches_do_not_cross() {
+        let text = "/*{*/one two/*}? old */ three";
+        let source = Source::detached(text);
+        let at = text.find("two").unwrap();
+        assert!(matches!(
+            edits(
+                &source,
+                Change::Add {
+                    range: at..text.len(),
+                    note: note("Adam", "x")
+                }
+            ),
+            Err(CommentsError::Place(_))
+        ));
+        let made = change(
+            text,
+            Change::Add {
+                range: 0..text.len(),
+                note: note("Adam", "All."),
+            },
+        );
+        let listed = comments(&Source::detached(&made));
+        assert_eq!(listed[0].quote, "one two");
+        assert_eq!(listed[1].note.text, "All.");
     }
 
     #[test]

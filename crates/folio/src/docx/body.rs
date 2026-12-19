@@ -829,7 +829,10 @@ impl<'a> Cx<'a> {
             start: &start,
         };
         let mut format = ParagraphFormat::default();
+        // A label's runs carry no comments: Word gets the drawing's shapes.
+        let suspended = std::mem::replace(&mut self.comments.suspended, true);
         let items = self.runs(&context, &mut format);
+        self.comments.suspended = suspended;
         let defaults = self.defaults.run.clone();
         let fallback_font = match &self.defaults.run.font {
             Some(FontRef::Family(family)) => family.clone(),
@@ -1094,10 +1097,14 @@ impl<'a> Cx<'a> {
                             }
                             run.vert = Some(VertAlign::Superscript);
                         }
-                        // The comments the run shows the anchors of.
-                        let covering = source
-                            .map(|s| self.comments.covering(s, from..to))
-                            .unwrap_or_default();
+                        // The comments the run shows the text of; a blank
+                        // run, which a paragraph of blanks drops, none.
+                        let covering = match piece.trim().is_empty() {
+                            true => Vec::new(),
+                            false => source
+                                .map(|s| self.comments.covering(s, from..to))
+                                .unwrap_or_default(),
+                        };
                         for &comment in &covering {
                             for mark in self.comments.start(comment, provenance) {
                                 items.push(Item::Inline(mark));

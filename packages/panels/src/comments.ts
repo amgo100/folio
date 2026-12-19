@@ -139,9 +139,14 @@ export class CommentsPanel extends Model {
   /** Comments on bytes `range` of the shown source. */
   add(range: ByteRange, text: string): Promise<void> {
     const created = this.options.now();
-    return this.change("Add comment", () => ({
-      kind: "add", start: range.start, end: range.end, author: this.options.author, created, text,
-    }));
+    // The range is of the text as it is now: moved through the edits made
+    // before the comment is.
+    const asked = this.path === null ? null : this.session.text(this.path);
+    return this.change("Add comment", (_, now) => {
+      const moved = asked === null || now === null ? range : moveRange(asked, now, range);
+      if (moved === null) throw new Error("Add comment: the text it was on has changed");
+      return { kind: "add", start: moved.start, end: moved.end, author: this.options.author, created, text };
+    });
   }
 
   /** Replies to a comment. */
@@ -195,7 +200,7 @@ export class CommentsPanel extends Model {
    * when the change was asked for (by its author, time, text and quote,
    * the nearest such).
    */
-  private change(label: string, make: (now: (id: string) => string) => CommentChange): Promise<void> {
+  private change(label: string, make: (now: (id: string) => string, text: string | null) => CommentChange): Promise<void> {
     const listed = [...this.comments];
     return this.queue(async () => {
       const path = this.path;
@@ -203,6 +208,7 @@ export class CommentsPanel extends Model {
       for (let tries = 0; tries < 8; tries++) {
         await this.session.drained();
         const current = await this.core.comments(path);
+        const against = this.session.text(path);
         const change = make((id) => {
           const [comment, reply] = id.split(".");
           const was = listed.find((c) => c.id === comment);
@@ -212,8 +218,7 @@ export class CommentsPanel extends Model {
             .sort((a, b) => Math.abs(a.start - was.start) - Math.abs(b.start - was.start))[0];
           if (same === undefined) throw new Error(`${label}: the comment is no longer in the source`);
           return reply === undefined ? same.id : `${same.id}.${reply}`;
-        });
-        const against = this.session.text(path);
+        }, against);
         const edits = await this.core.edits(path, change);
         // Made against the text the session holds, with no edit of its
         // own waiting; else made again.
@@ -244,4 +249,26 @@ export class CommentsPanel extends Model {
     this.chain = run.catch((error) => this.onError(error));
     return run;
   }
+}
+
+const encoder = new TextEncoder();
+
+/**
+ * Moves bytes `range` of `before` to where they are in `after`, which
+ * differs from it in one stretch; null where that stretch meets them.
+ */
+function moveRange(before: string, after: string, range: ByteRange): ByteRange | null {
+  if (before === after) return range;
+  const a = encoder.encode(before);
+  const b = encoder.encode(after);
+  let p = 0;
+  const max = Math.min(a.length, b.length);
+  while (p < max && a[p] === b[p]) p++;
+  let q = 0;
+  while (q < max - p && a[a.length - 1 - q] === b[b.length - 1 - q]) q++;
+  const shift = b.length - a.length;
+  const move = (at: number): number | null => (at <= p ? at : at >= a.length - q ? at + shift : null);
+  const start = move(range.start);
+  const end = move(range.end);
+  return start === null || end === null ? null : { start, end };
 }

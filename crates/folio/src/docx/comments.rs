@@ -29,6 +29,11 @@ pub(super) struct State {
     /// The comments, in the order of their files' paths and then of their
     /// remarks.
     comments: Vec<Entry>,
+    /// While set, runs carry no comments: the walk is making runs that are
+    /// not the document's own, such as a drawing's labels.
+    pub(super) suspended: bool,
+    /// The comments the run before showed the text of.
+    previous: Vec<usize>,
 }
 
 /// A file's source and the ranges of its remarks.
@@ -50,6 +55,12 @@ struct Entry {
     ids: Vec<u32>,
     /// The first run it covers, once the walk has met one.
     provenance: Option<ProvenanceId>,
+    /// The first byte of the last run that showed its text: a run that
+    /// shows an earlier byte shows its text again, as content inserted
+    /// twice does, and the comment's range ended before it.
+    last: Option<usize>,
+    /// Whether its range has ended so.
+    closed: bool,
 }
 
 impl State {
@@ -80,6 +91,8 @@ impl State {
                     file: state.files.len(),
                     ids,
                     provenance: None,
+                    last: None,
+                    closed: false,
                 });
             }
             state.files.push(File {
@@ -106,6 +119,9 @@ impl State {
     /// Adds to `cuts` the places of the paragraph's text in `source` where
     /// an anchor starts or ends, so that a run ends there.
     pub(super) fn cuts(&self, source: &TextSource, text: &str, cuts: &mut Vec<usize>) {
+        if self.suspended {
+            return;
+        }
         let Some((file, bytes, true)) = self.bytes(source) else {
             return;
         };
@@ -125,7 +141,11 @@ impl State {
     /// from `source`, shows; the bytes it shows are kept, so that
     /// [`State::finish`] knows what the build shows of each comment's text.
     pub(super) fn covering(&mut self, source: &TextSource, piece: Range<usize>) -> Vec<usize> {
+        if self.suspended {
+            return Vec::new();
+        }
         let Some((file, bytes, exact)) = self.bytes(source) else {
+            self.previous.clear();
             return Vec::new();
         };
         let shown = match exact {
@@ -136,13 +156,33 @@ impl State {
             }
             false => bytes,
         };
-        let covering = file
+        let covering: Vec<usize> = file
             .anchors
             .iter()
             .filter(|(_, anchor)| meets(anchor, &shown))
             .map(|(index, _)| *index)
             .collect();
         let id = file.id;
+        let covering = covering
+            .into_iter()
+            .filter(|&index| {
+                let entry = &mut self.comments[index];
+                // Its text again: from an earlier byte, or from the same
+                // byte after a run that did not show it.
+                let again = entry.last.is_some_and(|last| {
+                    shown.start < last || (shown.start == last && !self.previous.contains(&index))
+                });
+                if again {
+                    entry.closed = true;
+                }
+                if entry.closed {
+                    return false;
+                }
+                entry.last = Some(shown.start);
+                true
+            })
+            .collect::<Vec<_>>();
+        self.previous.clone_from(&covering);
         if let Some(file) = self.files.iter_mut().find(|f| f.id == id) {
             file.shown.push(shown);
         }
