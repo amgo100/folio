@@ -79,6 +79,14 @@ export class Studio {
     // Chromium cannot start sandboxed processes at all. Each window's own
     // `sandbox` preference stands either way.
     if (!app.commandLine.hasSwitch("no-sandbox")) app.enableSandbox();
+    // Chromium holds a renderer's other tasks back after an input event
+    // until it has drawn a frame, so the core's answer to a keystroke waited
+    // for the next vsync before the page could take it: about a frame more
+    // between key and pixels (#147). Studio's windows draw what the core
+    // answers, so its answers are let through.
+    const disabled = app.commandLine.getSwitchValue("disable-features");
+    app.commandLine.appendSwitch("disable-features",
+      [disabled, "DeferRendererTasksAfterInput"].filter(Boolean).join(","));
     registerScheme();
     app.on("web-contents-created", (_event, contents) => {
       const open = this.options.openExternal ?? ((url: string) => void shell.openExternal(url));

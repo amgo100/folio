@@ -26,11 +26,19 @@ Three processes:
   reloaded from disk, unsaved buffers whose file changed on disk (kept, a
   conflict) and files removed. Saves go to the main process, which writes
   the file; when the watcher reports it back, the editor knows its own
-  write (SPEC §12.4's saving rules).
+  write (SPEC §12.4's saving rules). Each window has `folio-node`'s
+  `Typing` for the build it lays out (PDF or live, no version), settled
+  after each of its layouts: a keystroke it reads answers the page the
+  typing fast path set again with the transaction, and the window shows it
+  at once, then asks for that page's caret stops; other windows hear of the
+  edit without the page (#147).
 - **Renderer** (`src/renderer/`): an `EditorSession` on the core, drawn and
   typed into by `<folio-editor>`, and `Panels` on the same session with
   their web components. Save (Ctrl+S) saves every modified buffer; undo and
   redo in the Edit menu are the session's. It runs sandboxed, without Node.
+  Chromium's `DeferRendererTasksAfterInput` is off: it held the core's
+  answer to a keystroke back until the next frame, a frame more between key
+  and pixels.
 
 Security: context isolation, a sandboxed renderer without Node integration
 (and the operating system's sandbox for every renderer, unless Chromium is
@@ -72,8 +80,11 @@ FOLIO_NODE_ADDON=/tmp/folio.node npx electron studio tests/corpus/acceptance
 - The smoke test (`src/main/smoke.ts`) runs in Electron: it copies a project
   to a temporary folder, opens it, checks the security settings in the
   window, waits for page 1 to be drawn exactly with ink on it and the
-  source pane to show the entry, presses ten keys on page 1 and times each
-  to the source pane and the pixels, undoes the word, saves, and changes
+  source pane to show the entry, presses twenty keys on page 1, 120 ms
+  apart, checks that each takes the typing fast path and reports the time
+  from each key event to the end of the frame that draws it (p50, p95,
+  max) against two frames at 60 Hz, waits for the full layout after the
+  pause, undoes the word, saves, and changes
   the file on disk to see the watcher reload it into the buffer, the source
   pane and the page. It prints a JSON report.
 

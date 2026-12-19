@@ -174,26 +174,62 @@ async function run(): Promise<void> {
   await until("the inspector shows the caret's element", async () => (await state(window))!.inspector !== "");
   window.focus();
   window.webContents.focus();
-  const pixels: number[] = [];
-  for (let i = 0; i < 10; i++) {
-    const before = (await state(window))!;
-    const t0 = performance.now();
+  // Each key event's time and the end of the frame that draws the page
+  // with it (SPEC §12.4, #147), as packages/editor/test/typing.mjs times
+  // them: the session's text change, which the editor (subscribed first)
+  // draws, then the next animation frame. Whether the edit took the
+  // typing fast path is whether its event brought a page.
+  await page(window, `(() => {
+    const studio = window.folioStudio;
+    window.typingSamples = [];
+    let pending = null;
+    document.getElementById("editor").addEventListener("keydown", (e) => {
+      pending = { key: e.timeStamp, fast: false };
+    }, { capture: true });
+    studio.session.subscribe((change) => {
+      if (!pending || change.kind !== "text") return;
+      const sample = pending;
+      pending = null;
+      sample.fast = Boolean(change.event && change.event.page);
+      requestAnimationFrame(() => {
+        sample.drawn = performance.now();
+        window.typingSamples.push(sample);
+      });
+    });
+  })()`);
+  const KEYS = 20;
+  for (let i = 0; i < KEYS; i++) {
     press(window, "x");
-    const want = disk.replace("Answer *all*", `${"x".repeat(i + 1)}Answer *all*`);
-    const shown = await until(`key press ${i + 1} reaches the page`, async () => {
-      const s = (await state(window))!;
-      return s.text === want && s.laidOut && !!s.pageOne?.exact && s.pageOne.paints > before.pageOne!.paints;
-    }, 20_000);
-    if (!shown) return;
-    pixels.push(performance.now() - t0);
+    // Each keystroke is drawn before the next, so that none merge; a quick
+    // typist's keys come 120 ms apart, within the pause before the full
+    // layout, so the next one starts from the fast path's page.
+    const drawn = await until(`key press ${i + 1} reaches the page`, async () =>
+      (await page<number>(window, "window.typingSamples.length")) > i, 20_000);
+    if (!drawn) return;
+    await sleep(120);
   }
+  const samples = await page<{ key: number; drawn: number; fast: boolean }[]>(window, "window.typingSamples");
   const summary = (xs: number[]) => {
     const sorted = [...xs].sort((a, b) => a - b);
-    const q = (p: number) => sorted[Math.min(sorted.length - 1, Math.floor(p * sorted.length))]!;
-    return { p50: Math.round(q(0.5)), p95: Math.round(q(0.95)), max: Math.round(sorted.at(-1)!) };
+    const q = (p: number) => sorted[Math.min(sorted.length - 1, Math.ceil(p * sorted.length) - 1)]!;
+    return { p50: Math.round(q(0.5) * 10) / 10, p95: Math.round(q(0.95) * 10) / 10, max: Math.round(sorted.at(-1)! * 10) / 10 };
   };
-  report.typing = { keyPressToPixels: summary(pixels) };
-  const typed = disk.replace("Answer *all*", "xxxxxxxxxxAnswer *all*");
+  // Two frames at 60 Hz (§14.1). The time is reported, not checked: a
+  // machine loaded by other tests, as under scripts/check.sh, takes longer.
+  const twoFrames = Math.round((2000 / 60) * 10) / 10;
+  const times = samples.map((s) => Math.round((s.drawn - s.key) * 10) / 10);
+  const keyPressToPixels = summary(times);
+  const fast = samples.filter((s) => s.fast).length;
+  report.typing = { keystrokes: samples.length, fastPath: fast, keyPressToPixels, twoFrames,
+    withinTwoFrames: keyPressToPixels.p95 <= twoFrames, times };
+  check(samples.length === KEYS, `every keystroke is drawn (${samples.length} of ${KEYS})`);
+  check(fast === samples.length, `every keystroke takes the typing fast path (${fast} of ${samples.length})`);
+  const want = disk.replace("Answer *all*", `${"x".repeat(KEYS)}Answer *all*`);
+  check(await until("the full layout follows the typing", async () => {
+    const s = (await state(window))!;
+    return s.text === want && s.laidOut && !!s.pageOne?.exact;
+  }, 20_000), "the pages are laid out in full after a pause in typing");
+  const typed = want;
   check(await until("the source pane shows the typing", async () => (await state(window))!.source === typed, 5_000),
     "typing on the page changes the source");
   check((await state(window))!.modified.includes("main.fol"), "the buffer is modified");

@@ -9,7 +9,7 @@
 // script exposes (open, save's menu, problems).
 
 import { Connection } from "@folio/client";
-import { byteLength, type EditorCore, EditorSession, type Layout, type Op } from "@folio/editor";
+import { byteLength, type CaretData, type EditorCore, EditorSession, type Layout, type Op } from "@folio/editor";
 import { defineFolioEditor, type FolioEditorElement } from "@folio/editor/element";
 import {
   type Build, type Completion, type DeckManifest, type Diagnostic, type Hover, type Insertable, type Inspection,
@@ -73,6 +73,8 @@ export class StudioClient implements EditorCore, PanelsCore {
   glyphs(font: number, size: number, glyphs: string[], token?: number) {
     return this.call<Uint8Array | null>("glyphs", font, size, glyphs, token);
   }
+  /** The caret stops of the page the typing fast path set for the last edit. */
+  typedCaret() { return this.call<CaretData | null>("typedCaret"); }
 
   // @folio/panels' core.
   builds() { return this.call<Build[]>("builds"); }

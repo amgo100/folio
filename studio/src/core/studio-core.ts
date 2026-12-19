@@ -65,11 +65,40 @@ export interface AddonEditor {
   storeChanged(project: AddonProject, store: Store, changed: string[]): unknown;
 }
 
+/** What folio-node's `Typing.typeText` answers. */
+export interface AddonKeystroke {
+  page: number | null;
+  list: Uint8Array | null;
+  optimal: boolean;
+  slow: string | null;
+}
+
+/** What Studio calls of folio-node's `Typing` (API 0.2.8): the typing fast path of one build. */
+export interface AddonTyping {
+  settle(project: AddonProject): boolean;
+  typeText(project: AddonProject, path: string, start: number, end: number, text: string): AddonKeystroke;
+  discard(): void;
+  caret(project: AddonProject): unknown;
+}
+
 /** What Studio needs of folio-node. */
 export interface Addon {
   version(): { api: string; compiler: string };
   Project: { open(store: Store): AddonProject };
   Editor: new () => AddonEditor;
+  /** The typing fast path, from API 0.2.8; without it every keystroke takes the full path. */
+  Typing?: new (target: string, variant?: string | null) => AddonTyping;
+}
+
+/**
+ * A window's typing fast path: folio-node's `Typing` for the build it lays
+ * out, and the project it was made for, which a project opened again
+ * replaces.
+ */
+export interface WindowTyping {
+  readonly typing: AddonTyping;
+  readonly build: string;
+  readonly epoch: number;
 }
 
 /** How many changes the core keeps for windows that have not asked yet. */
@@ -195,10 +224,91 @@ export class StudioCore {
     return { text: this.editor!.text(path), state, revision: this.revision };
   }
 
-  /** Runs editing operations as one transaction on a source's buffer. */
-  transact(origin: number, path: string, label: string, ops: unknown[], group: number | null): EditEvent {
+  /**
+   * Runs editing operations as one transaction on a source's buffer. With
+   * a window's typing fast path, a transaction that replaces text is read
+   * by it first, and the answer carries the page it set again
+   * (`EditEvent.page`) where the edit takes it, as @folio/editor's
+   * `addonCore` does.
+   */
+  transact(
+    origin: number, path: string, label: string, ops: unknown[], group: number | null,
+    fast: WindowTyping | null = null,
+  ): EditEvent {
     this.openIfClosed(path);
-    return this.edited(origin, this.editor!.transact(this.need(), path, label, ops, group));
+    const project = this.need();
+    const typing = fast && fast.epoch === this.epoch ? fast.typing : null;
+    const edit = typing && ops.length === 1 ? typedEdit(ops[0]) : null;
+    if (!typing || !edit) return this.edited(origin, this.editor!.transact(project, path, label, ops, group));
+    // The fast path reads the edit before the project takes it, so that
+    // its page is set from the last layout.
+    let keystroke: AddonKeystroke | null = null;
+    try {
+      keystroke = typing.typeText(project, path, edit.start, edit.end, edit.text);
+    } catch {
+      // A keystroke the project did not take as read: it starts again.
+      typing.discard();
+    }
+    let event: EditEvent;
+    try {
+      event = this.editor!.transact(project, path, label, ops, group);
+    } catch (error) {
+      typing.discard();
+      throw error;
+    }
+    const [change] = event.changes;
+    const made = event.changes.length === 1 && change!.length === 1
+      && change![0]!.start === edit.start && change![0]!.end === edit.end && change![0]!.text === edit.text;
+    // The editor wrote another edit (an escape): the page is not of it.
+    if (!made) typing.discard();
+    // Other windows hear of the edit without the page, which is of this
+    // window's build.
+    this.edited(origin, event);
+    if (!made || !keystroke || keystroke.page === null || !keystroke.list) return event;
+    return { ...event, page: { index: keystroke.page, list: new Uint8Array(keystroke.list) } };
+  }
+
+  /**
+   * A typing fast path for a window's build, settled on its pages just
+   * laid out: the one it had where it is of the same build and project,
+   * else a new one; null where the addon has none or the build is not laid
+   * out page by page (a target other than PDF or live, or a version).
+   */
+  settleTyping(build: Build, had: WindowTyping | null): WindowTyping | null {
+    const Typing = this.addon.Typing;
+    if (!Typing || !this.project || build.version !== null || (build.target !== "pdf" && build.target !== "live")) {
+      return null;
+    }
+    const key = JSON.stringify([build.target, build.variant]);
+    let fast = had && had.build === key && had.epoch === this.epoch ? had : null;
+    if (!fast) {
+      try {
+        fast = { typing: new Typing(build.target, build.variant ?? undefined), build: key, epoch: this.epoch };
+      } catch {
+        return null;
+      }
+    }
+    // A keystroke read and not made is dropped; a typist that cannot
+    // settle still leaves the pages laid out, its keystrokes taking the
+    // full path.
+    try {
+      fast.typing.settle(this.project);
+    } catch {
+      fast.typing.discard();
+      try {
+        fast.typing.settle(this.project);
+      } catch {
+        // Unsettled: every keystroke takes the full path.
+      }
+    }
+    return fast;
+  }
+
+  /** The caret stops of the page a window's fast path set for its last keystroke, or null. */
+  typedCaret(fast: WindowTyping | null): unknown {
+    if (!fast || fast.epoch !== this.epoch || !this.project) return null;
+    const caret = fast.typing.caret(this.project);
+    return typeof caret === "string" ? JSON.parse(caret) as unknown : caret ?? null;
   }
 
   undo(origin: number, path: string): EditEvent {
@@ -313,6 +423,8 @@ export function windowApi(core: StudioCore, window: number): object {
   const byFonts = new Map<string, AddonPages>();
   let pages: AddonPages | null = null;
   let token = 0;
+  // The typing fast path of the build this window laid out last.
+  let typing: WindowTyping | null = null;
   // A build as a panel or the editor names it, its parts left out filled in.
   const build = (b: Partial<Build>) => ({ target: b.target ?? "pdf", variant: b.variant ?? null, version: b.version ?? null });
   return Object.assign(Object.create(null) as object, {
@@ -322,11 +434,14 @@ export function windowApi(core: StudioCore, window: number): object {
     // @folio/editor's core.
     open: (path: string) => core.openBuffer(path),
     transact: (path: string, label: string, ops: unknown[], group: number | null) =>
-      core.transact(window, path, label, ops, group),
+      core.transact(window, path, label, ops, group, typing),
     undo: (path: string) => core.undo(window, path),
     redo: (path: string) => core.redo(window, path),
     layout: (b: Build) => {
-      pages = core.pages(build(b));
+      const built = build(b);
+      pages = core.pages(built);
+      // The fast path goes on from these pages.
+      typing = core.settleTyping(built, typing);
       // Without a font key, pages answer only for themselves.
       const key = pages.fonts ?? `#${token + 1}`;
       fonts.set(++token, key);
@@ -344,6 +459,7 @@ export function windowApi(core: StudioCore, window: number): object {
       if (!kept) throw new Error("the pages of that layout are no longer kept: ask again");
       return kept.glyphs(font, size, glyphs);
     },
+    typedCaret: () => core.typedCaret(typing),
     // @folio/panels' core.
     builds: () => core.panels.builds(),
     complete: (path: string, byte: number) => core.panels.complete(path, byte),
@@ -359,6 +475,15 @@ export function windowApi(core: StudioCore, window: number): object {
     },
     deckManifest: (b: Build) => core.panels.deckManifest(build(b).target, build(b).variant),
   });
+}
+
+/** The text edit an operation makes, where the typing fast path may read it. */
+function typedEdit(op: unknown): { start: number; end: number; text: string } | null {
+  const o = op as { op?: string; at?: number; range?: { start: number; end: number }; text?: string };
+  if (typeof o.text !== "string") return null;
+  if (o.op === "insertText" && typeof o.at === "number") return { start: o.at, end: o.at, text: o.text };
+  if (o.op === "editSource" && o.range) return { start: o.range.start, end: o.range.end, text: o.text };
+  return null;
 }
 
 function equal(a: Uint8Array, b: Uint8Array): boolean {

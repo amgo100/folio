@@ -253,6 +253,90 @@ test("a window reaches only its calls", () => {
   assert.equal(a.toString, undefined);
   assert.deepEqual(Object.keys(a).sort(), [
     "builds", "changes", "check", "complete", "deckManifest", "glyphs", "hover", "info", "insertable", "inspect",
-    "layout", "open", "redo", "save", "styles", "transact", "undo",
+    "layout", "open", "redo", "save", "styles", "transact", "typedCaret", "undo",
   ]);
+});
+
+// A stand-in for folio-node's `Typing`: a keystroke into a settled
+// layout sets page 0 again, as long as the text is the layout's.
+class FakeTyping {
+  static made = [];
+  constructor(target, variant) {
+    this.build = [target, variant];
+    this.settled = null;
+    this.pending = null;
+    this.settles = 0;
+    FakeTyping.made.push(this);
+  }
+  settle(project) {
+    this.settles += 1;
+    this.pending = null;
+    this.settled = project.text("main.fol");
+    return true;
+  }
+  typeText(project, path, start, end, text) {
+    if (this.pending) throw new Error("the last keystroke is not in the project");
+    const now = project.text(path);
+    this.pending = now.slice(0, start) + text + now.slice(end);
+    if (this.settled !== now) return { page: null, list: null, optimal: false, slow: "stale" };
+    this.settled = this.pending;
+    return { page: 0, list: bytes(`fast ${text}`), optimal: true, slow: null };
+  }
+  discard() { this.pending = null; this.settled = null; }
+  caret(project) {
+    return this.pending !== null && project.text("main.fol") === this.pending ? JSON.stringify({ typed: true }) : null;
+  }
+}
+
+test("a window's keystrokes take the typing fast path of the build it lays out", async () => {
+  FakeTyping.made = [];
+  const typingAddon = { ...addon, Typing: FakeTyping };
+  const core = new StudioCore(typingAddon, () => {});
+  core.open("paper", [
+    { path: "folio.toml", bytes: bytes('[project]\nentry = "main.fol"\n') },
+    { path: "main.fol", bytes: bytes("one\ntwo\n") },
+  ]);
+  const a = windowApi(core, 1);
+  const b = windowApi(core, 2);
+  a.open("main.fol");
+  // Before a layout there is no fast path.
+  let event = a.transact("main.fol", "Typing", [{ op: "insertText", at: 0, text: "x" }], 1);
+  assert.equal(event.page, undefined);
+  assert.equal(FakeTyping.made.length, 0);
+  a.layout({ target: "pdf", variant: "exam", version: null });
+  assert.equal(FakeTyping.made.length, 1);
+  assert.deepEqual(FakeTyping.made[0].build, ["pdf", "exam"]);
+  event = a.transact("main.fol", "Typing", [{ op: "insertText", at: 1, text: "y" }], 1);
+  assert.deepEqual(event.page, { index: 0, list: bytes("fast y") });
+  assert.deepEqual(a.typedCaret(), { typed: true }, "the typed page's caret stops, as an object");
+  // Another window hears of the edit without the page of a's build.
+  const heard = await b.changes(0, 1);
+  const edit = heard.changes.find((c) => c.kind === "edit" && c.event.changes[0][0].text === "y");
+  assert.ok(edit);
+  assert.equal(edit.event.page, undefined);
+  // Another window's edit leaves a's layout behind: the full path.
+  b.transact("main.fol", "Typing", [{ op: "insertText", at: 0, text: "z" }], 2);
+  event = a.transact("main.fol", "Typing", [{ op: "insertText", at: 0, text: "w" }], 1);
+  assert.equal(event.page, undefined);
+  // A layout of the same build settles the same typist; another build makes a new one.
+  a.layout({ target: "pdf", variant: "exam", version: null });
+  assert.equal(FakeTyping.made.length, 1);
+  assert.equal(FakeTyping.made[0].settles, 2);
+  a.layout({ target: "pdf", variant: "markscheme", version: null });
+  assert.equal(FakeTyping.made.length, 2);
+  // Builds that are not laid out page by page have none.
+  a.layout({ target: "pdf", variant: "exam", version: "2" });
+  event = a.transact("main.fol", "Typing", [{ op: "insertText", at: 0, text: "v" }], 1);
+  assert.equal(event.page, undefined);
+  assert.equal(a.typedCaret(), null);
+  // A project opened again needs a layout of its own first.
+  a.layout({ target: "pdf", variant: "exam", version: null });
+  core.open("paper", [
+    { path: "folio.toml", bytes: bytes('[project]\nentry = "main.fol"\n') },
+    { path: "main.fol", bytes: bytes("one\ntwo\n") },
+  ]);
+  a.open("main.fol");
+  event = a.transact("main.fol", "Typing", [{ op: "insertText", at: 0, text: "u" }], 1);
+  assert.equal(event.page, undefined);
+  assert.equal(a.typedCaret(), null);
 });

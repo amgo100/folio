@@ -59,6 +59,11 @@ export interface EditEvent {
   path: string;
   changes: { start: number; end: number; text: string }[][];
   state: { revision: number; modified: boolean; undoLabel: string | null; redoLabel: string | null };
+  /**
+   * The page the typing fast path set again for the edit (#147), for the
+   * window that made it only: its index and display list.
+   */
+  page?: { index: number; list: Uint8Array };
 }
 
 /**
