@@ -1240,6 +1240,10 @@ pub(crate) struct Hidden {
     /// only one whose fields Select left out of the variant's (another
     /// variant may give an element a field that this one never had).
     own: bool,
+    /// Whether the walk is inside a live region's small multiples that the
+    /// variant does not show: their elements are copies, judged by the
+    /// text they hold, not by their locations (#1498).
+    in_grid: bool,
 }
 
 /// A passage of hidden text ([`Hidden::passages`]).
@@ -1514,11 +1518,31 @@ impl Hidden {
     /// has one, which stands for an element with none, such as a paragraph.
     fn element(&mut self, element: &Element, within: Span, kept: &Kept, seen: &mut Seen) {
         // The renderings a live region's overflow check measures are
-        // never drawn (SPEC §10.6). Nor are its small multiples where
-        // `live-static` is not `grid`: they show its renderings at the
-        // defaults and at its samples, captioned with the inputs' values,
-        // which are told shown or hidden where they stand (#1498).
-        if is_check(element) || (is_grid(element) && !kept.locations.contains(&element.location)) {
+        // never drawn (SPEC §10.6).
+        if is_check(element) {
+            return;
+        }
+        // A region's small multiples that the variant does not show hold
+        // copies of its renderings at the defaults and at its samples,
+        // captioned with the inputs' values: their text is judged node by
+        // node, as the renderings' own is, not as one passage, which would
+        // run the captions of a cell into words the slide shows apart
+        // (#1498). Text no rendering the variant shows holds stays hidden.
+        if element.location != Location::DETACHED
+            && !kept.locations.contains(&element.location)
+            && (self.in_grid || is_grid(element))
+        {
+            self.locations.insert(element.location);
+            let within = if element.span.is_detached() {
+                within
+            } else {
+                element.span
+            };
+            let outer = std::mem::replace(&mut self.in_grid, true);
+            for content in contents(element) {
+                self.content(content, within, kept, seen);
+            }
+            self.in_grid = outer;
             return;
         }
         let within = if element.span.is_detached() {
@@ -1624,6 +1648,7 @@ impl Hidden {
                     if element.location != Location::DETACHED
                         && !kept.locations.contains(&element.location)
                         && !is_check(element)
+                        && !self.in_grid
                         && !is_grid(element) =>
                 {
                     self.locations.insert(element.location);
