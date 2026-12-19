@@ -239,24 +239,40 @@ fn bindings(root: &SyntaxNode) -> Vec<Binding<'_>> {
     out
 }
 
-/// Where the identifiers of `root` that read a variable stand, by the
-/// name they read: in code and in math, but not a field's or argument's
-/// name, a parameter or a binding's pattern.
-fn reads_in(root: &SyntaxNode) -> HashMap<EcoString, Vec<usize>> {
-    fn walk(node: &LinkedNode<'_>, out: &mut HashMap<EcoString, Vec<usize>>) {
+/// The identifiers of `root` that may read a definition, by name: where
+/// each that reads a variable stands, in code and in math (not a field's
+/// or argument's name, a parameter or a binding's pattern), and apart,
+/// where each field of a field access stands, which reads a definition of
+/// a file imported as a module (`c.g`).
+#[derive(Default)]
+struct Reads {
+    variables: HashMap<EcoString, Vec<usize>>,
+    fields: HashMap<EcoString, Vec<usize>>,
+}
+
+fn reads_in(root: &SyntaxNode) -> Reads {
+    fn walk(node: &LinkedNode<'_>, out: &mut Reads) {
         let text = node.get().leaf_text();
         // A single letter in math reads a variable too (SPEC §8.1).
         let letter = node.kind() == SyntaxKind::MathText && text.chars().count() == 1;
-        if (matches!(node.kind(), SyntaxKind::Ident | SyntaxKind::MathIdent) || letter)
-            && reads(node)
-        {
-            out.entry(text.clone()).or_default().push(node.offset());
+        if matches!(node.kind(), SyntaxKind::Ident | SyntaxKind::MathIdent) || letter {
+            if reads(node) {
+                out.variables
+                    .entry(text.clone())
+                    .or_default()
+                    .push(node.offset());
+            } else if node.parent_kind() == Some(SyntaxKind::FieldAccess) {
+                out.fields
+                    .entry(text.clone())
+                    .or_default()
+                    .push(node.offset());
+            }
         }
         for child in node.children() {
             walk(&child, out);
         }
     }
-    let mut out = HashMap::new();
+    let mut out = Reads::default();
     walk(&LinkedNode::new(root), &mut out);
     out
 }
@@ -311,8 +327,8 @@ pub fn definitions(world: &World, variant: Option<&Name>) -> Result<Vec<Definiti
         .iter()
         .filter_map(|p| Some((p.clone(), world.source(p)?)))
         .collect();
-    let read: Vec<HashMap<EcoString, Vec<usize>>> =
-        sources.iter().map(|(_, s)| reads_in(s.root())).collect();
+    let read: Vec<Reads> = sources.iter().map(|(_, s)| reads_in(s.root())).collect();
+    let entry = world.manifest().project.entry.v.as_str().to_owned();
     let mut out = Vec::new();
     for (path, source) in &sources {
         let scope = match ProjectPath::new(path) {
@@ -330,15 +346,28 @@ pub fn definitions(world: &World, variant: Option<&Name>) -> Result<Vec<Definiti
         let text = source.text();
         for binding in bindings(source.root()) {
             let range = binding.node.range();
-            // Every read of the name, but those in the binding itself.
+            // Every read of the name, but those in the binding itself, and
+            // for a file other files may import as a module, every field
+            // of that name they read: more than it may be, rather than
+            // fewer, so that a definition in use is not taken for unused.
+            let module = path.as_str() != entry;
             let uses = sources
                 .iter()
                 .zip(&read)
                 .map(|((other, _), read)| {
-                    let at = read.get(&binding.name).map_or(&[][..], Vec::as_slice);
-                    at.iter()
-                        .filter(|&&at| other != path || !range.contains(&at))
-                        .count()
+                    let of = |map: &HashMap<EcoString, Vec<usize>>| {
+                        map.get(&binding.name).map_or(0, |at| {
+                            at.iter()
+                                .filter(|&&at| other != path || !range.contains(&at))
+                                .count()
+                        })
+                    };
+                    of(&read.variables)
+                        + if module && other != path {
+                            of(&read.fields)
+                        } else {
+                            0
+                        }
                 })
                 .sum();
             let value = match (&binding.params, &scope) {

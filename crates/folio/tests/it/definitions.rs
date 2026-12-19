@@ -199,15 +199,15 @@ fn definitions_are_added_and_removed() {
 
 #[test]
 fn reads_in_patterns_count_and_imports_come_first() {
-    let main = "#import \"consts.fol\": c\n\n#let (a, b) = (c, 2)\n#let _ = c\n#for (k, v) in (c,) [#k]\nText.\n";
+    let main = "// Lesson 3\n#import \"consts.fol\": c\n#import \"consts.fol\" as m\n\n#let (a, b) = (c, 2)\n#let _ = c\n#for (k, v) in (c,) [#k #m.c]\nText.\n";
     let mut world = World::new(MANIFEST).unwrap();
     world.set_source("main.fol", main).unwrap();
     world.set_source("consts.fol", "#let c = 3\n").unwrap();
     let found = definitions::definitions(&world, None).unwrap();
-    // The entry file defines nothing listed; `c` is read by the import
-    // and in the three patterns' values.
+    // The entry file defines nothing listed; `c` is read by the import, in
+    // the three patterns' values and as a field of the module.
     assert_eq!(found.len(), 1);
-    assert_eq!((found[0].path.as_str(), found[0].uses), ("consts.fol", 4));
+    assert_eq!((found[0].path.as_str(), found[0].uses), ("consts.fol", 5));
     assert_eq!(found[0].value.as_deref(), Some("3"));
     // A first definition goes after the imports it may read.
     let change = definitions::edit(
@@ -222,7 +222,9 @@ fn reads_in_patterns_count_and_imports_come_first() {
     .unwrap();
     let text = apply(&mut world, &change);
     assert!(
-        text.starts_with("#import \"consts.fol\": c\n#let speed = c * 2\n\n#let (a, b)"),
+        text.starts_with(
+            "// Lesson 3\n#import \"consts.fol\": c\n#import \"consts.fol\" as m\n#let speed = c * 2\n\n"
+        ),
         "{text}"
     );
 }
