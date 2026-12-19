@@ -79,6 +79,24 @@ test("an overlay decodes as the core writes it", () => {
   assert.deepEqual(unknown, { kind: "unknown" });
 });
 
+test("a misspelled word's squiggle decodes and draws in its colour", () => {
+  const body = new Writer(); body.rect(5, 20, 30, 12);
+  const message = decode(overlay(3, [5, body]));
+  const mark = message.overlay.marks.at(-1);
+  assert.deepEqual(mark, { kind: "misspelling", rect: { x: 5, y: 20, width: 30, height: 12 } });
+  const calls = [];
+  const ctx = new Proxy({}, {
+    get(target, name) {
+      if (name in target) return target[name];
+      return (...args) => calls.push([name, ...args]);
+    },
+    set(target, name, value) { target[name] = value; calls.push([`=${String(name)}`, value]); return true; },
+  });
+  drawOverlay(ctx, { marks: [mark] }, 1);
+  assert.ok(calls.some(([name, value]) => name === "=strokeStyle" && /224,\s*48,\s*96|e03060/i.test(String(value))), JSON.stringify(calls));
+  assert.ok(calls.some(([name]) => name === "stroke"));
+});
+
 test("an overlay claiming version 2 and damaged overlays are refused", () => {
   assert.throws(() => decode(overlay(2)), DecodeError);
   const bytes = overlay();

@@ -15,6 +15,7 @@ crate-type = ["cdylib", "rlib"]
 
 [dependencies]
 folio.workspace = true
+folio-spell.workspace = true
 folio-component.workspace = true
 folio-fonts.workspace = true
 folio-render.workspace = true

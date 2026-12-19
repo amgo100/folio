@@ -72,6 +72,11 @@ exceptions = [
     # D-61-5 = B: hayagriva's Roman numerals, "0BSD OR CC0-1.0"; Folio
     # takes it under 0BSD (#61).
     { name = "roman-numerals-rs", allow = ["0BSD"] },
+    # Spell checking in the editor (SPEC §12.4, #148): spellbook, the pure
+    # Rust Hunspell of the Helix editor, is MPL-2.0, copyleft per file only.
+    # Folio uses it unchanged, so its own code keeps its licence. It alone
+    # may use that licence (decision recorded: D-148-1).
+    { name = "spellbook", allow = ["MPL-2.0"] },
 ]
 
 [licenses.private]

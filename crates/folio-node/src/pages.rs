@@ -56,6 +56,10 @@ pub struct OverlayRequest {
     /// a byte range of the file and whether it is an error (else a
     /// warning).
     pub diagnostics: Vec<(String, std::ops::Range<usize>, bool)>,
+    /// Misspelled words to mark with a squiggle, as
+    /// [`crate::spelling`] finds them: each a project path and a byte
+    /// range of the file.
+    pub misspellings: Vec<(String, std::ops::Range<usize>)>,
 }
 
 /// An element of the pages, as [`EditPages::element`] answers.
@@ -121,7 +125,8 @@ impl EditPages {
 
     /// The marks an editor draws over page `page` for what it asks
     /// ([`OverlayRequest`]), in painting order: override markers, then
-    /// diagnostics' marks, snap targets and the active block's handles.
+    /// misspellings' and diagnostics' marks, snap targets and the active
+    /// block's handles.
     pub fn overlay(&self, page: usize, request: &OverlayRequest) -> HostResult<Overlay> {
         let known = |element: Option<usize>| match element {
             Some(i) if i >= self.handles.len() => {
@@ -137,6 +142,17 @@ impl EditPages {
         if request.overrides {
             marks.extend(self.handles.override_marks(page, &self.overrides));
         }
+        let misspellings: Vec<folio::spell::Misspelling> = request
+            .misspellings
+            .iter()
+            .map(|(path, bytes)| folio::spell::Misspelling {
+                path: path.as_str().into(),
+                bytes: bytes.clone(),
+                word: Default::default(),
+                lang: Default::default(),
+            })
+            .collect();
+        marks.extend(folio::spell::marks(&self.index, &misspellings, page));
         for (path, bytes, error) in &request.diagnostics {
             let severity = if *error {
                 folio_render::Severity::Error

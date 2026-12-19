@@ -4,11 +4,12 @@ Copyright The Folio authors.
 Licensed under the Apache License, Version 2.0: LICENSE
 
 Folio includes code derived from third-party projects, bundles fonts and
-carries citation style data, listed below with their licences; the
+carries citation style data and spelling dictionaries, listed below with their licences; the
 repository also carries fonts that only its tests use, which releases do
 not include (under "Test and corpus fonts"). The full licence texts and the
 upstream notices are kept in `third_party/<project>/`,
-`crates/folio-fonts/bundled/licences/` and beside the test fonts. A release
+`crates/folio-fonts/bundled/licences/`, `crates/folio-spell/bundled/` and
+beside the test fonts. A release
 carries this file and LICENSE beside its binaries, with the licence texts of
 the works it includes, of every crate the binaries are built from, of the
 Rust standard library and, for Windows, of the MinGW-w64 runtime
@@ -125,6 +126,30 @@ source.
   Copyright 2001-2021 The STIX Fonts Project Authors, with Reserved Font Name
   "TM Math". SIL Open Font License 1.1:
   crates/folio-fonts/bundled/licences/OFL-STIXTwo.txt
+
+================================================================================
+Bundled dictionaries
+
+Folio bundles Hunspell dictionaries for spell checking in its editor (SPEC
+§12.4) in `crates/folio-spell/bundled/` and compiles them into its binary.
+They are not under Folio's licence: each keeps its own, kept beside it, and
+`crates/folio-spell/bundled/README.md` records each file's source,
+SHA-256 and how it was changed.
+
+* British and American English (SCOWL 2020.12.07, by way of
+  wooorm/dictionaries): Copyright 2000-2018 by Kevin Atkinson and the other
+  authors its notice names, under the permissive licence of SCOWL and the
+  notices of its sources (Ispell, WordNet 1.6 and others):
+  crates/folio-spell/bundled/LICENSE-en-GB.txt and LICENSE-en-US.txt
+* Polish (sjp.pl, version of 2017-05-14, by way of LibreOffice's
+  dictionaries): maintained by Marek Futrega and offered under GPL, LGPL,
+  MPL, Apache 2.0 and Creative Commons ShareAlike licences; Folio takes it
+  under the Apache License 2.0, and converts it from ISO 8859-2 to UTF-8:
+  crates/folio-spell/bundled/LICENSE-pl.txt
+
+The spell checker that reads them, spellbook (helix-editor/spellbook), is a
+crate under the Mozilla Public License 2.0, the one crate `deny.toml` allows
+under it; its licence text is listed with every crate's in a release.
 
 ================================================================================
 Test and corpus fonts

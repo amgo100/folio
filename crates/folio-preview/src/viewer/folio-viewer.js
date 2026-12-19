@@ -223,6 +223,7 @@ function mark(tag, r) {
                 throw new DecodeError("an unknown severity");
             return { kind: "diagnostic", rect, severity };
         }
+        case 5: return { kind: "misspelling", rect: r.rect() };
         default: return { kind: "unknown" }; // A mark of a later version.
     }
 }
@@ -1190,7 +1191,7 @@ function drawList(ctx, list, scale, res) {
 // ---- overlay.ts
 // Drawing an editor's overlay of a page (SPEC §12.2, §12.4; #144): the
 // caret, a selection, handles of elements with their names, snap targets,
-// override markers and diagnostic marks, as `folio_render::render_overlay`
+// override markers, diagnostic marks and misspelled words' squiggles, as `folio_render::render_overlay`
 // draws them, on a canvas of its own over the page's, so that moving the
 // caret draws the overlay again and never the page.
 /** The colour of a selection's rectangles: a translucent blue (`folio_render::SELECTION`). */
@@ -1199,6 +1200,8 @@ const SELECTION = { r: 0x33, g: 0x88, b: 0xff, a: 0x55 };
 const ACCENT = { r: 0x1a, g: 0x5f, b: 0xd0, a: 0xff };
 /** The colour of an override marker (`folio_render::OVERRIDE`). */
 const OVERRIDE = { r: 0xe0, g: 0x8a, b: 0x00, a: 0xff };
+/** The colour of a misspelled word's squiggle (`folio_render::MISSPELLING`). */
+const MISSPELLING = { r: 0xe0, g: 0x30, b: 0x60, a: 0xff };
 /** The colour of each severity's marks (`folio_render::Severity::color`). */
 const SEVERITY = {
     error: { r: 0xd0, g: 0x1f, b: 0x1f, a: 0xff },
@@ -1270,6 +1273,9 @@ function drawMark(ctx, mark, scale) {
             return;
         case "diagnostic":
             squiggle(ctx, mark.rect, SEVERITY[mark.severity]);
+            return;
+        case "misspelling":
+            squiggle(ctx, mark.rect, MISSPELLING);
             return;
         case "unknown":
             return;
@@ -1690,5 +1696,5 @@ function defineFolioPage(name = "folio-page") {
         customElements.define(name, FolioPageElement);
 }
 
-globalThis.FolioViewer = Object.freeze({ ACCENT, DecodeError, FRAME_THICKNESS, FolioPageElement, GLYPHS_PER_REQUEST, GlyphCache, IMAGE_RETRIES, ImageCache, MAX_CANVAS_PIXELS, MAX_GLYPH_SIZE, OVERRIDE, OverlayView, PAINTED_EVENT, PageView, PortTransport, RASTER_TYPES, RETRY_AFTER, SELECTION, SEVERITY, SHOW_AFTER, areasOf, contentHash, context, createCanvas, css, decode, decodeRaster, defineFolioPage, drawGlyphs, drawList, drawOriented, drawOverlay, drawPath, drawState, drawThumbnail, hitTest, pathBounds, sourceAt, spanMap, withSpans, withoutExif });
+globalThis.FolioViewer = Object.freeze({ ACCENT, DecodeError, FRAME_THICKNESS, FolioPageElement, GLYPHS_PER_REQUEST, GlyphCache, IMAGE_RETRIES, ImageCache, MAX_CANVAS_PIXELS, MAX_GLYPH_SIZE, MISSPELLING, OVERRIDE, OverlayView, PAINTED_EVENT, PageView, PortTransport, RASTER_TYPES, RETRY_AFTER, SELECTION, SEVERITY, SHOW_AFTER, areasOf, contentHash, context, createCanvas, css, decode, decodeRaster, defineFolioPage, drawGlyphs, drawList, drawOriented, drawOverlay, drawPath, drawState, drawThumbnail, hitTest, pathBounds, sourceAt, spanMap, withSpans, withoutExif });
 })();
