@@ -25,6 +25,7 @@ mod containers;
 mod counters;
 mod data_files;
 mod definition;
+mod definitions;
 mod diag;
 mod diag_excerpts;
 mod docx;

@@ -24,6 +24,26 @@ Prebuilt binaries for hosts, and how a host bundles them, are in
 
 Each version lists what it adds and, before 1.0, what it breaks.
 
+## 0.2.31
+
+Adds the Definitions panel's calls (SPEC §12.4, #160).
+`Project.definitions(variant?)` lists the top-level `#let` bindings of the
+project's content files, the entry file's first, each in source order, as
+`[{ path, name, params, expr, start, end, exprStart, exprEnd, value, uses
+}]`: `params` a function's parameters as written between its parentheses
+(`null` for a value), `expr` the expression or body as written, `value`
+what a value evaluates to in the build of `variant` (as `repr` writes it,
+`null` for a function or where evaluation bound nothing), and `uses` how
+many identifiers in the content files read the name. Bindings that
+destructure, and those inside code blocks, functions and loops, are not
+listed. `Project.definitionEdit(change)` answers the change, `{ files:
+[{ path, range, text }], label }` as style edits answer, that makes `{
+kind: "set", path, start, params?, expr }`, `{ kind: "add", path, name,
+params?, expr }` or `{ kind: "remove", path, start }`; a host makes it as
+an `editSource` operation. A change that the file would not read back as
+written, a name that is no identifier or one the file defines already is
+refused.
+
 ## 0.2.30
 
 Adds merged cells and column widths on the page view (SPEC §7.4, §12.4,

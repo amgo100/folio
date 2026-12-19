@@ -4,10 +4,12 @@
 // (`@folio/panels/source`), web components (`@folio/panels/element`) and
 // a React wrapper (`@folio/panels/react`), and the style editor and master
 // editor (`style.ts`, `masters.ts`; `@folio/panels/style-element`), and the
-// target views (`targets.ts`; `@folio/panels/targets-element`).
+// target views (`targets.ts`; `@folio/panels/targets-element`), and the
+// Definitions panel (`definitions.ts`; `@folio/panels/definitions-element`).
 
 export * from "./comments.ts";
 export * from "./core.ts";
+export * from "./definitions.ts";
 export * from "./inspector.ts";
 export * from "./insert.ts";
 export * from "./models.ts";

@@ -318,6 +318,26 @@ pub fn evaluate(
     }
 }
 
+/// The top-level bindings of a content file, as evaluating it on its own
+/// for a variant and version binds them (as for [`evaluate`]), or `None`
+/// where the project has no such source or its evaluation stopped. An
+/// editor's list of definitions reads them (SPEC §12.4); no build does,
+/// and the errors of this evaluation are the builds' to report.
+pub fn file_bindings(
+    db: &dyn Db,
+    project: Project,
+    path: ProjectPath,
+    variant: Option<Name>,
+    version: Option<Name>,
+) -> Option<Scope> {
+    let file = source_file(db, project, path)?;
+    let memo = eval_file_for(db, project, file, &Mode::Variant(variant, version), 0);
+    memo.outcome
+        .as_ref()
+        .ok()
+        .map(|module| module.scope().clone())
+}
+
 /// Evaluates a file for a mode, first for all variants and then, if it read
 /// `variant`, for the mode's variant.
 pub(crate) fn eval_file_for<'db>(

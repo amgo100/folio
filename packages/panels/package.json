@@ -13,6 +13,7 @@
     "./step-element": "./src/step-element.ts",
     "./targets-element": "./src/targets-element.ts",
     "./mirror-element": "./src/mirror-element.ts",
+    "./definitions-element": "./src/definitions-element.ts",
     "./react": "./src/react.ts"
   },
   "scripts": {
