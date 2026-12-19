@@ -68,8 +68,13 @@ interface Channel {
   navigate: boolean;
   /** The step whose lists the window has, as `slide:step`. */
   has: string | null;
-  /** The sequence number of the state that last sent the window its lists. */
-  listSeq: number;
+  /**
+   * The sequence number of the state that last changed what the window
+   * draws: its lists, or the slide painted for its elements' views.
+   */
+  drawnSeq: number;
+  /** The painted slide the window was last sent. */
+  painted: Uint8Array | null;
   listener: (event: { data: unknown }) => void;
 }
 
@@ -231,7 +236,8 @@ export class SessionController {
       port,
       navigate,
       has: null,
-      listSeq: 0,
+      drawnSeq: 0,
+      painted: null,
       listener: (event) => this.#receive(channel, event.data),
     };
     this.#channels.add(channel);
@@ -313,14 +319,14 @@ export class SessionController {
         core.blur();
         return true;
       case "frame":
-        // A paint counts against the budget when it shows the lists the
-        // window was last sent: states since then that keep them (a tick,
-        // the clock) do not make it stale (#1467). Without a window, only
-        // the latest state's paint counts.
+        // A paint counts against the budget when it draws what the window
+        // was last sent: states since then that change nothing it draws
+        // (the clock, a tick that moves no view) do not make it stale
+        // (#1467). Without a window, only the latest state's paint counts.
         if (
           typeof command.seq === "number"
           && command.seq <= this.#seq
-          && command.seq >= (channel ? channel.listSeq : this.#seq)
+          && command.seq >= (channel ? channel.drawnSeq : this.#seq)
         ) {
           core.frame(command.took, command.painted);
         }
@@ -353,31 +359,52 @@ export class SessionController {
     }
   }
 
+  /** The painted slide to send a window, noting when it changes. */
+  #painted(channel: Channel, seq: number): Uint8Array | null {
+    const painted = this.#core.painted();
+    if (!sameBytes(painted, channel.painted)) {
+      channel.painted = painted;
+      channel.drawnSeq = seq;
+    }
+    return painted;
+  }
+
   #send(channel: Channel, seq: number): void {
     const core = this.#core;
     if (channel.role === "audience") {
       const state = core.audience();
       if (!state) return;
-      const message: AudienceMessage = { type: "state", seq, state, screen: this.screen, painted: core.painted() };
+      const painted = this.#painted(channel, seq);
+      const message: AudienceMessage = { type: "state", seq, state, screen: this.screen, painted };
       if (channel.has !== key(state.place)) {
         message.step = core.step(state.place.slide, state.place.step);
         channel.has = key(state.place);
-        channel.listSeq = seq;
+        channel.drawnSeq = seq;
       }
       channel.port.postMessage(message);
     } else {
       const state = core.presenter();
       if (!state) return;
+      const painted = this.#painted(channel, seq);
       const message: PresenterMessage = {
-        type: "state", seq, state, screen: this.screen, clock: this.clock, painted: core.painted(),
+        type: "state", seq, state, screen: this.screen, clock: this.clock, painted,
       };
       if (channel.has !== key(state.place)) {
         message.step = core.step(state.place.slide, state.place.step);
         message.nextStep = state.next ? core.step(state.next.slide, state.next.step) : null;
         channel.has = key(state.place);
-        channel.listSeq = seq;
+        channel.drawnSeq = seq;
       }
       channel.port.postMessage(message);
     }
   }
+}
+
+function sameBytes(a: Uint8Array | null, b: Uint8Array | null): boolean {
+  if (a === b) return true;
+  if (!a || !b || a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) {
+    if (a[i] !== b[i]) return false;
+  }
+  return true;
 }

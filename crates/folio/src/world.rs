@@ -77,10 +77,11 @@ pub struct World {
     /// Where the world takes fonts from besides the bundled and project
     /// fonts ([`WorldBuilder::font_settings`]).
     font_settings: FontSettings,
-    /// The packages the host served through [`crate::served::serve`]: the
-    /// hash of the files it set under each root. Files under a root that
-    /// still hash so are the host's, not a store's or a folder's (#1466).
-    served_roots: Arc<BTreeMap<String, String>>,
+    /// The roots of the packages the host served through
+    /// [`crate::served::serve`], each until anything else sets or removes
+    /// a file under it: the files there are the host's, not a store's or a
+    /// folder's (#1466).
+    served_roots: Arc<BTreeSet<String>>,
 }
 
 /// What a long-lived world keeps of each build ([`WorldBuilder::long_lived`]),
@@ -451,21 +452,35 @@ impl World {
         self.project.lockfile(&self.db)
     }
 
-    /// Records the hash of the files the host served under `root`
-    /// ([`crate::served::serve`]), or that it serves none there.
-    pub(crate) fn set_served_root(&mut self, root: &str, hash: Option<String>) {
-        if self.served_roots.get(root) != hash.as_ref() {
+    /// Records whether the host serves the files under `root`
+    /// ([`crate::served::serve`]).
+    pub(crate) fn set_served_root(&mut self, root: &str, served: bool) {
+        if served != self.served_roots.contains(root) {
             let roots = Arc::make_mut(&mut self.served_roots);
-            match hash {
-                Some(hash) => roots.insert(root.to_owned(), hash),
-                None => roots.remove(root),
-            };
+            if served {
+                roots.insert(root.to_owned());
+            } else {
+                roots.remove(root);
+            }
         }
     }
 
-    /// The roots the host served files under, with the hash of each set.
-    pub(crate) fn served_roots(&self) -> &BTreeMap<String, String> {
-        &self.served_roots
+    /// Whether the host serves the files under `root`.
+    pub(crate) fn is_served_root(&self, root: &str) -> bool {
+        self.served_roots.contains(root)
+    }
+
+    /// Ends the host's claim on the root `path` lies under, if any: the
+    /// files there are no longer just those it served. [`crate::served::serve`]
+    /// claims the root again after its own writes.
+    fn unclaim(&mut self, path: &str) {
+        let claimed = self.served_roots.iter().find(|root| {
+            path.strip_prefix(root.as_str())
+                .is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))
+        });
+        if let Some(root) = claimed.cloned() {
+            Arc::make_mut(&mut self.served_roots).remove(&root);
+        }
     }
 
     /// The text of `folio.toml` that the manifest was read from.
@@ -685,6 +700,7 @@ impl World {
             _ => return Err(WorldError::NotSource(path)),
         };
         self.set_unreadable(path.as_str(), None);
+        self.unclaim(path.as_str());
         if let Some(file) = self.project.sources(&self.db).get(&path).copied() {
             let old = file.source(&self.db).clone();
             if old.text() != text {
@@ -787,6 +803,7 @@ impl World {
         if !self.project.sources(&self.db).contains_key(&path) {
             return false;
         }
+        self.unclaim(path.as_str());
         let file = self
             .edit_sources(|sources| sources.remove(&path))
             .expect("the source is there");
@@ -946,6 +963,7 @@ impl World {
     ) {
         let mut new = Vec::new();
         for (path, content) in contents {
+            self.unclaim(path.as_str());
             match self.project.files(&self.db).get(&path).copied() {
                 Some(file) => {
                     file.set_content(&mut self.db)
@@ -979,6 +997,7 @@ impl World {
         if !self.project.files(&self.db).contains_key(&path) {
             return false;
         }
+        self.unclaim(path.as_str());
         let file = self
             .edit_files(|files| files.remove(&path))
             .expect("the file is there");
