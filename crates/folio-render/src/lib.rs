@@ -58,11 +58,13 @@ pub use self::list::{
     Command, DisplayList, FRAME_THICKNESS, GlyphItem, GlyphSpan, Glyphs, Hit, ImageItem, Item,
     PathShape, Point, Rect, Segment, Span, SpanMap, SpanMismatch, Stroke, Unknown,
 };
-pub use self::overlay::{ACCENT, Handle, HandleKind, Mark, OVERRIDE, Overlay, SELECTION, Severity};
+pub use self::overlay::{
+    ACCENT, Handle, HandleKind, Mark, OVERRIDE, Overlay, SELECTION, Severity, overlay_svg,
+};
 pub use self::raster::{
     FontBytes, Fonts, GlyphBitmap, Image, MAX_SIDE, Options, Outlines, RenderError,
     rasterize_glyph, render, render_overlay,
 };
-pub use self::svg::svg;
+pub use self::svg::{svg, svg_with_overlay};
 /// The font database of [`Fonts::svg_fonts`], as `usvg` reads it.
 pub use usvg::fontdb;
