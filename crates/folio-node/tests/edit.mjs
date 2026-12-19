@@ -79,4 +79,23 @@ assert.equal(later.revision, pages.revision);
 project.setSource("main.fol", edited);
 assert.ok(project.pages("pdf").revision > pages.revision);
 assert.throws(() => project.pages("docx"));
+// Spell checking off the typing path, its squiggles over the pages and a
+// suggestion made through the editor.
+const spelt = new Project(manifest, null);
+const typo = "A wave of recieved energy.\n";
+spelt.setSource("main.fol", typo);
+const [miss] = await spelt.spellingAsync("pdf");
+assert.deepEqual(miss, { path: "main.fol", start: 10, end: 18, word: "recieved", lang: "en-GB" });
+assert.deepEqual(spelt.spelling("pdf"), [miss]);
+const [best] = spelt.suggest(miss.lang, miss.word);
+assert.equal(best, "received");
+const squiggled = spelt.pages("pdf").overlaySvg(0, { misspellings: [miss] });
+assert.match(squiggled, /<path /);
+const speller = new Editor();
+speller.open(spelt, "main.fol");
+speller.transact(spelt, "main.fol", "Correct spelling", spelt.correction(miss, best));
+assert.equal(speller.text("main.fol"), "A wave of received energy.\n");
+assert.deepEqual(spelt.spelling("pdf"), []);
+// A misspelling found before an edit is refused.
+assert.throws(() => spelt.correction(miss, best), /check the spelling again/);
 console.log("editing through the addon: ok");

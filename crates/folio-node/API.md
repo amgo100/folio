@@ -24,6 +24,21 @@ Prebuilt binaries for hosts, and how a host bundles them, are in
 
 Each version lists what it adds and, before 1.0, what it breaks.
 
+## 0.2.9
+
+Adds spell checking for editors (SPEC §12.4, #148): `Project.spelling(target,
+variant, version)` and `Project.spellingAsync(target, variant, version,
+signal)` answer the misspelled words of a build's text, each `{ path,
+start, end, word, lang }`, by the dictionaries of their languages (British
+and American English and Polish built in), off the typing path: a host
+asks once it has shown an edit's pages, and an edit cancels the promise.
+`Project.suggest(lang, word)` answers the dictionary's suggestions, best
+first, and `Project.correction(misspelling, suggestion)` the operations of a
+transaction on the misspelling's file that makes one, as `Editor.transact`
+takes them, refusing a misspelling the file no longer has at its bytes.
+`Pages.overlay` and `Pages.overlaySvg` take `misspellings` (`{ path, start,
+end }`) in their request and mark each with a squiggle. Breaks nothing.
+
 ## 0.2.8
 
 Adds `Typing.caret(project)` (SPEC §12.4, #147): the caret map of the page

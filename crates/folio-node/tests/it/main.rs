@@ -12,6 +12,7 @@ mod pages;
 mod paint;
 mod portable;
 mod present;
+mod spelling;
 mod store;
 mod studio;
 mod typing;

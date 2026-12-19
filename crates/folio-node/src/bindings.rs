@@ -579,11 +579,15 @@ impl JsDeck {
 // After `JsProject` and `JsEditor`, whose methods they add: napi-rs reads
 // a class before the impl blocks that add to it. An impl block it reads
 // first names the class by its Rust name (`JsProject`), and whichever of
-// the two registers last at load names the class for JavaScript.
+// the two registers last at load names the class for JavaScript. So
+// `pages`, which declares `JsPages`, comes before `check`, which adds to
+// it, in a group of its own that rustfmt does not sort.
+mod pages;
+
 mod check;
 mod deck;
-mod pages;
 mod portable;
 mod served;
+mod spelling;
 mod store;
 mod typing;

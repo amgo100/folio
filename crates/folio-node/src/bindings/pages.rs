@@ -50,6 +50,20 @@ pub struct JsOverlayRequest {
     pub overrides: Option<bool>,
     /// Diagnostics to mark under what they point at.
     pub diagnostics: Option<Vec<JsOverlayDiagnostic>>,
+    /// Misspelled words to mark with a squiggle: what `spelling` answers,
+    /// or any `{ path, start, end }`.
+    pub misspellings: Option<Vec<JsOverlayPlace>>,
+}
+
+/// Bytes of a project file to mark.
+#[napi(object, js_name = "OverlayPlace")]
+pub struct JsOverlayPlace {
+    /// The file's project path.
+    pub path: String,
+    /// The first byte.
+    pub start: u32,
+    /// The byte after the last.
+    pub end: u32,
 }
 
 impl From<JsOverlayRequest> for OverlayRequest {
@@ -70,6 +84,12 @@ impl From<JsOverlayRequest> for OverlayRequest {
                         d.severity == "error",
                     )
                 })
+                .collect(),
+            misspellings: request
+                .misspellings
+                .unwrap_or_default()
+                .into_iter()
+                .map(|m| (m.path, m.start as usize..m.end as usize))
                 .collect(),
         }
     }

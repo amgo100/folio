@@ -59,7 +59,8 @@ pub use self::list::{
     PathShape, Point, Rect, Segment, Span, SpanMap, SpanMismatch, Stroke, Unknown,
 };
 pub use self::overlay::{
-    ACCENT, Handle, HandleKind, Mark, OVERRIDE, Overlay, SELECTION, Severity, overlay_svg,
+    ACCENT, Handle, HandleKind, MISSPELLING, Mark, OVERRIDE, Overlay, SELECTION, Severity,
+    overlay_svg,
 };
 pub use self::raster::{
     FontBytes, Fonts, GlyphBitmap, Image, MAX_SIDE, Options, Outlines, RenderError,

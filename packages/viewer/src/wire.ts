@@ -91,7 +91,8 @@ export type MarkSeverity = "error" | "warning" | "info";
  * points: the caret, a selection's rectangle, a handle of an element (its
  * box, or for a snap target the line it snaps to, with the element's span
  * to send back and its name), a local override's marker, a diagnostic's
- * mark, or a mark of a later version, which draws nothing.
+ * mark, a misspelled word's squiggle, or a mark of a later version, which
+ * draws nothing.
  */
 export type Mark =
   | { kind: "caret"; x: number; y: number; height: number }
@@ -99,6 +100,7 @@ export type Mark =
   | { kind: "handle"; handle: HandleKind; rect: Rect; span: Span; element: string }
   | { kind: "override"; rect: Rect; span: Span }
   | { kind: "diagnostic"; rect: Rect; severity: MarkSeverity }
+  | { kind: "misspelling"; rect: Rect }
   | { kind: "unknown" };
 
 /** An editor's overlay of a page: its marks in painting order. */
@@ -306,6 +308,7 @@ function mark(tag: number, r: Reader): Mark {
       if (!severity) throw new DecodeError("an unknown severity");
       return { kind: "diagnostic", rect, severity };
     }
+    case 5: return { kind: "misspelling", rect: r.rect() };
     default: return { kind: "unknown" }; // A mark of a later version.
   }
 }
