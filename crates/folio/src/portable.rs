@@ -203,7 +203,7 @@ fn portable_name(name: &str) -> bool {
 
 impl Portable {
     /// A copy of the given files, by project path. Fails at a path a
-    /// project cannot hold.
+    /// project cannot hold, and at a path given twice.
     pub fn from_files(
         files: impl IntoIterator<Item = (String, Vec<u8>)>,
     ) -> Result<Self, PortableError> {
@@ -216,6 +216,11 @@ impl Portable {
             total += bytes.len() as u64;
             if out.len() >= MAX_FILES || total > MAX_BYTES {
                 return Err(PortableError::TooLarge);
+            }
+            // Two files at one path, as a zip can hold, would let what one
+            // tool shows differ from what the import builds.
+            if out.contains_key(&path) {
+                return Err(PortableError::Path(path));
             }
             out.insert(path, bytes);
         }
@@ -580,6 +585,16 @@ pub fn export(world: &World) -> Export {
         }
     }
 
+    // Fonts locked from the system are kept in the font cache, never in a
+    // project, whose files may be shared where a font's licence does not
+    // allow it (SPEC §12.1): the agent's machine needs them in its own.
+    for font in &world.lockfile().fonts {
+        notes.push(format!(
+            "the copy holds no file of the locked font `{}` ({}); the agent's font cache needs \
+             it",
+            font.family.v, font.postscript_name.v
+        ));
+    }
     let mut edits = Vec::new();
     let mut packages = Vec::new();
     for decl in &manifest.components.declared {
@@ -1017,6 +1032,32 @@ pub fn import(
                 files,
                 exported: false,
             });
+        }
+    }
+
+    // A declaration by a path outside the project that the record did not
+    // put back reads, on the host, a directory nobody checked here.
+    if let Some(text) = files
+        .get(MANIFEST)
+        .and_then(|b| std::str::from_utf8(b).ok())
+        && let Ok(manifest) = Manifest::parse(text, World::MANIFEST)
+    {
+        for decl in &manifest.components.declared {
+            let name = decl.name.v.as_str();
+            if let ComponentSource::Path(path) = &decl.source
+                && leaves_project(&path.v)
+                && !exported.iter().flat_map(|e| &e.packages).any(|m| {
+                    m.name == name
+                        && m.source == PackageSource::Path
+                        && m.declared == path.v.as_str()
+                })
+            {
+                notes.push(format!(
+                    "the copy declares `{name}` by a path outside the project, `{}`, which the \
+                     import could not read: check that directory before building it",
+                    path.v.as_str()
+                ));
+            }
         }
     }
 

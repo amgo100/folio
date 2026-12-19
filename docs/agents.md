@@ -23,6 +23,11 @@ The host exports a folder or a zip file (`folio::portable::export`, or
   one, so changing this file changes nothing but a note in the import's
   report.
 
+System fonts that `folio.lock` locks are not in the copy, since a font's
+licence may not allow sharing it: the export's notes name each one, and the
+agent's machine needs it installed (`folio fonts lock` stores it in the
+font cache).
+
 Unpack a zip into an empty folder. `folio build`, `folio check`, `folio
 query`, `folio fmt` and `folio watch` work in it as in any project.
 

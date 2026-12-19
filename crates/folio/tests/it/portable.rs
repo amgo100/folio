@@ -604,3 +604,15 @@ fn names_windows_reads_otherwise_are_refused() {
         .is_ok()
     );
 }
+
+#[test]
+fn a_path_given_twice_is_refused() {
+    assert!(matches!(
+        Portable::from_files([
+            ("folio.toml".to_owned(), MANIFEST.as_bytes().to_vec()),
+            ("main.fol".to_owned(), Vec::new()),
+            ("main.fol".to_owned(), b"x".to_vec()),
+        ]),
+        Err(PortableError::Path(_))
+    ));
+}
