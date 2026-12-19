@@ -25,7 +25,7 @@
 //! - lines separated by "; ".
 //!
 //! Like the reading, speech is written from the math tree alone and is at
-//! most [`MAX_LEN`](crate::reading::MAX_LEN) bytes long.
+//! most [`MAX_LEN`] bytes long.
 
 use crate::quantity::{Number, Unit};
 use crate::reading::MAX_LEN;
