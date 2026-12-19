@@ -429,3 +429,47 @@ fn a_served_package_leaves_the_project_s_files_whatever_its_declaration() {
         import.notes
     );
 }
+
+#[test]
+fn a_dotted_declaration_is_rewritten_and_a_broken_manifest_still_hands_packages_back() {
+    let (mut memory, mut host) = host();
+    let dotted = MANIFEST.replace(
+        "\"@school/house\" = { version = \"1.2\" }",
+        "\"@school/house\".version = \"1.2\"",
+    );
+    store::save(&mut memory, &mut host, "folio.toml", dotted.as_bytes()).unwrap();
+    let export = portable::export(&host);
+    assert_eq!(export.notes, Vec::<String>::new());
+    let manifest = std::str::from_utf8(&export.portable.files()["folio.toml"]).unwrap();
+    assert!(
+        manifest.contains("\"@school/house\".path = \"@school/house\""),
+        "{manifest}"
+    );
+    let import =
+        portable::import(&export.portable, Some(&export.exported), World::builder()).unwrap();
+    assert!(import.ok(), "{}", import.to_json());
+    assert_eq!(
+        std::str::from_utf8(&import.files.files()["folio.toml"]).unwrap(),
+        dotted
+    );
+
+    // A manifest that does not read: the served package's files still
+    // leave the project's.
+    let mut files = export.portable.files().clone();
+    files.insert("folio.toml".into(), b"[project\n".to_vec());
+    let import = portable::import(
+        &Portable::from_files(files).unwrap(),
+        Some(&export.exported),
+        World::builder(),
+    )
+    .unwrap();
+    assert!(!import.ok());
+    assert!(
+        !import
+            .files
+            .files()
+            .keys()
+            .any(|p| p.starts_with("@school/house/"))
+    );
+    assert_eq!(import.packages[0].files.len(), 3);
+}

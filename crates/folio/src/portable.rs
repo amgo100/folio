@@ -105,6 +105,15 @@ pub struct MovedPackage {
     pub declared: String,
     /// The SHA-256 of its files at export, in hex ([`files_hash`]).
     pub hash: String,
+    /// Whether the copy declares it by its root. A declaration the export
+    /// could not rewrite stays as the project has it; the files are still
+    /// the package's, which the import hands back.
+    #[serde(default = "yes")]
+    pub rewritten: bool,
+}
+
+fn yes() -> bool {
+    true
 }
 
 /// How the host's project declares a package the export moved.
@@ -287,8 +296,15 @@ impl Portable {
     pub fn read_dir(dir: &Path) -> Result<Self, PortableError> {
         let mut files = Vec::new();
         let mut total = 0u64;
-        let mut todo = vec![(dir.to_path_buf(), String::new())];
-        while let Some((disk, prefix)) = todo.pop() {
+        let mut todo = vec![(dir.to_path_buf(), String::new(), None)];
+        while let Some((disk, prefix, seen)) = todo.pop() {
+            // A directory replaced since it was listed, by a link perhaps,
+            // is refused, as a file is.
+            if let Some(seen) = seen
+                && !same_dir(&seen, &fs::symlink_metadata(&disk)?)
+            {
+                return Err(PortableError::Path(prefix.trim_end_matches('/').to_owned()));
+            }
             let mut entries: Vec<_> = fs::read_dir(&disk)?.collect::<Result<_, _>>()?;
             entries.sort_by_key(|e| e.file_name());
             for entry in entries {
@@ -305,7 +321,7 @@ impl Portable {
                     return Err(PortableError::Path(path));
                 }
                 if kind.is_dir() {
-                    todo.push((entry.path(), format!("{path}/")));
+                    todo.push((entry.path(), format!("{path}/"), Some(entry.metadata()?)));
                     continue;
                 }
                 if !allowed(&path) {
@@ -350,6 +366,21 @@ fn same_file(before: &fs::Metadata, opened: &fs::Metadata) -> bool {
     {
         let _ = before;
         opened.is_file()
+    }
+}
+
+/// Whether a directory is still the one a directory entry named when it
+/// was listed: the same device and inode on Unix, and not a link.
+fn same_dir(before: &fs::Metadata, now: &fs::Metadata) -> bool {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        before.dev() == now.dev() && before.ino() == now.ino() && now.is_dir()
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = before;
+        now.is_dir()
     }
 }
 
@@ -410,11 +441,11 @@ fn key_start(text: &str, value: usize, key: &str) -> Option<usize> {
     for form in [key.to_owned(), format!("\"{key}\""), format!("'{key}'")] {
         if let Some(rest) = before.strip_suffix(form.as_str()) {
             let start = rest.len();
-            // A key starts a line, follows `{` or `,`, or a dotted key's `.`
-            // is not meant: the character before it must not be one of a
-            // key's.
+            // The key starts a line, follows `{`, `,` or the `.` of a
+            // dotted key (`"@school/house".version`), not another key's
+            // letters (`xversion`).
             let prev = rest.chars().next_back();
-            if prev.is_none_or(|c| !(c.is_alphanumeric() || matches!(c, '-' | '_' | '.'))) {
+            if prev.is_none_or(|c| !(c.is_alphanumeric() || matches!(c, '-' | '_'))) {
                 return Some(start);
             }
         }
@@ -544,22 +575,26 @@ pub fn export(world: &World) -> Export {
             held.iter()
                 .map(|(path, bytes)| (&path[prefix.len()..], *bytes)),
         );
-        match redeclare(text, &decl.source, &Declaration::Path(root.clone())) {
-            Some(edit) => edits.push(edit),
+        let rewritten = match redeclare(text, &decl.source, &Declaration::Path(root.clone())) {
+            Some(edit) => {
+                edits.push(edit);
+                true
+            }
             None => {
                 notes.push(format!(
                     "the declaration of `{name}` could not be rewritten; the copy declares it \
                      as the project does"
                 ));
-                continue;
+                false
             }
-        }
+        };
         packages.push(MovedPackage {
             name: name.to_owned(),
             root,
             source,
             declared,
             hash,
+            rewritten,
         });
     }
     files.insert(MANIFEST.to_owned(), replace(text, edits).into_bytes());
@@ -790,53 +825,58 @@ pub fn import(
     let manifest_text = String::from_utf8(files[MANIFEST].clone()).ok();
     let mut packages = Vec::new();
 
+    // The packages the record names, each by its own root and no other
+    // path. A served package's files leave the project's whatever becomes
+    // of its declaration, even in a copy whose `folio.toml` does not read,
+    // so that the host never takes a copy of it among the project's files,
+    // which would stand in for what it serves.
+    let mut moved_packages = Vec::new();
+    for moved in exported.iter().flat_map(|e| &e.packages) {
+        let root = ComponentName::new(&moved.name).and_then(|name| served_root(&name));
+        if root.is_none_or(|root| root.as_str() != moved.root) {
+            notes.push(format!(
+                "the record names `{}` for `{}`, which is not its root; it is left as the \
+                 copy has it",
+                moved.root, moved.name
+            ));
+            continue;
+        }
+        let prefix = format!("{}/", moved.root);
+        let held: Vec<String> = files
+            .range(prefix.clone()..)
+            .take_while(|(path, _)| path.starts_with(&prefix))
+            .map(|(path, _)| path.clone())
+            .collect();
+        let hash = files_hash(
+            held.iter()
+                .map(|p| (&p[prefix.len()..], files[p].as_slice())),
+        );
+        let changed = hash != moved.hash;
+        if changed {
+            notes.push(format!("the copy changes the files of `{}`", moved.name));
+        }
+        let mut package = ImportedPackage {
+            name: moved.name.clone(),
+            source: moved.source,
+            changed,
+            files: Vec::new(),
+        };
+        if moved.source == PackageSource::Served {
+            for path in held {
+                let bytes = files.remove(&path).expect("held above");
+                package.files.push((path[prefix.len()..].to_owned(), bytes));
+            }
+        }
+        packages.push(package);
+        moved_packages.push(moved);
+    }
+
     // Put back the declarations the export rewrote.
-    if let (Some(text), Some(exported)) = (&manifest_text, &exported)
+    if let Some(text) = &manifest_text
         && let Ok(manifest) = Manifest::parse(text, World::MANIFEST)
     {
         let mut edits = Vec::new();
-        for moved in &exported.packages {
-            // A record names each package's own root, and no other path.
-            let root = ComponentName::new(&moved.name).and_then(|name| served_root(&name));
-            if root.is_none_or(|root| root.as_str() != moved.root) {
-                notes.push(format!(
-                    "the record names `{}` for `{}`, which is not its root; it is left as the \
-                     copy has it",
-                    moved.root, moved.name
-                ));
-                continue;
-            }
-            // The package's files: a served package's leave the project's
-            // whatever becomes of its declaration, so that the host never
-            // takes a copy of it among the project's files, which would
-            // stand in for what it serves.
-            let prefix = format!("{}/", moved.root);
-            let held: Vec<String> = files
-                .range(prefix.clone()..)
-                .take_while(|(path, _)| path.starts_with(&prefix))
-                .map(|(path, _)| path.clone())
-                .collect();
-            let hash = files_hash(
-                held.iter()
-                    .map(|p| (&p[prefix.len()..], files[p].as_slice())),
-            );
-            let changed = hash != moved.hash;
-            if changed {
-                notes.push(format!("the copy changes the files of `{}`", moved.name));
-            }
-            let mut package = ImportedPackage {
-                name: moved.name.clone(),
-                source: moved.source,
-                changed,
-                files: Vec::new(),
-            };
-            if moved.source == PackageSource::Served {
-                for path in held {
-                    let bytes = files.remove(&path).expect("held above");
-                    package.files.push((path[prefix.len()..].to_owned(), bytes));
-                }
-            }
-
+        for moved in moved_packages.into_iter().filter(|m| m.rewritten) {
             let decl = manifest
                 .components
                 .declared
@@ -861,7 +901,6 @@ pub fn import(
                     moved.name
                 )),
             }
-            packages.push(package);
         }
         files.insert(MANIFEST.to_owned(), replace(text, edits).into_bytes());
     }
