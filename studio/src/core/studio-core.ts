@@ -35,6 +35,35 @@ export interface AddonPages {
   blockAt?(page: number, x: number, y: number): number | null;
   /** The element of an overlay mark's instance (API 0.2.19). */
   elementOf?(span: string): number | null;
+  /** A float's targets on a page (API 0.2.21, #150). */
+  floatTargets?(page: number, element: number): unknown[];
+}
+
+/** The compiler a project pins and the one that builds it. */
+export interface Pin { pinned: string; compiler: string; matches: boolean }
+
+/** A build compiled in memory, as folio-node's `Built` answers it. */
+export interface AddonBuilt {
+  variant: string | null;
+  version: string | null;
+  target: string;
+  output: Uint8Array | null;
+  hasErrors: boolean;
+  diagnostics: string;
+}
+
+/** What an export wrote, build by build, and the compiler that built it. */
+export interface Exported {
+  pin: Pin | null;
+  files: {
+    build: Build;
+    /** The file written, relative to the project; null where none was. */
+    path: string | null;
+    errors: number;
+    warnings: number;
+    /** Why nothing was written, where nothing was. */
+    problem: string | null;
+  }[];
 }
 
 /** Bytes of a project file. */
@@ -49,9 +78,9 @@ export interface AddonProject {
   builds(): Build[];
   sources(): string[];
   pages(target: string, variant: string | null, version: string | null): AddonPages;
-  /** The pages with what the variant hides faded in (#153), from API 0.2.20. */
+  /** The pages with what the variant hides faded in (#153), from API 0.2.23. */
   ghostPages?(target: string, variant: string | null, version: string | null): AddonPages;
-  /** What a point of `ghostPages` shows, as `sourceAt` answers, from API 0.2.20. */
+  /** What a point of `ghostPages` shows, as `sourceAt` answers, from API 0.2.23. */
   ghostSourceAt?(target: string, variant: string | null, version: string | null, page: number, x: number,
     y: number): unknown;
   check(target: string, variant: string | null, version: string | null): { hasErrors: boolean; diagnostics: string };
@@ -69,6 +98,9 @@ export interface AddonProject {
   correction?(misspelling: Misspelling, suggestion: string): unknown[];
   /** A dragged block's drop on a snap target, from API 0.2.19 (#150). */
   dropBlock?(pages: AddonPages, dragged: number, target: number): { path: string; ops: unknown[] } | null;
+  /** A float's style change and resize (API 0.2.21, #150). */
+  formatFloat?(pages: AddonPages, element: number, set: [string, string | null][]): unknown;
+  resizeObject?(pages: AddonPages, element: number, page: number, width: number): unknown;
   /** Style editing (`folio::style_edit`), from API 0.2.11. */
   stylesheets?(): string[];
   styleRules?(path: string): unknown;
@@ -78,6 +110,13 @@ export interface AddonProject {
     property: string, value: string | null): unknown;
   promote?(path: string, byte: number, to: unknown): unknown;
   masters?(): unknown;
+  /** The step editor's reads and changes (SPEC §10.7, #154), from API 0.2.17. */
+  deckSteps?(target: string, variant: string | null): unknown;
+  moveStep?(target: string, variant: string | null, path: string, byte: number, end: number | null, to: number): unknown;
+  setSteps?(target: string, variant: string | null, path: string, byte: number, end: number | null, steps: string): unknown;
+  liveSamples?(target: string, variant: string | null, path: string, byte: number, end: number | null): unknown;
+  setSamples?(target: string, variant: string | null, path: string, byte: number, end: number | null,
+    samples: unknown): unknown;
   setMasterProperty?(sheet: string | null, target: unknown, property: string, value: string | null): unknown;
   /** Inspector forms and the insert menu in a language, from API 0.2.12. */
   inspectorForm?(target: string, variant: string | null, path: string, byte: number, end: number | null,
@@ -90,6 +129,14 @@ export interface AddonProject {
     y: number): unknown;
   /** The DOCX outline of a variant, from API 0.2.15. */
   docxOutline?(variant: string | null, version: string | null): unknown;
+  /** The accessible mirror of a page and the file a build writes, from API 0.2.20. */
+  pageMirror?(target: string, variant: string | null, version: string | null, page: number): unknown;
+  outputPath?(target: string, variant: string | null, version: string | null): string | null;
+  /** The compiler version the project pins and the addon's (API 0.1.0). */
+  pin?(): Pin;
+  /** A build compiled off the core's thread (API 0.1.4). */
+  compileAsync?(target: string, variant: string | null, version: string | null): Promise<AddonBuilt>;
+  compile?(target: string, variant: string | null, version: string | null): AddonBuilt;
   /** Graphic editing (SPEC §9.6, #156), from API 0.2.16. */
   graphic?(target: string, variant: string | null, path: string, at: number): unknown;
   graphicLabel?(target: string, variant: string | null, path: string, at: number, part: number, x: number,
@@ -179,6 +226,13 @@ export class FileStore implements Store {
     const copy = new Uint8Array(bytes);
     this.files.set(path, copy);
     this.send({ type: "write", path, bytes: new Uint8Array(copy) });
+  }
+  /**
+   * Writes a build's output to the folder. It is not a source, so it is
+   * not kept here: the project leaves outputs out (SPEC §6.4).
+   */
+  output(path: string, bytes: Uint8Array): void {
+    this.send({ type: "write", path, bytes: new Uint8Array(bytes) });
   }
   remove(path: string): boolean {
     const had = this.files.delete(path);
@@ -270,7 +324,7 @@ export class StudioCore {
     const { api, compiler } = this.addon.version();
     return {
       name: this.name, error: this.openError, entry: this.entry(), compiler, api,
-      revision: this.revision, epoch: this.epoch,
+      revision: this.revision, epoch: this.epoch, pin: this.project?.pin?.() ?? null,
     };
   }
 
@@ -424,11 +478,11 @@ export class StudioCore {
   pages(build: Build, ghosts = false): AddonPages {
     const project = this.need();
     if (!ghosts) return project.pages(build.target, build.variant, build.version);
-    if (!project.ghostPages) throw new Error("this addon cannot show hidden content: it needs folio-node 0.2.20 or later");
+    if (!project.ghostPages) throw new Error("this addon cannot show hidden content: it needs folio-node 0.2.23 or later");
     return project.ghostPages(build.target, build.variant, build.version);
   }
 
-  /** Whether the addon lays out pages with what a variant hides (API 0.2.20). */
+  /** Whether the addon lays out pages with what a variant hides (API 0.2.23). */
   get canShowHidden(): boolean {
     return typeof this.project?.ghostPages === "function";
   }
@@ -436,6 +490,53 @@ export class StudioCore {
   /** A count that every change of the sources raises, and a save does not. */
   get sourcesRevision(): number {
     return this.sources;
+  }
+
+  /**
+   * Exports builds (SPEC §12.4, #158): each compiled with the addon's
+   * compiler and written where `[output] path` puts it, as `folio build`
+   * writes it; every declared build but the live one where `builds` is
+   * null. A build with errors writes nothing. The answer says which
+   * compiler built them and the one the project pins, which the window
+   * shows where they differ (SPEC §2.4, D-1385-2).
+   */
+  async exportBuilds(builds: Build[] | null): Promise<Exported> {
+    const project = this.need();
+    if (!project.outputPath || !(project.compileAsync || project.compile)) {
+      throw new Error("this addon cannot export: it needs folio-node 0.2.20 or later");
+    }
+    const outputPath = project.outputPath.bind(project);
+    const chosen = builds ?? project.builds().filter((b) => b.target !== "live");
+    const files: Exported["files"] = [];
+    const problem = (e: unknown) => (e instanceof Error ? e.message : String(e));
+    for (const build of chosen) {
+      const { target, variant, version } = build;
+      // Each build on its own: one that fails, or that an edit cancels,
+      // is reported, and the others are still exported.
+      try {
+        const path = outputPath(target, variant, version);
+        if (path === null) {
+          files.push({ build, path: null, errors: 0, warnings: 0, problem: "this build writes no file" });
+          continue;
+        }
+        const built = project.compileAsync
+          ? await project.compileAsync(target, variant, version)
+          : project.compile!(target, variant, version);
+        const diagnostics = JSON.parse(built.diagnostics) as { severity: string }[];
+        const errors = diagnostics.filter((d) => d.severity === "error").length;
+        const warnings = diagnostics.filter((d) => d.severity === "warning").length;
+        if (built.hasErrors || !built.output) {
+          files.push({ build, path: null, errors, warnings,
+            problem: built.hasErrors ? `${errors} error${errors === 1 ? "" : "s"}` : "nothing was made" });
+          continue;
+        }
+        this.store.output(path, built.output);
+        files.push({ build, path, errors, warnings, problem: null });
+      } catch (e) {
+        files.push({ build, path: null, errors: 0, warnings: 0, problem: problem(e) });
+      }
+    }
+    return { pin: project.pin?.() ?? null, files };
   }
 
   /** The panels' calls on the project (@folio/panels' `PanelsCore`). */
@@ -611,6 +712,25 @@ export function windowApi(core: StudioCore, window: number): object {
       const index = shown.elementOf(`${target.source}:${target.instance}`);
       return block === null || index === null ? null : project.dropBlock(shown, block, index);
     },
+    // Floats (#150): their placements and widths, as style changes.
+    floatTargets: (page: number, ref: { source: bigint; instance: bigint }) => {
+      const shown = pages;
+      if (!shown?.floatTargets || !shown.elementOf) return [];
+      const index = shown.elementOf(`${ref.source}:${ref.instance}`);
+      return index === null ? [] : shown.floatTargets(page, index);
+    },
+    formatFloat: (ref: { source: bigint; instance: bigint }, set: [string, string | null][]) => {
+      const shown = pages;
+      const index = shown?.elementOf?.(`${ref.source}:${ref.instance}`) ?? null;
+      if (!shown || index === null || !core.panels.formatFloat) throw new Error("the float is not on the pages laid out last");
+      return core.panels.formatFloat(shown, index, set);
+    },
+    resizeObject: (ref: { source: bigint; instance: bigint }, page: number, width: number) => {
+      const shown = pages;
+      const index = shown?.elementOf?.(`${ref.source}:${ref.instance}`) ?? null;
+      if (!shown || index === null || !core.panels.resizeObject) throw new Error("the float is not on the pages laid out last");
+      return core.panels.resizeObject(shown, index, page, width);
+    },
     // Spell checking (#148): the misspelled words of the build the window
     // laid out last, with each page's squiggles over those pages, while
     // the sources are as they were laid out (a save changes none); null
@@ -685,6 +805,13 @@ export function windowApi(core: StudioCore, window: number): object {
       if (ghosted) return project.ghostSourceAt?.(target, variant, version, page, x, y) ?? null;
       return project.sourceAt?.(target, variant, version, page, x, y) ?? null;
     },
+    // The accessible mirror of the page a window shows (#158).
+    pageMirror: (b: Build, page: number) => {
+      const { target, variant, version } = build(b);
+      return core.panels.pageMirror?.(target, variant, version, page) ?? null;
+    },
+    // Export (#158): the builds written where the manifest puts them.
+    exportBuilds: (builds: Build[] | null) => core.exportBuilds(builds),
     // The target views (#153): what a variant's Word document holds.
     docxOutline: (variant: string | null, version: string | null) => {
       const project = core.panels;
@@ -711,7 +838,28 @@ export function windowApi(core: StudioCore, window: number): object {
     masters: () => styling(core).masters!(),
     setMasterProperty: (sheet: string | null, target: unknown, property: string, value: string | null) =>
       styling(core).setMasterProperty!(sheet, target, property, value),
+    // @folio/panels' step editor (#154): the changes it answers, which the
+    // window makes through its session, as the style editor's.
+    deckSteps: (b: Build) => stepping(core).deckSteps!(build(b).target, build(b).variant),
+    moveStep: (b: Build, path: string, byte: number, end: number | undefined, to: number) =>
+      stepping(core).moveStep!(build(b).target, build(b).variant, path, byte, end ?? null, to),
+    setSteps: (b: Build, path: string, byte: number, end: number | undefined, steps: string) =>
+      stepping(core).setSteps!(build(b).target, build(b).variant, path, byte, end ?? null, steps),
+    liveSamples: (b: Build, path: string, byte: number, end?: number) =>
+      stepping(core).liveSamples!(build(b).target, build(b).variant, path, byte, end ?? null),
+    setSamples: (b: Build, path: string, byte: number, end: number | undefined, samples: unknown) =>
+      stepping(core).setSamples!(build(b).target, build(b).variant, path, byte, end ?? null, samples),
   });
+}
+
+/** The project, where its addon edits steps (API 0.2.17); else why not. */
+function stepping(core: StudioCore): AddonProject {
+  const project = core.panels;
+  const calls = ["deckSteps", "moveStep", "setSteps", "liveSamples", "setSamples"] as const;
+  if (calls.some((call) => typeof project[call] !== "function")) {
+    throw new Error("this addon does not edit steps: it needs folio-node 0.2.17 or later");
+  }
+  return project;
 }
 
 /** The project, where its addon edits styles (API 0.2.11); else why not. */

@@ -7,12 +7,15 @@
   --studio-muted: #666;
   --studio-page-gap: 16px;
   --studio-font: system-ui, sans-serif;
+  /* The focus ring: at least 5:1 against the panels and the window (WCAG 1.4.11 asks 3:1). */
+  --studio-focus: #0b57d0;
   --folio-panel-border: var(--studio-border);
   --folio-editor-page-gap: var(--studio-page-gap);
   --folio-editor-caret-color: #1d1d1d;
   color-scheme: light;
 }
 * { box-sizing: border-box; }
+:where(button, select, input, textarea, a, [tabindex]):focus-visible { outline: 2px solid var(--studio-focus); outline-offset: 1px; }
 html, body { height: 100%; margin: 0; }
 body { display: flex; flex-direction: column; font: 13px/1.4 var(--studio-font); color: var(--studio-text); background: var(--studio-bg); }
 h2 { font-size: 12px; margin: 0 0 4px; color: var(--studio-muted); text-transform: uppercase; letter-spacing: 0.04em; }
@@ -22,7 +25,7 @@ h2 { font-size: 12px; margin: 0 0 4px; color: var(--studio-muted); text-transfor
 #status { margin-left: auto; color: var(--studio-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .body { flex: 1; display: flex; min-height: 0; }
 #steps { width: 140px; overflow: auto; border-right: 1px solid var(--studio-border); background: var(--studio-panel); }
-body.no-deck #steps { display: none; }
+body.no-deck #steps, body.no-deck .deck-only { display: none; }
 #pages { flex: 1; overflow: auto; padding: var(--studio-page-gap); display: flex; justify-content: safe center; align-items: flex-start; }
 #editor, #compare-editor { flex: none; width: 794px; outline: none; }
 #pages { gap: var(--studio-page-gap); }
@@ -50,3 +53,17 @@ body.no-project .body, body.no-project .source { visibility: hidden; }
 .page-menu button:hover, .page-menu button:focus { background: Highlight; color: HighlightText; }
 .schema { max-width: min(48rem, 90vw); max-height: 80vh; }
 .schema pre { white-space: pre-wrap; font: 13px/1.4 ui-monospace, monospace; overflow: auto; }
+
+/* The command palette (#158). */
+.palette { width: min(36rem, 90vw); padding: 0; border: 1px solid GrayText; border-radius: 6px; margin-top: 10vh; }
+.palette input { box-sizing: border-box; width: 100%; padding: 8px 10px; border: 0; border-bottom: 1px solid GrayText;
+  font: inherit; outline: none; }
+.palette [role=listbox] { max-height: 50vh; overflow: auto; padding: 4px 0; }
+.palette .command { display: flex; justify-content: space-between; gap: 1em; padding: 3px 10px; cursor: default; }
+.palette .command[aria-selected=true] { background: Highlight; color: HighlightText; }
+.palette .command[aria-disabled=true] { color: GrayText; }
+.palette kbd { font: inherit; opacity: 0.7; }
+.palette .none { padding: 3px 10px; color: GrayText; }
+/* The compiler pin notice (#158). */
+.pin { padding: 0 6px; border: 1px solid #bf8700; border-radius: 3px; color: #7d4e00; font-size: 12px; }
+.pin[hidden] { display: none; }

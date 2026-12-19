@@ -1,5 +1,5 @@
 {
-  "api": "0.2.20",
+  "api": "0.2.23",
   "exports": {
     "Deck": [
       "advanceTo",
@@ -58,6 +58,7 @@
       "element",
       "elementOf",
       "figure",
+      "floatTargets",
       "font",
       "fonts",
       "glyphs",
@@ -111,6 +112,7 @@
       "elementStyle",
       "exportPortable",
       "formatElement",
+      "formatFloat",
       "ghostPages",
       "ghostPagesAsync",
       "ghostSourceAt",
@@ -126,6 +128,8 @@
       "lockComponents",
       "masters",
       "moveStep",
+      "outputPath",
+      "pageMirror",
       "pages",
       "pagesAsync",
       "pin",
@@ -134,6 +138,7 @@
       "removeSource",
       "rename",
       "reopen",
+      "resizeObject",
       "save",
       "serve",
       "served",

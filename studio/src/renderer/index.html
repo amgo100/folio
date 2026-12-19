@@ -16,12 +16,14 @@
   <label><input type="checkbox" id="ghosts" disabled> Show hidden</label>
   <button type="button" id="save" disabled>Save</button>
   <span class="zoom"><button type="button" id="zoom-out" title="Zoom out">−</button><span id="zoom">100%</span><button type="button" id="zoom-in" title="Zoom in">+</button></span>
+  <span id="pin" class="pin" hidden></span>
   <span id="status" role="status"></span>
 </header>
 <div class="body">
   <folio-step-strip id="steps" aria-label="Slides and steps"></folio-step-strip>
   <main id="pages" aria-label="Pages">
     <folio-editor id="editor" tabindex="0" aria-label="Page editor"></folio-editor>
+    <folio-page-mirror id="mirror" visually-hidden role="region" aria-label="Text of page 1"></folio-page-mirror>
     <folio-docx-outline id="outline" aria-label="Word outline"></folio-docx-outline>
     <folio-editor id="compare-editor" tabindex="0" aria-label="Page editor of the variant beside it"></folio-editor>
   </main>
@@ -31,6 +33,7 @@
     <section><h2>Style</h2><folio-style-panel id="styles"></folio-style-panel></section>
     <section><h2>Style rules</h2><folio-style-editor id="style-editor"></folio-style-editor></section>
     <section><h2>Masters</h2><folio-master-editor id="masters"></folio-master-editor></section>
+    <section class="deck-only"><h2>Steps</h2><folio-step-editor id="step-editor"></folio-step-editor></section>
     <section><h2>Diagnostics</h2><folio-diagnostics id="diagnostics"></folio-diagnostics></section>
   </aside>
 </div>
@@ -38,6 +41,11 @@
   <h2 id="source-path">Source</h2>
   <folio-source-pane id="source"></folio-source-pane>
 </section>
+<dialog id="palette" class="palette" aria-label="Command palette">
+  <input type="text" aria-label="Command" placeholder="Type a command" role="combobox" aria-controls="palette-list"
+    aria-expanded="true" autocomplete="off" spellcheck="false">
+  <div id="palette-list" role="listbox" aria-label="Commands"></div>
+</dialog>
 <div id="page-menu" class="page-menu" role="menu" hidden>
   <button type="button" role="menuitem" id="edit-source">Edit source</button>
 </div>

@@ -24,7 +24,7 @@ Prebuilt binaries for hosts, and how a host bundles them, are in
 
 Each version lists what it adds and, before 1.0, what it breaks.
 
-## 0.2.20
+## 0.2.23
 
 Adds the page view of what a variant hides (SPEC §12.4, #153, D-153-1).
 `Project.ghostPages(target, variant, version)` and its promise
@@ -36,6 +36,50 @@ nowhere: numbers and references are the variant's own. They are an
 editor's view, never an output. `Project.ghostSourceAt(target, variant,
 version, page, x, y)` answers what `sourceAt` answers, for a point of those
 pages. Breaks nothing.
+
+## 0.2.22
+
+Adds where each node of a page's mirror is written (SPEC §12.4, #164), so
+an editor can say which node holds the caret: `Project.pageMirror`'s nodes
+carry `place`, `{ path, start, end }`, the file and the bytes of the
+syntax node of the node's element, or `null` for text no element holds.
+Breaks nothing.
+
+## 0.2.21
+
+Adds float handles on the page (SPEC §12.4, "Editing objects", #150).
+`Pages.floatTargets(page, element)` answers the places on a page where a
+float may be dropped, `[{ set, x, y, width, height }]`: a line at the
+body's top (`[["placement", "top"]]`) and foot (`bottom`), the left and
+right halves of the body beside it (`[["placement", "wrap"], ["side",
+"left"]]`); none for an element that is not a float. `Project.formatFloat(pages, element,
+set)` answers the change that sets those properties on the float, one
+replacement per file as `formatElement` answers: layout hints on its call
+in local mode (`placement: "top"`), its id rule in the overrides sheet in
+strict mode. `Project.resizeObject(pages, element, page, width)` sets the
+`width` of an image or a drawing to `width` points on that page, written
+as a whole percentage (5% to 100%) of the box around it, its parent's on
+the page or else the body's. Pages of
+an earlier revision are refused. Breaks nothing.
+
+## 0.2.20
+
+Adds what an editor needs for accessibility and export (SPEC §12.4,
+"Accessibility and platforms", #158). `Project.pageMirror(target, variant,
+version, page)` answers the accessible mirror of a page of a PDF or live
+build: the nodes of the document's semantic tree that hold what the page
+shows, in reading order, `[{ role, level, kind, text, children }]`, `role`
+one of `title`, `section`, `heading`, `paragraph`, `list`, `item`, `label`,
+`caption`, `note`, `code`, `formula`, `figure`, `group`, `table`, `row`,
+`header-cell` and `cell`, `level` a heading's and `kind` a list's
+(`bulleted`, `numbered`, `terms`); formulas and images in a line read as
+their text where they stand, a list item's marker is its own text, and
+text no node holds (a page's header and footer) comes last; `null` where
+the page does not exist or the build lays out no pages.
+`Project.outputPath(target, variant, version)` answers the file a declared
+build writes, relative to the project, as `[output] path` names it, or
+`null` where it writes none; it throws for a build the manifest does not
+declare. Breaks nothing.
 
 ## 0.2.19
 

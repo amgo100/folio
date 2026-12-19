@@ -52,9 +52,8 @@ test("the window's landmarks and toolbar", { skip }, async () => {
 });
 
 test("the page view", { skip }, async () => {
-  // The pages as a screen reader meets them. They show no text to it yet:
-  // the accessibility review (#164) gives the page view its reading, and
-  // this snapshot changes with it.
+  // The pages as a screen reader meets them: the mirror of the page in view
+  // (#158), read from the document's semantic tree.
   await matches("pages", studio.window.getByRole("main"));
 });
 
@@ -64,4 +63,12 @@ test("the panels with the caret in a question", { skip }, async () => {
   await until("the inspector and the style editor show the caret's element",
     (s) => s.inspector.includes("paragraph") && s.styled?.name === "paragraph");
   await matches("panels-question", window.getByRole("complementary", { name: "Panels" }));
+});
+
+test("the caret's place is said", { skip }, async () => {
+  // The mirror's live region says the node the caret enters (#164).
+  const { window, caretBefore } = studio;
+  await caretBefore("Show that she travels");
+  await window.locator("folio-page-mirror").getByRole("status")
+    .filter({ hasText: "Show that she travels" }).waitFor({ timeout: 15_000 });
 });

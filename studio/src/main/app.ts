@@ -32,7 +32,7 @@ export interface StudioOptions {
 }
 
 /** Commands the menus send to a renderer. */
-export type Command = "zoom-in" | "zoom-out" | "zoom-reset" | "save" | "undo" | "redo"
+export type Command = "zoom-in" | "zoom-out" | "zoom-reset" | "save" | "export-all" | "palette" | "undo" | "redo"
   | "strong" | "emph" | "paragraph" | "heading-1" | "heading-2" | "heading-3" | "list" | "enum" | "indent" | "outdent";
 
 /**
@@ -296,6 +296,7 @@ export class Studio {
           },
           { label: "New &Window", accelerator: "CmdOrCtrl+Shift+N", click: () => this.openWindow() },
           { label: "&Save", accelerator: "CmdOrCtrl+S", click: () => this.command("save") },
+          { label: "&Export All Builds", accelerator: "CmdOrCtrl+E", click: () => this.command("export-all") },
           { type: "separator" },
           mac ? { role: "close" } : { role: "quit" },
         ],
@@ -337,6 +338,8 @@ export class Studio {
       {
         label: "&View",
         submenu: [
+          { label: "&Command Palette…", accelerator: "CmdOrCtrl+Shift+P", click: () => this.command("palette") },
+          { type: "separator" },
           { label: "Zoom &In", accelerator: "CmdOrCtrl+=", click: () => this.command("zoom-in") },
           { label: "Zoom &Out", accelerator: "CmdOrCtrl+-", click: () => this.command("zoom-out") },
           { label: "&Actual Size", accelerator: "CmdOrCtrl+0", click: () => this.command("zoom-reset") },

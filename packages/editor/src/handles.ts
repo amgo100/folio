@@ -8,11 +8,14 @@
 // events and draws with the host's own marks.
 
 import { decode, type Mark, type Overlay, type Rect } from "@folio/viewer";
-import type { EditorCore, InstanceRef } from "./core.ts";
+import type { EditorCore, FloatTarget, InstanceRef, StyleChange } from "./core.ts";
 import type { EditorSession } from "./session.ts";
 
 /** The label of the transaction a drop makes, which undo and redo show. */
 export const MOVE_LABEL = "Move block";
+/** The labels of a float's drop on a placement and of an object's resize. */
+export const PLACE_LABEL = "Place float";
+export const RESIZE_LABEL = "Resize";
 
 /** A handle's mark: a snap target's, or a block's grip. */
 export type SnapMark = Extract<Mark, { kind: "handle" }>;
@@ -30,6 +33,21 @@ export class BlockHandles {
   draggedRef: InstanceRef | null = null;
   /** Where a drop would put it: the nearest snap target to the pointer. */
   snap: { page: number; mark: SnapMark } | null = null;
+  /**
+   * The hovered block's float targets where it, or an element around it,
+   * is a float (SPEC §12.4, "Editing objects"): the places its placement
+   * may change to.
+   */
+  float: { page: number; ref: InstanceRef; targets: FloatTarget[]; box: Rect; own: boolean } | null = null;
+  /** The float placement a drop would set, chosen over a block snap where nearer. */
+  placement: { page: number; target: FloatTarget } | null = null;
+  /**
+   * The hovered block where it reads `width` (an image or a drawing): its
+   * box, which a resize grip at its right edge widens.
+   */
+  resizable: { page: number; ref: InstanceRef; box: Rect } | null = null;
+  /** The width a resize would give it, while its grip is dragged. */
+  resizing: { page: number; ref: InstanceRef; box: Rect; width: number } | null = null;
   /** The handles' marks over each page that shows some. */
   readonly overlays = new Map<number, Overlay>();
   /** Called after each change of the marks to draw. */
@@ -39,6 +57,8 @@ export class BlockHandles {
   private readonly core: EditorCore;
   // Counts hovers, so that an answer to an older one is dropped.
   private seq = 0;
+  // Whether the drag offers the block's snap targets, beside a float's placements.
+  private blockSnaps = true;
 
   constructor(session: EditorSession) {
     this.session = session;
@@ -69,30 +89,95 @@ export class BlockHandles {
     }
     if (this.hovered?.page === page && this.hovered.element === element) return;
     this.hovered = { page, element };
+    this.float = null;
+    this.resizable = null;
     const overlay = await this.overlay(page, { block: element, dragged: null });
     if (seq !== this.seq || this.dragged !== null) return;
     this.overlays.clear();
     if (overlay) this.overlays.set(page, overlay);
+    // The block, or the nearest element around it, that is a float: an
+    // image or a caption inside a figure drags the figure's placement.
+    const handles = (overlay?.marks ?? []).filter((m): m is SnapMark => m.kind === "handle");
+    const own = handles.find((m) => m.handle === "block");
+    this.resizable = own && RESIZABLE.has(own.element) && this.core.resizeObject
+      ? { page, ref: own.span, box: own.rect }
+      : null;
+    const around = handles.filter((m) => m.handle === "breadcrumb").reverse();
+    if (own && this.core.floatTargets) {
+      for (const [i, m] of [own, ...around].entries()) {
+        let targets: FloatTarget[] = [];
+        try {
+          targets = await this.core.floatTargets(page, m.span);
+        } catch {
+          targets = [];
+        }
+        if (seq !== this.seq || this.dragged !== null) return;
+        if (targets.length > 0) {
+          // Its box: all its marks' boxes on the page, together.
+          const same = handles.filter((h) => h.span.source === m.span.source && h.span.instance === m.span.instance
+            && (h.handle === "block" || h.handle === "breadcrumb"));
+          this.float = { page, ref: m.span, targets, box: union(same.map((h) => h.rect)), own: i === 0 };
+          break;
+        }
+      }
+    }
     this.onChange();
   }
 
-  /** Whether a point of page `page` is on the hovered block's drag grip. */
+  /** Whether a point of page `page` is on the hovered image's or drawing's resize grip, at its right edge. */
+  onResizeGrip(page: number, x: number, y: number, slop = 3): boolean {
+    const r = this.resizable;
+    if (!r || r.page !== page) return false;
+    return inside(resizeRect(r.box), x, y, slop);
+  }
+
+  /** Whether a point of page `page` is on the hovered block's drag grip, or its float's resize grip. */
   onGrip(page: number, x: number, y: number, slop = 3): boolean {
     if (this.hovered?.page !== page) return false;
+    if (this.onResizeGrip(page, x, y, slop)) return true;
     return (this.overlays.get(page)?.marks ?? []).some((m) =>
       m.kind === "handle" && m.handle === "drag" && inside(gripRect(m.rect), x, y, slop));
   }
 
-  /** Starts dragging the hovered block: its snap targets are shown on its page. */
-  async startDrag(): Promise<boolean> {
+  private grip(page: number): SnapMark | null {
+    return (this.overlays.get(page)?.marks ?? []).find(
+      (m): m is SnapMark => m.kind === "handle" && m.handle === "drag") ?? null;
+  }
+
+  /**
+   * Starts dragging the hovered block: its snap targets are shown on its
+   * page, and a float's placements where it, or an element around it, is
+   * one. Where the point given is on an image's or a drawing's resize
+   * grip, that is resized instead.
+   */
+  async startDrag(at?: { page: number; x: number; y: number }): Promise<boolean> {
     const hovered = this.hovered;
     if (!hovered) return false;
-    const grip = (this.overlays.get(hovered.page)?.marks ?? []).find(
-      (m): m is SnapMark => m.kind === "handle" && m.handle === "drag");
+    this.snap = null;
+    this.placement = null;
+    const resizable = this.resizable;
+    if (at && resizable && this.onResizeGrip(at.page, at.x, at.y)) {
+      // The resize grip needs no drag grip of the block's.
+      this.dragged = hovered.element;
+      this.draggedRef = resizable.ref;
+      this.resizing = { ...resizable, width: resizable.box.width };
+      this.onChange();
+      return true;
+    }
+    const grip = this.grip(hovered.page);
     if (!grip) return false;
     this.draggedRef = grip.span;
     this.dragged = hovered.element;
-    this.snap = null;
+    const float = this.float;
+    if (float) this.draggedRef = float.ref;
+    if (float && !float.own) {
+      // A float around the block: only its placements, no block's snaps.
+      this.blockSnaps = false;
+      this.overlays.clear();
+      this.onChange();
+      return true;
+    }
+    this.blockSnaps = true;
     await this.showTargets(hovered.page);
     return true;
   }
@@ -100,7 +185,14 @@ export class BlockHandles {
   /** The pointer moved to a point of page `page` while dragging: the nearest snap target there is chosen. */
   async drag(page: number, x: number, y: number): Promise<void> {
     if (this.dragged === null) return;
-    if (!this.overlays.has(page)) await this.showTargets(page);
+    const resizing = this.resizing;
+    if (resizing) {
+      if (page !== resizing.page) return;
+      resizing.width = Math.max(12, x - resizing.box.x);
+      this.onChange();
+      return;
+    }
+    if (this.blockSnaps && !this.overlays.has(page)) await this.showTargets(page);
     if (this.dragged === null) return;
     const snaps = (this.overlays.get(page)?.marks ?? []).filter(
       (m): m is SnapMark => m.kind === "handle" && m.handle === "snap");
@@ -115,9 +207,26 @@ export class BlockHandles {
         best = m;
       }
     }
+    // A float's placements: the nearest, where it is nearer than the
+    // nearest block snap (an area holding the pointer is 4 points away,
+    // so that a line on its edge is chosen there).
+    let placement: FloatTarget | null = null;
+    const float = this.float;
+    if (float && float.page === page) {
+      for (const t of float.targets) {
+        // An area yields to a line within a few points of the pointer.
+        const d = distanceTo(t, x, y) + (t.height > 0 ? 4 : 0);
+        if (d < distance) {
+          distance = d;
+          placement = t;
+        }
+      }
+    }
     const was = this.snap?.mark;
-    this.snap = best ? { page, mark: best } : null;
-    if (was !== best) this.onChange();
+    const wasPlacement = this.placement?.target;
+    this.snap = best && !placement ? { page, mark: best } : null;
+    this.placement = placement ? { page, target: placement } : null;
+    if (was !== this.snap?.mark || wasPlacement !== placement) this.onChange();
   }
 
   /**
@@ -127,8 +236,21 @@ export class BlockHandles {
   async drop(): Promise<boolean> {
     const dragged = this.draggedRef;
     const snap = this.snap;
+    const placement = this.placement;
+    const resizing = this.resizing;
     this.cancel();
-    if (dragged === null || !snap || !this.core.dropBlock) return false;
+    if (dragged === null) return false;
+    if (resizing) {
+      if (Math.abs(resizing.width - resizing.box.width) < 1 || !this.core.resizeObject) return false;
+      const core = this.core;
+      return this.change(RESIZE_LABEL, () => core.resizeObject!(resizing.ref, resizing.page, resizing.width));
+    }
+    if (placement) {
+      if (!this.core.formatFloat) return false;
+      const core = this.core;
+      return this.change(PLACE_LABEL, () => core.formatFloat!(dragged, placement.target.set));
+    }
+    if (!snap || !this.core.dropBlock) return false;
     const core = this.core;
     // Asked for in the session's queue, after any typing still waiting, so
     // that its offsets are of the text the move is made on; pages laid out
@@ -143,10 +265,24 @@ export class BlockHandles {
     return event !== null && event.changes.length > 0;
   }
 
+  /** Makes a float's style change in the session's queue; whether the source changed. */
+  private async change(label: string, ask: () => StyleChange | Promise<StyleChange>): Promise<boolean> {
+    const events = await this.session.changeFrom(label, async () => {
+      try {
+        return await ask();
+      } catch {
+        return null;
+      }
+    });
+    return events.some((e) => e.changes.length > 0);
+  }
+
   /** Stops dragging without a drop. */
   cancel(): void {
     this.dragged = null;
     this.draggedRef = null;
+    this.placement = null;
+    this.resizing = null;
     this.snap = null;
     this.clear();
   }
@@ -156,6 +292,8 @@ export class BlockHandles {
     this.seq++;
     const had = this.hovered !== null || this.overlays.size > 0;
     this.hovered = null;
+    this.float = null;
+    this.resizable = null;
     this.overlays.clear();
     if (had) this.onChange();
   }
@@ -164,6 +302,28 @@ export class BlockHandles {
   marks(page: number): Mark[] {
     const marks = (this.overlays.get(page)?.marks ?? []).filter((m) =>
       this.dragged === null || m.kind !== "handle" || m.handle !== "snap" || m === this.snap?.mark);
+    const mark = (kind: SnapMark["handle"], rect: Rect, span: InstanceRef, element: string): Mark =>
+      ({ kind: "handle", handle: kind, rect, span, element });
+    const resizing = this.resizing;
+    if (resizing && resizing.page === page) {
+      marks.push(mark("block", { ...resizing.box, width: resizing.width }, resizing.ref, "width"));
+      return marks;
+    }
+    const float = this.float;
+    if (float && float.page === page && this.dragged !== null) {
+      // The float's placements, dashed; the chosen one outlined and named.
+      for (const t of float.targets) {
+        const rect = { x: t.x, y: t.y, width: t.width, height: t.height };
+        const chosen = this.placement?.target === t;
+        if (t.height === 0) {
+          if (chosen) marks.push(mark("snap", rect, float.ref, describe(t)));
+        } else {
+          marks.push(mark(chosen ? "block" : "breadcrumb", rect, float.ref, describe(t)));
+        }
+      }
+    }
+    const r = this.resizable;
+    if (r && r.page === page && this.dragged === null) marks.push(mark("snap", resizeRect(r.box), r.ref, "width"));
     return marks;
   }
 
@@ -190,6 +350,34 @@ export function gripRect(r: Rect): Rect {
   const GRIP = 6; // As `drawOverlay` and `folio_render::overlay` draw it.
   const height = Math.min(r.height, 2 * GRIP);
   return { x: r.x - GRIP - 2, y: r.y + Math.max(0, r.height - 2 * GRIP) / 2, width: GRIP, height };
+}
+
+/** The elements that read `width`, which a resize grip widens. */
+const RESIZABLE = new Set(["image", "draw"]);
+
+/** The resize grip of a box: a square at the middle of its right edge. */
+export function resizeRect(box: Rect): Rect {
+  const SIZE = 6;
+  return { x: box.x + box.width - SIZE / 2, y: box.y + box.height / 2 - SIZE / 2, width: SIZE, height: SIZE };
+}
+
+/** How a float target reads beside its mark: the declarations it sets. */
+export function describe(target: FloatTarget): string {
+  return target.set.map(([p, v]) => `${p}: ${v ?? "auto"}`).join("; ");
+}
+
+function union(rects: Rect[]): Rect {
+  const x = Math.min(...rects.map((r) => r.x));
+  const y = Math.min(...rects.map((r) => r.y));
+  const right = Math.max(...rects.map((r) => r.x + r.width));
+  const bottom = Math.max(...rects.map((r) => r.y + r.height));
+  return { x, y, width: right - x, height: bottom - y };
+}
+
+function distanceTo(t: FloatTarget, x: number, y: number): number {
+  const dx = x < t.x ? t.x - x : x > t.x + t.width ? x - t.x - t.width : 0;
+  const dy = y < t.y ? t.y - y : y > t.y + t.height ? y - t.y - t.height : 0;
+  return Math.hypot(dx, dy);
 }
 
 function inside(rect: Rect, x: number, y: number, slop: number): boolean {

@@ -80,7 +80,19 @@ test("choosing a step previews its page through the step strip", async () => {
   await panels.steps.refresh();
   assert.equal(editor.preview(0, 2), true);
   assert.equal(editor.preview(0, 3), false);
-  assert.deepEqual(shown, [1]);
+  // The toy lays each slide out once, as a PDF build's editor does: step 2 is on its page.
+  assert.deepEqual(shown, [0]);
+});
+
+test("the strip matches a PDF editor's pages, a slide each, to the manifest's steps", async () => {
+  const { session, panels } = await setup();
+  await panels.steps.refresh();
+  const laid = session.view().lists.length;
+  const manifest = panels.steps.manifest;
+  assert.equal(laid, manifest.slides.length, "the toy lays out a page a slide");
+  assert.ok(manifest.pages.length > laid);
+  // The caret's page is the slide's last step in the manifest.
+  assert.equal(panels.steps.current, manifest.pages.filter((p) => p.slide === 0).at(-1).index);
 });
 
 test("a live region's samples follow the inspector and are written", async () => {

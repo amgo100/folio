@@ -66,6 +66,27 @@ class FakeProject {
   definition(path, byte) { return [{ kind: "source", path, range: { start: byte, end: byte } }]; }
   rename(path, byte, to) { return { from: "a", to, files: [], asked: [path, byte] }; }
   sourceAt(target, variant, version, page, x, y) { return { asked: [target, variant, version, page, x, y] }; }
+  // Accessibility and export (API 0.2.20).
+  pageMirror(target, variant, version, page) {
+    return page > 0 ? null : [{ role: "paragraph", level: null, kind: null, text: `${target} ${variant}`, children: [] }];
+  }
+  outputPath(target, variant) {
+    if (target === "live") return null;
+    if (!this.builds().some((b) => b.target === target && b.variant === variant)) throw new Error("undeclared");
+    return `out/main-${variant}.${target}`;
+  }
+  pin() { return { pinned: "0.1.0", compiler: "0.0.0", matches: false }; }
+  async compileAsync(target, variant) {
+    const bad = this.text("main.fol").includes("fail");
+    return { target, variant, version: null, output: bad ? null : bytes(`${target}:${this.text("main.fol")}`),
+      hasErrors: bad, diagnostics: bad ? '[{"severity":"error"}]' : '[{"severity":"warning"}]' };
+  }
+  // The step editor (API 0.2.17).
+  deckSteps(target, variant) { return target === "pptx" ? [{ index: 0, asked: [target, variant] }] : null; }
+  moveStep(...args) { return { asked: ["moveStep", ...args] }; }
+  setSteps(...args) { return { asked: ["setSteps", ...args] }; }
+  liveSamples(...args) { return { asked: ["liveSamples", ...args] }; }
+  setSamples(...args) { return { asked: ["setSamples", ...args] }; }
   graphic(target, variant, path, at) { return { asked: [target, variant, path, at] }; }
   graphicLabel(target, variant, path, at, part, x, y) { return { asked: [target, variant, path, at, part, x, y] }; }
 }
@@ -281,12 +302,12 @@ test("a window reaches only its calls", () => {
   assert.equal(a.constructor, undefined);
   assert.equal(a.toString, undefined);
   assert.deepEqual(Object.keys(a).sort(), [
-    "blockAt", "builds", "canShowHidden", "changes", "check", "complete", "deckManifest", "definition", "docxOutline", "dropBlock", "elementStyle",
-    "formatElement", "glyphs", "graphic", "graphicEdit", "graphicLabel", "handles", "hover", "info", "insertMenu", "insertable",
-    "inspect", "inspectorForm", "layout", "masters", "mathEdit", "mathFormula", "mathText", "open", "promote",
-    "redo", "rename", "save", "setDeclaration",
-    "setMasterProperty", "sourceAt", "spelling", "squiggles", "styleRules", "styles", "stylesheets", "suggest",
-    "transact",
+    "blockAt", "builds", "canShowHidden", "changes", "check", "complete", "deckManifest", "deckSteps", "definition", "docxOutline",
+    "dropBlock", "elementStyle", "exportBuilds", "floatTargets", "formatElement", "formatFloat", "glyphs", "graphic",
+    "graphicEdit", "graphicLabel", "handles", "hover", "info", "insertMenu", "insertable", "inspect", "inspectorForm",
+    "layout", "liveSamples", "masters", "mathEdit", "mathFormula", "mathText", "moveStep", "open", "pageMirror",
+    "promote", "redo", "rename", "resizeObject", "save", "setDeclaration", "setMasterProperty", "setSamples",
+    "setSteps", "sourceAt", "spelling", "squiggles", "styleRules", "styles", "stylesheets", "suggest", "transact",
     "typedCaret", "undo",
   ]);
 });
@@ -479,10 +500,10 @@ test("a window lays out what the variant hides on request, without the typing fa
   a.layout({ target: "pdf", variant: "exam", version: null });
   assert.deepEqual(a.sourceAt({ target: "pdf", variant: "exam" }, 0, 1, 2).asked, ["pdf", "exam", null, 0, 1, 2]);
 
-  // An addon before API 0.2.20 cannot.
+  // An addon before API 0.2.23 cannot.
   const { a: old } = opened();
   assert.equal(old.canShowHidden(), false);
-  assert.throws(() => old.layout({ target: "pdf", variant: "exam", version: null, ghosts: true }), /0\.2\.20/u);
+  assert.throws(() => old.layout({ target: "pdf", variant: "exam", version: null, ghosts: true }), /0\.2\.23/u);
 });
 
 test("a window's spelling is of the pages it laid out last, while the sources are theirs", async () => {
@@ -573,6 +594,86 @@ test("a window's spelling is of the pages it laid out last, while the sources ar
   assert.throws(() => c.transact("main.fol", "Correct spelling",
     [{ op: "correctSpelling", misspelling: { path: "main.fol", start: 0, end: 1, word: "o", lang: "en" }, suggestion: "a" }],
     1), /does not correct/);
+});
+
+test("a window exports the builds where the manifest puts them, and says which compiler built them", async () => {
+  const { core, a, sent } = opened();
+  assert.deepEqual(core.info().pin, { pinned: "0.1.0", compiler: "0.0.0", matches: false });
+  const exported = await a.exportBuilds(null);
+  assert.deepEqual(exported.pin, { pinned: "0.1.0", compiler: "0.0.0", matches: false });
+  assert.deepEqual(exported.files.map((f) => f.path), ["out/main-exam.pdf", "out/main-slides.pptx"]);
+  assert.equal(exported.files[0].warnings, 1);
+  const writes = sent.filter((m) => m.type === "write");
+  assert.deepEqual(writes.map((m) => m.path), ["out/main-exam.pdf", "out/main-slides.pptx"]);
+  assert.equal(new TextDecoder().decode(writes[0].bytes), "pdf:one\ntwo\n");
+  // An output is no source: the project's files do not keep it.
+  assert.equal(core.panels.store.read("out/main-exam.pdf"), null);
+  // One build; an undeclared one says why.
+  const one = await a.exportBuilds([{ target: "docx", variant: "exam", version: null }]);
+  assert.equal(one.files[0].path, null);
+  assert.match(one.files[0].problem, /undeclared/);
+});
+
+test("a build with errors exports nothing", async () => {
+  const { a, sent } = opened();
+  a.transact("main.fol", "Type", [{ op: "editSource", range: { start: 0, end: 0 }, text: "fail " }], null);
+  const exported = await a.exportBuilds([{ target: "pdf", variant: "exam", version: null }]);
+  assert.equal(exported.files[0].path, null);
+  assert.equal(exported.files[0].errors, 1);
+  assert.equal(sent.filter((m) => m.type === "write" && m.path.startsWith("out/")).length, 0);
+});
+
+test("a window reaches the mirror of a page", () => {
+  const { a, core } = opened();
+  assert.equal(a.pageMirror({ variant: "exam" }, 0)[0].text, "pdf exam");
+  assert.equal(a.pageMirror({ variant: "exam" }, 3), null);
+  const project = core.panels;
+  const had = project.pageMirror;
+  project.pageMirror = undefined;
+  try {
+    assert.equal(a.pageMirror({}, 0), null);
+  } finally {
+    project.pageMirror = had;
+  }
+});
+
+test("a build an edit cancels is reported, and the others are still exported", async () => {
+  const { a, core, sent } = opened();
+  const project = core.panels;
+  const had = project.compileAsync;
+  project.compileAsync = async function (target, variant, version) {
+    if (variant === "exam") throw Object.assign(new Error("cancelled"), { code: "Cancelled" });
+    return had.call(this, target, variant, version);
+  };
+  try {
+    const exported = await a.exportBuilds(null);
+    assert.equal(exported.files[0].path, null);
+    assert.equal(exported.files[0].problem, "cancelled");
+    assert.equal(exported.files[1].path, "out/main-slides.pptx");
+    assert.deepEqual(sent.filter((m) => m.type === "write").map((m) => m.path), ["out/main-slides.pptx"]);
+  } finally {
+    project.compileAsync = had;
+  }
+});
+
+test("a window reaches the step editor's core, which changes nothing itself", () => {
+  const { a, core } = opened();
+  assert.equal(a.deckSteps({ variant: "exam" }), null);
+  assert.deepEqual(a.deckSteps({ target: "pptx", variant: "exam" })[0].asked, ["pptx", "exam"]);
+  assert.deepEqual(a.moveStep({}, "main.fol", 3, undefined, 2).asked, ["moveStep", "pdf", null, "main.fol", 3, null, 2]);
+  assert.deepEqual(a.setSteps({}, "main.fol", 3, 9, "2-").asked, ["setSteps", "pdf", null, "main.fol", 3, 9, "2-"]);
+  assert.deepEqual(a.liveSamples({}, "main.fol", 3).asked, ["liveSamples", "pdf", null, "main.fol", 3, null]);
+  assert.deepEqual(a.setSamples({}, "main.fol", 3, 9, [[["x", "1"]]]).asked,
+    ["setSamples", "pdf", null, "main.fol", 3, 9, [[["x", "1"]]]]);
+  assert.equal(FakeEditor.buffers.get("main.fol") ?? core.panels.text("main.fol"), "one\ntwo\n");
+  // An addon before API 0.2.17 says why.
+  const had = core.panels.moveStep;
+  core.panels.moveStep = undefined;
+  try {
+    assert.throws(() => a.deckSteps({}), /0\.2\.17/u);
+  } finally {
+    core.panels.moveStep = had;
+  }
 });
 
 test("a window reads drawings and drags them, its drags shared with other windows", async () => {

@@ -21,7 +21,8 @@ Three layers:
   `setBlockKind` (Ctrl+Shift with 0 for a paragraph, 1 to 6 for a heading,
   8 and 7 for a bulleted and a numbered item, by key code) and
   `indentItem` (Tab and Shift+Tab on an item's line, `inListItem`, else the
-  focus moves on); a refusal changes nothing and is not reported. An IME composition is a
+  focus moves on; after Escape, Tab always moves the focus on, so the
+  keyboard is never trapped); a refusal changes nothing and is not reported. An IME composition is a
   provisional transaction in an undo group of its own: its text replaced as
   the input method changes it, written through `insertText` on commit, and
   undone on cancel. Calls to the core run one after another; moves wait for
@@ -42,7 +43,12 @@ Three layers:
   outline with its element's name and a grip; dragging the grip shows the
   nearest place among the blocks around it where it would land, and a drop
   moves its lines in source as one undo step (`Move block`); Escape
-  cancels the drag. It is
+  cancels the drag. A float (or a block inside one) also offers its
+  placements while dragged, the body's top and foot, wrapped left or
+  right, and an image or a drawing a resize grip at its right edge
+  (`floatTargets`, `formatFloat`, `resizeObject`, API 0.2.21): a drop
+  writes a layout hint, or its id rule in strict mode (`Place float`,
+  `Resize`). It is
   themed by CSS custom properties (`--folio-editor-caret-color`,
   `--folio-editor-selection`, `--folio-editor-page-gap` and the others in
   `element.ts`) and fires `folio-edit` and `folio-selection`;

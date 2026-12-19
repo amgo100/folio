@@ -209,9 +209,16 @@ test("the step strip lists a deck's slides and steps", async () => {
   const { panels, events } = await setup({ "main.fol": deck });
   const slides = panels.steps.slides();
   assert.deepEqual(slides.map((s) => [s.title, s.pages.map((p) => p.label)]), [["Slide 1", ["1a", "1b"]], ["Slide 2", ["2a", "2b"]]]);
-  assert.equal(panels.steps.current, 0);
+  // The toy editor lays out one page, which matches no page of two slides.
+  assert.equal(panels.steps.current, null);
+  const before = events.length;
   panels.steps.choose(3);
-  assert.deepEqual(events.at(-1), { kind: "page", index: 3 });
+  assert.equal(events.length, before, "no page is shown that the layout cannot match");
+  // One slide on one page, as a PDF build's editor lays it out: its last step.
+  const one = await setup({ "main.fol": "#slide[One]\n" });
+  assert.equal(one.panels.steps.current, 1);
+  one.panels.steps.choose(0);
+  assert.deepEqual(one.events.at(-1), { kind: "page", index: 0 });
   const plain = await setup();
   assert.deepEqual(plain.panels.steps.slides(), []);
 });
