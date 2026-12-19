@@ -7,6 +7,7 @@
 //! - `cancellation`: it times how quickly an edit stops a query, so it runs without the other tests competing for the cores.
 //! - `determinism`: it runs its own executable again in two child processes with different environments.
 
+mod affordance;
 mod aggregates;
 mod animate;
 mod answer_space;

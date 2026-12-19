@@ -287,6 +287,13 @@ pub struct Declarations {
     /// The elements whose instances start a slide in a deck build (SPEC
     /// §3.2, §11.3, D-1314-1), such as the exam component's `question`.
     pub slides: EcoVec<SlideDecl>,
+    /// The editor affordances of its elements (SPEC §3.2, §12.4): how an
+    /// editor's inspector shows their fields, the handles that drag them
+    /// and the grids drags snap to.
+    pub affordances: EcoVec<crate::AffordanceDecl>,
+    /// The entries it adds to an editor's insert menu (SPEC §3.2, §12.4):
+    /// ready-made calls of its elements.
+    pub insert_entries: EcoVec<crate::InsertEntry>,
 }
 
 impl Declarations {

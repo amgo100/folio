@@ -1,0 +1,511 @@
+//! Inspector forms and the insert menu from element schemas and the
+//! components' editor affordances (SPEC §3.2, §12.4).
+//!
+//! [`form`] turns what [`crate::inspect::inspect`] answers into the form
+//! an inspector shows: a widget per field, from the field's type or the
+//! widget its component declares (a question's marks as a spinner from
+//! zero in whole marks), with a label and help text in the editor's
+//! language, the drag handles of the element's box and the grid drags
+//! snap to. Every field is edited through `set_field` and `remove_field`,
+//! a field given by position included.
+//!
+//! [`insert_menu`] lists what the insert menu offers: every element a
+//! call can make ([`crate::inspect::insertable`]), with its required
+//! fields written with placeholders, and the components' ready-made
+//! entries (a question with two parts), each as the fields and body of an
+//! `insert_element` operation, with the elements named as the project's
+//! files name them.
+
+use std::collections::HashMap;
+
+use ecow::{EcoString, eco_format};
+use folio_component::{
+    AffordanceDecl, Edge, ElementKind, LocaleString, Name, QualifiedName, Registered, Steps, Widget,
+};
+
+use crate::World;
+use crate::inspect::{BodyShape, Inspection, Written};
+
+/// A field of an inspector's form.
+#[derive(Debug, Clone, PartialEq)]
+pub struct FormField {
+    /// The field's name, which edit operations take.
+    pub name: EcoString,
+    /// What the form labels it with: the component's word in the
+    /// editor's language, or the name.
+    pub label: EcoString,
+    /// What the form says beside it, if anything.
+    pub help: Option<EcoString>,
+    /// The widget that edits it.
+    pub widget: FormWidget,
+    /// Its type, as a declaration writes it (`int`, `choice("a", "b")`).
+    pub ty: String,
+    /// Its default value as source text; `None` for a required field.
+    pub default: Option<String>,
+    /// Whether a call must give it.
+    pub required: bool,
+    /// The value the call writes, if it writes one.
+    pub written: Option<Written>,
+}
+
+/// A widget of an inspector's form.
+#[derive(Debug, Clone, PartialEq)]
+pub enum FormWidget {
+    /// A box for a number, with buttons that step it where `spinner`.
+    Number {
+        /// Whether buttons step it.
+        spinner: bool,
+        /// The least value.
+        min: Option<f64>,
+        /// The greatest value.
+        max: Option<f64>,
+        /// The step: 1 for an `int`, else any where `None`.
+        step: Option<f64>,
+    },
+    /// A slider over a range.
+    Slider {
+        /// The least value.
+        min: Option<f64>,
+        /// The greatest value.
+        max: Option<f64>,
+        /// The step.
+        step: f64,
+    },
+    /// A switch.
+    Toggle,
+    /// A menu of choices.
+    Choice(Vec<EcoString>),
+    /// A box for a string, of one line or several.
+    Text {
+        /// Whether it has several lines.
+        multiline: bool,
+    },
+    /// A box for markup, written as a content block (`[..]`).
+    Content {
+        /// Whether it has several lines.
+        multiline: bool,
+    },
+    /// A picker of the document's labels.
+    Label,
+    /// A box for any other value, as script source.
+    Source,
+    /// Not shown.
+    Hidden,
+}
+
+impl FormWidget {
+    /// Its kind's name, as hosts read it: `number`, `slider`, `toggle`,
+    /// `choice`, `text`, `content`, `label`, `source` or `hidden`.
+    pub fn kind(&self) -> &'static str {
+        match self {
+            Self::Number { .. } => "number",
+            Self::Slider { .. } => "slider",
+            Self::Toggle => "toggle",
+            Self::Choice(_) => "choice",
+            Self::Text { .. } => "text",
+            Self::Content { .. } => "content",
+            Self::Label => "label",
+            Self::Source => "source",
+            Self::Hidden => "hidden",
+        }
+    }
+}
+
+/// A drag handle on an edge of an element's box.
+#[derive(Debug, Clone, PartialEq)]
+pub struct FormHandle {
+    /// The field it sets.
+    pub field: EcoString,
+    /// The edge: `top`, `right`, `bottom` or `left`.
+    pub edge: &'static str,
+    /// The least value.
+    pub min: Option<f64>,
+    /// The greatest value.
+    pub max: Option<f64>,
+    /// The step.
+    pub step: f64,
+    /// The length in points dragged that changes the field by one, where
+    /// it does not grow in proportion to the box.
+    pub per: Option<f64>,
+}
+
+/// What an inspector shows to edit an element: its fields' widgets, its
+/// drag handles and its snapping grid.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Form {
+    /// The element's fields in the order shown: those its component
+    /// orders first, then the rest in its schema's order.
+    pub fields: Vec<FormField>,
+    /// The handles of its box.
+    pub handles: Vec<FormHandle>,
+    /// The grid drags inside its box snap to, its columns and rows apart
+    /// in points.
+    pub grid: Option<(f64, f64)>,
+}
+
+/// The component that declares an element, if a component does.
+fn component_of<'a>(world: &'a World, name: &QualifiedName) -> Option<&'a Registered> {
+    let namespace = name.namespace.as_ref()?;
+    let host = folio_core::db::component_host(world.db(), world.project()).as_ref()?;
+    host.components()
+        .find(|c| c.manifest.namespace() == *namespace)
+}
+
+/// The text of a locale string in a language: its own, its primary
+/// language's, English's, or any.
+fn word<'a>(strings: &'a [LocaleString], key: &Name, lang: &str) -> Option<&'a EcoString> {
+    let of = || strings.iter().filter(|s| s.key == *key);
+    let primary = lang.split('-').next().unwrap_or(lang);
+    of().find(|s| s.lang.eq_ignore_ascii_case(lang))
+        .or_else(|| of().find(|s| s.lang.eq_ignore_ascii_case(primary)))
+        .or_else(|| of().find(|s| s.lang.eq_ignore_ascii_case("en")))
+        .or_else(|| of().next())
+        .map(|s| &s.text)
+}
+
+fn bounds(steps: &Steps) -> (Option<f64>, Option<f64>, f64) {
+    (
+        steps.min.map(|s| s.get()),
+        steps.max.map(|s| s.get()),
+        steps.step.get(),
+    )
+}
+
+/// The widget a field's type gets, as [`crate::inspect::Field::ty`]
+/// writes it.
+fn widget_of_type(ty: &str) -> FormWidget {
+    match ty {
+        "int" => FormWidget::Number {
+            spinner: false,
+            min: None,
+            max: None,
+            step: Some(1.0),
+        },
+        "number" => FormWidget::Number {
+            spinner: false,
+            min: None,
+            max: None,
+            step: None,
+        },
+        "bool" => FormWidget::Toggle,
+        "str" => FormWidget::Text { multiline: false },
+        "content" => FormWidget::Content { multiline: false },
+        "ref" => FormWidget::Label,
+        _ => match choices(ty) {
+            Some(choices) => FormWidget::Choice(choices),
+            None => FormWidget::Source,
+        },
+    }
+}
+
+/// The choices of a `choice("a", "b")` type.
+fn choices(ty: &str) -> Option<Vec<EcoString>> {
+    let inner = ty.strip_prefix("choice(")?.strip_suffix(')')?;
+    let mut out = Vec::new();
+    let mut rest = inner;
+    while let Some(start) = rest.find('"') {
+        let after = &rest[start + 1..];
+        let end = after.find('"')?;
+        out.push(after[..end].into());
+        rest = &after[end + 1..];
+    }
+    Some(out)
+}
+
+/// The widget a field gets: the one its component declares, or its type's.
+fn widget(ty: &str, declared: Option<&Widget>) -> FormWidget {
+    let of_type = widget_of_type(ty);
+    match declared {
+        Some(Widget::Spinner(steps)) => {
+            let (min, max, step) = bounds(steps);
+            FormWidget::Number {
+                spinner: true,
+                min,
+                max,
+                step: Some(step),
+            }
+        }
+        Some(Widget::Slider(steps)) => {
+            let (min, max, step) = bounds(steps);
+            FormWidget::Slider { min, max, step }
+        }
+        Some(Widget::Toggle) => FormWidget::Toggle,
+        Some(Widget::Choice) => of_type,
+        Some(Widget::Text | Widget::Multiline) => {
+            let multiline = matches!(declared, Some(Widget::Multiline));
+            match of_type {
+                FormWidget::Content { .. } => FormWidget::Content { multiline },
+                _ => FormWidget::Text { multiline },
+            }
+        }
+        Some(Widget::Label) => FormWidget::Label,
+        Some(Widget::Hidden) => FormWidget::Hidden,
+        _ => of_type,
+    }
+}
+
+/// The form an inspector shows for an element that
+/// [`crate::inspect::inspect`] found, its words in language `lang` (a
+/// BCP 47 tag; English where the component has none in it).
+pub fn form(world: &World, inspection: &Inspection, lang: &str) -> Form {
+    let component = component_of(world, &inspection.element.name);
+    let decl: Option<&AffordanceDecl> =
+        component.and_then(|c| c.affordances(inspection.element.name.name.as_str()));
+    let strings: &[LocaleString] = component.map_or(&[], |c| &c.declarations.locale_strings);
+    let declared = |name: &str| decl.and_then(|d| d.field(name));
+    // The fields of the schema, those the component orders first, then
+    // the universal fields the call writes (`id`, `steps`, …), edited as
+    // source; but `class`, which an inspector edits apart.
+    let mut schema: Vec<_> = inspection
+        .fields
+        .iter()
+        .filter(|f| f.ty != "universal" || (f.written.is_some() && f.name != "class"))
+        .collect();
+    if let Some(decl) = decl {
+        let rank = |name: &str| {
+            decl.fields
+                .iter()
+                .position(|f| f.field.as_str() == name)
+                .unwrap_or(usize::MAX)
+        };
+        schema.sort_by_key(|f| rank(&f.name));
+    }
+    let fields = schema
+        .into_iter()
+        .map(|field| {
+            let affordance = declared(&field.name);
+            let label = affordance
+                .and_then(|a| a.label.as_ref())
+                .and_then(|key| word(strings, key, lang))
+                .cloned()
+                .unwrap_or_else(|| field.name.clone());
+            let help = affordance
+                .and_then(|a| a.help.as_ref())
+                .and_then(|key| word(strings, key, lang))
+                .cloned();
+            FormField {
+                name: field.name.clone(),
+                label,
+                help,
+                widget: widget(&field.ty, affordance.map(|a| &a.widget)),
+                ty: field.ty.clone(),
+                default: field.default.clone(),
+                required: field.required,
+                written: field.written.clone(),
+            }
+        })
+        .collect();
+    let handles = decl
+        .map(|d| {
+            d.handles
+                .iter()
+                .map(|h| {
+                    let (min, max, step) = bounds(&h.steps);
+                    FormHandle {
+                        field: h.field.as_str().into(),
+                        edge: match h.edge {
+                            Edge::Top => "top",
+                            Edge::Right => "right",
+                            Edge::Bottom => "bottom",
+                            _ => "left",
+                        },
+                        min,
+                        max,
+                        step,
+                        per: h.per.map(|p| p.to_pt()),
+                    }
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    let grid = decl
+        .and_then(|d| d.grid)
+        .map(|g| (g.x.to_pt(), g.y.to_pt()));
+    Form {
+        fields,
+        handles,
+        grid,
+    }
+}
+
+/// An entry of the insert menu: a call of an element, made by an
+/// `insert_element` operation with its fields and body.
+#[derive(Debug, Clone, Eq, PartialEq, Hash)]
+pub struct MenuEntry {
+    /// What the menu shows: the element's name, or a component entry's
+    /// word in the editor's language (`Question with parts`).
+    pub label: EcoString,
+    /// Where it comes from: `built in`, `this project` or ``component
+    /// `exam` ``.
+    pub detail: EcoString,
+    /// The component's name for the entry, for one of its entries; `None`
+    /// for an element on its own.
+    pub entry: Option<EcoString>,
+    /// The element, as a call names it.
+    pub element: EcoString,
+    /// What kind of element it is.
+    pub kind: ElementKind,
+    /// The fields the call gives, each with its value as source text:
+    /// the entry's, or an element's required fields with placeholders.
+    pub fields: Vec<(EcoString, EcoString)>,
+    /// The markup of its body, without brackets, for an element with a
+    /// body; lines after the first start at the call's own indentation
+    /// and are indented further by two spaces each level, so a host puts
+    /// the indentation of the line it inserts at after each line break.
+    pub body: Option<EcoString>,
+    /// The fields the call must give, with their types.
+    pub required: Vec<(EcoString, String)>,
+    /// What its body holds.
+    pub shape: BodyShape,
+}
+
+/// A value a field of a type may be written with, as source text, for a
+/// call that must give it.
+pub fn placeholder(ty: &str) -> EcoString {
+    match ty {
+        "int" | "number" => "0".into(),
+        "str" => "\"\"".into(),
+        "bool" => "false".into(),
+        "content" => "[]".into(),
+        "length" => "1em".into(),
+        "duration" => "1s".into(),
+        "color" => "rgb(\"000000\")".into(),
+        "function" => "x => x".into(),
+        _ => match choices(ty).and_then(|c| c.into_iter().next()) {
+            Some(first) => eco_format!("\"{first}\""),
+            None if ty.starts_with("array") => "()".into(),
+            None if ty.starts_with("dictionary") => "(:)".into(),
+            None => "none".into(),
+        },
+    }
+}
+
+/// What the insert menu offers, its words in language `lang`: each
+/// component's entries before its elements, in the order of
+/// [`crate::inspect::insertable`], each element once, by the name a call
+/// writes (unqualified where the lockfile binds it).
+pub fn insert_menu(world: &World, lang: &str) -> Vec<MenuEntry> {
+    let insertable = crate::inspect::insertable(world);
+    // How a call names each component's element: as the menu names it.
+    // An element offered both unqualified, as the lockfile binds it, and
+    // qualified is called by its unqualified name, offered once.
+    let short = |name: &EcoString| -> EcoString {
+        name.rsplit_once('.')
+            .map_or(name.clone(), |(_, n)| n.into())
+    };
+    let mut names: HashMap<(EcoString, EcoString), EcoString> = HashMap::new();
+    for item in &insertable {
+        names
+            .entry((item.detail.clone(), short(&item.name)))
+            .or_insert_with(|| item.name.clone());
+    }
+    let host = folio_core::db::component_host(world.db(), world.project()).as_ref();
+    let mut out = Vec::new();
+    let mut done: Vec<EcoString> = Vec::new();
+    for item in &insertable {
+        if names.get(&(item.detail.clone(), short(&item.name))) != Some(&item.name) {
+            continue;
+        }
+        if !done.contains(&item.detail) {
+            done.push(item.detail.clone());
+            let component = host.and_then(|h| {
+                h.components()
+                    .find(|c| item.detail == eco_format!("component `{}`", c.name()))
+            });
+            if let Some(component) = component {
+                out.extend(entries(component, &item.detail, &names, lang));
+            }
+        }
+        out.push(MenuEntry {
+            label: item.name.clone(),
+            detail: item.detail.clone(),
+            entry: None,
+            element: item.name.clone(),
+            kind: item.kind,
+            fields: item
+                .required
+                .iter()
+                .map(|(name, ty)| (name.clone(), placeholder(ty)))
+                .collect(),
+            body: (!matches!(item.body, BodyShape::None)).then(EcoString::new),
+            required: item.required.clone(),
+            shape: item.body.clone(),
+        });
+    }
+    out
+}
+
+/// A component's insert-menu entries.
+fn entries(
+    component: &Registered,
+    detail: &EcoString,
+    names: &HashMap<(EcoString, EcoString), EcoString>,
+    lang: &str,
+) -> Vec<MenuEntry> {
+    let namespace = component.manifest.namespace();
+    let name = |element: &Name| {
+        names
+            .get(&(detail.clone(), element.as_str().into()))
+            .cloned()
+            .unwrap_or_else(|| eco_format!("{namespace}.{element}"))
+    };
+    let strings = &component.declarations.locale_strings;
+    component
+        .insert_entries()
+        .iter()
+        .filter_map(|entry| {
+            let call = &entry.call;
+            let schema = component
+                .declarations
+                .elements
+                .iter()
+                .find(|e| e.name == call.element)?;
+            Some(MenuEntry {
+                label: word(strings, &entry.label, lang)
+                    .cloned()
+                    .unwrap_or_else(|| entry.name.as_str().into()),
+                detail: detail.clone(),
+                entry: Some(entry.name.as_str().into()),
+                element: name(&call.element),
+                kind: schema.kind,
+                fields: call
+                    .fields
+                    .iter()
+                    .map(|(f, v)| (f.as_str().into(), v.clone()))
+                    .collect(),
+                body: call.body_markup(&name, ""),
+                required: schema
+                    .fields
+                    .iter()
+                    .filter(|f| f.default.is_none())
+                    .map(|f| (f.name.as_str().into(), crate::definition::type_text(&f.ty)))
+                    .collect(),
+                shape: BodyShape::of(schema),
+            })
+        })
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{FormWidget, choices, placeholder, widget_of_type};
+
+    #[test]
+    fn types_get_widgets() {
+        assert_eq!(widget_of_type("bool"), FormWidget::Toggle);
+        assert_eq!(
+            widget_of_type(r#"choice("top", "bottom")"#),
+            FormWidget::Choice(vec!["top".into(), "bottom".into()])
+        );
+        assert_eq!(widget_of_type("array(int)"), FormWidget::Source);
+        assert_eq!(choices("int"), None);
+    }
+
+    #[test]
+    fn placeholders_fit_their_types() {
+        assert_eq!(placeholder("int"), "0");
+        assert_eq!(placeholder(r#"choice("a", "b")"#), "\"a\"");
+        assert_eq!(placeholder("array(str)"), "()");
+        assert_eq!(placeholder("ref"), "none");
+    }
+}

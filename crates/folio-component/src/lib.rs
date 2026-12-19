@@ -59,6 +59,7 @@
 
 #![forbid(unsafe_code)]
 
+mod affordance;
 mod aggregate;
 mod component;
 pub mod conformance;
@@ -85,6 +86,10 @@ mod template;
 mod text;
 mod value;
 
+pub use self::affordance::{
+    AffordanceDecl, Edge, FieldAffordance, HandleDecl, InsertCall, InsertEntry, InsertPiece,
+    SnapGrid, Steps, Widget,
+};
 pub use self::aggregate::{AggregateDecl, ComputedFieldDecl, LintReads};
 pub use self::component::{
     Component, ComponentManifest, Declarations, Formatting, INTERFACE_VERSION, SUPPORTED_INTERFACES,

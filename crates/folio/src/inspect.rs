@@ -107,7 +107,7 @@ pub enum BodyShape {
 }
 
 impl BodyShape {
-    fn of(schema: &ElementSchema) -> Self {
+    pub(crate) fn of(schema: &ElementSchema) -> Self {
         use folio_component::ContentKind;
         match &schema.body {
             Body::None => Self::None,
@@ -173,8 +173,20 @@ pub fn element_around(
             let range = found.range();
             if range.start <= want.start && want.end <= range.end {
                 // Of nodes written in the same place, the first in
-                // document order.
-                if best.as_ref().is_none_or(|b| range.len() < b.range.len()) {
+                // document order; but where the place is a call, the
+                // element it calls, inside another written at the same
+                // bytes (a paragraph that is only an image's call).
+                let inside = |b: &Best<'_>| {
+                    b.range == range
+                        && stack
+                            .iter()
+                            .any(|a| a.span == b.node.span && a.range == b.range)
+                        && calls(&found, name)
+                };
+                if best
+                    .as_ref()
+                    .is_none_or(|b| range.len() < b.range.len() || inside(b))
+                {
                     *best = Some(Best {
                         node,
                         range: range.clone(),
@@ -217,6 +229,16 @@ pub fn element_around(
         },
         best.chain,
     )))
+}
+
+/// Whether a node is a call of an element, by its name without a
+/// namespace (`#exam.part[..]` calls `exam.part`).
+fn calls(node: &LinkedNode<'_>, name: &QualifiedName) -> bool {
+    node.kind() == SyntaxKind::FuncCall
+        && node.children().next().is_some_and(|callee| {
+            let text = callee.get().full_text();
+            text.rsplit('.').next() == Some(name.name.as_str())
+        })
 }
 
 /// An element around another in the styled tree, written in the same
