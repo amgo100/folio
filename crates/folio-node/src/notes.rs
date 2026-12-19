@@ -133,8 +133,11 @@ impl Host {
         );
         let (path, moved, to, _) = match found {
             Ok(found) => found,
-            // Where it stands already, there is nothing to move.
-            Err(NoteError::NoAnchor | NoteError::InsideItself) => return Ok(None),
+            // Where it stands already, or where it would read otherwise,
+            // there is nothing to move.
+            Err(NoteError::NoAnchor | NoteError::InsideItself | NoteError::ReadsOtherwise) => {
+                return Ok(None);
+            }
             Err(other) => return Err(HostError(other.to_string())),
         };
         // The call and its label move as one piece: taken out, then put in

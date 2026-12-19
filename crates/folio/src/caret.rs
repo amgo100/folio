@@ -633,7 +633,9 @@ impl CaretMap {
         self.lines
             .iter()
             .filter(|l| {
-                l.page == page && inside((l.left + l.right) / 2.0, (l.top + l.bottom) / 2.0)
+                l.page == page
+                    && !l.artifact
+                    && inside((l.left + l.right) / 2.0, (l.top + l.bottom) / 2.0)
             })
             .filter_map(|l| {
                 let rect = Rect::new(

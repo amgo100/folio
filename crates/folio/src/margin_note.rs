@@ -41,6 +41,9 @@ pub enum NoteError {
     OtherFile,
     /// The anchor is inside the note itself, or where it already stands.
     InsideItself,
+    /// The note's call would read otherwise at the anchor, taking what
+    /// follows it there as its own.
+    ReadsOtherwise,
 }
 
 impl std::fmt::Display for NoteError {
@@ -51,6 +54,7 @@ impl std::fmt::Display for NoteError {
             Self::NotANote => "the element is not a sidenote or margin figure written in a file",
             Self::OtherFile => "a note is anchored in the file its call is written in",
             Self::InsideItself => "a note cannot be anchored inside itself",
+            Self::ReadsOtherwise => "the note's call would read otherwise there",
         })
     }
 }
@@ -158,8 +162,16 @@ pub fn move_place(
                 .is_some_and(|leaf| gates(&leaf) == own)
     })
     .ok_or(NoteError::NoAnchor)?;
-    if moved.start <= to && to <= moved.end {
+    let text = source.text();
+    // Where it stands already: at its call, or after the word before it
+    // with only spaces between.
+    let here = moved.start <= to && to <= moved.end
+        || (to < moved.start && text[to..moved.start].trim().is_empty());
+    if here {
         return Err(NoteError::InsideItself);
+    }
+    if !moves_whole(text, &moved, to) {
+        return Err(NoteError::ReadsOtherwise);
     }
     Ok((path, moved, to, stop))
 }
@@ -194,6 +206,54 @@ fn embedded(source: &Source, span: folio_syntax::Span) -> Option<Range<usize>> {
     Some(hash.offset()..end)
 }
 
+/// Whether the call at `moved` (with the `#` before it) written at `to`
+/// instead reads as the same call there, with no new syntax errors: not
+/// taking the brackets or a field access after it as its own.
+fn moves_whole(text: &str, moved: &Range<usize>, to: usize) -> bool {
+    let piece = &text[moved.clone()];
+    let mut after = String::with_capacity(text.len());
+    let at = if to > moved.end {
+        after.push_str(&text[..moved.start]);
+        after.push_str(&text[moved.end..to]);
+        let at = after.len();
+        after.push_str(piece);
+        after.push_str(&text[to..]);
+        at
+    } else {
+        after.push_str(&text[..to]);
+        after.push_str(piece);
+        after.push_str(&text[to..moved.start]);
+        after.push_str(&text[moved.end..]);
+        to
+    };
+    let errors = |s: &Source| s.root().errors_and_warnings().0.len();
+    let before = Source::detached(text);
+    let moved_source = Source::detached(after);
+    if errors(&moved_source) > errors(&before) {
+        return false;
+    }
+    let root = LinkedNode::new(moved_source.root());
+    let Some(hash) = root.leaf_at(at, Side::After) else {
+        return false;
+    };
+    let call = hash.next_sibling_with_trivia();
+    hash.kind() == SyntaxKind::Hash
+        && hash.parent_kind() == Some(SyntaxKind::Markup)
+        && call.is_some_and(|c| {
+            c.kind() == SyntaxKind::FuncCall && c.range().end == at + (embedded_call_len(piece))
+        })
+}
+
+/// The bytes of a moved piece's call: its `#` and call, without a label
+/// after it.
+fn embedded_call_len(piece: &str) -> usize {
+    let source = Source::detached(piece);
+    let root = LinkedNode::new(source.root());
+    root.leaf_at(0, Side::After)
+        .and_then(|hash| hash.next_sibling_with_trivia())
+        .map_or(piece.len(), |call| call.range().end)
+}
+
 /// Whether a note's call can be written at a byte: after text of markup,
 /// outside notes, raw text, strings, maths, loops, functions and
 /// bindings.
@@ -205,33 +265,92 @@ fn anchorable(source: &Source, at: usize) -> bool {
     leaf.kind() == SyntaxKind::Text
         && leaf.parent_kind() == Some(SyntaxKind::Markup)
         && !outside_markup(&leaf)
+        && !in_heading(&leaf)
 }
 
-/// The conditions a node stands under, outermost last: the `#if`
-/// conditionals and the variant and step calls around it (SPEC §6.1,
-/// §10.1), by their bytes, which decide in which builds and steps it shows.
-fn gates(node: &LinkedNode<'_>) -> Vec<Range<usize>> {
-    let mut out = Vec::new();
+/// Whether a node stands in a heading, whose text the contents, running
+/// marks and bookmarks repeat: a note beside one goes to a line after it.
+fn in_heading(node: &LinkedNode<'_>) -> bool {
     let mut up = node.parent().cloned();
     while let Some(n) = up {
-        let gate = match n.kind() {
-            SyntaxKind::Conditional => true,
-            SyntaxKind::FuncCall => n
-                .children()
-                .next()
-                .is_some_and(|callee| GATES.contains(&callee.get().leaf_text().as_str())),
-            _ => false,
-        };
-        if gate {
-            out.push(n.range());
+        if n.kind() == SyntaxKind::Heading {
+            return true;
         }
         up = n.parent().cloned();
     }
-    out
+    false
 }
 
-/// The calls whose body shows in some builds or steps only.
-const GATES: &[&str] = &["in-variant", "except-variant", "only", "uncover", "live"];
+/// The conditions a node stands under, outermost last: the branch of each
+/// `#if` around it, and the slide, variant and step calls around it (SPEC
+/// §6.1, §10.1, §11.3), by their bytes, which decide in which builds,
+/// slides and steps it shows; then the `#pause`s before it on its slide
+/// (or in its file), which decide from which step.
+fn gates(node: &LinkedNode<'_>) -> (Vec<Range<usize>>, usize) {
+    let mut out = Vec::new();
+    let mut from = node.clone();
+    let mut slide = None;
+    let mut up = node.parent().cloned();
+    while let Some(n) = up {
+        match n.kind() {
+            // The branch it stands in, not the whole conditional, so that
+            // `then` and `else` differ.
+            SyntaxKind::Conditional => out.push(from.range()),
+            SyntaxKind::FuncCall => {
+                let callee = n.children().next().map(|c| c.get().leaf_text().clone());
+                if callee.as_deref().is_some_and(|c| GATES.contains(&c)) {
+                    out.push(n.range());
+                }
+                if slide.is_none() && callee.as_deref() == Some("slide") {
+                    slide = Some(n.clone());
+                }
+            }
+            _ => {}
+        }
+        from = n.clone();
+        up = n.parent().cloned();
+    }
+    let within = slide.unwrap_or(from);
+    let mut pauses = 0;
+    count_pauses(&within, node.offset(), &mut pauses);
+    (out, pauses)
+}
+
+/// Counts the `#pause` calls inside `node` that end before byte `before`.
+fn count_pauses(node: &LinkedNode<'_>, before: usize, count: &mut usize) {
+    for child in node.children() {
+        if child.offset() >= before {
+            break;
+        }
+        // `#pause`, or `#pause()`.
+        let pause = match child.kind() {
+            SyntaxKind::Ident => {
+                child.get().leaf_text() == "pause"
+                    && child.prev_sibling_kind() == Some(SyntaxKind::Hash)
+            }
+            SyntaxKind::FuncCall => child
+                .children()
+                .next()
+                .is_some_and(|c| c.get().leaf_text() == "pause"),
+            _ => false,
+        };
+        if pause {
+            *count += 1;
+        } else {
+            count_pauses(&child, before, count);
+        }
+    }
+}
+
+/// The calls whose body shows in some builds, slides or steps only.
+const GATES: &[&str] = &[
+    "in-variant",
+    "except-variant",
+    "only",
+    "uncover",
+    "live",
+    "slide",
+];
 
 /// Whether a node stands inside something a note's call may not be
 /// written in or moved out of: a note, raw text, a string, maths, a loop,
@@ -309,7 +428,43 @@ fn contains(rect: Rect, point: Point) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::word_end;
+    use folio_syntax::{LinkedNode, Side, Source};
+
+    use super::{gates, moves_whole, word_end};
+
+    /// The conditions of the call at `call` and of the text before `at`.
+    fn same_gates(text: &str, call: &str, at: &str) -> bool {
+        let source = Source::detached(text);
+        let root = LinkedNode::new(source.root());
+        let hash = root.leaf_at(text.find(call).unwrap(), Side::After).unwrap();
+        let note = hash.next_sibling_with_trivia().unwrap();
+        let end = text.find(at).unwrap() + at.len();
+        let leaf = root.leaf_at(end, Side::Before).unwrap();
+        gates(&note) == gates(&leaf)
+    }
+
+    #[test]
+    fn a_moved_note_keeps_its_branch_slide_and_step() {
+        let branches = "#if x [A word #sidenote[n] here] else [B text]";
+        assert!(same_gates(branches, "#sidenote", "here"));
+        assert!(!same_gates(branches, "#sidenote", "text"));
+        let steps = "One #sidenote[n] word. #pause Two words.";
+        assert!(same_gates(steps, "#sidenote", "word"));
+        assert!(!same_gates(steps, "#sidenote", "Two"));
+        let variants = "#in-variant(\"a\")[Kept #sidenote[n] here.] Shared text.";
+        assert!(!same_gates(variants, "#sidenote", "Shared"));
+    }
+
+    #[test]
+    fn a_move_that_changes_how_the_call_reads_is_refused() {
+        let text = "word[1] more #sidenote[x].";
+        let start = text.find('#').unwrap();
+        let moved = start..start + "#sidenote[x]".len();
+        // Before `[1]`, the brackets would become the note's second body.
+        assert!(!moves_whole(text, &moved, "word".len()));
+        // After `more`, it reads as itself.
+        assert!(moves_whole(text, &moved, "word[1] more".len()));
+    }
 
     #[test]
     fn a_line_broken_inside_a_word_anchors_after_the_word() {

@@ -32,20 +32,22 @@ Adds margin notes on the page view (SPEC §7.6, §12.4, #150).
 `Project.addNote(pages, page, x, y, kind)` answers the `insertElement` of
 an empty `sidenote` or `marginfigure` (`kind`) after the last word of the
 body line nearest a click in the margin column, and
-`Project.moveNote(pages, element, page, x, y)` two `editSource`
-operations that take a margin note's call out, with a label written after
-it, and write it after the last word of the body line nearest the point,
-each as `{ path, ops }`; `Project.noteAnchor(pages, page, x, y, element?)`
-answers where that is, as a caret `{ x, y, height }`, and with the dragged
-note's `element` only where its drop would move it. A body line is one in the
-page's body, showing no artifact, of markup outside notes, raw text, strings, maths, loops,
-functions and bindings. They answer `null` where the click is outside the
-margin column or no body line can take a note. A kind that is not a
-margin note, an element that is not one written once in markup and pages
-of an earlier revision are refused; a drop where the note stands already
-answers `null`, and a dragged note passes over lines of other files and lines under
-other `#if` conditionals or variant and step calls. Lines
-are ranked by their distance down the page, then across it. Breaks nothing.
+`Project.moveNote(pages, element, page, x, y)` two `editSource` operations
+that take a margin note's call out, with a label written after it, and
+write it after the last word of the body line nearest the point, each as
+`{ path, ops }`; `Project.noteAnchor(pages, page, x, y, element?)` answers
+where that is, as a caret `{ x, y, height }`, and with the dragged note's
+`element` only where its drop would move it. A body line is one in the
+page's body, showing no artifact, of markup outside headings, notes, raw
+text, strings, maths, loops, functions and bindings. They answer `null`
+where the click is outside the margin column or no body line can take a
+note. A kind that is not a margin note, an element that is not one written
+once in markup and pages of an earlier revision are refused; a drop where
+the note stands already answers `null`, and a dragged note passes over
+lines of other files and lines under other `#if` branches, slide, variant
+and step calls or `#pause`s; a move after which its call would read
+otherwise answers `null` too. Lines are ranked by their distance down the
+page, then across it. Breaks nothing.
 
 ## 0.2.24
 
