@@ -7,8 +7,9 @@
 // The wire format of display lists (`folio_render::wire`, versions 2 and 3;
 // SPEC §12.2), decoded into plain objects that `draw` reads, and their span
 // maps, which `hit` reads: read from a list's bytes the first time they are
-// asked for (`spanMap`), or sent alone (`withSpans`). An editor's overlay,
-// the kind version 3 added, is recognised but not read yet (#144).
+// asked for (`spanMap`), or sent alone (`withSpans`), and an editor's
+// overlay of a page, the kind version 3 added (#144), which `overlay.ts`
+// draws.
 /** Bytes that are not a display list this version reads. */
 class DecodeError extends Error {
 }
@@ -130,7 +131,7 @@ function decode(bytes) {
     if (kind === 1)
         return { kind: "spans", spans: spansMessage(r) };
     if (kind === 2 && version >= 3)
-        return { kind: "overlay" };
+        return { kind: "overlay", overlay: overlayMessage(r) };
     if (kind !== 0)
         throw new DecodeError(`unknown display list message kind ${kind}`);
     const width = r.f32();
@@ -177,6 +178,54 @@ function spansMessage(r) {
     return { span, items };
 }
 const TEXT = new TextDecoder("utf-8", { fatal: true });
+const HANDLE_KINDS = ["block", "breadcrumb", "drag", "snap"];
+const SEVERITIES = ["error", "warning", "info"];
+// An overlay (`encode_overlay`): its marks, each a tag, its body's length
+// and the body, whose bytes past what this version reads are skipped.
+function overlayMessage(r) {
+    const count = r.count(2);
+    const marks = [];
+    for (let i = 0; i < count; i++) {
+        const tag = r.uint();
+        const len = r.uint();
+        if (len > r.left())
+            throw new DecodeError("a mark is longer than the message");
+        const body = new Reader(r.bytes.subarray(r.pos, r.pos + len));
+        r.pos += len;
+        marks.push(mark(tag, body));
+    }
+    if (r.left() !== 0)
+        throw new DecodeError("bytes follow the overlay");
+    return { marks };
+}
+function mark(tag, r) {
+    switch (tag) {
+        case 0: return { kind: "caret", x: r.f32(), y: r.f32(), height: r.f32() };
+        case 1: return { kind: "selection", rect: r.rect() };
+        case 2: {
+            const handle = HANDLE_KINDS[r.u8()];
+            if (!handle)
+                throw new DecodeError("an unknown kind of handle");
+            const rect = r.rect();
+            const span = r.spanOf();
+            const len = r.uint();
+            if (len > r.left())
+                throw new DecodeError("an element's name is longer than its mark");
+            const element = TEXT.decode(r.bytes.subarray(r.pos, r.pos + len));
+            r.pos += len;
+            return { kind: "handle", handle, rect, span, element };
+        }
+        case 3: return { kind: "override", rect: r.rect(), span: r.spanOf() };
+        case 4: {
+            const rect = r.rect();
+            const severity = SEVERITIES[r.u8()];
+            if (!severity)
+                throw new DecodeError("an unknown severity");
+            return { kind: "diagnostic", rect, severity };
+        }
+        default: return { kind: "unknown" }; // A mark of a later version.
+    }
+}
 /**
  * The span map of a decoded list: the one sent after it (`withSpans`), or
  * read from the bytes it was decoded from, once. Null for a list that was
@@ -1138,6 +1187,173 @@ function drawList(ctx, list, scale, res) {
     return state;
 }
 
+// ---- overlay.ts
+// Drawing an editor's overlay of a page (SPEC §12.2, §12.4; #144): the
+// caret, a selection, handles of elements with their names, snap targets,
+// override markers and diagnostic marks, as `folio_render::render_overlay`
+// draws them, on a canvas of its own over the page's, so that moving the
+// caret draws the overlay again and never the page.
+/** The colour of a selection's rectangles: a translucent blue (`folio_render::SELECTION`). */
+const SELECTION = { r: 0x33, g: 0x88, b: 0xff, a: 0x55 };
+/** The colour of the caret, handles and their grips (`folio_render::ACCENT`). */
+const ACCENT = { r: 0x1a, g: 0x5f, b: 0xd0, a: 0xff };
+/** The colour of an override marker (`folio_render::OVERRIDE`). */
+const OVERRIDE = { r: 0xe0, g: 0x8a, b: 0x00, a: 0xff };
+/** The colour of each severity's marks (`folio_render::Severity::color`). */
+const SEVERITY = {
+    error: { r: 0xd0, g: 0x1f, b: 0x1f, a: 0xff },
+    warning: { r: 0xc8, g: 0x8a, b: 0x00, a: 0xff },
+    info: { r: 0x1a, g: 0x5f, b: 0xd0, a: 0xff },
+};
+/** The side of a handle's grip, in points. */
+const GRIP = 6;
+/** The thickness of a handle's outline and of a snap target's line, in points. */
+const OUTLINE = 1;
+/** The size of an element's name beside its handle, in CSS pixels. */
+const LABEL_SIZE = 11;
+/**
+ * Draws an overlay's marks on a context at `scale` canvas pixels per
+ * point, over what it holds.
+ */
+function drawOverlay(ctx, overlay, scale, options = {}) {
+    ctx.save();
+    ctx.setTransform(scale, 0, 0, scale, 0, 0);
+    for (const mark of overlay.marks)
+        drawMark(ctx, mark, scale);
+    if (options.labels ?? true) {
+        const ratio = options.pixelRatio ?? 1;
+        for (const mark of overlay.marks) {
+            if (mark.kind === "handle" && mark.handle === "block" && mark.element) {
+                label(ctx, mark.rect, mark.element, scale, ratio, options.labelFont ?? "sans-serif");
+            }
+        }
+    }
+    ctx.restore();
+}
+function drawMark(ctx, mark, scale) {
+    switch (mark.kind) {
+        case "caret": {
+            // One pixel wide at least, centred on its place.
+            const width = Math.max(1 / scale, 0.75);
+            fill(ctx, { x: mark.x - width / 2, y: mark.y, width, height: mark.height }, ACCENT);
+            return;
+        }
+        case "selection":
+            fill(ctx, mark.rect, SELECTION);
+            return;
+        case "handle": {
+            const r = mark.rect;
+            switch (mark.handle) {
+                case "block":
+                    outline(ctx, r, null);
+                    fill(ctx, { x: r.x - GRIP / 2, y: r.y - GRIP / 2, width: GRIP, height: GRIP }, ACCENT);
+                    return;
+                case "breadcrumb":
+                    outline(ctx, r, [3, 2]);
+                    return;
+                case "drag": {
+                    const h = Math.min(r.height, 2 * GRIP);
+                    const top = r.y + Math.max(0, r.height - 2 * GRIP) / 2;
+                    fill(ctx, { x: r.x - GRIP - 2, y: top, width: GRIP, height: h }, ACCENT);
+                    return;
+                }
+                case "snap": {
+                    const w = Math.max(r.width, OUTLINE), h = Math.max(r.height, OUTLINE);
+                    fill(ctx, { x: r.x - (w - r.width) / 2, y: r.y - (h - r.height) / 2, width: w, height: h }, ACCENT);
+                    return;
+                }
+            }
+            return;
+        }
+        case "override":
+            fill(ctx, { x: mark.rect.x - 4, y: mark.rect.y, width: 2, height: mark.rect.height }, OVERRIDE);
+            return;
+        case "diagnostic":
+            squiggle(ctx, mark.rect, SEVERITY[mark.severity]);
+            return;
+        case "unknown":
+            return;
+    }
+}
+function fill(ctx, r, color) {
+    ctx.fillStyle = css(color);
+    ctx.fillRect(r.x, r.y, r.width, r.height);
+}
+function outline(ctx, r, dash) {
+    // Outside the box, so that the outline covers none of its content.
+    ctx.strokeStyle = css(ACCENT);
+    ctx.lineWidth = OUTLINE;
+    ctx.setLineDash(dash ?? []);
+    const half = OUTLINE / 2;
+    ctx.strokeRect(r.x - half, r.y - half, r.width + OUTLINE, r.height + OUTLINE);
+    ctx.setLineDash([]);
+}
+// A wavy line under a box, as editors mark a diagnostic.
+function squiggle(ctx, r, color) {
+    const step = 2, depth = 1.5;
+    const y = r.y + r.height + 1;
+    ctx.strokeStyle = css(color);
+    ctx.lineWidth = OUTLINE;
+    ctx.setLineDash([]);
+    ctx.beginPath();
+    ctx.moveTo(r.x, y);
+    let x = r.x;
+    let down = true;
+    while (x < r.x + r.width) {
+        x = Math.min(x + step, r.x + r.width);
+        ctx.lineTo(x, down ? y + depth : y);
+        down = !down;
+    }
+    ctx.stroke();
+}
+// An element's name in a tab above the top-left corner of its box, in
+// CSS pixels whatever the scale.
+function label(ctx, r, text, scale, ratio, font) {
+    const size = (LABEL_SIZE * ratio) / scale;
+    const pad = (3 * ratio) / scale;
+    ctx.font = `${size}px ${font}`;
+    const width = ctx.measureText(text).width + 2 * pad;
+    const height = size + 2 * pad;
+    const x = r.x - OUTLINE;
+    const y = Math.max(0, r.y - OUTLINE - height);
+    fill(ctx, { x, y, width, height }, ACCENT);
+    ctx.fillStyle = "#fff";
+    ctx.textBaseline = "top";
+    ctx.fillText(text, x + pad, y + pad);
+}
+/**
+ * An overlay drawn on a canvas of its own, as large as its page's: for a
+ * host that stacks it over the page's canvas, so that a new overlay draws
+ * it again and not the page.
+ */
+class OverlayView {
+    canvas;
+    options;
+    /** The overlay shown, or null for none. */
+    overlay = null;
+    constructor(canvas, options = {}) {
+        this.canvas = canvas;
+        this.options = options;
+    }
+    /**
+     * Draws the overlay of a page `width` × `height` points at `scale`
+     * canvas pixels per point, clearing what it showed before.
+     */
+    draw(width, height, scale) {
+        const w = Math.max(1, Math.round(width * scale));
+        const h = Math.max(1, Math.round(height * scale));
+        if (this.canvas.width !== w)
+            this.canvas.width = w;
+        if (this.canvas.height !== h)
+            this.canvas.height = h;
+        const ctx = context(this.canvas);
+        ctx.setTransform(1, 0, 0, 1, 0, 0);
+        ctx.clearRect(0, 0, w, h);
+        if (this.overlay)
+            drawOverlay(ctx, this.overlay, scale, this.options);
+    }
+}
+
 // ---- page.ts
 // The headless core of a page view: one display list drawn on one canvas
 // at a scale, keeping its last frame without holes while the next waits for
@@ -1318,13 +1534,14 @@ class PortTransport {
 
 // ---- element.ts
 // `<folio-page>`: a framework-free web component that draws one page or
-// step, sized by its host, from lists and glyphs a transport gives it. It
-// handles no keys.
+// step, sized by its host, from lists and glyphs a transport gives it, with
+// an editor's overlay on a canvas of its own above it. It handles no keys.
 /** The event a `<folio-page>` fires after each paint, its detail a `Painted`. */
 const PAINTED_EVENT = "folio-painted";
 /** Draws a page or step at the width its host gives it. */
 class FolioPageElement extends HTMLElement {
     canvasEl;
+    overlayView;
     view = null;
     transport = null;
     resize = null;
@@ -1334,10 +1551,15 @@ class FolioPageElement extends HTMLElement {
         super();
         const root = this.attachShadow({ mode: "open" });
         const style = document.createElement("style");
-        style.textContent = ":host{display:block}canvas{display:block;width:100%;height:auto}";
+        style.textContent = ":host{display:block;position:relative}canvas{display:block;width:100%;height:auto}"
+            + ".overlay{position:absolute;left:0;top:0;height:100%;pointer-events:none}";
         this.canvasEl = document.createElement("canvas");
         this.canvasEl.setAttribute("part", "canvas");
-        root.append(style, this.canvasEl);
+        const overlay = document.createElement("canvas");
+        overlay.className = "overlay";
+        overlay.setAttribute("part", "overlay");
+        this.overlayView = new OverlayView(overlay, { pixelRatio: window.devicePixelRatio || 1 });
+        root.append(style, this.canvasEl, overlay);
     }
     connectedCallback() {
         this.resize = new ResizeObserver(() => this.schedule());
@@ -1371,6 +1593,8 @@ class FolioPageElement extends HTMLElement {
             const message = decode(bytes);
             if (message.kind === "list")
                 this.show(message.list);
+            else if (message.kind === "overlay")
+                this.overlay = message.overlay;
             else if (message.kind === "spans" && this.pending) {
                 // A port keeps its messages in order, so a span map is the list's
                 // that came before it; one that does not fit it is dropped.
@@ -1397,6 +1621,18 @@ class FolioPageElement extends HTMLElement {
     get list() {
         return this.pending;
     }
+    /**
+     * The editor's overlay drawn over the page: caret, selection, handles
+     * and marks (`overlay.ts`). Setting it draws the overlay again, not the
+     * page.
+     */
+    set overlay(overlay) {
+        this.overlayView.overlay = overlay;
+        this.paintOverlay();
+    }
+    get overlay() {
+        return this.overlayView.overlay;
+    }
     /** A point of the viewport (`clientX`, `clientY`) as a point of the page, in points. */
     pointAt(clientX, clientY) {
         const list = this.pending;
@@ -1420,6 +1656,14 @@ class FolioPageElement extends HTMLElement {
         const at = this.pointAt(clientX, clientY);
         return at && this.pending ? sourceAt(this.pending, at.x, at.y) : null;
     }
+    paintOverlay() {
+        const list = this.pending;
+        if (!list)
+            return;
+        const width = this.clientWidth || list.width;
+        const scale = (width / list.width) * (window.devicePixelRatio || 1);
+        this.overlayView.draw(list.width, list.height, scale);
+    }
     schedule() {
         if (this.frame)
             return;
@@ -1436,6 +1680,7 @@ class FolioPageElement extends HTMLElement {
         const width = this.clientWidth || list.width;
         const scale = (width / list.width) * (window.devicePixelRatio || 1);
         const painted = view.draw(scale);
+        this.paintOverlay();
         this.dispatchEvent(new CustomEvent(PAINTED_EVENT, { detail: painted }));
     }
 }
@@ -1445,5 +1690,5 @@ function defineFolioPage(name = "folio-page") {
         customElements.define(name, FolioPageElement);
 }
 
-globalThis.FolioViewer = Object.freeze({ DecodeError, FRAME_THICKNESS, FolioPageElement, GLYPHS_PER_REQUEST, GlyphCache, IMAGE_RETRIES, ImageCache, MAX_CANVAS_PIXELS, MAX_GLYPH_SIZE, PAINTED_EVENT, PageView, PortTransport, RASTER_TYPES, RETRY_AFTER, SHOW_AFTER, areasOf, contentHash, context, createCanvas, css, decode, decodeRaster, defineFolioPage, drawGlyphs, drawList, drawOriented, drawPath, drawState, drawThumbnail, hitTest, pathBounds, sourceAt, spanMap, withSpans, withoutExif });
+globalThis.FolioViewer = Object.freeze({ ACCENT, DecodeError, FRAME_THICKNESS, FolioPageElement, GLYPHS_PER_REQUEST, GlyphCache, IMAGE_RETRIES, ImageCache, MAX_CANVAS_PIXELS, MAX_GLYPH_SIZE, OVERRIDE, OverlayView, PAINTED_EVENT, PageView, PortTransport, RASTER_TYPES, RETRY_AFTER, SELECTION, SEVERITY, SHOW_AFTER, areasOf, contentHash, context, createCanvas, css, decode, decodeRaster, defineFolioPage, drawGlyphs, drawList, drawOriented, drawOverlay, drawPath, drawState, drawThumbnail, hitTest, pathBounds, sourceAt, spanMap, withSpans, withoutExif });
 })();
