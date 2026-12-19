@@ -328,6 +328,48 @@ impl CaretMap {
                 }
                 start = end;
             }
+            // An empty table cell shows no glyph: a stop of its own where
+            // typing writes the cell's text (#150, #160).
+            let mut cells = Vec::new();
+            group_boxes(fragment, Point::zero(), &mut cells);
+            for (node, rect) in cells {
+                let Some(id) = span(node).id() else {
+                    continue;
+                };
+                let source = match sources.entry(id) {
+                    Entry::Occupied(entry) => entry.into_mut(),
+                    Entry::Vacant(entry) => {
+                        let (Some(source), Some(path)) = (files.source(id), files.path(id)) else {
+                            continue;
+                        };
+                        map.paths.insert(path.clone(), id);
+                        map.names.insert(id, path);
+                        entry.insert(source)
+                    }
+                };
+                let Some(offset) = empty_cell(source, node) else {
+                    continue;
+                };
+                let next = rank.len();
+                rank.entry(id).or_insert(next);
+                let line = map.empty_cell_line(page, first_line, rect);
+                let size = map.lines[line].size;
+                let x = rect.origin.x + (size / 2.0).min(rect.size.width / 2.0);
+                let baseline = map.lines[line].bottom - size / 4.0;
+                found.push((
+                    Stop {
+                        page,
+                        line,
+                        x,
+                        file: id,
+                        offset,
+                        rtl: false,
+                    },
+                    true,
+                    baseline,
+                    false,
+                ));
+            }
         }
 
         // Reading order: by page, then file, then offset; stops at one
@@ -439,6 +481,43 @@ impl CaretMap {
             size,
             stops: Vec::new(),
             artifact,
+        });
+        self.lines.len() - 1
+    }
+
+    /// A line of its own for an empty cell's stop, in its box on `page`:
+    /// as high as the text of a line of the page's from `first` on beside
+    /// it (another cell of its row), or a 10pt line below the top of the
+    /// box.
+    fn empty_cell_line(&mut self, page: usize, first: usize, rect: Rect) -> usize {
+        let (top, bottom) = (rect.origin.y, rect.origin.y + rect.size.height);
+        let beside = (first..self.lines.len())
+            .filter(|&i| {
+                let l = &self.lines[i];
+                l.page == page
+                    && l.top >= top
+                    && l.bottom <= bottom + l.size / 4.0
+                    && (l.right < rect.origin.x || l.left > rect.origin.x + rect.size.width)
+            })
+            .min_by_key(|&i| ((self.lines[i].top - top).to_pt().abs() * 64.0) as i64);
+        let (line_top, line_bottom, size) = match beside {
+            Some(i) => (self.lines[i].top, self.lines[i].bottom, self.lines[i].size),
+            None => {
+                let size = Abs::pt(10.0).min(rect.size.height);
+                let top = top + size / 4.0;
+                (top, top + size + size / 4.0, size)
+            }
+        };
+        let x = rect.origin.x + (size / 2.0).min(rect.size.width / 2.0);
+        self.lines.push(Line {
+            page,
+            top: line_top,
+            bottom: line_bottom,
+            left: x,
+            right: x,
+            size,
+            stops: Vec::new(),
+            artifact: false,
         });
         self.lines.len() - 1
     }
@@ -951,6 +1030,61 @@ impl<'a> LigatureCarets<'a> {
         } else {
             units.iter().map(at).collect()
         })
+    }
+}
+
+/// The boxes of the groups nested in a fragment that name a node, outside
+/// artifacts (a header row repeated on a later page shows text written for
+/// another place).
+fn group_boxes(fragment: &Fragment, at: Point, out: &mut Vec<(folio_component::SourceRef, Rect)>) {
+    for (pos, item) in &fragment.items {
+        if let folio_component::FragmentItem::Group(group) = item {
+            if group.artifact {
+                continue;
+            }
+            let origin = Point::new(at.x + pos.x, at.y + pos.y);
+            if !group.source.is_detached() {
+                out.push((group.source, Rect::new(origin, group.size)));
+            }
+            group_boxes(group, origin, out);
+        }
+    }
+}
+
+/// Where typing writes the text of an empty table cell that `node` names:
+/// a pipe row's cell of only spaces, after the first of them (`| x |`), or
+/// the brackets of an empty `#cell[]`. `None` for any other node.
+fn empty_cell(source: &Source, node: folio_component::SourceRef) -> Option<usize> {
+    let found = source.find(span(node))?;
+    let text = source.text();
+    match found.kind() {
+        SyntaxKind::Markup
+            if found.parent_kind() == Some(SyntaxKind::TableRow)
+                && text[found.range()].trim().is_empty() =>
+        {
+            let at = found.offset();
+            Some(if text[at..].starts_with(' ') {
+                at + 1
+            } else {
+                at
+            })
+        }
+        SyntaxKind::FuncCall
+            if found
+                .children()
+                .next()
+                .is_some_and(|c| c.get().leaf_text() == "cell") =>
+        {
+            let block = found
+                .children()
+                .filter(|c| c.kind() == SyntaxKind::Args)
+                .flat_map(|a| a.children().collect::<Vec<_>>())
+                .find(|c| c.kind() == SyntaxKind::ContentBlock)?;
+            let range = block.range();
+            let inner = text.get(range.start + 1..range.end.saturating_sub(1))?;
+            inner.trim().is_empty().then_some(range.start + 1)
+        }
+        _ => None,
     }
 }
 

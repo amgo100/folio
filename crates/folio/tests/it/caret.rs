@@ -709,3 +709,45 @@ fn an_escape_is_selected_with_the_text_around_it() {
     let area = map.selection("main.fol", 0..text.len() - 1);
     assert_eq!(area.len(), 1, "{area:?}");
 }
+
+#[test]
+fn empty_table_cells_take_a_caret_stop() {
+    let text = "#grid(column-tracks: 2)[\n  | a |  |\n  | b | c |\n]\n";
+    let world = world(SHEET, text);
+    let (map, _) = map(&world);
+    // The empty cell's Markup sits after the second pipe; its stop is one
+    // space in, where typed text goes.
+    let second_pipe = text.find("a |").unwrap() + 2;
+    let stop = map.at("main.fol", second_pipe + 2);
+    let stop = map
+        .caret(stop.expect("an empty cell has a caret stop"))
+        .unwrap();
+    let a = map
+        .caret(map.at("main.fol", text.find("| a").unwrap() + 2).unwrap())
+        .unwrap();
+    assert_eq!(stop.page, a.page);
+    assert!(
+        stop.pos.x > a.pos.x,
+        "the empty cell's caret stands right of the first cell"
+    );
+    assert!(
+        (stop.pos.y - a.pos.y).to_pt().abs() < 2.0,
+        "on the first row's line"
+    );
+}
+
+#[test]
+fn an_empty_cell_call_takes_a_caret_stop_inside_its_brackets() {
+    let text = "#grid(column-tracks: 2)[\n  | a | #cell[] |\n]\n";
+    let world = world(SHEET, text);
+    let (map, _) = map(&world);
+    let inside = text.find("[]").unwrap() + 1;
+    let stop = map
+        .at("main.fol", inside)
+        .expect("an empty #cell[] has a caret stop");
+    let stop = map.caret(stop).unwrap();
+    let a = map
+        .caret(map.at("main.fol", text.find("| a").unwrap() + 2).unwrap())
+        .unwrap();
+    assert!(stop.pos.x > a.pos.x);
+}
