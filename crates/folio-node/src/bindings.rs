@@ -587,6 +587,7 @@ mod pages;
 mod affordances;
 mod check;
 mod deck;
+mod graphic;
 mod math;
 mod portable;
 mod served;

@@ -1,0 +1,120 @@
+//! Graphic editing through the host API (SPEC §9.6, #156): the free-body
+//! diagram of §9.1 read as parts, an arrow's end dragged, the block moved
+//! and a label dragged along its arrow, each as an edit the next read
+//! sees, and undone.
+
+use folio_node::edit::Editing;
+use folio_node::graphic::GraphicOp;
+use folio_node::host::Host;
+use serde_json::{Value, json};
+
+const MANIFEST: &str = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\n\
+                        compiler = \"0.0.0\"\nlang = \"en-GB\"\nstyles = [\"main.fsty\"]\n";
+
+const FBD: &str = "#draw(unit: 1cm)[\n\
+                   \x20 #shape(rect((0, 0), (3, 1.5)), class: \"block\")\n\
+                   \x20 #arrow((1.5, 1.5), (1.5, 3), class: \"force\", label: $R$)\n\
+                   \x20 #arrow((1.5, 0), (1.5, -1.5), class: \"force weight\", label: $W$)\n\
+                   ] <fig:fbd>\n";
+
+fn op(json: Value) -> GraphicOp {
+    serde_json::from_value(json).unwrap()
+}
+
+#[test]
+fn the_free_body_diagram_dragged_through_the_host() {
+    let mut host = Host::new(MANIFEST, None).unwrap();
+    host.set_source("main.fsty", "arrow.force { stroke: 1.2pt; }\n")
+        .unwrap();
+    host.set_source("main.fol", FBD).unwrap();
+    let mut editing = Editing::new();
+    editing.open(&host, "main.fol").unwrap();
+    let read = |host: &Host| host.graphic("pdf", None, "main.fol", 3).unwrap();
+
+    let g = read(&host);
+    assert_eq!(g["parts"].as_array().unwrap().len(), 3);
+    assert_eq!(g["parts"][1]["rules"][0]["selector"], "arrow.force");
+    assert_eq!(g["grid"], json!([0.1, 0.1]));
+    let head = &g["parts"][1]["points"][1];
+    assert_eq!(head["at"], json!([1.5, 3.0]));
+    assert_eq!(head["draggable"], true);
+
+    // A drag of the head, its moves one undo step: each writes the point
+    // where the last left it.
+    for y in [3.2, 3.5] {
+        let g = read(&host);
+        let point = g["parts"][1]["points"][1]["range"].clone();
+        let event = editing
+            .graphic_edit(
+                &mut host,
+                "main.fol",
+                "Drag point",
+                Some(7),
+                &op(json!({"op": "setPoint", "point": point, "x": 2, "y": y})),
+            )
+            .unwrap();
+        assert!(!event.changes.is_empty());
+    }
+    let g = read(&host);
+    assert_eq!(g["parts"][1]["points"][1]["at"], json!([2.0, 3.5]));
+    let call = g["parts"][0]["call"].clone();
+    editing
+        .graphic_edit(
+            &mut host,
+            "main.fol",
+            "Move",
+            None,
+            &op(json!({"op": "move", "call": call, "dx": 0.5, "dy": 0})),
+        )
+        .unwrap();
+    let g = read(&host);
+    assert_eq!(g["parts"][0]["points"][0]["at"], json!([0.5, 0.0]));
+
+    // The weight's label dragged to the start of its arrow.
+    let start = &g["parts"][2]["outline"][0];
+    let change = host
+        .graphic_label(
+            "pdf",
+            None,
+            "main.fol",
+            3,
+            2,
+            start["x"].as_f64().unwrap(),
+            start["y"].as_f64().unwrap(),
+        )
+        .unwrap();
+    let file = &change["files"][0];
+    assert_eq!(file["path"], "main.fol");
+    assert!(
+        file["text"]
+            .as_str()
+            .unwrap()
+            .contains("label-position: \"start\"")
+    );
+
+    // A point that is no literal is refused.
+    assert!(
+        editing
+            .graphic_edit(
+                &mut host,
+                "main.fol",
+                "Drag point",
+                None,
+                &op(json!({"op": "setPoint", "point": {"start": 0, "end": 1}, "x": 0, "y": 0})),
+            )
+            .is_err()
+    );
+    // Undo gives the diagram back.
+    editing.undo(&mut host, "main.fol").unwrap();
+    assert!(
+        editing.text("main.fol").unwrap().contains("(2, 3.5)"),
+        "the move undone alone"
+    );
+    editing.undo(&mut host, "main.fol").unwrap();
+    assert_eq!(
+        editing.text("main.fol").unwrap(),
+        FBD,
+        "the drag is one step"
+    );
+    assert_eq!(editing.text("main.fol").unwrap(), FBD);
+}

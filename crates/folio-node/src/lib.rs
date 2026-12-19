@@ -19,6 +19,7 @@ pub mod affordances;
 pub mod check;
 pub mod edit;
 pub mod glyphs;
+pub mod graphic;
 pub mod host;
 pub mod jobs;
 pub mod language;

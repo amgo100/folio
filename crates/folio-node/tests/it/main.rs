@@ -5,6 +5,7 @@ mod affordances;
 mod check;
 mod compat;
 mod edit;
+mod graphic;
 mod host;
 mod jobs;
 mod language;
