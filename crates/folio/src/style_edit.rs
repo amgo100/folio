@@ -495,7 +495,9 @@ fn declaration_edits(
                 .find(|r| r.kind == RuleKind::Style && r.selector == selector && r.scopes == scopes)
         }
     };
-    if existing.is_none_or(|r| !matches!(r.kind, RuleKind::SlideLayout)) {
+    // A declaration is taken away whatever its property: one no build
+    // knows any more, such as a misspelt one, included.
+    if value.is_some() && existing.is_none_or(|r| !matches!(r.kind, RuleKind::SlideLayout)) {
         check_property(world, property)?;
     }
     let mut edits = Edits::new();
@@ -1106,7 +1108,9 @@ pub fn format_element(
     let Some(element) = element_written(world, target, variant, path, range)? else {
         return Err(StyleEditError::NoElement);
     };
-    check_property(world, property)?;
+    if value.is_some() {
+        check_property(world, property)?;
+    }
     let source = world.source(path).ok_or(StyleEditError::NoElement)?;
     let root = LinkedNode::new(source.root());
     let call = find_call(&root, &element.range);
@@ -1639,7 +1643,17 @@ pub fn set_master_property(
                 .ok_or_else(|| StyleEditError::NoSheet("".into())),
         }
     };
-    let all: Vec<SheetRule> = stylesheets(world)
+    // The masters of the project's own stylesheets, outside any overlay:
+    // a variant's overlay sheet, which only that variant reads, and the
+    // overrides sheet are not edited here.
+    let own: Vec<EcoString> = world
+        .manifest()
+        .project
+        .styles
+        .iter()
+        .map(|s| s.v.as_str().into())
+        .collect();
+    let all: Vec<SheetRule> = own
         .iter()
         .filter_map(|s| rules(world, s).ok())
         .flatten()
@@ -1686,7 +1700,9 @@ pub fn set_master_property(
             set_declaration(world, &at, property, value)
         }
         MasterTarget::Slide { name, placeholder } => {
-            check_property(world, property)?;
+            if value.is_some() {
+                check_property(world, property)?;
+            }
             let found =
                 |kind: &dyn Fn(&SheetRule) -> bool| all.iter().rev().find(|r| kind(r)).cloned();
             let target_rule = match placeholder {
