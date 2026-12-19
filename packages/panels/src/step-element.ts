@@ -122,6 +122,8 @@ export class FolioStepEditorElement extends PanelElement<StepEditor> {
   private badge(model: StepEditor, control: StepControl, steps: number): HTMLElement {
     const badge = el("button", "badge", badgeText(control));
     badge.setAttribute("part", "badge");
+    // Kept focused as the editor draws again, so keys go on moving it.
+    badge.dataset.key = `badge:${control.kind}:${control.place?.path}:${control.place?.range.start}`;
     badge.setAttribute("aria-pressed", String(sameControl(model.selected, control)));
     const movable = model.movable(control);
     badge.title = movable ? "Drag to another step, or choose to edit" : "Its steps follow from where it is written";
