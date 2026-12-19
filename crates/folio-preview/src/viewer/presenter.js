@@ -5,7 +5,9 @@
 // as that view does (`nav.js`) and tells the server, which tells every
 // other window. It draws with the preview's renderer (`render.js`): the
 // next step from the layouts it already has, at the current step's scale,
-// shrunk to its box. It tells the server it is a presenter view, which is
+// shrunk to its box, and the current step, where its dynamic elements'
+// views change it, as the page painted for them that the audience sees
+// (#1458). It tells the server it is a presenter view, which is
 // sent the speaker notes, the deck's sections and the clock. The protocol
 // is documented in `folio-preview`'s `present` module.
 "use strict";
@@ -53,6 +55,51 @@ let outline = { slides: [], sections: [] };
 let clock = { elapsed: 0, since: 0, running: false };
 // Why a slide could not be laid out, and which: `{ slide, text }` or null.
 let failure = null;
+// The views of the slide shown, as the dynamic elements' session last
+// told of them: `{ slide, step, page, painted, list }` or null, `list`
+// the step's page painted for them once it arrives. The current step
+// shows it as the audience view does, so that the presenter sees a
+// countdown's time and a slider's value (#1458); the next step keeps its
+// layout.
+let runtime = null;
+
+// The painted page a place shows, which `listAt` (`nav.js`) prefers to the
+// step's layout, or null: only the current step shows one.
+function runtimeListAt(place) {
+  if (!runtime || !runtime.list || place.slide !== at.slide || place.step !== at.step) return null;
+  if (runtime.slide !== place.slide || runtime.step !== place.step) return null;
+  return runtime.list;
+}
+
+// A `views` message: the page it names follows as a binary message unless
+// it is the one the view has.
+function runtimeViews(message) {
+  const same = runtime && runtime.list && message.page && runtime.painted === message.painted
+    && runtime.slide === message.slide && runtime.step === message.step;
+  runtime = {
+    slide: message.slide, step: message.step, page: !!message.page,
+    painted: message.painted, list: same ? runtime.list : null,
+  };
+  // Without a painted page, the step's layout shows the elements.
+  if (!message.page) show();
+}
+
+// A painted page: the slide, `0xFFFFFFFF` and the step, then the list.
+function runtimePage(data) {
+  const view = new DataView(data);
+  const s = view.getUint32(0, true);
+  const step = view.getUint32(8, true);
+  if (!runtime || !runtime.page || runtime.slide !== s || runtime.step !== step) return;
+  let decoded;
+  try {
+    decoded = decode(new Uint8Array(data, 12));
+  } catch (e) {
+    return;
+  }
+  if (decoded.kind !== "list") return;
+  runtime.list = decoded.list;
+  if (s === at.slide && step === at.step) show();
+}
 
 // The place after the current one, or null at the end of the deck.
 function nextPlace() {
@@ -236,6 +283,9 @@ function report(exact) {
     step: at.step,
     next,
     nextShown: !!nextPage.list && nextPage.current,
+    // The number of the painted page the current step shows, or null
+    // where it shows its layout.
+    painted: shownPage.list && shownPage.list === runtimeListAt(at) ? runtime.painted : null,
     notes: slide ? slide.notes : [],
     // Whether the notes and the sections have come.
     outline: outline.slides.length === steps.length && steps.length > 0,
@@ -384,6 +434,11 @@ function connect() {
   socket = ws;
   ws.onmessage = (event) => {
     if (typeof event.data !== "string") {
+      // A step's page painted for its dynamic elements.
+      if (event.data.byteLength >= 12 && new DataView(event.data).getUint32(4, true) === 0xffffffff) {
+        runtimePage(event.data);
+        return;
+      }
       const s = receivePage(event.data);
       if (s < 0) return;
       const next = nextPlace();
@@ -418,8 +473,9 @@ function connect() {
       if (incoming.left === 0) incoming.complete = true;
     } else if (message.type === "views") {
       // The slide shown has dynamic elements: the start and pause keys
-      // reach them.
+      // reach them, and the current step shows their views.
       showRuntime(message);
+      runtimeViews(message);
     } else if (message.type === "state") {
       if ((message.ack || 0) < placeSeq) return;
       failure = message.error

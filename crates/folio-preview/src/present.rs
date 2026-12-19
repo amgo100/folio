@@ -30,7 +30,8 @@
 //!
 //! The presenter view (`/presenter`, #1301) is another window on the same
 //! presentation: it shows the current step and the next, drawn from the
-//! layouts it has, the slide's speaker notes, the time the presentation
+//! layouts it has, the current step as painted for its dynamic elements
+//! where the audience sees it so (#1458), the slide's speaker notes, the time the presentation
 //! has taken and a navigator of the slides by deck section, from the
 //! deck's [`Outline`], which the server reads when it starts.
 //!
@@ -126,8 +127,8 @@
 //!   window shows, in place of the step's layout until the next `views`,
 //!   the step's page painted for the elements' views, numbered `d`, with
 //!   each live region's box rendered at what it reads. A binary message
-//!   brings it, to every window but a presenter view and unless the window
-//!   was sent that page last, as a slide's page is sent but with
+//!   brings it, to every window unless the window was sent that page
+//!   last (a presenter view shows it as its current step, #1458), as a slide's page is sent but with
 //!   `0xFFFFFFFF` for the layout and the step for the page. The message
 //!   also has `"clock": c, "animations": [{"id": i, "run": r, "elapsed":
 //!   e, "places": [p | null, ..]}, ..], "now": n`: the session's time
@@ -1241,10 +1242,7 @@ async fn serve_window(mut ws: WebSocketStream<TcpStream>, shared: Arc<Shared>, m
     if send_state(&mut ws, &shared, me, &mut said).await.is_err() {
         return;
     }
-    if send_views(&mut ws, &shared, false, me, &mut said)
-        .await
-        .is_err()
-    {
+    if send_views(&mut ws, &shared, me, &mut said).await.is_err() {
         return;
     }
     loop {
@@ -1266,7 +1264,7 @@ async fn serve_window(mut ws: WebSocketStream<TcpStream>, shared: Arc<Shared>, m
                         }
                     }
                     Ok(Note::Laid(_)) => Ok(()),
-                    Ok(Note::Views) => send_views(&mut ws, &shared, presenter, me, &mut said).await,
+                    Ok(Note::Views) => send_views(&mut ws, &shared, me, &mut said).await,
                     Ok(Note::Clock) if presenter => send_clock(&mut ws, &shared).await,
                     Ok(Note::Clock) => Ok(()),
                     Ok(Note::Ack(window)) if window == me => {
@@ -1274,7 +1272,7 @@ async fn serve_window(mut ws: WebSocketStream<TcpStream>, shared: Arc<Shared>, m
                     }
                     Ok(Note::Ack(_)) => Ok(()),
                     Ok(Note::ViewsFor(window)) if window == me => {
-                        send_views(&mut ws, &shared, presenter, me, &mut said).await
+                        send_views(&mut ws, &shared, me, &mut said).await
                     }
                     Ok(Note::ViewsFor(_)) => Ok(()),
                     Ok(Note::Animation) => match &mut tables {
@@ -1309,10 +1307,10 @@ async fn serve_window(mut ws: WebSocketStream<TcpStream>, shared: Arc<Shared>, m
                         match result {
                             Ok(()) => match send_state(&mut ws, &shared, me, &mut said).await {
                                 Ok(()) if presenter => match send_clock(&mut ws, &shared).await {
-                                    Ok(()) => send_views(&mut ws, &shared, true, me, &mut said).await,
+                                    Ok(()) => send_views(&mut ws, &shared, me, &mut said).await,
                                     Err(e) => Err(e),
                                 },
-                                Ok(()) => send_views(&mut ws, &shared, false, me, &mut said).await,
+                                Ok(()) => send_views(&mut ws, &shared, me, &mut said).await,
                                 Err(e) => Err(e),
                             },
                             Err(e) => Err(e),
@@ -1564,13 +1562,12 @@ async fn send_tables(
     Ok(())
 }
 
-/// Sends what the dynamic elements of the slide shown look like, and,
-/// except to a presenter view, which only shows its buttons for them, the
-/// slide's page painted for them where it differs from its layout.
+/// Sends what the dynamic elements of the slide shown look like, and the
+/// slide's page painted for them where it differs from its layout, which
+/// the audience view and a presenter view's current slide show (#1458).
 async fn send_views(
     ws: &mut WebSocketStream<TcpStream>,
     shared: &Shared,
-    presenter: bool,
     me: u64,
     said: &mut Said,
 ) -> Result<(), tokio_tungstenite::tungstenite::Error> {
@@ -1589,10 +1586,7 @@ async fn send_views(
     let again = matches!((&said.page, &shown.page), (Some(a), Some(b)) if Arc::ptr_eq(a, b));
     said.page = shown.page.clone();
     ws.send(Message::text(json)).await?;
-    if !presenter
-        && !again
-        && let Some(page) = &shown.page
-    {
+    if !again && let Some(page) = &shown.page {
         ws.send(Message::binary(page.to_vec())).await?;
     }
     Ok(())
