@@ -6,9 +6,10 @@
 //! where it is written as it is in a file (a text node's text, a string's
 //! text between its quotes, a `raw` element's lines), so that a stop maps
 //! to one byte offset of one file and back. A ligature has a stop at each
-//! boundary of the graphemes it shows, its advance split evenly between
-//! them, as editors place a caret inside a ligature whose font gives no
-//! caret positions. Right-to-left text places each stop on the side of its
+//! boundary of the graphemes it shows: where its font's GDEF table puts
+//! its carets, for a map made [`with_fonts`](CaretMap::with_fonts), or else
+//! with its advance split evenly between them, as editors place a caret
+//! inside a ligature whose font gives no caret positions. Right-to-left text places each stop on the side of its
 //! grapheme where reading starts, so a caret moves leftwards through it
 //! as its offset grows; where a right-to-left run meets a left-to-right
 //! one, the offset where they meet has a stop on each, as browsers draw
@@ -65,6 +66,7 @@ use folio_component::{Abs, Fragment, GlyphRun, Point, Rect, Size};
 use folio_syntax::{FileId, Source};
 use icu_segmenter::GraphemeClusterSegmenter;
 
+use crate::Fonts;
 use crate::diag::Files;
 use crate::span_map::{glyphs, span, text_range};
 
@@ -151,9 +153,27 @@ enum NodeText {
 }
 
 impl CaretMap {
-    /// The caret stops of the pages, against the files they were made from.
+    /// The caret stops of the pages, against the files they were made
+    /// from, each ligature split evenly between its graphemes.
     pub fn new(files: &dyn Files, pages: &[&Fragment]) -> Self {
+        Self::build(files, pages, None)
+    }
+
+    /// The caret stops of the pages, as [`new`](Self::new) finds them,
+    /// with the stops inside a ligature where the font's GDEF table puts
+    /// its carets ([`Font::ligature_carets`]) when it gives one for each
+    /// boundary of the graphemes the ligature shows, as editors place a
+    /// caret inside a ligature. `fonts` are those the pages were laid out
+    /// with ([`crate::fonts`]), whose faces the glyph runs name by index.
+    ///
+    /// [`Font::ligature_carets`]: folio_fonts::Font::ligature_carets
+    pub fn with_fonts(files: &dyn Files, pages: &[&Fragment], fonts: &Fonts) -> Self {
+        Self::build(files, pages, Some(fonts))
+    }
+
+    fn build(files: &dyn Files, pages: &[&Fragment], fonts: Option<&Fonts>) -> Self {
         let graphemes = GraphemeClusterSegmenter::new();
+        let mut carets = LigatureCarets::new(fonts);
         let mut map = Self::default();
         let mut sources: HashMap<FileId, Source> = HashMap::new();
         let mut nodes: HashMap<u64, NodeText> = HashMap::new();
@@ -223,7 +243,18 @@ impl CaretMap {
                     let right = g.pos.x.max(g.pos.x + advance);
                     let bounds: Vec<usize> = graphemes.segment_str(shown).collect();
                     let n = bounds.len().saturating_sub(1).max(1);
+                    // Where the font puts a ligature's carets, from its
+                    // left edge, one per inner boundary in reading order.
+                    let inner = (n > 1)
+                        .then(|| carets.of(run, g.glyph.id, n - 1, rtl))
+                        .flatten();
                     let x_at = |k: usize| {
+                        if let Some(inner) = &inner
+                            && 0 < k
+                            && k < n
+                        {
+                            return (left + inner[k - 1]).clamp(left, right);
+                        }
                         let part = (right - left) * (k as f64 / n as f64);
                         if rtl { right - part } else { left + part }
                     };
@@ -492,6 +523,81 @@ impl CaretMap {
 }
 
 impl CaretMap {
+    /// The map as data, for an editor that moves the caret on its own side
+    /// of a process boundary at every key (SPEC §12.4): `paths`, the
+    /// project paths of its files in the order they first appear; `lines`,
+    /// each `{ page, top, bottom, left, right, size }`; `stops`, in
+    /// reading order, each `{ page, line, x, file, offset, rtl }`; and
+    /// `segments`, each glyph's stretch between two neighbouring stops,
+    /// `{ line, file, start, end, left, right }`. Lengths are in points
+    /// from the page's top-left corner, `file` is an index into `paths`,
+    /// `line` into `lines`, and `offset`, `start` and `end` are byte
+    /// offsets in the file's text. What [`next`](Self::next),
+    /// [`up`](Self::up), [`hit`](Self::hit) and the others answer can be
+    /// computed from it alone, as they compute it.
+    pub fn to_json(&self) -> serde_json::Value {
+        use serde_json::json;
+        let pt = |abs: Abs| abs.to_pt();
+        let mut files: HashMap<FileId, usize> = HashMap::new();
+        let mut paths: Vec<&str> = Vec::new();
+        let mut index = |file: FileId| {
+            *files.entry(file).or_insert_with(|| {
+                paths.push(self.names.get(&file).map_or("", EcoString::as_str));
+                paths.len() - 1
+            })
+        };
+        let stops: Vec<serde_json::Value> = self
+            .stops
+            .iter()
+            .map(|s| {
+                json!({
+                    "page": s.page,
+                    "line": s.line,
+                    "x": pt(s.x),
+                    "file": index(s.file),
+                    "offset": s.offset,
+                    "rtl": s.rtl,
+                })
+            })
+            .collect();
+        let segments: Vec<serde_json::Value> = self
+            .segments
+            .iter()
+            .map(|s| {
+                json!({
+                    "line": s.line,
+                    "file": index(s.file),
+                    "start": s.bytes.start,
+                    "end": s.bytes.end,
+                    "left": pt(s.left),
+                    "right": pt(s.right),
+                })
+            })
+            .collect();
+        let lines: Vec<serde_json::Value> = self
+            .lines
+            .iter()
+            .map(|l| {
+                json!({
+                    "page": l.page,
+                    "top": pt(l.top),
+                    "bottom": pt(l.bottom),
+                    "left": pt(l.left),
+                    "right": pt(l.right),
+                    "size": pt(l.size),
+                })
+            })
+            .collect();
+        json!({
+            "paths": paths,
+            "lines": lines,
+            "stops": stops,
+            "segments": segments,
+        })
+    }
+}
+
+impl CaretMap {
     /// The editor's overlay of page `page` (SPEC §12.4): the caret at
     /// stop `caret`, where that stop is on the page, then the rectangles of
     /// the selection of bytes `selection.1` of the file at `selection.0`
@@ -530,6 +636,58 @@ impl CaretMap {
             });
         }
         folio_render::Overlay { marks }
+    }
+}
+
+/// The caret positions of ligatures from their fonts' GDEF tables, read
+/// once per glyph.
+struct LigatureCarets<'a> {
+    fonts: Option<&'a Fonts>,
+    /// Each face read, by index, with its units per em.
+    faces: HashMap<u32, Option<(folio_fonts::Font, f64)>>,
+    /// The carets of each glyph of a face, in font units.
+    glyphs: HashMap<(u32, u16), Option<Vec<i16>>>,
+}
+
+impl<'a> LigatureCarets<'a> {
+    fn new(fonts: Option<&'a Fonts>) -> Self {
+        Self {
+            fonts,
+            faces: HashMap::new(),
+            glyphs: HashMap::new(),
+        }
+    }
+
+    /// The distance of each inner caret of ligature `glyph` of `run` from
+    /// the glyph's left edge, in reading order: `count` of them, or `None`
+    /// where its font gives no such carets. Right to left, the first is
+    /// the rightmost.
+    fn of(&mut self, run: &GlyphRun, glyph: u16, count: usize, rtl: bool) -> Option<Vec<Abs>> {
+        let fonts = self.fonts?;
+        let id = run.font.0;
+        let (font, em) = self
+            .faces
+            .entry(id)
+            .or_insert_with(|| {
+                let face = fonts.faces().get(usize::try_from(id).ok()?)?.font()?;
+                let em = f64::from(face.metrics().units_per_em.max(1));
+                Some((face, em))
+            })
+            .as_ref()?;
+        let units = self
+            .glyphs
+            .entry((id, glyph))
+            .or_insert_with(|| font.ligature_carets(glyph))
+            .as_ref()?;
+        if units.len() != count {
+            return None;
+        }
+        let at = |u: &i16| run.size * (f64::from(*u) / em);
+        Some(if rtl {
+            units.iter().rev().map(at).collect()
+        } else {
+            units.iter().map(at).collect()
+        })
     }
 }
 
