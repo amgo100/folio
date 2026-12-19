@@ -118,6 +118,17 @@ test("comments are written in the source, answered, resolved and removed", async
   panel.dispose();
 });
 
+test("a change of author goes on the comments added after it", async () => {
+  const { panel, editing, errors } = await setup();
+  assert.equal(panel.author, "Adam");
+  panel.author = "Kim";
+  const at = bytes("A ball is ");
+  await panel.add({ start: at, end: at + 7 }, "From where?");
+  assert.equal(editing.files.get("main.fol"), "A ball is dropped/*? Kim: From where? */ from rest.\n");
+  assert.deepEqual(errors, []);
+  panel.dispose();
+});
+
 test("edits of the source are read once they come together", async () => {
   const { session, panel, core, errors } = await setup();
   const at = bytes("A ball is ");

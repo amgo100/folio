@@ -98,6 +98,7 @@ type State = {
   mirror: { page: number; text: string; html: string } | null;
   palette: string[] | null;
   squiggles: number; overlaid: number; misspellings: string[]; suggestions: string[] | null;
+  comments: { text: string; resolved: boolean }[]; highlights: number;
   styled: { name: string; formatting: string; rules: number } | null; masters: number;
   stepEditor: { slides: number; error: string | null } | null;
   view: string; outline: { paragraphs: number; styles: string[] } | null;
@@ -348,6 +349,26 @@ async function run(): Promise<void> {
         && s.misspellings.includes("constantan") && s.squiggles >= s.misspellings.length;
     }, 20_000), "choosing a suggestion corrects the word and its squiggle goes");
   }
+
+  // ---- Comments ----
+  // A comment on the selected word is written in the source as a remark,
+  // listed in the panel and drawn over the page; undo takes it away.
+  const uncommented = (await state(window))!.text!;
+  const word = uncommented.indexOf("Changed on disk");
+  const wordStart = Buffer.byteLength(uncommented.slice(0, word));
+  await page(window, `window.folioStudio.session.select("main.fol", ${wordStart}, ${wordStart + 7})`);
+  await page(window, "window.folioStudio.comments.add('Is this right?')");
+  check(await until("the comment is written, listed and drawn", async () => {
+    const s = (await state(window))!;
+    return s.text !== null && /Changed(\}\?|\/\*\?) [^*]*Is this right\? \*\//u.test(s.text) && s.laidOut
+      && s.comments.some((c) => c.text === "Is this right?") && s.highlights >= 1;
+  }, 20_000), "a comment on the selection is written in the source and drawn over its page");
+  report.comments = { highlights: (await state(window))!.highlights };
+  await page(window, "window.folioStudio.command('undo')");
+  check(await until("undo takes the comment away", async () => {
+    const s = (await state(window))!;
+    return s.text === uncommented && s.laidOut && s.comments.length === 0 && s.highlights === 0;
+  }, 20_000), "undo takes the comment and its highlight away");
 
   // ---- Styling ----
   // The caret in a heading: the style editor shows its rules, and setting
