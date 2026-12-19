@@ -6,6 +6,7 @@ mod edit;
 mod host;
 mod jobs;
 mod node;
+mod pages;
 mod paint;
 mod portable;
 mod present;

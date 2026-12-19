@@ -100,13 +100,13 @@ pub fn is_cancelled(error: &HostError) -> bool {
 /// What every job holds until it starts: its handle in a slot the host
 /// empties before an edit, and what cancels it.
 #[derive(Debug)]
-struct Waiting {
+pub(crate) struct Waiting {
     slot: Arc<Mutex<Slot>>,
     cancel: Cancel,
 }
 
 impl Waiting {
-    fn new(host: &mut Host) -> Self {
+    pub(crate) fn new(host: &mut Host) -> Self {
         let world = host.world().clone();
         Self {
             slot: host.slot(Some(world)),
@@ -117,7 +117,7 @@ impl Waiting {
     /// The handle, for a job that starts, watched by its [`Cancel`]; or
     /// cancelled where the project changed since the job was made, or the
     /// job was cancelled.
-    fn start(&self) -> HostResult<World> {
+    pub(crate) fn start(&self) -> HostResult<World> {
         let world = self
             .slot
             .lock()
@@ -129,6 +129,16 @@ impl Waiting {
         }
         self.cancel.watch(&world);
         Ok(world)
+    }
+
+    /// What cancels the job.
+    pub(crate) fn cancel(&self) -> Cancel {
+        self.cancel.clone()
+    }
+
+    /// The job's answer, as [`Cancel`] gives it.
+    pub(crate) fn answer<T>(&self, result: HostResult<T>) -> HostResult<T> {
+        self.cancel.answer(result)
     }
 }
 

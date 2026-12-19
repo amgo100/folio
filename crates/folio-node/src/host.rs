@@ -81,6 +81,8 @@ pub struct Host {
     /// The world handles of the decks and the jobs ([`crate::jobs`]) this
     /// host made, taken back before each edit.
     decks: Vec<Weak<Mutex<Slot>>>,
+    /// How many times the project changed ([`Host::revision`]).
+    revision: u64,
 }
 
 /// One build of a project: its variant, version and target.
@@ -136,6 +138,7 @@ impl Host {
         Ok(Self {
             world,
             decks: Vec::new(),
+            revision: 0,
         })
     }
 
@@ -145,6 +148,7 @@ impl Host {
         Self {
             world,
             decks: Vec::new(),
+            revision: 0,
         }
     }
 
@@ -159,6 +163,8 @@ impl Host {
     /// deck still being made in the background ([`crate::jobs`]) is told
     /// too, and gives its handle up when it is done.
     fn release_decks(&mut self) {
+        // Every change of the project comes through here first.
+        self.revision += 1;
         for deck in self.decks.drain(..) {
             if let Some(deck) = deck.upgrade() {
                 deck.lock().unwrap_or_else(|e| e.into_inner()).release();
@@ -176,6 +182,15 @@ impl Host {
         self.decks.retain(|d| d.strong_count() > 0);
         self.decks.push(Arc::downgrade(&slot));
         slot
+    }
+
+    /// The project's revision: how many times the host changed it, so
+    /// that what was made from it, such as pages ([`Host::pages`]), can be
+    /// told from what a later revision makes.
+    ///
+    /// [`Host::pages`]: crate::pages
+    pub fn revision(&self) -> u64 {
+        self.revision
     }
 
     /// The world, for embedders in Rust.
@@ -1069,8 +1084,17 @@ impl Deck {
 
 /// The fonts a variant's live display lists name.
 fn font_table(world: &World, variant: Option<&Name>) -> HostResult<Arc<FontTable>> {
+    build_fonts(world, Target::Live, variant)
+}
+
+/// The fonts the display lists of a build for `target` name.
+pub(crate) fn build_fonts(
+    world: &World,
+    target: Target,
+    variant: Option<&Name>,
+) -> HostResult<Arc<FontTable>> {
     let fonts = folio::fonts(world).map_err(failed)?;
-    let svg = folio::svg_fonts(world, Target::Live, variant).map_err(failed)?;
+    let svg = folio::svg_fonts(world, target, variant).map_err(failed)?;
     Ok(Arc::new(FontTable::new(&fonts, svg)))
 }
 
@@ -1162,7 +1186,7 @@ fn pointer_kind(name: &str) -> Option<PointerKind> {
 }
 
 /// The fonts a build's display lists name, read on first use.
-struct FontTable {
+pub(crate) struct FontTable {
     faces: Vec<(folio::Face, std::sync::OnceLock<Option<folio_fonts::Font>>)>,
     svg: Option<folio::SvgFonts>,
 }
