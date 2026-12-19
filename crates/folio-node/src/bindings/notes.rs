@@ -23,7 +23,9 @@ impl JsProject {
     /// Where a margin note dropped at (`x`, `y`) points of page `page`
     /// would be anchored, as a caret there is drawn: `{ x, y, height }`
     /// at the end of the body line it would follow, or null where none
-    /// can take it or the pages are of an earlier revision.
+    /// can take it or the pages are of an earlier revision. With the note
+    /// dragged (`element`, an index among the pages' elements), only where
+    /// a drop would move it.
     #[napi]
     pub fn note_anchor(
         &self,
@@ -31,8 +33,15 @@ impl JsProject {
         page: u32,
         x: f64,
         y: f64,
+        element: Option<u32>,
     ) -> Option<serde_json::Value> {
-        self.host.note_anchor(pages.pages(), page as usize, x, y)
+        self.host.note_anchor(
+            pages.pages(),
+            element.map(|e| e as usize),
+            page as usize,
+            x,
+            y,
+        )
     }
 
     /// The note a click at (`x`, `y`) points of page `page`'s margin
@@ -64,9 +73,9 @@ impl JsProject {
     /// elements) dropped at (`x`, `y`) points of page `page`: `{ path,
     /// ops }`, its call (and a label after it) taken out and written at
     /// the end of the body line nearest the point, or null
-    /// where no body text is there. Throws where the element is not a
-    /// sidenote or margin figure, the anchor is in another file or inside
-    /// the note, or the pages are of an earlier revision.
+    /// where no body line can take it or the note stands there already. Throws where the element is not a
+    /// sidenote or margin figure written once in markup, or the pages are
+    /// of an earlier revision.
     #[napi]
     pub fn move_note(
         &self,

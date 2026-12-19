@@ -101,7 +101,7 @@ export interface AddonProject {
   /** What a click on the page chooses for the step editor, from API 0.2.24 (#150, #154). */
   selectableAt?(pages: AddonPages, page: number, x: number, y: number, anywhere: boolean): unknown;
   /** Margin notes added by a click in the margin and moved by a drag, from API 0.2.25 (#150). */
-  noteAnchor?(pages: AddonPages, page: number, x: number, y: number): unknown;
+  noteAnchor?(pages: AddonPages, page: number, x: number, y: number, element?: number): unknown;
   addNote?(pages: AddonPages, page: number, x: number, y: number, kind: string): { path: string; ops: unknown[] } | null;
   moveNote?(pages: AddonPages, element: number, page: number, x: number, y: number): { path: string; ops: unknown[] } | null;
   /** Style editing (`folio::style_edit`), from API 0.2.11. */
@@ -728,10 +728,12 @@ export function windowApi(core: StudioCore, window: number): object {
     // Margin notes (#150): added by a click in the margin column, moved by
     // a drag to the body line they are anchored after.
     marginColumn: (page: number) => pages?.marginColumn?.(page) ?? null,
-    noteAnchor: (page: number, x: number, y: number) => {
+    noteAnchor: (page: number, x: number, y: number, ref?: { source: bigint; instance: bigint }) => {
       const shown = pages;
       if (!shown || !core.panels.noteAnchor) return null;
-      return core.panels.noteAnchor(shown, page, x, y);
+      const index = ref ? shown.elementOf?.(`${ref.source}:${ref.instance}`) ?? null : undefined;
+      if (index === null) return null;
+      return core.panels.noteAnchor(shown, page, x, y, index);
     },
     addNote: (page: number, x: number, y: number, kind: string) => {
       const shown = pages;

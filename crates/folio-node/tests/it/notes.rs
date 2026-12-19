@@ -52,7 +52,9 @@ fn a_click_in_the_margin_adds_a_note_at_the_line_beside_it() {
         .expect("a note");
     assert_eq!(add.path, "main.fol");
     // A click in the body adds none; another kind is refused.
-    let body = host.note_anchor(&pages, 0, 60.0, y).expect("an anchor");
+    let body = host
+        .note_anchor(&pages, None, 0, 60.0, y)
+        .expect("an anchor");
     assert!(body["height"].as_f64().unwrap() > 0.0);
     assert!(
         host.add_note(&pages, 0, 60.0, y, "sidenote")

@@ -73,6 +73,8 @@ export class BlockHandles {
   private noting = false;
   // Counts the anchors asked for while a note is dragged.
   private noteSeq = 0;
+  // Whether a note being added is still being made.
+  private adding = false;
   // Each page's margin column, with the list it was asked for.
   private readonly margins = new Map<number, { list: unknown; rect: NoteRect | null }>();
 
@@ -221,7 +223,7 @@ export class BlockHandles {
       const seq = ++this.noteSeq;
       let caret: NoteCaret | null = null;
       try {
-        caret = (await this.core.noteAnchor?.(page, x, y)) ?? null;
+        caret = (await this.core.noteAnchor?.(page, x, y, this.draggedRef ?? undefined)) ?? null;
       } catch {
         caret = null;
       }
@@ -367,7 +369,17 @@ export class BlockHandles {
    */
   async addNote(page: number, x: number, y: number): Promise<boolean> {
     const core = this.core;
-    if (!core.addNote) return false;
+    // One note at a time: a second click before the first is made adds none.
+    if (!core.addNote || this.adding) return false;
+    this.adding = true;
+    try {
+      return await this.addNoteAt(core, page, x, y);
+    } finally {
+      this.adding = false;
+    }
+  }
+
+  private async addNoteAt(core: EditorCore, page: number, x: number, y: number): Promise<boolean> {
     let at: { path: string; offset: number } | null = null;
     const event = await this.session.editFrom(ADD_NOTE_LABEL, async () => {
       try {

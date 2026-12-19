@@ -273,13 +273,26 @@ export class FolioEditorElement extends HTMLElement {
       void this.handles.startDrag({ page: index, x: at.x, y: at.y });
       return;
     }
-    if (!extend && !e.shiftKey && !e.altKey && this.handles && this.handles.hovered === null
-      && this.handles.inMargin(index, at.x, at.y)) {
+    const handles = this.handles;
+    if (!extend && !e.shiftKey && !e.altKey && e.detail <= 1 && handles && handles.hovered === null
+      && handles.inMargin(index, at.x, at.y)) {
       // A click in the margin column, beside no note: a sidenote is added
-      // at the end of the body line beside it, with the caret in it.
+      // at the end of the body line beside it, with the caret in it. The
+      // hover may not have caught up with the pointer: where a block (a
+      // note) is under it after all, the click places the caret there.
       this.focus({ preventScroll: true });
       e.preventDefault();
-      void this.handles.addNote(index, at.x, at.y);
+      void (async () => {
+        let block: number | null = null;
+        try {
+          block = (await session.core.blockAt?.(index, at.x, at.y)) ?? null;
+        } catch {
+          block = null;
+        }
+        if (seq !== this.pointerSeq) return;
+        if (block !== null) await session.click(index, at.x, at.y);
+        else await handles.addNote(index, at.x, at.y);
+      })();
       return;
     }
     const core = session.core;

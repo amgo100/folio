@@ -14,7 +14,7 @@ use std::ops::Range;
 use ecow::EcoString;
 use folio_component::{Abs, Point, Rect};
 
-use folio_syntax::{LinkedNode, Side, Source, SyntaxKind};
+use folio_syntax::{FileId, LinkedNode, Side, Source, SyntaxKind};
 
 use crate::caret::CaretMap;
 use crate::diag::Files;
@@ -37,7 +37,7 @@ pub enum NoteError {
     NotANote,
     /// The anchor is in another file than the note's call.
     OtherFile,
-    /// The anchor is inside the note itself.
+    /// The anchor is inside the note itself, or where it already stands.
     InsideItself,
 }
 
@@ -90,11 +90,33 @@ pub fn anchor(
     page: usize,
     point: Point,
 ) -> Option<(usize, usize)> {
+    anchor_in(files, caret, frame, page, point, None)
+}
+
+/// [`anchor`] among the lines of one file, where `file` names one.
+fn anchor_in(
+    files: &dyn Files,
+    caret: &CaretMap,
+    frame: &Frame,
+    page: usize,
+    point: Point,
+    file: Option<FileId>,
+) -> Option<(usize, usize)> {
     let mut lines = caret.line_ends(page, frame.body);
-    let distance = |top: Abs, bottom: Abs| (top - point.y).max(point.y - bottom).max(Abs::zero());
-    lines.sort_by_key(|&(top, bottom, _)| distance(top, bottom));
-    lines.into_iter().find_map(|(_, _, stop)| {
+    let distance = |low: Abs, high: Abs, at: Abs| (low - at).max(at - high).max(Abs::zero());
+    // Nearest down the page, then across it, so that of lines level with
+    // the point in two columns the one nearer the point is taken.
+    lines.sort_by_key(|&(rect, _)| {
+        (
+            distance(rect.origin.y, rect.origin.y + rect.size.height, point.y),
+            distance(rect.origin.x, rect.origin.x + rect.size.width, point.x),
+        )
+    });
+    lines.into_iter().find_map(|(_, stop)| {
         let found = caret.stop(stop)?;
+        if file.is_some_and(|f| f != found.file) {
+            return None;
+        }
         let source = files.source(found.file)?;
         let at = word_end(source.text(), found.offset);
         anchorable(&source, at).then_some((stop, at))
@@ -104,8 +126,9 @@ pub fn anchor(
 /// Where the note `element` (by its index among `handles`' elements)
 /// moves when dropped at `point` of page `page`: the file its call is
 /// written in, the bytes that move (its call with the `#` before it, and
-/// a label written after it, which names the note), and the byte they
-/// move to.
+/// a label written after it, which names the note), the byte they move
+/// to and the caret stop it is beside, among the lines of the note's own
+/// file. A drop where the note already stands is [`NoteError::InsideItself`].
 pub fn move_place(
     files: &dyn Files,
     handles: &Handles,
@@ -114,7 +137,7 @@ pub fn move_place(
     element: usize,
     page: usize,
     point: Point,
-) -> Result<(EcoString, Range<usize>, usize), NoteError> {
+) -> Result<(EcoString, Range<usize>, usize, usize), NoteError> {
     if element >= handles.len() || !NOTES.contains(&handles.name(element)) {
         return Err(NoteError::NotANote);
     }
@@ -123,7 +146,8 @@ pub fn move_place(
     let source = files.source(id).ok_or(NoteError::NotANote)?;
     let moved = embedded(&source, span).ok_or(NoteError::NotANote)?;
     let path = files.path(id).ok_or(NoteError::NotANote)?;
-    let (stop, to) = anchor(files, caret, frame, page, point).ok_or(NoteError::NoAnchor)?;
+    let (stop, to) =
+        anchor_in(files, caret, frame, page, point, Some(id)).ok_or(NoteError::NoAnchor)?;
     let found = caret.stop(stop).ok_or(NoteError::NoAnchor)?;
     if found.file != id {
         return Err(NoteError::OtherFile);
@@ -131,7 +155,7 @@ pub fn move_place(
     if moved.start <= to && to <= moved.end {
         return Err(NoteError::InsideItself);
     }
-    Ok((path, moved, to))
+    Ok((path, moved, to, stop))
 }
 
 /// The bytes of an embedded call written once in markup (`#sidenote[..]`,

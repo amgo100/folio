@@ -121,7 +121,7 @@ export class StudioClient implements EditorCore, PanelsCore, SpellingCore, Style
   resizeObject(element: InstanceRef, page: number, width: number) { return this.call<FloatChange>("resizeObject", element, page, width); }
   selectableAt(page: number, x: number, y: number, anywhere: boolean) { return this.call<Chosen | null>("selectableAt", page, x, y, anywhere); }
   marginColumn(page: number) { return this.call<NoteRect | null>("marginColumn", page); }
-  noteAnchor(page: number, x: number, y: number) { return this.call<NoteCaret | null>("noteAnchor", page, x, y); }
+  noteAnchor(page: number, x: number, y: number, note?: InstanceRef) { return this.call<NoteCaret | null>("noteAnchor", page, x, y, note); }
   addNote(page: number, x: number, y: number, kind: "sidenote" | "marginfigure") { return this.call<BlockDrop | null>("addNote", page, x, y, kind); }
   moveNote(note: InstanceRef, page: number, x: number, y: number) { return this.call<BlockDrop | null>("moveNote", note, page, x, y); }
 

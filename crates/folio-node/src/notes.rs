@@ -34,13 +34,30 @@ impl Host {
     /// Where a note dropped at (`x`, `y`) points of page `page` would be
     /// anchored, as a caret there is drawn: `{ x, y, height }` at the end
     /// of the body line it would follow, or `None` where no body line can
-    /// take it or the pages are of an earlier revision.
-    pub fn note_anchor(&self, pages: &EditPages, page: usize, x: f64, y: f64) -> Option<Value> {
+    /// take it or the pages are of an earlier revision. With the note
+    /// dragged (`element`, an index among the pages' elements), only
+    /// where its drop would move it: `None` where it already stands.
+    pub fn note_anchor(
+        &self,
+        pages: &EditPages,
+        element: Option<usize>,
+        page: usize,
+        x: f64,
+        y: f64,
+    ) -> Option<Value> {
         self.current(pages).ok()?;
         let frame = pages.frames().get(page)?;
         let caret = pages.caret_map();
         let point = Point::new(Abs::pt(x), Abs::pt(y));
-        let (stop, _) = margin_note::anchor(self.world(), caret, frame, page, point)?;
+        let stop = match element {
+            Some(element) => {
+                let world = self.world();
+                margin_note::move_place(world, pages.handles(), caret, frame, element, page, point)
+                    .ok()?
+                    .3
+            }
+            None => margin_note::anchor(self.world(), caret, frame, page, point)?.0,
+        };
         let at = caret.caret(stop)?;
         Some(json!({
             "x": at.pos.x.to_pt(),
@@ -114,9 +131,10 @@ impl Host {
             page,
             point,
         );
-        let (path, moved, to) = match found {
+        let (path, moved, to, _) = match found {
             Ok(found) => found,
-            Err(NoteError::NoAnchor) => return Ok(None),
+            // Where it stands already, there is nothing to move.
+            Err(NoteError::NoAnchor | NoteError::InsideItself) => return Ok(None),
             Err(other) => return Err(HostError(other.to_string())),
         };
         // The call and its label move as one piece: taken out, then put in
