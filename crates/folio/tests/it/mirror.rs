@@ -7,15 +7,14 @@ use folio::mirror::{MirrorNode, MirrorRole, page_mirror};
 use folio::{BuildKey, Name, Target, World};
 
 fn world(text: &str) -> World {
+    world_styled("doc { font: \"Source Serif 4\"; font-size: 10pt; }\n", text)
+}
+
+fn world_styled(styles: &str, text: &str) -> World {
     let manifest = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
                     lang = \"en-GB\"\nstyles = [\"styles/main.fsty\"]\n";
     let mut world = World::new(manifest).unwrap();
-    world
-        .set_source(
-            "styles/main.fsty",
-            "doc { font: \"Source Serif 4\"; font-size: 10pt; }\n",
-        )
-        .unwrap();
+    world.set_source("styles/main.fsty", styles).unwrap();
     world.set_source("main.fol", text).unwrap();
     world
 }
@@ -150,4 +149,55 @@ fn the_acceptance_exam_reads_its_questions() {
     ];
     assert!(order.is_sorted(), "{text}");
     assert_eq!(text.matches("(Total for Question 2").count(), 1, "{text}");
+}
+
+/// Every node's text, a line each.
+fn all_text(nodes: &[MirrorNode]) -> String {
+    let mut out = Vec::new();
+    lines(nodes, 0, &mut out);
+    out.join("\n")
+}
+
+#[test]
+fn a_step_page_reads_the_steps_it_repeats() {
+    let world = world("#slide[\n= Motion\n\nFirst point.\n\n#pause\n\nSecond point.\n]\n");
+    let first = all_text(&page_mirror(&world, &pdf(None), 0).unwrap().unwrap());
+    let second = all_text(&page_mirror(&world, &pdf(None), 1).unwrap().unwrap());
+    assert!(
+        first.contains("First point.") && !first.contains("Second point."),
+        "{first}"
+    );
+    // The earlier step, drawn again as an artifact, is on the page too.
+    assert!(
+        second.contains("Motion")
+            && second.contains("First point.")
+            && second.contains("Second point."),
+        "{second}"
+    );
+}
+
+#[test]
+fn a_page_s_footer_comes_last() {
+    let world = world_styled(
+        "doc { font: \"Source Serif 4\"; font-size: 10pt; }\npage footer { content: \"Page \" page-number(); }\n",
+        "= Forces\n\nText.\n",
+    );
+    let nodes = page_mirror(&world, &pdf(None), 0).unwrap().unwrap();
+    let last = nodes.last().unwrap();
+    assert_eq!(last.role, MirrorRole::Paragraph, "{}", all_text(&nodes));
+    assert_eq!(last.text, "Page 1", "{}", all_text(&nodes));
+}
+
+#[test]
+fn a_hyphenated_word_reads_whole() {
+    let world = world_styled(
+        "doc { font: \"Source Serif 4\"; font-size: 10pt; hyphenate: true; justify: true; }\n\
+         page { page-size: 60mm 120mm; margin: 5mm; }\n",
+        "Electromagnetism and thermodynamics are characteristically interdisciplinary considerations.\n",
+    );
+    let text = all_text(&page_mirror(&world, &pdf(None), 0).unwrap().unwrap());
+    assert!(
+        text.contains("Electromagnetism and thermodynamics are characteristically interdisciplinary considerations."),
+        "{text}"
+    );
 }

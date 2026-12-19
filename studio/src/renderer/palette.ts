@@ -65,10 +65,8 @@ export class Palette {
       this.draw();
     });
     this.input.addEventListener("keydown", (e) => this.key(e));
-    dialog.addEventListener("close", () => {
-      this.returnTo?.focus({ preventScroll: true });
-      this.returnTo = null;
-    });
+    // Escape closes the dialog itself: the focus goes back.
+    dialog.addEventListener("close", () => this.restore());
   }
 
   /** Whether it is open. */
@@ -84,7 +82,9 @@ export class Palette {
   /** Opens it on `commands`, with `query` typed. */
   show(commands: Command[], query = ""): void {
     this.commands = commands;
-    this.returnTo = deepActive();
+    // Opened again while open (its keys and the menu's both), it keeps
+    // where the focus was before.
+    if (!this.dialog.open) this.returnTo = deepActive();
     this.input.value = query;
     this.active = 0;
     this.draw();
@@ -92,15 +92,23 @@ export class Palette {
     this.input.focus();
   }
 
-  /** Closes it, running nothing. */
+  /** Closes it, running nothing, and gives the focus back. */
   close(): void {
     if (this.dialog.open) this.dialog.close();
+    this.restore();
+  }
+
+  private restore(): void {
+    const to = this.returnTo;
+    this.returnTo = null;
+    to?.focus({ preventScroll: true });
   }
 
   /** Runs the command listed at `index`, as Enter or a click does. */
   run(index = this.active): void {
     const command = this.shown[index];
     if (!command || command.disabled) return;
+    // The focus goes back first, so that a command that moves it keeps it.
     this.close();
     try {
       void Promise.resolve(command.run()).catch(this.onError);

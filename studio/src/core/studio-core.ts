@@ -433,35 +433,39 @@ export class StudioCore {
    */
   async exportBuilds(builds: Build[] | null): Promise<Exported> {
     const project = this.need();
-    if (!project.outputPath) throw new Error("this addon cannot export: it needs folio-node 0.2.17 or later");
+    if (!project.outputPath || !(project.compileAsync || project.compile)) {
+      throw new Error("this addon cannot export: it needs folio-node 0.2.17 or later");
+    }
+    const outputPath = project.outputPath.bind(project);
     const chosen = builds ?? project.builds().filter((b) => b.target !== "live");
     const files: Exported["files"] = [];
+    const problem = (e: unknown) => (e instanceof Error ? e.message : String(e));
     for (const build of chosen) {
       const { target, variant, version } = build;
-      let path: string | null;
+      // Each build on its own: one that fails, or that an edit cancels,
+      // is reported, and the others are still exported.
       try {
-        path = project.outputPath(target, variant, version);
+        const path = outputPath(target, variant, version);
+        if (path === null) {
+          files.push({ build, path: null, errors: 0, warnings: 0, problem: "this build writes no file" });
+          continue;
+        }
+        const built = project.compileAsync
+          ? await project.compileAsync(target, variant, version)
+          : project.compile!(target, variant, version);
+        const diagnostics = JSON.parse(built.diagnostics) as { severity: string }[];
+        const errors = diagnostics.filter((d) => d.severity === "error").length;
+        const warnings = diagnostics.filter((d) => d.severity === "warning").length;
+        if (built.hasErrors || !built.output) {
+          files.push({ build, path: null, errors, warnings,
+            problem: built.hasErrors ? `${errors} error${errors === 1 ? "" : "s"}` : "nothing was made" });
+          continue;
+        }
+        this.store.output(path, built.output);
+        files.push({ build, path, errors, warnings, problem: null });
       } catch (e) {
-        files.push({ build, path: null, errors: 0, warnings: 0, problem: e instanceof Error ? e.message : String(e) });
-        continue;
+        files.push({ build, path: null, errors: 0, warnings: 0, problem: problem(e) });
       }
-      if (path === null) {
-        files.push({ build, path: null, errors: 0, warnings: 0, problem: "this build writes no file" });
-        continue;
-      }
-      const built = project.compileAsync
-        ? await project.compileAsync(target, variant, version)
-        : project.compile!(target, variant, version);
-      const diagnostics = JSON.parse(built.diagnostics) as { severity: string }[];
-      const errors = diagnostics.filter((d) => d.severity === "error").length;
-      const warnings = diagnostics.filter((d) => d.severity === "warning").length;
-      if (built.hasErrors || !built.output) {
-        files.push({ build, path: null, errors, warnings,
-          problem: built.hasErrors ? `${errors} error${errors === 1 ? "" : "s"}` : "nothing was made" });
-        continue;
-      }
-      this.store.output(path, built.output);
-      files.push({ build, path, errors, warnings, problem: null });
     }
     return { pin: project.pin?.() ?? null, files };
   }

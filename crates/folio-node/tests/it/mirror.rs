@@ -30,19 +30,31 @@ fn a_page_s_mirror_follows_edits() {
     host.set_source("main.fol", "= Waves\n").unwrap();
     let mirror = host.page_mirror("pdf", Some("notes"), None, 0).unwrap();
     assert_eq!(mirror[0]["children"][0]["text"], "Waves");
-    assert!(host.page_mirror("pdf", Some("notes"), None, 5).unwrap().is_null());
-    assert!(host.page_mirror("docx", Some("notes"), None, 0).unwrap().is_null());
+    assert!(
+        host.page_mirror("pdf", Some("notes"), None, 5)
+            .unwrap()
+            .is_null()
+    );
+    assert!(
+        host.page_mirror("docx", Some("notes"), None, 0)
+            .unwrap()
+            .is_null()
+    );
 }
 
 #[test]
 fn outputs_are_where_the_manifest_puts_them() {
     let host = Host::new(MANIFEST, None).unwrap();
     assert_eq!(
-        host.output_path("pdf", Some("notes"), None).unwrap().as_deref(),
+        host.output_path("pdf", Some("notes"), None)
+            .unwrap()
+            .as_deref(),
         Some("out/main-notes.pdf")
     );
     assert_eq!(
-        host.output_path("docx", Some("notes"), None).unwrap().as_deref(),
+        host.output_path("docx", Some("notes"), None)
+            .unwrap()
+            .as_deref(),
         Some("out/main-notes.docx")
     );
     assert_eq!(host.output_path("live", Some("notes"), None).unwrap(), None);

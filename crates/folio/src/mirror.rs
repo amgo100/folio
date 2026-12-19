@@ -10,14 +10,19 @@
 //! it, and the nodes that hold none of the page's text are left out. A
 //! node's text is its runs' in the order the page draws them; its children
 //! follow the tree's order, which is the document's. Figures and formulas
-//! read as their alternate descriptions, and a table's header rows set
-//! again on a later page, which the writer marks as artifacts, are read
-//! once, where they first stand.
+//! read as their alternate descriptions. What the page draws as an
+//! artifact is read too, as the page shows it: the earlier steps a deck's
+//! step page repeats, a table's header rows set again, and the page's
+//! header and footer, which no node holds. A word a line break hyphenated
+//! reads whole, without the hyphen layout inserted or the one a Polish
+//! line repeats.
 
 use std::collections::{HashMap, HashSet};
 
 use ecow::EcoString;
-use folio_component::{Fragment, FragmentItem, Location};
+use std::ops::Range;
+
+use folio_component::{Fragment, FragmentItem, GlyphRun, Location, SourceRef};
 use folio_core::project::Target;
 use folio_pdf::{Role, Tag};
 
@@ -175,14 +180,14 @@ struct Reader {
     tick: usize,
     /// The box and baseline of the last run read, to tell a new line.
     last: Option<(Location, f64)>,
+    /// The source of the last glyph read, to tell a repeated hyphen.
+    last_glyph: Option<(SourceRef, Range<u32>)>,
+    /// Whether the next line goes on the word the last one ended.
+    join: bool,
 }
 
 impl Reader {
     fn fragment(&mut self, fragment: &Fragment, at: (f64, f64), around: &mut Vec<Location>) {
-        // A copy of content shown elsewhere is read where it first stands.
-        if fragment.artifact {
-            return;
-        }
         let location = fragment.location();
         let pushed = location != Location::DETACHED;
         if pushed {
@@ -193,15 +198,13 @@ impl Reader {
             let here = (at.0 + point.x.to_pt(), at.1 + point.y.to_pt());
             match item {
                 FragmentItem::Group(inner) if self.inline.contains_key(&inner.location()) => {
-                    if !inner.artifact {
-                        let height = inner.size.height.to_pt();
-                        self.object(inner.location(), around, (here.1, here.1 + height));
-                    }
+                    let height = inner.size.height.to_pt();
+                    self.object(inner.location(), around, (here.1, here.1 + height));
                 }
                 FragmentItem::Group(inner) => self.fragment(inner, here, around),
                 FragmentItem::Text(run) => {
                     let owner = self.owner(around);
-                    self.run(owner, &run.text, here.1);
+                    self.glyphs(owner, run, here.1);
                 }
                 FragmentItem::Object(object) => {
                     let height = object.size.height.to_pt();
@@ -270,21 +273,43 @@ impl Reader {
         self.text.entry(owner).or_default()
     }
 
+    /// Reads a glyph run, but for the hyphens of a word broken across
+    /// lines, as the PDF writer tells them: the one a break inserts names
+    /// an empty range of its source, and the one a line repeats shows the
+    /// bytes of the glyph drawn just before it.
+    fn glyphs(&mut self, owner: Location, run: &GlyphRun, baseline: f64) {
+        let hyphen = !run.glyphs.is_empty() && matches!(run.text.as_str(), "-" | "\u{2010}");
+        let inserted = hyphen && run.glyphs.iter().all(|g| g.source.1.is_empty());
+        let repeated = hyphen
+            && !inserted
+            && self.last_glyph.as_ref().is_some_and(|last| {
+                run.glyphs
+                    .iter()
+                    .all(|g| &g.source == last && g.source.1.len() == run.text.len())
+            });
+        self.last_glyph = run.glyphs.last().map(|g| g.source.clone());
+        if inserted || repeated {
+            self.join = true;
+            return;
+        }
+        self.run(owner, &run.text, baseline);
+    }
+
     /// Adds a run's text to its box's, a space between lines.
     fn run(&mut self, owner: Location, text: &str, baseline: f64) {
         let new_line = self
             .last
             .is_some_and(|(box_, y)| box_ != owner || (y - baseline).abs() > 0.5);
         self.last = Some((owner, baseline));
+        let join = std::mem::take(&mut self.join);
         let out = self.add(owner);
-        if new_line && !out.is_empty() {
-            // A word a line break hyphenated reads whole.
-            if out.ends_with('\u{AD}') {
-                out.pop();
-            } else if !out.ends_with(char::is_whitespace) && !text.starts_with(char::is_whitespace)
-            {
-                out.push(' ');
-            }
+        if new_line
+            && !join
+            && !out.is_empty()
+            && !out.ends_with(char::is_whitespace)
+            && !text.starts_with(char::is_whitespace)
+        {
+            out.push(' ');
         }
         out.push_str(text);
     }
@@ -441,26 +466,23 @@ fn mirror(
 }
 
 /// Takes a list item's marker from the start of the first text of its
-/// nodes; whether it stood there.
+/// nodes, where it stands there as a word of its own; whether it did.
 fn strip_marker(nodes: &mut [(usize, MirrorNode)], marker: &str) -> bool {
-    fn strip(nodes: &mut [MirrorNode], marker: &str) -> Option<bool> {
-        for node in nodes {
-            if !node.text.is_empty() {
-                let rest = node.text.strip_prefix(marker)?;
-                node.text = rest.trim_start().to_owned();
-                return Some(true);
-            }
-            if let Some(found) = strip(&mut node.children, marker) {
-                return Some(found);
-            }
+    /// The first node with text, depth first.
+    fn first(node: &mut MirrorNode) -> Option<&mut MirrorNode> {
+        if !node.text.is_empty() {
+            return Some(node);
         }
-        None
+        node.children.iter_mut().find_map(first)
     }
-    for (_, node) in nodes {
-        match strip(std::slice::from_mut(node), marker) {
-            Some(found) => return found,
-            None => continue,
+    let Some(node) = nodes.iter_mut().find_map(|(_, node)| first(node)) else {
+        return false;
+    };
+    match node.text.strip_prefix(marker) {
+        Some(rest) if rest.is_empty() || rest.starts_with(char::is_whitespace) => {
+            node.text = rest.trim_start().to_owned();
+            true
         }
+        _ => false,
     }
-    false
 }

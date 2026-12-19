@@ -578,3 +578,22 @@ test("a window reaches the mirror of a page", () => {
     project.pageMirror = had;
   }
 });
+
+test("a build an edit cancels is reported, and the others are still exported", async () => {
+  const { a, core, sent } = opened();
+  const project = core.panels;
+  const had = project.compileAsync;
+  project.compileAsync = async function (target, variant, version) {
+    if (variant === "exam") throw Object.assign(new Error("cancelled"), { code: "Cancelled" });
+    return had.call(this, target, variant, version);
+  };
+  try {
+    const exported = await a.exportBuilds(null);
+    assert.equal(exported.files[0].path, null);
+    assert.equal(exported.files[0].problem, "cancelled");
+    assert.equal(exported.files[1].path, "out/main-slides.pptx");
+    assert.deepEqual(sent.filter((m) => m.type === "write").map((m) => m.path), ["out/main-slides.pptx"]);
+  } finally {
+    project.compileAsync = had;
+  }
+});
