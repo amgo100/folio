@@ -19,7 +19,7 @@ import { definePanels, type FolioSourcePaneElement } from "@folio/panels/element
 import type { FolioPageElement } from "@folio/viewer/element";
 
 import type { BufferChange, Changes, EditEvent, ProjectInfo } from "../shared/messages.ts";
-import { type Misspelling, Spelling, type SpellingAnswer, type SpellingCore } from "./spelling.ts";
+import { Spelling, type SpellingAnswer, type SpellingCore } from "./spelling.ts";
 
 /** What the preload script exposes (`preload.cts`). */
 interface Bridge {
@@ -81,7 +81,7 @@ export class StudioClient implements EditorCore, PanelsCore, SpellingCore {
   // Spell checking of the pages laid out last.
   spelling() { return this.call<SpellingAnswer | null>("spelling"); }
   suggest(lang: string, word: string) { return this.call<string[]>("suggest", lang, word); }
-  correct(misspelling: Misspelling, suggestion: string) { return this.call<EditEvent>("correct", misspelling, suggestion); }
+  squiggles(token: number, page: number) { return this.call<Uint8Array | null>("squiggles", token, page); }
 
   // @folio/panels' core.
   builds() { return this.call<Build[]>("builds"); }

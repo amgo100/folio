@@ -5,7 +5,7 @@
 // misspelled word, the spelling panel offers the dictionary's suggestions,
 // and choosing one makes the correction an undo step in the core.
 
-import type { EditEvent, EditorSession } from "@folio/editor";
+import type { EditorSession, Op } from "@folio/editor";
 import type { FolioEditorElement } from "@folio/editor/element";
 import { decode } from "@folio/viewer";
 
@@ -13,14 +13,14 @@ import { decode } from "@folio/viewer";
 export interface Misspelling { path: string; start: number; end: number; word: string; lang: string }
 
 /** What the core answers for the pages it laid out last (`windowApi`'s `spelling`). */
-export interface SpellingAnswer { token: number; misspellings: Misspelling[]; overlays: Uint8Array[] }
+export interface SpellingAnswer { token: number; misspellings: Misspelling[] }
 
 /** The core's spelling calls. */
 export interface SpellingCore {
   spelling(): Promise<SpellingAnswer | null>;
+  /** The squiggles over a page of the layout `token` names, as an overlay message; null once it is not the last. */
+  squiggles(token: number, page: number): Promise<Uint8Array | null>;
   suggest(lang: string, word: string): Promise<string[]>;
-  /** Replaces a misspelling with a suggestion as one undo step, where the word still stands at its bytes. */
-  correct(misspelling: Misspelling, suggestion: string): Promise<EditEvent>;
 }
 
 /** How many suggestions the panel offers. */
@@ -57,8 +57,9 @@ export class Spelling {
       if (change.kind === "layout") void this.check();
       else if (change.kind === "text") {
         // Byte offsets after the edit are out of place: the next layout
-        // checks again. The editor takes away the squiggles of the pages
-        // the edit drew again.
+        // checks again, and squiggles still to come are not drawn. The
+        // editor takes away the squiggles of the pages the edit drew again.
+        this.asked += 1;
         this.misspellings = [];
         this.follow();
       } else if (change.kind === "selection") this.follow();
@@ -92,15 +93,25 @@ export class Spelling {
       return;
     }
     this.misspellings = answer.misspellings;
+    this.follow();
+    // Page by page, so that the core answers a keystroke between them.
     let squiggles = 0;
-    answer.overlays.forEach((bytes, page) => {
+    const pages = this.session.view().lists.length;
+    for (let page = 0; page < pages; page++) {
+      let bytes: Uint8Array | null;
+      try {
+        bytes = await this.core.squiggles(token, page);
+      } catch (e) {
+        this.onError(e);
+        return;
+      }
+      if (this.closed || asked !== this.asked || this.session.token !== token || !bytes) return;
       const message = decode(bytes);
       const marks = message.kind === "overlay" ? message.overlay.marks.filter((m) => m.kind === "misspelling") : [];
       squiggles += marks.length;
       this.editor.setOverlay(page, marks.length > 0 && message.kind === "overlay" ? message.overlay : null);
-    });
+    }
     this.squiggles = squiggles;
-    this.follow();
   }
 
   /** Offers suggestions for the misspelled word the caret stands in, if any. */
@@ -142,14 +153,11 @@ export class Spelling {
     this.misspellings = this.misspellings.filter((m) => m !== misspelling);
     this.offered = null;
     this.show();
-    try {
-      // The core checks the word where it stands now and makes the edit in
-      // one step; the session takes it as an edit made by another route.
-      const event = await this.core.correct(misspelling, suggestion);
-      await this.session.receive(event);
-    } catch (e) {
-      this.onError(e);
-    }
+    // Through the session's queue, after the calls before it; the core
+    // checks the word where it stands then and makes the edit in the same
+    // step (`correctSpelling` in `studio-core.ts`).
+    const op = { op: "correctSpelling", misspelling, suggestion } as unknown as Op;
+    await this.session.edit(misspelling.path, "Correct spelling", [op]);
   }
 
   private show(): void {

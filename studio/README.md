@@ -41,7 +41,9 @@ Three processes:
   drawn with `<folio-editor>`'s `setOverlay`; with the caret in a
   misspelled word, the spelling panel offers the dictionary's suggestions,
   and choosing one corrects the word as one undo step
-  (`Project.correction`; `src/renderer/spelling.ts`, #148).
+  (`Project.correction`, made in the core in the same step as its check,
+  through the session's queue; `src/renderer/spelling.ts`, #148). The
+  squiggles come a page a call, so a keystroke waits for one page's at most.
   Chromium's `DeferRendererTasksAfterInput` is off: it held the core's
   answer to a keystroke back until the next frame, a frame more between key
   and pixels.

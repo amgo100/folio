@@ -453,6 +453,8 @@ export function windowApi(core: StudioCore, window: number): object {
   // The sources' revision when the window's last pages were laid out.
   let laidAt = -1;
   let laidOut: { target: string; variant: string | null; version: string | null } | null = null;
+  // The words the last spelling check found, and the layout it was of.
+  let spelled: { token: number; places: Place[] } | null = null;
   // A build as a panel or the editor names it, its parts left out filled in.
   const build = (b: Partial<Build>) => ({ target: b.target ?? "pdf", variant: b.variant ?? null, version: b.version ?? null });
   return Object.assign(Object.create(null) as object, {
@@ -462,7 +464,7 @@ export function windowApi(core: StudioCore, window: number): object {
     // @folio/editor's core.
     open: (path: string) => core.openBuffer(path),
     transact: (path: string, label: string, ops: unknown[], group: number | null) =>
-      core.transact(window, path, label, ops, group, typing),
+      core.transact(window, path, label, correction(core, ops), group, typing),
     undo: (path: string) => core.undo(window, path),
     redo: (path: string) => core.redo(window, path),
     layout: (b: Build) => {
@@ -498,7 +500,6 @@ export function windowApi(core: StudioCore, window: number): object {
       const project = core.panels;
       const fresh = () => pages !== null && laidOut !== null && laidAt === core.sourcesRevision;
       if (!fresh() || !pages!.overlay || !project.spelling) return null;
-      const shown = pages!;
       const asked = token;
       const { target, variant, version } = laidOut!;
       // Off the core's thread where the addon can, so that a keystroke
@@ -513,20 +514,20 @@ export function windowApi(core: StudioCore, window: number): object {
         throw e;
       }
       if (!fresh() || token !== asked) return null;
-      const places = misspellings.map(({ path, start, end }) => ({ path, start, end }));
-      const overlays = shown.lists.map((_, i) => new Uint8Array(shown.overlay!(i, { misspellings: places })));
-      return { token: asked, misspellings, overlays };
+      spelled = { token: asked, places: misspellings.map(({ path, start, end }) => ({ path, start, end })) };
+      return { token: asked, misspellings };
+    },
+    // The squiggles over one page of the layout `of` names, for the words
+    // `spelling` found in it: a page a call, so that a keystroke waits for
+    // one page's at most. Null once that layout is no longer the last.
+    squiggles: (of: number, page: number) => {
+      if (!pages?.overlay || !spelled || spelled.token !== of || token !== of || laidAt !== core.sourcesRevision
+        || page < 0 || page >= pages.lists.length) {
+        return null;
+      }
+      return new Uint8Array(pages.overlay(page, { misspellings: spelled.places }));
     },
     suggest: (lang: string, word: string) => core.panels.suggest?.(lang, word) ?? [],
-    // A correction made in one step on the core's thread: the word is
-    // checked at its bytes in the source as it stands, whatever other
-    // windows did since, and replaced as one undo step.
-    correct: (misspelling: Misspelling, suggestion: string) => {
-      const project = core.panels;
-      if (!project.correction) throw new Error("this addon does not correct spelling");
-      const ops = project.correction(misspelling, suggestion);
-      return core.transact(window, misspelling.path, "Correct spelling", ops, null);
-    },
     // @folio/panels' core.
     builds: () => core.panels.builds(),
     complete: (path: string, byte: number) => core.panels.complete(path, byte),
@@ -542,6 +543,23 @@ export function windowApi(core: StudioCore, window: number): object {
     },
     deckManifest: (b: Build) => core.panels.deckManifest(build(b).target, build(b).variant),
   });
+}
+
+/**
+ * A spelling correction, as a window's session sends it through its queue
+ * of calls: one operation `{ op: "correctSpelling", misspelling,
+ * suggestion }`, expanded here into the operations that make it
+ * (`Project.correction`), checked against the source as it stands, whatever
+ * other windows did since, and made in the same step. Other operations as
+ * they are.
+ */
+function correction(core: StudioCore, ops: unknown[]): unknown[] {
+  const [op] = ops;
+  const asked = op as { op?: string; misspelling?: Misspelling; suggestion?: string } | undefined;
+  if (ops.length !== 1 || asked?.op !== "correctSpelling") return ops;
+  const project = core.panels;
+  if (!project.correction) throw new Error("this addon does not correct spelling");
+  return project.correction(asked.misspelling!, asked.suggestion!);
 }
 
 /** The text edit an operation makes, where the typing fast path may read it. */
