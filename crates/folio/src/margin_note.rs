@@ -15,6 +15,8 @@ use ecow::EcoString;
 use folio_component::{Abs, Point, Rect};
 
 use folio_syntax::{FileId, LinkedNode, Side, Source, SyntaxKind};
+use icu_segmenter::WordSegmenter;
+use icu_segmenter::options::WordBreakInvariantOptions;
 
 use crate::caret::CaretMap;
 use crate::diag::Files;
@@ -90,17 +92,18 @@ pub fn anchor(
     page: usize,
     point: Point,
 ) -> Option<(usize, usize)> {
-    anchor_in(files, caret, frame, page, point, None)
+    anchor_in(files, caret, frame, page, point, |_, _, _| true)
 }
 
-/// [`anchor`] among the lines of one file, where `file` names one.
+/// [`anchor`] among the places `accept` takes (a file, its source and a
+/// byte in it).
 fn anchor_in(
     files: &dyn Files,
     caret: &CaretMap,
     frame: &Frame,
     page: usize,
     point: Point,
-    file: Option<FileId>,
+    accept: impl Fn(FileId, &Source, usize) -> bool,
 ) -> Option<(usize, usize)> {
     let mut lines = caret.line_ends(page, frame.body);
     let distance = |low: Abs, high: Abs, at: Abs| (low - at).max(at - high).max(Abs::zero());
@@ -114,12 +117,9 @@ fn anchor_in(
     });
     lines.into_iter().find_map(|(_, stop)| {
         let found = caret.stop(stop)?;
-        if file.is_some_and(|f| f != found.file) {
-            return None;
-        }
         let source = files.source(found.file)?;
         let at = word_end(source.text(), found.offset);
-        anchorable(&source, at).then_some((stop, at))
+        (anchorable(&source, at) && accept(found.file, &source, at)).then_some((stop, at))
     })
 }
 
@@ -146,12 +146,18 @@ pub fn move_place(
     let source = files.source(id).ok_or(NoteError::NotANote)?;
     let moved = embedded(&source, span).ok_or(NoteError::NotANote)?;
     let path = files.path(id).ok_or(NoteError::NotANote)?;
-    let (stop, to) =
-        anchor_in(files, caret, frame, page, point, Some(id)).ok_or(NoteError::NoAnchor)?;
-    let found = caret.stop(stop).ok_or(NoteError::NoAnchor)?;
-    if found.file != id {
-        return Err(NoteError::OtherFile);
-    }
+    // Lines of its own file only, under the same variant and step
+    // conditions, so that a move changes no build's notes but where they
+    // stand.
+    let call = source.find(span).ok_or(NoteError::NotANote)?;
+    let own = gates(&call);
+    let (stop, to) = anchor_in(files, caret, frame, page, point, |file, source, at| {
+        file == id
+            && LinkedNode::new(source.root())
+                .leaf_at(at, Side::Before)
+                .is_some_and(|leaf| gates(&leaf) == own)
+    })
+    .ok_or(NoteError::NoAnchor)?;
     if moved.start <= to && to <= moved.end {
         return Err(NoteError::InsideItself);
     }
@@ -201,6 +207,32 @@ fn anchorable(source: &Source, at: usize) -> bool {
         && !outside_markup(&leaf)
 }
 
+/// The conditions a node stands under, outermost last: the `#if`
+/// conditionals and the variant and step calls around it (SPEC §6.1,
+/// §10.1), by their bytes, which decide in which builds and steps it shows.
+fn gates(node: &LinkedNode<'_>) -> Vec<Range<usize>> {
+    let mut out = Vec::new();
+    let mut up = node.parent().cloned();
+    while let Some(n) = up {
+        let gate = match n.kind() {
+            SyntaxKind::Conditional => true,
+            SyntaxKind::FuncCall => n
+                .children()
+                .next()
+                .is_some_and(|callee| GATES.contains(&callee.get().leaf_text().as_str())),
+            _ => false,
+        };
+        if gate {
+            out.push(n.range());
+        }
+        up = n.parent().cloned();
+    }
+    out
+}
+
+/// The calls whose body shows in some builds or steps only.
+const GATES: &[&str] = &["in-variant", "except-variant", "only", "uncover", "live"];
+
 /// Whether a node stands inside something a note's call may not be
 /// written in or moved out of: a note, raw text, a string, maths, a loop,
 /// a function or a binding.
@@ -233,20 +265,39 @@ fn outside_markup(node: &LinkedNode<'_>) -> bool {
 }
 
 /// The end of the word a byte stands inside, or the byte itself between
-/// words: a line broken inside a word (at a hyphen it adds) ends mid-word,
-/// and a note anchored there would split it.
+/// words, by UAX #29 within its line of source: a line broken inside a
+/// word (at a hyphen it adds) ends mid-word, and a note anchored there
+/// would split it. A word joined to the next by a hyphen (`well-known`)
+/// ends after the next.
 fn word_end(text: &str, at: usize) -> usize {
-    let Some(before) = text.get(..at).and_then(|t| t.chars().next_back()) else {
-        return at;
-    };
-    if !before.is_alphanumeric() {
+    if !text.is_char_boundary(at) {
         return at;
     }
-    let rest = &text[at..];
-    at + rest
-        .char_indices()
-        .find(|&(_, c)| !c.is_alphanumeric())
-        .map_or(rest.len(), |(i, _)| i)
+    let start = text[..at].rfind('\n').map_or(0, |i| i + 1);
+    let end = text[at..].find('\n').map_or(text.len(), |i| at + i);
+    let line = &text[start..end];
+    let segmenter =
+        WordSegmenter::new_for_non_complex_scripts(WordBreakInvariantOptions::default());
+    let breaks: Vec<usize> = segmenter.segment_str(line).collect();
+    let mut at = at - start;
+    loop {
+        let Some(&next) = breaks.iter().find(|&&b| b >= at) else {
+            return start + at;
+        };
+        at = next;
+        let hyphen = |c: Option<char>| matches!(c, Some('-' | '\u{2010}'));
+        let word = |c: Option<char>| c.is_some_and(char::is_alphanumeric);
+        let mut before = line[..at].chars().rev();
+        let mut after = line[at..].chars();
+        let (b1, b2) = (before.next(), before.next());
+        let (a1, a2) = (after.next(), after.next());
+        // At the hyphen of a compound, on either side of it.
+        let joined = (hyphen(b1) && word(b2) && word(a1)) || (word(b1) && hyphen(a1) && word(a2));
+        if !joined {
+            return start + at;
+        }
+        at += 1;
+    }
 }
 
 fn contains(rect: Rect, point: Point) -> bool {
@@ -267,5 +318,14 @@ mod tests {
         assert_eq!(word_end("energy. Next", "energy.".len()), "energy.".len());
         assert_eq!(word_end("end", 3), 3);
         assert_eq!(word_end("x", 0), 0);
+        // A line broken after the hyphen of a compound ends after it.
+        assert_eq!(
+            word_end("well-known fact", "well-".len()),
+            "well-known".len()
+        );
+        assert_eq!(word_end("well-known fact", 2), "well-known".len());
+        // A combining accent belongs to its letter.
+        let decomposed = "cafe\u{301}s here";
+        assert_eq!(word_end(decomposed, 2), "cafe\u{301}s".len());
     }
 }

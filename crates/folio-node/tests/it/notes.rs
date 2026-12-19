@@ -10,7 +10,8 @@ const MAIN: &str = "First line of text, long enough to wrap over more than one l
                     set at the foot of the body.]\n\n\
                     Second paragraph.#sidenote[A note.] <n1> More words after it.\n\n\
                     #let made = sidenote[Made.]\n\
-                    Third paragraph#made with a note a binding holds.\n";
+                    Third paragraph#made with a note a binding holds.\n\n\
+                    #if true [Gated paragraph#sidenote[Gated.] under a condition.]\n";
 
 fn project() -> Host {
     let mut host = Host::new(
@@ -99,12 +100,23 @@ fn a_dropped_note_is_anchored_where_it_lands() {
     // A paragraph is not a note.
     assert!(host.move_note(&pages, paragraph, 0, 60.0, 60.0).is_err());
     // A note a binding holds moves every use: refused.
-    let made = elements
-        .iter()
-        .rposition(|e| e.name == "sidenote")
-        .expect("the made note");
-    assert_ne!(made, note);
+    let notes: Vec<usize> = (0..elements.len())
+        .filter(|&i| elements[i].name == "sidenote")
+        .collect();
+    let [first, made, gated] = notes[..] else {
+        panic!("three sidenotes: {notes:?}")
+    };
+    assert_eq!(first, note);
     assert!(host.move_note(&pages, made, 0, 0.0, 60.0).is_err());
+    // A note under a condition stays under it: dropped beside the first
+    // line, it is anchored at the nearest line under the same condition,
+    // where it stands already, and does not move.
+    let stays = host.move_note(&pages, gated, 0, 0.0, 60.0).unwrap();
+    if let Some(stays) = stays {
+        let text = apply(&mut project(), &stays.ops);
+        let open = text.find("#if true [").unwrap();
+        assert!(text[open..].contains("#sidenote[Gated.]"), "{text}");
+    }
     // Dropped beside the first line: after its last word, with its label.
     let margin = pages.margin_column(0).unwrap();
     let top = margin["y"].as_f64().unwrap() + 6.0;
