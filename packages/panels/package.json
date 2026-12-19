@@ -11,6 +11,7 @@
     "./element": "./src/element.ts",
     "./style-element": "./src/style-element.ts",
     "./targets-element": "./src/targets-element.ts",
+    "./mirror-element": "./src/mirror-element.ts",
     "./react": "./src/react.ts"
   },
   "scripts": {

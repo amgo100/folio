@@ -6,7 +6,7 @@ step strip, beside @folio/editor's page view and on its `EditorSession`.
 Folio Studio and host applications wrap the same modules; hosts own the
 layout of the panels, windows, menus and storage.
 
-Six layers:
+Seven layers:
 
 - The core's end (`core.ts`). `PanelsCore` is what the panels ask:
   `builds`, `complete` and `hover` (the language server's completion and
@@ -80,6 +80,15 @@ Six layers:
   paragraphs of each style, and `reveal`s where a paragraph is written.
   `./targets-element` draws it as `<folio-docx-outline>`
   (`defineTargetViews()`).
+- The accessible mirror (`mirror.ts`, SPEC §12.4, #158). `MirrorCore` asks
+  for the mirror of a page (`folio-node`'s `Project.pageMirror` from API
+  0.2.17, `addonMirrorCore`): the nodes of the document's semantic tree
+  that hold what it shows, in reading order. `PageMirror` reads it for the
+  page a host sets (`page`), again as the pages are laid out again and as
+  the build changes. `./mirror-element` draws it as `<folio-page-mirror>`
+  (`definePageMirror()`), a document of headings, paragraphs, lists,
+  tables, figures and formulas for screen readers, hidden from sight with
+  `visually-hidden`.
 - Web components (`./element`): `<folio-build-switcher>`,
   `<folio-diagnostics>`, `<folio-inspector>`, `<folio-style-panel>`,
   `<folio-insert-menu>`, `<folio-step-strip>` (each given its model) and

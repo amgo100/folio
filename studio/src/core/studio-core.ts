@@ -33,6 +33,33 @@ export interface AddonPages {
   overlay?(page: number, request: { misspellings?: Place[] }): Uint8Array;
 }
 
+/** The compiler a project pins and the one that builds it. */
+export interface Pin { pinned: string; compiler: string; matches: boolean }
+
+/** A build compiled in memory, as folio-node's `Built` answers it. */
+export interface AddonBuilt {
+  variant: string | null;
+  version: string | null;
+  target: string;
+  output: Uint8Array | null;
+  hasErrors: boolean;
+  diagnostics: string;
+}
+
+/** What an export wrote, build by build, and the compiler that built it. */
+export interface Exported {
+  pin: Pin | null;
+  files: {
+    build: Build;
+    /** The file written, relative to the project; null where none was. */
+    path: string | null;
+    errors: number;
+    warnings: number;
+    /** Why nothing was written, where nothing was. */
+    problem: string | null;
+  }[];
+}
+
 /** Bytes of a project file. */
 export interface Place { path: string; start: number; end: number }
 
@@ -79,6 +106,14 @@ export interface AddonProject {
     y: number): unknown;
   /** The DOCX outline of a variant, from API 0.2.15. */
   docxOutline?(variant: string | null, version: string | null): unknown;
+  /** The accessible mirror of a page and the file a build writes, from API 0.2.17. */
+  pageMirror?(target: string, variant: string | null, version: string | null, page: number): unknown;
+  outputPath?(target: string, variant: string | null, version: string | null): string | null;
+  /** The compiler version the project pins and the addon's (API 0.1.0). */
+  pin?(): Pin;
+  /** A build compiled off the core's thread (API 0.1.4). */
+  compileAsync?(target: string, variant: string | null, version: string | null): Promise<AddonBuilt>;
+  compile?(target: string, variant: string | null, version: string | null): AddonBuilt;
 }
 
 /** A buffer's state, as folio-node's `Editor` answers it. */
@@ -159,6 +194,13 @@ export class FileStore implements Store {
     const copy = new Uint8Array(bytes);
     this.files.set(path, copy);
     this.send({ type: "write", path, bytes: new Uint8Array(copy) });
+  }
+  /**
+   * Writes a build's output to the folder. It is not a source, so it is
+   * not kept here: the project leaves outputs out (SPEC §6.4).
+   */
+  output(path: string, bytes: Uint8Array): void {
+    this.send({ type: "write", path, bytes: new Uint8Array(bytes) });
   }
   remove(path: string): boolean {
     const had = this.files.delete(path);
@@ -250,7 +292,7 @@ export class StudioCore {
     const { api, compiler } = this.addon.version();
     return {
       name: this.name, error: this.openError, entry: this.entry(), compiler, api,
-      revision: this.revision, epoch: this.epoch,
+      revision: this.revision, epoch: this.epoch, pin: this.project?.pin?.() ?? null,
     };
   }
 
@@ -379,6 +421,49 @@ export class StudioCore {
   /** A count that every change of the sources raises, and a save does not. */
   get sourcesRevision(): number {
     return this.sources;
+  }
+
+  /**
+   * Exports builds (SPEC §12.4, #158): each compiled with the addon's
+   * compiler and written where `[output] path` puts it, as `folio build`
+   * writes it; every declared build but the live one where `builds` is
+   * null. A build with errors writes nothing. The answer says which
+   * compiler built them and the one the project pins, which the window
+   * shows where they differ (SPEC §2.4, D-1385-2).
+   */
+  async exportBuilds(builds: Build[] | null): Promise<Exported> {
+    const project = this.need();
+    if (!project.outputPath) throw new Error("this addon cannot export: it needs folio-node 0.2.17 or later");
+    const chosen = builds ?? project.builds().filter((b) => b.target !== "live");
+    const files: Exported["files"] = [];
+    for (const build of chosen) {
+      const { target, variant, version } = build;
+      let path: string | null;
+      try {
+        path = project.outputPath(target, variant, version);
+      } catch (e) {
+        files.push({ build, path: null, errors: 0, warnings: 0, problem: e instanceof Error ? e.message : String(e) });
+        continue;
+      }
+      if (path === null) {
+        files.push({ build, path: null, errors: 0, warnings: 0, problem: "this build writes no file" });
+        continue;
+      }
+      const built = project.compileAsync
+        ? await project.compileAsync(target, variant, version)
+        : project.compile!(target, variant, version);
+      const diagnostics = JSON.parse(built.diagnostics) as { severity: string }[];
+      const errors = diagnostics.filter((d) => d.severity === "error").length;
+      const warnings = diagnostics.filter((d) => d.severity === "warning").length;
+      if (built.hasErrors || !built.output) {
+        files.push({ build, path: null, errors, warnings,
+          problem: built.hasErrors ? `${errors} error${errors === 1 ? "" : "s"}` : "nothing was made" });
+        continue;
+      }
+      this.store.output(path, built.output);
+      files.push({ build, path, errors, warnings, problem: null });
+    }
+    return { pin: project.pin?.() ?? null, files };
   }
 
   /** The panels' calls on the project (@folio/panels' `PanelsCore`). */
@@ -583,6 +668,13 @@ export function windowApi(core: StudioCore, window: number): object {
       const { target, variant, version } = build(b);
       return core.panels.sourceAt?.(target, variant, version, page, x, y) ?? null;
     },
+    // The accessible mirror of the page a window shows (#158).
+    pageMirror: (b: Build, page: number) => {
+      const { target, variant, version } = build(b);
+      return core.panels.pageMirror?.(target, variant, version, page) ?? null;
+    },
+    // Export (#158): the builds written where the manifest puts them.
+    exportBuilds: (builds: Build[] | null) => core.exportBuilds(builds),
     // The target views (#153): what a variant's Word document holds.
     docxOutline: (variant: string | null, version: string | null) => {
       const project = core.panels;
