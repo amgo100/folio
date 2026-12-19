@@ -166,5 +166,11 @@ other native modules may set it to skip the rebuild step.
 On macOS, electron-builder signs every Mach-O file in the app, the addon
 in `app.asar.unpacked` included, with the host's identity, so the hardened
 runtime loads it under library validation; no entitlement that turns
-library validation off is needed. Windows and Linux load the addon
+library validation off is needed. Until Studio has a Developer ID, it is
+signed ad hoc with the hardened runtime off instead
+(`docs/studio-packaging.md`). Windows and Linux load the addon
 unsigned.
+
+Folio Studio's own configuration, `studio/electron-builder.yml`, is a
+worked example, and `studio/scripts/package.mjs` stages a package built
+here into its app.

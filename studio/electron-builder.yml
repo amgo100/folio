@@ -1,0 +1,97 @@
+# Folio Studio's installers (#158; docs/studio-packaging.md). Not run by
+# electron-builder directly: `npm run package -w @folio/studio` stages the
+# app in release/app (its build, @folio/client, electron-updater and the
+# @folio/node package from scripts/addon) and calls electron-builder with
+# this file. Builds are unsigned until a certificate is bought, and
+# nothing is published from here (releases are paused, D-75-6).
+appId: org.folio.studio
+productName: Folio Studio
+copyright: Copyright © the Folio authors
+directories:
+  app: release/app
+  output: release/out
+  buildResources: build
+# The staged app's node_modules are copied as they are: no package builds
+# native code on install, and the addon is prebuilt.
+npmRebuild: false
+nodeGypRebuild: false
+asar: true
+files:
+  - dist/**
+  - node_modules/**
+  - package.json
+# A .node file cannot load from inside the asar archive (docs/addon.md).
+asarUnpack:
+  - "node_modules/@folio/node/**"
+# Electron's switches a packaged app does not need: running as Node,
+# NODE_OPTIONS, the inspector, and an app from outside app.asar.
+electronFuses:
+  runAsNode: false
+  enableNodeOptionsEnvironmentVariable: false
+  enableNodeCliInspectArguments: false
+  onlyLoadAppFromAsar: true
+artifactName: "folio-studio-${version}-${os}-${arch}.${ext}"
+# Where electron-updater looks for updates (app-update.yml in the app's
+# resources): the latest GitHub release of this repository, which a
+# release gives Studio's installers and latest*.yml files beside the
+# compiler's channel.toml. `--publish never` is always passed.
+publish:
+  provider: github
+  owner: amgo100
+  repo: folio
+  releaseType: release
+
+linux:
+  target:
+    - AppImage
+    - deb
+  category: Office
+  synopsis: Folio's desktop editor
+  description: Edit Folio documents, exams and slides on their pages.
+  maintainer: Folio
+  executableName: folio-studio
+  syncDesktopName: true
+  files:
+    - "!node_modules/@folio/node/folio-node.{win32,darwin}-*.node"
+deb:
+  # The libraries Electron needs beyond what electron-builder lists.
+  depends:
+    - libgtk-3-0
+    - libnotify4
+    - libnss3
+    - libxss1
+    - libxtst6
+    - xdg-utils
+    - libatspi2.0-0
+    - libuuid1
+    - libsecret-1-0
+
+# Written here, built on Windows (docs/studio-packaging.md).
+win:
+  target:
+    - target: nsis
+      arch: [x64]
+  files:
+    - "!node_modules/@folio/node/folio-node.{linux,darwin}-*.node"
+nsis:
+  oneClick: false
+  perMachine: false
+  allowToChangeInstallationDirectory: true
+  createDesktopShortcut: true
+  shortcutName: Folio Studio
+
+# Written here, built on a Mac (the Mac support milestone).
+mac:
+  target:
+    - target: dmg
+      arch: [arm64, x64]
+    - target: zip
+      arch: [arm64, x64]
+  category: public.app-category.productivity
+  # Ad-hoc signed: Apple silicon runs no unsigned code. Without a
+  # Developer ID the hardened runtime's library validation would refuse
+  # the addon, so it is off until the app is signed and notarised.
+  identity: "-"
+  hardenedRuntime: false
+  files:
+    - "!node_modules/@folio/node/folio-node.{linux,win32}-*.node"

@@ -148,9 +148,12 @@ test("the step editor moves badges, writes effects and edits samples", { skip: !
 
     // Chosen, then moved back a step by keys.
     await steps.locator("[part=badge]").click();
+    // The choice drawn first: the redraw it asks for must not race the key.
+    await tab.evaluate(() => window.settled());
+    await steps.locator("[part=badge][aria-pressed=true]").waitFor();
     await steps.locator("[part=badge]").press("Alt+ArrowRight");
     state = await tab.evaluate(() => window.settled());
-    assert.match(state.main, /#uncover\(on: "2-"\)/u);
+    assert.match(state.main, /#uncover\(on: "2-"\)/u, `the key did not move the badge: ${state.editorError ?? "no error"}`);
 
     // An effect written in the chosen control's field.
     const entrance = steps.locator("[part=control] input[aria-label=entrance]");
