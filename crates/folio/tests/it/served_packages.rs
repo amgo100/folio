@@ -412,3 +412,29 @@ fn a_package_declared_by_version_after_a_path_drops_the_store_s_files() {
     assert!(served::served(&world, "@school/house").is_empty());
     assert!(!errors(&world).is_empty(), "nothing is served");
 }
+
+/// A package the host serves before the project declares it stays served
+/// across reads of the store until it is declared (#1466).
+#[test]
+fn a_package_served_before_its_declaration_stays_served() {
+    use folio::store::{self, MemoryStore};
+    let undeclared = MANIFEST.replace("\"@school/house\" = { version = \"1.2\" }\n", "");
+    let mut memory = MemoryStore::new();
+    memory.insert("folio.toml", undeclared);
+    memory.insert("main.fol", "Text.\n");
+    memory.insert("main.fsty", SHEET);
+    let mut world = store::world(&mut memory, World::builder()).unwrap();
+    served::serve(
+        &mut world,
+        "@school/house",
+        package("1.2.0", "callout { color: #c00000; }"),
+    )
+    .unwrap();
+    memory.insert("main.fol", main_text());
+    store::update(&mut memory, &mut world, &["main.fol"]).unwrap();
+    memory.insert("folio.toml", MANIFEST);
+    store::update(&mut memory, &mut world, &["folio.toml"]).unwrap();
+    store::load(&mut memory, &mut world).unwrap();
+    assert_eq!(served::served(&world, "@school/house").len(), 3);
+    assert_eq!(errors(&world), Vec::<String>::new());
+}

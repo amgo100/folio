@@ -1265,32 +1265,30 @@ pub(crate) fn host_served<'a>(
     world: &mut World,
     found: impl IntoIterator<Item = &'a str> + Clone,
 ) -> Vec<String> {
-    let by_version: Vec<String> = world
-        .manifest()
-        .components
-        .declared
-        .iter()
-        .filter(|decl| matches!(decl.source, ComponentSource::Version(_)))
-        .filter_map(|decl| folio_core::package::served_root(&decl.name.v))
-        .map(|root| root.as_str().to_owned())
-        .collect();
-    // A root stops being the host's once the store or folder holds files
-    // under it, or the package is no longer declared by version: the files
-    // there are then theirs, and stay theirs after the declaration changes
-    // again (#1466).
-    for root in world.served_roots() {
-        if !by_version.contains(&root)
-            || found.clone().into_iter().any(|path| is_under(path, &root))
-        {
-            world.set_served_root(&root, false);
-        }
+    let roots = |world: &World, path: bool| -> Vec<String> {
+        world
+            .manifest()
+            .components
+            .declared
+            .iter()
+            .filter(|decl| matches!(decl.source, ComponentSource::Path(_)) == path)
+            .filter_map(|decl| folio_core::package::served_root(&decl.name.v))
+            .map(|root| root.as_str().to_owned())
+            .collect()
+    };
+    // A package declared by a path has its files from the store or folder:
+    // what the host served under its root before is no longer the host's,
+    // even once the declaration is by version again (#1466).
+    for root in roots(world, true) {
+        world.set_served_root(&root, false);
     }
-    by_version
+    roots(world, false)
         .into_iter()
-        // Only what the host itself serves: the files a store or folder
-        // held under a package's root before its declaration became one by
-        // version are not the host's, and go with the store's (#1466).
+        // Only what the host itself serves ([`crate::served::serve`]): the
+        // files a store or folder held under a package's root while it was
+        // declared by a path go with the store's.
         .filter(|root| world.is_served_root(root))
+        .filter(|root| !found.clone().into_iter().any(|path| is_under(path, root)))
         .collect()
 }
 
