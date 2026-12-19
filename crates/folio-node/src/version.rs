@@ -21,7 +21,7 @@ use folio::{Diagnostic, World};
 use serde::Serialize;
 
 /// The version of the host API, as `major.minor.patch`.
-pub const API_VERSION: &str = "0.1.3";
+pub const API_VERSION: &str = "0.1.4";
 
 /// A version as `major.minor.patch`, without pre-release or build parts.
 fn parse(text: &str) -> Option<(u64, u64, u64)> {
@@ -56,6 +56,10 @@ pub struct Versions {
     pub api: &'static str,
     /// The compiler version, which fixes output (SPEC §2.4).
     pub compiler: &'static str,
+    /// The commit the addon was built from, when its build named it in
+    /// `FOLIO_COMMIT` ([`folio::portable::COMMIT`]): the commit an agent
+    /// builds the command line from while no releases are published.
+    pub commit: Option<&'static str>,
 }
 
 /// The versions of the addon.
@@ -63,6 +67,7 @@ pub fn versions() -> Versions {
     Versions {
         api: API_VERSION,
         compiler: folio::VERSION,
+        commit: folio::portable::COMMIT,
     }
 }
 

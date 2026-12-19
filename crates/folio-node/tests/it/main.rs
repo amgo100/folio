@@ -5,6 +5,7 @@ mod compat;
 mod edit;
 mod host;
 mod node;
+mod portable;
 mod present;
 mod store;
 

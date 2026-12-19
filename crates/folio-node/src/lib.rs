@@ -17,6 +17,7 @@
 
 pub mod edit;
 pub mod host;
+pub mod portable;
 pub mod present;
 pub mod served;
 pub mod store;

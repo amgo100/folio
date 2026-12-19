@@ -1,0 +1,895 @@
+//! A project in portable form (SPEC §12.1, #1388): a copy of a project
+//! that a host keeps in its own storage, as a folder or a zip file, for an
+//! agent to work on with the command line, and the import that checks the
+//! agent's result before the host takes it back.
+//!
+//! [`export`] copies everything the project's builds read: `folio.toml`,
+//! `folio.lock`, the sources, data files and images, the project's fonts,
+//! and the files of the packages it uses. A package the host serves
+//! ([`crate::served`]) and a package declared by a path outside the
+//! project have their files in the world under the package's root
+//! (`@school/house/…`); the copy keeps them there and declares the package
+//! by that path instead (`"@school/house" = { path = "@school/house" }`),
+//! so `folio build` in the folder reads the same files at the same paths,
+//! checks them against the same `folio.lock`, and writes the same outputs.
+//! A hidden file, [`MARKER`], records what the copy rewrote, and which
+//! compiler made it; the loader leaves hidden files out, so no build reads
+//! it.
+//!
+//! [`import`] reads the copy back, puts back the declarations the export
+//! rewrote where the agent left them as written, hands the files of the
+//! packages the host serves back apart from the project's own, and checks
+//! the result as the host will hold it: every build in every version
+//! compiled, the leak check run on each (SPEC §6.4), and the diagnostics
+//! reported as JSON ([`Import::to_json`]). Whether to take it, and how to
+//! settle it with the host's own copy if that changed meanwhile, is the
+//! host's choice.
+//!
+//! A portable copy is untrusted input to an import: a zip is read within
+//! [`MAX_FILES`] entries and [`MAX_BYTES`] bytes, and only paths a project
+//! could hold are taken.
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::fmt::{self, Display, Formatter};
+use std::fs;
+use std::io::{self, Read, Write};
+use std::path::Path;
+
+use ecow::EcoVec;
+use folio_core::package::{leaves_project, served_root};
+use folio_core::project::{ComponentSource, Manifest};
+use folio_fonts::FontOrigin;
+use folio_syntax::DiagSpanKind;
+use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
+
+use crate::loader::{self, LOCKFILE, LoadError, MANIFEST};
+use crate::store::{self, MemoryStore};
+use crate::{Diagnostic, Name, ProjectPath, Target, World, WorldBuilder};
+
+/// The hidden file of a portable copy that records what the export
+/// rewrote: JSON, at the top of the copy.
+pub const MARKER: &str = ".folio-export.json";
+
+/// The most files a portable zip may hold.
+pub const MAX_FILES: usize = 65_536;
+
+/// The most bytes a portable copy's files may hold together, unpacked.
+pub const MAX_BYTES: u64 = 1 << 30;
+
+/// The commit the compiler was built from, when the build named it in the
+/// environment variable `FOLIO_COMMIT`, as a host's build of `folio-node`
+/// does: an agent builds the command line from the same commit while no
+/// releases are published (SPEC §2.4).
+pub const COMMIT: Option<&str> = option_env!("FOLIO_COMMIT");
+
+/// A project in portable form: its files by project path, the
+/// [`MARKER`] among them.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Portable {
+    files: BTreeMap<String, Vec<u8>>,
+}
+
+/// What a portable copy's [`MARKER`] records.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[non_exhaustive]
+pub struct Exported {
+    /// The version of the compiler that exported it ([`crate::VERSION`]).
+    pub compiler: String,
+    /// The commit that compiler was built from, when known ([`COMMIT`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub commit: Option<String>,
+    /// The version the project's `folio.toml` pins, which the command line
+    /// builds with.
+    pub pinned: String,
+    /// The packages whose declarations the export rewrote.
+    #[serde(default)]
+    pub packages: Vec<MovedPackage>,
+}
+
+/// A package whose declaration the export rewrote to a path in the copy.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[non_exhaustive]
+pub struct MovedPackage {
+    /// The package's name, as `[components]` declares it.
+    pub name: String,
+    /// Its root in the copy, which the copy's declaration names as its
+    /// path (`@school/house`).
+    pub root: String,
+    /// How the project declares it.
+    pub source: PackageSource,
+    /// What the declaration names: the version requirement of a served
+    /// package (`1.2`), the path of one outside the project
+    /// (`../house`).
+    pub declared: String,
+    /// The SHA-256 of its files at export, in hex ([`files_hash`]).
+    pub hash: String,
+}
+
+/// How the host's project declares a package the export moved.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+#[non_exhaustive]
+pub enum PackageSource {
+    /// By version, its files served by the host ([`crate::served`]).
+    Served,
+    /// By a path outside the project.
+    Path,
+}
+
+/// Why a project could not be exported or a copy read.
+#[derive(Debug)]
+#[non_exhaustive]
+pub enum PortableError {
+    /// A file could not be read or written.
+    Io(io::Error),
+    /// The copy is not a zip file, or a broken one.
+    Zip(String),
+    /// The copy holds more than [`MAX_FILES`] files or [`MAX_BYTES`] bytes.
+    TooLarge,
+    /// The copy holds a path no project can hold, or a link.
+    Path(String),
+    /// The copy has no `folio.toml`.
+    NoManifest,
+    /// The [`MARKER`] cannot be read.
+    Marker(String),
+}
+
+impl Display for PortableError {
+    fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Io(e) => write!(f, "{e}"),
+            Self::Zip(e) => write!(f, "the copy is not a zip file that can be read: {e}"),
+            Self::TooLarge => write!(
+                f,
+                "the copy holds more than {MAX_FILES} files or {MAX_BYTES} bytes"
+            ),
+            Self::Path(path) => write!(f, "`{path}` is not a path a project can hold"),
+            Self::NoManifest => write!(f, "the copy has no `{MANIFEST}`"),
+            Self::Marker(e) => write!(f, "`{MARKER}` cannot be read: {e}"),
+        }
+    }
+}
+
+impl std::error::Error for PortableError {}
+
+impl From<io::Error> for PortableError {
+    fn from(e: io::Error) -> Self {
+        Self::Io(e)
+    }
+}
+
+/// Whether a path may stand in a portable copy: `folio.toml`,
+/// `folio.lock`, the [`MARKER`] or a path the world could hold.
+fn allowed(path: &str) -> bool {
+    path == MANIFEST
+        || path == LOCKFILE
+        || path == MARKER
+        || ProjectPath::new(path).is_some_and(|p| p.as_str() == path)
+}
+
+impl Portable {
+    /// A copy of the given files, by project path. Fails at a path a
+    /// project cannot hold.
+    pub fn from_files(
+        files: impl IntoIterator<Item = (String, Vec<u8>)>,
+    ) -> Result<Self, PortableError> {
+        let mut out = BTreeMap::new();
+        let mut total = 0u64;
+        for (path, bytes) in files {
+            if !allowed(&path) {
+                return Err(PortableError::Path(path));
+            }
+            total += bytes.len() as u64;
+            if out.len() >= MAX_FILES || total > MAX_BYTES {
+                return Err(PortableError::TooLarge);
+            }
+            out.insert(path, bytes);
+        }
+        if !out.contains_key(MANIFEST) {
+            return Err(PortableError::NoManifest);
+        }
+        Ok(Self { files: out })
+    }
+
+    /// The files, in path order.
+    pub fn files(&self) -> &BTreeMap<String, Vec<u8>> {
+        &self.files
+    }
+
+    /// What the [`MARKER`] records, or `None` for a copy without one, such
+    /// as a project folder that was never exported.
+    pub fn exported(&self) -> Result<Option<Exported>, PortableError> {
+        self.files
+            .get(MARKER)
+            .map(|bytes| {
+                serde_json::from_slice(bytes).map_err(|e| PortableError::Marker(e.to_string()))
+            })
+            .transpose()
+    }
+
+    /// The copy as a zip file: the files in path order, deflated, each with
+    /// the zip format's earliest time, so the same copy gives the same
+    /// bytes.
+    pub fn to_zip(&self) -> Vec<u8> {
+        use zip::write::SimpleFileOptions;
+        let mut zip = zip::ZipWriter::new(io::Cursor::new(Vec::new()));
+        let options = SimpleFileOptions::default()
+            .compression_method(zip::CompressionMethod::Deflated)
+            .last_modified_time(zip::DateTime::default())
+            .unix_permissions(0o644);
+        for (path, bytes) in &self.files {
+            zip.start_file(path.as_str(), options)
+                .and_then(|()| zip.write_all(bytes).map_err(Into::into))
+                .expect("writing to memory does not fail");
+        }
+        zip.finish()
+            .expect("writing to memory does not fail")
+            .into_inner()
+    }
+
+    /// Reads a copy from a zip file. Directories are left out; every other
+    /// entry must have a path a project can hold.
+    pub fn from_zip(bytes: &[u8]) -> Result<Self, PortableError> {
+        let zip_error = |e: zip::result::ZipError| PortableError::Zip(e.to_string());
+        let mut archive = zip::ZipArchive::new(io::Cursor::new(bytes)).map_err(zip_error)?;
+        if archive.len() > MAX_FILES {
+            return Err(PortableError::TooLarge);
+        }
+        let mut files = Vec::new();
+        let mut total = 0u64;
+        for i in 0..archive.len() {
+            let entry = archive.by_index(i).map_err(zip_error)?;
+            if entry.is_dir() {
+                continue;
+            }
+            if entry.is_symlink() {
+                return Err(PortableError::Path(
+                    String::from_utf8_lossy(entry.name_raw()).into_owned(),
+                ));
+            }
+            let name = entry.name().map_err(zip_error)?.into_owned();
+            if !allowed(&name) {
+                return Err(PortableError::Path(name));
+            }
+            // The size the entry declares is not trusted: what is read is
+            // counted.
+            let mut data = Vec::new();
+            entry.take(MAX_BYTES - total + 1).read_to_end(&mut data)?;
+            total += data.len() as u64;
+            if total > MAX_BYTES {
+                return Err(PortableError::TooLarge);
+            }
+            files.push((name, data));
+        }
+        Self::from_files(files)
+    }
+
+    /// Writes the copy into a directory, creating it and the directories
+    /// its paths need. Files already there that the copy does not hold are
+    /// left alone.
+    pub fn write_dir(&self, dir: &Path) -> io::Result<()> {
+        for (path, bytes) in &self.files {
+            let disk = dir.join(path);
+            if let Some(parent) = disk.parent() {
+                fs::create_dir_all(parent)?;
+            }
+            fs::write(disk, bytes)?;
+        }
+        Ok(())
+    }
+
+    /// Reads a copy from a project directory: every file, other than those
+    /// in hidden files and directories (`.git`), the [`MARKER`] excepted.
+    /// A link is refused, so nothing outside the directory is read.
+    pub fn read_dir(dir: &Path) -> Result<Self, PortableError> {
+        let mut files = Vec::new();
+        let mut total = 0u64;
+        let mut todo = vec![(dir.to_path_buf(), String::new())];
+        while let Some((disk, prefix)) = todo.pop() {
+            let mut entries: Vec<_> = fs::read_dir(&disk)?.collect::<Result<_, _>>()?;
+            entries.sort_by_key(|e| e.file_name());
+            for entry in entries {
+                let name = entry.file_name();
+                let Some(name) = name.to_str() else {
+                    return Err(PortableError::Path(name.to_string_lossy().into_owned()));
+                };
+                let path = format!("{prefix}{name}");
+                if name.starts_with('.') && path != MARKER {
+                    continue;
+                }
+                let kind = entry.file_type()?;
+                if kind.is_symlink() {
+                    return Err(PortableError::Path(path));
+                }
+                if kind.is_dir() {
+                    todo.push((entry.path(), format!("{path}/")));
+                    continue;
+                }
+                if !allowed(&path) {
+                    return Err(PortableError::Path(path));
+                }
+                let bytes = fs::read(entry.path())?;
+                total += bytes.len() as u64;
+                if files.len() >= MAX_FILES || total > MAX_BYTES {
+                    return Err(PortableError::TooLarge);
+                }
+                files.push((path, bytes));
+            }
+        }
+        Self::from_files(files)
+    }
+}
+
+/// The SHA-256 of a package's files, in hex: each file's path, length and
+/// bytes in path order, so that a package's files hash the same wherever
+/// they are held.
+pub fn files_hash<'a>(files: impl IntoIterator<Item = (&'a str, &'a [u8])>) -> String {
+    let mut files: Vec<_> = files.into_iter().collect();
+    files.sort();
+    let mut hash = Sha256::new();
+    for (path, bytes) in files {
+        hash.update((path.len() as u64).to_le_bytes());
+        hash.update(path.as_bytes());
+        hash.update((bytes.len() as u64).to_le_bytes());
+        hash.update(bytes);
+    }
+    hash.finalize().iter().map(|b| format!("{b:02x}")).collect()
+}
+
+/// The byte range a manifest span covers.
+fn range<T>(span: &folio_core::project::Spanned<T>) -> Option<std::ops::Range<usize>> {
+    match span.span.get() {
+        DiagSpanKind::Range { range, .. } => Some(range),
+        _ => None,
+    }
+}
+
+/// A TOML basic string.
+fn quoted(text: &str) -> String {
+    let mut out = String::from("\"");
+    for c in text.chars() {
+        match c {
+            '"' => out.push_str("\\\""),
+            '\\' => out.push_str("\\\\"),
+            c if c.is_control() => out.push_str(&format!("\\u{:04X}", c as u32)),
+            c => out.push(c),
+        }
+    }
+    out.push('"');
+    out
+}
+
+/// A TOML string's text as written, without its quotes.
+fn unquoted(text: &str) -> String {
+    let text = text.trim();
+    for q in ['"', '\''] {
+        if let Some(inner) = text.strip_prefix(q).and_then(|t| t.strip_suffix(q)) {
+            return inner.to_owned();
+        }
+    }
+    text.to_owned()
+}
+
+/// Where the key of the value at `value` starts: the text before it ends
+/// with `key =`, the key bare or quoted. `None` when it does not.
+fn key_start(text: &str, value: usize, key: &str) -> Option<usize> {
+    let before = text[..value].trim_end().strip_suffix('=')?.trim_end();
+    for form in [key.to_owned(), format!("\"{key}\""), format!("'{key}'")] {
+        if let Some(rest) = before.strip_suffix(form.as_str()) {
+            let start = rest.len();
+            // A key starts a line, follows `{` or `,`, or a dotted key's `.`
+            // is not meant: the character before it must not be one of a
+            // key's.
+            let prev = rest.chars().next_back();
+            if prev.is_none_or(|c| !(c.is_alphanumeric() || matches!(c, '-' | '_' | '.'))) {
+                return Some(start);
+            }
+        }
+    }
+    None
+}
+
+/// Applies replacements of byte ranges to a text, the ranges disjoint.
+fn replace(text: &str, mut edits: Vec<(std::ops::Range<usize>, String)>) -> String {
+    edits.sort_by_key(|(range, _)| std::cmp::Reverse(range.start));
+    let mut out = text.to_owned();
+    for (range, with) in edits {
+        out.replace_range(range, &with);
+    }
+    out
+}
+
+/// The text of `folio.toml` with a package's declaration by `version` (the
+/// span of its requirement) turned into one by `path`, or a path replaced:
+/// the edit, or `None` where the text is not as the manifest read it.
+fn redeclare(
+    text: &str,
+    source: &ComponentSource,
+    to: &Declaration,
+) -> Option<(std::ops::Range<usize>, String)> {
+    let (value, key) = match source {
+        ComponentSource::Path(path) => (range(path)?, "path"),
+        ComponentSource::Version(version) => (range(version)?, "version"),
+    };
+    text.get(value.clone())?;
+    let start = key_start(text, value.start, key)?;
+    let with = match to {
+        Declaration::Path(path) => format!("path = {}", quoted(path)),
+        Declaration::Version(version) => format!("version = {}", quoted(version)),
+    };
+    Some((start..value.end, with))
+}
+
+/// A declaration to write.
+enum Declaration {
+    Path(String),
+    Version(String),
+}
+
+/// What [`export`] made: the copy, and the files it left out.
+#[derive(Debug, Clone)]
+#[non_exhaustive]
+pub struct Export {
+    /// The copy.
+    pub portable: Portable,
+    /// What the [`MARKER`] records.
+    pub exported: Exported,
+    /// What the copy lacks, one line each: files the world could not read,
+    /// packages declared by version that the host does not serve.
+    pub notes: Vec<String>,
+}
+
+/// Copies a project into portable form: `folio.toml` and `folio.lock` as
+/// the world holds them, every source, data file and image of the world,
+/// its project fonts, and the files of the packages it uses, the
+/// declarations of served packages and packages outside the project
+/// rewritten to their roots in the copy. The outputs of its builds are left
+/// out.
+pub fn export(world: &World) -> Export {
+    let mut notes = Vec::new();
+    let manifest = world.manifest();
+    let text = world.manifest_text();
+    let outputs = loader::output_builds(world);
+    let mut files = BTreeMap::new();
+    for path in world.paths_under("") {
+        if outputs.contains_key(&path) {
+            continue;
+        }
+        if let Some(source) = world.source(&path) {
+            files.insert(path, source.text().as_bytes().to_vec());
+        } else if let Some(bytes) = world.file(&path) {
+            files.insert(path, bytes.to_vec());
+        } else {
+            notes.push(format!("`{path}` cannot be read and is left out"));
+        }
+    }
+    for font in world.font_files().iter() {
+        if let FontOrigin::Project(path) = font.origin() {
+            files.insert(path.to_string(), font.data().to_vec());
+        }
+    }
+
+    let mut edits = Vec::new();
+    let mut packages = Vec::new();
+    for decl in &manifest.components.declared {
+        let name = decl.name.v.as_str();
+        let (source, declared) = match &decl.source {
+            ComponentSource::Version(version) => {
+                let written = range(version)
+                    .and_then(|r| text.get(r))
+                    .map(unquoted)
+                    .unwrap_or_else(|| version.v.to_string());
+                (PackageSource::Served, written)
+            }
+            ComponentSource::Path(path) if leaves_project(&path.v) => {
+                (PackageSource::Path, path.v.as_str().to_owned())
+            }
+            ComponentSource::Path(_) => continue,
+        };
+        let Some(root) = served_root(&decl.name.v) else {
+            continue;
+        };
+        let root = root.as_str().to_owned();
+        let prefix = format!("{root}/");
+        let held: Vec<(&str, &[u8])> = files
+            .range(prefix.clone()..)
+            .take_while(|(path, _)| path.starts_with(&prefix))
+            .map(|(path, bytes)| (path.as_str(), bytes.as_slice()))
+            .collect();
+        if held.is_empty() {
+            notes.push(match source {
+                PackageSource::Served => format!(
+                    "the host serves no files for `{name}`, so the copy cannot build with it"
+                ),
+                PackageSource::Path => format!(
+                    "the world holds no files of `{name}`, so the copy cannot build with it"
+                ),
+            });
+            continue;
+        }
+        let hash = files_hash(
+            held.iter()
+                .map(|(path, bytes)| (&path[prefix.len()..], *bytes)),
+        );
+        match redeclare(text, &decl.source, &Declaration::Path(root.clone())) {
+            Some(edit) => edits.push(edit),
+            None => {
+                notes.push(format!(
+                    "the declaration of `{name}` could not be rewritten; the copy declares it \
+                     as the project does"
+                ));
+                continue;
+            }
+        }
+        packages.push(MovedPackage {
+            name: name.to_owned(),
+            root,
+            source,
+            declared,
+            hash,
+        });
+    }
+    files.insert(MANIFEST.to_owned(), replace(text, edits).into_bytes());
+    if let Some(lockfile) = world.lockfile_text() {
+        files.insert(LOCKFILE.to_owned(), lockfile.as_bytes().to_vec());
+    }
+    let exported = Exported {
+        compiler: crate::VERSION.to_owned(),
+        commit: COMMIT.map(str::to_owned),
+        pinned: manifest.project.compiler.v.to_string(),
+        packages,
+    };
+    files.insert(
+        MARKER.to_owned(),
+        serde_json::to_vec_pretty(&exported).expect("the marker serialises"),
+    );
+    Export {
+        portable: Portable { files },
+        exported,
+        notes,
+    }
+}
+
+/// The files of a package the host serves, as an [`Import`] hands them
+/// back.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[non_exhaustive]
+pub struct ImportedPackage {
+    /// The package's name.
+    pub name: String,
+    /// How the host's project declares it.
+    pub source: PackageSource,
+    /// Whether its files differ from those exported.
+    pub changed: bool,
+    /// Its files by their paths in the package; empty, and left out of the
+    /// JSON, for a package by path, whose files stay among the project's
+    /// under its root.
+    #[serde(skip)]
+    pub files: Vec<(String, Vec<u8>)>,
+}
+
+/// One build of an [`Import`].
+#[derive(Debug, Clone)]
+#[non_exhaustive]
+pub struct ImportedBuild {
+    /// The variant, or `None` for a project without variants.
+    pub variant: Option<Name>,
+    /// The version of a shuffled paper, or `None`.
+    pub version: Option<Name>,
+    /// The target.
+    pub target: Target,
+    /// What the build wrote, or `None`.
+    pub output: Option<crate::Bytes>,
+    /// Its diagnostics, the leak check's among them.
+    pub diagnostics: EcoVec<Diagnostic>,
+}
+
+impl ImportedBuild {
+    /// Whether any diagnostic is an error.
+    pub fn has_errors(&self) -> bool {
+        self.diagnostics.iter().any(Diagnostic::is_error)
+    }
+}
+
+/// What [`import`] found: the project as the host would hold it, the
+/// packages it serves, and every build's result.
+#[non_exhaustive]
+pub struct Import {
+    /// The project's files as the host keeps them: `folio.toml` with the
+    /// declarations the export rewrote put back, `folio.lock`, the sources,
+    /// data files, fonts and the files of packages by path outside the
+    /// project under their roots; without the [`MARKER`], the outputs and
+    /// the served packages' files.
+    pub files: MemoryStore,
+    /// The packages the host serves, with their files.
+    pub packages: Vec<ImportedPackage>,
+    /// Every build in every version, in the order of
+    /// [`World::versioned_builds`]; empty when the project cannot be read.
+    pub builds: Vec<ImportedBuild>,
+    /// The errors of `folio.toml` or `folio.lock`, or of a file the world
+    /// could not take, which stop every build.
+    pub project_errors: Vec<Diagnostic>,
+    /// What the import noticed, one line each: declarations the agent
+    /// changed, which stay as the agent wrote them, packages it changed.
+    pub notes: Vec<String>,
+    /// What the marker recorded, or `None` for a copy without one.
+    pub exported: Option<Exported>,
+    /// The world the builds were made in, which the diagnostics resolve
+    /// against.
+    pub world: Option<World>,
+    /// The texts of `folio.toml` and `folio.lock` that `project_errors`
+    /// point into.
+    project_files: crate::diag::TextFiles,
+}
+
+impl fmt::Debug for Import {
+    fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Import")
+            .field("files", &self.files.files().keys().collect::<Vec<_>>())
+            .field("packages", &self.packages)
+            .field("builds", &self.builds)
+            .field("project_errors", &self.project_errors)
+            .field("notes", &self.notes)
+            .finish_non_exhaustive()
+    }
+}
+
+/// The JSON form of an [`Import`].
+#[derive(Serialize)]
+struct ImportJson<'a> {
+    version: u32,
+    ok: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    exported: Option<&'a Exported>,
+    compiler: &'static str,
+    notes: &'a [String],
+    packages: &'a [ImportedPackage],
+    project: Vec<crate::diag::Resolved>,
+    builds: Vec<BuildJson<'a>>,
+}
+
+#[derive(Serialize)]
+struct BuildJson<'a> {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    variant: Option<&'a str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    version: Option<&'a str>,
+    target: &'a str,
+    has_errors: bool,
+    output: bool,
+    diagnostics: Vec<crate::diag::Resolved>,
+}
+
+impl Import {
+    /// Whether the host can take the result as it is: the project reads,
+    /// and no build has an error, leaks included. Warnings do not count.
+    pub fn ok(&self) -> bool {
+        self.project_errors.is_empty()
+            && self.world.is_some()
+            && self.builds.iter().all(|b| !b.has_errors())
+    }
+
+    /// The import as one JSON document: `version` (1), `ok`, what the
+    /// marker recorded (`exported`), the compiler that checked it, the
+    /// `notes`, the served `packages` with whether each `changed`, the
+    /// `project`'s errors, and `builds`, each with its variant, version,
+    /// target, `has_errors`, whether it wrote an `output`, and its
+    /// `diagnostics`, each as `docs/diagnostics-json.md` writes one.
+    pub fn to_json(&self) -> String {
+        let resolve = |diagnostics: &[Diagnostic], files: &dyn crate::diag::Files| {
+            diagnostics
+                .iter()
+                .map(|d| crate::diag::resolve_in_file(files, d))
+                .collect::<Vec<_>>()
+        };
+        let builds = self
+            .builds
+            .iter()
+            .map(|b| BuildJson {
+                variant: b.variant.as_ref().map(Name::as_str),
+                version: b.version.as_ref().map(Name::as_str),
+                target: b.target.as_str(),
+                has_errors: b.has_errors(),
+                output: b.output.is_some(),
+                diagnostics: match &self.world {
+                    Some(world) => resolve(&b.diagnostics, world),
+                    None => Vec::new(),
+                },
+            })
+            .collect();
+        let json = ImportJson {
+            version: 1,
+            ok: self.ok(),
+            exported: self.exported.as_ref(),
+            compiler: crate::VERSION,
+            notes: &self.notes,
+            packages: &self.packages,
+            project: resolve(&self.project_errors, &self.project_files),
+            builds,
+        };
+        serde_json::to_string_pretty(&json).expect("the import serialises")
+    }
+}
+
+/// Reads a portable copy back and checks it as the host will hold it.
+///
+/// The declarations the export rewrote are put back where the copy still
+/// declares the package by the root the export wrote; one the agent
+/// changed stays as it is, with a note. The files of packages the host
+/// serves leave the project's files and are handed back in
+/// [`Import::packages`], with whether they changed; the host serves them
+/// again ([`crate::served::serve`]) if it takes them. Then a world is built
+/// with `builder` from the project's files with those packages served, and
+/// every build in every version is compiled and checked for leaks
+/// ([`crate::check_leaks`]), whatever `[leaks] check` says.
+pub fn import(portable: &Portable, builder: WorldBuilder) -> Result<Import, PortableError> {
+    let exported = portable.exported()?;
+    let mut notes = Vec::new();
+    let mut files: BTreeMap<String, Vec<u8>> = portable
+        .files
+        .iter()
+        .filter(|(path, _)| path.as_str() != MARKER)
+        .map(|(p, b)| (p.clone(), b.clone()))
+        .collect();
+    let manifest_text = String::from_utf8(files[MANIFEST].clone()).ok();
+    let mut packages = Vec::new();
+
+    // Put back the declarations the export rewrote.
+    if let (Some(text), Some(exported)) = (&manifest_text, &exported)
+        && let Ok(manifest) = Manifest::parse(text, World::MANIFEST)
+    {
+        let mut edits = Vec::new();
+        for moved in &exported.packages {
+            let decl = manifest
+                .components
+                .declared
+                .iter()
+                .find(|d| d.name.v.as_str() == moved.name);
+            let as_written = decl.is_some_and(
+                |d| matches!(&d.source, ComponentSource::Path(p) if p.v.as_str() == moved.root),
+            );
+            if !as_written {
+                notes.push(format!(
+                    "the copy declares `{}` otherwise than the export wrote it; its declaration \
+                     stays as the copy has it",
+                    moved.name
+                ));
+                continue;
+            }
+            let decl = decl.expect("checked above");
+            let to = match moved.source {
+                PackageSource::Served => Declaration::Version(moved.declared.clone()),
+                PackageSource::Path => Declaration::Path(moved.declared.clone()),
+            };
+            match redeclare(text, &decl.source, &to) {
+                Some(edit) => edits.push(edit),
+                None => {
+                    notes.push(format!(
+                        "the declaration of `{}` could not be put back",
+                        moved.name
+                    ));
+                    continue;
+                }
+            }
+            let prefix = format!("{}/", moved.root);
+            let held: Vec<String> = files
+                .range(prefix.clone()..)
+                .take_while(|(path, _)| path.starts_with(&prefix))
+                .map(|(path, _)| path.clone())
+                .collect();
+            let hash = files_hash(
+                held.iter()
+                    .map(|p| (&p[prefix.len()..], files[p].as_slice())),
+            );
+            let changed = hash != moved.hash;
+            if changed {
+                notes.push(format!("the copy changes the files of `{}`", moved.name));
+            }
+            let mut package = ImportedPackage {
+                name: moved.name.clone(),
+                source: moved.source,
+                changed,
+                files: Vec::new(),
+            };
+            if moved.source == PackageSource::Served {
+                for path in held {
+                    let bytes = files.remove(&path).expect("held above");
+                    package.files.push((path[prefix.len()..].to_owned(), bytes));
+                }
+            }
+            packages.push(package);
+        }
+        files.insert(MANIFEST.to_owned(), replace(text, edits).into_bytes());
+    }
+
+    let mut store = MemoryStore::from_files(files);
+    let mut import = Import {
+        files: MemoryStore::new(),
+        packages,
+        builds: Vec::new(),
+        project_errors: Vec::new(),
+        notes,
+        exported,
+        world: None,
+        project_files: crate::diag::TextFiles::new(),
+    };
+    let mut world = match store::world(&mut store, builder) {
+        Ok(world) => world,
+        Err(LoadError::Project(errors)) => {
+            import.project_errors = errors.diagnostics;
+            import.project_files = errors.files;
+            import.files = store;
+            return Ok(import);
+        }
+        Err(e) => {
+            import.notes.push(e.to_string());
+            import.project_errors.push(Diagnostic::error(
+                folio_syntax::DiagSpan::detached(),
+                e.to_string(),
+            ));
+            import.files = store;
+            return Ok(import);
+        }
+    };
+    for package in &import.packages {
+        if package.source == PackageSource::Served
+            && let Err(e) = crate::served::serve(&mut world, &package.name, package.files.clone())
+        {
+            import.project_errors.push(Diagnostic::error(
+                folio_syntax::DiagSpan::detached(),
+                e.to_string(),
+            ));
+        }
+    }
+
+    // The project's files as the host keeps them: no outputs.
+    let outputs = loader::output_builds(&world);
+    let kept: BTreeSet<String> = store
+        .files()
+        .keys()
+        .filter(|path| !outputs.contains_key(*path) && !loader::is_hidden(path))
+        .cloned()
+        .collect();
+    import.files = MemoryStore::from_files(
+        store
+            .files()
+            .iter()
+            .filter(|(path, _)| kept.contains(*path))
+            .map(|(p, b)| (p.clone(), b.clone())),
+    );
+
+    let builds = world.versioned_builds();
+    let leaks_too = !crate::checks_leaks_by_default(&world);
+    let compiled = crate::compile_versioned_builds(&world, builds.clone());
+    let leaks = if leaks_too {
+        crate::check_leaks_builds(&world, builds)
+            .into_iter()
+            .map(|o| o.result.ok())
+            .collect()
+    } else {
+        vec![None; compiled.len()]
+    };
+    for (output, leaks) in compiled.into_iter().zip(leaks) {
+        let (out, mut diagnostics) = match output.result {
+            Ok(compiled) => (compiled.output, compiled.diagnostics),
+            Err(_) => (None, EcoVec::new()),
+        };
+        if let Some(leaks) = leaks {
+            for d in leaks {
+                if !diagnostics.contains(&d) {
+                    diagnostics.push(d);
+                }
+            }
+        }
+        import.builds.push(ImportedBuild {
+            variant: output.build.variant,
+            version: output.build.version,
+            target: output.build.target,
+            output: out,
+            diagnostics,
+        });
+    }
+    import.world = Some(world);
+    Ok(import)
+}
