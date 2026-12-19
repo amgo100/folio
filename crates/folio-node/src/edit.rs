@@ -55,6 +55,18 @@ pub enum Op {
         /// The offset.
         at: usize,
     },
+    /// Joins the block whose text starts at an offset to the block
+    /// before it, as Backspace at a block's start does.
+    JoinBlocks {
+        /// The offset: the start of the block's text, after its marker.
+        at: usize,
+    },
+    /// Deletes a range of markup across the elements it reaches into,
+    /// keeping their syntax balanced, as deleting a selection does.
+    DeleteRange {
+        /// The bytes deleted.
+        range: Range<usize>,
+    },
     /// Inserts a call of an element.
     InsertElement {
         /// The offset.
@@ -143,6 +155,8 @@ impl Op {
             Self::EditSource { range, text } => tx.edit_source(range.clone(), text),
             Self::InsertText { at, text } => tx.insert_text(*at, text),
             Self::SplitBlock { at } => tx.split_block(*at),
+            Self::JoinBlocks { at } => tx.join_blocks(*at),
+            Self::DeleteRange { range } => tx.delete_range(range.clone()),
             Self::InsertElement {
                 at,
                 callee,

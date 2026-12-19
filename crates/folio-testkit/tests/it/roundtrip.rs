@@ -93,6 +93,8 @@ fn a_thousand_visual_edits_round_trip() {
         for kind in [
             "insert_text",
             "split_block",
+            "join_blocks",
+            "delete_range",
             "set_field",
             "remove_field",
             "set_class",

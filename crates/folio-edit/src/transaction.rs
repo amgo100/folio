@@ -346,6 +346,136 @@ impl<'a> Transaction<'a> {
         self.edit_checked(edits)
     }
 
+    /// Deletes a range of markup as a selection is deleted on the page,
+    /// across the elements it reaches into: the text, spaces and whole
+    /// nodes inside the range go, and of the nodes it cuts, their opening
+    /// and closing syntax stays (`#question[`, `]`, `*`), so the file stays
+    /// balanced, but the markers of a heading or item it starts before go
+    /// with the rest, so that block joins the one the range starts in, as
+    /// a word processor joins them. A range that cuts into code, a string,
+    /// raw text or math is refused with [`EditError::NotInMarkup`].
+    pub fn delete_range(&mut self, range: Range<usize>) -> Result<(), EditError> {
+        self.delete_range_at(range).map(|_| ())
+    }
+
+    /// [`delete_range`](Self::delete_range), answering where the start of
+    /// the range is after it: earlier where an escape or shorthand the
+    /// range starts inside went whole.
+    pub(crate) fn delete_range_at(&mut self, range: Range<usize>) -> Result<usize, EditError> {
+        check_range(self.text(), &range)?;
+        if range.is_empty() {
+            return Ok(range.start);
+        }
+        let mut cuts = Vec::new();
+        cut(
+            self.buffer.text(),
+            &LinkedNode::new(self.buffer.source.root()),
+            &range,
+            &mut cuts,
+        )?;
+        let start = cuts
+            .first()
+            .map_or(range.start, |c| c.start.min(range.start));
+        let mut edits = Edits::new();
+        let mut merged: Option<Range<usize>> = None;
+        for cut in cuts {
+            match &mut merged {
+                Some(last) if last.end == cut.start => last.end = cut.end,
+                _ => {
+                    if let Some(last) = merged.replace(cut) {
+                        edits.delete(last);
+                    }
+                }
+            }
+        }
+        if let Some(last) = merged {
+            edits.delete(last);
+        }
+        if !edits.is_empty() {
+            self.edit_checked(edits)?;
+        }
+        Ok(start)
+    }
+
+    /// Joins the block whose text starts at a byte offset to the block
+    /// before it, as Backspace does at the start of a paragraph: the break
+    /// between them goes, with the marker of a heading or item at `at`, so
+    /// its text continues the block before in that block's kind. The
+    /// inverse of [`split_block`](Self::split_block) where that left no
+    /// spaces. For Delete at the end of a block, join the block after it.
+    ///
+    /// `at` must be at the start of a block's text, after its indentation
+    /// and marker ([`EditError::NotAtBlockStart`]), and the block before
+    /// must end in text of the same body, not in an embedded element's
+    /// closing bracket or at the start of a body
+    /// ([`EditError::NothingToJoin`]).
+    pub fn join_blocks(&mut self, at: usize) -> Result<(), EditError> {
+        check_range(self.text(), &(at..at))?;
+        let text = self.text();
+        let line_start = text[..at].rfind('\n').map_or(0, |i| i + 1);
+        let line = text[line_start..].trim_start_matches([' ', '\t']);
+        let first = text.len() - line.len();
+        let marker = heading_marker(line).or_else(|| list_marker(line));
+        let content = marker.map_or(first, |m| {
+            first
+                + m.len()
+                + (line[m.len()..].len() - line[m.len()..].trim_start_matches([' ', '\t']).len())
+        });
+        if at != content
+            && !(marker.is_some() && first + marker.map_or(0, str::len) < at && at <= content)
+        {
+            return Err(EditError::NotAtBlockStart(at));
+        }
+        let gap = text[..line_start].trim_end_matches([' ', '\t', '\n', '\r']);
+        let end = gap.len();
+        if line_start == 0 || !text[end..line_start].contains('\n') {
+            return Err(EditError::NothingToJoin(at));
+        }
+        // The block before must end in markup of the same body: both
+        // reach their nearest common markup through text structure alone,
+        // not through an element's body or a closing bracket.
+        let root = LinkedNode::new(self.buffer.source.root());
+        let joinable = match (
+            root.leaf_at(end, Side::Before),
+            root.leaf_at(first, Side::After),
+        ) {
+            (Some(before), Some(after)) => {
+                let common = ancestors(after.clone())
+                    .find(|n| n.kind() == SyntaxKind::Markup && n.range().start <= end)
+                    .map(|n| n.range());
+                common.is_some_and(|common| {
+                    textual_path(before, &common, false) && textual_path(after, &common, true)
+                })
+            }
+            _ => false,
+        };
+        if !joinable {
+            return Err(EditError::NothingToJoin(at));
+        }
+        // A line break inside a paragraph is no block break: the line
+        // must start a block, or follow one.
+        let before = root.leaf_at(end, Side::Before).expect("a leaf before");
+        let after = root.leaf_at(first, Side::After).expect("a leaf after");
+        let block_apart = |leaf: &LinkedNode<'_>, other: usize| {
+            ancestors(leaf.clone()).any(|n| is_block_item(n.kind()) && !n.range().contains(&other))
+        };
+        if !has_kind(&root, end..line_start, SyntaxKind::Parbreak)
+            && !block_apart(&before, first)
+            && !block_apart(&after, end.saturating_sub(1))
+        {
+            return Err(EditError::NotAtBlockStart(at));
+        }
+        // An empty heading or item before keeps the space after its
+        // marker, so it stays what it is and takes the text.
+        let end = if is_marker(before.kind()) {
+            end + (text[end..].len() - text[end..].trim_start_matches([' ', '\t']).len())
+        } else {
+            end
+        };
+        let start = if marker.is_some() { content } else { first };
+        self.delete_range(end..start)
+    }
+
     /// Makes edits and keeps their patch.
     fn edit(&mut self, edits: Edits) -> Result<(), EditError> {
         let patch = Patch::new(self.text(), edits)?;
@@ -692,6 +822,247 @@ fn list_marker(line: &str) -> Option<&str> {
         .strip_suffix('.')
         .is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()));
     (followed && (matches!(word, "-" | "+" | "/") || numbered)).then_some(word)
+}
+
+/// Whether a node is a heading or an item, a block with a marker.
+fn is_block_item(kind: SyntaxKind) -> bool {
+    matches!(
+        kind,
+        SyntaxKind::Heading | SyntaxKind::ListItem | SyntaxKind::EnumItem | SyntaxKind::TermItem
+    )
+}
+
+/// Whether a leaf is the marker of a heading or an item.
+fn is_marker(kind: SyntaxKind) -> bool {
+    matches!(
+        kind,
+        SyntaxKind::HeadingMarker
+            | SyntaxKind::ListMarker
+            | SyntaxKind::EnumMarker
+            | SyntaxKind::TermMarker
+    )
+}
+
+/// Whether a leaf of a kind lies in a range.
+fn has_kind(node: &LinkedNode<'_>, range: Range<usize>, kind: SyntaxKind) -> bool {
+    let r = node.range();
+    if r.end <= range.start || r.start >= range.end {
+        return false;
+    }
+    node.kind() == kind || node.children().any(|c| has_kind(&c, range.clone(), kind))
+}
+
+/// A node and its ancestors, nearest first.
+fn ancestors<'n>(node: LinkedNode<'n>) -> impl Iterator<Item = LinkedNode<'n>> {
+    std::iter::successors(Some(node), |n| n.parent().cloned())
+}
+
+/// Whether a leaf of text reaches the markup with range `to` through text
+/// structure alone: emphasis, references, headings and items, not an
+/// element's body, code, raw text or math, and not from a closing
+/// delimiter. Labels, links and references count as text, and the `#` of
+/// an embedded call too where the leaf `starts` its block.
+fn textual_path(leaf: LinkedNode<'_>, to: &Range<usize>, starts: bool) -> bool {
+    if !is_text(leaf.kind())
+        && !matches!(
+            leaf.kind(),
+            SyntaxKind::Star
+                | SyntaxKind::Underscore
+                | SyntaxKind::Shorthand
+                | SyntaxKind::HeadingMarker
+                | SyntaxKind::ListMarker
+                | SyntaxKind::EnumMarker
+                | SyntaxKind::TermMarker
+                | SyntaxKind::Label
+                | SyntaxKind::Link
+                | SyntaxKind::RefMarker
+        )
+        // An embedded call may start the block after.
+        && !(starts && leaf.kind() == SyntaxKind::Hash)
+    {
+        return false;
+    }
+    for node in ancestors(leaf).skip(1) {
+        if node.kind() == SyntaxKind::Markup && node.range() == *to {
+            return true;
+        }
+        if !matches!(
+            node.kind(),
+            SyntaxKind::Markup
+                | SyntaxKind::Strong
+                | SyntaxKind::Emph
+                | SyntaxKind::Ref
+                | SyntaxKind::Heading
+                | SyntaxKind::ListItem
+                | SyntaxKind::EnumItem
+                | SyntaxKind::TermItem
+        ) {
+            return false;
+        }
+    }
+    false
+}
+
+/// The marker a heading's line starts with (`==`), where it is one.
+fn heading_marker(line: &str) -> Option<&str> {
+    let marker = &line[..line.len() - line.trim_start_matches('=').len()];
+    (!marker.is_empty() && line[marker.len()..].starts_with([' ', '\t', '\n'])).then_some(marker)
+}
+
+/// The ranges [`Transaction::delete_range`] deletes under a node.
+fn cut(
+    text: &str,
+    node: &LinkedNode<'_>,
+    range: &Range<usize>,
+    out: &mut Vec<Range<usize>>,
+) -> Result<(), EditError> {
+    let r = node.range();
+    if r.end <= range.start || r.start >= range.end || r.is_empty() {
+        return Ok(());
+    }
+    if range.start <= r.start && r.end <= range.end {
+        out.push(r);
+        return Ok(());
+    }
+    let kind = node.kind();
+    if node.get().children().len() == 0 {
+        // A leaf the range cuts: text loses the part inside it; syntax
+        // stays.
+        match kind {
+            SyntaxKind::Text | SyntaxKind::Space | SyntaxKind::Parbreak => {
+                out.push(r.start.max(range.start)..r.end.min(range.end));
+            }
+            // One character written as several: it goes whole.
+            SyntaxKind::Escape | SyntaxKind::Shorthand | SyntaxKind::SmartQuote => out.push(r),
+            _ => {}
+        }
+        return Ok(());
+    }
+    let block = matches!(
+        kind,
+        SyntaxKind::Heading | SyntaxKind::ListItem | SyntaxKind::EnumItem | SyntaxKind::TermItem
+    );
+    match kind {
+        SyntaxKind::Markup => {
+            let children: Vec<_> = node.children().collect();
+            for (i, child) in children.iter().enumerate() {
+                let c = child.range();
+                let inside = range.start <= c.start && c.end <= range.end;
+                // A heading or item the range deletes the line break before,
+                // without reaching into it, joins the block before too.
+                if is_block_item(child.kind())
+                    && range.end <= c.start
+                    && text[range.end..c.start]
+                        .trim_matches([' ', '\t'])
+                        .is_empty()
+                    && text[range.clone()].contains('\n')
+                    && !text[..range.start]
+                        .trim_end_matches([' ', '\t'])
+                        .ends_with(['\n', '\r'])
+                    && range.start > 0
+                {
+                    out.push(range.end..c.start);
+                    for part in child.children() {
+                        if part.kind() == SyntaxKind::Markup {
+                            break;
+                        }
+                        out.push(part.range());
+                    }
+                    continue;
+                }
+                // The `#` of an embedded call stays while the call does.
+                if inside
+                    && child.kind() == SyntaxKind::Hash
+                    && children.get(i + 1).is_some_and(|next| {
+                        let n = next.range();
+                        !(range.start <= n.start && n.end <= range.end)
+                    })
+                {
+                    continue;
+                }
+                // A call the range holds whole goes with the `#` before it.
+                if inside
+                    && child.kind() != SyntaxKind::Hash
+                    && i > 0
+                    && children[i - 1].kind() == SyntaxKind::Hash
+                    && children[i - 1].range().end == c.start
+                    && children[i - 1].range().start < range.start
+                {
+                    out.push(children[i - 1].range());
+                }
+                cut(text, child, range, out)?;
+            }
+        }
+        _ if block => {
+            // The range starts before the block: its marker goes, joining
+            // it to the block the range starts in. Its markup is cut.
+            let joins = range.start < r.start;
+            let mut marker = true;
+            for child in node.children() {
+                let c = child.range();
+                let inside = range.start <= c.start && c.end <= range.end;
+                match child.kind() {
+                    SyntaxKind::Markup => {
+                        marker = false;
+                        cut(text, &child, range, out)?;
+                    }
+                    // A marker the range reaches into at all goes whole, with
+                    // the space after it.
+                    SyntaxKind::HeadingMarker
+                    | SyntaxKind::ListMarker
+                    | SyntaxKind::EnumMarker
+                    | SyntaxKind::TermMarker
+                    | SyntaxKind::Space
+                        if joins && marker =>
+                    {
+                        out.push(c);
+                    }
+                    SyntaxKind::Colon if joins && inside => out.push(c),
+                    SyntaxKind::Space if inside && !marker => out.push(c),
+                    _ => {}
+                }
+            }
+        }
+        SyntaxKind::Strong
+        | SyntaxKind::Emph
+        | SyntaxKind::FuncCall
+        | SyntaxKind::Args
+        | SyntaxKind::ContentBlock
+        | SyntaxKind::Ref
+        | SyntaxKind::TableRow => cut_parts(text, node, range, out)?,
+        _ => return Err(EditError::NotInMarkup(range.start.max(r.start))),
+    }
+    Ok(())
+}
+
+/// The ranges [`Transaction::delete_range`] deletes under emphasis, a
+/// call, a reference or a table row the range reaches into: their
+/// delimiters, callee, arguments, label and pipes stay, even inside the
+/// range, and their markup is cut.
+fn cut_parts(
+    text: &str,
+    node: &LinkedNode<'_>,
+    range: &Range<usize>,
+    out: &mut Vec<Range<usize>>,
+) -> Result<(), EditError> {
+    for child in node.children() {
+        let c = child.range();
+        if c.end <= range.start || c.start >= range.end {
+            continue;
+        }
+        let inside = range.start <= c.start && c.end <= range.end;
+        match child.kind() {
+            // Markup inside the range goes whole.
+            SyntaxKind::Markup => cut(text, &child, range, out)?,
+            SyntaxKind::Args | SyntaxKind::ContentBlock => cut_parts(text, &child, range, out)?,
+            // An argument, a callee or a string cut in part.
+            _ if !inside => {
+                return Err(EditError::NotInMarkup(range.start.max(c.start)));
+            }
+            _ => {}
+        }
+    }
+    Ok(())
 }
 
 /// The marker of the item after one with `marker`.

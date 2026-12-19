@@ -102,3 +102,32 @@ fn a_composition_is_compiled_and_committed_as_one_step() {
     editing.undo(&mut host, "main.fol").unwrap();
     assert_eq!(host.world().source("main.fol").unwrap().text(), main);
 }
+
+/// Joining blocks and deleting across elements through the host API, as
+/// `@folio/editor`'s Backspace and Delete send them.
+#[test]
+fn blocks_join_and_a_selection_is_deleted_across_elements() {
+    let main = "One.\n\n= Two\n\n#question(marks: 2)[Find it.]\n\nThree.\n";
+    let mut host = host(main);
+    let before = pdf(&host);
+    let mut editing = Editing::new();
+    editing.open(&host, "main.fol").unwrap();
+    let ops: Vec<Op> = serde_json::from_str(&format!(
+        r#"[{{"op": "joinBlocks", "at": {}}},
+            {{"op": "deleteRange", "range": {{"start": {}, "end": {}}}}}]"#,
+        main.find("Two").unwrap(),
+        // Offsets in the text as the join left it, four bytes shorter.
+        main.find("it.]").unwrap() - 1 - 4,
+        main.find("Three").unwrap() + 2 - 4,
+    ))
+    .unwrap();
+    editing
+        .transact(&mut host, "main.fol", "Delete", None, &ops)
+        .unwrap();
+    let edited = "One.Two\n\n#question(marks: 2)[Find]ree.\n";
+    assert_eq!(editing.text("main.fol").unwrap(), edited);
+    assert_eq!(pdf(&host), pdf(&self::host(edited)));
+    editing.undo(&mut host, "main.fol").unwrap();
+    assert_eq!(editing.text("main.fol").unwrap(), main);
+    assert_eq!(pdf(&host), before);
+}

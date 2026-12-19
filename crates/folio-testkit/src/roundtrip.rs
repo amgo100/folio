@@ -16,10 +16,11 @@
 //! that is not the element's, is no edit, and the generator tries
 //! another. Operations are chosen from the syntax of the text as it
 //! stands, so most are valid: typed words (with characters markup reads as
-//! syntax among them), split blocks, fields set and removed on the calls
-//! of elements by their schemas, classes and layout hints, words wrapped
-//! in an element, elements inserted, deleted and moved, and words typed
-//! through an input method's composition, committed or cancelled. Typing
+//! syntax among them), split and joined blocks, selections deleted across
+//! elements, fields set and removed on the calls of elements by their
+//! schemas, classes and layout hints, words wrapped in an element,
+//! elements inserted, deleted and moved, and words typed through an input
+//! method's composition, committed or cancelled. Typing
 //! runs in undo groups, and some steps are undone and redone at once.
 //!
 //! The generator is a fixed function of its seed ([`Rng`]), so a failing
@@ -330,6 +331,12 @@ enum Op {
     SplitBlock {
         at: usize,
     },
+    JoinBlocks {
+        at: usize,
+    },
+    DeleteRange {
+        range: Range<usize>,
+    },
     SetField {
         call: NodeId,
         field: String,
@@ -377,6 +384,8 @@ impl Op {
         match self {
             Self::InsertText { .. } => "insert_text",
             Self::SplitBlock { .. } => "split_block",
+            Self::JoinBlocks { .. } => "join_blocks",
+            Self::DeleteRange { .. } => "delete_range",
             Self::SetField { .. } => "set_field",
             Self::RemoveField { .. } => "remove_field",
             Self::SetClass { .. } => "set_class",
@@ -409,10 +418,22 @@ impl Op {
         };
         let id = |node: &LinkedNode<'_>| buffer.node_id(node.span());
         Some(match rng.below(100) {
-            0..30 if !texts.is_empty() => Self::InsertText {
+            0..23 if !texts.is_empty() => Self::InsertText {
                 at: offset(rng),
                 text: rng.word(WORDS),
             },
+            // The start of a run of text, often a block's start.
+            23..27 if !texts.is_empty() => Self::JoinBlocks {
+                at: rng.pick(&texts).start,
+            },
+            // A selection between two places in text, often across
+            // elements and blocks.
+            27..30 if !texts.is_empty() => {
+                let (a, b) = (offset(rng), offset(rng));
+                Self::DeleteRange {
+                    range: a.min(b)..a.max(b),
+                }
+            }
             30..36 if !texts.is_empty() => Self::SplitBlock { at: offset(rng) },
             36..50 if !calls.is_empty() => {
                 let call = rng.pick(&calls);
@@ -571,6 +592,8 @@ impl Op {
         match self {
             Self::InsertText { at, text } => tx.insert_text(*at, text),
             Self::SplitBlock { at } => tx.split_block(*at),
+            Self::JoinBlocks { at } => tx.join_blocks(*at),
+            Self::DeleteRange { range } => tx.delete_range(range.clone()),
             Self::SetField { call, field, value } => tx.set_field(*call, field, value),
             Self::RemoveField { call, field } => tx.remove_field(*call, field),
             Self::SetClass { call, classes } => tx.set_class(*call, classes),
