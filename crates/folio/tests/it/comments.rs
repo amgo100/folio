@@ -214,6 +214,23 @@ fn a_thread_before_a_hidden_answer_is_written() {
 }
 
 #[test]
+fn a_comment_in_a_display_formula_reaches_word() {
+    let main = PLAIN.replace(
+        "Find its speed",
+        "Use\n\n$ /*{v = u + a t}? Adam: Why not suvat? */ $\n\nFind its speed",
+    );
+    let mut world = world(&main);
+    world.set_export_comments(true);
+    let exam = parts(&world, "exam");
+    let xml = part(&exam, "word/comments.xml").expect("a comments part");
+    assert!(xml.contains("Why not suvat?"), "{xml}");
+    let document = part(&exam, "word/document.xml").unwrap();
+    let start = document.find("<w:commentRangeStart w:id=\"0\"/>").unwrap();
+    let end = document.find("<w:commentRangeEnd w:id=\"0\"/>").unwrap();
+    assert!(document[start..end].contains("<m:oMathPara"), "{document}");
+}
+
+#[test]
 fn a_passage_in_a_formula_reaches_word() {
     let main = PLAIN.replace(
         "Find its speed",
