@@ -37,6 +37,9 @@ export interface AddonPages {
   elementOf?(span: string): number | null;
   /** A float's targets on a page (API 0.2.21, #150). */
   floatTargets?(page: number, element: number): unknown[];
+  /** The margin column of a page and the anchor a note dropped at a point takes (API 0.2.25, #150). */
+  marginColumn?(page: number): unknown;
+  noteAnchor?(page: number, x: number, y: number): unknown;
 }
 
 /** The compiler a project pins and the one that builds it. */
@@ -98,6 +101,9 @@ export interface AddonProject {
   resizeObject?(pages: AddonPages, element: number, page: number, width: number): unknown;
   /** What a click on the page chooses for the step editor, from API 0.2.24 (#150, #154). */
   selectableAt?(pages: AddonPages, page: number, x: number, y: number, anywhere: boolean): unknown;
+  /** Margin notes added by a click in the margin and moved by a drag, from API 0.2.25 (#150). */
+  addNote?(pages: AddonPages, page: number, x: number, y: number, kind: string): { path: string; ops: unknown[] } | null;
+  moveNote?(pages: AddonPages, element: number, page: number, x: number, y: number): { path: string; ops: unknown[] } | null;
   /** Style editing (`folio::style_edit`), from API 0.2.11. */
   stylesheets?(): string[];
   styleRules?(path: string): unknown;
@@ -718,6 +724,21 @@ export function windowApi(core: StudioCore, window: number): object {
       const shown = pages;
       if (!shown || !core.panels.selectableAt) return null;
       return core.panels.selectableAt(shown, page, x, y, anywhere);
+    },
+    // Margin notes (#150): added by a click in the margin column, moved by
+    // a drag to the body line they are anchored after.
+    marginColumn: (page: number) => pages?.marginColumn?.(page) ?? null,
+    noteAnchor: (page: number, x: number, y: number) => pages?.noteAnchor?.(page, x, y) ?? null,
+    addNote: (page: number, x: number, y: number, kind: string) => {
+      const shown = pages;
+      if (!shown || !core.panels.addNote) return null;
+      return core.panels.addNote(shown, page, x, y, kind);
+    },
+    moveNote: (ref: { source: bigint; instance: bigint }, page: number, x: number, y: number) => {
+      const shown = pages;
+      const index = shown?.elementOf?.(`${ref.source}:${ref.instance}`) ?? null;
+      if (!shown || index === null || !core.panels.moveNote) return null;
+      return core.panels.moveNote(shown, index, page, x, y);
     },
     // Spell checking (#148): the misspelled words of the build the window
     // laid out last, with each page's squiggles over those pages, while

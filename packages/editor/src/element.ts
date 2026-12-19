@@ -273,6 +273,15 @@ export class FolioEditorElement extends HTMLElement {
       void this.handles.startDrag({ page: index, x: at.x, y: at.y });
       return;
     }
+    if (!extend && !e.shiftKey && !e.altKey && this.handles && this.handles.hovered === null
+      && this.handles.inMargin(index, at.x, at.y)) {
+      // A click in the margin column, beside no note: a sidenote is added
+      // at the end of the body line beside it, with the caret in it.
+      this.focus({ preventScroll: true });
+      e.preventDefault();
+      void this.handles.addNote(index, at.x, at.y);
+      return;
+    }
     const core = session.core;
     const choosing = !extend && !e.shiftKey && core.selectableAt;
     // An input's box, or with Alt anything in a live region, chooses the

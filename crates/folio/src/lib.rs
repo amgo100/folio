@@ -53,6 +53,7 @@ pub mod inspect;
 pub mod leaks;
 pub mod live;
 pub mod loader;
+pub mod margin_note;
 pub mod mirror;
 mod office_shapes;
 mod pipeline;

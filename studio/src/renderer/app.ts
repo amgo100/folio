@@ -15,7 +15,7 @@
 
 import { Connection } from "@folio/client";
 import {
-  type BlockDrop, byteLength, type Chosen, type FloatTarget, type StyleChange as FloatChange, type CaretData, type EditorCore, EditorSession, type HandleRequest, type InstanceRef, type Layout, type Op,
+  type BlockDrop, byteLength, type Chosen, type NoteCaret, type NoteRect, type FloatTarget, type StyleChange as FloatChange, type CaretData, type EditorCore, EditorSession, type HandleRequest, type InstanceRef, type Layout, type Op,
 } from "@folio/editor";
 import { CHOOSE_EVENT, defineFolioEditor, type FolioEditorElement } from "@folio/editor/element";
 import {
@@ -120,6 +120,10 @@ export class StudioClient implements EditorCore, PanelsCore, SpellingCore, Style
   formatFloat(element: InstanceRef, set: [string, string | null][]) { return this.call<FloatChange>("formatFloat", element, set); }
   resizeObject(element: InstanceRef, page: number, width: number) { return this.call<FloatChange>("resizeObject", element, page, width); }
   selectableAt(page: number, x: number, y: number, anywhere: boolean) { return this.call<Chosen | null>("selectableAt", page, x, y, anywhere); }
+  marginColumn(page: number) { return this.call<NoteRect | null>("marginColumn", page); }
+  noteAnchor(page: number, x: number, y: number) { return this.call<NoteCaret | null>("noteAnchor", page, x, y); }
+  addNote(page: number, x: number, y: number, kind: "sidenote" | "marginfigure") { return this.call<BlockDrop | null>("addNote", page, x, y, kind); }
+  moveNote(note: InstanceRef, page: number, x: number, y: number) { return this.call<BlockDrop | null>("moveNote", note, page, x, y); }
 
   // Spell checking of the pages laid out last.
   spelling() { return this.call<SpellingAnswer | null>("spelling"); }

@@ -302,10 +302,11 @@ test("a window reaches only its calls", () => {
   assert.equal(a.constructor, undefined);
   assert.equal(a.toString, undefined);
   assert.deepEqual(Object.keys(a).sort(), [
-    "blockAt", "builds", "changes", "check", "complete", "deckManifest", "deckSteps", "definition", "docxOutline",
+    "addNote", "blockAt", "builds", "changes", "check", "complete", "deckManifest", "deckSteps", "definition", "docxOutline",
     "dropBlock", "elementStyle", "exportBuilds", "floatTargets", "formatElement", "formatFloat", "glyphs", "graphic",
     "graphicEdit", "graphicLabel", "handles", "hover", "info", "insertMenu", "insertable", "inspect", "inspectorForm",
-    "layout", "liveSamples", "masters", "mathEdit", "mathFormula", "mathText", "moveStep", "open", "pageMirror",
+    "layout", "liveSamples", "marginColumn", "masters", "mathEdit", "mathFormula", "mathText", "moveNote", "moveStep",
+    "noteAnchor", "open", "pageMirror",
     "promote", "redo", "rename", "resizeObject", "save", "selectableAt", "setDeclaration", "setMasterProperty", "setSamples",
     "setSteps", "sourceAt", "spelling", "squiggles", "styleRules", "styles", "stylesheets", "suggest", "transact",
     "typedCaret", "undo",

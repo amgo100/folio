@@ -44,6 +44,8 @@ pub struct EditPages {
     /// Each page's fragment as laid out, for finding the boxes of dynamic
     /// elements when a click asks (`crate::choose`).
     fragments: Arc<Vec<folio_component::Fragment>>,
+    /// The caret map itself, for anchoring margin notes (`crate::notes`).
+    caret_map: Arc<CaretMap>,
     /// The build they are of.
     key: BuildKey,
 }
@@ -129,6 +131,11 @@ impl EditPages {
     /// Each page's fragment as laid out.
     pub(crate) fn fragments(&self) -> &[folio_component::Fragment] {
         &self.fragments
+    }
+
+    /// The caret map of the pages.
+    pub(crate) fn caret_map(&self) -> &CaretMap {
+        &self.caret_map
     }
 
     pub(crate) fn key(&self) -> &BuildKey {
@@ -285,7 +292,8 @@ fn lay_out(
     let key_of = key.clone();
     let overrides = folio::overrides(world, [key]).map_err(failed)?;
     let fonts = folio::fonts(world).map_err(failed)?;
-    let caret = CaretMap::with_fonts(world, &fragments, &fonts).to_json();
+    let caret_map = CaretMap::with_fonts(world, &fragments, &fonts);
+    let caret = caret_map.to_json();
     let lists: Vec<DisplayList> = fragments
         .iter()
         .map(|f| DisplayList::from_fragment(f))
@@ -307,6 +315,7 @@ fn lay_out(
                 .collect(),
         ),
         fragments: Arc::new(pages.pages.iter().map(|p| p.fragment.clone()).collect()),
+        caret_map: Arc::new(caret_map),
         key: key_of,
     })
 }

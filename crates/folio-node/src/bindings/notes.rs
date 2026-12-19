@@ -1,0 +1,81 @@
+//! Margin notes on the page (`crate::notes`) as `Pages.marginColumn`,
+//! `Pages.noteAnchor`, `Project.addNote` and `Project.moveNote`.
+
+use napi::bindgen_prelude::Result;
+use napi_derive::napi;
+
+use super::drag::JsDrop;
+use super::pages::JsPages;
+use super::{JsProject, js};
+
+#[napi]
+impl JsPages {
+    /// The margin column of page `page`, `{ x, y, width, height }` in
+    /// points from its top left, or null where its master has none.
+    #[napi]
+    pub fn margin_column(&self, page: u32) -> Option<serde_json::Value> {
+        self.pages().margin_column(page as usize)
+    }
+
+    /// Where a margin note dropped at (`x`, `y`) points of page `page`
+    /// would be anchored, as a caret there is drawn: `{ x, y, height }`,
+    /// or null where the page shows no body text.
+    #[napi]
+    pub fn note_anchor(&self, page: u32, x: f64, y: f64) -> Option<serde_json::Value> {
+        self.pages().note_anchor(page as usize, x, y)
+    }
+}
+
+#[napi]
+impl JsProject {
+    /// The note a click at (`x`, `y`) points of page `page`'s margin
+    /// column adds, an empty `kind` (`"sidenote"` or `"marginfigure"`)
+    /// anchored at the end of the body line beside it: `{ path, ops }`,
+    /// one `insertElement`, or null where the click is not in a margin
+    /// column. Throws where the pages are of an earlier revision.
+    #[napi]
+    pub fn add_note(
+        &self,
+        pages: &JsPages,
+        page: u32,
+        x: f64,
+        y: f64,
+        kind: String,
+    ) -> Result<Option<JsDrop>> {
+        self.host
+            .add_note(pages.pages(), page as usize, x, y, &kind)
+            .map(|d| {
+                d.map(|d| JsDrop {
+                    path: d.path,
+                    ops: d.ops,
+                })
+            })
+            .map_err(js)
+    }
+
+    /// The move of the margin note `element` (an index among the pages'
+    /// elements) dropped at (`x`, `y`) points of page `page`: `{ path,
+    /// ops }`, one `moveNode` to the body text nearest the point, or null
+    /// where no body text is there. Throws where the element is not a
+    /// sidenote or margin figure, the anchor is in another file or inside
+    /// the note, or the pages are of an earlier revision.
+    #[napi]
+    pub fn move_note(
+        &self,
+        pages: &JsPages,
+        element: u32,
+        page: u32,
+        x: f64,
+        y: f64,
+    ) -> Result<Option<JsDrop>> {
+        self.host
+            .move_note(pages.pages(), element as usize, page as usize, x, y)
+            .map(|d| {
+                d.map(|d| JsDrop {
+                    path: d.path,
+                    ops: d.ops,
+                })
+            })
+            .map_err(js)
+    }
+}
