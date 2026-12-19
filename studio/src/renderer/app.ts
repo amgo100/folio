@@ -9,7 +9,7 @@
 // script exposes (open, save's menu, problems).
 
 import { Connection } from "@folio/client";
-import { byteAt, type EditorCore, EditorSession, type Layout, type Op } from "@folio/editor";
+import { byteLength, type EditorCore, EditorSession, type Layout, type Op } from "@folio/editor";
 import { defineFolioEditor, type FolioEditorElement } from "@folio/editor/element";
 import {
   type Build, type Completion, type DeckManifest, type Diagnostic, type Hover, type Insertable, type Inspection,
@@ -121,6 +121,8 @@ export class StudioWindow {
   private readonly saved = new Map<string, number>();
   private revision = 0;
   private epoch = 0;
+  // The project whose buffers `paths` and `saved` describe.
+  private loaded = 0;
   private stops: (() => void)[] = [];
   private readonly editor: FolioEditorElement;
   private readonly source: FolioSourcePaneElement;
@@ -157,9 +159,12 @@ export class StudioWindow {
   /** Follows the project: each change elsewhere comes into the session. */
   async run(): Promise<void> {
     for (;;) {
+      // Whether a failure may have left what the window shows half made.
+      let unsure = false;
       try {
         const info = await this.client.info();
         if (info.epoch !== this.epoch) {
+          unsure = true;
           await this.load(info);
           continue;
         }
@@ -169,16 +174,18 @@ export class StudioWindow {
           this.epoch = -1;
           continue;
         }
+        unsure = true;
         for (const change of changes.changes) {
           await this.receive(change);
           this.revision = change.revision;
         }
         this.revision = changes.revision;
       } catch (e) {
-        // What went wrong is shown; the window loads the project again a
-        // moment later, since what it shows may be half made.
+        // What went wrong is shown, and the window asks again a moment
+        // later; where what it shows may be half made, it loads the project
+        // again, keeping which buffers it edited.
         this.status(e instanceof Error ? e.message : String(e));
-        this.epoch = -1;
+        if (unsure) this.epoch = -1;
         await new Promise((r) => setTimeout(r, 1000));
       }
     }
@@ -190,8 +197,12 @@ export class StudioWindow {
     this.info = info;
     this.epoch = info.epoch;
     this.revision = info.revision;
-    this.paths.clear();
-    this.saved.clear();
+    if (info.epoch !== this.loaded) {
+      // Another project: what this window edited was the last one's.
+      this.paths.clear();
+      this.saved.clear();
+      this.loaded = info.epoch;
+    }
     this.session = null;
     this.panels = null;
     this.editor.session = null;
@@ -342,8 +353,8 @@ export class StudioWindow {
     const pane = this.source.editor;
     const path = this.source.path;
     if (pane?.hasFocus && path && session.focus?.path !== path) {
-      const text = session.text(path) ?? pane.state.sliceDoc();
-      const at = byteAt(text, pane.state.selection.main.head);
+      // The pane's own text up to its caret, line breaks as the file has them.
+      const at = byteLength(pane.state.sliceDoc(0, pane.state.selection.main.head));
       await session.select(path, at, at);
     }
     await (which === "undo" ? session.undo() : session.redo());
