@@ -438,3 +438,38 @@ fn a_package_served_before_its_declaration_stays_served() {
     assert_eq!(served::served(&world, "@school/house").len(), 3);
     assert_eq!(errors(&world), Vec::<String>::new());
 }
+
+/// What the host serves under a package declared by a path, where the
+/// store holds none of its files, stays across reads of the store and
+/// serves the package once it is declared by version; files the store put
+/// there in their place, once the store drops them, are not kept (#1466).
+#[test]
+fn what_the_host_serves_stays_until_a_store_s_files_replace_it() {
+    use folio::store::{self, MemoryStore, SourceStore};
+    let by_path = MANIFEST.replace("{ version = \"1.2\" }", "{ path = \"../house\" }");
+    let mut memory = MemoryStore::new();
+    memory.insert("folio.toml", by_path);
+    memory.insert("main.fol", main_text());
+    memory.insert("main.fsty", SHEET);
+    let mut world = store::world(&mut memory, World::builder()).unwrap();
+    let files = package("1.2.0", "callout { color: #c00000; }");
+    served::serve(&mut world, "@school/house", files.clone()).unwrap();
+    store::update(&mut memory, &mut world, &["main.fol"]).unwrap();
+    store::load(&mut memory, &mut world).unwrap();
+    memory.insert("folio.toml", MANIFEST);
+    store::update(&mut memory, &mut world, &["folio.toml"]).unwrap();
+    assert_eq!(served::served(&world, "@school/house").len(), 3);
+    assert_eq!(errors(&world), Vec::<String>::new());
+
+    // The store puts its own copy of one file there, then drops it: the
+    // others are still what the host served, but the set is not, so none
+    // is kept.
+    let path = "@school/house/house.fsty";
+    memory.insert(path, "callout { color: #00c000; }");
+    store::update(&mut memory, &mut world, &[path]).unwrap();
+    memory.remove(path).unwrap();
+    store::update(&mut memory, &mut world, &[path]).unwrap();
+    store::load(&mut memory, &mut world).unwrap();
+    assert!(served::served(&world, "@school/house").is_empty());
+    assert!(!errors(&world).is_empty(), "nothing is served");
+}

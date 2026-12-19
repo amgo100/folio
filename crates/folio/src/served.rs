@@ -80,7 +80,7 @@ pub fn serve(
             changed.insert(path);
         }
     }
-    world.set_served_root(&root, !kept.is_empty());
+    world.set_served_root(&root, hash_under(world, &root));
     Ok(changed)
 }
 
@@ -103,6 +103,23 @@ pub fn served(world: &World, name: &str) -> Vec<(String, Vec<u8>)> {
             Some((rel, bytes))
         })
         .collect()
+}
+
+/// The hash of the world's files under `root`, or `None` where it has none.
+pub(crate) fn hash_under(world: &World, root: &str) -> Option<String> {
+    let files: Vec<(String, Vec<u8>)> = world
+        .paths_under(root)
+        .into_iter()
+        .filter_map(|path| {
+            let bytes = match world.source(&path) {
+                Some(source) => source.text().as_bytes().to_vec(),
+                None => world.file(&path)?.to_vec(),
+            };
+            Some((path, bytes))
+        })
+        .collect();
+    (!files.is_empty())
+        .then(|| crate::portable::files_hash(files.iter().map(|(p, b)| (p.as_str(), b.as_slice()))))
 }
 
 /// What a build's [`PageChanges`] count: its PDF pages, its PowerPoint

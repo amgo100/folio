@@ -1256,38 +1256,24 @@ pub(crate) fn output_builds(world: &World) -> BTreeMap<String, ecow::EcoString> 
         .collect()
 }
 
-/// The roots of the packages the world's manifest declares by version that
-/// the host serves ([`crate::served`]) and that none of `found`, the files
-/// a folder or store holds, lie under: a read of every file keeps the files
-/// there, which the host set with [`crate::served::serve`] and sets again
-/// only when it serves another set.
+/// The roots under which the world holds just the files the host served
+/// there ([`crate::served::serve`]), whatever the manifest declares, and
+/// that none of `found`, the files a folder or store holds, lie under: a
+/// read of every file keeps the files there, which the host sets again only
+/// when it serves another set. Files put under a package's root any other
+/// way are the store's or folder's, and go when it no longer holds them.
 pub(crate) fn host_served<'a>(
-    world: &mut World,
+    world: &World,
     found: impl IntoIterator<Item = &'a str> + Clone,
 ) -> Vec<String> {
-    let roots = |world: &World, path: bool| -> Vec<String> {
-        world
-            .manifest()
-            .components
-            .declared
-            .iter()
-            .filter(|decl| matches!(decl.source, ComponentSource::Path(_)) == path)
-            .filter_map(|decl| folio_core::package::served_root(&decl.name.v))
-            .map(|root| root.as_str().to_owned())
-            .collect()
-    };
-    // A package declared by a path has its files from the store or folder:
-    // what the host served under its root before is no longer the host's,
-    // even once the declaration is by version again (#1466).
-    for root in roots(world, true) {
-        world.set_served_root(&root, false);
-    }
-    roots(world, false)
-        .into_iter()
-        // Only what the host itself serves ([`crate::served::serve`]): the
-        // files a store or folder held under a package's root while it was
-        // declared by a path go with the store's.
-        .filter(|root| world.is_served_root(root))
+    world
+        .served_roots()
+        .iter()
+        // Only the files the host itself set ([`crate::served::serve`]),
+        // unchanged since: a store's or folder's files under the root, while
+        // the package was declared by a path, are the store's (#1466).
+        .filter(|(root, hash)| crate::served::hash_under(world, root).as_ref() == Some(*hash))
+        .map(|(root, _)| root.clone())
         .filter(|root| !found.clone().into_iter().any(|path| is_under(path, root)))
         .collect()
 }

@@ -68,6 +68,8 @@ interface Channel {
   navigate: boolean;
   /** The step whose lists the window has, as `slide:step`. */
   has: string | null;
+  /** The sequence number of the state that last sent the window its lists. */
+  listSeq: number;
   listener: (event: { data: unknown }) => void;
 }
 
@@ -202,7 +204,7 @@ export class SessionController {
 
   /** Runs a command as if a navigating presenter window had sent it. */
   command(command: Command): void {
-    this.#run(command, true, "presenter");
+    this.#run(command, true, "presenter", null);
     this.#broadcast();
   }
 
@@ -229,6 +231,7 @@ export class SessionController {
       port,
       navigate,
       has: null,
+      listSeq: 0,
       listener: (event) => this.#receive(channel, event.data),
     };
     this.#channels.add(channel);
@@ -248,7 +251,7 @@ export class SessionController {
 
   #receive(channel: Channel, data: unknown): void {
     try {
-      if (this.#run(data as Command, channel.navigate, channel.role)) {
+      if (this.#run(data as Command, channel.navigate, channel.role, channel)) {
         this.#broadcast();
       }
     } catch (error) {
@@ -258,7 +261,7 @@ export class SessionController {
   }
 
   /** Runs a command; whether it may have changed the state. */
-  #run(command: Command, navigate: boolean, role: Role): boolean {
+  #run(command: Command, navigate: boolean, role: Role, channel: Channel | null): boolean {
     const core = this.#core;
     switch (command?.type) {
       case "goTo":
@@ -310,8 +313,15 @@ export class SessionController {
         core.blur();
         return true;
       case "frame":
-        // Only paints of the latest state count against the budget.
-        if (command.seq === this.#seq) {
+        // A paint counts against the budget when it shows the lists the
+        // window was last sent: states since then that keep them (a tick,
+        // the clock) do not make it stale (#1467). Without a window, only
+        // the latest state's paint counts.
+        if (
+          typeof command.seq === "number"
+          && command.seq <= this.#seq
+          && command.seq >= (channel ? channel.listSeq : this.#seq)
+        ) {
           core.frame(command.took, command.painted);
         }
         return false;
@@ -352,6 +362,7 @@ export class SessionController {
       if (channel.has !== key(state.place)) {
         message.step = core.step(state.place.slide, state.place.step);
         channel.has = key(state.place);
+        channel.listSeq = seq;
       }
       channel.port.postMessage(message);
     } else {
@@ -364,6 +375,7 @@ export class SessionController {
         message.step = core.step(state.place.slide, state.place.step);
         message.nextStep = state.next ? core.step(state.next.slide, state.next.step) : null;
         channel.has = key(state.place);
+        channel.listSeq = seq;
       }
       channel.port.postMessage(message);
     }

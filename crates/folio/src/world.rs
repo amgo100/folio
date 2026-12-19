@@ -77,10 +77,10 @@ pub struct World {
     /// Where the world takes fonts from besides the bundled and project
     /// fonts ([`WorldBuilder::font_settings`]).
     font_settings: FontSettings,
-    /// The roots of the packages the host serves through
-    /// [`crate::served::serve`]: the files under them are the host's, not
-    /// a store's or a folder's (#1466).
-    served_roots: Arc<BTreeSet<String>>,
+    /// The packages the host served through [`crate::served::serve`]: the
+    /// hash of the files it set under each root. Files under a root that
+    /// still hash so are the host's, not a store's or a folder's (#1466).
+    served_roots: Arc<BTreeMap<String, String>>,
 }
 
 /// What a long-lived world keeps of each build ([`WorldBuilder::long_lived`]),
@@ -451,22 +451,21 @@ impl World {
         self.project.lockfile(&self.db)
     }
 
-    /// Records whether the host serves the package whose files are under
-    /// `root` ([`crate::served::serve`]).
-    pub(crate) fn set_served_root(&mut self, root: &str, served: bool) {
-        if served != self.served_roots.contains(root) {
+    /// Records the hash of the files the host served under `root`
+    /// ([`crate::served::serve`]), or that it serves none there.
+    pub(crate) fn set_served_root(&mut self, root: &str, hash: Option<String>) {
+        if self.served_roots.get(root) != hash.as_ref() {
             let roots = Arc::make_mut(&mut self.served_roots);
-            if served {
-                roots.insert(root.to_owned());
-            } else {
-                roots.remove(root);
-            }
+            match hash {
+                Some(hash) => roots.insert(root.to_owned(), hash),
+                None => roots.remove(root),
+            };
         }
     }
 
-    /// Whether the host serves the files under `root`.
-    pub(crate) fn is_served_root(&self, root: &str) -> bool {
-        self.served_roots.contains(root)
+    /// The roots the host served files under, with the hash of each set.
+    pub(crate) fn served_roots(&self) -> &BTreeMap<String, String> {
+        &self.served_roots
     }
 
     /// The text of `folio.toml` that the manifest was read from.

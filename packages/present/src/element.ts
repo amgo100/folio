@@ -168,12 +168,6 @@ export class FolioSlideElement extends HTMLElement {
         // Nothing to show: the next step at the deck's end.
         this.#shown = null;
       }
-    } else if (this.#shown && this.#reported !== this.#shownSeq) {
-      // A later state that keeps the list, such as a tick of the clock,
-      // came before its paint: the paint is reported against that state,
-      // the one the session counts, still timed from the state that
-      // brought the list (#1467).
-      this.#shownSeq = this.#seq;
     }
     this.#page.classList.toggle("empty", !this.#shown);
     if (!this.#shown) {
