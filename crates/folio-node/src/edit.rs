@@ -206,6 +206,9 @@ pub struct BufferState {
     pub undo_label: Option<String>,
     /// The label of the step redo would make again.
     pub redo_label: Option<String>,
+    /// Whether an input method's composition is in progress: its text is
+    /// in the buffer, outside the history, until it ends.
+    pub composing: bool,
 }
 
 /// What an autosave did ([`Editing::autosave`]).
@@ -296,6 +299,7 @@ impl Editing {
             modified: buffer.is_modified(),
             undo_label: buffer.undo_label().map(str::to_owned),
             redo_label: buffer.redo_label().map(str::to_owned),
+            composing: buffer.is_composing(),
         })
     }
 
@@ -354,6 +358,41 @@ impl Editing {
     pub fn redo(&mut self, host: &mut Host, path: &str) -> HostResult<EditEvent> {
         let changes = self.editor.redo(host.world_mut(), path).map_err(error)?;
         self.event(path, changes.unwrap_or_default())
+    }
+
+    /// Starts or updates an input method's composition in a buffer: `text`,
+    /// all that is composed so far, in place of `range` of the text as it
+    /// was before the composition began, as a provisional transaction
+    /// outside the history (EditContext, SPEC §12.4).
+    pub fn compose(
+        &mut self,
+        host: &mut Host,
+        path: &str,
+        range: Range<usize>,
+        text: &str,
+    ) -> HostResult<EditEvent> {
+        let changes = self
+            .editor
+            .compose(host.world_mut(), path, range, text)
+            .map_err(error)?;
+        self.event(path, changes)
+    }
+
+    /// Ends a buffer's composition: committed as one transaction named
+    /// `label` (merged into `group`'s last step, if given), or taken back.
+    pub fn end_composition(
+        &mut self,
+        host: &mut Host,
+        path: &str,
+        label: &str,
+        group: Option<u64>,
+        commit: bool,
+    ) -> HostResult<EditEvent> {
+        let changes = self
+            .editor
+            .end_composition(host.world_mut(), path, label, group, commit)
+            .map_err(error)?;
+        self.event(path, changes)
     }
 
     /// Saves a buffer through the store (SPEC §12.4): its text written,

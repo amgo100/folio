@@ -1,0 +1,392 @@
+// The headless editor on a stand-in core (`toy.mjs`): byte offsets,
+// the caret map's moves against `folio::caret`'s rules, and the session's
+// typing, deleting, undo groups and IME composition as transactions.
+
+import { afterEach, test } from "node:test";
+import assert from "node:assert/strict";
+
+import {
+  applyReplacements, byteAt, byteLength, CaretMap, EditorSession, endOfEdit, graphemeAfter, graphemeBefore, mapOffset, utf16At,
+} from "../src/index.ts";
+import { caretData, toyCore } from "./toy.mjs";
+
+test("byte offsets and UTF-16 offsets agree", () => {
+  const text = "zażółć 你好 🙂!";
+  assert.equal(byteLength(text), new TextEncoder().encode(text).length);
+  for (let i = 0; i <= text.length; i++) {
+    if (/[\udc00-\udfff]/u.test(text[i] ?? "")) continue;
+    assert.equal(utf16At(text, byteAt(text, i)), i);
+  }
+  assert.equal(graphemeBefore("ae\u0301x", 4), 1);
+  assert.equal(graphemeAfter("ae\u0301x", 1), 4);
+  assert.equal(graphemeBefore("", 0), null);
+});
+
+test("offsets move through replacements as a caret does", () => {
+  const r = [{ start: 2, end: 2, text: "ab" }, { start: 5, end: 7, text: "" }];
+  assert.equal(mapOffset(1, r), 1);
+  assert.equal(mapOffset(2, r), 4); // At an insertion: after it.
+  assert.equal(mapOffset(4, r), 6);
+  assert.equal(mapOffset(6, r), 7); // Inside a deletion: its end.
+  assert.equal(mapOffset(9, r), 9);
+  assert.equal(endOfEdit(r), 7);
+  // An insertion and a replacement at one offset: the insertion goes first.
+  assert.equal(applyReplacements("0123456789", [{ start: 2, end: 2, text: "x" }, { start: 2, end: 4, text: "y" }]),
+    "01xy456789");
+});
+
+test("the caret map moves as folio::caret does", () => {
+  const map = new CaretMap(caretData(new Map([["main.fol", "abc\n\nde\nfghij"]])));
+  // Lines: "abc" (stops 0–3), "de" (4–6), "fghij" (7–12).
+  assert.equal(map.length, 13);
+  assert.equal(map.at("main.fol", 5), 4);
+  assert.equal(map.next(3), 4);
+  assert.equal(map.prev(0), null);
+  assert.equal(map.down(2, map.stops[2].x), 6); // From "ab|c" to "de|".
+  assert.equal(map.down(6, map.stops[2].x), 9);
+  assert.equal(map.up(9, map.stops[9].x), 6);
+  assert.equal(map.up(1, 0), null);
+  assert.equal(map.lineStart(9), 7);
+  assert.equal(map.lineEnd(9), 12);
+  assert.equal(map.hit(0, 22, 30), 6); // Past the end of "de", on its band.
+  assert.equal(map.hit(0, 0, 1000), 7); // Below everything: the last line's start.
+  assert.deepEqual(map.selection("main.fol", 1, 6), [
+    { page: 0, x: 16, y: 10, width: 12, height: 14 },
+    { page: 0, x: 10, y: 24, width: 6, height: 14 },
+  ]);
+  assert.equal(map.near("main.fol", 4), 4); // The blank line: the next stop.
+  assert.equal(map.shows("main.fol", "abc\n\nde\nfghij", 0, 2), true);
+  assert.equal(map.shows("main.fol", "abc\n\nde\nfghij", 2, 6), false); // Across the blank line.
+  assert.deepEqual(map.caret(4), { page: 0, x: 10, y: 24, height: 14 });
+  // Across as the eye sees it: from a line's right end to the next line's left end.
+  assert.equal(map.right(3), 4);
+  assert.equal(map.left(4), 3);
+  assert.equal(map.right(1), 2);
+  assert.equal(map.left(0), null);
+});
+
+// The failures the sessions of a test reported: none, unless it expects them.
+const failures = [];
+afterEach(() => assert.deepEqual(failures.splice(0), []));
+
+async function opened(text) {
+  const core = toyCore({ "main.fol": text });
+  const session = new EditorSession(core);
+  session.onError = (e) => failures.push(e);
+  await session.open("main.fol");
+  return { core, session, text: () => core.files.get("main.fol") };
+}
+
+test("typing makes one undo step per word, escaped as the core writes it", async () => {
+  const { core, session, text } = await opened("Hello\n");
+  await session.move("lineEnd");
+  for (const ch of " big *world*") session.insertText(ch);
+  await session.settled();
+  assert.equal(text(), "Hello big \\*world\\*\n");
+  assert.equal(session.text("main.fol"), text());
+  assert.equal(session.focus.offset, byteLength("Hello big \\*world\\*"));
+  const steps = new Set(core.calls.filter((c) => c[0] === "transact").map((c) => c[4]));
+  assert.equal(steps.size, 2); // " big" and " *world*".
+  await session.undo();
+  assert.equal(text(), "Hello big\n");
+  assert.equal(session.focus.offset, byteLength("Hello big"));
+  await session.redo();
+  assert.equal(text(), "Hello big \\*world\\*\n");
+});
+
+test("arrows, Backspace and Delete move and delete by graphemes the pages show", async () => {
+  const { session, text } = await opened("zażółć\n\ngęślą\n");
+  await session.move("documentEnd");
+  await session.deleteBackward();
+  assert.equal(text(), "zażółć\n\ngęśl\n");
+  await session.move("up");
+  await session.move("lineStart");
+  await session.deleteBackward(); // At the start of the document: nothing.
+  await session.deleteForward();
+  assert.equal(text(), "ażółć\n\ngęśl\n");
+  await session.move("lineEnd");
+  await session.deleteForward(); // Would join the blocks: not yet.
+  assert.equal(text(), "ażółć\n\ngęśl\n");
+  await session.move("left", true);
+  await session.move("left", true);
+  assert.equal(session.selectedText(), "łć");
+  session.insertText("x\ny");
+  await session.settled();
+  assert.equal(text(), "ażóx\n\ny\n\ngęśl\n");
+});
+
+test("a composition is provisional: committed as one step, or undone", async () => {
+  const { core, session, text } = await opened("ab\n");
+  await session.move("right");
+  await session.compositionStart();
+  for (const t of ["n", "ni", "nih", "niha", "nihao"]) await session.compositionUpdate(t);
+  assert.equal(text(), "anihaob\n");
+  await session.compositionCommit("你好");
+  assert.equal(text(), "a你好b\n");
+  assert.equal(session.focus.offset, byteLength("a你好"));
+  assert.equal(core.files.size, 1);
+  await session.compositionStart();
+  await session.compositionUpdate("zh");
+  await session.compositionCancel();
+  assert.equal(text(), "a你好b\n");
+  assert.equal(session.state("main.fol").redoLabel, "Type");
+  await session.undo();
+  assert.equal(text(), "ab\n");
+});
+
+test("clicks and drags select by the caret map", async () => {
+  const { session } = await opened("abcdef\nghij\n");
+  await session.click(0, 10 + 6 * 2, 15);
+  await session.click(0, 10 + 6 * 2, 29, true);
+  assert.equal(session.selectedText(), "cdef\ngh");
+  const view = session.view();
+  assert.equal(view.selection.length, 2);
+  assert.equal(view.caret.y, 24);
+});
+
+test("a composition cancelled after an autosave split it leaves nothing", async () => {
+  const { core, session, text } = await opened("ab\n");
+  await session.move("right");
+  await session.compositionStart();
+  await session.compositionUpdate("n");
+  await session.compositionUpdate("ni");
+  core.save("main.fol");
+  await session.compositionUpdate("nih");
+  await session.compositionCancel();
+  assert.equal(text(), "ab\n");
+  assert.equal(session.focus.offset, 1);
+});
+
+test("typing lays the pages out again by itself, and a failing layout is not retried forever", async () => {
+  const { core, session } = await opened("ab\n");
+  const layouts = () => core.calls.filter((c) => c[0] === "layout").length;
+  const before = layouts();
+  session.insertText("x");
+  session.insertText("y");
+  await session.settled();
+  assert.equal(layouts(), before + 1);
+  assert.equal(session.caretMap.length, 5);
+  const errors = [];
+  session.onError = (e) => errors.push(e);
+  core.fail = true;
+  session.insertText("z");
+  await session.settled();
+  assert.equal(errors.length, 1);
+  assert.equal(session.text("main.fol"), "xyzab\n");
+  // Backspace still takes out what broke the build, on the last pages.
+  await session.deleteBackward();
+  assert.equal(core.files.get("main.fol"), "xyab\n");
+  // Arrows move by the last pages, through the edits made since.
+  await session.move("right");
+  assert.equal(session.focus.offset, 3);
+  core.fail = false;
+  await session.settled();
+  assert.equal(session.caretMap.length, 5);
+});
+
+test("text typed while a composition is open commits it first", async () => {
+  const { session, text } = await opened("ab\n");
+  await session.move("right");
+  await session.compositionStart();
+  await session.compositionUpdate("ó");
+  await session.paste("!");
+  assert.equal(text(), "aó!b\n");
+  assert.equal(session.composition, null);
+});
+
+test("an input method's replacement is made only against the text it saw", async () => {
+  const { session, text } = await opened("teh cat\n");
+  assert.equal(await session.replaceAgainst("main.fol", "teh cat\n", 0, 3, "the"), true);
+  assert.equal(text(), "the cat\n");
+  // Moved through an edit before it, made otherwise than the input method saw.
+  assert.equal(await session.replaceAgainst("main.fol", "teh cat\n", 4, 7, "dog"), true);
+  assert.equal(text(), "the dog\n");
+  await session.replaceAgainst("main.fol", "the dog\n", 0, 0, "*");
+  assert.equal(text(), "\\*the dog\n");
+  assert.equal(await session.replaceAgainst("main.fol", "*the dog\n", 5, 8, "cow"), true);
+  assert.equal(text(), "\\*the cow\n");
+  // A range the difference touches is left alone.
+  await session.replaceAgainst("main.fol", "\\*the cow\n", 6, 6, "*");
+  assert.equal(text(), "\\*the \\*cow\n");
+  assert.equal(await session.replaceAgainst("main.fol", "\\*the *cow\n", 5, 7, "A"), false);
+  assert.equal(text(), "\\*the \\*cow\n");
+});
+
+test("a click in text of a file the host did not open opens its buffer", async () => {
+  const core = toyCore({ "main.fol": "ab\n", "chapter.fol": "cd\n" });
+  const session = new EditorSession(core);
+  session.onError = (e) => failures.push(e);
+  await session.open("main.fol");
+  await session.click(0, 10, 30); // The second line: chapter.fol's "cd".
+  assert.deepEqual(session.focus, { path: "chapter.fol", offset: 0 });
+  session.insertText("x");
+  await session.settled();
+  assert.equal(core.files.get("chapter.fol"), "xcd\n");
+  assert.equal(core.files.get("main.fol"), "ab\n");
+});
+
+test("a first layout that fails leaves a caret to type with", async () => {
+  const core = toyCore({ "main.fol": "ab\n" });
+  core.fail = true;
+  const session = new EditorSession(core);
+  session.onError = () => {};
+  await session.open("main.fol");
+  assert.deepEqual(session.focus, { path: "main.fol", offset: 0 });
+  core.fail = false;
+  session.insertText("x");
+  await session.settled();
+  assert.equal(core.files.get("main.fol"), "xab\n");
+  assert.equal(session.caretMap.length, 4);
+});
+
+test("deleting keeps to text and the breaks between lines, never across blocks", async () => {
+  const { session, text } = await opened("first\nsecond\n\nthird\n");
+  await session.click(0, 10, 30); // The start of "second".
+  await session.deleteBackward(); // The line break inside the block, shown as a space.
+  assert.equal(text(), "firstsecond\n\nthird\n");
+  await session.move("documentEnd");
+  await session.move("up", true);
+  await session.settled();
+  assert.ok(session.selectedText().includes("\n\n"));
+  session.insertText("x"); // Across the blank line: not deleted, typed at the caret.
+  await session.settled();
+  assert.equal(text().replace("x", ""), "firstsecond\n\nthird\n");
+});
+
+test("a heading's line break is no space to delete", async () => {
+  const { session, text } = await opened("= Title\nSome text\n");
+  await session.click(0, 10 + 6 * 7, 15); // The end of "= Title".
+  await session.deleteForward();
+  await session.click(0, 10, 30); // The start of "Some".
+  await session.deleteBackward();
+  assert.equal(text(), "= Title\nSome text\n");
+});
+
+test("redo does not bring back a cancelled composition", async () => {
+  const { session, text } = await opened("ab\n");
+  session.insertText("c");
+  await session.compositionStart();
+  await session.compositionUpdate("zh");
+  await session.compositionCancel();
+  await session.redo();
+  assert.equal(text(), "cab\n");
+  await session.undo();
+  await session.redo();
+  await session.redo();
+  assert.equal(text(), "cab\n");
+});
+
+test("an IME's text with a line break splits the block, and events from elsewhere are followed", async () => {
+  const { core, session, text } = await opened("ab\n");
+  await session.move("right");
+  await session.compositionStart();
+  await session.compositionUpdate("x");
+  await session.compositionCommit("x\ny");
+  assert.equal(text(), "ax\n\nyb\n");
+  const caret = session.focus.offset;
+  // Another view types at the start of the file.
+  const event = core.transact("main.fol", "Type", [{ op: "insertText", at: 0, text: "12" }], null);
+  await session.receive(event);
+  assert.equal(session.text("main.fol"), text());
+  assert.equal(session.focus.offset, caret + 2);
+});
+
+test("a cancelled composition undoes only its own step", async () => {
+  const { core, session, text } = await opened("ab\n");
+  await session.move("documentEnd");
+  await session.compositionStart();
+  await session.compositionUpdate("zh");
+  // Another view types at the start and right after the composition, its
+  // steps now the buffer's last.
+  await session.receive(core.transact("main.fol", "Type", [{ op: "insertText", at: 0, text: "Q" }], null));
+  await session.receive(core.transact("main.fol", "Type", [{ op: "insertText", at: 5, text: "R" }], null));
+  assert.equal(text(), "QabzhR\n");
+  await session.compositionCancel();
+  assert.equal(text(), "QabR\n");
+});
+
+test("a caret placed at the start of a line keeps to that line where the line before ends at its offset", async () => {
+  const core = toyCore({ "main.fol": "abcdef\n" });
+  // Two lines whose end and start share offset 3, as after a hyphen.
+  core.layout = () => {
+    const line = (n) => ({ page: 0, top: 10 + 14 * n, bottom: 24 + 14 * n, left: 10, right: 28, size: 11 });
+    const stops = [];
+    const segments = [];
+    for (const [l, from] of [[0, 0], [1, 3]]) {
+      for (let k = 0; k <= 3; k++) stops.push({ page: 0, line: l, x: 10 + 6 * k, file: 0, offset: from + k, rtl: false });
+      for (let k = 0; k < 3; k++) segments.push({ line: l, file: 0, start: from + k, end: from + k + 1, left: 10 + 6 * k, right: 16 + 6 * k });
+    }
+    return { lists: [], caret: { paths: ["main.fol"], lines: [line(0), line(1)], stops, segments } };
+  };
+  const session = new EditorSession(core);
+  session.onError = (e) => failures.push(e);
+  await session.open("main.fol");
+  await session.move("documentEnd");
+  await session.move("lineStart");
+  assert.equal(session.focus.offset, 3);
+  assert.equal(session.view().caret.y, 24, "drawn on the second line");
+  await session.move("up");
+  assert.equal(session.focus.offset, 0);
+});
+
+test("inline markup is skipped by deleting and left out of copied text", () => {
+  const text = "A *bold* claim.\n\nNext";
+  // Segments for the characters the pages show, none for the asterisks.
+  const shown = [...text].map((c, i) => [c, i]).filter(([c, i]) => c !== "*" && c !== "\n" && !(i === 1 || i === 8));
+  const segments = shown.map(([, i]) => ({ line: i < 16 ? 0 : 1, file: 0, start: i, end: i + 1, left: i * 6, right: i * 6 + 6 }));
+  const map = new CaretMap({
+    paths: ["main.fol"],
+    lines: [{ page: 0, top: 0, bottom: 14, left: 0, right: 100, size: 11 }, { page: 0, top: 14, bottom: 28, left: 0, right: 100, size: 11 }],
+    stops: [], segments,
+  });
+  assert.deepEqual(map.beside("main.fol", 3, 0, false), { start: 0, end: 1 }); // Before "b": "A", past "*" and the space.
+  assert.deepEqual(map.beside("main.fol", 7, 0, true), { start: 9, end: 10 }); // After "d": past "* ", "c".
+  assert.equal(map.shown("main.fol", text, 0, text.length), "A bold claim.\nNext");
+});
+
+test("text the core refuses where the caret is leaves the source as it was", async () => {
+  const { core, session, text } = await opened("abcd\n");
+  const errors = [];
+  session.onError = (e) => errors.push(e);
+  await session.move("right");
+  await session.move("right", true);
+  core.refuse = true;
+  session.insertText("x"); // The selection "b" comes back, selected.
+  await session.settled();
+  assert.equal(session.selectedText(), "b");
+  await session.move("right");
+  await session.compositionStart();
+  await session.compositionUpdate("ni");
+  await session.compositionCommit("你"); // The provisional "ni" goes.
+  await session.settled();
+  assert.equal(text(), "abcd\n");
+  assert.equal(errors.length, 2);
+});
+
+test("copied text keeps the breaks between list items, and a selection spans what is between", () => {
+  const text = "- first\n- second\n";
+  const seg = (start, end, line, left) => ({ line, file: 0, start, end, left, right: left + (end - start) * 6 });
+  const map = new CaretMap({
+    paths: ["main.fol"],
+    lines: [{ page: 0, top: 0, bottom: 14, left: 0, right: 100, size: 11 }, { page: 0, top: 14, bottom: 28, left: 0, right: 100, size: 11 }],
+    stops: [],
+    // Two words, and a symbol with space around it that no segment covers.
+    segments: [seg(2, 7, 0, 10), seg(10, 16, 1, 10)],
+  });
+  assert.equal(map.shown("main.fol", text, 0, text.length), "first\nsecond");
+  const gapped = new CaretMap({
+    paths: ["main.fol"], lines: [{ page: 0, top: 0, bottom: 14, left: 0, right: 100, size: 11 }], stops: [],
+    segments: [seg(0, 1, 0, 0), seg(2, 3, 0, 20), seg(4, 5, 0, 40)],
+  });
+  assert.equal(gapped.selection("main.fol", 0, 5).length, 1, "nothing unselected between: one rectangle");
+  assert.equal(gapped.selection("main.fol", 0, 1).length + gapped.selection("main.fol", 4, 5).length, 2);
+});
+
+test("a click lands where it was made on the pages shown, through the edits made since", async () => {
+  const { session, text } = await opened("ab\ncd\n");
+  session.insertText("x\n");
+  session.click(0, 10 + 6, 30); // After "c" on the pages before the edit.
+  session.insertText("y");
+  await session.settled();
+  assert.equal(text(), "x\n\nab\ncyd\n");
+});

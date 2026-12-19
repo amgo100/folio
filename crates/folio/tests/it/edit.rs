@@ -148,3 +148,94 @@ fn a_source_changed_outside_the_editor_is_refused() {
         Err(EditorError::NoSource(_))
     ));
 }
+
+/// An input method's composition reaches the world as provisional text,
+/// is not saved, and commits as one undoable step (EditContext).
+#[test]
+fn a_composition_reaches_the_world_and_commits_as_one_step() {
+    let main = "Zadanie pierwsze.\n";
+    let mut world = world(main);
+    let mut store =
+        folio::store::MemoryStore::from_files([("main.fol".to_owned(), main.as_bytes().to_vec())]);
+    let mut editor = Editor::new();
+    editor.open(&world, "main.fol").unwrap();
+    let at = main.find(" pierwsze").unwrap();
+    for composed in ["´", "ź"] {
+        editor
+            .compose(&mut world, "main.fol", at..at, composed)
+            .unwrap();
+    }
+    assert_eq!(
+        world.source("main.fol").unwrap().text(),
+        "Zadanieź pierwsze.\n"
+    );
+    assert!(pdf_text(&world).contains("Zadanieź"));
+    // Provisional text is no text of the file.
+    assert_eq!(
+        editor.save(&mut store, &mut world, "main.fol"),
+        Err(EditorError::Edit(EditError::Composing))
+    );
+    assert_eq!(
+        editor.transact(&mut world, "main.fol", "Type", None, |tx| tx
+            .insert_text(0, "x")),
+        Err(EditorError::Edit(EditError::Composing))
+    );
+    editor
+        .end_composition(&mut world, "main.fol", "Typing", Some(4), true)
+        .unwrap();
+    assert_eq!(
+        world.source("main.fol").unwrap().text(),
+        "Zadanieź pierwsze.\n"
+    );
+    editor.save(&mut store, &mut world, "main.fol").unwrap();
+    assert!(!editor.buffer("main.fol").unwrap().is_modified());
+    editor.undo(&mut world, "main.fol").unwrap().unwrap();
+    assert_eq!(world.source("main.fol").unwrap().text(), main);
+
+    // A cancelled composition leaves the world as it was.
+    editor.compose(&mut world, "main.fol", 0..7, "Zad").unwrap();
+    editor
+        .end_composition(&mut world, "main.fol", "Typing", None, false)
+        .unwrap();
+    assert_eq!(world.source("main.fol").unwrap().text(), main);
+    assert!(pdf_text(&world).contains("Zadanie pierwsze."));
+}
+
+/// A stylesheet is a buffer too: its edits reach the cascade, and undo
+/// gives back its bytes.
+#[test]
+fn a_stylesheet_buffer_restyles_the_build() {
+    let manifest = format!("{MANIFEST}styles = [\"house.fsty\"]\n");
+    let mut world = World::new(&manifest).unwrap();
+    let sheet = "/* house */\nparagraph {\n  font-size: 11pt;\n}\n";
+    world.set_source("house.fsty", sheet).unwrap();
+    world.set_source("main.fol", "Body text.\n").unwrap();
+    let size = |world: &World| {
+        let pages = folio::pages(world, Target::Pdf, None).unwrap().unwrap();
+        folio::span_map::glyphs(&pages.pages[0].fragment)
+            .first()
+            .map(|g| g.run.size)
+            .unwrap()
+    };
+    let before = size(&world);
+    let mut editor = Editor::new();
+    editor.open(&world, "house.fsty").unwrap();
+    assert_eq!(
+        editor.buffer("house.fsty").unwrap().kind(),
+        folio::edit::SourceKind::Stylesheet
+    );
+    let at = sheet.find("11pt").unwrap();
+    editor
+        .transact(&mut world, "house.fsty", "Restyle", None, |tx| {
+            tx.edit_source(at..at + 2, "14")
+        })
+        .unwrap();
+    assert_eq!(
+        world.source("house.fsty").unwrap().text(),
+        "/* house */\nparagraph {\n  font-size: 14pt;\n}\n"
+    );
+    assert!(size(&world) > before);
+    editor.undo(&mut world, "house.fsty").unwrap().unwrap();
+    assert_eq!(world.source("house.fsty").unwrap().text(), sheet);
+    assert_eq!(size(&world), before);
+}

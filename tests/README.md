@@ -96,6 +96,21 @@ Run a single test in full with `FOLIO_TEST_FULL=1 cargo test -p folio
 --test determinism` or `FOLIO_TEST_FULL=1 cargo test -p folio-testkit
 --test it differential::`.
 
+`cargo test -p folio-testkit --test it roundtrip::` is the editor core's
+exit check (SPEC §12.4, §15; #149), the same per PR and in full: 1,000
+random edits made through the editor's transactions (typed text, split
+blocks, fields, classes and hints, wrapped, inserted, deleted and moved
+elements, and input-method compositions) on the acceptance exam and the
+acceptance lesson, in sequences of 100, side by side. After each
+sequence, every build of the world the editor changed has the outputs and
+diagnostics of a world built afresh from the edited text, the edits each
+call answered lead a view to the buffer's text, and undoing every step
+gives back the original bytes and outputs (`folio_testkit::roundtrip`).
+`FOLIO_ROUNDTRIP_EDITS`, `FOLIO_ROUNDTRIP_SEQUENCE` and
+`FOLIO_ROUNDTRIP_SEED` set the number of edits, the length of a sequence
+and the first seed, so that a longer run explores further and a failing
+sequence can be rerun alone.
+
 A schedule is up to the machine that runs it, for example a `cron` entry
 that runs `scripts/fuzz.sh 600` and `scripts/bench.sh --wall` and mails
 failures.
