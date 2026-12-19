@@ -18,6 +18,9 @@ pub(crate) struct JsVersions {
     pub api: String,
     /// The compiler version, which fixes output.
     pub compiler: String,
+    /// The commit the addon was built from, or `null` when its build did
+    /// not name one in `FOLIO_COMMIT`.
+    pub commit: Option<String>,
 }
 
 /// The addon's host API and compiler versions.
@@ -27,6 +30,7 @@ pub(crate) fn js_version() -> JsVersions {
     JsVersions {
         api: versions.api.to_owned(),
         compiler: versions.compiler.to_owned(),
+        commit: versions.commit.map(str::to_owned),
     }
 }
 
