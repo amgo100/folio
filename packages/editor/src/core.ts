@@ -162,7 +162,7 @@ export interface EditorCore {
   resizeObject?(element: InstanceRef, page: number, width: number): StyleChange | Promise<StyleChange>;
   /**
    * What a click at a point of page `page` of the pages laid out last
-   * chooses for the step editor (`Project.selectableAt`, API 0.2.22): an
+   * chooses for the step editor (`Project.selectableAt`, API 0.2.24): an
    * input or other dynamic element whose box holds the point, or with
    * `anywhere` (an Alt-click) also the live region around it; null where
    * it chooses nothing. Optional.
@@ -305,7 +305,7 @@ export interface AddonProject {
   formatFloat?(pages: AddonPages, element: number, set: [string, string | null][]): StyleChange;
   /** A float's resize (API 0.2.21 or later). */
   resizeObject?(pages: AddonPages, element: number, page: number, width: number): StyleChange;
-  /** What a click chooses for the step editor (API 0.2.22 or later). */
+  /** What a click chooses for the step editor (API 0.2.24 or later). */
   selectableAt?(pages: AddonPages, page: number, x: number, y: number, anywhere: boolean): Chosen | null;
 }
 

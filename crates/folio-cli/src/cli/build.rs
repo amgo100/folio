@@ -54,13 +54,16 @@ pub(crate) enum Strict {
 /// checks for leaks as the project's own does. With `ci` it is a CI build
 /// ([`BuildMode::Ci`], `--ci`). With `strict_a11y` every image and
 /// drawing needs alt text (`--strict-a11y`, SPEC §9.4, §11.1). With
-/// `export` it lists the export report of each DOCX and PPTX build after
-/// the builds (`--report export`, SPEC §11.2).
+/// `comments` the DOCX builds write the remarks in the sources as Word
+/// comments (`--comments`, SPEC §12.5). With `export` it lists the export
+/// report of each DOCX and PPTX build after the builds (`--report
+/// export`, SPEC §11.2).
 pub(crate) fn build(
     args: &ProjectArgs,
     strict: Option<Strict>,
     ci: bool,
     strict_a11y: bool,
+    comments: bool,
     export: bool,
 ) -> ExitCode {
     let mut report = Report::new(args);
@@ -69,6 +72,7 @@ pub(crate) fn build(
         ci,
         strict,
         strict_a11y,
+        comments,
     };
     let status = run(
         args,
@@ -136,6 +140,8 @@ pub(super) struct Checks {
     pub(super) strict: Option<Strict>,
     /// Require alt text (`--strict-a11y`).
     pub(super) strict_a11y: bool,
+    /// Write the remarks in the sources into DOCX builds (`--comments`).
+    pub(super) comments: bool,
 }
 
 /// Builds or checks, reporting what it finds to `report`.
@@ -152,6 +158,7 @@ fn run(
         ci,
         strict,
         strict_a11y,
+        comments,
     } = checks;
     let mut fail = |message: String| {
         report.diagnostics(&TextFiles::new(), &[error(message)]);
@@ -214,6 +221,9 @@ fn run(
         world.set_mode(BuildMode::Ci);
     }
     world.set_strict_a11y(strict_a11y);
+    // The remarks in the sources, as Word comments in each DOCX build
+    // (SPEC §12.5).
+    world.set_export_comments(comments);
     match strict {
         Some(Strict::Enforce) => world.set_formatting_mode(FormattingMode::Strict, false),
         Some(Strict::Report) => {

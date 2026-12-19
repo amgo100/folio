@@ -24,7 +24,7 @@ Prebuilt binaries for hosts, and how a host bundles them, are in
 
 Each version lists what it adds and, before 1.0, what it breaks.
 
-## 0.2.22
+## 0.2.24
 
 Adds choosing what the step editor edits from the page view (SPEC §10.7,
 §12.4, #150, #154). `Project.selectableAt(pages, page, x, y, anywhere)`
@@ -34,6 +34,25 @@ another dynamic element whose reserved box holds the point, and with
 there, as `{ element, name, path, range: { start, end } }`, the bytes its
 call is written at; `null` where it chooses nothing. Pages of an earlier
 revision are refused. Breaks nothing.
+
+## 0.2.23
+
+Adds comments on documents (SPEC §12.5, #173), written in the sources as
+remarks (`/*? … */`, a passage as `/*{…}? … */`; notes are Folio markup), which no build prints: `Project.comments(path)` lists
+a source's comments, each with the bytes it is on, its quote and its
+replies; `commentEdits(path, change)` answers the text edits that add,
+answer, resolve, change or remove one, which the host applies through its
+`Editor` (`editSource`); `exportComments(on)` has DOCX builds write them as
+Word comments. `Pages.find(path, start, end)` gives the parts of the pages
+that show a source's bytes, where a viewer draws a comment. Breaks nothing.
+
+## 0.2.22
+
+Adds where each node of a page's mirror is written (SPEC §12.4, #164), so
+an editor can say which node holds the caret: `Project.pageMirror`'s nodes
+carry `place`, `{ path, start, end }`, the file and the bytes of the
+syntax node of the node's element, or `null` for text no element holds.
+Breaks nothing.
 
 ## 0.2.21
 

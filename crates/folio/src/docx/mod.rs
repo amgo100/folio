@@ -54,6 +54,7 @@
 
 mod backdrop;
 mod body;
+mod comments;
 mod dotx;
 mod drawing;
 pub(crate) mod embed;
@@ -215,6 +216,7 @@ pub(crate) fn document(db: &dyn Db, build: Build<'_>) -> Option<Made> {
         numbers: numbering::State::default(),
         fields: fields::State::new(folio_core::pipeline::resolution(db, build)),
         notes: notes::State::default(),
+        comments: comments::State::new(db, build),
         grid: grid::Grid::default(),
         paragraph_at: None,
         backdrops: Vec::new(),
@@ -258,6 +260,7 @@ pub(crate) fn document(db: &dyn Db, build: Build<'_>) -> Option<Made> {
         ..Docx::default()
     };
     notes::finish(&mut cx, &mut docx);
+    std::mem::take(&mut cx.comments).finish(&mut docx);
     // Numbered displays in Word's form, once their fields are final.
     math::fold(&mut docx);
     // Paragraphs' own indents in framed styles, inset by the frame.
@@ -590,6 +593,9 @@ struct Cx<'a> {
     fields: fields::State,
     /// The footnotes and margin notes written so far ([`notes`]).
     notes: notes::State,
+    /// The comments the build writes and which the walk has started
+    /// ([`comments`]).
+    comments: comments::State,
     /// What the baseline grid needs ([`grid`]).
     grid: grid::Grid<'a>,
     /// The paragraph of the text stage written next, by index.

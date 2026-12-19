@@ -81,6 +81,12 @@ class FakeProject {
     return { target, variant, version: null, output: bad ? null : bytes(`${target}:${this.text("main.fol")}`),
       hasErrors: bad, diagnostics: bad ? '[{"severity":"error"}]' : '[{"severity":"warning"}]' };
   }
+  // The step editor (API 0.2.17).
+  deckSteps(target, variant) { return target === "pptx" ? [{ index: 0, asked: [target, variant] }] : null; }
+  moveStep(...args) { return { asked: ["moveStep", ...args] }; }
+  setSteps(...args) { return { asked: ["setSteps", ...args] }; }
+  liveSamples(...args) { return { asked: ["liveSamples", ...args] }; }
+  setSamples(...args) { return { asked: ["setSamples", ...args] }; }
   graphic(target, variant, path, at) { return { asked: [target, variant, path, at] }; }
   graphicLabel(target, variant, path, at, part, x, y) { return { asked: [target, variant, path, at, part, x, y] }; }
 }
@@ -296,13 +302,12 @@ test("a window reaches only its calls", () => {
   assert.equal(a.constructor, undefined);
   assert.equal(a.toString, undefined);
   assert.deepEqual(Object.keys(a).sort(), [
-    "blockAt", "builds", "changes", "check", "complete", "deckManifest", "definition", "docxOutline", "dropBlock",
-    "elementStyle", "exportBuilds", "floatTargets", "formatElement", "formatFloat", "glyphs", "graphic", "graphicEdit",
-    "graphicLabel", "handles", "hover", "info", "insertMenu", "insertable", "inspect", "inspectorForm", "layout",
-    "masters", "mathEdit", "mathFormula", "mathText", "open", "pageMirror", "promote",
-    "redo", "rename", "resizeObject", "save", "selectableAt", "setDeclaration",
-    "setMasterProperty", "sourceAt", "spelling", "squiggles", "styleRules", "styles", "stylesheets", "suggest",
-    "transact",
+    "blockAt", "builds", "changes", "check", "complete", "deckManifest", "deckSteps", "definition", "docxOutline",
+    "dropBlock", "elementStyle", "exportBuilds", "floatTargets", "formatElement", "formatFloat", "glyphs", "graphic",
+    "graphicEdit", "graphicLabel", "handles", "hover", "info", "insertMenu", "insertable", "inspect", "inspectorForm",
+    "layout", "liveSamples", "masters", "mathEdit", "mathFormula", "mathText", "moveStep", "open", "pageMirror",
+    "promote", "redo", "rename", "resizeObject", "save", "selectableAt", "setDeclaration", "setMasterProperty", "setSamples",
+    "setSteps", "sourceAt", "spelling", "squiggles", "styleRules", "styles", "stylesheets", "suggest", "transact",
     "typedCaret", "undo",
   ]);
 });
@@ -607,6 +612,26 @@ test("a build an edit cancels is reported, and the others are still exported", a
     assert.deepEqual(sent.filter((m) => m.type === "write").map((m) => m.path), ["out/main-slides.pptx"]);
   } finally {
     project.compileAsync = had;
+  }
+});
+
+test("a window reaches the step editor's core, which changes nothing itself", () => {
+  const { a, core } = opened();
+  assert.equal(a.deckSteps({ variant: "exam" }), null);
+  assert.deepEqual(a.deckSteps({ target: "pptx", variant: "exam" })[0].asked, ["pptx", "exam"]);
+  assert.deepEqual(a.moveStep({}, "main.fol", 3, undefined, 2).asked, ["moveStep", "pdf", null, "main.fol", 3, null, 2]);
+  assert.deepEqual(a.setSteps({}, "main.fol", 3, 9, "2-").asked, ["setSteps", "pdf", null, "main.fol", 3, 9, "2-"]);
+  assert.deepEqual(a.liveSamples({}, "main.fol", 3).asked, ["liveSamples", "pdf", null, "main.fol", 3, null]);
+  assert.deepEqual(a.setSamples({}, "main.fol", 3, 9, [[["x", "1"]]]).asked,
+    ["setSamples", "pdf", null, "main.fol", 3, 9, [[["x", "1"]]]]);
+  assert.equal(FakeEditor.buffers.get("main.fol") ?? core.panels.text("main.fol"), "one\ntwo\n");
+  // An addon before API 0.2.17 says why.
+  const had = core.panels.moveStep;
+  core.panels.moveStep = undefined;
+  try {
+    assert.throws(() => a.deckSteps({}), /0\.2\.17/u);
+  } finally {
+    core.panels.moveStep = had;
   }
 });
 

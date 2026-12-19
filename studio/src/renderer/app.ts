@@ -22,11 +22,12 @@ import {
   type Build, type Completion, type DeckManifest, type Definition, type Diagnostic, type DocxOutline, DocxOutlineView,
   type ElementStyle, type Hover, type Insertable, type InspectorForm, type Inspection, MasterEditor, type Masters,
   type MasterTarget, type MenuEntry, type MirrorNode, PageMirror, Panels, type PanelsCore, type PromoteTo, type Renaming, type RuleRef,
-  type SheetRule, type SourceAt,
+  type LiveSamples, type Sample, type SheetRule, type SlideSteps, type SourceAt, type StepChange, StepEditor,
   type StyleChange, type StyleCore, StyleEditor, type Styles, type TargetCore,
 } from "@folio/panels";
 import { definePanels, type FolioSourcePaneElement } from "@folio/panels/element";
 import { defineStyleEditors } from "@folio/panels/style-element";
+import { defineStepEditor } from "@folio/panels/step-element";
 import { definePageMirror } from "@folio/panels/mirror-element";
 import { defineTargetViews } from "@folio/panels/targets-element";
 import type { FolioPageElement } from "@folio/viewer/element";
@@ -171,6 +172,21 @@ export class StudioClient implements EditorCore, PanelsCore, SpellingCore, Style
     return this.call<StyleChange>("setMasterProperty", sheet, target, property, value);
   }
 
+  // The step editor's core (#154): changes the window makes through its session.
+  deckSteps(build: Build) { return this.call<SlideSteps[] | null>("deckSteps", build); }
+  moveStep(build: Build, path: string, byte: number, end: number | undefined, to: number) {
+    return this.call<StepChange>("moveStep", build, path, byte, end, to);
+  }
+  setSteps(build: Build, path: string, byte: number, end: number | undefined, steps: string) {
+    return this.call<StepChange>("setSteps", build, path, byte, end, steps);
+  }
+  liveSamples(build: Build, path: string, byte: number, end?: number) {
+    return this.call<LiveSamples>("liveSamples", build, path, byte, end);
+  }
+  setSamples(build: Build, path: string, byte: number, end: number | undefined, samples: Sample[]) {
+    return this.call<StepChange>("setSamples", build, path, byte, end, samples);
+  }
+
   /** Closes the port: calls still waiting fail. */
   close(): void { this.connection.close(); }
 
@@ -219,6 +235,7 @@ export class StudioWindow {
   spelling: Spelling | null = null;
   styleEditor: StyleEditor | null = null;
   masterEditor: MasterEditor | null = null;
+  stepEditor: StepEditor | null = null;
   outline: DocxOutlineView | null = null;
   /** The accessible mirror of the page in view (#158). */
   mirror: PageMirror | null = null;
@@ -369,6 +386,8 @@ export class StudioWindow {
     this.masterEditor?.dispose();
     this.styleEditor = null;
     this.masterEditor = null;
+    this.stepEditor?.dispose();
+    this.stepEditor = null;
     this.outline?.dispose();
     this.outline = null;
     this.mirror?.dispose();
@@ -381,7 +400,7 @@ export class StudioWindow {
     this.panels = null;
     this.editor.session = null;
     this.source.panels = null;
-    for (const id of ["builds", "inspector", "styles", "style-editor", "masters", "diagnostics", "steps", "outline",
+    for (const id of ["builds", "inspector", "styles", "style-editor", "masters", "step-editor", "diagnostics", "steps", "outline",
       "mirror"]) {
       (element(id) as HTMLElement & { model: unknown }).model = null;
     }
@@ -474,6 +493,12 @@ export class StudioWindow {
     this.stops.push(panels.builds.subscribe(() => this.showViews()));
     model("diagnostics", panels.diagnostics);
     model("steps", panels.steps);
+    // The step editor: the slide's steps, its controls' effects and its
+    // live regions' samples, shown for a deck.
+    const stepEditor = new StepEditor(panels, this.client);
+    this.stepEditor = stepEditor;
+    this.stops.push(stepEditor.subscribe(failed(stepEditor)));
+    model("step-editor", stepEditor);
     const deck = () => document.body.classList.toggle("no-deck", panels.steps.slides().length === 0);
     this.stops.push(panels.steps.subscribe(deck));
     deck();
@@ -483,7 +508,8 @@ export class StudioWindow {
     this.revision = Math.max(this.revision, this.client.openedAt);
     // An addon without style editing (before API 0.2.11) leaves the two editors empty.
     const unstyled = (e: unknown) => this.status(e instanceof Error ? e.message : String(e));
-    await Promise.all([panels.refreshAll(), styleEditor.refresh().catch(unstyled), masterEditor.refresh().catch(unstyled)]);
+    await Promise.all([panels.refreshAll(), styleEditor.refresh().catch(unstyled), masterEditor.refresh().catch(unstyled),
+      stepEditor.refresh().catch(unstyled)]);
     this.showViews();
     document.title = `${info.name} — Folio Studio`;
     this.showState();
@@ -907,6 +933,7 @@ export class StudioWindow {
     pageOne: { exact: boolean; dark: number; width: number; paints: number } | null;
     inspector: string;
     styled: { name: string; formatting: string; rules: number } | null; masters: number;
+    stepEditor: { slides: number; error: string | null } | null;
     squiggles: number; overlaid: number; misspellings: string[]; suggestions: string[] | null;
     edited: SourceAt["jump"] | null;
     mirror: { page: number; text: string; html: string } | null;
@@ -932,6 +959,7 @@ export class StudioWindow {
         .filter((e) => e.localName !== "style").map((e) => e.textContent ?? "").join("").trim(),
       styled: this.styleEditor?.element ? { name: this.styleEditor.element.name,
         formatting: this.styleEditor.element.formatting.kind, rules: this.styleEditor.element.rules.length } : null,
+      stepEditor: this.stepEditor ? { slides: this.stepEditor.slides.length, error: this.stepEditor.error } : null,
       masters: (this.masterEditor?.masters?.pages.length ?? 0) + (this.masterEditor?.masters?.slides.length ?? 0),
       edited: this.edited,
       mirror: this.mirror?.nodes ? { page: this.mirror.page, text: this.mirror.text(),
@@ -971,6 +999,7 @@ async function main(): Promise<void> {
   defineFolioEditor();
   definePanels();
   defineStyleEditors();
+  defineStepEditor();
   defineTargetViews();
   definePageMirror();
   const show = (text: string) => { element("status").textContent = text; };

@@ -73,6 +73,7 @@
 
 pub mod ast;
 pub mod fmt;
+pub mod remark;
 
 mod file;
 mod highlight;

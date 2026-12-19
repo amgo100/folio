@@ -21,7 +21,8 @@ Three layers:
   `setBlockKind` (Ctrl+Shift with 0 for a paragraph, 1 to 6 for a heading,
   8 and 7 for a bulleted and a numbered item, by key code) and
   `indentItem` (Tab and Shift+Tab on an item's line, `inListItem`, else the
-  focus moves on); a refusal changes nothing and is not reported. An IME composition is a
+  focus moves on; after Escape, Tab always moves the focus on, so the
+  keyboard is never trapped); a refusal changes nothing and is not reported. An IME composition is a
   provisional transaction in an undo group of its own: its text replaced as
   the input method changes it, written through `insertText` on commit, and
   undone on cancel. Calls to the core run one after another; moves wait for
@@ -49,7 +50,7 @@ Three layers:
   writes a layout hint, or its id rule in strict mode (`Place float`,
   `Resize`). A click on an input's box, or an Alt-click inside a live
   region, fires `folio-choose` with the element chosen (`selectableAt`,
-  API 0.2.22), which a host inspects for the step editor. It is
+  API 0.2.24), which a host inspects for the step editor. It is
   themed by CSS custom properties (`--folio-editor-caret-color`,
   `--folio-editor-selection`, `--folio-editor-page-gap` and the others in
   `element.ts`) and fires `folio-edit` and `folio-selection`;
