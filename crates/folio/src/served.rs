@@ -10,14 +10,17 @@
 //! package, checks its version against the one the project asks for, and
 //! checks it against `folio.lock` by version and the hash of its files, as
 //! today. [`serve`] sets a package's files; [`update_report`] tells, before
-//! a project moves to another version, which pages of which builds change.
+//! a project moves to another version, which pages, slides or documents of
+//! which builds change, in every version of a shuffled paper; and
+//! [`crate::loader::lock_components`] locks a served package in
+//! `folio.lock` as it locks one by path.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use folio_core::package::served_root;
 use folio_core::project::ComponentName;
 
-use crate::{Name, Pages, Target, World, WorldError};
+use crate::{BuildKey, Name, Pages, Target, World, WorldError};
 
 /// The world's root for the files of the package `name`, or `None` for a
 /// name that is not a package's.
@@ -101,77 +104,292 @@ pub fn served(world: &World, name: &str) -> Vec<(String, Vec<u8>)> {
         .collect()
 }
 
+/// What a build's [`PageChanges`] count: its PDF pages, its PowerPoint
+/// slides, or a Word document as a whole, which Word paginates itself.
+#[derive(Debug, Copy, Clone, Eq, PartialEq)]
+#[non_exhaustive]
+pub enum Unit {
+    /// Pages of Folio's layout, by number from 1.
+    Page,
+    /// Slides of a PowerPoint deck, by number from 1.
+    Slide,
+    /// The whole document: `changed` is `[1]` when anything in it changes.
+    Document,
+}
+
 /// The pages of one build that a package update changes.
 #[derive(Debug, Clone, Eq, PartialEq)]
 #[non_exhaustive]
 pub struct PageChanges {
     /// The variant, or `None` for a project without variants.
     pub variant: Option<Name>,
+    /// The version of a shuffled paper, or `None` for a project without
+    /// versions.
+    pub version: Option<Name>,
     /// The target whose pages these are.
     pub target: Target,
-    /// The pages that show something else, by number from 1, pages the
-    /// build gains among them.
+    /// What `changed`, `before` and `after` count.
+    pub unit: Unit,
+    /// The pages (or slides) that show something else, by number from 1,
+    /// pages the build gains among them.
     pub changed: Vec<usize>,
     /// How many pages the build has before the update.
     pub before: usize,
     /// How many after.
     pub after: usize,
+    /// For a Word or PowerPoint build, the parts of its package that
+    /// differ (`word/styles.xml`, `ppt/slides/slide3.xml`), in name order,
+    /// parts it gains or loses among them; empty for PDF.
+    pub parts: Vec<String>,
+}
+
+/// What one build looks like, to compare before and after an update.
+enum Look {
+    /// The PDF pages, or `None` where they cannot be laid out.
+    Pages(Option<Box<Pages>>),
+    /// The parts of a Word or PowerPoint package by name, or `None` where
+    /// it cannot be built.
+    Package(Option<BTreeMap<String, Vec<u8>>>),
+}
+
+/// How a build looks now: its pages in PDF, its package's parts in DOCX
+/// and PPTX.
+fn look(world: &World, build: &BuildKey) -> Look {
+    let (variant, version) = (build.variant.as_ref(), build.version.as_ref());
+    match build.target {
+        Target::Docx | Target::Pptx => Look::Package(
+            crate::compile_versioned(world, build.target, variant, version)
+                .ok()
+                // A query that panicked in a long-lived world answers with
+                // the last output it kept, which is not this one.
+                .filter(|compiled| {
+                    !compiled
+                        .diagnostics
+                        .iter()
+                        .any(|d| d.code.as_deref() == Some("internal-error"))
+                })
+                .and_then(|compiled| compiled.output)
+                .and_then(|bytes| parts(&bytes)),
+        ),
+        _ => Look::Pages(
+            crate::pages_versioned(world, build.target, variant, version)
+                .ok()
+                .flatten()
+                .map(Box::new),
+        ),
+    }
+}
+
+/// The parts of a zip package by name.
+fn parts(bytes: &[u8]) -> Option<BTreeMap<String, Vec<u8>>> {
+    use std::io::Read;
+    let mut archive = zip::ZipArchive::new(std::io::Cursor::new(bytes)).ok()?;
+    let mut out = BTreeMap::new();
+    for i in 0..archive.len() {
+        let mut entry = archive.by_index(i).ok()?;
+        let mut data = Vec::new();
+        entry.read_to_end(&mut data).ok()?;
+        out.insert(entry.name().ok()?.into_owned(), data);
+    }
+    Some(out)
+}
+
+/// The slide parts of a PowerPoint package in slide order: the writer
+/// names them `ppt/slides/slide1.xml` on.
+fn slides(parts: &BTreeMap<String, Vec<u8>>) -> Vec<&str> {
+    let mut slides: Vec<(usize, &str)> = parts
+        .keys()
+        .filter_map(|name| {
+            let n = name
+                .strip_prefix("ppt/slides/slide")?
+                .strip_suffix(".xml")?
+                .parse()
+                .ok()?;
+            Some((n, name.as_str()))
+        })
+        .collect();
+    slides.sort();
+    slides.into_iter().map(|(_, name)| name).collect()
+}
+
+/// The part a relationship of `part` targets: its `Target` resolved
+/// against the part's directory.
+fn resolve(part: &str, target: &str) -> String {
+    if let Some(absolute) = target.strip_prefix('/') {
+        return absolute.to_owned();
+    }
+    let mut out: Vec<&str> = part.split('/').collect();
+    out.pop();
+    for segment in target.split('/') {
+        match segment {
+            ".." => {
+                out.pop();
+            }
+            "." | "" => {}
+            other => out.push(other),
+        }
+    }
+    out.join("/")
+}
+
+/// The parts a part reaches through its relationships, itself and its
+/// relationships part among them: what a slide shows is in them.
+fn reached(parts: &BTreeMap<String, Vec<u8>>, part: &str) -> BTreeSet<String> {
+    let mut seen = BTreeSet::new();
+    let mut todo = vec![part.to_owned()];
+    while let Some(part) = todo.pop() {
+        if !seen.insert(part.clone()) {
+            continue;
+        }
+        let (dir, file) = part.rsplit_once('/').unwrap_or(("", part.as_str()));
+        let rels = if dir.is_empty() {
+            format!("_rels/{file}.rels")
+        } else {
+            format!("{dir}/_rels/{file}.rels")
+        };
+        let Some(xml) = parts.get(&rels) else {
+            continue;
+        };
+        seen.insert(rels.clone());
+        let xml = String::from_utf8_lossy(xml);
+        for relationship in xml.split("<Relationship ").skip(1) {
+            let attribute = |name: &str| {
+                let start = relationship.find(&format!("{name}=\""))? + name.len() + 2;
+                let len = relationship[start..].find('"')?;
+                Some(&relationship[start..start + len])
+            };
+            if attribute("TargetMode") == Some("External") {
+                continue;
+            }
+            if let Some(target) = attribute("Target") {
+                todo.push(resolve(&part, target));
+            }
+        }
+    }
+    seen
 }
 
 /// Which pages of which builds change if the host serves `files` for the
-/// package `name` in place of what it serves now, by the pages' content
-/// hashes ([`Pages::changed`]): every variant's PDF pages, laid out before
-/// and after. The world is left serving what it served before. Builds whose
-/// pages do not change are left out; a build that cannot be laid out
+/// package `name` in place of what it serves now: every build the
+/// manifest declares, in every version of a shuffled paper
+/// ([`World::versioned_builds`]), laid out or built before and after. PDF
+/// builds compare their pages' content hashes ([`Pages::changed`]); a
+/// PowerPoint build lists the slides whose parts, or any part they reach
+/// through their relationships (layouts, masters, themes, pictures,
+/// notes), differ, and every slide where the slide size does; a Word build, which Word paginates itself, lists the
+/// document as one unit when any part differs. Office builds also list the
+/// parts that differ. The live target, which shows the PDF build's pages,
+/// is left out. The builds are made in a world of their own
+/// ([`World::detached`]), so the world, its caches, the outputs a
+/// long-lived world keeps and the decks made on it are left as they were.
+/// Builds that do not change are left out; a build that cannot be made
 /// before or after is listed with every page it has as changed.
 pub fn update_report(
-    world: &mut World,
+    world: &World,
     name: &str,
     files: Vec<(String, Vec<u8>)>,
 ) -> Result<Vec<PageChanges>, WorldError> {
-    let variants: Vec<Option<Name>> = {
-        let mut seen = Vec::new();
-        for (variant, target) in world.builds() {
-            if target == Target::Pdf && !seen.contains(&variant) {
-                seen.push(variant);
-            }
-        }
-        seen
-    };
-    let pages = |world: &World| -> Vec<Option<Pages>> {
-        variants
-            .iter()
-            .map(|variant| {
-                crate::pages(world, Target::Pdf, variant.as_ref())
-                    .ok()
-                    .flatten()
-            })
-            .collect()
-    };
-    let before = pages(world);
-    let current = served(world, name);
-    serve(world, name, files)?;
-    let after = pages(world);
-    // What was served before was served, so it serves again.
-    serve(world, name, current)?;
+    let builds: Vec<BuildKey> = world
+        .versioned_builds()
+        .into_iter()
+        .filter(|b| b.target != Target::Live)
+        .collect();
+    let looks = |world: &World| -> Vec<Look> { builds.iter().map(|b| look(world, b)).collect() };
+    let mut report = world.detached();
+    let before = looks(&report);
+    serve(&mut report, name, files)?;
+    let after = looks(&report);
+    drop(report);
 
     let mut out = Vec::new();
-    for ((variant, before), after) in variants.into_iter().zip(before).zip(after) {
-        let count = |p: &Option<Pages>| p.as_ref().map_or(0, |p| p.pages.len());
-        let changed: Vec<usize> = match (&before, &after) {
-            (Some(b), Some(a)) => a.changed(b).into_iter().map(|i| i + 1).collect(),
-            _ => (1..=count(&before).max(count(&after))).collect(),
+    for ((build, before), after) in builds.into_iter().zip(before).zip(after) {
+        let mut changes = PageChanges {
+            variant: build.variant,
+            version: build.version,
+            target: build.target,
+            unit: Unit::Page,
+            changed: Vec::new(),
+            before: 0,
+            after: 0,
+            parts: Vec::new(),
         };
-        if changed.is_empty() && count(&before) == count(&after) {
+        match (before, after) {
+            (Look::Pages(before), Look::Pages(after)) => {
+                let count = |p: &Option<Box<Pages>>| p.as_ref().map_or(0, |p| p.pages.len());
+                changes.before = count(&before);
+                changes.after = count(&after);
+                changes.changed = match (&before, &after) {
+                    (Some(b), Some(a)) => a.changed(b).into_iter().map(|i| i + 1).collect(),
+                    _ => (1..=changes.before.max(changes.after)).collect(),
+                };
+            }
+            (Look::Package(before), Look::Package(after)) => {
+                package_changes(&mut changes, before.as_ref(), after.as_ref());
+            }
+            _ => unreachable!("a build looks the same way before and after"),
+        }
+        if changes.changed.is_empty() && changes.before == changes.after && changes.parts.is_empty()
+        {
             continue;
         }
-        out.push(PageChanges {
-            variant,
-            target: Target::Pdf,
-            changed,
-            before: count(&before),
-            after: count(&after),
-        });
+        out.push(changes);
     }
     Ok(out)
+}
+
+/// The changes of a Word or PowerPoint build, from its package's parts
+/// before and after.
+fn package_changes(
+    changes: &mut PageChanges,
+    before: Option<&BTreeMap<String, Vec<u8>>>,
+    after: Option<&BTreeMap<String, Vec<u8>>>,
+) {
+    let empty = BTreeMap::new();
+    let (b, a) = (before.unwrap_or(&empty), after.unwrap_or(&empty));
+    let differ: BTreeSet<String> = b
+        .keys()
+        .chain(a.keys())
+        .filter(|name| b.get(*name) != a.get(*name))
+        .cloned()
+        .collect();
+    changes.parts = differ.iter().cloned().collect();
+    let failed = before.is_none() || after.is_none();
+    if changes.target == Target::Pptx {
+        changes.unit = Unit::Slide;
+        let (sb, sa) = (slides(b), slides(a));
+        // The presentation part holds the slide size, which every slide is
+        // drawn at. Its slide and section lists, and the embedded fonts,
+        // which are subsets of the text, change with the slides that
+        // change them.
+        let size = |parts: &BTreeMap<String, Vec<u8>>| {
+            let xml = String::from_utf8_lossy(parts.get("ppt/presentation.xml")?);
+            let start = xml.find("<p:sldSz")?;
+            let len = xml[start..].find("/>")?;
+            Some(xml[start..start + len].to_owned())
+        };
+        let deck = size(b) != size(a);
+        changes.before = sb.len();
+        changes.after = sa.len();
+        changes.changed = if failed {
+            (1..=sb.len().max(sa.len())).collect()
+        } else {
+            (0..sa.len())
+                .filter(|&i| {
+                    let mut reach = reached(a, sa[i]);
+                    if let Some(old) = sb.get(i) {
+                        reach.extend(reached(b, old));
+                    }
+                    deck || sb.get(i) != Some(&sa[i]) || reach.iter().any(|p| differ.contains(p))
+                })
+                .map(|i| i + 1)
+                .collect()
+        };
+    } else {
+        changes.unit = Unit::Document;
+        changes.before = usize::from(before.is_some());
+        changes.after = usize::from(after.is_some());
+        if failed || !differ.is_empty() {
+            changes.changed = vec![1];
+        }
+    }
 }

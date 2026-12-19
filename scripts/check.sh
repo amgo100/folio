@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
 # Runs every check a change must pass before it is pushed, cheapest first,
-# so that a failure in a quick step shows within minutes: rustfmt,
-# cargo-deny for both workspaces, clippy, then the build and the tests
-# (including the dependency-direction check, golden files and fuzz
-# regressions), rustdoc, the WebAssembly build of folio-render and
-# folio-runtime, the WebAssembly check of folio and the MSRV check.
+# so that a failure in a quick step shows within minutes: rustfmt, the
+# TypeScript packages, cargo-deny for both workspaces, clippy, then the
+# build and the tests (including the dependency-direction check, golden
+# files and fuzz regressions), rustdoc, the WebAssembly build of
+# folio-render and folio-runtime, the WebAssembly check of folio and the
+# MSRV check.
 #
 # Usage: scripts/check.sh [--full] [--fast]
 #   (none)  the per-PR gate: every test, with the corpus-wide tests in
@@ -47,6 +48,10 @@ if ! $fast; then
         exit 1
     fi
 fi
+if ! node --version >/dev/null 2>&1 || ! npm --version >/dev/null 2>&1; then
+    echo "Node.js is not installed: install Node.js 22 or later, with npm" >&2
+    exit 1
+fi
 if ! rustup target list --installed 2>/dev/null | grep -qx wasm32-unknown-unknown; then
     echo "the wasm32 target is not installed: rustup target add wasm32-unknown-unknown" >&2
     exit 1
@@ -54,6 +59,18 @@ fi
 
 step "rustfmt"
 cargo fmt --all --check
+
+# The TypeScript packages (packages/, an npm workspace): each one's `check`
+# script type-checks it with the TypeScript the lockfile pins and runs its
+# tests with `node --test`; @folio/viewer's also checks that the bundle the
+# preview serves is what its sources make. `npm ci` runs again only when
+# the lockfile changed since it last ran.
+step "TypeScript packages"
+installed=node_modules/.package-lock.json
+if [[ ! -f "$installed" || package-lock.json -nt "$installed" ]]; then
+    npm ci --ignore-scripts --no-audit --no-fund
+fi
+npm run --silent check
 
 if $fast; then
     step "skipped cargo-deny (--fast)"

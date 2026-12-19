@@ -9,9 +9,15 @@ is the native addon (`folio-node`) or WebAssembly (SPEC §12.4, #1380).
 - `ProjectClient` and `DeckClient` run on the host's end: every method
   returns a promise, byte arrays are transferred, and errors arrive as
   `CoreError`. A step's lists (`DeckClient.step`) go to `@folio/viewer`.
+- `serveWorker(scope, open)` is the entry of a core's worker (a Web
+  Worker running the compiler as WebAssembly, a Node worker thread, a
+  utility process): it serves the project `open(init)` makes on each port a
+  host sends, one at a time. `openWorker(worker, init)` is the host's end
+  and resolves to a `ProjectClient` (`worker.ts` documents the messages).
 - `rpc.ts` is the protocol underneath (`serve`, `Connection`, `Remote`).
 
-`npm test` compiles it and runs `test/client.test.mjs` against a stand-in
-core; `the_client_calls_a_core_through_a_message_port` in
+`npm test` compiles it and runs `test/*.test.mjs` against stand-in cores,
+one of them in a worker thread; `npm run check` in the workspace root runs
+it in `scripts/check.sh`; `the_client_calls_a_core_through_a_message_port` in
 `crates/folio-preview/tests/preview.rs` runs the same test in
 `scripts/check.sh`.

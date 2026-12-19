@@ -38,6 +38,7 @@ mod docx;
 pub mod edit;
 pub mod editable;
 pub mod explain;
+pub mod export_json;
 mod grid;
 pub mod hover;
 pub mod leaks;
@@ -110,7 +111,7 @@ pub use folio_text::{
 
 pub use self::deck_manifest::{DeckManifest, deck_manifest};
 pub use self::grid::{GridOverlay, grid_overlay};
-pub use self::world::{Event, Snapshot, World, WorldBuilder, WorldError};
+pub use self::world::{Canceller, Event, Snapshot, World, WorldBuilder, WorldError};
 
 /// The version of this compiler, which `folio.toml` pins for byte-identical
 /// output (SPEC §2.4).

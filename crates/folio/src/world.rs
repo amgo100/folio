@@ -1155,6 +1155,23 @@ impl World {
         self.kept.as_deref()
     }
 
+    /// What cancels the compilations running on this handle, and only on
+    /// this one, from any thread: they return [`Cancelled`](crate::Cancelled)
+    /// as an edit would make them, and nothing else changes. Other handles,
+    /// such as the clones a build makes to run several builds in parallel,
+    /// have cancellers of their own.
+    ///
+    /// A request that comes just as one of a compilation's stages ends can
+    /// be missed, and the compilation then finishes:
+    /// [`Canceller::is_requested`] still says it came, for a caller that
+    /// must answer as if it had stopped.
+    pub fn canceller(&self) -> Canceller {
+        Canceller {
+            token: salsa::Database::cancellation_token(&self.db),
+            requested: Arc::default(),
+        }
+    }
+
     pub(crate) fn db(&self) -> &Database {
         &self.db
     }
@@ -1583,5 +1600,38 @@ impl folio_core::db::Db for Database {
 
     fn style_interner(&self) -> &folio_core::style::StyleInterner {
         &self.style_interner
+    }
+}
+
+/// Cancels the compilations running on one handle of a world
+/// ([`World::canceller`]). A clone is the same canceller.
+#[derive(Clone)]
+pub struct Canceller {
+    token: salsa::CancellationToken,
+    requested: Arc<std::sync::atomic::AtomicBool>,
+}
+
+impl Canceller {
+    /// Asks the compilations running on the handle to stop: each returns
+    /// [`Cancelled`](crate::Cancelled) at its next query. A compilation
+    /// that starts on the handle later stops at its first query, so a
+    /// canceller is for a handle made for one job and dropped after it.
+    pub fn cancel(&self) {
+        self.requested
+            .store(true, std::sync::atomic::Ordering::Relaxed);
+        self.token.cancel();
+    }
+
+    /// Whether [`Canceller::cancel`] was called.
+    pub fn is_requested(&self) -> bool {
+        self.requested.load(std::sync::atomic::Ordering::Relaxed)
+    }
+}
+
+impl Debug for Canceller {
+    fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Canceller")
+            .field("requested", &self.is_requested())
+            .finish()
     }
 }

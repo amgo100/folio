@@ -4,7 +4,9 @@
 mod compat;
 mod edit;
 mod host;
+mod jobs;
 mod node;
+mod paint;
 mod present;
 mod store;
 

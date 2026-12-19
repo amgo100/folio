@@ -64,7 +64,7 @@ fn pointer_input_maps_from_any_window() {
     let [x, y, w, h] = element.rect;
     let place = present.place().expect("a place");
     let lists = present
-        .deck()
+        .deck_mut()
         .step(place.slide, place.step)
         .expect("a step");
     let (sw, sh) = (f64::from(lists.width), f64::from(lists.height));

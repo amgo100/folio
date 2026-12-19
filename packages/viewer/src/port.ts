@@ -2,7 +2,9 @@
 // worker, a utility process or another window sends, without a server.
 //
 // The core posts:
-//   { type: "list", bytes }            a display list (wire format) to show
+//   { type: "list", bytes }            a display list (wire format) to show,
+//                                      or a span map alone for the list
+//                                      sent before it
 //   { type: "glyphs", id, bytes }      an answer: a glyph message, or null
 //                                      when the core has no such font
 // The viewer posts:
