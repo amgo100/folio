@@ -22,25 +22,41 @@ Three layers:
   the layout of the text as it stands, typing does not. `EditorInput` binds
   an element's EditContext and key events to a session (typed characters
   from key events where EditContext is missing; AltGr, which Windows
-  reports as Ctrl+Alt, is never a shortcut).
+  reports as Ctrl+Alt, is never a shortcut). For a host's panels (the
+  inspector, the insert menu and the source pane of @folio/panels) it
+  makes their transactions as undo steps of their own (`edit`), opens a
+  file's buffer without moving the caret (`load`), lays out again when the
+  host chose another build (`invalidate`), and resolves once the calls
+  before are made without waiting for a layout (`drained`).
 - `<folio-editor>` (`./element`): the pages drawn by @folio/viewer's
   `<folio-page>`, with the caret, the selection and the composition's
   underline over them; a click places the caret and a drag selects. It is
   themed by CSS custom properties (`--folio-editor-caret-color`,
   `--folio-editor-selection`, `--folio-editor-page-gap` and the others in
-  `element.ts`) and fires `folio-edit` and `folio-selection`.
+  `element.ts`) and fires `folio-edit` and `folio-selection`;
+  `revealPage(i)` scrolls a page into view.
 - `./react`: `createFolioEditor(React)`, a thin wrapper that takes React as
   an argument.
 
 The core's end: `EditorCore` is what the editor needs of a core (`open`,
 `transact`, `undo`, `redo`, `layout`: a build's display lists with span
-maps and their caret map, and `glyphs`). `addonCore(project, editor,
+maps and their caret map, and `glyphs` of the pages a layout's `token`
+names, so that a layout made while glyphs are fetched does not change them). `addonCore(project, editor,
 build)` makes one from `folio-node`'s `Project` and `Editor`, and
 `serveEditorCore(port, core)` serves one over a MessagePort to an
-`EditorCoreClient` on the page, as @folio/client serves projects. The
-addon's `Project.pages` and the caret map's JSON (`CaretMap::to_json`) come
-with #143's viewer hookup; until then the tests use the stand-in core of
-`test/toy.mjs`.
+`EditorCoreClient` on the page, as @folio/client serves projects. Given
+`folio-node`'s `Typing` too (`addonCore(project, editor, build, typing)`),
+a keystroke's transaction answers the page the core's typing fast path set
+again (`EditEvent.page`, SPEC §12.4), which the session shows at once,
+and then the page's caret stops (`typedCaret`), which it moves the caret
+by; it lays the pages out in full once typing has paused for
+`REFLOW_PAUSE` (300 ms, the session's `reflowPause` option), and at once
+after an edit that took the full path.
+
+`test/typing.mjs <folio.node> <exam directory>` times keystrokes in
+Chromium on the real addon, from the key event to the frame that draws
+them, against the two frames of the M8 exit criterion; `cargo test -p
+folio-node` runs it on the unoptimised addon without the timing.
 
 Plain TypeScript with erasable syntax only, so Node runs it directly.
 `tsc -p tsconfig.json` type-checks it; `node --test test/*.test.mjs` runs

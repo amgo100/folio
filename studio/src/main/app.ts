@@ -32,7 +32,7 @@ export interface StudioOptions {
 }
 
 /** Commands the menus send to a renderer. */
-export type Command = "zoom-in" | "zoom-out" | "zoom-reset";
+export type Command = "zoom-in" | "zoom-out" | "zoom-reset" | "save" | "undo" | "redo";
 
 /**
  * Finds the addon: `FOLIO_NODE_ADDON`, else the prebuilt `@folio/node`
@@ -65,7 +65,10 @@ export class Studio {
   /** The last thing that went wrong outside a window, for the windows to show. */
   problem: string | null = null;
 
-  constructor(private readonly options: StudioOptions) {
+  private readonly options: StudioOptions;
+
+  constructor(options: StudioOptions) {
+    this.options = options;
     this.ready.catch(() => {});
   }
 
@@ -76,6 +79,14 @@ export class Studio {
     // Chromium cannot start sandboxed processes at all. Each window's own
     // `sandbox` preference stands either way.
     if (!app.commandLine.hasSwitch("no-sandbox")) app.enableSandbox();
+    // Chromium holds a renderer's other tasks back after an input event
+    // until it has drawn a frame, so the core's answer to a keystroke waited
+    // for the next vsync before the page could take it: about a frame more
+    // between key and pixels (#147). Studio's windows draw what the core
+    // answers, so its answers are let through.
+    const disabled = app.commandLine.getSwitchValue("disable-features");
+    app.commandLine.appendSwitch("disable-features",
+      [disabled, "DeferRendererTasksAfterInput"].filter(Boolean).join(","));
     registerScheme();
     app.on("web-contents-created", (_event, contents) => {
       const open = this.options.openExternal ?? ((url: string) => void shell.openExternal(url));
@@ -111,12 +122,8 @@ export class Studio {
   async whenReady(): Promise<BrowserWindow> {
     await app.whenReady();
     hardenSession(session.defaultSession);
-    const require = createRequire(import.meta.url);
-    const module = (name: string) => dirname(require.resolve(name));
-    serveApp(session.defaultSession, {
-      renderer: join(dist, "renderer"),
-      modules: { viewer: module("@folio/viewer"), client: module("@folio/client") },
-    });
+    // The renderer's modules are built into its directory (`scripts/build.mjs`).
+    serveApp(session.defaultSession, { renderer: join(dist, "renderer"), modules: {} });
     Menu.setApplicationMenu(this.menu());
     this.startCore();
     const window = this.openWindow();
@@ -287,11 +294,25 @@ export class Studio {
             click: () => void this.chooseProject(BrowserWindow.getFocusedWindow() ?? undefined),
           },
           { label: "New &Window", accelerator: "CmdOrCtrl+Shift+N", click: () => this.openWindow() },
+          { label: "&Save", accelerator: "CmdOrCtrl+S", click: () => this.command("save") },
           { type: "separator" },
           mac ? { role: "close" } : { role: "quit" },
         ],
       },
-      { role: "editMenu" },
+      {
+        // Undo and redo are the editor's, through the core's buffers; the
+        // clipboard's go to the focused element as native events.
+        label: "&Edit",
+        submenu: [
+          { label: "&Undo", accelerator: "CmdOrCtrl+Z", click: () => this.command("undo") },
+          { label: "&Redo", accelerator: mac ? "Shift+Cmd+Z" : "Ctrl+Y", click: () => this.command("redo") },
+          { type: "separator" },
+          { role: "cut" },
+          { role: "copy" },
+          { role: "paste" },
+          { role: "selectAll" },
+        ],
+      },
       {
         label: "&View",
         submenu: [

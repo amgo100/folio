@@ -27,7 +27,9 @@ test("the policy allows the app's own scripts and nothing remote", () => {
   assert.match(CSP, /default-src 'none'/);
   assert.match(CSP, /script-src 'self'(;|$)/);
   assert.match(CSP, /connect-src 'none'/);
-  assert.doesNotMatch(CSP, /unsafe-inline|unsafe-eval|https?:/);
+  assert.doesNotMatch(CSP, /unsafe-eval|https?:/);
+  // Only styles may be inline, for the shared modules' shadow roots.
+  assert.deepEqual(CSP.split("; ").filter((d) => d.includes("unsafe-inline")), ["style-src 'self' 'unsafe-inline'"]);
 });
 
 test("only the app's scheme, blobs and data reach the network stack", () => {

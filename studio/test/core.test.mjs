@@ -1,181 +1,227 @@
 // The core process's state (`src/core/studio-core.ts`) against a stand-in
-// addon: a project opens from the main process's files, documents are kept
-// per revision, edits and changes on disk move the revision, saves go to
-// the main process, and a renderer reaches only the calls meant for it.
+// addon: a project opens from the main process's files with its entry,
+// windows edit its buffers and hear of each other's edits but not their
+// own, changes on disk reload buffers or keep unsaved ones, saves go to the
+// main process, and a window reaches only the calls meant for it.
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { FileStore, rendererApi, StudioCore } from "../dist/core/studio-core.js";
+import { FileStore, StudioCore, windowApi } from "../dist/core/studio-core.js";
 
 const bytes = (text) => new TextEncoder().encode(text);
+const decode = (b) => new TextDecoder().decode(b);
 
 // A stand-in for folio-node: a project whose pages are its main.fol's
-// lines, an editor that inserts text. A line "fail" fails layout.
+// lines, and an editor of buffers that inserts text.
 class FakePages {
   constructor(lines) {
     this.lists = lines.map(bytes);
-    this.sizes = lines.map(() => [595, 842]);
+    this.caret = JSON.stringify({ pages: lines.length });
   }
-  get revision() { return 0; }
   glyphs(font) { return font === 0 ? bytes("glyphs") : null; }
-  font(id) { return id === 0 ? { data: bytes("font"), index: 0 } : null; }
-  figure(hash) { return hash === "f".repeat(16) ? "<svg/>" : null; }
-  get fonts() { return "0123456789abcdef"; }
 }
 
 class FakeProject {
   constructor(store) {
     if (!store.read("folio.toml")) throw new Error("no folio.toml");
     this.store = store;
-    this.sources = new Map([["main.fol", new TextDecoder().decode(store.read("main.fol"))]]);
-    this.laidOut = 0;
   }
   get compilerVersion() { return "0.0.0"; }
+  sources() { return this.store.paths().filter((p) => p.endsWith(".fol")).sort(); }
   builds() {
     return [
       { variant: "exam", version: null, target: "pdf" },
-      { variant: "exam", version: null, target: "docx" },
       { variant: "slides", version: null, target: "pptx" },
     ];
   }
-  lines() { return this.sources.get("main.fol").split("\n").filter(Boolean); }
-  pages(target) {
-    assert.equal(target, "pdf");
-    this.laidOut++;
-    if (this.lines().includes("fail")) throw new Error("the build has no pages");
-    return new FakePages(this.lines());
+  text(path) { return FakeEditor.buffers.get(path) ?? decode(this.store.read(path) ?? new Uint8Array()); }
+  pages(target, variant) {
+    this.laidOut = { target, variant };
+    return new FakePages(this.text("main.fol").split("\n").filter(Boolean));
   }
-  check() {
-    const bad = this.lines().includes("fail");
-    return { hasErrors: bad, diagnostics: bad ? '[{"severity":"error","message":"bad"}]' : "[]" };
+  check(target, variant) {
+    const bad = this.text("main.fol").includes("fail");
+    return { hasErrors: bad, diagnostics: bad ? `[{"severity":"error","message":"bad in ${variant}"}]` : "[]" };
   }
+  complete(path, byte) { return { range: { start: byte, end: byte }, items: [] }; }
+  hover() { return null; }
+  inspect(target, variant, path, byte, end) { return { target, variant, path, byte, end }; }
+  styles() { return null; }
+  insertable() { return []; }
+  deckManifest() { return null; }
 }
 
 class FakeEditor {
-  constructor() { this.open_ = new Set(); }
-  open(project, path) { this.open_.add(path); }
+  static buffers = new Map();
+  static changed = null;
+  constructor() { FakeEditor.buffers = new Map(); this.revisions = new Map(); this.saved = new Map(); }
+  state(path) {
+    const revision = this.revisions.get(path) ?? 0;
+    return { revision, modified: revision !== (this.saved.get(path) ?? 0), undoLabel: null, redoLabel: null };
+  }
+  open(project, path) {
+    if (!FakeEditor.buffers.has(path)) {
+      const b = project.store.read(path);
+      if (!b) throw new Error(`no source ${path}`);
+      FakeEditor.buffers.set(path, decode(b));
+    }
+    return this.state(path);
+  }
   text(path) {
-    if (!this.open_.has(path)) throw new Error("not open");
-    return this.project?.sources.get(path) ?? "";
+    if (!FakeEditor.buffers.has(path)) throw new Error("not open");
+    return FakeEditor.buffers.get(path);
   }
   transact(project, path, label, ops) {
-    this.project = project;
-    let text = project.sources.get(path);
-    for (const op of ops) text = text.slice(0, op.at) + op.text + text.slice(op.at);
-    project.sources.set(path, text);
-    return { path, changes: [], state: { revision: 1, modified: true, undoLabel: label, redoLabel: null } };
+    let text = FakeEditor.buffers.get(path);
+    const changes = [];
+    for (const op of ops) {
+      text = text.slice(0, op.at) + op.text + text.slice(op.at);
+      changes.push({ start: op.at, end: op.at, text: op.text });
+    }
+    FakeEditor.buffers.set(path, text);
+    this.revisions.set(path, (this.revisions.get(path) ?? 0) + 1);
+    return { path, changes: [changes], state: this.state(path) };
   }
   undo() { throw new Error("nothing to undo"); }
   redo() { throw new Error("nothing to redo"); }
-  save(project, store, path) { store.write(path, bytes(project.sources.get(path))); return { modified: false }; }
+  save(project, store, path) {
+    store.write(path, bytes(FakeEditor.buffers.get(path)));
+    this.saved.set(path, this.revisions.get(path) ?? 0);
+    return this.state(path);
+  }
   storeChanged(project, store, changed) {
     FakeEditor.changed = changed;
+    const buffers = [];
     for (const path of changed) {
+      if (!FakeEditor.buffers.has(path)) continue;
       const b = store.read(path);
-      if (b && path.endsWith(".fol")) project.sources.set(path, new TextDecoder().decode(b));
+      if (!b) {
+        FakeEditor.buffers.delete(path);
+        buffers.push({ path, change: "removed", event: null });
+      } else if (this.state(path).modified) {
+        buffers.push({ path, change: "conflict", event: { path, changes: [], state: this.state(path) } });
+      } else {
+        const text = decode(b);
+        const before = FakeEditor.buffers.get(path);
+        FakeEditor.buffers.set(path, text);
+        this.revisions.set(path, (this.revisions.get(path) ?? 0) + 1);
+        this.saved.set(path, this.revisions.get(path));
+        const changes = [[{ start: 0, end: new TextEncoder().encode(before).length, text }]];
+        buffers.push({ path, change: "reloaded", event: { path, changes, state: this.state(path) } });
+      }
     }
-    return { changed, buffers: [], errors: null };
+    return { changed, buffers, errors: null };
   }
 }
 
-const addon = { version: () => ({ api: "0.2.2", compiler: "0.0.0" }), Project: { open: (s) => new FakeProject(s) }, Editor: FakeEditor };
+const addon = { version: () => ({ api: "0.2.7", compiler: "0.0.0" }), Project: { open: (s) => new FakeProject(s) }, Editor: FakeEditor };
 
 function opened() {
   const sent = [];
   const core = new StudioCore(addon, (m) => sent.push(m));
   const error = core.open("paper", [
-    { path: "folio.toml", bytes: bytes("[project]") },
+    { path: "folio.toml", bytes: bytes('[project]\nentry = "paper.fol"\n\n[variants.exam]\nentry = "other.fol"\n') },
+    { path: "paper.fol", bytes: bytes("") },
     { path: "main.fol", bytes: bytes("one\ntwo\n") },
   ]);
   assert.equal(error, null);
-  return { core, sent };
+  return { core, sent, a: windowApi(core, 1), b: windowApi(core, 2) };
 }
 
-test("a project opens with the variants built for PDF", () => {
+test("a project opens with its entry", () => {
   const { core } = opened();
   const info = core.info();
   assert.equal(info.name, "paper");
-  assert.deepEqual(info.variants, ["exam"]);
-  assert.equal(info.api, "0.2.2");
+  assert.equal(info.entry, "paper.fol", "the [project] table's, not a variant's");
+  assert.equal(info.api, "0.2.7");
   assert.equal(info.revision, 1);
+  assert.equal(info.epoch, 1);
 });
 
 test("a project that does not open reports why", () => {
   const core = new StudioCore(addon, () => {});
   assert.equal(core.open("empty", []), "no folio.toml");
   assert.equal(core.info().error, "no folio.toml");
-  assert.deepEqual(core.info().variants, []);
-  assert.throws(() => core.document(null), /no project is open/);
+  assert.equal(core.info().entry, null);
+  assert.throws(() => windowApi(core, 1).open("main.fol"), /no project is open/);
 });
 
-test("a document is made once per revision, and its pages are those of that revision", () => {
-  const { core } = opened();
-  const doc = core.document("exam");
-  assert.equal(doc.pages.length, 2);
-  assert.equal(doc.revision, 1);
-  assert.equal(core.document("exam").elapsed, doc.elapsed, "the same document");
-  assert.equal(doc.pages[0].hash.length, 16);
-  assert.notEqual(doc.pages[0].hash, doc.pages[1].hash);
-  assert.throws(() => core.page(1, "exam", 2), /not a page 2/);
-  assert.deepEqual(core.page(1, "exam", 1).list, bytes("two"));
-  assert.throws(() => core.page(0, "exam", 0), /ask for the document again/);
-  assert.throws(() => core.page(1, "slides", 0), /ask for the document again/);
-  assert.deepEqual(core.glyphs(1, "exam", 0, 16, ["3.0"]), bytes("glyphs"));
-  assert.equal(core.glyphs(1, "exam", 9, 16, ["3.0"]), null);
-  assert.throws(() => core.glyphs(1, "slides", 0, 16, ["3.0"]), /ask for the document again/,
-    "a variant no window asked for");
-  assert.equal(core.figure(1, "exam", "f".repeat(16)), "<svg/>");
-  assert.deepEqual(core.font(1, "exam", 0).data, bytes("font"));
-  assert.equal(doc.fonts.length, 16);
+test("a window edits a buffer and lays out the build it names", async () => {
+  const { a } = opened();
+  assert.deepEqual(a.open("main.fol"), { text: "one\ntwo\n", state: { revision: 0, modified: false, undoLabel: null, redoLabel: null }, revision: 1 });
+  const event = a.transact("main.fol", "Typing", [{ op: "insertText", at: 0, text: "zero\n" }], 1);
+  assert.equal(event.state.revision, 1);
+  const layout = a.layout({ target: "pdf", variant: "exam", version: null });
+  assert.equal(layout.lists.length, 3);
+  assert.deepEqual(layout.caret, { pages: 3 }, "the caret map as an object");
+  assert.deepEqual(a.glyphs(0, 16, ["3.0"]), bytes("glyphs"));
+  assert.deepEqual(a.check({ target: "pdf", variant: "exam", version: null }), []);
+  assert.deepEqual(a.inspect({ target: "pdf", variant: "exam", version: null }, "main.fol", 3),
+    { target: "pdf", variant: "exam", path: "main.fol", byte: 3, end: null });
 });
 
-test("an edit moves the revision and wakes those waiting for a change", async () => {
-  const { core } = opened();
-  core.document("exam");
-  const woken = core.changes(1);
-  assert.equal(core.text("main.fol"), "");
-  core.transact("main.fol", "Typing", [{ op: "insertText", at: 0, text: "zero\n" }], 1);
-  assert.equal(await woken, 2);
-  assert.equal(await core.changes(0), 2, "a revision already past answers at once");
-  const doc = core.document("exam");
-  assert.equal(doc.revision, 2);
-  assert.equal(doc.pages.length, 3);
-  // A window still drawing the revision before gets its pages and figures.
-  assert.deepEqual(core.page(1, "exam", 0).list, bytes("one"));
-  assert.equal(core.figure(1, "exam", "f".repeat(16)), "<svg/>");
-  assert.equal(core.document("exam").fonts, doc.fonts, "the same fonts");
-  for (let i = 0; i < 4; i++) {
-    core.transact("main.fol", "Typing", [{ op: "insertText", at: 0, text: "x" }], 1);
-    core.document("exam");
-  }
-  assert.throws(() => core.page(1, "exam", 0), /ask for the document again/, "only the last few are kept");
+test("windows hear of each other's edits, not their own", async () => {
+  const { core, a, b } = opened();
+  a.open("main.fol");
+  const since = core.info().revision;
+  const waiting = b.changes(since, 1);
+  a.transact("main.fol", "Typing", [{ op: "insertText", at: 0, text: "x" }], 1);
+  const heard = await waiting;
+  assert.equal(heard.changes.length, 1);
+  assert.equal(heard.changes[0].kind, "edit");
+  assert.equal(heard.changes[0].event.changes[0][0].text, "x");
+  const own = await a.changes(since, 1);
+  assert.deepEqual(own.changes, [], "a window is not told of its own edit");
+  assert.equal(own.revision, heard.revision);
 });
 
-test("a build that fails before layout has no pages, and its diagnostics", () => {
-  const { core } = opened();
-  core.transact("main.fol", "Typing", [{ op: "insertText", at: 0, text: "fail\n" }]);
-  const doc = core.document("exam");
-  assert.equal(doc.pages.length, 0);
-  assert.equal(doc.hasErrors, true);
-  assert.match(doc.diagnostics, /bad/);
-  assert.equal(core.glyphs(doc.revision, "exam", 0, 16, ["3.0"]), null);
+test("a window that fell behind the kept changes is told it lost some", async () => {
+  const { core, a, b } = opened();
+  a.open("main.fol");
+  const since = core.info().revision;
+  a.save("main.fol");
+  b.transact("main.fol", "Typing", [{ op: "insertText", at: 0, text: "x" }], 1);
+  assert.equal((await a.changes(since, 1)).lost, false, "a save between changes loses none");
+  for (let i = 0; i < 600; i++) b.transact("main.fol", "Typing", [{ op: "insertText", at: 0, text: "x" }], 1);
+  assert.equal((await a.changes(since, 1)).lost, true);
+  assert.equal((await a.changes(core.info().revision - 1, 1)).lost, false);
 });
 
-test("a save goes to the main process, and coming back from disk changes nothing", () => {
-  const { core, sent } = opened();
-  core.transact("main.fol", "Typing", [{ op: "insertText", at: 0, text: "zero\n" }]);
-  core.save("main.fol");
+test("another project wakes a waiting window", async () => {
+  const { core, a } = opened();
+  const waiting = a.changes(core.info().revision, 1);
+  core.open("other", [{ path: "folio.toml", bytes: bytes("[project]") }, { path: "main.fol", bytes: bytes("") }]);
+  assert.equal((await waiting).epoch, 2);
+  assert.equal(core.info().entry, "main.fol", "the first source without an entry");
+});
+
+test("a file changed on disk reloads a saved buffer and keeps an unsaved one", async () => {
+  const { core, a, sent } = opened();
+  a.open("main.fol");
+  const since = core.info().revision;
+  core.changed([{ path: "main.fol", bytes: bytes("disk\n") }]);
+  const reloaded = await a.changes(since, 1);
+  assert.deepEqual(reloaded.changes.map((c) => c.kind), ["reload"]);
+  assert.equal(a.open("main.fol").text, "disk\n");
+
+  a.transact("main.fol", "Typing", [{ op: "insertText", at: 0, text: "mine " }], 1);
+  const before = core.info().revision;
+  core.changed([{ path: "main.fol", bytes: bytes("disk again\n") }]);
+  const conflict = await a.changes(before, 1);
+  assert.deepEqual(conflict.changes.map((c) => c.kind), ["conflict"]);
+  assert.equal(a.open("main.fol").text, "mine disk\n", "the unsaved text is kept");
+
+  // Saving writes it, and every window hears of the save, the saver too;
+  // the same bytes coming back from disk change nothing.
+  const beforeSave = core.info().revision;
+  const state = a.save("main.fol");
+  assert.deepEqual((await a.changes(beforeSave, 1)).changes.map((c) => [c.kind, c.event.state.modified]), [["saved", false]]);
+  assert.equal(state.modified, false);
   const write = sent.find((m) => m.type === "write");
-  assert.equal(write.path, "main.fol");
-  assert.equal(new TextDecoder().decode(write.bytes), "zero\none\ntwo\n");
+  assert.equal(decode(write.bytes), "mine disk\n");
   const revision = core.info().revision;
-  core.changed([{ path: "main.fol", bytes: write.bytes }]);
+  core.changed([{ path: "main.fol", bytes: bytes("mine disk\n") }]);
   assert.equal(core.info().revision, revision, "its own write");
-  core.changed([{ path: "main.fol", bytes: bytes("changed\n") }]);
-  assert.equal(core.info().revision, revision + 1);
-  assert.equal(core.document("exam").pages.length, 1);
-  core.changed([{ path: "gone.fol", bytes: null }]);
-  assert.equal(core.info().revision, revision + 1, "a file it never had");
 });
 
 test("a directory that is gone takes its files with it", () => {
@@ -199,15 +245,98 @@ test("a store keeps its files and reports writes and removals", () => {
   assert.deepEqual(sent.map((m) => m.type), ["write", "remove"]);
 });
 
-test("a renderer reaches only the calls meant for it", () => {
-  const { core } = opened();
-  const api = rendererApi(core);
-  assert.equal(Object.getPrototypeOf(api), null);
-  assert.equal(api.toString, undefined);
-  assert.equal(api.open, undefined, "opening a project is the main process's");
-  assert.equal(api.changed, undefined);
-  assert.deepEqual(Object.keys(api).sort(), [
-    "changes", "document", "figure", "font", "glyphs", "info", "page", "redo", "save", "text", "transact", "undo",
+test("a window reaches only its calls", () => {
+  const { a } = opened();
+  assert.equal(Object.getPrototypeOf(a), null);
+  for (const name of Object.keys(a)) assert.equal(typeof a[name], "function", name);
+  assert.equal(a.constructor, undefined);
+  assert.equal(a.toString, undefined);
+  assert.deepEqual(Object.keys(a).sort(), [
+    "builds", "changes", "check", "complete", "deckManifest", "glyphs", "hover", "info", "insertable", "inspect",
+    "layout", "open", "redo", "save", "styles", "transact", "typedCaret", "undo",
   ]);
-  assert.equal(api.info().name, "paper");
+});
+
+// A stand-in for folio-node's `Typing`: a keystroke into a settled
+// layout sets page 0 again, as long as the text is the layout's.
+class FakeTyping {
+  static made = [];
+  constructor(target, variant) {
+    this.build = [target, variant];
+    this.settled = null;
+    this.pending = null;
+    this.settles = 0;
+    FakeTyping.made.push(this);
+  }
+  settle(project) {
+    this.settles += 1;
+    this.pending = null;
+    this.settled = project.text("main.fol");
+    return true;
+  }
+  typeText(project, path, start, end, text) {
+    if (this.pending) throw new Error("the last keystroke is not in the project");
+    const now = project.text(path);
+    this.pending = now.slice(0, start) + text + now.slice(end);
+    if (this.settled !== now) return { page: null, list: null, optimal: false, slow: "stale" };
+    this.settled = this.pending;
+    return { page: 0, list: bytes(`fast ${text}`), optimal: true, slow: null };
+  }
+  discard() { this.pending = null; this.settled = null; }
+  caret(project) {
+    return this.pending !== null && project.text("main.fol") === this.pending ? JSON.stringify({ typed: true }) : null;
+  }
+}
+
+test("a window's keystrokes take the typing fast path of the build it lays out", async () => {
+  FakeTyping.made = [];
+  const typingAddon = { ...addon, Typing: FakeTyping };
+  const core = new StudioCore(typingAddon, () => {});
+  core.open("paper", [
+    { path: "folio.toml", bytes: bytes('[project]\nentry = "main.fol"\n') },
+    { path: "main.fol", bytes: bytes("one\ntwo\n") },
+  ]);
+  const a = windowApi(core, 1);
+  const b = windowApi(core, 2);
+  a.open("main.fol");
+  // Before a layout there is no fast path.
+  let event = a.transact("main.fol", "Typing", [{ op: "insertText", at: 0, text: "x" }], 1);
+  assert.equal(event.page, undefined);
+  assert.equal(FakeTyping.made.length, 0);
+  a.layout({ target: "pdf", variant: "exam", version: null });
+  assert.equal(FakeTyping.made.length, 1);
+  assert.deepEqual(FakeTyping.made[0].build, ["pdf", "exam"]);
+  event = a.transact("main.fol", "Typing", [{ op: "insertText", at: 1, text: "y" }], 1);
+  assert.deepEqual(event.page, { index: 0, list: bytes("fast y") });
+  assert.deepEqual(a.typedCaret(), { typed: true }, "the typed page's caret stops, as an object");
+  // Another window hears of the edit without the page of a's build.
+  const heard = await b.changes(0, 1);
+  const edit = heard.changes.find((c) => c.kind === "edit" && c.event.changes[0][0].text === "y");
+  assert.ok(edit);
+  assert.equal(edit.event.page, undefined);
+  // Another window's edit leaves a's layout behind: the full path.
+  b.transact("main.fol", "Typing", [{ op: "insertText", at: 0, text: "z" }], 2);
+  event = a.transact("main.fol", "Typing", [{ op: "insertText", at: 0, text: "w" }], 1);
+  assert.equal(event.page, undefined);
+  // A layout of the same build settles the same typist; another build makes a new one.
+  a.layout({ target: "pdf", variant: "exam", version: null });
+  assert.equal(FakeTyping.made.length, 1);
+  assert.equal(FakeTyping.made[0].settles, 2);
+  a.layout({ target: "pdf", variant: "markscheme", version: null });
+  assert.equal(FakeTyping.made.length, 2);
+  // Builds that are not laid out page by page have none.
+  a.layout({ target: "pdf", variant: "exam", version: "2" });
+  event = a.transact("main.fol", "Typing", [{ op: "insertText", at: 0, text: "v" }], 1);
+  assert.equal(event.page, undefined);
+  assert.equal(a.typedCaret(), null);
+  // A project opened again needs a layout of its own first.
+  a.layout({ target: "pdf", variant: "exam", version: null });
+  core.open("paper", [
+    { path: "folio.toml", bytes: bytes('[project]\nentry = "main.fol"\n') },
+    { path: "main.fol", bytes: bytes("one\ntwo\n") },
+  ]);
+  a.open("main.fol");
+  event = a.transact("main.fol", "Typing", [{ op: "insertText", at: 0, text: "u" }], 1);
+  assert.equal(event.page, undefined);
+  assert.equal(a.typedCaret(), null);
 });

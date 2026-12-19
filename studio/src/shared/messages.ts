@@ -42,49 +42,48 @@ export interface ProjectInfo {
   name: string;
   /** Why the project did not open, or null. */
   error: string | null;
-  /** The variants whose pages a renderer can show: those built for PDF, else all; `[null]` without variants. */
-  variants: (string | null)[];
+  /** The source the manifest names as its entry, which a window edits first. */
+  entry: string | null;
   /** The compiler inside the addon. */
   compiler: string;
   /** The host API version of the addon. */
   api: string;
   /** The revision of the project: it goes up with every change. */
   revision: number;
+  /** Which project this is: it goes up each time one is opened. */
+  epoch: number;
 }
 
-/** A page of a document. */
-export interface PageInfo {
-  /** Its size in points. */
-  width: number;
-  height: number;
-  /** A hash of its display list, 16 hexadecimal digits: a page whose hash changed is drawn again. */
-  hash: string;
-}
-
-/** A variant's pages at a revision of the project. */
-export interface DocumentInfo {
-  revision: number;
-  variant: string | null;
-  pages: PageInfo[];
-  hasErrors: boolean;
-  /** The diagnostics as a JSON array (`docs/diagnostics-json.md`). */
-  diagnostics: string;
-  /** How long the core took to lay the pages out, in ms. */
-  elapsed: number;
-  /** A fingerprint of the fonts the pages' font ids name. */
-  fonts: string;
-}
-
-/** A page's display list in the wire format of SPEC §12.2. */
-export interface PageList {
-  width: number;
-  height: number;
-  list: Uint8Array;
-}
-
-/** The editing event of a transaction, undo or redo (`folio-node`'s `Editor`). */
+/** The editing event of a transaction, undo, redo or reload (`folio-node`'s `Editor`). */
 export interface EditEvent {
   path: string;
   changes: { start: number; end: number; text: string }[][];
   state: { revision: number; modified: boolean; undoLabel: string | null; redoLabel: string | null };
+  /**
+   * The page the typing fast path set again for the edit (#147), for the
+   * window that made it only: its index and display list.
+   */
+  page?: { index: number; list: Uint8Array };
+}
+
+/**
+ * What happened to a buffer that a window did not do itself: another
+ * window's edit, a reload of a file changed on disk, a conflict (the file
+ * changed on disk under unsaved edits, which the buffer keeps), a file
+ * removed from disk under its buffer, or a save (any window's).
+ */
+export interface BufferChange {
+  revision: number;
+  kind: "edit" | "reload" | "conflict" | "removed" | "saved";
+  path: string;
+  event: EditEvent | null;
+}
+
+/** What changed since a revision, for one window. */
+export interface Changes {
+  revision: number;
+  epoch: number;
+  changes: BufferChange[];
+  /** Whether changes were dropped before the window asked: it opens its buffers again. */
+  lost: boolean;
 }

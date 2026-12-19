@@ -6,13 +6,16 @@ mod compat;
 mod edit;
 mod host;
 mod jobs;
+mod language;
 mod node;
 mod pages;
 mod paint;
 mod portable;
 mod present;
+mod spelling;
 mod store;
 mod studio;
+mod typing;
 
 use std::path::{Path, PathBuf};
 

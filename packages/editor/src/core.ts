@@ -27,6 +27,14 @@ export interface EditEvent {
   /** The edits made, in order, each replacements on the text the one before left. */
   changes: Replacement[][];
   state: BufferState;
+  /**
+   * The page the core's typing fast path set again for this edit (SPEC
+   * §12.4, #147): its index and its display list in the wire format, the
+   * last layout's page with the edited paragraph's new lines. A view shows
+   * it at once, and then asks for its caret stops (`typedCaret`); the full
+   * layout follows. Absent where the edit took the full path.
+   */
+  page?: { index: number; list: Uint8Array };
 }
 
 /** A byte range of a source. */
@@ -53,6 +61,12 @@ export type Op =
 export interface Layout {
   lists: Uint8Array[];
   caret: CaretData;
+  /**
+   * Names these pages for `glyphs`, so that a glyph asked for while a newer
+   * layout is made comes from the fonts of the pages that show it.
+   * Optional: without it, glyphs come from the pages laid out last.
+   */
+  token?: number;
 }
 
 /**
@@ -69,8 +83,20 @@ export interface EditorCore {
   redo(path: string): EditEvent | Promise<EditEvent>;
   /** The pages and caret map of the build as the sources stand. */
   layout(): Layout | Promise<Layout>;
-  /** Glyph masks, as `@folio/viewer`'s `GlyphRequest` fetches them. */
-  glyphs(font: number, size: number, glyphs: string[]): Uint8Array | null | Promise<Uint8Array | null>;
+  /**
+   * Glyph masks, as `@folio/viewer`'s `GlyphRequest` fetches them, of the
+   * fonts of the pages a layout's `token` names, or of the pages laid out
+   * last without one (`KeptPages`).
+   */
+  glyphs(font: number, size: number, glyphs: string[], token?: number): Uint8Array | null | Promise<Uint8Array | null>;
+  /**
+   * The caret map of the page the typing fast path set for the last edit
+   * (`EditEvent.page`), its stops at page 0 and at offsets of the text
+   * after the edit, or null where there is none. Optional: without it the
+   * caret keeps to the stops of the pages last laid out until the next
+   * layout.
+   */
+  typedCaret?(): CaretData | null | Promise<CaretData | null>;
 }
 
 /** Serves an editor core on the core's end of `port`; returns a function that stops serving. */
@@ -81,7 +107,8 @@ export function serveEditorCore(port: MessagePort, core: EditorCore): () => void
     undo: (path: string) => core.undo(path),
     redo: (path: string) => core.redo(path),
     layout: () => core.layout(),
-    glyphs: (font: number, size: number, glyphs: string[]) => core.glyphs(font, size, glyphs),
+    glyphs: (font: number, size: number, glyphs: string[], token?: number) => core.glyphs(font, size, glyphs, token),
+    typedCaret: () => core.typedCaret?.() ?? null,
   });
 }
 
@@ -101,9 +128,10 @@ export class EditorCoreClient implements EditorCore {
   undo(path: string) { return this.call<EditEvent>("undo", path); }
   redo(path: string) { return this.call<EditEvent>("redo", path); }
   layout() { return this.call<Layout>("layout"); }
-  glyphs(font: number, size: number, glyphs: string[]) {
-    return this.call<Uint8Array | null>("glyphs", font, size, glyphs);
+  glyphs(font: number, size: number, glyphs: string[], token?: number) {
+    return this.call<Uint8Array | null>("glyphs", font, size, glyphs, token);
   }
+  typedCaret() { return this.call<CaretData | null>("typedCaret"); }
   /** Stops listening; calls still waiting fail. */
   close(): void { this.connection.close(); }
 }
@@ -112,7 +140,48 @@ export class EditorCoreClient implements EditorCore {
 export interface AddonPages {
   lists: Uint8Array[];
   caret: unknown;
+  /** A key of the faces the lists' font ids name (API 0.2.5 or later). */
+  fonts?: string;
   glyphs(font: number, size: number, glyphs: string[]): Uint8Array | null;
+}
+
+/**
+ * The pages of a core's layouts, by token, for their glyphs: pages whose
+ * font ids name the same faces (`AddonPages.fonts`) answer for each
+ * other, so only the latest of each font key is kept.
+ */
+export class KeptPages {
+  private readonly fonts = new Map<number, string>();
+  private readonly byFonts = new Map<string, AddonPages>();
+  private last: AddonPages | null = null;
+  private token = 0;
+
+  /** Keeps a layout's pages; answers their token. */
+  keep(pages: AddonPages): number {
+    // Without a font key (an addon before API 0.2.5), pages answer only
+    // for themselves.
+    const key = pages.fonts ?? `#${this.token + 1}`;
+    this.fonts.set(++this.token, key);
+    if (this.fonts.size > 1024) this.fonts.delete(this.fonts.keys().next().value!);
+    this.byFonts.delete(key);
+    this.byFonts.set(key, pages);
+    if (this.byFonts.size > 4) this.byFonts.delete(this.byFonts.keys().next().value!);
+    this.last = pages;
+    return this.token;
+  }
+
+  /**
+   * The glyphs of the pages a token names, or of the last pages without
+   * one. A token whose fonts are no longer kept (after four changes of
+   * the font set) fails, as another face would draw them wrong: the
+   * viewer asks again later, with the token of the pages it shows then.
+   */
+  glyphs(font: number, size: number, glyphs: string[], token?: number): Uint8Array | null {
+    if (token === undefined) return this.last?.glyphs(font, size, glyphs) ?? null;
+    const pages = this.byFonts.get(this.fonts.get(token) ?? "\0");
+    if (!pages) throw new Error("the pages of that layout are no longer kept: ask again");
+    return pages.glyphs(font, size, glyphs);
+  }
 }
 
 /** The parts of `folio-node`'s `Project` the addon's core uses. */
@@ -129,29 +198,111 @@ export interface AddonEditor {
   redo(project: AddonProject, path: string): EditEvent;
 }
 
+/** What `folio-node`'s `Typing.typeText` answers (API 0.2.6 or later). */
+export interface AddonKeystroke {
+  page: number | null;
+  list: Uint8Array | null;
+  optimal: boolean;
+  slow: string | null;
+}
+
+/** The parts of `folio-node`'s `Typing` (API 0.2.8 or later) the addon's core uses. */
+export interface AddonTyping {
+  settle(project: AddonProject): boolean;
+  typeText(project: AddonProject, path: string, start: number, end: number, text: string): AddonKeystroke;
+  discard(): void;
+  caret(project: AddonProject): unknown;
+}
+
 /** The build an addon's core edits. */
 export interface Build { target?: string; variant?: string | null; version?: string | null }
 
 /**
  * An editor core on `folio-node` (API 0.2.2 or later): a `Project`, an
  * `Editor` on it and the build whose pages are edited (PDF of the default
- * variant unless given). Glyphs come from the pages last laid out.
+ * variant unless given). Glyphs come from the pages last laid out. With a
+ * `Typing` of the same build (API 0.2.8 or later), a transaction that
+ * replaces text answers the page the typing fast path set again
+ * (`EditEvent.page`) where the edit takes it, and `typedCaret` that page's
+ * caret stops.
  */
-export function addonCore(project: AddonProject, editor: AddonEditor, build: Build = {}): EditorCore {
-  let pages: AddonPages | null = null;
+export function addonCore(
+  project: AddonProject,
+  editor: AddonEditor,
+  build: Build = {},
+  typing: AddonTyping | null = null,
+): EditorCore {
+  // The pages of the layouts, by token, for their glyphs.
+  const kept = new KeptPages();
   return {
     open(path) {
       const state = editor.open(project, path);
       return { text: editor.text(path), state };
     },
-    transact: (path, label, ops, group) => editor.transact(project, path, label, ops, group ?? undefined),
+    transact(path, label, ops, group) {
+      const edit = typing && ops.length === 1 ? typedEdit(ops[0]!) : null;
+      if (!typing || !edit) return editor.transact(project, path, label, ops, group ?? undefined);
+      // The fast path reads the edit before the project takes it, so that
+      // its page is set from the last layout.
+      let keystroke: AddonKeystroke | null = null;
+      try {
+        keystroke = typing.typeText(project, path, edit.start, edit.end, edit.text);
+      } catch {
+        // A keystroke the project did not take as read: start again.
+        typing.discard();
+      }
+      let event: EditEvent;
+      try {
+        event = editor.transact(project, path, label, ops, group ?? undefined);
+      } catch (error) {
+        typing.discard();
+        throw error;
+      }
+      const [change] = event.changes;
+      const made = event.changes.length === 1 && change!.length === 1
+        && change![0]!.start === edit.start && change![0]!.end === edit.end && change![0]!.text === edit.text;
+      if (!made) {
+        // The editor wrote another edit (an escape): the page is not of it.
+        typing.discard();
+      } else if (keystroke && keystroke.page !== null && keystroke.list) {
+        event.page = { index: keystroke.page, list: new Uint8Array(keystroke.list) };
+      }
+      return event;
+    },
     undo: (path) => editor.undo(project, path),
     redo: (path) => editor.redo(project, path),
     layout() {
-      pages = project.pages(build.target ?? "pdf", build.variant ?? null, build.version ?? null);
+      const pages = project.pages(build.target ?? "pdf", build.variant ?? null, build.version ?? null);
+      const token = kept.keep(pages);
+      if (typing) {
+        // The fast path goes on from these pages. A keystroke read and not
+        // made is dropped; a typist that cannot settle still leaves the
+        // pages laid out, its keystrokes taking the full path.
+        try {
+          typing.settle(project);
+        } catch {
+          typing.discard();
+          try {
+            typing.settle(project);
+          } catch {
+            // Unsettled: every keystroke takes the full path.
+          }
+        }
+      }
       const caret = typeof pages.caret === "string" ? JSON.parse(pages.caret) : pages.caret;
-      return { lists: pages.lists.map((l) => new Uint8Array(l)), caret: caret as CaretData };
+      return { lists: pages.lists.map((l) => new Uint8Array(l)), caret: caret as CaretData, token };
     },
-    glyphs: (font, size, glyphs) => pages?.glyphs(font, size, glyphs) ?? null,
+    glyphs: (font, size, glyphs, token) => kept.glyphs(font, size, glyphs, token),
+    typedCaret() {
+      const caret = typing?.caret(project) ?? null;
+      return (typeof caret === "string" ? JSON.parse(caret) : caret) as CaretData | null;
+    },
   };
+}
+
+/** The text edit an operation makes, where the typing fast path may read it. */
+function typedEdit(op: Op): { start: number; end: number; text: string } | null {
+  if (op.op === "insertText") return { start: op.at, end: op.at, text: op.text };
+  if (op.op === "editSource") return { start: op.range.start, end: op.range.end, text: op.text };
+  return null;
 }

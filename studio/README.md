@@ -1,9 +1,11 @@
 # Folio Studio
 
 The desktop editor of SPEC §12.4, built with Electron: a thin shell over the
-core process and the shared modules (`@folio/client`, `@folio/viewer`; the
-editing modules `@folio/editor` and `@folio/panels` join it as they land).
-This first part opens a project and shows its pages (#145, #140).
+core process and the shared modules (`@folio/client`, `@folio/viewer`,
+`@folio/editor` and `@folio/panels`). A window edits a project in place
+(#145, #140): the pages of the build chosen in `@folio/editor`'s page
+editor, with the build switcher, step strip, inspector, style panel,
+diagnostics and source pane of `@folio/panels` beside them.
 
 Three processes:
 
@@ -14,25 +16,47 @@ Three processes:
   the core process.
 - **Core** (`src/core/`): an Electron utility process that loads the native
   addon (`folio-node`), opens the project from the files the main process
-  sends (`Project.open` over a store in memory), keeps an `Editor` of its
-  buffers and lays each variant's pages out (`Project.pages`). It serves
-  each renderer with `@folio/client`'s `serve`: the document and its page
-  lists, glyphs, fonts and figures, transactions, undo, redo and save, and a
-  call that waits for the next change. Saves go to the main process, which
-  writes the file; when the watcher reports it back, the editor knows its
-  own write (SPEC §12.4's saving rules).
-- **Renderer** (`src/renderer/`): the pages, each drawn by `@folio/viewer`'s
-  `PageView` from the core's display lists and glyph masks, the variant
-  switcher and the build's diagnostics. It runs sandboxed, without Node.
+  sends (`Project.open` over a store in memory) and keeps an `Editor` of its
+  buffers. It serves each window with `@folio/client`'s `serve`: what
+  `@folio/editor` asks of a core (buffers, transactions, undo and redo, the
+  build's pages with their caret map, glyphs), what `@folio/panels` asks
+  (builds, completion, hover, inspection, styles, insertable elements,
+  diagnostics, a deck's manifest), saves, and a call that waits for the
+  changes a window did not make itself: another window's edits, buffers
+  reloaded from disk, unsaved buffers whose file changed on disk (kept, a
+  conflict) and files removed. Saves go to the main process, which writes
+  the file; when the watcher reports it back, the editor knows its own
+  write (SPEC §12.4's saving rules). Each window has `folio-node`'s
+  `Typing` for the build it lays out (PDF or live, no version), settled
+  after each of its layouts: a keystroke it reads answers the page the
+  typing fast path set again with the transaction, and the window shows it
+  at once, then asks for that page's caret stops; other windows hear of the
+  edit without the page (#147).
+- **Renderer** (`src/renderer/`): an `EditorSession` on the core, drawn and
+  typed into by `<folio-editor>`, and `Panels` on the same session with
+  their web components. Save (Ctrl+S) saves every modified buffer; undo and
+  redo in the Edit menu are the session's. It runs sandboxed, without Node.
+  Chromium's `DeferRendererTasksAfterInput` is off: it held the core's
+  answer to a keystroke back until the next frame, a frame more between key
+  and pixels.
 
 Security: context isolation, a sandboxed renderer without Node integration
 (and the operating system's sandbox for every renderer, unless Chromium is
 started with `--no-sandbox`), a strict content security policy on the page
 and on every answer of the app's scheme (no inline script, no eval, no
-network), every request off the app's scheme cancelled, every permission
+network; inline styles only, which the shared modules' shadow roots use), every request off the app's scheme cancelled, every permission
 denied, no navigation away, no new windows and no `<webview>`; links to the
 web open in the system browser. The smoke test checks each in a running
 window.
+
+## Building
+
+`npm run build` checks the types with `tsc` and writes `dist/` with
+`scripts/build.mjs`, without a bundler: Studio's TypeScript (erasable syntax
+only) with its types stripped, and the modules the renderer imports
+(`@folio/editor`, `@folio/panels`, `@folio/viewer`, `@folio/client`,
+CodeMirror and Lezer) copied into `dist/renderer/lib/` with their imports
+rewritten to paths the app's scheme serves.
 
 ## Running it
 
@@ -55,10 +79,14 @@ FOLIO_NODE_ADDON=/tmp/folio.node npx electron studio tests/corpus/acceptance
   security settings, the app's scheme and the project folder.
 - The smoke test (`src/main/smoke.ts`) runs in Electron: it copies a project
   to a temporary folder, opens it, checks the security settings in the
-  window, waits for page 1 to be drawn exactly with ink on it, types ten
-  characters through the core and times them to the pixels, undoes them,
-  saves, and changes the file on disk to see the watcher bring it to the
-  page. It prints a JSON report.
+  window, waits for page 1 to be drawn exactly with ink on it and the
+  source pane to show the entry, presses twenty keys on page 1, 120 ms
+  apart, checks that each takes the typing fast path and reports the time
+  from each key event to the end of the frame that draws it (p50, p95,
+  max) against two frames at 60 Hz, waits for the full layout after the
+  pause, undoes the word, saves, and changes
+  the file on disk to see the watcher reload it into the buffer, the source
+  pane and the page. It prints a JSON report.
 
   ```bash
   FOLIO_NODE_ADDON=/tmp/folio.node xvfb-run -a node_modules/electron/dist/electron \

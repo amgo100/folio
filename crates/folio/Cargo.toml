@@ -12,6 +12,7 @@ publish.workspace = true
 folio-component.workspace = true
 folio-draw.workspace = true
 folio-edit.workspace = true
+folio-spell.workspace = true
 folio-component-exam.workspace = true
 folio-component-plot.workspace = true
 folio-component-timer.workspace = true

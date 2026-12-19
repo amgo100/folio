@@ -24,7 +24,7 @@ Prebuilt binaries for hosts, and how a host bundles them, are in
 
 Each version lists what it adds and, before 1.0, what it breaks.
 
-## 0.2.6
+## 0.2.10
 
 Adds the transaction operations `joinBlocks` (`{"op": "joinBlocks", "at":
 n}`, the block whose text starts at `at` joined to the one before it, as
@@ -33,6 +33,57 @@ Backspace at a block's start) and `deleteRange` (`{"op": "deleteRange",
 it reaches into, their syntax kept balanced) for `@folio/editor` (SPEC
 §12.4, #141). `compose` deletes the range it replaces as `deleteRange`
 does, and refuses one that would break the file's syntax. Breaks nothing.
+
+## 0.2.9
+
+Adds spell checking for editors (SPEC §12.4, #148): `Project.spelling(target,
+variant, version)` and `Project.spellingAsync(target, variant, version,
+signal)` answer the misspelled words of a build's text, each `{ path,
+start, end, word, lang }`, by the dictionaries of their languages (British
+and American English and Polish built in), off the typing path: a host
+asks once it has shown an edit's pages, and an edit cancels the promise.
+`Project.suggest(lang, word)` answers the dictionary's suggestions, best
+first, and `Project.correction(misspelling, suggestion)` the operations of a
+transaction on the misspelling's file that makes one, as `Editor.transact`
+takes them, refusing a misspelling the file no longer has at its bytes.
+`Pages.overlay` and `Pages.overlaySvg` take `misspellings` (`{ path, start,
+end }`) in their request and mark each with a squiggle. Breaks nothing.
+
+## 0.2.8
+
+Adds `Typing.caret(project)` (SPEC §12.4, #147): the caret map of the page
+the fast path set again for the last keystroke read, in the form
+`Pages.caret` has, its stops at page 0 and at byte offsets of the source
+with the edit made (`null` where there is none), so that an editor moves the
+caret over the new text before the full layout. A host asks for it once the
+page is shown. Breaks nothing.
+
+## 0.2.7
+
+Adds what an editor's panels ask of a project (SPEC §12.3, §12.4, #1389),
+each a plain object with byte offsets in the sources' UTF-8 text:
+`Project.complete(path, byte)` and `Project.hover(path, byte)` answer
+completion and hover as the language server does;
+`Project.inspect(target, variant, path, byte, end)` the element of a build
+at a byte, or innermost around bytes `byte` to `end` (an element's own range
+chooses that element), with its schema's fields and the values its call writes, its classes,
+its body, its node id for edit operations and the elements around it;
+`Project.styles(target, variant, path, byte, end)` its computed style with the
+declaration that sets each property and those it overrides, as the language
+server's `folio/styles` answers; and `Project.insertable()` the elements a call
+can make, for an insert menu. Breaks nothing.
+
+## 0.2.6
+
+Adds `Typing` (SPEC §12.4, #147), the typing fast path of one build:
+`new Typing(target, variant?)`, `settle(project)` after each full compile,
+`typeText(project, path, start, end, text)`, which answers `{ page, list,
+optimal, slow }` (the page the fast path set again and its encoded display
+list, or `slow`, why the edit takes the full path) without changing the
+project, `commit(project)`, which makes that edit to the project for a
+host that does not make it through an `Editor` (`null` where the source
+changed since), and `discard()`, which drops it. A keystroke read must be
+in the project, or dropped, before the next `typeText` or `settle`. Breaks nothing.
 
 ## 0.2.5
 

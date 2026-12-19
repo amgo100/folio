@@ -20,13 +20,16 @@ pub mod edit;
 pub mod glyphs;
 pub mod host;
 pub mod jobs;
+pub mod language;
 mod manifest;
 pub mod pages;
 pub mod paint;
 pub mod portable;
 pub mod present;
 pub mod served;
+pub mod spelling;
 pub mod store;
+pub mod typing;
 pub mod version;
 
 #[cfg(feature = "napi")]

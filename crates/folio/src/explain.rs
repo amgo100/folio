@@ -114,7 +114,10 @@ pub fn explain(
 }
 
 /// The label of the element at `location` in a document tree.
-fn label_of(element: &folio_core::eval::Element, location: Location) -> Option<EcoString> {
+pub(crate) fn label_of(
+    element: &folio_core::eval::Element,
+    location: Location,
+) -> Option<EcoString> {
     if element.location == location {
         return element.label.clone();
     }

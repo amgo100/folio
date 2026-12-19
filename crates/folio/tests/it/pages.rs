@@ -154,6 +154,7 @@ fn strip(pages: &Pages) -> Pages {
             contained: p.contained.clone(),
             master: p.master,
             baselines: p.baselines.clone(),
+            rebroken: p.rebroken.clone(),
         })
         .collect();
     out

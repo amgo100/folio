@@ -1,13 +1,23 @@
-// Folio Studio's renderer (SPEC §12.4, #145): the project's pages drawn by
-// @folio/viewer from display lists the core process sends over a
-// MessagePort, with glyphs it rasterises, and the build's diagnostics. It
-// runs sandboxed, without Node: the core is reached only through its port,
-// and the main process through the few calls the preload script exposes.
+// Folio Studio's window (SPEC §12.4, #145): the project edited in place.
+// @folio/editor's `<folio-editor>` shows the pages of the build chosen and
+// takes typing, clicks and selections into an `EditorSession`; the panels
+// of @folio/panels (build switcher, inspector, style panel, diagnostics,
+// step strip and the source pane) work on the same session. Both reach the
+// core process through one MessagePort: the buffers, transactions, layout
+// and language features are the core's. The window runs sandboxed, without
+// Node; the main process is reached only through the few calls the preload
+// script exposes (open, save's menu, problems).
 
 import { Connection } from "@folio/client";
-import { decode, type DisplayList, GlyphCache, ImageCache, type ImageSource, PageView, type Painted } from "@folio/viewer";
+import { byteLength, type CaretData, type EditorCore, EditorSession, type Layout, type Op } from "@folio/editor";
+import { defineFolioEditor, type FolioEditorElement } from "@folio/editor/element";
+import {
+  type Build, type Completion, type DeckManifest, type Diagnostic, type Hover, type Insertable, type Inspection,
+  Panels, type PanelsCore, type Styles,
+} from "@folio/panels";
+import { definePanels, type FolioSourcePaneElement } from "@folio/panels/element";
 
-import type { DocumentInfo, EditEvent, PageList, ProjectInfo } from "../shared/messages.js";
+import type { BufferChange, Changes, EditEvent, ProjectInfo } from "../shared/messages.ts";
 
 /** What the preload script exposes (`preload.cts`). */
 interface Bridge {
@@ -21,7 +31,7 @@ interface Bridge {
 declare global {
   interface Window {
     studio: Bridge;
-    folioStudio?: Studio;
+    folioStudio?: StudioWindow;
   }
 }
 
@@ -29,36 +39,59 @@ declare global {
 const PX_PER_PT = 96 / 72;
 const ZOOMS = [0.25, 0.33, 0.5, 0.67, 0.75, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2, 2.5, 3, 4];
 
-/** The core process, as a renderer calls it (`rendererApi` in `studio-core.ts`). */
-export class CoreClient {
+/**
+ * The core process as this window calls it (`windowApi` in
+ * `studio-core.ts`): @folio/editor's core and @folio/panels' core on one
+ * port, and the window's own calls. `build` is the build the pages are
+ * laid out for, the same object the panels' build switcher changes.
+ */
+export class StudioClient implements EditorCore, PanelsCore {
+  readonly build: Build = { target: "pdf", variant: null, version: null };
   private readonly connection: Connection;
   constructor(port: MessagePort) { this.connection = new Connection(port); }
   private call<T>(method: string, ...args: unknown[]): Promise<T> { return this.connection.call<T>(0, method, args); }
+
   info(): Promise<ProjectInfo> { return this.call("info"); }
-  document(variant: string | null): Promise<DocumentInfo> { return this.call("document", variant); }
-  page(revision: number, variant: string | null, index: number): Promise<PageList> {
-    return this.call("page", revision, variant, index);
+  /** The changes this window did not make, once the project is past `since`. */
+  changes(since: number, epoch: number): Promise<Changes> { return this.call("changes", since, epoch); }
+  save(path: string): Promise<EditEvent["state"]> { return this.call("save", path); }
+
+  // @folio/editor's core.
+  /** The project's revision when a buffer was last opened: its text holds every change before. */
+  openedAt = 0;
+  async open(path: string) {
+    const opened = await this.call<{ text: string; state: EditEvent["state"]; revision: number }>("open", path);
+    this.openedAt = opened.revision;
+    return opened;
   }
-  /** Glyph masks of a font the variant's lists name. */
-  glyphs(doc: DocumentInfo, font: number, size: number, glyphs: string[]): Promise<Uint8Array | null> {
-    return this.call("glyphs", doc.revision, doc.variant, font, size, glyphs);
+  transact(path: string, label: string, ops: Op[], group: number | null) {
+    return this.call<EditEvent>("transact", path, label, ops, group);
   }
-  /** A vector figure a document's pages show, as SVG. */
-  figure(doc: DocumentInfo, hash: string): Promise<string | null> {
-    return this.call("figure", doc.revision, doc.variant, hash);
+  undo(path: string) { return this.call<EditEvent>("undo", path); }
+  redo(path: string) { return this.call<EditEvent>("redo", path); }
+  layout() { return this.call<Layout>("layout", { ...this.build }); }
+  glyphs(font: number, size: number, glyphs: string[], token?: number) {
+    return this.call<Uint8Array | null>("glyphs", font, size, glyphs, token);
   }
-  /** Resolves with the project's revision once it is past `since`. */
-  changes(since: number): Promise<number> { return this.call("changes", since); }
-  text(path: string): Promise<string> { return this.call("text", path); }
-  transact(path: string, label: string, ops: unknown[], group: number | null = null): Promise<EditEvent> {
-    return this.call("transact", path, label, ops, group);
+  /** The caret stops of the page the typing fast path set for the last edit. */
+  typedCaret() { return this.call<CaretData | null>("typedCaret"); }
+
+  // @folio/panels' core.
+  builds() { return this.call<Build[]>("builds"); }
+  complete(path: string, byte: number) { return this.call<Completion | null>("complete", path, byte); }
+  hover(path: string, byte: number) { return this.call<Hover | null>("hover", path, byte); }
+  inspect(build: Build, path: string, byte: number, end?: number) {
+    return this.call<Inspection | null>("inspect", build, path, byte, end);
   }
-  undo(path: string): Promise<EditEvent> { return this.call("undo", path); }
-  redo(path: string): Promise<EditEvent> { return this.call("redo", path); }
-  save(path: string): Promise<unknown> { return this.call("save", path); }
+  styles(build: Build, path: string, byte: number, end?: number) {
+    return this.call<Styles | null>("styles", build, path, byte, end);
+  }
+  insertable() { return this.call<Insertable[]>("insertable"); }
+  check(build: Build) { return this.call<Diagnostic[]>("check", build); }
+  deckManifest(build: Build) { return this.call<DeckManifest | null>("deckManifest", build); }
 }
 
-/** Waits for the port to the core process that the preload script passes on. */
+/** Waits for the port to the core, which the preload script hands over as a window message. */
 function corePort(): Promise<MessagePort> {
   return new Promise((resolve) => {
     const listen = (event: MessageEvent) => {
@@ -73,96 +106,268 @@ function corePort(): Promise<MessagePort> {
   });
 }
 
-/** One page of the document on the screen. */
-class PageSlot {
-  readonly element: HTMLDivElement;
-  readonly view: PageView;
-  hash = "";
-  list: DisplayList | null = null;
-  /** The hash of the list the view holds. */
-  listHash = "";
-  loading = false;
-  /** The revision and hash whose list could not be had, not asked for again. */
-  failed = "";
-  visible = false;
-  painted: Painted | null = null;
-  /** The hash of the list the last paint showed. */
-  paintedHash = "";
-
-  constructor(readonly index: number, resources: { glyphs: GlyphCache; images: ImageCache }, redraw: () => void) {
-    this.element = document.createElement("div");
-    this.element.className = "page";
-    this.element.dataset.page = String(index + 1);
-    const canvas = document.createElement("canvas");
-    const number = document.createElement("span");
-    number.className = "number";
-    number.textContent = String(index + 1);
-    this.element.append(canvas, number);
-    this.view = new PageView(canvas, resources, redraw);
-  }
+function element<T extends HTMLElement = HTMLElement>(id: string): T {
+  const found = document.getElementById(id);
+  if (!found) throw new Error(`the page has no #${id}`);
+  return found as T;
 }
 
-/** A diagnostic as `docs/diagnostics-json.md` writes it, as far as the panel reads it. */
-interface Diagnostic {
-  severity: string;
-  message: string;
-  location?: { path: string; start: { line: number; column: number } } | null;
-}
-
-/** The window's state and behaviour. */
-export class Studio {
+/** The window: a project edited in place. */
+export class StudioWindow {
+  readonly client: StudioClient;
   info: ProjectInfo | null = null;
-  variant: string | null = null;
-  doc: DocumentInfo | null = null;
+  session: EditorSession | null = null;
+  panels: Panels | null = null;
   zoom = 1;
-  readonly slots: PageSlot[] = [];
-  private readonly glyphs: GlyphCache;
-  private readonly images: ImageCache;
-  private frame = 0;
-  private readonly observer: IntersectionObserver;
-  private paintWaiters: (() => void)[] = [];
-  private refreshing: Promise<void> | null = null;
-  // The fonts of the last document shown, kept when the window is cleared,
-  // so that the next document's glyphs are never drawn from other faces.
-  private fonts: string | null = null;
+  /** The paths with buffers open in the session. */
+  private readonly paths = new Set<string>();
+  /** Each path's buffer revision when it was last saved. */
+  private readonly saved = new Map<string, number>();
+  private revision = 0;
+  private epoch = 0;
+  // The project whose buffers `paths` and `saved` describe.
+  private loaded = 0;
+  private stops: (() => void)[] = [];
+  private readonly editor: FolioEditorElement;
+  private readonly source: FolioSourcePaneElement;
+  // The last paint of each page element, for `state`.
+  private readonly painted = new WeakMap<Element, { exact: boolean; holes: boolean; paints: number }>();
 
-  constructor(readonly core: CoreClient) {
-    const redraw = () => this.schedule();
-    this.glyphs = new GlyphCache({
-      request: (font, size, glyphs) => this.doc
-        ? core.glyphs(this.doc, font, size, glyphs)
-        : Promise.reject(new Error("no document is shown")),
-      onChange: redraw,
-    });
-    this.images = new ImageCache(redraw, (key) => this.figure(key));
-    this.observer = new IntersectionObserver((entries) => {
-      for (const entry of entries) {
-        const slot = this.slots[Number((entry.target as HTMLElement).dataset.page) - 1];
-        if (slot) slot.visible = entry.isIntersecting;
+  constructor(client: StudioClient) {
+    this.client = client;
+    this.editor = element<FolioEditorElement>("editor");
+    this.source = element<FolioSourcePaneElement>("source");
+    // Each page's paints are counted from its first, for `state`.
+    const watch = (node: Node) => {
+      const pages = node instanceof Element
+        ? [...(node.matches("folio-page") ? [node] : []), ...node.querySelectorAll("folio-page")] : [];
+      for (const page of pages) {
+        if (this.painted.has(page)) continue;
+        this.painted.set(page, { exact: false, holes: true, paints: 0 });
+        page.addEventListener("folio-painted", (e) => {
+          const d = (e as CustomEvent<{ exact: boolean; holes: boolean }>).detail;
+          const paints = this.painted.get(page)!.paints + 1;
+          this.painted.set(page, { exact: d.exact, holes: d.holes, paints });
+        });
       }
-      this.schedule();
-    }, { root: element("pages"), rootMargin: "50% 0px" });
-  }
-
-  /** Follows the project from now on: each change refreshes the pages. */
-  async run(): Promise<void> {
-    await this.refresh();
-    for (;;) {
-      await this.core.changes(this.info?.revision ?? 0);
-      await this.refresh();
+    };
+    const root = this.editor.shadowRoot;
+    if (root) {
+      new MutationObserver((records) => {
+        for (const record of records) record.addedNodes.forEach(watch);
+      }).observe(root, { childList: true, subtree: true });
+      root.childNodes.forEach(watch);
     }
   }
 
-  /** Shows a variant's pages. */
-  async showVariant(variant: string | null): Promise<void> {
-    this.variant = variant;
-    await this.refresh();
+  /** Follows the project: each change elsewhere comes into the session. */
+  async run(): Promise<void> {
+    for (;;) {
+      // Whether a failure may have left what the window shows half made.
+      let unsure = false;
+      try {
+        const info = await this.client.info();
+        if (info.epoch !== this.epoch) {
+          unsure = true;
+          await this.load(info);
+          continue;
+        }
+        const changes = await this.client.changes(this.revision, this.epoch);
+        if (changes.epoch !== this.epoch || changes.lost) {
+          // Another project, or changes this window missed: start again.
+          this.epoch = -1;
+          continue;
+        }
+        unsure = true;
+        for (const change of changes.changes) {
+          await this.receive(change);
+          this.revision = change.revision;
+        }
+        this.revision = changes.revision;
+      } catch (e) {
+        // What went wrong is shown, and the window asks again a moment
+        // later; where what it shows may be half made, it loads the project
+        // again, keeping which buffers it edited.
+        this.status(e instanceof Error ? e.message : String(e));
+        if (unsure) this.epoch = -1;
+        await new Promise((r) => setTimeout(r, 1000));
+      }
+    }
+  }
+
+  /** Shows a project: the entry file in the page editor and the source pane. */
+  private async load(info: ProjectInfo): Promise<void> {
+    for (const stop of this.stops.splice(0)) stop();
+    this.info = info;
+    this.epoch = info.epoch;
+    this.revision = info.revision;
+    if (info.epoch !== this.loaded) {
+      // Another project: what this window edited was the last one's.
+      this.paths.clear();
+      this.saved.clear();
+      this.loaded = info.epoch;
+    }
+    this.session = null;
+    this.panels = null;
+    this.editor.session = null;
+    this.source.panels = null;
+    for (const id of ["builds", "inspector", "styles", "diagnostics", "steps"]) {
+      (element(id) as HTMLElement & { model: unknown }).model = null;
+    }
+    const open = info.name !== "" && info.error === null && info.entry !== null;
+    document.body.classList.toggle("no-project", !open);
+    (element("save") as HTMLButtonElement).disabled = !open;
+    if (!open) {
+      this.status(info.name === "" ? "No project is open." : `${info.name} did not open: ${info.error ?? "it has no source"}`);
+      return;
+    }
+    const entry = info.entry!;
+
+    // The build edited: the first PDF build, as the switcher lists them.
+    const builds = await this.client.builds();
+    const first = builds.find((b) => b.target === "pdf") ?? builds[0];
+    Object.assign(this.client.build, { target: first?.target ?? "pdf", variant: first?.variant ?? null,
+      version: first?.version ?? null });
+
+    const session = new EditorSession(this.client);
+    session.onError = (e) => this.status(e instanceof Error ? e.message : String(e));
+    const panels = new Panels(session, this.client, this.client.build);
+    this.session = session;
+    this.panels = panels;
+    this.stops.push(session.subscribe((change) => {
+      if (change.event) this.paths.add(change.event.path);
+      if (change.kind === "text" || change.kind === "layout") this.showState();
+      if (change.kind === "layout") this.fit();
+    }));
+    this.stops.push(panels.subscribe((event) => {
+      if (event.kind === "page") this.editor.revealPage(event.index);
+      else if (event.kind === "reveal" && event.path !== this.source.path) {
+        void this.openSource(event.path).then(() => panels.emit(event));
+      } else if (event.kind === "error") this.status(String(event.error));
+    }));
+
+    this.editor.session = session;
+    await session.open(entry);
+    this.paths.add(entry);
+    const model = (id: string, value: unknown) => { (element(id) as HTMLElement & { model: unknown }).model = value; };
+    model("builds", panels.builds);
+    model("inspector", panels.inspector);
+    model("styles", panels.styles);
+    model("diagnostics", panels.diagnostics);
+    model("steps", panels.steps);
+    const deck = () => document.body.classList.toggle("no-deck", panels.steps.slides().length === 0);
+    this.stops.push(panels.steps.subscribe(deck));
+    deck();
+    this.source.panels = panels;
+    await this.openSource(entry);
+    // Changes made before the entry's buffer was opened are in its text.
+    this.revision = Math.max(this.revision, this.client.openedAt);
+    await panels.refreshAll();
+    document.title = `${info.name} — Folio Studio`;
+    this.showState();
+  }
+
+  /** Shows a file in the source pane. */
+  private async openSource(path: string): Promise<void> {
+    element("source-path").textContent = path;
+    this.paths.add(path);
+    await this.source.open(path);
+  }
+
+  /** A change another window, the disk or a reload made. */
+  private async receive(change: BufferChange): Promise<void> {
+    const session = this.session;
+    if (!session) return;
+    if (change.kind === "saved" && change.event) {
+      this.saved.set(change.path, change.event.state.revision);
+    } else if (change.event && (change.kind === "edit" || change.kind === "reload")) {
+      await session.receive(change.event);
+      if (change.kind === "reload") {
+        this.saved.set(change.path, change.event.state.revision);
+        this.status(`${change.path} changed on disk and was reloaded.`);
+      }
+    } else if (change.kind === "conflict") {
+      this.status(`${change.path} changed on disk; your unsaved edits are kept. Save to overwrite it.`);
+    } else if (change.kind === "removed") {
+      this.status(`${change.path} was removed from disk.`);
+    }
+    this.showState();
+  }
+
+  /** The paths whose buffers differ from what was saved. */
+  modified(): string[] {
+    const session = this.session;
+    if (!session) return [];
+    return [...this.paths].filter((path) => {
+      const state = session.state(path);
+      return state !== null && state.modified && this.saved.get(path) !== state.revision;
+    });
+  }
+
+  /** Saves every modified buffer: the main process writes the files. */
+  async save(): Promise<void> {
+    const session = this.session;
+    if (!session) return;
+    await session.drained();
+    const paths = this.modified();
+    const failed: string[] = [];
+    for (const path of paths) {
+      try {
+        const state = await this.client.save(path);
+        this.saved.set(path, state.revision);
+      } catch (e) {
+        failed.push(`${path} (${e instanceof Error ? e.message : String(e)})`);
+      }
+    }
+    this.showState();
+    if (failed.length > 0) this.status(`Not saved: ${failed.join("; ")}`);
+    else this.status(paths.length === 0 ? "Nothing to save." : `Saved ${paths.join(", ")}.`);
+  }
+
+  /** Runs a menu command. */
+  command(command: string): void {
+    const session = this.session;
+    const inEditor = document.activeElement === this.editor;
+    if (command === "zoom-in") this.stepZoom(1);
+    else if (command === "zoom-out") this.stepZoom(-1);
+    else if (command === "zoom-reset") this.setZoom(1);
+    else if (command === "save") void this.save();
+    else if (command === "undo" || command === "redo") void this.history(command);
+    else if (command === "select-all" && inEditor) void session?.selectAll();
+  }
+
+  /**
+   * Undo or redo where the keyboard is: a panel's text field natively, and
+   * everything else through the session, on the source pane's file when
+   * the pane has the focus (the caret moved there first, so that the
+   * session's own history takes the step).
+   */
+  private async history(which: "undo" | "redo"): Promise<void> {
+    const session = this.session;
+    let active: Element | null = document.activeElement;
+    while (active?.shadowRoot?.activeElement) active = active.shadowRoot.activeElement;
+    const field = active instanceof HTMLInputElement || active instanceof HTMLTextAreaElement
+      || (active instanceof HTMLElement && active.isContentEditable && !this.source.contains(active)
+        && !this.source.shadowRoot?.contains(active));
+    if (field) {
+      document.execCommand(which);
+      return;
+    }
+    if (!session) return;
+    const pane = this.source.editor;
+    const path = this.source.path;
+    if (pane?.hasFocus && path && session.focus?.path !== path) {
+      // The pane's own text up to its caret, line breaks as the file has them.
+      const at = byteLength(pane.state.sliceDoc(0, pane.state.selection.main.head));
+      await session.select(path, at, at);
+    }
+    await (which === "undo" ? session.undo() : session.redo());
   }
 
   setZoom(zoom: number): void {
     this.zoom = Math.min(4, Math.max(0.25, zoom));
     element("zoom").textContent = `${Math.round(this.zoom * 100)}%`;
-    this.layout();
+    this.fit();
   }
 
   stepZoom(direction: 1 | -1): void {
@@ -171,214 +376,71 @@ export class Studio {
     this.setZoom(next ?? this.zoom);
   }
 
-  /** Resolves once a frame has been drawn after now. */
-  painted(): Promise<void> {
-    return new Promise((resolve) => {
-      this.paintWaiters.push(resolve);
-      this.schedule();
-    });
+  /** Sizes the editor to the widest page at the zoom. */
+  private fit(): void {
+    const lists = this.session?.view().lists ?? [];
+    const widest = Math.max(595, ...lists.map((l) => l.width));
+    this.editor.style.width = `${Math.round(widest * PX_PER_PT * this.zoom)}px`;
   }
 
-  /** What the window shows, for tests and the developer tools. */
-  state(): {
-    revision: number; variant: string | null; hasErrors: boolean; diagnostics: number;
-    pages: { hash: string; shown: string; exact: boolean; holes: boolean }[];
-  } {
-    return {
-      revision: this.doc?.revision ?? 0,
-      variant: this.variant,
-      hasErrors: this.doc?.hasErrors ?? false,
-      diagnostics: this.diagnostics().length,
-      pages: this.slots.map((s) => ({
-        hash: s.hash, shown: s.paintedHash, exact: s.painted?.exact ?? false, holes: s.painted?.holes ?? true,
-      })),
-    };
-  }
-
-  private refresh(): Promise<void> {
-    // One refresh at a time; a change during one is seen by the next.
-    const run = async () => {
-      if (this.refreshing) await this.refreshing.catch(() => {});
-      this.refreshing = this.refreshNow();
-      try { await this.refreshing; } finally { this.refreshing = null; }
-    };
-    return run();
-  }
-
-  private async refreshNow(): Promise<void> {
-    const info = await this.core.info();
-    this.info = info;
-    document.body.classList.toggle("no-project", info.name === "");
-    const select = element("variant") as HTMLSelectElement;
-    if (!info.variants.includes(this.variant)) this.variant = info.variants[0] ?? null;
-    select.replaceChildren(...info.variants.map((v) => new Option(v ?? "(none)", v ?? "", false, v === this.variant)));
-    select.disabled = info.variants.length < 2;
-    if (info.name === "" || info.error !== null) {
-      this.clear();
-      this.status(info.error === null ? "No project is open." : `${info.name} did not open: ${info.error}`);
-      return;
-    }
-    let doc: DocumentInfo;
-    try {
-      doc = await this.core.document(this.variant);
-    } catch (e) {
-      this.clear();
-      this.status(e instanceof Error ? e.message : String(e));
-      return;
-    }
-    if (this.fonts !== null && this.fonts !== doc.fonts) {
-      // Font ids may name other faces now, and figures' text other fonts.
-      this.glyphs.drop();
-      this.images.dropFigures();
-    }
-    this.doc = doc;
-    this.fonts = doc.fonts;
-    this.status(`${info.name}: ${doc.pages.length} pages · laid out in ${Math.round(doc.elapsed)} ms`);
-    const pages = element("pages");
-    while (this.slots.length > doc.pages.length) {
-      const slot = this.slots.pop()!;
-      this.observer.unobserve(slot.element);
-      slot.element.remove();
-    }
-    for (let i = 0; i < doc.pages.length; i++) {
-      let slot = this.slots[i];
-      if (!slot) {
-        slot = new PageSlot(i, { glyphs: this.glyphs, images: this.images }, () => this.schedule());
-        this.slots.push(slot);
-        pages.append(slot.element);
-        this.observer.observe(slot.element);
-      }
-      slot.hash = doc.pages[i]!.hash;
-    }
-    this.images.retryFailed();
-    this.showDiagnostics();
-    this.layout();
-  }
-
-  /** Shows no pages and no diagnostics. */
-  private clear(): void {
-    this.doc = null;
-    for (const slot of this.slots.splice(0)) {
-      this.observer.unobserve(slot.element);
-      slot.element.remove();
-    }
-    element("diagnostic-list").replaceChildren();
-  }
-
-  private layout(): void {
-    const pages = this.doc?.pages ?? [];
-    for (const slot of this.slots) {
-      const page = pages[slot.index];
-      if (!page) continue;
-      slot.element.style.width = `${page.width * PX_PER_PT * this.zoom}px`;
-      slot.element.style.height = `${page.height * PX_PER_PT * this.zoom}px`;
-    }
-    this.schedule();
-  }
-
-  private schedule(): void {
-    if (this.frame) return;
-    this.frame = requestAnimationFrame(() => {
-      this.frame = 0;
-      this.paint();
-    });
-  }
-
-  private paint(): void {
-    const scale = PX_PER_PT * this.zoom * (window.devicePixelRatio || 1);
-    for (const slot of this.slots) {
-      if (!slot.visible) continue;
-      if (slot.listHash !== slot.hash) {
-        void this.load(slot);
-        // The frame shown stays until the new list is here.
-        if (!slot.list) continue;
-      }
-      if (!slot.view.list) continue;
-      slot.painted = slot.view.draw(scale);
-      if (slot.painted.current) slot.paintedHash = slot.listHash;
-    }
-    const waiters = this.paintWaiters;
-    this.paintWaiters = [];
-    for (const resolve of waiters) resolve();
-  }
-
-  private async load(slot: PageSlot): Promise<void> {
-    const doc = this.doc;
-    if (slot.loading || !doc) return;
-    const hash = slot.hash;
-    const attempt = `${doc.revision}:${hash}`;
-    if (slot.failed === attempt) return;
-    slot.loading = true;
-    try {
-      const page = await this.core.page(doc.revision, doc.variant, slot.index);
-      const message = decode(page.list);
-      if (message.kind !== "list") throw new Error("not a display list");
-      slot.list = message.list;
-      slot.listHash = hash;
-      slot.view.setList(message.list);
-    } catch {
-      // Not asked for again until the page or the revision changes: a
-      // revision that went by meanwhile is followed by a refresh.
-      slot.failed = attempt;
-    } finally {
-      slot.loading = false;
-      this.schedule();
-    }
-  }
-
-  private async figure(key: string): Promise<ImageSource | null> {
-    if (!this.doc) throw new Error("no document is shown");
-    const svg = await this.core.figure(this.doc, key);
-    if (svg === null) return null;
-    const url = URL.createObjectURL(new Blob([svg], { type: "image/svg+xml" }));
-    try {
-      const image = new Image();
-      image.src = url;
-      await image.decode();
-      return image;
-    } finally {
-      URL.revokeObjectURL(url);
-    }
-  }
-
-  private diagnostics(): Diagnostic[] {
-    try {
-      const parsed: unknown = JSON.parse(this.doc?.diagnostics ?? "[]");
-      return Array.isArray(parsed) ? (parsed as Diagnostic[]) : [];
-    } catch {
-      return [];
-    }
-  }
-
-  private showDiagnostics(): void {
-    const list = element("diagnostic-list");
-    list.replaceChildren(...this.diagnostics().map((d) => {
-      const item = document.createElement("li");
-      item.className = d.severity;
-      item.textContent = `${d.severity}: ${d.message}`;
-      if (d.location) {
-        const where = document.createElement("span");
-        where.className = "where";
-        where.textContent = `${d.location.path}:${d.location.start.line}:${d.location.start.column}`;
-        item.append(where);
-      }
-      return item;
-    }));
+  private showState(): void {
+    const modified = this.modified();
+    (element("save") as HTMLButtonElement).disabled = this.session === null;
+    const name = this.info?.name ?? "";
+    document.title = `${modified.length > 0 ? "• " : ""}${name} — Folio Studio`;
+    const pages = this.session?.view().lists.length ?? 0;
+    if (!this.session?.laidOut) return;
+    this.status(`${name}: ${pages} page${pages === 1 ? "" : "s"}${modified.length > 0 ? " · unsaved changes" : ""}`);
   }
 
   status(text: string): void {
     element("status").textContent = text;
   }
-}
 
-function element(id: string): HTMLElement {
-  const found = document.getElementById(id);
-  if (!found) throw new Error(`the page has no #${id}`);
-  return found;
+  /** What the window shows, for tests and the developer tools. */
+  state(): {
+    epoch: number; revision: number; laidOut: boolean; pages: number; modified: string[];
+    text: string | null; source: string | null; diagnostics: number; status: string;
+    pageOne: { exact: boolean; dark: number; width: number; paints: number } | null;
+    inspector: string;
+  } {
+    const session = this.session;
+    const entry = this.info?.entry ?? null;
+    return {
+      epoch: this.epoch,
+      revision: this.revision,
+      laidOut: session?.laidOut ?? false,
+      pages: session?.view().lists.length ?? 0,
+      modified: this.modified(),
+      text: entry && session ? session.text(entry) : null,
+      source: this.source.editor?.state.sliceDoc() ?? null,
+      diagnostics: this.panels?.diagnostics.items.length ?? 0,
+      status: element("status").textContent ?? "",
+      pageOne: this.pageOne(),
+      inspector: [...element("inspector").shadowRoot?.children ?? []]
+        .filter((e) => e.localName !== "style").map((e) => e.textContent ?? "").join("").trim(),
+    };
+  }
+
+  /** Page 1 as drawn: whether its last paint was exact, and how many of its pixels are dark. */
+  private pageOne(): { exact: boolean; dark: number; width: number; paints: number } | null {
+    const page = this.editor.shadowRoot?.querySelector("folio-page");
+    const canvas = page?.shadowRoot?.querySelector("canvas");
+    if (!page || !canvas) return null;
+    const context = canvas.getContext("2d");
+    let dark = 0;
+    if (context && canvas.width > 0 && canvas.height > 0) {
+      const data = context.getImageData(0, 0, canvas.width, canvas.height).data;
+      for (let i = 0; i < data.length; i += 4) if (data[i]! < 128 && data[i + 3]! > 128) dark++;
+    }
+    const painted = this.painted.get(page) ?? { exact: false, holes: true, paints: 0 };
+    return { exact: painted.exact && !painted.holes, dark, width: canvas.width, paints: painted.paints };
+  }
 }
 
 async function main(): Promise<void> {
-  document.body.classList.add("no-project");
+  defineFolioEditor();
+  definePanels();
   const show = (text: string) => { element("status").textContent = text; };
   // Opening and problems work before the core answers, and without one:
   // a missing core is a problem the main process reports.
@@ -389,19 +451,12 @@ async function main(): Promise<void> {
   window.studio.onProblem(show);
   const { problem } = await window.studio.status();
   if (problem) show(problem);
-  const studio = new Studio(new CoreClient(await corePort()));
+  const studio = new StudioWindow(new StudioClient(await corePort()));
   window.folioStudio = studio;
-  element("variant").addEventListener("change", (event) => {
-    const value = (event.target as HTMLSelectElement).value;
-    void studio.showVariant(value === "" ? null : value);
-  });
+  element("save").addEventListener("click", () => void studio.save());
   element("zoom-in").addEventListener("click", () => studio.stepZoom(1));
   element("zoom-out").addEventListener("click", () => studio.stepZoom(-1));
-  window.studio.onCommand((command) => {
-    if (command === "zoom-in") studio.stepZoom(1);
-    else if (command === "zoom-out") studio.stepZoom(-1);
-    else if (command === "zoom-reset") studio.setZoom(1);
-  });
+  window.studio.onCommand((command) => studio.command(command));
   await studio.run();
 }
 

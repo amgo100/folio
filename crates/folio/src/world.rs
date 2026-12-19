@@ -785,6 +785,36 @@ impl World {
         Ok(reparsed)
     }
 
+    /// Sets the source at `path` to `new`, which [`Source::edit`] made from
+    /// `old`, as [`Self::edit_source`] would have, without parsing it
+    /// again: for an edit parsed before the world takes it, as the typing
+    /// fast path parses one ([`crate::typing`]). Returns `false`, changing
+    /// nothing, where the world's source is not `old`'s text.
+    pub(crate) fn set_edited_source(
+        &mut self,
+        path: &str,
+        old: &Source,
+        new: Source,
+    ) -> Result<bool, WorldError> {
+        let path = project_path(path)?;
+        let file = self
+            .project
+            .sources(&self.db)
+            .get(&path)
+            .copied()
+            .ok_or_else(|| WorldError::NotFound(path.clone()))?;
+        let current = file.source(&self.db).clone();
+        if current.text() != old.text() || current.id() != new.id() {
+            return Ok(false);
+        }
+        if current.text() != new.text() {
+            set_source(&mut self.db, file, new.clone());
+            Arc::make_mut(&mut self.nodes).update(current.root(), new.root());
+            self.set_text_start(current.id(), 0);
+        }
+        Ok(true)
+    }
+
     /// Removes a source and frees its file id, which a source added much
     /// later may take. Returns whether there was one.
     pub fn remove_source(&mut self, path: &str) -> bool {

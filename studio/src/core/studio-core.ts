@@ -1,14 +1,16 @@
 // The core process's state (SPEC §12.4, #140): one project opened through
 // folio-node from the files the main process read, an editor of its
-// buffers, and the pages of each variant a renderer shows. Nothing here
-// touches the disk or Electron, so the tests drive it with a stand-in
-// addon.
+// buffers, and what each window asks of them: @folio/editor's core (the
+// buffers' transactions and a build's pages with their caret map) and
+// @folio/panels' (the language features, inspection, styles, diagnostics
+// and a deck's manifest). Nothing here touches the disk or Electron, so the
+// tests drive it with a stand-in addon.
 
-import { createHash } from "node:crypto";
+import type { Build } from "@folio/panels";
 
 import type {
-  CoreMessage, DocumentInfo, EditEvent, PageInfo, PageList, ProjectFile, ProjectInfo,
-} from "../shared/messages.js";
+  BufferChange, Changes, CoreMessage, EditEvent, ProjectFile, ProjectInfo,
+} from "../shared/messages.ts";
 
 /** A store of the project's files, as folio-node's `Project.open` reads one. */
 export interface Store {
@@ -20,45 +22,41 @@ export interface Store {
 
 /** What Studio calls of folio-node's `Pages`: a build's pages laid out for editing. */
 export interface AddonPages {
-  readonly revision: number;
   /** Each page's display list with its span map, in the wire format. */
   readonly lists: Uint8Array[];
-  /** Each page's `[width, height]` in points. */
-  readonly sizes: number[][];
-  glyphs(font: number, size: number, glyphs: string[]): Uint8Array | null;
-  font(id: number): { data: Uint8Array; index: number } | null;
-  figure(hash: string): string | null;
+  /** The caret map of the pages, as JSON or as its object. */
+  readonly caret: unknown;
   /** A key of the faces the lists' font ids name. */
-  readonly fonts: string;
+  readonly fonts?: string;
+  glyphs(font: number, size: number, glyphs: string[]): Uint8Array | null;
 }
 
-/** What Studio calls of folio-node's `Project`. */
+/** What Studio calls of folio-node's `Project` (API 0.2.7). */
 export interface AddonProject {
   readonly compilerVersion: string;
-  builds(): { variant: string | null; version: string | null; target: string }[];
+  builds(): Build[];
+  sources(): string[];
   pages(target: string, variant: string | null, version: string | null): AddonPages;
   check(target: string, variant: string | null, version: string | null): { hasErrors: boolean; diagnostics: string };
+  complete(path: string, byte: number): unknown;
+  hover(path: string, byte: number): unknown;
+  inspect(target: string, variant: string | null, path: string, byte: number, end?: number | null): unknown;
+  styles(target: string, variant: string | null, path: string, byte: number, end?: number | null): unknown;
+  insertable(): unknown;
+  deckManifest(target: string, variant: string | null): unknown;
 }
 
-/** A variant's pages at a revision of the project, as the core keeps them. */
-interface Kept {
-  revision: number;
-  /** The pages, or null where the build fails before layout. */
-  pages: AddonPages | null;
-  info: PageInfo[];
-  hasErrors: boolean;
-  diagnostics: string;
-  elapsed: number;
-  /** A fingerprint of the fonts its glyphs' font ids name. */
-  fonts: string;
-}
+/** A buffer's state, as folio-node's `Editor` answers it. */
+export type BufferState = EditEvent["state"];
 
-/** How many revisions of a variant's pages are kept for windows still drawing them. */
-const KEPT = 4;
+/** What folio-node's `Editor.storeChanged` answers. */
+interface StoreEvent {
+  buffers?: { path: string; change: "unchanged" | "reloaded" | "conflict" | "removed"; event: EditEvent | null }[];
+}
 
 /** What Studio calls of folio-node's `Editor`. */
 export interface AddonEditor {
-  open(project: AddonProject, path: string): unknown;
+  open(project: AddonProject, path: string): BufferState;
   text(path: string): string;
   transact(project: AddonProject, path: string, label: string, ops: unknown[], group?: number | null): EditEvent;
   undo(project: AddonProject, path: string): EditEvent;
@@ -67,12 +65,44 @@ export interface AddonEditor {
   storeChanged(project: AddonProject, store: Store, changed: string[]): unknown;
 }
 
+/** What folio-node's `Typing.typeText` answers. */
+export interface AddonKeystroke {
+  page: number | null;
+  list: Uint8Array | null;
+  optimal: boolean;
+  slow: string | null;
+}
+
+/** What Studio calls of folio-node's `Typing` (API 0.2.8): the typing fast path of one build. */
+export interface AddonTyping {
+  settle(project: AddonProject): boolean;
+  typeText(project: AddonProject, path: string, start: number, end: number, text: string): AddonKeystroke;
+  discard(): void;
+  caret(project: AddonProject): unknown;
+}
+
 /** What Studio needs of folio-node. */
 export interface Addon {
   version(): { api: string; compiler: string };
   Project: { open(store: Store): AddonProject };
   Editor: new () => AddonEditor;
+  /** The typing fast path, from API 0.2.8; without it every keystroke takes the full path. */
+  Typing?: new (target: string, variant?: string | null) => AddonTyping;
 }
+
+/**
+ * A window's typing fast path: folio-node's `Typing` for the build it lays
+ * out, and the project it was made for, which a project opened again
+ * replaces.
+ */
+export interface WindowTyping {
+  readonly typing: AddonTyping;
+  readonly build: string;
+  readonly epoch: number;
+}
+
+/** How many changes the core keeps for windows that have not asked yet. */
+const KEPT = 512;
 
 /**
  * The project's files in memory, as the main process read them. A write
@@ -82,8 +112,11 @@ export interface Addon {
  */
 export class FileStore implements Store {
   readonly files = new Map<string, Uint8Array>();
+  private readonly send: (message: CoreMessage) => void;
 
-  constructor(private readonly send: (message: CoreMessage) => void) {}
+  constructor(send: (message: CoreMessage) => void) {
+    this.send = send;
+  }
 
   paths(): string[] { return [...this.files.keys()]; }
   read(path: string): Uint8Array | null { return this.files.get(path) ?? null; }
@@ -99,20 +132,26 @@ export class FileStore implements Store {
   }
 }
 
-/** The core process's project, editor and documents. */
+/** A change kept for windows, with the window that made it (0 for none). */
+interface Logged { origin: number; change: BufferChange }
+
+/** The core process's project and editor. */
 export class StudioCore {
   private project: AddonProject | null = null;
   private editor: AddonEditor | null = null;
   private name = "";
   private openError: string | null = null;
   private revision = 0;
+  private epoch = 0;
   private readonly store: FileStore;
-  // The last document of each variant, at the revision it was made.
-  private documents = new Map<string, Kept[]>();
-  private waiters: { since: number; resolve: (revision: number) => void }[] = [];
+  private readonly addon: Addon;
+  private log: Logged[] = [];
+  // The revision before which changes are no longer in the log.
+  private floor = 0;
+  private waiters: { since: number; resolve: () => void }[] = [];
 
-  constructor(private readonly addon: Addon, send: (message: CoreMessage) => void,
-    private readonly now: () => number = () => performance.now()) {
+  constructor(addon: Addon, send: (message: CoreMessage) => void) {
+    this.addon = addon;
     this.store = new FileStore(send);
   }
 
@@ -121,7 +160,9 @@ export class StudioCore {
     this.store.files.clear();
     for (const file of files) this.store.files.set(file.path, file.bytes);
     this.name = name;
-    this.documents.clear();
+    this.epoch += 1;
+    this.log = [];
+    this.floor = this.revision + 1;
     try {
       this.project = this.addon.Project.open(this.store);
       this.editor = new this.addon.Editor();
@@ -131,7 +172,7 @@ export class StudioCore {
       this.editor = null;
       this.openError = e instanceof Error ? e.message : String(e);
     }
-    this.changedNow();
+    this.bump();
     return this.openError;
   }
 
@@ -152,101 +193,188 @@ export class StudioCore {
       changed.push(path);
     }
     if (changed.length === 0 || !this.project || !this.editor) return;
-    this.editor.storeChanged(this.project, this.store, changed);
-    this.changedNow();
+    const answer = this.editor.storeChanged(this.project, this.store, changed) as StoreEvent | null;
+    this.bump();
+    // Open buffers that took the disk's text, kept theirs or closed: every
+    // window hears of it.
+    for (const buffer of answer?.buffers ?? []) {
+      const kind = ({ reloaded: "reload", conflict: "conflict", removed: "removed" } as const)[
+        buffer.change as "reloaded" | "conflict" | "removed"];
+      if (kind) this.record(0, { revision: this.revision, kind, path: buffer.path, event: buffer.event });
+    }
   }
 
-  // ---- What a renderer calls (`rendererApi`) ----
+  // ---- What a window calls, through `windowApi` ----
 
   info(): ProjectInfo {
     const { api, compiler } = this.addon.version();
     return {
-      name: this.name, error: this.openError, variants: this.variants(), compiler, api, revision: this.revision,
+      name: this.name, error: this.openError, entry: this.entry(), compiler, api,
+      revision: this.revision, epoch: this.epoch,
     };
   }
 
-  /** A variant's pages at the project as it stands, with its diagnostics. */
-  document(variant: string | null): DocumentInfo {
-    const kept = this.documentOf(variant, this.need());
+  /**
+   * Opens a buffer on a source, or finds it open: its text and state, and
+   * the project's revision, whose changes the text holds.
+   */
+  openBuffer(path: string): { text: string; state: BufferState; revision: number } {
+    const project = this.need();
+    const state = this.editor!.open(project, path);
+    return { text: this.editor!.text(path), state, revision: this.revision };
+  }
+
+  /**
+   * Runs editing operations as one transaction on a source's buffer. With
+   * a window's typing fast path, a transaction that replaces text is read
+   * by it first, and the answer carries the page it set again
+   * (`EditEvent.page`) where the edit takes it, as @folio/editor's
+   * `addonCore` does.
+   */
+  transact(
+    origin: number, path: string, label: string, ops: unknown[], group: number | null,
+    fast: WindowTyping | null = null,
+  ): EditEvent {
+    this.openIfClosed(path);
+    const project = this.need();
+    const typing = fast && fast.epoch === this.epoch ? fast.typing : null;
+    const edit = typing && ops.length === 1 ? typedEdit(ops[0]) : null;
+    if (!typing || !edit) return this.edited(origin, this.editor!.transact(project, path, label, ops, group));
+    // The fast path reads the edit before the project takes it, so that
+    // its page is set from the last layout.
+    let keystroke: AddonKeystroke | null = null;
+    try {
+      keystroke = typing.typeText(project, path, edit.start, edit.end, edit.text);
+    } catch {
+      // A keystroke the project did not take as read: it starts again.
+      typing.discard();
+    }
+    let event: EditEvent;
+    try {
+      event = this.editor!.transact(project, path, label, ops, group);
+    } catch (error) {
+      typing.discard();
+      throw error;
+    }
+    const [change] = event.changes;
+    const made = event.changes.length === 1 && change!.length === 1
+      && change![0]!.start === edit.start && change![0]!.end === edit.end && change![0]!.text === edit.text;
+    // The editor wrote another edit (an escape): the page is not of it.
+    if (!made) typing.discard();
+    // Other windows hear of the edit without the page, which is of this
+    // window's build.
+    this.edited(origin, event);
+    if (!made || !keystroke || keystroke.page === null || !keystroke.list) return event;
+    return { ...event, page: { index: keystroke.page, list: new Uint8Array(keystroke.list) } };
+  }
+
+  /**
+   * A typing fast path for a window's build, settled on its pages just
+   * laid out: the one it had where it is of the same build and project,
+   * else a new one; null where the addon has none or the build is not laid
+   * out page by page (a target other than PDF or live, or a version).
+   */
+  settleTyping(build: Build, had: WindowTyping | null): WindowTyping | null {
+    const Typing = this.addon.Typing;
+    if (!Typing || !this.project || build.version !== null || (build.target !== "pdf" && build.target !== "live")) {
+      return null;
+    }
+    const key = JSON.stringify([build.target, build.variant]);
+    let fast = had && had.build === key && had.epoch === this.epoch ? had : null;
+    if (!fast) {
+      try {
+        fast = { typing: new Typing(build.target, build.variant ?? undefined), build: key, epoch: this.epoch };
+      } catch {
+        return null;
+      }
+    }
+    // A keystroke read and not made is dropped; a typist that cannot
+    // settle still leaves the pages laid out, its keystrokes taking the
+    // full path.
+    try {
+      fast.typing.settle(this.project);
+    } catch {
+      fast.typing.discard();
+      try {
+        fast.typing.settle(this.project);
+      } catch {
+        // Unsettled: every keystroke takes the full path.
+      }
+    }
+    return fast;
+  }
+
+  /** The caret stops of the page a window's fast path set for its last keystroke, or null. */
+  typedCaret(fast: WindowTyping | null): unknown {
+    if (!fast || fast.epoch !== this.epoch || !this.project) return null;
+    const caret = fast.typing.caret(this.project);
+    return typeof caret === "string" ? JSON.parse(caret) as unknown : caret ?? null;
+  }
+
+  undo(origin: number, path: string): EditEvent {
+    this.openIfClosed(path);
+    return this.edited(origin, this.editor!.undo(this.need(), path));
+  }
+
+  redo(origin: number, path: string): EditEvent {
+    this.openIfClosed(path);
+    return this.edited(origin, this.editor!.redo(this.need(), path));
+  }
+
+  /** Saves a buffer through the store: the main process writes the file. Its state. */
+  save(path: string): BufferState {
+    this.openIfClosed(path);
+    const state = this.editor!.save(this.need(), this.store, path) as BufferState;
+    this.bump();
+    // Every window hears that it was saved, the one that saved it too.
+    this.record(-1, { revision: this.revision, kind: "saved", path, event: { path, changes: [], state } });
+    return state;
+  }
+
+  /** The pages of a build, laid out for editing. */
+  pages(build: Build): AddonPages {
+    return this.need().pages(build.target, build.variant, build.version);
+  }
+
+  /** The panels' calls on the project (@folio/panels' `PanelsCore`). */
+  get panels(): AddonProject {
+    return this.need();
+  }
+
+  /**
+   * The changes a window did not make itself since `since`, once there
+   * are any: at once when there are, else when the next comes.
+   */
+  async changes(window: number, since: number, epoch: number): Promise<Changes> {
+    for (;;) {
+      const answer = this.changesNow(window, since, epoch);
+      if (answer.revision > since || answer.epoch !== epoch) return answer;
+      await new Promise<void>((resolve) => this.waiters.push({ since, resolve }));
+    }
+  }
+
+  private changesNow(window: number, since: number, epoch: number): Changes {
+    const lost = epoch === this.epoch && since < this.floor;
     return {
       revision: this.revision,
-      variant,
-      pages: kept.info,
-      hasErrors: kept.hasErrors,
-      diagnostics: kept.diagnostics,
-      elapsed: kept.elapsed,
-      fonts: kept.fonts,
+      epoch: this.epoch,
+      changes: this.log.filter((l) => l.change.revision > since && l.origin !== window).map((l) => l.change),
+      lost,
     };
   }
 
-  /** A page's display list, of the document `document` gave at `revision`. */
-  page(revision: number, variant: string | null, index: number): PageList {
-    const kept = this.kept(revision, variant);
-    const list = kept.pages?.lists[index];
-    const size = kept.info[index];
-    if (!list || !size) throw new Error(`the document has ${kept.info.length} pages, not a page ${index}`);
-    return { width: size.width, height: size.height, list };
-  }
-
-  // Glyphs, fonts and figures come from the document a window draws, at
-  // its revision: its font ids name its fonts, and its pages hold its
-  // figures. Where that document is gone, the call fails, and the window's
-  // caches ask again with the document it draws next.
-
-  glyphs(revision: number, variant: string | null, font: number, size: number, glyphs: string[]): Uint8Array | null {
-    return this.kept(revision, variant).pages?.glyphs(font, size, glyphs) ?? null;
-  }
-
-  font(revision: number, variant: string | null, id: number): { data: Uint8Array; index: number } | null {
-    return this.kept(revision, variant).pages?.font(id) ?? null;
-  }
-
-  figure(revision: number, variant: string | null, hash: string): string | null {
-    return this.kept(revision, variant).pages?.figure(hash) ?? null;
-  }
-
-  private kept(revision: number, variant: string | null): Kept {
-    const kept = this.documents.get(variant ?? "")?.find((k) => k.revision === revision);
-    if (!kept) throw new Error(`the pages of revision ${revision} are gone: ask for the document again`);
-    return kept;
-  }
-
-  /** Resolves with the project's revision once it is past `since`. */
-  changes(since: number): Promise<number> {
-    if (this.revision > since) return Promise.resolve(this.revision);
-    return new Promise((resolve) => this.waiters.push({ since, resolve }));
-  }
-
-  /** The text of a source's buffer, opening it. */
-  text(path: string): string {
-    return this.buffer(path).text(path);
-  }
-
-  /** Runs editing operations as one transaction on a source's buffer. */
-  transact(path: string, label: string, ops: unknown[], group: number | null = null): EditEvent {
-    const editor = this.buffer(path);
-    const event = editor.transact(this.need(), path, label, ops, group);
-    this.changedNow();
+  private edited(origin: number, event: EditEvent): EditEvent {
+    this.bump();
+    this.record(origin, { revision: this.revision, kind: "edit", path: event.path, event });
     return event;
   }
 
-  undo(path: string): EditEvent {
-    const event = this.buffer(path).undo(this.need(), path);
-    this.changedNow();
-    return event;
-  }
-
-  redo(path: string): EditEvent {
-    const event = this.buffer(path).redo(this.need(), path);
-    this.changedNow();
-    return event;
-  }
-
-  /** Saves a buffer: the main process writes the file. */
-  save(path: string): unknown {
-    const state = this.buffer(path).save(this.need(), this.store, path);
-    this.changedNow();
-    return state;
+  private record(origin: number, change: BufferChange): void {
+    this.log.push({ origin, change });
+    if (this.log.length > KEPT) {
+      const dropped = this.log.splice(0, this.log.length - KEPT);
+      this.floor = dropped.at(-1)!.change.revision;
+    }
   }
 
   private need(): AddonProject {
@@ -254,90 +382,108 @@ export class StudioCore {
     return this.project;
   }
 
-  private buffer(path: string): AddonEditor {
-    const project = this.need();
-    const editor = this.editor!;
-    try {
-      editor.text(path);
-    } catch {
-      editor.open(project, path);
+  private openIfClosed(path: string): void {
+    this.editor!.open(this.need(), path);
+  }
+
+  /** The manifest's `entry`, else the first source. */
+  private entry(): string | null {
+    if (!this.project) return null;
+    const manifest = this.store.files.get("folio.toml");
+    if (manifest) {
+      let section = "";
+      for (const line of new TextDecoder().decode(manifest).split(/\r?\n/)) {
+        const header = /^\s*\[([^\]]+)\]/.exec(line);
+        if (header) section = header[1]!.trim();
+        const entry = /^\s*entry\s*=\s*"([^"]+)"/.exec(line);
+        if (section === "project" && entry) return entry[1]!;
+      }
     }
-    return editor;
+    return this.project.sources()[0] ?? null;
   }
 
-  /**
-   * A variant's PDF pages and diagnostics at this revision, made once, with
-   * how long they took in ms. A build that fails before layout has no
-   * pages, and keeps its diagnostics.
-   */
-  private documentOf(variant: string | null, project: AddonProject): Kept {
-    const key = variant ?? "";
-    const list = this.documents.get(key) ?? [];
-    const kept = list.find((k) => k.revision === this.revision);
-    if (kept) return kept;
-    const started = this.now();
-    let pages: AddonPages | null = null;
-    try {
-      pages = project.pages("pdf", variant, null);
-    } catch {
-      // Its diagnostics say why.
-    }
-    const { hasErrors, diagnostics } = project.check("pdf", variant, null);
-    const info = (pages?.lists ?? []).map((list, i) => ({
-      width: pages!.sizes[i]?.[0] ?? 0,
-      height: pages!.sizes[i]?.[1] ?? 0,
-      hash: createHash("sha256").update(list).digest("hex").slice(0, 16),
-    }));
-    const made: Kept = {
-      revision: this.revision, pages, info, hasErrors, diagnostics, elapsed: this.now() - started,
-      fonts: pages?.fonts ?? "",
-    };
-    this.documents.set(key, [made, ...list].slice(0, KEPT));
-    return made;
-  }
-
-  private variants(): (string | null)[] {
-    if (!this.project) return [];
-    const builds = this.project.builds();
-    const of = (target?: string) => [...new Set(builds
-      .filter((b) => target === undefined || b.target === target)
-      .map((b) => b.variant))];
-    const pdf = of("pdf");
-    return pdf.length > 0 ? pdf : of();
-  }
-
-  private changedNow(): void {
+  private bump(): void {
     this.revision += 1;
-    // Documents of earlier revisions are kept until a renderer asks again,
-    // so that pages it asks for meanwhile fail plainly.
+    // Wakes every window waiting; each answers with what it did not make.
     const waiters = this.waiters;
     this.waiters = [];
-    for (const waiter of waiters) waiter.resolve(this.revision);
+    for (const waiter of waiters) waiter.resolve();
   }
 }
 
 /**
- * The calls a renderer may make, as an object for @folio/client's `serve`:
- * methods only, so that nothing else of the core is reachable over the port.
+ * The calls a window may make over its port, as an object for
+ * @folio/client's `serve`: methods only, so that nothing else of the core
+ * is reachable. Each window is numbered, so that it is not told of its own
+ * edits; glyphs come from the pages a layout's token names, as
+ * @folio/editor's `KeptPages` keeps them: the latest pages of each font key.
  */
-export function rendererApi(core: StudioCore): object {
-  // Without a prototype, so that only these names are methods.
+export function windowApi(core: StudioCore, window: number): object {
+  const fonts = new Map<number, string>();
+  const byFonts = new Map<string, AddonPages>();
+  let pages: AddonPages | null = null;
+  let token = 0;
+  // The typing fast path of the build this window laid out last.
+  let typing: WindowTyping | null = null;
+  // A build as a panel or the editor names it, its parts left out filled in.
+  const build = (b: Partial<Build>) => ({ target: b.target ?? "pdf", variant: b.variant ?? null, version: b.version ?? null });
   return Object.assign(Object.create(null) as object, {
     info: () => core.info(),
-    document: (variant: string | null) => core.document(variant),
-    page: (revision: number, variant: string | null, index: number) => core.page(revision, variant, index),
-    glyphs: (revision: number, variant: string | null, font: number, size: number, glyphs: string[]) =>
-      core.glyphs(revision, variant, font, size, glyphs),
-    font: (revision: number, variant: string | null, id: number) => core.font(revision, variant, id),
-    figure: (revision: number, variant: string | null, hash: string) => core.figure(revision, variant, hash),
-    changes: (since: number) => core.changes(since),
-    text: (path: string) => core.text(path),
-    transact: (path: string, label: string, ops: unknown[], group: number | null) =>
-      core.transact(path, label, ops, group),
-    undo: (path: string) => core.undo(path),
-    redo: (path: string) => core.redo(path),
+    changes: (since: number, epoch: number) => core.changes(window, since, epoch),
     save: (path: string) => core.save(path),
+    // @folio/editor's core.
+    open: (path: string) => core.openBuffer(path),
+    transact: (path: string, label: string, ops: unknown[], group: number | null) =>
+      core.transact(window, path, label, ops, group, typing),
+    undo: (path: string) => core.undo(window, path),
+    redo: (path: string) => core.redo(window, path),
+    layout: (b: Build) => {
+      const built = build(b);
+      pages = core.pages(built);
+      // The fast path goes on from these pages.
+      typing = core.settleTyping(built, typing);
+      // Without a font key, pages answer only for themselves.
+      const key = pages.fonts ?? `#${token + 1}`;
+      fonts.set(++token, key);
+      if (fonts.size > 1024) fonts.delete(fonts.keys().next().value!);
+      byFonts.delete(key);
+      byFonts.set(key, pages);
+      if (byFonts.size > 4) byFonts.delete(byFonts.keys().next().value!);
+      const caret = typeof pages.caret === "string" ? JSON.parse(pages.caret) as unknown : pages.caret;
+      return { lists: pages.lists.map((l) => new Uint8Array(l)), caret, token };
+    },
+    glyphs: (font: number, size: number, glyphs: string[], of?: number) => {
+      if (of === undefined) return pages?.glyphs(font, size, glyphs) ?? null;
+      // Fonts no longer kept: the viewer asks again later.
+      const kept = byFonts.get(fonts.get(of) ?? "\0");
+      if (!kept) throw new Error("the pages of that layout are no longer kept: ask again");
+      return kept.glyphs(font, size, glyphs);
+    },
+    typedCaret: () => core.typedCaret(typing),
+    // @folio/panels' core.
+    builds: () => core.panels.builds(),
+    complete: (path: string, byte: number) => core.panels.complete(path, byte),
+    hover: (path: string, byte: number) => core.panels.hover(path, byte),
+    inspect: (b: Build, path: string, byte: number, end?: number) =>
+      core.panels.inspect(build(b).target, build(b).variant, path, byte, end ?? null),
+    styles: (b: Build, path: string, byte: number, end?: number) =>
+      core.panels.styles(build(b).target, build(b).variant, path, byte, end ?? null),
+    insertable: () => core.panels.insertable(),
+    check: (b: Build) => {
+      const { target, variant, version } = build(b);
+      return JSON.parse(core.panels.check(target, variant, version).diagnostics) as unknown;
+    },
+    deckManifest: (b: Build) => core.panels.deckManifest(build(b).target, build(b).variant),
   });
+}
+
+/** The text edit an operation makes, where the typing fast path may read it. */
+function typedEdit(op: unknown): { start: number; end: number; text: string } | null {
+  const o = op as { op?: string; at?: number; range?: { start: number; end: number }; text?: string };
+  if (typeof o.text !== "string") return null;
+  if (o.op === "insertText" && typeof o.at === "number") return { start: o.at, end: o.at, text: o.text };
+  if (o.op === "editSource" && o.range) return { start: o.range.start, end: o.range.end, text: o.text };
+  return null;
 }
 
 function equal(a: Uint8Array, b: Uint8Array): boolean {

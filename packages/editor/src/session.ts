@@ -12,11 +12,11 @@
 // does not, so that keystrokes are never dropped or reordered.
 
 import { decode, type DisplayList } from "@folio/viewer";
-import { type Area, type CaretBox, CaretMap } from "./caret.ts";
+import { type Area, type CaretBox, type CaretData, type CaretLine, CaretMap, type CaretSegment, type CaretStop } from "./caret.ts";
 import type { BufferState, EditEvent, EditorCore, Op } from "./core.ts";
 import type { Replacement } from "./text.ts";
 import {
-  applyReplacements, byteAt, byteLength, endOfEdit, graphemeAfter, graphemeBefore, mapOffset, sliceBytes,
+  applyReplacements, byteAt, byteLength, endOfEdit, graphemeAfter, graphemeBefore, mapOffset, sliceBytes, utf16At,
 } from "./text.ts";
 
 /** A place in a source: a file's project path and a byte offset in its text. */
@@ -41,6 +41,13 @@ export interface Composition {
 
 /** What deleting a selection did: nothing to delete, deleted, or refused as it holds markup. */
 type Deleted = "none" | "deleted" | "refused";
+
+/**
+ * How long typing pauses, in milliseconds, before the pages the typing
+ * fast path set are laid out again in full (SPEC §12.4,
+ * `folio::typing::REFLOW_PAUSE`).
+ */
+export const REFLOW_PAUSE = 300;
 
 /** What changed, for listeners. */
 export type ChangeKind = "layout" | "selection" | "text" | "idle" | "composition";
@@ -85,6 +92,19 @@ export class EditorSession {
   private failed = false;
   /** Whether the session lays out again by itself once edits are made and nothing waits. */
   private readonly autoLayout: boolean;
+  /**
+   * How long typing pauses, in milliseconds, before the session lays out
+   * again by itself after the core's typing fast path set a page (SPEC
+   * §12.4): while typing goes on, the fast path's pages are shown.
+   */
+  private readonly reflowPause: number;
+  /** Until when, by `performance.now()`, the session waits to lay out again. */
+  private quietUntil = 0;
+  /** The timer that lays out again once typing pauses. */
+  private reflowTimer: ReturnType<typeof setTimeout> | null = null;
+  /** The page the fast path set for the last edit, whose caret stops the core is to be asked for. */
+  private caretWanted: { index: number; seq: number } | null = null;
+  private layoutToken: number | undefined = undefined;
   /** The caret: where the selection ends and the caret stands. */
   focus: Position | null = null;
   /**
@@ -116,6 +136,12 @@ export class EditorSession {
   private editsDropped = 0;
   /** The group typing merges into, while typing goes on. */
   private typing: { group: number; lastSpace: boolean } | null = null;
+  /**
+   * The group a source view's typing merges into: insertions one after
+   * another at the end of the last, in one file, grouped by word as
+   * typing on the pages is.
+   */
+  private sourceTyping: { path: string; group: number; end: number; lastSpace: boolean } | null = null;
   private chain: Promise<unknown> = Promise.resolve();
   private queued = 0;
   private readonly listeners = new Set<(change: Change) => void>();
@@ -129,9 +155,10 @@ export class EditorSession {
    * out again whenever edits were made and no call waits, so that a view
    * shows what was typed; without, the host calls `refresh`.
    */
-  constructor(core: EditorCore, options: { autoLayout?: boolean } = {}) {
+  constructor(core: EditorCore, options: { autoLayout?: boolean; reflowPause?: number } = {}) {
     this.core = core;
     this.autoLayout = options.autoLayout ?? true;
+    this.reflowPause = options.reflowPause ?? REFLOW_PAUSE;
   }
 
   /** Listens to changes; returns a function that stops. */
@@ -168,12 +195,42 @@ export class EditorSession {
     }).finally(() => {
       this.queued--;
       if (this.queued > 0) return;
-      if (this.autoLayout && this.stale && !this.failed) void this.run(() => this.relayout());
+      if (this.caretWanted !== null) {
+        void this.run(() => this.typedCaret());
+        return;
+      }
+      if (this.autoLayout && this.stale && !this.failed) this.layOutSoon();
       else this.emit({ kind: "idle" });
     });
     // The queue goes on whatever a call or a listener did.
     this.chain = result.catch(() => undefined);
     return result;
+  }
+
+  /**
+   * Lays out again by itself: at once, or once typing has paused where
+   * the fast path set the pages shown.
+   */
+  private layOutSoon(): void {
+    const wait = this.quietUntil - performance.now();
+    if (wait <= 0) {
+      void this.run(() => this.relayout());
+      return;
+    }
+    if (this.reflowTimer !== null) clearTimeout(this.reflowTimer);
+    this.reflowTimer = setTimeout(() => {
+      this.reflowTimer = null;
+      if (this.queued === 0 && this.autoLayout && this.stale && !this.failed) this.layOutSoon();
+    }, wait);
+  }
+
+  /**
+   * The token of the layout whose pages are shown (`Layout.token`), which
+   * a view passes with its glyph requests; a page the fast path set uses
+   * that layout's fonts.
+   */
+  get token(): number | undefined {
+    return this.layoutToken;
   }
 
   /** Whether calls to the core are waiting or running. */
@@ -194,6 +251,14 @@ export class EditorSession {
     }
   }
 
+  /**
+   * Resolves once every call made so far has finished (and any layout
+   * the session started by itself after them), without asking for one.
+   */
+  async drained(): Promise<void> {
+    do await this.chain; while (this.queued > 0);
+  }
+
   /** The text of an open buffer. */
   text(path: string): string | null {
     return this.texts.get(path) ?? null;
@@ -207,6 +272,18 @@ export class EditorSession {
   /** The caret map of the pages shown. */
   get caretMap(): CaretMap {
     return this.map;
+  }
+
+  /**
+   * Opens a buffer on `path` unless one is open, leaving the caret where
+   * it is: for a view of the file's source. Resolves with its text, or
+   * null where the core could not open it (reported to `onError`).
+   */
+  load(path: string): Promise<string | null> {
+    return this.run(async () => {
+      await this.ensureOpen(path);
+      return this.texts.get(path) ?? null;
+    }).then((text) => text ?? null);
   }
 
   /** Opens a buffer on `path` and puts the caret on its first stop. */
@@ -245,6 +322,7 @@ export class EditorSession {
   private async relayout(): Promise<void> {
     let lists: DisplayList[];
     let map: CaretMap;
+    let token: number | undefined;
     // The layout is of the text as the edits made so far left it.
     const seq = this.edits.length + this.editsDropped;
     try {
@@ -255,6 +333,7 @@ export class EditorSession {
         if (message.kind === "list") lists.push(message.list);
       }
       map = new CaretMap(layout.caret);
+      token = layout.token;
     } catch (error) {
       // Not tried again by itself until the text changes: a core whose
       // pages cannot be had or read would be asked forever.
@@ -264,6 +343,10 @@ export class EditorSession {
     this.lists = lists;
     this.map = map;
     this.mapSeq = seq;
+    this.layoutToken = token;
+    this.quietUntil = 0;
+    if (this.reflowTimer !== null) clearTimeout(this.reflowTimer);
+    this.reflowTimer = null;
     this.hint = null;
     this.stale = false;
     this.emit({ kind: "layout" });
@@ -278,12 +361,93 @@ export class EditorSession {
 
   /** The offset of stop `stop` of the pages shown, in the text as it stands. */
   private current(map: CaretMap, seq: number, stop: number): number {
-    let offset = map.stops[stop]!.offset;
-    const path = map.path(stop);
+    return this.through(map.path(stop), map.stops[stop]!.offset, seq);
+  }
+
+  /** An offset in a file as of edit `seq`, through the edits since. */
+  private through(path: string | null | undefined, offset: number, seq: number): number {
     for (const e of this.edits.slice(Math.max(0, seq - this.editsDropped))) {
       if (e.path === path) offset = mapOffset(offset, e.change);
     }
     return offset;
+  }
+
+  /**
+   * Takes the caret stops of the page the fast path set for the last edit
+   * from the core, unless the text or the pages changed since.
+   */
+  private async typedCaret(): Promise<void> {
+    const wanted = this.caretWanted;
+    this.caretWanted = null;
+    const now = () => this.edits.length + this.editsDropped;
+    if (!wanted || !this.core.typedCaret || wanted.seq !== now() || this.mapSeq >= wanted.seq) return;
+    const data = await this.core.typedCaret();
+    if (!data || wanted.seq !== now() || this.mapSeq >= wanted.seq) return;
+    this.spliceCaret(wanted.index, data);
+    this.emit({ kind: "selection" });
+  }
+
+  /**
+   * Puts the caret stops of a page the fast path set in place of the
+   * map's stops on that page, the other pages' stops moved through the
+   * edits since the map, so that the caret, clicks and selections follow
+   * the new text until the full layout.
+   */
+  private spliceCaret(index: number, data: CaretData): void {
+    const old = this.map;
+    const seq = this.mapSeq;
+    const paths = old.paths.slice();
+    const fileOf = (path: string): number => {
+      let i = paths.indexOf(path);
+      if (i < 0) i = paths.push(path) - 1;
+      return i;
+    };
+    // Lines, stops and segments are in page order: the page's own go where
+    // the old page's were.
+    const lines: CaretLine[] = [];
+    const oldLine = new Map<number, number>();
+    const newLine: number[] = [];
+    let placed = false;
+    const placeLines = () => {
+      if (placed) return;
+      placed = true;
+      for (const l of data.lines) newLine.push(lines.push({ ...l, page: index }) - 1);
+    };
+    old.lines.forEach((l, i) => {
+      if (l.page === index) return;
+      if (l.page > index) placeLines();
+      oldLine.set(i, lines.push(l) - 1);
+    });
+    placeLines();
+    const stops: CaretStop[] = [];
+    placed = false;
+    const placeStops = () => {
+      if (placed) return;
+      placed = true;
+      for (const s of data.stops) {
+        stops.push({ ...s, page: index, line: newLine[s.line]!, file: fileOf(data.paths[s.file]!) });
+      }
+    };
+    old.stops.forEach((s, i) => {
+      if (s.page === index) return;
+      if (s.page > index) placeStops();
+      stops.push({ ...s, line: oldLine.get(s.line)!, offset: this.current(old, seq, i) });
+    });
+    placeStops();
+    const segments: CaretSegment[] = [];
+    for (const g of old.segments) {
+      const line = oldLine.get(g.line);
+      if (line === undefined) continue;
+      const path = old.paths[g.file];
+      segments.push({ ...g, line, start: this.through(path, g.start, seq), end: this.through(path, g.end, seq) });
+    }
+    for (const g of data.segments) {
+      segments.push({ ...g, line: newLine[g.line]!, file: fileOf(data.paths[g.file]!) });
+    }
+    segments.sort((a, b) => a.line - b.line);
+    this.map = new CaretMap({ paths, lines, stops, segments });
+    this.mapSeq = this.edits.length + this.editsDropped;
+    this.hint = null;
   }
 
   /** What a view draws now. */
@@ -456,6 +620,81 @@ export class EditorSession {
     }).then(() => undefined);
   }
 
+  /**
+   * Makes a transaction of `ops` on the buffer at `path` once the calls
+   * before are made, as an undo step of its own: what a host's panels do
+   * (set a field or the classes of an element, insert one). The caret
+   * moves through it, or with `caret: "end"` to the end of its last
+   * change. Resolves with the editing event, or null where the core
+   * refused it (reported to `onError`).
+   */
+  edit(path: string, label: string, ops: Op[], options: { caret?: "map" | "end" } = {}): Promise<EditEvent | null> {
+    return this.run(async () => {
+      await this.endComposition();
+      await this.ensureOpen(path);
+      this.typing = null;
+      const event = await this.core.transact(path, label, ops, this.nextGroup());
+      this.apply(event, options.caret ?? "map");
+      return event;
+    }).then((event) => event ?? null);
+  }
+
+  /**
+   * Makes `editSource` operations whose ranges are bytes of `against`, an
+   * older text of the buffer at `path` (a source view's copy), once the
+   * calls before are made: where the buffer has changed since, by edits
+   * made elsewhere, the ranges move through the change. Resolves with the
+   * editing event, or null where a range overlaps the change, and nothing
+   * is made, or the core refused it (reported to `onError`).
+   */
+  editAgainst(path: string, against: string, label: string,
+    ops: { op: "editSource"; range: { start: number; end: number }; text: string }[]): Promise<EditEvent | null> {
+    return this.run(async () => {
+      await this.endComposition();
+      await this.ensureOpen(path);
+      const now = this.texts.get(path) ?? "";
+      let made: Op[] = ops;
+      if (now !== against) {
+        let p = 0;
+        const max = Math.min(now.length, against.length);
+        while (p < max && now.charCodeAt(p) === against.charCodeAt(p)) p++;
+        let q = 0;
+        while (q < max - p && now.charCodeAt(now.length - 1 - q) === against.charCodeAt(against.length - 1 - q)) q++;
+        const shift = now.length - against.length;
+        const moved: Op[] = [];
+        for (const op of ops) {
+          let start = utf16At(against, op.range.start);
+          let end = utf16At(against, op.range.end);
+          if (end <= p) {
+            // Before the change: the same offsets.
+          } else if (start >= against.length - q) {
+            start += shift;
+            end += shift;
+          } else {
+            return null;
+          }
+          moved.push({ op: "editSource", range: { start: byteAt(now, start), end: byteAt(now, end) }, text: op.text });
+        }
+        made = moved;
+      }
+      this.typing = null;
+      const only = made.length === 1 ? made[0] as { range: { start: number; end: number }; text: string } : null;
+      const typed = only !== null && only.range.start === only.range.end && only.text !== ""
+        && !/[\r\n]/u.test(only.text);
+      const was = this.sourceTyping;
+      const space = typed && /^\s/u.test(only!.text);
+      const group = typed && was && was.path === path && was.end === only!.range.start && !(space && !was.lastSpace)
+        ? was.group
+        : this.nextGroup();
+      const event = await this.core.transact(path, label, made, group);
+      this.apply(event);
+      this.sourceTyping = typed
+        ? { path, group, end: only!.range.start + byteLength(only!.text), lastSpace: /\s$/u.test(only!.text) }
+        : null;
+      return event;
+    }).then((event) => event ?? null);
+  }
+
   /** Selects the text of the caret's file that the pages show. */
   selectAll(): Promise<void> {
     return this.run(async () => {
@@ -526,11 +765,34 @@ export class EditorSession {
       this.stale = true;
       this.failed = false;
     }
+    // The page the core's fast path set for the edit, shown with its caret
+    // stops until the full layout, which waits for a pause in typing. An
+    // edit without one is laid out at once.
+    let fast = false;
+    if (event.page && event.page.index < this.lists.length) {
+      const message = decode(event.page.list);
+      if (message.kind === "list") {
+        this.lists = this.lists.slice();
+        this.lists[event.page.index] = message.list;
+        this.quietUntil = performance.now() + this.reflowPause;
+        // Its caret stops are asked for once the page is drawn.
+        this.caretWanted = { index: event.page.index, seq: this.edits.length + this.editsDropped };
+        fast = true;
+      }
+    }
+    if (!fast && event.changes.length > 0) {
+      this.caretWanted = null;
+      this.quietUntil = 0;
+      if (this.reflowTimer !== null) clearTimeout(this.reflowTimer);
+      this.reflowTimer = null;
+    }
     this.emit({ kind: "text", event });
     this.emit({ kind: "selection" });
   }
 
   private nextGroup(): number {
+    // Any other step ends a source view's run of typing.
+    this.sourceTyping = null;
     return ++this.group;
   }
 
@@ -746,6 +1008,7 @@ export class EditorSession {
 
   private history(which: "undo" | "redo"): Promise<void> {
     return this.run(async () => {
+      this.sourceTyping = null;
       const path = this.focus?.path;
       if (!path || this.composition) return;
       this.typing = null;
@@ -966,6 +1229,19 @@ export class EditorSession {
     const text = this.texts.get(path) ?? "";
     if (this.stale) return !sliceBytes(text, start, end).includes("\n");
     return this.map.shows(path, text, start, end);
+  }
+
+  /**
+   * Lays the pages out again although no edit was made here: after the
+   * host chose another build of an `addonCore` (its `Build` changed), or
+   * changed what the core lays out by other means.
+   */
+  invalidate(): Promise<void> {
+    return this.run(async () => {
+      this.stale = true;
+      this.failed = false;
+      await this.relayout();
+    }).then(() => undefined);
   }
 
   /** Relays out after edits once nothing else waits: for views that show the pages. */

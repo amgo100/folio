@@ -42,6 +42,7 @@ pub mod export_json;
 mod grid;
 pub mod handles;
 pub mod hover;
+pub mod inspect;
 pub mod leaks;
 pub mod live;
 pub mod loader;
@@ -55,8 +56,10 @@ pub mod query;
 pub mod rename;
 pub mod served;
 pub mod span_map;
+pub mod spell;
 pub mod store;
 pub mod toolchain;
+pub mod typing;
 mod world;
 
 use std::any::Any;

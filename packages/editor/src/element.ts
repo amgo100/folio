@@ -125,6 +125,14 @@ export class FolioEditorElement extends HTMLElement {
     return session;
   }
 
+  /** Scrolls page `index` (from 0) into view, once the pages are drawn. */
+  revealPage(index: number, options: ScrollIntoViewOptions = { block: "start" }): void {
+    const session = this.current;
+    if (!session) return;
+    this.ensurePages(session.view().lists.length, session);
+    this.pages[index]?.wrap.scrollIntoView(options);
+  }
+
   /** Whether typing goes through EditContext. */
   get usesEditContext(): boolean {
     return this.input?.usesEditContext ?? false;
@@ -209,7 +217,9 @@ export class FolioEditorElement extends HTMLElement {
       wrap.className = "page";
       wrap.setAttribute("part", "page");
       const page = document.createElement("folio-page") as FolioPageElement;
-      page.useSource(async (font, size, glyphs) => (await session.core.glyphs(font, size, glyphs)) ?? null);
+      // The glyphs of the fonts of the pages shown, which a layout made
+      // while they are fetched does not change.
+      page.useSource(async (font, size, glyphs) => (await session.core.glyphs(font, size, glyphs, session.token)) ?? null);
       const overlay = document.createElement("div");
       overlay.className = "overlay";
       wrap.append(page, overlay);
