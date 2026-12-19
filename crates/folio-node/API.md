@@ -21,6 +21,14 @@ which fixes output (SPEC §2.4).
 
 Each version lists what it adds and, before 1.0, what it breaks.
 
+## 0.2.0
+
+Breaks `Editor.autosave`: it answers `{ saved, failed }` in place of the
+paths saved, and a buffer it cannot save no longer stops the others nor
+throws. `saved` is the paths saved and `failed` each buffer that was due
+and could not be saved, as `{ path, message }`; such a buffer stays
+modified, so the next autosave tries it again (#1462).
+
 ## 0.1.4
 
 Adds calls off the JavaScript thread, each a promise that an

@@ -208,6 +208,27 @@ pub struct BufferState {
     pub redo_label: Option<String>,
 }
 
+/// What an autosave did ([`Editing::autosave`]).
+#[derive(Debug, Clone, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Autosave {
+    /// The paths saved, in path order.
+    pub saved: Vec<String>,
+    /// The buffers due that could not be saved, in path order; they stay
+    /// modified, so the next autosave tries again.
+    pub failed: Vec<SaveFailure>,
+}
+
+/// A buffer an autosave could not save.
+#[derive(Debug, Clone, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SaveFailure {
+    /// The source's path.
+    pub path: String,
+    /// Why, as the error of a save would say it.
+    pub message: String,
+}
+
 /// What a change in the host's store did ([`Editing::store_changed`]).
 #[derive(Debug, Clone, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -351,16 +372,26 @@ impl Editing {
 
     /// Saves every modified buffer through the store when the editor has
     /// been idle for `idle` by the host's clock, at least
-    /// [`folio::edit::AUTOSAVE_IDLE`]; the paths saved.
+    /// [`folio::edit::AUTOSAVE_IDLE`]: the paths saved, and those that
+    /// could not be, with why. One that fails does not stop the others.
     pub fn autosave(
         &mut self,
         host: &mut Host,
         store: &mut dyn SourceStore,
         idle: Duration,
-    ) -> HostResult<Vec<String>> {
-        self.editor
-            .autosave(store, host.world_mut(), idle)
-            .map_err(error)
+    ) -> Autosave {
+        let autosaved = self.editor.autosave(store, host.world_mut(), idle);
+        Autosave {
+            saved: autosaved.saved,
+            failed: autosaved
+                .failed
+                .into_iter()
+                .map(|(path, error)| SaveFailure {
+                    path,
+                    message: error.to_string(),
+                })
+                .collect(),
+        }
     }
 
     /// Takes in the paths the store says changed outside the editor

@@ -291,24 +291,30 @@ impl Editor {
 
     /// Saves every modified buffer through the store when the host's clock
     /// says the editor has been idle for `idle`, at least
-    /// [`AUTOSAVE_IDLE`] ([`Buffer::autosave_due`]). Returns the paths
-    /// saved, in path order.
+    /// [`AUTOSAVE_IDLE`] ([`Buffer::autosave_due`]). Each buffer is saved
+    /// as [`Self::save`] saves it, and one that fails does not stop the
+    /// others: the answer has the paths saved and each failure, both in
+    /// path order.
     pub fn autosave(
         &mut self,
         store: &mut dyn SourceStore,
         world: &mut World,
         idle: Duration,
-    ) -> Result<Vec<String>, EditorError> {
+    ) -> Autosaved {
         let due: Vec<String> = self
             .buffers
             .iter()
             .filter(|(_, buffer)| buffer.autosave_due(idle))
             .map(|(path, _)| path.to_string())
             .collect();
-        for path in &due {
-            self.save(store, world, path)?;
+        let mut autosaved = Autosaved::default();
+        for path in due {
+            match self.save(store, world, &path) {
+                Ok(()) => autosaved.saved.push(path),
+                Err(error) => autosaved.failed.push((path, error)),
+            }
         }
-        Ok(due)
+        autosaved
     }
 
     /// Takes in the paths a store says changed outside the editor, as
@@ -483,6 +489,17 @@ pub enum StoreChange {
     /// The store no longer has the file, and the unmodified buffer was
     /// closed.
     Removed,
+}
+
+/// What [`Editor::autosave`] did.
+#[derive(Debug, Clone, Default)]
+#[non_exhaustive]
+pub struct Autosaved {
+    /// The paths saved, in path order.
+    pub saved: Vec<String>,
+    /// The buffers that were due and could not be saved, with why, in
+    /// path order. They stay modified, so the next autosave tries again.
+    pub failed: Vec<(String, EditorError)>,
 }
 
 /// What [`Editor::store_changed`] did.
