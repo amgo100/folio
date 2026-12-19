@@ -86,7 +86,7 @@ export interface EditorCore {
   /**
    * Glyph masks, as `@folio/viewer`'s `GlyphRequest` fetches them, of the
    * fonts of the pages a layout's `token` names, or of the pages laid out
-   * last without one or where the core no longer keeps those.
+   * last without one (`KeptPages`).
    */
   glyphs(font: number, size: number, glyphs: string[], token?: number): Uint8Array | null | Promise<Uint8Array | null>;
   /**
@@ -140,7 +140,43 @@ export class EditorCoreClient implements EditorCore {
 export interface AddonPages {
   lists: Uint8Array[];
   caret: unknown;
+  /** A key of the faces the lists' font ids name (API 0.2.5 or later). */
+  fonts?: string;
   glyphs(font: number, size: number, glyphs: string[]): Uint8Array | null;
+}
+
+/**
+ * The pages of a core's layouts, by token, for their glyphs: pages whose
+ * font ids name the same faces (`AddonPages.fonts`) answer for each
+ * other, so only the latest of each font key is kept.
+ */
+export class KeptPages {
+  private readonly fonts = new Map<number, string>();
+  private readonly byFonts = new Map<string, AddonPages>();
+  private last: AddonPages | null = null;
+  private token = 0;
+
+  /** Keeps a layout's pages; answers their token. */
+  keep(pages: AddonPages): number {
+    const key = pages.fonts ?? "";
+    this.fonts.set(++this.token, key);
+    if (this.fonts.size > 1024) this.fonts.delete(this.fonts.keys().next().value!);
+    this.byFonts.delete(key);
+    this.byFonts.set(key, pages);
+    if (this.byFonts.size > 4) this.byFonts.delete(this.byFonts.keys().next().value!);
+    this.last = pages;
+    return this.token;
+  }
+
+  /**
+   * The glyphs of the pages a token names, or of the last pages without
+   * one; null for a token whose fonts are no longer kept (after four
+   * changes of the font set), as another face would draw them wrong.
+   */
+  glyphs(font: number, size: number, glyphs: string[], token?: number): Uint8Array | null {
+    const pages = token === undefined ? this.last : this.byFonts.get(this.fonts.get(token) ?? "\0");
+    return pages?.glyphs(font, size, glyphs) ?? null;
+  }
 }
 
 /** The parts of `folio-node`'s `Project` the addon's core uses. */
@@ -191,10 +227,8 @@ export function addonCore(
   build: Build = {},
   typing: AddonTyping | null = null,
 ): EditorCore {
-  // The pages of the last few layouts, by token, for their glyphs.
-  const kept = new Map<number, AddonPages>();
-  let pages: AddonPages | null = null;
-  let token = 0;
+  // The pages of the layouts, by token, for their glyphs.
+  const kept = new KeptPages();
   return {
     open(path) {
       const state = editor.open(project, path);
@@ -233,9 +267,8 @@ export function addonCore(
     undo: (path) => editor.undo(project, path),
     redo: (path) => editor.redo(project, path),
     layout() {
-      pages = project.pages(build.target ?? "pdf", build.variant ?? null, build.version ?? null);
-      kept.set(++token, pages);
-      for (const old of kept.keys()) if (old <= token - KEPT_LAYOUTS) kept.delete(old);
+      const pages = project.pages(build.target ?? "pdf", build.variant ?? null, build.version ?? null);
+      const token = kept.keep(pages);
       if (typing) {
         // The fast path goes on from these pages. A keystroke read and not
         // made is dropped; a typist that cannot settle still leaves the
@@ -254,16 +287,13 @@ export function addonCore(
       const caret = typeof pages.caret === "string" ? JSON.parse(pages.caret) : pages.caret;
       return { lists: pages.lists.map((l) => new Uint8Array(l)), caret: caret as CaretData, token };
     },
-    glyphs: (font, size, glyphs, of) => ((of === undefined ? null : kept.get(of)) ?? pages)?.glyphs(font, size, glyphs) ?? null,
+    glyphs: (font, size, glyphs, token) => kept.glyphs(font, size, glyphs, token),
     typedCaret() {
       const caret = typing?.caret(project) ?? null;
       return (typeof caret === "string" ? JSON.parse(caret) : caret) as CaretData | null;
     },
   };
 }
-
-/** How many layouts' pages an addon's core keeps for their glyphs. */
-const KEPT_LAYOUTS = 4;
 
 /** The text edit an operation makes, where the typing fast path may read it. */
 function typedEdit(op: Op): { start: number; end: number; text: string } | null {

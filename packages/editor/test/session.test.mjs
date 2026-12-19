@@ -476,20 +476,28 @@ test("the addon's core keeps a layout when its typist cannot settle", () => {
 
 test("the addon's core answers glyphs from the pages a layout's token names", () => {
   let n = 0;
+  let fonts = "a";
   const project = {
     pages: () => {
       const which = ++n;
-      return { lists: [], caret: caretData(new Map()), glyphs: () => Uint8Array.of(which) };
+      return { lists: [], caret: caretData(new Map()), fonts, glyphs: () => Uint8Array.of(which) };
     },
   };
   const core = addonCore(project, {}, {});
   const first = core.layout();
+  fonts = "b";
   const second = core.layout();
   assert.notEqual(first.token, second.token);
   assert.deepEqual(core.glyphs(0, 10, ["a"], first.token), Uint8Array.of(1));
   assert.deepEqual(core.glyphs(0, 10, ["a"], second.token), Uint8Array.of(2));
   assert.deepEqual(core.glyphs(0, 10, ["a"]), Uint8Array.of(2));
-  // Pages laid out long ago are no longer kept: the last pages answer.
-  for (let i = 0; i < 4; i++) core.layout();
-  assert.deepEqual(core.glyphs(0, 10, ["a"], first.token), Uint8Array.of(6));
+  // Layouts of the same fonts answer for each other.
+  for (let i = 0; i < 8; i++) core.layout();
+  assert.deepEqual(core.glyphs(0, 10, ["a"], second.token), Uint8Array.of(10));
+  // Fonts no longer kept answer nothing rather than another face.
+  for (const f of ["c", "d", "e", "f"]) {
+    fonts = f;
+    core.layout();
+  }
+  assert.equal(core.glyphs(0, 10, ["a"], first.token), null);
 });
