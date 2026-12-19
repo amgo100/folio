@@ -28,6 +28,7 @@ pub mod jobs;
 pub mod language;
 mod manifest;
 pub mod math;
+pub mod mirror;
 pub mod pages;
 pub mod paint;
 pub mod portable;

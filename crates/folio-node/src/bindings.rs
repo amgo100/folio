@@ -592,6 +592,7 @@ mod docx_outline;
 mod drag;
 mod graphic;
 mod math;
+mod mirror;
 mod portable;
 mod served;
 mod source_pane;

@@ -15,3 +15,4 @@ export * from "./style.ts";
 export * from "./masters.ts";
 export * from "./step-edit.ts";
 export * from "./targets.ts";
+export * from "./mirror.ts";

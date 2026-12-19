@@ -1,1 +1,61 @@
-- main "Pages"
+- main "Pages":
+  - region "Text of page 1":
+    - 'heading "Physics: Paper 1" [level=1]'
+    - paragraph: "Time allowed: 1 hour 15 minutes. Total for this paper: 50 marks."
+    - paragraph: Answer all questions. The marks for each part are shown in brackets.
+    - list:
+      - listitem:
+        - paragraph: Use black ink or ball-point pen. You may use a pencil for diagrams.
+      - listitem:
+        - paragraph: Show your working in every calculation, and give units with your answers.
+      - listitem:
+        - paragraph:
+          - text: You may use a scientific calculator. 1
+          - note:
+            - paragraph: 1 A calculator that can store text or formulae may not be used.
+      - listitem:
+        - paragraph: Data and formulae that you may need are given at the end of the paper, on page 7.
+    - table:
+      - 'row "1 A cyclist rides along a straight, level road. She passes a marker post at 4.0 m s^(−1) and then accelerates uniformly 2 at 0.80 m s^(−2) for 6.0 s. (a) Calculate her speed at the end of the acceleration. 3 [2] (b) Show that she travels about 38 m while she accelerates. [2] (c) The combined mass of the cyclist and her bicycle is 85 kg. Newton’s second law relates the resultant force on a body to its acceleration: vec(F) = m vec(a). (i) Explain why the law is written in terms of vectors. [1] (ii) Calculate the resultant force on the cyclist while she accelerates. [1]"':
+        - cell "1":
+          - paragraph: "1"
+        - 'cell "A cyclist rides along a straight, level road. She passes a marker post at 4.0 m s^(−1) and then accelerates uniformly 2 at 0.80 m s^(−2) for 6.0 s. (a) Calculate her speed at the end of the acceleration. 3 [2] (b) Show that she travels about 38 m while she accelerates. [2] (c) The combined mass of the cyclist and her bicycle is 85 kg. Newton’s second law relates the resultant force on a body to its acceleration: vec(F) = m vec(a). (i) Explain why the law is written in terms of vectors. [1] (ii) Calculate the resultant force on the cyclist while she accelerates. [1]"':
+          - paragraph:
+            - text: A cyclist rides along a straight, level road. She passes a marker post at 4.0 m s^(−1) and then accelerates uniformly 2 at 0.80 m s^(−2) for 6.0 s.
+            - note:
+              - paragraph: 2 Her acceleration is the same in size and direction throughout.
+          - table:
+            - row "(a) Calculate her speed at the end of the acceleration. 3 [2]":
+              - cell "(a)":
+                - paragraph: (a)
+              - cell "Calculate her speed at the end of the acceleration. 3 [2]":
+                - paragraph:
+                  - text: Calculate her speed at the end of the acceleration. 3 [2]
+                  - note:
+                    - paragraph: 3 Give your answer to two significant figures.
+          - table:
+            - row "(b) Show that she travels about 38 m while she accelerates. [2]":
+              - cell "(b)":
+                - paragraph: (b)
+              - cell "Show that she travels about 38 m while she accelerates. [2]":
+                - paragraph: Show that she travels about 38 m while she accelerates. [2]
+          - table:
+            - 'row "(c) The combined mass of the cyclist and her bicycle is 85 kg. Newton’s second law relates the resultant force on a body to its acceleration: vec(F) = m vec(a). (i) Explain why the law is written in terms of vectors. [1] (ii) Calculate the resultant force on the cyclist while she accelerates. [1]"':
+              - cell "(c)":
+                - paragraph: (c)
+              - 'cell "The combined mass of the cyclist and her bicycle is 85 kg. Newton’s second law relates the resultant force on a body to its acceleration: vec(F) = m vec(a). (i) Explain why the law is written in terms of vectors. [1] (ii) Calculate the resultant force on the cyclist while she accelerates. [1]"':
+                - paragraph: "The combined mass of the cyclist and her bicycle is 85 kg. Newton’s second law relates the resultant force on a body to its acceleration: vec(F) = m vec(a)."
+                - table:
+                  - row "(i) Explain why the law is written in terms of vectors. [1]":
+                    - cell "(i)":
+                      - paragraph: (i)
+                    - cell "Explain why the law is written in terms of vectors. [1]":
+                      - paragraph: Explain why the law is written in terms of vectors. [1]
+                - table:
+                  - row "(ii) Calculate the resultant force on the cyclist while she accelerates. [1]":
+                    - cell "(ii)":
+                      - paragraph: (ii)
+                    - cell "Calculate the resultant force on the cyclist while she accelerates. [1]":
+                      - paragraph: Calculate the resultant force on the cyclist while she accelerates. [1]
+    - paragraph: "(Total for Question 1: 6 marks)"
+    - paragraph: Turn over
