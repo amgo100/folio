@@ -37,6 +37,7 @@
 
 #![forbid(unsafe_code)]
 
+pub mod affordances;
 pub mod elements;
 pub mod furniture;
 pub mod marks;
@@ -92,6 +93,9 @@ impl Component for Exam {
         declarations
             .locale_strings
             .extend(furniture::locale_strings());
+        declarations
+            .locale_strings
+            .extend(affordances::locale_strings());
         declarations.furniture = furniture::declarations();
         declarations.templates = templates::templates();
         declarations.stylesheet = Some(stylesheet());
@@ -128,6 +132,10 @@ impl Component for Exam {
         // §13.1, D-1314-1): the paper, its mark scheme and its deck of
         // questions share one source.
         declarations.slides = EcoVec::from([SlideDecl::new(name(elements::QUESTION))]);
+        // An editor's inspector forms, drag handle and insert menu (SPEC
+        // §3.2, §12.4).
+        declarations.affordances = affordances::declarations();
+        declarations.insert_entries = affordances::insert_entries();
         // The paper's total is its text on a slide and in Word (D-72-1).
         declarations.mappings.push(MappingDecl::new(
             name(marks::TOTAL_MARKS),

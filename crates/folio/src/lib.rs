@@ -29,6 +29,7 @@
 
 #![forbid(unsafe_code)]
 
+pub mod affordance;
 pub mod caret;
 pub mod complete;
 pub mod deck_manifest;

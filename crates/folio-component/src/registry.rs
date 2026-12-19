@@ -132,6 +132,8 @@ impl Registry {
         check_importers(&mut cx, decls);
         check_states(&mut cx, decls);
         check_slides(&mut cx, decls);
+        check_affordances(&mut cx, decls);
+        check_insert_entries(&mut cx, decls);
         cx.errors
     }
 }
@@ -257,6 +259,20 @@ impl Registered {
             .slides
             .iter()
             .any(|s| s.element.as_str() == element)
+    }
+
+    /// The editor affordances of one of the component's elements (SPEC
+    /// §3.2, §12.4), if it declares any.
+    pub fn affordances(&self, element: &str) -> Option<&crate::AffordanceDecl> {
+        self.declarations
+            .affordances
+            .iter()
+            .find(|a| a.element.as_str() == element)
+    }
+
+    /// The component's insert-menu entries (SPEC §3.2, §12.4).
+    pub fn insert_entries(&self) -> &[crate::InsertEntry] {
+        &self.declarations.insert_entries
     }
 
     /// Whether one of the component's elements is a scope of inputs
@@ -647,6 +663,171 @@ fn check_slides(cx: &mut Checker, decls: &Declarations) {
                  holds them and is none itself",
                 decl.element
             ));
+        }
+    }
+}
+
+/// Checks the editor affordances: each element's declared once, an
+/// element of the component; each field affordance names a field of the
+/// element's own once, with a widget that fits its type, a valid range
+/// and locale strings the component declares; each handle sets a number
+/// field within valid steps; and a grid's distances are positive.
+fn check_affordances(cx: &mut Checker, decls: &Declarations) {
+    use crate::{FieldType, Widget};
+    let names: Vec<&Name> = decls.affordances.iter().map(|a| &a.element).collect();
+    check_unique(cx, &names, |name| {
+        eco_format!("the affordances of `{name}` are declared twice")
+    });
+    let has_string = |key: &Name| decls.locale_strings.iter().any(|s| s.key == *key);
+    let number = |ty: &FieldType| matches!(ty, FieldType::Int | FieldType::Number);
+    for decl in &decls.affordances {
+        let element = &decl.element;
+        let Some(schema) = decls.elements.iter().find(|e| e.name == *element) else {
+            cx.error(eco_format!(
+                "affordances are declared for `{element}`, which is not an element of this \
+                 component"
+            ));
+            continue;
+        };
+        let fields: Vec<&Name> = decl.fields.iter().map(|f| &f.field).collect();
+        check_unique(cx, &fields, |field| {
+            eco_format!("the affordances of `{element}` show the field `{field}` twice")
+        });
+        for field in &decl.fields {
+            let name = &field.field;
+            let Some(ty) = schema.field(name.as_str()).map(|f| &f.ty) else {
+                cx.error(eco_format!(
+                    "the affordances of `{element}` show `{name}`, which is not a field of it"
+                ));
+                continue;
+            };
+            let (fits, steps) = match &field.widget {
+                Widget::Spinner(steps) | Widget::Slider(steps) => (number(ty), Some(steps)),
+                Widget::Toggle => (*ty == FieldType::Bool, None),
+                Widget::Choice => (matches!(ty, FieldType::Choice(_)), None),
+                Widget::Text | Widget::Multiline => {
+                    (matches!(ty, FieldType::Str | FieldType::Content), None)
+                }
+                Widget::Label => (*ty == FieldType::Ref, None),
+                _ => (true, None),
+            };
+            if !fits {
+                cx.error(eco_format!(
+                    "the affordances of `{element}` give `{name}` a widget that does not fit \
+                     its type"
+                ));
+            }
+            if steps.is_some_and(|s| !s.is_valid()) {
+                cx.error(eco_format!(
+                    "the affordances of `{element}` give `{name}` a range that is not valid: a \
+                     finite step greater than zero and finite bounds in order"
+                ));
+            }
+            for key in field.label.iter().chain(&field.help) {
+                if !has_string(key) {
+                    cx.error(eco_format!(
+                        "the affordances of `{element}` name the locale string `{key}`, which \
+                         the component does not declare"
+                    ));
+                }
+            }
+        }
+        for handle in &decl.handles {
+            let name = &handle.field;
+            match schema.field(name.as_str()) {
+                Some(f) if number(&f.ty) => {}
+                Some(_) => cx.error(eco_format!(
+                    "a handle of `{element}` sets `{name}`, which is not a number field"
+                )),
+                None => cx.error(eco_format!(
+                    "a handle of `{element}` sets `{name}`, which is not a field of it"
+                )),
+            }
+            let per_ok = handle
+                .per
+                .is_none_or(|p| p.to_pt().is_finite() && p.to_pt() > 0.0);
+            if !handle.steps.is_valid() || !per_ok {
+                cx.error(eco_format!(
+                    "a handle of `{element}` on `{name}` has steps or a length that are not \
+                     valid"
+                ));
+            }
+        }
+        if decl.grid.is_some_and(|g| !g.is_valid()) {
+            cx.error(eco_format!(
+                "the snapping grid of `{element}` has a distance that is not finite and \
+                 greater than zero"
+            ));
+        }
+    }
+}
+
+/// Checks the insert-menu entries: each named once, shown as a locale
+/// string the component declares, and each call in it of an element of
+/// the component, giving its fields once each, every required one among
+/// them, with a value, and a body exactly where the element has one.
+fn check_insert_entries(cx: &mut Checker, decls: &Declarations) {
+    let names: Vec<&Name> = decls.insert_entries.iter().map(|e| &e.name).collect();
+    check_unique(cx, &names, |name| {
+        eco_format!("the insert entry `{name}` is declared twice")
+    });
+    for entry in &decls.insert_entries {
+        let at = &entry.name;
+        if !decls.locale_strings.iter().any(|s| s.key == entry.label) {
+            cx.error(eco_format!(
+                "the insert entry `{at}` is shown as the locale string `{}`, which the \
+                 component does not declare",
+                entry.label
+            ));
+        }
+        for call in entry.call.calls() {
+            let element = &call.element;
+            let Some(schema) = decls.elements.iter().find(|e| e.name == *element) else {
+                cx.error(eco_format!(
+                    "the insert entry `{at}` calls `{element}`, which is not an element of this \
+                     component"
+                ));
+                continue;
+            };
+            let fields: Vec<&Name> = call.fields.iter().map(|(f, _)| f).collect();
+            check_unique(cx, &fields, |field| {
+                eco_format!("the insert entry `{at}` gives `{element}`'s `{field}` twice")
+            });
+            for (field, value) in &call.fields {
+                if schema.field(field.as_str()).is_none()
+                    && !UNIVERSAL_FIELDS.contains(&field.as_str())
+                {
+                    cx.error(eco_format!(
+                        "the insert entry `{at}` gives `{element}` the field `{field}`, which it \
+                         does not have"
+                    ));
+                }
+                if value.trim().is_empty() {
+                    cx.error(eco_format!(
+                        "the insert entry `{at}` gives `{element}`'s `{field}` no value"
+                    ));
+                }
+            }
+            for required in schema.fields.iter().filter(|f| f.default.is_none()) {
+                if !call.fields.iter().any(|(f, _)| *f == required.name) {
+                    cx.error(eco_format!(
+                        "the insert entry `{at}` does not give `{element}` its required field \
+                         `{}`",
+                        required.name
+                    ));
+                }
+            }
+            let has_body = !matches!(schema.body, Body::None);
+            if call.body.is_some() != has_body {
+                cx.error(eco_format!(
+                    "the insert entry `{at}` gives `{element}` {}",
+                    if has_body {
+                        "no body, though it has one"
+                    } else {
+                        "a body, though it has none"
+                    }
+                ));
+            }
         }
     }
 }
