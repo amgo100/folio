@@ -79,6 +79,24 @@ export async function launch(corpus) {
   // Chromium refuses its sandbox to root, as in a container.
   if (process.getuid?.() === 0) args.unshift("--no-sandbox");
   const app = await playwright._electron.launch({ executablePath: electron, args, env });
+  const close = async () => {
+    try {
+      await app.close();
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  };
+  try {
+    return await opened(app, root, close);
+  } catch (error) {
+    // A Studio that never lays out is closed, so that the test fails
+    // rather than waits on it.
+    await close().catch(() => {});
+    throw error;
+  }
+}
+
+async function opened(app, root, close) {
   const window = await app.firstWindow();
   const state = () => window.evaluate(() => window.folioStudio?.state() ?? null);
   /** Waits for `test(state)` to hold; fails with the last state after `ms`. */
@@ -111,10 +129,6 @@ export async function launch(corpus) {
     }, bytes(disk.slice(0, at)));
     await window.locator("#editor").focus();
     return disk;
-  };
-  const close = async () => {
-    await app.close();
-    rmSync(dir, { recursive: true, force: true });
   };
   return { app, window, root, state, until, caretBefore, close };
 }

@@ -1,8 +1,8 @@
 // Input methods in Folio Studio, end to end (#159, SPEC §14.2): text
 // composed through an input method editor, as the Chrome DevTools
 // protocol drives one (`Input.imeSetComposition`, then `Input.insertText`
-// to commit), reaches the source once, as committed, and not while it is
-// composed: Polish letters with diacritics as a Polish keyboard's dead
+// to commit), reaches the source once, as committed, the text composed so
+// far standing in the buffer only as a provisional edit: Polish letters with diacritics as a Polish keyboard's dead
 // keys compose them, and Chinese by pinyin, with a candidate chosen. A
 // composition cancelled leaves the source as it was, and an undo takes a
 // committed composition back in one step.
@@ -28,14 +28,18 @@ const MARK = "Answer *all*";
 const shows = (text) => (s) => s.text === text && s.source === text && s.laidOut;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-/** Composes `steps` one after another, as the input method shows them, then commits `text` (or cancels with null). */
-async function compose(steps, text) {
+/** Composes `steps` one after another, as the input method shows them, without committing. */
+async function composing(steps) {
   for (const step of steps) {
     await cdp.send("Input.imeSetComposition", { text: step, selectionStart: step.length, selectionEnd: step.length });
     await sleep(40);
   }
-  if (text === null) await cdp.send("Input.imeSetComposition", { text: "", selectionStart: 0, selectionEnd: 0 });
-  else await cdp.send("Input.insertText", { text });
+}
+
+/** Composes `steps`, then commits `text`. */
+async function compose(steps, text) {
+  await composing(steps);
+  await cdp.send("Input.insertText", { text });
 }
 
 test("Polish letters composed with dead keys reach the source once, as committed", { skip }, async () => {
@@ -53,15 +57,19 @@ test("Polish letters composed with dead keys reach the source once, as committed
   assert.ok(!s.text.includes("˙") && !s.text.includes("´"), "no dead key's accent is written");
 });
 
-test("Chinese by pinyin: the reading is not written, the candidate is, and undo takes it back", { skip }, async () => {
+test("Chinese by pinyin: the reading is replaced by the candidate chosen, and undo takes it back", { skip }, async () => {
   const { window, until, caretBefore, state } = studio;
   const start = await caretBefore(MARK);
-  await compose(["n", "ni", "ni'h", "ni'ha", "ni'hao"], null);
+  // While it is composed, the reading stands in the text as the input
+  // method shows it (a provisional edit); cancelled, it goes.
+  await composing(["n", "ni", "ni'h", "ni'ha", "ni'hao"]);
+  await until("the reading is shown while composing", (s) => s.text === start.replace(MARK, `ni'hao${MARK}`));
+  await cdp.send("Input.imeSetComposition", { text: "", selectionStart: 0, selectionEnd: 0 });
   await until("a cancelled composition leaves the source", shows(start));
   await compose(["n", "ni", "ni'h", "ni'ha", "ni'hao", "你好"], "你好");
   const typed = start.replace(MARK, `你好${MARK}`);
   await until("the chosen candidate reaches the source", shows(typed));
-  assert.ok(!(await state()).text.includes("ni'hao"), "the pinyin reading is not written");
+  assert.ok(!(await state()).text.includes("ni'hao"), "the pinyin reading is not left behind");
   await window.keyboard.press("Control+KeyZ");
   await until("undo takes the composition back", shows(start));
 });

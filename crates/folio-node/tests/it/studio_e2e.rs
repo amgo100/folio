@@ -26,6 +26,9 @@ fn studio_passes_its_end_to_end_tests() {
     if !root.join("node_modules/playwright-core").exists() {
         return skip("the npm workspace is not installed (npm ci)");
     }
+    if Command::new("node").arg("--version").output().is_err() {
+        return skip("node is not on the path");
+    }
     let tests: Vec<PathBuf> = std::fs::read_dir(root.join("studio/e2e"))
         .expect("studio/e2e")
         .filter_map(|e| e.ok().map(|e| e.path()))
@@ -47,7 +50,12 @@ fn studio_passes_its_end_to_end_tests() {
     let output = command
         .current_dir(&root)
         // One file at a time: each starts its own Studio.
-        .args(["--test", "--test-concurrency=1"])
+        .args([
+            "--test",
+            "--test-concurrency=1",
+            "--test-reporter=tap",
+            "--test-reporter-destination=stdout",
+        ])
         .args(&tests)
         .env("FOLIO_NODE_ADDON", &copy)
         .env_remove("NODE_OPTIONS")
@@ -59,9 +67,9 @@ fn studio_passes_its_end_to_end_tests() {
         "stdout:\n{stdout}\nstderr:\n{}",
         String::from_utf8_lossy(&output.stderr)
     );
-    // Skipped inside means something the tests need is missing: say so.
-    if stdout.contains("# skipped:") {
-        eprintln!("{stdout}");
-    }
+    // Everything the harness needs was found above, so a test skipped
+    // inside is a failure to start it, not a missing tool.
+    assert!(!stdout.contains("# skipped:"), "{stdout}");
     assert!(stdout.contains("# fail 0"), "{stdout}");
+    assert!(stdout.contains("# skipped 0"), "{stdout}");
 }
