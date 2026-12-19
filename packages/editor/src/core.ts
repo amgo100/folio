@@ -158,7 +158,9 @@ export class KeptPages {
 
   /** Keeps a layout's pages; answers their token. */
   keep(pages: AddonPages): number {
-    const key = pages.fonts ?? "";
+    // Without a font key (an addon before API 0.2.5), pages answer only
+    // for themselves.
+    const key = pages.fonts ?? `#${this.token + 1}`;
     this.fonts.set(++this.token, key);
     if (this.fonts.size > 1024) this.fonts.delete(this.fonts.keys().next().value!);
     this.byFonts.delete(key);
@@ -170,12 +172,15 @@ export class KeptPages {
 
   /**
    * The glyphs of the pages a token names, or of the last pages without
-   * one; null for a token whose fonts are no longer kept (after four
-   * changes of the font set), as another face would draw them wrong.
+   * one. A token whose fonts are no longer kept (after four changes of
+   * the font set) fails, as another face would draw them wrong: the
+   * viewer asks again later, with the token of the pages it shows then.
    */
   glyphs(font: number, size: number, glyphs: string[], token?: number): Uint8Array | null {
-    const pages = token === undefined ? this.last : this.byFonts.get(this.fonts.get(token) ?? "\0");
-    return pages?.glyphs(font, size, glyphs) ?? null;
+    if (token === undefined) return this.last?.glyphs(font, size, glyphs) ?? null;
+    const pages = this.byFonts.get(this.fonts.get(token) ?? "\0");
+    if (!pages) throw new Error("the pages of that layout are no longer kept: ask again");
+    return pages.glyphs(font, size, glyphs);
   }
 }
 

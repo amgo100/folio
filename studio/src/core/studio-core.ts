@@ -327,7 +327,8 @@ export function windowApi(core: StudioCore, window: number): object {
     redo: (path: string) => core.redo(window, path),
     layout: (b: Build) => {
       pages = core.pages(build(b));
-      const key = pages.fonts ?? "";
+      // Without a font key, pages answer only for themselves.
+      const key = pages.fonts ?? `#${token + 1}`;
       fonts.set(++token, key);
       if (fonts.size > 1024) fonts.delete(fonts.keys().next().value!);
       byFonts.delete(key);
@@ -336,8 +337,13 @@ export function windowApi(core: StudioCore, window: number): object {
       const caret = typeof pages.caret === "string" ? JSON.parse(pages.caret) as unknown : pages.caret;
       return { lists: pages.lists.map((l) => new Uint8Array(l)), caret, token };
     },
-    glyphs: (font: number, size: number, glyphs: string[], of?: number) =>
-      (of === undefined ? pages : byFonts.get(fonts.get(of) ?? "\0"))?.glyphs(font, size, glyphs) ?? null,
+    glyphs: (font: number, size: number, glyphs: string[], of?: number) => {
+      if (of === undefined) return pages?.glyphs(font, size, glyphs) ?? null;
+      // Fonts no longer kept: the viewer asks again later.
+      const kept = byFonts.get(fonts.get(of) ?? "\0");
+      if (!kept) throw new Error("the pages of that layout are no longer kept: ask again");
+      return kept.glyphs(font, size, glyphs);
+    },
     // @folio/panels' core.
     builds: () => core.panels.builds(),
     complete: (path: string, byte: number) => core.panels.complete(path, byte),

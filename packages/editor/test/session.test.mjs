@@ -494,10 +494,16 @@ test("the addon's core answers glyphs from the pages a layout's token names", ()
   // Layouts of the same fonts answer for each other.
   for (let i = 0; i < 8; i++) core.layout();
   assert.deepEqual(core.glyphs(0, 10, ["a"], second.token), Uint8Array.of(10));
-  // Fonts no longer kept answer nothing rather than another face.
+  // Fonts no longer kept fail, to be asked again, rather than answer
+  // another face's glyphs.
   for (const f of ["c", "d", "e", "f"]) {
     fonts = f;
     core.layout();
   }
-  assert.equal(core.glyphs(0, 10, ["a"], first.token), null);
+  assert.throws(() => core.glyphs(0, 10, ["a"], first.token));
+  // Without font keys, each layout answers for itself.
+  fonts = undefined;
+  const third = core.layout();
+  core.layout();
+  assert.deepEqual(core.glyphs(0, 10, ["a"], third.token), Uint8Array.of(15));
 });
