@@ -105,6 +105,13 @@ export interface AddonProject {
     property: string, value: string | null): unknown;
   promote?(path: string, byte: number, to: unknown): unknown;
   masters?(): unknown;
+  /** The step editor's reads and changes (SPEC §10.7, #154), from API 0.2.17. */
+  deckSteps?(target: string, variant: string | null): unknown;
+  moveStep?(target: string, variant: string | null, path: string, byte: number, end: number | null, to: number): unknown;
+  setSteps?(target: string, variant: string | null, path: string, byte: number, end: number | null, steps: string): unknown;
+  liveSamples?(target: string, variant: string | null, path: string, byte: number, end: number | null): unknown;
+  setSamples?(target: string, variant: string | null, path: string, byte: number, end: number | null,
+    samples: unknown): unknown;
   setMasterProperty?(sheet: string | null, target: unknown, property: string, value: string | null): unknown;
   /** Inspector forms and the insert menu in a language, from API 0.2.12. */
   inspectorForm?(target: string, variant: string | null, path: string, byte: number, end: number | null,
@@ -807,7 +814,28 @@ export function windowApi(core: StudioCore, window: number): object {
     masters: () => styling(core).masters!(),
     setMasterProperty: (sheet: string | null, target: unknown, property: string, value: string | null) =>
       styling(core).setMasterProperty!(sheet, target, property, value),
+    // @folio/panels' step editor (#154): the changes it answers, which the
+    // window makes through its session, as the style editor's.
+    deckSteps: (b: Build) => stepping(core).deckSteps!(build(b).target, build(b).variant),
+    moveStep: (b: Build, path: string, byte: number, end: number | undefined, to: number) =>
+      stepping(core).moveStep!(build(b).target, build(b).variant, path, byte, end ?? null, to),
+    setSteps: (b: Build, path: string, byte: number, end: number | undefined, steps: string) =>
+      stepping(core).setSteps!(build(b).target, build(b).variant, path, byte, end ?? null, steps),
+    liveSamples: (b: Build, path: string, byte: number, end?: number) =>
+      stepping(core).liveSamples!(build(b).target, build(b).variant, path, byte, end ?? null),
+    setSamples: (b: Build, path: string, byte: number, end: number | undefined, samples: unknown) =>
+      stepping(core).setSamples!(build(b).target, build(b).variant, path, byte, end ?? null, samples),
   });
+}
+
+/** The project, where its addon edits steps (API 0.2.17); else why not. */
+function stepping(core: StudioCore): AddonProject {
+  const project = core.panels;
+  const calls = ["deckSteps", "moveStep", "setSteps", "liveSamples", "setSamples"] as const;
+  if (calls.some((call) => typeof project[call] !== "function")) {
+    throw new Error("this addon does not edit steps: it needs folio-node 0.2.17 or later");
+  }
+  return project;
 }
 
 /** The project, where its addon edits styles (API 0.2.11); else why not. */

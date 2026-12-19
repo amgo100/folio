@@ -19,7 +19,8 @@
 //   into the buffer, the source pane and the page through the watcher;
 // - styling (#152): the style editor follows the caret to a heading and
 //   changes the look of headings in the stylesheet's rule, the content
-//   left as it was, and the master editor lists the page masters;
+//   left as it was, and the master editor lists the page masters; the
+//   step editor is mounted, hidden where the build has no slides;
 // - variants and targets (#153): the mark scheme beside the exam, an edit
 //   in either view reaching the other, and the Word outline of the exam
 //   with its paragraphs' Word styles;
@@ -98,6 +99,7 @@ type State = {
   palette: string[] | null;
   squiggles: number; overlaid: number; misspellings: string[]; suggestions: string[] | null;
   styled: { name: string; formatting: string; rules: number } | null; masters: number;
+  stepEditor: { slides: number; error: string | null } | null;
   view: string; outline: { paragraphs: number; styles: string[] } | null;
   compare: { variant: string | null; laidOut: boolean; pages: number; text: string | null } | null;
 };
@@ -360,6 +362,11 @@ async function run(): Promise<void> {
   const styled = (await state(window))!.styled;
   report.styling = { element: styled, masters: (await state(window))!.masters };
   check((await state(window))!.masters > 0, "the master editor lists the project's masters");
+  // The step editor (#154) is mounted, and hidden for a build without slides.
+  check(await page<boolean>(window, `(() => {
+    const editor = document.getElementById("step-editor");
+    return editor.model === window.folioStudio.stepEditor && editor.getBoundingClientRect().width === 0;
+  })()`) && (await state(window))!.stepEditor?.slides === 0, "the step editor is mounted and hidden for a paper");
   const made = await page<boolean>(window, `(async () => {
     const editor = window.folioStudio.styleEditor;
     const rule = editor.element.rules.find((r) => r.selector === "heading");

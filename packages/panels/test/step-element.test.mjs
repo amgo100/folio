@@ -137,7 +137,8 @@ test("the step editor moves badges, writes effects and edits samples", { skip: !
     const steps = tab.locator("#steps");
     await steps.getByRole("button", { name: "Step 2" }).click();
     state = await tab.evaluate(() => window.settled());
-    assert.deepEqual(state.shown, [1]);
+    // The toy lays each slide out once, as a PDF build's editor does: step 2 is on its page.
+    assert.deepEqual(state.shown, [0]);
 
     // A badge dragged to step 1.
     await steps.locator("[part=badge]").dragTo(steps.locator("[part=step]").first());
