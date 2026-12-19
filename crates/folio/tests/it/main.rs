@@ -16,6 +16,7 @@ mod caret;
 mod cascade_origins;
 mod check;
 mod citations;
+mod comments;
 mod complete;
 mod component_defaults;
 mod consistency;

@@ -164,6 +164,12 @@ pub struct Project {
     #[default]
     #[returns(ref)]
     pub live_scope: Option<Arc<crate::live::RegionScope>>,
+    /// The comments DOCX builds write as Word comments (SPEC §12.5), when
+    /// the host asks for them. `None`, the default, writes none. No other
+    /// target reads them. [`Durability::LOW`].
+    #[default]
+    #[returns(ref)]
+    pub comments: Option<Arc<crate::comments::Exported>>,
 }
 
 /// A content (`.fol`) or stylesheet (`.fsty`) file.

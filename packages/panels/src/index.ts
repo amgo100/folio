@@ -4,5 +4,6 @@
 // (`@folio/panels/source`), web components (`@folio/panels/element`) and
 // a React wrapper (`@folio/panels/react`).
 
+export * from "./comments.ts";
 export * from "./core.ts";
 export * from "./models.ts";

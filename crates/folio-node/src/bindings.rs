@@ -585,6 +585,7 @@ impl JsDeck {
 mod pages;
 
 mod check;
+mod comments;
 mod deck;
 mod portable;
 mod served;

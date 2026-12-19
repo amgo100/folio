@@ -1,5 +1,5 @@
 {
-  "api": "0.2.10",
+  "api": "0.2.11",
   "exports": {
     "Deck": [
       "advanceTo",
@@ -54,6 +54,7 @@
       "caret",
       "element",
       "figure",
+      "find",
       "font",
       "fonts",
       "glyphs",
@@ -88,8 +89,10 @@
       "tick"
     ],
     "Project": [
+      "addComment",
       "builds",
       "check",
+      "comments",
       "compile",
       "compileAll",
       "compileAllAsync",
@@ -100,7 +103,10 @@
       "deck",
       "deckAsync",
       "deckManifest",
+      "editComment",
+      "exportComments",
       "exportPortable",
+      "followComments",
       "hover",
       "insertable",
       "inspect",
@@ -109,9 +115,13 @@
       "pages",
       "pagesAsync",
       "pin",
+      "reanchorComments",
+      "removeComment",
       "removeFile",
       "removeSource",
       "reopen",
+      "replyComment",
+      "resolveComment",
       "save",
       "serve",
       "served",

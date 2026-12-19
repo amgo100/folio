@@ -23,12 +23,15 @@
 //! - [`drawing`]: pictures in the line, and anchored drawings for floats;
 //! - [`notes`]: footnotes in their own part, their references and how
 //!   Word numbers them (#110); margin notes are anchored text boxes;
+//! - [`comments`]: Word comments, with their replies and whether each is
+//!   resolved (SPEC §12.5, #173);
 //! - [`templates`]: nothing of its own: the export of render templates
 //!   (#983) is written with [`tables`] and paragraph frames;
 //! - [`dotx`]: Word templates (`docx-template`, #111): a document written
 //!   on a school's `.dotx`, and the mapping report.
 
 pub mod body;
+pub mod comments;
 pub mod dotx;
 pub mod drawing;
 pub mod fields;
@@ -40,6 +43,7 @@ pub mod tables;
 pub mod templates;
 
 pub use body::{Block, Inline, Paragraph, Run};
+pub use comments::Comment;
 pub use dotx::{DocxTemplate, Dotx, DotxError, read_dotx};
 pub use fields::{Field, Mark};
 pub use notes::{Footnote, NoteFormat, NoteMark, NoteNumbering, Restart};
@@ -124,6 +128,9 @@ pub struct Docx {
     /// How Word numbers its footnotes, for the whole document; each
     /// section says it again ([`Section::footnotes`]).
     pub footnote_numbering: NoteNumbering,
+    /// Its comments, which marks in the body place by id (SPEC §12.5),
+    /// replies after the comments they reply to.
+    pub comments: Vec<Comment>,
 }
 
 /// A property the caller left out of the document, for the export report.
@@ -174,6 +181,7 @@ impl Default for Docx {
             fonts: Vec::new(),
             footnotes: Vec::new(),
             footnote_numbering: NoteNumbering::default(),
+            comments: Vec::new(),
         }
     }
 }
@@ -410,6 +418,7 @@ impl Docx {
             &mut drawing_id,
             log,
         )?;
+        comments::add_part(pkg, document, &self.comments, log)?;
         Ok(w.finish())
     }
 

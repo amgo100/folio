@@ -44,8 +44,8 @@ pub struct JsStoredFile {
 type Read = Option<Either<Uint8Array, String>>;
 
 /// A store the host implements in JavaScript.
-struct JsStore<'a, 'env> {
-    object: &'a Object<'env>,
+pub(super) struct JsStore<'a, 'env> {
+    pub(super) object: &'a Object<'env>,
 }
 
 fn io(error: napi::Error) -> io::Error {

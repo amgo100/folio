@@ -1017,6 +1017,12 @@ impl<'a> Cx<'a> {
                     if let Some(at) = paragraph.trailer.filter(|a| inside(*a)) {
                         cuts.push(at);
                     }
+                    // Where comments' anchors start and end (SPEC §12.5).
+                    let mut anchored = Vec::new();
+                    for source in &paragraph.sources {
+                        self.comments.cuts(source, text, &mut anchored);
+                    }
+                    cuts.extend(anchored.into_iter().filter(|a| inside(*a)));
                     // The marker Word draws, and the number a field shows.
                     let start = context.start;
                     cuts.extend([start.skip].into_iter().filter(|a| inside(*a)));
@@ -1088,7 +1094,21 @@ impl<'a> Cx<'a> {
                             }
                             run.vert = Some(VertAlign::Superscript);
                         }
+                        // The comments the run shows the anchors of.
+                        let covering = source
+                            .map(|s| self.comments.covering(s, from..to))
+                            .unwrap_or_default();
+                        for &comment in &covering {
+                            for mark in self.comments.start(comment, provenance) {
+                                items.push(Item::Inline(mark));
+                            }
+                        }
                         self.styled_run(&mut items, piece, &run, location, context, provenance);
+                        for &comment in &covering {
+                            for mark in self.comments.end(comment) {
+                                items.push(Item::Inline(mark));
+                            }
+                        }
                     }
                 }
             }

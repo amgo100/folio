@@ -77,7 +77,43 @@ pub struct PageElement {
     pub span: (u64, u64),
 }
 
+/// A part of a page that shows bytes of a source ([`EditPages::find`]).
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct Area {
+    /// The page, by index.
+    pub page: usize,
+    /// The left edge, in points from the page's left edge.
+    pub x: f64,
+    /// The top edge, in points from the page's top edge.
+    pub y: f64,
+    /// The width in points.
+    pub width: f64,
+    /// The height in points.
+    pub height: f64,
+    /// Whether it is the area of glyphs that show the bytes, rather than
+    /// the box of the element that holds them.
+    pub glyphs: bool,
+}
+
 impl EditPages {
+    /// The parts of the pages that show bytes `start..end` of the source
+    /// at `path`, in page order ([`folio::span_map::Index::find`]): where a
+    /// comment on them is drawn (SPEC §12.5), or a diagnostic marked.
+    pub fn find(&self, path: &str, start: usize, end: usize) -> Vec<Area> {
+        self.index
+            .find(path, start..end.max(start))
+            .into_iter()
+            .map(|f| Area {
+                page: f.page,
+                x: f.pos.x.to_pt(),
+                y: f.pos.y.to_pt(),
+                width: f.size.width.to_pt(),
+                height: f.size.height.to_pt(),
+                glyphs: f.glyphs,
+            })
+            .collect()
+    }
+
     /// The fonts the display lists name.
     pub(crate) fn font_table(&self) -> &Arc<FontTable> {
         &self.fonts

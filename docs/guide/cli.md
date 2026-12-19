@@ -86,6 +86,7 @@ Builds the outputs and writes them where `[output] path` says (by default `out/`
 | `--strict[=report]` | Force strict mode for this build: formatting in content is an error. With `=report` the violations are warnings and the build goes on ([strict mode](stylesheets.md#strict-mode)) |
 | `--ci` | Build as on a CI server: a font taken from the computer rather than pinned is an error, and every build is checked for leaks ([the leak check](variants.md#the-leak-check)) |
 | `--strict-a11y` | Require alt text: each image and drawing the build shows without `alt` is an error, in every target, and the build writes no file |
+| `--comments` | Write the comments kept beside the sources into each Word file as Word comments, with their replies; a comment on what a variant does not show is left out of that variant's file ([comments](#comments)) |
 | `--report export` | Also list the export report of each Word and PowerPoint file on standard output, or as the `export` field with `--diagnostics json` ([the export report](#the-export-report)) |
 
 - It prints `wrote <path>` for each file it writes. A build with errors writes nothing and says `did not write <path>`.
@@ -145,6 +146,10 @@ export report of slides (pptx):
 ```
 
 A property listed with a place in a file points at the first content it was met on, and a slide at its `#slide`. `folio check` writes the files in memory to make the report, so it lists the same as `folio build`. A build with errors writes no file, so it has no report.
+
+### Comments
+
+Comments that readers attach to a document in Folio Studio, or in an application that embeds Folio, are kept beside the sources, never in them: the comments on `main.fol` are in `.folio/comments/main.fol.toml`. No build reads that folder, so a comment never reaches a PDF, a slide deck or a live presentation. `folio build --comments` writes them into each Word file as Word comments, with their replies, a resolved comment marked as done. Each is placed on the words it was written on, found again by the text it quotes if the source changed since. A comment on something a variant leaves out, such as an answer the exam hides, is left out of that variant's file, and the [leak check](variants.md#the-leak-check) reads comments like any other text of the file.
 
 ## `folio watch`
 

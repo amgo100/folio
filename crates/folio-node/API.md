@@ -24,6 +24,21 @@ Prebuilt binaries for hosts, and how a host bundles them, are in
 
 Each version lists what it adds and, before 1.0, what it breaks.
 
+## 0.2.11
+
+Adds comments on documents (SPEC §12.5, #173), kept in the project's store
+beside each source (`.folio/comments/<path>.toml`, which no build reads):
+`Project.comments(store, path)` lists a source's comments, each with the
+bytes it is on now and its `placement` (`exact`, `moved` or `detached`);
+`addComment(store, path, start, end, { id, author, created?, text })`,
+`replyComment`, `resolveComment`, `editComment` and `removeComment` change
+them; `followComments(store, path, changes)` moves their anchors through an
+editing event's `changes` and `reanchorComments(store, path)` finds them
+again after an outside change; `exportComments(store | null)` has DOCX
+builds write them as Word comments. `Pages.find(path, start, end)` gives
+the parts of the pages that show a source's bytes, where a viewer draws a
+comment. Breaks nothing.
+
 ## 0.2.10
 
 Adds the transaction operations `joinBlocks` (`{"op": "joinBlocks", "at":
