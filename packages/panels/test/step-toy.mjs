@@ -1,6 +1,6 @@
 // A stand-in step core for the step editor's tests: answers from the text
 // of @folio/editor's toy editing core (`toy.mjs`) as folio-node's
-// `Project` answers (API 0.2.16). Each `#slide` has two steps (as the toy
+// `Project` answers (API 0.2.17). Each `#slide` has two steps (as the toy
 // deck manifest says), its controls are its `#uncover(on: "N-")` calls,
 // and a `#live(samples: "a=1 b=2; a=3")` region writes its samples in one
 // string, which the toy reads and writes (folio-node writes them as Folio

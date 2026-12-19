@@ -24,7 +24,7 @@ Prebuilt binaries for hosts, and how a host bundles them, are in
 
 Each version lists what it adds and, before 1.0, what it breaks.
 
-## 0.2.16
+## 0.2.17
 
 Adds what an editor's step strip asks of the core (SPEC §10.7, §12.4,
 #154). `Project.deckSteps(target, variant)` answers each slide of a build
@@ -47,6 +47,19 @@ which a host makes as an `editSource` operation, as it makes a style
 edit's; the core changes nothing. Effects are set with
 `Project.formatElement` on the control's element. The inputs' controls
 declare their fields' words for the inspector's forms. Breaks nothing.
+
+## 0.2.16
+
+Adds the transaction operations of the page view's shortcuts (SPEC §12.4,
+#150): `toggleEmphasis` (`{"op": "toggleEmphasis", "range": {"start": a,
+"end": b}, "style": "strong" | "emph"}`, strong or emphasised text toggled
+over a range, or the word around an empty one, written as `*..*` and
+`_.._`, or as `#strong[..]` inside a word), `setBlockKind` (`{"op":
+"setBlockKind", "at": n, "kind": "paragraph" | "heading" | "list" | "enum",
+"level": 2}`, the block whose first paragraph holds `at` made that kind)
+and `indentItem` (`{"op": "indentItem", "at": n, "outdent": false}`, a list
+item nested under the item before it, or lifted out with `outdent`).
+Breaks nothing.
 
 ## 0.2.15
 

@@ -11,7 +11,7 @@
 // (`samples`, `setSamples`). Choosing a step shows its page
 // (`preview`), through the step strip.
 //
-// The core answers each edit with a change (API 0.2.16) and makes nothing;
+// The core answers each edit with a change (API 0.2.17) and makes nothing;
 // the model makes it as `editSource` operations of the session, so undo,
 // the pages and the source pane follow it.
 
@@ -64,7 +64,7 @@ export type StepChange = StyleChange & { undo?: string };
 
 type Maybe<T> = T | Promise<T>;
 
-/** What the step editor asks of a core (API 0.2.16). Edits answer with changes and change nothing. */
+/** What the step editor asks of a core (API 0.2.17). Edits answer with changes and change nothing. */
 export interface StepCore {
   deckSteps(build: Build): Maybe<SlideSteps[] | null>;
   moveStep(build: Build, path: string, byte: number, end: number | undefined, to: number): Maybe<StepChange>;
@@ -76,7 +76,7 @@ export interface StepCore {
     value: string | null): Maybe<StyleChange>;
 }
 
-/** The parts of `folio-node`'s `Project` (API 0.2.16) the step editor uses. */
+/** The parts of `folio-node`'s `Project` (API 0.2.17) the step editor uses. */
 export interface AddonStepProject {
   deckSteps(target: string, variant: string | null): unknown;
   moveStep(target: string, variant: string | null, path: string, byte: number, end: number | null, to: number): unknown;
@@ -87,7 +87,7 @@ export interface AddonStepProject {
     property: string, value: string | null): unknown;
 }
 
-/** The step editor's core on a `folio-node` `Project` (API 0.2.16 or later). */
+/** The step editor's core on a `folio-node` `Project` (API 0.2.17 or later). */
 export function addonStepCore(project: AddonStepProject): StepCore {
   return {
     deckSteps: (b) => project.deckSteps(b.target, b.variant) as SlideSteps[] | null,

@@ -113,6 +113,30 @@ export function toyCore(files) {
         return { start: check(op.at), end: op.at, text: op.text.replaceAll("*", "\\*") };
       case "splitBlock":
         return { start: check(op.at), end: op.at, text: "\n\n" };
+      // The shortcuts' operations, roughly: delimiters around the range
+      // (or off it, where they stand just outside it), a heading marker at
+      // the line's start, and two spaces of indentation.
+      case "toggleEmphasis": {
+        const d = op.style === "strong" ? "*" : "_";
+        const { start, end } = op.range;
+        if (start === end) throw new Error("nothing to style");
+        const s = at(text, check(start));
+        const e = at(text, check(end));
+        if (text[s - 1] === d && text[e] === d) {
+          return [{ start: start - 1, end: start, text: "" }, { start: end, end: end + 1, text: "" }];
+        }
+        return [{ start, end: start, text: d }, { start: end, end, text: d }];
+      }
+      case "setBlockKind": {
+        const line = bytes(text.slice(0, text.lastIndexOf("\n", at(text, check(op.at)) - 1) + 1));
+        const marker = op.kind === "heading" ? "=".repeat(op.level ?? 1) + " " : op.kind === "list" ? "- " : op.kind === "enum" ? "+ " : "";
+        return { start: line, end: line, text: marker };
+      }
+      case "indentItem": {
+        const line = bytes(text.slice(0, text.lastIndexOf("\n", at(text, check(op.at)) - 1) + 1));
+        if (line === 0) throw new Error("no item before it");
+        return op.outdent ? { start: line, end: line + 2, text: "" } : { start: line, end: line, text: "  " };
+      }
       default:
         throw new Error(`the toy core does not make \`${op.op}\``);
     }
@@ -136,9 +160,10 @@ export function toyCore(files) {
       let text = before;
       const changes = [];
       for (const op of ops) {
-        const r = replacement(text, op);
-        const next = apply(text, r);
-        if (next !== text) changes.push([r]);
+        const made = replacement(text, op);
+        const rs = Array.isArray(made) ? made : [made];
+        const next = [...rs].reverse().reduce(apply, text);
+        if (next !== text) changes.push(rs);
         text = next;
       }
       files.set(path, text);

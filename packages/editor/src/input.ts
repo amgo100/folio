@@ -11,6 +11,7 @@
 // the session's selection. While a composition is under way, the context's
 // text is the input method's, and the session shows it as provisional text.
 
+import type { BlockKind } from "./core.ts";
 import type { EditorSession } from "./session.ts";
 import { utf16At } from "./text.ts";
 
@@ -57,6 +58,23 @@ export interface InputGeometry {
   /** The caret's rectangle in viewport coordinates, or null when it is not shown. */
   caretRect(): DOMRect | null;
 }
+
+/**
+ * The block kinds of Ctrl+Shift with a digit, by the key's code so that
+ * any layout's shifted digits work: 0 a paragraph, 1 to 6 a heading of
+ * that level, 7 a numbered and 8 a bulleted list item.
+ */
+export const BLOCK_KEYS: Readonly<Record<string, readonly [BlockKind, number]>> = {
+  Digit0: ["paragraph", 1],
+  Digit1: ["heading", 1],
+  Digit2: ["heading", 2],
+  Digit3: ["heading", 3],
+  Digit4: ["heading", 4],
+  Digit5: ["heading", 5],
+  Digit6: ["heading", 6],
+  Digit7: ["enum", 1],
+  Digit8: ["list", 1],
+};
 
 /** What a key does, for hosts that bind their own shortcuts first. */
 export interface KeyCommand { key: string; extend: boolean; mod: boolean }
@@ -284,11 +302,22 @@ export class EditorInput {
       case "Backspace": void s.deleteBackward(); break;
       case "Delete": void s.deleteForward(); break;
       case "Enter": void s.splitBlock(); break;
+      case "Tab":
+        // In a list item Tab nests it; elsewhere it moves the focus on.
+        if (mod || e.altKey || !s.inListItem()) handled = false;
+        else void s.indentItem(e.shiftKey);
+        break;
       default: {
         const key = e.key.toLowerCase();
         if (mod && !e.altKey && key === "z") void (e.shiftKey ? s.redo() : s.undo());
         else if (mod && !e.altKey && key === "y") void s.redo();
         else if (mod && !e.altKey && key === "a") void s.selectAll();
+        else if (mod && !e.altKey && !e.shiftKey && key === "b") void s.toggleEmphasis("strong");
+        else if (mod && !e.altKey && !e.shiftKey && key === "i") void s.toggleEmphasis("emph");
+        else if (mod && !e.altKey && e.shiftKey && BLOCK_KEYS[e.code] !== undefined) {
+          const [kind, level] = BLOCK_KEYS[e.code]!;
+          void s.setBlockKind(kind, level);
+        }
         else if (!this.context && !mod && [...e.key].length === 1 && e.key >= " "
           && !(e.altKey && !altGraph && !isMac())) {
           // No EditContext: the key's character is the text typed, with

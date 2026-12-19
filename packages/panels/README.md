@@ -72,7 +72,7 @@ Six layers:
   `<folio-style-editor>` and `<folio-master-editor>`
   (`defineStyleEditors()`).
 - Step editing (`step-edit.ts`, SPEC §10.7, #154). `StepCore` is what the
-  step editor asks of a core (`folio-node`'s `Project` from API 0.2.16,
+  step editor asks of a core (`folio-node`'s `Project` from API 0.2.17,
   `addonStepCore`; `serveStepCore` and `StepCoreClient` over a port).
   `StepEditor` lists each slide's steps and step controls (`slides`,
   `badges(slide, step)`), previews a step through the step strip
