@@ -64,3 +64,11 @@ test("the panels with the caret in a question", { skip }, async () => {
     (s) => s.inspector.includes("paragraph") && s.styled?.name === "paragraph");
   await matches("panels-question", window.getByRole("complementary", { name: "Panels" }));
 });
+
+test("the caret's place is said", { skip }, async () => {
+  // The mirror's live region says the node the caret enters (#164).
+  const { window, caretBefore } = studio;
+  await caretBefore("Show that she travels");
+  await window.locator("folio-page-mirror").getByRole("status")
+    .filter({ hasText: "Show that she travels" }).waitFor({ timeout: 15_000 });
+});

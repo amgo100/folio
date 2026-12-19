@@ -17,6 +17,9 @@
 //   --folio-panel-muted       secondary text (default: #6a737d)
 //   --folio-panel-background  behind a panel (default: transparent)
 //   --folio-panel-border      rules and outlines (default: rgba(0,0,0,0.15))
+//   --folio-panel-field-border  the edges of fields, 3:1 against white as
+//                             WCAG asks of a control's boundary (default:
+//                             rgba(0,0,0,0.45))
 //   --folio-panel-accent      what is chosen or current (default: #0969da)
 //   --folio-panel-hover       a row under the pointer (default: rgba(0,0,0,0.05))
 //   --folio-panel-error       errors (default: #cf222e)
@@ -44,9 +47,11 @@ export const BASE = `
 button { font: inherit; color: inherit; background: none; border: 0; padding: 2px 4px; cursor: pointer; text-align: left; border-radius: 3px; }
 button:hover { background: var(--folio-panel-hover, rgba(0,0,0,0.05)); }
 button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px solid var(--folio-panel-accent, #0969da); outline-offset: -1px; }
-input, select { font: inherit; color: inherit; background: transparent; border: 1px solid var(--folio-panel-border, rgba(0,0,0,0.15));
+input, select { font: inherit; color: inherit; background: transparent; border: 1px solid var(--folio-panel-field-border, rgba(0,0,0,0.45));
   border-radius: 3px; padding: 2px 4px; min-width: 0; }
 .muted { color: var(--folio-panel-muted, #6a737d); }
+/* A field's hint, legible as secondary text is (4.5:1 against white). */
+input::placeholder { color: var(--folio-panel-muted, #6a737d); opacity: 1; }
 .row { display: flex; gap: var(--folio-panel-gap, 6px); align-items: baseline; }
 .heading { font-weight: 600; margin: var(--folio-panel-gap, 6px) 0 2px; }
 .empty { color: var(--folio-panel-muted, #6a737d); font-style: italic; padding: 2px 0; }

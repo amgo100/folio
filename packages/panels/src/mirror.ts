@@ -27,6 +27,54 @@ export interface MirrorNode {
   text: string;
   /** The nodes it holds that the page shows, in reading order. */
   children: MirrorNode[];
+  /**
+   * Where its element is written, in bytes of the file (API 0.2.22 or
+   * later; absent before, null for text no element holds).
+   */
+  place?: { path: string; start: number; end: number } | null;
+}
+
+/** What a screen reader hears of a node when the caret enters it. */
+export function announcement(node: MirrorNode): string {
+  const what: Record<string, string> = {
+    title: "Title",
+    heading: `Heading level ${node.level ?? 1}`,
+    item: "List item",
+    caption: "Caption",
+    note: "Note",
+    code: "Code",
+    formula: "Formula",
+    figure: "Figure",
+    "header-cell": "Column header",
+    cell: "Cell",
+  };
+  // A list item's text is its marker: what it says is its first paragraph's.
+  let text = node.text;
+  if (node.role === "item") {
+    const first = (n: MirrorNode): string => n.children.map((c) => c.text || first(c)).find((t) => t) ?? "";
+    text = first(node) || node.text;
+  }
+  const kind = what[node.role];
+  return kind ? `${kind}: ${text}` : text;
+}
+
+/**
+ * The node of `nodes` that holds the caret at `offset` of `path` most
+ * tightly, or null: the deepest whose element's bytes take it in.
+ */
+export function nodeAt(nodes: MirrorNode[], path: string, offset: number): MirrorNode | null {
+  let best: MirrorNode | null = null;
+  const size = (n: MirrorNode) => n.place!.end - n.place!.start;
+  const walk = (list: MirrorNode[]) => {
+    for (const node of list) {
+      const at = node.place;
+      if (at && at.path === path && at.start <= offset && offset <= at.end && (node.text || node.children.length)
+        && (!best || size(node) <= size(best))) best = node;
+      walk(node.children);
+    }
+  };
+  walk(nodes);
+  return best;
 }
 
 type Maybe<T> = T | Promise<T>;
@@ -74,6 +122,42 @@ export class PageMirror extends Model {
       if (change.kind === "layout") this.later();
     }));
     this.stops.push(panels.builds.subscribe(() => this.later(0)));
+    // The caret moved: say the node it entered (#164).
+    this.stops.push(panels.session.subscribe((change) => {
+      // Places are bytes of the text the mirror was read from: after an
+      // edit they wait for the next reading.
+      if (change.kind === "text") this.stale = true;
+      if (change.kind === "selection") this.follow();
+    }));
+  }
+
+  private readonly hearers = new Set<(text: string) => void>();
+  private said: string | null = null;
+  private stale = false;
+
+  /**
+   * Calls `hear` with what a screen reader should say as the caret enters
+   * another node of the page mirrored: its role and text. Gives a function
+   * that stops it.
+   */
+  announcements(hear: (text: string) => void): () => void {
+    this.hearers.add(hear);
+    return () => this.hearers.delete(hear);
+  }
+
+  /** Says the node the caret is in, where it is another than the last said. */
+  private follow(): void {
+    const focus = this.panels.session.focus;
+    if (!focus || !this.nodes || this.stale) return;
+    const node = nodeAt(this.nodes, focus.path, focus.offset);
+    // A caret in no node, as past text typed since the mirror was read,
+    // keeps the node said, so that it is not said again.
+    if (!node?.place) return;
+    const key = `${node.role}:${node.place.path}:${node.place.start}`;
+    if (key === this.said) return;
+    this.said = key;
+    const text = announcement(node);
+    for (const hear of this.hearers) hear(text);
   }
 
   /** The page mirrored, from 0. */
@@ -98,18 +182,26 @@ export class PageMirror extends Model {
   async refresh(): Promise<void> {
     const build = { ...this.panels.build };
     const page = this.shownPage;
+    // Read once the edits so far are drained: the places it gives are theirs.
+    let edited = false;
+    const stop = this.panels.session.subscribe((change) => { if (change.kind === "text") edited = true; });
     const answer = await this.latest.run(async () => {
       await this.panels.session.drained();
+      edited = false;
       try {
         return { nodes: await this.core.pageMirror(build, page), error: null };
       } catch (error) {
         return { nodes: null, error: message(error) };
       }
     });
+    stop();
     if (answer === "stale") return;
+    // An edit made while it was read leaves its places behind.
+    this.stale = edited;
     this.nodes = answer.value.nodes;
     this.error = answer.value.error;
     this.changed();
+    this.follow();
   }
 
   /** The text of the mirror, a line per node with text, for a host to search or test. */
