@@ -1,0 +1,74 @@
+// Typing, undo and redo in Folio Studio, end to end (#159, SPEC §14.2):
+// keys typed on the page through the keyboard reach the buffer, the
+// source pane and the pages; Ctrl+Z and Ctrl+Shift+Z take them back and
+// make them again a word at a time, with the source the same as before at
+// each end of the round trip; a save writes exactly what is shown.
+
+import { after, before, test } from "node:test";
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import { join } from "node:path";
+
+import { launch, missing } from "./harness.mjs";
+
+const skip = missing() ?? false;
+if (skip) console.log(`# skipped: ${skip}`);
+
+let studio;
+before(async () => { if (!skip) studio = await launch("acceptance"); });
+after(async () => { await studio?.close(); });
+
+const MARK = "Answer *all*";
+const typedAt = (disk, word) => disk.replace(MARK, `${word}${MARK}`);
+const shows = (text) => (s) => s.text === text && s.source === text && s.laidOut;
+
+test("keys typed on the page change the source, and undo and redo round-trip it", { skip }, async () => {
+  const { window, root, until, caretBefore } = studio;
+  const disk = await caretBefore(MARK);
+  assert.equal(disk, await readFile(join(root, "main.fol"), "utf8"));
+  await window.keyboard.type("Note", { delay: 30 });
+  const typed = typedAt(disk, "Note");
+  let s = await until("the typing reaches the buffer and the source pane", shows(typed));
+  assert.ok(s.modified.includes("main.fol"));
+  assert.equal(await readFile(join(root, "main.fol"), "utf8"), disk, "nothing is written before a save");
+
+  // One undo takes the typed word back (a word is one step); the source
+  // is as it was.
+  await window.keyboard.press("Control+KeyZ");
+  await until("undo takes the word back", shows(disk));
+  // Redo makes it again, and undo again takes it back: the round trip
+  // ends where it started, twice.
+  await window.keyboard.press("Control+Shift+KeyZ");
+  await until("redo types the word again", shows(typed));
+  await window.keyboard.press("Control+KeyZ");
+  await until("a second undo takes it back", shows(disk));
+  await window.keyboard.press("Control+Shift+KeyZ");
+  s = await until("a second redo types it again", shows(typed));
+  assert.ok(s.pageOne?.exact || s.pages > 0);
+});
+
+test("a deletion and a newline undo one at a time, in order", { skip }, async () => {
+  const { window, until, caretBefore, state } = studio;
+  const start = (await state()).text;
+  await caretBefore(MARK);
+  // The caret is before the mark in the buffer as edited by the test before.
+  await window.keyboard.press("Backspace");
+  const deleted = start.replace(`Note${MARK}`, `Not${MARK}`);
+  await until("Backspace deletes a letter", shows(deleted));
+  await window.keyboard.press("Enter");
+  await until("Enter splits the paragraph", (s) => s.text !== deleted && s.text.length > deleted.length && s.laidOut);
+  await window.keyboard.press("Control+KeyZ");
+  await until("undo takes the split back", shows(deleted));
+  await window.keyboard.press("Control+KeyZ");
+  await until("undo takes the deletion back", shows(start));
+});
+
+test("a save writes the text that is shown", { skip }, async () => {
+  const { window, root, until, state } = studio;
+  const shown = (await state()).text;
+  // The Save button: the menu's Ctrl+S is the system's, which synthetic
+  // keys do not reach.
+  await window.getByRole("button", { name: "Save" }).click();
+  await until("the save ends", (s) => s.modified.length === 0, 10_000);
+  assert.equal(await readFile(join(root, "main.fol"), "utf8"), shown);
+});

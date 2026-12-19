@@ -13,4 +13,5 @@ export * from "./insert.ts";
 export * from "./models.ts";
 export * from "./style.ts";
 export * from "./masters.ts";
+export * from "./step-edit.ts";
 export * from "./targets.ts";

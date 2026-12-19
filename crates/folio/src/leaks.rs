@@ -1240,6 +1240,10 @@ pub(crate) struct Hidden {
     /// only one whose fields Select left out of the variant's (another
     /// variant may give an element a field that this one never had).
     own: bool,
+    /// Whether the walk is inside a live region's small multiples that the
+    /// variant does not show: their elements are copies, judged by the
+    /// text they hold, not by their locations (#1498).
+    in_grid: bool,
 }
 
 /// A passage of hidden text ([`Hidden::passages`]).
@@ -1518,6 +1522,29 @@ impl Hidden {
         if is_check(element) {
             return;
         }
+        // A region's small multiples that the variant does not show hold
+        // copies of its renderings at the defaults and at its samples,
+        // captioned with the inputs' values: their text is judged node by
+        // node, as the renderings' own is, not as one passage, which would
+        // run the captions of a cell into words the slide shows apart
+        // (#1498). Text no rendering the variant shows holds stays hidden.
+        if element.location != Location::DETACHED
+            && !kept.locations.contains(&element.location)
+            && (self.in_grid || is_grid(element))
+        {
+            self.locations.insert(element.location);
+            let within = if element.span.is_detached() {
+                within
+            } else {
+                element.span
+            };
+            let outer = std::mem::replace(&mut self.in_grid, true);
+            for content in contents(element) {
+                self.content(content, within, kept, seen);
+            }
+            self.in_grid = outer;
+            return;
+        }
         let within = if element.span.is_detached() {
             within
         } else {
@@ -1620,7 +1647,9 @@ impl Hidden {
                 Node::Element(element)
                     if element.location != Location::DETACHED
                         && !kept.locations.contains(&element.location)
-                        && !is_check(element) =>
+                        && !is_check(element)
+                        && !self.in_grid
+                        && !is_grid(element) =>
                 {
                     self.locations.insert(element.location);
                     let at = if element.span.is_detached() {
@@ -2111,6 +2140,14 @@ fn is_check(element: &Element) -> bool {
     element.name.namespace.is_none()
         && element.name.name.as_str() == "live-rendering"
         && element.field("check").is_some()
+}
+
+/// Whether an element is the rendering of a live region's small
+/// multiples (`live-static: grid`, SPEC §10.6).
+fn is_grid(element: &Element) -> bool {
+    element.name.namespace.is_none()
+        && element.name.name.as_str() == "live-rendering"
+        && matches!(element.field("grid"), Some(Value::Bool(true)))
 }
 
 /// Checks the provenance of everything the PDF writer is given.

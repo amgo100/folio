@@ -14,7 +14,9 @@
 // beside the first, both editing the same buffers.
 
 import { Connection } from "@folio/client";
-import { byteLength, type CaretData, type EditorCore, EditorSession, type Layout, type Op } from "@folio/editor";
+import {
+  type BlockDrop, byteLength, type CaretData, type EditorCore, EditorSession, type HandleRequest, type InstanceRef, type Layout, type Op,
+} from "@folio/editor";
 import { defineFolioEditor, type FolioEditorElement } from "@folio/editor/element";
 import {
   type Build, type Completion, type DeckManifest, type Definition, type Diagnostic, type DocxOutline, DocxOutlineView,
@@ -27,9 +29,13 @@ import { definePanels, type FolioSourcePaneElement } from "@folio/panels/element
 import { defineStyleEditors } from "@folio/panels/style-element";
 import { defineTargetViews } from "@folio/panels/targets-element";
 import type { FolioPageElement } from "@folio/viewer/element";
+import type { Graphic, GraphicOp, StyleChange as GraphicChange } from "@folio/graphic-editor";
+import type { MathCaret, MathFormula, MathOp } from "@folio/math-editor";
 
 import type { BufferChange, Changes, EditEvent, ProjectInfo } from "../shared/messages.ts";
 import { ComparePane, receive } from "./compare.ts";
+import { DrawingEditing, OverlayLayers } from "./drawing.ts";
+import { MathEditing } from "./math.ts";
 import { Spelling, type SpellingAnswer, type SpellingCore } from "./spelling.ts";
 
 /** What the preload script exposes (`preload.cts`). */
@@ -81,6 +87,20 @@ export class StudioClient implements EditorCore, PanelsCore, SpellingCore, Style
     return this.call<EditEvent>("transact", path, label, ops, group);
   }
   undo(path: string) { return this.call<EditEvent>("undo", path); }
+  // The drawing editor's calls (#156).
+  graphic(build: Build, path: string, at: number) { return this.call<Graphic | null>("graphic", build, path, at); }
+  graphicLabel(build: Build, path: string, at: number, part: number, x: number, y: number) {
+    return this.call<GraphicChange>("graphicLabel", build, path, at, part, x, y);
+  }
+  graphicEdit(path: string, label: string, op: GraphicOp, group: number | null) {
+    return this.call<EditEvent>("graphicEdit", path, label, op, group);
+  }
+  // The maths editor's calls (#155).
+  mathFormula(path: string, at: number) { return this.call<MathFormula | null>("mathFormula", path, at); }
+  mathText(path: string) { return this.call<string>("mathText", path); }
+  mathEdit(path: string, label: string, op: MathOp, group: number | null) {
+    return this.call<{ event: EditEvent; caret: MathCaret | null }>("mathEdit", path, label, op, group);
+  }
   redo(path: string) { return this.call<EditEvent>("redo", path); }
   layout() { return this.call<Layout>("layout", { ...this.build }); }
   glyphs(font: number, size: number, glyphs: string[], token?: number) {
@@ -88,6 +108,10 @@ export class StudioClient implements EditorCore, PanelsCore, SpellingCore, Style
   }
   /** The caret stops of the page the typing fast path set for the last edit. */
   typedCaret() { return this.call<CaretData | null>("typedCaret"); }
+  // Block handles over the pages laid out last (#150).
+  blockAt(page: number, x: number, y: number) { return this.call<number | null>("blockAt", page, x, y); }
+  handles(page: number, request: HandleRequest) { return this.call<Uint8Array>("handles", page, request); }
+  dropBlock(dragged: InstanceRef, target: InstanceRef) { return this.call<BlockDrop | null>("dropBlock", dragged, target); }
 
   // Spell checking of the pages laid out last.
   spelling() { return this.call<SpellingAnswer | null>("spelling"); }
@@ -205,6 +229,10 @@ export class StudioWindow {
   private loaded = 0;
   private stops: (() => void)[] = [];
   private readonly editor: FolioEditorElement;
+  /** The overlays of the pages, by layer: spelling's squiggles and the drawing editor's marks. */
+  private readonly overlays: OverlayLayers;
+  private drawing: DrawingEditing | null = null;
+  private math: MathEditing | null = null;
   private readonly compareEditor: FolioEditorElement;
   private readonly source: FolioSourcePaneElement;
   /** Gives another port to the core, for the side-by-side view. */
@@ -217,6 +245,7 @@ export class StudioWindow {
     this.connect = connect;
     this.compareEditor = element<FolioEditorElement>("compare-editor");
     this.editor = element<FolioEditorElement>("editor");
+    this.overlays = new OverlayLayers(this.editor, () => this.session?.view().lists ?? []);
     this.source = element<FolioSourcePaneElement>("source");
     // The pages' own menu: *Edit source* at the point right-clicked.
     this.editor.addEventListener("contextmenu", (e) => this.pageMenu(e));
@@ -302,6 +331,7 @@ export class StudioWindow {
     }
     this.spelling?.close();
     this.spelling = null;
+    this.overlays.clear();
     this.styleEditor?.dispose();
     this.masterEditor?.dispose();
     this.styleEditor = null;
@@ -353,8 +383,24 @@ export class StudioWindow {
     }));
 
     this.editor.session = session;
-    this.spelling = new Spelling(session, this.client, this.editor, element("spelling"),
+    this.spelling = new Spelling(session, this.client, this.overlays.layer("spelling"), element("spelling"),
       (e) => this.status(e instanceof Error ? e.message : String(e)));
+    // Drawings edited on the pages (#156).
+    const drawing = new DrawingEditing(session, this.client, this.editor, this.overlays,
+      (text) => this.status(text), (e) => this.status(e instanceof Error ? e.message : String(e)));
+    this.drawing = drawing;
+    this.stops.push(() => {
+      drawing.dispose();
+      if (this.drawing === drawing) this.drawing = null;
+    });
+    // Formulas edited on the pages (#155).
+    const math = new MathEditing(session, this.client, this.editor, this.overlays,
+      (text) => this.status(text), (e) => this.status(e instanceof Error ? e.message : String(e)));
+    this.math = math;
+    this.stops.push(() => {
+      math.dispose();
+      if (this.math === math) this.math = null;
+    });
     await session.open(entry);
     this.paths.add(entry);
     const model = (id: string, value: unknown) => { (element(id) as HTMLElement & { model: unknown }).model = value; };

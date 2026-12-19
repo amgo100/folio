@@ -36,7 +36,13 @@ Three layers:
   before are made without waiting for a layout (`drained`).
 - `<folio-editor>` (`./element`): the pages drawn by @folio/viewer's
   `<folio-page>`, with the caret, the selection and the composition's
-  underline over them; a click places the caret and a drag selects. It is
+  underline over them; a click places the caret and a drag selects.
+  Hovering a block shows its block handle (`BlockHandles`, where the core
+  has `blockAt`, `handles` and `dropBlock`, folio-node API 0.2.19): its
+  outline with its element's name and a grip; dragging the grip shows the
+  nearest place among the blocks around it where it would land, and a drop
+  moves its lines in source as one undo step (`Move block`); Escape
+  cancels the drag. It is
   themed by CSS custom properties (`--folio-editor-caret-color`,
   `--folio-editor-selection`, `--folio-editor-page-gap` and the others in
   `element.ts`) and fires `folio-edit` and `folio-selection`;

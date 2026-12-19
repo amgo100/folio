@@ -114,6 +114,11 @@ impl EditPages {
             .collect()
     }
 
+    /// The elements and their boxes.
+    pub(crate) fn handles(&self) -> &Handles {
+        &self.handles
+    }
+
     /// The fonts the display lists name.
     pub(crate) fn font_table(&self) -> &Arc<FontTable> {
         &self.fonts

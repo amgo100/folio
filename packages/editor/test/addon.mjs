@@ -13,7 +13,7 @@ import { readFileSync, readdirSync, statSync } from "node:fs";
 import { join, relative, sep } from "node:path";
 import assert from "node:assert/strict";
 
-import { addonCore, EditorSession } from "../src/index.ts";
+import { addonCore, BlockHandles, EditorSession } from "../src/index.ts";
 
 const [addonPath, root, source = "main.fol"] = process.argv.slice(2);
 const { Project, Editor } = createRequire(import.meta.url)(addonPath);
@@ -93,6 +93,31 @@ await session.undo();
 await session.undo();
 await session.settled();
 assert.equal(session.text(source), before);
+
+// A block dragged by its handle and dropped among the blocks after it
+// (#150, API 0.2.19): one undo step that takes it back.
+const handles = new BlockHandles(session);
+assert.ok(handles.available, "the addon draws block handles");
+const moved = session.text(source);
+const shown = session.caretMap;
+const lines = shown.lines
+  .map((l, i) => ({ ...l, i }))
+  .filter((l) => l.page === 0 && shown.stops.some((s) => s.line === l.i && shown.paths[s.file] === source));
+// The first line is the document's title; the second starts a paragraph.
+const grab = lines[1];
+await handles.hover(0, (grab.left + grab.right) / 2, (grab.top + grab.bottom) / 2);
+assert.notEqual(handles.hovered, null, "a block is under the pointer");
+assert.ok(handles.marks(0).some((m) => m.kind === "handle" && m.handle === "drag"), "its grip is drawn");
+assert.equal(await handles.startDrag(), true);
+const last = lines[lines.length - 1];
+await handles.drag(0, (last.left + last.right) / 2, last.bottom + 2);
+assert.notEqual(handles.snap, null, "a snap target is chosen");
+assert.equal(await handles.drop(), true, "the drop moves the block");
+await session.settled();
+assert.notEqual(session.text(source), moved, "the block moved in source");
+await session.undo();
+await session.settled();
+assert.equal(session.text(source), moved, "one undo takes the move back");
 
 assert.deepEqual(failures, []);
 console.log(`edited ${source}: ${session.caretMap.length} stops on ${session.view().lists.length} pages`);

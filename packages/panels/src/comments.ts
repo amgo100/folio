@@ -54,7 +54,7 @@ export interface CommentsCore {
   edits(path: string, change: CommentChange): Maybe<CommentEdit[]>;
 }
 
-/** The parts of `folio-node`'s `Project` (API 0.2.17) the comments panel uses. */
+/** The parts of `folio-node`'s `Project` (API 0.2.20) the comments panel uses. */
 export interface AddonCommentsProject {
   comments(path: string): unknown;
   commentEdits(path: string, change: CommentChange): unknown;
