@@ -433,6 +433,21 @@ async function run(): Promise<void> {
   report.outline = (await state(window))!.outline;
   await page(window, 'window.folioStudio.setView("pages")');
 
+  // ---- What the variant hides (#153) ----
+  // With "Show hidden" ticked the exam's pages hold the mark scheme's
+  // answers too, faded: more to draw; unticked, the exam's own pages again.
+  const shownItems = "window.folioStudio.session.view().lists.reduce((n, l) => n + l.items.length, 0)";
+  check(await until("the exam is laid out", async () => (await state(window))!.laidOut, 30_000), "the exam is laid out");
+  const own = await page<number>(window, shownItems);
+  await page(window, "window.folioStudio.hidden.set(true)");
+  check(await until("the hidden content is faded in", async () =>
+    (await state(window))!.laidOut && await page<number>(window, shownItems) > own, 30_000),
+  "Show hidden lays the exam out with what it hides");
+  await page(window, "window.folioStudio.hidden.set(false)");
+  check(await until("the exam's own pages are back", async () =>
+    (await state(window))!.laidOut && await page<number>(window, shownItems) === own, 30_000),
+  "unticking Show hidden lays out the exam's own pages again");
+
   // ---- Edit source (#157) ----
   // A right-click on the caret's text opens the pages' menu; its entry
   // opens the source pane where that text is written.

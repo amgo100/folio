@@ -69,6 +69,13 @@ pub struct Selection {
     /// replaced, in the order Select met them: inner ones, within content
     /// kept for measuring, before outer ones.
     pub spaces: EcoVec<Space>,
+    /// In a build that shows what its variant hides ([`select_ghosts`]),
+    /// the elements kept that it would leave out, outer ones before inner
+    /// ones; empty in every other build.
+    pub ghosts: EcoVec<Location>,
+    /// The elements whose content a placeholder replaced (`display:
+    /// placeholder(..)`), which keep their location with no content.
+    pub replaced: EcoVec<Location>,
 }
 
 /// What keeps the space of content that a variant does not show (SPEC
@@ -147,6 +154,33 @@ pub fn select_in(
     sample: u32,
     handout: bool,
 ) -> Selection {
+    select_ghosts(
+        db, manifest, variant, props, root, node, sample, handout, None,
+    )
+}
+
+/// Selects what a variant shows of an element as [`select_in`] does, or
+/// with `ghosts`, for an editor that shows what the variant hides (SPEC
+/// §12.4, D-153-1): an element that `display: none` leaves out, whose
+/// content `display: hidden` or `display: answer-space` leaves out, or
+/// that a variant condition (`#in-variant`, `#except-variant`) does not
+/// show, is kept with its content and listed in [`Selection::ghosts`]
+/// where another variant shows it, its location one of `ghosts`. What no
+/// variant shows, parts, placeholders, `show-only`, speaker notes a
+/// handout leaves out and live regions' renderings are selected as the
+/// variant shows them.
+#[allow(clippy::too_many_arguments)]
+pub fn select_ghosts(
+    db: &dyn Db,
+    manifest: &Manifest,
+    variant: Option<&Name>,
+    props: &Properties,
+    root: &Element,
+    node: &StyledNode,
+    sample: u32,
+    handout: bool,
+    ghosts: Option<&HashSet<Location>>,
+) -> Selection {
     let mut select = Select {
         db,
         manifest,
@@ -159,14 +193,21 @@ pub fn select_in(
         handout,
         warned: HashSet::new(),
         spaces: EcoVec::new(),
+        ghosts,
+        ghosted: EcoVec::new(),
+        replaced: EcoVec::new(),
     };
     let out = select.element(root, node, None);
     let spaces = select.spaces;
+    let ghosts = select.ghosted;
+    let replaced = select.replaced;
     match out {
         Out::Same => Selection {
             root: None,
             styled: node.clone(),
             spaces,
+            ghosts,
+            replaced,
         },
         // A variant that hides the whole document shows an empty one.
         Out::Removed => {
@@ -189,6 +230,8 @@ pub fn select_in(
                     ..node.clone()
                 },
                 spaces,
+                ghosts,
+                replaced,
             }
         }
         Out::Changed(changed) => {
@@ -197,6 +240,8 @@ pub fn select_in(
                 root: Some(root),
                 styled,
                 spaces,
+                ghosts,
+                replaced,
             }
         }
     }
@@ -212,6 +257,10 @@ enum Shown {
     Kept,
     /// Its content left out, its space kept.
     Space(SpaceKind),
+    /// Left out, or its content left out with its space kept, by its
+    /// variant, and kept for an editor that shows what the variant hides
+    /// ([`select_ghosts`]).
+    Ghost,
 }
 
 /// What Select made of an element.
@@ -317,6 +366,13 @@ struct Select<'a> {
     warned: HashSet<&'static str>,
     /// The spaces found so far.
     spaces: EcoVec<Space>,
+    /// The elements other variants show, of which those this variant
+    /// hides are kept ([`select_ghosts`]); `None` to keep none.
+    ghosts: Option<&'a HashSet<Location>>,
+    /// The elements kept that the variant hides, so far.
+    ghosted: EcoVec<Location>,
+    /// The elements whose content a placeholder replaced, so far.
+    replaced: EcoVec<Location>,
 }
 
 impl Select<'_> {
@@ -326,12 +382,14 @@ impl Select<'_> {
         match self.shown(Some(element), node) {
             Shown::Removed => return Out::Removed,
             Shown::Placeholder(text) => {
+                self.replaced.push(node.location);
                 return Out::Changed(Box::new((
                     placeholder(element, text),
                     placeholder_node(node),
                 )));
             }
             Shown::Space(kind) => return self.space(element, node, only, kind),
+            Shown::Ghost => self.ghosted.push(node.location),
             Shown::Kept => {}
         }
         self.kept(element, node, only)
@@ -599,7 +657,8 @@ impl Select<'_> {
                 edits.parts.insert(key.clone(), None);
                 Some(None)
             }
-            Shown::Kept => {
+            // Parts are never ghosts ([`Select::shown`]).
+            Shown::Kept | Shown::Ghost => {
                 let (new, node) = self.kept_part(content, node, only)?;
                 edits.parts.insert(key.clone(), Some(node));
                 Some(Some(new))
@@ -765,6 +824,37 @@ impl Select<'_> {
     /// What Select does with an element (`None` for a part) whose styled
     /// node is `node`.
     fn shown(&mut self, element: Option<&Element>, node: &StyledNode) -> Shown {
+        let shown = self.shown_in_variant(element, node);
+        // An element the variant leaves out, or keeps the space of, is
+        // kept with its content where the build shows what it hides
+        // (D-153-1).
+        let ghost = matches!(
+            shown,
+            Shown::Removed | Shown::Space(SpaceKind::Hidden | SpaceKind::Answer)
+        ) && self
+            .ghosts
+            .is_some_and(|shown| shown.contains(&node.location))
+            && element.is_some_and(|element| self.ghostly(element));
+        if ghost { Shown::Ghost } else { shown }
+    }
+
+    /// Whether an element the variant leaves out is one that a build
+    /// showing what the variant hides keeps: one that `display` or a
+    /// variant condition leaves out, not a live region's rendering or a
+    /// speaker note of a handout.
+    fn ghostly(&self, element: &Element) -> bool {
+        if crate::eval::is_check(element)
+            || (element.name.namespace.is_none()
+                && element.name.name.as_str() == crate::eval::RENDERING)
+        {
+            return false;
+        }
+        !(self.handout && crate::model::is_speaker(&element.name))
+    }
+
+    /// What Select does with an element (`None` for a part) whose styled
+    /// node is `node`, in the variant as it shows it.
+    fn shown_in_variant(&mut self, element: Option<&Element>, node: &StyledNode) -> Shown {
         if let Some(element) = element
             && !self.condition(element)
         {

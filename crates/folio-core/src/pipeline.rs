@@ -36,6 +36,7 @@
 pub mod slides;
 pub mod steps;
 
+use std::collections::HashSet;
 use std::sync::Arc;
 
 use ecow::{EcoVec, eco_format};
@@ -67,6 +68,14 @@ pub struct Selected {
     /// replaced, which layout sizes
     /// ([`Selection::spaces`](crate::variants::select::Selection::spaces)).
     pub spaces: EcoVec<Space>,
+    /// In a build that shows what its variant hides ([`Build::ghosts`]),
+    /// the elements kept that the variant leaves out
+    /// ([`Selection::ghosts`](crate::variants::select::Selection::ghosts));
+    /// empty in every other build.
+    pub ghosts: EcoVec<folio_component::Location>,
+    /// The elements whose content a placeholder replaced
+    /// ([`Selection::replaced`](crate::variants::select::Selection::replaced)).
+    pub replaced: EcoVec<folio_component::Location>,
 }
 
 /// The selected tree after Sequence (SPEC §2.1, §10.1, §11.3): split into
@@ -122,8 +131,9 @@ pub fn select(db: &dyn Db, build: Build<'_>) -> Option<Selected> {
     // The document with what generators draw, where they draw (SPEC §3.2).
     let root = styled.document.as_deref().unwrap_or(&doc.root);
     let handout = crate::variants::select::is_handout(&styled.properties, &styled.root);
+    let elsewhere = build.ghosts(db).then(|| shown_elsewhere(db, build));
     let select = |root: &Element, node: &crate::style::StyledNode| {
-        crate::variants::select::select_in(
+        crate::variants::select::select_ghosts(
             db,
             project.manifest(db),
             variant.as_ref(),
@@ -132,6 +142,7 @@ pub fn select(db: &dyn Db, build: Build<'_>) -> Option<Selected> {
             node,
             build.sample(db).unwrap_or(0),
             handout,
+            elsewhere.as_ref(),
         )
     };
     let selection = select(root, &styled.root);
@@ -165,7 +176,53 @@ pub fn select(db: &dyn Db, build: Build<'_>) -> Option<Selected> {
             .root
             .or_else(|| styled.document.as_deref().cloned()),
         spaces: selection.spaces,
+        ghosts: selection.ghosts,
+        replaced: selection.replaced,
     })
+}
+
+/// The elements that the other variants of a build's project show, in the
+/// build's version and target, for a build that shows what its variant
+/// hides (D-153-1): each in their selected trees, less those whose content
+/// `hidden` or `answer-space` leaves out or a placeholder replaces there
+/// too.
+fn shown_elsewhere(db: &dyn Db, build: Build<'_>) -> HashSet<folio_component::Location> {
+    fn walk(node: &crate::style::StyledNode, out: &mut HashSet<folio_component::Location>) {
+        out.insert(node.location);
+        for child in &node.children {
+            walk(child, out);
+        }
+    }
+    let project = build.project(db);
+    let mut shown = HashSet::new();
+    for declared in &project.manifest(db).variants {
+        let name = &declared.name.v;
+        if build.variant(db).as_ref() == Some(name) {
+            continue;
+        }
+        let other = Build::versioned(
+            db,
+            project,
+            build.target(db),
+            Some(name.clone()),
+            build.version(db).clone(),
+        );
+        let Some(selected) = select(db, other).as_ref() else {
+            continue;
+        };
+        let mut theirs = HashSet::new();
+        walk(&selected.styled.root, &mut theirs);
+        for space in &selected.spaces {
+            if space.part.is_none() {
+                theirs.remove(&space.location);
+            }
+        }
+        for location in &selected.replaced {
+            theirs.remove(location);
+        }
+        shown.extend(theirs);
+    }
+    shown
 }
 
 /// The `doc` element of the document tree that Select reads for a build:
@@ -266,6 +323,20 @@ pub fn resolve(db: &dyn Db, build: Build<'_>) -> Option<Resolved> {
     if build.step(db).is_some() {
         return resolve(db, build.base(db)).clone();
     }
+    // A build that shows what its variant hides is numbered and its
+    // references resolved as the build without it, page numbers
+    // included: what it keeps is counted nowhere (D-153-1).
+    if build.ghosts(db) {
+        let resolution = resolve(db, build.without_ghosts(db))
+            .as_ref()?
+            .resolution
+            .clone();
+        let counted = resolve_counters(db, build.base(db)).as_ref()?;
+        return Some(Resolved {
+            styled: counted.styled.clone(),
+            resolution,
+        });
+    }
     let counted = resolve_counters(db, build.base(db)).as_ref()?;
     let mut resolution = counted.resolution.clone();
     if !resolution.page_targets().is_empty() {
@@ -301,8 +372,15 @@ pub fn resolve_counters(db: &dyn Db, build: Build<'_>) -> Option<Resolved> {
         });
     }
     // The deck of a handout numbers what it shows as the handout does,
-    // whose tree also holds what stands outside the slides (SPEC §10.4).
-    let resolution = if build.deck(db) {
+    // whose tree also holds what stands outside the slides (SPEC §10.4);
+    // a build that shows what its variant hides as the build without it
+    // (D-153-1).
+    let resolution = if build.ghosts(db) {
+        resolve_counters(db, build.without_ghosts(db))
+            .as_ref()?
+            .resolution
+            .clone()
+    } else if build.deck(db) {
         resolve_counters(db, build.without_deck(db).base(db))
             .as_ref()?
             .resolution
