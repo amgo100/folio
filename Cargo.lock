@@ -695,6 +695,7 @@ dependencies = [
  "folio-pdf",
  "folio-render",
  "folio-runtime",
+ "folio-spell",
  "folio-syntax",
  "folio-text",
  "icu_segmenter",

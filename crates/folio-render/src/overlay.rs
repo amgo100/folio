@@ -56,6 +56,12 @@ pub enum Mark {
         /// How severe it is.
         severity: Severity,
     },
+    /// A word the spell checker marks, a squiggle under its box (SPEC
+    /// §12.4).
+    Misspelling {
+        /// The box.
+        rect: Rect,
+    },
     /// A mark of a kind a later version of the wire format added. Nothing
     /// is drawn. Only the decoder makes one.
     Unknown(Unknown),
@@ -104,6 +110,8 @@ pub enum Severity {
 pub const SELECTION: Color = Color::rgba(0x33, 0x88, 0xff, 0x55);
 /// The colour of the caret, handles and their grips.
 pub const ACCENT: Color = Color::rgba(0x1a, 0x5f, 0xd0, 0xff);
+/// The colour of a misspelling's squiggle: a red apart from an error's.
+pub const MISSPELLING: Color = Color::rgba(0xe0, 0x30, 0x60, 0xff);
 /// The colour of an override marker.
 pub const OVERRIDE: Color = Color::rgba(0xe0, 0x8a, 0x00, 0xff);
 
@@ -169,6 +177,7 @@ pub(crate) fn draw(pixmap: &mut tiny_skia::Pixmap, mark: &Mark, scale: f32) {
             fill(pixmap, rect(r.x - 4.0, r.y, 2.0, r.height), OVERRIDE, scale);
         }
         Mark::Diagnostic { rect: r, severity } => squiggle(pixmap, *r, severity.color(), scale),
+        Mark::Misspelling { rect: r } => squiggle(pixmap, *r, MISSPELLING, scale),
         Mark::Unknown(_) => {}
     }
 }
@@ -400,26 +409,35 @@ pub(crate) fn svg_marks(overlay: &Overlay) -> String {
                 out.push_str("</g>");
             }
             Mark::Diagnostic { rect: r, severity } => {
-                const STEP: f32 = 2.0;
-                const DEPTH: f32 = 1.5;
-                let y = r.y + r.height + 1.0;
-                let mut d = format!("M{} {}", num(r.x), num(y));
-                let mut x = r.x;
-                let mut down = true;
-                while x < r.x + r.width {
-                    x = (x + STEP).min(r.x + r.width);
-                    let _ = write!(d, "L{} {}", num(x), num(if down { y + DEPTH } else { y }));
-                    down = !down;
-                }
-                let _ = write!(
-                    out,
-                    "<path d=\"{d}\" fill=\"none\" stroke=\"{}\" stroke-width=\"{}\"/>",
-                    hex(severity.color()),
-                    num(OUTLINE)
-                );
+                svg_squiggle(&mut out, *r, severity.color());
             }
+            Mark::Misspelling { rect: r } => svg_squiggle(&mut out, *r, MISSPELLING),
             Mark::Unknown(_) => {}
         }
     }
     out
+}
+
+/// A wavy line under a box as an SVG path, as [`squiggle`] draws it.
+fn svg_squiggle(out: &mut String, r: Rect, color: Color) {
+    use std::fmt::Write as _;
+
+    use crate::svg::{hex, num};
+    const STEP: f32 = 2.0;
+    const DEPTH: f32 = 1.5;
+    let y = r.y + r.height + 1.0;
+    let mut d = format!("M{} {}", num(r.x), num(y));
+    let mut x = r.x;
+    let mut down = true;
+    while x < r.x + r.width {
+        x = (x + STEP).min(r.x + r.width);
+        let _ = write!(d, "L{} {}", num(x), num(if down { y + DEPTH } else { y }));
+        down = !down;
+    }
+    let _ = write!(
+        out,
+        "<path d=\"{d}\" fill=\"none\" stroke=\"{}\" stroke-width=\"{}\"/>",
+        hex(color),
+        num(OUTLINE)
+    );
 }

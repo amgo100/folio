@@ -60,6 +60,7 @@ fn mark() -> impl Strategy<Value = Mark> {
         }),
         (rect(), span()).prop_map(|(rect, span)| Mark::Override { rect, span }),
         (rect(), severity).prop_map(|(rect, severity)| Mark::Diagnostic { rect, severity }),
+        rect().prop_map(|rect| Mark::Misspelling { rect }),
     ]
 }
 
@@ -302,4 +303,45 @@ fn writes_an_overlay_as_svg() {
     };
     assert_eq!(at(80, 20), rgb(ACCENT));
     assert_eq!(at(84, 20), [255; 3]);
+}
+
+/// A misspelling's squiggle: drawn under its box in its own red, and a
+/// decoder that does not know the mark skips it (it came within version 3).
+#[test]
+fn misspellings_are_squiggles() {
+    let fonts: Vec<folio_render::FontBytes<'_>> = Vec::new();
+    let options = Options {
+        scale: 4.0,
+        ..Options::default()
+    };
+    let overlay = Overlay {
+        marks: vec![Mark::Misspelling {
+            rect: Rect {
+                x: 2.0,
+                y: 2.0,
+                width: 20.0,
+                height: 6.0,
+            },
+        }],
+    };
+    let image = render_overlay(&page(), &overlay, &fonts, &mut Outlines::new(), &options).unwrap();
+    let marked = (0..image.width).any(|x| {
+        (32..44).any(|y| {
+            let [r, g, b, _] = pixel(&image, x, y);
+            r > 180 && g < 120 && b > 60
+        })
+    });
+    assert!(marked, "a red squiggle under the box");
+    let svg = overlay_svg(&overlay, 40.0, 20.0);
+    assert!(svg.contains("stroke=\"#e03060\""), "{svg}");
+    // On the wire, tag 5, after which a mark this decoder knows still reads.
+    let mut both = overlay.clone();
+    both.marks.push(Mark::Selection(Rect {
+        x: 1.0,
+        y: 1.0,
+        width: 1.0,
+        height: 1.0,
+    }));
+    let bytes = wire::encode_overlay(&both);
+    assert!(matches!(wire::decode(&bytes), Ok(Message::Overlay(o)) if o == both));
 }

@@ -53,7 +53,9 @@
 //! height; a selection's rectangle (1) its box; a handle (2) a byte for its
 //! kind (block, breadcrumb, drag, snap), its box, its span and its
 //! element's name; an override marker (3) its box and span; a diagnostic's
-//! mark (4) its box and a severity byte (error, warning, info). As with a
+//! mark (4) its box and a severity byte (error, warning, info); a
+//! misspelling's mark (5, added within version 3: a decoder of version 3
+//! without it skips it, as below) its box. As with a
 //! list's items, a decoder keeps a mark whose tag it does not know as
 //! [`Mark::Unknown`] and skips the bytes at the end of a body it does not
 //! read.
@@ -107,6 +109,7 @@ const MARK_SELECTION: u64 = 1;
 const MARK_HANDLE: u64 = 2;
 const MARK_OVERRIDE: u64 = 3;
 const MARK_DIAGNOSTIC: u64 = 4;
+const MARK_MISSPELLING: u64 = 5;
 
 const TAG_GLYPHS: u64 = 0;
 const TAG_PATH: u64 = 1;
@@ -262,6 +265,10 @@ pub fn encode_overlay(overlay: &Overlay) -> Vec<u8> {
                     Severity::Info => 2,
                 });
                 MARK_DIAGNOSTIC
+            }
+            Mark::Misspelling { rect } => {
+                body.rect(*rect);
+                MARK_MISSPELLING
             }
             Mark::Unknown(unknown) => unknown.tag,
         };
@@ -857,6 +864,7 @@ impl<'a> Reader<'a> {
                         _ => return Err(DecodeError::Invalid),
                     },
                 },
+                MARK_MISSPELLING => Mark::Misspelling { rect: body.rect()? },
                 // A mark of a later version: its body is skipped.
                 tag => Mark::Unknown(Unknown { tag }),
             });

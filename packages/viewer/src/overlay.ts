@@ -1,6 +1,6 @@
 // Drawing an editor's overlay of a page (SPEC §12.2, §12.4; #144): the
 // caret, a selection, handles of elements with their names, snap targets,
-// override markers and diagnostic marks, as `folio_render::render_overlay`
+// override markers, diagnostic marks and misspelled words' squiggles, as `folio_render::render_overlay`
 // draws them, on a canvas of its own over the page's, so that moving the
 // caret draws the overlay again and never the page.
 
@@ -13,6 +13,8 @@ export const SELECTION: Paint = { r: 0x33, g: 0x88, b: 0xff, a: 0x55 };
 export const ACCENT: Paint = { r: 0x1a, g: 0x5f, b: 0xd0, a: 0xff };
 /** The colour of an override marker (`folio_render::OVERRIDE`). */
 export const OVERRIDE: Paint = { r: 0xe0, g: 0x8a, b: 0x00, a: 0xff };
+/** The colour of a misspelled word's squiggle (`folio_render::MISSPELLING`). */
+export const MISSPELLING: Paint = { r: 0xe0, g: 0x30, b: 0x60, a: 0xff };
 /** The colour of each severity's marks (`folio_render::Severity::color`). */
 export const SEVERITY: Record<MarkSeverity, Paint> = {
   error: { r: 0xd0, g: 0x1f, b: 0x1f, a: 0xff },
@@ -97,6 +99,9 @@ function drawMark(ctx: Context2D, mark: Mark, scale: number): void {
       return;
     case "diagnostic":
       squiggle(ctx, mark.rect, SEVERITY[mark.severity]);
+      return;
+    case "misspelling":
+      squiggle(ctx, mark.rect, MISSPELLING);
       return;
     case "unknown":
       return;
