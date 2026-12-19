@@ -29,6 +29,10 @@
 //!   validates (SPEC §14.2).
 //! - [`refdoc`] generates the reference document of SPEC §14.1 and smaller
 //!   documents of the same make-up.
+//! - [`roundtrip`] makes random sequences of the editor's transactions on
+//!   the acceptance documents and checks that they round-trip: the edited
+//!   source recompiles to what a fresh world gives, and undo restores the
+//!   original bytes (SPEC §12.4, §15).
 //!
 //! The benchmarks are in `benches/compile.rs` (instruction counts, the gate
 //! of SPEC §14.1) and `src/bin/folio-wall.rs` (wall-clock times). The
@@ -48,6 +52,7 @@ pub mod golden;
 pub mod live_budget;
 pub mod ooxml;
 pub mod refdoc;
+pub mod roundtrip;
 
 use std::path::{Path, PathBuf};
 

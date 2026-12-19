@@ -17,5 +17,6 @@ mod live_dynamic;
 mod live_regions;
 mod live_target;
 mod refdoc;
+mod roundtrip;
 mod shapes;
 mod svg_text;
