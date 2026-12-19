@@ -35,10 +35,21 @@ export interface DrawingCore {
  * drawn together through `<folio-editor>`'s one overlay a page.
  */
 export class OverlayLayers {
-  private readonly layers = new Map<string, Map<number, Overlay>>();
+  /** Each layer's marks over each page, with the list they were set over. */
+  private readonly layers = new Map<string, Map<number, { overlay: Overlay; list: unknown }>>();
   private readonly editor: Pick<FolioEditorElement, "setOverlay">;
-  constructor(editor: Pick<FolioEditorElement, "setOverlay">) {
+  private readonly lists: () => readonly unknown[];
+  /** `lists` answers the lists the pages show now. */
+  constructor(editor: Pick<FolioEditorElement, "setOverlay">, lists: () => readonly unknown[]) {
     this.editor = editor;
+    this.lists = lists;
+  }
+
+  /** Takes every layer away, as when another project opens. */
+  clear(): void {
+    const pages = new Set([...this.layers.values()].flatMap((l) => [...l.keys()]));
+    this.layers.clear();
+    for (const page of pages) this.editor.setOverlay(page, null);
   }
 
   /** A layer `name` of `editor`, which it takes as its overlays. */
@@ -50,9 +61,15 @@ export class OverlayLayers {
   set(name: string, page: number, overlay: Overlay | null): void {
     let layer = this.layers.get(name);
     if (!layer) this.layers.set(name, (layer = new Map()));
-    if (overlay) layer.set(page, overlay);
+    const list = this.lists()[page];
+    if (overlay) layer.set(page, { overlay, list });
     else layer.delete(page);
-    const marks = [...this.layers.values()].flatMap((l) => l.get(page)?.marks ?? []);
+    // Only marks set over the list the page shows: another layer's, set
+    // over an earlier list, would stand out of place.
+    const marks = [...this.layers.values()].flatMap((l) => {
+      const kept = l.get(page);
+      return kept && kept.list === list ? kept.overlay.marks : [];
+    });
     this.editor.setOverlay(page, marks.length > 0 ? { marks } : null);
   }
 }
@@ -60,6 +77,10 @@ export class OverlayLayers {
 /** The drawing editor of a window's pages. */
 export class DrawingEditing {
   private graphic: GraphicEditor | null = null;
+  /** Stops following the open drawing's editor. */
+  private unsubscribe: (() => void) | null = null;
+  /** The build the open drawing was read in. */
+  private openedIn: string | null = null;
   private shown: number | null = null;
   private dragging = false;
   /** The part whose rule the status line names. */
@@ -81,19 +102,37 @@ export class DrawingEditing {
     this.editor = editor;
     this.overlays = overlays;
     this.status = status;
-    this.onError = onError;
+    this.onError = (e) => {
+      if (!(e instanceof Closed)) onError(e);
+    };
     const on = <K extends keyof HTMLElementEventMap>(type: K, f: (e: HTMLElementEventMap[K]) => void) => {
       editor.addEventListener(type, f, { capture: true });
       this.stops.push(() => editor.removeEventListener(type, f, { capture: true }));
     };
-    on("dblclick", (e) => void this.openAt(e).catch(onError));
+    on("dblclick", (e) => void this.openAt(e).catch(this.onError));
     on("pointerdown", (e) => this.down(e));
     on("pointermove", (e) => this.move(e));
     on("pointerup", (e) => this.up(e));
     on("keydown", (e) => this.key(e));
-    // The page shows another list after each edit, without its overlay.
     this.stops.push(session.subscribe((change) => {
-      if (change.kind === "layout") this.draw();
+      const graphic = this.graphic;
+      if (!graphic) return;
+      if (change.kind === "text" && change.event) {
+        // Any edit of the buffer, this window's own included (typing, the
+        // source pane, undo): the drawing's place follows it and its parts
+        // are read again. The graphic editor's own edits it has followed.
+        const before = graphic.state.graphic;
+        graphic.sourceChanged(change.event as GraphicEvent);
+        if (change.event.path === before?.path && !this.dragging && !graphic.events.includes(change.event as GraphicEvent)) {
+          void graphic.refresh().catch(this.onError);
+        }
+      } else if (change.kind === "layout") {
+        // Another build closes it; the page shows another list, without
+        // its overlay, and the drawing may have moved on it.
+        if (this.openedIn !== key(core.build)) this.close();
+        else if (!this.dragging) void graphic.refresh().catch(this.onError);
+        else this.draw();
+      }
     }));
   }
 
@@ -108,13 +147,11 @@ export class DrawingEditing {
     this.close();
   }
 
-  /** An edit of a buffer made elsewhere: the open drawing's place follows it. */
-  received(event: EditEvent): void {
-    this.graphic?.sourceChanged(event);
-  }
-
   /** Closes the drawing open, if any. */
   close(): void {
+    this.unsubscribe?.();
+    this.unsubscribe = null;
+    this.openedIn = null;
     this.graphic = null;
     this.dragging = false;
     this.described = undefined;
@@ -138,19 +175,29 @@ export class DrawingEditing {
     const found = await this.core.sourceAt(this.core.build, at.page, at.x, at.y);
     if (!found) return;
     const { path, range } = found.node;
-    const graphic = new GraphicEditor(this.graphicCore(), path);
-    if (!(await graphic.open(range.start)) || graphic.state.graphic!.page !== at.page) return;
+    const build = key(this.core.build);
+    let graphic: GraphicEditor | null = null;
+    graphic = new GraphicEditor(this.graphicCore(() => this.graphic === graphic), path);
+    if (!(await graphic.open(range.start)) || graphic.state.graphic!.page !== at.page
+      || key(this.core.build) !== build) return;
     this.close();
     this.graphic = graphic;
-    graphic.subscribe(() => this.draw());
+    this.openedIn = build;
+    this.unsubscribe = graphic.subscribe(() => {
+      if (this.graphic === graphic) this.draw();
+    });
     this.draw();
     this.status("Drawing: drag a point, a part or a label; arrow keys nudge; Escape closes.");
   }
 
   /** The graphic editor's core: this window's calls, each edit taken into the session. */
-  private graphicCore(): GraphicCore {
+  private graphicCore(open: () => boolean): GraphicCore {
     const core = this.core;
     const session = this.session;
+    // A closed drawing's editor writes nothing more: its waiting drags end.
+    const check = () => {
+      if (!open()) throw new Closed();
+    };
     const take = async (event: EditEvent): Promise<GraphicEvent> => {
       await session.receive(event);
       return event as GraphicEvent;
@@ -158,9 +205,17 @@ export class DrawingEditing {
     return {
       graphic: (path, at) => core.graphic(core.build, path, at),
       label: (path, at, part, x, y) => core.graphicLabel(core.build, path, at, part, x, y),
-      edit: async (path, label, op, group) => take(await core.graphicEdit(path, label, op, group ?? null)),
-      editSource: async (path, label, range, text, group) =>
-        take(await core.transact(path, label, [{ op: "editSource", range, text }], group ?? null)),
+      edit: async (path, label, op, group) => {
+        check();
+        return take(await core.graphicEdit(path, label, op, group ?? null));
+      },
+      editSource: async (path, label, range, text, group) => {
+        check();
+        // A file the session has not opened (the overrides sheet) is opened
+        // first, so that the edit is shown as unsaved and saved with the rest.
+        if (session.state(path) === null) await session.load(path);
+        return take(await core.transact(path, label, [{ op: "editSource", range, text }], group ?? null));
+      },
     };
   }
 
@@ -171,7 +226,8 @@ export class DrawingEditing {
     if (this.shown !== null && this.shown !== overlay?.page) this.overlays.set("drawing", this.shown, null);
     this.shown = overlay?.page ?? null;
     if (overlay) this.overlays.set("drawing", overlay.page, overlay.overlay as unknown as Overlay);
-    const part = state && state.selected !== null ? state.graphic?.parts[state.selected] : undefined;
+    // Named again when another part is selected, not when the same is read again.
+    const part = state?.selected ?? null;
     if (part !== this.described) {
       this.described = part;
       const said = state ? describePart(state) : null;
@@ -261,3 +317,9 @@ export class DrawingEditing {
     void graphic.nudge(step[0] * n, step[1] * n).catch(this.onError);
   }
 }
+
+/** What a closed drawing's editor meets when it would write. */
+class Closed extends Error {}
+
+/** A build as a key. */
+const key = (b: Build) => `${b.target}\u0000${b.variant ?? ""}\u0000${b.version ?? ""}`;

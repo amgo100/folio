@@ -230,7 +230,7 @@ export class StudioWindow {
     this.connect = connect;
     this.compareEditor = element<FolioEditorElement>("compare-editor");
     this.editor = element<FolioEditorElement>("editor");
-    this.overlays = new OverlayLayers(this.editor);
+    this.overlays = new OverlayLayers(this.editor, () => this.session?.view().lists ?? []);
     this.source = element<FolioSourcePaneElement>("source");
     // The pages' own menu: *Edit source* at the point right-clicked.
     this.editor.addEventListener("contextmenu", (e) => this.pageMenu(e));
@@ -316,6 +316,7 @@ export class StudioWindow {
     }
     this.spelling?.close();
     this.spelling = null;
+    this.overlays.clear();
     this.styleEditor?.dispose();
     this.masterEditor?.dispose();
     this.styleEditor = null;
@@ -562,7 +563,6 @@ export class StudioWindow {
       this.saved.set(change.path, change.event.state.revision);
     } else if (change.event && (change.kind === "edit" || change.kind === "reload")) {
       await receive(session, change);
-      this.drawing?.received(change.event);
       if (change.kind === "reload") {
         this.saved.set(change.path, change.event.state.revision);
         this.status(`${change.path} changed on disk and was reloaded.`);
