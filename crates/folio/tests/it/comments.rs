@@ -199,6 +199,21 @@ fn a_thread_inside_a_hidden_answer_is_left_out() {
 }
 
 #[test]
+fn a_thread_before_a_hidden_answer_is_written() {
+    let main = PLAIN
+        .replace("A ball is dropped", "/*{A ball is dropped}<q1>*/")
+        .replace(
+            "after two seconds.",
+            "after two seconds. /*? @q1 Adam: Reword? */",
+        );
+    let mut world = world(&main);
+    world.set_export_comments(true);
+    let exam = parts(&world, "exam");
+    let xml = part(&exam, "word/comments.xml").expect("a comments part");
+    assert!(xml.contains("Reword?"), "{xml}");
+}
+
+#[test]
 fn a_passage_in_a_formula_reaches_word() {
     let main = PLAIN.replace(
         "Find its speed",

@@ -242,14 +242,14 @@ impl State {
             match enclosing(root, 0, comment) {
                 Some(block) => {
                     let before = texts.len();
-                    text_leaves(root, 0, &block, &mut texts);
+                    leaves(root, 0, &block, Leaves::Math, &mut texts);
                     if texts.len() == before {
                         return false;
                     }
                 }
                 None => {
                     let mut all = Vec::new();
-                    text_leaves(root, 0, &(0..root.len()), &mut all);
+                    leaves(root, 0, &(0..root.len()), Leaves::TopLevel, &mut all);
                     texts.extend(all.iter().rev().find(|t| t.end <= comment.start).cloned());
                     texts.extend(all.iter().find(|t| t.start >= comment.end).cloned());
                 }
@@ -421,7 +421,13 @@ fn enclosing(node: &SyntaxNode, at: usize, range: &Range<usize>) -> Option<Range
         if start <= range.start && range.end <= end && child.children().len() > 0 {
             let own = matches!(
                 child.kind(),
-                SyntaxKind::ContentBlock | SyntaxKind::Equation
+                SyntaxKind::ContentBlock
+                    | SyntaxKind::Equation
+                    | SyntaxKind::Heading
+                    | SyntaxKind::ListItem
+                    | SyntaxKind::EnumItem
+                    | SyntaxKind::TermItem
+                    | SyntaxKind::TableRow
             )
             .then(|| start..end);
             return enclosing(child, start, range).or(own);
@@ -434,14 +440,38 @@ fn enclosing(node: &SyntaxNode, at: usize, range: &Range<usize>) -> Option<Range
 /// Collects the bytes of the markup text leaves under `node`, which
 /// starts at byte `at`, that lie in `range`, cut to it.
 fn text_leaves(node: &SyntaxNode, at: usize, range: &Range<usize>, out: &mut Vec<Range<usize>>) {
+    leaves(node, at, range, Leaves::Text, out);
+}
+
+/// Which leaves [`leaves`] collects.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Leaves {
+    /// Markup text.
+    Text,
+    /// Markup and formula text.
+    Math,
+    /// Markup text outside content blocks.
+    TopLevel,
+}
+
+/// Collects the bytes of the leaves `which` names under `node`, which
+/// starts at byte `at`, that lie in `range`, cut to it.
+fn leaves(
+    node: &SyntaxNode,
+    at: usize,
+    range: &Range<usize>,
+    which: Leaves,
+    out: &mut Vec<Range<usize>>,
+) {
     let end = at + node.len();
     if end <= range.start || at >= range.end {
         return;
     }
-    if matches!(
-        node.kind(),
-        SyntaxKind::Text | SyntaxKind::MathText | SyntaxKind::MathIdent
-    ) {
+    if which == Leaves::TopLevel && node.kind() == SyntaxKind::ContentBlock {
+        return;
+    }
+    let math = matches!(node.kind(), SyntaxKind::MathText | SyntaxKind::MathIdent);
+    if node.kind() == SyntaxKind::Text || (math && which == Leaves::Math) {
         let cut = at.max(range.start)..end.min(range.end);
         if !node.leaf_text()[cut.start - at..cut.end - at]
             .trim()
@@ -453,7 +483,7 @@ fn text_leaves(node: &SyntaxNode, at: usize, range: &Range<usize>, out: &mut Vec
     }
     let mut at = at;
     for child in node.children() {
-        text_leaves(child, at, range, out);
+        leaves(child, at, range, which, out);
         at += child.len();
     }
 }
