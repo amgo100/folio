@@ -592,6 +592,7 @@ mod drag;
 mod float;
 mod graphic;
 mod math;
+mod mirror;
 mod portable;
 mod served;
 mod source_pane;

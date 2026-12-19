@@ -233,7 +233,7 @@ export interface AddonPages {
   overlay?(page: number, request: { block?: number | undefined; dragged?: number | undefined }): Uint8Array;
   /** The element of an instance, `"node:instance"` in decimal (API 0.2.19 or later). */
   elementOf?(span: string): number | null;
-  /** A float's targets on a page (API 0.2.20 or later). */
+  /** A float's targets on a page (API 0.2.21 or later). */
   floatTargets?(page: number, element: number): FloatTarget[];
 }
 
@@ -281,9 +281,9 @@ export interface AddonProject {
   pages(target: string, variant?: string | null, version?: string | null): AddonPages;
   /** A dragged block's drop (API 0.2.19 or later). */
   dropBlock?(pages: AddonPages, dragged: number, target: number): BlockDrop | null;
-  /** A float's style change (API 0.2.20 or later). */
+  /** A float's style change (API 0.2.21 or later). */
   formatFloat?(pages: AddonPages, element: number, set: [string, string | null][]): StyleChange;
-  /** A float's resize (API 0.2.20 or later). */
+  /** A float's resize (API 0.2.21 or later). */
   resizeObject?(pages: AddonPages, element: number, page: number, width: number): StyleChange;
 }
 

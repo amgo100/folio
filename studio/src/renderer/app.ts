@@ -21,19 +21,24 @@ import { defineFolioEditor, type FolioEditorElement } from "@folio/editor/elemen
 import {
   type Build, type Completion, type DeckManifest, type Definition, type Diagnostic, type DocxOutline, DocxOutlineView,
   type ElementStyle, type Hover, type Insertable, type InspectorForm, type Inspection, MasterEditor, type Masters,
-  type MasterTarget, type MenuEntry, Panels, type PanelsCore, type PromoteTo, type Renaming, type RuleRef,
+  type MasterTarget, type MenuEntry, type MirrorNode, PageMirror, Panels, type PanelsCore, type PromoteTo, type Renaming, type RuleRef,
   type SheetRule, type SourceAt,
   type StyleChange, type StyleCore, StyleEditor, type Styles, type TargetCore,
 } from "@folio/panels";
 import { definePanels, type FolioSourcePaneElement } from "@folio/panels/element";
 import { defineStyleEditors } from "@folio/panels/style-element";
+import { definePageMirror } from "@folio/panels/mirror-element";
 import { defineTargetViews } from "@folio/panels/targets-element";
 import type { FolioPageElement } from "@folio/viewer/element";
 import type { Graphic, GraphicOp, StyleChange as GraphicChange } from "@folio/graphic-editor";
+import type { MathCaret, MathFormula, MathOp } from "@folio/math-editor";
 
 import type { BufferChange, Changes, EditEvent, ProjectInfo } from "../shared/messages.ts";
+import type { Exported } from "../core/studio-core.ts";
 import { ComparePane, receive } from "./compare.ts";
+import { type Command, Palette } from "./palette.ts";
 import { DrawingEditing, OverlayLayers } from "./drawing.ts";
+import { MathEditing } from "./math.ts";
 import { Spelling, type SpellingAnswer, type SpellingCore } from "./spelling.ts";
 
 /** What the preload script exposes (`preload.cts`). */
@@ -93,6 +98,12 @@ export class StudioClient implements EditorCore, PanelsCore, SpellingCore, Style
   graphicEdit(path: string, label: string, op: GraphicOp, group: number | null) {
     return this.call<EditEvent>("graphicEdit", path, label, op, group);
   }
+  // The maths editor's calls (#155).
+  mathFormula(path: string, at: number) { return this.call<MathFormula | null>("mathFormula", path, at); }
+  mathText(path: string) { return this.call<string>("mathText", path); }
+  mathEdit(path: string, label: string, op: MathOp, group: number | null) {
+    return this.call<{ event: EditEvent; caret: MathCaret | null }>("mathEdit", path, label, op, group);
+  }
   redo(path: string) { return this.call<EditEvent>("redo", path); }
   layout() { return this.call<Layout>("layout", { ...this.build }); }
   glyphs(font: number, size: number, glyphs: string[], token?: number) {
@@ -128,6 +139,9 @@ export class StudioClient implements EditorCore, PanelsCore, SpellingCore, Style
     return this.call<InspectorForm | null>("inspectorForm", build, path, byte, end, lang);
   }
   insertMenu(lang?: string) { return this.call<MenuEntry[]>("insertMenu", lang); }
+  // The accessible mirror and export (#158).
+  pageMirror(build: Build, page: number) { return this.call<MirrorNode[] | null>("pageMirror", build, page); }
+  exportBuilds(builds: Build[] | null) { return this.call<Exported>("exportBuilds", builds); }
   // The source pane's and *Edit source*'s questions (#157).
   definition(path: string, byte: number) { return this.call<Definition[]>("definition", path, byte); }
   rename(path: string, byte: number, to: string) { return this.call<Renaming>("rename", path, byte, to); }
@@ -205,9 +219,15 @@ export class StudioWindow {
   styleEditor: StyleEditor | null = null;
   masterEditor: MasterEditor | null = null;
   outline: DocxOutlineView | null = null;
+  /** The accessible mirror of the page in view (#158). */
+  mirror: PageMirror | null = null;
+  /** The command palette (#158). */
+  readonly palette: Palette;
   compare: ComparePane | null = null;
   // Where the last *Edit source* went, for `state`.
   private edited: SourceAt["jump"] | null = null;
+  // What the last export wrote, for `state`.
+  private exported: Exported | null = null;
   // The point of a page the page menu was opened at.
   private menuAt: { page: number; x: number; y: number } | null = null;
   // Counts the comparisons begun and ended, so that one whose port opens late is dropped.
@@ -227,6 +247,7 @@ export class StudioWindow {
   /** The overlays of the pages, by layer: spelling's squiggles and the drawing editor's marks. */
   private readonly overlays: OverlayLayers;
   private drawing: DrawingEditing | null = null;
+  private math: MathEditing | null = null;
   private readonly compareEditor: FolioEditorElement;
   private readonly source: FolioSourcePaneElement;
   /** Gives another port to the core, for the side-by-side view. */
@@ -241,6 +262,17 @@ export class StudioWindow {
     this.editor = element<FolioEditorElement>("editor");
     this.overlays = new OverlayLayers(this.editor, () => this.session?.view().lists ?? []);
     this.source = element<FolioSourcePaneElement>("source");
+    this.palette = new Palette(element<HTMLDialogElement>("palette"),
+      (e) => this.status(e instanceof Error ? e.message : String(e)));
+    // The palette's own keys, where the menu does not have them first.
+    document.addEventListener("keydown", (e) => {
+      if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.code === "KeyP") {
+        e.preventDefault();
+        this.openPalette();
+      }
+    });
+    // The mirror follows the page in view.
+    element("pages").addEventListener("scroll", () => this.followPage(), { passive: true });
     // The pages' own menu: *Edit source* at the point right-clicked.
     this.editor.addEventListener("contextmenu", (e) => this.pageMenu(e));
     element("edit-source").addEventListener("click", () => {
@@ -332,6 +364,9 @@ export class StudioWindow {
     this.masterEditor = null;
     this.outline?.dispose();
     this.outline = null;
+    this.mirror?.dispose();
+    this.mirror = null;
+    this.palette.close();
     this.closeCompare();
     this.view = "pages";
     document.body.classList.remove("view-outline");
@@ -339,9 +374,11 @@ export class StudioWindow {
     this.panels = null;
     this.editor.session = null;
     this.source.panels = null;
-    for (const id of ["builds", "inspector", "styles", "style-editor", "masters", "diagnostics", "steps", "outline"]) {
+    for (const id of ["builds", "inspector", "styles", "style-editor", "masters", "diagnostics", "steps", "outline",
+      "mirror"]) {
       (element(id) as HTMLElement & { model: unknown }).model = null;
     }
+    this.showPin(info.pin);
     const open = info.name !== "" && info.error === null && info.entry !== null;
     document.body.classList.toggle("no-project", !open);
     (element("save") as HTMLButtonElement).disabled = !open;
@@ -387,6 +424,14 @@ export class StudioWindow {
       drawing.dispose();
       if (this.drawing === drawing) this.drawing = null;
     });
+    // Formulas edited on the pages (#155).
+    const math = new MathEditing(session, this.client, this.editor, this.overlays,
+      (text) => this.status(text), (e) => this.status(e instanceof Error ? e.message : String(e)));
+    this.math = math;
+    this.stops.push(() => {
+      math.dispose();
+      if (this.math === math) this.math = null;
+    });
     await session.open(entry);
     this.paths.add(entry);
     const model = (id: string, value: unknown) => { (element(id) as HTMLElement & { model: unknown }).model = value; };
@@ -414,6 +459,10 @@ export class StudioWindow {
     const outline = new DocxOutlineView(panels, this.client, { shown: false });
     this.outline = outline;
     model("outline", outline);
+    // What the page in view shows, for screen readers.
+    const mirror = new PageMirror(panels, this.client);
+    this.mirror = mirror;
+    model("mirror", mirror);
     // The variants another view can show beside this one, as the switcher lists them.
     this.stops.push(panels.builds.subscribe(() => this.showViews()));
     model("diagnostics", panels.diagnostics);
@@ -622,6 +671,8 @@ export class StudioWindow {
     else if (command === "zoom-out") this.stepZoom(-1);
     else if (command === "zoom-reset") this.setZoom(1);
     else if (command === "save") void this.save();
+    else if (command === "palette") this.openPalette();
+    else if (command === "export-all") void this.exportBuilds(null).catch((e) => this.status(e instanceof Error ? e.message : String(e)));
     else if (command === "undo" || command === "redo") void this.history(command);
     else if (command === "select-all" && inEditor) void session?.selectAll();
     else if (command === "select-all" && document.activeElement === this.compareEditor) void this.compare?.session.selectAll();
@@ -687,6 +738,145 @@ export class StudioWindow {
     this.editor.style.width = `${Math.round(widest * PX_PER_PT * this.zoom)}px`;
     const other = this.compare?.session.view().lists ?? [];
     this.compareEditor.style.width = `${Math.round(Math.max(595, ...other.map((l) => l.width)) * PX_PER_PT * this.zoom)}px`;
+    this.followPage();
+  }
+
+  /** Mirrors the page that takes most of the view, as the view scrolls or the pages change. */
+  private followPage(): void {
+    const mirror = this.mirror;
+    if (!mirror) return;
+    const view = element("pages").getBoundingClientRect();
+    const pages = [...this.editor.shadowRoot?.querySelectorAll("folio-page") ?? []];
+    let best = 0;
+    let most = -1;
+    pages.forEach((page, index) => {
+      const box = page.getBoundingClientRect();
+      const seen = Math.min(box.bottom, view.bottom) - Math.max(box.top, view.top);
+      if (seen > most) {
+        most = seen;
+        best = index;
+      }
+    });
+    mirror.page = best;
+    element("mirror").setAttribute("aria-label", `Text of page ${best + 1} of ${Math.max(pages.length, 1)}`);
+  }
+
+  /** Opens the command palette on the window's commands as they stand. */
+  openPalette(query = ""): void {
+    this.palette.show(this.commands(), query);
+  }
+
+  /**
+   * Every action of the window (SPEC §12.4): the menu's, the views', the
+   * builds', the variants beside and the exports, as they stand now.
+   */
+  commands(): Command[] {
+    const panels = this.panels;
+    const session = this.session;
+    const mac = navigator.platform.startsWith("Mac");
+    const key = (k: string) => (mac ? k.replace("Ctrl+", "⌘") : k);
+    const closed = session === null ? "no project is open" : undefined;
+    const out: Command[] = [
+      { id: "open", title: "File: Open Project…", shortcut: key("Ctrl+O"),
+        run: async () => { const problem = await window.studio.openProject(); if (problem) this.status(problem); } },
+      { id: "save", title: "File: Save", shortcut: key("Ctrl+S"), disabled: closed, run: () => this.save() },
+      { id: "export-all", title: "File: Export All Builds", shortcut: key("Ctrl+E"), disabled: closed,
+        run: () => this.exportBuilds(null) },
+      { id: "undo", title: "Edit: Undo", shortcut: key("Ctrl+Z"), disabled: closed, run: () => this.history("undo") },
+      { id: "redo", title: "Edit: Redo", shortcut: mac ? "⇧⌘Z" : "Ctrl+Y", disabled: closed, run: () => this.history("redo") },
+      { id: "select-all", title: "Edit: Select All on the Page", shortcut: key("Ctrl+A"), disabled: closed,
+        run: () => session?.selectAll() },
+      { id: "strong", title: "Format: Strong", shortcut: key("Ctrl+B"), disabled: closed,
+        run: () => session && this.format(session, "strong") },
+      { id: "emph", title: "Format: Emphasis", shortcut: key("Ctrl+I"), disabled: closed,
+        run: () => session && this.format(session, "emph") },
+      { id: "paragraph", title: "Format: Paragraph", shortcut: key("Ctrl+Shift+0"), disabled: closed,
+        run: () => session && this.format(session, "paragraph") },
+      ...[1, 2, 3, 4, 5, 6].map((level): Command => ({ id: `heading-${level}`, title: `Format: Heading ${level}`,
+        shortcut: level <= 3 ? key(`Ctrl+Shift+${level}`) : undefined, disabled: closed,
+        run: () => session && this.format(session, `heading-${level}`) })),
+      { id: "list", title: "Format: Bulleted List", shortcut: key("Ctrl+Shift+8"), disabled: closed,
+        run: () => session && this.format(session, "list") },
+      { id: "enum", title: "Format: Numbered List", shortcut: key("Ctrl+Shift+7"), disabled: closed,
+        run: () => session && this.format(session, "enum") },
+      { id: "indent", title: "Format: Indent Item", shortcut: "Tab", disabled: closed,
+        run: () => session && this.format(session, "indent") },
+      { id: "outdent", title: "Format: Outdent Item", shortcut: "Shift+Tab", disabled: closed,
+        run: () => session && this.format(session, "outdent") },
+      { id: "edit-source", title: "Go: Edit Source at the Caret", disabled: closed, run: () => this.editSourceAtCaret() },
+      { id: "zoom-in", title: "View: Zoom In", shortcut: key("Ctrl+="), run: () => this.stepZoom(1) },
+      { id: "zoom-out", title: "View: Zoom Out", shortcut: key("Ctrl+-"), run: () => this.stepZoom(-1) },
+      { id: "zoom-reset", title: "View: Actual Size", shortcut: key("Ctrl+0"), run: () => this.setZoom(1) },
+      { id: "focus-pages", title: "Go: Pages", run: () => this.editor.focus() },
+      { id: "focus-source", title: "Go: Source Pane", run: () => this.source.editor?.focus() },
+    ];
+    if (!panels) return out;
+    const { variant } = panels.build;
+    const targets = panels.builds.targets(variant);
+    out.push({ id: "view-pages", title: "View: Pages", run: () => this.setView("pages") });
+    if (targets.includes("pptx") || targets.includes("live")) {
+      out.push({ id: "view-slides", title: "View: Slides", run: () => this.setView("slides") });
+    }
+    if (targets.includes("docx")) {
+      out.push({ id: "view-outline", title: "View: Word Outline", run: () => this.setView("outline") });
+    }
+    for (const other of panels.builds.variants) {
+      if (other === null || other === variant || !panels.builds.targets(other).includes("pdf")) continue;
+      out.push({ id: `compare-${other}`, title: `View: Show ${other} Beside`, run: () => this.compareWith(other) });
+    }
+    if (this.compare) out.push({ id: "compare-none", title: "View: Close the Variant Beside", run: () => this.compareWith(null) });
+    for (const b of panels.builds.builds) {
+      const name = [b.variant, b.version, b.target].filter(Boolean).join(" · ");
+      out.push({ id: `build-${name}`, title: `Build: Edit ${name}`, run: () => panels.builds.choose(b) });
+      if (b.target !== "live") {
+        out.push({ id: `export-${name}`, title: `File: Export ${name}`, run: () => this.exportBuilds([b]) });
+      }
+    }
+    return out;
+  }
+
+  /**
+   * Exports builds where the manifest puts them, built with Studio's
+   * compiler: says what was written, and where the project pins another
+   * compiler, that the output may differ from what it promises.
+   */
+  async exportBuilds(builds: Build[] | null): Promise<Exported> {
+    // What is typed is exported as the buffers hold it.
+    await this.session?.drained();
+    this.status("Exporting…");
+    const exported = await this.client.exportBuilds(builds);
+    this.exported = exported;
+    const written = exported.files.filter((f) => f.path !== null);
+    const failed = exported.files.filter((f) => f.path === null);
+    const name = (b: Build) => [b.variant, b.version, b.target].filter(Boolean).join(" ");
+    let text = written.length === 0 ? "Nothing exported." : `Exported ${written.map((f) => f.path).join(", ")}.`;
+    if (failed.length > 0) text += ` Not exported: ${failed.map((f) => `${name(f.build)} (${f.problem ?? "failed"})`).join("; ")}.`;
+    const pin = exported.pin;
+    if (pin && !pin.matches) text += ` Built with Folio ${pin.compiler}, not the pinned ${pin.pinned}: the output may differ.`;
+    this.status(text);
+    this.showPin(pin);
+    return exported;
+  }
+
+  /** The notice that the project pins another compiler than Studio's. */
+  private showPin(pin: ProjectInfo["pin"]): void {
+    const notice = element("pin");
+    notice.hidden = !pin || pin.matches;
+    if (pin && !pin.matches) {
+      notice.textContent = `Folio ${pin.compiler} · pinned ${pin.pinned}`;
+      notice.title = `This project pins Folio ${pin.pinned}. Studio builds and exports it with Folio ${pin.compiler}, `
+        + "so its outputs may differ from those the pin promises; keep them with the version that built them.";
+    }
+  }
+
+  /** *Edit source* at the page caret, as a right-click there does. */
+  private async editSourceAtCaret(): Promise<boolean> {
+    const caret = this.session?.view().caret;
+    if (!caret) {
+      this.status("Put the caret in the pages first.");
+      return false;
+    }
+    return this.editSource(caret.page, caret.x + 0.5, caret.y + caret.height / 2);
   }
 
   private showState(): void {
@@ -712,6 +902,9 @@ export class StudioWindow {
     styled: { name: string; formatting: string; rules: number } | null; masters: number;
     squiggles: number; overlaid: number; misspellings: string[]; suggestions: string[] | null;
     edited: SourceAt["jump"] | null;
+    mirror: { page: number; text: string; html: string } | null;
+    palette: string[] | null;
+    exported: Exported | null;
     view: View; outline: { paragraphs: number; styles: string[] } | null;
     compare: { variant: string | null; laidOut: boolean; pages: number; text: string | null } | null;
   } {
@@ -734,6 +927,10 @@ export class StudioWindow {
         formatting: this.styleEditor.element.formatting.kind, rules: this.styleEditor.element.rules.length } : null,
       masters: (this.masterEditor?.masters?.pages.length ?? 0) + (this.masterEditor?.masters?.slides.length ?? 0),
       edited: this.edited,
+      mirror: this.mirror?.nodes ? { page: this.mirror.page, text: this.mirror.text(),
+        html: element("mirror").shadowRoot?.innerHTML ?? "" } : null,
+      palette: this.palette.open ? this.palette.titles : null,
+      exported: this.exported,
       view: this.view,
       outline: this.outline?.outline ? { paragraphs: this.outline.outline.paragraphs.length,
         styles: this.outline.outline.styles.map((s) => s.name) } : null,
@@ -768,6 +965,7 @@ async function main(): Promise<void> {
   definePanels();
   defineStyleEditors();
   defineTargetViews();
+  definePageMirror();
   const show = (text: string) => { element("status").textContent = text; };
   // Opening and problems work before the core answers, and without one:
   // a missing core is a problem the main process reports.

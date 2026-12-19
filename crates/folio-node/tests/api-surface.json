@@ -1,5 +1,5 @@
 {
-  "api": "0.2.20",
+  "api": "0.2.21",
   "exports": {
     "Deck": [
       "advanceTo",
@@ -125,6 +125,8 @@
       "lockComponents",
       "masters",
       "moveStep",
+      "outputPath",
+      "pageMirror",
       "pages",
       "pagesAsync",
       "pin",

@@ -66,6 +66,21 @@ class FakeProject {
   definition(path, byte) { return [{ kind: "source", path, range: { start: byte, end: byte } }]; }
   rename(path, byte, to) { return { from: "a", to, files: [], asked: [path, byte] }; }
   sourceAt(target, variant, version, page, x, y) { return { asked: [target, variant, version, page, x, y] }; }
+  // Accessibility and export (API 0.2.20).
+  pageMirror(target, variant, version, page) {
+    return page > 0 ? null : [{ role: "paragraph", level: null, kind: null, text: `${target} ${variant}`, children: [] }];
+  }
+  outputPath(target, variant) {
+    if (target === "live") return null;
+    if (!this.builds().some((b) => b.target === target && b.variant === variant)) throw new Error("undeclared");
+    return `out/main-${variant}.${target}`;
+  }
+  pin() { return { pinned: "0.1.0", compiler: "0.0.0", matches: false }; }
+  async compileAsync(target, variant) {
+    const bad = this.text("main.fol").includes("fail");
+    return { target, variant, version: null, output: bad ? null : bytes(`${target}:${this.text("main.fol")}`),
+      hasErrors: bad, diagnostics: bad ? '[{"severity":"error"}]' : '[{"severity":"warning"}]' };
+  }
   graphic(target, variant, path, at) { return { asked: [target, variant, path, at] }; }
   graphicLabel(target, variant, path, at, part, x, y) { return { asked: [target, variant, path, at, part, x, y] }; }
 }
@@ -101,6 +116,11 @@ class FakeEditor {
     FakeEditor.buffers.set(path, text);
     this.revisions.set(path, (this.revisions.get(path) ?? 0) + 1);
     return { path, changes: [changes], state: this.state(path) };
+  }
+  // The maths editor (API 0.2.13): a formula around an offset, and an operation typing text.
+  mathFormula(path, at) { return { path, at }; }
+  mathEdit(project, path, label, op, group) {
+    return { event: this.transact(project, path, label, [{ op: "insertText", at: op.at, text: op.text }]), caret: null };
   }
   // A drag of a drawing's point (API 0.2.16): its coordinates written over the range.
   graphicEdit(project, path, label, op, group) {
@@ -276,9 +296,10 @@ test("a window reaches only its calls", () => {
   assert.equal(a.constructor, undefined);
   assert.equal(a.toString, undefined);
   assert.deepEqual(Object.keys(a).sort(), [
-    "blockAt", "builds", "changes", "check", "complete", "deckManifest", "definition", "docxOutline", "dropBlock", "elementStyle",
-    "floatTargets", "formatElement", "formatFloat", "glyphs", "graphic", "graphicEdit", "graphicLabel", "handles", "hover", "info", "insertMenu", "insertable",
-    "inspect", "inspectorForm", "layout", "masters", "open", "promote",
+    "blockAt", "builds", "changes", "check", "complete", "deckManifest", "definition", "docxOutline", "dropBlock",
+    "elementStyle", "exportBuilds", "floatTargets", "formatElement", "formatFloat", "glyphs", "graphic", "graphicEdit",
+    "graphicLabel", "handles", "hover", "info", "insertMenu", "insertable", "inspect", "inspectorForm", "layout",
+    "masters", "mathEdit", "mathFormula", "mathText", "open", "pageMirror", "promote",
     "redo", "rename", "resizeObject", "save", "setDeclaration",
     "setMasterProperty", "sourceAt", "spelling", "squiggles", "styleRules", "styles", "stylesheets", "suggest",
     "transact",
@@ -529,6 +550,66 @@ test("a window's spelling is of the pages it laid out last, while the sources ar
     1), /does not correct/);
 });
 
+test("a window exports the builds where the manifest puts them, and says which compiler built them", async () => {
+  const { core, a, sent } = opened();
+  assert.deepEqual(core.info().pin, { pinned: "0.1.0", compiler: "0.0.0", matches: false });
+  const exported = await a.exportBuilds(null);
+  assert.deepEqual(exported.pin, { pinned: "0.1.0", compiler: "0.0.0", matches: false });
+  assert.deepEqual(exported.files.map((f) => f.path), ["out/main-exam.pdf", "out/main-slides.pptx"]);
+  assert.equal(exported.files[0].warnings, 1);
+  const writes = sent.filter((m) => m.type === "write");
+  assert.deepEqual(writes.map((m) => m.path), ["out/main-exam.pdf", "out/main-slides.pptx"]);
+  assert.equal(new TextDecoder().decode(writes[0].bytes), "pdf:one\ntwo\n");
+  // An output is no source: the project's files do not keep it.
+  assert.equal(core.panels.store.read("out/main-exam.pdf"), null);
+  // One build; an undeclared one says why.
+  const one = await a.exportBuilds([{ target: "docx", variant: "exam", version: null }]);
+  assert.equal(one.files[0].path, null);
+  assert.match(one.files[0].problem, /undeclared/);
+});
+
+test("a build with errors exports nothing", async () => {
+  const { a, sent } = opened();
+  a.transact("main.fol", "Type", [{ op: "editSource", range: { start: 0, end: 0 }, text: "fail " }], null);
+  const exported = await a.exportBuilds([{ target: "pdf", variant: "exam", version: null }]);
+  assert.equal(exported.files[0].path, null);
+  assert.equal(exported.files[0].errors, 1);
+  assert.equal(sent.filter((m) => m.type === "write" && m.path.startsWith("out/")).length, 0);
+});
+
+test("a window reaches the mirror of a page", () => {
+  const { a, core } = opened();
+  assert.equal(a.pageMirror({ variant: "exam" }, 0)[0].text, "pdf exam");
+  assert.equal(a.pageMirror({ variant: "exam" }, 3), null);
+  const project = core.panels;
+  const had = project.pageMirror;
+  project.pageMirror = undefined;
+  try {
+    assert.equal(a.pageMirror({}, 0), null);
+  } finally {
+    project.pageMirror = had;
+  }
+});
+
+test("a build an edit cancels is reported, and the others are still exported", async () => {
+  const { a, core, sent } = opened();
+  const project = core.panels;
+  const had = project.compileAsync;
+  project.compileAsync = async function (target, variant, version) {
+    if (variant === "exam") throw Object.assign(new Error("cancelled"), { code: "Cancelled" });
+    return had.call(this, target, variant, version);
+  };
+  try {
+    const exported = await a.exportBuilds(null);
+    assert.equal(exported.files[0].path, null);
+    assert.equal(exported.files[0].problem, "cancelled");
+    assert.equal(exported.files[1].path, "out/main-slides.pptx");
+    assert.deepEqual(sent.filter((m) => m.type === "write").map((m) => m.path), ["out/main-slides.pptx"]);
+  } finally {
+    project.compileAsync = had;
+  }
+});
+
 test("a window reads drawings and drags them, its drags shared with other windows", async () => {
   const { a, b } = opened();
   assert.deepEqual(a.graphic({ variant: "exam" }, "main.fol", 3).asked, ["pdf", "exam", "main.fol", 3]);
@@ -539,4 +620,16 @@ test("a window reads drawings and drags them, its drags shared with other window
   const seen = await b.changes(0, 1);
   assert.ok(seen.changes.some((c) => c.kind === "edit" && c.event.path === "main.fol"), "the other window is told");
   assert.equal(event.path, "main.fol");
+});
+
+test("a window reads formulas and edits them, its edits shared with other windows", async () => {
+  const { a, b } = opened();
+  a.open("main.fol");
+  assert.deepEqual(a.mathFormula("main.fol", 2), { path: "main.fol", at: 2 });
+  assert.equal(a.mathText("main.fol"), "one\ntwo\n");
+  const made = a.mathEdit("main.fol", "Type", { op: "insertText", at: 0, text: "x" }, 3);
+  assert.equal(FakeEditor.buffers.get("main.fol"), "xone\ntwo\n");
+  assert.equal(made.event.path, "main.fol");
+  const seen = await b.changes(0, 1);
+  assert.ok(seen.changes.some((c) => c.kind === "edit" && c.event.path === "main.fol"), "the other window is told");
 });

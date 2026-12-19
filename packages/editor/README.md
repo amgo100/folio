@@ -45,7 +45,7 @@ Three layers:
   cancels the drag. A float (or a block inside one) also offers its
   placements while dragged, the body's top and foot, wrapped left or
   right, and an image or a drawing a resize grip at its right edge
-  (`floatTargets`, `formatFloat`, `resizeObject`, API 0.2.20): a drop
+  (`floatTargets`, `formatFloat`, `resizeObject`, API 0.2.21): a drop
   writes a layout hint, or its id rule in strict mode (`Place float`,
   `Resize`). It is
   themed by CSS custom properties (`--folio-editor-caret-color`,
