@@ -88,6 +88,8 @@ export class EditorInput {
   private composing: { start: number; length: number } | null = null;
   /** The context's text as it stood after the last update, to read the next one against. */
   private shadow = "";
+  /** Escape was the last key: a Tab now leaves the editor. */
+  private tabLeaves = false;
   private readonly cleanup: (() => void)[] = [];
 
   readonly element: HTMLElement;
@@ -286,6 +288,10 @@ export class EditorInput {
 
   private keydown(e: KeyboardEvent): void {
     if (e.isComposing || this.composing || e.defaultPrevented) return;
+    // Escape lets the next Tab leave the editor, even from a list item,
+    // where Tab nests the item: no keyboard trap (WCAG 2.1.2).
+    const leaving = this.tabLeaves;
+    this.tabLeaves = e.key === "Escape";
     // AltGr arrives as Ctrl+Alt on Windows: it types, it is no shortcut.
     const altGraph = e.getModifierState?.("AltGraph") || (e.ctrlKey && e.altKey);
     const mod = !altGraph && (e.ctrlKey || e.metaKey);
@@ -302,9 +308,11 @@ export class EditorInput {
       case "Backspace": void s.deleteBackward(); break;
       case "Delete": void s.deleteForward(); break;
       case "Enter": void s.splitBlock(); break;
+      case "Escape": handled = false; break;
       case "Tab":
-        // In a list item Tab nests it; elsewhere it moves the focus on.
-        if (mod || e.altKey || !s.inListItem()) handled = false;
+        // In a list item Tab nests it; elsewhere, and after Escape, it
+        // moves the focus on.
+        if (leaving || mod || e.altKey || !s.inListItem()) handled = false;
         else void s.indentItem(e.shiftKey);
         break;
       default: {

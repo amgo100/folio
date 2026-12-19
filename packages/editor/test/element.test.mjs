@@ -43,6 +43,7 @@ const bare = [
 const page = `<!doctype html>
 <style>body { margin: 0 } folio-editor { width: 600px; --folio-editor-caret-color: #c00 }</style>
 <folio-editor id="e"></folio-editor>
+<button id="after">After</button>
 <script type="module">
   import { EditorCoreClient } from "/editor/core.ts";
   import { defineFolioEditor } from "/editor/element.ts";
@@ -217,6 +218,16 @@ test("typing English, Polish and pinyin through EditContext reaches the core", {
     await tab.keyboard.type("s");
     await check("Folio is \\*fast\\* ąęąó 你\n\nNew\n\nLasts\n");
     assert.equal(await tab.evaluate(() => window.overlayShown()), null, "an edit's layout takes the overlay away");
+
+    // In a list item Tab nests the item; Escape, then Tab, leaves the
+    // editor, so the keyboard is never trapped in it.
+    await tab.keyboard.press("Enter");
+    await tab.keyboard.type("- item");
+    await check("Folio is \\*fast\\* ąęąó 你\n\nNew\n\nLasts\n\n- item\n");
+    await tab.keyboard.press("Escape");
+    await tab.keyboard.press("Tab");
+    assert.equal(await tab.evaluate(() => document.activeElement?.id), "after");
+    await check("Folio is \\*fast\\* ąęąó 你\n\nNew\n\nLasts\n\n- item\n");
     assert.deepEqual(errors, []);
   } finally {
     await browser.close();
