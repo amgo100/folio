@@ -566,7 +566,7 @@ impl Typist {
         }
         // The nodes around the run that the reparse numbered anew, which
         // the layout names by their old spans.
-        let renumbered = renumbered(
+        let mut renumbered = renumbered(
             before.root(),
             source.root(),
             reparsed,
@@ -574,6 +574,41 @@ impl Typist {
             run.range.clone(),
         )
         .ok_or(Slow::Markup)?;
+        // And the run's own nodes, which the paragraph's element may be
+        // named by: those the edit left as they were, from either end, and
+        // the one it changed where it changed one.
+        let (old_nodes, new_nodes) = (&plan.run.nodes, &run.nodes);
+        let same = |a: &(Span, EcoString, SyntaxKind), b: &(Span, EcoString, SyntaxKind)| {
+            a.1 == b.1 && a.2 == b.2
+        };
+        let front = old_nodes
+            .iter()
+            .zip(new_nodes)
+            .take_while(|(a, b)| same(a, b))
+            .count();
+        let back = old_nodes[front..]
+            .iter()
+            .rev()
+            .zip(new_nodes[front..].iter().rev())
+            .take_while(|(a, b)| same(a, b))
+            .count();
+        let mut pairs: Vec<(Span, Span)> = Vec::new();
+        pairs.extend(
+            old_nodes[..front]
+                .iter()
+                .zip(new_nodes)
+                .map(|(a, b)| (a.0, b.0)),
+        );
+        pairs.extend(
+            old_nodes[old_nodes.len() - back..]
+                .iter()
+                .zip(&new_nodes[new_nodes.len() - back..])
+                .map(|(a, b)| (a.0, b.0)),
+        );
+        if old_nodes.len() - front - back == 1 && new_nodes.len() - front - back == 1 {
+            pairs.push((old_nodes[front].0, new_nodes[front].0));
+        }
+        renumbered.extend(pairs.into_iter().filter(|(a, b)| a != b));
         // The spaces the paragraph drops are dropped again.
         let kept = run
             .nodes

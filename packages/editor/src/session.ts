@@ -42,6 +42,13 @@ export interface Composition {
 /** What deleting a selection did: nothing to delete, deleted, or refused as it holds markup. */
 type Deleted = "none" | "deleted" | "refused";
 
+/**
+ * How long typing pauses, in milliseconds, before the pages the typing
+ * fast path set are laid out again in full (SPEC §12.4,
+ * `folio::typing::REFLOW_PAUSE`).
+ */
+export const REFLOW_PAUSE = 300;
+
 /** What changed, for listeners. */
 export type ChangeKind = "layout" | "selection" | "text" | "idle" | "composition";
 
@@ -85,6 +92,16 @@ export class EditorSession {
   private failed = false;
   /** Whether the session lays out again by itself once edits are made and nothing waits. */
   private readonly autoLayout: boolean;
+  /**
+   * How long typing pauses, in milliseconds, before the session lays out
+   * again by itself after the core's typing fast path set a page (SPEC
+   * §12.4): while typing goes on, the fast path's pages are shown.
+   */
+  private readonly reflowPause: number;
+  /** Until when, by `performance.now()`, the session waits to lay out again. */
+  private quietUntil = 0;
+  /** The timer that lays out again once typing pauses. */
+  private reflowTimer: ReturnType<typeof setTimeout> | null = null;
   /** The caret: where the selection ends and the caret stands. */
   focus: Position | null = null;
   /**
@@ -135,9 +152,10 @@ export class EditorSession {
    * out again whenever edits were made and no call waits, so that a view
    * shows what was typed; without, the host calls `refresh`.
    */
-  constructor(core: EditorCore, options: { autoLayout?: boolean } = {}) {
+  constructor(core: EditorCore, options: { autoLayout?: boolean; reflowPause?: number } = {}) {
     this.core = core;
     this.autoLayout = options.autoLayout ?? true;
+    this.reflowPause = options.reflowPause ?? REFLOW_PAUSE;
   }
 
   /** Listens to changes; returns a function that stops. */
@@ -174,12 +192,29 @@ export class EditorSession {
     }).finally(() => {
       this.queued--;
       if (this.queued > 0) return;
-      if (this.autoLayout && this.stale && !this.failed) void this.run(() => this.relayout());
+      if (this.autoLayout && this.stale && !this.failed) this.layOutSoon();
       else this.emit({ kind: "idle" });
     });
     // The queue goes on whatever a call or a listener did.
     this.chain = result.catch(() => undefined);
     return result;
+  }
+
+  /**
+   * Lays out again by itself: at once, or once typing has paused where
+   * the fast path set the pages shown.
+   */
+  private layOutSoon(): void {
+    const wait = this.quietUntil - performance.now();
+    if (wait <= 0) {
+      void this.run(() => this.relayout());
+      return;
+    }
+    if (this.reflowTimer !== null) clearTimeout(this.reflowTimer);
+    this.reflowTimer = setTimeout(() => {
+      this.reflowTimer = null;
+      if (this.queued === 0 && this.autoLayout && this.stale && !this.failed) this.layOutSoon();
+    }, wait);
   }
 
   /** Whether calls to the core are waiting or running. */
@@ -290,6 +325,9 @@ export class EditorSession {
     this.lists = lists;
     this.map = map;
     this.mapSeq = seq;
+    this.quietUntil = 0;
+    if (this.reflowTimer !== null) clearTimeout(this.reflowTimer);
+    this.reflowTimer = null;
     this.hint = null;
     this.stale = false;
     this.emit({ kind: "layout" });
@@ -626,6 +664,16 @@ export class EditorSession {
     if (event.changes.length > 0) {
       this.stale = true;
       this.failed = false;
+    }
+    // The page the core's fast path set for the edit, shown until the
+    // full layout, which waits for a pause in typing.
+    if (event.page && event.page.index < this.lists.length) {
+      const message = decode(event.page.list);
+      if (message.kind === "list") {
+        this.lists = this.lists.slice();
+        this.lists[event.page.index] = message.list;
+        this.quietUntil = performance.now() + this.reflowPause;
+      }
     }
     this.emit({ kind: "text", event });
     this.emit({ kind: "selection" });

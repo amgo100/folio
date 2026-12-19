@@ -27,6 +27,14 @@ export interface EditEvent {
   /** The edits made, in order, each replacements on the text the one before left. */
   changes: Replacement[][];
   state: BufferState;
+  /**
+   * The page the core's typing fast path set again for this edit (SPEC
+   * §12.4, #147): its index and its display list in the wire format, the
+   * last layout's page with the edited paragraph's new lines. A view shows
+   * it at once; the full layout follows. Absent where the edit took the
+   * full path.
+   */
+  page?: { index: number; list: Uint8Array };
 }
 
 /** A byte range of a source. */
@@ -129,29 +137,97 @@ export interface AddonEditor {
   redo(project: AddonProject, path: string): EditEvent;
 }
 
+/** What `folio-node`'s `Typing.typeText` answers (API 0.2.3 or later). */
+export interface AddonKeystroke {
+  page: number | null;
+  list: Uint8Array | null;
+  optimal: boolean;
+  slow: string | null;
+}
+
+/** The parts of `folio-node`'s `Typing` (API 0.2.3 or later) the addon's core uses. */
+export interface AddonTyping {
+  settle(project: AddonProject): boolean;
+  typeText(project: AddonProject, path: string, start: number, end: number, text: string): AddonKeystroke;
+  discard(): void;
+}
+
 /** The build an addon's core edits. */
 export interface Build { target?: string; variant?: string | null; version?: string | null }
 
 /**
  * An editor core on `folio-node` (API 0.2.2 or later): a `Project`, an
  * `Editor` on it and the build whose pages are edited (PDF of the default
- * variant unless given). Glyphs come from the pages last laid out.
+ * variant unless given). Glyphs come from the pages last laid out. With a
+ * `Typing` of the same build (API 0.2.6 or later), a transaction that
+ * replaces text answers the page the typing fast path set again
+ * (`EditEvent.page`) where the edit takes it.
  */
-export function addonCore(project: AddonProject, editor: AddonEditor, build: Build = {}): EditorCore {
+export function addonCore(
+  project: AddonProject,
+  editor: AddonEditor,
+  build: Build = {},
+  typing: AddonTyping | null = null,
+): EditorCore {
   let pages: AddonPages | null = null;
   return {
     open(path) {
       const state = editor.open(project, path);
       return { text: editor.text(path), state };
     },
-    transact: (path, label, ops, group) => editor.transact(project, path, label, ops, group ?? undefined),
+    transact(path, label, ops, group) {
+      const edit = typing && ops.length === 1 ? typedEdit(ops[0]!) : null;
+      if (!typing || !edit) return editor.transact(project, path, label, ops, group ?? undefined);
+      // The fast path reads the edit before the project takes it, so that
+      // its page is set from the last layout.
+      let keystroke: AddonKeystroke | null = null;
+      try {
+        keystroke = typing.typeText(project, path, edit.start, edit.end, edit.text);
+      } catch {
+        // A keystroke the project did not take as read: start again.
+        typing.discard();
+      }
+      let event: EditEvent;
+      try {
+        event = editor.transact(project, path, label, ops, group ?? undefined);
+      } catch (error) {
+        typing.discard();
+        throw error;
+      }
+      const [change] = event.changes;
+      const made = event.changes.length === 1 && change!.length === 1
+        && change![0]!.start === edit.start && change![0]!.end === edit.end && change![0]!.text === edit.text;
+      if (!made) {
+        // The editor wrote another edit (an escape): the page is not of it.
+        typing.discard();
+      } else if (keystroke && keystroke.page !== null && keystroke.list) {
+        event.page = { index: keystroke.page, list: new Uint8Array(keystroke.list) };
+      }
+      return event;
+    },
     undo: (path) => editor.undo(project, path),
     redo: (path) => editor.redo(project, path),
     layout() {
       pages = project.pages(build.target ?? "pdf", build.variant ?? null, build.version ?? null);
+      if (typing) {
+        // The fast path goes on from these pages.
+        try {
+          typing.settle(project);
+        } catch {
+          typing.discard();
+          typing.settle(project);
+        }
+      }
       const caret = typeof pages.caret === "string" ? JSON.parse(pages.caret) : pages.caret;
       return { lists: pages.lists.map((l) => new Uint8Array(l)), caret: caret as CaretData };
     },
     glyphs: (font, size, glyphs) => pages?.glyphs(font, size, glyphs) ?? null,
   };
+}
+
+/** The text edit an operation makes, where the typing fast path may read it. */
+function typedEdit(op: Op): { start: number; end: number; text: string } | null {
+  if (op.op === "insertText") return { start: op.at, end: op.at, text: op.text };
+  if (op.op === "editSource") return { start: op.range.start, end: op.range.end, text: op.text };
+  return null;
 }

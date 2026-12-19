@@ -14,6 +14,7 @@ mod portable;
 mod present;
 mod store;
 mod studio;
+mod typing;
 
 use std::path::{Path, PathBuf};
 

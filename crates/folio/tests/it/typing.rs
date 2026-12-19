@@ -398,3 +398,35 @@ fn the_page_names_the_nodes_a_reparse_numbered_anew() {
     let at = find(&world, "says little");
     assert!(edit(&mut world, &mut typist, at..at, "e").is_ok());
 }
+
+#[test]
+fn the_acceptance_exams_paragraphs_take_the_fast_path() {
+    // Its questions and parts are set through render templates, whose
+    // boxes and cells hold their paragraphs.
+    let dir =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/corpus/acceptance");
+    let mut loader = folio::loader::Loader::new(&dir).unwrap();
+    let mut world = loader.world(World::builder()).unwrap();
+    let mut warnings = Vec::new();
+    loader.load(&mut world, &mut warnings).unwrap();
+    let exam = folio::Name::new("exam").unwrap();
+    let mut typist = Typist::new(Target::Pdf, Some(exam.clone()));
+    assert!(typist.settle(&world).unwrap());
+    for place in [
+        "shown in brackets",
+        "rides along a straight",
+        "Show that she travels",
+        "written in terms",
+    ] {
+        let at = find(&world, place) + place.len();
+        let page = edit(&mut world, &mut typist, at..at, " quickly")
+            .unwrap_or_else(|why| panic!("after {place:?}: {why:?}"));
+        let full = folio::pages(&world, Target::Pdf, Some(&exam))
+            .unwrap()
+            .unwrap();
+        if let Some(d) = difference(&page.fragment, &full.pages[page.index].fragment, "") {
+            panic!("after {place:?}, the fast page differs from the full compile's: {d}");
+        }
+        assert!(typist.settle(&world).unwrap());
+    }
+}

@@ -8,7 +8,7 @@ import assert from "node:assert/strict";
 import {
   applyReplacements, byteAt, byteLength, CaretMap, EditorSession, endOfEdit, graphemeAfter, graphemeBefore, mapOffset, utf16At,
 } from "../src/index.ts";
-import { caretData, toyCore } from "./toy.mjs";
+import { blankList, caretData, PAGE, toyCore } from "./toy.mjs";
 
 test("byte offsets and UTF-16 offsets agree", () => {
   const text = "zażółć 你好 🙂!";
@@ -76,6 +76,39 @@ async function opened(text) {
   await session.open("main.fol");
   return { core, session, text: () => core.files.get("main.fol") };
 }
+
+test("a page the core's typing fast path set is shown at once, and laid out in full once typing pauses", async () => {
+  const core = toyCore({ "main.fol": "Hello\n" });
+  // The core's fast path sets page 0 again for each insertion: here a
+  // blank page one point taller, so that it can be told apart.
+  const transact = core.transact.bind(core);
+  core.transact = (path, label, ops, group) => {
+    const event = transact(path, label, ops, group);
+    if (ops[0].op === "insertText") event.page = { index: 0, list: blankList(PAGE.width, PAGE.height + 1) };
+    return event;
+  };
+  const session = new EditorSession(core, { reflowPause: 50 });
+  session.onError = (e) => failures.push(e);
+  await session.open("main.fol");
+  await session.move("lineEnd");
+  const layouts = () => core.calls.filter((c) => c[0] === "layout").length;
+  const before = layouts();
+  await session.insertText("!");
+  await session.drained();
+  // Shown at once, without a layout.
+  assert.equal(session.view().lists[0].height, PAGE.height + 1);
+  assert.equal(layouts(), before);
+  // Typing goes on: still no layout.
+  await session.insertText("?");
+  await session.drained();
+  assert.equal(layouts(), before);
+  // Once typing pauses, the full layout replaces the fast page.
+  await new Promise((resolve) => setTimeout(resolve, 120));
+  await session.drained();
+  assert.equal(layouts(), before + 1);
+  assert.equal(session.view().lists[0].height, PAGE.height);
+  assert.equal(core.files.get("main.fol"), "Hello!?\n");
+});
 
 test("typing makes one undo step per word, escaped as the core writes it", async () => {
   const { core, session, text } = await opened("Hello\n");

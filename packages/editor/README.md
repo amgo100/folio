@@ -43,10 +43,17 @@ The core's end: `EditorCore` is what the editor needs of a core (`open`,
 maps and their caret map, and `glyphs`). `addonCore(project, editor,
 build)` makes one from `folio-node`'s `Project` and `Editor`, and
 `serveEditorCore(port, core)` serves one over a MessagePort to an
-`EditorCoreClient` on the page, as @folio/client serves projects. The
-addon's `Project.pages` and the caret map's JSON (`CaretMap::to_json`) come
-with #143's viewer hookup; until then the tests use the stand-in core of
-`test/toy.mjs`.
+`EditorCoreClient` on the page, as @folio/client serves projects. Given
+`folio-node`'s `Typing` too (`addonCore(project, editor, build, typing)`),
+a keystroke's transaction answers the page the core's typing fast path set
+again (`EditEvent.page`, SPEC §12.4), which the session shows at once; it
+lays the pages out in full once typing has paused for `REFLOW_PAUSE`
+(300 ms, the session's `reflowPause` option).
+
+`test/typing.mjs <folio.node> <exam directory>` times keystrokes in
+Chromium on the real addon, from the key event to the frame that draws
+them, against the two frames of the M8 exit criterion; `cargo test -p
+folio-node` runs it on the unoptimised addon without the timing.
 
 Plain TypeScript with erasable syntax only, so Node runs it directly.
 `tsc -p tsconfig.json` type-checks it; `node --test test/*.test.mjs` runs
