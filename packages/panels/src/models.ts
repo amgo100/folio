@@ -493,6 +493,8 @@ export class InsertMenu extends Model {
       if (end.at < text.length) {
         at = byteAt(text, end.at);
         before = nl + nl + indent;
+        // Before a `]` on the body's last line: the `]` on a line of its own.
+        if (end.own) after = nl;
       } else {
         at = byteLength(text);
         const ends = text.endsWith(nl + nl) || text === "" ? "" : text.endsWith(nl) ? nl : nl + nl;

@@ -690,7 +690,7 @@ impl Arg {
             value,
             positional: !matches!(node.kind(), SyntaxKind::Named | SyntaxKind::Spread),
             field,
-            content: node.kind() == SyntaxKind::ContentBlock,
+            content: may_be_content(node.kind()),
             comma: None,
         }
     }
@@ -698,6 +698,29 @@ impl Arg {
     fn is_named(&self, field: &str) -> bool {
         self.name.as_deref() == Some(field)
     }
+}
+
+/// Whether a positional argument of this kind may be content, as
+/// evaluation binds a content argument past fields given by name
+/// (`ElementSchema::bind_positional`): anything but a literal of another
+/// type, so that a variable or a call is taken as the content it most
+/// often is.
+pub fn may_be_content(kind: SyntaxKind) -> bool {
+    !matches!(
+        kind,
+        SyntaxKind::Str
+            | SyntaxKind::Int
+            | SyntaxKind::Float
+            | SyntaxKind::Numeric
+            | SyntaxKind::Bool
+            | SyntaxKind::None
+            | SyntaxKind::Auto
+            | SyntaxKind::Array
+            | SyntaxKind::Dict
+            | SyntaxKind::Closure
+            | SyntaxKind::Unary
+            | SyntaxKind::Binary
+    )
 }
 
 /// Whether a value's source is one content block (`[New caption]`).

@@ -373,7 +373,7 @@ fn classes_of(text: &str) -> Vec<EcoString> {
 struct Args {
     named: Vec<(EcoString, Written)>,
     positional: Vec<Written>,
-    /// Whether each positional argument is a content block.
+    /// Whether each positional argument may be content (`may_be_content`).
     content: Vec<bool>,
 }
 
@@ -405,7 +405,7 @@ fn written_args(call: &LinkedNode<'_>, text: &str) -> Args {
             }
             SyntaxKind::Spread => {}
             kind if !kind.is_trivia() && child.cast::<ast::Expr<'_>>().is_some() => {
-                out.content.push(kind == SyntaxKind::ContentBlock);
+                out.content.push(folio_edit::may_be_content(kind));
                 out.positional.push(Written {
                     text: slice(&child.range()),
                     range: child.range(),

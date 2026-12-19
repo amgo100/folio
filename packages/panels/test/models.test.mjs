@@ -457,18 +457,22 @@ test("definitions, renames across files and Edit source go through the session",
 });
 
 test("a block goes after the caret's block, in the body that holds it", () => {
-  const text = "#slide[\n  First.\n\n  - One\n  - Two\n]\n\n#slide[\n  Next [inline] text.\n]\n";
+  const text = "#slide[\n  First.\n\n  - One\n  - Two\n]\n\n#slide[\n  Next #alert(\"2\")[inline] text.\n]\n";
   const at = (s) => text.indexOf(s);
   // A blank line ends the block.
-  assert.deepEqual(blockEnd(text, at("First")), { at: at("First.") + 6, closes: false });
+  assert.deepEqual(blockEnd(text, at("First")), { at: at("First.") + 6, closes: false, own: false });
   // The last block of a slide: before the line of its `]`.
-  assert.deepEqual(blockEnd(text, at("One")), { at: at("Two") + 3, closes: true });
-  // An inline body's `]` closes no block.
-  assert.deepEqual(blockEnd(text, at("Next")), { at: at("text.") + 5, closes: true });
+  assert.deepEqual(blockEnd(text, at("One")), { at: at("Two") + 3, closes: true, own: false });
+  // An inline body's `]` closes no block, even with the caret in it.
+  assert.deepEqual(blockEnd(text, at("inline")), { at: at("text.") + 5, closes: true, own: false });
   // A slide after the top-level block the caret is in.
-  assert.deepEqual(blockEnd(text, at("One"), true), { at: at("]\n\n#slide") + 1, closes: false });
-  assert.deepEqual(blockEnd(text, at("Next"), true), { at: text.length, closes: false });
-  // Brackets in raw text, strings and escapes close nothing.
-  const tricky = '#slide[\n  `]` and #f("]") and \\] here.\n]\n';
-  assert.deepEqual(blockEnd(tricky, tricky.indexOf("and")), { at: tricky.indexOf("here.") + 5, closes: true });
+  assert.deepEqual(blockEnd(text, at("One"), true), { at: at("]\n\n#slide") + 1, closes: false, own: false });
+  assert.deepEqual(blockEnd(text, at("Next"), true), { at: text.length, closes: false, own: false });
+  // Brackets in raw text, strings, maths, comments and escapes close nothing.
+  const tricky = '#slide[\n  `]` and #f("]") and $x in [0, 1)$ // ]\n  /* ] */ \\] here.\n\n  Last.\n]\n';
+  assert.deepEqual(blockEnd(tricky, tricky.indexOf("and")), { at: tricky.indexOf("here.") + 5, closes: false, own: false });
+  assert.deepEqual(blockEnd(tricky, tricky.indexOf("Last")), { at: tricky.indexOf("Last.") + 5, closes: true, own: false });
+  // A body closed on its last line: before its `]`, which then needs a line of its own.
+  const same = "#slide[\n  One.\n\n  Two.]\n\n#slide[Three.]\n";
+  assert.deepEqual(blockEnd(same, same.indexOf("Two")), { at: same.indexOf("Two.") + 4, closes: true, own: true });
 });
