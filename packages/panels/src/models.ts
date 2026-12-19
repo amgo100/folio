@@ -14,7 +14,7 @@ import type { EditEvent } from "@folio/editor";
 import { byteAt, byteLength, mapOffset, utf16At } from "@folio/editor";
 import type {
   Build, ByteRange, DeckManifest, DeckPage, Diagnostic, FormField, Inspection, InspectedElement, Insertable,
-  InspectorForm, PanelsCore, StyleDeclaration, StyleProperty, Styles,
+  InspectorForm, PanelsCore, SourceAt, StyleDeclaration, StyleProperty, Styles,
 } from "./core.ts";
 import { formOfFields, sourceOf, stepped } from "./inspector.ts";
 import { callOf, caretIn, headOf, type InsertItem, itemOfEntry, itemOfInsertable } from "./insert.ts";
@@ -45,6 +45,8 @@ export interface Place { path: string; offset: number; end?: number }
 export type PanelsEvent =
   | { kind: "reveal"; path: string; range: ByteRange }
   | { kind: "page"; index: number }
+  /** The schema page of an element no file declares, which go-to-definition reached: its Markdown. */
+  | { kind: "schema"; name: string; text: string | null }
   | { kind: "error"; error: unknown };
 
 /** Answers that later requests have overtaken are dropped. */
@@ -643,6 +645,104 @@ export class Panels {
   /** Asks again about the caret's element: the inspector, then its style. */
   refreshAround(): Promise<void> {
     return this.track([this.around()]);
+  }
+
+  /**
+   * Shows where what is written at byte `byte` of `path` is defined: the
+   * first place in a source as a `reveal`, else an element's schema page as
+   * a `schema` event. Resolves with whether there was one; false also
+   * where the core cannot tell (before API 0.2.14).
+   */
+  async goToDefinition(path: string, byte: number): Promise<boolean> {
+    const core = this.core;
+    if (!core.definition) return false;
+    await this.session.drained();
+    const found = await core.definition(path, byte);
+    const source = found.find((d) => d.kind === "source");
+    if (source && source.kind === "source") {
+      this.emit({ kind: "reveal", path: source.path, range: source.range });
+      return true;
+    }
+    const schema = found.find((d) => d.kind === "schema");
+    if (schema && schema.kind === "schema") {
+      this.emit({ kind: "schema", name: schema.name, text: schema.text });
+      return true;
+    }
+    return false;
+  }
+
+  /**
+   * Renames the label written at byte `byte` of `path` to `to`, in every
+   * file that names it: each file's edits one transaction of the session,
+   * an undo step of that file. Resolves with the files changed, or with
+   * the reason it was refused (an `error` event too).
+   */
+  async rename(path: string, byte: number, to: string): Promise<{ files: string[] } | { error: string }> {
+    const core = this.core;
+    if (!core.rename) return { error: "this core cannot rename labels" };
+    const session = this.session;
+    await session.drained();
+    // The text the core's answer is about: edits made while it is on its
+    // way move its ranges (`editAgainst`).
+    const asked = session.text(path);
+    let renaming;
+    try {
+      renaming = await core.rename(path, byte, to);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      this.emit({ kind: "error", error });
+      return { error: message };
+    }
+    const label = `Rename ${renaming.from} to ${renaming.to}`;
+    // Every file opened first, so that a file that cannot open stops the
+    // rename before anything is changed. Each file's edits are made against
+    // its text as it stood when the core answered (the asking file's, when
+    // it was asked), so edits made meanwhile move them, or refuse them.
+    const against = new Map<string, string>();
+    for (const file of renaming.files) {
+      const text = file.path === path && asked !== null ? asked
+        : session.text(file.path) ?? await session.load(file.path);
+      if (text === null) {
+        const error = new Error(`the label could not be renamed: ${file.path} did not open`);
+        this.emit({ kind: "error", error });
+        return { error: error.message };
+      }
+      against.set(file.path, text);
+    }
+    const files: string[] = [];
+    for (const file of renaming.files) {
+      // Last first, so that each range is where the edits before left it.
+      const ops = file.edits.slice().reverse()
+        .map((edit) => ({ op: "editSource" as const, range: edit.range, text: edit.text }));
+      if (ops.length === 0) continue;
+      if (!await session.editAgainst(file.path, against.get(file.path)!, label, ops)) {
+        // Edits made meanwhile overlap the label: what was renamed is
+        // said, and each file's step can be undone.
+        const done = files.length > 0 ? ` (renamed in ${files.join(", ")}; undo there to put it back)` : "";
+        const error = new Error(`the label could not be renamed in ${file.path}: it changed meanwhile${done}`);
+        this.emit({ kind: "error", error });
+        return { error: error.message };
+      }
+      files.push(file.path);
+    }
+    return { files };
+  }
+
+  /**
+   * *Edit source* from the pages (SPEC §12.4): shows, as a `reveal`, where
+   * what page `page` of the build shows at `x`, `y` (points from its
+   * top-left corner) is edited: the text itself, or the call, definition,
+   * loop or data-file row that made it. Resolves with what the core
+   * found, or null where nothing of a source is drawn there or the core
+   * cannot tell (before API 0.2.14).
+   */
+  async editSource(page: number, x: number, y: number): Promise<SourceAt | null> {
+    const core = this.core;
+    if (!core.sourceAt) return null;
+    await this.session.drained();
+    const found = await core.sourceAt(this.build, page, x, y);
+    if (found) this.emit({ kind: "reveal", path: found.jump.path, range: found.jump.range });
+    return found;
   }
 
   /** Resolves once every request made so far has been answered. */

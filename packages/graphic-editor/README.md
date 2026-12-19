@@ -29,7 +29,7 @@ the drawing's unit.
 - `toPage`, `fromPage`, `snap`, `partAt`, `pointAt`, `hitsPart`: the
   geometry as data.
 - `addonGraphicCore(project, editor, build)` is the core on `folio-node`
-  (API 0.2.14: `Project.graphic`, `Project.graphicLabel`,
+  (API 0.2.15: `Project.graphic`, `Project.graphicLabel`,
   `Editor.graphicEdit`); a host whose core is in another process forwards
   the same four calls of `GraphicCore`.
 

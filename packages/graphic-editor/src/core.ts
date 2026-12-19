@@ -1,7 +1,7 @@
 // What the graphic editor needs of a Folio core: the drawing around an
 // offset as a build lays it out, drags as transactions, the change a label
 // drag makes and source edits. `addonGraphicCore` makes one from
-// `folio-node`'s `Project` and `Editor` (API 0.2.14); a host whose core is
+// `folio-node`'s `Project` and `Editor` (API 0.2.15); a host whose core is
 // in another process forwards the same four calls.
 
 import type { ByteRange, EditEvent, Graphic, GraphicOp, StyleChange } from "./types.ts";
