@@ -608,3 +608,81 @@ fn masters_are_listed_and_edited() {
         }
     );
 }
+
+/// What a string holds is written as given, `;` and runs of spaces
+/// included; a comment or a second declaration in a value is refused.
+#[test]
+fn strings_in_values_are_kept() {
+    let mut world = world();
+    let footer = MasterTarget::Page {
+        master: PageMasterName::Default,
+        part: Some("footer".into()),
+    };
+    let change = style_edit::set_master_property(
+        &world,
+        None,
+        &footer,
+        "content",
+        Some("\"Unit 3;  Forces // p. \" page-number()"),
+    )
+    .unwrap();
+    apply(&mut world, &change);
+    assert!(
+        sheet(&world).contains("content: \"Unit 3;  Forces // p. \" page-number();"),
+        "{}",
+        sheet(&world)
+    );
+    for value in ["12pt /* big */", "12pt; color: red", "12pt // big"] {
+        assert!(
+            matches!(
+                style_edit::set_master_property(&world, None, &footer, "font-size", Some(value)),
+                Err(StyleEditError::BadValue(_))
+            ),
+            "{value}"
+        );
+    }
+}
+
+/// A component's qualified property cannot be written in content.
+#[test]
+fn qualified_properties_stay_in_stylesheets() {
+    let world = world();
+    let at = MAIN.find("#figure(class").unwrap() + 2;
+    assert!(matches!(
+        style_edit::format_element(
+            &world,
+            Target::Pdf,
+            None,
+            "main.fol",
+            at..at,
+            "multicol.columns",
+            Some("2")
+        ),
+        Err(StyleEditError::ContentProperty(_))
+    ));
+}
+
+/// Rules of the same origin and specificity are listed by the sheets'
+/// order, then their place in the sheet.
+#[test]
+fn rules_follow_the_sheets_order() {
+    let manifest = MANIFEST.replace(
+        "styles = [\"styles/main.fsty\"]",
+        "styles = [\"styles/main.fsty\", \"styles/late.fsty\"]",
+    );
+    let mut world = world_with(&manifest);
+    world
+        .set_source("styles/late.fsty", "heading { font-size: 9pt; }\n")
+        .unwrap();
+    let at = MAIN.find("Forces").unwrap();
+    let style = style_edit::element_style(&world, Target::Pdf, Some(&exam()), "main.fol", at..at)
+        .unwrap()
+        .unwrap();
+    let paths: Vec<&str> = style
+        .rules
+        .iter()
+        .filter(|r| r.selector == "heading")
+        .map(|r| r.path.as_str())
+        .collect();
+    assert_eq!(paths, ["styles/main.fsty", "styles/late.fsty"]);
+}

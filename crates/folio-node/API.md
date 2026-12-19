@@ -47,7 +47,8 @@ on its call in local mode, an id rule in the overrides sheet in strict mode
 without one. `Project.promote(path, byte, to)` moves a local override into
 an id rule (`{ kind: "id" }`) or a class rule (`{ kind: "class", name,
 sheet }`) as `folio promote` does, refused where any PDF build's pages
-would change. `Project.masters()` lists the page masters with their
+would change; its check makes the edits and takes them back, so it releases
+open decks as an edit does. `Project.masters()` lists the page masters with their
 headers and footers, the slide masters with their placeholders and the
 slide layouts, and `Project.setMasterProperty(sheet, master, property,
 value)` sets a property of one (`{ kind: "page", master, part }`, `{ kind:

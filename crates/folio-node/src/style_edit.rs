@@ -276,7 +276,10 @@ impl Host {
     /// The change that promotes the innermost local override around byte
     /// `byte` of a content file: to an id rule with `to` `{ kind: "id" }`,
     /// or to a class rule with `{ kind: "class", name, sheet }`. Checked
-    /// first: refused where any PDF build's pages would change.
+    /// first: refused where any PDF build's pages would change. The check
+    /// makes the edits in the project and takes them back, so, like an
+    /// edit, it releases the decks made before; a promotion refused before
+    /// the check does not.
     pub fn promote(&mut self, path: &str, byte: usize, to: &Value) -> HostResult<Value> {
         let to = match str_field(to, "kind") {
             Some("id") => PromoteTo::Id,
@@ -288,6 +291,11 @@ impl Host {
             },
             _ => return Err(invalid("a promotion's `kind` is `id` or `class`")),
         };
+        // What the promotion would be, refused without touching the
+        // project; only its check makes the edits in the world and takes
+        // them back, which releases open decks as any edit does.
+        folio::promote::promote_at(self.world(), path, byte, &to)
+            .map_err(|e| error(StyleEditError::Promote(e)))?;
         style_edit::promote(self.world_mut(), path, byte, &to)
             .map(|c| change_json(&c))
             .map_err(error)

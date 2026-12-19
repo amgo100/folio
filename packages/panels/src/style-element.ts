@@ -94,13 +94,20 @@ function ruleBlock(rule: SheetRule, title: string, onSet: (property: string, val
   head.append(where);
   box.append(head);
   const key = `${rule.path}:${rule.range.start}`;
-  for (const d of rule.declarations) {
+  rule.declarations.forEach((d, i) => {
+    // A property declared again later in the rule: the later one wins and
+    // is the one edited; this one is shown as overridden.
+    const later = rule.declarations.slice(i + 1).some((x) => x.property === d.property);
     const row = el("label", "decl");
-    row.setAttribute("part", "declaration");
-    row.append(el("span", undefined, d.property),
-      valueField(`${key}:${d.property}`, d.value, `${d.property} in ${title}`, (v) => onSet(d.property, v)));
+    if (later) {
+      row.append(el("span", "muted", d.property), el("s", "muted", d.value));
+    } else {
+      row.setAttribute("part", "declaration");
+      row.append(el("span", undefined, d.property),
+        valueField(`${key}:${d.property}`, d.value, `${d.property} in ${title}`, (v) => onSet(d.property, v)));
+    }
     box.append(row);
-  }
+  });
   box.append(addRow(key, names, onAdd));
   return box;
 }

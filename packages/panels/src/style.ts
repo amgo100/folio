@@ -11,6 +11,7 @@
 
 import { Connection, serve } from "@folio/client";
 import type { EditorSession } from "@folio/editor";
+import { byteLength, utf16At } from "@folio/editor";
 import type { Build, ByteRange } from "./core.ts";
 import { Model } from "./models.ts";
 import type { Panels } from "./models.ts";
@@ -188,15 +189,25 @@ export class StyleCoreClient implements StyleCore {
 /**
  * Makes a change through the session: each file's replacement as an
  * `editSource` operation, an undo step of that file. Resolves with whether
- * every file took its edit.
+ * every file took its edit; where one refuses, the files edited before it
+ * are put back as they were, so a change is made whole or not at all.
  */
 export async function makeChange(session: EditorSession, change: StyleChange, label: string): Promise<boolean> {
-  let made = true;
+  const made: { path: string; start: number; end: number; old: string }[] = [];
   for (const file of change.files) {
+    await session.drained();
+    const before = session.text(file.path) ?? (await session.load(file.path)) ?? "";
+    const old = before.slice(utf16At(before, file.range.start), utf16At(before, file.range.end));
     const event = await session.edit(file.path, label, [{ op: "editSource", range: file.range, text: file.text }]);
-    if (event === null) made = false;
+    if (event === null) {
+      for (const m of made.reverse()) {
+        await session.edit(m.path, `Undo ${label}`, [{ op: "editSource", range: { start: m.start, end: m.end }, text: m.old }]);
+      }
+      return false;
+    }
+    made.push({ path: file.path, start: file.range.start, end: file.range.start + byteLength(file.text), old });
   }
-  return made;
+  return true;
 }
 
 /** A message for an error a core threw. */

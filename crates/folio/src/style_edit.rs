@@ -98,6 +98,9 @@ pub enum StyleEditError {
     Markup(EcoString),
     /// The value cannot be written in content: the value.
     ContentValue(EcoString),
+    /// The property cannot be set in content, as a component's qualified
+    /// property or an Office export property: its name.
+    ContentProperty(EcoString),
     /// The element's `override` is computed by the script: its text.
     Script(EcoString),
     /// The file is strict and the project has no overrides sheet that may
@@ -132,6 +135,10 @@ impl Display for StyleEditError {
             Self::ContentValue(value) => write!(
                 f,
                 "`{value}` cannot be written in content: change a stylesheet rule instead"
+            ),
+            Self::ContentProperty(name) => write!(
+                f,
+                "`{name}` cannot be set in content: change a stylesheet rule instead"
             ),
             Self::Script(text) => write!(
                 f,
@@ -519,7 +526,7 @@ fn declaration_edits(
             };
             let value = check_value(value)?;
             let body = eco_format!("{property}: {value};");
-            let new = write_rule(&squeeze(selector), scopes, &[body]);
+            let new = write_rule(selector.trim(), scopes, &[body]);
             edits.insert(text.len(), append(&text, &new));
         }
         (None, None) => {}
@@ -540,14 +547,51 @@ fn check_property(world: &World, property: &str) -> Result<(), StyleEditError> {
     }
 }
 
-/// A value trimmed, refused where it would end its declaration or block.
+/// A value trimmed, refused unless it reads as the whole value of one
+/// declaration: a `;` or a brace outside a string would end it, and a
+/// comment would hide the rest. What strings hold is kept as written.
 fn check_value(value: &str) -> Result<EcoString, StyleEditError> {
     let trimmed = value.trim();
-    if trimmed.is_empty() || trimmed.contains([';', '{', '}']) || trimmed.contains("//") {
-        return Err(StyleEditError::BadValue(value.into()));
+    let bad = || StyleEditError::BadValue(value.into());
+    if trimmed.is_empty() {
+        return Err(bad());
     }
-    // A value spans one line, as the canonical layout writes it.
-    Ok(squeeze(trimmed))
+    let probe = format!("x {{ p: {trimmed}; }}\n");
+    let root = folio_syntax::parse_stylesheet(&probe);
+    if !root.errors_and_warnings().0.is_empty() {
+        return Err(bad());
+    }
+    let whole = root.cast::<ast::Stylesheet<'_>>().is_some_and(|sheet| {
+        let items: Vec<ast::StyleItem<'_>> = sheet.items().collect();
+        let [ast::StyleItem::Rule(rule)] = items.as_slice() else {
+            return false;
+        };
+        let decls: Vec<ast::Declaration<'_>> = rule.declarations().collect();
+        let [decl] = decls.as_slice() else {
+            return false;
+        };
+        let pieces: Vec<EcoString> = decl
+            .to_untyped()
+            .children()
+            .skip_while(|c| c.kind() != SyntaxKind::Colon)
+            .skip(1)
+            .filter(|c| c.kind() != SyntaxKind::Semicolon)
+            .map(|c| {
+                if c.kind().is_trivia() && !matches!(c.kind(), SyntaxKind::Space) {
+                    // A comment inside the value.
+                    EcoString::from("\u{0}")
+                } else {
+                    c.full_text()
+                }
+            })
+            .collect();
+        let text: String = pieces.concat();
+        text.trim() == trimmed
+    });
+    if !whole {
+        return Err(bad());
+    }
+    Ok(trimmed.into())
 }
 
 /// Refuses a selector that does not read as one selector list.
@@ -889,7 +933,7 @@ pub fn element_style(
             decls.extend(entry.declaration.iter());
         }
         let mut cache: Vec<(EcoString, Vec<SheetRule>)> = Vec::new();
-        let mut ranked: Vec<(usize, SheetRule)> = Vec::new();
+        let mut ranked = Vec::new();
         for decl in decls {
             if !matches!(
                 decl.origin,
@@ -919,16 +963,17 @@ pub fn element_style(
             if ranked.iter().any(|(_, r)| r == rule) {
                 continue;
             }
-            let rank = (origin_rank(decl.origin) << 40)
-                | (decl.specificity.map_or(0, |s| {
-                    (usize::from(s.0.min(255)) << 32)
-                        | (usize::from(s.1.min(255)) << 24)
-                        | (usize::from(s.2.min(255)) << 16)
-                }))
-                | rule.range.start.min(0xFFFF);
+            // The cascade's order: origin, specificity, then source order,
+            // sheets in the order the project lists them.
+            let rank = (
+                origin_rank(decl.origin),
+                decl.specificity.map_or((0, 0, 0), |s| (s.0, s.1, s.2)),
+                sheets.iter().position(|s| *s == rule.path),
+                rule.range.start,
+            );
             ranked.push((rank, rule.clone()));
         }
-        ranked.sort_by_key(|(rank, rule)| (*rank, sheets.iter().position(|s| *s == rule.path)));
+        ranked.sort_by_key(|(rank, _)| *rank);
         found = ranked.into_iter().map(|(_, rule)| rule).collect();
     }
     let formatting = element_formatting(world, path);
@@ -1071,8 +1116,15 @@ pub fn format_element(
             let Some(call) = call else {
                 return Err(StyleEditError::Markup(element.name.to_string().into()));
             };
+            if property.contains('.') || folio_core::style::Properties::is_office(property) {
+                return Err(StyleEditError::ContentProperty(property.into()));
+            }
             let value = value.map(content_value).transpose()?;
             let new = override_text(world, path, &source, &call, property, value.as_deref())?;
+            let errors = |text: &str| folio_syntax::parse(text).errors_and_warnings().0.len();
+            if errors(&new) > errors(source.text()) {
+                return Err(StyleEditError::ContentValue(value.unwrap_or_default()));
+            }
             Ok(StyleChange {
                 files: diff(path, source.text(), &new).into_iter().collect(),
                 label: None,
@@ -1279,7 +1331,7 @@ fn override_text(
         .expect("a named argument");
     let ast::Expr::Dict(_) = named_arg.expr() else {
         return Err(StyleEditError::Script(
-            named_arg.expr().to_untyped().full_text().into(),
+            named_arg.expr().to_untyped().full_text(),
         ));
     };
     let dict_node = arg
@@ -1305,8 +1357,8 @@ fn override_text(
             let pair = &pairs[i];
             let expr = pair
                 .children()
-                .filter(|c| !c.kind().is_trivia())
-                .last()
+                .rev()
+                .find(|c| !c.kind().is_trivia())
                 .expect("a value");
             edits.replace(expr.range(), value);
         }

@@ -107,3 +107,19 @@ test("the style core is served over a port", async () => {
   port1.close();
   port2.close();
 });
+
+test("a change refused in one file is taken back in the files before it", async () => {
+  const { session, editing } = await setup();
+  const { makeChange } = await import("../src/index.ts");
+  const change = {
+    files: [
+      { path: "main.fol", range: { start: 0, end: 0 }, text: "// note\n" },
+      { path: "main.fsty", range: { start: 10_000, end: 10_001 }, text: "x" },
+    ],
+    label: null,
+  };
+  assert.equal(await makeChange(session, change, "Style"), false);
+  assert.equal(editing.files.get("main.fol"), MAIN);
+  assert.equal(editing.files.get("main.fsty"), SHEET);
+  errors.splice(0);
+});
