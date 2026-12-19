@@ -19,7 +19,7 @@ function fakeCore({ leaks = false } = {}) {
     isStale: false,
     outline: () => ({ slides: steps.map((s) => ({ steps: s, title: "T", notes: ["secret note"] })) }),
     step: (slide, step) => ({ width: 100, height: 50, lists: [new Uint8Array([slide, step])] }),
-    painted: () => null,
+    painted: () => state.painted ?? null,
     goTo: (slide, step) => ((place.slide = slide), (place.step = step), true),
     goToLabel: (label) => {
       if (label !== "second") throw new Error(`no slide or deck section of the deck has the label <${label}>`);
@@ -258,4 +258,62 @@ test("a label moves every window, and a deck opened again is sent again", async 
   controller.close();
   audience.close();
   presenter.close();
+});
+
+test("a paint counts while later states keep the window's lists", async () => {
+  const core = fakeCore();
+  const controller = new SessionController(core);
+  const a = new MessageChannel();
+  controller.attachAudience(a.port1);
+  const port = a.port2;
+  const states = [];
+  port.on("message", (m) => states.push(m));
+  await settle();
+  const listed = states.find((m) => m.step).seq;
+
+  // A tick keeps the lists: a paint of the state that sent them counts.
+  controller.tick(1000);
+  await settle();
+  port.postMessage({ type: "frame", seq: listed, took: 1000, painted: true });
+  await settle();
+  assert.ok(core.log.includes("frame 1000"));
+
+  // A move sends new lists: a paint of the old ones no longer counts.
+  controller.command({ type: "next" });
+  await settle();
+  port.postMessage({ type: "frame", seq: listed, took: 2000, painted: true });
+  // Nor a paint of a state not yet sent.
+  port.postMessage({ type: "frame", seq: controller.seq + 1, took: 3000, painted: true });
+  await settle();
+  assert.ok(!core.log.includes("frame 2000"));
+  assert.ok(!core.log.includes("frame 3000"));
+  controller.close();
+});
+
+test("a paint no longer counts once a view it draws changes", async () => {
+  const core = fakeCore();
+  const controller = new SessionController(core);
+  const a = new MessageChannel();
+  controller.attachAudience(a.port1);
+  const port = a.port2;
+  await settle();
+  const listed = controller.seq;
+
+  // A tick repaints a countdown: a paint of the state before it is stale.
+  core.state.painted = new Uint8Array([1, 2, 3]);
+  controller.tick(1000);
+  await settle();
+  port.postMessage({ type: "frame", seq: listed, took: 4000, painted: true });
+  await settle();
+  assert.ok(!core.log.includes("frame 4000"));
+
+  // The same view again keeps it: a paint of the repainted state counts.
+  const repainted = controller.seq;
+  core.state.painted = new Uint8Array([1, 2, 3]);
+  controller.tick(2000);
+  await settle();
+  port.postMessage({ type: "frame", seq: repainted, took: 5000, painted: true });
+  await settle();
+  assert.ok(core.log.includes("frame 5000"));
+  controller.close();
 });
