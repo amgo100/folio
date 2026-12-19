@@ -248,3 +248,27 @@ fn emphasis_in_headings_and_items() {
         tx.toggle_emphasis(0..text.len(), Emphasis::Strong)
     });
 }
+
+#[test]
+fn unwrapping_inside_a_word_writes_calls() {
+    let text = "*Photosynthesis*";
+    check(text, "#strong[Photo]synth#strong[esis]", |tx| {
+        tx.toggle_emphasis(range(text, "synth"), Emphasis::Strong)
+    });
+}
+
+#[test]
+fn a_comment_is_not_joined_into_a_heading() {
+    let text = "Forces act // see p. 4\nin pairs";
+    assert_eq!(
+        refused(text, |tx| tx.set_block_kind(0, BlockKind::Heading(1))),
+        EditError::Unbalanced
+    );
+}
+
+#[test]
+fn an_item_that_does_not_start_its_line_is_not_moved() {
+    let text = "- x\n  #żżżż[- a]";
+    let at = text.rfind('a').unwrap();
+    assert!(refused(text, |tx| tx.indent_item(at, true)) != EditError::NotAnItem(at));
+}

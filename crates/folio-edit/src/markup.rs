@@ -240,6 +240,20 @@ impl Transaction<'_> {
                 if block.kind != BlockKind::Paragraph && body.contains('\n') {
                     return Err(EditError::Unbalanced);
                 }
+                // A line comment before a joined break would take in the
+                // lines after it.
+                let mut leaves = Vec::new();
+                collect_leaves(
+                    &LinkedNode::new(self.source().root()),
+                    &(marker.end..block.range.end),
+                    &mut leaves,
+                );
+                if leaves.iter().any(|l| {
+                    l.kind() == SyntaxKind::LineComment
+                        && text[l.range().end..block.range.end].contains('\n')
+                }) {
+                    return Err(EditError::Unbalanced);
+                }
                 edits.replace(marker.clone(), written.clone());
                 // A paragraph's lines join into the heading's one line.
                 for line in line_breaks(text, marker.end..block.range.end) {
@@ -314,7 +328,8 @@ impl Transaction<'_> {
                 .children()
                 .find(|c| c.kind() == SyntaxKind::Markup)
                 .map_or(before.range().end, |m| m.offset());
-            column_of(text, content)?
+            // The marker and the spaces after it are ASCII.
+            column_of(text, before.offset())? + (content - before.offset())
         };
         if target == column {
             return Err(EditError::CannotNest(at));
@@ -428,7 +443,27 @@ fn unwrap_candidates(
             edits.insert(at, open.clone());
         }
     }
-    vec![edits]
+    // Inside a word, delimiters are letters: the parts that stay are
+    // written as calls instead.
+    let mut calls = Edits::new();
+    for o in owners {
+        let inner = o.inner();
+        let open = eco_format!("#{}[", emphasis.element());
+        calls.delete(o.open.clone());
+        if range.start > inner.start {
+            let at = inner.start + text[inner.start..range.start].trim_end().len();
+            calls.insert(inner.start, open.clone());
+            calls.insert(at, "]");
+        }
+        if range.end < inner.end {
+            let rest = &text[range.end..inner.end];
+            let at = range.end + (rest.len() - rest.trim_start().len());
+            calls.insert(at, open.clone());
+            calls.insert(inner.end, "]");
+        }
+        calls.delete(o.close.clone());
+    }
+    vec![edits, calls]
 }
 
 /// The leaves that overlap a range, in order.
@@ -577,14 +612,15 @@ fn is_item(kind: SyntaxKind) -> bool {
     matches!(kind, SyntaxKind::ListItem | SyntaxKind::EnumItem)
 }
 
-/// The column of an offset in characters from its line's start; a tab
-/// before it on its line is refused, as its width is not known.
+/// The column of an item's marker: the spaces before it on its line, in
+/// bytes. An item that does not start its line, or that tabs indent, is
+/// refused, as its lines cannot move by whole spaces.
 fn column_of(text: &str, at: usize) -> Result<usize, EditError> {
     let start = text[..at].rfind('\n').map_or(0, |i| i + 1);
-    if text[start..at].contains('\t') {
+    if !text[start..at].bytes().all(|b| b == b' ') {
         return Err(EditError::Unbalanced);
     }
-    Ok(text[start..at].chars().count())
+    Ok(at - start)
 }
 
 /// The line breaks of a range with the indentation after each: what joins
