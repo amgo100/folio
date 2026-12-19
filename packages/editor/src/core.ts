@@ -55,7 +55,22 @@ export type Op =
   | { op: "moveNode"; node: number; to: number }
   | { op: "toggleEmphasis"; range: ByteRange; style: EmphasisStyle }
   | { op: "setBlockKind"; at: number; kind: BlockKind; level?: number }
-  | { op: "indentItem"; at: number; outdent?: boolean };
+  | { op: "indentItem"; at: number; outdent?: boolean }
+  | { op: "moveBlocks"; first: number; last: number; to: number; after?: boolean };
+
+/**
+ * What the handles over a page show: the active block (its outline,
+ * name, breadcrumb anchors and drag grip) and the block being dragged
+ * (the places it may be dropped), each by its index among the pages'
+ * elements.
+ */
+export interface HandleRequest { block: number | null; dragged: number | null }
+
+/** A drop of a dragged block: a transaction's operations on one file. */
+export interface BlockDrop { path: string; ops: Op[] }
+
+/** An element instance, as a handle's or a snap target's mark names it. */
+export interface InstanceRef { source: bigint; instance: bigint }
 
 /** Inline emphasis that `toggleEmphasis` toggles: `*strong*` or `_emph_`. */
 export type EmphasisStyle = "strong" | "emph";
@@ -106,6 +121,20 @@ export interface EditorCore {
    * layout.
    */
   typedCaret?(): CaretData | null | Promise<CaretData | null>;
+  /**
+   * The innermost block whose box on page `page` of the pages laid out
+   * last holds the point (in points from the page's top left), by its
+   * index among their elements, or null. Optional, with `handles` and
+   * `dropBlock`: without them the editor shows no block handles.
+   */
+  blockAt?(page: number, x: number, y: number): number | null | Promise<number | null>;
+  /** The handles' marks over page `page`, as an overlay in the wire format (`Pages.overlay`). */
+  handles?(page: number, request: HandleRequest): Uint8Array | Promise<Uint8Array>;
+  /**
+   * The drop of block `dragged` on the snap target that names `target`
+   * (`Project.dropBlock`), or null where the move is not written in source.
+   */
+  dropBlock?(dragged: number, target: InstanceRef): BlockDrop | null | Promise<BlockDrop | null>;
 }
 
 /** Serves an editor core on the core's end of `port`; returns a function that stops serving. */
@@ -118,6 +147,12 @@ export function serveEditorCore(port: MessagePort, core: EditorCore): () => void
     layout: () => core.layout(),
     glyphs: (font: number, size: number, glyphs: string[], token?: number) => core.glyphs(font, size, glyphs, token),
     typedCaret: () => core.typedCaret?.() ?? null,
+    blockAt: (page: number, x: number, y: number) => core.blockAt?.(page, x, y) ?? null,
+    handles: (page: number, request: HandleRequest) => {
+      if (!core.handles) throw new Error("the core draws no handles");
+      return core.handles(page, request);
+    },
+    dropBlock: (dragged: number, target: InstanceRef) => core.dropBlock?.(dragged, target) ?? null,
   });
 }
 
@@ -141,6 +176,9 @@ export class EditorCoreClient implements EditorCore {
     return this.call<Uint8Array | null>("glyphs", font, size, glyphs, token);
   }
   typedCaret() { return this.call<CaretData | null>("typedCaret"); }
+  blockAt(page: number, x: number, y: number) { return this.call<number | null>("blockAt", page, x, y); }
+  handles(page: number, request: HandleRequest) { return this.call<Uint8Array>("handles", page, request); }
+  dropBlock(dragged: number, target: InstanceRef) { return this.call<BlockDrop | null>("dropBlock", dragged, target); }
   /** Stops listening; calls still waiting fail. */
   close(): void { this.connection.close(); }
 }
@@ -152,6 +190,12 @@ export interface AddonPages {
   /** A key of the faces the lists' font ids name (API 0.2.5 or later). */
   fonts?: string;
   glyphs(font: number, size: number, glyphs: string[]): Uint8Array | null;
+  /** The block at a point, by element index (API 0.2.3 or later). */
+  blockAt?(page: number, x: number, y: number): number | null;
+  /** An overlay of handles and snap targets (API 0.2.3 or later). */
+  overlay?(page: number, request: { block?: number | undefined; dragged?: number | undefined }): Uint8Array;
+  /** The element of an instance, `"node:instance"` in decimal (API 0.2.17 or later). */
+  elementOf?(span: string): number | null;
 }
 
 /**
@@ -196,6 +240,34 @@ export class KeptPages {
 /** The parts of `folio-node`'s `Project` the addon's core uses. */
 export interface AddonProject {
   pages(target: string, variant?: string | null, version?: string | null): AddonPages;
+  /** A dragged block's drop (API 0.2.17 or later). */
+  dropBlock?(pages: AddonPages, dragged: number, target: number): BlockDrop | null;
+}
+
+/**
+ * The handle calls of an editor core on `folio-node`'s pages laid out
+ * last (`blockAt`, `handles`, `dropBlock`), for `addonCore` and hosts
+ * that serve a core of their own; `pages` answers those pages, or null
+ * before the first layout. A host whose addon lacks them gets none.
+ */
+export function addonHandles(project: AddonProject, pages: () => AddonPages | null): Pick<EditorCore, "blockAt" | "handles" | "dropBlock"> {
+  return {
+    blockAt(page, x, y) {
+      return pages()?.blockAt?.(page, x, y) ?? null;
+    },
+    handles(page, request) {
+      const shown = pages();
+      if (!shown?.overlay) throw new Error("the addon draws no handles");
+      // The addon takes a field left out, not null, for none.
+      return new Uint8Array(shown.overlay(page, { block: request.block ?? undefined, dragged: request.dragged ?? undefined }));
+    },
+    dropBlock(dragged, target) {
+      const shown = pages();
+      if (!shown?.elementOf || !project.dropBlock) return null;
+      const index = shown.elementOf(`${target.source}:${target.instance}`);
+      return index === null ? null : project.dropBlock(shown, dragged, index);
+    },
+  };
 }
 
 /** The parts of `folio-node`'s `Editor` the addon's core uses. */
@@ -243,7 +315,9 @@ export function addonCore(
 ): EditorCore {
   // The pages of the layouts, by token, for their glyphs.
   const kept = new KeptPages();
+  let last: AddonPages | null = null;
   return {
+    ...addonHandles(project, () => last),
     open(path) {
       const state = editor.open(project, path);
       return { text: editor.text(path), state };
@@ -283,6 +357,7 @@ export function addonCore(
     layout() {
       const pages = project.pages(build.target ?? "pdf", build.variant ?? null, build.version ?? null);
       const token = kept.keep(pages);
+      last = pages;
       if (typing) {
         // The fast path goes on from these pages. A keystroke read and not
         // made is dropped; a typist that cannot settle still leaves the

@@ -94,14 +94,14 @@ impl Owner {
 /// spaces after it (empty at the start of a paragraph), and the bytes of
 /// its first paragraph.
 #[derive(Debug, Clone)]
-struct Block {
-    kind: BlockKind,
+pub(crate) struct Block {
+    pub(crate) kind: BlockKind,
     /// The marker with the spaces after it.
     marker: Range<usize>,
     /// The marker's leaf alone, for an item.
     marker_leaf: Option<Range<usize>>,
     /// The whole heading or item, or the paragraph.
-    range: Range<usize>,
+    pub(crate) range: Range<usize>,
 }
 
 impl Transaction<'_> {
@@ -608,7 +608,7 @@ fn trim(text: &str, range: Range<usize>) -> Range<usize> {
 }
 
 /// Whether a kind is a list or enum item.
-fn is_item(kind: SyntaxKind) -> bool {
+pub(crate) fn is_item(kind: SyntaxKind) -> bool {
     matches!(kind, SyntaxKind::ListItem | SyntaxKind::EnumItem)
 }
 
@@ -663,7 +663,7 @@ fn item_depth(root: &LinkedNode<'_>, at: usize) -> usize {
 }
 
 /// The block whose first paragraph holds an offset.
-fn block_at(root: &LinkedNode<'_>, text: &str, at: usize) -> Result<Block, EditError> {
+pub(crate) fn block_at(root: &LinkedNode<'_>, text: &str, at: usize) -> Result<Block, EditError> {
     let leaf = root
         .leaf_at(at, Side::After)
         .filter(|l| l.kind() != SyntaxKind::Space || !l.get().leaf_text().contains('\n'))

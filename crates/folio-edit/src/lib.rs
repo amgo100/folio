@@ -34,6 +34,7 @@
 
 #![forbid(unsafe_code)]
 
+mod blocks;
 mod buffer;
 mod markup;
 pub mod math;

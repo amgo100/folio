@@ -202,6 +202,17 @@ impl Handles {
         out
     }
 
+    /// The span of the node an element was made from: its call, its
+    /// heading or item, or a paragraph's first node.
+    pub fn span(&self, element: usize) -> Span {
+        self.items[element].span
+    }
+
+    /// The elements an element holds, in document order.
+    pub fn children(&self, element: usize) -> &[usize] {
+        &self.items[element].children
+    }
+
     /// The element of a location, if the document has one.
     pub fn of_location(&self, location: Location) -> Option<usize> {
         self.items.iter().position(|i| i.location == location)
