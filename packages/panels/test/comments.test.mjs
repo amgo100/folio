@@ -166,3 +166,22 @@ test("a comment asked for before an edit goes on the text it was asked for", asy
   assert.deepEqual(errors, []);
   panel.dispose();
 });
+
+test("a change goes to the source it was asked on though another is shown", async () => {
+  const editing = toyCore({ "main.fol": MAIN, "other.fol": "Something else entirely.\n" });
+  const session = new EditorSession(editing);
+  await session.open("main.fol");
+  await session.open("other.fol");
+  const panel = new CommentsPanel(session, toyComments(editing), { author: "Adam", now: () => "2026-12-19T16:00:00Z" });
+  const errors = [];
+  panel.onError = (e) => errors.push(e);
+  await panel.show("main.fol");
+  const added = panel.add({ start: bytes("A ball is "), end: bytes("A ball is dropped") }, "From where?");
+  const shown = panel.show("other.fol");
+  await Promise.all([added, shown]);
+  assert.match(editing.files.get("main.fol"), /dropped\/\*\? Adam: From where\? \*\//u);
+  assert.equal(editing.files.get("other.fol"), "Something else entirely.\n");
+  assert.deepEqual(panel.comments, []);
+  assert.deepEqual(errors, []);
+  panel.dispose();
+});

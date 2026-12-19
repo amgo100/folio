@@ -228,7 +228,7 @@ fn comments_change_no_text_of_the_document() {
 
 #[test]
 fn a_range_does_not_reach_from_the_body_into_a_footnote() {
-    let main = "/*{*/Energy#footnote[In joules, as the unit says.] is/*}? Adam not-a-time: Which energy? */ conserved.\n";
+    let main = "/*{*/Energy#footnote[In joules, as the unit says.] is/*}? Adam 2026-12-19Tx: Which energy? */ conserved.\n";
     let mut world = world(main);
     world.set_export_comments(true);
     let exam = parts(&world, "exam");
@@ -239,5 +239,5 @@ fn a_range_does_not_reach_from_the_body_into_a_footnote() {
     assert!(!notes.contains("w:commentRange"), "{notes}");
     let xml = part(&exam, "word/comments.xml").unwrap();
     assert!(!xml.contains("w:date"), "{xml}");
-    assert!(xml.contains("w:author=\"Adam not-a-time\""), "{xml}");
+    assert!(xml.contains("w:author=\"Adam\""), "{xml}");
 }

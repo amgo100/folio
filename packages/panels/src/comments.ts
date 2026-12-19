@@ -201,9 +201,11 @@ export class CommentsPanel extends Model {
    * the nearest such).
    */
   private change(label: string, make: (now: (id: string) => string, text: string | null) => CommentChange): Promise<void> {
+    // The source and comments the change was asked on, though another be
+    // shown by the time it is made.
     const listed = [...this.comments];
+    const path = this.path;
     return this.queue(async () => {
-      const path = this.path;
       if (path === null) return;
       for (let tries = 0; tries < 8; tries++) {
         await this.session.drained();
@@ -227,7 +229,7 @@ export class CommentsPanel extends Model {
         const ops = edits.map((e) => ({ op: "editSource" as const, range: { start: e.start, end: e.end }, text: e.text }));
         const made = await this.session.edit(path, label, ops);
         if (made === null) throw new Error(`${label}: the editor refused the edit`);
-        await this.reload();
+        if (path === this.path) await this.reload();
         return;
       }
       throw new Error(`${label}: the source kept changing`);

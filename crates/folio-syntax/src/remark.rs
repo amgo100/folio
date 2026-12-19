@@ -265,8 +265,22 @@ fn header(line: &str) -> (String, Option<String>, &str) {
     match head.rsplit_once(char::is_whitespace) {
         Some((author, date)) if is_date(date) => (unescape(author.trim()), Some(date.into()), rest),
         _ if is_date(head) => (String::new(), Some(head.into()), rest),
-        _ => (unescape(head), None, rest),
+        // Without a date, only a name is an author, so that a note whose
+        // first words end in a colon reads as text.
+        _ if is_name(head) => (unescape(head), None, rest),
+        _ => (String::new(), None, line),
     }
+}
+
+/// Whether an author without a date reads as one: one to three words,
+/// each starting with a capital letter, with no sentence punctuation.
+pub fn is_name(text: &str) -> bool {
+    let words: Vec<&str> = text.split_whitespace().collect();
+    (1..=3).contains(&words.len())
+        && words
+            .iter()
+            .all(|w| w.chars().next().is_some_and(char::is_uppercase))
+        && !text.contains(['.', ',', ';', '?', '!', '(', ')', '"'])
 }
 
 /// Whether a word is a date, `2026-12-19`, or starts as an RFC 3339 time.
@@ -337,6 +351,9 @@ pub fn note_problem(note: &Note) -> Option<&'static str> {
     }
     if note.author.split_whitespace().last().is_some_and(is_date) {
         return Some("an author cannot end in a date");
+    }
+    if note.date.is_none() && !note.author.trim().is_empty() && !is_name(note.author.trim()) {
+        return Some("an author without a date is one to three capitalised words");
     }
     if let Some(date) = &note.date
         && (!is_date(date) || date.contains(char::is_whitespace))
@@ -431,7 +448,7 @@ mod tests {
     #[test]
     fn authors_cannot_end_a_remark() {
         let note = Note {
-            author: "A*/B /*C".into(),
+            author: "Ann*/B Cy/*D".into(),
             date: Some("x */ y".into()),
             text: "t".into(),
         };
@@ -439,9 +456,20 @@ mod tests {
         let text = format!("w{} after", write(false, false, &note, &[]));
         let found = find(&text);
         assert_eq!(found.remarks.len(), 1, "{text}");
-        assert_eq!(found.remarks[0].note.author, "A*/B /*C");
+        assert_eq!(found.remarks[0].note.author, "Ann*/B Cy/*D");
         assert_eq!(found.remarks[0].note.date, None);
         assert!(text.ends_with(" */ after"), "{text}");
+    }
+
+    #[test]
+    fn a_first_line_with_a_colon_is_text_unless_it_names_someone() {
+        let found = find("speed/*? Check the units: m/s or km/h? */");
+        assert_eq!(found.remarks[0].note.author, "");
+        assert_eq!(found.remarks[0].note.text, "Check the units: m/s or km/h?");
+        let found = find("speed/*? Asia Nowak: units? */");
+        assert_eq!(found.remarks[0].note.author, "Asia Nowak");
+        let found = find("speed/*? the lab 2026-12-19: units? */");
+        assert_eq!(found.remarks[0].note.author, "the lab");
     }
 
     #[test]
@@ -455,6 +483,8 @@ mod tests {
         assert!(note_problem(&note("Adam", Some("yesterday"))).is_some());
         assert!(note_problem(&note("Lab 2026-01-01", None)).is_some());
         assert!(note_problem(&note("a: b", None)).is_some());
+        assert!(note_problem(&note("the lab", None)).is_some());
+        assert!(note_problem(&note("the lab", Some("2026-12-19"))).is_none());
         assert!(note_problem(&note(&"x".repeat(120), None)).is_some());
     }
 

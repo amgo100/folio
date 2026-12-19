@@ -263,8 +263,15 @@ impl<'a> Cx<'a> {
         };
         // An outline or figure list as a `TOC` field (#108), where no
         // template, mapping or float writes it otherwise.
-        if own && exported.is_none() && float.is_none() && super::fields::contents(self, block) {
-            return;
+        // Its entries carry no comments: Word makes them again, and a
+        // comment belongs on the heading or caption itself.
+        if own && exported.is_none() && float.is_none() {
+            let suspended = std::mem::replace(&mut self.comments.suspended, true);
+            let contents = super::fields::contents(self, block);
+            self.comments.suspended = suspended;
+            if contents {
+                return;
+            }
         }
         let item = own && exported.is_none() && super::numbering::is_item(self, block);
         if item {

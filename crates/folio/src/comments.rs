@@ -224,7 +224,12 @@ pub fn edits(source: &Source, change: Change) -> Result<Vec<TextEdit>, CommentsE
                     let within = range.start >= inner.start && range.end <= inner.end;
                     !(apart || around || within)
                 });
-                if crosses {
+                // Nor may it hold an opener without a closer, which its
+                // closer would pair with.
+                let stray = remark::remarks(source.root(), text).stray.iter().any(|s| {
+                    &text[s.clone()] == remark::OPENER && range.start < s.end && s.start < range.end
+                });
+                if crosses || stray {
                     return Err(CommentsError::Place(range));
                 }
                 vec![
@@ -272,12 +277,12 @@ pub fn edits(source: &Source, change: Change) -> Result<Vec<TextEdit>, CommentsE
             }
             (remark, None) => {
                 let mut edits = vec![TextEdit {
-                    range: remark.comment.clone(),
+                    range: alone(text, &remark.comment),
                     text: String::new(),
                 }];
                 if let Some(opener) = &remark.opener {
                     edits.push(TextEdit {
-                        range: opener.clone(),
+                        range: alone(text, opener),
                         text: String::new(),
                     });
                 }
@@ -321,6 +326,27 @@ fn place(text: &str, blocks: &[Range<usize>], at: usize, start: bool) -> usize {
     at
 }
 
+/// A comment's bytes, with the line it stands alone on, if it does: its
+/// line break goes with it, so that the lines around it do not become a
+/// paragraph break.
+fn alone(text: &str, comment: &Range<usize>) -> Range<usize> {
+    let line_start = text[..comment.start].rfind('\n').map_or(0, |i| i + 1);
+    let line_end = text[comment.end..]
+        .find('\n')
+        .map_or(text.len(), |i| comment.end + i);
+    let blank = |s: &str| s.chars().all(|c| c == ' ' || c == '\t' || c == '\r');
+    if !blank(&text[line_start..comment.start]) || !blank(&text[comment.end..line_end]) {
+        return comment.clone();
+    }
+    if line_end < text.len() {
+        line_start..line_end + 1
+    } else if line_start > 0 {
+        line_start - 1..line_end
+    } else {
+        line_start..line_end
+    }
+}
+
 fn check_note(note: &Note) -> Result<(), CommentsError> {
     match remark::note_problem(note) {
         Some(why) => Err(CommentsError::Note(why)),
@@ -358,6 +384,20 @@ fn significant(node: &SyntaxNode) -> Vec<(SyntaxKind, String)> {
             false
         }
     });
+    // Within markup text, a run of spaces and line breaks reads as one
+    // space (a paragraph break is a leaf of its own).
+    for (kind, text) in &mut out {
+        if *kind == SyntaxKind::Text {
+            *text = text
+                .split(|c: char| c.is_whitespace())
+                .collect::<Vec<_>>()
+                .join(" ");
+            // Empty pieces of a run of whitespace collapse.
+            while text.contains("  ") {
+                *text = text.replace("  ", " ");
+            }
+        }
+    }
     out
 }
 
@@ -563,6 +603,30 @@ mod tests {
         let listed = comments(&Source::detached(&made));
         assert_eq!(listed[0].quote, "one two");
         assert_eq!(listed[1].note.text, "All.");
+    }
+
+    #[test]
+    fn a_remark_alone_on_its_line_goes_with_its_line() {
+        let text = "x\n/*? Adam: Check. */\nz";
+        let id = comments(&Source::detached(text))[0].id.clone();
+        assert_eq!(change(text, Change::Remove { id }), "x\nz");
+    }
+
+    #[test]
+    fn a_stretch_does_not_hold_a_stray_opener() {
+        let text = "one /*{*/ two three";
+        let source = Source::detached(text);
+        let end = text.find(" three").unwrap();
+        assert!(matches!(
+            edits(
+                &source,
+                Change::Add {
+                    range: 0..end,
+                    note: note("Adam", "x")
+                }
+            ),
+            Err(CommentsError::Place(_))
+        ));
     }
 
     #[test]

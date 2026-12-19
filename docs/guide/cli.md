@@ -158,7 +158,7 @@ A ball is dropped/*? Adam 2026-12-19: From what height?
 /*{*/Air resistance is negligible./*}? Adam: Say why. */
 ```
 
-A remark is on the word written directly before it (or, after a space, the word after it); `/*{*/` before a longer stretch and `/*}? … */` after it mark the stretch. Its first line is the note, `author date: text`, a line starting with `>` a reply, and `/*✓` instead of `/*?` marks it resolved. Builds skip comments, so a remark never reaches a PDF, a slide deck or a live presentation. `folio build --comments` writes the remarks into each Word file as Word comments, with their replies, a resolved one marked as done. A remark on something a variant leaves out, such as an answer the exam hides, is left out of that variant's file, and the [leak check](variants.md#the-leak-check) reads comments like any other text of the file.
+A remark is on the word written directly before it (or, after a space, the word after it); `/*{*/` before a longer stretch and `/*}? … */` after it mark the stretch. Its first line is the note, `author date: text` (without a date, the author is a name such as `Adam` or `Asia Nowak`), a line starting with `>` a reply, and `/*✓` instead of `/*?` marks it resolved. Builds skip comments, so a remark never reaches a PDF, a slide deck or a live presentation. `folio build --comments` writes the remarks into each Word file as Word comments, with their replies, a resolved one marked as done. A remark on something a variant leaves out, such as an answer the exam hides, is left out of that variant's file, and the [leak check](variants.md#the-leak-check) reads comments like any other text of the file.
 
 ## `folio watch`
 
