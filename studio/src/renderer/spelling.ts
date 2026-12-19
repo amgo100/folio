@@ -41,6 +41,8 @@ export class Spelling {
   private readonly panel: HTMLElement;
   private readonly onError: (error: unknown) => void;
   private asked = 0;
+  // How many changes of the text the session has made.
+  private edits = 0;
   private closed = false;
 
   constructor(
@@ -58,6 +60,7 @@ export class Spelling {
         // Byte offsets after the edit are out of place: the next layout
         // checks again. The editor takes away the squiggles of the pages
         // the edit drew again.
+        this.edits += 1;
         this.misspellings = [];
         this.follow();
       } else if (change.kind === "selection") this.follow();
@@ -135,9 +138,21 @@ export class Spelling {
   async correct(suggestion: string): Promise<void> {
     const offered = this.offered;
     if (!offered) return;
+    // Once only: a second click would correct bytes the first has moved.
+    // The word is offered again after the next check if it still stands.
+    const { misspelling } = offered;
+    this.misspellings = this.misspellings.filter((m) => m !== misspelling);
+    this.offered = null;
+    this.show();
+    const edits = this.edits;
     try {
-      const ops = await this.core.correction(offered.misspelling, suggestion);
-      await this.session.edit(offered.misspelling.path, "Correct spelling", ops);
+      // The core refuses a word that is no longer at its bytes.
+      const ops = await this.core.correction(misspelling, suggestion);
+      // An edit since the answer moved the bytes: the next check offers
+      // the word again where it is.
+      await this.session.drained();
+      if (this.closed || this.edits !== edits) return;
+      await this.session.edit(misspelling.path, "Correct spelling", ops);
     } catch (e) {
       this.onError(e);
     }

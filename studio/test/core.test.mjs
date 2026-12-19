@@ -376,6 +376,9 @@ test("a window's spelling is of the pages it laid out last, while the sources ar
   assert.deepEqual(answer.misspellings.map((m) => m.word), ["teh"]);
   assert.deepEqual(answer.overlays, [bytes("overlay 0"), bytes("overlay 1")]);
   assert.deepEqual(overlays[0], [0, { misspellings: [{ path: "main.fol", start: 4, end: 7 }] }]);
+  // A save changes no source: the pages are still the text's.
+  a.save("main.fol");
+  assert.notEqual(a.spelling(), null);
   assert.deepEqual(a.suggest("en", "teh"), ["the", "ten"]);
   assert.deepEqual(a.correction(answer.misspellings[0], "the"),
     [{ op: "editSource", range: { start: 4, end: 7 }, text: "the" }]);

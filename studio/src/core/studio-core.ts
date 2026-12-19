@@ -154,6 +154,9 @@ export class StudioCore {
   private name = "";
   private openError: string | null = null;
   private revision = 0;
+  // Raised by every change of the sources (edits, reloads, a project
+  // opened), not by saves.
+  private sources = 0;
   private epoch = 0;
   private readonly store: FileStore;
   private readonly addon: Addon;
@@ -173,6 +176,7 @@ export class StudioCore {
     for (const file of files) this.store.files.set(file.path, file.bytes);
     this.name = name;
     this.epoch += 1;
+    this.sources += 1;
     this.log = [];
     this.floor = this.revision + 1;
     try {
@@ -206,6 +210,7 @@ export class StudioCore {
     }
     if (changed.length === 0 || !this.project || !this.editor) return;
     const answer = this.editor.storeChanged(this.project, this.store, changed) as StoreEvent | null;
+    this.sources += 1;
     this.bump();
     // Open buffers that took the disk's text, kept theirs or closed: every
     // window hears of it.
@@ -348,9 +353,9 @@ export class StudioCore {
     return this.need().pages(build.target, build.variant, build.version);
   }
 
-  /** The project's revision, which every change raises. */
-  get revisionNow(): number {
-    return this.revision;
+  /** A count that every change of the sources raises, and a save does not. */
+  get sourcesRevision(): number {
+    return this.sources;
   }
 
   /** The panels' calls on the project (@folio/panels' `PanelsCore`). */
@@ -381,6 +386,7 @@ export class StudioCore {
   }
 
   private edited(origin: number, event: EditEvent): EditEvent {
+    this.sources += 1;
     this.bump();
     this.record(origin, { revision: this.revision, kind: "edit", path: event.path, event });
     return event;
@@ -442,7 +448,7 @@ export function windowApi(core: StudioCore, window: number): object {
   let token = 0;
   // The typing fast path of the build this window laid out last.
   let typing: WindowTyping | null = null;
-  // The project's revision when the window's last pages were laid out.
+  // The sources' revision when the window's last pages were laid out.
   let laidAt = -1;
   let laidOut: { target: string; variant: string | null; version: string | null } | null = null;
   // A build as a panel or the editor names it, its parts left out filled in.
@@ -460,7 +466,7 @@ export function windowApi(core: StudioCore, window: number): object {
     layout: (b: Build) => {
       const built = build(b);
       pages = core.pages(built);
-      laidAt = core.revisionNow;
+      laidAt = core.sourcesRevision;
       laidOut = built;
       // The fast path goes on from these pages.
       typing = core.settleTyping(built, typing);
@@ -484,12 +490,12 @@ export function windowApi(core: StudioCore, window: number): object {
     typedCaret: () => core.typedCaret(typing),
     // Spell checking (#148): the misspelled words of the build the window
     // laid out last, with each page's squiggles over those pages, while
-    // the sources are as they were laid out; null otherwise, or with an
-    // addon before API 0.2.9.
+    // the sources are as they were laid out (a save changes none); null
+    // otherwise, or with an addon before API 0.2.9.
     spelling: () => {
       const shown = pages;
       const project = core.panels;
-      if (!shown || !laidOut || !shown.overlay || !project.spelling || laidAt !== core.revisionNow) return null;
+      if (!shown || !laidOut || !shown.overlay || !project.spelling || laidAt !== core.sourcesRevision) return null;
       const { target, variant, version } = laidOut;
       const misspellings = project.spelling(target, variant, version);
       const places = misspellings.map(({ path, start, end }) => ({ path, start, end }));
