@@ -227,6 +227,11 @@ test("typing English, Polish and pinyin through EditContext reaches the core", {
     await tab.keyboard.press("Escape");
     await tab.keyboard.press("Tab");
     assert.equal(await tab.evaluate(() => document.activeElement?.id), "after");
+    // And backwards, Shift's own key event before the Tab's.
+    await tab.locator("#e").focus();
+    await tab.keyboard.press("Escape");
+    await tab.keyboard.press("Shift+Tab");
+    assert.notEqual(await tab.evaluate(() => document.activeElement?.id), "e");
     await check("Folio is \\*fast\\* ąęąó 你\n\nNew\n\nLasts\n\n- item\n");
     assert.deepEqual(errors, []);
   } finally {

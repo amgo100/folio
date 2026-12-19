@@ -290,8 +290,9 @@ export class EditorInput {
     if (e.isComposing || this.composing || e.defaultPrevented) return;
     // Escape lets the next Tab leave the editor, even from a list item,
     // where Tab nests the item: no keyboard trap (WCAG 2.1.2).
+    // A modifier pressed on its own, as Shift before Shift+Tab, keeps it.
     const leaving = this.tabLeaves;
-    this.tabLeaves = e.key === "Escape";
+    if (!["Shift", "Control", "Alt", "Meta", "AltGraph"].includes(e.key)) this.tabLeaves = e.key === "Escape";
     // AltGr arrives as Ctrl+Alt on Windows: it types, it is no shortcut.
     const altGraph = e.getModifierState?.("AltGraph") || (e.ctrlKey && e.altKey);
     const mod = !altGraph && (e.ctrlKey || e.metaKey);
