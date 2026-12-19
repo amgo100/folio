@@ -36,13 +36,18 @@ export class Comments {
   private shown: { path: string; comments: ShownComment[] } | null = null;
   /** The pages that have highlights set over them. */
   private readonly drawn = new Set<number>();
-  /** The comment whose reply is being written, by its bytes, with the draft. */
-  private replying: { start: number; end: number; text: string } | null = null;
+  /**
+   * The comment whose reply is being written, by what it says (its bytes
+   * move with every edit before it), with the draft.
+   */
+  private replying: { who: string; text: string } | null = null;
   private draft = "";
   private asked = 0;
   private closed = false;
   /** Why comments cannot be read, once the first reading failed (an addon before API 0.2.23). */
   private off: string | null = null;
+  /** Whether the last reading of the source shown failed, so that the caret's next move reads it again. */
+  private unread = false;
   private readonly stops: (() => void)[] = [];
   private readonly session: EditorSession;
   private readonly calls: CommentsCalls;
@@ -94,18 +99,25 @@ export class Comments {
   }
 
   /**
-   * Shows the comments of a source. Where the first reading fails, as
-   * with an addon that reads no comments, the panel says why and follows
-   * nothing more; a later failure is reported as it comes (`onError`).
+   * Shows the comments of a source. With an addon that reads no comments
+   * the panel says so and follows nothing more; another failure is
+   * reported (`onError`) and the next move of the caret tries again.
    */
   async show(path: string): Promise<void> {
     if (this.off !== null || this.closed) return;
-    const first = this.panel.path === null;
     try {
       await this.panel.show(path);
+      this.unread = false;
     } catch (e) {
-      if (first) {
-        this.off = e instanceof Error ? e.message : String(e);
+      // The panel reported it. The comments listed were another source's.
+      const message = e instanceof Error ? e.message : String(e);
+      this.panel.comments = [];
+      this.unread = true;
+      this.shown = null;
+      this.highlight();
+      this.render();
+      if (/reads no comments/u.test(message)) {
+        this.off = message;
         for (const stop of this.stops.splice(0)) stop();
         this.panel.dispose();
         this.render();
@@ -198,7 +210,9 @@ export class Comments {
     if (!focus) return;
     const range = this.session.range();
     const path = range?.path ?? focus.path;
-    if (path !== this.panel.path) {
+    // Remarks are written in content files and stylesheets only.
+    if (!/\.(fol|fsty)$/u.test(path)) return;
+    if (path !== this.panel.path || this.unread) {
       void this.show(path);
       return;
     }
@@ -266,7 +280,15 @@ export class Comments {
 
     // The comments, open first.
     const list = this.make("ol", "list", "");
-    for (const c of this.panel.ordered) list.append(this.item(c));
+    // Each comment known by its author, time, text and quote, which edits
+    // elsewhere leave alone, and by how many such come before it.
+    const seen = new Map<string, number>();
+    for (const c of this.panel.ordered) {
+      const said = JSON.stringify([c.author, c.created, c.text, c.quote]);
+      const n = seen.get(said) ?? 0;
+      seen.set(said, n + 1);
+      list.append(this.item(c, `${said}#${n}`));
+    }
     const empty = this.panel.ordered.length === 0
       ? [this.make("p", "none", this.panel.path === null ? "No source is open." : "No comments.")] : [];
     this.root.replaceChildren(name, form, ...(empty.length > 0 ? empty : [list]));
@@ -280,11 +302,10 @@ export class Comments {
   }
 
   /** A comment in the list, with its replies and what can be done with it. */
-  private item(c: DocComment): HTMLElement {
+  private item(c: DocComment, who: string): HTMLElement {
     const chosen = this.isChosen(c);
     const li = this.make("li", `comment${c.resolved ? " resolved" : ""}${chosen ? " chosen" : ""}`, "");
-    // Keyed by the comment's place, which ids are not across edits.
-    const key = `comment:${c.start}:${c.end}`;
+    const key = `comment:${who}`;
     li.dataset["key"] = key;
     li.tabIndex = 0;
     li.setAttribute("aria-current", String(chosen));
@@ -303,7 +324,7 @@ export class Comments {
       reply.append(this.header(r.author, r.created), this.make("p", "", r.text));
       li.append(reply);
     }
-    const replying = this.replying && this.replying.start === c.start && this.replying.end === c.end ? this.replying : null;
+    const replying = this.replying?.who === who ? this.replying : null;
     const actions = this.make("div", "actions", "");
     if (replying) {
       const text = this.textarea("Reply", replying.text, (t) => { replying.text = t; });
@@ -320,7 +341,7 @@ export class Comments {
       }));
     } else {
       actions.append(this.button("Reply", `${key}:reply-button`, () => {
-        this.replying = { start: c.start, end: c.end, text: "" };
+        this.replying = { who, text: "" };
         this.render();
       }));
     }
