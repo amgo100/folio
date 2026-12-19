@@ -134,12 +134,29 @@ fn anchor_in(
     })
 }
 
+/// A margin note's move, as two edits of its file: `remove` taken out,
+/// then `text` written at `at` (a byte of the text after the removal).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NoteMove {
+    /// The file the note's call is written in.
+    pub path: EcoString,
+    /// The bytes taken out: the call with the `#` before it and a label
+    /// after it, and the spaces that would otherwise be left behind (a
+    /// space before a full stop, or a line of its own).
+    pub remove: Range<usize>,
+    /// The call and its label, as written.
+    pub text: String,
+    /// Where they are written once `remove` is out.
+    pub at: usize,
+    /// The caret stop at the end of the line it is anchored at.
+    pub stop: usize,
+}
+
 /// Where the note `element` (by its index among `handles`' elements)
-/// moves when dropped at `point` of page `page`: the file its call is
-/// written in, the bytes that move (its call with the `#` before it, and
-/// a label written after it, which names the note), the byte they move
-/// to and the caret stop it is beside, among the lines of the note's own
-/// file. A drop where the note already stands is [`NoteError::InsideItself`].
+/// moves when dropped at `point` of page `page`: after the last word of
+/// the body line nearest the point among those of its own file, under the
+/// same conditions, where its call reads as itself. A drop where it
+/// already stands is [`NoteError::InsideItself`].
 pub fn move_place(
     files: &dyn Files,
     handles: &Handles,
@@ -148,7 +165,7 @@ pub fn move_place(
     element: usize,
     page: usize,
     point: Point,
-) -> Result<(EcoString, Range<usize>, usize, usize), NoteError> {
+) -> Result<NoteMove, NoteError> {
     if element >= handles.len() || !NOTES.contains(&handles.name(element)) {
         return Err(NoteError::NotANote);
     }
@@ -157,32 +174,81 @@ pub fn move_place(
     let source = files.source(id).ok_or(NoteError::NotANote)?;
     let moved = embedded(&source, span).ok_or(NoteError::NotANote)?;
     let path = files.path(id).ok_or(NoteError::NotANote)?;
-    // Lines of its own file only, under the same variant and step
-    // conditions, so that a move changes no build's notes but where they
-    // stand.
+    let text = source.text();
+    let remove = removal(text, &moved);
+    // Lines of its own file only, under the same conditions, so that a
+    // move changes no build's notes but where they stand; a line where the
+    // call would read otherwise is passed over, as a click in the margin
+    // passes it over.
     let call = source.find(span).ok_or(NoteError::NotANote)?;
     let own = gates(&call);
-    // A line where the call would read otherwise is passed over, as a
-    // click in the margin passes it over.
-    let (stop, to) = anchor_in(files, caret, frame, page, point, |file, source, at| {
-        let here = (moved.start <= at && at <= moved.end)
-            || (at < moved.start && source.text()[at..moved.start].trim().is_empty());
-        file == id
-            && LinkedNode::new(source.root())
-                .leaf_at(at, Side::Before)
-                .is_some_and(|leaf| gates(&leaf) == own)
-            && (here || moves_whole(source.text(), &moved, at))
+    let (stop, to) = anchor_in(files, caret, frame, page, point, |file, other, at| {
+        if file != id {
+            return false;
+        }
+        LinkedNode::new(other.root())
+            .leaf_at(at, Side::Before)
+            .is_some_and(|leaf| gates(&leaf) == own)
+            && (stands_at(text, &moved, &remove, at) || moves_whole(text, &moved, &remove, at))
     })
     .ok_or(NoteError::NoAnchor)?;
-    let text = source.text();
-    // Where it stands already: at its call, or after the word before it
-    // with only spaces between.
-    let here = moved.start <= to && to <= moved.end
-        || (to < moved.start && text[to..moved.start].trim().is_empty());
-    if here {
+    if stands_at(text, &moved, &remove, to) {
         return Err(NoteError::InsideItself);
     }
-    Ok((path, moved, to, stop))
+    Ok(NoteMove {
+        path,
+        text: text[moved.clone()].to_owned(),
+        at: shifted(&remove, to),
+        remove,
+        stop,
+    })
+}
+
+/// Whether a note at `moved` already stands at byte `at`: inside what its
+/// move takes out, or after the word before it with spaces and at most one
+/// line break between (no paragraph break).
+fn stands_at(text: &str, moved: &Range<usize>, remove: &Range<usize>, at: usize) -> bool {
+    (remove.start <= at && at <= remove.end)
+        || (moved.start <= at && at <= moved.end)
+        || (at < moved.start && {
+            let between = &text[at..moved.start];
+            between.trim().is_empty() && between.matches('\n').count() <= 1
+        })
+}
+
+/// Byte `at` of a text once `remove` is out of it.
+fn shifted(remove: &Range<usize>, at: usize) -> usize {
+    if at >= remove.end {
+        at - remove.len()
+    } else {
+        at
+    }
+}
+
+/// What a note's move takes out: its call (`moved`), the line it stands
+/// on alone, or the spaces before it where text other than a word follows
+/// it (`energy #sidenote[..].`), or after it at a line's start.
+fn removal(text: &str, moved: &Range<usize>) -> Range<usize> {
+    let line_start = text[..moved.start].rfind('\n').map_or(0, |i| i + 1);
+    let line_end = text[moved.end..]
+        .find('\n')
+        .map_or(text.len(), |i| moved.end + i);
+    let before = &text[line_start..moved.start];
+    let after = &text[moved.end..line_end];
+    let spaces = |s: &str| s.chars().all(|c| c == ' ' || c == '\t');
+    if spaces(before) && spaces(after) {
+        return line_start..(line_end + 1).min(text.len());
+    }
+    if spaces(before) {
+        let gap = after.len() - after.trim_start_matches([' ', '\t']).len();
+        return moved.start..moved.end + gap;
+    }
+    let gap = before.len() - before.trim_end_matches([' ', '\t']).len();
+    let joins = after.chars().next().is_some_and(char::is_alphanumeric);
+    if gap > 0 && !joins {
+        return moved.start - gap..moved.end;
+    }
+    moved.clone()
 }
 
 /// The bytes of an embedded call written once in markup (`#sidenote[..]`,
@@ -215,26 +281,20 @@ fn embedded(source: &Source, span: folio_syntax::Span) -> Option<Range<usize>> {
     Some(hash.offset()..end)
 }
 
-/// Whether the call at `moved` (with the `#` before it) written at `to`
-/// instead reads as the same call there, with no new syntax errors: not
-/// taking the brackets or a field access after it as its own.
-fn moves_whole(text: &str, moved: &Range<usize>, to: usize) -> bool {
+/// Whether the call at `moved` (with the `#` before it), `remove` taken
+/// out and the call written at `to` instead, reads as the same call
+/// there, with no new syntax errors: not taking the brackets or a field
+/// access after it as its own.
+fn moves_whole(text: &str, moved: &Range<usize>, remove: &Range<usize>, to: usize) -> bool {
     let piece = &text[moved.clone()];
     let mut after = String::with_capacity(text.len());
-    let at = if to > moved.end {
-        after.push_str(&text[..moved.start]);
-        after.push_str(&text[moved.end..to]);
-        let at = after.len();
-        after.push_str(piece);
-        after.push_str(&text[to..]);
-        at
-    } else {
-        after.push_str(&text[..to]);
-        after.push_str(piece);
-        after.push_str(&text[to..moved.start]);
-        after.push_str(&text[moved.end..]);
-        to
-    };
+    after.push_str(&text[..remove.start]);
+    after.push_str(&text[remove.end..]);
+    let at = shifted(remove, to);
+    if !after.is_char_boundary(at) {
+        return false;
+    }
+    after.insert_str(at, piece);
     reads_whole(&after, text, at, embedded_call_len(piece))
 }
 
@@ -482,14 +542,44 @@ mod tests {
     }
 
     #[test]
+    fn a_moved_note_takes_the_spaces_it_would_leave() {
+        let take = |text: &str| {
+            let start = text.find('#').unwrap();
+            let end = start + text[start..].find(']').unwrap() + 1;
+            let r = super::removal(text, &(start..end));
+            [&text[..r.start], &text[r.end..]].concat()
+        };
+        assert_eq!(take("energy #sidenote[x]."), "energy.");
+        assert_eq!(take("word #sidenote[x] next"), "word next");
+        assert_eq!(take("word#sidenote[x] next"), "word next");
+        assert_eq!(take("text\n#sidenote[x]\nmore"), "text\nmore");
+        assert_eq!(take("text\n#sidenote[x] Next"), "text\nNext");
+        assert_eq!(take("word #sidenote[x]next"), "word next");
+        // At the start of a paragraph, it does not stand after the
+        // paragraph before.
+        let text = "last word\n\n#sidenote[x] Next";
+        let start = text.find('#').unwrap();
+        let moved = start..start + "#sidenote[x]".len();
+        let remove = super::removal(text, &moved);
+        assert!(!super::stands_at(text, &moved, &remove, "last word".len()));
+        assert!(super::stands_at(
+            "a word #sidenote[x]",
+            &(7..19),
+            &(6..19),
+            6
+        ));
+    }
+
+    #[test]
     fn a_move_that_changes_how_the_call_reads_is_refused() {
         let text = "word[1] more #sidenote[x].";
         let start = text.find('#').unwrap();
         let moved = start..start + "#sidenote[x]".len();
         // Before `[1]`, the brackets would become the note's second body.
-        assert!(!moves_whole(text, &moved, "word".len()));
+        let remove = super::removal(text, &moved);
+        assert!(!moves_whole(text, &moved, &remove, "word".len()));
         // After `more`, it reads as itself.
-        assert!(moves_whole(text, &moved, "word[1] more".len()));
+        assert!(moves_whole(text, &moved, &remove, "word[1] more".len()));
     }
 
     #[test]

@@ -4,7 +4,6 @@
 //! (`folio::margin_note`), each answered as operations the editor makes
 //! as one transaction.
 
-use folio::diag::Files;
 use folio::margin_note::{self, NoteError};
 use folio_component::{Abs, Point};
 use serde_json::{Value, json};
@@ -54,7 +53,7 @@ impl Host {
                 let world = self.world();
                 margin_note::move_place(world, pages.handles(), caret, frame, element, page, point)
                     .ok()?
-                    .3
+                    .stop
             }
             None => margin_note::anchor(self.world(), caret, frame, page, point)?.0,
         };
@@ -131,27 +130,20 @@ impl Host {
             page,
             point,
         );
-        let (path, moved, to, _) = match found {
+        let found = match found {
             Ok(found) => found,
             // Where it stands already, there is nothing to move.
             Err(NoteError::NoAnchor | NoteError::InsideItself) => return Ok(None),
             Err(other) => return Err(HostError(other.to_string())),
         };
-        // The call and its label move as one piece: taken out, then put in
-        // at the anchor, whose offset the removal shifts where it is after.
-        let text = pages
-            .handles()
-            .span(element)
-            .id()
-            .and_then(|id| Files::source(self.world(), id))
-            .and_then(|s| s.text().get(moved.clone()).map(str::to_owned))
-            .ok_or_else(|| HostError("the note's file is not a source".into()))?;
-        let at = if to > moved.end { to - moved.len() } else { to };
+        // The call and its label move as one piece: taken out with the
+        // spaces they would leave, then written at the anchor.
+        let (remove, at) = (found.remove, found.at);
         Ok(Some(Drop {
-            path: path.into(),
+            path: found.path.into(),
             ops: json!([
-                { "op": "editSource", "range": { "start": moved.start, "end": moved.end }, "text": "" },
-                { "op": "editSource", "range": { "start": at, "end": at }, "text": text },
+                { "op": "editSource", "range": { "start": remove.start, "end": remove.end }, "text": "" },
+                { "op": "editSource", "range": { "start": at, "end": at }, "text": found.text },
             ]),
         }))
     }
