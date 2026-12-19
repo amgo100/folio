@@ -9,7 +9,7 @@
 // script exposes (open, save's menu, problems).
 
 import { Connection } from "@folio/client";
-import { type EditorCore, EditorSession, type Layout, type Op } from "@folio/editor";
+import { byteAt, type EditorCore, EditorSession, type Layout, type Op } from "@folio/editor";
 import { defineFolioEditor, type FolioEditorElement } from "@folio/editor/element";
 import {
   type Build, type Completion, type DeckManifest, type Diagnostic, type Hover, type Insertable, type Inspection,
@@ -169,12 +169,17 @@ export class StudioWindow {
           this.epoch = -1;
           continue;
         }
+        for (const change of changes.changes) {
+          await this.receive(change);
+          this.revision = change.revision;
+        }
         this.revision = changes.revision;
-        for (const change of changes.changes) await this.receive(change);
       } catch (e) {
-        // The window waits for the next change, with what went wrong shown.
+        // What went wrong is shown; the window loads the project again a
+        // moment later, since what it shows may be half made.
         this.status(e instanceof Error ? e.message : String(e));
-        await new Promise((r) => setTimeout(r, 250));
+        this.epoch = -1;
+        await new Promise((r) => setTimeout(r, 1000));
       }
     }
   }
@@ -317,27 +322,31 @@ export class StudioWindow {
   }
 
   /**
-   * Undo or redo where the keyboard is: the page editor's session; the
-   * source pane's file in the core, its event taken by the session; a
-   * panel's text field natively.
+   * Undo or redo where the keyboard is: a panel's text field natively, and
+   * everything else through the session, on the source pane's file when
+   * the pane has the focus (the caret moved there first, so that the
+   * session's own history takes the step).
    */
   private async history(which: "undo" | "redo"): Promise<void> {
     const session = this.session;
-    const active = document.activeElement;
-    if (!session) return;
-    if (active === this.source && this.source.path) {
-      await session.drained();
-      try {
-        const event = await (which === "undo" ? this.client.undo(this.source.path) : this.client.redo(this.source.path));
-        await session.receive(event);
-      } catch (e) {
-        this.status(e instanceof Error ? e.message : String(e));
-      }
-    } else if (active === this.editor || active === document.body || active === null) {
-      await (which === "undo" ? session.undo() : session.redo());
-    } else {
+    let active: Element | null = document.activeElement;
+    while (active?.shadowRoot?.activeElement) active = active.shadowRoot.activeElement;
+    const field = active instanceof HTMLInputElement || active instanceof HTMLTextAreaElement
+      || (active instanceof HTMLElement && active.isContentEditable && !this.source.contains(active)
+        && !this.source.shadowRoot?.contains(active));
+    if (field) {
       document.execCommand(which);
+      return;
     }
+    if (!session) return;
+    const pane = this.source.editor;
+    const path = this.source.path;
+    if (pane?.hasFocus && path && session.focus?.path !== path) {
+      const text = session.text(path) ?? pane.state.sliceDoc();
+      const at = byteAt(text, pane.state.selection.main.head);
+      await session.select(path, at, at);
+    }
+    await (which === "undo" ? session.undo() : session.redo());
   }
 
   setZoom(zoom: number): void {
