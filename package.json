@@ -8,6 +8,7 @@
     "packages/viewer",
     "packages/client",
     "packages/present",
+    "packages/editor",
     "studio"
   ],
   "scripts": {

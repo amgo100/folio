@@ -1,0 +1,977 @@
+// The headless core of the page-view editor (SPEC §12.4): the caret and
+// the selection as places in source files, the keyboard's commands, and
+// edits as transactions on a core, with undo and redo through its buffers.
+// It draws nothing and reads no events: the input layer (`input.ts`) and a
+// view (`element.ts`, or a host's own) drive it and draw its state.
+//
+// The caret is a byte offset of a file, so it survives edits and layouts:
+// after each edit it moves through the edit's replacements, and after each
+// layout it finds its stop again in the new caret map. Calls to the core
+// run one after another; a command that moves by the pages (arrows, clicks,
+// Backspace) waits for the layout of the text as it stands, and typing
+// does not, so that keystrokes are never dropped or reordered.
+
+import { decode, type DisplayList } from "@folio/viewer";
+import { type Area, type CaretBox, CaretMap } from "./caret.ts";
+import type { BufferState, EditEvent, EditorCore, Op } from "./core.ts";
+import type { Replacement } from "./text.ts";
+import {
+  applyReplacements, byteAt, byteLength, endOfEdit, graphemeAfter, graphemeBefore, mapOffset, sliceBytes,
+} from "./text.ts";
+
+/** A place in a source: a file's project path and a byte offset in its text. */
+export interface Position { path: string; offset: number }
+
+/** Where the caret moves to. */
+export type Motion =
+  | "left" | "right" | "up" | "down"
+  | "lineStart" | "lineEnd" | "documentStart" | "documentEnd";
+
+/** An IME composition under way: the bytes of its provisional text, and the undo group that holds it. */
+export interface Composition {
+  path: string;
+  start: number;
+  end: number;
+  group: number;
+  /** Whether an update wrote provisional text. */
+  made: boolean;
+  /** The buffer's revision after the last update, while its step is the buffer's last. */
+  revision: number | null;
+}
+
+/** What deleting a selection did: nothing to delete, deleted, or refused as it holds markup. */
+type Deleted = "none" | "deleted" | "refused";
+
+/** What changed, for listeners. */
+export type ChangeKind = "layout" | "selection" | "text" | "idle" | "composition";
+
+/**
+ * A change of the session: its kind, and the editing event for `text`.
+ * `idle` comes when the last call to the core waiting has finished, and
+ * `composition` when the session ended a composition by itself, committing
+ * its provisional text before another edit or a move of the caret.
+ */
+export interface Change { kind: ChangeKind; event?: EditEvent }
+
+/** What a view draws: the pages, the caret, the selection and the composition. */
+export interface View {
+  lists: DisplayList[];
+  caret: CaretBox | null;
+  selection: Area[];
+  composition: Area[];
+}
+
+/** The labels of the transactions the editor makes, which undo and redo show. */
+export const LABELS = {
+  type: "Type",
+  delete: "Delete",
+  split: "New paragraph",
+  paste: "Paste",
+  cut: "Cut",
+} as const;
+
+/** A page-view editing session on one core. */
+export class EditorSession {
+  /** The texts of the open buffers, as the core holds them. */
+  private readonly texts = new Map<string, string>();
+  private readonly states = new Map<string, BufferState>();
+  private map = CaretMap.empty();
+  /** How many edits had been made when the pages shown were laid out (`edits` counted with those dropped). */
+  private mapSeq = 0;
+  private lists: DisplayList[] = [];
+  /** Whether the text changed since the last layout. */
+  private stale = true;
+  /** Whether the last layout of the text as it stands failed: it is not tried again by itself. */
+  private failed = false;
+  /** Whether the session lays out again by itself once edits are made and nothing waits. */
+  private readonly autoLayout: boolean;
+  /** The caret: where the selection ends and the caret stands. */
+  focus: Position | null = null;
+  /**
+   * The stop the caret was placed at, while its offset is the caret's:
+   * which of the stops at one offset it is (the end of a line or the start
+   * of the next, after a hyphen), until an edit or a layout.
+   */
+  private hint: number | null = null;
+  /** Where the selection starts; the caret alone when equal to `focus`. */
+  anchor: Position | null = null;
+  /** The place across the page that vertical moves keep, in points. */
+  private goalX: number | null = null;
+  composition: Composition | null = null;
+  /**
+   * A cancelled composition's step on the redo stack of a buffer, and how
+   * many redos it lies under: a redo that would reach it does nothing, and
+   * any other edit of the buffer drops it.
+   */
+  private cancelled: { path: string; depth: number } | null = null;
+  /**
+   * The last undo group used. Groups live in the core's buffers, which
+   * outlast a session, so each session starts at a random base, and
+   * sessions on one core never merge each other's steps.
+   */
+  private group = Math.floor(Math.random() * 2 ** 40) * 1024;
+  /** The edits made since the session began, latest last, for clicks on pages laid out before them. */
+  private readonly edits: { path: string; change: Replacement[] }[] = [];
+  /** How many edits were dropped from the front of `edits`. */
+  private editsDropped = 0;
+  /** The group typing merges into, while typing goes on. */
+  private typing: { group: number; lastSpace: boolean } | null = null;
+  private chain: Promise<unknown> = Promise.resolve();
+  private queued = 0;
+  private readonly listeners = new Set<(change: Change) => void>();
+  /** Called with each failure of a call to the core; the session goes on. */
+  onError: (error: unknown) => void = (error) => console.error(error);
+
+  readonly core: EditorCore;
+
+  /**
+   * A session on `core`. With `autoLayout` (the default), it lays the pages
+   * out again whenever edits were made and no call waits, so that a view
+   * shows what was typed; without, the host calls `refresh`.
+   */
+  constructor(core: EditorCore, options: { autoLayout?: boolean } = {}) {
+    this.core = core;
+    this.autoLayout = options.autoLayout ?? true;
+  }
+
+  /** Listens to changes; returns a function that stops. */
+  subscribe(listener: (change: Change) => void): () => void {
+    this.listeners.add(listener);
+    return () => this.listeners.delete(listener);
+  }
+
+  private emit(change: Change): void {
+    for (const listener of this.listeners) {
+      try {
+        listener(change);
+      } catch (error) {
+        // A listener that throws reaches `onError`, not the queue.
+        this.report(error);
+      }
+    }
+  }
+
+  private report(error: unknown): void {
+    try {
+      this.onError(error);
+    } catch {
+      // A host's handler that throws does not stop the session.
+    }
+  }
+
+  /** Runs `task` after every call before it; a failure goes to `onError`. */
+  private run<T>(task: () => Promise<T>): Promise<T | undefined> {
+    this.queued++;
+    const result = this.chain.then(task).catch((error) => {
+      this.report(error);
+      return undefined;
+    }).finally(() => {
+      this.queued--;
+      if (this.queued > 0) return;
+      if (this.autoLayout && this.stale && !this.failed) void this.run(() => this.relayout());
+      else this.emit({ kind: "idle" });
+    });
+    // The queue goes on whatever a call or a listener did.
+    this.chain = result.catch(() => undefined);
+    return result;
+  }
+
+  /** Whether calls to the core are waiting or running. */
+  get busy(): boolean {
+    return this.queued > 0;
+  }
+
+  /**
+   * Resolves once every call made so far has finished and the pages show
+   * the text, or their layout failed (reported to `onError`).
+   */
+  async settled(): Promise<void> {
+    for (;;) {
+      await this.chain;
+      if (this.queued > 0) continue;
+      if (!this.stale || this.failed) return;
+      await this.run(() => this.relayout());
+    }
+  }
+
+  /** The text of an open buffer. */
+  text(path: string): string | null {
+    return this.texts.get(path) ?? null;
+  }
+
+  /** The state of an open buffer. */
+  state(path: string): BufferState | null {
+    return this.states.get(path) ?? null;
+  }
+
+  /** The caret map of the pages shown. */
+  get caretMap(): CaretMap {
+    return this.map;
+  }
+
+  /** Opens a buffer on `path` and puts the caret on its first stop. */
+  open(path: string): Promise<void> {
+    return this.run(async () => {
+      await this.ensureOpen(path);
+      this.stale = true;
+      // The caret goes to the file's start, and to its first stop once
+      // the pages are laid out; a layout that fails leaves it there.
+      await this.endComposition();
+      this.focus = { path, offset: 0 };
+      this.anchor = { ...this.focus };
+      this.typing = null;
+      try {
+        await this.relayout();
+      } finally {
+        const first = this.map.stops.findIndex((s) => this.map.paths[s.file] === path);
+        if (first >= 0) {
+          this.focus = { path, offset: this.map.stops[first]!.offset };
+          this.anchor = { ...this.focus };
+        }
+        this.emit({ kind: "selection" });
+      }
+    }).then(() => undefined);
+  }
+
+  /** Opens a buffer on `path` unless one is open: the pages may show text of files the host did not open. */
+  private async ensureOpen(path: string): Promise<void> {
+    if (this.texts.has(path)) return;
+    const { text, state } = await this.core.open(path);
+    this.texts.set(path, text);
+    this.states.set(path, state);
+  }
+
+  /** Lays out the pages again and finds the caret's stop in them. */
+  private async relayout(): Promise<void> {
+    let lists: DisplayList[];
+    let map: CaretMap;
+    // The layout is of the text as the edits made so far left it.
+    const seq = this.edits.length + this.editsDropped;
+    try {
+      const layout = await this.core.layout();
+      lists = [];
+      for (const bytes of layout.lists) {
+        const message = decode(bytes);
+        if (message.kind === "list") lists.push(message.list);
+      }
+      map = new CaretMap(layout.caret);
+    } catch (error) {
+      // Not tried again by itself until the text changes: a core whose
+      // pages cannot be had or read would be asked forever.
+      this.failed = true;
+      throw error;
+    }
+    this.lists = lists;
+    this.map = map;
+    this.mapSeq = seq;
+    this.hint = null;
+    this.stale = false;
+    this.emit({ kind: "layout" });
+  }
+
+  /** Lays out first if the text changed since. */
+  private async fresh(): Promise<void> {
+    // While the text cannot be laid out, commands go on with the pages last
+    // laid out, their offsets moved through the edits since (`current`).
+    if (this.stale && !this.failed) await this.relayout();
+  }
+
+  /** The offset of stop `stop` of the pages shown, in the text as it stands. */
+  private current(map: CaretMap, seq: number, stop: number): number {
+    let offset = map.stops[stop]!.offset;
+    const path = map.path(stop);
+    for (const e of this.edits.slice(Math.max(0, seq - this.editsDropped))) {
+      if (e.path === path) offset = mapOffset(offset, e.change);
+    }
+    return offset;
+  }
+
+  /** What a view draws now. */
+  view(): View {
+    const map = this.map;
+    const caretAt = this.stop();
+    const range = this.range();
+    const comp = this.composition;
+    return {
+      lists: this.lists,
+      caret: caretAt === null ? null : map.caret(caretAt),
+      selection: range ? map.selection(range.path, range.start, range.end) : [],
+      composition: comp && comp.end > comp.start ? map.selection(comp.path, comp.start, comp.end) : [],
+    };
+  }
+
+  /** The selected bytes, or null for a caret alone or a selection across files. */
+  range(): { path: string; start: number; end: number } | null {
+    const { focus, anchor } = this;
+    if (!focus || !anchor || focus.path !== anchor.path || focus.offset === anchor.offset) return null;
+    return { path: focus.path, start: Math.min(focus.offset, anchor.offset), end: Math.max(focus.offset, anchor.offset) };
+  }
+
+  /** The selected source text, or "". */
+  selectedText(): string {
+    const range = this.range();
+    const text = range && this.texts.get(range.path);
+    return range && text !== undefined && text !== null ? sliceBytes(text, range.start, range.end) : "";
+  }
+
+  /**
+   * The selection as the pages show it: its text written as it is, without
+   * the markup between, the breaks between lines as spaces and between
+   * blocks as line breaks. What copying puts on the clipboard, and what
+   * pasting types back.
+   */
+  shownText(): string {
+    const range = this.range();
+    const text = range && this.texts.get(range.path);
+    if (!range || text === undefined || text === null) return "";
+    return this.map.shown(range.path, text, range.start, range.end);
+  }
+
+  /** Places the caret at a stop, keeping the anchor when extending. */
+  private async place(stop: number | null, extend: boolean, keepGoal = false): Promise<void> {
+    if (stop === null) return;
+    const s = this.map.stops[stop];
+    const path = this.map.path(stop);
+    if (!s || path === null) return;
+    // A composition left open is committed first, and the stop's offset
+    // moved through what that wrote, and through edits the pages shown do
+    // not show yet.
+    const map = this.map;
+    const seq = this.mapSeq;
+    await this.endComposition();
+    const offset = this.current(map, seq, stop);
+    await this.ensureOpen(path);
+    this.focus = { path, offset };
+    this.hint = offset === s.offset && map === this.map ? stop : null;
+    if (!extend || !this.anchor) this.anchor = { ...this.focus };
+    if (!keepGoal) this.goalX = null;
+    this.typing = null;
+    this.emit({ kind: "selection" });
+  }
+
+  /** The caret's stop in the pages shown. */
+  private stop(): number | null {
+    const focus = this.focus;
+    if (!focus) return null;
+    if (this.stale && this.mapSeq < this.edits.length + this.editsDropped) {
+      // The pages are of an older text (their layout failed since): the
+      // stop whose offset the edits since moved to the caret's, or else
+      // the nearest before it.
+      let best: number | null = null;
+      let bestOffset = -1;
+      this.map.stops.forEach((st, i) => {
+        if (this.map.path(i) !== focus.path) return;
+        const o = this.current(this.map, this.mapSeq, i);
+        if (o <= focus.offset && o > bestOffset) {
+          best = i;
+          bestOffset = o;
+        }
+      });
+      return best;
+    }
+    const hint = this.hint === null ? undefined : this.map.stops[this.hint];
+    if (hint && hint.offset === focus.offset && this.map.path(this.hint!) === focus.path) return this.hint;
+    return this.map.near(focus.path, focus.offset);
+  }
+
+  /** Moves the caret, extending the selection with `extend`. */
+  move(motion: Motion, extend = false): Promise<void> {
+    return this.run(async () => {
+      await this.endComposition();
+      await this.fresh();
+      const map = this.map;
+      const here = this.stop();
+      if (here === null) return;
+      const range = this.range();
+      // Left and right without extending collapse a selection to its side.
+      if (!extend && range && (motion === "left" || motion === "right")) {
+        const offset = motion === "left" ? range.start : range.end;
+        this.focus = { path: range.path, offset };
+        this.anchor = { ...this.focus };
+        this.goalX = null;
+        this.emit({ kind: "selection" });
+        return;
+      }
+      let to: number | null = null;
+      switch (motion) {
+        case "left": to = map.left(here); break;
+        case "right": to = map.right(here); break;
+        case "up": case "down": {
+          const x = this.goalX ?? map.stops[here]!.x;
+          to = motion === "up" ? map.up(here, x) : map.down(here, x);
+          await this.place(to, extend, true);
+          if (to !== null) this.goalX = x;
+          return;
+        }
+        case "lineStart": to = map.lineStart(here); break;
+        case "lineEnd": to = map.lineEnd(here); break;
+        case "documentStart": to = map.length > 0 ? 0 : null; break;
+        case "documentEnd": to = map.length > 0 ? map.length - 1 : null; break;
+      }
+      await this.place(to, extend);
+    }).then(() => undefined);
+  }
+
+  /** Places the caret at the stop nearest a point of a page, in points; extends with `extend`. */
+  click(page: number, x: number, y: number, extend = false): Promise<void> {
+    // The point is on the pages shown now: it is hit there, and the stop's
+    // offset moved through the edits made after, not hit on pages laid out
+    // since, where the lines may have moved.
+    const map = this.map;
+    const since = this.mapSeq;
+    return this.run(async () => {
+      await this.endComposition();
+      const stop = map.hit(page, x, y);
+      const path = stop === null ? null : map.path(stop);
+      if (stop === null || path === null) return;
+      const offset = this.current(map, since, stop);
+      await this.ensureOpen(path);
+      if (map === this.map && offset === map.stops[stop]!.offset) {
+        await this.place(stop, extend);
+        return;
+      }
+      await this.fresh();
+      const now = this.stale ? null : this.map.at(path, offset) ?? this.map.near(path, offset);
+      if (now !== null && this.map.stops[now]!.offset === offset) await this.place(now, extend);
+      else {
+        this.focus = { path, offset };
+        if (!extend || !this.anchor) this.anchor = { ...this.focus };
+        this.goalX = null;
+        this.typing = null;
+        this.emit({ kind: "selection" });
+      }
+    }).then(() => undefined);
+  }
+
+  /** Selects bytes `anchor` to `focus` of `path`, as an input method asks. */
+  select(path: string, anchor: number, focus: number): Promise<void> {
+    return this.run(async () => {
+      await this.endComposition();
+      await this.ensureOpen(path);
+      this.anchor = { path, offset: anchor };
+      this.focus = { path, offset: focus };
+      this.goalX = null;
+      this.typing = null;
+      this.emit({ kind: "selection" });
+    }).then(() => undefined);
+  }
+
+  /** Selects the text of the caret's file that the pages show. */
+  selectAll(): Promise<void> {
+    return this.run(async () => {
+      await this.endComposition();
+      await this.fresh();
+      const path = this.focus?.path;
+      if (!path) return;
+      const map = this.map;
+      let low = Infinity;
+      let high = -Infinity;
+      map.stops.forEach((s, i) => {
+        if (map.paths[s.file] !== path) return;
+        // Through the edits the pages do not show yet, while their layout fails.
+        const o = this.stale ? this.current(map, this.mapSeq, i) : s.offset;
+        low = Math.min(low, o);
+        high = Math.max(high, o);
+      });
+      if (low > high) return;
+      this.anchor = { path, offset: low };
+      this.focus = { path, offset: high };
+      this.typing = null;
+      this.emit({ kind: "selection" });
+    }).then(() => undefined);
+  }
+
+  /** Applies an editing event to the texts, the caret and the composition. */
+  private apply(event: EditEvent, caret: "map" | "end" = "map", foreign = false, history = false): void {
+    const path = event.path;
+    if (event.changes.length > 0) {
+      this.hint = null;
+      // An edit (not an undo or redo) clears the buffer's redo stack; one
+      // from elsewhere may be an undo or redo, which the state tells.
+      if (!history && this.cancelled?.path === path && (!foreign || event.state.redoLabel === null)) {
+        this.cancelled = null;
+      }
+    }
+    let text = this.texts.get(path) ?? "";
+    for (const change of event.changes) {
+      text = applyReplacements(text, change);
+      this.edits.push({ path, change });
+      // Edits the pages shown already show are dropped, a batch at a time.
+      if (this.edits.length > 4096 && this.mapSeq - this.editsDropped >= 1024) {
+        this.edits.splice(0, 1024);
+        this.editsDropped += 1024;
+      }
+      const through = (p: Position | null) => (p && p.path === path ? { path, offset: mapOffset(p.offset, change) } : p);
+      this.focus = through(this.focus);
+      this.anchor = through(this.anchor);
+      const comp = this.composition;
+      if (comp && comp.path === path) {
+        // The session's own edits of the composition widen it; another
+        // view's text written at its edges stays outside it.
+        comp.start = mapOffset(comp.start, change, foreign ? "after" : "before");
+        comp.end = Math.max(comp.start, mapOffset(comp.end, change, foreign ? "before" : "after"));
+      }
+    }
+    if (caret === "end") {
+      const last = event.changes[event.changes.length - 1];
+      const end = last ? endOfEdit(last) : null;
+      if (end !== null) {
+        this.focus = { path, offset: end };
+        this.anchor = { ...this.focus };
+      }
+    }
+    this.texts.set(path, text);
+    this.states.set(path, event.state);
+    if (event.changes.length > 0) {
+      this.stale = true;
+      this.failed = false;
+    }
+    this.emit({ kind: "text", event });
+    this.emit({ kind: "selection" });
+  }
+
+  private nextGroup(): number {
+    return ++this.group;
+  }
+
+  /** Makes a transaction on the caret's file. */
+  private async transact(label: string, ops: Op[], group: number | null): Promise<EditEvent> {
+    const path = this.focus!.path;
+    const event = await this.core.transact(path, label, ops, group);
+    this.apply(event);
+    return event;
+  }
+
+  /** Deletes the selection, in `group`; whether there was one. */
+  private async deleteSelection(group: number | null, label: string = LABELS.delete): Promise<Deleted> {
+    if (!this.range()) return "none";
+    await this.fresh();
+    const range = this.range();
+    if (!range) return "none";
+    // Only text the pages show as written, never markup, until deleting
+    // across elements is an operation of the core's.
+    if (!this.deletable(range.path, range.start, range.end)) return "refused";
+    // The caret goes where the selection started.
+    this.focus = { path: range.path, offset: range.start };
+    this.anchor = { path: range.path, offset: range.end };
+    await this.transact(label, [{ op: "editSource", range: { start: range.start, end: range.end }, text: "" }], group);
+    this.anchor = { ...this.focus! };
+    return "deleted";
+  }
+
+  /**
+   * Types text at the caret, in place of the selection: plain text,
+   * escaped where markup would read it, a line break splitting the block.
+   * Letters typed one after another make one undo step per word.
+   */
+  insertText(text: string, label: string = LABELS.type): Promise<void> {
+    return this.run(() => this.typeText(text, label)).then(() => undefined);
+  }
+
+  /** `insertText`, run in the queue. */
+  private async typeText(text: string, label: string): Promise<void> {
+    if (!this.focus || text === "") return;
+    await this.endComposition();
+    const space = /^\s/u.test(text);
+    let group: number;
+    if (label === LABELS.type && this.typing && !(space && !this.typing.lastSpace) && !this.range()) {
+      group = this.typing.group;
+    } else {
+      group = this.nextGroup();
+    }
+    // A selection that holds markup is not deleted: the text goes in at the caret.
+    const range = this.range();
+    const removed = range ? sliceBytes(this.texts.get(range.path) ?? "", range.start, range.end) : "";
+    const deleted = await this.deleteSelection(group, label);
+    const at = this.focus.offset;
+    if (deleted === "refused") this.anchor = { ...this.focus };
+    const parts = text.split(/\r\n|\r|\n/u);
+    try {
+      for (let i = 0; i < parts.length; i++) {
+        if (i > 0) await this.transact(LABELS.split, [{ op: "splitBlock", at: this.focus.offset }], group);
+        const part = parts[i]!;
+        if (part !== "") await this.transact(label, [{ op: "insertText", at: this.focus.offset, text: part }], group);
+      }
+    } catch (error) {
+      // The core refused the text where the caret is (not in markup): a
+      // selection deleted for it is written back where it was, if nothing
+      // typed went in before the refusal.
+      if (deleted === "deleted" && this.focus.offset === at) {
+        this.apply(await this.core.transact(this.focus.path, label,
+          [{ op: "editSource", range: { start: at, end: at }, text: removed }], group));
+        this.focus = { path: this.focus.path, offset: at };
+        this.anchor = { path: this.focus.path, offset: at + byteLength(removed) };
+      }
+      this.typing = null;
+      throw error;
+    }
+    this.typing = label === LABELS.type && parts.length === 1 ? { group, lastSpace: /\s$/u.test(text) } : null;
+  }
+
+  /**
+   * Replaces UTF-16 offsets `start` to `end` of `against`, the text of
+   * `path` as an input method saw it, with `text`, once the calls before
+   * it are made. Where those calls left another text (the core wrote an
+   * edit otherwise than typed, as an escape), the range is moved through
+   * the difference when it lies wholly before or after it; a range that
+   * the difference touches is not replaced. Answers whether it was made.
+   */
+  replaceAgainst(path: string, against: string, start: number, end: number, text: string): Promise<boolean> {
+    return this.run(async () => {
+      await this.endComposition();
+      const now = this.texts.get(path);
+      if (now === undefined) return false;
+      if (now !== against) {
+        let p = 0;
+        const max = Math.min(now.length, against.length);
+        while (p < max && now.charCodeAt(p) === against.charCodeAt(p)) p++;
+        let q = 0;
+        while (q < max - p && now.charCodeAt(now.length - 1 - q) === against.charCodeAt(against.length - 1 - q)) q++;
+        if (end <= p) {
+          // Before the difference: the same offsets.
+        } else if (start >= against.length - q) {
+          start += now.length - against.length;
+          end += now.length - against.length;
+        } else return false;
+      }
+      this.focus = { path, offset: byteAt(now, start) };
+      this.anchor = { path, offset: byteAt(now, end) };
+      this.typing = null;
+      // A range that holds markup is not replaced, nor typed beside.
+      if (start !== end) {
+        await this.fresh();
+        if (!this.selectionDeletable()) {
+          this.anchor = { ...this.focus };
+          return false;
+        }
+      }
+      if (text === "") return await this.deleteSelection(this.nextGroup()) === "deleted";
+      await this.typeText(text, LABELS.type);
+      return true;
+    }).then((made) => made ?? false);
+  }
+
+  /** Splits the block at the caret, as Enter does. */
+  splitBlock(): Promise<void> {
+    return this.insertText("\n", LABELS.split);
+  }
+
+  /** Deletes the selection, or the character before the caret (Backspace). */
+  deleteBackward(): Promise<void> {
+    return this.deleteBy(false);
+  }
+
+  /** Deletes the selection, or the character after the caret (Delete). */
+  deleteForward(): Promise<void> {
+    return this.deleteBy(true);
+  }
+
+  /**
+   * Deletes from the caret to the neighbouring stop: only text the pages
+   * show as written and the spaces between lines, never markup, and not
+   * across blocks, which joining blocks (a later operation) will do.
+   */
+  private deleteBy(forward: boolean): Promise<void> {
+    return this.run(async () => {
+      if (!this.focus) return;
+      await this.endComposition();
+      this.typing = null;
+      if (await this.deleteSelection(this.nextGroup()) !== "none") return;
+      await this.fresh();
+      const map = this.map;
+      const path = this.focus.path;
+      const text = this.texts.get(path) ?? "";
+      const offset = this.focus.offset;
+      if (this.stale) {
+        // The pages are not of this text (its layout failed): the grapheme
+        // beside the caret, on its line of source.
+        const other = forward ? graphemeAfter(text, offset) : graphemeBefore(text, offset);
+        if (other === null) return;
+        const start = Math.min(offset, other);
+        const end = Math.max(offset, other);
+        if (!this.deletable(path, start, end)) return;
+        this.focus = { path, offset: start };
+        this.anchor = { ...this.focus };
+        await this.transact(LABELS.delete, [{ op: "editSource", range: { start, end }, text: "" }], this.nextGroup());
+        return;
+      }
+      // From the caret's own stop to the neighbouring stop at another
+      // offset; from a caret at no stop (in markup), the grapheme beside it.
+      let other: number | null = null;
+      let at = map.at(path, offset);
+      while (at !== null) {
+        at = forward ? map.next(at) : map.prev(at);
+        if (at === null || map.path(at) !== path) {
+          at = null;
+          break;
+        }
+        if (map.stops[at]!.offset !== offset) break;
+      }
+      if (at !== null) other = map.stops[at]!.offset;
+      if (other === null || (forward ? other <= offset : other >= offset)) {
+        other = forward ? graphemeAfter(text, offset) : graphemeBefore(text, offset);
+      }
+      if (other === null) return;
+      let start = Math.min(offset, other);
+      let end = Math.max(offset, other);
+      if (!map.shows(path, text, start, end)) {
+        // Markup stands between the caret and the character beside it on
+        // its line (the `*` of `*bold*`): that character goes, the markup
+        // stays.
+        const here = this.stop();
+        const line = here === null ? null : map.stops[here]!.line;
+        const beside = map.beside(path, offset, line, forward);
+        if (!beside) return;
+        // Only past delimiters of inline markup, not a formula, a call
+        // or an image, whose far side the user does not mean.
+        const between = forward ? sliceBytes(text, offset, beside.start) : sliceBytes(text, beside.end, offset);
+        if (!/^[*_ \t]*$/u.test(between)) return;
+        ({ start, end } = beside);
+      }
+      this.focus = { path, offset: start };
+      this.anchor = { ...this.focus };
+      await this.transact(LABELS.delete, [{ op: "editSource", range: { start, end }, text: "" }], this.nextGroup());
+    }).then(() => undefined);
+  }
+
+  /** Undoes the last step of the caret's file. */
+  undo(): Promise<void> {
+    return this.history("undo");
+  }
+
+  /** Redoes the last undone step of the caret's file. */
+  redo(): Promise<void> {
+    return this.history("redo");
+  }
+
+  private history(which: "undo" | "redo"): Promise<void> {
+    return this.run(async () => {
+      const path = this.focus?.path;
+      if (!path || this.composition) return;
+      this.typing = null;
+      const c = this.cancelled?.path === path ? this.cancelled : null;
+      if (which === "redo" && c && c.depth <= 1) return;
+      const event = await (which === "undo" ? this.core.undo(path) : this.core.redo(path));
+      if (c && event.changes.length > 0) c.depth += which === "undo" ? 1 : -1;
+      this.apply(event, "end", false, true);
+    }).then(() => undefined);
+  }
+
+  /**
+   * The selection's source text once the calls before are made; with
+   * `cut`, deleted too, as one undo step.
+   */
+  async copy(cut = false): Promise<string> {
+    const text = await this.run(async () => {
+      await this.fresh();
+      const selected = this.shownText();
+      if (cut && selected !== "") {
+        await this.endComposition();
+        this.typing = null;
+        await this.deleteSelection(this.nextGroup(), LABELS.cut);
+      }
+      return selected;
+    });
+    return text ?? "";
+  }
+
+  /**
+   * Deletes the selection as a cut, if its source text is still `text`:
+   * for a cut whose text was put on the clipboard first.
+   */
+  cutIf(text: string): Promise<boolean> {
+    return this.run(async () => {
+      await this.fresh();
+      if (text === "" || this.shownText() !== text) return false;
+      await this.endComposition();
+      this.typing = null;
+      return await this.deleteSelection(this.nextGroup(), LABELS.cut) === "deleted";
+    }).then((done) => done ?? false);
+  }
+
+  /** Pastes plain text at the caret, as one undo step. */
+  paste(text: string): Promise<void> {
+    this.typing = null;
+    return this.insertText(text, LABELS.paste);
+  }
+
+  // IME composition (SPEC §12.4): the provisional text is a transaction
+  // of its own undo group, replaced as the composition changes, written
+  // through `insertText` when it is committed, and undone when cancelled.
+
+  /** Starts a composition at the caret, in place of the selection. */
+  compositionStart(): Promise<void> {
+    return this.run(async () => {
+      if (!this.focus) return;
+      // A composition left open (an input method that starts another
+      // without ending the first) is committed as it stands.
+      await this.endComposition();
+      this.typing = null;
+      // A selection that holds markup is not replaced: the composition
+      // starts at the caret, as typing over it does.
+      if (await this.deleteSelection(this.nextGroup()) === "refused") this.anchor = { ...this.focus };
+      const { path, offset } = this.focus;
+      this.composition = { path, start: offset, end: offset, group: this.nextGroup(), made: false, revision: null };
+      this.emit({ kind: "selection" });
+    }).then(() => undefined);
+  }
+
+  /** Shows `text` as the composition's provisional text. */
+  compositionUpdate(text: string): Promise<void> {
+    return this.run(async () => {
+      const comp = this.composition;
+      if (!comp) return;
+      if (sliceBytes(this.texts.get(comp.path) ?? "", comp.start, comp.end) === text) return;
+      const { start, end } = comp;
+      this.focus = { path: comp.path, offset: end };
+      this.anchor = { ...this.focus };
+      const event = await this.core.transact(comp.path, LABELS.type,
+        [{ op: "editSource", range: { start, end }, text }], comp.group);
+      comp.made = true;
+      this.apply(event);
+      comp.revision = event.state.revision;
+      comp.end = start + byteLength(text);
+      this.focus = { path: comp.path, offset: comp.end };
+      this.anchor = { ...this.focus };
+      this.emit({ kind: "selection" });
+    }).then(() => undefined);
+  }
+
+  /** Ends the composition with `text`: written as typed text, one undo step with the composition. */
+  compositionCommit(text: string): Promise<void> {
+    return this.run(() => this.commit(text)).then(() => undefined);
+  }
+
+  /** Commits a composition left open with its provisional text, before another edit. */
+  private async endComposition(): Promise<EditEvent | null> {
+    const comp = this.composition;
+    if (!comp) return null;
+    try {
+      return await this.commit(sliceBytes(this.texts.get(comp.path) ?? "", comp.start, comp.end));
+    } finally {
+      // Ended whether or not the core took its text.
+      this.emit({ kind: "composition" });
+    }
+  }
+
+  /** `compositionCommit`, run in the queue. */
+  private async commit(text: string): Promise<EditEvent | null> {
+    const comp = this.composition;
+    if (!comp) return null;
+    this.composition = null;
+    // The provisional text goes, and the committed text is typed in its
+    // place, a line break splitting the block, in the composition's group.
+    const [first = "", ...rest] = text.split(/\r\n|\r|\n/u);
+    const ops: Op[] = [];
+    if (comp.end > comp.start) ops.push({ op: "editSource", range: { start: comp.start, end: comp.end }, text: "" });
+    if (first !== "") ops.push({ op: "insertText", at: comp.start, text: first });
+    this.focus = { path: comp.path, offset: comp.end };
+    this.anchor = { ...this.focus };
+    let event: EditEvent | null = null;
+    if (ops.length > 0) {
+      try {
+        event = await this.core.transact(comp.path, LABELS.type, ops, comp.group);
+      } catch (error) {
+        // The core refused the text there (not in markup): the provisional
+        // text goes, so that nothing the input method had not committed stays.
+        if (comp.end > comp.start) {
+          this.apply(await this.core.transact(comp.path, LABELS.type,
+            [{ op: "editSource", range: { start: comp.start, end: comp.end }, text: "" }], comp.group));
+        }
+        throw error;
+      }
+      this.apply(event);
+      const last = event.changes[event.changes.length - 1];
+      const end = last ? endOfEdit(last) : null;
+      this.focus = { path: comp.path, offset: end !== null && first !== "" ? end : comp.start };
+      this.anchor = { ...this.focus };
+    }
+    for (const part of rest) {
+      event = await this.transact(LABELS.split, [{ op: "splitBlock", at: this.focus!.offset }], comp.group);
+      if (part !== "") event = await this.transact(LABELS.type, [{ op: "insertText", at: this.focus!.offset, text: part }], comp.group);
+    }
+    this.emit({ kind: "selection" });
+    return event;
+  }
+
+  /**
+   * Ends the composition without text: its provisional text is undone, and
+   * whatever undo did not take back (the buffer was saved during it, so
+   * its updates are more than one step) is deleted.
+   */
+  compositionCancel(): Promise<void> {
+    return this.run(async () => {
+      const comp = this.composition;
+      if (!comp) return;
+      try {
+        await this.dropComposition(comp);
+      } finally {
+        // Closed whether or not the core took it back.
+        this.composition = null;
+      }
+      this.focus = { path: comp.path, offset: comp.start };
+      this.anchor = { ...this.focus };
+      this.emit({ kind: "selection" });
+    }).then(() => undefined);
+  }
+
+  /** Takes a composition's provisional text out of its buffer. */
+  private async dropComposition(comp: Composition): Promise<void> {
+    // Undone only while its step is the buffer's last; else (another
+    // view edited since) its text is deleted instead.
+    if (comp.made && comp.revision !== null && this.states.get(comp.path)?.revision === comp.revision) {
+      const event = await this.core.undo(comp.path);
+      this.apply(event, "map", false, true);
+      this.cancelled = { path: comp.path, depth: 1 };
+    }
+    // What undo did not take back (`apply` moved the range through it).
+    if (comp.made && comp.end > comp.start) {
+      const left = await this.core.transact(comp.path, LABELS.type,
+        [{ op: "editSource", range: { start: comp.start, end: comp.end }, text: "" }], comp.group);
+      this.apply(left);
+    }
+  }
+
+  /**
+   * Takes an editing event of a buffer this session has open that came by
+   * another route (another view's session on the same core, the source
+   * pane, a reload from the host's store): its text, caret and pages
+   * follow it. Events of the session's own calls must not be passed.
+   */
+  receive(event: EditEvent): Promise<void> {
+    return this.run(async () => {
+      if (!this.texts.has(event.path)) return;
+      this.apply(event, "map", true);
+    }).then(() => undefined);
+  }
+
+  /** Whether the pages shown are of the text as it stands. */
+  get laidOut(): boolean {
+    return !this.stale;
+  }
+
+  /** Whether the selection could be deleted (it holds no markup), by the pages shown. */
+  selectionDeletable(): boolean {
+    const range = this.range();
+    return range !== null && this.deletable(range.path, range.start, range.end);
+  }
+
+  /**
+   * Whether bytes `start` to `end` of `path` may be deleted: text the
+   * pages show as written and the breaks inside a block; while the pages
+   * cannot be laid out (`failed`), whatever lies on one line of source, so
+   * that the text that broke the build can be taken out.
+   */
+  private deletable(path: string, start: number, end: number): boolean {
+    const text = this.texts.get(path) ?? "";
+    if (this.stale) return !sliceBytes(text, start, end).includes("\n");
+    return this.map.shows(path, text, start, end);
+  }
+
+  /** Relays out after edits once nothing else waits: for views that show the pages. */
+  refresh(): Promise<void> {
+    return this.run(async () => {
+      if (this.queued <= 1) await this.fresh();
+    }).then(() => undefined);
+  }
+}

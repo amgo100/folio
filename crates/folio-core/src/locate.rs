@@ -220,6 +220,15 @@ impl Origin {
         self.fingerprint()
     }
 
+    /// Whether two origins name the same loop iterations and calls, open
+    /// alike, whatever items they iterated over: the part of an origin a
+    /// location is built from. The editor finds which iteration made an
+    /// instance by building the origins of the iterations around it and
+    /// comparing them with this (SPEC §12.4).
+    pub fn same_frames(self, other: Self) -> bool {
+        self.key == other.key
+    }
+
     /// The key a location is built from, `0` for the root.
     pub(crate) fn key(self) -> u64 {
         self.bare()

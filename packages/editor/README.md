@@ -1,0 +1,51 @@
+# @folio/editor
+
+Editing on Folio's page view (SPEC §12.4, #1389, #146): the caret and the
+selection on laid-out pages, the keyboard's editing commands, text input
+and IME composition through Chromium's EditContext, and edits as
+transactions with undo and redo on a core's buffers. Folio Studio and host
+applications wrap the same modules; hosts own windows, menus, storage and
+the shortcuts they bind first.
+
+Three layers:
+
+- The headless core. `EditorSession` keeps the caret and the selection as
+  byte offsets of source files, moves them on the pages' caret map
+  (`CaretMap`, the same moves as `folio::caret::CaretMap` on the JSON the
+  core sends), and makes edits as transactions on an `EditorCore`: typing
+  through `insertText` (one undo step per word), Enter through
+  `splitBlock`, Backspace and Delete only over text the pages show as
+  written, undo and redo, copy, cut and paste. An IME composition is a
+  provisional transaction in an undo group of its own: its text replaced as
+  the input method changes it, written through `insertText` on commit, and
+  undone on cancel. Calls to the core run one after another; moves wait for
+  the layout of the text as it stands, typing does not. `EditorInput` binds
+  an element's EditContext and key events to a session (typed characters
+  from key events where EditContext is missing; AltGr, which Windows
+  reports as Ctrl+Alt, is never a shortcut).
+- `<folio-editor>` (`./element`): the pages drawn by @folio/viewer's
+  `<folio-page>`, with the caret, the selection and the composition's
+  underline over them; a click places the caret and a drag selects. It is
+  themed by CSS custom properties (`--folio-editor-caret-color`,
+  `--folio-editor-selection`, `--folio-editor-page-gap` and the others in
+  `element.ts`) and fires `folio-edit` and `folio-selection`.
+- `./react`: `createFolioEditor(React)`, a thin wrapper that takes React as
+  an argument.
+
+The core's end: `EditorCore` is what the editor needs of a core (`open`,
+`transact`, `undo`, `redo`, `layout`: a build's display lists with span
+maps and their caret map, and `glyphs`). `addonCore(project, editor,
+build)` makes one from `folio-node`'s `Project` and `Editor`, and
+`serveEditorCore(port, core)` serves one over a MessagePort to an
+`EditorCoreClient` on the page, as @folio/client serves projects. The
+addon's `Project.pages` and the caret map's JSON (`CaretMap::to_json`) come
+with #143's viewer hookup; until then the tests use the stand-in core of
+`test/toy.mjs`.
+
+Plain TypeScript with erasable syntax only, so Node runs it directly.
+`tsc -p tsconfig.json` type-checks it; `node --test test/*.test.mjs` runs
+its tests: the session on the stand-in core, and in Chromium through
+Playwright (skipped without it) the editor typing English, Polish by AltGr
+and by a dead key, and a pinyin composition through EditContext into the
+stand-in core in a Web Worker, and the React wrapper under React 19.
+`npm run check` in the workspace root runs both in `scripts/check.sh`.

@@ -571,6 +571,10 @@ pub struct Placed<'a> {
     pub run: &'a GlyphRun,
     /// The glyph.
     pub glyph: &'a Glyph,
+    /// The innermost fragment that holds the run: the box whose instance
+    /// a glyph comes from where its run names none
+    /// ([`GlyphRun::instances`]).
+    pub fragment: &'a Fragment,
 }
 
 impl<'a> Placed<'a> {
@@ -600,6 +604,7 @@ pub fn glyphs(fragment: &Fragment) -> Vec<Placed<'_>> {
                             pos: Point::new(x, origin.y),
                             run,
                             glyph,
+                            fragment,
                         });
                         x += glyph.x_advance.at(run.size);
                     }
