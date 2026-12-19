@@ -66,6 +66,8 @@ class FakeProject {
   definition(path, byte) { return [{ kind: "source", path, range: { start: byte, end: byte } }]; }
   rename(path, byte, to) { return { from: "a", to, files: [], asked: [path, byte] }; }
   sourceAt(target, variant, version, page, x, y) { return { asked: [target, variant, version, page, x, y] }; }
+  graphic(target, variant, path, at) { return { asked: [target, variant, path, at] }; }
+  graphicLabel(target, variant, path, at, part, x, y) { return { asked: [target, variant, path, at, part, x, y] }; }
 }
 
 class FakeEditor {
@@ -99,6 +101,10 @@ class FakeEditor {
     FakeEditor.buffers.set(path, text);
     this.revisions.set(path, (this.revisions.get(path) ?? 0) + 1);
     return { path, changes: [changes], state: this.state(path) };
+  }
+  // A drag of a drawing's point (API 0.2.16): its coordinates written over the range.
+  graphicEdit(project, path, label, op, group) {
+    return this.transact(project, path, label, [{ op: "editSource", range: op.point, text: `(${op.x}, ${op.y})` }]);
   }
   undo() { throw new Error("nothing to undo"); }
   redo() { throw new Error("nothing to redo"); }
@@ -271,7 +277,7 @@ test("a window reaches only its calls", () => {
   assert.equal(a.toString, undefined);
   assert.deepEqual(Object.keys(a).sort(), [
     "builds", "changes", "check", "complete", "deckManifest", "definition", "docxOutline", "elementStyle", "formatElement", "glyphs",
-    "hover", "info", "insertMenu", "insertable", "inspect", "inspectorForm", "layout", "masters", "open", "promote",
+    "graphic", "graphicEdit", "graphicLabel", "hover", "info", "insertMenu", "insertable", "inspect", "inspectorForm", "layout", "masters", "open", "promote",
     "redo", "rename", "save", "setDeclaration",
     "setMasterProperty", "sourceAt", "spelling", "squiggles", "styleRules", "styles", "stylesheets", "suggest",
     "transact",
@@ -520,4 +526,16 @@ test("a window's spelling is of the pages it laid out last, while the sources ar
   assert.throws(() => c.transact("main.fol", "Correct spelling",
     [{ op: "correctSpelling", misspelling: { path: "main.fol", start: 0, end: 1, word: "o", lang: "en" }, suggestion: "a" }],
     1), /does not correct/);
+});
+
+test("a window reads drawings and drags them, its drags shared with other windows", async () => {
+  const { a, b } = opened();
+  assert.deepEqual(a.graphic({ variant: "exam" }, "main.fol", 3).asked, ["pdf", "exam", "main.fol", 3]);
+  assert.deepEqual(a.graphicLabel({}, "main.fol", 3, 1, 10, 20).asked, ["pdf", null, "main.fol", 3, 1, 10, 20]);
+  a.open("main.fol");
+  const event = a.graphicEdit("main.fol", "Drag point", { op: "setPoint", point: { start: 0, end: 3 }, x: 1, y: 2 }, 7);
+  assert.equal(FakeEditor.buffers.get("main.fol"), "(1, 2)\ntwo\n");
+  const seen = await b.changes(0, 1);
+  assert.ok(seen.changes.some((c) => c.kind === "edit" && c.event.path === "main.fol"), "the other window is told");
+  assert.equal(event.path, "main.fol");
 });
