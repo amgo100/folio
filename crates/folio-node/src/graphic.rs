@@ -115,13 +115,20 @@ impl Host {
         &self,
         target: &str,
         variant: Option<&str>,
+        version: Option<&str>,
         path: &str,
         at: usize,
     ) -> HostResult<Option<(Graphic, folio::BuildKey)>> {
-        let key = Host::build_key(variant, target, None)?;
-        let found =
-            folio::graphic::graphic(self.world(), key.target, key.variant.as_ref(), path, at)
-                .map_err(|e| HostError(e.to_string()))?;
+        let key = Host::build_key(variant, target, version)?;
+        let found = folio::graphic::graphic_versioned(
+            self.world(),
+            key.target,
+            key.variant.as_ref(),
+            key.version.as_ref(),
+            path,
+            at,
+        )
+        .map_err(|e| HostError(e.to_string()))?;
         Ok(found.map(|g| (g, key)))
     }
 
@@ -135,8 +142,22 @@ impl Host {
         path: &str,
         at: usize,
     ) -> HostResult<Value> {
+        self.graphic_in(target, variant, None, path, at)
+    }
+
+    /// The drawing around byte `at` of `path` in a version of a shuffled
+    /// paper, placed on that version's pages (API 0.2.27); without a
+    /// version it is [`Host::graphic`].
+    pub fn graphic_in(
+        &self,
+        target: &str,
+        variant: Option<&str>,
+        version: Option<&str>,
+        path: &str,
+        at: usize,
+    ) -> HostResult<Value> {
         Ok(self
-            .read_graphic(target, variant, path, at)?
+            .read_graphic(target, variant, version, path, at)?
             .map_or(Value::Null, |(g, _)| graphic_json(&g)))
     }
 
@@ -156,8 +177,25 @@ impl Host {
         x: f64,
         y: f64,
     ) -> HostResult<Value> {
+        self.graphic_label_in(target, variant, None, path, at, part, x, y)
+    }
+
+    /// [`Host::graphic_label`] for a drawing on the pages of a version of a
+    /// shuffled paper (API 0.2.27).
+    #[allow(clippy::too_many_arguments)]
+    pub fn graphic_label_in(
+        &self,
+        target: &str,
+        variant: Option<&str>,
+        version: Option<&str>,
+        path: &str,
+        at: usize,
+        part: usize,
+        x: f64,
+        y: f64,
+    ) -> HostResult<Value> {
         let (graphic, key) = self
-            .read_graphic(target, variant, path, at)?
+            .read_graphic(target, variant, version, path, at)?
             .ok_or_else(|| HostError(format!("no drawing is written at byte {at} of {path}")))?;
         let point = Point::new(folio::Abs::pt(x), folio::Abs::pt(y));
         folio::graphic::label_position(

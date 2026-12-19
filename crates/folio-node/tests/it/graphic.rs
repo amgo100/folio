@@ -118,3 +118,35 @@ fn the_free_body_diagram_dragged_through_the_host() {
     );
     assert_eq!(editing.text("main.fol").unwrap(), FBD);
 }
+
+#[test]
+fn a_drawing_is_read_on_the_pages_of_each_version() {
+    let versions = ["A", "B", "C", "D"];
+    let manifest = format!(
+        "{MANIFEST}versions = [\"A\", \"B\", \"C\", \"D\"]\n\n[variants.exam]\ntargets = [\"pdf\"]\n"
+    );
+    let mut host = Host::new(&manifest, None).unwrap();
+    host.set_source("main.fsty", "heading { break-before: page; }\n")
+        .unwrap();
+    let text = format!(
+        "#for q in shuffle((\"One\", \"Two\", \"Three\", \"Four\"), seed: version) [\n\
+         = #q\n\n\
+         #if q == \"One\" [\n{FBD}]\n]\n"
+    );
+    host.set_source("main.fol", &text).unwrap();
+    let at = text.find("#draw").unwrap() + 2;
+    let pages: Vec<u64> = versions
+        .iter()
+        .map(|version| {
+            let g = host
+                .graphic_in("pdf", None, Some(version), "main.fol", at)
+                .unwrap();
+            assert_eq!(g["parts"].as_array().unwrap().len(), 3, "{g}");
+            g["page"].as_u64().unwrap()
+        })
+        .collect();
+    // Each version puts the drawing on the page of its question's place:
+    // not all on one page.
+    assert!(pages.iter().any(|p| *p != pages[0]), "{pages:?}");
+    assert!(pages.iter().all(|p| *p < 4), "{pages:?}");
+}

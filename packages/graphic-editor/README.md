@@ -17,8 +17,11 @@ under the pointer and turns drags into edits of the source:
   label that does not move it only selects its part;
 - arrow keys nudge the selected part by one grid step.
 
-Each drag is one undo step: in strict mode a label drag is one in each of
-the two buffers, with the same undo group, which a host undoes together. While a drag lasts, the page coordinates map to
+Each drag is one undo step. In strict mode a label drag writes two files;
+a core with `change` makes them one linked step (Studio's session undoes
+both together), and one without it makes one step in each buffer, with
+the same undo group. A build with a `version` (API 0.2.27) reads a drawing
+on that version's pages. While a drag lasts, the page coordinates map to
 the drawing as they did when it started, since layout moves a drawing on
 its page as it grows.
 

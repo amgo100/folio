@@ -142,9 +142,19 @@ export interface AddonProject {
   compileAsync?(target: string, variant: string | null, version: string | null): Promise<AddonBuilt>;
   compile?(target: string, variant: string | null, version: string | null): AddonBuilt;
   /** Graphic editing (SPEC §9.6, #156), from API 0.2.16. */
-  graphic?(target: string, variant: string | null, path: string, at: number): unknown;
+  graphic?(target: string, variant: string | null, path: string, at: number, version?: string | null): unknown;
   graphicLabel?(target: string, variant: string | null, path: string, at: number, part: number, x: number,
-    y: number): unknown;
+    y: number, version?: string | null): unknown;
+}
+
+/** Whether an API version (`0.2.27`) is `wanted` or later. */
+export function apiAtLeast(api: string, wanted: string): boolean {
+  const parts = (v: string) => v.split(".").map((n) => Number.parseInt(n, 10) || 0);
+  const [a, b] = [parts(api), parts(wanted)];
+  for (let i = 0; i < 3; i++) {
+    if ((a[i] ?? 0) !== (b[i] ?? 0)) return (a[i] ?? 0) > (b[i] ?? 0);
+  }
+  return true;
 }
 
 /** A buffer's state, as folio-node's `Editor` answers it. */
@@ -654,14 +664,19 @@ export function windowApi(core: StudioCore, window: number): object {
     redo: (path: string) => core.redo(window, path),
     // The graphic editor (#156): a drawing read as parts, and its drags.
     graphic: (b: Build, path: string, at: number) => {
-      // An addon before 0.2.16 reads no drawing: a double click on the pages finds none.
+      // An addon before 0.2.16 reads no drawing: a double click on the pages
+      // finds none; one before 0.2.27 none on a version's pages, which it
+      // would read on the variant's.
       const project = core.panels;
-      return project.graphic ? project.graphic(build(b).target, build(b).variant, path, at) : null;
+      const { target, variant, version } = build(b);
+      if (version !== null && !apiAtLeast(core.info().api, "0.2.27")) return null;
+      return project.graphic ? project.graphic(target, variant, path, at, version) : null;
     },
     graphicLabel: (b: Build, path: string, at: number, part: number, x: number, y: number) => {
       const project = core.panels;
       if (!project.graphicLabel) throw new Error("this addon cannot edit drawings: it needs folio-node 0.2.16 or later");
-      return project.graphicLabel(build(b).target, build(b).variant, path, at, part, x, y);
+      const { target, variant, version } = build(b);
+      return project.graphicLabel(target, variant, path, at, part, x, y, version);
     },
     graphicEdit: (path: string, label: string, op: unknown, group: number | null) =>
       core.graphicEdit(window, path, label, op, group),
