@@ -20,6 +20,7 @@ pub mod glyphs;
 pub mod host;
 pub mod jobs;
 mod manifest;
+pub mod pages;
 pub mod paint;
 pub mod portable;
 pub mod present;

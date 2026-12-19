@@ -19,7 +19,7 @@ use crate::host::HostError;
 use crate::jobs::{Cancel, CompileAllJob, CompileJob, DeckJob, is_cancelled};
 
 /// A job's error for JavaScript: `code` `Cancelled` for a cancelled job.
-fn job_error(error: HostError) -> Error {
+pub(super) fn job_error(error: HostError) -> Error {
     if is_cancelled(&error) {
         Error::new(Status::Cancelled, error.0)
     } else {
