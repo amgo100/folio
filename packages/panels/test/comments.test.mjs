@@ -12,7 +12,7 @@ import { toyCore } from "../../editor/test/toy.mjs";
 const encoder = new TextEncoder();
 const bytes = (s) => encoder.encode(s).length;
 
-/** A comments core over the toy editing core's text: anchors moved by edits, as `Comments::follow` moves them. */
+/** A comments core over the toy editing core's text: anchors moved by edits (`follow`) or found again by their quotes (`reanchor`). */
 function toyComments(editing) {
   const store = new Map();
   const list = (path) => store.get(path) ?? store.set(path, []).get(path);
@@ -51,7 +51,26 @@ function toyComments(editing) {
         }
       }
     },
-    reanchor: (path) => list(path).map((c) => ({ id: c.id, placement: "exact" })),
+    reanchor(path) {
+      this.reanchors += 1;
+      const now = encoder.encode(text(path));
+      const find = (q) => {
+        const quoteBytes = encoder.encode(q);
+        for (let i = 0; i + quoteBytes.length <= now.length; i++) {
+          if (quoteBytes.every((b, j) => now[i + j] === b)) return i;
+        }
+        return -1;
+      };
+      return list(path).map((c) => {
+        const at = find(c.quote);
+        if (at < 0) return { id: c.id, placement: "detached" };
+        const moved = at !== c.start;
+        c.end = at + (c.end - c.start);
+        c.start = at;
+        return { id: c.id, placement: moved ? "moved" : "exact" };
+      });
+    },
+    reanchors: 0,
   };
 }
 
@@ -95,14 +114,20 @@ test("comments are added, replied to, resolved and removed", async () => {
 });
 
 test("anchors follow the session's edits", async () => {
-  const { session, panel, errors } = await setup();
+  const { session, panel, core, errors } = await setup();
   const at = MAIN.indexOf("dropped");
   await panel.add({ start: at, end: at + 7 }, "From what height?");
   let changed = 0;
   panel.subscribe(() => changed++);
-  await session.edit("main.fol", "Edit source", [{ op: "editSource", range: { start: 0, end: 0 }, text: "Now. " }]);
+  const before = core.reanchors;
+  await Promise.all([
+    session.edit("main.fol", "Edit source", [{ op: "editSource", range: { start: 0, end: 0 }, text: "Now. " }]),
+    session.edit("main.fol", "Edit source", [{ op: "editSource", range: { start: 0, end: 0 }, text: "So. " }]),
+  ]);
   await panel.refresh();
-  assert.equal(panel.comments[0].start, at + 5);
+  assert.equal(panel.comments[0].start, at + 9);
+  // Found again once or twice for the two edits, never moved twice.
+  assert.ok(core.reanchors - before >= 1 && core.reanchors - before <= 2);
   assert.ok(changed > 0);
   assert.deepEqual(errors, []);
   panel.dispose();

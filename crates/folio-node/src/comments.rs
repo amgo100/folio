@@ -175,7 +175,7 @@ impl Host {
     /// Adds a comment on bytes `start..end` of a source (empty for a place
     /// between two bytes), and saves the source's comments.
     pub fn add_comment(
-        &self,
+        &mut self,
         store: &mut dyn SourceStore,
         path: &str,
         start: usize,
@@ -201,25 +201,37 @@ impl Host {
             return Err(HostError(format!("the id `{id}` is taken")));
         }
         comments.write(store).map_err(error)?;
+        self.refresh_export(store)?;
         let added = comments.get(&id).expect("the comment was just added");
         Ok(host_comment(added, &text))
     }
 
-    /// Changes a comment and saves the source's comments.
+    /// Changes a comment and saves the source's comments, and hands DOCX
+    /// builds the comments again where they write them.
     fn change_comment(
-        &self,
+        &mut self,
         store: &mut dyn SourceStore,
         path: &str,
         f: impl FnOnce(&mut Comments) -> HostResult<()>,
     ) -> HostResult<()> {
         let mut comments = Self::read_comments(store, path)?;
         f(&mut comments)?;
-        comments.write(store).map_err(error)
+        comments.write(store).map_err(error)?;
+        self.refresh_export(store)
+    }
+
+    /// Where DOCX builds write comments, hands them the store's comments
+    /// as they are now ([`Host::export_comments`]).
+    fn refresh_export(&mut self, store: &mut dyn SourceStore) -> HostResult<()> {
+        if self.world().exports_comments() {
+            self.export_comments(Some(store))?;
+        }
+        Ok(())
     }
 
     /// Adds a reply to the comment `to` on a source.
     pub fn reply_comment(
-        &self,
+        &mut self,
         store: &mut dyn SourceStore,
         path: &str,
         to: &str,
@@ -238,7 +250,7 @@ impl Host {
 
     /// Marks a comment resolved, or open again.
     pub fn resolve_comment(
-        &self,
+        &mut self,
         store: &mut dyn SourceStore,
         path: &str,
         id: &str,
@@ -255,7 +267,7 @@ impl Host {
 
     /// Replaces the text of a comment or reply.
     pub fn edit_comment(
-        &self,
+        &mut self,
         store: &mut dyn SourceStore,
         path: &str,
         id: &str,
@@ -279,7 +291,7 @@ impl Host {
     /// Removes a comment with its replies, or one reply. Returns whether
     /// there was one.
     pub fn remove_comment(
-        &self,
+        &mut self,
         store: &mut dyn SourceStore,
         path: &str,
         id: &str,
@@ -297,7 +309,7 @@ impl Host {
     /// so the host may pass each event's changes after later edits, as
     /// long as it passes every event's, in order.
     pub fn follow_comments(
-        &self,
+        &mut self,
         store: &mut dyn SourceStore,
         path: &str,
         changes: Vec<Vec<HostReplacement>>,
@@ -327,7 +339,7 @@ impl Host {
     /// text, after the source changed outside the editor (a reload, a
     /// merge), and saves those that moved.
     pub fn reanchor_comments(
-        &self,
+        &mut self,
         store: &mut dyn SourceStore,
         path: &str,
     ) -> HostResult<Vec<Reanchored>> {
@@ -349,7 +361,8 @@ impl Host {
 
     /// Has DOCX builds write the comments of every source in the store as
     /// Word comments (D-173-3), those found again in the project's text;
-    /// or, with `None`, none. Returns the comment files it could not read,
+    /// or, with `None`, none. While they do, each call that changes a
+    /// comment hands them the comments again. Returns the comment files it could not read,
     /// each with why, which it leaves out.
     pub fn export_comments(
         &mut self,
@@ -399,7 +412,7 @@ mod tests {
 
     #[test]
     fn comments_are_kept_in_the_store() {
-        let (host, mut store) = host();
+        let (mut host, mut store) = host();
         let added = host
             .add_comment(&mut store, "main.fol", 11, 18, new("c1", "Which?"))
             .unwrap();
@@ -455,15 +468,21 @@ mod tests {
     #[test]
     fn exported_comments_reach_docx_builds() {
         let (mut host, mut store) = host();
+        let docx = |host: &Host| host.compile(None, "docx", None).unwrap().output.unwrap();
+        let has = |bytes: &[u8], what: &[u8]| bytes.windows(what.len()).any(|w| w == what);
+        let plain = docx(&host);
+        // Asked for before there are any: comments added later are written.
+        assert!(host.export_comments(Some(&mut store)).unwrap().is_empty());
+        assert_eq!(docx(&host), plain);
         host.add_comment(&mut store, "main.fol", 11, 18, new("c1", "Which?"))
             .unwrap();
-        let docx = |host: &Host| host.compile(None, "docx", None).unwrap().output.unwrap();
-        let plain = docx(&host);
-        assert!(host.export_comments(Some(&mut store)).unwrap().is_empty());
         let commented = docx(&host);
-        let has = |bytes: &[u8], what: &[u8]| bytes.windows(what.len()).any(|w| w == what);
         assert!(has(&commented, b"word/comments.xml"));
         assert!(!has(&plain, b"word/comments.xml"));
+        host.remove_comment(&mut store, "main.fol", "c1").unwrap();
+        assert_eq!(docx(&host), plain);
+        host.add_comment(&mut store, "main.fol", 11, 18, new("c1", "Which?"))
+            .unwrap();
         host.export_comments(None).unwrap();
         assert_eq!(docx(&host), plain);
     }

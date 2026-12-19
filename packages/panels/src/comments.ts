@@ -3,7 +3,7 @@
 // as a headless model on an `EditorSession` of @folio/editor. It lists
 // each source's comments with where each is found now, adds, replies to,
 // resolves, edits and removes them, and moves their anchors through the
-// session's edits, so a comment stays on the words it was written on. A
+// session's edits (found again in the edited text), so a comment stays on the words it was written on. A
 // comment found nowhere after an outside change is `detached`: the panel
 // shows it apart until it is removed.
 //
@@ -48,7 +48,11 @@ export interface CommentsCore {
   resolve(path: string, id: string, resolved: boolean): Maybe<void>;
   edit(path: string, id: string, text: string): Maybe<void>;
   remove(path: string, id: string): Maybe<boolean>;
-  /** Moves the anchors through an editing event's changes. */
+  /**
+   * Moves the anchors through an editing event's changes, for a host that
+   * applies them as they happen; the panel itself finds anchors again
+   * (`reanchor`) after edits.
+   */
   follow(path: string, changes: EditEvent["changes"]): Maybe<void>;
   /** Finds the anchors again after an outside change. */
   reanchor(path: string): Maybe<{ id: string; placement: DocComment["placement"] }[]>;
@@ -101,6 +105,8 @@ export class CommentsPanel extends Model {
   private readonly options: Required<CommentsOptions>;
   private readonly unsubscribe: () => void;
   private chain: Promise<unknown> = Promise.resolve();
+  /** Sources edited whose anchors wait to be found again. */
+  private readonly edited = new Set<string>();
   /** Called with each failure of a call to the core. */
   onError: (error: unknown) => void = (error) => console.error(error);
 
@@ -209,11 +215,19 @@ export class CommentsPanel extends Model {
     this.unsubscribe();
   }
 
-  /** Moves the anchors through an edit of a source, and reads the shown source's comments again. */
+  /**
+   * Finds the anchors of an edited source again in its text, and reads the
+   * shown source's comments again. Finding again is idempotent, so a host
+   * that also moves the anchors through the edit's changes (`follow`) does
+   * not move them twice; edits that come while a call runs are found in
+   * one call after it.
+   */
   private textChanged(event: EditEvent): void {
-    if (event.changes.length === 0) return;
+    if (event.changes.length === 0 || this.edited.has(event.path)) return;
+    this.edited.add(event.path);
     void this.queue(async () => {
-      await this.core.follow(event.path, event.changes);
+      this.edited.delete(event.path);
+      await this.core.reanchor(event.path);
       if (event.path === this.path) await this.reload();
     });
   }

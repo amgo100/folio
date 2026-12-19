@@ -15,7 +15,8 @@ use std::ops::Range;
 use folio_core::comments::ExportComment;
 use folio_core::db::{Build, Db};
 use folio_core::text::TextSource;
-use folio_ooxml::docx::{Comment, Docx, Inline, Mark, paragraphs_mut};
+use folio_ooxml::docx::drawing::Floated;
+use folio_ooxml::docx::{Block, Comment, Docx, Inline, Mark};
 use folio_ooxml::provenance::ProvenanceId;
 use folio_syntax::{FileId, Source};
 
@@ -50,7 +51,7 @@ impl State {
     /// asked for them.
     pub(super) fn new(db: &dyn Db, build: Build<'_>) -> Self {
         let project = build.project(db);
-        let Some(exported) = project.comments(db) else {
+        let Some(exported) = project.comments(db).as_ref().filter(|c| !c.is_empty()) else {
             return Self::default();
         };
         let mut state = Self::default();
@@ -172,70 +173,54 @@ impl State {
     }
 
     /// Keeps, of each comment's range, its start and the last end in the
-    /// same part (the body, or the footnotes), and writes the comments
-    /// whose ranges have both into the document; the marks of the others
-    /// go. A range never starts in one part and ends in another.
+    /// same story (the body, a text box, a footnote), and writes the
+    /// comments whose ranges have both into the document; the marks of the
+    /// others go. A range never starts in one story and ends in another,
+    /// which Word does not allow.
     pub(super) fn finish(self, docx: &mut Docx) {
         use std::collections::HashMap;
 
         if self.comments.is_empty() {
             return;
         }
-        // Where each id starts and how many ends each part holds of it:
-        // part 0 is the body, part 1 the footnotes.
+        // Where each id starts and how many ends each story holds of it.
         let mut starts: HashMap<u32, usize> = HashMap::new();
         let mut ends: HashMap<(u32, usize), usize> = HashMap::new();
-        let survey = |part: usize| {
-            move |content: &mut Vec<Inline>,
-                  starts: &mut HashMap<u32, usize>,
-                  ends: &mut HashMap<(u32, usize), usize>| {
-                for inline in content.iter() {
-                    match inline {
-                        Inline::Mark(Mark::CommentStart { id }) => {
-                            starts.entry(*id).or_insert(part);
-                        }
-                        Inline::Mark(Mark::CommentEnd { id }) => {
-                            *ends.entry((*id, part)).or_default() += 1;
-                        }
-                        _ => {}
+        stories(docx, &mut |story, content| {
+            for inline in content.iter() {
+                match inline {
+                    Inline::Mark(Mark::CommentStart { id }) => {
+                        starts.entry(*id).or_insert(story);
                     }
+                    Inline::Mark(Mark::CommentEnd { id }) => {
+                        *ends.entry((*id, story)).or_default() += 1;
+                    }
+                    _ => {}
                 }
             }
-        };
-        let body = survey(0);
-        each(&mut docx.body, &mut |c| body(c, &mut starts, &mut ends));
-        let notes = survey(1);
-        for footnote in &mut docx.footnotes {
-            each(&mut footnote.blocks, &mut |c| {
-                notes(c, &mut starts, &mut ends)
-            });
-        }
-        // An id is written where it starts and has an end in that part.
+        });
+        // An id is written where it starts and has an end in that story.
         let written = |id: u32| {
             starts
                 .get(&id)
-                .filter(|part| ends.contains_key(&(id, **part)))
+                .filter(|story| ends.contains_key(&(id, **story)))
                 .copied()
         };
         let mut seen: HashMap<u32, usize> = HashMap::new();
-        let mut keep = |part: usize, content: &mut Vec<Inline>| {
+        stories(docx, &mut |story, content| {
             content.retain(|inline| match inline {
-                Inline::Mark(Mark::CommentStart { id }) => written(*id) == Some(part),
+                Inline::Mark(Mark::CommentStart { id }) => written(*id) == Some(story),
                 Inline::Mark(Mark::CommentEnd { id }) => {
-                    if written(*id) != Some(part) {
+                    if written(*id) != Some(story) {
                         return false;
                     }
                     let n = seen.entry(*id).or_default();
                     *n += 1;
-                    *n == ends[&(*id, part)]
+                    *n == ends[&(*id, story)]
                 }
                 _ => true,
             });
-        };
-        each(&mut docx.body, &mut |c| keep(0, c));
-        for footnote in &mut docx.footnotes {
-            each(&mut footnote.blocks, &mut |c| keep(1, c));
-        }
+        });
 
         for entry in self.comments {
             let Some(provenance) = entry.provenance else {
@@ -262,10 +247,47 @@ impl State {
     }
 }
 
-/// Calls `f` on the content of every paragraph of blocks, in document
-/// order.
-fn each(blocks: &mut [folio_ooxml::docx::Block], f: &mut dyn FnMut(&mut Vec<Inline>)) {
-    paragraphs_mut(blocks, &mut |p, _| f(&mut p.content));
+/// Calls `f` on the content of every paragraph of the document, in
+/// document order, with the story it is in, numbered in that order: the
+/// body is 0, and each text box and footnote a story of its own.
+fn stories(docx: &mut Docx, f: &mut dyn FnMut(usize, &mut Vec<Inline>)) {
+    fn walk(
+        blocks: &mut [Block],
+        story: usize,
+        next: &mut usize,
+        f: &mut dyn FnMut(usize, &mut Vec<Inline>),
+    ) {
+        for block in blocks {
+            match block {
+                Block::Paragraph(paragraph) => {
+                    f(story, &mut paragraph.content);
+                    for inline in &mut paragraph.content {
+                        if let Inline::Anchored(anchored) = inline
+                            && let Floated::TextBox(inner) = &mut anchored.content
+                        {
+                            *next += 1;
+                            let boxed = *next;
+                            walk(inner, boxed, next, f);
+                        }
+                    }
+                }
+                Block::Table(table) => {
+                    for row in &mut table.rows {
+                        for cell in &mut row.cells {
+                            walk(&mut cell.content, story, next, f);
+                        }
+                    }
+                }
+            }
+        }
+    }
+    let mut next = 0;
+    walk(&mut docx.body, 0, &mut next, f);
+    for footnote in &mut docx.footnotes {
+        next += 1;
+        let story = next;
+        walk(&mut footnote.blocks, story, &mut next, f);
+    }
 }
 
 /// Whether an anchor meets the bytes a run shows: they overlap, or an

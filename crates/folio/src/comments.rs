@@ -168,13 +168,21 @@ impl Anchor {
             return Located::Exact(self.range());
         }
         // The quote elsewhere, unless its surroundings match far worse
-        // than the anchor's own surroundings found around other text.
+        // than the anchor's own surroundings found around other text, or
+        // found with nothing between them: the quoted text was deleted.
         let quoted = self.by_quote(text);
         let bracketed = self.by_context(text);
         let context = self.before.chars().count() + self.after.chars().count();
+        let strong = |score: usize| score * 2 >= context;
         match (quoted, bracketed) {
-            (Some((range, score)), Some(_)) if score * 2 >= context => Located::Moved(range),
-            (_, Some(range)) | (Some((range, _)), None) => Located::Moved(range),
+            (Some((range, score)), Some(_)) if strong(score) => Located::Moved(range),
+            (Some((range, score)), Some(Bracketed::Deleted)) if strong(score) => {
+                Located::Moved(range)
+            }
+            (_, Some(Bracketed::Deleted)) => Located::Detached,
+            (_, Some(Bracketed::Between(range))) | (Some((range, _)), None) => {
+                Located::Moved(range)
+            }
             (None, None) => Located::Detached,
         }
     }
@@ -221,20 +229,24 @@ impl Anchor {
             }
         }
         let (score, _, at) = best?;
-        // A short quote that occurs elsewhere needs some of its context.
+        // A short quote that occurs elsewhere needs some of its context:
+        // a shared space or line break is not enough.
         let long = self.quote.chars().count() >= LONG_QUOTE;
-        (score > 0 || long || count == 1).then(|| (at..at + self.quote.len(), score))
+        let context = self.before.chars().count() + self.after.chars().count();
+        (score >= MIN_CONTEXT.min(context) || long || count == 1)
+            .then(|| (at..at + self.quote.len(), score))
     }
 
     /// The text between the anchor's surroundings, where both are found
     /// near each other and something stands between them: the quoted text
-    /// was changed in place.
-    fn by_context(&self, text: &str) -> Option<Range<usize>> {
+    /// was changed in place; or that nothing does, and it was deleted.
+    fn by_context(&self, text: &str) -> Option<Bracketed> {
         if self.before.chars().count() < MIN_CONTEXT || self.after.chars().count() < MIN_CONTEXT {
             return None;
         }
         let window = (self.quote.len() * 4).max(256);
         let mut best: Option<(usize, Range<usize>)> = None;
+        let mut deleted = false;
         for (at, _) in text
             .match_indices(self.before.as_str())
             .take(MAX_CANDIDATES)
@@ -245,6 +257,7 @@ impl Anchor {
                 continue;
             };
             if gap == 0 && !self.quote.is_empty() {
+                deleted = true;
                 continue;
             }
             let distance = start.abs_diff(self.start);
@@ -252,7 +265,10 @@ impl Anchor {
                 best = Some((distance, start..start + gap));
             }
         }
-        best.map(|(_, range)| range)
+        match best {
+            Some((_, range)) => Some(Bracketed::Between(range)),
+            None => deleted.then_some(Bracketed::Deleted),
+        }
     }
 
     /// Maps the anchor through edits of the text, each on the text the one
@@ -266,13 +282,19 @@ impl Anchor {
     /// The anchor must hold its quote in the text before the edits: after
     /// a change outside the editor, [`Comments::reanchor`] first.
     fn follow(&mut self, changes: &[Edits]) {
+        // An anchor whose text was deleted keeps its quote, which the text
+        // no longer holds: it is not part of the text it keeps.
         let deleted_quote = self.quote.clone();
         for edits in changes {
             let (s, e) = map_range(self.start, self.end, edits);
+            let held = match self.start == self.end {
+                true => "",
+                false => self.quote.as_str(),
+            };
             // The text it keeps, `before`, `quote` and `after` in a row,
             // edited where the edits reach it; an edit across its edge cuts
             // it there.
-            let mut window = format!("{}{}{}", self.before, self.quote, self.after);
+            let mut window = format!("{}{}{}", self.before, held, self.after);
             let mut ws = self.start.saturating_sub(self.before.len());
             for edit in edits.iter().rev() {
                 let (a, b) = (edit.range.start, edit.range.end);
@@ -386,6 +408,14 @@ pub enum Located {
     Moved(Range<usize>),
     /// Found nowhere.
     Detached,
+}
+
+/// What an anchor's surroundings enclose where they are found together.
+enum Bracketed {
+    /// Text other than the quote.
+    Between(Range<usize>),
+    /// Nothing: the quoted text was deleted.
+    Deleted,
 }
 
 /// What [`Comments::reanchor`] did with a comment.

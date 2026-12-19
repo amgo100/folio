@@ -1219,11 +1219,11 @@ impl World {
 
     /// Sets the comments that DOCX builds write as Word comments (SPEC
     /// §12.5; [`crate::comments::export`] makes them from a store's comment
-    /// files). `None`, or no comments, writes none, as every world does
-    /// unless a build asks for them. No other target reads them, so
-    /// setting them changes no other output.
+    /// files). `None` writes none, as every world does unless a build asks
+    /// for them; `Some` with none asks for them while there are none yet.
+    /// No other target reads them, so setting them changes no other output.
     pub fn set_export_comments(&mut self, comments: Option<folio_core::comments::Exported>) {
-        let comments = comments.filter(|c| !c.is_empty()).map(Arc::new);
+        let comments = comments.map(Arc::new);
         if self.project.comments(&self.db) == &comments {
             return;
         }
@@ -1231,6 +1231,11 @@ impl World {
             .set_comments(&mut self.db)
             .with_durability(Durability::LOW)
             .to(comments);
+    }
+
+    /// Whether DOCX builds write comments ([`World::set_export_comments`]).
+    pub fn exports_comments(&self) -> bool {
+        self.project.comments(&self.db).is_some()
     }
 
     /// Whether the world serves a long-lived process

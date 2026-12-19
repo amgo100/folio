@@ -39,7 +39,7 @@ impl JsProject {
     /// `comments` lists it. Throws where the id is taken.
     #[napi]
     pub fn add_comment(
-        &self,
+        &mut self,
         store: Object<'_>,
         path: String,
         start: u32,
@@ -58,7 +58,7 @@ impl JsProject {
     /// Adds a reply `{ id, author, created?, text }` to the comment `to`.
     #[napi]
     pub fn reply_comment(
-        &self,
+        &mut self,
         store: Object<'_>,
         path: String,
         to: String,
@@ -74,7 +74,7 @@ impl JsProject {
     /// Marks a comment resolved, or open again.
     #[napi]
     pub fn resolve_comment(
-        &self,
+        &mut self,
         store: Object<'_>,
         path: String,
         id: String,
@@ -89,7 +89,7 @@ impl JsProject {
     /// Replaces the text of a comment or reply.
     #[napi]
     pub fn edit_comment(
-        &self,
+        &mut self,
         store: Object<'_>,
         path: String,
         id: String,
@@ -104,7 +104,7 @@ impl JsProject {
     /// Removes a comment with its replies, or one reply; whether there was
     /// one.
     #[napi]
-    pub fn remove_comment(&self, store: Object<'_>, path: String, id: String) -> Result<bool> {
+    pub fn remove_comment(&mut self, store: Object<'_>, path: String, id: String) -> Result<bool> {
         let mut store = JsStore { object: &store };
         self.host.remove_comment(&mut store, &path, &id).map_err(js)
     }
@@ -114,7 +114,7 @@ impl JsProject {
     /// project has the text after them.
     #[napi]
     pub fn follow_comments(
-        &self,
+        &mut self,
         store: Object<'_>,
         path: String,
         changes: serde_json::Value,
@@ -130,7 +130,11 @@ impl JsProject {
     /// editor (a reload, a merge): `[{ id, placement }]`, those that moved
     /// saved where they were found.
     #[napi]
-    pub fn reanchor_comments(&self, store: Object<'_>, path: String) -> Result<serde_json::Value> {
+    pub fn reanchor_comments(
+        &mut self,
+        store: Object<'_>,
+        path: String,
+    ) -> Result<serde_json::Value> {
         let mut store = JsStore { object: &store };
         json(&self.host.reanchor_comments(&mut store, &path).map_err(js)?)
     }
