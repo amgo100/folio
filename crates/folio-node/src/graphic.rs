@@ -197,6 +197,20 @@ impl Host {
         let (graphic, key) = self
             .read_graphic(target, variant, version, path, at)?
             .ok_or_else(|| HostError(format!("no drawing is written at byte {at} of {path}")))?;
+        // A label's position is written as a style edit of the element the
+        // variant's build has at the call, which a drawing only some
+        // versions make (under `#if version == ..`) lacks.
+        if key.version.is_some()
+            && self
+                .read_graphic(target, variant, None, path, at)?
+                .is_none()
+        {
+            return Err(HostError(
+                "only some versions draw this drawing, so its labels cannot be dragged yet: \
+                 set `label-position` in the source"
+                    .into(),
+            ));
+        }
         let point = Point::new(folio::Abs::pt(x), folio::Abs::pt(y));
         folio::graphic::label_position(
             self.world(),

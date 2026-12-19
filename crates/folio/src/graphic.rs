@@ -458,9 +458,12 @@ fn part_rules(
     world: &World,
     target: Target,
     variant: Option<&Name>,
+    version: Option<&Name>,
     location: Location,
 ) -> Result<Vec<PartRule>, Failed> {
-    let Some(explanation) = crate::explain::explain(world, target, variant, location)? else {
+    let Some(explanation) =
+        crate::explain::explain_versioned(world, target, variant, version, location)?
+    else {
         return Ok(Vec::new());
     };
     let own = |origin: Origin| {
@@ -585,9 +588,8 @@ pub fn graphic(
 
 /// The drawing written around byte `byte` of `path`, as [`graphic`] reads
 /// it, in a version of a shuffled paper (SPEC §6.2): placed on that
-/// version's pages, where shuffling may have moved it. Its parts' rules are
-/// the variant's, which every version styles alike. Without a version it
-/// is [`graphic`].
+/// version's pages, where shuffling may have moved it, its parts' rules
+/// read in that version's build. Without a version it is [`graphic`].
 pub fn graphic_versioned(
     world: &World,
     target: Target,
@@ -710,7 +712,7 @@ pub fn graphic_versioned(
                     .collect()
             })
             .unwrap_or_default();
-        let rules = part_rules(world, target, variant, item.provenance.location)?;
+        let rules = part_rules(world, target, variant, version, item.provenance.location)?;
         graphic.parts.push(Part {
             element: item.provenance.element.to_string().into(),
             classes: element

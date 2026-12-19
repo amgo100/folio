@@ -89,7 +89,7 @@ export class DrawingEditing {
   private busy = 0;
   /** The events of the graphic editor's edits, which it follows itself. */
   private readonly made = new WeakSet<object>();
-  /** While the session applies a change of the graphic editor's own, which it follows itself. */
+  /** How many of the next text events are a linked change of the graphic editor's own, which it follows itself. */
   private taking = 0;
   /** The part whose rule the status line names. */
   private described: unknown = undefined;
@@ -129,7 +129,13 @@ export class DrawingEditing {
         // Any edit of the buffer, this window's own included (typing, the
         // source pane, undo): the drawing's place follows it and its parts
         // are read again. The graphic editor's own edits it has followed.
-        if (this.made.has(change.event) || this.taking > 0) return;
+        if (this.made.has(change.event)) return;
+        if (this.taking > 0) {
+          // The next of a linked change's own events, which the session
+          // applies one per file, in order, in the task that makes them.
+          this.taking -= 1;
+          return;
+        }
         const before = graphic.state.graphic;
         graphic.sourceChanged(change.event as GraphicEvent);
         if (change.event.path === before?.path && this.busy === 0) void graphic.refresh().catch(this.onError);
@@ -240,15 +246,16 @@ export class DrawingEditing {
         let mine = false;
         try {
           return await session.changeFrom(label, async () => {
-            // The session applies the change's events before it answers:
-            // the graphic editor follows them itself.
+            // The session applies the change's events, one per file, before
+            // it answers: the graphic editor follows them itself.
             if (!open()) return null;
-            this.taking += 1;
+            this.taking = change.files.length;
             mine = true;
             return change;
           }) as GraphicEvent[];
         } finally {
-          if (mine) this.taking -= 1;
+          // A change the core refused part of leaves none to skip.
+          if (mine) this.taking = 0;
         }
       },
     };

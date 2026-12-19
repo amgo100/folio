@@ -126,8 +126,11 @@ fn a_drawing_is_read_on_the_pages_of_each_version() {
         "{MANIFEST}versions = [\"A\", \"B\", \"C\", \"D\"]\n\n[variants.exam]\ntargets = [\"pdf\"]\n"
     );
     let mut host = Host::new(&manifest, None).unwrap();
-    host.set_source("main.fsty", "heading { break-before: page; }\n")
-        .unwrap();
+    host.set_source(
+        "main.fsty",
+        "heading { break-before: page; }\narrow.force { stroke: 1.2pt; }\n",
+    )
+    .unwrap();
     let text = format!(
         "#for q in shuffle((\"One\", \"Two\", \"Three\", \"Four\"), seed: version) [\n\
          = #q\n\n\
@@ -142,6 +145,8 @@ fn a_drawing_is_read_on_the_pages_of_each_version() {
                 .graphic_in("pdf", None, Some(version), "main.fol", at)
                 .unwrap();
             assert_eq!(g["parts"].as_array().unwrap().len(), 3, "{g}");
+            // Its parts' rules, read in the version's own build.
+            assert_eq!(g["parts"][1]["rules"][0]["selector"], "arrow.force", "{g}");
             g["page"].as_u64().unwrap()
         })
         .collect();
@@ -149,4 +154,23 @@ fn a_drawing_is_read_on_the_pages_of_each_version() {
     // not all on one page.
     assert!(pages.iter().any(|p| *p != pages[0]), "{pages:?}");
     assert!(pages.iter().all(|p| *p < 4), "{pages:?}");
+}
+
+#[test]
+fn a_drawing_only_some_versions_make_says_why_its_label_stays() {
+    let manifest =
+        format!("{MANIFEST}versions = [\"A\", \"B\"]\n\n[variants.exam]\ntargets = [\"pdf\"]\n");
+    let mut host = Host::new(&manifest, None).unwrap();
+    host.set_source("main.fsty", "").unwrap();
+    let text = format!("Text.\n\n#if version == \"B\" [\n{FBD}]\n");
+    host.set_source("main.fol", &text).unwrap();
+    let at = text.find("#draw").unwrap() + 2;
+    let g = host
+        .graphic_in("pdf", Some("exam"), Some("B"), "main.fol", at)
+        .unwrap();
+    assert_eq!(g["parts"].as_array().unwrap().len(), 3, "{g}");
+    let refused = host
+        .graphic_label_in("pdf", Some("exam"), Some("B"), "main.fol", at, 2, 0.0, 0.0)
+        .unwrap_err();
+    assert!(refused.0.contains("only some versions"), "{}", refused.0);
 }
