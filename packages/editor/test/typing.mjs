@@ -1,7 +1,8 @@
 // Keystroke to pixels (SPEC §12.4, §14.1, #147): `<folio-editor>` in
 // Chromium, on the real addon, typing into the acceptance exam, each
 // keystroke timed from its key event to the paint of the page's canvas
-// with it, by the paint's own timestamp, against the M8 exit criterion of two frames at 60 Hz.
+// with it, by the paint's own timestamp (the start of the next frame, when
+// the frame holding the paint has been presented, is reported too), against the M8 exit criterion of two frames at 60 Hz.
 // The core is `addonCore` with `folio-node`'s typing fast path, run in
 // Node behind a Playwright binding, as Folio Studio runs it in a utility
 // process behind a MessagePort; its display lists cross as base64.
@@ -151,11 +152,21 @@ const page = `<!doctype html>
     // Any list after the edit holds it: the fast path's page or a layout's.
     const before = pages.map((page) => page.list);
     const shows = (page) => page.list !== before[pages.indexOf(page)];
-    const stop = (drawn) => {
+    const stop = (painted) => {
       for (const page of watched) page.removeEventListener("folio-painted", done);
       waiting = null;
-      sample.drawn = drawn;
-      window.samples.push(sample);
+      sample.painted = painted;
+      if (painted === null) {
+        sample.drawn = null;
+        window.samples.push(sample);
+        return;
+      }
+      // The pixels are on screen once the frame the paint was made in is
+      // presented: at the start of the next frame.
+      requestAnimationFrame(() => {
+        sample.drawn = performance.now();
+        window.samples.push(sample);
+      });
     };
     const done = (e) => {
       if (e.detail.current && shows(e.currentTarget)) stop(e.detail.time);
@@ -261,14 +272,19 @@ try {
   const all = await tab.evaluate(() => window.samples);
   const samples = all.filter((s) => s.drawn !== null);
   if (slowReasons.length) console.log(`the full path: ${slowReasons.join(", ")}`);
-  const times = samples.map((s) => s.drawn - s.key).sort((a, b) => a - b);
+  // The criterion is timed to the paint (#147); the frame after it, when
+  // the frame holding the paint has been presented, is reported beside it.
+  const times = samples.map((s) => s.painted - s.key).sort((a, b) => a - b);
+  const presented = samples.map((s) => s.drawn - s.key).sort((a, b) => a - b);
   const fast = samples.filter((s) => s.fast).length;
-  const pct = (p) => times[Math.min(times.length - 1, Math.ceil((p / 100) * times.length) - 1)];
+  const at = (xs, p) => xs[Math.min(xs.length - 1, Math.ceil((p / 100) * xs.length) - 1)];
+  const pct = (p) => at(times, p);
   const limit = FRAMES * FRAME;
   console.log(
-    `${samples.length} keystrokes, ${fast} on the fast path; key event to the page drawn: ` +
+    `${samples.length} keystrokes, ${fast} on the fast path; key event to the page's paint: ` +
     `median ${pct(50).toFixed(1)} ms, p95 ${pct(95).toFixed(1)} ms, max ${times.at(-1).toFixed(1)} ms ` +
-    `(two frames: ${limit.toFixed(1)} ms)`,
+    `(two frames: ${limit.toFixed(1)} ms); to the next frame: median ${at(presented, 50).toFixed(1)} ms, ` +
+    `p95 ${at(presented, 95).toFixed(1)} ms`,
   );
   if (!slow) {
     assert.equal(samples.length, PLACES.length * TYPED.length, "every keystroke was drawn");

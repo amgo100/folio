@@ -175,11 +175,12 @@ async function run(): Promise<void> {
   await until("the inspector shows the caret's element", async () => (await state(window))!.inspector !== "");
   window.focus();
   window.webContents.focus();
-  // Each key event's time and the time the canvas of the page it changed
-  // was painted with it (SPEC §12.4, #147), as packages/editor/test/typing.mjs
-  // times them: the first paint of that page (of any page, for an edit
-  // without the fast path's page) after the session's change that shows
-  // the current list, by the paint's own timestamp. Whether the edit took
+  // Each key event's time, the time the canvas of the page it changed was
+  // painted with it (SPEC §12.4, #147), by the paint's own timestamp, and
+  // the start of the next frame, when the frame with the paint has been
+  // presented, as packages/editor/test/typing.mjs times them: the first
+  // paint of that page (of any page, for an edit without the fast path's
+  // page) after the session's change that shows a new list. Whether the edit took
   // the typing fast path is whether its event brought a page.
   await page(window, `(() => {
     const studio = window.folioStudio;
@@ -207,11 +208,21 @@ async function run(): Promise<void> {
       // Any list after the edit holds it: the fast path's page or a layout's.
       const before = pages.map((p) => p.list);
       const shows = (p) => p.list !== before[pages.indexOf(p)];
-      const stop = (drawn) => {
+      const stop = (painted) => {
         for (const page of watched) page.removeEventListener("folio-painted", done);
         waiting = null;
-        sample.drawn = drawn;
-        window.typingSamples.push(sample);
+        sample.painted = painted;
+        if (painted === null) {
+          sample.drawn = null;
+          window.typingSamples.push(sample);
+          return;
+        }
+        // The pixels are on screen once the frame the paint was made in is
+        // presented: at the start of the next frame.
+        requestAnimationFrame(() => {
+          sample.drawn = performance.now();
+          window.typingSamples.push(sample);
+        });
       };
       const done = (e) => {
         if (e.detail.current && shows(e.currentTarget)) stop(e.detail.time);
@@ -231,8 +242,10 @@ async function run(): Promise<void> {
     if (!drawn) return;
     await sleep(120);
   }
-  const all = await page<{ key: number; drawn: number | null; fast: boolean }[]>(window, "window.typingSamples");
-  const samples = all.filter((s): s is { key: number; drawn: number; fast: boolean } => s.drawn !== null);
+  type Sample = { key: number; painted: number; drawn: number; fast: boolean };
+  const all = await page<(Omit<Sample, "drawn" | "painted"> & { drawn: number | null; painted: number | null })[]>(
+    window, "window.typingSamples");
+  const samples = all.filter((s): s is Sample => s.drawn !== null && s.painted !== null);
   const summary = (xs: number[]) => {
     const sorted = [...xs].sort((a, b) => a - b);
     const q = (p: number) => sorted[Math.min(sorted.length - 1, Math.ceil(p * sorted.length) - 1)]!;
@@ -241,11 +254,14 @@ async function run(): Promise<void> {
   // Two frames at 60 Hz (§14.1). The time is reported, not checked: a
   // machine loaded by other tests, as under scripts/check.sh, takes longer.
   const twoFrames = Math.round((2000 / 60) * 10) / 10;
-  const times = samples.map((s) => Math.round((s.drawn - s.key) * 10) / 10);
-  const keyPressToPixels = summary(times);
+  // The criterion is timed to the paint (#147); the start of the next
+  // frame, once the frame holding the paint has been presented, beside it.
+  const times = samples.map((s) => Math.round((s.painted - s.key) * 10) / 10);
+  const keyPressToPaint = summary(times);
+  const keyPressToNextFrame = summary(samples.map((s) => s.drawn - s.key));
   const fast = samples.filter((s) => s.fast).length;
-  report.typing = { keystrokes: samples.length, fastPath: fast, keyPressToPixels, twoFrames,
-    withinTwoFrames: keyPressToPixels.p95 <= twoFrames, times };
+  report.typing = { keystrokes: samples.length, fastPath: fast, keyPressToPaint, keyPressToNextFrame, twoFrames,
+    withinTwoFrames: keyPressToPaint.p95 <= twoFrames, times };
   check(samples.length === KEYS, `every keystroke is drawn (${samples.length} of ${KEYS})`);
   check(fast === samples.length, `every keystroke takes the typing fast path (${fast} of ${samples.length})`);
   const want = disk.replace("Answer *all*", `${"x".repeat(KEYS)}Answer *all*`);
