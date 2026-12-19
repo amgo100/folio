@@ -60,6 +60,12 @@ class FakeProject {
   promote(path, byte, to) { return { asked: [path, byte, to] }; }
   masters() { return { pages: [], slides: [], layouts: [] }; }
   setMasterProperty(sheet, target, property, value) { return { asked: [sheet, target, property, value] }; }
+  inspectorForm(target, variant, path, byte, end, lang) { return { asked: [target, variant, path, byte, end, lang] }; }
+  insertMenu(lang) { return [{ label: `question (${lang})` }]; }
+  docxOutline(variant, version) { return { paragraphs: [], styles: [], asked: [variant, version] }; }
+  definition(path, byte) { return [{ kind: "source", path, range: { start: byte, end: byte } }]; }
+  rename(path, byte, to) { return { from: "a", to, files: [], asked: [path, byte] }; }
+  sourceAt(target, variant, version, page, x, y) { return { asked: [target, variant, version, page, x, y] }; }
 }
 
 class FakeEditor {
@@ -264,9 +270,11 @@ test("a window reaches only its calls", () => {
   assert.equal(a.constructor, undefined);
   assert.equal(a.toString, undefined);
   assert.deepEqual(Object.keys(a).sort(), [
-    "builds", "changes", "check", "complete", "deckManifest", "elementStyle", "formatElement", "glyphs", "hover",
-    "info", "insertable", "inspect", "layout", "masters", "open", "promote", "redo", "save", "setDeclaration",
-    "setMasterProperty", "spelling", "squiggles", "styleRules", "styles", "stylesheets", "suggest", "transact",
+    "builds", "changes", "check", "complete", "deckManifest", "definition", "docxOutline", "elementStyle", "formatElement", "glyphs",
+    "hover", "info", "insertMenu", "insertable", "inspect", "inspectorForm", "layout", "masters", "open", "promote",
+    "redo", "rename", "save", "setDeclaration",
+    "setMasterProperty", "sourceAt", "spelling", "squiggles", "styleRules", "styles", "stylesheets", "suggest",
+    "transact",
     "typedCaret", "undo",
   ]);
 });
@@ -284,6 +292,48 @@ test("a window reaches the project's style editing, builds filled in", () => {
   assert.deepEqual(a.masters(), { pages: [], slides: [], layouts: [] });
   assert.deepEqual(a.setMasterProperty(null, { kind: "layout", name: "x" }, "margin", "1cm").asked,
     [null, { kind: "layout", name: "x" }, "margin", "1cm"]);
+});
+
+test("a window reaches inspector forms, the insert menu and the DOCX outline", () => {
+  const { a, core } = opened();
+  assert.deepEqual(a.inspectorForm({ variant: "exam" }, "main.fol", 3, undefined, "pl").asked,
+    ["pdf", "exam", "main.fol", 3, null, "pl"]);
+  assert.deepEqual(a.insertMenu("pl"), [{ label: "question (pl)" }]);
+  assert.deepEqual(a.docxOutline("exam", null).asked, ["exam", null]);
+  // An older addon: no form (the panels make one of the fields' types),
+  // no menu (they offer `insertable`) and no outline.
+  const project = core.panels;
+  const had = [project.inspectorForm, project.insertMenu, project.docxOutline];
+  project.inspectorForm = undefined;
+  project.insertMenu = undefined;
+  project.docxOutline = undefined;
+  try {
+    assert.equal(a.inspectorForm({}, "main.fol", 3), null);
+    assert.deepEqual(a.insertMenu("en"), []);
+    assert.throws(() => a.docxOutline(null, null), /no DOCX outline/);
+  } finally {
+    [project.inspectorForm, project.insertMenu, project.docxOutline] = had;
+  }
+});
+
+test("a window reaches definitions, renames and Edit source", () => {
+  const { a, core } = opened();
+  assert.deepEqual(a.definition("main.fol", 4), [{ kind: "source", path: "main.fol", range: { start: 4, end: 4 } }]);
+  assert.deepEqual(a.rename("main.fol", 4, "b").asked, ["main.fol", 4]);
+  assert.deepEqual(a.sourceAt({ variant: "exam" }, 0, 10, 20).asked, ["pdf", "exam", null, 0, 10, 20]);
+  // An addon before API 0.2.14: nothing found, and a rename says why not.
+  const project = core.panels;
+  const had = [project.definition, project.rename, project.sourceAt];
+  project.definition = undefined;
+  project.rename = undefined;
+  project.sourceAt = undefined;
+  try {
+    assert.deepEqual(a.definition("main.fol", 4), []);
+    assert.throws(() => a.rename("main.fol", 4, "b"), /cannot rename/);
+    assert.equal(a.sourceAt({}, 0, 1, 1), null);
+  } finally {
+    [project.definition, project.rename, project.sourceAt] = had;
+  }
 });
 
 test("an addon before style editing says so", () => {
