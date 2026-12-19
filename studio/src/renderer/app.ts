@@ -30,10 +30,12 @@ import { defineStyleEditors } from "@folio/panels/style-element";
 import { defineTargetViews } from "@folio/panels/targets-element";
 import type { FolioPageElement } from "@folio/viewer/element";
 import type { Graphic, GraphicOp, StyleChange as GraphicChange } from "@folio/graphic-editor";
+import type { MathCaret, MathFormula, MathOp } from "@folio/math-editor";
 
 import type { BufferChange, Changes, EditEvent, ProjectInfo } from "../shared/messages.ts";
 import { ComparePane, receive } from "./compare.ts";
 import { DrawingEditing, OverlayLayers } from "./drawing.ts";
+import { MathEditing } from "./math.ts";
 import { Spelling, type SpellingAnswer, type SpellingCore } from "./spelling.ts";
 
 /** What the preload script exposes (`preload.cts`). */
@@ -92,6 +94,12 @@ export class StudioClient implements EditorCore, PanelsCore, SpellingCore, Style
   }
   graphicEdit(path: string, label: string, op: GraphicOp, group: number | null) {
     return this.call<EditEvent>("graphicEdit", path, label, op, group);
+  }
+  // The maths editor's calls (#155).
+  mathFormula(path: string, at: number) { return this.call<MathFormula | null>("mathFormula", path, at); }
+  mathText(path: string) { return this.call<string>("mathText", path); }
+  mathEdit(path: string, label: string, op: MathOp, group: number | null) {
+    return this.call<{ event: EditEvent; caret: MathCaret | null }>("mathEdit", path, label, op, group);
   }
   redo(path: string) { return this.call<EditEvent>("redo", path); }
   layout() { return this.call<Layout>("layout", { ...this.build }); }
@@ -224,6 +232,7 @@ export class StudioWindow {
   /** The overlays of the pages, by layer: spelling's squiggles and the drawing editor's marks. */
   private readonly overlays: OverlayLayers;
   private drawing: DrawingEditing | null = null;
+  private math: MathEditing | null = null;
   private readonly compareEditor: FolioEditorElement;
   private readonly source: FolioSourcePaneElement;
   /** Gives another port to the core, for the side-by-side view. */
@@ -383,6 +392,14 @@ export class StudioWindow {
     this.stops.push(() => {
       drawing.dispose();
       if (this.drawing === drawing) this.drawing = null;
+    });
+    // Formulas edited on the pages (#155).
+    const math = new MathEditing(session, this.client, this.editor, this.overlays,
+      (text) => this.status(text), (e) => this.status(e instanceof Error ? e.message : String(e)));
+    this.math = math;
+    this.stops.push(() => {
+      math.dispose();
+      if (this.math === math) this.math = null;
     });
     await session.open(entry);
     this.paths.add(entry);
