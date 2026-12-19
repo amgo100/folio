@@ -153,13 +153,13 @@ export interface EditorCore {
   /**
    * The places on page `page` of the pages laid out last where the float
    * `element` may be dropped (`Pages.floatTargets`); none for a block that
-   * is not a float. Optional, with `formatFloat` and `resizeFloat`.
+   * is not a float. Optional, with `formatFloat` and `resizeObject`.
    */
   floatTargets?(page: number, element: InstanceRef): FloatTarget[] | Promise<FloatTarget[]>;
   /** The change that sets a float's properties as a target's `set` gives them (`Project.formatFloat`). */
   formatFloat?(element: InstanceRef, set: [string, string | null][]): StyleChange | Promise<StyleChange>;
-  /** The change that makes a float `width` points wide on page `page` (`Project.resizeFloat`). */
-  resizeFloat?(element: InstanceRef, page: number, width: number): StyleChange | Promise<StyleChange>;
+  /** The change that makes a float `width` points wide on page `page` (`Project.resizeObject`). */
+  resizeObject?(element: InstanceRef, page: number, width: number): StyleChange | Promise<StyleChange>;
 }
 
 /** Serves an editor core on the core's end of `port`; returns a function that stops serving. */
@@ -183,9 +183,9 @@ export function serveEditorCore(port: MessagePort, core: EditorCore): () => void
       if (!core.formatFloat) throw new Error("the core places no floats");
       return core.formatFloat(element, set);
     },
-    resizeFloat: (element: InstanceRef, page: number, width: number) => {
-      if (!core.resizeFloat) throw new Error("the core resizes no floats");
-      return core.resizeFloat(element, page, width);
+    resizeObject: (element: InstanceRef, page: number, width: number) => {
+      if (!core.resizeObject) throw new Error("the core resizes no floats");
+      return core.resizeObject(element, page, width);
     },
   });
 }
@@ -215,7 +215,7 @@ export class EditorCoreClient implements EditorCore {
   dropBlock(dragged: InstanceRef, target: InstanceRef) { return this.call<BlockDrop | null>("dropBlock", dragged, target); }
   floatTargets(page: number, element: InstanceRef) { return this.call<FloatTarget[]>("floatTargets", page, element); }
   formatFloat(element: InstanceRef, set: [string, string | null][]) { return this.call<StyleChange>("formatFloat", element, set); }
-  resizeFloat(element: InstanceRef, page: number, width: number) { return this.call<StyleChange>("resizeFloat", element, page, width); }
+  resizeObject(element: InstanceRef, page: number, width: number) { return this.call<StyleChange>("resizeObject", element, page, width); }
   /** Stops listening; calls still waiting fail. */
   close(): void { this.connection.close(); }
 }
@@ -284,7 +284,7 @@ export interface AddonProject {
   /** A float's style change (API 0.2.20 or later). */
   formatFloat?(pages: AddonPages, element: number, set: [string, string | null][]): StyleChange;
   /** A float's resize (API 0.2.20 or later). */
-  resizeFloat?(pages: AddonPages, element: number, page: number, width: number): StyleChange;
+  resizeObject?(pages: AddonPages, element: number, page: number, width: number): StyleChange;
 }
 
 /**
@@ -294,7 +294,7 @@ export interface AddonProject {
  * before the first layout. A host whose addon lacks them gets none.
  */
 export function addonHandles(project: AddonProject, pages: () => AddonPages | null):
-  Pick<EditorCore, "blockAt" | "handles" | "dropBlock" | "floatTargets" | "formatFloat" | "resizeFloat"> {
+  Pick<EditorCore, "blockAt" | "handles" | "dropBlock" | "floatTargets" | "formatFloat" | "resizeObject"> {
   // An instance's element on the pages laid out last.
   const element = (shown: AddonPages, ref: InstanceRef): number => {
     const index = shown.elementOf?.(`${ref.source}:${ref.instance}`) ?? null;
@@ -329,10 +329,10 @@ export function addonHandles(project: AddonProject, pages: () => AddonPages | nu
       if (!shown || !project.formatFloat) throw new Error("the addon places no floats");
       return project.formatFloat(shown, element(shown, ref), set);
     },
-    resizeFloat(ref, page, width) {
+    resizeObject(ref, page, width) {
       const shown = pages();
-      if (!shown || !project.resizeFloat) throw new Error("the addon resizes no floats");
-      return project.resizeFloat(shown, element(shown, ref), page, width);
+      if (!shown || !project.resizeObject) throw new Error("the addon resizes no floats");
+      return project.resizeObject(shown, element(shown, ref), page, width);
     },
   };
 }

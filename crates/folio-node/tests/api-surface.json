@@ -133,7 +133,7 @@
       "removeSource",
       "rename",
       "reopen",
-      "resizeFloat",
+      "resizeObject",
       "save",
       "serve",
       "served",

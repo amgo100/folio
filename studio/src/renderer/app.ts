@@ -106,7 +106,7 @@ export class StudioClient implements EditorCore, PanelsCore, SpellingCore, Style
   dropBlock(dragged: InstanceRef, target: InstanceRef) { return this.call<BlockDrop | null>("dropBlock", dragged, target); }
   floatTargets(page: number, element: InstanceRef) { return this.call<FloatTarget[]>("floatTargets", page, element); }
   formatFloat(element: InstanceRef, set: [string, string | null][]) { return this.call<FloatChange>("formatFloat", element, set); }
-  resizeFloat(element: InstanceRef, page: number, width: number) { return this.call<FloatChange>("resizeFloat", element, page, width); }
+  resizeObject(element: InstanceRef, page: number, width: number) { return this.call<FloatChange>("resizeObject", element, page, width); }
 
   // Spell checking of the pages laid out last.
   spelling() { return this.call<SpellingAnswer | null>("spelling"); }

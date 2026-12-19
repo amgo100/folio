@@ -1,5 +1,5 @@
-//! Dragging and resizing floats (`crate::float`) as `Pages.floatTargets`,
-//! `Project.formatFloat` and `Project.resizeFloat`.
+//! Dragging floats and resizing objects (`crate::float`) as
+//! `Pages.floatTargets`, `Project.formatFloat` and `Project.resizeObject`.
 
 use napi::bindgen_prelude::{Error, Result};
 use napi_derive::napi;
@@ -29,7 +29,7 @@ impl JsProject {
     /// per file. Throws where the pages are of an earlier revision.
     #[napi]
     pub fn format_float(
-        &mut self,
+        &self,
         pages: &JsPages,
         element: u32,
         set: serde_json::Value,
@@ -40,18 +40,19 @@ impl JsProject {
             .map_err(js)
     }
 
-    /// The change that makes the float `element` of `pages` `width` points
-    /// wide on page `page`, as a whole percentage of the body's width.
+    /// The change that makes the image or drawing `element` of `pages`
+    /// `width` points wide on page `page`, as a whole percentage of the box
+    /// around it.
     #[napi]
-    pub fn resize_float(
-        &mut self,
+    pub fn resize_object(
+        &self,
         pages: &JsPages,
         element: u32,
         page: u32,
         width: f64,
     ) -> Result<serde_json::Value> {
         self.host
-            .resize_float(pages.pages(), element as usize, page as usize, width)
+            .resize_object(pages.pages(), element as usize, page as usize, width)
             .map_err(js)
     }
 }

@@ -120,7 +120,7 @@ await session.undo();
 await session.settled();
 assert.equal(session.text(source), moved, "one undo takes the move back");
 
-// A figure dragged to the top of the body and resized by its grip (#150,
+// A figure dragged to the top of the body, and an image resized by its grip (#150,
 // API 0.2.20): each one change, as the project's mode writes it, taken
 // back by undo.
 {
@@ -155,13 +155,28 @@ assert.equal(session.text(source), moved, "one undo takes the move back");
   await session.settled();
   assert.equal(session.text(source), before, "undo takes the placement back");
 
-  // Its resize grip at the middle of its right edge, dragged to half its width.
-  await floats.hover(page, box.x + box.width / 2, box.y + box.height / 2);
-  const grip = { page, x: box.x + box.width, y: box.y + box.height / 2 };
-  assert.equal(floats.onResizeGrip(page, grip.x, grip.y), true);
+  // An image's or a drawing's resize grip at the middle of its right edge,
+  // dragged to half its width.
+  let object = null;
+  for (let i = 0; object === null; i++) {
+    const element = shownPages.element(i);
+    if (!element) break;
+    if (element.name !== "image" && element.name !== "draw") continue;
+    for (let page = 0; page < shownPages.lists.length && object === null; page++) {
+      const marks = decode(shownPages.overlay(page, { block: i })).overlay.marks;
+      const rect = marks.find((m) => m.kind === "handle" && m.handle === "block")?.rect;
+      if (rect) object = { page, rect };
+    }
+  }
+  assert.ok(object, "the exam has an image or a drawing on its pages");
+  const at = object.rect;
+  await floats.hover(object.page, at.x + at.width / 2, at.y + at.height / 2);
+  assert.ok(floats.resizable, "an image or a drawing is resizable");
+  const grip = { page: object.page, x: at.x + at.width, y: at.y + at.height / 2 };
+  assert.equal(floats.onResizeGrip(grip.page, grip.x, grip.y), true);
   assert.equal(await floats.startDrag(grip), true);
   assert.ok(floats.resizing, "the grip resizes");
-  await floats.drag(page, box.x + box.width / 2, grip.y);
+  await floats.drag(grip.page, at.x + at.width / 2, grip.y);
   assert.equal(await floats.drop(), true, "the resize sets a width");
   await session.settled();
   assert.match(session.text(source), /width: \d+%/u);

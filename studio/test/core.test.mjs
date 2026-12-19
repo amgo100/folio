@@ -279,7 +279,7 @@ test("a window reaches only its calls", () => {
     "blockAt", "builds", "changes", "check", "complete", "deckManifest", "definition", "docxOutline", "dropBlock", "elementStyle",
     "floatTargets", "formatElement", "formatFloat", "glyphs", "graphic", "graphicEdit", "graphicLabel", "handles", "hover", "info", "insertMenu", "insertable",
     "inspect", "inspectorForm", "layout", "masters", "open", "promote",
-    "redo", "rename", "resizeFloat", "save", "setDeclaration",
+    "redo", "rename", "resizeObject", "save", "setDeclaration",
     "setMasterProperty", "sourceAt", "spelling", "squiggles", "styleRules", "styles", "stylesheets", "suggest",
     "transact",
     "typedCaret", "undo",

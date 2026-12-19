@@ -1,5 +1,6 @@
-//! Dragging and resizing a float (#150): the places a page offers it, and
-//! the change a drop or a resize makes, a layout hint in local mode.
+//! Dragging a float and resizing an image (#150): the places a page offers
+//! a float, and the change a drop or a resize makes, a layout hint in local
+//! mode, an id rule in strict mode.
 
 use folio_node::host::Host;
 
@@ -17,7 +18,7 @@ const MAIN: &str = "Before.\n\n#figure(caption: [A box])[Boxed text.]\n\nAfter.\
 
 #[test]
 fn a_float_is_dropped_on_its_targets_and_resized() {
-    let mut host = host(MAIN);
+    let host = host(MAIN);
     let pages = host.pages("pdf", None, None).expect("laid out");
     let elements: Vec<_> = (0..).map_while(|i| pages.element(i)).collect();
     let figure = elements
@@ -36,7 +37,7 @@ fn a_float_is_dropped_on_its_targets_and_resized() {
             r#"[["placement","wrap"],["side","left"]]"#,
             r#"[["placement","wrap"],["side","right"]]"#,
         ],
-        "no margin column, no margin target"
+        "no margin target while layout keeps such floats in the flow"
     );
 
     let set = |p: &str, v: &str| vec![(p.to_string(), Some(v.to_string()))];
@@ -67,13 +68,8 @@ fn a_float_is_dropped_on_its_targets_and_resized() {
         "Before.\n\n#figure(caption: [A box], placement: \"wrap\", side: \"left\")[Boxed text.]\n\nAfter.\n"
     );
 
-    // A resize to a third of the body.
-    let pages = host.pages("pdf", None, None).expect("laid out again");
-    let body = pages.float_targets(0, figure)[0]["width"].as_f64().unwrap();
-    let change = host.resize_float(&pages, figure, 0, body / 3.0).unwrap();
-    assert!(apply(MAIN, &change).contains("width: 33%"), "{change}");
-
     // Stale pages are refused.
+    let mut host = host;
     host.set_source("main.fol", &format!("{MAIN}\nMore.\n"))
         .unwrap();
     assert!(
@@ -132,4 +128,27 @@ fn in_strict_mode_a_drop_writes_the_floats_id_rule() {
         "{content}"
     );
     assert_eq!(host.world().source("overrides.fsty").unwrap().text(), "");
+}
+
+#[test]
+fn an_image_is_resized_by_a_share_of_its_box() {
+    let svg = b"<svg xmlns='http://www.w3.org/2000/svg' width='100' height='50'><rect width='100' height='50'/></svg>";
+    let main = "#figure(caption: [A shape])[#image(\"a.svg\", width: 50%)]\n";
+    let mut host = host(main);
+    host.set_file("a.svg", svg.to_vec()).unwrap();
+    let pages = host.pages("pdf", None, None).expect("laid out");
+    let elements: Vec<_> = (0..).map_while(|i| pages.element(i)).collect();
+    let image = elements
+        .iter()
+        .position(|e| e.name == "image")
+        .expect("an image");
+    let figure = elements.iter().position(|e| e.name == "figure").unwrap();
+    // A figure does not read `width`; its image does.
+    assert!(host.resize_object(&pages, figure, 0, 100.0).is_err());
+    let body = pages.float_targets(0, figure)[0]["width"].as_f64().unwrap();
+    let change = host.resize_object(&pages, image, 0, body / 4.0).unwrap();
+    assert_eq!(
+        apply(main, &change),
+        "#figure(caption: [A shape])[#image(\"a.svg\", width: 25%)]\n"
+    );
 }

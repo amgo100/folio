@@ -68,7 +68,7 @@ export interface AddonProject {
   dropBlock?(pages: AddonPages, dragged: number, target: number): { path: string; ops: unknown[] } | null;
   /** A float's style change and resize (API 0.2.20, #150). */
   formatFloat?(pages: AddonPages, element: number, set: [string, string | null][]): unknown;
-  resizeFloat?(pages: AddonPages, element: number, page: number, width: number): unknown;
+  resizeObject?(pages: AddonPages, element: number, page: number, width: number): unknown;
   /** Style editing (`folio::style_edit`), from API 0.2.11. */
   stylesheets?(): string[];
   styleRules?(path: string): unknown;
@@ -580,11 +580,11 @@ export function windowApi(core: StudioCore, window: number): object {
       if (!shown || index === null || !core.panels.formatFloat) throw new Error("the float is not on the pages laid out last");
       return core.panels.formatFloat(shown, index, set);
     },
-    resizeFloat: (ref: { source: bigint; instance: bigint }, page: number, width: number) => {
+    resizeObject: (ref: { source: bigint; instance: bigint }, page: number, width: number) => {
       const shown = pages;
       const index = shown?.elementOf?.(`${ref.source}:${ref.instance}`) ?? null;
-      if (!shown || index === null || !core.panels.resizeFloat) throw new Error("the float is not on the pages laid out last");
-      return core.panels.resizeFloat(shown, index, page, width);
+      if (!shown || index === null || !core.panels.resizeObject) throw new Error("the float is not on the pages laid out last");
+      return core.panels.resizeObject(shown, index, page, width);
     },
     // Spell checking (#148): the misspelled words of the build the window
     // laid out last, with each page's squiggles over those pages, while
