@@ -129,7 +129,7 @@ enum Prepared {
     /// A project to compile in a fresh world.
     Project(Project),
     /// A compiled world and an edit to make to it.
-    Compiled(World, Edit),
+    Compiled(Box<World>, Edit),
     /// A project served by the preview, with a client that has every page.
     Watching(Box<Watching>),
     /// A project served by the preview, shown by the viewer in Chromium.
@@ -656,7 +656,7 @@ fn compiled(project: Project, edit: fn(&Project) -> Edit) -> Prepared {
     let world = project.world(BuildMode::Build);
     folio::compile(&world, Target::Pdf, None).expect("not cancelled");
     let edit = edit(&project);
-    Prepared::Compiled(world, edit)
+    Prepared::Compiled(Box::new(world), edit)
 }
 
 /// The preview path: the pages, without emit, which is what a preview
@@ -744,7 +744,7 @@ fn paper_word_edit() -> Prepared {
         range: start..start + "the".len(),
         with: "this",
     };
-    Prepared::Compiled(world, edit)
+    Prepared::Compiled(Box::new(world), edit)
 }
 
 /// Edits the paper and lays out its previewed variant's pages, which do
@@ -1333,7 +1333,7 @@ fn stage_times(prepared: Prepared) -> [Duration; STAGES.len()] {
         Prepared::Project(project) => (project.world(BuildMode::Build), Duration::ZERO),
         Prepared::Compiled(mut world, edit) => {
             let took = time(|| apply(&edit, &mut world));
-            (world, took)
+            (*world, took)
         }
         Prepared::Watching(_)
         | Prepared::Painting(_)

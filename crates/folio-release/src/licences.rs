@@ -13,7 +13,11 @@ use std::process::Command;
 use serde_json::Value;
 
 /// The package whose binary is released.
-const BINARY_PACKAGE: &str = "folio-cli";
+pub(crate) const BINARY_PACKAGE: &str = "folio-cli";
+
+/// The addon that host applications load (`scripts/addon/`), which is not
+/// released but carries the licences of what it links all the same.
+pub(crate) const ADDON_PACKAGE: &str = "folio-node";
 
 /// Files of the workspace that NOTICE names, which no crate's own
 /// directory holds at its root.
@@ -35,9 +39,10 @@ const PREFIXES: &[&str] = &[
 const RULE: &str =
     "================================================================================";
 
-/// The text of the third-party licences of `target`'s binary, built from
-/// the workspace at `root`.
-pub(crate) fn collect(root: &Path, target: &str) -> Result<String, String> {
+/// The text of the third-party licences of `target`'s build of `package`
+/// (the binary, [`BINARY_PACKAGE`], or the addon, [`ADDON_PACKAGE`]),
+/// built from the workspace at `root`.
+pub(crate) fn collect(root: &Path, target: &str, package: &str) -> Result<String, String> {
     let cargo = std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into());
     let output = Command::new(cargo)
         .arg("metadata")
@@ -60,14 +65,19 @@ pub(crate) fn collect(root: &Path, target: &str) -> Result<String, String> {
     }
     let metadata: Value = serde_json::from_slice(&output.stdout)
         .map_err(|e| format!("cannot read `cargo metadata`'s output: {e}"))?;
-    let packages = linked_packages(&metadata)?;
+    let packages = linked_packages(&metadata, package)?;
     // Texts printed already, by where they were printed first: many crates
     // ship the same licence text, which is printed once.
     let mut printed = BTreeMap::new();
 
+    let what = if package == ADDON_PACKAGE {
+        "Folio addon"
+    } else {
+        "Folio binary"
+    };
     let mut text = format!(
-        "Third-party licences of the Folio binary for {target}\n\n\
-         The Folio binary is built from the crates below, each under its own licence,\n\
+        "Third-party licences of the {what} for {target}\n\n\
+         The {what} is built from the crates below, each under its own licence,\n\
          and carries the fonts and derived code that NOTICE lists. Folio's own code is\n\
          under the Apache License 2.0 (LICENSE). Each section gives a crate's name,\n\
          version and licence, then the licence and notice files the crate ships.\n"
@@ -174,10 +184,9 @@ fn rust_sysroot() -> Result<PathBuf, String> {
     ))
 }
 
-/// The packages outside the workspace that the binary links: those that
-/// the binary's package reaches through normal dependencies, sorted by name
-/// and version.
-fn linked_packages(metadata: &Value) -> Result<Vec<&Value>, String> {
+/// The packages outside the workspace that `package`'s build links: those
+/// that it reaches through normal dependencies, sorted by name and version.
+fn linked_packages<'m>(metadata: &'m Value, package: &str) -> Result<Vec<&'m Value>, String> {
     let packages: BTreeMap<&str, &Value> = metadata["packages"]
         .as_array()
         .ok_or("`cargo metadata` lists no packages")?
@@ -198,9 +207,9 @@ fn linked_packages(metadata: &Value) -> Result<Vec<&Value>, String> {
         .collect();
     let start = packages
         .values()
-        .find(|p| p["name"] == BINARY_PACKAGE && members.contains(p["id"].as_str().unwrap_or("")))
+        .find(|p| p["name"] == package && members.contains(p["id"].as_str().unwrap_or("")))
         .and_then(|p| p["id"].as_str())
-        .ok_or("the workspace has no `folio-cli`")?;
+        .ok_or_else(|| format!("the workspace has no `{package}`"))?;
 
     let mut seen = BTreeSet::from([start]);
     let mut queue = vec![start];

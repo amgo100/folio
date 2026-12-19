@@ -281,6 +281,59 @@ fn asset_names_are_what_install_looks_for() {
     );
 }
 
+/// The addon's licences (scripts/addon/) are collected for any target, from
+/// what `folio-node` links, which the binary does not: napi-rs.
+#[test]
+fn licences_cover_the_addon() {
+    let dir = tempfile::tempdir().unwrap();
+    let addon = dir.path().join("addon.txt");
+    let output = tool(&[
+        "licences",
+        "--package",
+        "folio-node",
+        "--target",
+        "x86_64-pc-windows-msvc",
+        "--out",
+        path(&addon),
+    ]);
+    assert!(output.status.success(), "{}", stderr(&output));
+    let text = fs::read_to_string(&addon).unwrap();
+    assert!(text.starts_with("Third-party licences of the Folio addon for x86_64-pc-windows-msvc"));
+    assert!(text.contains("\nnapi "), "the addon links napi-rs");
+
+    let binary = dir.path().join("binary.txt");
+    let output = tool(&[
+        "licences",
+        "--target",
+        "x86_64-unknown-linux-gnu",
+        "--out",
+        path(&binary),
+    ]);
+    assert!(output.status.success(), "{}", stderr(&output));
+    assert!(!fs::read_to_string(&binary).unwrap().contains("\nnapi "));
+
+    // The binary is built only for release targets, and no other package.
+    for args in [
+        [
+            "--package",
+            "folio-cli",
+            "--target",
+            "x86_64-pc-windows-msvc",
+        ],
+        [
+            "--package",
+            "folio-core",
+            "--target",
+            "x86_64-unknown-linux-gnu",
+        ],
+    ] {
+        let mut all = vec!["licences"];
+        all.extend(args);
+        all.extend(["--out", path(&binary)]);
+        assert!(!tool(&all).status.success(), "{args:?} is refused");
+    }
+}
+
 /// The release target this test runs on, if it is one.
 fn host_target() -> Option<&'static str> {
     if cfg!(all(

@@ -335,3 +335,165 @@ fn a_full_load_keeps_what_the_host_serves() {
     assert_eq!(served::served(&world, "@school/house").len(), 3);
     assert_eq!(errors(&world), Vec::<String>::new());
 }
+
+/// A package whose declaration changes from a path to a version: the files
+/// the store held under its root go with the store's, and the project
+/// builds against what the host serves, or reports that it serves nothing
+/// (#1466).
+#[test]
+fn a_package_declared_by_version_after_a_path_drops_the_store_s_files() {
+    use folio::store::{self, MemoryStore, SourceStore};
+    let by_path = MANIFEST.replace("{ version = \"1.2\" }", "{ path = \"../house\" }");
+    let mut memory = MemoryStore::new();
+    memory.insert("folio.toml", by_path.clone());
+    memory.insert("main.fol", main_text());
+    memory.insert("main.fsty", SHEET);
+    let files = package("1.2.0", "callout { color: #c00000; }");
+    for (path, bytes) in &files {
+        memory.insert(format!("@school/house/{path}"), bytes.clone());
+    }
+    let mut world = store::world(&mut memory, World::builder()).unwrap();
+    assert_eq!(errors(&world), Vec::<String>::new());
+
+    // The host moves the project to a served version and drops the store's
+    // copy of the package.
+    memory.insert("folio.toml", MANIFEST);
+    let mut paths = vec!["folio.toml".to_owned()];
+    for (path, _) in &files {
+        let path = format!("@school/house/{path}");
+        memory.remove(&path).unwrap();
+        paths.push(path);
+    }
+    let paths: Vec<&str> = paths.iter().map(String::as_str).collect();
+    store::update(&mut memory, &mut world, &paths).unwrap();
+    assert!(
+        served::served(&world, "@school/house").is_empty(),
+        "the store's old files are gone"
+    );
+    assert!(!errors(&world).is_empty(), "nothing is served yet");
+
+    // A full read keeps nothing of them either.
+    store::load(&mut memory, &mut world).unwrap();
+    assert!(served::served(&world, "@school/house").is_empty());
+
+    // Once the host serves it, the project builds, and a full read keeps
+    // what it serves.
+    served::serve(&mut world, "@school/house", files.clone()).unwrap();
+    assert_eq!(errors(&world), Vec::<String>::new());
+    store::load(&mut memory, &mut world).unwrap();
+    assert_eq!(served::served(&world, "@school/house").len(), 3);
+
+    // And back to a path: the store's files are read again, the served
+    // ones dropped.
+    memory.insert("folio.toml", by_path);
+    let changed = package("1.2.0", "callout { color: #0000c0; }");
+    for (path, bytes) in &changed {
+        memory.insert(format!("@school/house/{path}"), bytes.clone());
+    }
+    store::update(&mut memory, &mut world, &[""]).unwrap();
+    assert_eq!(errors(&world), Vec::<String>::new());
+    assert!(
+        world
+            .source("@school/house/house.fsty")
+            .is_some_and(|s| s.text().contains("#0000c0"))
+    );
+
+    // And to a version once more, the store's files removed: nothing of
+    // theirs is taken for what the host serves.
+    memory.insert("folio.toml", MANIFEST);
+    let mut paths = vec!["folio.toml".to_owned()];
+    for (path, _) in &changed {
+        let path = format!("@school/house/{path}");
+        memory.remove(&path).unwrap();
+        paths.push(path);
+    }
+    let paths: Vec<&str> = paths.iter().map(String::as_str).collect();
+    store::update(&mut memory, &mut world, &paths).unwrap();
+    assert!(served::served(&world, "@school/house").is_empty());
+    assert!(!errors(&world).is_empty(), "nothing is served");
+}
+
+/// A package the host serves before the project declares it stays served
+/// across reads of the store until it is declared (#1466).
+#[test]
+fn a_package_served_before_its_declaration_stays_served() {
+    use folio::store::{self, MemoryStore};
+    let undeclared = MANIFEST.replace("\"@school/house\" = { version = \"1.2\" }\n", "");
+    let mut memory = MemoryStore::new();
+    memory.insert("folio.toml", undeclared);
+    memory.insert("main.fol", "Text.\n");
+    memory.insert("main.fsty", SHEET);
+    let mut world = store::world(&mut memory, World::builder()).unwrap();
+    served::serve(
+        &mut world,
+        "@school/house",
+        package("1.2.0", "callout { color: #c00000; }"),
+    )
+    .unwrap();
+    memory.insert("main.fol", main_text());
+    store::update(&mut memory, &mut world, &["main.fol"]).unwrap();
+    memory.insert("folio.toml", MANIFEST);
+    store::update(&mut memory, &mut world, &["folio.toml"]).unwrap();
+    store::load(&mut memory, &mut world).unwrap();
+    assert_eq!(served::served(&world, "@school/house").len(), 3);
+    assert_eq!(errors(&world), Vec::<String>::new());
+}
+
+/// What the host serves under a package declared by a path, where the
+/// store holds none of its files, stays across reads of the store and
+/// serves the package once it is declared by version; files the store put
+/// there in their place, once the store drops them, are not kept (#1466).
+#[test]
+fn what_the_host_serves_stays_until_a_store_s_files_replace_it() {
+    use folio::store::{self, MemoryStore, SourceStore};
+    let by_path = MANIFEST.replace("{ version = \"1.2\" }", "{ path = \"../house\" }");
+    let mut memory = MemoryStore::new();
+    memory.insert("folio.toml", by_path);
+    memory.insert("main.fol", main_text());
+    memory.insert("main.fsty", SHEET);
+    let mut world = store::world(&mut memory, World::builder()).unwrap();
+    let files = package("1.2.0", "callout { color: #c00000; }");
+    served::serve(&mut world, "@school/house", files.clone()).unwrap();
+    store::update(&mut memory, &mut world, &["main.fol"]).unwrap();
+    store::load(&mut memory, &mut world).unwrap();
+    memory.insert("folio.toml", MANIFEST);
+    store::update(&mut memory, &mut world, &["folio.toml"]).unwrap();
+    assert_eq!(served::served(&world, "@school/house").len(), 3);
+    assert_eq!(errors(&world), Vec::<String>::new());
+
+    // The store puts its own copy of one file there, then drops it: the
+    // others are still what the host served, but the set is not, so none
+    // is kept.
+    let path = "@school/house/house.fsty";
+    memory.insert(path, "callout { color: #00c000; }");
+    store::update(&mut memory, &mut world, &[path]).unwrap();
+    memory.remove(path).unwrap();
+    store::update(&mut memory, &mut world, &[path]).unwrap();
+    store::load(&mut memory, &mut world).unwrap();
+    assert!(served::served(&world, "@school/house").is_empty());
+    assert!(!errors(&world).is_empty(), "nothing is served");
+}
+
+/// Setting a served file to the text it has changes nothing, and the
+/// package stays served (#1466).
+#[test]
+fn setting_a_served_file_to_its_own_text_keeps_it_served() {
+    use folio::store::{self, MemoryStore};
+    let mut memory = MemoryStore::new();
+    memory.insert("folio.toml", MANIFEST);
+    memory.insert("main.fol", main_text());
+    memory.insert("main.fsty", SHEET);
+    let mut world = store::world(&mut memory, World::builder()).unwrap();
+    served::serve(
+        &mut world,
+        "@school/house",
+        package("1.2.0", "callout { color: #c00000; }"),
+    )
+    .unwrap();
+    let path = "@school/house/house.fsty";
+    let text = world.source(path).unwrap().text().to_owned();
+    world.set_source(path, &text).unwrap();
+    store::load(&mut memory, &mut world).unwrap();
+    assert_eq!(served::served(&world, "@school/house").len(), 3);
+    assert_eq!(errors(&world), Vec::<String>::new());
+}

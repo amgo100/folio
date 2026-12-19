@@ -98,6 +98,7 @@ mod pipeline;
 mod plot_legend;
 mod plot_points;
 mod plot_steps;
+mod portable;
 mod pptx;
 mod pptx_flipbook;
 mod pptx_template;

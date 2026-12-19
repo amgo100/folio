@@ -77,6 +77,11 @@ pub struct World {
     /// Where the world takes fonts from besides the bundled and project
     /// fonts ([`WorldBuilder::font_settings`]).
     font_settings: FontSettings,
+    /// The roots of the packages the host served through
+    /// [`crate::served::serve`], each until a store or folder holds files
+    /// under it: the files there are the host's, not a store's or a
+    /// folder's (#1466).
+    served_roots: Arc<BTreeSet<String>>,
 }
 
 /// What a long-lived world keeps of each build ([`WorldBuilder::long_lived`]),
@@ -400,6 +405,7 @@ impl WorldBuilder {
             kept: self.long_lived.then(Arc::default),
             strict_a11y: false,
             font_settings: self.font_settings.unwrap_or_default(),
+            served_roots: Arc::default(),
         })
     }
 }
@@ -444,6 +450,40 @@ impl World {
     /// The lockfile; empty when the project has none.
     pub fn lockfile(&self) -> &Lockfile {
         self.project.lockfile(&self.db)
+    }
+
+    /// Records whether the host serves the files under `root`
+    /// ([`crate::served::serve`]).
+    pub(crate) fn set_served_root(&mut self, root: &str, served: bool) {
+        if served != self.served_roots.contains(root) {
+            let roots = Arc::make_mut(&mut self.served_roots);
+            if served {
+                roots.insert(root.to_owned());
+            } else {
+                roots.remove(root);
+            }
+        }
+    }
+
+    /// The roots the host serves files under.
+    pub(crate) fn served_root_list(&self) -> impl Iterator<Item = String> + use<> {
+        self.served_roots.as_ref().clone().into_iter()
+    }
+
+    /// Whether the host serves the files under `root`.
+    pub(crate) fn is_served_root(&self, root: &str) -> bool {
+        self.served_roots.contains(root)
+    }
+
+    /// The text of `folio.toml` that the manifest was read from.
+    pub fn manifest_text(&self) -> &str {
+        self.manifest_text.text()
+    }
+
+    /// The text of `folio.lock` that the lockfile was read from, or `None`
+    /// for a project without one.
+    pub fn lockfile_text(&self) -> Option<&str> {
+        self.lockfile_text.as_ref().map(Lines::text)
     }
 
     /// Replaces the manifest with the text of `folio.toml`. Fails with every
@@ -724,7 +764,7 @@ impl World {
             .sources(&self.db)
             .get(&path)
             .copied()
-            .ok_or(WorldError::NotFound(path))?;
+            .ok_or_else(|| WorldError::NotFound(path.clone()))?;
         let mut source = file.source(&self.db).clone();
         let text = source.text();
         if range.start > range.end
@@ -1107,6 +1147,7 @@ impl World {
             kept: self.kept.as_ref().map(|_| Arc::default()),
             strict_a11y: self.strict_a11y,
             font_settings: self.font_settings.clone(),
+            served_roots: self.served_roots.clone(),
         }
     }
 
