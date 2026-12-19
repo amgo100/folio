@@ -208,18 +208,11 @@ fn an_editor_saves_through_a_store() {
             tx.insert_text(0, "Big ")
         })
         .unwrap();
-    assert!(
-        editor
-            .autosave(&mut memory, &mut world, Duration::from_millis(300))
-            .unwrap()
-            .is_empty()
-    );
-    assert_eq!(
-        editor
-            .autosave(&mut memory, &mut world, Duration::from_secs(1))
-            .unwrap(),
-        ["main.fol"]
-    );
+    let early = editor.autosave(&mut memory, &mut world, Duration::from_millis(300));
+    assert!(early.saved.is_empty() && early.failed.is_empty());
+    let idle = editor.autosave(&mut memory, &mut world, Duration::from_secs(1));
+    assert_eq!(idle.saved, ["main.fol"]);
+    assert!(idle.failed.is_empty());
     assert_eq!(stored(&memory), "Big Hello world.\n");
     assert!(!editor.buffer("main.fol").unwrap().is_modified());
 
@@ -494,4 +487,68 @@ fn a_save_the_world_does_not_take_is_an_error() {
         world.source("main.fol").unwrap().text(),
         "Big Hello world.\n"
     );
+}
+
+/// A store that refuses to write one path.
+struct Refusing(MemoryStore, &'static str);
+
+impl SourceStore for Refusing {
+    fn paths(&mut self) -> std::io::Result<Vec<String>> {
+        self.0.paths()
+    }
+
+    fn read(&self, path: &str) -> std::io::Result<Option<Vec<u8>>> {
+        self.0.read(path)
+    }
+
+    fn write(&mut self, path: &str, bytes: &[u8]) -> std::io::Result<()> {
+        if path == self.1 {
+            return Err(std::io::Error::other("read-only"));
+        }
+        self.0.write(path, bytes)
+    }
+
+    fn remove(&mut self, path: &str) -> std::io::Result<bool> {
+        self.0.remove(path)
+    }
+}
+
+/// #1462: a buffer autosave cannot save does not stop the buffers after
+/// it, and each failure is reported; the failed buffer stays modified and
+/// due.
+#[test]
+fn autosave_saves_every_buffer_it_can() {
+    use folio::edit::{Editor, EditorError};
+    use std::time::Duration;
+
+    let mut store = Refusing(two_files(), "a.fol");
+    let mut world = store::world(&mut store, World::builder()).unwrap();
+    let mut editor = Editor::new();
+    for path in ["a.fol", "main.fol"] {
+        editor.open(&world, path).unwrap();
+        editor
+            .transact(&mut world, path, "Typing", None, |tx| {
+                tx.insert_text(0, "Big ")
+            })
+            .unwrap();
+    }
+    let autosaved = editor.autosave(&mut store, &mut world, Duration::from_secs(1));
+    assert_eq!(autosaved.saved, ["main.fol"]);
+    assert!(
+        matches!(
+            &autosaved.failed[..],
+            [(path, EditorError::Store(_))] if path == "a.fol"
+        ),
+        "{:?}",
+        autosaved.failed
+    );
+    assert_eq!(store.0.files()["main.fol"], b"Big Hello world.\n");
+    assert_eq!(store.0.files()["a.fol"], b"First.\n");
+    assert!(editor.buffer("a.fol").unwrap().is_modified());
+    assert!(!editor.buffer("main.fol").unwrap().is_modified());
+
+    store.1 = "";
+    let again = editor.autosave(&mut store, &mut world, Duration::from_secs(1));
+    assert_eq!(again.saved, ["a.fol"]);
+    assert_eq!(store.0.files()["a.fol"], b"Big First.\n");
 }
