@@ -153,6 +153,11 @@ enum Command {
         /// The file to write.
         #[arg(long)]
         out: PathBuf,
+        /// The package built: `folio-cli`, the released binary, or
+        /// `folio-node`, the addon for host applications, which is built
+        /// for any target.
+        #[arg(long, default_value = licences::BINARY_PACKAGE)]
+        package: String,
     },
 }
 
@@ -211,9 +216,25 @@ fn run(command: Command) -> Result<(), String> {
             println!("{}", asset_name(&target)?);
             Ok(())
         }
-        Command::Licences { target, out } => {
-            asset_name(&target)?;
-            let text = licences::collect(&workspace_root(), &target)?;
+        Command::Licences {
+            target,
+            out,
+            package,
+        } => {
+            match package.as_str() {
+                licences::BINARY_PACKAGE => {
+                    asset_name(&target)?;
+                }
+                licences::ADDON_PACKAGE => {}
+                _ => {
+                    return Err(format!(
+                        "`{package}` is not built for hosts or releases; it is `{}` or `{}`",
+                        licences::BINARY_PACKAGE,
+                        licences::ADDON_PACKAGE
+                    ));
+                }
+            }
+            let text = licences::collect(&workspace_root(), &target, &package)?;
             fs::write(&out, text).map_err(|e| format!("cannot write `{}`: {e}", out.display()))
         }
     }

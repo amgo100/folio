@@ -19,6 +19,9 @@ which fixes output (SPEC §2.4).
   `compiler-pin` warning. The host keeps the outputs it built, with the
   compiler version that made them, as the record (SPEC §2.4, D-1385-2).
 
+Prebuilt binaries for hosts, and how a host bundles them, are in
+`docs/addon.md` (`scripts/addon/`).
+
 Each version lists what it adds and, before 1.0, what it breaks.
 
 ## 0.2.1
