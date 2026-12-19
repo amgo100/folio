@@ -16,7 +16,7 @@ export interface Command {
   shortcut?: string;
   /** Why it cannot run now, where it cannot. */
   disabled?: string;
-  run(): void | Promise<void>;
+  run(): unknown;
 }
 
 /** The commands whose titles hold every word typed, in their order, best first. */

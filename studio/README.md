@@ -16,6 +16,16 @@ core, both editing the same buffers. A right-click on the pages offers
 the call that made it, and go-to-definition shows an element's schema page
 where no file declares it (#157).
 
+Every action is in the command palette (*Ctrl+Shift+P*, or *View → Command
+Palette…*), with its shortcut where it has one: the menus' commands, the
+views, each build to edit or export and each variant to show beside.
+*File → Export All Builds* (*Ctrl+E*) writes every build but the live one
+where `[output] path` puts it, built with Studio's compiler; where the
+project pins another compiler version, a notice in the toolbar says so.
+Screen readers read the page in view through its accessible mirror, a
+document of the page's headings, paragraphs, lists, tables, figures and
+formulas in reading order, built from the semantic tree (#158).
+
 Three processes:
 
 - **Main** (`src/main/`): windows and menus, the project folder (read once,
