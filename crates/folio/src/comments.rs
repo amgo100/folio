@@ -28,7 +28,7 @@ pub struct Comment {
     pub quote: String,
     /// Whether it is resolved.
     pub resolved: bool,
-    /// For a thread, the name of the passage it is on (`}#name*/`).
+    /// For a thread, the name of the passage it is on (`}<name>*/`).
     pub name: Option<String>,
     /// Its note.
     pub note: Note,
@@ -555,7 +555,7 @@ mod tests {
                 resolved: true,
             },
         );
-        assert!(resolved.contains("}✓ Adam: Why?"));
+        assert!(resolved.contains("}! Adam: Why?"));
         let edited = change(
             &resolved,
             Change::Edit {
@@ -570,7 +570,7 @@ mod tests {
                 id: format!("{id}.1"),
             },
         );
-        assert_eq!(fewer, "A ball is /*{dropped from rest}✓ Adam: Why? */.");
+        assert_eq!(fewer, "A ball is /*{dropped from rest}! Adam: Why? */.");
         assert_eq!(
             change(&fewer, Change::Remove { id }),
             "A ball is dropped from rest."
@@ -703,7 +703,7 @@ mod tests {
 
     #[test]
     fn threads_are_answered_and_removed_with_their_passage() {
-        let text = "/*{The ball moves.}#split*/ Then.\n\n/*? #split Adam: Two questions? */\n";
+        let text = "/*{The ball moves.}<split>*/ Then.\n\n/*? @split Adam: Two questions? */\n";
         let listed = comments(&Source::detached(text));
         assert_eq!(listed[0].quote, "The ball moves.");
         assert_eq!(listed[0].name.as_deref(), Some("split"));
@@ -716,7 +716,7 @@ mod tests {
             },
         );
         assert!(
-            replied.contains("/*? #split Adam: Two questions?\n> Asia 2026-12-19: Yes. */"),
+            replied.contains("/*? @split Adam: Two questions?\n> Asia 2026-12-19: Yes. */"),
             "{replied}"
         );
         let id = comments(&Source::detached(&replied))[0].id.clone();

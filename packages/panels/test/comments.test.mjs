@@ -23,7 +23,7 @@ function toyComments(editing) {
   const parse = (path) => {
     const all = text(path);
     const out = [];
-    const re = /\/\*([?✓]) ([^*]*?) \*\//gu;
+    const re = /\/\*([?!]) ([^*]*?) \*\//gu;
     for (let m; (m = re.exec(all)); ) {
       const at = bytes(all.slice(0, m.index));
       const word = /\S*$/u.exec(all.slice(0, m.index))[0];
@@ -34,7 +34,7 @@ function toyComments(editing) {
       };
       const id = `c${at}`;
       out.push({
-        id, ...note(first), resolved: m[1] === "✓", start: at - bytes(word), end: at, quote: word,
+        id, ...note(first), resolved: m[1] === "!", start: at - bytes(word), end: at, quote: word,
         replies: rest.map((r, i) => ({ id: `${id}.${i + 1}`, ...note(r) })),
         comment: { start: at, end: at + bytes(m[0]) },
       });
@@ -42,7 +42,7 @@ function toyComments(editing) {
     return out;
   };
   const write = (c, resolved, replies) =>
-    `/*${resolved ? "✓" : "?"} ${c.author}: ${c.text}${replies.map((r) => `\n> ${r.author}: ${r.text}`).join("")} */`;
+    `/*${resolved ? "!" : "?"} ${c.author}: ${c.text}${replies.map((r) => `\n> ${r.author}: ${r.text}`).join("")} */`;
   return {
     calls: 0,
     comments(path) {

@@ -43,7 +43,7 @@ pub mod tables;
 pub mod templates;
 
 pub use body::{Block, Inline, Paragraph, Run};
-pub use comments::Comment;
+pub use comments::{Comment, CommentRun};
 pub use dotx::{DocxTemplate, Dotx, DotxError, read_dotx};
 pub use fields::{Field, Mark};
 pub use notes::{Footnote, NoteFormat, NoteMark, NoteNumbering, Restart};

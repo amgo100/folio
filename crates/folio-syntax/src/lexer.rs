@@ -191,9 +191,10 @@ impl Lexer<'_> {
     }
 
     /// The end of a remark's passage (SPEC §12.5), after its `}`: a note
-    /// `? … */` or `✓ … */`, or a name `#name*/`, as a comment leaf.
+    /// `? … */`, `! … */` or `✓ … */`, or a label `<name>*/`, as a comment
+    /// leaf.
     fn passage_end(&mut self) -> SyntaxKind {
-        if self.s.eat_if('#') {
+        if self.s.eat_if('<') {
             self.s.eat_until("*/");
             self.s.eat_if("*/");
             return SyntaxKind::BlockComment;
@@ -1496,17 +1497,19 @@ pub fn is_valid_label_literal_id(id: &str) -> bool {
 }
 
 /// Whether the text after a `}` in markup ends a remark's passage
-/// (SPEC §12.5): `?` or `✓`, or `#name*/`.
+/// (SPEC §12.5): `?`, `!` or `✓`, or a label `<name>*/`.
 fn passage_end_ahead(after: &str) -> bool {
-    if after.starts_with('?') || after.starts_with('✓') {
+    if after.starts_with(['?', '!', '✓']) {
         return true;
     }
-    let Some(rest) = after.strip_prefix('#') else {
+    let Some(rest) = after.strip_prefix('<') else {
         return false;
     };
     let len = rest
         .char_indices()
         .find(|&(i, c)| !(c.is_alphanumeric() || (i > 0 && (c == '-' || c == '_'))))
         .map_or(rest.len(), |(i, _)| i);
-    len > 0 && rest.chars().next().is_some_and(char::is_alphabetic) && rest[len..].starts_with("*/")
+    len > 0
+        && rest.chars().next().is_some_and(char::is_alphabetic)
+        && rest[len..].starts_with(">*/")
 }

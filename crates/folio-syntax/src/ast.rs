@@ -221,7 +221,7 @@ impl<'a> LineComment<'a> {
 node! {
     /// A block comment: `/* ... */`, or the `/*{` that marks where a
     /// remark's passage starts, which opens no comment, or the `}? ... */`
-    /// or `}#name*/` that ends it (SPEC §12.5).
+    /// or `}<name>*/` that ends it (SPEC §12.5).
     struct BlockComment
 }
 

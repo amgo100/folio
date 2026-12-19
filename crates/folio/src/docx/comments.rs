@@ -16,10 +16,10 @@ use std::ops::Range;
 use folio_core::db::{Build, Db};
 use folio_core::text::TextSource;
 use folio_ooxml::docx::drawing::Floated;
-use folio_ooxml::docx::{Block, Comment, Docx, Inline, Mark};
+use folio_ooxml::docx::{Block, Comment, CommentRun, Docx, Inline, Mark};
 use folio_ooxml::provenance::ProvenanceId;
 use folio_syntax::remark::{self, Remark};
-use folio_syntax::{FileId, Source};
+use folio_syntax::{FileId, Source, SyntaxKind, SyntaxNode, ast};
 
 /// The comments of a build and which of them the walk has started.
 #[derive(Default)]
@@ -296,11 +296,13 @@ impl State {
             let parent = entry.ids[0];
             let notes = std::iter::once(&remark.note).chain(remark.replies.iter());
             for (index, (note, &id)) in notes.zip(&entry.ids).enumerate() {
+                let runs = note_runs(&note.text);
                 docx.comments.push(Comment {
                     id,
                     author: note.author.clone(),
                     date: note.date.as_deref().and_then(word_date),
-                    text: note.text.clone(),
+                    text: runs.iter().map(|run| run.text.as_str()).collect(),
+                    runs,
                     parent: (index > 0).then_some(parent),
                     done: remark.resolved,
                     provenance,
@@ -355,17 +357,12 @@ fn stories(docx: &mut Docx, f: &mut dyn FnMut(usize, &mut Vec<Inline>)) {
 
 /// Collects the bytes of the markup text leaves under `node`, which
 /// starts at byte `at`, that lie in `range`, cut to it.
-fn text_leaves(
-    node: &folio_syntax::SyntaxNode,
-    at: usize,
-    range: &Range<usize>,
-    out: &mut Vec<Range<usize>>,
-) {
+fn text_leaves(node: &SyntaxNode, at: usize, range: &Range<usize>, out: &mut Vec<Range<usize>>) {
     let end = at + node.len();
     if end <= range.start || at >= range.end {
         return;
     }
-    if node.kind() == folio_syntax::SyntaxKind::Text {
+    if node.kind() == SyntaxKind::Text {
         let cut = at.max(range.start)..end.min(range.end);
         if !node.leaf_text()[cut.start - at..cut.end - at]
             .trim()
@@ -449,6 +446,25 @@ mod tests {
     use super::*;
 
     #[test]
+    fn notes_are_markup() {
+        let runs = note_runs("Why *all* forces\\? _Say_ `F = ma`\nNext -- line");
+        let text: String = runs.iter().map(|r| r.text.as_str()).collect();
+        assert_eq!(text, "Why all forces? Say F = ma\nNext \u{2013} line");
+        let bold: Vec<&str> = runs
+            .iter()
+            .filter(|r| r.bold)
+            .map(|r| r.text.as_str())
+            .collect();
+        assert_eq!(bold, ["all"]);
+        let italic: Vec<&str> = runs
+            .iter()
+            .filter(|r| r.italic)
+            .map(|r| r.text.as_str())
+            .collect();
+        assert_eq!(italic, ["Say"]);
+    }
+
+    #[test]
     fn dates_lose_their_fraction() {
         let date = |t| word_date(t);
         assert_eq!(
@@ -478,4 +494,60 @@ mod tests {
         assert!(meets(&(4..4), &(4..10)));
         assert!(!meets(&(10..10), &(4..10)));
     }
+}
+
+/// A note's text, which is Folio markup, as runs of Word's formatting:
+/// strong text bold, emphasis italic, escapes and shorthands as the
+/// characters they stand for, a line break a paragraph, and the rest as
+/// written.
+fn note_runs(text: &str) -> Vec<CommentRun> {
+    fn walk(node: &SyntaxNode, bold: bool, italic: bool, out: &mut Vec<CommentRun>) {
+        let mut push = |text: &str| match out.last_mut() {
+            Some(last) if last.bold == bold && last.italic == italic => last.text.push_str(text),
+            _ => out.push(CommentRun {
+                text: text.to_owned(),
+                bold,
+                italic,
+            }),
+        };
+        match node.kind() {
+            SyntaxKind::Strong => {
+                for child in node.children().filter(|c| c.kind() != SyntaxKind::Star) {
+                    walk(child, true, italic, out);
+                }
+            }
+            SyntaxKind::Emph => {
+                for child in node
+                    .children()
+                    .filter(|c| c.kind() != SyntaxKind::Underscore)
+                {
+                    walk(child, bold, true, out);
+                }
+            }
+            SyntaxKind::Raw => {
+                let raw: ast::Raw<'_> = node.cast().expect("a raw node");
+                let lines: Vec<&str> = raw.lines().map(|line| line.get().as_str()).collect();
+                push(&lines.join("\n"));
+            }
+            SyntaxKind::Escape => {
+                let escape: ast::Escape<'_> = node.cast().expect("an escape");
+                push(escape.get().encode_utf8(&mut [0; 4]));
+            }
+            SyntaxKind::Shorthand => {
+                let shorthand: ast::Shorthand<'_> = node.cast().expect("a shorthand");
+                push(shorthand.get().encode_utf8(&mut [0; 4]));
+            }
+            SyntaxKind::Space if node.leaf_text().contains('\n') => push("\n"),
+            SyntaxKind::Parbreak | SyntaxKind::Linebreak => push("\n"),
+            _ if node.children().len() == 0 => push(node.leaf_text()),
+            _ => {
+                for child in node.children() {
+                    walk(child, bold, italic, out);
+                }
+            }
+        }
+    }
+    let mut out = Vec::new();
+    walk(&folio_syntax::parse(text), false, false, &mut out);
+    out
 }

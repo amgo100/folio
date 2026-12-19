@@ -49,6 +49,9 @@ pub struct Comment {
     pub date: Option<String>,
     /// Its text, a paragraph per line.
     pub text: String,
+    /// Its text with its formatting, a paragraph at each `\n`; where
+    /// empty, `text` unformatted.
+    pub runs: Vec<CommentRun>,
     /// The comment it replies to, by id.
     pub parent: Option<u32>,
     /// Whether it is resolved (done, in Word's words).
@@ -57,7 +60,50 @@ pub struct Comment {
     pub provenance: ProvenanceId,
 }
 
+/// A piece of a comment's text in one format.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Default)]
+pub struct CommentRun {
+    /// The text; a `\n` starts a paragraph.
+    pub text: String,
+    /// Bold.
+    pub bold: bool,
+    /// Italic.
+    pub italic: bool,
+}
+
 impl Comment {
+    /// Its paragraphs, each the runs it holds.
+    fn paragraphs(&self) -> Vec<Vec<CommentRun>> {
+        let plain;
+        let runs = if self.runs.is_empty() {
+            plain = [CommentRun {
+                text: self.text.clone(),
+                ..CommentRun::default()
+            }];
+            &plain[..]
+        } else {
+            &self.runs[..]
+        };
+        let mut paragraphs = vec![Vec::new()];
+        for run in runs {
+            for (i, piece) in run.text.split('\n').enumerate() {
+                if i > 0 {
+                    paragraphs.push(Vec::new());
+                }
+                if !piece.is_empty() {
+                    paragraphs
+                        .last_mut()
+                        .expect("one paragraph")
+                        .push(CommentRun {
+                            text: piece.to_owned(),
+                            ..run.clone()
+                        });
+                }
+            }
+        }
+        paragraphs
+    }
+
     /// Word's initials of the author: the first letter of each word, at
     /// most nine.
     fn initials(&self) -> String {
@@ -118,9 +164,9 @@ pub(crate) fn add_part(
         }
         attrs.push(("w:initials", initials.as_str()));
         w.start("w:comment", &attrs);
-        let lines: Vec<&str> = comment.text.split('\n').collect();
-        for (line, text) in lines.iter().enumerate() {
-            let last = line + 1 == lines.len();
+        let paragraphs = comment.paragraphs();
+        for (line, runs) in paragraphs.iter().enumerate() {
+            let last = line + 1 == paragraphs.len();
             let para = para_id(index);
             match last {
                 true => w.start("w:p", &[("w14:paraId", &para)]),
@@ -131,18 +177,24 @@ pub(crate) fn add_part(
                 w.empty("w:annotationRef", &[]);
                 w.end("w:r");
             }
-            if !text.is_empty() {
+            for run in runs {
                 w.start("w:r", &[]);
-                w.text_element("w:t", &[("xml:space", "preserve")], text);
+                if run.bold || run.italic {
+                    w.start("w:rPr", &[]);
+                    if run.bold {
+                        w.empty("w:b", &[]);
+                    }
+                    if run.italic {
+                        w.empty("w:i", &[]);
+                    }
+                    w.end("w:rPr");
+                }
+                w.text_element("w:t", &[("xml:space", "preserve")], &run.text);
                 w.end("w:r");
             }
             w.end("w:p");
-            log.record(
-                PART,
-                index as u32,
-                Emitted::Run((*text).to_owned()),
-                comment.provenance,
-            );
+            let text: String = runs.iter().map(|run| run.text.as_str()).collect();
+            log.record(PART, index as u32, Emitted::Run(text), comment.provenance);
         }
         w.end("w:comment");
     }

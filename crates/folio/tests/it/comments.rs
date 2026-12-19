@@ -27,7 +27,7 @@ const PLAIN: &str = "= Question one\n\n\
 /// The paper with a remark on the question, answered, and one on the
 /// hidden answer.
 const MAIN: &str = "= Question one\n\n\
-                    A ball is /*{dropped from rest}? Adam Markiewicz 2026-12-19T15:30:00.250Z: Say from what height.\n\
+                    A ball is /*{dropped from rest}? Adam Markiewicz 2026-12-19T15:30:00.250Z: Say from *what height*.\n\
                     > Asia: Agreed.\n  Add 20 m. */. Find its speed after two seconds.\n\n\
                     #figure(class: \"answer\")[The speed is /*{nineteen point six}? Adam: Round to 2 s.f. */ metres per second.]\n";
 
@@ -89,7 +89,12 @@ fn docx_writes_word_comments_on_what_the_variant_shows() {
     let world = commented();
     let markscheme = parts(&world, "markscheme");
     let xml = part(&markscheme, "word/comments.xml").expect("a comments part");
-    assert!(xml.contains("Say from what height."), "{xml}");
+    assert!(xml.contains(">Say from <"), "{xml}");
+    // Notes are markup: strong text is bold.
+    assert!(
+        xml.contains("<w:b/></w:rPr><w:t xml:space=\"preserve\">what height<"),
+        "{xml}"
+    );
     assert!(xml.contains("Round to 2 s.f."), "{xml}");
     assert!(xml.contains("w:author=\"Asia\""), "{xml}");
     assert!(xml.contains("w:initials=\"AM\""), "{xml}");
@@ -109,7 +114,7 @@ fn docx_writes_word_comments_on_what_the_variant_shows() {
     // The exam hides the answer, so its remark is not written.
     let exam = parts(&world, "exam");
     let xml = part(&exam, "word/comments.xml").unwrap();
-    assert!(xml.contains("Say from what height."));
+    assert!(xml.contains(">Say from <"));
     assert!(!xml.contains("Round to 2 s.f."), "{xml}");
     let document = part(&exam, "word/document.xml").unwrap();
     assert_eq!(document.matches("<w:commentRangeEnd ").count(), 2);
