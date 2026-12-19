@@ -30,7 +30,11 @@ export interface AddonPages {
   readonly fonts?: string;
   glyphs(font: number, size: number, glyphs: string[]): Uint8Array | null;
   /** The marks over a page, as an overlay message of the wire format (API 0.2.3). */
-  overlay?(page: number, request: { misspellings?: Place[] }): Uint8Array;
+  overlay?(page: number, request: { misspellings?: Place[]; block?: number | undefined; dragged?: number | undefined }): Uint8Array;
+  /** The block at a point, by element index (API 0.2.3). */
+  blockAt?(page: number, x: number, y: number): number | null;
+  /** The element of an overlay mark's instance (API 0.2.19). */
+  elementOf?(span: string): number | null;
 }
 
 /** Bytes of a project file. */
@@ -58,6 +62,8 @@ export interface AddonProject {
   spellingAsync?(target: string, variant: string | null, version: string | null): Promise<Misspelling[]>;
   suggest?(lang: string, word: string): string[];
   correction?(misspelling: Misspelling, suggestion: string): unknown[];
+  /** A dragged block's drop on a snap target, from API 0.2.19 (#150). */
+  dropBlock?(pages: AddonPages, dragged: number, target: number): { path: string; ops: unknown[] } | null;
   /** Style editing (`folio::style_edit`), from API 0.2.11. */
   stylesheets?(): string[];
   styleRules?(path: string): unknown;
@@ -540,6 +546,22 @@ export function windowApi(core: StudioCore, window: number): object {
       return kept.glyphs(font, size, glyphs);
     },
     typedCaret: () => core.typedCaret(typing),
+    // Block handles (#150) over the pages the window laid out last; a drop
+    // on pages of an older revision of the sources is refused by the addon.
+    blockAt: (page: number, x: number, y: number) => pages?.blockAt?.(page, x, y) ?? null,
+    handles: (page: number, request: { block: number | null; dragged: number | null }) => {
+      if (!pages?.overlay) throw new Error("the addon draws no handles");
+      // The addon takes a field left out, not null, for none.
+      return new Uint8Array(pages.overlay(page, { block: request.block ?? undefined, dragged: request.dragged ?? undefined }));
+    },
+    dropBlock: (dragged: { source: bigint; instance: bigint }, target: { source: bigint; instance: bigint }) => {
+      const shown = pages;
+      const project = core.panels;
+      if (!shown?.elementOf || !project.dropBlock) return null;
+      const block = shown.elementOf(`${dragged.source}:${dragged.instance}`);
+      const index = shown.elementOf(`${target.source}:${target.instance}`);
+      return block === null || index === null ? null : project.dropBlock(shown, block, index);
+    },
     // Spell checking (#148): the misspelled words of the build the window
     // laid out last, with each page's squiggles over those pages, while
     // the sources are as they were laid out (a save changes none); null

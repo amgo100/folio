@@ -276,8 +276,9 @@ test("a window reaches only its calls", () => {
   assert.equal(a.constructor, undefined);
   assert.equal(a.toString, undefined);
   assert.deepEqual(Object.keys(a).sort(), [
-    "builds", "changes", "check", "complete", "deckManifest", "definition", "docxOutline", "elementStyle", "formatElement", "glyphs",
-    "graphic", "graphicEdit", "graphicLabel", "hover", "info", "insertMenu", "insertable", "inspect", "inspectorForm", "layout", "masters", "open", "promote",
+    "blockAt", "builds", "changes", "check", "complete", "deckManifest", "definition", "docxOutline", "dropBlock", "elementStyle",
+    "formatElement", "glyphs", "graphic", "graphicEdit", "graphicLabel", "handles", "hover", "info", "insertMenu", "insertable",
+    "inspect", "inspectorForm", "layout", "masters", "open", "promote",
     "redo", "rename", "save", "setDeclaration",
     "setMasterProperty", "sourceAt", "spelling", "squiggles", "styleRules", "styles", "stylesheets", "suggest",
     "transact",

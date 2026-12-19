@@ -588,6 +588,7 @@ mod affordances;
 mod check;
 mod deck;
 mod docx_outline;
+mod drag;
 mod graphic;
 mod math;
 mod portable;

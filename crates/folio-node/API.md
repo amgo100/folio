@@ -24,6 +24,18 @@ Prebuilt binaries for hosts, and how a host bundles them, are in
 
 Each version lists what it adds and, before 1.0, what it breaks.
 
+## 0.2.19
+
+Adds block drag on the page (SPEC §12.4, #150). `Project.dropBlock(pages,
+dragged, target)` answers where a block the page's handles dragged lands
+when it is dropped on a snap target (both element indexes of `pages`):
+`{ path, ops }`, the file and the `moveBlocks` operation that moves the
+block's lines there (`{"op": "moveBlocks", "first": a, "last": b, "to": c,
+"after": false}`, the blocks starting at `first` through the one starting at
+`last` moved before, or after, the block starting at `to`, re-indented to
+its place), or `null` where no move writes the drop. Pages of an older
+revision than the project's are refused. `Pages.elementOf("node:instance")`
+gives the element index of an overlay mark's instance. Breaks nothing.
 ## 0.2.18
 
 Adds graphic editing (SPEC §9.6, §12.4, #156). `Project.graphic(target,

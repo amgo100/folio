@@ -94,14 +94,14 @@ impl Owner {
 /// spaces after it (empty at the start of a paragraph), and the bytes of
 /// its first paragraph.
 #[derive(Debug, Clone)]
-struct Block {
-    kind: BlockKind,
+pub(crate) struct Block {
+    pub(crate) kind: BlockKind,
     /// The marker with the spaces after it.
     marker: Range<usize>,
     /// The marker's leaf alone, for an item.
     marker_leaf: Option<Range<usize>>,
     /// The whole heading or item, or the paragraph.
-    range: Range<usize>,
+    pub(crate) range: Range<usize>,
 }
 
 impl Transaction<'_> {
@@ -608,7 +608,7 @@ fn trim(text: &str, range: Range<usize>) -> Range<usize> {
 }
 
 /// Whether a kind is a list or enum item.
-fn is_item(kind: SyntaxKind) -> bool {
+pub(crate) fn is_item(kind: SyntaxKind) -> bool {
     matches!(kind, SyntaxKind::ListItem | SyntaxKind::EnumItem)
 }
 
@@ -663,7 +663,7 @@ fn item_depth(root: &LinkedNode<'_>, at: usize) -> usize {
 }
 
 /// The block whose first paragraph holds an offset.
-fn block_at(root: &LinkedNode<'_>, text: &str, at: usize) -> Result<Block, EditError> {
+pub(crate) fn block_at(root: &LinkedNode<'_>, text: &str, at: usize) -> Result<Block, EditError> {
     let leaf = root
         .leaf_at(at, Side::After)
         .filter(|l| l.kind() != SyntaxKind::Space || !l.get().leaf_text().contains('\n'))
@@ -704,7 +704,14 @@ fn block_at(root: &LinkedNode<'_>, text: &str, at: usize) -> Result<Block, EditE
             }
             SyntaxKind::TermItem => return Err(EditError::NotABlock(at)),
             SyntaxKind::ContentBlock | SyntaxKind::Code | SyntaxKind::CodeBlock => break,
-            SyntaxKind::Equation | SyntaxKind::Raw | SyntaxKind::Str => {
+            // An equation or raw text that opens a paragraph's line, from
+            // its first delimiter; inside one, no block.
+            SyntaxKind::Equation | SyntaxKind::TexEquation | SyntaxKind::Raw
+                if node.offset() == at && leaf.offset() == at =>
+            {
+                continue;
+            }
+            SyntaxKind::Equation | SyntaxKind::TexEquation | SyntaxKind::Raw | SyntaxKind::Str => {
                 return Err(EditError::NotABlock(at));
             }
             _ => {}
@@ -732,7 +739,9 @@ fn block_at(root: &LinkedNode<'_>, text: &str, at: usize) -> Result<Block, EditE
             ) && ancestors(l.clone())
                 .find(|n| n.kind() == SyntaxKind::Markup)
                 .is_some_and(|m| m.range() == bounds)
-        });
+        }) || leaf
+            .as_ref()
+            .is_some_and(|l| inline_start(l, text, bounds.clone()));
         (first, ok)
     };
     let line_of = |p: usize| text[..p].rfind('\n').map_or(0, |i| i + 1).max(bounds.start);
@@ -781,4 +790,35 @@ fn block_at(root: &LinkedNode<'_>, text: &str, at: usize) -> Result<Block, EditE
         marker_leaf: None,
         range: first..end.max(first),
     })
+}
+
+/// Whether a leaf opens an inline equation, raw text or call written
+/// directly in the markup `bounds` with text after it on its line, so that
+/// it starts a paragraph's line; one alone on its lines is a block of its
+/// own.
+fn inline_start(leaf: &LinkedNode<'_>, text: &str, bounds: Range<usize>) -> bool {
+    let node = match leaf.kind() {
+        SyntaxKind::Hash => leaf
+            .next_sibling()
+            .filter(|n| n.kind() == SyntaxKind::FuncCall),
+        SyntaxKind::Dollar | SyntaxKind::RawDelim => leaf.parent().cloned().filter(|n| {
+            matches!(
+                n.kind(),
+                SyntaxKind::Equation | SyntaxKind::TexEquation | SyntaxKind::Raw
+            ) && n.offset() == leaf.offset()
+        }),
+        _ => None,
+    };
+    let Some(node) = node else {
+        return false;
+    };
+    if node
+        .parent()
+        .is_none_or(|m| m.kind() != SyntaxKind::Markup || m.range() != bounds)
+    {
+        return false;
+    }
+    let end = node.range().end;
+    let line_end = text[end..].find('\n').map_or(text.len(), |i| end + i);
+    !text[end..line_end].trim().is_empty()
 }

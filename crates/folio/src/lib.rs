@@ -37,6 +37,7 @@ pub mod definition;
 pub mod diag;
 mod docx;
 pub mod docx_outline;
+pub mod drag;
 pub mod edit;
 pub mod editable;
 pub mod explain;
