@@ -9,7 +9,7 @@
 //!   project, as `[output] path` names it (SPEC §6.4), so that a host
 //!   writes the outputs it builds where the command line would.
 
-use folio::mirror::{ListKind, MirrorNode, MirrorRole, page_mirror};
+use folio::mirror::{ListKind, MirrorNode, MirrorRole, formula_speech, page_mirror};
 
 use serde_json::{Value, json};
 
@@ -34,6 +34,22 @@ impl Host {
         Ok(nodes.map_or(Value::Null, |nodes| {
             Value::Array(nodes.iter().map(node).collect())
         }))
+    }
+
+    /// What a screen reader says of the formula written around byte `at`
+    /// of the file `path`, as a build shows it (`folio::mirror::
+    /// formula_speech`, API 0.2.26): its speech in words, or `None` where
+    /// the build shows no formula there.
+    pub fn formula_speech(
+        &self,
+        target: &str,
+        variant: Option<&str>,
+        version: Option<&str>,
+        path: &str,
+        at: u32,
+    ) -> HostResult<Option<String>> {
+        let key = Host::build_key(variant, target, version)?;
+        formula_speech(self.world(), &key, path, at as usize).map_err(failed)
     }
 
     /// The path, relative to the project, of the file a declared build

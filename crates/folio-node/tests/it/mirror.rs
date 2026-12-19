@@ -66,3 +66,35 @@ fn outputs_are_where_the_manifest_puts_them() {
     assert!(host.output_path("pptx", Some("notes"), None).is_err());
     assert!(host.output_path("pdf", Some("other"), None).is_err());
 }
+
+#[test]
+fn a_formula_s_speech_follows_edits() {
+    let mut host = Host::new(MANIFEST, None).unwrap();
+    host.set_source("main.fsty", "doc { font: \"Source Serif 4\"; }\n")
+        .unwrap();
+    let text = "The speed is $v = u + a t$.\n";
+    host.set_source("main.fol", text).unwrap();
+    let at = text.find("u +").unwrap() as u32;
+    let said = host
+        .formula_speech("pdf", Some("notes"), None, "main.fol", at)
+        .unwrap();
+    assert_eq!(said.as_deref(), Some("v equals u plus a t"));
+    // Any target's build answers: speech reads the text stage.
+    assert_eq!(
+        host.formula_speech("docx", Some("notes"), None, "main.fol", at)
+            .unwrap(),
+        said
+    );
+    let text = "The speed is $v^2 = u^2$.\n";
+    host.set_source("main.fol", text).unwrap();
+    let said = host
+        .formula_speech("pdf", Some("notes"), None, "main.fol", 15)
+        .unwrap()
+        .unwrap();
+    assert!(said.contains("squared"), "{said}");
+    assert_eq!(
+        host.formula_speech("pdf", Some("notes"), None, "main.fol", 2)
+            .unwrap(),
+        None
+    );
+}

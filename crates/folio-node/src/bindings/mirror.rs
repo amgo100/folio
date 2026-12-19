@@ -1,5 +1,5 @@
 //! The accessible mirror and output paths (`crate::mirror`) as
-//! `Project.pageMirror` and `Project.outputPath`.
+//! `Project.pageMirror`, `Project.formulaSpeech` and `Project.outputPath`.
 
 use napi::bindgen_prelude::Result;
 use napi_derive::napi;
@@ -22,6 +22,24 @@ impl JsProject {
     ) -> Result<serde_json::Value> {
         self.host
             .page_mirror(&target, variant.as_deref(), version.as_deref(), page)
+            .map_err(js)
+    }
+
+    /// What a screen reader says of the formula written around byte `at`
+    /// of the file `path` (a maths editor's open formula, #155), as the
+    /// build shows it: its speech in words, or `null` where it shows none
+    /// there (API 0.2.26).
+    #[napi]
+    pub fn formula_speech(
+        &self,
+        target: String,
+        variant: Option<String>,
+        version: Option<String>,
+        path: String,
+        at: u32,
+    ) -> Result<Option<String>> {
+        self.host
+            .formula_speech(&target, variant.as_deref(), version.as_deref(), &path, at)
             .map_err(js)
     }
 

@@ -20,6 +20,9 @@ toggle to inline source editing.
   are the moves on a formula as data.
 - `mathCaretAt` and `mathHit` place the caret on a page from a caret map
   (`Project.caretMap`) and find the offset under the pointer.
+- `describeCaret(formula, caret, text)` says the caret in words for a screen
+  reader ("In the denominator, after 2"), and `slotName` a slot; the formula
+  itself is spoken by the core (`Project.formulaSpeech`, API 0.2.26).
 - `addonMathCore(project, editor)` is the core on `folio-node` (API 0.2.13:
   `Editor.mathFormula`, `Editor.mathEdit`); a host whose core is in another
   process forwards the same four calls of `MathCore`.
