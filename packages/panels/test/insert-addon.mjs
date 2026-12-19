@@ -1,4 +1,4 @@
-// The insert menu on the real addon (#160, API 0.2.31): on the acceptance
+// The insert menu on the real addon (#160, API 0.2.32): on the acceptance
 // lesson, each step control wraps the selection with steps that evaluate
 // (`#uncover(on: "+-")[..]`), a pause, speaker notes and a live region
 // stay in the slide the caret is in, a deck section goes after that slide,
