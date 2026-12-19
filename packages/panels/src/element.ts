@@ -297,6 +297,11 @@ function fieldControl(model: Inspector, f: FormField, id: string, key: string): 
     const value = input.value;
     if (value === shown || value === made) return;
     made = value;
+    // A value written as source: hosts count it as a touch of source (#160).
+    if (kind === "source") {
+      wrap.dispatchEvent(new CustomEvent("folio-source-field", { bubbles: true, composed: true,
+        detail: { field: f.name, value: value.trim() } }));
+    }
     void (kind === "source"
       ? (value.trim() === "" ? model.removeField(f.name) : model.setField(f.name, value.trim()))
       : model.setInput(f.name, value));

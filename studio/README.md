@@ -26,6 +26,13 @@ Screen readers read the page in view through its accessible mirror, a
 document of the page's headings, paragraphs, lists, tables, figures and
 formulas in reading order, built from the semantic tree (#158).
 
+Studio keeps a log of every touch of source (#160): an edit typed in the
+source pane (a run of typing counts once), *Edit source* taken from the
+pages, and an inspector field written as source because no widget can show
+its value. The toolbar counts them (*Source touched N×*, with the log as
+its tooltip), and the palette copies or clears the log. S2's exit check is
+that the acceptance exam and lesson are written with none.
+
 Three processes:
 
 - **Main** (`src/main/`): windows and menus, the project folder (read once,

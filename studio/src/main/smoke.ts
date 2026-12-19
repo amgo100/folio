@@ -97,6 +97,7 @@ type State = {
   edited: { path: string; range: { start: number; end: number } } | null;
   mirror: { page: number; text: string; html: string } | null;
   palette: string[] | null;
+  touches: { kind: string; path: string | null; detail: string | null }[];
   squiggles: number; overlaid: number; misspellings: string[]; suggestions: string[] | null;
   styled: { name: string; formatting: string; rules: number } | null; masters: number;
   stepEditor: { slides: number; error: string | null } | null;
