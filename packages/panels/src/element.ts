@@ -3,9 +3,9 @@
 //
 //   <folio-build-switcher>  BuildSwitcher: the variant, target and version edited
 //   <folio-diagnostics>     DiagnosticsPanel: by file; a click selects what one points at
-//   <folio-inspector>       Inspector: breadcrumb, fields, classes
+//   <folio-inspector>       Inspector: breadcrumb, the form of fields, classes
 //   <folio-style-panel>     StylePanel: computed properties and the declarations behind them
-//   <folio-insert-menu>     InsertMenu: elements to insert, filtered as typed
+//   <folio-insert-menu>     InsertMenu: elements and entries to insert, filtered as typed
 //   <folio-step-strip>      StepStrip: a deck's slides and steps
 //   <folio-source-pane>     CodeMirror on a file of the session (`panels` and `path`)
 //
@@ -29,6 +29,8 @@
 import { EditorView } from "@codemirror/view";
 import type { Extension } from "@codemirror/state";
 import type { Diagnostic, StyleDeclaration } from "./core.ts";
+import type { FormField } from "./core.ts";
+import { showable, shownValue } from "./inspector.ts";
 import type {
   BuildSwitcher, DiagnosticsPanel, InsertMenu, Inspector, Model, Panels, StepStrip, StylePanel,
 } from "./models.ts";
@@ -217,6 +219,100 @@ export class FolioDiagnosticsElement extends PanelElement<DiagnosticsPanel> {
   }
 }
 
+/**
+ * The control that edits one field of the inspector's form, by its
+ * widget: a number box (with step buttons for a spinner), a slider, a
+ * switch, a menu of choices, a text box for a string or markup, a label
+ * box, or the value's source. A value the widget cannot show (an
+ * expression, a variable) is edited as source. Enter, or leaving a box
+ * changed, makes one edit; Escape takes the typing back.
+ */
+function fieldControl(model: Inspector, f: FormField, id: string, key: string): HTMLElement {
+  const wrap = el("div", "control");
+  wrap.setAttribute("part", `field field-${f.widget.kind}`);
+  const kind = showable(f) ? f.widget.kind : "source";
+  const shown = kind === "source" ? (f.written?.text ?? "") : shownValue(f);
+  if (kind === "toggle") {
+    const box = el("input");
+    box.type = "checkbox";
+    box.id = id;
+    box.dataset.key = key;
+    box.checked = (f.written?.text ?? f.default ?? "false").trim() === "true";
+    box.addEventListener("change", () => void model.setInput(f.name, box.checked));
+    wrap.append(box);
+    return wrap;
+  }
+  if (kind === "choice" && f.widget.kind === "choice") {
+    const select = el("select");
+    select.id = id;
+    select.dataset.key = key;
+    const none = el("option", undefined, f.default ? `(default ${f.default})` : "");
+    none.value = "";
+    select.append(none);
+    for (const choice of f.widget.choices) {
+      const option = el("option", undefined, choice);
+      option.value = choice;
+      select.append(option);
+    }
+    select.value = shown;
+    select.addEventListener("change", () => void model.setInput(f.name, select.value));
+    wrap.append(select);
+    return wrap;
+  }
+  const multiline = (kind === "text" || kind === "content") && "multiline" in f.widget && f.widget.multiline;
+  const input = multiline ? el("textarea") : el("input");
+  input.id = id;
+  input.dataset.key = key;
+  input.value = shown;
+  if (input instanceof HTMLInputElement) {
+    if (kind === "number" || kind === "slider") {
+      const w = f.widget as { min: number | null; max: number | null; step: number | null };
+      input.type = kind === "slider" ? "range" : "text";
+      input.inputMode = "decimal";
+      if (kind === "slider") {
+        if (w.min !== null) input.min = String(w.min);
+        if (w.max !== null) input.max = String(w.max);
+        if (w.step !== null) input.step = String(w.step);
+      }
+    }
+  }
+  input.placeholder = f.default ?? f.type;
+  let made: string | null = null;
+  const commit = () => {
+    if (!input.isConnected) return;
+    const value = input.value;
+    if (value === shown || value === made) return;
+    made = value;
+    void (kind === "source"
+      ? (value.trim() === "" ? model.removeField(f.name) : model.setField(f.name, value.trim()))
+      : model.setInput(f.name, value));
+  };
+  input.addEventListener("keydown", (e) => {
+    const key = (e as KeyboardEvent).key;
+    if (key === "Enter" && !(multiline && (e as KeyboardEvent).shiftKey)) {
+      e.preventDefault();
+      commit();
+    } else if (key === "Escape") {
+      input.value = shown;
+    } else if (kind === "number" && (key === "ArrowUp" || key === "ArrowDown")) {
+      e.preventDefault();
+      void model.step(f.name, key === "ArrowUp" ? 1 : -1);
+    }
+  });
+  input.addEventListener("change", commit);
+  wrap.append(input);
+  if (kind === "number" && f.widget.kind === "number" && f.widget.spinner) {
+    for (const [text, direction, name] of [["−", -1, "Decrease"], ["+", 1, "Increase"]] as const) {
+      const b = el("button", "step", text);
+      b.setAttribute("part", "step");
+      b.setAttribute("aria-label", `${name} ${f.label}`);
+      b.addEventListener("click", () => void model.step(f.name, direction));
+      wrap.append(b);
+    }
+  }
+  return wrap;
+}
+
 /** `<folio-inspector>`: the element at the caret, its fields and classes. */
 export class FolioInspectorElement extends PanelElement<Inspector> {
   constructor() {
@@ -226,6 +322,10 @@ export class FolioInspectorElement extends PanelElement<Inspector> {
 .crumbs .current { color: var(--folio-panel-accent, #0969da); font-weight: 600; }
 .fields { display: grid; grid-template-columns: max-content 1fr auto; gap: 2px var(--folio-panel-gap, 6px); align-items: center; }
 .fields label { white-space: nowrap; }
+.fields .help { grid-column: 2 / 4; font-size: 90%; }
+.control { display: flex; gap: 2px; align-items: center; min-width: 0; }
+.control input:not([type=checkbox]), .control select, .control textarea { flex: 1; min-width: 0; }
+.control textarea { font: inherit; resize: vertical; }
 .required::after { content: " *"; color: var(--folio-panel-error, #cf222e); }
 `);
   }
@@ -264,45 +364,26 @@ export class FolioInspectorElement extends PanelElement<Inspector> {
       : `${found.element.name}@${found.element.range.start}`;
     const fields = el("div", "fields");
     fields.setAttribute("part", "fields");
-    for (const f of found.fields) {
-      if (f.name === "class") continue;
+    for (const f of model.form?.fields ?? []) {
+      if (f.widget.kind === "hidden") continue;
       const id = `field-${f.name}`;
-      const label = el("label", f.required ? "required" : undefined, f.name);
+      const label = el("label", f.required ? "required" : undefined, f.label);
       label.htmlFor = id;
-      label.title = f.type;
-      const input = el("input");
-      input.id = id;
-      input.dataset.key = `${whose}:${id}`;
-      input.value = f.written?.text ?? "";
-      input.placeholder = f.default ?? f.type;
-      // Given by position: edited in the text.
-      const fixed = f.written?.positional ?? false;
-      input.readOnly = fixed;
-      if (fixed) input.title = "Given by position: edit it in the text";
-      // Enter and the change that follows it make one edit.
-      let made: string | null = null;
-      const commit = () => {
-        if (!input.isConnected) return;
-        const value = input.value.trim();
-        if (value === (f.written?.text ?? "") || value === made) return;
-        made = value;
-        void (value === "" ? model.removeField(f.name) : model.setField(f.name, value));
-      };
-      input.addEventListener("keydown", (e) => {
-        if (e.key === "Enter") {
-          e.preventDefault();
-          commit();
-        } else if (e.key === "Escape") {
-          input.value = f.written?.text ?? "";
-        }
-      });
-      input.addEventListener("change", commit);
+      label.title = f.label === f.name ? f.type : `${f.name}: ${f.type}`;
+      const control = fieldControl(model, f, id, `${whose}:${id}`);
       const remove = el("button", "muted", "×");
-      remove.title = `Remove ${f.name}`;
-      remove.setAttribute("aria-label", `Remove ${f.name}`);
-      remove.hidden = !f.written || fixed;
+      remove.title = `Remove ${f.label}`;
+      remove.setAttribute("aria-label", `Remove ${f.label}`);
+      // A value given by position is edited, not removed.
+      remove.hidden = !f.written || f.written.positional;
       remove.addEventListener("click", () => void model.removeField(f.name));
-      fields.append(label, input, remove);
+      fields.append(label, control, remove);
+      if (f.help) {
+        const help = el("div", "help muted", f.help);
+        help.id = `${id}-help`;
+        control.querySelector("input, select, textarea")?.setAttribute("aria-describedby", help.id);
+        fields.append(help);
+      }
     }
     body.append(fields);
     const classes = el("div", "row");
@@ -436,7 +517,13 @@ input[type=search] { width: 100%; box-sizing: border-box; margin-bottom: 4px; }
         b.setAttribute("part", "item");
         b.setAttribute("role", "listitem");
         b.dataset.name = item.name;
-        b.append(el("code", undefined, item.name), el("span", "kind muted", item.kind));
+        if (item.entry !== null) {
+          b.dataset.entry = item.entry;
+          b.append(el("span", undefined, item.label), el("code", "muted", item.name));
+        } else {
+          b.append(el("code", undefined, item.name));
+        }
+        b.append(el("span", "kind muted", item.kind));
         b.addEventListener("click", () => void model.insert(item));
         list.append(b);
       }

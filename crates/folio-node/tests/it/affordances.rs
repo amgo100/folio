@@ -69,3 +69,50 @@ fn the_menu_makes_insert_operations() {
     assert_eq!(figure["body"], "");
     assert_eq!(figure["shape"], "blocks");
 }
+
+/// `packages/panels/test/inspector-addon.mjs` on the addon built beside
+/// the tests: on the acceptance exam, questions, an example and figures
+/// inserted from the insert menu and edited through the inspector's
+/// forms, without writing source, every build then clean (#151).
+#[test]
+fn the_panels_insert_and_edit_without_source() {
+    use std::path::Path;
+    use std::process::Command;
+    if Command::new("node").arg("--version").output().is_err() {
+        eprintln!("node is not on the path: the panels' addon test is skipped");
+        return;
+    }
+    let Some(addon) = crate::node::addon() else {
+        eprintln!("the addon was not built beside the tests: the panels' addon test is skipped");
+        return;
+    };
+    let package = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../packages/panels");
+    // @folio/editor reads @folio/viewer's and @folio/client's compiled
+    // modules, which `scripts/check.sh` builds (`npm run check`) first.
+    if !package.join("../viewer/dist/index.js").exists()
+        || !package.join("../client/dist/index.js").exists()
+    {
+        eprintln!(
+            "packages/viewer or packages/client is not built: the panels' addon test is skipped"
+        );
+        return;
+    }
+    let dir = tempfile::tempdir().expect("a temporary directory");
+    let copy = dir.path().join("folio.node");
+    std::fs::copy(&addon, &copy).expect("the addon copies");
+    let exam = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/corpus/acceptance");
+    let output = Command::new("node")
+        .arg("--disable-warning=ExperimentalWarning")
+        .arg("test/inspector-addon.mjs")
+        .arg(&copy)
+        .arg(&exam)
+        .current_dir(&package)
+        .output()
+        .expect("node runs");
+    assert!(
+        output.status.success(),
+        "stdout:\n{}\nstderr:\n{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+}

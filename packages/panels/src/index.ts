@@ -5,4 +5,6 @@
 // a React wrapper (`@folio/panels/react`).
 
 export * from "./core.ts";
+export * from "./inspector.ts";
+export * from "./insert.ts";
 export * from "./models.ts";

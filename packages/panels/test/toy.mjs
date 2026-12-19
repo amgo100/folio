@@ -3,7 +3,8 @@
 // its text. Calls are `#name(field: value, ...)[body]`; a call's node id
 // is its `#`'s byte offset plus one, as long as the text before it stays
 // the same length. It makes the operations the panels use as plain text
-// edits: `setField`, `removeField`, `setClass` and `wrapIn`.
+// edits: `setField`, `removeField`, `setClass`, `insertElement` and
+// `wrapIn`.
 
 import { toyCore } from "../../editor/test/toy.mjs";
 
@@ -91,6 +92,13 @@ export function toyPanels(files) {
         const fields = call.fields.filter(([n]) => n !== "class");
         if (op.classes.length) fields.push(["class", `"${op.classes.join(" ")}"`]);
         setFields(fields);
+      } else if (op.op === "insertElement") {
+        const fields = op.fields ?? [];
+        let call = `#${op.callee}`;
+        if (fields.length) call += `(${fields.map(([n, v]) => `${n}: ${v}`).join(", ")})`;
+        if (op.body === null || op.body === undefined) call += fields.length ? "" : "()";
+        else call += `[${op.body}]`;
+        out.push({ op: "editSource", range: { start: op.at, end: op.at }, text: call });
       } else if (op.op === "wrapIn") {
         const inner = new TextDecoder().decode(encoder.encode(t).slice(op.range.start, op.range.end));
         out.push({ op: "editSource", range: op.range, text: `#${op.callee}[${inner}]` });
