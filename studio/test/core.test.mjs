@@ -49,6 +49,17 @@ class FakeProject {
   styles() { return null; }
   insertable() { return []; }
   deckManifest() { return null; }
+  // Style editing (API 0.2.11): what each call was asked, and a change of the sheet.
+  stylesheets() { return ["styles/main.fsty"]; }
+  styleRules(path) { return [{ path }]; }
+  setDeclaration(rule, property, value) { return { files: [{ path: rule.path, text: `${property}: ${value};` }], label: null }; }
+  elementStyle(target, variant, path, byte, end) { return { target, variant, path, byte, end }; }
+  formatElement(target, variant, path, byte, end, property, value) {
+    return { asked: [target, variant, path, byte, end, property, value] };
+  }
+  promote(path, byte, to) { return { asked: [path, byte, to] }; }
+  masters() { return { pages: [], slides: [], layouts: [] }; }
+  setMasterProperty(sheet, target, property, value) { return { asked: [sheet, target, property, value] }; }
 }
 
 class FakeEditor {
@@ -253,10 +264,38 @@ test("a window reaches only its calls", () => {
   assert.equal(a.constructor, undefined);
   assert.equal(a.toString, undefined);
   assert.deepEqual(Object.keys(a).sort(), [
-    "builds", "changes", "check", "complete", "deckManifest", "glyphs", "hover", "info", "insertable",
-    "inspect", "layout", "open", "redo", "save", "spelling", "squiggles", "styles", "suggest", "transact", "typedCaret",
-    "undo",
+    "builds", "changes", "check", "complete", "deckManifest", "elementStyle", "formatElement", "glyphs", "hover",
+    "info", "insertable", "inspect", "layout", "masters", "open", "promote", "redo", "save", "setDeclaration",
+    "setMasterProperty", "spelling", "squiggles", "styleRules", "styles", "stylesheets", "suggest", "transact",
+    "typedCaret", "undo",
   ]);
+});
+
+test("a window reaches the project's style editing, builds filled in", () => {
+  const { a } = opened();
+  assert.deepEqual(a.stylesheets(), ["styles/main.fsty"]);
+  assert.deepEqual(a.styleRules("styles/main.fsty"), [{ path: "styles/main.fsty" }]);
+  assert.deepEqual(a.setDeclaration({ path: "styles/main.fsty", start: 0 }, "color", "red").files[0].text, "color: red;");
+  assert.deepEqual(a.elementStyle({ variant: "exam" }, "main.fol", 3),
+    { target: "pdf", variant: "exam", path: "main.fol", byte: 3, end: null });
+  assert.deepEqual(a.formatElement({ target: "pptx", variant: "slides" }, "main.fol", 3, undefined, "color", null).asked,
+    ["pptx", "slides", "main.fol", 3, null, "color", null]);
+  assert.deepEqual(a.promote("main.fol", 5, { kind: "id" }).asked, ["main.fol", 5, { kind: "id" }]);
+  assert.deepEqual(a.masters(), { pages: [], slides: [], layouts: [] });
+  assert.deepEqual(a.setMasterProperty(null, { kind: "layout", name: "x" }, "margin", "1cm").asked,
+    [null, { kind: "layout", name: "x" }, "margin", "1cm"]);
+});
+
+test("an addon before style editing says so", () => {
+  const { a, core } = opened();
+  const project = core.panels;
+  const had = project.masters;
+  project.masters = undefined;
+  try {
+    assert.throws(() => a.stylesheets(), /does not edit styles/);
+  } finally {
+    project.masters = had;
+  }
 });
 
 // A stand-in for folio-node's `Typing`: a keystroke into a settled

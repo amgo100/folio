@@ -58,6 +58,7 @@ pub mod served;
 pub mod span_map;
 pub mod spell;
 pub mod store;
+pub mod style_edit;
 pub mod toolchain;
 pub mod typing;
 mod world;

@@ -2,7 +2,10 @@
 // models on an `EditorSession` of @folio/editor (`models.ts`), the core
 // they ask (`core.ts`), the source pane's CodeMirror extensions
 // (`@folio/panels/source`), web components (`@folio/panels/element`) and
-// a React wrapper (`@folio/panels/react`).
+// a React wrapper (`@folio/panels/react`), and the style editor and master
+// editor (`style.ts`, `masters.ts`; `@folio/panels/style-element`).
 
 export * from "./core.ts";
 export * from "./models.ts";
+export * from "./style.ts";
+export * from "./masters.ts";
