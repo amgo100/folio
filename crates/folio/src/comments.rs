@@ -10,8 +10,8 @@
 
 use std::ops::Range;
 
-use folio_syntax::Source;
 use folio_syntax::remark::{self, Remark};
+use folio_syntax::{Source, SyntaxKind, SyntaxNode};
 
 /// A note of a comment: the comment itself or a reply.
 pub use folio_syntax::remark::Note;
@@ -88,6 +88,11 @@ pub enum CommentsError {
     Unknown(String),
     /// The range is not within the source or not on character boundaries.
     Range(Range<usize>),
+    /// A remark there would change what the source says, as inside a
+    /// string or raw text.
+    Place(Range<usize>),
+    /// The note would not read back as written.
+    Note(&'static str),
 }
 
 impl std::fmt::Display for CommentsError {
@@ -95,6 +100,12 @@ impl std::fmt::Display for CommentsError {
         match self {
             Self::Unknown(id) => write!(f, "no comment has the id `{id}`"),
             Self::Range(r) => write!(f, "bytes {}..{} are not text of the source", r.start, r.end),
+            Self::Place(r) => write!(
+                f,
+                "a comment on bytes {}..{} would change what the source says",
+                r.start, r.end
+            ),
+            Self::Note(why) => f.write_str(why),
         }
     }
 }
@@ -161,6 +172,7 @@ pub fn edits(source: &Source, change: Change) -> Result<Vec<TextEdit>, CommentsE
     let remarks = remark::remarks(source.root(), text).remarks;
     let edits = match change {
         Change::Add { range, note } => {
+            check_note(&note)?;
             if range.start > range.end
                 || range.end > text.len()
                 || !text.is_char_boundary(range.start)
@@ -168,6 +180,8 @@ pub fn edits(source: &Source, change: Change) -> Result<Vec<TextEdit>, CommentsE
             {
                 return Err(CommentsError::Range(range));
             }
+            let range = before_slashes(text, range.start)..before_slashes(text, range.end);
+            let range = range.start..range.end.max(range.start);
             let word_start = text[..range.end]
                 .char_indices()
                 .rev()
@@ -194,6 +208,7 @@ pub fn edits(source: &Source, change: Change) -> Result<Vec<TextEdit>, CommentsE
             }
         }
         Change::Reply { to, note } => {
+            check_note(&note)?;
             let (remark, None) = find(&remarks, &to)? else {
                 return Err(CommentsError::Unknown(to));
             };
@@ -238,7 +253,67 @@ pub fn edits(source: &Source, change: Change) -> Result<Vec<TextEdit>, CommentsE
             }
         },
     };
+    // Only comments change: what the source says stays as it was.
+    let after = apply(text, &edits);
+    let parsed = match source.root().kind() {
+        SyntaxKind::Stylesheet => folio_syntax::parse_stylesheet(&after),
+        _ => folio_syntax::parse(&after),
+    };
+    if significant(source.root()) != significant(&parsed) {
+        let start = edits.iter().map(|e| e.range.start).min().unwrap_or(0);
+        let end = edits.iter().map(|e| e.range.end).max().unwrap_or(0);
+        return Err(CommentsError::Place(start..end));
+    }
     Ok(edits)
+}
+
+/// A place moved back before the `/` and `\\` written directly before it,
+/// where a comment would start a line comment or be escaped.
+fn before_slashes(text: &str, at: usize) -> usize {
+    let Some(head) = text.get(..at) else {
+        return at;
+    };
+    head.trim_end_matches(['/', '\\']).len()
+}
+
+fn check_note(note: &Note) -> Result<(), CommentsError> {
+    match remark::note_problem(note) {
+        Some(why) => Err(CommentsError::Note(why)),
+        None => Ok(()),
+    }
+}
+
+/// The text of a syntax tree's leaves other than comments, with their
+/// kinds: what a build reads of it.
+fn significant(node: &SyntaxNode) -> Vec<(SyntaxKind, String)> {
+    fn walk(node: &SyntaxNode, out: &mut Vec<(SyntaxKind, String)>) {
+        match node.kind() {
+            SyntaxKind::BlockComment | SyntaxKind::LineComment => {}
+            _ if node.children().len() == 0 => {
+                // Markup's spaces and text read alike: a comment after a
+                // word makes the space after it a leaf of its own.
+                let kind = match node.kind() {
+                    SyntaxKind::Space => SyntaxKind::Text,
+                    kind => kind,
+                };
+                out.push((kind, node.leaf_text().to_string()));
+            }
+            _ => node.children().for_each(|child| walk(child, out)),
+        }
+    }
+    let mut out = Vec::new();
+    walk(node, &mut out);
+    // Text next to text, which a comment between them splits or a removed
+    // one joins, reads as one.
+    out.dedup_by(|b, a| {
+        if a.0 == SyntaxKind::Text && b.0 == SyntaxKind::Text {
+            a.1.push_str(&b.1);
+            true
+        } else {
+            false
+        }
+    });
+    out
 }
 
 /// Applies edits made by [`edits`] to a text.
@@ -341,6 +416,49 @@ mod tests {
             change(&fewer, Change::Remove { id }),
             "A ball is dropped from rest."
         );
+    }
+
+    #[test]
+    fn remarks_go_where_they_change_nothing() {
+        let text = "Use and/or here.";
+        let at = text.find("or").unwrap();
+        let made = change(
+            text,
+            Change::Add {
+                range: at..at + 2,
+                note: note("Adam", "Which?"),
+            },
+        );
+        let listed = comments(&Source::detached(&made));
+        assert_eq!(listed.len(), 1, "{made}");
+        assert!(!made.contains("//*"), "{made}");
+        let text = "#let title = \"Forces\"\n= #title\n";
+        let at = text.find("Forces").unwrap();
+        let source = Source::detached(text);
+        assert!(matches!(
+            edits(
+                &source,
+                Change::Add {
+                    range: at..at + 6,
+                    note: note("Adam", "Why?")
+                }
+            ),
+            Err(CommentsError::Place(_))
+        ));
+        assert!(matches!(
+            edits(
+                &source,
+                Change::Add {
+                    range: 0..0,
+                    note: Note {
+                        author: "Lab 2026-01-01".into(),
+                        date: None,
+                        text: "x".into()
+                    }
+                }
+            ),
+            Err(CommentsError::Note(_))
+        ));
     }
 
     #[test]

@@ -110,8 +110,9 @@ pub fn remarks(root: &SyntaxNode, text: &str) -> Remarks {
     collect(root, 0, &mut comments);
     let mut found = Remarks::default();
     let mut open: Vec<Range<usize>> = Vec::new();
-    for (range, body) in comments {
-        let Some((kind, rest)) = kind(&body) else {
+    for (i, (range, body)) in comments.iter().enumerate() {
+        let range = range.clone();
+        let Some((kind, rest)) = kind(body) else {
             continue;
         };
         match kind {
@@ -126,7 +127,7 @@ pub fn remarks(root: &SyntaxNode, text: &str) -> Remarks {
                         }
                     }
                 } else {
-                    (None, word_at(text, &range))
+                    (None, word_at(text, &comments[..i], &range))
                 };
                 let (note, replies) = notes(rest);
                 found.remarks.push(Remark {
@@ -161,18 +162,33 @@ fn collect(node: &SyntaxNode, at: usize, out: &mut Vec<(Range<usize>, String)>) 
     }
 }
 
-/// The word a remark standing alone is on: the one directly before it, or
-/// with a space before it, the one after it.
-fn word_at(text: &str, comment: &Range<usize>) -> Range<usize> {
-    let before = &text[..comment.start];
-    let start = before
+/// The word a remark standing alone is on: the one directly before it
+/// (past the comments written directly before it), or with a space
+/// before it, the one after it. `earlier` are the block comments before
+/// it, in order.
+fn word_at(text: &str, earlier: &[(Range<usize>, String)], comment: &Range<usize>) -> Range<usize> {
+    let mut end = comment.start;
+    for (other, _) in earlier.iter().rev() {
+        if other.end == end {
+            end = other.start;
+        } else {
+            break;
+        }
+    }
+    let start = text[..end]
         .char_indices()
         .rev()
         .take_while(|(_, c)| !c.is_whitespace())
         .last()
-        .map_or(comment.start, |(i, _)| i);
-    if start < comment.start {
-        return start..comment.start;
+        .map_or(end, |(i, _)| i);
+    // Not back into another comment.
+    let start = earlier
+        .iter()
+        .rev()
+        .find(|(other, _)| other.end > start && other.end <= end)
+        .map_or(start, |(other, _)| other.end);
+    if start < end {
+        return start..end;
     }
     let after = &text[comment.end..];
     let skipped = after.len() - after.trim_start_matches([' ', '\t']).len();
@@ -220,6 +236,9 @@ fn note(lines: &[&str]) -> Note {
     }
 }
 
+/// The longest header, `author date`, read as one.
+pub const MAX_HEADER: usize = 100;
+
 /// Splits `author date: text`.
 fn header(line: &str) -> (String, Option<String>, &str) {
     let colon = line
@@ -233,15 +252,13 @@ fn header(line: &str) -> (String, Option<String>, &str) {
     if head.is_empty() {
         return (String::new(), None, rest);
     }
-    if head.len() > 64 {
+    if head.len() > MAX_HEADER {
         return (String::new(), None, line);
     }
     match head.rsplit_once(char::is_whitespace) {
-        Some((author, date)) if is_date(date) => {
-            (author.trim().to_string(), Some(date.into()), rest)
-        }
+        Some((author, date)) if is_date(date) => (unescape(author.trim()), Some(date.into()), rest),
         _ if is_date(head) => (String::new(), Some(head.into()), rest),
-        _ => (head.to_string(), None, rest),
+        _ => (unescape(head), None, rest),
     }
 }
 
@@ -274,9 +291,15 @@ fn escape(line: &str, first: bool) -> String {
 
 /// Writes a note, as the start of a remark or a reply.
 fn write_note(note: &Note, out: &mut String) {
-    let author = note.author.replace([':', '\n'], " ");
-    let author = author.trim();
-    match (author.is_empty(), &note.date) {
+    // An author never holds a colon or a line break, and a date that is
+    // none is left out: see [`note_problem`].
+    let author = escape(note.author.replace([':', '\n', '\r'], " ").trim(), true);
+    let author = author.as_str();
+    let date = note
+        .date
+        .as_ref()
+        .filter(|d| is_date(d) && !d.contains(char::is_whitespace));
+    match (author.is_empty(), date) {
         (false, Some(date)) => out.push_str(&format!("{author} {date}: ")),
         (false, None) => out.push_str(&format!("{author}: ")),
         (true, Some(date)) => out.push_str(&format!("{date}: ")),
@@ -296,6 +319,28 @@ fn write_note(note: &Note, out: &mut String) {
         }
         out.push_str(&escape(line.trim_end(), i == 0));
     }
+}
+
+/// Why a note would not read back as written, if it would not: an author
+/// with a colon or a line break, one whose last word is a date, a header
+/// longer than [`MAX_HEADER`], or a date that is none.
+pub fn note_problem(note: &Note) -> Option<&'static str> {
+    if note.author.contains([':', '\n', '\r']) {
+        return Some("an author cannot hold a colon or a line break");
+    }
+    if note.author.split_whitespace().last().is_some_and(is_date) {
+        return Some("an author cannot end in a date");
+    }
+    if let Some(date) = &note.date
+        && (!is_date(date) || date.contains(char::is_whitespace))
+    {
+        return Some("a date is `2026-12-19` or an RFC 3339 time");
+    }
+    let header = note.author.trim().len() + note.date.as_ref().map_or(0, |d| d.len() + 1);
+    if header > MAX_HEADER {
+        return Some("the author and date are too long");
+    }
+    None
 }
 
 /// Writes the comment of a remark: `/*? … */`, `/*✓ … */`, or with
@@ -366,6 +411,44 @@ mod tests {
     #[test]
     fn remarks_inside_strings_and_raw_are_not_remarks() {
         assert!(find("`/*? no */` #\"/*? no */\"").remarks.is_empty());
+    }
+
+    #[test]
+    fn a_second_remark_on_a_word_keeps_the_first_on_it() {
+        let text = "dropped/*? new *//*? old */ from";
+        let found = find(text);
+        assert_eq!(&text[found.remarks[0].range.clone()], "dropped");
+        assert_eq!(&text[found.remarks[1].range.clone()], "dropped");
+    }
+
+    #[test]
+    fn authors_cannot_end_a_remark() {
+        let note = Note {
+            author: "A*/B /*C".into(),
+            date: Some("x */ y".into()),
+            text: "t".into(),
+        };
+        assert!(note_problem(&note).is_some());
+        let text = format!("w{} after", write(false, false, &note, &[]));
+        let found = find(&text);
+        assert_eq!(found.remarks.len(), 1, "{text}");
+        assert_eq!(found.remarks[0].note.author, "A*/B /*C");
+        assert_eq!(found.remarks[0].note.date, None);
+        assert!(text.ends_with(" */ after"), "{text}");
+    }
+
+    #[test]
+    fn notes_that_would_not_read_back_are_named() {
+        let note = |author: &str, date: Option<&str>| Note {
+            author: author.into(),
+            date: date.map(Into::into),
+            text: "t".into(),
+        };
+        assert!(note_problem(&note("Adam", Some("2026-12-19"))).is_none());
+        assert!(note_problem(&note("Adam", Some("yesterday"))).is_some());
+        assert!(note_problem(&note("Lab 2026-01-01", None)).is_some());
+        assert!(note_problem(&note("a: b", None)).is_some());
+        assert!(note_problem(&note(&"x".repeat(120), None)).is_some());
     }
 
     #[test]

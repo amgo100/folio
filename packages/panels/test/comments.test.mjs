@@ -138,3 +138,20 @@ test("edits of the source are read once they come together", async () => {
   assert.deepEqual(errors, []);
   panel.dispose();
 });
+
+test("a change acts on the comment it was asked for after edits move ids", async () => {
+  const { session, panel, editing, errors } = await setup();
+  await panel.add({ start: bytes("A ball is "), end: bytes("A ball is dropped") }, "From where?");
+  await panel.add({ start: bytes("A "), end: bytes("A ball") }, "Which?");
+  const [first, second] = panel.comments;
+  // The edit and the removal are asked for together: the removal names
+  // the id the panel listed before the edit moved it.
+  const edited = session.edit("main.fol", "Edit source", [{ op: "editSource", range: { start: 0, end: 0 }, text: "Now. " }]);
+  const removed = panel.remove(second.id);
+  await Promise.all([edited, removed]);
+  assert.match(editing.files.get("main.fol"), /Which\?/u);
+  assert.doesNotMatch(editing.files.get("main.fol"), /From where\?/u);
+  assert.deepEqual(panel.comments.map((c) => c.text), [first.text]);
+  assert.deepEqual(errors, []);
+  panel.dispose();
+});

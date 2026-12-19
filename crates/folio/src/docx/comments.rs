@@ -37,11 +37,15 @@ struct File {
     source: Source,
     /// Each comment's index in [`State::comments`] and its bytes.
     anchors: Vec<(usize, Range<usize>)>,
+    /// The bytes the build's runs show, as the walk meets them.
+    shown: Vec<Range<usize>>,
 }
 
 /// A comment, with the ids of its range and of its replies' ranges.
 struct Entry {
     remark: Remark,
+    /// Its file's index in [`State::files`].
+    file: usize,
     /// The id of the comment, then of each reply.
     ids: Vec<u32>,
     /// The first run it covers, once the walk has met one.
@@ -73,6 +77,7 @@ impl State {
                 anchors.push((state.comments.len(), remark.range.clone()));
                 state.comments.push(Entry {
                     remark,
+                    file: state.files.len(),
                     ids,
                     provenance: None,
                 });
@@ -81,6 +86,7 @@ impl State {
                 id: source.id(),
                 source,
                 anchors,
+                shown: Vec::new(),
             });
         }
         state
@@ -115,9 +121,10 @@ impl State {
         }
     }
 
-    /// The comments whose anchors the piece `piece` of the paragraph's
-    /// text, from `source`, shows.
-    pub(super) fn covering(&self, source: &TextSource, piece: Range<usize>) -> Vec<usize> {
+    /// The comments whose text the piece `piece` of the paragraph's text,
+    /// from `source`, shows; the bytes it shows are kept, so that
+    /// [`State::finish`] knows what the build shows of each comment's text.
+    pub(super) fn covering(&mut self, source: &TextSource, piece: Range<usize>) -> Vec<usize> {
         let Some((file, bytes, exact)) = self.bytes(source) else {
             return Vec::new();
         };
@@ -129,11 +136,31 @@ impl State {
             }
             false => bytes,
         };
-        file.anchors
+        let covering = file
+            .anchors
             .iter()
             .filter(|(_, anchor)| meets(anchor, &shown))
             .map(|(index, _)| *index)
-            .collect()
+            .collect();
+        let id = file.id;
+        if let Some(file) = self.files.iter_mut().find(|f| f.id == id) {
+            file.shown.push(shown);
+        }
+        covering
+    }
+
+    /// Whether the build shows all the text of a comment's stretch: every
+    /// piece of markup text in it meets bytes a run shows. A stretch that
+    /// holds text the variant leaves out is not written, so that a variant
+    /// never carries a comment on what it does not show.
+    fn shows_all(&self, entry: &Entry) -> bool {
+        let file = &self.files[entry.file];
+        let range = &entry.remark.range;
+        let mut texts = Vec::new();
+        text_leaves(file.source.root(), 0, range, &mut texts);
+        texts
+            .iter()
+            .all(|text| file.shown.iter().any(|shown| meets(text, shown)))
     }
 
     /// The marks that start a comment's range, with its replies', where
@@ -188,11 +215,18 @@ impl State {
                 }
             }
         });
+        // The ids of comments on text the build does not all show.
+        let partial: std::collections::HashSet<u32> = self
+            .comments
+            .iter()
+            .filter(|entry| !self.shows_all(entry))
+            .flat_map(|entry| entry.ids.iter().copied())
+            .collect();
         // An id is written where it starts and has an end in that story.
         let written = |id: u32| {
             starts
                 .get(&id)
-                .filter(|story| ends.contains_key(&(id, **story)))
+                .filter(|story| ends.contains_key(&(id, **story)) && !partial.contains(&id))
                 .copied()
         };
         let mut seen: HashMap<u32, usize> = HashMap::new();
@@ -211,7 +245,7 @@ impl State {
             });
         });
 
-        for entry in self.comments {
+        for entry in &self.comments {
             let Some(provenance) = entry.provenance else {
                 continue;
             };
@@ -276,6 +310,35 @@ fn stories(docx: &mut Docx, f: &mut dyn FnMut(usize, &mut Vec<Inline>)) {
         next += 1;
         let story = next;
         walk(&mut footnote.blocks, story, &mut next, f);
+    }
+}
+
+/// Collects the bytes of the markup text leaves under `node`, which
+/// starts at byte `at`, that lie in `range`, cut to it.
+fn text_leaves(
+    node: &folio_syntax::SyntaxNode,
+    at: usize,
+    range: &Range<usize>,
+    out: &mut Vec<Range<usize>>,
+) {
+    let end = at + node.len();
+    if end <= range.start || at >= range.end {
+        return;
+    }
+    if node.kind() == folio_syntax::SyntaxKind::Text {
+        let cut = at.max(range.start)..end.min(range.end);
+        if !node.leaf_text()[cut.start - at..cut.end - at]
+            .trim()
+            .is_empty()
+        {
+            out.push(cut);
+        }
+        return;
+    }
+    let mut at = at;
+    for child in node.children() {
+        text_leaves(child, at, range, out);
+        at += child.len();
     }
 }
 

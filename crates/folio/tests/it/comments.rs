@@ -116,6 +116,20 @@ fn docx_writes_word_comments_on_what_the_variant_shows() {
 }
 
 #[test]
+fn a_stretch_partly_hidden_is_not_written() {
+    let main = "/*{*/Find its speed.\n\n#figure(class: \"answer\")[Twenty metres per second.]/*}? Adam: Check it. */\n";
+    let mut world = world(main);
+    world.set_export_comments(true);
+    let exam = parts(&world, "exam");
+    assert!(part(&exam, "word/comments.xml").is_none());
+    let document = part(&exam, "word/document.xml").unwrap();
+    assert!(!document.contains("w:commentRange"), "{document}");
+    let markscheme = parts(&world, "markscheme");
+    let xml = part(&markscheme, "word/comments.xml").unwrap();
+    assert!(xml.contains("Check it."), "{xml}");
+}
+
+#[test]
 fn a_remark_that_quotes_a_hidden_answer_is_a_leak() {
     let main = PLAIN.replace(
         "dropped",

@@ -138,31 +138,31 @@ export class CommentsPanel extends Model {
 
   /** Comments on bytes `range` of the shown source. */
   add(range: ByteRange, text: string): Promise<void> {
-    return this.change("Add comment", {
-      kind: "add", start: range.start, end: range.end, author: this.options.author, created: this.options.now(), text,
-    });
+    const created = this.options.now();
+    return this.change("Add comment", () => ({
+      kind: "add", start: range.start, end: range.end, author: this.options.author, created, text,
+    }));
   }
 
   /** Replies to a comment. */
   reply(to: string, text: string): Promise<void> {
-    return this.change("Reply to comment", {
-      kind: "reply", to, author: this.options.author, created: this.options.now(), text,
-    });
+    const created = this.options.now();
+    return this.change("Reply to comment", (id) => ({ kind: "reply", to: id(to), author: this.options.author, created, text }));
   }
 
   /** Marks a comment resolved, or open again. */
   resolve(id: string, resolved = true): Promise<void> {
-    return this.change(resolved ? "Resolve comment" : "Reopen comment", { kind: "resolve", id, resolved });
+    return this.change(resolved ? "Resolve comment" : "Reopen comment", (now) => ({ kind: "resolve", id: now(id), resolved }));
   }
 
   /** Replaces the text of a comment or reply. */
   edit(id: string, text: string): Promise<void> {
-    return this.change("Edit comment", { kind: "edit", id, text });
+    return this.change("Edit comment", (now) => ({ kind: "edit", id: now(id), text }));
   }
 
   /** Removes a comment with its replies, or one reply. */
   remove(id: string): Promise<void> {
-    return this.change("Remove comment", { kind: "remove", id });
+    return this.change("Remove comment", (now) => ({ kind: "remove", id: now(id) }));
   }
 
   /** Chooses a comment, or none. */
@@ -188,24 +188,44 @@ export class CommentsPanel extends Model {
   }
 
   /**
-   * Makes a change: once the session's edits before it reach the core,
-   * the core's edits, applied through the session against the text they
-   * were made for, as one undo step.
+   * Makes a change once the session's edits before it reach the core:
+   * the core's edits, as an undo step of their own. Ids are bytes, which
+   * edits move, so `make` is given a function that finds, in the
+   * comments as they are now, the comment the panel listed under an id
+   * when the change was asked for (by its author, time, text and quote,
+   * the nearest such).
    */
-  private change(label: string, change: CommentChange): Promise<void> {
+  private change(label: string, make: (now: (id: string) => string) => CommentChange): Promise<void> {
+    const listed = [...this.comments];
     return this.queue(async () => {
       const path = this.path;
       if (path === null) return;
-      await this.session.drained();
-      const against = this.session.text(path);
-      const edits = await this.core.edits(path, change);
-      if (edits.length === 0) return;
-      const ops = edits.map((e) => ({ op: "editSource" as const, range: { start: e.start, end: e.end }, text: e.text }));
-      const made = against === null
-        ? await this.session.edit(path, label, ops)
-        : await this.session.editAgainst(path, against, label, ops);
-      if (made === null) throw new Error(`${label}: the source changed where the comment is`);
-      await this.reload();
+      for (let tries = 0; tries < 8; tries++) {
+        await this.session.drained();
+        const current = await this.core.comments(path);
+        const change = make((id) => {
+          const [comment, reply] = id.split(".");
+          const was = listed.find((c) => c.id === comment);
+          if (was === undefined) return id;
+          const same = current
+            .filter((c) => c.author === was.author && c.created === was.created && c.text === was.text && c.quote === was.quote)
+            .sort((a, b) => Math.abs(a.start - was.start) - Math.abs(b.start - was.start))[0];
+          if (same === undefined) throw new Error(`${label}: the comment is no longer in the source`);
+          return reply === undefined ? same.id : `${same.id}.${reply}`;
+        });
+        const against = this.session.text(path);
+        const edits = await this.core.edits(path, change);
+        // Made against the text the session holds, with no edit of its
+        // own waiting; else made again.
+        if (this.session.busy || this.session.text(path) !== against) continue;
+        if (edits.length === 0) return;
+        const ops = edits.map((e) => ({ op: "editSource" as const, range: { start: e.start, end: e.end }, text: e.text }));
+        const made = await this.session.edit(path, label, ops);
+        if (made === null) throw new Error(`${label}: the editor refused the edit`);
+        await this.reload();
+        return;
+      }
+      throw new Error(`${label}: the source kept changing`);
     });
   }
 
