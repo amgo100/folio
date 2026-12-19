@@ -144,6 +144,8 @@ export class FolioEditorElement extends HTMLElement {
 
   /** Stops taking input and listening to the session. */
   private detach(): void {
+    // A choice still pending is of the pages taken away.
+    this.pointerSeq++;
     this.unsubscribe?.();
     this.input?.detach();
     this.unsubscribe = null;
@@ -257,6 +259,12 @@ export class FolioEditorElement extends HTMLElement {
     if (!point) return;
     const index = point.page;
     const at = { x: point.x, y: point.y };
+    // Each press, and a drag away from it, makes a choice of an earlier
+    // press stale; a jitter of a few pixels does not.
+    if (!extend) this.pressedAt = { x: e.clientX, y: e.clientY };
+    const from = this.pressedAt;
+    if (!extend || !from || Math.hypot(e.clientX - from.x, e.clientY - from.y) > 4) this.pointerSeq++;
+    const seq = this.pointerSeq;
     if (!extend && this.handles?.onGrip(index, at.x, at.y)) {
       // The grip of the hovered block: it is dragged, the caret stays.
       this.movingBlock = true;
@@ -265,12 +273,6 @@ export class FolioEditorElement extends HTMLElement {
       void this.handles.startDrag({ page: index, x: at.x, y: at.y });
       return;
     }
-    // Each press, and a drag away from it, makes a choice of an earlier
-    // press stale; a jitter of a few pixels does not.
-    if (!extend) this.pressedAt = { x: e.clientX, y: e.clientY };
-    const from = this.pressedAt;
-    if (!extend || !from || Math.hypot(e.clientX - from.x, e.clientY - from.y) > 4) this.pointerSeq++;
-    const seq = this.pointerSeq;
     const core = session.core;
     const choosing = !extend && !e.shiftKey && core.selectableAt;
     // An input's box, or with Alt anything in a live region, chooses the
@@ -280,16 +282,18 @@ export class FolioEditorElement extends HTMLElement {
     const asked: Promise<Chosen | null> = choosing
       ? new Promise<Chosen | null>((resolve) => resolve(core.selectableAt!(index, at.x, at.y, e.altKey))).catch(() => null)
       : Promise.resolve(null);
+    // Whether the press is still the last, so that its answer may act.
+    const current = () => seq === this.pointerSeq;
     const chosen = (found: Chosen | null) => {
-      if (seq !== this.pointerSeq) return found;
-      if (found) this.dispatchEvent(new CustomEvent<Chosen>(CHOOSE_EVENT, { detail: found }));
-      return found;
+      if (found && current()) this.dispatchEvent(new CustomEvent<Chosen>(CHOOSE_EVENT, { detail: found }));
     };
     if (choosing && e.altKey) {
       this.focus({ preventScroll: true });
       e.preventDefault();
       void asked.then((found) => {
-        if (!chosen(found)) void session.click(index, at.x, at.y, false);
+        if (!current()) return;
+        if (found) chosen(found);
+        else void session.click(index, at.x, at.y, false);
       });
       return;
     }
