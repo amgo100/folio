@@ -105,6 +105,11 @@ pub struct MovedPackage {
     pub declared: String,
     /// The SHA-256 of its files at export, in hex ([`files_hash`]).
     pub hash: String,
+    /// The declaration's value as `folio.toml` writes it, quotes and
+    /// escapes included (`"1.2"`, `'./../house/'`), which the import puts
+    /// back as it is.
+    #[serde(default)]
+    pub written: String,
     /// Whether the copy declares it by its root. A declaration the export
     /// could not rewrite stays as the project has it; the files are still
     /// the package's, which the import hands back.
@@ -175,7 +180,25 @@ fn allowed(path: &str) -> bool {
     path == MANIFEST
         || path == LOCKFILE
         || path == MARKER
-        || ProjectPath::new(path).is_some_and(|p| p.as_str() == path)
+        || (ProjectPath::new(path).is_some_and(|p| p.as_str() == path)
+            && path.split('/').all(portable_name))
+}
+
+/// Whether a file or directory name means the same on every system a copy
+/// may be written on. Windows reads a `:` as a drive or a stream, a
+/// device's name (`con`, `nul.txt`) as the device, and drops a final dot
+/// or space.
+fn portable_name(name: &str) -> bool {
+    const DEVICES: [&str; 4] = ["con", "prn", "aux", "nul"];
+    let stem = name.split('.').next().unwrap_or(name).to_ascii_lowercase();
+    let numbered = ["com", "lpt"].iter().any(|d| {
+        stem.strip_prefix(d)
+            .is_some_and(|n| n.len() == 1 && n.as_bytes()[0].is_ascii_digit())
+    });
+    !name.contains(':')
+        && !name.ends_with(['.', ' '])
+        && !DEVICES.contains(&stem.as_str())
+        && !numbered
 }
 
 impl Portable {
@@ -243,9 +266,6 @@ impl Portable {
     pub fn from_zip(bytes: &[u8]) -> Result<Self, PortableError> {
         let zip_error = |e: zip::result::ZipError| PortableError::Zip(e.to_string());
         let mut archive = zip::ZipArchive::new(io::Cursor::new(bytes)).map_err(zip_error)?;
-        if archive.len() > MAX_FILES {
-            return Err(PortableError::TooLarge);
-        }
         let mut files = Vec::new();
         let mut total = 0u64;
         for i in 0..archive.len() {
@@ -259,6 +279,14 @@ impl Portable {
                 ));
             }
             let name = entry.name().map_err(zip_error)?.into_owned();
+            // Hidden files and directories, such as `.git`, are left out,
+            // as a folder's are.
+            if loader::is_hidden(&name) && name != MARKER {
+                continue;
+            }
+            if files.len() >= MAX_FILES {
+                return Err(PortableError::TooLarge);
+            }
             if !allowed(&name) {
                 return Err(PortableError::Path(name));
             }
@@ -491,13 +519,13 @@ fn redeclare(
     text.get(value.clone())?;
     let start = key_start(text, value.start, key)?;
     let with = match to {
-        Declaration::Path(path) => format!("path = {}", quoted(path)),
-        Declaration::Version(version) => format!("version = {}", quoted(version)),
+        Declaration::Path(literal) => format!("path = {literal}"),
+        Declaration::Version(literal) => format!("version = {literal}"),
     };
     Some((start..value.end, with))
 }
 
-/// A declaration to write.
+/// A declaration to write, by the TOML literal of its value.
 enum Declaration {
     Path(String),
     Version(String),
@@ -533,7 +561,13 @@ pub fn export(world: &World) -> Export {
             continue;
         }
         if let Some(source) = world.source(&path) {
-            files.insert(path, source.text().as_bytes().to_vec());
+            // The byte order mark the loader left out of the text.
+            let mut bytes = Vec::new();
+            if crate::diag::Files::text_start(world, source.id()) > 0 {
+                bytes.extend_from_slice("\u{FEFF}".as_bytes());
+            }
+            bytes.extend_from_slice(source.text().as_bytes());
+            files.insert(path, bytes);
         } else if let Some(bytes) = world.file(&path) {
             files.insert(path, bytes.to_vec());
         } else {
@@ -566,6 +600,14 @@ pub fn export(world: &World) -> Export {
         let Some(root) = served_root(&decl.name.v) else {
             continue;
         };
+        let value = match &decl.source {
+            ComponentSource::Version(version) => range(version),
+            ComponentSource::Path(path) => range(path),
+        };
+        let written = value
+            .and_then(|r| text.get(r))
+            .unwrap_or_default()
+            .to_owned();
         let root = root.as_str().to_owned();
         let prefix = format!("{root}/");
         let held: Vec<(&str, &[u8])> = files
@@ -588,7 +630,7 @@ pub fn export(world: &World) -> Export {
             held.iter()
                 .map(|(path, bytes)| (&path[prefix.len()..], *bytes)),
         );
-        let rewritten = match redeclare(text, &decl.source, &Declaration::Path(root.clone())) {
+        let rewritten = match redeclare(text, &decl.source, &Declaration::Path(quoted(&root))) {
             Some(edit) => {
                 edits.push(edit);
                 true
@@ -607,6 +649,7 @@ pub fn export(world: &World) -> Export {
             source,
             declared,
             hash,
+            written,
             rewritten,
         });
     }
@@ -903,9 +946,14 @@ pub fn import(
             let as_written = decl.filter(
                 |d| matches!(&d.source, ComponentSource::Path(p) if p.v.as_str() == moved.root),
             );
+            let literal = if moved.written.is_empty() {
+                quoted(&moved.declared)
+            } else {
+                moved.written.clone()
+            };
             let to = match moved.source {
-                PackageSource::Served => Declaration::Version(moved.declared.clone()),
-                PackageSource::Path => Declaration::Path(moved.declared.clone()),
+                PackageSource::Served => Declaration::Version(literal),
+                PackageSource::Path => Declaration::Path(literal),
             };
             match as_written.map(|d| redeclare(text, &d.source, &to)) {
                 Some(Some(edit)) => edits.push(edit),

@@ -46,7 +46,11 @@ pub(crate) struct JsPortablePackage {
     pub source: String,
     /// Whether its files differ from those exported.
     pub changed: bool,
-    /// A served package's files, by their paths in it, to serve again.
+    /// Whether the export copied it. One it did not is a package the agent
+    /// put in the copy: look at it before serving it.
+    pub exported: bool,
+    /// A served package's files, by their paths in it, which the host
+    /// serves again if it takes them.
     pub files: Vec<JsStoredFile>,
 }
 
@@ -78,6 +82,7 @@ impl From<crate::portable::Imported> for JsPortableImport {
                     name: p.name,
                     source: p.source.to_owned(),
                     changed: p.changed,
+                    exported: p.exported,
                     files: stored(p.files),
                 })
                 .collect(),

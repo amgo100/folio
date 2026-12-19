@@ -63,6 +63,9 @@ pub struct ImportedPackage {
     pub source: &'static str,
     /// Whether its files differ from those exported.
     pub changed: bool,
+    /// Whether the export copied it: one it did not, whose files the agent
+    /// put in the copy, is for the host to look at before it serves them.
+    pub exported: bool,
     /// The files of a served package, by their paths in it; empty for one
     /// by path, whose files are among the project's.
     #[serde(skip)]
@@ -123,6 +126,7 @@ fn import(copy: &Portable, record_json: Option<&str>) -> HostResult<Imported> {
                     _ => "served",
                 },
                 changed: p.changed,
+                exported: p.exported,
                 files: p.files.clone(),
             })
             .collect(),

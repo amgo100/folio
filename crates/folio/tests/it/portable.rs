@@ -534,3 +534,73 @@ fn files_of_a_served_package_the_export_did_not_copy_are_handed_back() {
     // Not served: the host serves what it chooses.
     assert!(!import.ok());
 }
+
+#[test]
+fn a_round_trip_keeps_every_byte_the_agent_left_alone() {
+    let mut memory = MemoryStore::new();
+    let manifest = MANIFEST
+        .replace("{ version = \"1.2\" }", "{ version = '1.2' }")
+        .replace("\"../extra\"", "\"./../extra/\"");
+    memory.insert("folio.toml", manifest.clone());
+    let mut main = "\u{FEFF}".as_bytes().to_vec();
+    main.extend_from_slice(main_text("Kinematics", "Air.").as_bytes());
+    memory.insert("main.fol", main.clone());
+    memory.insert("main.fsty", SHEET);
+    for (path, bytes) in package("@school/extra", "aside", "") {
+        memory.insert(format!("@school/extra/{path}"), bytes);
+    }
+    let mut world = store::world(&mut memory, World::builder()).unwrap();
+    served::serve(
+        &mut world,
+        "@school/house",
+        package("@school/house", "callout", ""),
+    )
+    .unwrap();
+    let export = portable::export(&world);
+    assert_eq!(export.portable.files()["main.fol"], main);
+    let import =
+        portable::import(&export.portable, Some(&export.exported), World::builder()).unwrap();
+    assert_eq!(
+        std::str::from_utf8(&import.files.files()["folio.toml"]).unwrap(),
+        manifest
+    );
+    assert_eq!(import.files.files()["main.fol"], main);
+
+    // A zip of the agent's folder with its `.git` imports as the folder.
+    let mut zip = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+    let options = zip::write::SimpleFileOptions::default();
+    for (path, bytes) in export.portable.files() {
+        zip.start_file(path.as_str(), options).unwrap();
+        std::io::Write::write_all(&mut zip, bytes).unwrap();
+    }
+    zip.start_file(".git/HEAD", options).unwrap();
+    let zip = zip.finish().unwrap().into_inner();
+    assert_eq!(&Portable::from_zip(&zip).unwrap(), &export.portable);
+}
+
+#[test]
+fn names_windows_reads_otherwise_are_refused() {
+    for path in [
+        "C:evil.fol",
+        "sub/x:stream",
+        "con",
+        "nul.txt",
+        "COM1.fol",
+        "dir./a.fol",
+        "a.fol ",
+    ] {
+        let result = Portable::from_files([
+            ("folio.toml".to_owned(), MANIFEST.as_bytes().to_vec()),
+            (path.to_owned(), Vec::new()),
+        ]);
+        assert!(matches!(result, Err(PortableError::Path(_))), "{path}");
+    }
+    assert!(
+        Portable::from_files([
+            ("folio.toml".to_owned(), MANIFEST.as_bytes().to_vec()),
+            ("console.fol".to_owned(), Vec::new()),
+            ("com10.fol".to_owned(), Vec::new()),
+        ])
+        .is_ok()
+    );
+}
