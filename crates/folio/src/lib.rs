@@ -40,6 +40,7 @@ pub mod editable;
 pub mod explain;
 pub mod export_json;
 mod grid;
+pub mod handles;
 pub mod hover;
 pub mod leaks;
 pub mod live;
@@ -707,6 +708,25 @@ pub fn sources_read(
 pub fn document(world: &World, variant: Option<&Name>) -> Result<Option<model::Document>, Failed> {
     stage(world, || {
         model::document(world.db(), world.project(), variant.cloned(), None).clone()
+    })
+}
+
+/// The document tree of a version of a variant (SPEC §6.2), as [`document`]
+/// builds a variant's: the tree [`pages_versioned`] lays out. Without a
+/// version it is [`document`].
+pub fn document_versioned(
+    world: &World,
+    variant: Option<&Name>,
+    version: Option<&Name>,
+) -> Result<Option<model::Document>, Failed> {
+    stage(world, || {
+        model::document(
+            world.db(),
+            world.project(),
+            variant.cloned(),
+            version.cloned(),
+        )
+        .clone()
     })
 }
 

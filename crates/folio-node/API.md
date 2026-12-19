@@ -24,7 +24,7 @@ Prebuilt binaries for hosts, and how a host bundles them, are in
 
 Each version lists what it adds and, before 1.0, what it breaks.
 
-## 0.2.3
+## 0.2.5
 
 Adds `Typing` (SPEC §12.4, #147), the typing fast path of one build:
 `new Typing(target, variant?)`, `settle(project)` after each full compile,
@@ -36,6 +36,34 @@ host that does not make it through an `Editor` (`null` where the source
 changed since), and `discard()`, which drops it. A keystroke read must be
 in the project, or dropped, before the next `typeText` or `settle`. Breaks
 nothing.
+
+## 0.2.4
+
+Adds input-method composition to `Editor` (SPEC §12.4, #141), for
+EditContext: `compose(project, path, start, end, text)` puts the text an
+input method is composing in place of bytes `start`..`end` of the text as
+it was before the composition began, as a provisional transaction outside
+the history, each call taking back the last; `endComposition(project,
+path, label, commit, group?)` commits it as one transaction, merged into
+`group`'s last step like typed letters, or takes it back. Both answer the
+editing event, whose state gains `composing`. While a composition is in
+progress, `transact` and `save` refuse, and `undo`, `redo` and a reload
+take it back first. Breaks nothing.
+
+## 0.2.3
+
+Adds editors' handles and marks over a build's pages (SPEC §12.4, #144):
+`Pages.blockAt(page, x, y)` answers the innermost element whose box holds a
+point, by its index among the pages' elements, and `Pages.element(index)`
+its `{ name, parent, ancestors, span }`. `Pages.overlay(page, request)`
+answers the marks to draw over a page as an overlay message of
+`folio-render`'s wire format, which `@folio/viewer` decodes and draws, and
+`Pages.overlaySvg(page, request)` the same marks as an SVG document as
+large as the page; the request names the active `block` (its outline and
+name, its ancestors' breadcrumb anchors and its drag grip), the `dragged`
+element (where it may be dropped), whether to mark what the build's local
+`overrides` style, and `diagnostics` to mark at bytes of project files.
+Breaks nothing.
 
 ## 0.2.2
 

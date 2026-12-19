@@ -41,6 +41,19 @@ assert.throws(() =>
   editor.transact(project, "main.fol", "Bad", [{ op: "insertElement", at: 0, callee: "nothing-here" }]),
 );
 assert.equal(editor.text("main.fol"), main);
+
+// An input method's composition: provisional, then committed as one step.
+const at = main.indexOf("world");
+assert.equal(editor.compose(project, "main.fol", at, at, "w").state.composing, true);
+editor.compose(project, "main.fol", at, at, "wo");
+assert.throws(() => editor.transact(project, "main.fol", "Type", [{ op: "insertText", at: 0, text: "x" }]));
+const committed = editor.endComposition(project, "main.fol", "Typing", true, 3);
+assert.equal(committed.state.composing, false);
+assert.equal(committed.state.undoLabel, "Typing");
+assert.equal(editor.text("main.fol"), main.replace("world", "woworld"));
+editor.undo(project, "main.fol");
+assert.equal(editor.text("main.fol"), main);
+
 // The pages for editing: lists, the caret map as data, the revision.
 const pages = project.pages("pdf");
 assert.equal(pages.lists.length, 1);
@@ -48,6 +61,18 @@ assert.equal(pages.sizes.length, 1);
 assert.equal(pages.caret.paths[0], "main.fol");
 const stop = pages.caret.stops.find((s) => s.offset === main.indexOf("world"));
 assert.ok(stop && pages.caret.lines[stop.line].page === 0);
+// Handles and marks over the pages: the block a click makes active, its
+// element, and its handles as a wire overlay and as SVG.
+const band = pages.caret.lines[stop.line];
+const block = pages.blockAt(0, stop.x, (band.top + band.bottom) / 2);
+assert.equal(typeof block, "number");
+const element = pages.element(block);
+assert.equal(element.name, "paragraph");
+assert.match(element.span, /^\d+:\d+$/);
+const overlay = pages.overlay(0, { block, diagnostics: [{ path: "main.fol", start: stop.offset, end: stop.offset + 5, severity: "error" }] });
+assert.ok(Buffer.isBuffer(overlay) && overlay.length > 8);
+assert.match(pages.overlaySvg(0, { block }), /data-element="paragraph"/);
+assert.throws(() => pages.overlay(9, {}));
 assert.ok(pages.glyphs(0, 16, ["1.0"]) !== undefined);
 const later = await project.pagesAsync("pdf");
 assert.equal(later.revision, pages.revision);

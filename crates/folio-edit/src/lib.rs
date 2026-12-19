@@ -89,6 +89,9 @@ pub enum EditError {
     Unbalanced,
     /// A node cannot move to an offset inside itself.
     MoveInsideItself,
+    /// A composition is in progress: end it before another transaction
+    /// ([`Buffer::end_composition`]).
+    Composing,
 }
 
 impl Display for EditError {
@@ -112,6 +115,7 @@ impl Display for EditError {
             Self::LineBreakInText => f.write_str("typed text cannot hold a line break"),
             Self::Unbalanced => f.write_str("the edit would break the file's syntax"),
             Self::MoveInsideItself => f.write_str("a node cannot move inside itself"),
+            Self::Composing => f.write_str("text is being composed; end the composition first"),
         }
     }
 }

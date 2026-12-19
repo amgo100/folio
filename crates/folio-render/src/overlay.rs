@@ -7,7 +7,9 @@
 //! An [`Overlay`] is sent beside the page's list ([`wire::encode_overlay`])
 //! and changes without it: moving the caret sends a new overlay, never the
 //! page again. [`render_overlay`](crate::render_overlay) draws a page with
-//! its overlay on top.
+//! its overlay on top; [`overlay_svg`] writes an overlay as an SVG document
+//! to stack over the page's, and [`svg_with_overlay`](crate::svg_with_overlay)
+//! writes both as one.
 //!
 //! [`wire::encode_overlay`]: crate::wire::encode_overlay
 
@@ -253,4 +255,171 @@ fn squiggle(pixmap: &mut tiny_skia::Pixmap, r: Rect, color: Color, scale: f32) {
     if let Some(path) = builder.finish() {
         stroke(pixmap, &path, color, None, scale);
     }
+}
+
+/// The size of an element's name beside its block handle, in points.
+const LABEL_SIZE: f32 = 7.0;
+
+/// An overlay as an SVG document as large as its page (`width` by
+/// `height` points, one unit per point), to stack over the page's own SVG
+/// ([`crate::svg`]) or image: for a host that draws pages as SVG, such as
+/// one that shows them in an HTML page without a canvas. Its marks are as
+/// [`crate::render_overlay`] draws them, and a block handle also has its
+/// element's name in a tab above it, as `@folio/viewer` draws it. Each
+/// handle and override marker is a group with `data-kind`, `data-span`
+/// (the node and instance, as `node:instance` in decimal) and, for a
+/// handle, `data-element` attributes, so that the host finds what a click
+/// on it means. Numbers are written to three decimals, so the same
+/// overlay gives the same text everywhere.
+pub fn overlay_svg(overlay: &Overlay, width: f32, height: f32) -> String {
+    use crate::svg::num;
+    let mut out = format!(
+        "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"{w}pt\" height=\"{h}pt\" \
+         viewBox=\"0 0 {w} {h}\">",
+        w = num(width),
+        h = num(height)
+    );
+    out.push_str(&svg_marks(overlay));
+    out.push_str("</svg>\n");
+    out
+}
+
+/// The marks of an overlay as SVG elements, in painting order.
+pub(crate) fn svg_marks(overlay: &Overlay) -> String {
+    use std::fmt::Write as _;
+
+    use crate::svg::{escape, hex, num};
+    let mut out = String::new();
+    let paint = |color: Color| {
+        let mut text = format!("fill=\"{}\"", hex(color));
+        if color.a != 255 {
+            text.push_str(&format!(
+                " fill-opacity=\"{}\"",
+                num(f32::from(color.a) / 255.0)
+            ));
+        }
+        text
+    };
+    let rect = |out: &mut String, r: Rect, color: Color| {
+        let _ = write!(
+            out,
+            "<rect x=\"{}\" y=\"{}\" width=\"{}\" height=\"{}\" {}/>",
+            num(r.x),
+            num(r.y),
+            num(r.width.max(0.0)),
+            num(r.height.max(0.0)),
+            paint(color)
+        );
+    };
+    let outline = |out: &mut String, r: Rect, dash: bool| {
+        let half = OUTLINE / 2.0;
+        let _ = write!(
+            out,
+            "<rect x=\"{}\" y=\"{}\" width=\"{}\" height=\"{}\" fill=\"none\" stroke=\"{}\" \
+             stroke-width=\"{}\"{}/>",
+            num(r.x - half),
+            num(r.y - half),
+            num(r.width + OUTLINE),
+            num(r.height + OUTLINE),
+            hex(ACCENT),
+            num(OUTLINE),
+            if dash {
+                " stroke-dasharray=\"3 2\""
+            } else {
+                ""
+            }
+        );
+    };
+    let span = |s: &Span| format!("{}:{}", s.source.0, s.instance);
+    for mark in &overlay.marks {
+        match mark {
+            Mark::Caret { x, y, height } => {
+                rect(&mut out, self::rect(x - 0.375, *y, 0.75, *height), ACCENT);
+            }
+            Mark::Selection(r) => rect(&mut out, *r, SELECTION),
+            Mark::Handle(handle) => {
+                let kind = match handle.kind {
+                    HandleKind::Block => "block",
+                    HandleKind::Breadcrumb => "breadcrumb",
+                    HandleKind::Drag => "drag",
+                    HandleKind::Snap => "snap",
+                };
+                let _ = write!(
+                    out,
+                    "<g data-kind=\"{kind}\" data-span=\"{}\" data-element=\"{}\">",
+                    span(&handle.span),
+                    escape(&handle.element).replace('"', "&quot;")
+                );
+                let r = handle.rect;
+                match handle.kind {
+                    HandleKind::Block => {
+                        outline(&mut out, r, false);
+                        rect(
+                            &mut out,
+                            self::rect(r.x - GRIP / 2.0, r.y - GRIP / 2.0, GRIP, GRIP),
+                            ACCENT,
+                        );
+                        // The name in a tab above the box's top-left corner.
+                        let pad = 2.0;
+                        let tab = LABEL_SIZE + 2.0 * pad;
+                        let (x, y) = (r.x - OUTLINE, (r.y - OUTLINE - tab).max(0.0));
+                        let _ = write!(
+                            out,
+                            "<text x=\"{}\" y=\"{}\" font-family=\"sans-serif\" font-size=\"{}\" \
+                             fill=\"#ffffff\" stroke=\"{}\" stroke-width=\"{}\" \
+                             paint-order=\"stroke\">{}</text>",
+                            num(x + pad),
+                            num(y + pad + LABEL_SIZE * 0.8),
+                            num(LABEL_SIZE),
+                            hex(ACCENT),
+                            num(tab - LABEL_SIZE),
+                            escape(&handle.element)
+                        );
+                    }
+                    HandleKind::Breadcrumb => outline(&mut out, r, true),
+                    HandleKind::Drag => {
+                        let top = r.y + (r.height - 2.0 * GRIP).max(0.0) / 2.0;
+                        let h = r.height.min(2.0 * GRIP);
+                        rect(&mut out, self::rect(r.x - GRIP - 2.0, top, GRIP, h), ACCENT);
+                    }
+                    HandleKind::Snap => {
+                        let (w, h) = (r.width.max(OUTLINE), r.height.max(OUTLINE));
+                        let (x, y) = (r.x - (w - r.width) / 2.0, r.y - (h - r.height) / 2.0);
+                        rect(&mut out, self::rect(x, y, w, h), ACCENT);
+                    }
+                }
+                out.push_str("</g>");
+            }
+            Mark::Override { rect: r, span: s } => {
+                let _ = write!(out, "<g data-kind=\"override\" data-span=\"{}\">", span(s));
+                rect(
+                    &mut out,
+                    self::rect(r.x - 4.0, r.y, 2.0, r.height),
+                    OVERRIDE,
+                );
+                out.push_str("</g>");
+            }
+            Mark::Diagnostic { rect: r, severity } => {
+                const STEP: f32 = 2.0;
+                const DEPTH: f32 = 1.5;
+                let y = r.y + r.height + 1.0;
+                let mut d = format!("M{} {}", num(r.x), num(y));
+                let mut x = r.x;
+                let mut down = true;
+                while x < r.x + r.width {
+                    x = (x + STEP).min(r.x + r.width);
+                    let _ = write!(d, "L{} {}", num(x), num(if down { y + DEPTH } else { y }));
+                    down = !down;
+                }
+                let _ = write!(
+                    out,
+                    "<path d=\"{d}\" fill=\"none\" stroke=\"{}\" stroke-width=\"{}\"/>",
+                    hex(severity.color()),
+                    num(OUTLINE)
+                );
+            }
+            Mark::Unknown(_) => {}
+        }
+    }
+    out
 }

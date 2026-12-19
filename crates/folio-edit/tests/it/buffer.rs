@@ -223,3 +223,143 @@ fn ungrouped_steps_never_merge() {
     buffer.undo();
     assert_eq!(buffer.text(), "ab");
 }
+
+/// Applies edits as views follow them, to check they lead to the text.
+fn follow(text: &str, changes: &[folio_syntax::fmt::Edits]) -> String {
+    let mut text = text.to_owned();
+    for edits in changes {
+        for edit in edits.iter().rev() {
+            text.replace_range(edit.range.clone(), &edit.text);
+        }
+    }
+    text
+}
+
+#[test]
+fn a_composition_is_provisional_until_committed() {
+    let mut buffer = open("Ni hao.");
+    let revision = buffer.revision();
+    let mut shown = buffer.text().to_owned();
+    // A pinyin composition replacing "hao": each update takes back the
+    // last.
+    for composed in ["h", "ha", "好"] {
+        let changes = buffer.compose(3..6, composed).unwrap();
+        shown = follow(&shown, &changes);
+        assert_eq!(shown, buffer.text());
+        assert_eq!(buffer.text(), format!("Ni {composed}."));
+        assert!(buffer.is_composing());
+        assert!(buffer.is_modified(), "a composition is not saved text");
+        assert!(!buffer.autosave_due(AUTOSAVE_IDLE), "autosave waits");
+        assert!(!buffer.can_undo(), "nothing in the history yet");
+    }
+    assert_ne!(buffer.revision(), revision);
+    // Other transactions wait for the composition to end.
+    let refused = buffer.transact(&schemas(), "Type", |tx| tx.insert_text(0, "x"));
+    assert_eq!(refused, Err(EditError::Composing));
+
+    let changes = buffer
+        .end_composition(&schemas(), "Type", Some(1), true)
+        .unwrap();
+    shown = follow(&shown, &changes);
+    assert_eq!(shown, "Ni 好.");
+    assert_eq!(buffer.text(), "Ni 好.");
+    assert!(!buffer.is_composing());
+    assert_eq!(buffer.undo_label(), Some("Type"));
+    // Undo gives back the text before the composition, byte for byte.
+    buffer.undo().unwrap();
+    assert_eq!(buffer.text(), "Ni hao.");
+    assert!(!buffer.is_modified());
+    buffer.redo().unwrap();
+    assert_eq!(buffer.text(), "Ni 好.");
+}
+
+#[test]
+fn a_committed_composition_joins_its_typing_group() {
+    let mut buffer = open("Z");
+    buffer
+        .transact_grouped(&schemas(), "Type", 7, |tx| tx.insert_text(1, "a"))
+        .unwrap();
+    // A dead key: the accent is composed, then the letter replaces it.
+    buffer.compose(2..2, "´").unwrap();
+    buffer.compose(2..2, "ó").unwrap();
+    buffer
+        .end_composition(&schemas(), "Type", Some(7), true)
+        .unwrap();
+    assert_eq!(buffer.text(), "Zaó");
+    buffer.undo().unwrap();
+    assert_eq!(buffer.text(), "Z", "one step for the word");
+}
+
+#[test]
+fn a_cancelled_composition_leaves_no_trace() {
+    let mut buffer = open("A *b* c");
+    let revision = buffer.revision();
+    let before = buffer.text().to_owned();
+    let shown = follow(&before, &buffer.compose(2..5, "# x").unwrap());
+    // Composed text is escaped as typed text is.
+    assert_eq!(buffer.text(), "A \\# x c");
+    assert_eq!(shown, buffer.text());
+    let changes = buffer
+        .end_composition(&schemas(), "Type", None, false)
+        .unwrap();
+    assert_eq!(follow(&shown, &changes), "A *b* c");
+    assert_eq!(buffer.text(), "A *b* c");
+    assert_eq!(buffer.revision(), revision);
+    assert!(!buffer.is_modified());
+    assert!(!buffer.can_undo());
+}
+
+#[test]
+fn a_refused_update_keeps_the_composition() {
+    let mut buffer = open("Text #f(1)");
+    buffer.compose(4..4, "s").unwrap();
+    assert_eq!(
+        buffer.compose(4..4, "s\nt"),
+        Err(EditError::LineBreakInText)
+    );
+    assert_eq!(buffer.text(), "Texts #f(1)");
+    assert!(buffer.is_composing());
+    // Outside markup.
+    assert!(matches!(
+        buffer.compose(8..8, "x"),
+        Err(EditError::NotInMarkup(_))
+    ));
+    assert_eq!(buffer.text(), "Texts #f(1)");
+}
+
+#[test]
+fn undo_and_reload_end_a_composition() {
+    let mut buffer = open("a");
+    buffer
+        .transact(&schemas(), "One", |tx| tx.insert_text(1, "b"))
+        .unwrap();
+    let before = buffer.text().to_owned();
+    let shown = follow(&before, &buffer.compose(2..2, "c").unwrap());
+    let changes = buffer.undo().unwrap();
+    assert_eq!(follow(&shown, &changes), "a");
+    assert_eq!(buffer.text(), "a");
+    assert!(!buffer.is_composing());
+
+    buffer.compose(1..1, "z").unwrap();
+    let edits = buffer.reload("disk");
+    assert_eq!(follow("az", &[edits]), "disk");
+    assert_eq!(buffer.text(), "disk");
+    assert!(!buffer.is_composing());
+    buffer.undo().unwrap();
+    assert_eq!(buffer.text(), "a", "the reload steps from the text before");
+}
+
+#[test]
+fn a_cancelled_or_refused_composition_keeps_node_ids() {
+    let mut buffer = open("Before #term[x] after");
+    let term = call(&buffer, 0);
+    buffer.compose(6..6, "#").unwrap();
+    let composing = call(&buffer, 0);
+    assert!(buffer.compose(6..6, "a\nb").is_err());
+    assert_eq!(call(&buffer, 0), composing, "a refused update keeps ids");
+    buffer
+        .end_composition(&schemas(), "Type", None, false)
+        .unwrap();
+    assert_eq!(buffer.text(), "Before #term[x] after");
+    assert_eq!(call(&buffer, 0), term, "a cancelled composition keeps ids");
+}

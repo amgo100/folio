@@ -9,7 +9,71 @@ use napi_derive::napi;
 use super::jobs::{Cancellable, job_error, spawn};
 use super::{JsFontBytes, JsProject, js};
 use crate::jobs::Cancel;
-use crate::pages::{EditPages, PagesJob};
+use crate::pages::{EditPages, OverlayRequest, PagesJob};
+
+/// An element of the pages (`pages::PageElement`).
+#[napi(object, js_name = "PageElement")]
+pub struct JsPageElement {
+    /// Its name, qualified for a component's (`exam.question`).
+    pub name: String,
+    /// The element around it, by index; `null` for the document's root.
+    pub parent: Option<u32>,
+    /// The elements around it from the nearest out, without the root.
+    pub ancestors: Vec<u32>,
+    /// Its instance as display lists and overlays name it, `node:instance`
+    /// in decimal (the overlay SVG's `data-span`).
+    pub span: String,
+}
+
+/// A diagnostic to mark on a page, at bytes of a project file.
+#[napi(object, js_name = "OverlayDiagnostic")]
+pub struct JsOverlayDiagnostic {
+    /// The file's project path.
+    pub path: String,
+    /// The first byte it points at.
+    pub start: u32,
+    /// The byte after the last.
+    pub end: u32,
+    /// `error`, or anything else for a warning.
+    pub severity: String,
+}
+
+/// What to mark over a page (`pages::OverlayRequest`).
+#[napi(object, js_name = "OverlayRequest")]
+pub struct JsOverlayRequest {
+    /// The active block's element, by index: its outline and name, its
+    /// ancestors' breadcrumb anchors and its drag grip.
+    pub block: Option<u32>,
+    /// The element being dragged: where it may be dropped.
+    pub dragged: Option<u32>,
+    /// Whether to mark what the build's local overrides style.
+    pub overrides: Option<bool>,
+    /// Diagnostics to mark under what they point at.
+    pub diagnostics: Option<Vec<JsOverlayDiagnostic>>,
+}
+
+impl From<JsOverlayRequest> for OverlayRequest {
+    fn from(request: JsOverlayRequest) -> Self {
+        let index = |i: u32| i as usize;
+        Self {
+            block: request.block.map(index),
+            dragged: request.dragged.map(index),
+            overrides: request.overrides.unwrap_or(false),
+            diagnostics: request
+                .diagnostics
+                .unwrap_or_default()
+                .into_iter()
+                .map(|d| {
+                    (
+                        d.path,
+                        d.start as usize..d.end as usize,
+                        d.severity == "error",
+                    )
+                })
+                .collect(),
+        }
+    }
+}
 
 /// A build's pages laid out for editing (`pages::EditPages`).
 #[napi(js_name = "Pages")]
@@ -77,6 +141,54 @@ impl JsPages {
             .glyphs(font, size as f32, &wanted)
             .map_err(js)?
             .map(Buffer::from))
+    }
+
+    /// The innermost element whose box on page `page` holds the point
+    /// `x`, `y` (points from the page's top-left corner), by index, or
+    /// `null`: the block a click makes active.
+    #[napi]
+    pub fn block_at(&self, page: u32, x: f64, y: f64) -> Option<u32> {
+        self.pages
+            .block_at(page as usize, x, y)
+            .and_then(|i| u32::try_from(i).ok())
+    }
+
+    /// The element at `index`, or `null`.
+    #[napi]
+    pub fn element(&self, index: u32) -> Option<JsPageElement> {
+        let small = |i: usize| u32::try_from(i).unwrap_or(u32::MAX);
+        self.pages
+            .element(index as usize)
+            .map(|element| JsPageElement {
+                name: element.name,
+                parent: element.parent.map(small),
+                ancestors: element.ancestors.into_iter().map(small).collect(),
+                span: format!("{}:{}", element.span.0, element.span.1),
+            })
+    }
+
+    /// The marks to draw over page `page` for `request`, as an overlay
+    /// message of `folio-render`'s wire format, which `@folio/viewer`
+    /// decodes and draws over the page.
+    #[napi]
+    pub fn overlay(&self, page: u32, request: JsOverlayRequest) -> Result<Buffer> {
+        let overlay = self
+            .pages
+            .overlay(page as usize, &request.into())
+            .map_err(js)?;
+        Ok(Buffer::from(folio_render::wire::encode_overlay(&overlay)))
+    }
+
+    /// The same marks as an SVG document as large as the page, to stack
+    /// over it (`folio_render::overlay_svg`).
+    #[napi]
+    pub fn overlay_svg(&self, page: u32, request: JsOverlayRequest) -> Result<String> {
+        let overlay = self
+            .pages
+            .overlay(page as usize, &request.into())
+            .map_err(js)?;
+        let (width, height) = self.pages.sizes[page as usize];
+        Ok(folio_render::overlay_svg(&overlay, width, height))
     }
 }
 
