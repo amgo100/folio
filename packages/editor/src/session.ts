@@ -29,6 +29,9 @@ export type Motion =
 /** An IME composition under way: the bytes of its provisional text, and the undo group that holds it. */
 export interface Composition { path: string; start: number; end: number; group: number; made: boolean }
 
+/** What deleting a selection did: nothing to delete, deleted, or refused as it holds markup. */
+type Deleted = "none" | "deleted" | "refused";
+
 /** What changed, for listeners. */
 export type ChangeKind = "layout" | "selection" | "text" | "idle";
 
@@ -75,6 +78,8 @@ export class EditorSession {
   /** The place across the page that vertical moves keep, in points. */
   private goalX: number | null = null;
   composition: Composition | null = null;
+  /** The buffer and revision a cancelled composition's undo left, whose redo would bring it back. */
+  private cancelled: { path: string; revision: number } | null = null;
   /**
    * The last undo group used. Groups live in the core's buffers, which
    * outlast a session, so each session starts at a random base, and
@@ -165,24 +170,21 @@ export class EditorSession {
     return this.run(async () => {
       await this.ensureOpen(path);
       this.stale = true;
-      // The caret starts at the file's start, and moves to its first stop
-      // once the pages are laid out; a layout that fails leaves it there.
-      const placed = !this.focus;
-      if (placed) {
-        this.focus = { path, offset: 0 };
-        this.anchor = { ...this.focus };
-      }
+      // The caret goes to the file's start, and to its first stop once
+      // the pages are laid out; a layout that fails leaves it there.
+      await this.endComposition();
+      this.focus = { path, offset: 0 };
+      this.anchor = { ...this.focus };
+      this.typing = null;
       try {
         await this.relayout();
       } finally {
-        if (placed) {
-          const first = this.map.stops.findIndex((s) => this.map.paths[s.file] === path);
-          if (first >= 0) {
-            this.focus = { path, offset: this.map.stops[first]!.offset };
-            this.anchor = { ...this.focus };
-          }
-          this.emit({ kind: "selection" });
+        const first = this.map.stops.findIndex((s) => this.map.paths[s.file] === path);
+        if (first >= 0) {
+          this.focus = { path, offset: this.map.stops[first]!.offset };
+          this.anchor = { ...this.focus };
         }
+        this.emit({ kind: "selection" });
       }
     }).then(() => undefined);
   }
@@ -197,20 +199,24 @@ export class EditorSession {
 
   /** Lays out the pages again and finds the caret's stop in them. */
   private async relayout(): Promise<void> {
-    let layout;
+    let lists: DisplayList[];
+    let map: CaretMap;
     try {
-      layout = await this.core.layout();
+      const layout = await this.core.layout();
+      lists = [];
+      for (const bytes of layout.lists) {
+        const message = decode(bytes);
+        if (message.kind === "list") lists.push(message.list);
+      }
+      map = new CaretMap(layout.caret);
     } catch (error) {
+      // Not tried again by itself until the text changes: a core whose
+      // pages cannot be had or read would be asked forever.
       this.failed = true;
       throw error;
     }
-    const lists: DisplayList[] = [];
-    for (const bytes of layout.lists) {
-      const message = decode(bytes);
-      if (message.kind === "list") lists.push(message.list);
-    }
     this.lists = lists;
-    this.map = new CaretMap(layout.caret);
+    this.map = map;
     this.stale = false;
     this.emit({ kind: "layout" });
   }
@@ -407,15 +413,20 @@ export class EditorSession {
   }
 
   /** Deletes the selection, in `group`; whether there was one. */
-  private async deleteSelection(group: number | null, label: string = LABELS.delete): Promise<boolean> {
+  private async deleteSelection(group: number | null, label: string = LABELS.delete): Promise<Deleted> {
+    if (!this.range()) return "none";
+    await this.fresh();
     const range = this.range();
-    if (!range) return false;
+    if (!range) return "none";
+    // Only text the pages show as written, never markup, until deleting
+    // across elements is an operation of the core's.
+    if (!this.map.shows(range.path, this.texts.get(range.path) ?? "", range.start, range.end)) return "refused";
     // The caret goes where the selection started.
     this.focus = { path: range.path, offset: range.start };
     this.anchor = { path: range.path, offset: range.end };
     await this.transact(label, [{ op: "editSource", range: { start: range.start, end: range.end }, text: "" }], group);
     this.anchor = { ...this.focus! };
-    return true;
+    return "deleted";
   }
 
   /**
@@ -438,7 +449,7 @@ export class EditorSession {
     } else {
       group = this.nextGroup();
     }
-    await this.deleteSelection(group, label);
+    if (await this.deleteSelection(group, label) === "refused") return;
     const parts = text.split(/\r\n|\r|\n/u);
     for (let i = 0; i < parts.length; i++) {
       if (i > 0) await this.transact(LABELS.split, [{ op: "splitBlock", at: this.focus.offset }], group);
@@ -477,8 +488,8 @@ export class EditorSession {
       this.focus = { path, offset: byteAt(now, start) };
       this.anchor = { path, offset: byteAt(now, end) };
       this.typing = null;
-      if (text === "") await this.deleteSelection(this.nextGroup());
-      else await this.typeText(text, LABELS.type);
+      if (text === "") return await this.deleteSelection(this.nextGroup()) === "deleted";
+      await this.typeText(text, LABELS.type);
       return true;
     }).then((made) => made ?? false);
   }
@@ -508,7 +519,7 @@ export class EditorSession {
       if (!this.focus) return;
       await this.endComposition();
       this.typing = null;
-      if (await this.deleteSelection(this.nextGroup())) return;
+      if (await this.deleteSelection(this.nextGroup()) !== "none") return;
       await this.fresh();
       const map = this.map;
       const path = this.focus.path;
@@ -555,6 +566,8 @@ export class EditorSession {
       const path = this.focus?.path;
       if (!path || this.composition) return;
       this.typing = null;
+      const c = this.cancelled;
+      if (which === "redo" && c && c.path === path && this.states.get(path)?.revision === c.revision) return;
       const event = await (which === "undo" ? this.core.undo(path) : this.core.redo(path));
       this.apply(event, "end");
     }).then(() => undefined);
@@ -586,7 +599,7 @@ export class EditorSession {
       if (text === "" || this.selectedText() !== text) return false;
       await this.endComposition();
       this.typing = null;
-      return this.deleteSelection(this.nextGroup(), LABELS.cut);
+      return await this.deleteSelection(this.nextGroup(), LABELS.cut) === "deleted";
     }).then((done) => done ?? false);
   }
 
@@ -680,6 +693,7 @@ export class EditorSession {
       if (comp.made) {
         const event = await this.core.undo(comp.path);
         this.apply(event);
+        this.cancelled = { path: comp.path, revision: event.state.revision };
         // `apply` moved the composition's range through the undo.
         if (comp.end > comp.start) {
           const left = await this.core.transact(comp.path, LABELS.type,

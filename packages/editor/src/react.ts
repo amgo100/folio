@@ -30,7 +30,11 @@ export function createFolioEditor(React: ReactLike): (props: FolioEditorProps) =
   return function FolioEditor(props: FolioEditorProps) {
     const ref = React.useRef<FolioEditorElement | null>(null);
     React.useEffect(() => {
-      if (ref.current && ref.current.session !== props.session) ref.current.session = props.session;
+      const el = ref.current;
+      if (el && el.session !== props.session) el.session = props.session;
+      return () => {
+        if (el) el.session = null;
+      };
     }, [props.session]);
     React.useEffect(() => {
       const el = ref.current;

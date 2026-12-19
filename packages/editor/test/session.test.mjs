@@ -217,3 +217,26 @@ test("a first layout that fails leaves a caret to type with", async () => {
   assert.equal(core.files.get("main.fol"), "xab\n");
   assert.equal(session.caretMap.length, 4);
 });
+
+test("deleting keeps to text and the breaks between lines, never across blocks", async () => {
+  const { session, text } = await opened("first\nsecond\n\nthird\n");
+  await session.click(0, 10, 30); // The start of "second".
+  await session.deleteBackward(); // The line break inside the block, shown as a space.
+  assert.equal(text(), "firstsecond\n\nthird\n");
+  await session.move("documentEnd");
+  await session.move("up", true);
+  await session.settled();
+  assert.ok(session.selectedText().includes("\n\n"));
+  session.insertText("x"); // Across the blank line: refused, as markup would be.
+  await session.settled();
+  assert.equal(text(), "firstsecond\n\nthird\n");
+});
+
+test("redo does not bring back a cancelled composition", async () => {
+  const { session, text } = await opened("ab\n");
+  await session.compositionStart();
+  await session.compositionUpdate("zh");
+  await session.compositionCancel();
+  await session.redo();
+  assert.equal(text(), "ab\n");
+});

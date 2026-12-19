@@ -219,9 +219,11 @@ export class CaretMap {
   }
 
   /**
-   * Whether every byte from `start` to `end` of `path` is shown as text
-   * written as it is, or is a space or tab: what Backspace and Delete may
-   * take without touching markup or joining blocks.
+   * Whether every byte from `start` to `end` of `path` is text the pages
+   * show as written, or what stands between such text within a block:
+   * spaces, tabs and one line break, which the pages show as a space. What
+   * Backspace, Delete and deleting a selection may take without touching
+   * markup or joining blocks.
    */
   shows(path: string, text: string, start: number, end: number): boolean {
     const file = this.fileOf.get(path);
@@ -231,13 +233,22 @@ export class CaretMap {
       .map((s) => [s.start, s.end] as const)
       .sort((a, b) => a[0] - b[0]);
     const bytes = new TextEncoder().encode(text);
+    // A gap between shown text: blanks and at most one line break.
+    const gap = (from: number, to: number) => {
+      let breaks = 0;
+      for (let i = from; i < to; i++) {
+        const b = bytes[i];
+        if (b === 0x0a) breaks++;
+        else if (b !== 0x20 && b !== 0x09 && b !== 0x0d) return false;
+      }
+      return breaks <= 1;
+    };
     let at = start;
     for (const [s, e] of covered) {
-      for (; at < Math.min(s, end); at++) if (bytes[at] !== 0x20 && bytes[at] !== 0x09) return false;
+      if (s > at && !gap(at, Math.min(s, end))) return false;
       at = Math.max(at, e);
       if (at >= end) return true;
     }
-    for (; at < end; at++) if (bytes[at] !== 0x20 && bytes[at] !== 0x09) return false;
-    return true;
+    return gap(at, end);
   }
 }

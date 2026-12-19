@@ -87,7 +87,8 @@ export class EditorInput {
     });
     const unsubscribe = session.subscribe((change) => {
       if (change.kind === "idle") this.sync();
-      else if (change.kind === "layout" || change.kind === "selection") this.bounds();
+      else if (change.kind === "selection") this.syncSelection();
+      else if (change.kind === "layout") this.bounds();
     });
     this.cleanup.push(unsubscribe);
     this.sync();
@@ -156,7 +157,11 @@ export class EditorInput {
     const path = this.path;
     const old = this.shadow;
     this.shadow = this.context!.text;
-    if (path === null) return;
+    if (path === null) {
+      // Before the first sync, as the file opens: typed at the caret.
+      if (e.text !== "") void this.session.insertText(e.text);
+      return;
+    }
     if (e.updateRangeStart !== e.updateRangeEnd) {
       // A replacement of a range, in offsets of the context's text: made
       // only where that is still the session's text once the edits
@@ -188,6 +193,26 @@ export class EditorInput {
     this.shadow = text;
     const anchor = this.session.anchor && this.session.anchor.path === focus.path ? this.session.anchor : focus;
     context.updateSelection(utf16At(text, anchor.offset), utf16At(text, focus.offset));
+    this.bounds();
+  }
+
+  /**
+   * Gives the context the session's selection as the caret moves, where
+   * its text is the session's, so that an input method's next replacement
+   * names the selection the user sees.
+   */
+  private syncSelection(): void {
+    const context = this.context;
+    const focus = this.session.focus;
+    if (!context || this.composing || !focus || focus.path !== this.path) {
+      this.bounds();
+      return;
+    }
+    const text = this.session.text(focus.path);
+    if (text !== null && text === context.text) {
+      const anchor = this.session.anchor && this.session.anchor.path === focus.path ? this.session.anchor : focus;
+      context.updateSelection(utf16At(text, anchor.offset), utf16At(text, focus.offset));
+    }
     this.bounds();
   }
 

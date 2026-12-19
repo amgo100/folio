@@ -76,13 +76,34 @@ export class FolioEditorElement extends HTMLElement {
   }
 
   set session(session: EditorSession | null) {
+    this.detach();
+    this.current = session;
+    // Pages draw with their session's glyphs: a new session makes new ones.
+    for (const p of this.pages.splice(0)) p.wrap.remove();
+    if (this.isConnected) this.attach();
+  }
+
+  connectedCallback(): void {
+    if (!this.input) this.attach();
+  }
+
+  disconnectedCallback(): void {
+    this.detach();
+  }
+
+  /** Stops taking input and listening to the session. */
+  private detach(): void {
     this.unsubscribe?.();
     this.input?.detach();
     this.unsubscribe = null;
     this.input = null;
-    this.current = session;
-    // Pages draw with their session's glyphs: a new session makes new ones.
-    for (const p of this.pages.splice(0)) p.wrap.remove();
+    if (this.frame) cancelAnimationFrame(this.frame);
+    this.frame = 0;
+  }
+
+  /** Takes input for the session and listens to it. */
+  private attach(): void {
+    const session = this.current;
     if (!session) return;
     this.input = new EditorInput(this, session, { caretRect: () => this.caretRect() });
     this.unsubscribe = session.subscribe((change) => {

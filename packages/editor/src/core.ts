@@ -108,10 +108,16 @@ export class EditorCoreClient implements EditorCore {
   close(): void { this.connection.close(); }
 }
 
+/** The parts of `folio-node`'s `Pages` (API 0.2.2) the addon's core uses. */
+export interface AddonPages {
+  lists: Uint8Array[];
+  caret: unknown;
+  glyphs(font: number, size: number, glyphs: string[]): Uint8Array | null;
+}
+
 /** The parts of `folio-node`'s `Project` the addon's core uses. */
 export interface AddonProject {
-  pages(target: string, variant?: string | null, version?: string | null): { lists: Uint8Array[]; caret: unknown };
-  glyphs(font: number, size: number, glyphs: string[]): Uint8Array | null;
+  pages(target: string, variant?: string | null, version?: string | null): AddonPages;
 }
 
 /** The parts of `folio-node`'s `Editor` the addon's core uses. */
@@ -127,13 +133,12 @@ export interface AddonEditor {
 export interface Build { target?: string; variant?: string | null; version?: string | null }
 
 /**
- * An editor core on `folio-node`: a `Project`, an `Editor` on it and the
- * build whose pages are edited (PDF of the default variant unless given).
- * It needs the addon's `Project.pages` and `Project.glyphs`, which come
- * with #143's viewer hookup (the caret map's JSON, `CaretMap::to_json`);
- * on an addon without them, `layout` and `glyphs` throw.
+ * An editor core on `folio-node` (API 0.2.2 or later): a `Project`, an
+ * `Editor` on it and the build whose pages are edited (PDF of the default
+ * variant unless given). Glyphs come from the pages last laid out.
  */
 export function addonCore(project: AddonProject, editor: AddonEditor, build: Build = {}): EditorCore {
+  let pages: AddonPages | null = null;
   return {
     open(path) {
       const state = editor.open(project, path);
@@ -143,10 +148,10 @@ export function addonCore(project: AddonProject, editor: AddonEditor, build: Bui
     undo: (path) => editor.undo(project, path),
     redo: (path) => editor.redo(project, path),
     layout() {
-      const pages = project.pages(build.target ?? "pdf", build.variant ?? null, build.version ?? null);
+      pages = project.pages(build.target ?? "pdf", build.variant ?? null, build.version ?? null);
       const caret = typeof pages.caret === "string" ? JSON.parse(pages.caret) : pages.caret;
       return { lists: pages.lists.map((l) => new Uint8Array(l)), caret: caret as CaretData };
     },
-    glyphs: (font, size, glyphs) => project.glyphs(font, size, glyphs),
+    glyphs: (font, size, glyphs) => pages?.glyphs(font, size, glyphs) ?? null,
   };
 }
