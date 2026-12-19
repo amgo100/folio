@@ -1,5 +1,5 @@
 {
-  "api": "0.2.22",
+  "api": "0.2.23",
   "exports": {
     "Deck": [
       "advanceTo",
@@ -58,6 +58,7 @@
       "element",
       "elementOf",
       "figure",
+      "find",
       "floatTargets",
       "font",
       "fonts",
@@ -95,6 +96,8 @@
     "Project": [
       "builds",
       "check",
+      "commentEdits",
+      "comments",
       "compile",
       "compileAll",
       "compileAllAsync",
@@ -110,6 +113,7 @@
       "docxOutline",
       "dropBlock",
       "elementStyle",
+      "exportComments",
       "exportPortable",
       "formatElement",
       "formatFloat",

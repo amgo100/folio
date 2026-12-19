@@ -263,8 +263,15 @@ impl<'a> Cx<'a> {
         };
         // An outline or figure list as a `TOC` field (#108), where no
         // template, mapping or float writes it otherwise.
-        if own && exported.is_none() && float.is_none() && super::fields::contents(self, block) {
-            return;
+        // Its entries carry no comments: Word makes them again, and a
+        // comment belongs on the heading or caption itself.
+        if own && exported.is_none() && float.is_none() {
+            let suspended = std::mem::replace(&mut self.comments.suspended, true);
+            let contents = super::fields::contents(self, block);
+            self.comments.suspended = suspended;
+            if contents {
+                return;
+            }
         }
         let item = own && exported.is_none() && super::numbering::is_item(self, block);
         if item {
@@ -829,7 +836,10 @@ impl<'a> Cx<'a> {
             start: &start,
         };
         let mut format = ParagraphFormat::default();
+        // A label's runs carry no comments: Word gets the drawing's shapes.
+        let suspended = std::mem::replace(&mut self.comments.suspended, true);
         let items = self.runs(&context, &mut format);
+        self.comments.suspended = suspended;
         let defaults = self.defaults.run.clone();
         let fallback_font = match &self.defaults.run.font {
             Some(FontRef::Family(family)) => family.clone(),
@@ -970,7 +980,20 @@ impl<'a> Cx<'a> {
                             && !seen_math.contains(&chunk.formula)
                         {
                             seen_math.push(chunk.formula);
+                            // The comments on the formula or inside it.
+                            let covering = self.comments.covering_node(object.span);
+                            let provenance = self.id(object.span, object.location);
+                            for &comment in &covering {
+                                for mark in self.comments.start(comment, provenance) {
+                                    items.push(Item::Inline(mark));
+                                }
+                            }
                             self.inline_math(chunk.formula, &style.style, context, &mut items);
+                            for &comment in &covering {
+                                for mark in self.comments.end(comment) {
+                                    items.push(Item::Inline(mark));
+                                }
+                            }
                         } else if let Some(drawing) = &object.drawing {
                             // A picture of the drawing as layout sets it,
                             // or with `export-as: native` its shapes
@@ -1017,6 +1040,12 @@ impl<'a> Cx<'a> {
                     if let Some(at) = paragraph.trailer.filter(|a| inside(*a)) {
                         cuts.push(at);
                     }
+                    // Where comments' anchors start and end (SPEC §12.5).
+                    let mut anchored = Vec::new();
+                    for source in &paragraph.sources {
+                        self.comments.cuts(source, text, &mut anchored);
+                    }
+                    cuts.extend(anchored.into_iter().filter(|a| inside(*a)));
                     // The marker Word draws, and the number a field shows.
                     let start = context.start;
                     cuts.extend([start.skip].into_iter().filter(|a| inside(*a)));
@@ -1088,7 +1117,25 @@ impl<'a> Cx<'a> {
                             }
                             run.vert = Some(VertAlign::Superscript);
                         }
+                        // The comments the run shows the text of; a blank
+                        // run, which a paragraph of blanks drops, none.
+                        let covering = match piece.trim().is_empty() {
+                            true => Vec::new(),
+                            false => source
+                                .map(|s| self.comments.covering(s, from..to))
+                                .unwrap_or_default(),
+                        };
+                        for &comment in &covering {
+                            for mark in self.comments.start(comment, provenance) {
+                                items.push(Item::Inline(mark));
+                            }
+                        }
                         self.styled_run(&mut items, piece, &run, location, context, provenance);
+                        for &comment in &covering {
+                            for mark in self.comments.end(comment) {
+                                items.push(Item::Inline(mark));
+                            }
+                        }
                     }
                 }
             }
@@ -1503,23 +1550,47 @@ impl<'a> Cx<'a> {
 /// spaces are left of is no paragraph.
 fn trim(items: &mut Vec<Item>) {
     let blank = |item: &Item| matches!(item, Item::Inline(Inline::Run(run)) | Item::Styled { run, math: None, .. } if run.text.trim().is_empty() && !run.text.contains('\t'));
-    if items.iter().all(blank) {
+    // A comment's marks hold no text: what is at the edges is looked for
+    // past them (SPEC §12.5).
+    let mark = |item: &Item| {
+        matches!(
+            item,
+            Item::Inline(Inline::Mark(
+                folio_ooxml::docx::Mark::CommentStart { .. }
+                    | folio_ooxml::docx::Mark::CommentEnd { .. }
+            ))
+        )
+    };
+    if items.iter().all(|i| blank(i) || mark(i)) {
         items.clear();
         return;
     }
-    while items.first().is_some_and(blank) {
-        items.remove(0);
+    loop {
+        let first = items.iter().position(|i| !mark(i));
+        match first {
+            Some(at) if blank(&items[at]) => {
+                items.remove(at);
+            }
+            _ => break,
+        }
     }
     if let Some(Item::Inline(Inline::Run(first)) | Item::Styled { run: first, .. }) =
-        items.first_mut()
+        items.iter_mut().find(|i| !mark(i))
     {
         let trimmed = first.text.trim_start_matches(' ').to_owned();
         first.text = trimmed;
     }
-    while items.last().is_some_and(blank) {
-        items.pop();
+    loop {
+        let last = items.iter().rposition(|i| !mark(i));
+        match last {
+            Some(at) if blank(&items[at]) => {
+                items.remove(at);
+            }
+            _ => break,
+        }
     }
-    if let Some(Item::Inline(Inline::Run(last)) | Item::Styled { run: last, .. }) = items.last_mut()
+    if let Some(Item::Inline(Inline::Run(last)) | Item::Styled { run: last, .. }) =
+        items.iter_mut().rev().find(|i| !mark(i))
     {
         let trimmed = last.text.trim_end_matches(' ').len();
         last.text.truncate(trimmed);

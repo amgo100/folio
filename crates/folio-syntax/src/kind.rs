@@ -19,7 +19,7 @@ pub enum SyntaxKind {
     Shebang,
     /// A line comment: `// ...`.
     LineComment,
-    /// A block comment: `/* ... */`.
+    /// A block comment: `/* ... */`, or a remark passage's `/*{` (SPEC §12.5).
     BlockComment,
 
     /// The contents of a file or content block.

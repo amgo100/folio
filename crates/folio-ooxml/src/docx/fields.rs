@@ -37,6 +37,7 @@ pub struct Field {
 /// around result runs of its own. A field so written may hold other
 /// fields in its result (a `TOC` field's `PAGEREF`s), and may begin in one
 /// paragraph and end in another, as a `TOC` field's result is paragraphs.
+/// A comment's range starts and ends with marks too, in any paragraphs.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum Mark {
     /// Where a bookmark starts: its id, unique in the document, and its
@@ -69,6 +70,17 @@ pub enum Mark {
         /// The formatting of the run beyond its paragraph's style.
         format: RunFormat,
     },
+    /// Where a comment's range starts (SPEC §12.5).
+    CommentStart {
+        /// The comment's id ([`super::Comment::id`]).
+        id: u32,
+    },
+    /// Where a comment's range ends, followed by the comment's reference
+    /// run, where Word shows its mark.
+    CommentEnd {
+        /// The comment's id.
+        id: u32,
+    },
 }
 
 /// Writes a mark.
@@ -91,6 +103,10 @@ pub(crate) fn write_mark(w: &mut XmlWriter, mark: &Mark) {
             char_run(w, "separate", format);
         }
         Mark::FieldEnd { format } => char_run(w, "end", format),
+        Mark::CommentStart { id } => {
+            w.empty("w:commentRangeStart", &[("w:id", &id.to_string())]);
+        }
+        Mark::CommentEnd { id } => super::comments::write_reference(w, *id),
     }
 }
 

@@ -2785,6 +2785,8 @@ struct PartialState {
     cursor: usize,
     lex_mode: SyntaxMode,
     token: Token,
+    /// The remark passages the lexer had read the starts and ends of.
+    passages: Vec<(usize, bool)>,
 }
 
 /// The Memoization interface.
@@ -2828,6 +2830,7 @@ impl Parser<'_> {
     /// Restore parts of the checkpoint excluding the nodes vector.
     fn restore_partial(&mut self, state: PartialState) {
         self.lexer.jump(state.cursor);
+        self.lexer.set_passages(state.passages);
         self.lexer.set_mode(state.lex_mode);
         self.token = state.token;
     }
@@ -2839,6 +2842,7 @@ impl Parser<'_> {
             cursor: self.lexer.cursor(),
             lex_mode: self.lexer.mode(),
             token: self.token.clone(),
+            passages: self.lexer.passages().to_vec(),
         };
         Checkpoint { node_len, state }
     }

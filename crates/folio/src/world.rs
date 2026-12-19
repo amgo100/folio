@@ -1165,6 +1165,8 @@ impl World {
         .live_durability(Durability::LOW)
         .live_scope(project.live_scope(old).clone())
         .live_scope_durability(Durability::MEDIUM)
+        .comments(*project.comments(old))
+        .comments_durability(Durability::LOW)
         .new(&db);
         World {
             db,
@@ -1213,6 +1215,25 @@ impl World {
             .set_live_scope(&mut self.db)
             .with_durability(Durability::MEDIUM)
             .to(scope);
+    }
+
+    /// Sets whether DOCX builds write the remarks in the sources (SPEC
+    /// §12.5, [`crate::comments`]) as Word comments; no world does unless
+    /// a build asks. No other target reads it, so setting it changes no
+    /// other output.
+    pub fn set_export_comments(&mut self, comments: bool) {
+        if *self.project.comments(&self.db) == comments {
+            return;
+        }
+        self.project
+            .set_comments(&mut self.db)
+            .with_durability(Durability::LOW)
+            .to(comments);
+    }
+
+    /// Whether DOCX builds write comments ([`World::set_export_comments`]).
+    pub fn exports_comments(&self) -> bool {
+        *self.project.comments(&self.db)
     }
 
     /// Whether the world serves a long-lived process

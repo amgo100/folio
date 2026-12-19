@@ -27,19 +27,22 @@ pub(crate) fn reparse(
     // The guard (#334): an incremental reparse is kept only when neither the
     // old tree nor the new one has a syntax error, and the reparsed range is
     // not deeply nested. See `reusable`.
-    let failure = if root.diagnosis().errors {
-        Failure::NotHere
-    } else {
-        let indentation = moves_indentation(root, text, &replaced, replacement_len);
-        let edit_end = replaced.start + replacement_len;
-        match try_reparse(text, replaced, replacement_len, None, root, 0, style) {
-            Ok(range) if reusable(root, text, &range, edit_end, indentation) => return range,
-            // The tree is whole and numbered: the full parse is spliced into
-            // it as into the old tree.
-            Ok(_) => Failure::NotHere,
-            Err(failure) => failure,
-        }
-    };
+    // Whether a `}` ends a remark's passage depends on the text before it
+    // (SPEC §12.5), so a source with passages is parsed in full.
+    let failure =
+        if root.diagnosis().errors || (!style && (text.contains("/*{") || has_passage(root))) {
+            Failure::NotHere
+        } else {
+            let indentation = moves_indentation(root, text, &replaced, replacement_len);
+            let edit_end = replaced.start + replacement_len;
+            match try_reparse(text, replaced, replacement_len, None, root, 0, style) {
+                Ok(range) if reusable(root, text, &range, edit_end, indentation) => return range,
+                // The tree is whole and numbered: the full parse is spliced into
+                // it as into the old tree.
+                Ok(_) => Failure::NotHere,
+                Err(failure) => failure,
+            }
+        };
     let mut new = if style {
         parse_stylesheet(text)
     } else {
@@ -155,6 +158,15 @@ fn has_newline(node: &SyntaxNode, offset: usize, range: &Range<usize>) -> bool {
         start = end;
     }
     false
+}
+
+/// Whether the tree holds the start of a remark's passage, `/*{`.
+fn has_passage(node: &SyntaxNode) -> bool {
+    if node.is_inner() {
+        node.children().any(has_passage)
+    } else {
+        node.kind() == SyntaxKind::BlockComment && node.leaf_text() == "/*{"
+    }
 }
 
 /// Whether a node overlapping `range` (with `node` starting at `offset`) lies

@@ -31,6 +31,7 @@
 
 pub mod affordance;
 pub mod caret;
+pub mod comments;
 pub mod complete;
 pub mod deck_manifest;
 pub mod definition;

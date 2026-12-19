@@ -86,6 +86,7 @@ Builds the outputs and writes them where `[output] path` says (by default `out/`
 | `--strict[=report]` | Force strict mode for this build: formatting in content is an error. With `=report` the violations are warnings and the build goes on ([strict mode](stylesheets.md#strict-mode)) |
 | `--ci` | Build as on a CI server: a font taken from the computer rather than pinned is an error, and every build is checked for leaks ([the leak check](variants.md#the-leak-check)) |
 | `--strict-a11y` | Require alt text: each image and drawing the build shows without `alt` is an error, in every target, and the build writes no file |
+| `--comments` | Write the remarks in the sources into each Word file as Word comments, with their replies; a remark on what a variant does not show is left out of that variant's file ([comments](#comments)) |
 | `--report export` | Also list the export report of each Word and PowerPoint file on standard output, or as the `export` field with `--diagnostics json` ([the export report](#the-export-report)) |
 
 - It prints `wrote <path>` for each file it writes. A build with errors writes nothing and says `did not write <path>`.
@@ -145,6 +146,23 @@ export report of slides (pptx):
 ```
 
 A property listed with a place in a file points at the first content it was met on, and a slide at its `#slide`. `folio check` writes the files in memory to make the report, so it lists the same as `folio build`. A build with errors writes no file, so it has no report.
+
+### Comments
+
+Comments for people working on a document are written in the source, as block comments that start with `?`, so they stay with the text whether it is edited by hand, in Folio Studio or in an application that embeds Folio:
+
+```
+A ball is dropped/*? Adam 2026-12-19: From what height?
+> Asia: Twenty metres. */ from rest.
+
+/*{Air resistance is negligible.}? Adam: Why *negligible*? */
+/*{The ball moves at constant speed.}<split>*/
+
+/*? @split Adam: Should this be two questions?
+> Asia: Yes. */
+```
+
+A remark is on the word before it on its line, or on the next word when it opens a line. For a longer passage, put `/*{` before it and end it with `}?` and the note, in text or in a formula. A passage can end with a label instead, `}<split>*/`, and its discussion stand anywhere in the file as a remark starting with `@split`. A note's first line is `author date: text` (without a date, the author is a name such as `Adam` or `Asia Nowak`; both can be left out), a line starting with `>` is a reply, and the text is Folio markup, so `*bold*` stays bold in Word. `!` instead of `?` marks a comment resolved, though resolving one usually just deletes it. Builds skip comments, so a remark never reaches a PDF, a slide deck or a live presentation. `folio build --comments` writes the remarks into each Word file as Word comments, with their replies, a resolved one marked as done. A remark on something a variant leaves out, such as an answer the exam hides, is left out of that variant's file, and the [leak check](variants.md#the-leak-check) reads comments like any other text of the file.
 
 ## `folio watch`
 
