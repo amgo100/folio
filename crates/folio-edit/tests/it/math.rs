@@ -392,6 +392,40 @@ fn lines_and_labels() {
 }
 
 #[test]
+fn review_regressions() {
+    // A space on one side of an inline formula does not make it a display.
+    let buffer = open("$ x$ and $x $ and $ x $");
+    assert!(!formula(&buffer, 2).display);
+    assert!(!formula(&buffer, 11).display);
+    assert!(formula(&buffer, 20).display);
+    // A named argument takes no column: `1` is above `3`.
+    let buffer = open("$mat(delim: \"[\", 1, 2; 3, 4)$");
+    let f = formula(&buffer, 1);
+    let one = f.slots.iter().find(|s| buffer.text()[s.range.clone()] == *"1").unwrap();
+    let down = f.down(&MathCaret::new(one.range.clone(), one.range.start)).unwrap();
+    assert_eq!(&buffer.text()[down.slot.clone()], "3");
+    // Wrapping an item with an empty slot puts the caret in the new one.
+    let mut buffer = open("$x^()$");
+    let caret = edit(&mut buffer, |tx| {
+        tx.math_wrap(&MathCaret::new(1..5, 5), 1..5, &Structure::Fraction)
+    });
+    assert_eq!(buffer.text(), "$x^()/()$");
+    assert_eq!(caret, MathCaret::new(7..7, 7));
+    // Structures too large to hold are refused.
+    let mut buffer = open("$$");
+    let err = buffer
+        .transact(&schemas(), "math", |tx| {
+            tx.math_insert(
+                &MathCaret::new(1..1, 1),
+                &Structure::Matrix { rows: 100_000, columns: 100_000 },
+            )
+            .map(|_| ())
+        })
+        .unwrap_err();
+    assert!(matches!(err, EditError::InvalidValue { .. }));
+}
+
+#[test]
 fn latex_has_no_slots() {
     let buffer = open("$:tex \\frac{1}{2}$");
     let f = formula(&buffer, 3);

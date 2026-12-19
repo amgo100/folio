@@ -27,9 +27,9 @@ assert.equal(editor.text, "The speed is $$ here.\n");
 await keys("v", "^", "2", "ArrowRight", " ", "=", " ", "u", "^", "2", "ArrowRight", " ", "+", " ");
 await keys("2", " ", "a", " ", "s");
 assert.equal(editor.text, "The speed is $v^2 = u^2 + 2 a s$ here.\n");
-await keys(" ", "-", " ", "1", "/", "2", "Tab", " ", "b");
+await keys(" ", "-", " ", "1", "/", "2", "Tab", " ", "b", "<", "3");
 console.log(editor.text.trim());
-assert.match(editor.text, /\$v\^2 = u\^2 \+ 2 a s - 1\/2 b\$/);
+assert.match(editor.text, /\$v\^2 = u\^2 \+ 2 a s - 1\/2 b < 3\$/);
 assert.equal(native.text("main.fol"), editor.text);
 
 const pdf = project.compile("pdf", null, null);

@@ -109,3 +109,18 @@ test("toggles to the formula's source and back", async () => {
   assert.equal(editor.text, "Text $x^3 + 1/2$ end.\n");
   assert.equal(await editor.toggleSource(), "structure");
 });
+
+test("a source that ends the formula is refused; one that does not parse is kept", async () => {
+  const core = scripted();
+  const real = new MathEditor(core, "main.fol");
+  await real.open(6);
+  await real.toggleSource();
+  assert.equal(await real.editSource("x$y"), false);
+  assert.equal(await real.editSource("x\\\\$y"), false, "after an escaped backslash");
+  core.formula = () => null;
+  assert.ok(await real.editSource("x^("));
+  assert.deepEqual(real.state.formula.range, { start: 5, end: 10 });
+  assert.equal(await real.toggleSource(), "source", "stays in source while it does not parse");
+  assert.ok(await real.editSource("x^2"));
+  assert.deepEqual(core.calls.at(-1).range, { start: 6, end: 9 });
+});

@@ -37,7 +37,9 @@ use std::ops::Range;
 
 use ecow::{EcoString, eco_format};
 use folio_syntax::fmt::Edits;
-use folio_syntax::{LinkedNode, Side, SyntaxKind, SyntaxNode, is_ident, is_valid_label_literal_id};
+use folio_syntax::{
+    LinkedNode, Side, SyntaxKind, SyntaxNode, ast, is_ident, is_valid_label_literal_id,
+};
 
 use crate::EditError;
 use crate::patch::check_range;
@@ -187,11 +189,13 @@ impl Formula {
     fn of(equation: &LinkedNode<'_>) -> Self {
         let range = equation.range();
         let children: Vec<_> = equation.children().collect();
-        let display = children.len() > 2
-            && children
-                .get(1)
-                .zip(children.get(children.len() - 2))
-                .is_some_and(|(a, b)| is_space(a) || is_space(b));
+        let display = if let Some(tex) = equation.cast::<ast::TexEquation<'_>>() {
+            tex.block()
+        } else {
+            equation
+                .cast::<ast::Equation<'_>>()
+                .is_some_and(|e| e.block())
+        };
         let mut formula = Self {
             range: range.clone(),
             tex: equation.kind() == SyntaxKind::TexEquation,
@@ -397,7 +401,7 @@ impl Formula {
                     if child.kind() == K::Semicolon {
                         row += 1;
                         column = 0;
-                    } else {
+                    } else if !named {
                         column += 1;
                     }
                     after = child.range().end;
@@ -689,6 +693,11 @@ pub enum Structure {
     Quantity,
 }
 
+/// The most arguments of a call, and rows or columns of a matrix, that an
+/// insertion writes, so that a host cannot ask for a structure too large to
+/// hold.
+pub const MAX_CELLS: usize = 64;
+
 impl Structure {
     /// The structure's source with `fill` in its first slot.
     fn source(&self, fill: &str) -> Result<EcoString, EditError> {
@@ -709,6 +718,12 @@ impl Structure {
                 if *args == 0 || !name.split('.').all(is_ident) {
                     return Err(EditError::UnknownElement(name.clone()));
                 }
+                if *args > MAX_CELLS {
+                    return Err(EditError::InvalidValue {
+                        field: name.clone(),
+                        message: eco_format!("a call has {MAX_CELLS} arguments at most"),
+                    });
+                }
                 call(name, cells(1, *args))
             }
             Self::Matrix { rows, columns } => {
@@ -716,6 +731,12 @@ impl Structure {
                     return Err(EditError::InvalidValue {
                         field: "mat".into(),
                         message: "a matrix has a row and a column at least".into(),
+                    });
+                }
+                if *rows > MAX_CELLS || *columns > MAX_CELLS {
+                    return Err(EditError::InvalidValue {
+                        field: "mat".into(),
+                        message: eco_format!("a matrix has {MAX_CELLS} rows and columns at most"),
                     });
                 }
                 call("mat", cells(*rows, *columns))
@@ -906,10 +927,19 @@ impl Transaction<'_> {
         // The selection's own slot is the first; the caret goes to the
         // next empty one, else after the selection.
         let formula = self.formula(gap.start)?;
+        let within = |s: &&Slot| gap.start <= s.structure.start && s.structure.end <= gap.end;
+        // Only the new structure's own slots: an empty slot nested in the
+        // selection (`x^()` wrapped as `x^()/()`) is not where the caret goes.
+        let outer = formula
+            .slots
+            .iter()
+            .filter(within)
+            .map(|s| s.structure.clone())
+            .max_by_key(|r| (r.len(), usize::MAX - r.start));
         let inside: Vec<&Slot> = formula
             .slots
             .iter()
-            .filter(|s| gap.start <= s.structure.start && s.structure.end <= gap.end)
+            .filter(|s| Some(&s.structure) == outer.as_ref())
             .collect();
         if let Some(empty) = inside.iter().find(|s| s.range.is_empty()) {
             return Ok(MathCaret::new(empty.range.clone(), empty.range.start));
@@ -1268,12 +1298,11 @@ impl Transaction<'_> {
         formula
             .slots
             .iter()
-            .filter(|s| {
+            .find(|s| {
                 gap.start <= s.structure.start
                     && s.structure.end <= gap.end
                     && s.kind != SlotKind::Formula
             })
-            .next()
             .map(|s| MathCaret::new(s.range.clone(), s.range.start))
             .ok_or(EditError::Unbalanced)
     }

@@ -219,23 +219,40 @@ export class MathEditor {
     const f = this.#formula;
     if (!f) return this.#mode;
     if (this.#mode === "source" && f.tex) return this.#mode;
-    this.#mode = this.#mode === "structure" ? "source" : "structure";
     this.#newGroup();
-    if (this.#mode === "structure") await this.#reload(this.#caret ?? { slot: f.range, at: f.range.start + 1 });
-    this.#emit();
+    if (this.#mode === "source") {
+      // Back to structure only where the source reads as a formula again.
+      const read = await this.#core.formula(this.#path, f.range.start + 1);
+      if (!read || read.tex || read.range.start !== f.range.start) return this.#mode;
+      this.#mode = "structure";
+      await this.#reload(this.#caret ?? { slot: read.range, at: read.range.start + 1 });
+    } else {
+      this.#mode = "source";
+      this.#emit();
+    }
     return this.#mode;
   }
 
-  /** In source mode, replaces the formula's source between its dollars, as its inline source editor types. */
+  /**
+   * In source mode, replaces the formula's source between its dollars, as
+   * its inline source editor types. A source with a `$` is refused, since
+   * it would end the formula. While the source does not parse, the editor
+   * keeps the formula's bytes, so later edits can mend it.
+   */
   async editSource(source: string): Promise<boolean> {
     const f = this.#formula;
-    if (!f || this.#mode !== "source") return false;
+    if (!f || this.#mode !== "source" || /(^|[^\\])(\\\\)*\$/.test(source)) return false;
     const range = { start: f.range.start + 1, end: f.range.end - 1 };
     const event = await this.#core.editSource(this.#path, "Edit formula source", range, source, this.#group);
     this.#text = applyChanges(this.#text, event.changes);
-    const formula = await this.#core.formula(this.#path, range.start);
-    this.#formula = formula;
-    this.#caret = formula ? (formula.stops[formula.stops.length - 1] ?? null) : null;
+    const read = await this.#core.formula(this.#path, range.start);
+    const end = range.start + bytes(source) + 1;
+    this.#formula =
+      read && read.range.start === f.range.start && read.range.end === end
+        ? read
+        : { ...f, range: { start: f.range.start, end }, slots: [], stops: [], lines: [] };
+    const last = this.#formula.stops[this.#formula.stops.length - 1];
+    this.#caret = last ?? { slot: { start: range.start, end: end - 1 }, at: end - 1 };
     this.#emit();
     return true;
   }
@@ -292,8 +309,8 @@ export class MathEditor {
       case "Delete":
         return this.#delete(f, caret);
       default:
-        if ([...key].length === 1 && !"$\\\"#<>[]{}).,;".includes(key)) return this.type(key);
-        if (key === "," || key === "." || key === ";") return this.type(key);
+        // `<` and `>` too (`x < 3`, `<=`): the core refuses what would make a label.
+        if ([...key].length === 1 && !"$\\\"#[]{})".includes(key)) return this.type(key);
         return false;
     }
   }

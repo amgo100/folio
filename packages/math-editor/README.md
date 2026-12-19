@@ -29,3 +29,8 @@ A LaTeX formula (`$:tex ..$`) opens in source mode, since it has no slots.
 `npm run check` type-checks and runs the tests on a scripted core.
 `node test/addon.mjs <path to folio.node>` types a formula by keys on the
 real addon, compiles it and undoes it.
+
+Not yet: primes (`f'`), which the core reads as a script of the item before
+them, are refused when typed; an empty slot draws nothing, so its caret
+stands at the nearest glyph; and the pointer finds an offset by the line it
+is on, not by height within a fraction.
