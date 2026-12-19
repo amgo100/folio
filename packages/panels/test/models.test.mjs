@@ -45,6 +45,9 @@ test("placeholders and the text of a call", () => {
     { text: "#question(marks: 0)[]", caret: 20 });
   assert.deepEqual(callText({ name: "strong", required: [], body: "inline" }), { text: "#strong[]", caret: 8 });
   assert.deepEqual(callText({ name: "pagebreak", required: [], body: "none" }), { text: "#pagebreak()", caret: 12 });
+  // A required content field's placeholder is no place for the caret: the body is.
+  assert.deepEqual(callText({ name: "box", required: [{ name: "title", type: "content" }], body: "blocks" }),
+    { text: "#box(title: [])[]", caret: 16 });
 });
 
 test("the switcher lists the builds and edits the one chosen", async () => {

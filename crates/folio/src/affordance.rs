@@ -253,11 +253,13 @@ pub fn form(world: &World, inspection: &Inspection, lang: &str) -> Form {
         component.and_then(|c| c.affordances(inspection.element.name.name.as_str()));
     let strings: &[LocaleString] = component.map_or(&[], |c| &c.declarations.locale_strings);
     let declared = |name: &str| decl.and_then(|d| d.field(name));
-    // The fields of the schema, those the component orders first.
+    // The fields of the schema, those the component orders first, then
+    // the universal fields the call writes (`id`, `steps`, …), edited as
+    // source; but `class`, which an inspector edits apart.
     let mut schema: Vec<_> = inspection
         .fields
         .iter()
-        .filter(|f| f.ty != "universal")
+        .filter(|f| f.ty != "universal" || (f.written.is_some() && f.name != "class"))
         .collect();
     if let Some(decl) = decl {
         let rank = |name: &str| {

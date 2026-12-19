@@ -17,7 +17,7 @@ import type {
   InspectorForm, PanelsCore, StyleDeclaration, StyleProperty, Styles,
 } from "./core.ts";
 import { formOfFields, sourceOf, stepped } from "./inspector.ts";
-import { callOf, caretIn, type InsertItem, itemOfEntry, itemOfInsertable } from "./insert.ts";
+import { callOf, caretIn, headOf, type InsertItem, itemOfEntry, itemOfInsertable } from "./insert.ts";
 
 /** Something a panel shows, with listeners. */
 export class Model {
@@ -487,7 +487,7 @@ export class InsertMenu extends Model {
     const event = await session.edit(path, label, ops);
     if (!event || event.changes.length === 0) return false;
     const call = callOf(it, indent, nl);
-    const caret = caretIn(call);
+    const caret = caretIn(call, headOf(it).length);
     const start = callAt + byteLength(call.slice(0, caret.start));
     const end = callAt + byteLength(call.slice(0, caret.end));
     await session.select(path, start, end);
@@ -500,7 +500,7 @@ export class InsertMenu extends Model {
 export function callText(item: Pick<Insertable, "name" | "required" | "body">): { text: string; caret: number } {
   const it = itemOfInsertable({ ...item, detail: "", kind: "block" });
   const text = callOf(it);
-  return { text, caret: byteLength(text.slice(0, caretIn(text).start)) };
+  return { text, caret: byteLength(text.slice(0, caretIn(text, headOf(it).length).start)) };
 }
 
 /** A slide of the step strip with its pages. */

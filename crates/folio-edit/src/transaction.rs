@@ -563,6 +563,7 @@ impl<'a> Transaction<'a> {
             items: Vec::new(),
             body: false,
             blocks: Vec::new(),
+            spread: false,
             multiline: false,
         };
         for child in args.children() {
@@ -577,6 +578,10 @@ impl<'a> Transaction<'a> {
                 SyntaxKind::ContentBlock if call.rparen.is_some() || call.lparen.is_none() => {
                     call.body = true;
                     call.blocks.push(child.range());
+                }
+                SyntaxKind::Spread => {
+                    call.spread = true;
+                    call.items.push(Arg::of(&child));
                 }
                 kind if kind.is_trivia() => {
                     if call.lparen.is_some() && call.rparen.is_none() {
@@ -603,6 +608,9 @@ struct Call {
     body: bool,
     /// The content blocks after the parentheses, in order.
     blocks: Vec<Range<usize>>,
+    /// Whether the parentheses hold a spread (`..args`), whose items take
+    /// positions that the text does not show.
+    spread: bool,
     /// Whether the parentheses hold a line break.
     multiline: bool,
 }
@@ -615,8 +623,12 @@ impl Call {
     /// The range of the value the call gives `field` by position, as
     /// evaluation binds positional arguments (`positional_order`): those
     /// in parentheses first, then the content blocks after them; and
-    /// whether it is one of those content blocks.
+    /// whether it is one of those content blocks. None where a spread
+    /// argument takes positions the text does not show.
     fn positional(&self, schema: &ElementSchema, field: &str) -> Option<(Range<usize>, bool)> {
+        if self.spread {
+            return None;
+        }
         let index = schema.positional_order().position(|name| name == field)?;
         let in_parens = self
             .items

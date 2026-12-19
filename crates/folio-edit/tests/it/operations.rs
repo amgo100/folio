@@ -337,6 +337,13 @@ fn set_field_replaces_a_value_given_by_position() {
     check("#figure[B]", "#figure(caption: [C])[B]", |tx, b| {
         tx.set_field(call(b, 0), "caption", "[C]")
     });
+    // Behind a spread, positions are not the text's: the field is given
+    // by name, and evaluation reports a clash.
+    check(
+        "#figure(..xs)[Old]",
+        "#figure(..xs, caption: [New])[Old]",
+        |tx, b| tx.set_field(call(b, 0), "caption", "[New]"),
+    );
     // A trailing content block takes only a content block.
     let error = refused("#figure[B][Old]", |tx, b| {
         tx.set_field(call(b, 0), "caption", "none")

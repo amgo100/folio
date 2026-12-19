@@ -66,22 +66,28 @@ export function indented(text: string, indent: string, nl = "\n"): string {
   return text.split("\n").join(nl + indent);
 }
 
+/** The head of an item's call: `#name` and its fields, as `insertElement` writes them. */
+export function headOf(item: Pick<InsertItem, "name" | "fields">): string {
+  const fields = item.fields.map(([n, v]) => `${n}: ${v}`).join(", ");
+  return item.fields.length ? `#${item.name}(${fields})` : `#${item.name}`;
+}
+
 /** The text of an item's call, as `insertElement` writes it. */
 export function callOf(item: Pick<InsertItem, "name" | "fields" | "text">, indent = "", nl = "\n"): string {
-  const fields = item.fields.map(([n, v]) => `${n}: ${v}`).join(", ");
-  let call = `#${item.name}`;
-  if (item.fields.length) call += `(${fields})`;
-  if (item.text === null) return item.fields.length ? call : `${call}()`;
-  return `${call}[${indented(item.text, indent, nl)}]`;
+  const head = headOf(item);
+  if (item.text === null) return item.fields.length ? head : `${head}()`;
+  return `${head}[${indented(item.text, indent, nl)}]`;
 }
 
 /**
- * Where the caret goes in an item's call (bytes from its start, in UTF-16
- * units of the call's text): the first line of its body's text, selected
- * where it is placeholder text, or inside an empty body, or after the call.
+ * Where the caret goes in an item's call, in UTF-16 units of the call's
+ * text, whose head (`headOf`) is `head` units long: the first line of its
+ * body's text, selected where it is placeholder text, or inside an empty
+ * body, or after a call without a body. A field's value, a content block
+ * included, is never where it goes.
  */
-export function caretIn(call: string): { start: number; end: number } {
-  const open = call.indexOf("[");
+export function caretIn(call: string, head: number): { start: number; end: number } {
+  const open = call[head] === "[" ? head : -1;
   if (open < 0) return { start: call.length, end: call.length };
   const after = call.slice(open + 1);
   const m = /^(\r?\n[ \t]*)?([^\r\n#\]][^\r\n]*)?/.exec(after);

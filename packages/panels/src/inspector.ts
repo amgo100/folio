@@ -25,10 +25,14 @@ export function choicesOf(type: string): string[] | null {
   return [...(m[1] ?? "").matchAll(/"((?:[^"\\]|\\.)*)"/g)].map((c) => (c[1] ?? "").replace(/\\(.)/g, "$1"));
 }
 
-/** A form from an inspection's fields alone: each field by its type, in the schema's order. */
+/**
+ * A form from an inspection's fields alone: each field by its type, in the
+ * schema's order, then the universal fields the call writes (`id`,
+ * `steps`, …) as source, but `class`, which the inspector edits apart.
+ */
 export function formOfFields(fields: InspectedField[]): InspectorForm {
   return {
-    fields: fields.filter((f) => f.type !== "universal").map((f) => ({
+    fields: fields.filter((f) => f.type !== "universal" || (f.written && f.name !== "class")).map((f) => ({
       name: f.name,
       label: f.name,
       help: null,

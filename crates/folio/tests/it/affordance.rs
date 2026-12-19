@@ -195,6 +195,27 @@ fn a_questions_form_has_a_marks_spinner() {
     assert_eq!(form.handles.len(), 1);
     assert_eq!(form.handles[0].edge, "bottom");
     assert_eq!(form.handles[0].min, Some(1.0));
+    // The universal fields a call writes are in the form as source, but
+    // `class`, which the inspector edits apart.
+    let mut world = world;
+    let text0 = text(&world);
+    let edited = text0.replacen(
+        "#question(marks: 6)",
+        "#question(marks: 6, id: \"q1\", class: \"wide\")",
+        1,
+    );
+    world.set_source("main.fol", &edited).unwrap();
+    let form = affordance::form(&world, &element_at(&world, start), "en");
+    let names: Vec<&str> = form.fields.iter().map(|f| f.name.as_str()).collect();
+    assert!(
+        names.contains(&"id") && !names.contains(&"class"),
+        "{names:?}"
+    );
+    assert_eq!(
+        form.fields.iter().find(|f| f.name == "id").unwrap().widget,
+        FormWidget::Source
+    );
+    world.set_source("main.fol", &text0).unwrap();
     // A built-in element's form comes from its schema.
     let figure = text(&world).find("#figure[#image(\"assets/sledge").unwrap() + 1;
     let form = affordance::form(&world, &element_at(&world, figure), "en");
