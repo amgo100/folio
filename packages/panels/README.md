@@ -71,6 +71,18 @@ Seven layers:
   `addSlideMaster`). `./style-element` draws them as
   `<folio-style-editor>` and `<folio-master-editor>`
   (`defineStyleEditors()`).
+- Step editing (`step-edit.ts`, SPEC §10.7, #154). `StepCore` is what the
+  step editor asks of a core (`folio-node`'s `Project` from API 0.2.17,
+  `addonStepCore`; `serveStepCore` and `StepCoreClient` over a port).
+  `StepEditor` lists each slide's steps and step controls (`slides`,
+  `badges(slide, step)`), previews a step through the step strip
+  (`preview`), moves a control to another step or writes its steps
+  (`moveTo`, `setSteps`), sets its effects as style edits (`setEffect`),
+  and reads and writes the samples of the live region the inspector shows
+  (`live`, `setSamples`). `./step-element` draws it as
+  `<folio-step-editor>` (`defineStepEditor()`): the slide shown's steps as
+  columns, badges dragged between them or moved by Alt+Left and
+  Alt+Right, the chosen control's fields and a table of samples.
 - Target views (`targets.ts`, SPEC §12.4, #153). `TargetCore` asks for a
   variant's DOCX outline (`folio-node`'s `Project.docxOutline` from API
   0.2.15, `addonTargetCore`). `DocxOutlineView` reads it for the panels'
@@ -82,7 +94,7 @@ Seven layers:
   (`defineTargetViews()`).
 - The accessible mirror (`mirror.ts`, SPEC §12.4, #158). `MirrorCore` asks
   for the mirror of a page (`folio-node`'s `Project.pageMirror` from API
-  0.2.17, `addonMirrorCore`): the nodes of the document's semantic tree
+  0.2.18, `addonMirrorCore`): the nodes of the document's semantic tree
   that hold what it shows, in reading order. `PageMirror` reads it for the
   page a host sets (`page`), again as the pages are laid out again and as
   the build changes. `./mirror-element` draws it as `<folio-page-mirror>`

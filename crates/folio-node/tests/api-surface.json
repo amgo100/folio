@@ -1,5 +1,5 @@
 {
-  "api": "0.2.17",
+  "api": "0.2.18",
   "exports": {
     "Deck": [
       "advanceTo",
@@ -102,6 +102,7 @@
       "deck",
       "deckAsync",
       "deckManifest",
+      "deckSteps",
       "definition",
       "docxOutline",
       "elementStyle",
@@ -112,9 +113,11 @@
       "insertable",
       "inspect",
       "inspectorForm",
+      "liveSamples",
       "load",
       "lockComponents",
       "masters",
+      "moveStep",
       "outputPath",
       "pageMirror",
       "pages",
@@ -134,7 +137,9 @@
       "setLockfile",
       "setManifest",
       "setMasterProperty",
+      "setSamples",
       "setSource",
+      "setSteps",
       "sourceAt",
       "sources",
       "spelling",

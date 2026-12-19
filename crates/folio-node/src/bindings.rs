@@ -594,6 +594,7 @@ mod portable;
 mod served;
 mod source_pane;
 mod spelling;
+mod step_edit;
 mod store;
 mod style_edit;
 mod typing;
