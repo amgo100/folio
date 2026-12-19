@@ -76,6 +76,8 @@ export class EditorSession {
   private readonly texts = new Map<string, string>();
   private readonly states = new Map<string, BufferState>();
   private map = CaretMap.empty();
+  /** How many edits had been made when the pages shown were laid out (`edits` counted with those dropped). */
+  private mapSeq = 0;
   private lists: DisplayList[] = [];
   /** Whether the text changed since the last layout. */
   private stale = true;
@@ -243,6 +245,8 @@ export class EditorSession {
   private async relayout(): Promise<void> {
     let lists: DisplayList[];
     let map: CaretMap;
+    // The layout is of the text as the edits made so far left it.
+    const seq = this.edits.length + this.editsDropped;
     try {
       const layout = await this.core.layout();
       lists = [];
@@ -259,6 +263,7 @@ export class EditorSession {
     }
     this.lists = lists;
     this.map = map;
+    this.mapSeq = seq;
     this.hint = null;
     this.stale = false;
     this.emit({ kind: "layout" });
@@ -266,7 +271,19 @@ export class EditorSession {
 
   /** Lays out first if the text changed since. */
   private async fresh(): Promise<void> {
-    if (this.stale) await this.relayout();
+    // While the text cannot be laid out, commands go on with the pages last
+    // laid out, their offsets moved through the edits since (`current`).
+    if (this.stale && !this.failed) await this.relayout();
+  }
+
+  /** The offset of stop `stop` of the pages shown, in the text as it stands. */
+  private current(map: CaretMap, seq: number, stop: number): number {
+    let offset = map.stops[stop]!.offset;
+    const path = map.path(stop);
+    for (const e of this.edits.slice(Math.max(0, seq - this.editsDropped))) {
+      if (e.path === path) offset = mapOffset(offset, e.change);
+    }
+    return offset;
   }
 
   /** What a view draws now. */
@@ -317,13 +334,15 @@ export class EditorSession {
     const path = this.map.path(stop);
     if (!s || path === null) return;
     // A composition left open is committed first, and the stop's offset
-    // moved through what that wrote.
-    const committed = await this.endComposition();
-    let offset = s.offset;
-    if (committed && committed.path === path) for (const change of committed.changes) offset = mapOffset(offset, change);
+    // moved through what that wrote, and through edits the pages shown do
+    // not show yet.
+    const map = this.map;
+    const seq = this.mapSeq;
+    await this.endComposition();
+    const offset = this.current(map, seq, stop);
     await this.ensureOpen(path);
     this.focus = { path, offset };
-    this.hint = offset === s.offset ? stop : null;
+    this.hint = offset === s.offset && map === this.map ? stop : null;
     if (!extend || !this.anchor) this.anchor = { ...this.focus };
     if (!keepGoal) this.goalX = null;
     this.typing = null;
@@ -383,17 +402,15 @@ export class EditorSession {
     // offset moved through the edits made after, not hit on pages laid out
     // since, where the lines may have moved.
     const map = this.map;
-    const since = this.edits.length + this.editsDropped;
+    const since = this.mapSeq;
     return this.run(async () => {
       await this.endComposition();
       const stop = map.hit(page, x, y);
       const path = stop === null ? null : map.path(stop);
       if (stop === null || path === null) return;
-      let offset = map.stops[stop]!.offset;
-      const later = this.edits.slice(Math.max(0, since - this.editsDropped));
-      for (const e of later) if (e.path === path) offset = mapOffset(offset, e.change);
+      const offset = this.current(map, since, stop);
       await this.ensureOpen(path);
-      if (map === this.map && later.length === 0) {
+      if (map === this.map && offset === map.stops[stop]!.offset) {
         await this.place(stop, extend);
         return;
       }
@@ -451,8 +468,11 @@ export class EditorSession {
     const path = event.path;
     if (event.changes.length > 0) {
       this.hint = null;
-      // An edit (not an undo or redo) clears the buffer's redo stack.
-      if (!history && this.cancelled?.path === path) this.cancelled = null;
+      // An edit (not an undo or redo) clears the buffer's redo stack; one
+      // from elsewhere may be an undo or redo, which the state tells.
+      if (!history && this.cancelled?.path === path && (!foreign || event.state.redoLabel === null)) {
+        this.cancelled = null;
+      }
     }
     let text = this.texts.get(path) ?? "";
     for (const change of event.changes) {
@@ -511,7 +531,7 @@ export class EditorSession {
     if (!range) return "none";
     // Only text the pages show as written, never markup, until deleting
     // across elements is an operation of the core's.
-    if (!this.map.shows(range.path, this.texts.get(range.path) ?? "", range.start, range.end)) return "refused";
+    if (!this.deletable(range.path, range.start, range.end)) return "refused";
     // The caret goes where the selection started.
     this.focus = { path: range.path, offset: range.start };
     this.anchor = { path: range.path, offset: range.end };
@@ -643,6 +663,19 @@ export class EditorSession {
       const path = this.focus.path;
       const text = this.texts.get(path) ?? "";
       const offset = this.focus.offset;
+      if (this.stale) {
+        // The pages are not of this text (its layout failed): the grapheme
+        // beside the caret, on its line of source.
+        const other = forward ? graphemeAfter(text, offset) : graphemeBefore(text, offset);
+        if (other === null) return;
+        const start = Math.min(offset, other);
+        const end = Math.max(offset, other);
+        if (!this.deletable(path, start, end)) return;
+        this.focus = { path, offset: start };
+        this.anchor = { ...this.focus };
+        await this.transact(LABELS.delete, [{ op: "editSource", range: { start, end }, text: "" }], this.nextGroup());
+        return;
+      }
       // From the caret's own stop to the neighbouring stop at another
       // offset; from a caret at no stop (in markup), the grapheme beside it.
       let other: number | null = null;
@@ -711,6 +744,7 @@ export class EditorSession {
    */
   async copy(cut = false): Promise<string> {
     const text = await this.run(async () => {
+      await this.fresh();
       const selected = this.shownText();
       if (cut && selected !== "") {
         await this.endComposition();
@@ -728,6 +762,7 @@ export class EditorSession {
    */
   cutIf(text: string): Promise<boolean> {
     return this.run(async () => {
+      await this.fresh();
       if (text === "" || this.shownText() !== text) return false;
       await this.endComposition();
       this.typing = null;
@@ -891,10 +926,27 @@ export class EditorSession {
     }).then(() => undefined);
   }
 
+  /** Whether the pages shown are of the text as it stands. */
+  get laidOut(): boolean {
+    return !this.stale;
+  }
+
   /** Whether the selection could be deleted (it holds no markup), by the pages shown. */
   selectionDeletable(): boolean {
     const range = this.range();
-    return range !== null && this.map.shows(range.path, this.texts.get(range.path) ?? "", range.start, range.end);
+    return range !== null && this.deletable(range.path, range.start, range.end);
+  }
+
+  /**
+   * Whether bytes `start` to `end` of `path` may be deleted: text the
+   * pages show as written and the breaks inside a block; while the pages
+   * cannot be laid out (`failed`), whatever lies on one line of source, so
+   * that the text that broke the build can be taken out.
+   */
+  private deletable(path: string, start: number, end: number): boolean {
+    const text = this.texts.get(path) ?? "";
+    if (this.stale) return !sliceBytes(text, start, end).includes("\n");
+    return this.map.shows(path, text, start, end);
   }
 
   /** Relays out after edits once nothing else waits: for views that show the pages. */

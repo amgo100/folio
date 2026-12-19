@@ -173,6 +173,12 @@ test("typing lays the pages out again by itself, and a failing layout is not ret
   await session.settled();
   assert.equal(errors.length, 1);
   assert.equal(session.text("main.fol"), "xyzab\n");
+  // Backspace still takes out what broke the build, on the last pages.
+  await session.deleteBackward();
+  assert.equal(core.files.get("main.fol"), "xyab\n");
+  core.fail = false;
+  await session.settled();
+  assert.equal(session.caretMap.length, 5);
 });
 
 test("text typed while a composition is open commits it first", async () => {

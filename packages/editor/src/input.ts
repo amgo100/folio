@@ -240,7 +240,7 @@ export class EditorInput {
   }
 
   private clipboard(e: ClipboardEvent, cut: boolean): void {
-    if (!this.session.busy) {
+    if (!this.session.busy && this.session.laidOut) {
       const text = this.session.shownText();
       if (text === "" || !e.clipboardData) return;
       if (cut && !this.session.selectionDeletable()) {
@@ -253,9 +253,9 @@ export class EditorInput {
       if (cut) void this.session.copy(true);
       return;
     }
-    // Moves are still waiting: the selection is read once they are made
-    // and written to the clipboard then; a cut deletes it only once the
-    // clipboard has it.
+    // Moves are still waiting, or the pages do not show the text yet: the
+    // selection is read once they do and written to the clipboard then; a
+    // cut deletes it only once the clipboard has it.
     e.preventDefault();
     const clipboard = globalThis.navigator?.clipboard;
     if (!clipboard) return;
