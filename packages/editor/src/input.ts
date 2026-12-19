@@ -143,8 +143,11 @@ export class EditorInput {
     if (comp) {
       // The input method's provisional text: the context's text between
       // the composition's start and its length after this update.
-      if (e.updateRangeStart < comp.start) comp.start = e.updateRangeStart;
-      comp.length = Math.max(0, comp.length - (e.updateRangeEnd - e.updateRangeStart) + e.text.length);
+      const start = Math.min(comp.start, e.updateRangeStart);
+      const end = Math.max(comp.start + comp.length, e.updateRangeEnd)
+        - (e.updateRangeEnd - e.updateRangeStart) + e.text.length;
+      comp.start = start;
+      comp.length = Math.max(0, end - start);
       this.shadow = this.context!.text;
       const text = this.shadow.slice(comp.start, comp.start + comp.length);
       void this.session.compositionUpdate(text);
@@ -237,8 +240,9 @@ export class EditorInput {
         if (mod && !e.altKey && key === "z") void (e.shiftKey ? s.redo() : s.undo());
         else if (mod && !e.altKey && key === "y") void s.redo();
         else if (mod && !e.altKey && key === "a") void s.selectAll();
-        else if (!this.context && !mod && [...e.key].length === 1 && !(e.altKey && !altGraph)) {
-          // No EditContext: the key's character is the text typed.
+        else if (!this.context && !mod && [...e.key].length === 1 && e.key >= " ") {
+          // No EditContext: the key's character is the text typed, Alt
+          // (Option on macOS) and AltGr included.
           void s.insertText(e.key);
         } else handled = false;
       }

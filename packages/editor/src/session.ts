@@ -75,7 +75,12 @@ export class EditorSession {
   /** The place across the page that vertical moves keep, in points. */
   private goalX: number | null = null;
   composition: Composition | null = null;
-  private group = 0;
+  /**
+   * The last undo group used. Groups live in the core's buffers, which
+   * outlast a session, so each session starts at a random base, and
+   * sessions on one core never merge each other's steps.
+   */
+  private group = Math.floor(Math.random() * 2 ** 40) * 1024;
   /** The group typing merges into, while typing goes on. */
   private typing: { group: number; lastSpace: boolean } | null = null;
   private chain: Promise<unknown> = Promise.resolve();
@@ -316,11 +321,16 @@ export class EditorSession {
       const path = this.focus?.path;
       if (!path) return;
       const map = this.map;
-      const own = map.stops.map((s, i) => [s, i] as const).filter(([s]) => map.paths[s.file] === path);
-      if (own.length === 0) return;
-      const offsets = own.map(([s]) => s.offset);
-      this.anchor = { path, offset: Math.min(...offsets) };
-      this.focus = { path, offset: Math.max(...offsets) };
+      let low = Infinity;
+      let high = -Infinity;
+      for (const s of map.stops) {
+        if (map.paths[s.file] !== path) continue;
+        low = Math.min(low, s.offset);
+        high = Math.max(high, s.offset);
+      }
+      if (low > high) return;
+      this.anchor = { path, offset: low };
+      this.focus = { path, offset: high };
       this.typing = null;
       this.emit({ kind: "selection" });
     }).then(() => undefined);

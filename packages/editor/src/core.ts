@@ -129,6 +129,9 @@ export interface Build { target?: string; variant?: string | null; version?: str
 /**
  * An editor core on `folio-node`: a `Project`, an `Editor` on it and the
  * build whose pages are edited (PDF of the default variant unless given).
+ * It needs the addon's `Project.pages` and `Project.glyphs`, which come
+ * with #143's viewer hookup (the caret map's JSON, `CaretMap::to_json`);
+ * on an addon without them, `layout` and `glyphs` throw.
  */
 export function addonCore(project: AddonProject, editor: AddonEditor, build: Build = {}): EditorCore {
   return {
