@@ -24,6 +24,16 @@ Prebuilt binaries for hosts, and how a host bundles them, are in
 
 Each version lists what it adds and, before 1.0, what it breaks.
 
+## 0.2.10
+
+Adds the transaction operations `joinBlocks` (`{"op": "joinBlocks", "at":
+n}`, the block whose text starts at `at` joined to the one before it, as
+Backspace at a block's start) and `deleteRange` (`{"op": "deleteRange",
+"range": {"start": a, "end": b}}`, a selection deleted across the elements
+it reaches into, their syntax kept balanced) for `@folio/editor` (SPEC
+§12.4, #141). `compose` deletes the range it replaces as `deleteRange`
+does, and refuses one that would break the file's syntax. Breaks nothing.
+
 ## 0.2.9
 
 Adds spell checking for editors (SPEC §12.4, #148): `Project.spelling(target,

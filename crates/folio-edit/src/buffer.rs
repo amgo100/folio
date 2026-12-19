@@ -346,11 +346,9 @@ impl Buffer {
             let none: Vec<folio_component::ElementSchema> = Vec::new();
             let mut tx = Transaction::new(self, &none);
             let result = (|| {
-                if !range.is_empty() {
-                    tx.edit_source(range.clone(), "")?;
-                }
+                let at = tx.delete_range_at(range.clone())?;
                 if !text.is_empty() {
-                    tx.insert_text(range.start, text)?;
+                    tx.insert_text(at, text)?;
                 }
                 Ok(())
             })();
@@ -410,11 +408,9 @@ impl Buffer {
             let range = composition.range.clone();
             let text = composition.text.clone();
             let committed = self.transact_in(schemas, label, group, |tx| {
-                if !range.is_empty() {
-                    tx.edit_source(range.clone(), "")?;
-                }
+                let at = tx.delete_range_at(range.clone())?;
                 if !text.is_empty() {
-                    tx.insert_text(range.start, &text)?;
+                    tx.insert_text(at, &text)?;
                 }
                 Ok(())
             });

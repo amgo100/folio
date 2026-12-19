@@ -6,6 +6,8 @@
 //! [`insert_text`](Transaction::insert_text),
 //! [`insert_element`](Transaction::insert_element),
 //! [`split_block`](Transaction::split_block),
+//! [`join_blocks`](Transaction::join_blocks),
+//! [`delete_range`](Transaction::delete_range),
 //! [`set_field`](Transaction::set_field) or
 //! [`wrap_in`](Transaction::wrap_in), checked against element schemas
 //! ([`Schemas`]) and made as minimal text patches, so comments and
@@ -89,6 +91,11 @@ pub enum EditError {
     Unbalanced,
     /// A node cannot move to an offset inside itself.
     MoveInsideItself,
+    /// The offset is not at the start of a block's text.
+    NotAtBlockStart(usize),
+    /// The block at the offset has no block before it in the same body to
+    /// join.
+    NothingToJoin(usize),
     /// A composition is in progress: end it before another transaction
     /// ([`Buffer::end_composition`]).
     Composing,
@@ -115,6 +122,10 @@ impl Display for EditError {
             Self::LineBreakInText => f.write_str("typed text cannot hold a line break"),
             Self::Unbalanced => f.write_str("the edit would break the file's syntax"),
             Self::MoveInsideItself => f.write_str("a node cannot move inside itself"),
+            Self::NotAtBlockStart(at) => write!(f, "byte {at} is not at the start of a block"),
+            Self::NothingToJoin(at) => {
+                write!(f, "the block at byte {at} has no block before it to join")
+            }
             Self::Composing => f.write_str("text is being composed; end the composition first"),
         }
     }

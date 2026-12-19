@@ -99,7 +99,7 @@ Run a single test in full with `FOLIO_TEST_FULL=1 cargo test -p folio
 `cargo test -p folio-testkit --test it roundtrip::` is the editor core's
 exit check (SPEC §12.4, §15; #149), the same per PR and in full: 1,000
 random edits made through the editor's transactions (typed text, split
-blocks, fields, classes and hints, wrapped, inserted, deleted and moved
+and joined blocks, selections deleted across elements, fields, classes and hints, wrapped, inserted, deleted and moved
 elements, and input-method compositions) on the acceptance exam and the
 acceptance lesson, in sequences of 100, side by side. After each
 sequence, every build of the world the editor changed has the outputs and
