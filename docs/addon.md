@@ -74,9 +74,8 @@ Microsoft's licence for them, and Rust's own `rust-lld` links against
 them; the C and assembly that `psm` and `stacker` compile need `clang-cl`
 and `llvm-lib`, as LLVM ships them (llvm-mingw's `bin` has `llvm-lib`; make
 `clang-cl.exe` a hard link to its versioned `clang-NN.exe`, not to its
-`clang.exe` wrapper, which reads its own name as a target triple). The
-binary is the same, byte for byte, as the build of the same commit run
-twice. In PowerShell, with the MSVC toolchain installed
+`clang.exe` wrapper, which reads its own name as a target triple). In
+PowerShell, with the MSVC toolchain installed
 (`rustup toolchain install stable-x86_64-pc-windows-msvc`):
 
 ```powershell
