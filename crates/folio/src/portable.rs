@@ -317,10 +317,14 @@ impl Portable {
                 }
                 // The size the file system gives may change while it is
                 // read: what is read is counted.
+                let before = entry.metadata()?;
+                let file = fs::File::open(entry.path())?;
+                if !same_file(&before, &file.metadata()?) {
+                    // Replaced, by a link perhaps, since it was looked at.
+                    return Err(PortableError::Path(path));
+                }
                 let mut bytes = Vec::new();
-                fs::File::open(entry.path())?
-                    .take(MAX_BYTES - total + 1)
-                    .read_to_end(&mut bytes)?;
+                file.take(MAX_BYTES - total + 1).read_to_end(&mut bytes)?;
                 total += bytes.len() as u64;
                 if files.len() >= MAX_FILES || total > MAX_BYTES {
                     return Err(PortableError::TooLarge);
@@ -329,6 +333,23 @@ impl Portable {
             }
         }
         Self::from_files(files)
+    }
+}
+
+/// Whether a file opened is the one a directory entry named when it was
+/// looked at, which a link put in its place since is not: the same device
+/// and inode on Unix. Elsewhere, where a link needs privileges to make,
+/// whether it is still a file.
+fn same_file(before: &fs::Metadata, opened: &fs::Metadata) -> bool {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        before.dev() == opened.dev() && before.ino() == opened.ino() && opened.is_file()
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = before;
+        opened.is_file()
     }
 }
 
@@ -723,6 +744,12 @@ impl Import {
     }
 }
 
+/// An error for a build the import could not check, so that the import
+/// is not `ok`.
+fn unchecked(message: &str) -> Diagnostic {
+    Diagnostic::error(folio_syntax::DiagSpan::detached(), message.to_owned())
+}
+
 /// Reads a portable copy back and checks it as the host will hold it.
 ///
 /// `record` is what [`export`] answered in [`Export::exported`], which the
@@ -779,37 +806,10 @@ pub fn import(
                 ));
                 continue;
             }
-            let decl = manifest
-                .components
-                .declared
-                .iter()
-                .find(|d| d.name.v.as_str() == moved.name);
-            let as_written = decl.is_some_and(
-                |d| matches!(&d.source, ComponentSource::Path(p) if p.v.as_str() == moved.root),
-            );
-            if !as_written {
-                notes.push(format!(
-                    "the copy declares `{}` otherwise than the export wrote it; its declaration \
-                     stays as the copy has it",
-                    moved.name
-                ));
-                continue;
-            }
-            let decl = decl.expect("checked above");
-            let to = match moved.source {
-                PackageSource::Served => Declaration::Version(moved.declared.clone()),
-                PackageSource::Path => Declaration::Path(moved.declared.clone()),
-            };
-            match redeclare(text, &decl.source, &to) {
-                Some(edit) => edits.push(edit),
-                None => {
-                    notes.push(format!(
-                        "the declaration of `{}` could not be put back",
-                        moved.name
-                    ));
-                    continue;
-                }
-            }
+            // The package's files: a served package's leave the project's
+            // whatever becomes of its declaration, so that the host never
+            // takes a copy of it among the project's files, which would
+            // stand in for what it serves.
             let prefix = format!("{}/", moved.root);
             let held: Vec<String> = files
                 .range(prefix.clone()..)
@@ -835,6 +835,31 @@ pub fn import(
                     let bytes = files.remove(&path).expect("held above");
                     package.files.push((path[prefix.len()..].to_owned(), bytes));
                 }
+            }
+
+            let decl = manifest
+                .components
+                .declared
+                .iter()
+                .find(|d| d.name.v.as_str() == moved.name);
+            let as_written = decl.filter(
+                |d| matches!(&d.source, ComponentSource::Path(p) if p.v.as_str() == moved.root),
+            );
+            let to = match moved.source {
+                PackageSource::Served => Declaration::Version(moved.declared.clone()),
+                PackageSource::Path => Declaration::Path(moved.declared.clone()),
+            };
+            match as_written.map(|d| redeclare(text, &d.source, &to)) {
+                Some(Some(edit)) => edits.push(edit),
+                Some(None) => notes.push(format!(
+                    "the declaration of `{}` could not be put back",
+                    moved.name
+                )),
+                None => notes.push(format!(
+                    "the copy declares `{}` otherwise than the export wrote it; its declaration \
+                     stays as the copy has it",
+                    moved.name
+                )),
             }
             packages.push(package);
         }
@@ -903,22 +928,32 @@ pub fn import(
     let leaks = if leaks_too {
         crate::check_leaks_builds(&world, builds)
             .into_iter()
-            .map(|o| o.result.ok())
+            .map(|o| Some(o.result.ok()))
             .collect()
     } else {
         vec![None; compiled.len()]
     };
+    let leaks: Vec<Option<Option<EcoVec<Diagnostic>>>> = leaks;
     for (output, leaks) in compiled.into_iter().zip(leaks) {
         let (out, mut diagnostics) = match output.result {
             Ok(compiled) => (compiled.output, compiled.diagnostics),
-            Err(_) => (None, EcoVec::new()),
+            Err(_) => (
+                None,
+                EcoVec::from([unchecked("the build was cancelled before it finished")]),
+            ),
         };
-        if let Some(leaks) = leaks {
-            for d in leaks {
-                if !diagnostics.contains(&d) {
-                    diagnostics.push(d);
+        match leaks {
+            Some(Some(leaks)) => {
+                for d in leaks {
+                    if !diagnostics.contains(&d) {
+                        diagnostics.push(d);
+                    }
                 }
             }
+            Some(None) => {
+                diagnostics.push(unchecked("the leak check was cancelled before it finished"))
+            }
+            None => {}
         }
         import.builds.push(ImportedBuild {
             variant: output.build.variant,

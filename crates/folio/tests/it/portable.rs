@@ -387,3 +387,45 @@ fn a_record_names_only_a_package_s_own_root() {
     let manifest = std::str::from_utf8(&import.files.files()["folio.toml"]).unwrap();
     assert!(manifest.contains("path = \"@school/house\""), "{manifest}");
 }
+
+#[test]
+fn a_served_package_leaves_the_project_s_files_whatever_its_declaration() {
+    let (_, host) = host();
+    let export = portable::export(&host);
+    let mut files = export.portable.files().clone();
+    let manifest = String::from_utf8(files["folio.toml"].clone()).unwrap();
+    files.insert(
+        "folio.toml".into(),
+        manifest
+            .replace(
+                "\"@school/house\" = { path = \"@school/house\" }",
+                "\"@school/house\" = { version = \"1.3\" }",
+            )
+            .into_bytes(),
+    );
+    let import = portable::import(
+        &Portable::from_files(files).unwrap(),
+        Some(&export.exported),
+        World::builder(),
+    )
+    .unwrap();
+    assert!(
+        !import
+            .files
+            .files()
+            .keys()
+            .any(|p| p.starts_with("@school/house/")),
+        "{:?}",
+        import.files.files().keys()
+    );
+    let house = &import.packages[0];
+    assert_eq!(house.files.len(), 3);
+    assert!(
+        import
+            .notes
+            .iter()
+            .any(|n| n.contains("otherwise than the export wrote it")),
+        "{:?}",
+        import.notes
+    );
+}

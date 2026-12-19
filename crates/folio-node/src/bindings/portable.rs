@@ -102,11 +102,12 @@ impl JsProject {
     }
 }
 
-/// Checks an agent's copy from a zip file before the host takes it: every
-/// build compiled, the leak check run, the diagnostics in `report`.
+/// Checks an agent's copy from a zip file before the host takes it, with
+/// the `record` its export gave (`null` for a project never exported):
+/// every build compiled, the leak check run, the diagnostics in `report`.
 #[napi(js_name = "importPortable")]
-pub(crate) fn import_portable(zip: Buffer) -> Result<JsPortableImport> {
-    crate::portable::import_zip(&zip)
+pub(crate) fn import_portable(zip: Buffer, record: Option<String>) -> Result<JsPortableImport> {
+    crate::portable::import_zip(&zip, record.as_deref())
         .map(Into::into)
         .map_err(js)
 }
