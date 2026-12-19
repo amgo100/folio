@@ -260,6 +260,12 @@ impl Editor {
     /// its text, brings the world in step, as [`store::save`] does, and
     /// marks the buffer saved, so its own write coming back through
     /// [`Self::store_changed`] changes nothing.
+    ///
+    /// A store that keeps other bytes than it was given, or none, leaves
+    /// the world without the buffer's text: the save is then
+    /// [`EditorError::Diverged`] or [`EditorError::NoSource`], and the
+    /// buffer stays modified, so [`Self::store_changed`] on the path finds
+    /// a conflict and puts its text back in the world.
     pub fn save(
         &mut self,
         store: &mut dyn SourceStore,
@@ -269,11 +275,17 @@ impl Editor {
         let buffer = self.checked(world, path)?;
         let text = buffer.text().to_owned();
         store::save(store, world, path, text.as_bytes())?;
-        let buffer = self.checked(world, path)?;
-        buffer.saved();
-        if let Some(source) = world.source(path) {
-            buffer.adopt(source);
+        let source = world
+            .source(path)
+            .ok_or_else(|| EditorError::NoSource(path.into()))?;
+        let buffer = self
+            .buffers
+            .get_mut(path)
+            .ok_or_else(|| EditorError::NotOpen(path.into()))?;
+        if !buffer.adopt(source) {
+            return Err(EditorError::Diverged(path.into()));
         }
+        buffer.saved();
         Ok(())
     }
 
@@ -310,8 +322,10 @@ impl Editor {
     /// longer has closes an unmodified buffer and is a conflict for a
     /// modified one, whose text the world keeps; so does a file that is not
     /// UTF-8, which the world cannot take. A byte order mark is left out,
-    /// as the loader leaves it out. The buffers change only once the
-    /// world has taken the update: a store that fails leaves them as they
+    /// as the loader leaves it out. The world takes each file as the
+    /// editor read it for its buffer, even where the store changes again
+    /// meanwhile, and the buffers change only once the world has taken
+    /// the update, all together: a store that fails leaves them as they
     /// were.
     pub fn store_changed(
         &mut self,
@@ -332,17 +346,20 @@ impl Editor {
             })
             .cloned()
             .collect();
-        // What each buffer does, and the text of those that keep theirs,
-        // which the world keeps too: the update reads it in place of the
-        // store's, so the source stays as it is, with its file id. The
-        // buffers change only once the update has gone through.
+        // What each buffer does, and what the update reads at its path in
+        // place of the store: the text of a buffer that keeps its own,
+        // which the world keeps too, so the source stays as it is, with
+        // its file id, and otherwise the bytes read here, so the world
+        // takes what the buffer reloaded even where the store changes
+        // again in between. The buffers change only once the update has
+        // gone through.
         let mut decided = Vec::new();
         let mut kept = BTreeMap::new();
         for path in affected {
-            let on_disk = store
+            let bytes = store
                 .read(&path)
-                .map_err(|e| EditorError::Store(e.to_string().into()))?
-                .and_then(source_text);
+                .map_err(|e| EditorError::Store(e.to_string().into()))?;
+            let on_disk = bytes.clone().and_then(source_text);
             let mut buffer = self.buffers[&path].clone();
             let change = match on_disk {
                 None if !buffer.is_modified() => StoreChange::Removed,
@@ -353,30 +370,36 @@ impl Editor {
                     DiskChange::Conflict => StoreChange::Conflict,
                 },
             };
-            if matches!(change, StoreChange::Unchanged | StoreChange::Conflict) {
-                kept.insert(path.to_string(), buffer.text().as_bytes().to_vec());
-            }
+            let read = match change {
+                StoreChange::Unchanged | StoreChange::Conflict => {
+                    Some(buffer.text().as_bytes().to_vec())
+                }
+                _ => bytes,
+            };
+            kept.insert(path.to_string(), read);
             decided.push((path, buffer, change));
         }
-        let mut overlay = Kept { store, kept };
-        let update = store::update(&mut overlay, world, paths)?;
+        let update = store::update(&mut Kept { store, kept }, world, paths)?;
+        // Every reloaded buffer takes the world's tree before any buffer
+        // changes, so that none changes where one cannot. The world took
+        // the text each reloaded, so this holds unless the world refused
+        // the path.
+        for (path, buffer, change) in &mut decided {
+            if let StoreChange::Reloaded(_) = change {
+                let source = world
+                    .source(path)
+                    .ok_or_else(|| EditorError::NoSource(path.clone()))?;
+                if !buffer.adopt(source) {
+                    return Err(EditorError::Diverged(path.clone()));
+                }
+            }
+        }
         let mut buffers = Vec::new();
-        for (path, mut buffer, change) in decided {
-            match change {
-                StoreChange::Removed => {
-                    self.buffers.remove(&path);
-                }
-                _ => {
-                    if let StoreChange::Reloaded(_) = change {
-                        let source = world
-                            .source(&path)
-                            .ok_or_else(|| EditorError::NoSource(path.clone()))?;
-                        if !buffer.adopt(source) {
-                            return Err(EditorError::Diverged(path));
-                        }
-                    }
-                    self.buffers.insert(path.clone(), buffer);
-                }
+        for (path, buffer, change) in decided {
+            if let StoreChange::Removed = change {
+                self.buffers.remove(&path);
+            } else {
+                self.buffers.insert(path.clone(), buffer);
             }
             buffers.push((path.to_string(), change));
         }
@@ -408,18 +431,20 @@ fn source_text(bytes: Vec<u8>) -> Option<String> {
     })
 }
 
-/// A store with the text of the buffers that keep theirs in place of the
-/// store's files at their paths ([`Editor::store_changed`]).
+/// A store with the bytes [`Editor::store_changed`] chose for the open
+/// buffers' paths in place of the store's files there: a buffer's own text,
+/// or what it read, `None` for a file it found gone.
 struct Kept<'a> {
     store: &'a mut dyn SourceStore,
-    kept: BTreeMap<String, Vec<u8>>,
+    kept: BTreeMap<String, Option<Vec<u8>>>,
 }
 
 impl SourceStore for Kept<'_> {
     fn paths(&mut self) -> std::io::Result<Vec<String>> {
         let mut paths = self.store.paths()?;
-        for path in self.kept.keys() {
-            if !paths.contains(path) {
+        paths.retain(|path| !matches!(self.kept.get(path), Some(None)));
+        for (path, bytes) in &self.kept {
+            if bytes.is_some() && !paths.contains(path) {
                 paths.push(path.clone());
             }
         }
@@ -428,7 +453,7 @@ impl SourceStore for Kept<'_> {
 
     fn read(&self, path: &str) -> std::io::Result<Option<Vec<u8>>> {
         match self.kept.get(path) {
-            Some(text) => Ok(Some(text.clone())),
+            Some(bytes) => Ok(bytes.clone()),
             None => self.store.read(path),
         }
     }
