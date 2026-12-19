@@ -219,7 +219,7 @@ export class Inspector extends Model {
       this.pinned = null;
     }
   }
-  /** Inspects an element of the breadcrumb (one of `ancestors`, or the element itself to unpin). */
+  /** Inspects an element of the breadcrumb (one of `ancestors`), or, given null, the caret's own element again. */
   async choose(element: InspectedElement | null): Promise<void> {
     this.pinned = element;
     await this.panels.refreshAround();

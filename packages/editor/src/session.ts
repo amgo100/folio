@@ -116,6 +116,12 @@ export class EditorSession {
   private editsDropped = 0;
   /** The group typing merges into, while typing goes on. */
   private typing: { group: number; lastSpace: boolean } | null = null;
+  /**
+   * The group a source view's typing merges into: insertions one after
+   * another at the end of the last, in one file, grouped by word as
+   * typing on the pages is.
+   */
+  private sourceTyping: { path: string; group: number; end: number; lastSpace: boolean } | null = null;
   private chain: Promise<unknown> = Promise.resolve();
   private queued = 0;
   private readonly listeners = new Set<(change: Change) => void>();
@@ -534,8 +540,19 @@ export class EditorSession {
         made = moved;
       }
       this.typing = null;
-      const event = await this.core.transact(path, label, made, this.nextGroup());
+      const only = made.length === 1 ? made[0] as { range: { start: number; end: number }; text: string } : null;
+      const typed = only !== null && only.range.start === only.range.end && only.text !== ""
+        && !/[\r\n]/u.test(only.text);
+      const was = this.sourceTyping;
+      const space = typed && /^\s/u.test(only!.text);
+      const group = typed && was && was.path === path && was.end === only!.range.start && !(space && !was.lastSpace)
+        ? was.group
+        : this.nextGroup();
+      const event = await this.core.transact(path, label, made, group);
       this.apply(event);
+      this.sourceTyping = typed
+        ? { path, group, end: only!.range.start + byteLength(only!.text), lastSpace: /\s$/u.test(only!.text) }
+        : null;
       return event;
     }).then((event) => event ?? null);
   }
@@ -615,6 +632,8 @@ export class EditorSession {
   }
 
   private nextGroup(): number {
+    // Any other step ends a source view's run of typing.
+    this.sourceTyping = null;
     return ++this.group;
   }
 
@@ -830,6 +849,7 @@ export class EditorSession {
 
   private history(which: "undo" | "redo"): Promise<void> {
     return this.run(async () => {
+      this.sourceTyping = null;
       const path = this.focus?.path;
       if (!path || this.composition) return;
       this.typing = null;

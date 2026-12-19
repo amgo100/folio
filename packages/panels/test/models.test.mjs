@@ -223,6 +223,21 @@ test("edits against an older text move through edits made since, and are refused
   assert.ok(session.text("main.fol").includes("A TODO! XYZW."));
 });
 
+test("typing in a source view makes one undo step per word", async () => {
+  const { session } = await setup();
+  const before = session.text("main.fol");
+  let at = offset(before, "TODO") + 4;
+  for (const ch of " big") {
+    const against = session.text("main.fol");
+    await session.editAgainst("main.fol", against, "Edit source", [{ op: "editSource", range: { start: at, end: at }, text: ch }]);
+    at += 1;
+  }
+  assert.ok(session.text("main.fol").includes("A TODO big here."));
+  await session.select("main.fol", at, at);
+  await session.undo();
+  assert.equal(session.text("main.fol"), before);
+});
+
 test("blocks go after the caret's block in a file with Windows line breaks", async () => {
   const crlf = "First para\r\ngoes on.\r\n\r\nSecond.\r\n";
   const { session, panels } = await setup({ "main.fol": crlf });

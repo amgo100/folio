@@ -243,7 +243,8 @@ export class FolioInspectorElement extends PanelElement<Inspector> {
       if (i > 0) crumbs.append(el("span", "sep", "›"));
       const b = el("button", e === found.element ? "current" : undefined, e.name);
       if (e === found.element) b.setAttribute("aria-current", "true");
-      b.addEventListener("click", () => void model.choose(e === found.element ? found.element : e));
+      // The element shown unpins: the caret's own element is shown again.
+      b.addEventListener("click", () => void model.choose(e === found.element ? null : e));
       crumbs.append(b);
     });
     body.append(crumbs);
@@ -256,6 +257,11 @@ export class FolioInspectorElement extends PanelElement<Inspector> {
       body.append(el("div", "empty", "Written as markup: edit it in the text."));
       return;
     }
+    // Text being typed is kept across a redraw only for the same element:
+    // a field of another element of the same name starts from its own value.
+    const whose = found.element.node !== null
+      ? `n${found.element.node}`
+      : `${found.element.name}@${found.element.range.start}`;
     const fields = el("div", "fields");
     fields.setAttribute("part", "fields");
     for (const f of found.fields) {
@@ -266,7 +272,7 @@ export class FolioInspectorElement extends PanelElement<Inspector> {
       label.title = f.type;
       const input = el("input");
       input.id = id;
-      input.dataset.key = id;
+      input.dataset.key = `${whose}:${id}`;
       input.value = f.written?.text ?? "";
       input.placeholder = f.default ?? f.type;
       // Given by position: edited in the text.
@@ -304,7 +310,7 @@ export class FolioInspectorElement extends PanelElement<Inspector> {
     label.htmlFor = "classes";
     const input = el("input");
     input.id = "classes";
-    input.dataset.key = "classes";
+    input.dataset.key = `${whose}:classes`;
     input.setAttribute("part", "classes");
     input.value = found.classes.join(" ");
     input.placeholder = "none";
