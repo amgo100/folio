@@ -44,17 +44,18 @@ const fromSession = Annotation.define<boolean>();
 export const SOURCE_LABEL = "Edit source";
 
 /**
- * Calls `listener` for each edit a person makes in the pane by typing,
- * deleting, pasting or moving text: not the changes it takes from the
- * session, nor undo and redo. Hosts count these to see where source still
+ * Calls `listener` for each edit a person makes in the pane, each change
+ * `folioSync` sends to the session: not the changes the pane takes from
+ * the session, nor undo and redo. Hosts count these to see where source still
  * has to be touched (SPEC §15, #160).
  */
 export function onUserEdit(listener: () => void): Extension {
   return EditorView.updateListener.of((update: ViewUpdate) => {
     if (!update.docChanged) return;
-    const typed = update.transactions.some((tr) => !tr.annotation(fromSession)
-      && (tr.isUserEvent("input") || tr.isUserEvent("delete") || tr.isUserEvent("move")));
-    if (typed) listener();
+    // As `folioSync` sends edits to the session: any change not taken from it.
+    if (update.transactions.some((tr) => tr.annotation(fromSession))) return;
+    if (update.transactions.some((tr) => tr.isUserEvent("undo") || tr.isUserEvent("redo"))) return;
+    listener();
   });
 }
 

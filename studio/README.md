@@ -30,8 +30,9 @@ Studio keeps a log of every touch of source (#160): an edit typed in the
 source pane (a run of typing counts once), *Edit source* taken from the
 pages, and an inspector field written as source because no widget can show
 its value. The toolbar counts them (*Source touched N×*, with the log as
-its tooltip), and the palette copies or clears the log. S2's exit check is
-that the acceptance exam and lesson are written with none.
+its tooltip), and the palette clears the log; another project starts a
+log of its own. S2's exit check is that the acceptance exam and lesson
+are written with none.
 
 Three processes:
 

@@ -292,9 +292,8 @@ export class StudioWindow {
       this.touches.record({ kind: "source-field", path: this.panels?.inspector.path ?? null,
         detail: `${detail.field}: ${detail.value}` });
     });
-    // Anything done on the pages ends a run of typing in the pane.
-    this.editor.addEventListener("pointerdown", () => this.touches.pause());
-    this.editor.addEventListener("keydown", () => this.touches.pause());
+    // Leaving the pane ends a run of typing there.
+    this.source.addEventListener("focusout", () => this.touches.pause());
     this.touches.subscribe(() => this.showTouches());
     this.palette = new Palette(element<HTMLDialogElement>("palette"),
       (e) => this.status(e instanceof Error ? e.message : String(e)));
@@ -387,6 +386,7 @@ export class StudioWindow {
       // Another project: what this window edited was the last one's.
       this.paths.clear();
       this.saved.clear();
+      this.touches.clear();
       this.loaded = info.epoch;
     }
     this.spelling?.close();
@@ -851,8 +851,6 @@ export class StudioWindow {
       { id: "outdent", title: "Format: Outdent Item", shortcut: "Shift+Tab", disabled: closed,
         run: () => session && this.format(session, "outdent") },
       { id: "edit-source", title: "Go: Edit Source at the Caret", disabled: closed, run: () => this.editSourceAtCaret() },
-      { id: "touches-copy", title: "View: Copy the Source-Touch Log", disabled: this.touches.touches.length === 0 ? "No source was touched." : undefined,
-        run: () => navigator.clipboard.writeText(this.touches.text()) },
       { id: "touches-clear", title: "View: Clear the Source-Touch Log", disabled: this.touches.touches.length === 0 ? "No source was touched." : undefined,
         run: () => this.touches.clear() },
       { id: "zoom-in", title: "View: Zoom In", shortcut: key("Ctrl+="), run: () => this.stepZoom(1) },
