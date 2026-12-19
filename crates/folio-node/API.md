@@ -24,6 +24,14 @@ Prebuilt binaries for hosts, and how a host bundles them, are in
 
 Each version lists what it adds and, before 1.0, what it breaks.
 
+## 0.2.22
+
+Adds where each node of a page's mirror is written (SPEC §12.4, #164), so
+an editor can say which node holds the caret: `Project.pageMirror`'s nodes
+carry `place`, `{ path, start, end }`, the file and the bytes of the
+syntax node of the node's element, or `null` for text no element holds.
+Breaks nothing.
+
 ## 0.2.21
 
 Adds float handles on the page (SPEC §12.4, "Editing objects", #150).

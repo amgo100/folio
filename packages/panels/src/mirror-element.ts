@@ -110,11 +110,30 @@ function draw(node: MirrorNode): HTMLElement {
 
 /** `<folio-page-mirror>`: what the page shows, as a document. */
 export class FolioPageMirrorElement extends PanelElement<PageMirror> {
+  /** Says politely what the caret moves into (#164), apart from the document, so it is not drawn again. */
+  private readonly live = el("div", "live");
+  private hearing: { model: PageMirror; stop: () => void } | null = null;
+
   constructor() {
     super(STYLE);
+    this.live.setAttribute("role", "status");
+    this.live.setAttribute("aria-live", "polite");
+    this.live.setAttribute("aria-atomic", "true");
+    this.live.setAttribute("part", "live");
+    this.root.append(this.live);
+  }
+
+  override disconnectedCallback(): void {
+    super.disconnectedCallback();
+    this.hearing?.stop();
+    this.hearing = null;
   }
 
   protected render(model: PageMirror, body: HTMLElement): void {
+    if (this.hearing?.model !== model) {
+      this.hearing?.stop();
+      this.hearing = { model, stop: model.announcements((text) => { this.live.textContent = text; }) };
+    }
     if (model.error) body.append(el("p", "error", model.error));
     body.append(...(model.nodes ?? []).map(draw));
   }
