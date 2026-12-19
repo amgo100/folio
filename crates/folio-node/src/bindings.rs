@@ -590,4 +590,5 @@ mod portable;
 mod served;
 mod spelling;
 mod store;
+mod style_edit;
 mod typing;

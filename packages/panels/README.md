@@ -6,7 +6,7 @@ step strip, beside @folio/editor's page view and on its `EditorSession`.
 Folio Studio and host applications wrap the same modules; hosts own the
 layout of the panels, windows, menus and storage.
 
-Four layers:
+Five layers:
 
 - The core's end (`core.ts`). `PanelsCore` is what the panels ask:
   `builds`, `complete` and `hover` (the language server's completion and
@@ -43,6 +43,23 @@ Four layers:
   highlighting of content and stylesheets (`folioHighlight`);
   `folioSource` is all of them, `openSource` loads the buffer and makes the
   state.
+- Style editing (`style.ts`, `masters.ts`, SPEC §5.4, §5.5, #152).
+  `StyleCore` is what the style editors ask of a core (`folio-node`'s
+  `Project` from API 0.2.11, `addonStyleCore`; `serveStyleCore` and
+  `StyleCoreClient` over a port): each edit answers with a change, one
+  replacement per file, which `makeChange` makes through the session as
+  `editSource` steps. `StyleEditor` follows the inspector's element: the
+  project's rules that style it, each declaration set by `setProperty`
+  (or a new rule from its `suggestions`), and formatting the element alone
+  as the project's mode allows (`format`: a tracked override in local
+  mode, its id rule in strict mode; `addClass` in strict mode without an
+  overrides sheet), `promote` of its override, and refusals in `error`.
+  `MasterEditor` lists the page masters with their headers and footers,
+  slide masters with their placeholders and layouts (`entries`), and sets
+  their properties (`setProperty`, `setRuleProperty`, `addPageMaster`,
+  `addSlideMaster`). `./style-element` draws them as
+  `<folio-style-editor>` and `<folio-master-editor>`
+  (`defineStyleEditors()`).
 - Web components (`./element`): `<folio-build-switcher>`,
   `<folio-diagnostics>`, `<folio-inspector>`, `<folio-style-panel>`,
   `<folio-insert-menu>`, `<folio-step-strip>` (each given its model) and

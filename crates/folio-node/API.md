@@ -24,6 +24,37 @@ Prebuilt binaries for hosts, and how a host bundles them, are in
 
 Each version lists what it adds and, before 1.0, what it breaks.
 
+## 0.2.11
+
+Adds style editing for an editor's style panel and master editor (SPEC
+§5.4, §5.5, §12.4, #152). Each edit answers with a change, `{ files: [{
+path, range, text }], label }`, one replacement per file of the text the
+project holds, which a host makes as an `editSource` operation of its
+`Editor`, and changes nothing itself. `Project.stylesheets()` lists the
+project's stylesheets and `Project.styleRules(path)` the rules of one, with
+their declarations and the bytes of each value. `Project.setDeclaration(rule,
+property, value)` sets a property in a rule (`{ path, start }`, or `{ path,
+selector, scopes }` for the last rule of that selector or a new one at the
+end of the sheet), or takes it away with `null`, keeping the sheet as
+written. `Project.elementStyle(target, variant, path, byte, end)` answers,
+for the element `inspect` finds (the heading where a section starts with
+it), its rules in the project's sheets, the new rules a panel can offer,
+and `formatting`: `overrides`, `id-rule` (with `sheet`) or `classes-only`.
+`Project.formatElement(target, variant, path, byte, end, property, value)`
+formats that element alone as the project's mode says: a tracked override
+on its call in local mode, an id rule in the overrides sheet in strict mode
+(with a generated label where it has none), and a refusal in strict mode
+without one. `Project.promote(path, byte, to)` moves a local override into
+an id rule (`{ kind: "id" }`) or a class rule (`{ kind: "class", name,
+sheet }`) as `folio promote` does, refused where any PDF build's pages
+would change; its check makes the edits and takes them back, so it releases
+open decks as an edit does. `Project.masters()` lists the page masters with their
+headers and footers, the slide masters with their placeholders and the
+slide layouts, and `Project.setMasterProperty(sheet, master, property,
+value)` sets a property of one (`{ kind: "page", master, part }`, `{ kind:
+"slide", name, placeholder }`, `{ kind: "layout", name }`), making a new
+named page master or slide master where none exists. Breaks nothing.
+
 ## 0.2.10
 
 Adds the transaction operations `joinBlocks` (`{"op": "joinBlocks", "at":

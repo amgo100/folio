@@ -758,8 +758,9 @@ fn check_strict(db: &dyn Db, build: Build<'_>) {
 }
 
 /// Whether a file is strict: every file when `strict-paths` is empty, or
-/// one that a pattern matches.
-fn in_strict_paths(patterns: &[Spanned<PathPattern>], path: &str) -> bool {
+/// one that a pattern matches. The project's mode decides whether any file
+/// is (SPEC §5.5).
+pub fn in_strict_paths(patterns: &[Spanned<PathPattern>], path: &str) -> bool {
     patterns.is_empty()
         || patterns.iter().any(|p| {
             // A pattern that names a directory names what is in it.
