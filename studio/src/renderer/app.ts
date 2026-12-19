@@ -550,7 +550,7 @@ export class StudioWindow {
     const definitions = new DefinitionsPanel(session, {
       definitions: (variant) => client.definitions(variant),
       edit: (change) => client.definitionEdit(change),
-    }, { variant: panels.build.variant });
+    }, { variant: panels.build.variant, entry });
     this.definitions = definitions;
     this.stops.push(panels.builds.subscribe(() => { definitions.variant = panels.build.variant; }),
       definitions.subscribe(failed(definitions)), () => {

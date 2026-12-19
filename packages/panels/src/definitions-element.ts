@@ -53,6 +53,7 @@ export class FolioDefinitionsElement extends PanelElement<DefinitionsPanel> {
     }
     const files = model.files;
     if (files.length === 0 && model.adding === null) {
+      if (model.entry !== null) body.append(this.fileHeading(model, model.entry));
       body.append(el("div", "empty", "No definitions yet."));
     }
     for (const { path, definitions } of files) {

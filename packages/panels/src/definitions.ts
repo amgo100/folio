@@ -85,6 +85,8 @@ export class DefinitionsPanel extends Model {
   editing: { key: DefinitionKey; draft: DefinitionDraft } | null = null;
   /** A new definition being written, and the file it goes in. */
   adding: { path: string; name: string; draft: DefinitionDraft } | null = null;
+  /** The file new definitions go in while none is listed: the entry file. */
+  readonly entry: string | null;
   private variantShown: string | null;
   private readonly session: EditorSession;
   private readonly core: DefinitionsCore;
@@ -101,15 +103,17 @@ export class DefinitionsPanel extends Model {
    * `delay`: how long edits of the sources pause before the definitions
    * are read again (300 ms by default, as the editor lays pages out after
    * typing), so that typing on the pages never waits on the evaluation
-   * that reading takes.
+   * that reading takes. `entry`: the file a panel offers to define in
+   * while none holds a definition.
    */
   constructor(session: EditorSession, core: DefinitionsCore,
-    options: { variant?: string | null; delay?: number } = {}) {
+    options: { variant?: string | null; delay?: number; entry?: string | null } = {}) {
     super();
     this.session = session;
     this.core = core;
     this.variantShown = options.variant ?? null;
     this.delay = options.delay ?? 300;
+    this.entry = options.entry ?? null;
     this.unsubscribe = session.subscribe((change) => {
       if (change.kind === "text" && change.event?.path.endsWith(".fol")) this.textChanged();
     });
