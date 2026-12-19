@@ -23,6 +23,21 @@ pub fn svg(list: &DisplayList, fonts: &dyn Fonts, outlines: &mut Outlines) -> St
     write(list, fonts, outlines, &Style::default())
 }
 
+/// A display list with an editor's overlay drawn over it, as one SVG
+/// document: the page as [`svg`] writes it, then the overlay's marks as
+/// [`overlay_svg`](crate::overlay_svg) writes them.
+pub fn svg_with_overlay(
+    list: &DisplayList,
+    overlay: &crate::Overlay,
+    fonts: &dyn Fonts,
+    outlines: &mut Outlines,
+) -> String {
+    let mut out = svg(list, fonts, outlines);
+    let end = out.len() - "</svg>\n".len();
+    out.insert_str(end, &crate::overlay::svg_marks(overlay));
+    out
+}
+
 /// How [`write`] writes a list.
 #[derive(Debug, Default)]
 pub(crate) struct Style<'a> {
@@ -171,7 +186,7 @@ pub(crate) fn write(
 
 /// A number with at most three decimals, without trailing zeros or a
 /// negative zero.
-fn num(value: f32) -> String {
+pub(crate) fn num(value: f32) -> String {
     let text = format!("{value:.3}");
     let text = text.trim_end_matches('0').trim_end_matches('.');
     if text == "-0" {
@@ -195,7 +210,7 @@ fn fine(value: f32) -> String {
 
 /// Text with the characters XML gives a meaning escaped, and those it
 /// cannot hold left out.
-fn escape(text: &str) -> String {
+pub(crate) fn escape(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     for c in text.chars() {
         match c {
@@ -210,7 +225,7 @@ fn escape(text: &str) -> String {
     out
 }
 
-fn hex(color: Color) -> String {
+pub(crate) fn hex(color: Color) -> String {
     format!("#{:02x}{:02x}{:02x}", color.r, color.g, color.b)
 }
 
