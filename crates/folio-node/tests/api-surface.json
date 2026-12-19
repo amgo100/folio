@@ -1,5 +1,5 @@
 {
-  "api": "0.2.12",
+  "api": "0.2.13",
   "exports": {
     "Deck": [
       "advanceTo",
@@ -32,6 +32,8 @@
       "close",
       "compose",
       "endComposition",
+      "mathEdit",
+      "mathFormula",
       "open",
       "redo",
       "save",
