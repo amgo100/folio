@@ -63,6 +63,19 @@ test("a deletion and a newline undo one at a time, in order", { skip }, async ()
   await until("undo takes the deletion back", shows(start));
 });
 
+test("the semantic toolbar makes the caret's paragraph a heading, as one undo step", { skip }, async () => {
+  const { window, until, caretBefore, state } = studio;
+  const start = (await state()).text;
+  await caretBefore(MARK);
+  const bar = window.getByRole("toolbar", { name: "Semantic toolbar" });
+  await bar.getByRole("button", { name: "H2", exact: true }).click();
+  const line = (s) => s.text.split("\n").find((l) => l.includes(MARK));
+  await until("the paragraph becomes a heading", (s) => line(s)?.startsWith("== ") && s.laidOut);
+  assert.equal(await bar.getByRole("button", { name: "H2", exact: true }).getAttribute("aria-pressed"), "true");
+  await window.keyboard.press("Control+KeyZ");
+  await until("undo makes it a paragraph again", shows(start));
+});
+
 test("a save writes the text that is shown", { skip }, async () => {
   const { window, root, until, state } = studio;
   const shown = (await state()).text;
