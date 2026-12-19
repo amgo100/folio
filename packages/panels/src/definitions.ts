@@ -45,22 +45,22 @@ type Maybe<T> = T | Promise<T>;
 
 /** What the Definitions panel needs of a core. */
 export interface DefinitionsCore {
-  /** The definitions, values as the build of `variant` evaluates them. */
-  definitions(variant: string | null): Maybe<LetDefinition[]>;
+  /** The definitions, values as the build of `variant` and `version` evaluates them. */
+  definitions(variant: string | null, version: string | null): Maybe<LetDefinition[]>;
   /** The change that makes a change to them. */
   edit(change: DefinitionChange): Maybe<StyleChange>;
 }
 
 /** The parts of `folio-node`'s `Project` (API 0.2.31) the Definitions panel uses. */
 export interface AddonDefinitionsProject {
-  definitions(variant: string | null): unknown;
+  definitions(variant: string | null, version: string | null): unknown;
   definitionEdit(change: DefinitionChange): unknown;
 }
 
 /** The Definitions panel's core on a `folio-node` `Project`. */
 export function addonDefinitionsCore(project: AddonDefinitionsProject): DefinitionsCore {
   return {
-    definitions: (variant) => project.definitions(variant) as LetDefinition[],
+    definitions: (variant, version) => project.definitions(variant, version) as LetDefinition[],
     edit: (change) => project.definitionEdit(change) as StyleChange,
   };
 }
@@ -88,6 +88,7 @@ export class DefinitionsPanel extends Model {
   /** The file new definitions go in while none is listed: the entry file. */
   readonly entry: string | null;
   private variantShown: string | null;
+  private versionShown: string | null;
   private readonly session: EditorSession;
   private readonly core: DefinitionsCore;
   private readonly unsubscribe: () => void;
@@ -107,11 +108,12 @@ export class DefinitionsPanel extends Model {
    * while none holds a definition.
    */
   constructor(session: EditorSession, core: DefinitionsCore,
-    options: { variant?: string | null; delay?: number; entry?: string | null } = {}) {
+    options: { variant?: string | null; version?: string | null; delay?: number; entry?: string | null } = {}) {
     super();
     this.session = session;
     this.core = core;
     this.variantShown = options.variant ?? null;
+    this.versionShown = options.version ?? null;
     this.delay = options.delay ?? 300;
     this.entry = options.entry ?? null;
     this.unsubscribe = session.subscribe((change) => {
@@ -125,8 +127,19 @@ export class DefinitionsPanel extends Model {
   }
 
   set variant(variant: string | null) {
-    if (variant === this.variantShown) return;
+    this.show(variant, this.versionShown);
+  }
+
+  /** The version of a shuffled paper whose evaluation gives the values. */
+  get version(): string | null {
+    return this.versionShown;
+  }
+
+  /** Values as the build of `variant` and `version` evaluates them. */
+  show(variant: string | null, version: string | null): void {
+    if (variant === this.variantShown && version === this.versionShown) return;
     this.variantShown = variant;
+    this.versionShown = version;
     void this.refresh();
   }
 
@@ -254,7 +267,7 @@ export class DefinitionsPanel extends Model {
         for (let tries = 0; tries < 8; tries++) {
           await this.session.drained();
           const against = this.session.text(path) ?? (await this.session.load(path));
-          const now = await this.core.definitions(this.variantShown);
+          const now = await this.core.definitions(this.variantShown, this.versionShown);
           const answer = await this.core.edit(make(now));
           // Made against the text the session holds, with no edit of its
           // own waiting; else asked again.
@@ -277,7 +290,7 @@ export class DefinitionsPanel extends Model {
 
   private async reload(): Promise<void> {
     try {
-      this.definitions = await this.core.definitions(this.variantShown);
+      this.definitions = await this.core.definitions(this.variantShown, this.versionShown);
     } catch (error) {
       this.error = message(error);
     }

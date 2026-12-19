@@ -176,7 +176,9 @@ export class StudioClient implements CommentsCalls, EditorCore, PanelsCore, Spel
   check(build: Build) { return this.call<Diagnostic[]>("check", build); }
 
   // The Definitions panel's core (#160): the changes the window makes through its session.
-  definitions(variant: string | null) { return this.call<LetDefinition[]>("definitions", variant); }
+  definitions(variant: string | null, version: string | null) {
+    return this.call<LetDefinition[]>("definitions", variant, version);
+  }
   definitionEdit(change: DefinitionChange) { return this.call<StyleChange>("definitionEdit", change); }
   deckManifest(build: Build) { return this.call<DeckManifest | null>("deckManifest", build); }
 
@@ -548,11 +550,11 @@ export class StudioWindow {
     // without opening the source (#160), valued as the variant shown.
     const client = this.client;
     const definitions = new DefinitionsPanel(session, {
-      definitions: (variant) => client.definitions(variant),
+      definitions: (variant, version) => client.definitions(variant, version),
       edit: (change) => client.definitionEdit(change),
-    }, { variant: panels.build.variant, entry });
+    }, { variant: panels.build.variant, version: panels.build.version, entry });
     this.definitions = definitions;
-    this.stops.push(panels.builds.subscribe(() => { definitions.variant = panels.build.variant; }),
+    this.stops.push(panels.builds.subscribe(() => definitions.show(panels.build.variant, panels.build.version)),
       definitions.subscribe(failed(definitions)), () => {
         definitions.dispose();
         if (this.definitions === definitions) this.definitions = null;

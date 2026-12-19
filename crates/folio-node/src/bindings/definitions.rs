@@ -13,11 +13,20 @@ impl JsProject {
     /// the entry file's first: `[{ path, name, params, expr, start, end,
     /// exprStart, exprEnd, value, uses }]`, `params` a function's
     /// parameters as written (`null` for a value), `value` what a value
-    /// evaluates to in the build of `variant`, `uses` how often the
-    /// content files read the name.
+    /// evaluates to in the build of `variant` and `version`, `uses` how
+    /// often the content files read the name.
     #[napi]
-    pub fn definitions(&self, variant: Option<String>) -> Result<serde_json::Value> {
-        json(&self.host.definitions(variant.as_deref()).map_err(js)?)
+    pub fn definitions(
+        &self,
+        variant: Option<String>,
+        version: Option<String>,
+    ) -> Result<serde_json::Value> {
+        json(
+            &self
+                .host
+                .definitions(variant.as_deref(), version.as_deref())
+                .map_err(js)?,
+        )
     }
 
     /// The change `{ files: [{ path, range: { start, end }, text }], label

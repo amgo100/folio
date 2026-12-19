@@ -35,7 +35,7 @@ fn apply(world: &mut World, change: &StyleChange) -> String {
 #[test]
 fn top_level_bindings_are_listed_with_values_and_uses() {
     let world = world();
-    let found = definitions::definitions(&world, None).unwrap();
+    let found = definitions::definitions(&world, None, None).unwrap();
     let names: Vec<_> = found.iter().map(|d| d.name.as_str()).collect();
     // The destructuring binding is left out.
     assert_eq!(names, ["g", "rad", "height", "late", "f"]);
@@ -61,7 +61,7 @@ fn top_level_bindings_are_listed_with_values_and_uses() {
 #[test]
 fn a_definition_is_set_in_place() {
     let mut world = world();
-    let found = definitions::definitions(&world, None).unwrap();
+    let found = definitions::definitions(&world, None, None).unwrap();
     let start = found[0].range.start;
     let change = definitions::edit(
         &world,
@@ -75,7 +75,7 @@ fn a_definition_is_set_in_place() {
     .unwrap();
     let text = apply(&mut world, &change);
     assert!(text.starts_with("#let g = 9.8\n#let rad"), "{text}");
-    let found = definitions::definitions(&world, None).unwrap();
+    let found = definitions::definitions(&world, None, None).unwrap();
     assert_eq!(found[3].value.as_deref(), Some("19.6"));
 
     // A value made a function, and a function's parameters changed.
@@ -92,7 +92,7 @@ fn a_definition_is_set_in_place() {
     .unwrap();
     let text = apply(&mut world, &change);
     assert!(text.contains("\n#let height(x, u: 1) = x / u\n"), "{text}");
-    let late = definitions::definitions(&world, None).unwrap()[3]
+    let late = definitions::definitions(&world, None, None).unwrap()[3]
         .range
         .start;
     let change = definitions::edit(
@@ -111,7 +111,7 @@ fn a_definition_is_set_in_place() {
 #[test]
 fn an_expression_that_does_not_read_as_written_is_refused() {
     let world = world();
-    let start = definitions::definitions(&world, None).unwrap()[0]
+    let start = definitions::definitions(&world, None, None).unwrap()[0]
         .range
         .start;
     for expr in ["9.81 #let y = 2", "(1, 2", "1\n= Heading", ""] {
@@ -174,7 +174,7 @@ fn definitions_are_added_and_removed() {
             "{name:?}"
         );
     }
-    let found = definitions::definitions(&world, None).unwrap();
+    let found = definitions::definitions(&world, None, None).unwrap();
     let speed = found.iter().find(|d| d.name == "speed").unwrap();
     let change = definitions::edit(
         &world,
@@ -203,7 +203,7 @@ fn reads_in_patterns_count_and_imports_come_first() {
     let mut world = World::new(MANIFEST).unwrap();
     world.set_source("main.fol", main).unwrap();
     world.set_source("consts.fol", "#let c = 3\n").unwrap();
-    let found = definitions::definitions(&world, None).unwrap();
+    let found = definitions::definitions(&world, None, None).unwrap();
     // The entry file defines nothing listed; `c` is read by the import, in
     // the three patterns' values and as a field of the module.
     assert_eq!(found.len(), 1);
@@ -240,7 +240,7 @@ fn a_package_s_files_are_not_listed() {
     world
         .set_source("@school/house/lib.fol", "#let outside = 3\n")
         .unwrap();
-    let names: Vec<_> = definitions::definitions(&world, None)
+    let names: Vec<_> = definitions::definitions(&world, None, None)
         .unwrap()
         .into_iter()
         .map(|d| d.name)
@@ -254,7 +254,7 @@ fn a_name_bound_again_has_only_its_last_value() {
     world
         .set_source("main.fol", "#let g = 9.81\nOld #g.\n#let g = 10\nNew #g.\n")
         .unwrap();
-    let found = definitions::definitions(&world, None).unwrap();
+    let found = definitions::definitions(&world, None, None).unwrap();
     let values: Vec<_> = found.iter().map(|d| d.value.as_deref()).collect();
     assert_eq!(values, [None, Some("10")]);
 }

@@ -100,10 +100,16 @@ pub enum HostDefinitionChange {
 
 impl Host {
     /// The project's top-level definitions, the entry file's first, values
-    /// as the build of `variant` evaluates them.
-    pub fn definitions(&self, variant: Option<&str>) -> HostResult<Vec<HostDefinition>> {
+    /// as the build of `variant` and `version` evaluates them.
+    pub fn definitions(
+        &self,
+        variant: Option<&str>,
+        version: Option<&str>,
+    ) -> HostResult<Vec<HostDefinition>> {
         let variant = optional_name(variant, "variant")?;
-        let found = definitions::definitions(self.world(), variant.as_ref()).map_err(failed)?;
+        let version = optional_name(version, "version")?;
+        let found = definitions::definitions(self.world(), variant.as_ref(), version.as_ref())
+            .map_err(failed)?;
         Ok(found.into_iter().map(host_definition).collect())
     }
 
@@ -166,7 +172,7 @@ mod tests {
     #[test]
     fn definitions_are_listed_and_set() {
         let mut host = host();
-        let found = host.definitions(None).unwrap();
+        let found = host.definitions(None, None).unwrap();
         assert_eq!(found.len(), 2);
         assert_eq!(found[0].value.as_deref(), Some("9.81"));
         assert_eq!(found[0].uses, 1);
@@ -185,7 +191,7 @@ mod tests {
         text.replace_range(start..end, file["text"].as_str().unwrap());
         host.set_source("main.fol", &text).unwrap();
         assert_eq!(
-            host.definitions(None).unwrap()[0].value.as_deref(),
+            host.definitions(None, None).unwrap()[0].value.as_deref(),
             Some("9.8")
         );
         let refused = host.definition_edit(HostDefinitionChange::Add {

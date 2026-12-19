@@ -320,9 +320,14 @@ fn reads(ident: &LinkedNode<'_>) -> bool {
 
 /// The project's top-level definitions, the entry file's first, then each
 /// other content file's by path, each in source order. Values are as the
-/// build of `variant` evaluates each file on its own. Fails when an edit
-/// to the world cancels it, or a query panics in a long-lived world.
-pub fn definitions(world: &World, variant: Option<&Name>) -> Result<Vec<Definition>, Failed> {
+/// build of `variant` and `version` (a shuffled paper's, else `None`)
+/// evaluates each file. Fails when an edit to the world cancels it, or a
+/// query panics in a long-lived world.
+pub fn definitions(
+    world: &World,
+    variant: Option<&Name>,
+    version: Option<&Name>,
+) -> Result<Vec<Definition>, Failed> {
     let files = content_files(world);
     let sources: Vec<(EcoString, Source)> = files
         .iter()
@@ -339,7 +344,7 @@ pub fn definitions(world: &World, variant: Option<&Name>) -> Result<Vec<Definiti
                     world.project(),
                     project_path,
                     variant.cloned(),
-                    None,
+                    version.cloned(),
                 )
             })?,
             None => None,

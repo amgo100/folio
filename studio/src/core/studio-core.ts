@@ -150,7 +150,7 @@ export interface AddonProject {
   comments?(path: string): unknown;
   commentEdits?(path: string, change: unknown): unknown;
   /** The top-level `#let` definitions and the changes that edit them (#160), from API 0.2.31. */
-  definitions?(variant: string | null): unknown;
+  definitions?(variant: string | null, version: string | null): unknown;
   definitionEdit?(change: unknown): unknown;
   /** The DOCX outline of a variant, from API 0.2.15. */
   docxOutline?(variant: string | null, version: string | null): unknown;
@@ -932,10 +932,10 @@ export function windowApi(core: StudioCore, window: number): object {
     // Definitions (#160): the project's top-level `#let` constants and
     // functions, and the changes that edit them, which the window makes
     // through its session.
-    definitions: (variant: string | null) => {
+    definitions: (variant: string | null, version: string | null) => {
       const project = core.panels;
       if (!project.definitions) throw new Error("this addon lists no definitions: it needs folio-node 0.2.31 or later");
-      return project.definitions(variant);
+      return project.definitions(variant, version);
     },
     definitionEdit: (change: unknown) => {
       const project = core.panels;

@@ -27,12 +27,12 @@ Each version lists what it adds and, before 1.0, what it breaks.
 ## 0.2.31
 
 Adds the Definitions panel's calls (SPEC §12.4, #160).
-`Project.definitions(variant?)` lists the top-level `#let` bindings of the
+`Project.definitions(variant?, version?)` lists the top-level `#let` bindings of the
 project's content files, the entry file's first, each in source order, as
 `[{ path, name, params, expr, start, end, exprStart, exprEnd, value, uses
 }]`: `params` a function's parameters as written between its parentheses
 (`null` for a value), `expr` the expression or body as written, `value`
-what a value evaluates to in the build of `variant` (as `repr` writes it,
+what a value evaluates to in the build of `variant` and `version` (as `repr` writes it,
 `null` for a function or where evaluation bound nothing), and `uses` how
 many identifiers in the content files read the name. Bindings that
 destructure, those inside code blocks, functions and loops, and the files
