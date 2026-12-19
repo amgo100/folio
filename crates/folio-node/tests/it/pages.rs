@@ -3,6 +3,7 @@
 //! the handles and marks drawn over them (#144).
 
 use folio_node::host::Host;
+use folio_render::{HandleKind, Mark};
 
 fn host(text: &str) -> Host {
     let mut host = Host::new(
@@ -131,8 +132,7 @@ fn handles_and_marks_over_the_pages() {
         diagnostics: vec![("main.fol".into(), 20..25, true)],
     };
     let overlay = pages.overlay(0, &request).expect("an overlay");
-    let has = |f: &dyn Fn(&folio_render::Mark) -> bool| overlay.marks.iter().any(f);
-    use folio_render::{HandleKind, Mark};
+    let has = |f: &dyn Fn(&Mark) -> bool| overlay.marks.iter().any(f);
     assert!(has(
         &|m| matches!(m, Mark::Handle(h) if h.kind == HandleKind::Block && h.element == "paragraph")
     ));
