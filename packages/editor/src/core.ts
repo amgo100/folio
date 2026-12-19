@@ -55,7 +55,22 @@ export type Op =
   | { op: "moveNode"; node: number; to: number }
   | { op: "toggleEmphasis"; range: ByteRange; style: EmphasisStyle }
   | { op: "setBlockKind"; at: number; kind: BlockKind; level?: number }
-  | { op: "indentItem"; at: number; outdent?: boolean };
+  | { op: "indentItem"; at: number; outdent?: boolean }
+  | { op: "moveBlocks"; first: number; last: number; to: number; after?: boolean };
+
+/**
+ * What the handles over a page show: the active block (its outline,
+ * name, breadcrumb anchors and drag grip) and the block being dragged
+ * (the places it may be dropped), each by its index among the pages'
+ * elements.
+ */
+export interface HandleRequest { block: number | null; dragged: number | null }
+
+/** A drop of a dragged block: a transaction's operations on one file. */
+export interface BlockDrop { path: string; ops: Op[] }
+
+/** An element instance, as a handle's or a snap target's mark names it. */
+export interface InstanceRef { source: bigint; instance: bigint }
 
 /** Inline emphasis that `toggleEmphasis` toggles: `*strong*` or `_emph_`. */
 export type EmphasisStyle = "strong" | "emph";
@@ -76,27 +91,6 @@ export interface Layout {
    * Optional: without it, glyphs come from the pages laid out last.
    */
   token?: number;
-  /**
-   * What a screen reader reads of each page (`folio-node`'s `Pages.mirror`,
-   * API 0.2.19), or null for a page without one. Optional: without it the
-   * editor offers no reading of its pages.
-   */
-  mirror?: (MirrorNode[] | null)[];
-}
-
-/**
- * A node of a page's accessible mirror (SPEC §12.4): a heading, paragraph,
- * list item, caption, note, code, table cell, figure (by its alt text),
- * formula (by its reading) or text no node holds, with where its element
- * is written.
- */
-export interface MirrorNode {
-  role: "title" | "heading" | "paragraph" | "listitem" | "caption" | "note" | "code"
-    | "columnheader" | "cell" | "figure" | "formula" | "text";
-  /** A heading's level or a list item's depth, from 1. */
-  level: number | null;
-  text: string;
-  place: { path: string; start: number; end: number } | null;
 }
 
 /**
@@ -127,6 +121,22 @@ export interface EditorCore {
    * layout.
    */
   typedCaret?(): CaretData | null | Promise<CaretData | null>;
+  /**
+   * The innermost block whose box on page `page` of the pages laid out
+   * last holds the point (in points from the page's top left), by its
+   * index among their elements, or null. Optional, with `handles` and
+   * `dropBlock`: without them the editor shows no block handles.
+   */
+  blockAt?(page: number, x: number, y: number): number | null | Promise<number | null>;
+  /** The handles' marks over page `page`, as an overlay in the wire format (`Pages.overlay`). */
+  handles?(page: number, request: HandleRequest): Uint8Array | Promise<Uint8Array>;
+  /**
+   * The drop of the block `dragged` (its drag grip's instance) on the
+   * snap target that names `target` (`Project.dropBlock`), both found on
+   * the pages laid out last, or null where the move is not written in
+   * source or those pages are not of the text as it stands.
+   */
+  dropBlock?(dragged: InstanceRef, target: InstanceRef): BlockDrop | null | Promise<BlockDrop | null>;
 }
 
 /** Serves an editor core on the core's end of `port`; returns a function that stops serving. */
@@ -139,6 +149,12 @@ export function serveEditorCore(port: MessagePort, core: EditorCore): () => void
     layout: () => core.layout(),
     glyphs: (font: number, size: number, glyphs: string[], token?: number) => core.glyphs(font, size, glyphs, token),
     typedCaret: () => core.typedCaret?.() ?? null,
+    blockAt: (page: number, x: number, y: number) => core.blockAt?.(page, x, y) ?? null,
+    handles: (page: number, request: HandleRequest) => {
+      if (!core.handles) throw new Error("the core draws no handles");
+      return core.handles(page, request);
+    },
+    dropBlock: (dragged: InstanceRef, target: InstanceRef) => core.dropBlock?.(dragged, target) ?? null,
   });
 }
 
@@ -162,6 +178,9 @@ export class EditorCoreClient implements EditorCore {
     return this.call<Uint8Array | null>("glyphs", font, size, glyphs, token);
   }
   typedCaret() { return this.call<CaretData | null>("typedCaret"); }
+  blockAt(page: number, x: number, y: number) { return this.call<number | null>("blockAt", page, x, y); }
+  handles(page: number, request: HandleRequest) { return this.call<Uint8Array>("handles", page, request); }
+  dropBlock(dragged: InstanceRef, target: InstanceRef) { return this.call<BlockDrop | null>("dropBlock", dragged, target); }
   /** Stops listening; calls still waiting fail. */
   close(): void { this.connection.close(); }
 }
@@ -173,8 +192,12 @@ export interface AddonPages {
   /** A key of the faces the lists' font ids name (API 0.2.5 or later). */
   fonts?: string;
   glyphs(font: number, size: number, glyphs: string[]): Uint8Array | null;
-  /** What a screen reader reads of a page (API 0.2.19 or later). */
-  mirror?(page: number): unknown;
+  /** The block at a point, by element index (API 0.2.3 or later). */
+  blockAt?(page: number, x: number, y: number): number | null;
+  /** An overlay of handles and snap targets (API 0.2.3 or later). */
+  overlay?(page: number, request: { block?: number | undefined; dragged?: number | undefined }): Uint8Array;
+  /** The element of an instance, `"node:instance"` in decimal (API 0.2.19 or later). */
+  elementOf?(span: string): number | null;
 }
 
 /**
@@ -219,6 +242,35 @@ export class KeptPages {
 /** The parts of `folio-node`'s `Project` the addon's core uses. */
 export interface AddonProject {
   pages(target: string, variant?: string | null, version?: string | null): AddonPages;
+  /** A dragged block's drop (API 0.2.19 or later). */
+  dropBlock?(pages: AddonPages, dragged: number, target: number): BlockDrop | null;
+}
+
+/**
+ * The handle calls of an editor core on `folio-node`'s pages laid out
+ * last (`blockAt`, `handles`, `dropBlock`), for `addonCore` and hosts
+ * that serve a core of their own; `pages` answers those pages, or null
+ * before the first layout. A host whose addon lacks them gets none.
+ */
+export function addonHandles(project: AddonProject, pages: () => AddonPages | null): Pick<EditorCore, "blockAt" | "handles" | "dropBlock"> {
+  return {
+    blockAt(page, x, y) {
+      return pages()?.blockAt?.(page, x, y) ?? null;
+    },
+    handles(page, request) {
+      const shown = pages();
+      if (!shown?.overlay) throw new Error("the addon draws no handles");
+      // The addon takes a field left out, not null, for none.
+      return new Uint8Array(shown.overlay(page, { block: request.block ?? undefined, dragged: request.dragged ?? undefined }));
+    },
+    dropBlock(dragged, target) {
+      const shown = pages();
+      if (!shown?.elementOf || !project.dropBlock) return null;
+      const block = shown.elementOf(`${dragged.source}:${dragged.instance}`);
+      const index = shown.elementOf(`${target.source}:${target.instance}`);
+      return block === null || index === null ? null : project.dropBlock(shown, block, index);
+    },
+  };
 }
 
 /** The parts of `folio-node`'s `Editor` the addon's core uses. */
@@ -266,7 +318,9 @@ export function addonCore(
 ): EditorCore {
   // The pages of the layouts, by token, for their glyphs.
   const kept = new KeptPages();
+  let last: AddonPages | null = null;
   return {
+    ...addonHandles(project, () => last),
     open(path) {
       const state = editor.open(project, path);
       return { text: editor.text(path), state };
@@ -306,6 +360,7 @@ export function addonCore(
     layout() {
       const pages = project.pages(build.target ?? "pdf", build.variant ?? null, build.version ?? null);
       const token = kept.keep(pages);
+      last = pages;
       if (typing) {
         // The fast path goes on from these pages. A keystroke read and not
         // made is dropped; a typist that cannot settle still leaves the
@@ -322,14 +377,7 @@ export function addonCore(
         }
       }
       const caret = typeof pages.caret === "string" ? JSON.parse(pages.caret) : pages.caret;
-      const lists = pages.lists.map((l) => new Uint8Array(l));
-      const mirror = pages.mirror
-        ? lists.map((_, i) => {
-          const page = pages.mirror!(i);
-          return (typeof page === "string" ? JSON.parse(page) : page) as MirrorNode[] | null;
-        })
-        : undefined;
-      return mirror ? { lists, caret: caret as CaretData, token, mirror } : { lists, caret: caret as CaretData, token };
+      return { lists: pages.lists.map((l) => new Uint8Array(l)), caret: caret as CaretData, token };
     },
     glyphs: (font, size, glyphs, token) => kept.glyphs(font, size, glyphs, token),
     typedCaret() {

@@ -1,29 +1,63 @@
-//! What a screen reader reads of an editor's pages (`Pages.mirror`, #164).
+//! The accessible mirror of a page and the paths of outputs
+//! (`folio_node::mirror`, #158), as JSON.
 
 use folio_node::host::Host;
 
-const MAIN: &str = "= Forces\n\nThe weight is $W = m g$.\n\n- One\n- Two\n";
+const MANIFEST: &str = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\n\
+                        compiler = \"0.0.0\"\nlang = \"en-GB\"\nstyles = [\"main.fsty\"]\n\n\
+                        [variants.notes]\ntargets = [\"pdf\", \"docx\", \"live\"]\n";
 
 #[test]
-fn each_page_reads_from_the_structure() {
-    let mut host = Host::new(
-        "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n",
-        None,
-    )
-    .expect("a manifest");
-    host.set_source("main.fol", MAIN).expect("a source");
-    let pages = host.pages("pdf", None, None).expect("pages");
-    let page = pages.mirror(0);
-    let nodes = page.as_array().expect("a page's nodes");
-    assert_eq!(nodes[0]["role"], "heading");
-    assert_eq!(nodes[0]["level"], 1);
-    assert_eq!(nodes[0]["text"], "Forces");
-    assert_eq!(nodes[0]["place"]["path"], "main.fol");
-    let start = nodes[0]["place"]["start"].as_u64().unwrap() as usize;
-    assert!(start < MAIN.find("Forces").unwrap() + 1);
-    assert_eq!(nodes[1]["role"], "paragraph");
-    assert_eq!(nodes[1]["text"], "The weight is W = m g.");
-    assert_eq!(nodes[2]["role"], "listitem");
-    assert!(nodes[2]["text"].as_str().unwrap().ends_with("One"));
-    assert!(pages.mirror(1).is_null());
+fn a_page_s_mirror_follows_edits() {
+    let mut host = Host::new(MANIFEST, None).unwrap();
+    host.set_source("main.fsty", "doc { font: \"Source Serif 4\"; }\n")
+        .unwrap();
+    host.set_source("main.fol", "= Forces\n\n1. Mass in kg.\n")
+        .unwrap();
+    let mirror = host.page_mirror("pdf", Some("notes"), None, 0).unwrap();
+    let section = &mirror[0];
+    assert_eq!(section["role"], "section");
+    let heading = &section["children"][0];
+    assert_eq!(heading["role"], "heading");
+    assert_eq!(heading["level"], 1);
+    assert_eq!(heading["text"], "Forces");
+    let list = &section["children"][1];
+    assert_eq!(list["role"], "list");
+    assert_eq!(list["kind"], "numbered");
+    assert_eq!(list["children"][0]["text"], "1.");
+    assert_eq!(list["children"][0]["children"][0]["text"], "Mass in kg.");
+
+    host.set_source("main.fol", "= Waves\n").unwrap();
+    let mirror = host.page_mirror("pdf", Some("notes"), None, 0).unwrap();
+    assert_eq!(mirror[0]["children"][0]["text"], "Waves");
+    assert!(
+        host.page_mirror("pdf", Some("notes"), None, 5)
+            .unwrap()
+            .is_null()
+    );
+    assert!(
+        host.page_mirror("docx", Some("notes"), None, 0)
+            .unwrap()
+            .is_null()
+    );
+}
+
+#[test]
+fn outputs_are_where_the_manifest_puts_them() {
+    let host = Host::new(MANIFEST, None).unwrap();
+    assert_eq!(
+        host.output_path("pdf", Some("notes"), None)
+            .unwrap()
+            .as_deref(),
+        Some("out/main-notes.pdf")
+    );
+    assert_eq!(
+        host.output_path("docx", Some("notes"), None)
+            .unwrap()
+            .as_deref(),
+        Some("out/main-notes.docx")
+    );
+    assert_eq!(host.output_path("live", Some("notes"), None).unwrap(), None);
+    assert!(host.output_path("pptx", Some("notes"), None).is_err());
+    assert!(host.output_path("pdf", Some("other"), None).is_err());
 }

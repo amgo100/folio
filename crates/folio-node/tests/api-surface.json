@@ -1,5 +1,5 @@
 {
-  "api": "0.2.19",
+  "api": "0.2.20",
   "exports": {
     "Deck": [
       "advanceTo",
@@ -56,12 +56,12 @@
       "blockAt",
       "caret",
       "element",
+      "elementOf",
       "figure",
       "font",
       "fonts",
       "glyphs",
       "lists",
-      "mirror",
       "overlay",
       "overlaySvg",
       "revision",
@@ -107,6 +107,7 @@
       "deckSteps",
       "definition",
       "docxOutline",
+      "dropBlock",
       "elementStyle",
       "exportPortable",
       "formatElement",
@@ -122,6 +123,8 @@
       "lockComponents",
       "masters",
       "moveStep",
+      "outputPath",
+      "pageMirror",
       "pages",
       "pagesAsync",
       "pin",

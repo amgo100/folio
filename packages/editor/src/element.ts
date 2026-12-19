@@ -18,19 +18,16 @@
 // the text and `folio-selection` after each move of the caret. The host
 // owns windows, menus, storage and shortcuts it binds before the editor's.
 // A host draws marks of its own over a page, such as misspelled words'
-// squiggles, with `setOverlay`.
-//
-// For screen readers it is a text field of many lines (`role="textbox"`,
-// unless the host sets a role) whose pages, canvases, are hidden from them:
-// they read the pages' mirror instead, which the core gives with each
-// layout (`Layout.mirror`, `mirror.ts`), and hear the node the caret
-// enters through a live region.
+// squiggles, with `setOverlay`. Where the core draws block handles
+// (`EditorCore.blockAt`, `handles`, `dropBlock`), hovering a block shows
+// its outline, name and grip; dragging the grip shows where it may go, and
+// a drop moves it in source as one undo step (Escape lets go of it).
 
 import type { DisplayList, Overlay } from "@folio/viewer";
 import { defineFolioPage, type FolioPageElement } from "@folio/viewer/element";
 import type { EditEvent, EditorCore } from "./core.ts";
+import { BlockHandles } from "./handles.ts";
 import { EditorInput } from "./input.ts";
-import { PageMirror } from "./mirror.ts";
 import { EditorSession, type View } from "./session.ts";
 
 /** The event fired after each change of the text; its detail is the editing event. */
@@ -57,7 +54,6 @@ const STYLE = `
 /** Edits the pages of a build. */
 export class FolioEditorElement extends HTMLElement {
   private readonly pagesEl: HTMLDivElement;
-  private readonly mirror = new PageMirror();
   private pages: { page: FolioPageElement; overlay: HTMLDivElement; wrap: HTMLDivElement }[] = [];
   private current: EditorSession | null = null;
   private input: EditorInput | null = null;
@@ -66,6 +62,16 @@ export class FolioEditorElement extends HTMLElement {
   private dragging = false;
   // The host's overlays by page, each with the list it was set over.
   private readonly overlays = new Map<number, { overlay: Overlay; list: DisplayList }>();
+  // Block handles (#150), where the core draws them, and the overlay each
+  // page shows: the host's marks with the handles' over them.
+  private handles: BlockHandles | null = null;
+  private handlesVersion = 0;
+  private readonly shown = new Map<number, { host: Overlay | null; version: number; overlay: Overlay | null }>();
+  // A block's grip is held: the pointer drags the block, not a selection.
+  private movingBlock = false;
+  // The point the pointer hovers, asked about once a frame.
+  private hoverAt: { page: number; x: number; y: number } | null = null;
+  private hoverFrame = 0;
 
   constructor() {
     super();
@@ -75,14 +81,32 @@ export class FolioEditorElement extends HTMLElement {
     this.pagesEl = document.createElement("div");
     this.pagesEl.className = "pages";
     this.pagesEl.setAttribute("part", "pages");
-    // The pages are canvases: a screen reader reads their mirror instead.
-    this.pagesEl.setAttribute("aria-hidden", "true");
-    root.append(style, this.pagesEl, this.mirror.document, this.mirror.live);
+    root.append(style, this.pagesEl);
     this.addEventListener("pointerdown", (e) => this.pointer(e, false));
     this.addEventListener("pointermove", (e) => {
-      if (this.dragging && e.buttons & 1) this.pointer(e, true);
+      if (this.movingBlock) this.moveBlock(e);
+      else if (this.dragging && e.buttons & 1) this.pointer(e, true);
+      else if (!e.buttons) this.hover(e);
     });
-    this.addEventListener("pointerup", () => { this.dragging = false; });
+    this.addEventListener("pointerup", () => {
+      this.dragging = false;
+      if (this.movingBlock) {
+        this.movingBlock = false;
+        void this.handles?.drop();
+      }
+    });
+    this.addEventListener("pointerleave", () => {
+      if (!this.movingBlock) this.handles?.clear();
+    });
+    // Escape lets go of a dragged block, before the editor's keys see it.
+    this.addEventListener("keydown", (e) => {
+      if (this.movingBlock && e.key === "Escape") {
+        this.movingBlock = false;
+        this.handles?.cancel();
+        e.preventDefault();
+        e.stopImmediatePropagation();
+      }
+    });
   }
 
   /** The session the editor shows and drives. */
@@ -96,16 +120,11 @@ export class FolioEditorElement extends HTMLElement {
     // Pages draw with their session's glyphs: a new session makes new ones.
     for (const p of this.pages.splice(0)) p.wrap.remove();
     this.overlays.clear();
+    this.shown.clear();
     if (this.isConnected) this.attach();
   }
 
   connectedCallback(): void {
-    // A text field of many lines, unless the host says otherwise.
-    if (!this.hasAttribute("role")) this.setAttribute("role", "textbox");
-    if (!this.hasAttribute("aria-multiline")) this.setAttribute("aria-multiline", "true");
-    if (!this.hasAttribute("aria-label") && !this.hasAttribute("aria-labelledby")) {
-      this.setAttribute("aria-label", "Pages");
-    }
     if (!this.input) this.attach();
   }
 
@@ -119,10 +138,12 @@ export class FolioEditorElement extends HTMLElement {
     this.input?.detach();
     this.unsubscribe = null;
     this.input = null;
+    this.handles = null;
+    this.movingBlock = false;
     if (this.frame) cancelAnimationFrame(this.frame);
     this.frame = 0;
-    // No pages to read until a session draws them again.
-    this.mirror.clear();
+    if (this.hoverFrame) cancelAnimationFrame(this.hoverFrame);
+    this.hoverFrame = 0;
   }
 
   /** Takes input for the session and listens to it. */
@@ -130,7 +151,18 @@ export class FolioEditorElement extends HTMLElement {
     const session = this.current;
     if (!session) return;
     this.input = new EditorInput(this, session, { caretRect: () => this.caretRect() });
+    const handles = new BlockHandles(session);
+    this.handles = handles.available ? handles : null;
+    handles.onChange = () => {
+      this.handlesVersion++;
+      this.schedule();
+    };
     this.unsubscribe = session.subscribe((change) => {
+      // New pages put the handles out of place.
+      if (change.kind === "layout" || change.kind === "text") {
+        if (this.movingBlock) this.movingBlock = false;
+        this.handles?.cancel();
+      }
       if (change.kind === "text") {
         this.dispatchEvent(new CustomEvent<EditEvent>(EDIT_EVENT, { detail: change.event! }));
       } else if (change.kind === "selection") {
@@ -180,14 +212,49 @@ export class FolioEditorElement extends HTMLElement {
     return new DOMRect(box.left + caret.x * sx, box.top + caret.y * sy, 1, caret.height * sy);
   }
 
+  /** The page and point (in points) under a pointer event, or null. */
+  private pointOf(e: PointerEvent): { page: number; x: number; y: number } | null {
+    const path = e.composedPath();
+    const index = this.pages.findIndex((p) => path.includes(p.wrap));
+    if (index < 0) return null;
+    const at = this.pages[index]!.page.pointAt(e.clientX, e.clientY);
+    return at ? { page: index, x: at.x, y: at.y } : null;
+  }
+
+  /** The pointer hovers: the block under it shows its handle, asked once a frame. */
+  private hover(e: PointerEvent): void {
+    if (!this.handles) return;
+    this.hoverAt = this.pointOf(e);
+    if (this.hoverFrame) return;
+    this.hoverFrame = requestAnimationFrame(() => {
+      this.hoverFrame = 0;
+      const at = this.hoverAt;
+      if (!at) this.handles?.clear();
+      else void this.handles?.hover(at.page, at.x, at.y);
+    });
+  }
+
+  /** The pointer drags a block's grip: the nearest place to drop it is chosen. */
+  private moveBlock(e: PointerEvent): void {
+    const at = this.pointOf(e);
+    if (at) void this.handles?.drag(at.page, at.x, at.y);
+  }
+
   private pointer(e: PointerEvent, extend: boolean): void {
     const session = this.current;
     if (!session || e.button > 0) return;
-    const path = e.composedPath();
-    const index = this.pages.findIndex((p) => path.includes(p.wrap));
-    if (index < 0) return;
-    const at = this.pages[index]!.page.pointAt(e.clientX, e.clientY);
-    if (!at) return;
+    const point = this.pointOf(e);
+    if (!point) return;
+    const index = point.page;
+    const at = { x: point.x, y: point.y };
+    if (!extend && this.handles?.onGrip(index, at.x, at.y)) {
+      // The grip of the hovered block: it is dragged, the caret stays.
+      this.movingBlock = true;
+      this.setPointerCapture?.(e.pointerId);
+      e.preventDefault();
+      void this.handles.startDrag();
+      return;
+    }
     if (!extend) {
       this.dragging = true;
       this.focus({ preventScroll: true });
@@ -229,10 +296,12 @@ export class FolioEditorElement extends HTMLElement {
     view.lists.forEach((list, i) => {
       const p = this.pages[i]!;
       p.wrap.style.aspectRatio = `${list.width} / ${list.height}`;
-      // A host's overlay over the list it was set for, and none over another.
+      // A host's overlay over the list it was set for, and none over another,
+      // with the handles' marks over it.
       const kept = this.overlays.get(i);
       if (kept && kept.list !== list) this.overlays.delete(i);
-      const overlay = kept && kept.list === list ? kept.overlay : null;
+      const host = kept && kept.list === list ? kept.overlay : null;
+      const overlay = this.combined(i, host);
       if (p.page.list !== list) {
         p.page.show(list);
         p.page.overlay = overlay;
@@ -257,11 +326,19 @@ export class FolioEditorElement extends HTMLElement {
       el.style.height = pct(h, list.height);
       p.overlay.append(el);
     };
-    const focus = session.focus;
-    this.mirror.update(view.mirror, focus && { page: view.caret?.page ?? null, path: focus.path, offset: focus.offset });
     for (const a of view.selection) box(a.page, "selection", a.x, a.y, a.width, a.height);
     for (const a of view.composition) box(a.page, "composition", a.x, a.y, a.width, a.height);
     if (view.caret) box(view.caret.page, "caret", view.caret.x, view.caret.y, 0, view.caret.height);
+  }
+
+  /** Page `page`'s overlay: the host's, with the handles' marks over it; the same object while neither changes. */
+  private combined(page: number, host: Overlay | null): Overlay | null {
+    const was = this.shown.get(page);
+    if (was && was.host === host && was.version === this.handlesVersion) return was.overlay;
+    const marks = this.handles?.marks(page) ?? [];
+    const overlay = marks.length === 0 ? host : { marks: [...(host?.marks ?? []), ...marks] };
+    this.shown.set(page, { host, version: this.handlesVersion, overlay });
+    return overlay;
   }
 
   private ensurePages(n: number, session: EditorSession): void {

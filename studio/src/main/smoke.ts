@@ -25,13 +25,18 @@
 //   with its paragraphs' Word styles;
 // - Edit source (#157): a right-click on the caret's text opens the pages'
 //   menu, whose entry shows in the source pane where it is written;
+// - accessibility and export (#158): the page in view mirrored for screen
+//   readers, the command palette opened by its keys, filtered and run, and
+//   every build exported to the folder.
 // - drawings (#156): a drawing added to the source, opened by a double
-//   click on its arrow, and its start dragged on the page into the source.
+//   click on its arrow, and its start dragged on the page into the source;
+// - formulas (#155): a formula added to the source, opened by a double
+//   click, and a square typed into it by keys.
 //
 // It prints a JSON report on standard output and exits with 1 when a check
 // fails. Without a display, run it under `xvfb-run`.
 
-import { cpSync, mkdtempSync } from "node:fs";
+import { cpSync, existsSync, mkdtempSync, statSync } from "node:fs";
 import { readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -89,6 +94,8 @@ type State = {
   text: string | null; source: string | null; diagnostics: number; status: string; inspector: string;
   pageOne: { exact: boolean; dark: number; width: number; paints: number } | null;
   edited: { path: string; range: { start: number; end: number } } | null;
+  mirror: { page: number; text: string; html: string } | null;
+  palette: string[] | null;
   squiggles: number; overlaid: number; misspellings: string[]; suggestions: string[] | null;
   styled: { name: string; formatting: string; rules: number } | null; masters: number;
   view: string; outline: { paragraphs: number; styles: string[] } | null;
@@ -428,6 +435,50 @@ async function run(): Promise<void> {
       && pane === Buffer.from(s.text ?? "").subarray(0, range.start).toString().length;
   }, 10_000), "Edit source shows where the right-clicked text is written");
 
+  // ---- The accessible mirror (#158) ----
+  // The page in view as a document of the semantic tree, for screen readers.
+  check(await until("the mirror reads the page in view", async () => {
+    const m = (await state(window))!.mirror;
+    return m !== null && m.text.includes("Physics: Paper 1") && /<h[1-6]>|role="heading"/u.test(m.html)
+      && m.html.includes("<table>") && m.html.includes("<li>");
+  }, 20_000), "the page in view is mirrored for screen readers: its title, lists and questions");
+  const mirrored = (await state(window))!.mirror!;
+  report.mirror = { page: mirrored.page, text: mirrored.text.slice(0, 200) };
+  check(await page<boolean>(window, `(() => {
+    const m = document.getElementById("mirror");
+    return m.getAttribute("aria-label").startsWith("Text of page ") && m.getBoundingClientRect().width <= 1;
+  })()`), "the mirror is named for its page and hidden from sight");
+
+  // ---- The command palette (#158) ----
+  await page(window, "window.folioStudio.editor.focus()");
+  window.webContents.sendInputEvent({ type: "keyDown", keyCode: "P", modifiers: ["control", "shift"] });
+  window.webContents.sendInputEvent({ type: "keyUp", keyCode: "P", modifiers: ["control", "shift"] });
+  check(await until("the palette opens", async () => ((await state(window))!.palette ?? []).length > 10, 5_000),
+    "Ctrl+Shift+P opens the command palette");
+  const titles = (await state(window))!.palette!;
+  report.palette = titles.length;
+  check(["File: Save", "File: Export All Builds", "View: Word Outline", "Format: Heading 1", "View: Show markscheme Beside"]
+    .every((t) => titles.includes(t)), "the palette lists the window's actions, views, variants and exports");
+  for (const ch of "actual size") press(window, ch);
+  check(await until("typing filters the palette", async () => {
+    const shown = (await state(window))!.palette;
+    return shown !== null && shown[0] === "View: Actual Size";
+  }, 5_000), "typing in the palette finds a command by its words");
+  await page(window, "window.folioStudio.setZoom(1.5)");
+  press(window, "Return");
+  check(await until("Enter runs the command", async () =>
+    (await state(window))!.palette === null && await page<number>(window, "window.folioStudio.zoom") === 1, 5_000),
+    "Enter runs the command found and closes the palette");
+
+  // ---- Export (#158) ----
+  const exported = await page<{ files: { path: string | null; problem: string | null }[] }>(window,
+    "window.folioStudio.exportBuilds(null)");
+  const paths = exported.files.map((f) => f.path).filter((p): p is string => p !== null);
+  report.exported = exported.files;
+  check(paths.length > 0 && paths.every((p) => p.startsWith("out/")), "export writes the builds to the manifest's paths");
+  check(await until("the exports reach the folder", async () =>
+    paths.every((p) => existsSync(join(root, p)) && statSync(join(root, p)).size > 0), 20_000),
+    "the exported files are in the project folder");
   // ---- Drawings (#156) ----
   // A drawing added at the end, opened by a double click on its arrow, its
   // start dragged one unit to the right: the new coordinates in the source.
@@ -482,6 +533,55 @@ async function run(): Promise<void> {
     await page(window, `document.getElementById("editor").dispatchEvent(new KeyboardEvent("keydown",
       { key: "Escape", bubbles: true, composed: true }))`);
     check(await page<boolean>(window, "window.folioStudio.drawing?.open === false"), "Escape closes the drawing");
+  }
+
+  // ---- Formulas (#155) ----
+  // A formula added at the end, opened by a double click on it, a square
+  // typed after its last item by keys: the structure in the source.
+  const before = (await state(window))!.text ?? "";
+  const formula = "\nThe sum $a + b$ here.\n";
+  const formulaAt = Buffer.byteLength(before);
+  await page(window, `window.folioStudio.session.edit("main.fol", "Type",
+    [{ op: "editSource", range: { start: ${formulaAt}, end: ${formulaAt} }, text: ${JSON.stringify(formula)} }])`);
+  check(await until("the formula is laid out", async () => {
+    const s = (await state(window))!;
+    return s.text === before + formula && s.laidOut;
+  }, 30_000), "a formula added to the source is laid out");
+  const glyph = await page<{ page: number; x: number; y: number } | null>(window, `(() => {
+    const studio = window.folioStudio;
+    const map = studio.session.caretMap;
+    const file = map.paths.indexOf("main.fol");
+    const s = map.segments.find((s) => s.file === file && s.start >= ${formulaAt + Buffer.byteLength("\nThe sum $")}
+      && s.end <= ${formulaAt + Buffer.byteLength("\nThe sum $a + b")});
+    if (!s) return null;
+    const line = map.lines[s.line];
+    return { page: line.page, x: (s.left + s.right) / 2, y: (line.top + line.bottom) / 2 };
+  })()`);
+  check(glyph !== null, "the formula's glyphs are on the caret map");
+  if (glyph) {
+    await page(window, `(() => {
+      const studio = window.folioStudio;
+      const el = studio.editor.shadowRoot.querySelectorAll("folio-page")[${glyph.page}];
+      const box = el.getBoundingClientRect();
+      const list = studio.session.view().lists[${glyph.page}];
+      el.dispatchEvent(new MouseEvent("dblclick", { bubbles: true, composed: true, cancelable: true,
+        clientX: box.left + ${glyph.x} * box.width / list.width, clientY: box.top + ${glyph.y} * box.height / list.height }));
+    })()`);
+    check(await until("a double click opens the formula", async () =>
+      page<boolean>(window, "window.folioStudio.math?.open === true"), 10_000), "a double click on a formula opens it");
+    for (const key of ["End", "^", "2"]) {
+      await page(window, `document.getElementById("editor").dispatchEvent(new KeyboardEvent("keydown",
+        { key: ${JSON.stringify(key)}, bubbles: true, composed: true, cancelable: true }))`);
+    }
+    check(await until("the square is written", async () => {
+      const s = (await state(window))!;
+      const written = (s.text ?? "").slice(before.length);
+      report.formula = { text: written, status: await page<string>(window, 'document.getElementById("status").textContent') };
+      return /\$a \+ b\^\(?2\)?\$/.test(written) && s.source === s.text && s.laidOut;
+    }, 30_000), "keys typed into a formula write its structure to the source");
+    await page(window, `document.getElementById("editor").dispatchEvent(new KeyboardEvent("keydown",
+      { key: "Escape", bubbles: true, composed: true }))`);
+    check(await page<boolean>(window, "window.folioStudio.math?.open === false"), "Escape closes the formula");
   }
 }
 // Not top-level await: Electron emits `ready` only once the main module has

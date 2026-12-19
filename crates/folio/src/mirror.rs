@@ -1,486 +1,523 @@
-//! The accessible mirror of a build's pages (SPEC §12.4, #164): what a
-//! screen reader reads of each page an editor shows, built from the same
-//! semantic structure the PDF writer tags (§11.1), not from the pixels.
+//! The accessible mirror of a page (SPEC §12.4, "Accessibility and
+//! platforms", #158): what a page of a build shows, as the nodes of the
+//! document's semantic tree that hold it, in reading order, so that an
+//! editor gives screen readers the page view as a document: its headings,
+//! paragraphs, lists, tables, figures and formulas, with their text.
 //!
-//! Each page's mirror is a list of nodes in the order the page draws
-//! them: headings with their level, paragraphs, list items, captions,
-//! notes, code, table cells, figures with their alt text and formulas with
-//! their reading. Each node has the text the page shows of it (a block
-//! broken across pages has a node on each page, with what that page
-//! shows) and where its element is written, so that an editor can tell a
-//! screen reader which node the caret is in. Copies of content shown
-//! elsewhere (a table's repeated header rows) are left out; text that no
-//! node of the structure holds, such as a page's header and footer, is a
-//! node of the role `text`.
+//! It is built from the semantic tree the PDF writer tags the document by
+//! ([`folio_pdf::Tag`]): each glyph run of the page is the text of the
+//! innermost box around it that is a node of the tree, as the writer marks
+//! it, and the nodes that hold none of the page's text are left out. A
+//! node's text is its runs' in the order the page draws them; its children
+//! follow the tree's order, which is the document's. Figures and formulas
+//! read as their alternate descriptions. What the page draws as an
+//! artifact is read too, as the page shows it: the earlier steps a deck's
+//! step page repeats, a table's header rows set again, and the page's
+//! header and footer, which no node holds. A word a line break hyphenated
+//! reads whole, without the hyphen layout inserted or the one a Polish
+//! line repeats.
 
 use std::collections::{HashMap, HashSet};
-use std::ops::Range;
 
 use ecow::EcoString;
-use folio_component::{Abs, Fragment, FragmentItem, Location, Point};
-use folio_core::span_map::span;
+use std::ops::Range;
+
+use folio_component::{Fragment, FragmentItem, GlyphRun, Location, SourceRef};
+use folio_core::project::Target;
 use folio_pdf::{Role, Tag};
 
-use crate::diag::Files;
-use crate::{Failed, Name, Target, World};
+pub use folio_pdf::ListKind;
 
-/// What a node of a page's mirror is.
+use crate::{BuildKey, Failed, World, pipeline, stage};
+
+/// What a node of the mirror is, as an accessibility tree knows it.
 #[derive(Debug, Copy, Clone, Eq, PartialEq, Hash)]
 pub enum MirrorRole {
-    /// The document's title as shown.
+    /// The document's title as it is shown.
     Title,
-    /// A heading, with its level from 1.
+    /// A section: a heading and what follows it.
+    Section,
+    /// A heading, of a level from 1 to 6, by the sections it is in.
     Heading(u8),
     /// A paragraph.
     Paragraph,
-    /// The first paragraph of a list item (its marker included), with how
-    /// deeply the list is nested, from 1.
-    ListItem(u8),
+    /// A list, with bullets, numbers or terms.
+    List(ListKind),
+    /// An item of a list.
+    ListItem,
+    /// The label of a list item, such as a term.
+    Label,
     /// A caption.
     Caption,
-    /// A note, such as a footnote.
+    /// A note.
     Note,
     /// A block of code.
     Code,
+    /// A formula, read as its text.
+    Formula,
+    /// An image, read as its alternate description.
+    Figure,
+    /// Any other element.
+    Group,
+    /// A table.
+    Table,
+    /// A row of a table.
+    Row,
     /// A cell of a table's header rows.
-    ColumnHeader,
+    HeaderCell,
     /// Any other cell of a table.
     Cell,
-    /// An image or drawing, read by its alt text.
-    Figure,
-    /// A display formula, read by its reading.
-    Formula,
-    /// Text that no node of the structure holds, such as a page's header.
-    Text,
 }
 
 impl MirrorRole {
-    /// The role's name: `heading`, `paragraph`, `listitem` and so on.
+    /// Its name: `heading`, `paragraph`, `list`, `item`, …
     pub fn name(self) -> &'static str {
         match self {
             Self::Title => "title",
+            Self::Section => "section",
             Self::Heading(_) => "heading",
             Self::Paragraph => "paragraph",
-            Self::ListItem(_) => "listitem",
+            Self::List(_) => "list",
+            Self::ListItem => "item",
+            Self::Label => "label",
             Self::Caption => "caption",
             Self::Note => "note",
             Self::Code => "code",
-            Self::ColumnHeader => "columnheader",
-            Self::Cell => "cell",
-            Self::Figure => "figure",
             Self::Formula => "formula",
-            Self::Text => "text",
-        }
-    }
-
-    /// A heading's level or a list item's depth.
-    pub fn level(self) -> Option<u8> {
-        match self {
-            Self::Heading(level) | Self::ListItem(level) => Some(level),
-            _ => None,
+            Self::Figure => "figure",
+            Self::Group => "group",
+            Self::Table => "table",
+            Self::Row => "row",
+            Self::HeaderCell => "header-cell",
+            Self::Cell => "cell",
         }
     }
 }
 
 /// A node of a page's mirror.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, Eq, PartialEq)]
 pub struct MirrorNode {
     /// What it is.
     pub role: MirrorRole,
-    /// What a screen reader reads: the text the page shows of it, a
-    /// figure's alt text or a formula's reading. Empty for a figure
-    /// without alt text.
+    /// Its own text on the page: its runs', without its children's. A
+    /// figure's or formula's alternate description, where it has one.
     pub text: String,
-    /// Where its element is written: a file and its bytes, or `None`.
-    pub place: Option<(EcoString, Range<usize>)>,
+    /// The nodes it holds that show something on the page, in reading
+    /// order.
+    pub children: Vec<MirrorNode>,
 }
 
-/// The accessible mirror of a build's pages.
-#[derive(Debug, Clone, Default, PartialEq)]
-pub struct Mirror {
-    /// Each page's nodes, in the order the page draws them.
-    pub pages: Vec<Vec<MirrorNode>>,
-}
-
-/// What the structure says of an element instance.
-#[derive(Debug, Copy, Clone)]
-struct Info<'a> {
-    role: Option<MirrorRole>,
-    /// The alternate text of a figure or formula.
-    alt: Option<&'a str>,
-    /// Whether its descendants are read through it (a figure or a formula,
-    /// read by its text).
-    whole: bool,
-}
-
-/// The structure's nodes by location.
-fn index<'a>(
-    tag: &'a Tag,
-    sections: u8,
-    lists: u8,
-    in_item: bool,
-    out: &mut HashMap<Location, Info<'a>>,
-) {
-    let location = Location {
-        source: tag.source,
-        instance: tag.instance,
-    };
-    let (role, whole) = match tag.role {
-        Role::Title => (Some(MirrorRole::Title), false),
-        Role::Heading => (Some(MirrorRole::Heading(sections.clamp(1, 6))), false),
-        Role::Paragraph if in_item => (Some(MirrorRole::ListItem(lists.max(1))), false),
-        Role::Paragraph => (Some(MirrorRole::Paragraph), false),
-        Role::Caption => (Some(MirrorRole::Caption), false),
-        Role::Note => (Some(MirrorRole::Note), false),
-        Role::Code => (Some(MirrorRole::Code), false),
-        Role::TableHeader(_) => (Some(MirrorRole::ColumnHeader), false),
-        Role::TableCell(_) => (Some(MirrorRole::Cell), false),
-        Role::Figure => (Some(MirrorRole::Figure), true),
-        Role::Formula => (Some(MirrorRole::Formula), true),
-        _ => (None, false),
-    };
-    let info = Info {
-        role,
-        alt: tag.text.as_deref(),
-        whole,
-    };
-    // A part's boxes carry their element's location (the title's, the
-    // document's): a node that reads as something wins over one that
-    // does not, else the first, outermost, keeps it.
-    match out.get(&location) {
-        Some(found) if found.role.is_some() || role.is_none() => {}
-        _ => {
-            out.insert(location, info);
-        }
+/// The accessible mirror of page `page` (from 0) of a build: the nodes of
+/// the document's semantic tree that hold what the page shows, in reading
+/// order. `None` where the page does not exist or the build lays out no
+/// pages (DOCX, PPTX, or stages before layout failed). Text on the page
+/// that no node of the tree holds, such as a page's header and footer,
+/// comes last, a paragraph for each box that holds it.
+pub fn page_mirror(
+    world: &World,
+    key: &BuildKey,
+    page: usize,
+) -> Result<Option<Vec<MirrorNode>>, Failed> {
+    if !matches!(key.target, Target::Pdf | Target::Live) {
+        return Ok(None);
     }
-    let sections = sections + u8::from(tag.role == Role::Section);
-    let lists = lists + u8::from(matches!(tag.role, Role::List(_)));
-    // Only an item's first paragraph reads as the item; the rest are
-    // paragraphs of it.
-    let mut first = tag.role == Role::ListItem;
-    for child in &tag.children {
-        let item = first && child.role == Role::Paragraph;
-        if item {
-            first = false;
-        }
-        index(child, sections, lists, item, out);
-    }
-}
-
-/// The node being read, by its place in the page's list.
-struct Reader<'a, 'w> {
-    world: &'w World,
-    info: &'a HashMap<Location, Info<'a>>,
-    nodes: Vec<MirrorNode>,
-    /// Which node each location's text goes to on this page.
-    open: HashMap<Location, usize>,
-    /// The baseline of the last run read into each node, to space lines.
-    last: HashMap<usize, Abs>,
-    /// The baseline of the first run read into each node.
-    first: HashMap<usize, Abs>,
-    /// The nodes whose text ends with a hyphen a line break inserted.
-    broken: HashSet<usize>,
-    /// The figures and formulas read.
-    seen: HashSet<Location>,
-    /// Whether an earlier page read the title.
-    titled: bool,
-}
-
-impl Reader<'_, '_> {
-    fn place(&self, location: Location) -> Option<(EcoString, Range<usize>)> {
-        if location.source.is_detached() {
-            return None;
-        }
-        let span = span(location.source);
-        let id = span.id()?;
-        let path = Files::path(self.world, id)?;
-        let source = self.world.source(&path)?;
-        let range = source.find(span)?.range();
-        Some((path, range))
-    }
-
-    /// The node of `location` on this page, made the first time.
-    fn node(&mut self, location: Location, role: MirrorRole) -> usize {
-        if let Some(&at) = self.open.get(&location) {
-            return at;
-        }
-        let place = self.place(location);
-        self.nodes.push(MirrorNode {
-            role,
-            text: String::new(),
-            place,
-        });
-        let at = self.nodes.len() - 1;
-        self.open.insert(location, at);
-        at
-    }
-
-    /// Adds text to a node: a space first where it starts a new line.
-    /// `hyphenated` says that the text ends with a hyphen a line break
-    /// inserted, which the next line's text takes away.
-    fn add(&mut self, at: usize, text: &str, baseline: Option<Abs>, hyphenated: bool) {
-        let broken = self.broken.remove(&at);
-        let node = &mut self.nodes[at];
-        let new_line = match (baseline, self.last.get(&at)) {
-            (Some(b), Some(&last)) => (b - last).to_pt().abs() > 0.5,
-            _ => false,
-        };
-        if !node.text.is_empty() && !node.text.ends_with(char::is_whitespace) {
-            if new_line && broken && !text.starts_with(char::is_whitespace) {
-                // The word goes on past the line's inserted hyphen.
-                node.text.pop();
-            } else if new_line && !text.starts_with(char::is_whitespace) {
-                node.text.push(' ');
-            }
-        }
-        node.text.push_str(text);
-        if hyphenated && text.ends_with(['-', '\u{2010}']) {
-            self.broken.insert(at);
-        }
-        if let Some(b) = baseline {
-            self.last.insert(at, b);
-            self.first.entry(at).or_insert(b);
-        }
-    }
-
-    /// The page's nodes, with a label beside the next node read as that
-    /// node's start: one line of text no node holds, or a lone cell (a
-    /// template's badge), that ends level with the line the next node
-    /// starts on, such as a question's number or a part's letter beside
-    /// its first paragraph. Cells beside cells stay a table's.
-    fn finish(self) -> Vec<MirrorNode> {
-        /// How far apart two baselines of one line may be, for text of
-        /// different sizes.
-        const LEVEL: f64 = 3.0;
-        let labels = |role: MirrorRole| matches!(role, MirrorRole::Text | MirrorRole::Cell);
-        let takes = |role: MirrorRole| {
-            !matches!(
-                role,
-                MirrorRole::Cell
-                    | MirrorRole::ColumnHeader
-                    | MirrorRole::Figure
-                    | MirrorRole::Formula
-            )
-        };
-        let roles: Vec<MirrorRole> = self.nodes.iter().map(|n| n.role).collect();
-        let mut out: Vec<MirrorNode> = Vec::with_capacity(self.nodes.len());
-        let mut label: Option<String> = None;
-        for (i, mut node) in self.nodes.into_iter().enumerate() {
-            if let Some(text) = label.take() {
-                node.text = format!("{} {}", text.trim(), node.text.trim_start());
-            }
-            let one_line = self.first.get(&i) == self.last.get(&i);
-            let level = match (self.last.get(&i), self.first.get(&(i + 1))) {
-                (Some(&a), Some(&b)) => (a - b).to_pt().abs() <= LEVEL,
-                _ => false,
-            };
-            let before =
-                i == 0 || !matches!(roles[i - 1], MirrorRole::Cell | MirrorRole::ColumnHeader);
-            if labels(node.role)
-                && one_line
-                && level
-                && before
-                && roles.get(i + 1).is_some_and(|&r| takes(r))
-                && !node.text.trim().is_empty()
-            {
-                label = Some(node.text);
+    stage(world, || {
+        let db = world.db();
+        let build = folio_core::db::Build::versioned(
+            db,
+            world.project(),
+            key.target,
+            key.variant.clone(),
+            key.version.clone(),
+        );
+        let pages = folio_core::layout::deck_pages(db, build)?;
+        let fragment = &pages.pages.get(page)?.fragment;
+        let input = pipeline::pdf_input(db, build).as_ref()?;
+        let mut read = Reader::default();
+        collect(&input.structure, None, &mut read);
+        read.fragment(fragment, (0.0, 0.0), &mut Vec::new());
+        read.settle(None);
+        let mut nodes = Vec::new();
+        let mut used = HashSet::new();
+        mirror(&input.structure, 0, &read, &mut used, &mut nodes);
+        let mut nodes: Vec<MirrorNode> = nodes.into_iter().map(|(_, node)| node).collect();
+        // What no node holds, in the order the page draws it.
+        for location in &read.order {
+            if used.contains(location) {
                 continue;
             }
-            out.push(node);
-        }
-        out
-    }
-
-    /// The innermost location on `stack` the structure reads as text.
-    fn reading(&self, stack: &[Location]) -> Option<(Location, MirrorRole)> {
-        stack.iter().rev().find_map(|&location| {
-            let info = self.info.get(&location)?;
-            let role = info.role?;
-            // The title shares the document's location with whatever the
-            // document holds directly, such as a template's text: it reads
-            // as the title only first on its page, until another node has
-            // text.
-            if role == MirrorRole::Title {
-                let first = match self.open.get(&location) {
-                    Some(&i) => i + 1 == self.nodes.len(),
-                    // Text no node holds, such as a header's, does not
-                    // come before the title.
-                    None => !self.titled && self.nodes.iter().all(|n| n.role == MirrorRole::Text),
-                };
-                if !first {
-                    return None;
-                }
+            if let Some(text) = read.text.get(location)
+                && !text.trim().is_empty()
+            {
+                nodes.push(MirrorNode {
+                    role: MirrorRole::Paragraph,
+                    text: text.trim().to_owned(),
+                    children: Vec::new(),
+                });
             }
-            Some((location, role))
-        })
-    }
-
-    fn read(&mut self, fragment: &Fragment, origin: Point, stack: &mut Vec<Location>) {
-        if fragment.artifact {
-            return;
         }
+        Some(nodes)
+    })
+}
+
+/// The page's text by the box that holds it.
+#[derive(Default)]
+struct Reader {
+    /// The locations that are boxes of the tree's nodes.
+    boxes: HashSet<Location>,
+    /// The formulas and images in a line of text, by their location, with
+    /// the text they read as there.
+    inline: HashMap<Location, String>,
+    /// The text of each box, in the order the page draws it.
+    text: HashMap<Location, String>,
+    /// The boxes with text, in the order the page first draws them.
+    order: Vec<Location>,
+    /// Where on the page each element instance is first drawn: the number
+    /// of the item, counted in the order the page draws them.
+    first: HashMap<Location, usize>,
+    /// Where the page first draws each box's text, counted as `first`.
+    text_at: HashMap<Location, usize>,
+    /// The count `first` and `text_at` are numbered by.
+    tick: usize,
+    /// The box and baseline of the last run read, to tell a new line.
+    last: Option<(Location, f64)>,
+    /// The source of the last glyph read, to tell a repeated hyphen.
+    last_glyph: Option<(SourceRef, Range<u32>)>,
+    /// Whether the next line goes on the word the last one ended.
+    join: bool,
+    /// A hyphen that names no text of its source, read once the next run
+    /// says whether a line break inserted it: its box, text and baseline.
+    hyphen: Option<(Location, EcoString, f64)>,
+}
+
+impl Reader {
+    fn fragment(&mut self, fragment: &Fragment, at: (f64, f64), around: &mut Vec<Location>) {
         let location = fragment.location();
-        if let Some(info) = self.info.get(&location).copied()
-            && info.whole
-        {
-            // A formula or figure drawn as more than one box reads once.
-            if !self.seen.insert(location) {
-                return;
-            }
-            let role = info.role.unwrap_or(MirrorRole::Figure);
-            let alt = info.alt.unwrap_or("").trim().to_owned();
-            // An inline formula reads in its paragraph; a display or a
-            // figure is a node of its own.
-            match (role, self.reading(stack)) {
-                (MirrorRole::Formula, Some((outer, outer_role)))
-                    if !matches!(outer_role, MirrorRole::Figure | MirrorRole::Formula) =>
-                {
-                    let at = self.node(outer, outer_role);
-                    // On the line of its first glyph, so that the text
-                    // after it on that line follows without a space.
-                    self.add(at, &alt, first_baseline(fragment, origin), false);
-                }
-                _ => {
-                    let at = self.node(location, role);
-                    if self.nodes[at].text.is_empty() {
-                        self.nodes[at].text = alt;
-                    }
-                }
-            }
-            return;
+        // Furniture is drawn as an artifact of no box: what it holds is the
+        // page's, not the boxes' around it (a step's copies keep theirs).
+        let furniture = fragment.artifact && !self.boxes.contains(&location);
+        let pushed = location != Location::DETACHED || furniture;
+        if furniture {
+            around.push(Location::DETACHED);
+        } else if pushed {
+            self.seen(location);
+            around.push(location);
         }
-        let pushed = !location.source.is_detached();
-        if pushed {
-            stack.push(location);
-        }
-        for (pos, item) in fragment.items.iter() {
-            let at = origin + *pos;
+        for (point, item) in fragment.items.iter() {
+            let here = (at.0 + point.x.to_pt(), at.1 + point.y.to_pt());
             match item {
-                FragmentItem::Group(inner) => self.read(inner, at, stack),
+                FragmentItem::Group(inner) if self.inline.contains_key(&inner.location()) => {
+                    let height = inner.size.height.to_pt();
+                    self.object(inner.location(), around, (here.1, here.1 + height));
+                }
+                FragmentItem::Group(inner) => self.fragment(inner, here, around),
                 FragmentItem::Text(run) => {
-                    if run.text.is_empty() {
-                        continue;
-                    }
-                    let (location, role) = self
-                        .reading(stack)
-                        .unwrap_or((Location::DETACHED, MirrorRole::Text));
-                    // Text no node holds: a node for each line of it.
-                    let at_node = if location.source.is_detached() {
-                        let previous = self.nodes.len().checked_sub(1).filter(|&i| {
-                            self.nodes[i].role == MirrorRole::Text
-                                && self
-                                    .last
-                                    .get(&i)
-                                    .is_some_and(|&b| (b - at.y).to_pt().abs() <= 0.5)
-                        });
-                        previous.unwrap_or_else(|| {
-                            self.nodes.push(MirrorNode {
-                                role: MirrorRole::Text,
-                                text: String::new(),
-                                place: None,
-                            });
-                            self.nodes.len() - 1
-                        })
-                    } else {
-                        self.node(location, role)
-                    };
-                    // A hyphen a line break inserts shows no text of its node.
-                    let hyphenated = run.glyphs.last().is_some_and(|g| g.source.1.is_empty());
-                    self.add(at_node, run.text.as_str(), Some(at.y), hyphenated);
+                    let owner = self.owner(around);
+                    self.glyphs(owner, run, here.1);
+                }
+                FragmentItem::Object(object) => {
+                    let height = object.size.height.to_pt();
+                    self.object(object.location, around, (here.1, here.1 + height));
+                }
+                FragmentItem::Image(image) => {
+                    let height = image.size.height.to_pt();
+                    self.object(image.location, around, (here.1, here.1 + height));
                 }
                 _ => {}
             }
         }
         if pushed {
-            stack.pop();
+            around.pop();
         }
+    }
+
+    /// The innermost box of `around` that the tree knows, or the innermost
+    /// box at all, inside the innermost furniture.
+    fn owner(&self, around: &[Location]) -> Location {
+        // Nothing outside a furniture's artifact owns what it draws.
+        let inside = around
+            .iter()
+            .rposition(|l| *l == Location::DETACHED)
+            .map_or(around, |at| &around[at + 1..]);
+        inside
+            .iter()
+            .rev()
+            .find(|l| self.boxes.contains(l))
+            .or(inside.last())
+            .copied()
+            .unwrap_or(Location::DETACHED)
+    }
+
+    /// Notes where an element instance is first drawn.
+    fn seen(&mut self, location: Location) {
+        if !self.first.contains_key(&location) {
+            self.first.insert(location, self.tick);
+            self.tick += 1;
+        }
+    }
+
+    /// A formula or image, with the top and bottom of its box: one in a
+    /// line reads as its text there, once.
+    fn object(&mut self, location: Location, around: &[Location], (top, bottom): (f64, f64)) {
+        let drawn = self.first.contains_key(&location);
+        self.seen(location);
+        if drawn {
+            return;
+        }
+        if let Some(text) = self.inline.get(&location).cloned() {
+            let owner = self.owner(around);
+            self.settle(Some((owner, bottom)));
+            // On the line of the text before it where its box takes in
+            // that text's baseline.
+            let baseline = match self.last {
+                Some((box_, y)) if box_ == owner && top - 0.5 <= y && y <= bottom + 0.5 => y,
+                _ => bottom,
+            };
+            self.run(owner, &text, baseline);
+        }
+    }
+
+    /// The text of a box, made where it is first added to.
+    fn add(&mut self, owner: Location) -> &mut String {
+        if !self.text.contains_key(&owner) {
+            self.order.push(owner);
+            self.seen(owner);
+            self.text_at.insert(owner, self.tick);
+            self.tick += 1;
+        }
+        self.text.entry(owner).or_default()
+    }
+
+    /// Reads a glyph run, but for the hyphens of a word broken across
+    /// lines, as the PDF writer tells them: the one a break inserts names
+    /// an empty range of its source, and the one a line repeats shows the
+    /// bytes of the glyph drawn just before it.
+    fn glyphs(&mut self, owner: Location, run: &GlyphRun, baseline: f64) {
+        let hyphen = !run.glyphs.is_empty() && matches!(run.text.as_str(), "-" | "\u{2010}");
+        let inserted = hyphen && run.glyphs.iter().all(|g| g.source.1.is_empty());
+        let repeated = hyphen
+            && !inserted
+            && self.last_glyph.as_ref().is_some_and(|last| {
+                run.glyphs
+                    .iter()
+                    .all(|g| &g.source == last && g.source.1.len() == run.text.len())
+            });
+        self.last_glyph = run.glyphs.last().map(|g| g.source.clone());
+        self.settle(Some((owner, baseline)));
+        if repeated {
+            self.join = true;
+            return;
+        }
+        // A break inserted it where the box's text goes on on the next
+        // line; else it is text, such as a dash a template prints.
+        if inserted {
+            self.hyphen = Some((owner, run.text.clone(), baseline));
+            return;
+        }
+        self.run(owner, &run.text, baseline);
+    }
+
+    /// Reads the hyphen waiting, before the text drawn next (`None` at the
+    /// end of the page): left out where the box's text goes on on another
+    /// line, else read as text.
+    fn settle(&mut self, next: Option<(Location, f64)>) {
+        let Some((owner, text, baseline)) = self.hyphen.take() else {
+            return;
+        };
+        match next {
+            Some((box_, y)) if box_ == owner && (y - baseline).abs() > 0.5 => self.join = true,
+            _ => self.run(owner, &text, baseline),
+        }
+    }
+
+    /// Adds a run's text to its box's, a space between lines.
+    fn run(&mut self, owner: Location, text: &str, baseline: f64) {
+        let new_line = self
+            .last
+            .is_some_and(|(box_, y)| box_ != owner || (y - baseline).abs() > 0.5);
+        self.last = Some((owner, baseline));
+        let join = std::mem::take(&mut self.join);
+        let out = self.add(owner);
+        if new_line
+            && !join
+            && !out.is_empty()
+            && !out.ends_with(char::is_whitespace)
+            && !text.starts_with(char::is_whitespace)
+        {
+            out.push(' ');
+        }
+        out.push_str(text);
     }
 }
 
-/// The baseline of the first glyph run of `fragment` at `origin`.
-fn first_baseline(fragment: &Fragment, origin: Point) -> Option<Abs> {
-    fragment.items.iter().find_map(|(pos, item)| match item {
-        FragmentItem::Text(_) => Some((origin + *pos).y),
-        FragmentItem::Group(inner) => first_baseline(inner, origin + *pos),
-        _ => None,
-    })
+/// The location of a node.
+fn location(tag: &Tag) -> Location {
+    Location {
+        source: tag.source,
+        instance: tag.instance,
+    }
 }
 
-/// The mirror of `fragments`, the pages of a build of `world`, read
-/// through the build's structure.
-pub fn mirror(
-    world: &World,
-    target: Target,
-    variant: Option<&Name>,
-    version: Option<&Name>,
-    fragments: &[&Fragment],
-) -> Result<Mirror, Failed> {
-    crate::stage(world, || {
-        let db = world.db();
-        let build = folio_core::db::Build::versioned(
-            db,
-            world.project(),
-            target,
-            variant.cloned(),
-            version.cloned(),
-        );
-        let input = crate::pipeline::pdf_input(db, build).as_ref();
-        let mut info = HashMap::new();
-        if let Some(input) = input {
-            index(&input.structure, 0, 0, false, &mut info);
-        }
-        let mut titled = false;
-        let pages = fragments
-            .iter()
-            .map(|fragment| {
-                let mut reader = Reader {
-                    world,
-                    info: &info,
-                    nodes: Vec::new(),
-                    open: HashMap::new(),
-                    last: HashMap::new(),
-                    first: HashMap::new(),
-                    broken: HashSet::new(),
-                    seen: HashSet::new(),
-                    titled,
-                };
-                reader.read(fragment, Point::zero(), &mut Vec::new());
-                let mut nodes = reader.finish();
-                for node in &mut nodes {
-                    node.text = node.text.trim().to_owned();
-                }
-                nodes.retain(|n| !n.text.is_empty() || n.role == MirrorRole::Figure);
-                titled |= nodes.iter().any(|n| n.role == MirrorRole::Title);
-                nodes
-            })
-            .collect();
-        Mirror { pages }
-    })
-}
-
-impl Mirror {
-    /// A page's nodes as JSON: `[{ role, level, text, place: { path,
-    /// start, end } | null }]`, or `null` past the last page.
-    pub fn page_json(&self, page: usize) -> serde_json::Value {
-        let Some(nodes) = self.pages.get(page) else {
-            return serde_json::Value::Null;
-        };
-        serde_json::Value::Array(
-            nodes
-                .iter()
-                .map(|node| {
-                    serde_json::json!({
-                        "role": node.role.name(),
-                        "level": node.role.level(),
-                        "text": node.text,
-                        "place": node.place.as_ref().map(|(path, range)| serde_json::json!({
-                            "path": path.as_str(),
-                            "start": range.start,
-                            "end": range.end,
-                        })),
-                    })
-                })
-                .collect(),
+/// Collects the locations of the tree's nodes that have boxes, and the
+/// formulas and images that stand in a line of text, which read as their
+/// text where they stand.
+fn collect(tag: &Tag, parent: Option<Role>, read: &mut Reader) {
+    if !tag.boxless {
+        read.boxes.insert(location(tag));
+    }
+    let in_line = matches!(
+        parent,
+        Some(
+            Role::Paragraph
+                | Role::Heading
+                | Role::Title
+                | Role::Caption
+                | Role::Label
+                | Role::Code
         )
+    );
+    if in_line && matches!(tag.role, Role::Formula | Role::Figure) {
+        read.inline
+            .insert(location(tag), tag.text.as_deref().unwrap_or("").to_owned());
+    }
+    for child in &tag.children {
+        collect(child, Some(tag.role), read);
+    }
+}
+
+/// The mirror of a node and what it holds, added to `out` with where the
+/// page first draws it, where it shows something on the page; the
+/// document node is left out, its children added in its place.
+fn mirror(
+    tag: &Tag,
+    sections: u8,
+    read: &Reader,
+    used: &mut HashSet<Location>,
+    out: &mut Vec<(usize, MirrorNode)>,
+) {
+    let here = location(tag);
+    let depth = sections + u8::from(tag.role == Role::Section);
+    let mut children = Vec::new();
+    for child in &tag.children {
+        mirror(child, depth, read, used, &mut children);
+    }
+    if tag.role == Role::Document {
+        out.extend(children);
+        return;
+    }
+    // Read where it stands in the line.
+    if read.inline.contains_key(&here) {
+        return;
+    }
+    // A box that a node inside it shares, as an element's parts do, is
+    // read as the innermost.
+    let own = (!tag.boxless && used.insert(here))
+        .then(|| read.text.get(&here))
+        .flatten();
+    let shown = !tag.boxless && read.first.contains_key(&here);
+    let first = read.first.get(&here).copied().unwrap_or(usize::MAX);
+    let mut text = match tag.role {
+        // A display or a figure of its own reads as its description.
+        Role::Formula | Role::Figure if shown => tag
+            .text
+            .as_ref()
+            .map(EcoString::to_string)
+            .or_else(|| own.cloned())
+            .unwrap_or_default(),
+        Role::Formula | Role::Figure => return,
+        _ => own.map(|t| t.trim().to_owned()).unwrap_or_default(),
+    };
+    let role = match tag.role {
+        Role::Title => MirrorRole::Title,
+        Role::Section => MirrorRole::Section,
+        Role::Heading => MirrorRole::Heading(sections.clamp(1, 6)),
+        Role::Paragraph => MirrorRole::Paragraph,
+        Role::List(kind) => MirrorRole::List(kind),
+        Role::ListItem => MirrorRole::ListItem,
+        Role::Label => MirrorRole::Label,
+        Role::Caption => MirrorRole::Caption,
+        Role::Note => MirrorRole::Note,
+        Role::Code => MirrorRole::Code,
+        Role::Formula => MirrorRole::Formula,
+        Role::Figure => MirrorRole::Figure,
+        Role::Table => MirrorRole::Table,
+        Role::TableRow => MirrorRole::Row,
+        Role::TableHeader(_) => MirrorRole::HeaderCell,
+        Role::TableCell(_) => MirrorRole::Cell,
+        _ => MirrorRole::Group,
+    };
+    // A node that holds blocks reads its own text, such as a template's
+    // words, as a paragraph where the page draws it among them.
+    let holds_blocks = !matches!(
+        role,
+        MirrorRole::Title
+            | MirrorRole::Heading(_)
+            | MirrorRole::Paragraph
+            | MirrorRole::Label
+            | MirrorRole::Caption
+            | MirrorRole::Code
+            | MirrorRole::Formula
+            | MirrorRole::Figure
+    );
+    if holds_blocks && !text.is_empty() {
+        let drawn = read.text_at.get(&here).copied().unwrap_or(first);
+        let at = children
+            .iter()
+            .position(|(f, _)| *f > drawn)
+            .unwrap_or(children.len());
+        let paragraph = MirrorNode {
+            role: MirrorRole::Paragraph,
+            text: std::mem::take(&mut text),
+            children: Vec::new(),
+        };
+        children.insert(at, (drawn, paragraph));
+    }
+    // A list item's marker, which the text stage sets at the start of its
+    // first paragraph, is the item's own text.
+    if let (MirrorRole::ListItem, Some(marker)) = (role, &tag.text) {
+        let marker = marker.trim();
+        if !marker.is_empty() && strip_marker(&mut children, marker) {
+            text = marker.to_owned();
+        }
+    }
+    if text.is_empty() && children.is_empty() {
+        return;
+    }
+    let first = children.iter().map(|(f, _)| *f).fold(first, usize::min);
+    let children: Vec<MirrorNode> = children.into_iter().map(|(_, node)| node).collect();
+    // A group that holds only other nodes is not a node of its own.
+    if role == MirrorRole::Group && text.is_empty() {
+        out.extend(children.into_iter().map(|node| (first, node)));
+        return;
+    }
+    out.push((
+        first,
+        MirrorNode {
+            role,
+            text,
+            children,
+        },
+    ));
+}
+
+/// Takes a list item's marker from the start of the first text of its
+/// nodes, where it stands there as a word of its own; whether it did.
+fn strip_marker(nodes: &mut [(usize, MirrorNode)], marker: &str) -> bool {
+    /// The first node with text, depth first.
+    fn first(node: &mut MirrorNode) -> Option<&mut MirrorNode> {
+        if !node.text.is_empty() {
+            return Some(node);
+        }
+        node.children.iter_mut().find_map(first)
+    }
+    let Some(node) = nodes.iter_mut().find_map(|(_, node)| first(node)) else {
+        return false;
+    };
+    match node.text.strip_prefix(marker) {
+        Some(rest) if rest.is_empty() || rest.starts_with(char::is_whitespace) => {
+            node.text = rest.trim_start().to_owned();
+            true
+        }
+        _ => false,
     }
 }

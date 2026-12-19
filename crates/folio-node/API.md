@@ -24,21 +24,38 @@ Prebuilt binaries for hosts, and how a host bundles them, are in
 
 Each version lists what it adds and, before 1.0, what it breaks.
 
+## 0.2.20
+
+Adds what an editor needs for accessibility and export (SPEC §12.4,
+"Accessibility and platforms", #158). `Project.pageMirror(target, variant,
+version, page)` answers the accessible mirror of a page of a PDF or live
+build: the nodes of the document's semantic tree that hold what the page
+shows, in reading order, `[{ role, level, kind, text, children }]`, `role`
+one of `title`, `section`, `heading`, `paragraph`, `list`, `item`, `label`,
+`caption`, `note`, `code`, `formula`, `figure`, `group`, `table`, `row`,
+`header-cell` and `cell`, `level` a heading's and `kind` a list's
+(`bulleted`, `numbered`, `terms`); formulas and images in a line read as
+their text where they stand, a list item's marker is its own text, and
+text no node holds (a page's header and footer) comes last; `null` where
+the page does not exist or the build lays out no pages.
+`Project.outputPath(target, variant, version)` answers the file a declared
+build writes, relative to the project, as `[output] path` names it, or
+`null` where it writes none; it throws for a build the manifest does not
+declare. Breaks nothing.
+
+
 ## 0.2.19
 
-Adds what a screen reader reads of an editor's pages (SPEC §12.4, #164).
-`Pages.mirror(page)` answers page `page`'s accessible mirror, read from
-the build's structure as the PDF writer tags it: `[{ role, level, text,
-place }]` in the order the page draws them, `role` one of `title`,
-`heading`, `paragraph`, `listitem`, `caption`, `note`, `code`,
-`columnheader`, `cell`, `figure`, `formula` and `text` (text no node
-holds, such as a page's header), `level` a heading's level or a list
-item's depth (else `null`), `text` what is read (the page's text of a
-node, a figure's alt text, a formula's reading inline in its sentence or
-as a node of its own for a display), `place` `{ path, start, end }`
-where its element is written, or `null`; `null` past the last page. A
-table's repeated header rows are left out. Breaks nothing.
-
+Adds block drag on the page (SPEC §12.4, #150). `Project.dropBlock(pages,
+dragged, target)` answers where a block the page's handles dragged lands
+when it is dropped on a snap target (both element indexes of `pages`):
+`{ path, ops }`, the file and the `moveBlocks` operation that moves the
+block's lines there (`{"op": "moveBlocks", "first": a, "last": b, "to": c,
+"after": false}`, the blocks starting at `first` through the one starting at
+`last` moved before, or after, the block starting at `to`, re-indented to
+its place), or `null` where no move writes the drop. Pages of an older
+revision than the project's are refused. `Pages.elementOf("node:instance")`
+gives the element index of an overlay mark's instance. Breaks nothing.
 ## 0.2.18
 
 Adds graphic editing (SPEC §9.6, §12.4, #156). `Project.graphic(target,

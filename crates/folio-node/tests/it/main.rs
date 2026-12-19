@@ -5,6 +5,7 @@ mod affordances;
 mod check;
 mod compat;
 mod docx_outline;
+mod drag;
 mod edit;
 mod graphic;
 mod host;
