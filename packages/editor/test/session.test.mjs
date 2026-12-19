@@ -6,9 +6,9 @@ import { afterEach, test } from "node:test";
 import assert from "node:assert/strict";
 
 import {
-  applyReplacements, byteAt, byteLength, CaretMap, EditorSession, endOfEdit, graphemeAfter, graphemeBefore, mapOffset, utf16At,
+  addonCore, applyReplacements, byteAt, byteLength, CaretMap, EditorSession, endOfEdit, graphemeAfter, graphemeBefore, mapOffset, utf16At,
 } from "../src/index.ts";
-import { caretData, toyCore } from "./toy.mjs";
+import { blankList, caretData, PAGE, toyCore } from "./toy.mjs";
 
 test("byte offsets and UTF-16 offsets agree", () => {
   const text = "zażółć 你好 🙂!";
@@ -76,6 +76,72 @@ async function opened(text) {
   await session.open("main.fol");
   return { core, session, text: () => core.files.get("main.fol") };
 }
+
+test("a page the core's typing fast path set is shown at once, and laid out in full once typing pauses", async () => {
+  const core = toyCore({ "main.fol": "Hello\n" });
+  // The core's fast path sets page 0 again for each insertion: here a
+  // blank page one point taller, so that it can be told apart.
+  const transact = core.transact.bind(core);
+  core.transact = (path, label, ops, group) => {
+    const event = transact(path, label, ops, group);
+    if (ops[0].op === "insertText") {
+      event.page = { index: 0, list: blankList(PAGE.width, PAGE.height + 1) };
+    }
+    return event;
+  };
+  // Its caret stops, asked for once the page is shown.
+  core.typedCaret = () => caretData(core.files);
+  const session = new EditorSession(core, { reflowPause: 50 });
+  session.onError = (e) => failures.push(e);
+  await session.open("main.fol");
+  await session.move("lineEnd");
+  const layouts = () => core.calls.filter((c) => c[0] === "layout").length;
+  const before = layouts();
+  await session.insertText("!");
+  await session.drained();
+  // Shown at once, without a layout, the caret after the new text.
+  assert.equal(session.view().lists[0].height, PAGE.height + 1);
+  assert.equal(session.view().caret.x, PAGE.left + 6 * PAGE.advance);
+  assert.equal(layouts(), before);
+  // Typing goes on: still no layout.
+  await session.insertText("?");
+  await session.drained();
+  assert.equal(layouts(), before);
+  assert.equal(session.view().caret.x, PAGE.left + 7 * PAGE.advance);
+  // Once typing pauses, the full layout replaces the fast page.
+  await new Promise((resolve) => setTimeout(resolve, 120));
+  await session.drained();
+  assert.equal(layouts(), before + 1);
+  assert.equal(session.view().lists[0].height, PAGE.height);
+  assert.equal(core.files.get("main.fol"), "Hello!?\n");
+});
+
+test("an edit the fast path does not take while typing is laid out at once", async () => {
+  const core = toyCore({ "main.fol": "Hello\n" });
+  const transact = core.transact.bind(core);
+  core.transact = (path, label, ops, group) => {
+    const event = transact(path, label, ops, group);
+    // Letters take the fast path; anything else the full one.
+    if (ops[0].op === "insertText" && /^[a-z!]$/i.test(ops[0].text)) {
+      event.page = { index: 0, list: blankList(PAGE.width, PAGE.height + 1) };
+    }
+    return event;
+  };
+  const session = new EditorSession(core, { reflowPause: 60_000 });
+  session.onError = (e) => failures.push(e);
+  await session.open("main.fol");
+  await session.move("lineEnd");
+  const layouts = () => core.calls.filter((c) => c[0] === "layout").length;
+  const before = layouts();
+  await session.insertText("!");
+  await session.drained();
+  assert.equal(layouts(), before);
+  await session.insertText("1");
+  await session.drained();
+  // Laid out without waiting for the pause.
+  assert.equal(layouts(), before + 1);
+  assert.equal(session.view().lists[0].height, PAGE.height);
+});
 
 test("typing makes one undo step per word, escaped as the core writes it", async () => {
   const { core, session, text } = await opened("Hello\n");
@@ -389,4 +455,55 @@ test("a click lands where it was made on the pages shown, through the edits made
   session.insertText("y");
   await session.settled();
   assert.equal(text(), "x\n\nab\ncyd\n");
+});
+
+test("the addon's core keeps a layout when its typist cannot settle", () => {
+  const pages = { lists: [blankList(PAGE.width, PAGE.height)], caret: caretData(new Map()), glyphs: () => null };
+  const project = { pages: () => pages };
+  let settles = 0;
+  const typing = {
+    settle() { settles++; throw new Error("the typist's build is not this one"); },
+    typeText() { throw new Error("unused"); },
+    discard() {},
+    caret: () => null,
+  };
+  const core = addonCore(project, {}, {}, typing);
+  const layout = core.layout();
+  assert.equal(layout.lists.length, 1);
+  assert.equal(settles, 2);
+  assert.equal(core.typedCaret(), null);
+});
+
+test("the addon's core answers glyphs from the pages a layout's token names", () => {
+  let n = 0;
+  let fonts = "a";
+  const project = {
+    pages: () => {
+      const which = ++n;
+      return { lists: [], caret: caretData(new Map()), fonts, glyphs: () => Uint8Array.of(which) };
+    },
+  };
+  const core = addonCore(project, {}, {});
+  const first = core.layout();
+  fonts = "b";
+  const second = core.layout();
+  assert.notEqual(first.token, second.token);
+  assert.deepEqual(core.glyphs(0, 10, ["a"], first.token), Uint8Array.of(1));
+  assert.deepEqual(core.glyphs(0, 10, ["a"], second.token), Uint8Array.of(2));
+  assert.deepEqual(core.glyphs(0, 10, ["a"]), Uint8Array.of(2));
+  // Layouts of the same fonts answer for each other.
+  for (let i = 0; i < 8; i++) core.layout();
+  assert.deepEqual(core.glyphs(0, 10, ["a"], second.token), Uint8Array.of(10));
+  // Fonts no longer kept fail, to be asked again, rather than answer
+  // another face's glyphs.
+  for (const f of ["c", "d", "e", "f"]) {
+    fonts = f;
+    core.layout();
+  }
+  assert.throws(() => core.glyphs(0, 10, ["a"], first.token));
+  // Without font keys, each layout answers for itself.
+  fonts = undefined;
+  const third = core.layout();
+  core.layout();
+  assert.deepEqual(core.glyphs(0, 10, ["a"], third.token), Uint8Array.of(15));
 });

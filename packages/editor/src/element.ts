@@ -217,7 +217,9 @@ export class FolioEditorElement extends HTMLElement {
       wrap.className = "page";
       wrap.setAttribute("part", "page");
       const page = document.createElement("folio-page") as FolioPageElement;
-      page.useSource(async (font, size, glyphs) => (await session.core.glyphs(font, size, glyphs)) ?? null);
+      // The glyphs of the fonts of the pages shown, which a layout made
+      // while they are fetched does not change.
+      page.useSource(async (font, size, glyphs) => (await session.core.glyphs(font, size, glyphs, session.token)) ?? null);
       const overlay = document.createElement("div");
       overlay.className = "overlay";
       wrap.append(page, overlay);

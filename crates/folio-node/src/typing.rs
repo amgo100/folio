@@ -139,6 +139,20 @@ impl Typing {
         Ok(answer)
     }
 
+    /// The caret map of the page the fast path set again for the last
+    /// keystroke read, as [`folio::caret::CaretMap::to_json`] writes it,
+    /// its stops at page 0 and at offsets of the source with the edit made,
+    /// so that an editor moves the caret over the new text before the full
+    /// layout. A host asks for it once the page is shown, so that the page
+    /// does not wait for it. `None` where the keystroke took the full path,
+    /// was dropped or committed, or the source changed since otherwise.
+    pub fn caret(&self, host: &Host) -> Option<serde_json::Value> {
+        let typed = self.pending.as_ref()?;
+        self.typist
+            .caret(host.world(), typed)
+            .map(|map| map.to_json())
+    }
+
     /// Makes the last keystroke read to the host's world, for a host that
     /// does not make it through the editing model; answers the range of
     /// the source's new text that was reparsed, or `None` when there is

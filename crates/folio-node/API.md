@@ -24,6 +24,15 @@ Prebuilt binaries for hosts, and how a host bundles them, are in
 
 Each version lists what it adds and, before 1.0, what it breaks.
 
+## 0.2.8
+
+Adds `Typing.caret(project)` (SPEC §12.4, #147): the caret map of the page
+the fast path set again for the last keystroke read, in the form
+`Pages.caret` has, its stops at page 0 and at byte offsets of the source
+with the edit made (`null` where there is none), so that an editor moves the
+caret over the new text before the full layout. A host asks for it once the
+page is shown. Breaks nothing.
+
 ## 0.2.7
 
 Adds what an editor's panels ask of a project (SPEC §12.3, §12.4, #1389),

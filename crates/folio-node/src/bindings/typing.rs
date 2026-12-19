@@ -99,6 +99,15 @@ impl JsTyping {
         })
     }
 
+    /// The caret map of the page the fast path set again for the last
+    /// keystroke read, as `Pages.caret` gives one, its stops at page 0 and
+    /// at offsets of the source with the edit made; `null` where there is
+    /// none. Asked for once the page is shown.
+    #[napi]
+    pub fn caret(&self, project: &JsProject) -> Option<serde_json::Value> {
+        self.typing.caret(&project.host)
+    }
+
     /// Makes the last keystroke read to the project, for a host that does
     /// not make it through an `Editor`; answers the range reparsed, or
     /// `null` when there is none to make or the source changed since it

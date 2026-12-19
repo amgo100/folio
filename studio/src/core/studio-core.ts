@@ -26,6 +26,8 @@ export interface AddonPages {
   readonly lists: Uint8Array[];
   /** The caret map of the pages, as JSON or as its object. */
   readonly caret: unknown;
+  /** A key of the faces the lists' font ids name. */
+  readonly fonts?: string;
   glyphs(font: number, size: number, glyphs: string[]): Uint8Array | null;
 }
 
@@ -303,10 +305,14 @@ export class StudioCore {
  * The calls a window may make over its port, as an object for
  * @folio/client's `serve`: methods only, so that nothing else of the core
  * is reachable. Each window is numbered, so that it is not told of its own
- * edits; glyphs come from the pages it was given last.
+ * edits; glyphs come from the pages a layout's token names, as
+ * @folio/editor's `KeptPages` keeps them: the latest pages of each font key.
  */
 export function windowApi(core: StudioCore, window: number): object {
+  const fonts = new Map<number, string>();
+  const byFonts = new Map<string, AddonPages>();
   let pages: AddonPages | null = null;
+  let token = 0;
   // A build as a panel or the editor names it, its parts left out filled in.
   const build = (b: Partial<Build>) => ({ target: b.target ?? "pdf", variant: b.variant ?? null, version: b.version ?? null });
   return Object.assign(Object.create(null) as object, {
@@ -321,10 +327,23 @@ export function windowApi(core: StudioCore, window: number): object {
     redo: (path: string) => core.redo(window, path),
     layout: (b: Build) => {
       pages = core.pages(build(b));
+      // Without a font key, pages answer only for themselves.
+      const key = pages.fonts ?? `#${token + 1}`;
+      fonts.set(++token, key);
+      if (fonts.size > 1024) fonts.delete(fonts.keys().next().value!);
+      byFonts.delete(key);
+      byFonts.set(key, pages);
+      if (byFonts.size > 4) byFonts.delete(byFonts.keys().next().value!);
       const caret = typeof pages.caret === "string" ? JSON.parse(pages.caret) as unknown : pages.caret;
-      return { lists: pages.lists.map((l) => new Uint8Array(l)), caret };
+      return { lists: pages.lists.map((l) => new Uint8Array(l)), caret, token };
     },
-    glyphs: (font: number, size: number, glyphs: string[]) => pages?.glyphs(font, size, glyphs) ?? null,
+    glyphs: (font: number, size: number, glyphs: string[], of?: number) => {
+      if (of === undefined) return pages?.glyphs(font, size, glyphs) ?? null;
+      // Fonts no longer kept: the viewer asks again later.
+      const kept = byFonts.get(fonts.get(of) ?? "\0");
+      if (!kept) throw new Error("the pages of that layout are no longer kept: ask again");
+      return kept.glyphs(font, size, glyphs);
+    },
     // @folio/panels' core.
     builds: () => core.panels.builds(),
     complete: (path: string, byte: number) => core.panels.complete(path, byte),

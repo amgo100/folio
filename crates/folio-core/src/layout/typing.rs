@@ -147,11 +147,11 @@ pub fn placed(pages: &Pages, lines: &super::Lines) -> HashMap<usize, usize> {
 /// Which paragraphs of a build's text the fast path may set again, by
 /// index: those of the document's flow whose text nothing else reads, in
 /// no block whose height its style sets (`min-height`, `rule-lines`). A
-/// heading's text and an element's part (a caption) are read by outlines,
-/// lists and running marks, and so is the first paragraph of a block that
-/// sets a running mark (SPEC §7.8); where the document holds an outline or
-/// a list (`listed`), the first paragraph of any element but the
-/// paragraph's own may be an entry's title (SPEC §4.5). Paragraphs in no
+/// heading's text is read by outlines and running marks, and so is the
+/// first paragraph of a block that sets a running mark (SPEC §7.8); where
+/// the document holds an outline or a list (`listed`), an element's part
+/// (a caption) and the first paragraph of any element but the paragraph's
+/// own may be an entry's title (SPEC §4.5). Paragraphs in no
 /// block of the flow, such as footnotes' and measured content's, are left
 /// to the full path.
 pub fn editable(text: &Text, props: &Properties, listed: bool) -> Vec<bool> {
@@ -185,7 +185,10 @@ pub fn editable(text: &Text, props: &Properties, listed: bool) -> Vec<bool> {
             value("rule-lines"),
             None | Some(folio_component::Value::None)
         );
-        let read = read || heading || sized || block.part.is_some();
+        // An element's part (a caption) is an entry's title in a list; the
+        // parts a render template makes (its box, grid and cells) hold the
+        // element's own content.
+        let read = read || heading || sized || listed && block.part.is_some();
         let mut first = marks || titled;
         for child in &block.children {
             match child {

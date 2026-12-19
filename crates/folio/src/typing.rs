@@ -201,6 +201,29 @@ impl Typed {
     }
 }
 
+/// A world's files with one source as an edit made it.
+struct Edited<'a> {
+    world: &'a World,
+    parsed: &'a Source,
+}
+
+impl crate::diag::Files for Edited<'_> {
+    fn path(&self, id: folio_syntax::FileId) -> Option<EcoString> {
+        crate::diag::Files::path(self.world, id)
+    }
+
+    fn source(&self, id: folio_syntax::FileId) -> Option<Source> {
+        if id == self.parsed.id() {
+            return Some(self.parsed.clone());
+        }
+        crate::diag::Files::source(self.world, id)
+    }
+
+    fn text_start(&self, id: folio_syntax::FileId) -> usize {
+        crate::diag::Files::text_start(self.world, id)
+    }
+}
+
 /// A page the fast path set again.
 #[derive(Debug, Clone)]
 pub struct TypedPage {
@@ -261,6 +284,28 @@ impl Typist {
     /// the next [`Self::settle`].
     pub fn unsettle(&mut self) {
         self.base = None;
+    }
+
+    /// The caret map of the page the fast path set again for `typed`, its
+    /// stops at page 0 and resolved against the source the edit makes, so
+    /// that an editor can move the caret over the new text before the full
+    /// layout: `None` where the edit took the full path, or the world's
+    /// source is neither the one the keystroke was read against nor the
+    /// one it makes. The fonts are the layout's, so nothing is compiled.
+    pub fn caret(&self, world: &World, typed: &Typed) -> Option<crate::caret::CaretMap> {
+        let (Ok(page), Some(parsed), Some(base)) = (&typed.page, &typed.parsed, &self.base) else {
+            return None;
+        };
+        let now = world.source(&typed.path)?;
+        if !same_text(&now, parsed) && !typed.before.as_ref().is_some_and(|b| same_text(&now, b)) {
+            return None;
+        }
+        let files = Edited { world, parsed };
+        Some(crate::caret::CaretMap::with_fonts(
+            &files,
+            &[&page.fragment],
+            &base.fonts,
+        ))
     }
 
     /// Takes the world's layout of the build, after the full compile (the
@@ -566,7 +611,7 @@ impl Typist {
         }
         // The nodes around the run that the reparse numbered anew, which
         // the layout names by their old spans.
-        let renumbered = renumbered(
+        let mut renumbered = renumbered(
             before.root(),
             source.root(),
             reparsed,
@@ -574,6 +619,65 @@ impl Typist {
             run.range.clone(),
         )
         .ok_or(Slow::Markup)?;
+        // And the run's own nodes, which the paragraph's element may be
+        // named by: those the edit left as they were, from either end, and
+        // the one it changed where it changed one.
+        let (old_nodes, new_nodes) = (&plan.run.nodes, &run.nodes);
+        let same = |a: &(Span, EcoString, SyntaxKind), b: &(Span, EcoString, SyntaxKind)| {
+            a.1 == b.1 && a.2 == b.2
+        };
+        let front = old_nodes
+            .iter()
+            .zip(new_nodes)
+            .take_while(|(a, b)| same(a, b))
+            .count();
+        let back = old_nodes[front..]
+            .iter()
+            .rev()
+            .zip(new_nodes[front..].iter().rev())
+            .take_while(|(a, b)| same(a, b))
+            .count();
+        let mut pairs: Vec<(Span, Span)> = Vec::new();
+        pairs.extend(
+            old_nodes[..front]
+                .iter()
+                .zip(new_nodes)
+                .map(|(a, b)| (a.0, b.0)),
+        );
+        pairs.extend(
+            old_nodes[old_nodes.len() - back..]
+                .iter()
+                .zip(&new_nodes[new_nodes.len() - back..])
+                .map(|(a, b)| (a.0, b.0)),
+        );
+        // The nodes the edit changed: merged into one node (a character
+        // typed between a word and a space before its punctuation), each
+        // stands where that one does; split (a space typed inside a word),
+        // the first stands where the new first does, and a later one the
+        // layout names has no such place: which new node names it is the
+        // full compile's to say.
+        let middle = &old_nodes[front..old_nodes.len() - back];
+        let new_middle = &new_nodes[front..new_nodes.len() - back];
+        if let [new] = new_middle {
+            pairs.extend(middle.iter().map(|old| (old.0, new.0)));
+        } else if new_middle.is_empty() {
+            // Deleted: a node the layout names has no node to stand for it.
+            if middle
+                .iter()
+                .any(|node| base.named.contains_key(&source_ref(node.0)))
+            {
+                return Err(Slow::Markup);
+            }
+        } else if let (Some(old), Some(new)) = (middle.first(), new_middle.first()) {
+            pairs.push((old.0, new.0));
+            if middle[1..]
+                .iter()
+                .any(|node| base.named.contains_key(&source_ref(node.0)))
+            {
+                return Err(Slow::Markup);
+            }
+        }
+        renumbered.extend(pairs.into_iter().filter(|(a, b)| a != b));
         // The spaces the paragraph drops are dropped again.
         let kept = run
             .nodes
