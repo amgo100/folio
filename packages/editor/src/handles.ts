@@ -54,8 +54,8 @@ export class BlockHandles {
   resizable: { page: number; ref: InstanceRef; box: Rect } | null = null;
   /** The width a resize would give it, while its grip is dragged. */
   resizing: { page: number; ref: InstanceRef; box: Rect; width: number } | null = null;
-  /** The hovered block where it is a margin note, whose drag anchors it again. */
-  note: { page: number; ref: InstanceRef } | null = null;
+  /** The margin note the hovered block is, or is inside (`own` where it is the note), whose drag onto the body anchors it again. */
+  note: { page: number; ref: InstanceRef; own: boolean } | null = null;
   /** Where a dragged note would be anchored: the point and the caret there. */
   noteTarget: { page: number; x: number; y: number; caret: NoteCaret } | null = null;
   /** The handles' marks over each page that shows some. */
@@ -71,6 +71,8 @@ export class BlockHandles {
   private blockSnaps = true;
   // Whether the drag anchors a margin note again.
   private noting = false;
+  // The note a dragged block is in, or is: what a drop on the body moves.
+  private noteRef: InstanceRef | null = null;
   // Counts the anchors asked for while a note is dragged.
   private noteSeq = 0;
   // Whether a note being added is still being made.
@@ -124,9 +126,10 @@ export class BlockHandles {
       : null;
     const around = handles.filter((m) => m.handle === "breadcrumb").reverse();
     // The block, or the nearest element around it, that is a margin note:
-    // a paragraph inside a note drags the note.
+    // a paragraph inside a note drags the note onto the body, and among
+    // the note's blocks while in the margin.
     const noted = own ? [own, ...around].find((m) => NOTES.has(m.element)) : undefined;
-    this.note = noted && this.core.moveNote ? { page, ref: noted.span } : null;
+    this.note = noted && this.core.moveNote ? { page, ref: noted.span, own: noted === own } : null;
     if (own && this.core.floatTargets) {
       for (const [i, m] of [own, ...around].entries()) {
         let targets: FloatTarget[] = [];
@@ -194,12 +197,14 @@ export class BlockHandles {
     this.dragged = hovered.element;
     const note = this.note;
     if (note && note.page === hovered.page) {
-      // A margin note: dragged onto the body, anchored where it lands.
-      this.draggedRef = note.ref;
+      // A margin note: dragged onto the body, anchored where it lands; a
+      // block inside it also moves among its blocks while in the margin.
+      this.noteRef = note.ref;
       this.noting = true;
-      this.blockSnaps = false;
+      this.blockSnaps = !note.own;
       this.overlays.clear();
-      this.onChange();
+      if (this.blockSnaps) await this.showTargets(hovered.page);
+      else this.onChange();
       return true;
     }
     const float = this.float;
@@ -221,16 +226,28 @@ export class BlockHandles {
     if (this.dragged === null) return;
     if (this.noting) {
       const seq = ++this.noteSeq;
-      let caret: NoteCaret | null = null;
-      try {
-        caret = (await this.core.noteAnchor?.(page, x, y, this.draggedRef ?? undefined)) ?? null;
-      } catch {
-        caret = null;
+      if (this.inMargin(page, x, y)) {
+        // In the margin: no anchor; a block inside the note snaps among
+        // its blocks.
+        const had = this.noteTarget !== null;
+        this.noteTarget = null;
+        if (!this.blockSnaps) {
+          if (had) this.onChange();
+          return;
+        }
+      } else {
+        let caret: NoteCaret | null = null;
+        try {
+          caret = (await this.core.noteAnchor?.(page, x, y, this.noteRef ?? undefined)) ?? null;
+        } catch {
+          caret = null;
+        }
+        if (seq !== this.noteSeq || !this.noting) return;
+        this.noteTarget = caret ? { page, x, y, caret } : null;
+        this.snap = null;
+        this.onChange();
+        return;
       }
-      if (seq !== this.noteSeq || !this.noting) return;
-      this.noteTarget = caret ? { page, x, y, caret } : null;
-      this.onChange();
-      return;
     }
     const resizing = this.resizing;
     if (resizing) {
@@ -285,16 +302,16 @@ export class BlockHandles {
     const snap = this.snap;
     const placement = this.placement;
     const resizing = this.resizing;
-    const noting = this.noting;
+    const noteRef = this.noteRef;
     const noteTarget = this.noteTarget;
     this.cancel();
     if (dragged === null) return false;
-    if (noting) {
-      if (!noteTarget || !this.core.moveNote) return false;
+    if (noteTarget && noteRef) {
+      if (!this.core.moveNote) return false;
       const core = this.core;
       const event = await this.session.editFrom(MOVE_NOTE_LABEL, async () => {
         try {
-          return (await core.moveNote!(dragged, noteTarget.page, noteTarget.x, noteTarget.y)) ?? null;
+          return (await core.moveNote!(noteRef, noteTarget.page, noteTarget.x, noteTarget.y)) ?? null;
         } catch {
           return null;
         }
@@ -346,6 +363,7 @@ export class BlockHandles {
     this.resizing = null;
     this.snap = null;
     this.noting = false;
+    this.noteRef = null;
     this.noteTarget = null;
     this.noteSeq++;
     this.clear();

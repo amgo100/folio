@@ -44,10 +44,10 @@ where the click is outside the margin column or no body line can take a
 note. A kind that is not a margin note, an element that is not one written
 once in markup and pages of an earlier revision are refused; a drop where
 the note stands already answers `null`, and a dragged note passes over
-lines of other files and lines under other `#if` branches, slide, variant
-and step calls or `#pause`s; a move after which its call would read
-otherwise answers `null` too. Lines are ranked by their distance down the
-page, then across it. Breaks nothing.
+lines of other files and lines under other `#if` branches, element calls
+or `#pause`s; a move after which its call would read otherwise answers
+`null` too. Lines are ranked by their distance down the page, then across
+it. Breaks nothing.
 
 ## 0.2.24
 

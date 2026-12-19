@@ -75,7 +75,18 @@ pub fn add_place(
     if !contains(margin, point) {
         return Err(NoteError::NotInMargin);
     }
-    let (stop, at) = anchor(files, caret, frame, page, point).ok_or(NoteError::NoAnchor)?;
+    // Where an empty note's call reads as itself, taking nothing after it.
+    let (stop, at) = anchor_in(files, caret, frame, page, point, |_, source, at| {
+        let text = source.text();
+        let call = "#sidenote[]";
+        reads_whole(
+            &[&text[..at], call, &text[at..]].concat(),
+            text,
+            at,
+            call.len(),
+        )
+    })
+    .ok_or(NoteError::NoAnchor)?;
     let found = caret.stop(stop).ok_or(NoteError::NoAnchor)?;
     let path = caret.path(found).ok_or(NoteError::NoAnchor)?;
     Ok((path.into(), at))
@@ -226,22 +237,26 @@ fn moves_whole(text: &str, moved: &Range<usize>, to: usize) -> bool {
         after.push_str(&text[moved.end..]);
         to
     };
+    reads_whole(&after, text, at, embedded_call_len(piece))
+}
+
+/// Whether `after`, a file's `before` text with an embedded call written
+/// at `at`, `len` bytes from its `#`, has no new syntax errors and reads
+/// the call there as `len` bytes long.
+fn reads_whole(after: &str, before: &str, at: usize, len: usize) -> bool {
     let errors = |s: &Source| s.root().errors_and_warnings().0.len();
-    let before = Source::detached(text);
-    let moved_source = Source::detached(after);
-    if errors(&moved_source) > errors(&before) {
+    let changed = Source::detached(after);
+    if errors(&changed) > errors(&Source::detached(before)) {
         return false;
     }
-    let root = LinkedNode::new(moved_source.root());
+    let root = LinkedNode::new(changed.root());
     let Some(hash) = root.leaf_at(at, Side::After) else {
         return false;
     };
     let call = hash.next_sibling_with_trivia();
     hash.kind() == SyntaxKind::Hash
         && hash.parent_kind() == Some(SyntaxKind::Markup)
-        && call.is_some_and(|c| {
-            c.kind() == SyntaxKind::FuncCall && c.range().end == at + (embedded_call_len(piece))
-        })
+        && call.is_some_and(|c| c.kind() == SyntaxKind::FuncCall && c.range().end == at + len)
 }
 
 /// The bytes of a moved piece's call: its `#` and call, without a label
@@ -282,10 +297,10 @@ fn in_heading(node: &LinkedNode<'_>) -> bool {
 }
 
 /// The conditions a node stands under, outermost last: the branch of each
-/// `#if` around it, and the slide, variant and step calls around it (SPEC
-/// §6.1, §10.1, §11.3), by their bytes, which decide in which builds,
-/// slides and steps it shows; then the `#pause`s before it on its slide
-/// (or in its file), which decide from which step.
+/// `#if` around it, and the element calls around it, by their bytes,
+/// which decide in which builds, slides and steps it shows (SPEC §6.1,
+/// §10.1, §11.3); then the `#pause`s before it on its slide (or in its
+/// file), which decide from which step.
 fn gates(node: &LinkedNode<'_>) -> (Vec<Range<usize>>, usize) {
     let mut out = Vec::new();
     let mut from = node.clone();
@@ -296,11 +311,12 @@ fn gates(node: &LinkedNode<'_>) -> (Vec<Range<usize>>, usize) {
             // The branch it stands in, not the whole conditional, so that
             // `then` and `else` differ.
             SyntaxKind::Conditional => out.push(from.range()),
+            // Every element call: its fields (`steps:`, `reveal`), its
+            // kind (`#in-variant`, `#only`) or a stylesheet (an exam's
+            // `answer` in one variant) may decide where its body shows.
             SyntaxKind::FuncCall => {
+                out.push(n.range());
                 let callee = n.children().next().map(|c| c.get().leaf_text().clone());
-                if callee.as_deref().is_some_and(|c| GATES.contains(&c)) {
-                    out.push(n.range());
-                }
                 if slide.is_none() && callee.as_deref() == Some("slide") {
                     slide = Some(n.clone());
                 }
@@ -341,16 +357,6 @@ fn count_pauses(node: &LinkedNode<'_>, before: usize, count: &mut usize) {
         }
     }
 }
-
-/// The calls whose body shows in some builds, slides or steps only.
-const GATES: &[&str] = &[
-    "in-variant",
-    "except-variant",
-    "only",
-    "uncover",
-    "live",
-    "slide",
-];
 
 /// Whether a node stands inside something a note's call may not be
 /// written in or moved out of: a note, raw text, a string, maths, a loop,
