@@ -23,7 +23,13 @@ export type MainMessage =
   /** Files that changed on disk: `bytes` null for a file that is gone. */
   | { type: "changed"; files: { path: string; bytes: Uint8Array | null }[] }
   /** A window's renderer: the message carries its port. */
-  | { type: "renderer" };
+  | { type: "renderer" }
+  /**
+   * A presentation window's channels (#154): the message carries its port
+   * to the session controller and its port for glyphs. A presenter window
+   * of another variant than the presentation running ends it first.
+   */
+  | { type: "present"; role: "audience" | "presenter"; variant: string | null };
 
 /** What the core process tells the main process. */
 export type CoreMessage =

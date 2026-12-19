@@ -1289,7 +1289,7 @@ A drawing can depend on a time parameter, passed as a function argument in code 
 
 ### 10.5 Live renderer and dynamic components
 
-`folio present`, the presentation mode of Folio Studio and host applications, through `@folio/present` (§12.4), run the `live` target: a full-screen view with a presenter view (notes, next step, elapsed time), keyboard and clicker navigation, a pointer, and a blank-screen key. Presenter and audience windows share one state.
+`folio present`, the presentation mode of Folio Studio and host applications, through `@folio/present` (§12.4), run the `live` target: a full-screen view with a presenter view (notes, next step, elapsed time), keyboard and clicker navigation, a pointer, and a blank-screen key. Presenter and audience windows share one state. Folio Studio presents the variant its window shows (*View › Present*, F5; #154), the audience full screen on a second display where there is one, and opens the deck again after an edit made while presenting, its windows staying on their step.
 
 A **dynamic element** is an instance of a component element with runtime behaviour, such as a countdown or a slider. Its component implements the Runtime behaviour extension point (§3.2) through an object-safe interface with serialised state, which can also be expressed for WebAssembly:
 

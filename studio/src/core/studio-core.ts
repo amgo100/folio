@@ -221,6 +221,8 @@ export interface Addon {
   Editor: new () => AddonEditor;
   /** The typing fast path, from API 0.2.8; without it every keystroke takes the full path. */
   Typing?: new (target: string, variant?: string | null) => AddonTyping;
+  /** A presentation of a variant's live build (presentation mode, #154). */
+  PresentSession?: new (project: AddonProject, variant?: string | null) => import("./present.ts").AddonPresentSession;
 }
 
 /**
@@ -573,6 +575,21 @@ export class StudioCore {
   /** The panels' calls on the project (@folio/panels' `PanelsCore`). */
   get panels(): AddonProject {
     return this.need();
+  }
+
+  /** The project open, for a presentation (`present.ts`). */
+  get openProject(): AddonProject {
+    return this.need();
+  }
+
+  /** Which project is open: it goes up each time one is opened. */
+  get projectEpoch(): number {
+    return this.epoch;
+  }
+
+  /** The addon, for a presentation's session. */
+  get addonModule(): Addon {
+    return this.addon;
   }
 
   /**
