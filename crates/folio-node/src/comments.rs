@@ -259,7 +259,7 @@ mod tests {
         let id = listed[0].id.clone();
         let reply = HostChange::Reply {
             to: id.clone(),
-            author: "Asia".into(),
+            author: "Kim".into(),
             created: None,
             text: "The second.".into(),
         };

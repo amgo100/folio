@@ -153,16 +153,16 @@ Comments for people working on a document are written in the source, as block co
 
 ```
 A ball is dropped/*? Adam 2026-12-19: From what height?
-> Asia: Twenty metres. */ from rest.
+> Kim: Twenty metres. */ from rest.
 
 /*{Air resistance is negligible.}? Adam: Why *negligible*? */
 /*{The ball moves at constant speed.}<split>*/
 
 /*? @split Adam: Should this be two questions?
-> Asia: Yes. */
+> Kim: Yes. */
 ```
 
-A remark is on the word before it on its line, or on the next word when it opens a line. For a longer passage, put `/*{` before it and end it with `}?` and the note, in text or in a formula. A passage can end with a label instead, `}<split>*/`, and its discussion stand anywhere in the file as a remark starting with `@split`. A note's first line is `author date: text` (without a date, the author is a name such as `Adam` or `Asia Nowak`; both can be left out), a line starting with `>` is a reply, and the text is Folio markup, so `*bold*` stays bold in Word. `!` instead of `?` marks a comment resolved, though resolving one usually just deletes it. Builds skip comments, so a remark never reaches a PDF, a slide deck or a live presentation. `folio build --comments` writes the remarks into each Word file as Word comments, with their replies, a resolved one marked as done. A remark on something a variant leaves out, such as an answer the exam hides, is left out of that variant's file, and the [leak check](variants.md#the-leak-check) reads comments like any other text of the file.
+A remark is on the word before it on its line, or on the next word when it opens a line. For a longer passage, put `/*{` before it and end it with `}?` and the note, in text or in a formula. A passage can end with a label instead, `}<split>*/`, and its discussion stand anywhere in the file as a remark starting with `@split`. A note's first line is `author date: text` (without a date, the author is a name such as `Adam` or `Kim Nowak`; both can be left out), a line starting with `>` is a reply, and the text is Folio markup, so `*bold*` stays bold in Word. `!` instead of `?` marks a comment resolved, though resolving one usually just deletes it. Builds skip comments, so a remark never reaches a PDF, a slide deck or a live presentation. `folio build --comments` writes the remarks into each Word file as Word comments, with their replies, a resolved one marked as done. A remark on something a variant leaves out, such as an answer the exam hides, is left out of that variant's file, and the [leak check](variants.md#the-leak-check) reads comments like any other text of the file.
 
 ## `folio watch`
 
