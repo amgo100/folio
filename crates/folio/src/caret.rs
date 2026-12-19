@@ -212,6 +212,11 @@ impl CaretMap {
         // grapheme and the run's baseline, to break ties, and whether it is
         // an edge of whitespace between two nodes.
         let mut found: Vec<(Stop, bool, Abs, bool)> = Vec::new();
+        // Whether a file has a grid's cells in it, and what each group's
+        // node is, as tables go: found once each, as the map is made at
+        // every keystroke.
+        let mut grids: HashMap<FileId, bool> = HashMap::new();
+        let mut kinds: HashMap<folio_component::SourceRef, Option<Cell>> = HashMap::new();
         for (page, fragment) in pages.iter().enumerate() {
             let first_found = found.len();
             // The empty table cells of the page given a stop.
@@ -339,6 +344,7 @@ impl CaretMap {
             }
             // An empty table cell shows no glyph: a stop of its own where
             // typing writes the cell's text (#150, #160).
+            let text_found = found.len();
             let mut cells = Vec::new();
             let whole = Rect::new(Point::zero(), fragment.size);
             group_boxes(fragment, Point::zero(), whole, &mut cells);
@@ -351,18 +357,34 @@ impl CaretMap {
                 let Some(id) = span(node).id() else {
                     continue;
                 };
-                let source = match sources.entry(id) {
-                    Entry::Occupied(entry) => entry.into_mut(),
-                    Entry::Vacant(entry) => {
-                        let (Some(source), Some(path)) = (files.source(id), files.path(id)) else {
-                            continue;
+                let kind = match kinds.get(&node) {
+                    Some(kind) => *kind,
+                    None => {
+                        let source = match sources.entry(id) {
+                            Entry::Occupied(entry) => entry.into_mut(),
+                            Entry::Vacant(entry) => {
+                                let (Some(source), Some(path)) = (files.source(id), files.path(id))
+                                else {
+                                    continue;
+                                };
+                                map.paths.insert(path.clone(), id);
+                                map.names.insert(id, path);
+                                entry.insert(source)
+                            }
                         };
-                        map.paths.insert(path.clone(), id);
-                        map.names.insert(id, path);
-                        entry.insert(source)
+                        let has_grid = *grids
+                            .entry(id)
+                            .or_insert_with(|| source.text().contains("grid"));
+                        let kind = if has_grid {
+                            table_cell(source, node)
+                        } else {
+                            None
+                        };
+                        kinds.insert(node, kind);
+                        kind
                     }
                 };
-                let offset = match table_cell(source, node) {
+                let offset = match kind {
                     Some(Cell::Empty(offset)) => offset,
                     Some(Cell::Filled) => {
                         map.cells.push((page, rect));
@@ -370,6 +392,14 @@ impl CaretMap {
                     }
                     None => continue,
                 };
+                if found[first_found..text_found]
+                    .iter()
+                    .any(|(stop, ..)| stop.file == id && stop.offset == offset)
+                {
+                    // Text already stands there: a cell of no width
+                    // after another's last letter.
+                    continue;
+                }
                 let next = rank.len();
                 rank.entry(id).or_insert(next);
                 cells_seen.insert((node, instance));
@@ -1183,6 +1213,7 @@ fn group_boxes(
 }
 
 /// A table cell a group names.
+#[derive(Copy, Clone)]
 enum Cell {
     /// An empty cell, where typing writes its text at this offset.
     Empty(usize),
