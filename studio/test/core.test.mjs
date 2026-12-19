@@ -302,7 +302,7 @@ test("a window reaches only its calls", () => {
   assert.equal(a.constructor, undefined);
   assert.equal(a.toString, undefined);
   assert.deepEqual(Object.keys(a).sort(), [
-    "blockAt", "builds", "changes", "check", "complete", "deckManifest", "deckSteps", "definition", "docxOutline",
+    "blockAt", "builds", "canShowHidden", "changes", "check", "complete", "deckManifest", "deckSteps", "definition", "docxOutline",
     "dropBlock", "elementStyle", "exportBuilds", "floatTargets", "formatElement", "formatFloat", "glyphs", "graphic",
     "graphicEdit", "graphicLabel", "handles", "hover", "info", "insertMenu", "insertable", "inspect", "inspectorForm",
     "layout", "liveSamples", "masters", "mathEdit", "mathFormula", "mathText", "moveStep", "open", "pageMirror",
@@ -463,6 +463,47 @@ test("a window's keystrokes take the typing fast path of the build it lays out",
   event = a.transact("main.fol", "Typing", [{ op: "insertText", at: 0, text: "u" }], 1);
   assert.equal(event.page, undefined);
   assert.equal(a.typedCaret(), null);
+});
+
+test("a window lays out what the variant hides on request, without the typing fast path", () => {
+  FakeTyping.made = [];
+  class GhostProject extends FakeProject {
+    ghostPages(target, variant, version) {
+      this.ghosted = [target, variant, version];
+      return new FakePages(["faded"]);
+    }
+  }
+  const ghostAddon = { ...addon, Typing: FakeTyping, Project: { open: (s) => new GhostProject(s) } };
+  const core = new StudioCore(ghostAddon, () => {});
+  core.open("paper", [
+    { path: "folio.toml", bytes: bytes('[project]\nentry = "main.fol"\n') },
+    { path: "main.fol", bytes: bytes("one\ntwo\n") },
+  ]);
+  const a = windowApi(core, 1);
+  a.open("main.fol");
+  assert.equal(a.canShowHidden(), true);
+  const layout = a.layout({ target: "pdf", variant: "exam", version: null, ghosts: true });
+  assert.deepEqual(layout.lists, [bytes("faded")]);
+  assert.deepEqual(core.panels.ghosted, ["pdf", "exam", null]);
+  // Keystrokes take the full path: the fast path lays out the variant's own pages.
+  assert.equal(FakeTyping.made.length, 0);
+  const event = a.transact("main.fol", "Typing", [{ op: "insertText", at: 0, text: "x" }], 1);
+  assert.equal(event.page, undefined);
+  // Without the box, the variant's own pages and the fast path again.
+  assert.deepEqual(a.layout({ target: "pdf", variant: "exam", version: null }).lists, [bytes("xone"), bytes("two")]);
+  assert.equal(FakeTyping.made.length, 1);
+
+  // A point of the faded pages is looked up on them, and of the own pages on those.
+  core.panels.ghostSourceAt = (...args) => ({ ghost: args });
+  a.layout({ target: "pdf", variant: "exam", version: null, ghosts: true });
+  assert.deepEqual(a.sourceAt({ target: "pdf", variant: "exam" }, 0, 1, 2), { ghost: ["pdf", "exam", null, 0, 1, 2] });
+  a.layout({ target: "pdf", variant: "exam", version: null });
+  assert.deepEqual(a.sourceAt({ target: "pdf", variant: "exam" }, 0, 1, 2).asked, ["pdf", "exam", null, 0, 1, 2]);
+
+  // An addon before API 0.2.25 cannot.
+  const { a: old } = opened();
+  assert.equal(old.canShowHidden(), false);
+  assert.throws(() => old.layout({ target: "pdf", variant: "exam", version: null, ghosts: true }), /0\.2\.25/u);
 });
 
 test("a window's spelling is of the pages it laid out last, while the sources are theirs", async () => {

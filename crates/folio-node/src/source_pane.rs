@@ -193,6 +193,22 @@ impl Host {
         x: f64,
         y: f64,
     ) -> HostResult<Option<Value>> {
+        self.source_at_in(target, variant, version, page, x, y, false)
+    }
+
+    /// [`Host::source_at`] on the build's pages, or with `ghosts` on its
+    /// pages with what its variant hides faded in ([`folio::ghosts`]).
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn source_at_in(
+        &self,
+        target: &str,
+        variant: Option<&str>,
+        version: Option<&str>,
+        page: usize,
+        x: f64,
+        y: f64,
+        ghosts: bool,
+    ) -> HostResult<Option<Value>> {
         let key = Host::build_key(variant, target, version)?;
         if matches!(key.target, folio::Target::Docx | folio::Target::Pptx) {
             return Err(HostError(format!(
@@ -201,13 +217,14 @@ impl Host {
             )));
         }
         let world = self.world();
-        let pages = folio::pages_versioned(
-            world,
-            key.target,
-            key.variant.as_ref(),
-            key.version.as_ref(),
-        )
-        .map_err(failed)?
+        let (variant, version) = (key.variant.as_ref(), key.version.as_ref());
+        let pages = if ghosts {
+            folio::ghosts::ghost_pages(world, key.target, variant, version)
+                .map_err(failed)?
+                .map(|ghosts| ghosts.pages)
+        } else {
+            folio::pages_versioned(world, key.target, variant, version).map_err(failed)?
+        }
         .ok_or_else(|| HostError("the build has no pages: it fails before layout".into()))?;
         let Some(page) = pages.pages.get(page) else {
             return Ok(None);

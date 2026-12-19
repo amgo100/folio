@@ -39,6 +39,7 @@ import type { Exported } from "../core/studio-core.ts";
 import { ComparePane, receive } from "./compare.ts";
 import { type Command, Palette } from "./palette.ts";
 import { DrawingEditing, OverlayLayers } from "./drawing.ts";
+import { ShowHidden } from "./hidden.ts";
 import { MathEditing } from "./math.ts";
 import { Spelling, type SpellingAnswer, type SpellingCore } from "./spelling.ts";
 
@@ -70,6 +71,8 @@ const ZOOMS = [0.25, 0.33, 0.5, 0.67, 0.75, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2, 2.5
  */
 export class StudioClient implements EditorCore, PanelsCore, SpellingCore, StyleCore, TargetCore {
   readonly build: Build = { target: "pdf", variant: null, version: null };
+  /** Whether layouts show what the variant hides, faded (`hidden.ts`). */
+  ghosts = false;
   private readonly connection: Connection;
   constructor(port: MessagePort) { this.connection = new Connection(port); }
   private call<T>(method: string, ...args: unknown[]): Promise<T> { return this.connection.call<T>(0, method, args); }
@@ -106,7 +109,8 @@ export class StudioClient implements EditorCore, PanelsCore, SpellingCore, Style
     return this.call<{ event: EditEvent; caret: MathCaret | null }>("mathEdit", path, label, op, group);
   }
   redo(path: string) { return this.call<EditEvent>("redo", path); }
-  layout() { return this.call<Layout>("layout", { ...this.build }); }
+  layout() { return this.call<Layout>("layout", { ...this.build, ghosts: this.ghosts }); }
+  canShowHidden() { return this.call<boolean>("canShowHidden"); }
   glyphs(font: number, size: number, glyphs: string[], token?: number) {
     return this.call<Uint8Array | null>("glyphs", font, size, glyphs, token);
   }
@@ -266,6 +270,8 @@ export class StudioWindow {
   private readonly overlays: OverlayLayers;
   private drawing: DrawingEditing | null = null;
   private math: MathEditing | null = null;
+  /** The "Show hidden" box's controller (#153), while a project is open. */
+  hidden: ShowHidden | null = null;
   private readonly compareEditor: FolioEditorElement;
   private readonly source: FolioSourcePaneElement;
   /** Gives another port to the core, for the side-by-side view. */
@@ -457,6 +463,16 @@ export class StudioWindow {
     this.stops.push(() => {
       math.dispose();
       if (this.math === math) this.math = null;
+    });
+    // What the variant hides, faded in on request (#153).
+    const hidden = new ShowHidden(element("ghosts"), this.client, session, (text) => this.status(text), () => {
+      this.drawing?.close();
+      this.math?.close();
+    });
+    this.hidden = hidden;
+    this.stops.push(() => {
+      hidden.dispose();
+      if (this.hidden === hidden) this.hidden = null;
     });
     await session.open(entry);
     this.paths.add(entry);

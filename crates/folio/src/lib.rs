@@ -45,6 +45,7 @@ pub mod editable;
 pub mod explain;
 pub mod export_json;
 pub mod float_drag;
+pub mod ghosts;
 pub mod graphic;
 mod grid;
 pub mod handles;

@@ -98,7 +98,7 @@ impl From<JsOverlayRequest> for OverlayRequest {
 /// A build's pages laid out for editing (`pages::EditPages`).
 #[napi(js_name = "Pages")]
 pub struct JsPages {
-    pages: EditPages,
+    pub(super) pages: EditPages,
 }
 
 impl JsPages {
@@ -257,7 +257,7 @@ impl JsProject {
 }
 
 /// [`PagesJob`] as a task; `None` once it ran.
-struct LayOut(Option<PagesJob>);
+pub(super) struct LayOut(pub(super) Option<PagesJob>);
 
 impl Cancellable for LayOut {
     fn cancel(&self) -> Option<Cancel> {
