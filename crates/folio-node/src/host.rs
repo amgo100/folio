@@ -1210,6 +1210,11 @@ impl FontTable {
             svg: (!svg.is_empty()).then_some(svg),
         }
     }
+
+    /// The faces, by font id.
+    pub(crate) fn faces(&self) -> impl Iterator<Item = &folio::Face> {
+        self.faces.iter().map(|(face, _)| face)
+    }
 }
 
 impl folio_render::Fonts for FontTable {

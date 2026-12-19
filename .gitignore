@@ -7,3 +7,5 @@ __pycache__/
 /docs/guide/examples/**/out/
 # The npm workspace of packages/.
 /node_modules/
+# Folio Studio's build.
+/studio/dist/

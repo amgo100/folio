@@ -1,5 +1,5 @@
 {
-  "api": "0.2.4",
+  "api": "0.2.5",
   "exports": {
     "Deck": [
       "advanceTo",
@@ -53,7 +53,9 @@
       "blockAt",
       "caret",
       "element",
+      "figure",
       "font",
+      "fonts",
       "glyphs",
       "lists",
       "overlay",
@@ -87,6 +89,7 @@
     ],
     "Project": [
       "builds",
+      "check",
       "compile",
       "compileAll",
       "compileAllAsync",

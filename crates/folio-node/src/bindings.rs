@@ -512,6 +512,7 @@ impl JsDeck {
 
 // After `JsProject` and `JsEditor`, whose methods they add: napi-rs reads
 // a class before the impl blocks that add to it.
+mod check;
 mod deck;
 mod portable;
 mod served;
