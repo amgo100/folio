@@ -9,6 +9,7 @@ import { serve } from "@folio/client";
 
 import type { CoreMessage, MainMessage } from "../shared/messages.ts";
 import { type Addon, StudioCore, windowApi } from "./studio-core.ts";
+import { Presentation } from "./present.ts";
 
 /** A port of Electron's main side (`MessagePortMain`), as far as this file uses it. */
 interface MainPort {
@@ -51,6 +52,29 @@ if (!addonPath) throw new Error("the main process names the addon in FOLIO_NODE_
 const addon = createRequire(import.meta.url)(addonPath) as Addon;
 const core = new StudioCore(addon, send);
 let windows = 0;
+let presentation: { id: number; running: Presentation } | null = null;
+
+/** Presentation `id` of `variant`, started where it does not run; the one running before ends. */
+function presenting(id: number, variant: string | null): Presentation {
+  if (presentation?.id === id) return presentation.running;
+  presentation?.running.end();
+  presentation = null;
+  const make = addon.PresentSession;
+  if (!make) throw new Error("this addon cannot present: it has no PresentSession");
+  const host = {
+    get project() { return core.openProject; },
+    get sourcesRevision() { return core.sourcesRevision; },
+    get epoch() { return core.projectEpoch; },
+  };
+  const started = new Presentation(host, (project, v) => new make(project as never, v), variant);
+  started.onEnd = () => {
+    if (presentation?.running === started) presentation = null;
+    // Its windows close, where the main process has not closed them.
+    send({ type: "presentation-ended", id });
+  };
+  presentation = { id, running: started };
+  return started;
+}
 
 parent.on("message", ({ data, ports }) => {
   switch (data.type) {
@@ -65,6 +89,22 @@ parent.on("message", ({ data, ports }) => {
       if (!port) break;
       const stop = serve(asMessagePort(port), windowApi(core, ++windows));
       port.on("close", stop);
+      break;
+    }
+    case "present-end":
+      if (presentation?.id === data.id) presentation.running.end();
+      break;
+    case "present": {
+      const [control, calls] = ports;
+      if (!control || !calls) break;
+      try {
+        presenting(data.id, data.variant).attach(data.role, control, calls);
+      } catch (e) {
+        // The window shows why nothing is presented; Escape closes it.
+        control.postMessage({ type: "error", message: e instanceof Error ? e.message : String(e) });
+        control.close();
+        calls.close();
+      }
       break;
     }
   }

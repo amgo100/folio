@@ -24,7 +24,7 @@ Prebuilt binaries for hosts, and how a host bundles them, are in
 
 Each version lists what it adds and, before 1.0, what it breaks.
 
-## 0.2.29
+## 0.2.30
 
 Adds merged cells and column widths on the page view (SPEC §7.4, §12.4,
 #150). `Editor.transact` takes `{ op: "mergeCells", range }`, which
@@ -42,6 +42,13 @@ columns' edges from the page's left, or `null`; and
 drags one edge between two columns to `x`, the grid's `column-tracks` as
 shares of its width (`(25%, 75%,)`), as `{ files, label }` like
 `formatFloat`.
+
+## 0.2.29
+
+Reads drawings in versions of shuffled papers (SPEC §6.4, §9.6, #156).
+`Project.graphic` and `Project.graphicLabel` take an optional last
+argument, `version`: the drawing is read on that version's pages, where
+shuffling moved it. Breaks nothing.
 
 ## 0.2.28
 

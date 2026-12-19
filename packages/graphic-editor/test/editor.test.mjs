@@ -124,6 +124,34 @@ test("dragging a label writes its position on release", async () => {
   assert.equal(editor.events.length, 1);
 });
 
+test("a strict label drag of two files is one change where the host links them", async () => {
+  const core = scripted();
+  core.label = (path, at, part, x, y) => {
+    core.calls.push({ label: "label", at, part, x, y });
+    return {
+      files: [
+        { path: "main.fol", range: { start: 4, end: 4 }, text: "<a> " },
+        { path: "styles/overrides.fsty", range: { start: 0, end: 0 }, text: "#a { label-position: middle; }\n" },
+      ],
+      label: "a",
+    };
+  };
+  core.change = (label, change) => {
+    core.calls.push({ label, change: change.files.map((f) => f.path) });
+    return change.files.map((f) => ({ path: f.path, changes: [[{ ...f.range, text: f.text }]], state: {} }));
+  };
+  const editor = new GraphicEditor(core, "main.fol");
+  await editor.open(3);
+  const box = weight.labelBox;
+  editor.pointerDown(0, { x: box.x + 2, y: box.y + 2 });
+  const middle = toPage(graphic, [1.5, -0.75]);
+  await editor.pointerUp(middle);
+  // The sheet first, then the drawing's file, in one call.
+  assert.deepEqual(core.calls[1], { label: "Move label", change: ["styles/overrides.fsty", "main.fol"] });
+  assert.equal(core.calls.length, 2);
+  assert.equal(editor.events.length, 2);
+});
+
 test("a click on a label selects its part and writes nothing", async () => {
   const core = scripted();
   const editor = new GraphicEditor(core, "main.fol");

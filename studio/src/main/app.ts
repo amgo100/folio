@@ -17,6 +17,7 @@ import {
 } from "./project.js";
 import { registerScheme, serveApp } from "./protocol.js";
 import { guardContents, hardenSession, ORIGIN, webPreferences } from "./security.js";
+import { PresentWindows } from "./present.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const dist = join(here, "..");
@@ -32,7 +33,7 @@ export interface StudioOptions {
 }
 
 /** Commands the menus send to a renderer. */
-export type Command = "zoom-in" | "formula" | "zoom-out" | "zoom-reset" | "save" | "export-all" | "palette" | "undo" | "redo"
+export type Command = "zoom-in" | "formula" | "present" | "zoom-out" | "zoom-reset" | "save" | "export-all" | "palette" | "undo" | "redo"
   | "strong" | "emph" | "paragraph" | "heading-1" | "heading-2" | "heading-3" | "list" | "enum" | "indent" | "outdent"
   | "row-above" | "row-below" | "row-delete" | "column-left" | "column-right" | "column-delete"
   | "cells-merge" | "cell-split";
@@ -72,6 +73,8 @@ export class Studio {
 
   constructor(options: StudioOptions) {
     this.options = options;
+    this.presenting = new PresentWindows(join(dist, "preload", "preload.cjs"),
+      (message, ports) => this.core?.postMessage(message, ports), options.show ?? true);
     this.ready.catch(() => {});
   }
 
@@ -119,7 +122,24 @@ export class Studio {
     });
     ipcMain.on("studio:connect", (event) => this.connect(event.sender));
     ipcMain.handle("studio:status", () => ({ root: this.root, problem: this.problem }));
+    // Presentation mode (#154): a window asks to present its variant, and
+    // a presentation window to end it.
+    ipcMain.on("studio:present", (event, variant: unknown) => {
+      if (this.presenting.owns(event.sender)) return;
+      if (!this.root) return;
+      if (!this.core) {
+        this.report(this.problem ?? "The Folio core is not running: nothing can be presented.");
+        return;
+      }
+      this.presenting.start(typeof variant === "string" ? variant : null);
+    });
+    ipcMain.on("studio:present-end", (event) => {
+      if (this.presenting.owns(event.sender)) this.presenting.end();
+    });
   }
+
+  /** Presentation mode's windows. */
+  readonly presenting: PresentWindows;
 
   /** Once the app is ready: the session, the core and the first window. */
   async whenReady(): Promise<BrowserWindow> {
@@ -234,6 +254,8 @@ export class Studio {
       if (this.core !== core) return;
       this.core = null;
       this.problem = `The Folio core stopped (exit code ${code}).`;
+      // Its presentation's windows have nothing more to show.
+      this.presenting.end();
       // An open the core will not answer now.
       this.opened?.({ type: "opened", name: "", error: this.problem });
       this.opened = null;
@@ -253,6 +275,9 @@ export class Studio {
         break;
       case "remove":
         if (root) this.queue(message.path, () => removeProjectFile(root, message.path));
+        break;
+      case "presentation-ended":
+        this.presenting.ended(message.id);
         break;
     }
   }
@@ -356,6 +381,8 @@ export class Studio {
         label: "&View",
         submenu: [
           { label: "&Command Palette…", accelerator: "CmdOrCtrl+Shift+P", click: () => this.command("palette") },
+          { type: "separator" },
+          { label: "&Present", accelerator: "F5", click: () => this.command("present") },
           { type: "separator" },
           { label: "Zoom &In", accelerator: "CmdOrCtrl+=", click: () => this.command("zoom-in") },
           { label: "Zoom &Out", accelerator: "CmdOrCtrl+-", click: () => this.command("zoom-out") },

@@ -34,7 +34,10 @@
 // - formulas (#155): a formula added to the source, opened by a double
 //   click, a square typed into it by keys, the formula and its caret
 //   spoken, its source edited in the source field, and a new formula put
-//   at the page's caret by Format > Formula.
+//   at the page's caret by Format > Formula;
+// - presentation mode (#154): the mark scheme's deck presented, its
+//   presenter and audience windows moved on together by a key, and ended
+//   by Escape.
 //
 // It prints a JSON report on standard output and exits with 1 when a check
 // fails. Without a display, run it under `xvfb-run`.
@@ -142,7 +145,7 @@ async function run(): Promise<void> {
     "[typeof require, typeof process, typeof module, typeof Buffer, typeof global]");
   check(globals.every((g) => g === "undefined"), `no Node globals in the page (${globals.join(", ")})`);
   const bridge = await page<string>(window, "Object.keys(window.studio).sort().join()");
-  check(bridge === "connect,onCommand,onProblem,openProject,status", `the preload exposes only its calls (${bridge})`);
+  check(bridge === "connect,endPresentation,onCommand,onProblem,openProject,present,status", `the preload exposes only its calls (${bridge})`);
   const answer = await session.defaultSession.fetch(`${ORIGIN}/index.html`);
   check(answer.headers.get("content-security-policy") === CSP, "the app's scheme answers with the policy");
   check((await session.defaultSession.fetch(`${ORIGIN}/../main/app.js`)).status === 404,
@@ -673,6 +676,45 @@ async function run(): Promise<void> {
     }, 10_000), "a new formula is typed into by keys");
     await page(window, `document.getElementById("editor").dispatchEvent(new KeyboardEvent("keydown",
       { key: "Escape", bubbles: true, composed: true }))`);
+  }
+
+  // ---- Presentation mode (#154) ----
+  // The mark scheme's deck presented: the presenter view and the audience
+  // on its first slide, a key moving both, Escape ending it.
+  studio.presenting.start("markscheme");
+  const presenter = studio.presenting.window("presenter");
+  const audience = studio.presenting.window("audience");
+  check(presenter !== null && audience !== null, "presenting opens a presenter and an audience window");
+  if (presenter && audience) {
+    const placeOf = (w: BrowserWindow) =>
+      page<string>(w, "JSON.stringify(window.folioPresent?.window.state?.state.place ?? null)");
+    check(await until("the presenter view shows the first slide", async () => {
+      report.presenting = await page<string>(presenter, `(window.folioPresent?.placeText ?? "")
+        + (document.getElementById("error").hidden ? "" : " / " + document.getElementById("error").textContent)`);
+      return /^Slide 1 of \d+/u.test(report.presenting as string);
+    }, 60_000), "the presenter view shows the deck's first slide");
+    check(await until("the audience shows the first slide", async () =>
+      (await placeOf(audience)) === JSON.stringify({ slide: 0, step: 1 }), 30_000), "the audience window shows the first slide");
+    presenter.focus();
+    press(presenter, "Right");
+    check(await until("a key moves both windows", async () => {
+      const [a, p] = [await placeOf(audience), await placeOf(presenter)];
+      report.presentedPlace = a;
+      return a !== JSON.stringify({ slide: 0, step: 1 }) && a === p;
+    }, 30_000), "a key in the presenter view moves both windows on");
+    check(await until("the next step is drawn", async () =>
+      page<boolean>(presenter, "!!document.getElementById('next').list || !document.getElementById('last').hidden"), 30_000),
+    "the presenter view shows the next step");
+    // Presenting again starts at the deck's first step.
+    studio.presenting.start("markscheme");
+    const again = studio.presenting.window("audience");
+    check(again !== null && again !== audience && await until("a new presentation starts at the start", async () =>
+      (await placeOf(again!)) === JSON.stringify({ slide: 0, step: 1 }), 60_000),
+    "presenting again starts a new session at the first step");
+    check(audience.isDestroyed() && presenter.isDestroyed(), "presenting again closes the windows before");
+    if (again) press(again, "Escape");
+    check(await until("Escape ends the presentation", async () => !studio.presenting.running, 10_000),
+      "Escape in a presentation window ends the presentation");
   }
 }
 // Not top-level await: Electron emits `ready` only once the main module has
