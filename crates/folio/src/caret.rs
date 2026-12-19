@@ -553,7 +553,21 @@ impl CaretMap {
             None => {
                 let size = Abs::pt(10.0).min(rect.size.height);
                 let top = top + size / 4.0;
-                (top, top + size + size / 4.0, size, false)
+                // A row of empty cells reads as the page's nearest line.
+                let nearest = (first..self.lines.len())
+                    .filter(|&i| self.lines[i].page == page && self.lines[i].cell.is_none())
+                    .min_by_key(|&i| {
+                        let l = &self.lines[i];
+                        let middle = (l.top + l.bottom) / 2.0;
+                        let cell = rect.origin.y + rect.size.height / 2.0;
+                        ((middle - cell).to_pt().abs() * 64.0) as i64
+                    });
+                (
+                    top,
+                    top + size + size / 4.0,
+                    size,
+                    nearest.is_some_and(&rtl),
+                )
             }
         };
         let inset = (size / 2.0).min(rect.size.width / 2.0);
@@ -1195,17 +1209,22 @@ fn table_cell(source: &Source, node: folio_component::SourceRef) -> Option<Cell>
             }))
         }
         SyntaxKind::FuncCall if callee_is(&found, "cell") && in_grid(&found) => {
+            // Its body in brackets, as a positional argument or after the
+            // parentheses; any other body (a string, `body:`) or none
+            // counts as held text, with no stop.
             let block = found
                 .children()
                 .filter(|c| c.kind() == SyntaxKind::Args)
                 .flat_map(|a| a.children().collect::<Vec<_>>())
-                .find(|c| c.kind() == SyntaxKind::ContentBlock)?;
+                .find(|c| c.kind() == SyntaxKind::ContentBlock);
+            let Some(block) = block else {
+                return Some(Cell::Filled);
+            };
             let range = block.range();
-            let inner = text.get(range.start + 1..range.end.saturating_sub(1))?;
-            Some(if inner.trim().is_empty() {
-                Cell::Empty(range.start + 1)
-            } else {
-                Cell::Filled
+            let inner = text.get(range.start + 1..range.end.saturating_sub(1));
+            Some(match inner {
+                Some(inner) if inner.trim().is_empty() => Cell::Empty(range.start + 1),
+                _ => Cell::Filled,
             })
         }
         _ => None,
