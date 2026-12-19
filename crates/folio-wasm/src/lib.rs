@@ -273,6 +273,40 @@ impl Project {
         json(&self.host.insertable())
     }
 
+    /// The form an inspector shows for the element of a build at byte
+    /// `byte` of the source at `path`, its words in language `lang`, or
+    /// `null`, as the addon's `Project.inspectorForm` answers.
+    #[wasm_bindgen(js_name = inspectorForm)]
+    pub fn inspector_form(
+        &self,
+        target: &str,
+        variant: Option<String>,
+        path: &str,
+        byte: u32,
+        end: Option<u32>,
+        lang: Option<String>,
+    ) -> Result<JsValue, JsError> {
+        let found = self
+            .host
+            .inspector_form(
+                target,
+                variant.as_deref(),
+                path,
+                byte as usize,
+                end.map(|e| e as usize),
+                lang.as_deref(),
+            )
+            .map_err(js)?;
+        json(&found)
+    }
+
+    /// What the insert menu offers in language `lang`, as the addon's
+    /// `Project.insertMenu` answers.
+    #[wasm_bindgen(js_name = insertMenu)]
+    pub fn insert_menu(&self, lang: Option<String>) -> Result<JsValue, JsError> {
+        json(&self.host.insert_menu(lang.as_deref()))
+    }
+
     /// A build's diagnostics without writing its output: `{ hasErrors,
     /// diagnostics }`, the diagnostics a JSON array as `folio check` shows
     /// them, as the addon's `Project.check` answers.

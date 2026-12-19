@@ -33,7 +33,16 @@ pub fn schemas() -> Vec<ElementSchema> {
     term.body = Body::Content(ContentKind::Inline);
     let mut image = ElementSchema::new(name("image"), ElementKind::Inline);
     image.fields = EcoVec::from([FieldDecl::required(name("path"), FieldType::Str)]);
-    vec![question, part, term, image]
+    image.positional = EcoVec::from([name("path")]);
+    let mut figure = ElementSchema::new(name("figure"), ElementKind::Float);
+    figure.fields = EcoVec::from([FieldDecl::with_default(
+        name("caption"),
+        FieldType::Content,
+        Value::None,
+    )]);
+    figure.positional = EcoVec::from([name("body"), name("caption")]);
+    figure.body = Body::Content(ContentKind::Blocks);
+    vec![question, part, term, image, figure]
 }
 
 /// A content buffer opened with a text.

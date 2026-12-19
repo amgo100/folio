@@ -4,8 +4,11 @@ The desktop editor of SPEC §12.4, built with Electron: a thin shell over the
 core process and the shared modules (`@folio/client`, `@folio/viewer`,
 `@folio/editor` and `@folio/panels`). A window edits a project in place
 (#145, #140): the pages of the build chosen in `@folio/editor`'s page
-editor, with the build switcher, step strip, inspector, style panel,
-diagnostics and source pane of `@folio/panels` beside them.
+editor, with the build switcher, step strip, inspector, style panel, style
+editor, master editor, diagnostics and source pane of `@folio/panels` beside
+them. The style and master editors (#152) change stylesheets through the
+window's session, so their edits are undone, saved and shared with other
+windows as typing is.
 
 Three processes:
 
@@ -21,7 +24,8 @@ Three processes:
   `@folio/editor` asks of a core (buffers, transactions, undo and redo, the
   build's pages with their caret map, glyphs), what `@folio/panels` asks
   (builds, completion, hover, inspection, styles, insertable elements,
-  diagnostics, a deck's manifest), saves, and a call that waits for the
+  diagnostics, a deck's manifest, and the style editing of `folio-node` 0.2.11:
+  rules, declarations, an element's formatting, promote and masters), saves, and a call that waits for the
   changes a window did not make itself: another window's edits, buffers
   reloaded from disk, unsaved buffers whose file changed on disk (kept, a
   conflict) and files removed. Saves go to the main process, which writes

@@ -15,6 +15,7 @@
 
 #![deny(unsafe_code)]
 
+pub mod affordances;
 pub mod check;
 pub mod edit;
 pub mod glyphs;

@@ -24,7 +24,7 @@ Prebuilt binaries for hosts, and how a host bundles them, are in
 
 Each version lists what it adds and, before 1.0, what it breaks.
 
-## 0.2.12
+## 0.2.13
 
 Adds structural editing of formulas to `Editor` (SPEC §12.4, #155):
 `mathFormula(path, at)` answers the formula around byte `at` of an open
@@ -40,6 +40,24 @@ event, caret }`, the editing event and the caret after it. The operations:
 (`caret`, `range`, `structure`), `unwrap`, `tidy`, `lineBreak` and
 `alignPoint` (`caret`), `delete` (`caret`, `range`) and `setLabel` (`at`,
 `line`, `label`, `null` to remove it). Breaks nothing.
+
+## 0.2.12
+
+Adds inspector forms and the insert menu from element schemas and the
+components' editor affordances (SPEC §3.2, §12.4, #151).
+`Project.inspectorForm(target, variant, path, byte, end, lang)` answers the
+form that edits the element `inspect` finds: `{ fields, handles, grid }`,
+each field `{ name, label, help, widget, type, default, required, written
+}` with `widget.kind` one of `number` (with `spinner`, `min`, `max`,
+`step`), `slider`, `toggle`, `choice` (with `choices`), `text`, `content`
+(with `multiline`), `label`, `source` and `hidden`, its label and help in
+language `lang`. `Project.insertMenu(lang)` answers the insert menu: the
+elements a call can make, each once, and the components' ready-made
+entries (a question with two parts), each `{ label, detail, entry,
+element, kind, fields, body, required, shape }`, the `element`, `fields`
+and `body` of an `insertElement` operation. The `setField` operation now
+also replaces a value a call gives by position (`#image("a.png")`, a
+figure's caption after its body). Breaks nothing.
 
 ## 0.2.11
 

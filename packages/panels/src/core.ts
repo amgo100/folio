@@ -1,7 +1,8 @@
 // What the panels ask of a core (SPEC §12.3, §12.4): the language
 // server's features through the library, as `folio-node`'s `Project`
 // answers them from API 0.2.7 (`complete`, `hover`, `inspect`, `styles`,
-// `insertable`, `check`, with `builds` and `deckManifest`). Offsets are
+// `insertable`, `check`, with `builds` and `deckManifest`), and from 0.2.12
+// `inspectorForm` and `insertMenu`. Offsets are
 // bytes of the sources' UTF-8 text (`check`'s in the file, as
 // `docs/diagnostics-json.md` gives them). A core is the addon in the host's
 // process (`addonPanelsCore`), or one on the far end of a `MessagePort`
@@ -116,6 +117,65 @@ export interface Insertable {
   body: BodyShape;
 }
 
+/** The widget a field of an inspector's form is edited with (API 0.2.12). */
+export type FormWidget =
+  | { kind: "number"; spinner: boolean; min: number | null; max: number | null; step: number | null }
+  | { kind: "slider"; min: number | null; max: number | null; step: number }
+  | { kind: "choice"; choices: string[] }
+  | { kind: "text" | "content"; multiline: boolean }
+  | { kind: "toggle" | "label" | "source" | "hidden" };
+
+/** A field of an inspector's form. */
+export interface FormField {
+  name: string;
+  /** The component's word for it in the editor's language, or its name. */
+  label: string;
+  help: string | null;
+  widget: FormWidget;
+  type: string;
+  default: string | null;
+  required: boolean;
+  written: { text: string; range: ByteRange; positional: boolean } | null;
+}
+
+/** A drag handle on an edge of an element's box that sets a number field. */
+export interface FormHandle {
+  field: string;
+  edge: "top" | "right" | "bottom" | "left";
+  min: number | null;
+  max: number | null;
+  step: number;
+  /** Points dragged per unit of the field, or null where it grows in proportion to the box. */
+  per: number | null;
+}
+
+/** The form an inspector shows for an element: from its schema and its component's editor affordances. */
+export interface InspectorForm {
+  /** In the order shown. */
+  fields: FormField[];
+  handles: FormHandle[];
+  /** The grid drags inside its box snap to, in points. */
+  grid: { x: number; y: number } | null;
+}
+
+/** An entry of the insert menu (API 0.2.12): an element on its own, or a component's ready-made call. */
+export interface MenuEntry {
+  /** The element's name, or the entry's word in the editor's language. */
+  label: string;
+  detail: string;
+  /** The component's name for one of its entries; null for an element on its own. */
+  entry: string | null;
+  /** As a call names it. */
+  element: string;
+  kind: Insertable["kind"];
+  /** Each field's name and value as source text. */
+  fields: [string, string][];
+  /** The body's markup, without brackets; null for an element without a body. */
+  body: string | null;
+  required: { name: string; type: string }[];
+  shape: BodyShape;
+}
+
 /**
  * A diagnostic, as `docs/diagnostics-json.md` writes one. The core gives
  * `bytes` in the file; the diagnostics panel gives them in the text the
@@ -169,6 +229,14 @@ export interface PanelsCore {
   insertable(): Maybe<Insertable[]>;
   check(build: Build): Maybe<Diagnostic[]>;
   deckManifest(build: Build): Maybe<DeckManifest | null>;
+  /**
+   * The form that edits the element `inspect` answers for, its words in
+   * `lang` (API 0.2.12). A core without it gives the inspector a form from
+   * the element's field types alone.
+   */
+  inspectorForm?(build: Build, path: string, byte: number, end?: number, lang?: string): Maybe<InspectorForm | null>;
+  /** The insert menu in `lang` (API 0.2.12). A core without it offers `insertable`'s elements alone. */
+  insertMenu?(lang?: string): Maybe<MenuEntry[]>;
 }
 
 /** The parts of `folio-node`'s `Project` (API 0.2.7) the panels use. */
@@ -181,9 +249,13 @@ export interface AddonPanelsProject {
   insertable(): unknown;
   check(target: string, variant: string | null, version: string | null): { hasErrors: boolean; diagnostics: string };
   deckManifest(target: string, variant: string | null): unknown;
+  /** API 0.2.12. */
+  inspectorForm?(target: string, variant: string | null, path: string, byte: number, end: number | null, lang: string | null): unknown;
+  /** API 0.2.12. */
+  insertMenu?(lang: string | null): unknown;
 }
 
-/** The panels' core on a `folio-node` `Project` (API 0.2.7 or later). */
+/** The panels' core on a `folio-node` `Project` (API 0.2.7 or later; forms and entries from 0.2.12). */
 export function addonPanelsCore(project: AddonPanelsProject): PanelsCore {
   return {
     builds: () => project.builds() as Build[],
@@ -194,6 +266,11 @@ export function addonPanelsCore(project: AddonPanelsProject): PanelsCore {
     insertable: () => project.insertable() as Insertable[],
     check: (b) => JSON.parse(project.check(b.target, b.variant, b.version).diagnostics) as Diagnostic[],
     deckManifest: (b) => project.deckManifest(b.target, b.variant) as DeckManifest | null,
+    ...(project.inspectorForm && project.insertMenu ? {
+      inspectorForm: (b: Build, path: string, byte: number, end?: number, lang?: string) =>
+        project.inspectorForm!(b.target, b.variant, path, byte, end ?? null, lang ?? null) as InspectorForm | null,
+      insertMenu: (lang?: string) => project.insertMenu!(lang ?? null) as MenuEntry[],
+    } : {}),
   };
 }
 
@@ -208,6 +285,9 @@ export function servePanelsCore(port: MessagePort, core: PanelsCore): () => void
     insertable: () => core.insertable(),
     check: (build: Build) => core.check(build),
     deckManifest: (build: Build) => core.deckManifest(build),
+    inspectorForm: (build: Build, path: string, byte: number, end?: number, lang?: string) =>
+      core.inspectorForm ? core.inspectorForm(build, path, byte, end, lang) : null,
+    insertMenu: (lang?: string) => (core.insertMenu ? core.insertMenu(lang) : null),
   });
 }
 
@@ -228,6 +308,12 @@ export class PanelsCoreClient implements PanelsCore {
   insertable() { return this.call<Insertable[]>("insertable"); }
   check(build: Build) { return this.call<Diagnostic[]>("check", build); }
   deckManifest(build: Build) { return this.call<DeckManifest | null>("deckManifest", build); }
+  /** Null where the far core has no forms. */
+  inspectorForm(build: Build, path: string, byte: number, end?: number, lang?: string) {
+    return this.call<InspectorForm | null>("inspectorForm", build, path, byte, end, lang);
+  }
+  /** An empty menu where the far core has no entries: the panels then use `insertable`. */
+  async insertMenu(lang?: string) { return (await this.call<MenuEntry[] | null>("insertMenu", lang)) ?? []; }
   /** Stops listening; calls still waiting fail. */
   close(): void { this.connection.close(); }
 }

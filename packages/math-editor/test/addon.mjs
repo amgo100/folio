@@ -1,4 +1,4 @@
-// The math editor on the real addon (folio-node API 0.2.12): a formula
+// The math editor on the real addon (folio-node API 0.2.13): a formula
 // typed into a paragraph by keys alone, as a teacher types it, gives clean
 // native math; the build compiles; Tab leaves a fraction; the source toggle
 // edits it as text; undo takes it all back.
