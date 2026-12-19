@@ -77,7 +77,7 @@ pub fn add_place(
         let call = "#sidenote[]";
         reads_whole(
             &[&text[..at], call, &text[at..]].concat(),
-            text,
+            errors(source),
             at,
             call.len(),
         )
@@ -186,12 +186,13 @@ pub fn move_place(
     // passes it over.
     let call = source.find(span).ok_or(NoteError::NotANote)?;
     let own = gates(&call);
+    let had = errors(&source);
     let (stop, to) = anchor_in(files, caret, frame, page, point, |file, other, at| {
         if file != id {
             return false;
         }
         gates_at(other, at).is_some_and(|g| g == own)
-            && (stands_at(text, &moved, &remove, at) || moves_whole(text, &moved, &remove, at))
+            && (stands_at(text, &moved, &remove, at) || moves_whole(text, had, &moved, &remove, at))
     })
     .ok_or(NoteError::NoAnchor)?;
     if stands_at(text, &moved, &remove, to) {
@@ -207,11 +208,17 @@ pub fn move_place(
 }
 
 /// Whether a note at `moved` already stands at byte `at`: inside what its
-/// move takes out, or after the word before it with spaces and at most one
-/// line break between (no paragraph break).
+/// move takes out, at the end of its line with only punctuation after it,
+/// or after the word before it with spaces and at most one line break
+/// between (no paragraph break).
 fn stands_at(text: &str, moved: &Range<usize>, remove: &Range<usize>, at: usize) -> bool {
     (remove.start <= at && at <= remove.end)
         || (moved.start <= at && at <= moved.end)
+        // Before the punctuation that ends the line after it.
+        || (at > moved.end
+            && text[moved.end..at]
+                .chars()
+                .all(|c| !c.is_alphanumeric() && c != '\n'))
         || (at < moved.start && {
             let between = &text[at..moved.start];
             between.trim().is_empty() && between.matches('\n').count() <= 1
@@ -237,12 +244,12 @@ fn removal(text: &str, moved: &Range<usize>) -> Range<usize> {
         .map_or(text.len(), |i| moved.end + i);
     let before = &text[line_start..moved.start];
     let after = &text[moved.end..line_end];
-    let spaces = |s: &str| s.chars().all(|c| c == ' ' || c == '\t');
+    let spaces = |s: &str| s.chars().all(|c| matches!(c, ' ' | '\t' | '\r'));
     if spaces(before) && spaces(after) {
         return line_start..(line_end + 1).min(text.len());
     }
     if spaces(before) {
-        let gap = after.len() - after.trim_start_matches([' ', '\t']).len();
+        let gap = after.len() - after.trim_start_matches([' ', '\t', '\r']).len();
         return moved.start..moved.end + gap;
     }
     let gap = before.len() - before.trim_end_matches([' ', '\t']).len();
@@ -287,7 +294,13 @@ fn embedded(source: &Source, span: folio_syntax::Span) -> Option<Range<usize>> {
 /// out and the call written at `to` instead, reads as the same call
 /// there, with no new syntax errors: not taking the brackets or a field
 /// access after it as its own.
-fn moves_whole(text: &str, moved: &Range<usize>, remove: &Range<usize>, to: usize) -> bool {
+fn moves_whole(
+    text: &str,
+    before: usize,
+    moved: &Range<usize>,
+    remove: &Range<usize>,
+    to: usize,
+) -> bool {
     let piece = &text[moved.clone()];
     let mut after = String::with_capacity(text.len());
     after.push_str(&text[..remove.start]);
@@ -297,16 +310,20 @@ fn moves_whole(text: &str, moved: &Range<usize>, remove: &Range<usize>, to: usiz
         return false;
     }
     after.insert_str(at, piece);
-    reads_whole(&after, text, at, embedded_call_len(piece))
+    reads_whole(&after, before, at, embedded_call_len(piece))
 }
 
-/// Whether `after`, a file's `before` text with an embedded call written
-/// at `at`, `len` bytes from its `#`, has no new syntax errors and reads
-/// the call there as `len` bytes long.
-fn reads_whole(after: &str, before: &str, at: usize, len: usize) -> bool {
-    let errors = |s: &Source| s.root().errors_and_warnings().0.len();
+/// The syntax errors of a source.
+fn errors(source: &Source) -> usize {
+    source.root().errors_and_warnings().0.len()
+}
+
+/// Whether `after`, a file's text with an embedded call written at `at`,
+/// `len` bytes from its `#`, has no more syntax errors than the file had
+/// (`before`) and reads the call there as `len` bytes long.
+fn reads_whole(after: &str, before: usize, at: usize, len: usize) -> bool {
     let changed = Source::detached(after);
-    if errors(&changed) > errors(&Source::detached(before)) {
+    if errors(&changed) > before {
         return false;
     }
     let root = LinkedNode::new(changed.root());
@@ -337,8 +354,10 @@ fn anchorable(source: &Source, at: usize) -> bool {
     let Some(leaf) = root.leaf_at(at, Side::Before) else {
         return false;
     };
-    leaf.kind() == SyntaxKind::Text
-        && leaf.parent_kind() == Some(SyntaxKind::Markup)
+    matches!(
+        leaf.kind(),
+        SyntaxKind::Text | SyntaxKind::SmartQuote | SyntaxKind::Shorthand | SyntaxKind::Escape
+    ) && leaf.parent_kind() == Some(SyntaxKind::Markup)
         && !outside_markup(&leaf)
         && !repeated(&leaf)
 }
@@ -599,6 +618,7 @@ mod tests {
         assert!(!at(text, "Cap"));
         assert!(!at(text, "Body"));
         assert!(!at("`raw words`", "raw"));
+        assert!(at("called \"work\".", "\"work\""));
     }
 
     #[test]
@@ -631,6 +651,7 @@ mod tests {
         assert_eq!(take("text\n#sidenote[x]\nmore"), "text\nmore");
         assert_eq!(take("text\n#sidenote[x] Next"), "text\nNext");
         assert_eq!(take("word #sidenote[x]next"), "word next");
+        assert_eq!(take("text\r\n#sidenote[x]\r\nmore"), "text\r\nmore");
         // At the start of a paragraph, it does not stand after the
         // paragraph before.
         let text = "last word\n\n#sidenote[x] Next";
@@ -644,6 +665,13 @@ mod tests {
             &(6..19),
             6
         ));
+        // Before the full stop that ends its line.
+        assert!(super::stands_at(
+            "a word #sidenote[x].",
+            &(7..19),
+            &(6..19),
+            20
+        ));
     }
 
     #[test]
@@ -653,9 +681,9 @@ mod tests {
         let moved = start..start + "#sidenote[x]".len();
         // Before `[1]`, the brackets would become the note's second body.
         let remove = super::removal(text, &moved);
-        assert!(!moves_whole(text, &moved, &remove, "word".len()));
+        assert!(!moves_whole(text, 0, &moved, &remove, "word".len()));
         // After `more`, it reads as itself.
-        assert!(moves_whole(text, &moved, &remove, "word[1] more".len()));
+        assert!(moves_whole(text, 0, &moved, &remove, "word[1] more".len()));
     }
 
     #[test]

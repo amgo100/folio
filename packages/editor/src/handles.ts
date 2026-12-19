@@ -203,6 +203,10 @@ export class BlockHandles {
       // block inside it also moves among its blocks while in the margin.
       this.noteRef = note.ref;
       this.noting = true;
+      // No float placements: a float around the block is the note itself
+      // or inside it, and the note's own move is its anchoring.
+      this.float = null;
+      this.placement = null;
       this.blockSnaps = !note.own;
       this.overlays.clear();
       if (this.blockSnaps) await this.showTargets(hovered.page);
@@ -247,6 +251,7 @@ export class BlockHandles {
         if (seq !== this.noteSeq || !this.noting) return;
         this.noteTarget = caret ? { page, x, y, caret } : null;
         this.snap = null;
+        this.placement = null;
         this.onChange();
         return;
       }
