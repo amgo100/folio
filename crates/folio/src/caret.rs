@@ -862,7 +862,7 @@ impl CaretMap {
         // Two stretches of a line are one rectangle where they touch, or
         // where nothing that is not selected stands between them, as the
         // space around a formula's symbols.
-        let lines: std::collections::HashSet<usize> = parts.iter().map(|p| p.0).collect();
+        let lines: HashSet<usize> = parts.iter().map(|p| p.0).collect();
         let mut others: HashMap<usize, Vec<(Abs, Abs)>> = HashMap::new();
         for s in &self.segments {
             if lines.contains(&s.line) && !chosen(s) {
@@ -1124,7 +1124,7 @@ fn empty_cell(source: &Source, node: folio_component::SourceRef) -> Option<usize
 }
 
 /// Whether `call`'s callee is the name `name`.
-fn callee_is(call: &LinkedNode, name: &str) -> bool {
+fn callee_is(call: &LinkedNode<'_>, name: &str) -> bool {
     call.children()
         .next()
         .is_some_and(|c| c.get().leaf_text() == name)
@@ -1132,7 +1132,7 @@ fn callee_is(call: &LinkedNode, name: &str) -> bool {
 
 /// Whether `node` stands in the body of a `#grid(..)[..]` call, as a
 /// table's `#cell[..]` does: a call named `cell` elsewhere is no cell.
-fn in_grid(node: &LinkedNode) -> bool {
+fn in_grid(node: &LinkedNode<'_>) -> bool {
     let mut at = node.parent();
     while let Some(parent) = at {
         if parent.kind() == SyntaxKind::FuncCall {
