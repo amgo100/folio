@@ -3,6 +3,7 @@
 //! (#1029). Run one module with
 //! `cargo test -p folio-component --test it <module>::`.
 
+mod affordances;
 mod conformance;
 mod dependency_direction;
 mod replay;

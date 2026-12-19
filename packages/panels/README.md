@@ -24,13 +24,18 @@ Five layers:
   `addonCore` lays out, in place, and lays out again), `DiagnosticsPanel`
   (checked again after edits, by file, `reveal` selects what one points
   at), `Inspector` (the element at the caret, a breadcrumb whose elements
-  it can pin, fields, classes and hints set by `setField`, `removeField`,
-  `setClasses` and `setHint` as undo steps), `StylePanel` (the computed
+  it can pin, its `form` from the core's `inspectorForm` or its fields'
+  types (widgets, labels and help in the panels' `lang`, drag handles,
+  a grid; `inspector.ts` turns inputs into source), fields, classes and
+  hints set by `setInput`, `step` (a spinner's buttons), `setField`,
+  `removeField`, `setClasses` and `setHint` as undo steps), `StylePanel` (the computed
   style of the inspector's element by group, filtered, `reveal` of a
-  declaration), `InsertMenu` (the elements filtered as typed; `insert`
-  writes a block after the caret's block, an inline element at the caret or
-  around the selection, with placeholders for required fields and the
-  caret in its body) and `StepStrip` (a deck's slides and steps, the page
+  declaration), `InsertMenu` (the elements and the components' entries,
+  from the core's `insertMenu` or `insertable` (`insert.ts`), filtered as
+  typed; `insert` makes an `insertElement` operation: a block after the
+  caret's block, its body indented to it, an inline element at the caret
+  or around the selection, with placeholders for required fields and the
+  caret in its body, on an entry's placeholder text) and `StepStrip` (a deck's slides and steps, the page
   the caret is on, `choose` to show one). Requests wait for the edits
   before them, and answers a later request overtook are dropped. They tell
   views what to show by `Panels.subscribe` (`reveal` a range of a file,
@@ -75,5 +80,9 @@ its tests: the models on a stand-in core (`test/toy.mjs`), and in Chromium
 through Playwright (skipped without it) the web components making their
 edits and the source pane edited both ways with completion, and the React
 wrapper under React 19. `node test/addon.mjs <folio.node> <exam
-directory>` runs the panels on the real addon with the acceptance exam.
+directory>` runs the panels on the real addon with the acceptance exam,
+and `node test/inspector-addon.mjs <folio.node> <exam directory>` inserts
+questions, an example and figures from the insert menu and edits them
+through the inspector's forms (API 0.2.12), which `cargo test -p
+folio-node --test it affordances::` runs.
 `npm run check` in the workspace root runs the checks in `scripts/check.sh`.

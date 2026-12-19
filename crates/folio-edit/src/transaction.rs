@@ -193,6 +193,11 @@ impl<'a> Transaction<'a> {
     /// its value is replaced where the call gives the field, or the field
     /// added after the call's last argument where it does not.
     ///
+    /// A field the call gives by position (`#image("a.png")`, the caption
+    /// of `#figure[..][Caption]`) has its value replaced where it stands;
+    /// one given as a content block after the parentheses takes only a
+    /// content block (`[New caption]`).
+    ///
     /// The field must be one of the element's own (not its body) or a
     /// field every element accepts, and a literal value must fit its type.
     pub fn set_field(&mut self, call: NodeId, field: &str, value: &str) -> Result<(), EditError> {
@@ -203,6 +208,14 @@ impl<'a> Transaction<'a> {
         let mut edits = Edits::new();
         if let Some(arg) = info.named(field) {
             edits.replace(arg.value.clone(), value);
+        } else if let Some((range, block)) = info.positional(schema, field) {
+            if block && !is_content_block(value) {
+                return Err(EditError::InvalidValue {
+                    field: field.into(),
+                    message: "given as a content block after the call, so a content block".into(),
+                });
+            }
+            edits.replace(range, value);
         } else if let Some(paren) = info.lparen {
             match info.items.last() {
                 None => edits.insert(paren + 1, eco_format!("{field}: {value}")),
@@ -549,6 +562,8 @@ impl<'a> Transaction<'a> {
             rparen: None,
             items: Vec::new(),
             body: false,
+            blocks: Vec::new(),
+            spread: false,
             multiline: false,
         };
         for child in args.children() {
@@ -562,6 +577,11 @@ impl<'a> Transaction<'a> {
                 }
                 SyntaxKind::ContentBlock if call.rparen.is_some() || call.lparen.is_none() => {
                     call.body = true;
+                    call.blocks.push(child.range());
+                }
+                SyntaxKind::Spread => {
+                    call.spread = true;
+                    call.items.push(Arg::of(&child));
                 }
                 kind if kind.is_trivia() => {
                     if call.lparen.is_some() && call.rparen.is_none() {
@@ -586,6 +606,11 @@ struct Call {
     items: Vec<Arg>,
     /// Whether a content block follows the parentheses.
     body: bool,
+    /// The content blocks after the parentheses, in order.
+    blocks: Vec<Range<usize>>,
+    /// Whether the parentheses hold a spread (`..args`), whose items take
+    /// positions that the text does not show.
+    spread: bool,
     /// Whether the parentheses hold a line break.
     multiline: bool,
 }
@@ -593,6 +618,25 @@ struct Call {
 impl Call {
     fn named(&self, field: &str) -> Option<&Arg> {
         self.items.iter().find(|a| a.is_named(field))
+    }
+
+    /// The range of the value the call gives `field` by position, as
+    /// evaluation binds positional arguments (`positional_order`): those
+    /// in parentheses first, then the content blocks after them; and
+    /// whether it is one of those content blocks. None where a spread
+    /// argument takes positions the text does not show.
+    fn positional(&self, schema: &ElementSchema, field: &str) -> Option<(Range<usize>, bool)> {
+        if self.spread {
+            return None;
+        }
+        let index = schema.positional_order().position(|name| name == field)?;
+        let in_parens = self
+            .items
+            .iter()
+            .filter(|a| a.positional)
+            .map(|a| (a.range.clone(), false));
+        let blocks = self.blocks.iter().map(|b| (b.clone(), true));
+        in_parens.chain(blocks).nth(index)
     }
 }
 
@@ -603,6 +647,8 @@ struct Arg {
     name: Option<EcoString>,
     /// The range of a named argument's value.
     value: Range<usize>,
+    /// Whether it is given by position: neither named nor spread.
+    positional: bool,
     /// The comma after it.
     comma: Option<Range<usize>>,
 }
@@ -625,6 +671,7 @@ impl Arg {
             range: node.range(),
             name,
             value,
+            positional: !matches!(node.kind(), SyntaxKind::Named | SyntaxKind::Spread),
             comma: None,
         }
     }
@@ -632,6 +679,16 @@ impl Arg {
     fn is_named(&self, field: &str) -> bool {
         self.name.as_deref() == Some(field)
     }
+}
+
+/// Whether a value's source is one content block (`[New caption]`).
+fn is_content_block(value: &str) -> bool {
+    let root = parse_code(value);
+    let mut exprs = root.children().filter(|c| !c.kind().is_trivia());
+    exprs
+        .next()
+        .is_some_and(|e| e.kind() == SyntaxKind::ContentBlock)
+        && exprs.next().is_none()
 }
 
 /// The type of a field that a call may set, `None` for a universal field.

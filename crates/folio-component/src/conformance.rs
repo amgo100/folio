@@ -66,6 +66,11 @@
 //!   its default, its views are only in the states and publish only the
 //!   values its signature declares, and a press count never goes down.
 //!   [`check_replay`] runs it alone, without a host.
+//!
+//! - **Affordances**: each insert-menu entry the component declares (SPEC
+//!   §3.2, §12.4), written at the end of each sample's entry file, builds
+//!   every build of the sample without an error. The registry has checked
+//!   the rest of its editor affordances when it registers.
 
 use std::cell::Cell;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
@@ -201,6 +206,7 @@ impl Suite {
         for sample in &self.samples {
             let builds = self.check_sample(host, sample, &mut report, &mut answers, &mut seen);
             fresh.push(builds);
+            self.check_affordances(host, sample, &mut report);
         }
         let targets: BTreeSet<Target> = fresh.iter().flatten().map(|((_, t), _)| *t).collect();
         self.check_coverage(&seen, &targets, &mut report);
@@ -291,6 +297,58 @@ impl Suite {
                     eco_format!("it does not register: {error}"),
                 );
             }
+        }
+    }
+
+    /// Affordances: each insert-menu entry the component declares,
+    /// appended to the sample's entry file with its elements named by
+    /// their namespace, builds every build of the sample without an
+    /// error.
+    fn check_affordances(&self, host: &mut dyn Host, sample: &Sample, report: &mut Report) {
+        let component = (self.make)();
+        let entries = component.declarations().insert_entries;
+        if entries.is_empty() {
+            return;
+        }
+        let namespace = component.manifest().namespace();
+        let at = Some(&sample.name);
+        if let Err(error) = host.load(self.observed(), sample) {
+            report.fail(
+                Check::Affordances,
+                at,
+                eco_format!("it does not load: {error}"),
+            );
+            return;
+        }
+        let Some(path) = host.entry() else { return };
+        let Some(base) = host.source(&path) else {
+            return;
+        };
+        let keys = host.builds();
+        let name = |element: &Name| eco_format!("{namespace}.{element}");
+        for entry in &entries {
+            let text = eco_format!("{base}\n\n{}\n", entry.call.markup(&name, ""));
+            if let Err(error) = host.set_source(&path, &text) {
+                report.fail(
+                    Check::Affordances,
+                    at,
+                    eco_format!(
+                        "the insert entry `{}` cannot be inserted: {error}",
+                        entry.name
+                    ),
+                );
+                continue;
+            }
+            let builds = compile_each(host, &keys);
+            let prefix = eco_format!("with the insert entry `{}` inserted, ", entry.name);
+            check_builds(&builds, sample, Check::Affordances, &prefix, report);
+        }
+        if let Err(error) = host.set_source(&path, &base) {
+            report.fail(
+                Check::Affordances,
+                at,
+                eco_format!("it cannot be reverted: {error}"),
+            );
         }
     }
 
@@ -855,6 +913,8 @@ pub enum Check {
     /// Runtime behaviours replay an event log alike and keep to their
     /// signatures.
     Replay,
+    /// Each insert-menu entry, inserted into a sample, builds.
+    Affordances,
 }
 
 impl Display for Check {
@@ -866,6 +926,7 @@ impl Display for Check {
             Self::Incremental => "incremental",
             Self::Containers => "containers",
             Self::Replay => "replay",
+            Self::Affordances => "affordances",
         })
     }
 }

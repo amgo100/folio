@@ -66,6 +66,16 @@ const page = `<!doctype html>
   import { toyPanels } from "/panels/test/toy.mjs";
   definePanels();
   const { editing, panels: core } = toyPanels({ "main.fol": ${JSON.stringify(MAIN)}, "main.fsty": "question { space-before: 6pt; }\\n", "crlf.fol": "First\\r\\nSecond\\r\\n" });
+  // A form as API 0.2.11 gives it: a question's marks as a spinner.
+  core.inspectorForm = async (build, path, byte, end) => {
+    const found = await core.inspect(build, path, byte, end);
+    if (!found) return null;
+    const fields = found.fields.filter((f) => f.type !== "universal").map((f) => ({
+      ...f, label: f.name === "marks" ? "Marks" : f.name, help: f.name === "marks" ? "Whole marks." : null,
+      widget: f.name === "marks" ? { kind: "number", spinner: true, min: 0, max: null, step: 1 } : { kind: "source" },
+    }));
+    return { fields, handles: [], grid: null };
+  };
   const session = new EditorSession(editing);
   window.errors = [];
   session.onError = (e) => window.errors.push(String(e));
@@ -167,6 +177,15 @@ test("the panels draw their models, make their edits, and the source pane edits 
     assert.ok(s.core.startsWith("#question(marks: 7)["), s.core);
     assert.equal(s.text, s.core);
     assert.equal(s.pane, s.core, "the pane took the inspector's edit");
+    // The spinner's buttons step the marks, labelled and explained.
+    assert.equal(await tab.locator("#inspector label[for=field-marks]").textContent(), "Marks");
+    assert.equal(await tab.locator("#inspector .help").textContent(), "Whole marks.");
+    await tab.locator("#inspector button[aria-label='Increase Marks']").click();
+    s = await settled();
+    assert.ok(s.core.startsWith("#question(marks: 8)["), s.core);
+    await tab.locator("#inspector button[aria-label='Decrease Marks']").click();
+    s = await settled();
+    assert.ok(s.core.startsWith("#question(marks: 7)["), s.core);
 
     // Typing in the source pane reaches the session and the core.
     await tab.locator("#source .cm-content").click();

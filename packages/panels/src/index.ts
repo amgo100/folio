@@ -6,6 +6,8 @@
 // editor (`style.ts`, `masters.ts`; `@folio/panels/style-element`).
 
 export * from "./core.ts";
+export * from "./inspector.ts";
+export * from "./insert.ts";
 export * from "./models.ts";
 export * from "./style.ts";
 export * from "./masters.ts";

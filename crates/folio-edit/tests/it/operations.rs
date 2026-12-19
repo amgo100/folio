@@ -321,6 +321,37 @@ fn set_field_adds_after_the_last_argument() {
 }
 
 #[test]
+fn set_field_replaces_a_value_given_by_position() {
+    check("#image(\"a.png\")", "#image(\"b.png\")", |tx, b| {
+        tx.set_field(call(b, 0), "path", "\"b.png\"")
+    });
+    check(
+        "#figure[#image(\"a.png\")][Old caption] <fig>",
+        "#figure[#image(\"a.png\")][New caption] <fig>",
+        |tx, b| tx.set_field(call(b, 0), "caption", "[New caption]"),
+    );
+    check("#figure([B], [Old])", "#figure([B], [New])", |tx, b| {
+        tx.set_field(call(b, 0), "caption", "[New]")
+    });
+    // A caption not given by position is given by name.
+    check("#figure[B]", "#figure(caption: [C])[B]", |tx, b| {
+        tx.set_field(call(b, 0), "caption", "[C]")
+    });
+    // Behind a spread, positions are not the text's: the field is given
+    // by name, and evaluation reports a clash.
+    check(
+        "#figure(..xs)[Old]",
+        "#figure(..xs, caption: [New])[Old]",
+        |tx, b| tx.set_field(call(b, 0), "caption", "[New]"),
+    );
+    // A trailing content block takes only a content block.
+    let error = refused("#figure[B][Old]", |tx, b| {
+        tx.set_field(call(b, 0), "caption", "none")
+    });
+    assert!(matches!(error, EditError::InvalidValue { .. }));
+}
+
+#[test]
 fn set_field_opens_parentheses() {
     check(
         "#question[Q] /* c */",

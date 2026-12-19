@@ -1,0 +1,162 @@
+// The inspector's form (SPEC §3.2, §12.4, #151): what each widget shows
+// for a field's written value, and the source text it writes back, which
+// `setField` takes. Pure functions over `core.ts`'s types, which the
+// `Inspector` model of `models.ts` and `<folio-inspector>` use.
+
+import type { FormField, FormHandle, FormWidget, InspectedField, InspectorForm } from "./core.ts";
+
+/** The widget a field's type gets, where the core gives no form (API before 0.2.12). */
+export function widgetOfType(type: string): FormWidget {
+  if (type === "int") return { kind: "number", spinner: false, min: null, max: null, step: 1 };
+  if (type === "number") return { kind: "number", spinner: false, min: null, max: null, step: null };
+  if (type === "bool") return { kind: "toggle" };
+  if (type === "str") return { kind: "text", multiline: false };
+  if (type === "content") return { kind: "content", multiline: false };
+  if (type === "ref") return { kind: "label" };
+  const choices = choicesOf(type);
+  if (choices) return { kind: "choice", choices };
+  return { kind: "source" };
+}
+
+/** The choices of a `choice("a", "b")` type. */
+export function choicesOf(type: string): string[] | null {
+  const m = /^choice\((.*)\)$/.exec(type);
+  if (!m) return null;
+  return [...(m[1] ?? "").matchAll(/"((?:[^"\\]|\\.)*)"/g)].map((c) => (c[1] ?? "").replace(/\\(.)/g, "$1"));
+}
+
+/**
+ * A form from an inspection's fields alone: each field by its type, in the
+ * schema's order, then the universal fields the call writes (`id`,
+ * `steps`, …) as source, but `class`, which the inspector edits apart.
+ */
+export function formOfFields(fields: InspectedField[]): InspectorForm {
+  return {
+    fields: fields.filter((f) => f.type !== "universal" || (f.written && f.name !== "class")).map((f) => ({
+      name: f.name,
+      label: f.name,
+      help: null,
+      widget: widgetOfType(f.type),
+      type: f.type,
+      default: f.default,
+      required: f.required,
+      written: f.written,
+    })),
+    handles: [],
+    grid: null,
+  };
+}
+
+/** A string as a script's string literal. */
+export function stringLiteral(text: string): string {
+  return `"${text.replace(/\\/g, "\\\\").replace(/"/g, '\\"').replace(/\n/g, "\\n")}"`;
+}
+
+/** The text of a string literal, or null for source that is not one. */
+export function stringOf(source: string): string | null {
+  const m = /^"((?:[^"\\]|\\.)*)"$/.exec(source.trim());
+  if (!m) return null;
+  return (m[1] ?? "").replace(/\\(n|.)/g, (_, c: string) => (c === "n" ? "\n" : c));
+}
+
+/** The markup of a content block, or null for source that is not one. */
+export function contentOf(source: string): string | null {
+  const s = source.trim();
+  return s.startsWith("[") && s.endsWith("]") ? s.slice(1, -1) : null;
+}
+
+/**
+ * What a widget shows for a field: its written value, or nothing where
+ * it is not written; the source itself where the widget cannot show it
+ * (an expression, a variable).
+ */
+export function shownValue(field: FormField): string {
+  const source = field.written?.text;
+  if (source === undefined) return "";
+  switch (field.widget.kind) {
+    case "text": return stringOf(source) ?? source;
+    case "content": return contentOf(source) ?? source;
+    case "choice": return stringOf(source) ?? source;
+    case "label": return /^<(.*)>$/.exec(source.trim())?.[1] ?? source;
+    default: return source.trim();
+  }
+}
+
+/** Whether the widget can show the field's written value; one it cannot is edited as source. */
+export function showable(field: FormField): boolean {
+  const source = field.written?.text;
+  if (source === undefined) return true;
+  switch (field.widget.kind) {
+    case "number":
+    case "slider": return Number.isFinite(Number(source.trim()));
+    case "toggle": return source.trim() === "true" || source.trim() === "false";
+    case "text":
+    case "choice": return stringOf(source) !== null;
+    case "content": return contentOf(source) !== null;
+    case "label": return /^<.*>$/.test(source.trim());
+    default: return true;
+  }
+}
+
+/** A number kept within a widget's range and on its steps. */
+export function snapNumber(value: number, range: { min: number | null; max: number | null; step: number | null }): number {
+  let v = value;
+  if (range.step !== null && range.step > 0) {
+    const base = range.min ?? 0;
+    v = base + Math.round((v - base) / range.step) * range.step;
+    // Steps of a decimal fraction keep their digits.
+    v = Number(v.toFixed(10));
+  }
+  if (range.min !== null) v = Math.max(v, range.min);
+  if (range.max !== null) v = Math.min(v, range.max);
+  return v;
+}
+
+/**
+ * The source text a widget's input writes for a field, as `setField`
+ * takes it; null where the input is empty (the field is removed) or does
+ * not fit the widget.
+ */
+export function sourceOf(field: FormField, input: string | boolean): string | null {
+  const w = field.widget;
+  if (typeof input === "boolean") return w.kind === "toggle" ? String(input) : null;
+  const text = w.kind === "content" || w.kind === "text" ? input : input.trim();
+  if (text === "") return null;
+  switch (w.kind) {
+    case "number":
+    case "slider": {
+      const n = Number(text);
+      if (!Number.isFinite(n)) return null;
+      return String(snapNumber(n, w));
+    }
+    case "toggle": return text === "true" || text === "false" ? text : null;
+    case "text": return stringLiteral(text);
+    case "choice": return w.choices.includes(text) ? stringLiteral(text) : null;
+    case "content": return `[${text}]`;
+    case "label": return /^[\w:.-]+$/u.test(text) ? `<${text}>` : null;
+    default: return text;
+  }
+}
+
+/** The value a spinner's button makes: the written value moved by one step, within range. */
+export function stepped(field: FormField, direction: 1 | -1): string | null {
+  const w = field.widget;
+  if (w.kind !== "number" && w.kind !== "slider") return null;
+  const step = w.step ?? 1;
+  const written = field.written ? Number(field.written.text.trim()) : NaN;
+  const from = Number.isFinite(written) ? written : (field.default !== null && Number.isFinite(Number(field.default))
+    ? Number(field.default) : (w.min ?? 0) - (direction > 0 ? step : -step));
+  return String(snapNumber(from + direction * step, { ...w, step }));
+}
+
+/**
+ * The value a drag handle sets when the box's extent across its edge goes
+ * from `oldExtent` to `newExtent` points, from `oldValue`: in proportion,
+ * or by one per `per` points; then on the handle's steps.
+ */
+export function dragged(handle: FormHandle, oldValue: number, oldExtent: number, newExtent: number): number {
+  let value = oldValue;
+  if (handle.per !== null && handle.per > 0) value = oldValue + (newExtent - oldExtent) / handle.per;
+  else if (oldExtent > 0) value = oldValue * newExtent / oldExtent;
+  return snapNumber(value, handle);
+}

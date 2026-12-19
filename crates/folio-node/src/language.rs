@@ -32,7 +32,7 @@ fn range(range: &std::ops::Range<usize>) -> Value {
     json!({ "start": range.start, "end": range.end })
 }
 
-fn body(shape: &BodyShape) -> Value {
+pub(crate) fn body(shape: &BodyShape) -> Value {
     match shape {
         BodyShape::None => json!("none"),
         BodyShape::Inline => json!("inline"),

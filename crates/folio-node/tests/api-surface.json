@@ -1,5 +1,5 @@
 {
-  "api": "0.2.12",
+  "api": "0.2.13",
   "exports": {
     "Deck": [
       "advanceTo",
@@ -104,8 +104,10 @@
       "exportPortable",
       "formatElement",
       "hover",
+      "insertMenu",
       "insertable",
       "inspect",
+      "inspectorForm",
       "load",
       "lockComponents",
       "masters",

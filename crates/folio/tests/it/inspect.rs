@@ -208,3 +208,22 @@ fn the_insert_menu_offers_the_projects_own_elements() {
     let required: Vec<&str> = callout.required.iter().map(|(n, _)| n.as_str()).collect();
     assert_eq!(required, ["title"]);
 }
+
+#[test]
+fn a_call_that_is_its_paragraph_inspects_the_call() {
+    // The paragraph that holds only the mark is written at the call's
+    // bytes; the call's own range inspects the mark.
+    let mut world = World::new(MANIFEST).unwrap();
+    world
+        .set_source("main.fol", "Text.\n\n#exam.mark(\"M1\")\n")
+        .unwrap();
+    let start = "Text.\n\n#".len();
+    let end = start + "exam.mark(\"M1\")".len();
+    for range in [start..end, start + 2..start + 2] {
+        let found = inspect::inspect(&world, Target::Pdf, Some(&paper()), "main.fol", range)
+            .unwrap()
+            .unwrap();
+        assert_eq!(found.element.name.to_string(), "exam.mark");
+        assert!(found.call);
+    }
+}
