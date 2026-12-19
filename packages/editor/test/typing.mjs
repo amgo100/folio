@@ -137,12 +137,18 @@ const page = `<!doctype html>
   // an edit without the fast path's page) after the session's change that
   // shows the current list, by the paint's own timestamp.
   window.samples = [];
+  // The paint that shows the edit: of the fast path's page, the list the
+  // session now shows there; without it, any page's next list, which the
+  // full layout brings.
   const paintOf = (sample, index) => {
     const pages = [...el.shadowRoot.querySelectorAll("folio-page")];
+    const lists = session.view().lists;
     const watched = index === null ? pages : pages.slice(index, index + 1);
+    const before = pages.map((page) => page.list);
+    const shows = (page) => index === null ? page.list !== before[pages.indexOf(page)] : page.list === lists[index];
     const stops = [];
     const done = (e) => {
-      if (!e.detail.current) return;
+      if (!e.detail.current || !shows(e.currentTarget)) return;
       for (const stop of stops) stop();
       sample.drawn = e.detail.time;
       window.samples.push(sample);
