@@ -586,6 +586,7 @@ mod pages;
 
 mod affordances;
 mod check;
+mod choose;
 mod comments;
 mod deck;
 mod docx_outline;

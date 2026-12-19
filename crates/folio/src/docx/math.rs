@@ -44,7 +44,7 @@ pub(super) fn fold(docx: &mut Docx) {
 /// the starts of bookmarks around it, a centring tab, a formula in the
 /// line, a tab to the right margin, then its number's text, field and
 /// bookmarks, the text and field of the formula's provenance. The floats
-/// and the bookmarks around the paragraph stay around the formula; the
+/// and the bookmarks and comment ranges around the paragraph stay around the formula; the
 /// number's pieces go into its row. Any other paragraph stays as it is.
 fn fold_paragraph(paragraph: &mut Paragraph) {
     let content = &paragraph.content;
@@ -54,7 +54,8 @@ fn fold_paragraph(paragraph: &mut Paragraph) {
         .take_while(|i| {
             matches!(
                 i,
-                Inline::Anchored(_) | Inline::Mark(Mark::BookmarkStart { .. })
+                Inline::Anchored(_)
+                    | Inline::Mark(Mark::BookmarkStart { .. } | Mark::CommentStart { .. })
             )
         })
         .count();
@@ -81,10 +82,12 @@ fn fold_paragraph(paragraph: &mut Paragraph) {
     let mut ends = Vec::new();
     for inline in number {
         match inline {
-            // A bookmark around the paragraph ends after the formula.
+            // A bookmark around the paragraph ends after the formula, as
+            // does a comment's range (SPEC §12.5).
             Inline::Mark(Mark::BookmarkEnd { id }) if around.contains(id) => {
                 ends.push(inline.clone());
             }
+            Inline::Mark(Mark::CommentEnd { .. }) => ends.push(inline.clone()),
             Inline::Mark(Mark::BookmarkStart { id, name }) => {
                 parts.push(NumberPart::BookmarkStart {
                     id: *id,

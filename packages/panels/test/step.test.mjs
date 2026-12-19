@@ -113,3 +113,16 @@ test("a live region's samples follow the inspector and are written", async () =>
   assert.equal(await editor.setSamples(place, [[["height", "3"]]]), false);
   assert.match(editor.error, /no input `height`/u);
 });
+
+test("a live region chosen on the page is inspected, and its samples follow", async () => {
+  const { panels, editor } = await setup();
+  const bytes = (s) => new TextEncoder().encode(s).length;
+  const start = bytes(MAIN.slice(0, MAIN.indexOf("#live") + 1));
+  const end = bytes(MAIN.slice(0, MAIN.indexOf("#live[angle]") + "#live[angle]".length));
+  await panels.inspector.inspectElement("main.fol", { start, end }, "live");
+  await panels.settled();
+  await new Promise((r) => setTimeout(r, 0));
+  await panels.settled();
+  assert.equal(panels.inspector.inspection?.element.name, "live");
+  assert.deepEqual(editor.live?.params, ["angle", "speed"]);
+});

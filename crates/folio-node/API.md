@@ -24,7 +24,7 @@ Prebuilt binaries for hosts, and how a host bundles them, are in
 
 Each version lists what it adds and, before 1.0, what it breaks.
 
-## 0.2.24
+## 0.2.25
 
 Adds the page view of what a variant hides (SPEC §12.4, #153, D-153-1).
 `Project.ghostPages(target, variant, version)` and its promise
@@ -36,6 +36,17 @@ nowhere: numbers and references are the variant's own. They are an
 editor's view, never an output. `Project.ghostSourceAt(target, variant,
 version, page, x, y)` answers what `sourceAt` answers, for a point of those
 pages. Breaks nothing.
+
+## 0.2.24
+
+Adds choosing what the step editor edits from the page view (SPEC §10.7,
+§12.4, #150, #154). `Project.selectableAt(pages, page, x, y, anywhere)`
+answers the element a click at a point of a page chooses: an input or
+another dynamic element whose reserved box holds the point, and with
+`anywhere` (an Alt-click) the live region around the innermost block
+there, as `{ element, name, path, range: { start, end } }`, the bytes its
+call is written at; `null` where it chooses nothing. Pages of an earlier
+revision are refused. Breaks nothing.
 
 ## 0.2.23
 

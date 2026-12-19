@@ -3,6 +3,7 @@
 
 mod affordances;
 mod check;
+mod choose;
 mod compat;
 mod docx_outline;
 mod drag;

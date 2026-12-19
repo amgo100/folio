@@ -1,5 +1,5 @@
 {
-  "api": "0.2.24",
+  "api": "0.2.25",
   "exports": {
     "Deck": [
       "advanceTo",
@@ -144,6 +144,7 @@
       "reopen",
       "resizeObject",
       "save",
+      "selectableAt",
       "serve",
       "served",
       "setDeclaration",

@@ -25,7 +25,7 @@
 
 import type { DisplayList, Overlay } from "@folio/viewer";
 import { defineFolioPage, type FolioPageElement } from "@folio/viewer/element";
-import type { EditEvent, EditorCore } from "./core.ts";
+import type { Chosen, EditEvent, EditorCore } from "./core.ts";
 import { BlockHandles } from "./handles.ts";
 import { EditorInput } from "./input.ts";
 import { EditorSession, type View } from "./session.ts";
@@ -34,6 +34,13 @@ import { EditorSession, type View } from "./session.ts";
 export const EDIT_EVENT = "folio-edit";
 /** The event fired after each move of the caret or the selection. */
 export const SELECTION_EVENT = "folio-selection";
+/**
+ * Fired with the element (`Chosen`) a click on an input's or another
+ * dynamic element's box, or an Alt-click inside a live region, chose for
+ * the step editor (where the core has `selectableAt`): a host inspects
+ * it, as `@folio/panels`' `Inspector.inspectElement` does.
+ */
+export const CHOOSE_EVENT = "folio-choose";
 
 const STYLE = `
 :host { display: block; position: relative; outline: none; background: var(--folio-editor-background, transparent);
@@ -60,6 +67,9 @@ export class FolioEditorElement extends HTMLElement {
   private unsubscribe: (() => void) | null = null;
   private frame = 0;
   private dragging = false;
+  /** Counts pointer actions, so that an element chosen by an earlier one is dropped. */
+  private pointerSeq = 0;
+  private pressedAt: { x: number; y: number } | null = null;
   // The host's overlays by page, each with the list it was set over.
   private readonly overlays = new Map<number, { overlay: Overlay; list: DisplayList }>();
   // Block handles (#150), where the core draws them, and the overlay each
@@ -134,6 +144,8 @@ export class FolioEditorElement extends HTMLElement {
 
   /** Stops taking input and listening to the session. */
   private detach(): void {
+    // A choice still pending is of the pages taken away.
+    this.pointerSeq++;
     this.unsubscribe?.();
     this.input?.detach();
     this.unsubscribe = null;
@@ -247,6 +259,12 @@ export class FolioEditorElement extends HTMLElement {
     if (!point) return;
     const index = point.page;
     const at = { x: point.x, y: point.y };
+    // Each press, and a drag away from it, makes a choice of an earlier
+    // press stale; a jitter of a few pixels does not.
+    if (!extend) this.pressedAt = { x: e.clientX, y: e.clientY };
+    const from = this.pressedAt;
+    if (!extend || !from || Math.hypot(e.clientX - from.x, e.clientY - from.y) > 4) this.pointerSeq++;
+    const seq = this.pointerSeq;
     if (!extend && this.handles?.onGrip(index, at.x, at.y)) {
       // The grip of the hovered block: it is dragged, the caret stays.
       this.movingBlock = true;
@@ -255,12 +273,37 @@ export class FolioEditorElement extends HTMLElement {
       void this.handles.startDrag({ page: index, x: at.x, y: at.y });
       return;
     }
+    const core = session.core;
+    const choosing = !extend && !e.shiftKey && core.selectableAt;
+    // An input's box, or with Alt anything in a live region, chooses the
+    // element for the step editor, which a host inspects (moving the caret
+    // to where it is written) once the click's own caret is placed; an
+    // Alt-click that chooses nothing places the caret as any click does.
+    const asked: Promise<Chosen | null> = choosing
+      ? new Promise<Chosen | null>((resolve) => resolve(core.selectableAt!(index, at.x, at.y, e.altKey))).catch(() => null)
+      : Promise.resolve(null);
+    // Whether the press is still the last, so that its answer may act.
+    const current = () => seq === this.pointerSeq;
+    const chosen = (found: Chosen | null) => {
+      if (found && current()) this.dispatchEvent(new CustomEvent<Chosen>(CHOOSE_EVENT, { detail: found }));
+    };
+    if (choosing && e.altKey) {
+      this.focus({ preventScroll: true });
+      e.preventDefault();
+      void asked.then((found) => {
+        if (!current()) return;
+        if (found) chosen(found);
+        else void session.click(index, at.x, at.y, false);
+      });
+      return;
+    }
     if (!extend) {
       this.dragging = true;
       this.focus({ preventScroll: true });
       e.preventDefault();
     }
-    void session.click(index, at.x, at.y, extend || e.shiftKey);
+    const clicked = session.click(index, at.x, at.y, extend || e.shiftKey);
+    if (choosing) void Promise.all([asked, clicked]).then(([found]) => chosen(found));
   }
 
   private schedule(): void {
