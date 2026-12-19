@@ -839,3 +839,18 @@ fn a_click_low_in_an_empty_cell_beside_a_tall_one_finds_it() {
     );
     assert_eq!(hit, Some(at));
 }
+
+#[test]
+fn a_click_beside_empty_cells_finds_the_nearest() {
+    let text = "= Table\n\n#grid(column-tracks: (1fr, 1fr))[\n  |  |  |\n]\n";
+    let world = world(SHEET, text);
+    let (map, _) = map(&world);
+    let row = text.find("|  |  |").unwrap();
+    let first = map.caret(map.at("main.fol", row + 2).unwrap()).unwrap();
+    let second = map.at("main.fol", row + 5).unwrap();
+    let caret = map.caret(second).unwrap();
+    // Below the table, under the second cell.
+    let below = Point::new(caret.pos.x + Abs::pt(10.0), caret.pos.y + Abs::pt(40.0));
+    assert_eq!(map.hit(caret.page, below), Some(second));
+    assert!(caret.pos.x > first.pos.x);
+}

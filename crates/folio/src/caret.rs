@@ -159,6 +159,9 @@ pub struct CaretMap {
     segments: Vec<Segment>,
     paths: HashMap<EcoString, FileId>,
     names: HashMap<FileId, EcoString>,
+    /// The boxes of table cells that hold text, by page: a click in one
+    /// stays out of the empty cells beside it.
+    cells: Vec<(usize, Rect)>,
 }
 
 /// How the text of a node maps to its file, found once per node.
@@ -209,10 +212,10 @@ impl CaretMap {
         // grapheme and the run's baseline, to break ties, and whether it is
         // an edge of whitespace between two nodes.
         let mut found: Vec<(Stop, bool, Abs, bool)> = Vec::new();
-        // The empty table cells given a stop.
-        let mut cells_seen = HashSet::new();
         for (page, fragment) in pages.iter().enumerate() {
             let first_found = found.len();
+            // The empty table cells of the page given a stop.
+            let mut cells_seen = HashSet::new();
             let placed = glyphs(fragment);
             let mut start = 0;
             // The page's lines start here in `map.lines`.
@@ -341,9 +344,8 @@ impl CaretMap {
             group_boxes(fragment, Point::zero(), whole, &mut cells);
             for (node, instance, rect, row) in cells {
                 if cells_seen.contains(&(node, instance)) {
-                    // The same cell again: a row broken across pages, or a
-                    // box inside the cell's naming it too. Its first box
-                    // has the stop.
+                    // The same cell again: a box inside the cell's naming
+                    // it too. Its first box has the stop.
                     continue;
                 }
                 let Some(id) = span(node).id() else {
@@ -360,8 +362,13 @@ impl CaretMap {
                         entry.insert(source)
                     }
                 };
-                let Some(offset) = empty_cell(source, node) else {
-                    continue;
+                let offset = match table_cell(source, node) {
+                    Some(Cell::Empty(offset)) => offset,
+                    Some(Cell::Filled) => {
+                        map.cells.push((page, rect));
+                        continue;
+                    }
+                    None => continue,
                 };
                 let next = rank.len();
                 rank.entry(id).or_insert(next);
@@ -723,29 +730,40 @@ impl CaretMap {
 
     /// The stop nearest a point of page `page`, as a click places a caret:
     /// on the line whose band holds the point (an empty table cell's line,
-    /// a point anywhere in its box and only there), or else the nearest
-    /// line,
+    /// a point anywhere in its box, and none in the box of a cell that
+    /// holds text), or else the nearest line,
     /// the nearest of its stops across. Lines side by side, as in columns,
     /// are told apart by how far across the point is from each.
     pub fn hit(&self, page: usize, point: Point) -> Option<usize> {
         let distance = |low: Abs, high: Abs, at: Abs| (low - at).max(at - high).max(Abs::zero());
+        let inside = |cell: Rect| {
+            cell.origin.x <= point.x
+                && point.x <= cell.origin.x + cell.size.width
+                && cell.origin.y <= point.y
+                && point.y <= cell.origin.y + cell.size.height
+        };
+        let in_filled = self
+            .cells
+            .iter()
+            .any(|&(p, cell)| p == page && inside(cell));
         let line = self
             .lines
             .iter()
             .filter(|l| l.page == page && !l.stops.is_empty())
             .min_by_key(|l| {
                 // An empty cell's line takes a click anywhere in its box.
-                let inside = |cell: Rect| {
-                    cell.origin.x <= point.x
-                        && point.x <= cell.origin.x + cell.size.width
-                        && cell.origin.y <= point.y
-                        && point.y <= cell.origin.y + cell.size.height
-                };
                 match l.cell {
                     Some(cell) if inside(cell) => return (Abs::zero(), Abs::zero()),
-                    // Outside its box, after every line of text: a click
-                    // in the blank of the cell beside stays in that cell.
-                    Some(_) => return (Abs::inf(), Abs::zero()),
+                    // A click in the blank of a cell that holds text stays
+                    // in that cell.
+                    Some(_) if in_filled => return (Abs::inf(), Abs::zero()),
+                    // Elsewhere, by how far the box is.
+                    Some(cell) => {
+                        return (
+                            distance(cell.origin.y, cell.origin.y + cell.size.height, point.y),
+                            distance(cell.origin.x, cell.origin.x + cell.size.width, point.x),
+                        );
+                    }
                     None => {}
                 }
                 (
@@ -930,9 +948,11 @@ impl CaretMap {
     /// project paths of its files in the order they first appear; `lines`,
     /// each `{ page, top, bottom, left, right, size }` and, for an empty
     /// table cell's line, `cell`, its box as `[left, top, right, bottom]`;
-    /// `stops`, in reading order, each `{ page, line, x, file, offset, rtl }`; and
+    /// `stops`, in reading order, each `{ page, line, x, file, offset, rtl }`;
     /// `segments`, each glyph's stretch between two neighbouring stops,
-    /// `{ line, file, start, end, left, right }`. Lengths are in points
+    /// `{ line, file, start, end, left, right }`; and `cells`, the boxes of
+    /// table cells that hold text, each `{ page, box }` as a line's
+    /// `cell`. Lengths are in points
     /// from the page's top-left corner, `file` is an index into `paths`,
     /// `line` into `lines`, and `offset`, `start` and `end` are byte
     /// offsets in the file's text. What [`next`](Self::next),
@@ -1000,9 +1020,25 @@ impl CaretMap {
                 line
             })
             .collect();
+        let cells: Vec<serde_json::Value> = self
+            .cells
+            .iter()
+            .map(|&(page, cell)| {
+                json!({
+                    "page": page,
+                    "box": [
+                        pt(cell.origin.x),
+                        pt(cell.origin.y),
+                        pt(cell.origin.x + cell.size.width),
+                        pt(cell.origin.y + cell.size.height),
+                    ],
+                })
+            })
+            .collect();
         json!({
             "paths": paths,
             "lines": lines,
+            "cells": cells,
             "stops": stops,
             "segments": segments,
         })
@@ -1132,23 +1168,31 @@ fn group_boxes(
     }
 }
 
-/// Where typing writes the text of an empty table cell that `node` names:
-/// a pipe row's cell of only spaces, after the first of them (`| x |`), or
-/// the brackets of an empty `#cell[]`. `None` for any other node.
-fn empty_cell(source: &Source, node: folio_component::SourceRef) -> Option<usize> {
+/// A table cell a group names.
+enum Cell {
+    /// An empty cell, where typing writes its text at this offset.
+    Empty(usize),
+    /// A cell that holds something.
+    Filled,
+}
+
+/// Whether `node` is a table cell, and if it is empty where typing writes
+/// its text: a pipe row's cell of only spaces, after the first of them
+/// (`| x |`), or the brackets of an empty `#cell[]`.
+fn table_cell(source: &Source, node: folio_component::SourceRef) -> Option<Cell> {
     let found = source.find(span(node))?;
     let text = source.text();
     match found.kind() {
-        SyntaxKind::Markup
-            if found.parent_kind() == Some(SyntaxKind::TableRow)
-                && text[found.range()].trim().is_empty() =>
-        {
+        SyntaxKind::Markup if found.parent_kind() == Some(SyntaxKind::TableRow) => {
+            if !text[found.range()].trim().is_empty() {
+                return Some(Cell::Filled);
+            }
             let at = found.offset();
-            Some(if text[at..].starts_with(' ') {
+            Some(Cell::Empty(if text[at..].starts_with(' ') {
                 at + 1
             } else {
                 at
-            })
+            }))
         }
         SyntaxKind::FuncCall if callee_is(&found, "cell") && in_grid(&found) => {
             let block = found
@@ -1158,7 +1202,11 @@ fn empty_cell(source: &Source, node: folio_component::SourceRef) -> Option<usize
                 .find(|c| c.kind() == SyntaxKind::ContentBlock)?;
             let range = block.range();
             let inner = text.get(range.start + 1..range.end.saturating_sub(1))?;
-            inner.trim().is_empty().then_some(range.start + 1)
+            Some(if inner.trim().is_empty() {
+                Cell::Empty(range.start + 1)
+            } else {
+                Cell::Filled
+            })
         }
         _ => None,
     }
