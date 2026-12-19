@@ -353,6 +353,22 @@ export class EditorSession {
   private stop(): number | null {
     const focus = this.focus;
     if (!focus) return null;
+    if (this.stale && this.mapSeq < this.edits.length + this.editsDropped) {
+      // The pages are of an older text (their layout failed since): the
+      // stop whose offset the edits since moved to the caret's, or else
+      // the nearest before it.
+      let best: number | null = null;
+      let bestOffset = -1;
+      this.map.stops.forEach((st, i) => {
+        if (this.map.path(i) !== focus.path) return;
+        const o = this.current(this.map, this.mapSeq, i);
+        if (o <= focus.offset && o > bestOffset) {
+          best = i;
+          bestOffset = o;
+        }
+      });
+      return best;
+    }
     const hint = this.hint === null ? undefined : this.map.stops[this.hint];
     if (hint && hint.offset === focus.offset && this.map.path(this.hint!) === focus.path) return this.hint;
     return this.map.near(focus.path, focus.offset);
@@ -415,7 +431,7 @@ export class EditorSession {
         return;
       }
       await this.fresh();
-      const now = this.map.at(path, offset) ?? this.map.near(path, offset);
+      const now = this.stale ? null : this.map.at(path, offset) ?? this.map.near(path, offset);
       if (now !== null && this.map.stops[now]!.offset === offset) await this.place(now, extend);
       else {
         this.focus = { path, offset };
@@ -450,11 +466,13 @@ export class EditorSession {
       const map = this.map;
       let low = Infinity;
       let high = -Infinity;
-      for (const s of map.stops) {
-        if (map.paths[s.file] !== path) continue;
-        low = Math.min(low, s.offset);
-        high = Math.max(high, s.offset);
-      }
+      map.stops.forEach((s, i) => {
+        if (map.paths[s.file] !== path) return;
+        // Through the edits the pages do not show yet, while their layout fails.
+        const o = this.stale ? this.current(map, this.mapSeq, i) : s.offset;
+        low = Math.min(low, o);
+        high = Math.max(high, o);
+      });
       if (low > high) return;
       this.anchor = { path, offset: low };
       this.focus = { path, offset: high };
@@ -478,7 +496,8 @@ export class EditorSession {
     for (const change of event.changes) {
       text = applyReplacements(text, change);
       this.edits.push({ path, change });
-      if (this.edits.length > 4096) {
+      // Edits the pages shown already show are dropped, a batch at a time.
+      if (this.edits.length > 4096 && this.mapSeq - this.editsDropped >= 1024) {
         this.edits.splice(0, 1024);
         this.editsDropped += 1024;
       }

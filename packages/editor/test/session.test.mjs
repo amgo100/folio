@@ -176,6 +176,9 @@ test("typing lays the pages out again by itself, and a failing layout is not ret
   // Backspace still takes out what broke the build, on the last pages.
   await session.deleteBackward();
   assert.equal(core.files.get("main.fol"), "xyab\n");
+  // Arrows move by the last pages, through the edits made since.
+  await session.move("right");
+  assert.equal(session.focus.offset, 3);
   core.fail = false;
   await session.settled();
   assert.equal(session.caretMap.length, 5);
