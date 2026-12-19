@@ -213,3 +213,36 @@ fn table_commands_add_a_column_and_delete_a_row() {
     assert_eq!(editing.text("main.fol").unwrap(), main);
     assert_eq!(pdf(&host), before);
 }
+
+/// Cells merged and split through the host API (#150), compiled as the
+/// edited text would be from the start.
+#[test]
+fn table_cells_merge_and_split() {
+    let main = "#grid(column-tracks: 2)[\n  | a | b |\n  | c | d |\n]\n";
+    let mut host = host(main);
+    let mut editing = Editing::new();
+    editing.open(&host, "main.fol").unwrap();
+    let (a, d) = (main.find("| a").unwrap() + 2, main.find("| d").unwrap() + 2);
+    let ops: Vec<Op> = serde_json::from_str(&format!(
+        r#"[{{"op": "mergeCells", "range": {{"start": {a}, "end": {d}}}}}]"#
+    ))
+    .unwrap();
+    editing
+        .transact(&mut host, "main.fol", "Merge cells", None, &ops)
+        .unwrap();
+    let merged = editing.text("main.fol").unwrap().to_string();
+    assert!(
+        merged.contains("#cell(colspan: 2, rowspan: 2)[a b c d]"),
+        "{merged}"
+    );
+    assert_eq!(pdf(&host), pdf(&self::host(&merged)));
+    let at = merged.find("#cell").unwrap();
+    let ops: Vec<Op> =
+        serde_json::from_str(&format!(r#"[{{"op": "splitCell", "at": {at}}}]"#)).unwrap();
+    editing
+        .transact(&mut host, "main.fol", "Split cell", None, &ops)
+        .unwrap();
+    let split = editing.text("main.fol").unwrap().to_string();
+    assert_eq!(split.matches('|').count(), 6, "{split}");
+    assert_eq!(pdf(&host), pdf(&self::host(&split)));
+}

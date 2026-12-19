@@ -1,5 +1,5 @@
 {
-  "api": "0.2.28",
+  "api": "0.2.29",
   "exports": {
     "Deck": [
       "advanceTo",
@@ -147,6 +147,7 @@
       "removeSource",
       "rename",
       "reopen",
+      "resizeColumn",
       "resizeObject",
       "save",
       "selectableAt",
@@ -169,6 +170,7 @@
       "styles",
       "stylesheets",
       "suggest",
+      "tableColumns",
       "update",
       "updateReport"
     ],

@@ -43,6 +43,7 @@ pub mod spelling;
 pub mod step_edit;
 pub mod store;
 pub mod style_edit;
+pub mod tables;
 pub mod typing;
 pub mod version;
 

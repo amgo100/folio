@@ -168,3 +168,114 @@ fn a_row_with_one_pipe_has_no_columns_to_change() {
         );
     }
 }
+
+const CELLS: &str =
+    "#grid(column-tracks: 3)[\n  | a | b | c |\n  | d | e | f |\n  | g | h | i |\n]\n";
+
+fn merged(text: &str, from: &str, to: &str) -> String {
+    let find = |s: &str| {
+        text.find(&format!("| {s}"))
+            .map_or_else(|| text.find(s).unwrap(), |i| i + 2)
+    };
+    let (start, end) = (find(from), find(to));
+    let mut buffer = open(text);
+    buffer
+        .transact(&schemas(), "test", |tx| tx.merge_cells(start, end))
+        .unwrap();
+    let out = buffer.text().to_string();
+    buffer.undo().unwrap();
+    assert_eq!(buffer.text(), text);
+    out
+}
+
+fn split(text: &str, at: &str) -> String {
+    let at = text
+        .find(&format!("| {at}"))
+        .map_or_else(|| text.find(at).unwrap(), |i| i + 2);
+    let mut buffer = open(text);
+    buffer
+        .transact(&schemas(), "test", |tx| tx.split_cell(at))
+        .unwrap();
+    let out = buffer.text().to_string();
+    buffer.undo().unwrap();
+    assert_eq!(buffer.text(), text);
+    out
+}
+
+fn squeeze(text: &str) -> String {
+    text.lines()
+        .map(|l| l.split_whitespace().collect::<Vec<_>>().join(" "))
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+#[test]
+fn cells_in_a_row_merge_into_one_that_spans_them() {
+    let out = merged(CELLS, "a", "b");
+    assert_eq!(
+        squeeze(&out),
+        "#grid(column-tracks: 3)[\n| #cell(colspan: 2)[a b] | c |\n| d | e | f |\n| g | h | i |\n]"
+    );
+    assert_eq!(
+        squeeze(&split(&out, "#cell")),
+        squeeze(&CELLS.replace("| b |", "| |").replace("| a |", "| a b |"))
+    );
+}
+
+#[test]
+fn a_rectangle_of_cells_merges_and_splits_back_into_places() {
+    let out = merged(CELLS, "e", "i");
+    assert_eq!(
+        squeeze(&out),
+        "#grid(column-tracks: 3)[\n| a | b | c |\n| d | #cell(colspan: 2, rowspan: 2)[e f h i] |\n| g |\n]"
+    );
+    assert_eq!(
+        squeeze(&split(&out, "#cell")),
+        "#grid(column-tracks: 3)[\n| a | b | c |\n| d | e f h i | |\n| g | | |\n]"
+    );
+}
+
+#[test]
+fn a_merge_grows_to_take_in_the_cells_it_cuts() {
+    let spanning = merged(CELLS, "b", "f");
+    assert_eq!(
+        squeeze(&spanning),
+        "#grid(column-tracks: 3)[\n| a | #cell(colspan: 2, rowspan: 2)[b c e f] |\n| d |\n| g | h | i |\n]"
+    );
+    // From `a` to the spanning cell: every place of the first two rows.
+    let out = merged(&spanning, "a", "#cell");
+    assert_eq!(
+        squeeze(&out),
+        "#grid(column-tracks: 3)[\n| #cell(colspan: 3, rowspan: 2)[a b c e f d] |\n|\n| g | h | i |\n]"
+    );
+}
+
+#[test]
+fn a_cell_of_one_place_or_across_runs_is_refused() {
+    let at = CELLS.find("| e").unwrap() + 2;
+    assert!(matches!(
+        refused(CELLS, |tx| tx.split_cell(at)),
+        EditError::TableCells(_)
+    ));
+    assert!(matches!(
+        refused(CELLS, |tx| tx.merge_cells(at, at)),
+        EditError::TableCells(_)
+    ));
+    let runs = "#grid[\n  | a | b |\n\n  | c | d |\n]\n";
+    let (a, d) = (runs.find("| a").unwrap() + 2, runs.find("| d").unwrap() + 2);
+    let error = refused(runs, |tx| tx.merge_cells(a, d));
+    assert!(matches!(error, EditError::TableCells(_)), "{error:?}");
+    let computed = "#grid[\n  | #cell(colspan: n)[a] | b |\n]\n";
+    let b = computed.find('b').unwrap();
+    assert!(matches!(
+        refused(computed, |tx| tx.merge_cells(b, b + 1)),
+        EditError::TableCells(_)
+    ));
+}
+
+#[test]
+fn a_spanning_cell_keeps_its_other_fields() {
+    let text = "#grid[\n  | #cell(fill: red, colspan: 2)[x] |\n  | a | b |\n]\n";
+    let out = split(text, "x");
+    assert!(squeeze(&out).contains("| #cell(fill: red)[x] | |"), "{out}");
+}

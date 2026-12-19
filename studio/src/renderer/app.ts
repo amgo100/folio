@@ -15,7 +15,7 @@
 
 import { Connection } from "@folio/client";
 import {
-  type BlockDrop, byteLength, type Chosen, type NoteCaret, type NoteRect, type FloatTarget, type StyleChange as FloatChange, type CaretData, type EditorCore, EditorSession, type HandleRequest, type InstanceRef, type Layout, type Op,
+  type BlockDrop, byteLength, type Chosen, type NoteCaret, type NoteRect, type TableColumns, type FloatTarget, type StyleChange as FloatChange, type CaretData, type EditorCore, EditorSession, type HandleRequest, type InstanceRef, type Layout, type Op,
 } from "@folio/editor";
 import { CHOOSE_EVENT, defineFolioEditor, type FolioEditorElement } from "@folio/editor/element";
 import {
@@ -132,6 +132,8 @@ export class StudioClient implements CommentsCalls, EditorCore, PanelsCore, Spel
   noteAnchor(page: number, x: number, y: number, note?: InstanceRef) { return this.call<NoteCaret | null>("noteAnchor", page, x, y, note); }
   addNote(page: number, x: number, y: number, kind: "sidenote" | "marginfigure") { return this.call<BlockDrop | null>("addNote", page, x, y, kind); }
   moveNote(note: InstanceRef, page: number, x: number, y: number) { return this.call<BlockDrop | null>("moveNote", note, page, x, y); }
+  tableColumns(page: number, x: number, y: number) { return this.call<TableColumns | null>("tableColumns", page, x, y); }
+  resizeColumn(grid: InstanceRef, page: number, edge: number, x: number) { return this.call<FloatChange>("resizeColumn", grid, page, edge, x); }
 
   // Spell checking of the pages laid out last.
   spelling() { return this.call<SpellingAnswer | null>("spelling"); }
@@ -777,13 +779,15 @@ export class StudioWindow {
     else if (heading) await session.setBlockKind("heading", Number(heading[1]));
     else if (command === "paragraph" || command === "list" || command === "enum") await session.setBlockKind(command);
     else if (command === "indent" || command === "outdent") await session.indentItem(command === "outdent");
-    else if (command.startsWith("row-") || command.startsWith("column-")) {
+    else if (command.startsWith("row-") || command.startsWith("column-") || command.startsWith("cell")) {
       const made = command === "row-above" || command === "row-below" ? await session.insertRow(command === "row-below")
         : command === "row-delete" ? await session.deleteRow()
         : command === "column-left" || command === "column-right" ? await session.insertColumn(command === "column-right")
-        : await session.deleteColumn();
+        : command === "column-delete" ? await session.deleteColumn()
+        : command === "cells-merge" ? await session.mergeCells()
+        : await session.splitCell();
       // The menu says nothing by itself where the caret is in no table, or in one whose source the change cannot be made in.
-      if (!made) this.status("This table cannot be changed here: put the caret in one of its rows, or use Edit Source.");
+      if (!made) this.status("This table cannot be changed here: put the caret in one of its rows, or select from one cell to another to merge them, or use Edit Source.");
     } else return;
     this.editor.focus();
   }
@@ -904,7 +908,8 @@ export class StudioWindow {
       { id: "outdent", title: "Format: Outdent Item", shortcut: "Shift+Tab", disabled: closed,
         run: () => session && this.format(session, "outdent") },
       ...([["row-above", "Insert Row Above"], ["row-below", "Insert Row Below"], ["row-delete", "Delete Row"],
-        ["column-left", "Insert Column Left"], ["column-right", "Insert Column Right"], ["column-delete", "Delete Column"]] as const)
+        ["column-left", "Insert Column Left"], ["column-right", "Insert Column Right"], ["column-delete", "Delete Column"],
+        ["cells-merge", "Merge Cells"], ["cell-split", "Split Cell"]] as const)
         .map(([id, title]): Command => ({ id, title: `Table: ${title}`, disabled: closed, run: () => session && this.format(session, id) })),
       { id: "edit-source", title: "Go: Edit Source at the Caret", disabled: closed, run: () => this.editSourceAtCaret() },
       { id: "touches-clear", title: "View: Clear the Source-Touch Log", disabled: this.touches.touches.length === 0 ? "No source was touched." : undefined,

@@ -46,6 +46,7 @@ pub mod math;
 mod patch;
 mod schema;
 mod table;
+mod table_cells;
 mod transaction;
 
 use std::fmt::{self, Display};
@@ -143,6 +144,10 @@ pub enum EditError {
     /// columns or rows, a cell is written outside the rows, the rows or the
     /// tracks are computed, or the rows have different numbers of cells.
     TableSpans(usize),
+    /// The cells around the offset cannot be merged or split there: the
+    /// selection is one cell, or not in one run of pipe rows, a cell's
+    /// span is computed, or the change would move other cells.
+    TableCells(usize),
 }
 
 impl Display for EditError {
@@ -181,6 +186,12 @@ impl Display for EditError {
             Self::NotInMath(at) => write!(f, "byte {at} is not in a slot of a formula"),
             Self::NoBase(at) => write!(f, "nothing ends at byte {at} to take a script"),
             Self::NotInTable(at) => write!(f, "byte {at} is not in a row of a table"),
+            Self::TableCells(at) => {
+                write!(
+                    f,
+                    "the cells of the table at byte {at} cannot be merged or split there"
+                )
+            }
             Self::TableSpans(at) => {
                 write!(
                     f,

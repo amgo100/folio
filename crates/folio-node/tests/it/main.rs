@@ -30,6 +30,7 @@ mod store;
 mod studio;
 mod studio_e2e;
 mod style_edit;
+mod tables;
 mod typing;
 
 use std::path::{Path, PathBuf};

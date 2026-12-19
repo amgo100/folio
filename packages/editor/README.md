@@ -57,7 +57,11 @@ Three layers:
   anchored (`Move note`; `marginColumn`, `noteAnchor`, `addNote`,
   `moveNote`, API 0.2.27). `insertRow`, `deleteRow`, `insertColumn` and
   `deleteColumn` change the table row or cell at the caret (API 0.2.28),
-  resolving with whether the core made the change. It is
+  resolving with whether the core made the change; `mergeCells` merges the
+  cells from the selection's start to its end and `splitCell` splits the
+  merged cell at the caret (API 0.2.29). Hovering a cell of a grid shows a
+  grip on each edge between its columns, which a drag moves (`Resize
+  column`; `tableColumns`, `resizeColumn`). It is
   themed by CSS custom properties (`--folio-editor-caret-color`,
   `--folio-editor-selection`, `--folio-editor-page-gap` and the others in
   `element.ts`) and fires `folio-edit` and `folio-selection`;

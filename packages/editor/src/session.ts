@@ -84,6 +84,8 @@ export const LABELS = {
   deleteRow: "Delete row",
   insertColumn: "Insert column",
   deleteColumn: "Delete column",
+  mergeCells: "Merge cells",
+  splitCell: "Split cell",
 } as const;
 
 /** Whether a line of markup is a list or enum item's first line: its marker, then a space. */
@@ -1055,6 +1057,20 @@ export class EditorSession {
   /** Deletes the table column of the cell that holds the caret. Resolves with whether the core made it. */
   deleteColumn(): Promise<boolean> {
     return this.structural(LABELS.deleteColumn, (start) => [{ op: "deleteColumn", at: start }]);
+  }
+
+  /**
+   * Merges the table cells from the one at the selection's start to the
+   * one at its end, and the cells between them, into one that spans them,
+   * holding their text. Resolves with whether the core made it.
+   */
+  mergeCells(): Promise<boolean> {
+    return this.structural(LABELS.mergeCells, (start, end) => [{ op: "mergeCells", range: { start, end } }]);
+  }
+
+  /** Splits the merged table cell at the caret into a cell for each place it spans. Resolves with whether the core made it. */
+  splitCell(): Promise<boolean> {
+    return this.structural(LABELS.splitCell, (start) => [{ op: "splitCell", at: start }]);
   }
 
   /**

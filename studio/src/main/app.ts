@@ -34,7 +34,8 @@ export interface StudioOptions {
 /** Commands the menus send to a renderer. */
 export type Command = "zoom-in" | "formula" | "zoom-out" | "zoom-reset" | "save" | "export-all" | "palette" | "undo" | "redo"
   | "strong" | "emph" | "paragraph" | "heading-1" | "heading-2" | "heading-3" | "list" | "enum" | "indent" | "outdent"
-  | "row-above" | "row-below" | "row-delete" | "column-left" | "column-right" | "column-delete";
+  | "row-above" | "row-below" | "row-delete" | "column-left" | "column-right" | "column-delete"
+  | "cells-merge" | "cell-split";
 
 /**
  * Finds the addon: `FOLIO_NODE_ADDON`, else the prebuilt `@folio/node`
@@ -345,6 +346,9 @@ export class Studio {
             { label: "Insert Column &Left", click: () => this.command("column-left") },
             { label: "Insert Column &Right", click: () => this.command("column-right") },
             { label: "Delete &Column", click: () => this.command("column-delete") },
+            { type: "separator" },
+            { label: "&Merge Cells", click: () => this.command("cells-merge") },
+            { label: "&Split Cell", click: () => this.command("cell-split") },
           ] },
         ],
       },
