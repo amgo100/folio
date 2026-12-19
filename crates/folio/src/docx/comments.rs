@@ -199,15 +199,17 @@ impl State {
         let mut texts = Vec::new();
         text_leaves(file.source.root(), 0, range, &mut texts);
         // A thread stands apart from its passage, perhaps in content the
-        // variant leaves out, such as an answer: the text on each side of
-        // it must be shown too.
+        // variant leaves out, such as an answer: inside a content block or
+        // a formula, that must show text, all of it shown.
         if entry.remark.name.is_some() {
-            let comment = &entry.remark.comment;
-            let mut all = Vec::new();
             let root = file.source.root();
-            text_leaves(root, 0, &(0..root.len()), &mut all);
-            texts.extend(all.iter().rev().find(|t| t.end <= comment.start).cloned());
-            texts.extend(all.iter().find(|t| t.start >= comment.end).cloned());
+            if let Some(block) = enclosing(root, 0, &entry.remark.comment) {
+                let before = texts.len();
+                text_leaves(root, 0, &block, &mut texts);
+                if texts.len() == before {
+                    return false;
+                }
+            }
         }
         texts
             .iter()
@@ -364,6 +366,25 @@ fn stories(docx: &mut Docx, f: &mut dyn FnMut(usize, &mut Vec<Inline>)) {
         let story = next;
         walk(&mut footnote.blocks, story, &mut next, f);
     }
+}
+
+/// The bytes of the innermost content block or formula, under `node`
+/// starting at byte `at`, that holds `range`; `None` at the top level.
+fn enclosing(node: &SyntaxNode, at: usize, range: &Range<usize>) -> Option<Range<usize>> {
+    let mut start = at;
+    for child in node.children() {
+        let end = start + child.len();
+        if start <= range.start && range.end <= end && child.children().len() > 0 {
+            let own = matches!(
+                child.kind(),
+                SyntaxKind::ContentBlock | SyntaxKind::Equation
+            )
+            .then(|| start..end);
+            return enclosing(child, start, range).or(own);
+        }
+        start = end;
+    }
+    None
 }
 
 /// Collects the bytes of the markup text leaves under `node`, which

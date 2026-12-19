@@ -253,13 +253,13 @@ pub fn edits(source: &Source, change: Change) -> Result<Vec<TextEdit>, CommentsE
                 ];
                 // Passages are markup's and formulas': in a script or a
                 // stylesheet the remark stands after the selection.
-                if keeps_meaning(source, &passage) {
-                    passage
-                } else {
+                if in_code(source.root(), 0, range.end, false) {
                     vec![TextEdit {
                         range: range.end..range.end,
                         text: remark::write(false, false, &note, &[]),
                     }]
+                } else {
+                    passage
                 }
             }
         }
@@ -350,6 +350,49 @@ pub fn edits(source: &Source, change: Change) -> Result<Vec<TextEdit>, CommentsE
         return Err(CommentsError::Place(start..end));
     }
     Ok(edits)
+}
+
+/// Whether the place `at` of a source, under `node` starting at byte
+/// `offset`, is in code rather than markup or a formula; `code` is what
+/// the nodes around `node` make it.
+fn in_code(node: &SyntaxNode, offset: usize, at: usize, code: bool) -> bool {
+    let code = match node.kind() {
+        SyntaxKind::Stylesheet | SyntaxKind::Code | SyntaxKind::CodeBlock => true,
+        SyntaxKind::Markup | SyntaxKind::Math => false,
+        _ => code,
+    };
+    let mut start = offset;
+    let mut after_hash = false;
+    for child in node.children() {
+        let end = start + child.len();
+        if start < at && at <= end && child.children().len() > 0 {
+            // In markup, what is not markup is an embedded expression; in
+            // a formula, what follows a `#` is.
+            let embedded = match node.kind() {
+                SyntaxKind::Markup => !matches!(
+                    child.kind(),
+                    SyntaxKind::Strong
+                        | SyntaxKind::Emph
+                        | SyntaxKind::Heading
+                        | SyntaxKind::ListItem
+                        | SyntaxKind::EnumItem
+                        | SyntaxKind::TermItem
+                        | SyntaxKind::TableRow
+                        | SyntaxKind::Equation
+                        | SyntaxKind::Link
+                        | SyntaxKind::Ref
+                ),
+                SyntaxKind::Math => after_hash,
+                _ => false,
+            };
+            return in_code(child, start, at, code || embedded);
+        }
+        if !child.kind().is_trivia() {
+            after_hash = child.kind() == SyntaxKind::Hash;
+        }
+        start = end;
+    }
+    code
 }
 
 /// Whether edits change only the comments of a source.

@@ -174,13 +174,25 @@ fn a_thread_inside_a_hidden_answer_is_left_out() {
             "The speed is",
             "The speed is /*? @q1 Adam: Accept twenty. */",
         );
-    let mut world = world(&main);
-    world.set_export_comments(true);
-    let exam = parts(&world, "exam");
+    let mut text = world(&main);
+    text.set_export_comments(true);
+    let exam = parts(&text, "exam");
     assert!(part(&exam, "word/comments.xml").is_none());
-    let markscheme = parts(&world, "markscheme");
+    let markscheme = parts(&text, "markscheme");
     let xml = part(&markscheme, "word/comments.xml").expect("a comments part");
     assert!(xml.contains("Accept twenty."), "{xml}");
+
+    // An answer of a formula alone hides its thread too.
+    let main = PLAIN
+        .replace("A ball is dropped", "/*{A ball is dropped}<q1>*/")
+        .replace(
+            "The speed is nineteen point six metres per second.",
+            "$v = 19.6$ /*? @q1 Adam: Accept twenty. */",
+        );
+    let mut formula = world(&main);
+    formula.set_export_comments(true);
+    let exam = parts(&formula, "exam");
+    assert!(part(&exam, "word/comments.xml").is_none());
 }
 
 #[test]

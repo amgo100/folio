@@ -31,10 +31,10 @@ pub(super) struct Lexer<'s> {
     /// An error plus hints for the current token being produced. This is always
     /// `None` between calls to [`Lexer::next`].
     error: Option<(EcoString, EcoVec<EcoString>)>,
-    /// How far [`Lexer::passage_open`] has scanned the text, and how many
-    /// remark passages are open there: a cache, so that scans go on from
-    /// where the last one stopped.
-    passages: (usize, usize),
+    /// Where the lexer read the start (`true`) or end of a remark's passage
+    /// (SPEC §12.5), in order: the passages open at the cursor are the
+    /// starts not yet ended. A jump back forgets those after it.
+    passages: Vec<(usize, bool)>,
 }
 
 impl<'s> Lexer<'s> {
@@ -47,7 +47,7 @@ impl<'s> Lexer<'s> {
             newline: false,
             style: false,
             error: None,
-            passages: (0, 0),
+            passages: Vec::new(),
         }
     }
 
@@ -81,6 +81,8 @@ impl<'s> Lexer<'s> {
     /// Jump to the given index in the string.
     pub(crate) fn jump(&mut self, index: usize) {
         self.s.jump(index);
+        let kept = self.passages.partition_point(|&(at, _)| at < index);
+        self.passages.truncate(kept);
     }
 
     /// Whether the last token contained a newline.
@@ -132,6 +134,7 @@ impl Lexer<'_> {
             // `/*{` marks where a remark's passage starts (SPEC §12.5): a
             // comment leaf that opens no comment, in markup and formulas.
             Some('/') if self.mode != SyntaxMode::Code && self.s.eat_if("*{") => {
+                self.passages.push((start, true));
                 SyntaxKind::BlockComment
             }
             Some('/') if self.s.eat_if('*') => self.block_comment(),
@@ -140,6 +143,10 @@ impl Lexer<'_> {
                 self.hint(
                     "consider escaping the `*` with a backslash or \
                      opening the block comment with `/*`",
+                );
+                self.hint(
+                    "if this ends a remark on a passage (`}? … */`), \
+                     start the passage with `/*{`",
                 );
                 error
             }
@@ -201,6 +208,7 @@ impl Lexer<'_> {
     /// `? … */`, `! … */` or `✓ … */`, or a label `<name>*/`, as a comment
     /// leaf.
     fn passage_end(&mut self) -> SyntaxKind {
+        self.passages.push((self.s.cursor() - 1, false));
         if self.s.eat_if('<') {
             self.s.eat_until("*/");
             self.s.eat_if("*/");
@@ -210,69 +218,10 @@ impl Lexer<'_> {
     }
 
     /// Whether the `}` at `at` ends a remark's passage: the text after it
-    /// does, and a passage is open before it.
-    fn closes_passage(&mut self, at: usize) -> bool {
-        passage_end_ahead(&self.s.string()[at + 1..]) && self.passage_open(at)
-    }
-
-    /// Whether a remark's passage (`/*{`) is open at `at` in the text,
-    /// read from its start: block and line comments, raw text and escapes
-    /// skipped, as the lexer reads them in markup.
-    fn passage_open(&mut self, at: usize) -> bool {
-        let (mut i, mut open) = self.passages;
-        if i > at {
-            (i, open) = (0, 0);
-        }
-        let text = self.s.string();
-        let bytes = text.as_bytes();
-        let comment_end = |mut i: usize, mut depth: usize| {
-            while i < bytes.len() && depth > 0 {
-                if bytes[i..].starts_with(b"/*") {
-                    depth += 1;
-                    i += 2;
-                } else if bytes[i..].starts_with(b"*/") {
-                    depth -= 1;
-                    i += 2;
-                } else {
-                    i += 1;
-                }
-            }
-            i
-        };
-        while i < at {
-            let rest = &bytes[i..];
-            if rest.starts_with(b"/*{") {
-                open += 1;
-                i += 3;
-            } else if rest.starts_with(b"/*") {
-                i = comment_end(i + 2, 1);
-            } else if rest.starts_with(b"//") && !text[..i].ends_with(':') {
-                i += rest.iter().position(|&b| b == b'\n').unwrap_or(rest.len());
-            } else if rest[0] == b'`' {
-                let ticks = rest.iter().take_while(|&&b| b == b'`').count();
-                let fence = &rest[..ticks];
-                i += ticks;
-                if ticks != 2 {
-                    i += bytes[i..]
-                        .windows(ticks)
-                        .position(|w| w == fence)
-                        .map_or(bytes.len() - i, |p| p + ticks);
-                }
-            } else if rest[0] == b'\\' {
-                i += 2;
-            } else if rest[0] == b'}' && open > 0 && passage_end_ahead(&text[i + 1..]) {
-                open -= 1;
-                i = if rest.get(1) == Some(&b'<') {
-                    text[i..].find("*/").map_or(bytes.len(), |p| i + p + 2)
-                } else {
-                    comment_end(i + 1, 1)
-                };
-            } else {
-                i += 1;
-            }
-        }
-        self.passages = (i, open);
-        i == at && open > 0
+    /// does, and a passage the lexer read the start of is open.
+    fn closes_passage(&self, at: usize) -> bool {
+        let open = self.passages.iter().filter(|(_, start)| *start).count();
+        open > self.passages.len() - open && passage_end_ahead(&self.s.string()[at + 1..])
     }
 
     fn block_comment(&mut self) -> SyntaxKind {

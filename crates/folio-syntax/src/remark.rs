@@ -583,6 +583,11 @@ mod tests {
         assert_eq!(&text[found.remarks[0].range.clone()], "Set");
         let comments = block_comments(&crate::parse(text));
         assert_eq!(comments.len(), 2, "{comments:?}");
+        // What a script or a string holds starts no passage.
+        let text = "#let a = (1 /*{ note */)\n#let s = \"/*{\"\n\nIs the set {1, 2}? Yes.";
+        let root = crate::parse(text);
+        assert!(root.errors_and_warnings().0.is_empty(), "{root:?}");
+        assert_eq!(block_comments(&root).len(), 1);
     }
 
     #[test]
@@ -610,7 +615,7 @@ mod tests {
 
     #[test]
     fn stray_markers_are_found() {
-        let text = "/*{ one }? a */ }? b */ /*{";
+        let text = "/*{ one }? a */ }? b /*{";
         let found = find(text);
         assert_eq!(found.remarks.len(), 1);
         assert_eq!(found.stray, vec![text.len() - 3..text.len()]);
