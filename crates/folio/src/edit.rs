@@ -43,7 +43,8 @@ use crate::store::{self, SourceStore};
 use crate::{World, WorldError};
 
 pub use folio_edit::{
-    AUTOSAVE_IDLE, Buffer, DiskChange, EditError, FileKind as SourceKind, Patch, Transaction,
+    AUTOSAVE_IDLE, Buffer, DiskChange, EditError, FileKind as SourceKind, Patch, Schemas,
+    Transaction,
 };
 
 /// The element schemas of a world, as transactions check them.
@@ -63,7 +64,7 @@ impl fmt::Debug for WorldSchemas<'_> {
     }
 }
 
-impl folio_edit::Schemas for WorldSchemas<'_> {
+impl Schemas for WorldSchemas<'_> {
     fn element(&self, callee: &str) -> Option<&ElementSchema> {
         let (namespace, name) = match callee.rsplit_once('.') {
             Some((namespace, name)) => (Some(namespace), name),
