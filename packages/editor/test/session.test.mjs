@@ -177,8 +177,18 @@ test("an input method's replacement is made only against the text it saw", async
   const { session, text } = await opened("teh cat\n");
   assert.equal(await session.replaceAgainst("main.fol", "teh cat\n", 0, 3, "the"), true);
   assert.equal(text(), "the cat\n");
-  assert.equal(await session.replaceAgainst("main.fol", "teh cat\n", 4, 7, "dog"), false);
-  assert.equal(text(), "the cat\n");
+  // Moved through an edit before it, made otherwise than the input method saw.
+  assert.equal(await session.replaceAgainst("main.fol", "teh cat\n", 4, 7, "dog"), true);
+  assert.equal(text(), "the dog\n");
+  await session.replaceAgainst("main.fol", "the dog\n", 0, 0, "*");
+  assert.equal(text(), "\\*the dog\n");
+  assert.equal(await session.replaceAgainst("main.fol", "*the dog\n", 5, 8, "cow"), true);
+  assert.equal(text(), "\\*the cow\n");
+  // A range the difference touches is left alone.
+  await session.replaceAgainst("main.fol", "\\*the cow\n", 6, 6, "*");
+  assert.equal(text(), "\\*the \\*cow\n");
+  assert.equal(await session.replaceAgainst("main.fol", "\\*the *cow\n", 5, 7, "A"), false);
+  assert.equal(text(), "\\*the \\*cow\n");
 });
 
 test("a click in text of a file the host did not open opens its buffer", async () => {

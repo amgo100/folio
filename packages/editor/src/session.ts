@@ -254,8 +254,13 @@ export class EditorSession {
     const s = this.map.stops[stop];
     const path = this.map.path(stop);
     if (!s || path === null) return;
+    // A composition left open is committed first, and the stop's offset
+    // moved through what that wrote.
+    const committed = await this.endComposition();
+    let offset = s.offset;
+    if (committed && committed.path === path) for (const change of committed.changes) offset = mapOffset(offset, change);
     await this.ensureOpen(path);
-    this.focus = { path, offset: s.offset };
+    this.focus = { path, offset };
     if (!extend || !this.anchor) this.anchor = { ...this.focus };
     if (!keepGoal) this.goalX = null;
     this.typing = null;
@@ -324,6 +329,7 @@ export class EditorSession {
   /** Selects bytes `anchor` to `focus` of `path`, as an input method asks. */
   select(path: string, anchor: number, focus: number): Promise<void> {
     return this.run(async () => {
+      await this.endComposition();
       await this.ensureOpen(path);
       this.anchor = { path, offset: anchor };
       this.focus = { path, offset: focus };
@@ -444,16 +450,32 @@ export class EditorSession {
 
   /**
    * Replaces UTF-16 offsets `start` to `end` of `against`, the text of
-   * `path` as an input method saw it, with `text`: once the calls before
-   * it are made, and only if the text is still `against`, since an edit
-   * the core wrote otherwise than typed (an escape) moves what the
-   * offsets name. Answers whether it was made.
+   * `path` as an input method saw it, with `text`, once the calls before
+   * it are made. Where those calls left another text (the core wrote an
+   * edit otherwise than typed, as an escape), the range is moved through
+   * the difference when it lies wholly before or after it; a range that
+   * the difference touches is not replaced. Answers whether it was made.
    */
   replaceAgainst(path: string, against: string, start: number, end: number, text: string): Promise<boolean> {
     return this.run(async () => {
-      if (this.texts.get(path) !== against || this.composition) return false;
-      this.focus = { path, offset: byteAt(against, start) };
-      this.anchor = { path, offset: byteAt(against, end) };
+      await this.endComposition();
+      const now = this.texts.get(path);
+      if (now === undefined) return false;
+      if (now !== against) {
+        let p = 0;
+        const max = Math.min(now.length, against.length);
+        while (p < max && now.charCodeAt(p) === against.charCodeAt(p)) p++;
+        let q = 0;
+        while (q < max - p && now.charCodeAt(now.length - 1 - q) === against.charCodeAt(against.length - 1 - q)) q++;
+        if (end <= p) {
+          // Before the difference: the same offsets.
+        } else if (start >= against.length - q) {
+          start += now.length - against.length;
+          end += now.length - against.length;
+        } else return false;
+      }
+      this.focus = { path, offset: byteAt(now, start) };
+      this.anchor = { path, offset: byteAt(now, end) };
       this.typing = null;
       if (text === "") await this.deleteSelection(this.nextGroup());
       else await this.typeText(text, LABELS.type);
@@ -616,23 +638,24 @@ export class EditorSession {
   }
 
   /** Commits a composition left open with its provisional text, before another edit. */
-  private async endComposition(): Promise<void> {
+  private async endComposition(): Promise<EditEvent | null> {
     const comp = this.composition;
-    if (comp) await this.commit(sliceBytes(this.texts.get(comp.path) ?? "", comp.start, comp.end));
+    return comp ? this.commit(sliceBytes(this.texts.get(comp.path) ?? "", comp.start, comp.end)) : null;
   }
 
   /** `compositionCommit`, run in the queue. */
-  private async commit(text: string): Promise<void> {
+  private async commit(text: string): Promise<EditEvent | null> {
     const comp = this.composition;
-    if (!comp) return;
+    if (!comp) return null;
     this.composition = null;
     const ops: Op[] = [];
     if (comp.end > comp.start) ops.push({ op: "editSource", range: { start: comp.start, end: comp.end }, text: "" });
     if (text !== "") ops.push({ op: "insertText", at: comp.start, text });
     this.focus = { path: comp.path, offset: comp.end };
     this.anchor = { ...this.focus };
+    let event: EditEvent | null = null;
     if (ops.length > 0) {
-      const event = await this.core.transact(comp.path, LABELS.type, ops, comp.group);
+      event = await this.core.transact(comp.path, LABELS.type, ops, comp.group);
       this.apply(event);
       const last = event.changes[event.changes.length - 1];
       const end = last ? endOfEdit(last) : null;
@@ -642,6 +665,7 @@ export class EditorSession {
       }
     }
     this.emit({ kind: "selection" });
+    return event;
   }
 
   /**
