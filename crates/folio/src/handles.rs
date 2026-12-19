@@ -49,7 +49,7 @@
 use std::collections::HashMap;
 
 use ecow::EcoString;
-use folio_component::{Abs, Fragment, FragmentItem, Location, Point, Rect, Size};
+use folio_component::{Abs, ElementKind, Fragment, FragmentItem, Location, Point, Rect, Size};
 use folio_core::eval::{Element, Node, Value};
 use folio_core::model::Document;
 use folio_core::style::{Override, OverrideForm};
@@ -70,6 +70,8 @@ struct Item {
     parent: Option<usize>,
     children: Vec<usize>,
     depth: usize,
+    /// Whether it is of kind `float` (SPEC §7.5).
+    float: bool,
     /// The spans of the scoped rules written directly in its content.
     rules: Vec<Span>,
 }
@@ -144,6 +146,7 @@ impl Handles {
             parent,
             children: Vec::new(),
             depth,
+            float: element.kind == ElementKind::Float,
             rules: Vec::new(),
         });
         if let Some(parent) = parent {
@@ -226,6 +229,13 @@ impl Handles {
             .iter()
             .filter(move |b| b.element == element)
             .map(|b| (b.page, b.rect))
+    }
+
+    /// Whether an element is of kind `float` (SPEC §7.5): a figure, a
+    /// table or a component's float, which a page view drags to the places
+    /// `placement` names (`folio::float_drag`).
+    pub fn is_float(&self, element: usize) -> bool {
+        self.items[element].float
     }
 
     /// The boxes of the elements of a name, `(page, rect)` in page order.

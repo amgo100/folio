@@ -13,7 +13,7 @@
 
 import { decode, type DisplayList } from "@folio/viewer";
 import { type Area, type CaretBox, type CaretData, type CaretLine, CaretMap, type CaretSegment, type CaretStop } from "./caret.ts";
-import type { BlockKind, BufferState, EditEvent, EditorCore, EmphasisStyle, Op } from "./core.ts";
+import type { BlockKind, BufferState, EditEvent, EditorCore, EmphasisStyle, Op, StyleChange } from "./core.ts";
 import type { Replacement } from "./text.ts";
 import {
   applyReplacements, byteAt, byteLength, endOfEdit, graphemeAfter, graphemeBefore, mapOffset, sliceBytes, utf16At,
@@ -667,6 +667,37 @@ export class EditorSession {
       this.apply(event, "map");
       return event;
     }).then((event) => event ?? null);
+  }
+
+  /**
+   * Makes the style change `make` answers, asked for once the calls before
+   * are made: an `editSource` transaction per file, each an undo step of
+   * its own (a float's drop writes its content file, or the overrides
+   * sheet in strict mode). Resolves with the editing events made, none
+   * where `make` answers null or the core refused the first (reported to
+   * `onError`); a refusal after the first undoes those before it.
+   */
+  changeFrom(label: string, make: () => Promise<StyleChange | null>): Promise<EditEvent[]> {
+    return this.run(async () => {
+      await this.endComposition();
+      const change = await make();
+      if (!change) return [];
+      const events: { path: string; event: EditEvent }[] = [];
+      try {
+        for (const file of change.files) {
+          await this.ensureOpen(file.path);
+          this.typing = null;
+          const ops: Op[] = [{ op: "editSource", range: file.range, text: file.text }];
+          const event = await this.core.transact(file.path, label, ops, this.nextGroup());
+          this.apply(event, "map");
+          events.push({ path: file.path, event });
+        }
+      } catch (error) {
+        for (const made of events.reverse()) this.apply(await this.core.undo(made.path), "map", false, true);
+        throw error;
+      }
+      return events.map((e) => e.event);
+    }).then((events) => events ?? []);
   }
 
   /**

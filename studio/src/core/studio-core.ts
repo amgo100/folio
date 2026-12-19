@@ -35,6 +35,8 @@ export interface AddonPages {
   blockAt?(page: number, x: number, y: number): number | null;
   /** The element of an overlay mark's instance (API 0.2.19). */
   elementOf?(span: string): number | null;
+  /** A float's targets on a page (API 0.2.20, #150). */
+  floatTargets?(page: number, element: number): unknown[];
 }
 
 /** Bytes of a project file. */
@@ -64,6 +66,9 @@ export interface AddonProject {
   correction?(misspelling: Misspelling, suggestion: string): unknown[];
   /** A dragged block's drop on a snap target, from API 0.2.19 (#150). */
   dropBlock?(pages: AddonPages, dragged: number, target: number): { path: string; ops: unknown[] } | null;
+  /** A float's style change and resize (API 0.2.20, #150). */
+  formatFloat?(pages: AddonPages, element: number, set: [string, string | null][]): unknown;
+  resizeFloat?(pages: AddonPages, element: number, page: number, width: number): unknown;
   /** Style editing (`folio::style_edit`), from API 0.2.11. */
   stylesheets?(): string[];
   styleRules?(path: string): unknown;
@@ -561,6 +566,25 @@ export function windowApi(core: StudioCore, window: number): object {
       const block = shown.elementOf(`${dragged.source}:${dragged.instance}`);
       const index = shown.elementOf(`${target.source}:${target.instance}`);
       return block === null || index === null ? null : project.dropBlock(shown, block, index);
+    },
+    // Floats (#150): their placements and widths, as style changes.
+    floatTargets: (page: number, ref: { source: bigint; instance: bigint }) => {
+      const shown = pages;
+      if (!shown?.floatTargets || !shown.elementOf) return [];
+      const index = shown.elementOf(`${ref.source}:${ref.instance}`);
+      return index === null ? [] : shown.floatTargets(page, index);
+    },
+    formatFloat: (ref: { source: bigint; instance: bigint }, set: [string, string | null][]) => {
+      const shown = pages;
+      const index = shown?.elementOf?.(`${ref.source}:${ref.instance}`) ?? null;
+      if (!shown || index === null || !core.panels.formatFloat) throw new Error("the float is not on the pages laid out last");
+      return core.panels.formatFloat(shown, index, set);
+    },
+    resizeFloat: (ref: { source: bigint; instance: bigint }, page: number, width: number) => {
+      const shown = pages;
+      const index = shown?.elementOf?.(`${ref.source}:${ref.instance}`) ?? null;
+      if (!shown || index === null || !core.panels.resizeFloat) throw new Error("the float is not on the pages laid out last");
+      return core.panels.resizeFloat(shown, index, page, width);
     },
     // Spell checking (#148): the misspelled words of the build the window
     // laid out last, with each page's squiggles over those pages, while

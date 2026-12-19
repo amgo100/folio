@@ -13,6 +13,7 @@ import { readFileSync, readdirSync, statSync } from "node:fs";
 import { join, relative, sep } from "node:path";
 import assert from "node:assert/strict";
 
+import { decode } from "@folio/viewer";
 import { addonCore, BlockHandles, EditorSession } from "../src/index.ts";
 
 const [addonPath, root, source = "main.fol"] = process.argv.slice(2);
@@ -118,6 +119,56 @@ assert.notEqual(session.text(source), moved, "the block moved in source");
 await session.undo();
 await session.settled();
 assert.equal(session.text(source), moved, "one undo takes the move back");
+
+// A figure dragged to the top of the body and resized by its grip (#150,
+// API 0.2.20): each one change, as the project's mode writes it, taken
+// back by undo.
+{
+  await session.settled();
+  const shownPages = project.pages("pdf", null, null);
+  let figure = null;
+  for (let i = 0; figure === null; i++) {
+    const element = shownPages.element(i);
+    if (!element) break;
+    if (element.name !== "figure") continue;
+    for (let page = 0; page < shownPages.lists.length && figure === null; page++) {
+      const marks = decode(shownPages.overlay(page, { block: i })).overlay.marks;
+      const box = marks.find((m) => m.kind === "handle" && m.handle === "block")?.rect;
+      if (box) figure = { page, box };
+    }
+  }
+  assert.ok(figure, "the exam has a figure on its pages");
+  const { page, box } = figure;
+  const floats = new BlockHandles(session);
+  await floats.hover(page, box.x + box.width / 2, box.y + box.height / 2);
+  assert.ok(floats.float, "the figure is a float");
+  assert.ok(floats.float.targets.some((t) => t.set[0][1] === "top"));
+  const before = session.text(source);
+  assert.equal(await floats.startDrag({ page, x: box.x + box.width / 2, y: box.y + box.height / 2 }), true);
+  const top = floats.float.targets.find((t) => t.set[0][1] === "top");
+  await floats.drag(page, top.x + top.width / 2, top.y);
+  assert.equal(floats.placement?.target, top, "the body's top is chosen");
+  assert.equal(await floats.drop(), true, "the drop places the figure");
+  await session.settled();
+  assert.ok(session.text(source).includes("placement: \"top\""), "the figure's call says where it goes");
+  await session.undo();
+  await session.settled();
+  assert.equal(session.text(source), before, "undo takes the placement back");
+
+  // Its resize grip at the middle of its right edge, dragged to half its width.
+  await floats.hover(page, box.x + box.width / 2, box.y + box.height / 2);
+  const grip = { page, x: box.x + box.width, y: box.y + box.height / 2 };
+  assert.equal(floats.onResizeGrip(page, grip.x, grip.y), true);
+  assert.equal(await floats.startDrag(grip), true);
+  assert.ok(floats.resizing, "the grip resizes");
+  await floats.drag(page, box.x + box.width / 2, grip.y);
+  assert.equal(await floats.drop(), true, "the resize sets a width");
+  await session.settled();
+  assert.match(session.text(source), /width: \d+%/u);
+  await session.undo();
+  await session.settled();
+  assert.equal(session.text(source), before);
+}
 
 assert.deepEqual(failures, []);
 console.log(`edited ${source}: ${session.caretMap.length} stops on ${session.view().lists.length} pages`);

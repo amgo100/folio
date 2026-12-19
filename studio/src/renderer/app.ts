@@ -15,7 +15,7 @@
 
 import { Connection } from "@folio/client";
 import {
-  type BlockDrop, byteLength, type CaretData, type EditorCore, EditorSession, type HandleRequest, type InstanceRef, type Layout, type Op,
+  type BlockDrop, byteLength, type FloatTarget, type StyleChange as FloatChange, type CaretData, type EditorCore, EditorSession, type HandleRequest, type InstanceRef, type Layout, type Op,
 } from "@folio/editor";
 import { defineFolioEditor, type FolioEditorElement } from "@folio/editor/element";
 import {
@@ -104,6 +104,9 @@ export class StudioClient implements EditorCore, PanelsCore, SpellingCore, Style
   blockAt(page: number, x: number, y: number) { return this.call<number | null>("blockAt", page, x, y); }
   handles(page: number, request: HandleRequest) { return this.call<Uint8Array>("handles", page, request); }
   dropBlock(dragged: InstanceRef, target: InstanceRef) { return this.call<BlockDrop | null>("dropBlock", dragged, target); }
+  floatTargets(page: number, element: InstanceRef) { return this.call<FloatTarget[]>("floatTargets", page, element); }
+  formatFloat(element: InstanceRef, set: [string, string | null][]) { return this.call<FloatChange>("formatFloat", element, set); }
+  resizeFloat(element: InstanceRef, page: number, width: number) { return this.call<FloatChange>("resizeFloat", element, page, width); }
 
   // Spell checking of the pages laid out last.
   spelling() { return this.call<SpellingAnswer | null>("spelling"); }

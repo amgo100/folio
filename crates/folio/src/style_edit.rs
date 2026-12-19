@@ -1106,6 +1106,36 @@ pub fn format_element(
     property: &str,
     value: Option<&str>,
 ) -> Result<StyleChange, StyleEditError> {
+    format_with(world, target, variant, path, range, property, value, false)
+}
+
+/// Formats an element as [`format_element`] does, but in local mode writes
+/// a layout hint (§5.4) as a field of its call, `placement: "top"`, where
+/// the property is one and its `override` does not set it already: what a
+/// page view's float handles write (SPEC §12.4, "Editing objects").
+pub fn format_element_hint(
+    world: &World,
+    target: Target,
+    variant: Option<&Name>,
+    path: &str,
+    range: Range<usize>,
+    property: &str,
+    value: Option<&str>,
+) -> Result<StyleChange, StyleEditError> {
+    format_with(world, target, variant, path, range, property, value, true)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn format_with(
+    world: &World,
+    target: Target,
+    variant: Option<&Name>,
+    path: &str,
+    range: Range<usize>,
+    property: &str,
+    value: Option<&str>,
+    hint: bool,
+) -> Result<StyleChange, StyleEditError> {
     let Some(element) = element_written(world, target, variant, path, range)? else {
         return Err(StyleEditError::NoElement);
     };
@@ -1125,7 +1155,15 @@ pub fn format_element(
                 return Err(StyleEditError::ContentProperty(property.into()));
             }
             let value = value.map(content_value).transpose()?;
-            let new = override_text(world, path, &source, &call, property, value.as_deref())?;
+            let new = override_text(
+                world,
+                path,
+                &source,
+                &call,
+                property,
+                value.as_deref(),
+                hint,
+            )?;
             let errors = |text: &str| folio_syntax::parse(text).errors_and_warnings().0.len();
             if errors(&new) > errors(source.text()) {
                 return Err(StyleEditError::ContentValue(value.unwrap_or_default()));
@@ -1296,6 +1334,7 @@ fn override_text(
     call: &LinkedNode<'_>,
     property: &str,
     value: Option<&str>,
+    hint: bool,
 ) -> Result<String, StyleEditError> {
     let text = source.text();
     let args = call.children().find(|c| c.kind() == SyntaxKind::Args);
@@ -1308,8 +1347,21 @@ fn override_text(
             })
         })
     };
-    // A hint the call writes takes the value.
-    if LAYOUT_HINTS.contains(&property) && named(property).is_some() {
+    // Whether the call's `override` sets the property.
+    let overridden = named("override").is_some_and(|arg| {
+        arg.children()
+            .filter(|c| c.kind() == SyntaxKind::Dict)
+            .flat_map(|dict| dict.children().collect::<Vec<_>>())
+            .any(|pair| {
+                pair.get()
+                    .cast::<ast::Named<'_>>()
+                    .is_some_and(|n| n.name().get() == property)
+            })
+    });
+    // A hint the call writes takes the value, as does one asked for.
+    if LAYOUT_HINTS.contains(&property)
+        && (named(property).is_some() || (hint && value.is_some() && !overridden))
+    {
         return match value {
             Some(value) => with_field(world, path, source, call, property, value),
             None => edit_call(world, path, source, call, |tx, node| {
