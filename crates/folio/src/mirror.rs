@@ -136,6 +136,7 @@ pub fn page_mirror(
         let mut read = Reader::default();
         collect(&input.structure, None, &mut read);
         read.fragment(fragment, (0.0, 0.0), &mut Vec::new());
+        read.settle(None);
         let mut nodes = Vec::new();
         let mut used = HashSet::new();
         mirror(&input.structure, 0, &read, &mut used, &mut nodes);
@@ -184,6 +185,9 @@ struct Reader {
     last_glyph: Option<(SourceRef, Range<u32>)>,
     /// Whether the next line goes on the word the last one ended.
     join: bool,
+    /// A hyphen that names no text of its source, read once the next run
+    /// says whether a line break inserted it: its box, text and baseline.
+    hyphen: Option<(Location, EcoString, f64)>,
 }
 
 impl Reader {
@@ -252,6 +256,7 @@ impl Reader {
         }
         if let Some(text) = self.inline.get(&location).cloned() {
             let owner = self.owner(around);
+            self.settle(Some((owner, bottom)));
             // On the line of the text before it where its box takes in
             // that text's baseline.
             let baseline = match self.last {
@@ -288,11 +293,31 @@ impl Reader {
                     .all(|g| &g.source == last && g.source.1.len() == run.text.len())
             });
         self.last_glyph = run.glyphs.last().map(|g| g.source.clone());
-        if inserted || repeated {
+        self.settle(Some((owner, baseline)));
+        if repeated {
             self.join = true;
             return;
         }
+        // A break inserted it where the box's text goes on on the next
+        // line; else it is text, such as a dash a template prints.
+        if inserted {
+            self.hyphen = Some((owner, run.text.clone(), baseline));
+            return;
+        }
         self.run(owner, &run.text, baseline);
+    }
+
+    /// Reads the hyphen waiting, before the text drawn next (`None` at the
+    /// end of the page): left out where the box's text goes on on another
+    /// line, else read as text.
+    fn settle(&mut self, next: Option<(Location, f64)>) {
+        let Some((owner, text, baseline)) = self.hyphen.take() else {
+            return;
+        };
+        match next {
+            Some((box_, y)) if box_ == owner && (y - baseline).abs() > 0.5 => self.join = true,
+            _ => self.run(owner, &text, baseline),
+        }
     }
 
     /// Adds a run's text to its box's, a space between lines.

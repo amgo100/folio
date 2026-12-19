@@ -201,3 +201,14 @@ fn a_hyphenated_word_reads_whole() {
         "{text}"
     );
 }
+
+#[test]
+fn a_dash_the_furniture_prints_is_read() {
+    let world = world_styled(
+        "doc { font: \"Source Serif 4\"; font-size: 10pt; }\npage footer { content: \"-\"; }\n",
+        "= Forces\n\nText.\n",
+    );
+    let nodes = page_mirror(&world, &pdf(None), 0).unwrap().unwrap();
+    let last = nodes.last().unwrap();
+    assert_eq!(last.text, "-", "{}", all_text(&nodes));
+}
