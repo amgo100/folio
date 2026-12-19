@@ -126,6 +126,10 @@ export class Studio {
     ipcMain.on("studio:present", (event, variant: unknown) => {
       if (this.presenting.owns(event.sender)) return;
       if (!this.root) return;
+      if (!this.core) {
+        this.report(this.problem ?? "The Folio core is not running: nothing can be presented.");
+        return;
+      }
       this.presenting.start(typeof variant === "string" ? variant : null);
     });
     ipcMain.on("studio:present-end", (event) => {
@@ -249,6 +253,8 @@ export class Studio {
       if (this.core !== core) return;
       this.core = null;
       this.problem = `The Folio core stopped (exit code ${code}).`;
+      // Its presentation's windows have nothing more to show.
+      this.presenting.end();
       // An open the core will not answer now.
       this.opened?.({ type: "opened", name: "", error: this.problem });
       this.opened = null;
@@ -268,6 +274,9 @@ export class Studio {
         break;
       case "remove":
         if (root) this.queue(message.path, () => removeProjectFile(root, message.path));
+        break;
+      case "presentation-ended":
+        this.presenting.ended(message.id);
         break;
     }
   }

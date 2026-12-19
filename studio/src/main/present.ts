@@ -16,6 +16,8 @@ type Role = "audience" | "presenter";
 /** The windows of the presentation running, if one runs. */
 export class PresentWindows {
   private windows = new Map<Role, BrowserWindow>();
+  /** The id of the presentation running, which the core's messages name. */
+  private id = 0;
   private readonly preload: string;
   private readonly toCore: (message: MainMessage, ports: MessagePortMain[]) => void;
   private readonly show: boolean;
@@ -39,6 +41,7 @@ export class PresentWindows {
   /** Presents `variant`, ending a presentation that runs. */
   start(variant: string | null): void {
     this.end();
+    this.id += 1;
     const displays = screen.getAllDisplays();
     const primary = screen.getPrimaryDisplay();
     const other = displays.find((d) => d.id !== primary.id);
@@ -47,9 +50,15 @@ export class PresentWindows {
     this.open("audience", variant, (other ?? primary).bounds, true);
   }
 
+  /** The core ended presentation `id`: its windows close, where it is the one running. */
+  ended(id: number): void {
+    if (id === this.id) this.end();
+  }
+
   /** Ends the presentation: both windows close. */
   end(): void {
     const windows = [...this.windows.values()];
+    if (windows.length > 0) this.toCore({ type: "present-end", id: this.id }, []);
     this.windows.clear();
     for (const w of windows) if (!w.isDestroyed()) w.close();
   }
@@ -82,7 +91,7 @@ export class PresentWindows {
       if (window.isDestroyed()) return;
       const control = new MessageChannelMain();
       const calls = new MessageChannelMain();
-      this.toCore({ type: "present", role, variant }, [control.port1, calls.port1]);
+      this.toCore({ type: "present", id: this.id, role, variant }, [control.port1, calls.port1]);
       window.webContents.postMessage("studio:present-ports", role, [control.port2, calls.port2]);
     });
     void window.loadURL(`${ORIGIN}/present.html?role=${role}`);

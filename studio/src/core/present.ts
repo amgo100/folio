@@ -106,13 +106,9 @@ export class Presentation {
       calls.postMessage({ id: call.id, bytes });
     });
     calls.start();
-    const closed = () => {
-      if (detach && this.detaches.delete(detach)) detach();
-      this.ports.delete(control);
-      this.ports.delete(calls);
-      if (this.detaches.size === 0 && ![...this.ports].length) this.end();
-    };
-    control.on("close", closed);
+    // A window closed ends the presentation: the main process closes the
+    // other with it.
+    control.on("close", () => this.end());
   }
 
   /** Ends the presentation: its clock stops and its windows' ports close. */

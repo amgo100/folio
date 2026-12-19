@@ -26,10 +26,13 @@ export type MainMessage =
   | { type: "renderer" }
   /**
    * A presentation window's channels (#154): the message carries its port
-   * to the session controller and its port for glyphs. A presenter window
-   * of another variant than the presentation running ends it first.
+   * to the session controller and its port for glyphs. Each presentation
+   * the main process starts has an id of its own; a new id ends the
+   * presentation running.
    */
-  | { type: "present"; role: "audience" | "presenter"; variant: string | null };
+  | { type: "present"; id: number; role: "audience" | "presenter"; variant: string | null }
+  /** Presentation `id` ended: its windows closed. */
+  | { type: "present-end"; id: number };
 
 /** What the core process tells the main process. */
 export type CoreMessage =
@@ -40,7 +43,9 @@ export type CoreMessage =
   /** A file to write to the project's folder, which a save made. */
   | { type: "write"; path: string; bytes: Uint8Array }
   /** A file to remove from the project's folder. */
-  | { type: "remove"; path: string };
+  | { type: "remove"; path: string }
+  /** A presentation ended in the core (another project opened, or its session failed): its windows close. */
+  | { type: "presentation-ended"; id: number };
 
 /** A project as the core describes it to a renderer. */
 export interface ProjectInfo {

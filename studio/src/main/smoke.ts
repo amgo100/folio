@@ -705,7 +705,14 @@ async function run(): Promise<void> {
     check(await until("the next step is drawn", async () =>
       page<boolean>(presenter, "!!document.getElementById('next').list || !document.getElementById('last').hidden"), 30_000),
     "the presenter view shows the next step");
-    press(audience, "Escape");
+    // Presenting again starts at the deck's first step.
+    studio.presenting.start("markscheme");
+    const again = studio.presenting.window("audience");
+    check(again !== null && again !== audience && await until("a new presentation starts at the start", async () =>
+      (await placeOf(again!)) === JSON.stringify({ slide: 0, step: 1 }), 60_000),
+    "presenting again starts a new session at the first step");
+    check(audience.isDestroyed() && presenter.isDestroyed(), "presenting again closes the windows before");
+    if (again) press(again, "Escape");
     check(await until("Escape ends the presentation", async () => !studio.presenting.running, 10_000),
       "Escape in a presentation window ends the presentation");
   }
