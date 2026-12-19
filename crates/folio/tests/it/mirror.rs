@@ -74,7 +74,7 @@ fn a_page_reads_as_its_semantic_tree() {
         at("paragraph: A body at rest stays at rest unless a resultant force acts on it."),
         at("list:"),
         at("h2: Data"),
-        at("paragraph: F = m a"),
+        at("paragraph: F equals m a"),
         at("table:"),
     ];
     assert!(order.is_sorted(), "{text}");
@@ -140,10 +140,11 @@ fn the_acceptance_exam_reads_its_questions() {
         text.find(needle)
             .unwrap_or_else(|| panic!("no {needle}:\n{text}"))
     };
-    // Inline formulas read where they stand, a question's total after it.
+    // Inline formulas are spoken where they stand (#164), a question's
+    // total after it.
     let order = [
-        at("with a velocity of 18 m s^(−1) at 35 ° to the horizontal"),
-        at("is in the air for about 2.1 s."),
+        at("with a velocity of 18 metres per second at 35 degrees to the horizontal"),
+        at("is in the air for about 2.1 seconds."),
         at("paragraph: (Total for Question 2: 8 marks)"),
         at("A child pulls a sledge"),
     ];
@@ -225,4 +226,28 @@ fn furniture_belongs_to_no_box_around_it() {
         "{}",
         all_text(&nodes)
     );
+}
+
+#[test]
+fn formulas_are_spoken_in_the_language_of_their_text() {
+    let world = world_styled(
+        "doc { font: \"Source Serif 4\"; font-size: 10pt; }\n.pl { lang: \"pl\"; }\n",
+        "The weight is $W = m g$.\n\n#section(class: \"pl\")[Przyspieszenie: $a = qty(9.81, \"m s^-2\")$.]\n",
+    );
+    let text = all_text(&page_mirror(&world, &pdf(None), 0).unwrap().unwrap());
+    assert!(text.contains("The weight is W equals m g."), "{text}");
+    assert!(
+        text.contains("a równa się 9,81 metra na sekundę do kwadratu"),
+        "{text}"
+    );
+}
+
+#[test]
+fn a_formula_answer_space_measures_is_not_spoken() {
+    let world = world_styled(
+        "doc { font: \"Source Serif 4\"; font-size: 10pt; }\nmath { display: answer-space; }\n",
+        "Answer:\n\n$ a = 42 $\n",
+    );
+    let text = all_text(&page_mirror(&world, &pdf(None), 0).unwrap().unwrap());
+    assert!(!text.contains("42"), "{text}");
 }
