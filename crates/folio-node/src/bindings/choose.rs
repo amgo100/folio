@@ -1,5 +1,5 @@
 //! Choosing what the step editor edits from the page view
-//! (`crate::select`) as `Project.selectableAt`.
+//! (`crate::choose`) as `Project.selectableAt`.
 
 use napi::bindgen_prelude::Result;
 use napi_derive::napi;

@@ -586,6 +586,7 @@ mod pages;
 
 mod affordances;
 mod check;
+mod choose;
 mod deck;
 mod docx_outline;
 mod drag;
@@ -594,7 +595,6 @@ mod graphic;
 mod math;
 mod mirror;
 mod portable;
-mod select;
 mod served;
 mod source_pane;
 mod spelling;

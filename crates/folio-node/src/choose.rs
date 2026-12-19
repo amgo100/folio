@@ -1,11 +1,11 @@
 //! Choosing from the page view what the step editor edits (SPEC §10.7,
 //! §12.4; #150, #154): an input or another dynamic element by a click on
 //! its box, a live region by an Alt-click anywhere inside it
-//! (`folio::select`), answered with the place its call is written, which
+//! (`folio::choose`), answered with the place its call is written, which
 //! an editor inspects.
 
+use folio::choose;
 use folio::float_drag;
-use folio::select;
 use folio_component::{Abs, Point};
 use serde_json::{Value, json};
 
@@ -14,7 +14,7 @@ use crate::pages::EditPages;
 
 impl Host {
     /// The element a click at (`x`, `y`) points of page `page` of `pages`
-    /// chooses for the step editor ([`select::selectable_at`]; `anywhere`
+    /// chooses for the step editor ([`choose::selectable_at`]; `anywhere`
     /// for an Alt-click): `{ element, name, path, range: { start, end } }`,
     /// its index among the pages' elements, its name and the bytes of the
     /// file its call is written at; `null` where the click chooses nothing
@@ -39,7 +39,7 @@ impl Host {
         // the handles were made from, found only when asked.
         let key = pages.key();
         let areas = match pages.fragments().get(page) {
-            Some(fragment) => select::dynamic_areas(
+            Some(fragment) => choose::dynamic_areas(
                 self.world(),
                 key.target,
                 key.variant.as_ref(),
@@ -49,7 +49,7 @@ impl Host {
             .map_err(failed)?,
             None => Vec::new(),
         };
-        let Some(element) = select::selectable_at(handles, &areas, page, point, anywhere) else {
+        let Some(element) = choose::selectable_at(handles, &areas, page, point, anywhere) else {
             return Ok(Value::Null);
         };
         let Some((path, range)) = float_drag::written(self.world(), handles, element) else {

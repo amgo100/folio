@@ -42,7 +42,7 @@ pub struct EditPages {
     /// Each page's body and margin column, for dragging floats.
     frames: Arc<Vec<folio::float_drag::Frame>>,
     /// Each page's fragment as laid out, for finding the boxes of dynamic
-    /// elements when a click asks (`crate::select`).
+    /// elements when a click asks (`crate::choose`).
     fragments: Arc<Vec<folio_component::Fragment>>,
     /// The build they are of.
     key: BuildKey,

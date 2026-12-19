@@ -17,6 +17,7 @@
 
 pub mod affordances;
 pub mod check;
+pub mod choose;
 pub mod docx_outline;
 pub mod drag;
 pub mod edit;
@@ -33,7 +34,6 @@ pub mod pages;
 pub mod paint;
 pub mod portable;
 pub mod present;
-pub mod select;
 pub mod served;
 pub mod source_pane;
 pub mod spelling;

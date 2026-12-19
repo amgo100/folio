@@ -31,6 +31,7 @@
 
 pub mod affordance;
 pub mod caret;
+pub mod choose;
 pub mod complete;
 pub mod deck_manifest;
 pub mod definition;
@@ -60,7 +61,6 @@ mod pptx_template;
 pub mod promote;
 pub mod query;
 pub mod rename;
-pub mod select;
 pub mod served;
 pub mod span_map;
 pub mod spell;

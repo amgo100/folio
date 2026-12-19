@@ -3,6 +3,7 @@
 
 mod affordances;
 mod check;
+mod choose;
 mod compat;
 mod docx_outline;
 mod drag;
@@ -20,7 +21,6 @@ mod pages;
 mod paint;
 mod portable;
 mod present;
-mod select;
 mod source_pane;
 mod spelling;
 mod step_edit;
