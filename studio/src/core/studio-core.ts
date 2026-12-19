@@ -58,6 +58,16 @@ export interface AddonProject {
   spellingAsync?(target: string, variant: string | null, version: string | null): Promise<Misspelling[]>;
   suggest?(lang: string, word: string): string[];
   correction?(misspelling: Misspelling, suggestion: string): unknown[];
+  /** Style editing (`folio::style_edit`), from API 0.2.11. */
+  stylesheets?(): string[];
+  styleRules?(path: string): unknown;
+  setDeclaration?(rule: unknown, property: string, value: string | null): unknown;
+  elementStyle?(target: string, variant: string | null, path: string, byte: number, end?: number | null): unknown;
+  formatElement?(target: string, variant: string | null, path: string, byte: number, end: number | null,
+    property: string, value: string | null): unknown;
+  promote?(path: string, byte: number, to: unknown): unknown;
+  masters?(): unknown;
+  setMasterProperty?(sheet: string | null, target: unknown, property: string, value: string | null): unknown;
 }
 
 /** A buffer's state, as folio-node's `Editor` answers it. */
@@ -547,7 +557,33 @@ export function windowApi(core: StudioCore, window: number): object {
       return JSON.parse(core.panels.check(target, variant, version).diagnostics) as unknown;
     },
     deckManifest: (b: Build) => core.panels.deckManifest(build(b).target, build(b).variant),
+    // @folio/panels' style and master editors (#152): the changes they
+    // answer, which the window makes through its session.
+    stylesheets: () => styling(core).stylesheets!(),
+    styleRules: (path: string) => styling(core).styleRules!(path),
+    setDeclaration: (rule: unknown, property: string, value: string | null) =>
+      styling(core).setDeclaration!(rule, property, value),
+    elementStyle: (b: Build, path: string, byte: number, end?: number) =>
+      styling(core).elementStyle!(build(b).target, build(b).variant, path, byte, end ?? null),
+    formatElement: (b: Build, path: string, byte: number, end: number | undefined, property: string,
+      value: string | null) =>
+      styling(core).formatElement!(build(b).target, build(b).variant, path, byte, end ?? null, property, value),
+    promote: (path: string, byte: number, to: unknown) => styling(core).promote!(path, byte, to),
+    masters: () => styling(core).masters!(),
+    setMasterProperty: (sheet: string | null, target: unknown, property: string, value: string | null) =>
+      styling(core).setMasterProperty!(sheet, target, property, value),
   });
+}
+
+/** The project, where its addon edits styles (API 0.2.11); else why not. */
+function styling(core: StudioCore): AddonProject {
+  const project = core.panels;
+  const calls = ["stylesheets", "styleRules", "setDeclaration", "elementStyle", "formatElement", "promote",
+    "masters", "setMasterProperty"] as const;
+  if (calls.some((call) => typeof project[call] !== "function")) {
+    throw new Error("this addon does not edit styles: it needs folio-node 0.2.11 or later");
+  }
+  return project;
 }
 
 /**
