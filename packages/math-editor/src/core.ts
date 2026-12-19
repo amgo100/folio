@@ -1,7 +1,7 @@
 // What the structural math editor needs of a Folio core: the text of the
 // buffer it edits, the formula around an offset, structural operations and
 // source edits as transactions. `addonMathCore` makes one from
-// `folio-node`'s `Project` and `Editor` (API 0.2.11); a host whose core is
+// `folio-node`'s `Project` and `Editor` (API 0.2.12); a host whose core is
 // in another process forwards the same four calls.
 
 import type { ByteRange, EditEvent, MathEdit, MathFormula, MathOp } from "./types.ts";

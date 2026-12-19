@@ -1,5 +1,5 @@
 // The shapes `folio-node`'s `Editor.mathFormula` and `Editor.mathEdit`
-// answer and take (API 0.2.11, SPEC §12.4, #155). Offsets are bytes of the
+// answer and take (API 0.2.12, SPEC §12.4, #155). Offsets are bytes of the
 // source's UTF-8 text.
 
 /** Bytes of a source. */

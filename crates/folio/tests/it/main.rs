@@ -136,6 +136,7 @@ mod strict_a11y;
 mod stuck_pages;
 mod style;
 mod style_checks;
+mod style_edit;
 mod style_values;
 mod target_mappings;
 mod templates;

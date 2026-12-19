@@ -20,7 +20,7 @@ toggle to inline source editing.
   are the moves on a formula as data.
 - `mathCaretAt` and `mathHit` place the caret on a page from a caret map
   (`Project.caretMap`) and find the offset under the pointer.
-- `addonMathCore(project, editor)` is the core on `folio-node` (API 0.2.11:
+- `addonMathCore(project, editor)` is the core on `folio-node` (API 0.2.12:
   `Editor.mathFormula`, `Editor.mathEdit`); a host whose core is in another
   process forwards the same four calls of `MathCore`.
 
