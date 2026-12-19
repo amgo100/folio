@@ -83,6 +83,10 @@ export class DrawingEditing {
   private openedIn: string | null = null;
   private shown: number | null = null;
   private dragging = false;
+  /** Drags and nudges not yet written: the drawing is read again only by them meanwhile. */
+  private busy = 0;
+  /** The events of the graphic editor's edits, which it follows itself. */
+  private readonly made = new WeakSet<object>();
   /** The part whose rule the status line names. */
   private described: unknown = undefined;
   private readonly stops: (() => void)[] = [];
@@ -121,16 +125,15 @@ export class DrawingEditing {
         // Any edit of the buffer, this window's own included (typing, the
         // source pane, undo): the drawing's place follows it and its parts
         // are read again. The graphic editor's own edits it has followed.
+        if (this.made.has(change.event)) return;
         const before = graphic.state.graphic;
         graphic.sourceChanged(change.event as GraphicEvent);
-        if (change.event.path === before?.path && !this.dragging && !graphic.events.includes(change.event as GraphicEvent)) {
-          void graphic.refresh().catch(this.onError);
-        }
+        if (change.event.path === before?.path && this.busy === 0) void graphic.refresh().catch(this.onError);
       } else if (change.kind === "layout") {
         // Another build closes it; the page shows another list, without
         // its overlay, and the drawing may have moved on it.
         if (this.openedIn !== key(core.build)) this.close();
-        else if (!this.dragging) void graphic.refresh().catch(this.onError);
+        else if (this.busy === 0) void graphic.refresh().catch(this.onError);
         else this.draw();
       }
     }));
@@ -149,6 +152,8 @@ export class DrawingEditing {
 
   /** Closes the drawing open, if any. */
   close(): void {
+    // Drags and nudges left waiting end with the drawing; they write nothing.
+    this.busy = 0;
     this.unsubscribe?.();
     this.unsubscribe = null;
     this.openedIn = null;
@@ -172,6 +177,9 @@ export class DrawingEditing {
   private async openAt(e: MouseEvent): Promise<void> {
     const at = this.at(e);
     if (!at) return;
+    // A version of a shuffled paper is laid out apart from the drawing's
+    // reading, which knows no versions.
+    if (this.core.build.version !== null && this.core.build.version !== undefined) return;
     const found = await this.core.sourceAt(this.core.build, at.page, at.x, at.y);
     if (!found) return;
     const { path, range } = found.node;
@@ -199,6 +207,7 @@ export class DrawingEditing {
       if (!open()) throw new Closed();
     };
     const take = async (event: EditEvent): Promise<GraphicEvent> => {
+      this.made.add(event);
       await session.receive(event);
       return event as GraphicEvent;
     };
@@ -259,6 +268,7 @@ export class DrawingEditing {
     const drag = graphic.pointerDown(at.page, { x: at.x, y: at.y });
     if (drag) {
       this.dragging = true;
+      this.busy += 1;
       // A pointer the window does not know (a synthetic event) cannot be captured.
       try {
         this.editor.setPointerCapture(e.pointerId);
@@ -282,7 +292,8 @@ export class DrawingEditing {
     e.stopImmediatePropagation();
     this.dragging = false;
     const at = this.at(e) ?? this.beside(e);
-    void graphic.pointerUp(at ? { x: at.x, y: at.y } : undefined).catch(this.onError);
+    void graphic.pointerUp(at ? { x: at.x, y: at.y } : undefined).catch(this.onError)
+      .finally(() => { if (this.graphic === graphic) this.busy -= 1; });
   }
 
   /** The point of the drawing's page under a pointer that left it while dragging. */
@@ -314,7 +325,9 @@ export class DrawingEditing {
     e.stopImmediatePropagation();
     e.preventDefault();
     const n = e.shiftKey ? 10 : 1;
-    void graphic.nudge(step[0] * n, step[1] * n).catch(this.onError);
+    this.busy += 1;
+    void graphic.nudge(step[0] * n, step[1] * n).catch(this.onError)
+      .finally(() => { if (this.graphic === graphic) this.busy -= 1; });
   }
 }
 

@@ -504,9 +504,9 @@ export function windowApi(core: StudioCore, window: number): object {
     redo: (path: string) => core.redo(window, path),
     // The graphic editor (#156): a drawing read as parts, and its drags.
     graphic: (b: Build, path: string, at: number) => {
+      // An addon before 0.2.16 reads no drawing: a double click on the pages finds none.
       const project = core.panels;
-      if (!project.graphic) throw new Error("this addon cannot edit drawings: it needs folio-node 0.2.16 or later");
-      return project.graphic(build(b).target, build(b).variant, path, at);
+      return project.graphic ? project.graphic(build(b).target, build(b).variant, path, at) : null;
     },
     graphicLabel: (b: Build, path: string, at: number, part: number, x: number, y: number) => {
       const project = core.panels;
