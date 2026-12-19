@@ -41,9 +41,6 @@ pub enum NoteError {
     OtherFile,
     /// The anchor is inside the note itself, or where it already stands.
     InsideItself,
-    /// The note's call would read otherwise at the anchor, taking what
-    /// follows it there as its own.
-    ReadsOtherwise,
 }
 
 impl std::fmt::Display for NoteError {
@@ -54,7 +51,6 @@ impl std::fmt::Display for NoteError {
             Self::NotANote => "the element is not a sidenote or margin figure written in a file",
             Self::OtherFile => "a note is anchored in the file its call is written in",
             Self::InsideItself => "a note cannot be anchored inside itself",
-            Self::ReadsOtherwise => "the note's call would read otherwise there",
         })
     }
 }
@@ -166,11 +162,16 @@ pub fn move_place(
     // stand.
     let call = source.find(span).ok_or(NoteError::NotANote)?;
     let own = gates(&call);
+    // A line where the call would read otherwise is passed over, as a
+    // click in the margin passes it over.
     let (stop, to) = anchor_in(files, caret, frame, page, point, |file, source, at| {
+        let here = (moved.start <= at && at <= moved.end)
+            || (at < moved.start && source.text()[at..moved.start].trim().is_empty());
         file == id
             && LinkedNode::new(source.root())
                 .leaf_at(at, Side::Before)
                 .is_some_and(|leaf| gates(&leaf) == own)
+            && (here || moves_whole(source.text(), &moved, at))
     })
     .ok_or(NoteError::NoAnchor)?;
     let text = source.text();
@@ -180,9 +181,6 @@ pub fn move_place(
         || (to < moved.start && text[to..moved.start].trim().is_empty());
     if here {
         return Err(NoteError::InsideItself);
-    }
-    if !moves_whole(text, &moved, to) {
-        return Err(NoteError::ReadsOtherwise);
     }
     Ok((path, moved, to, stop))
 }
@@ -280,15 +278,21 @@ fn anchorable(source: &Source, at: usize) -> bool {
     leaf.kind() == SyntaxKind::Text
         && leaf.parent_kind() == Some(SyntaxKind::Markup)
         && !outside_markup(&leaf)
-        && !in_heading(&leaf)
+        && !repeated(&leaf)
 }
 
-/// Whether a node stands in a heading, whose text the contents, running
-/// marks and bookmarks repeat: a note beside one goes to a line after it.
-fn in_heading(node: &LinkedNode<'_>) -> bool {
+/// Whether a node stands where the build repeats or moves its text: in a
+/// heading (the contents, running marks and bookmarks), a field written by
+/// name (a caption, which lists of figures repeat) or a figure, which
+/// floats away from its anchor. A note beside one goes to another line.
+fn repeated(node: &LinkedNode<'_>) -> bool {
     let mut up = node.parent().cloned();
     while let Some(n) = up {
-        if n.kind() == SyntaxKind::Heading {
+        let figure = n.kind() == SyntaxKind::FuncCall
+            && n.children()
+                .next()
+                .is_some_and(|c| c.get().leaf_text() == "figure");
+        if figure || matches!(n.kind(), SyntaxKind::Heading | SyntaxKind::Named) {
             return true;
         }
         up = n.parent().cloned();
@@ -436,7 +440,7 @@ fn contains(rect: Rect, point: Point) -> bool {
 mod tests {
     use folio_syntax::{LinkedNode, Side, Source};
 
-    use super::{gates, moves_whole, word_end};
+    use super::{anchorable, gates, moves_whole, word_end};
 
     /// The conditions of the call at `call` and of the text before `at`.
     fn same_gates(text: &str, call: &str, at: &str) -> bool {
@@ -459,6 +463,22 @@ mod tests {
         assert!(!same_gates(steps, "#sidenote", "Two"));
         let variants = "#in-variant(\"a\")[Kept #sidenote[n] here.] Shared text.";
         assert!(!same_gates(variants, "#sidenote", "Shared"));
+    }
+
+    #[test]
+    fn no_note_goes_where_the_build_repeats_or_moves_text() {
+        let at = |text: &str, word: &str| {
+            anchorable(
+                &Source::detached(text),
+                text.find(word).unwrap() + word.len(),
+            )
+        };
+        let text = "= Heading words\n\nPlain words.\n\n#figure(caption: [Cap words])[Body words]\n";
+        assert!(at(text, "Plain"));
+        assert!(!at(text, "Heading"));
+        assert!(!at(text, "Cap"));
+        assert!(!at(text, "Body"));
+        assert!(!at("`raw words`", "raw"));
     }
 
     #[test]

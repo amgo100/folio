@@ -130,8 +130,9 @@ struct Line {
     size: Abs,
     /// Its stops, as indices into the map's stops, in reading order.
     stops: Vec<usize>,
-    /// Whether any of its glyphs is inside an artifact (a repeated header
-    /// row, furniture), whose text is written for another place.
+    /// Whether all its glyphs are inside artifacts (a repeated header row,
+    /// furniture), whose text is written for another place; a line with
+    /// a decorative drawing in it (a badge) is the document's own.
     artifact: bool,
 }
 
@@ -407,7 +408,7 @@ impl CaretMap {
         }
         // Lines are made in painting order, so a run mostly joins one of
         // the last few.
-        let artifact = placed.iter().any(|g| g.artifact);
+        let artifact = placed.iter().all(|g| g.artifact);
         let candidates = (first..self.lines.len()).rev().take(16);
         for i in candidates {
             let line = &mut self.lines[i];
@@ -425,7 +426,7 @@ impl CaretMap {
                 line.left = line.left.min(left);
                 line.right = line.right.max(right);
                 line.size = line.size.max(size);
-                line.artifact |= artifact;
+                line.artifact &= artifact;
                 return i;
             }
         }

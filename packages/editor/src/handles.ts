@@ -195,8 +195,10 @@ export class BlockHandles {
     if (!grip) return false;
     this.draggedRef = grip.span;
     this.dragged = hovered.element;
+    // Only where the core answered the page's margin column: a core
+    // without margin notes drags the note as any block or float.
     const note = this.note;
-    if (note && note.page === hovered.page) {
+    if (note && note.page === hovered.page && this.margins.get(note.page)?.rect) {
       // A margin note: dragged onto the body, anchored where it lands; a
       // block inside it also moves among its blocks while in the margin.
       this.noteRef = note.ref;
