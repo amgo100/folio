@@ -438,7 +438,9 @@ export function folioCaret(panels: Panels, path: string): Extension {
     });
     return {
       update(update: ViewUpdate) {
-        if (!update.selectionSet || !view.hasFocus) return;
+        // Typing moves the caret too: the session's follows at the next
+        // move of the caret alone, or before an undo (`folioHistory`).
+        if (!update.selectionSet || update.docChanged || !view.hasFocus) return;
         if (update.transactions.some((t) => t.annotation(fromSession))) return;
         sending++;
         void caretToSession(panels, path, view)

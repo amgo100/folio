@@ -433,7 +433,7 @@ test("definitions, renames across files and Edit source go through the session",
   assert.equal(session.text("intro.fol"), "= Intro <start>\n");
   assert.equal(session.state("main.fol").undoLabel, "Rename intro to start");
 
-  // A file that cannot be renamed puts back the files that were.
+  // A file that cannot open stops the rename before anything changes.
   core.rename = (path, byte, to) => ({
     from: "start", to, files: [
       { path: "main.fol", edits: [{ range: { start: 5, end: 10 }, text: to }] },
@@ -441,7 +441,7 @@ test("definitions, renames across files and Edit source go through the session",
     ],
   });
   const partial = await panels.rename("main.fol", 6, "again");
-  assert.match(partial.error, /missing\.fol/);
+  assert.match(partial.error, /missing\.fol did not open/);
   errors.splice(0);
   await session.settled();
   assert.equal(session.text("main.fol"), "See @start.\n");

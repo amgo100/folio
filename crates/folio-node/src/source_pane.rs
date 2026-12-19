@@ -107,7 +107,7 @@ fn box_at(
                 if !image.location.source.is_detached()
                     && inside(pos, image.size.width.to_pt(), image.size.height.to_pt()) =>
             {
-                if let Some(found) = classifier.node(image.location.source) {
+                if let Some(found) = classifier.image(image) {
                     return Some(found);
                 }
             }
