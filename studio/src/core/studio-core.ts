@@ -54,6 +54,8 @@ export interface AddonProject {
   deckManifest(target: string, variant: string | null): unknown;
   /** Spell checking, from API 0.2.9. */
   spelling?(target: string, variant: string | null, version: string | null): Misspelling[];
+  /** The same, checked off the core's thread; an edit cancels it. */
+  spellingAsync?(target: string, variant: string | null, version: string | null): Promise<Misspelling[]>;
   suggest?(lang: string, word: string): string[];
   correction?(misspelling: Misspelling, suggestion: string): unknown[];
 }
@@ -492,15 +494,28 @@ export function windowApi(core: StudioCore, window: number): object {
     // laid out last, with each page's squiggles over those pages, while
     // the sources are as they were laid out (a save changes none); null
     // otherwise, or with an addon before API 0.2.9.
-    spelling: () => {
-      const shown = pages;
+    spelling: async () => {
       const project = core.panels;
-      if (!shown || !laidOut || !shown.overlay || !project.spelling || laidAt !== core.sourcesRevision) return null;
-      const { target, variant, version } = laidOut;
-      const misspellings = project.spelling(target, variant, version);
+      const fresh = () => pages !== null && laidOut !== null && laidAt === core.sourcesRevision;
+      if (!fresh() || !pages!.overlay || !project.spelling) return null;
+      const shown = pages!;
+      const asked = token;
+      const { target, variant, version } = laidOut!;
+      // Off the core's thread where the addon can, so that a keystroke
+      // meanwhile is answered at once; an edit cancels it.
+      let misspellings: Misspelling[];
+      try {
+        misspellings = project.spellingAsync
+          ? await project.spellingAsync(target, variant, version)
+          : project.spelling(target, variant, version);
+      } catch (e) {
+        if (!fresh() || token !== asked) return null;
+        throw e;
+      }
+      if (!fresh() || token !== asked) return null;
       const places = misspellings.map(({ path, start, end }) => ({ path, start, end }));
       const overlays = shown.lists.map((_, i) => new Uint8Array(shown.overlay!(i, { misspellings: places })));
-      return { token, misspellings, overlays };
+      return { token: asked, misspellings, overlays };
     },
     suggest: (lang: string, word: string) => core.panels.suggest?.(lang, word) ?? [],
     correction: (misspelling: Misspelling, suggestion: string) => {

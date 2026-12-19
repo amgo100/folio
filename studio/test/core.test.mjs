@@ -341,7 +341,7 @@ test("a window's keystrokes take the typing fast path of the build it lays out",
   assert.equal(a.typedCaret(), null);
 });
 
-test("a window's spelling is of the pages it laid out last, while the sources are theirs", () => {
+test("a window's spelling is of the pages it laid out last, while the sources are theirs", async () => {
   const overlays = [];
   class SpellPages extends FakePages {
     overlay(page, request) { overlays.push([page, request]); return bytes(`overlay ${page}`); }
@@ -357,6 +357,9 @@ test("a window's spelling is of the pages it laid out last, while the sources ar
       const at = text.indexOf("teh");
       return at < 0 ? [] : [{ path: "main.fol", start: at, end: at + 3, word: "teh", lang: "en" }];
     }
+    spellingAsync(target, variant, version) {
+      return new Promise((resolve) => setTimeout(() => resolve(this.spelling(target, variant, version)), 5));
+    }
     suggest(lang, word) { return word === "teh" ? ["the", "ten"] : []; }
     correction(m, s) { return [{ op: "editSource", range: { start: m.start, end: m.end }, text: s }]; }
   }
@@ -368,9 +371,9 @@ test("a window's spelling is of the pages it laid out last, while the sources ar
   const a = windowApi(core, 1);
   const b = windowApi(core, 2);
   a.open("main.fol");
-  assert.equal(a.spelling(), null, "nothing laid out yet");
+  assert.equal((await a.spelling()), null, "nothing laid out yet");
   const layout = a.layout({ target: "pdf", variant: "exam", version: null });
-  const answer = a.spelling();
+  const answer = await a.spelling();
   assert.equal(answer.token, layout.token);
   assert.deepEqual(core.panels.spelled, ["pdf", "exam", null], "the laid-out build");
   assert.deepEqual(answer.misspellings.map((m) => m.word), ["teh"]);
@@ -378,15 +381,19 @@ test("a window's spelling is of the pages it laid out last, while the sources ar
   assert.deepEqual(overlays[0], [0, { misspellings: [{ path: "main.fol", start: 4, end: 7 }] }]);
   // A save changes no source: the pages are still the text's.
   a.save("main.fol");
-  assert.notEqual(a.spelling(), null);
+  assert.notEqual((await a.spelling()), null);
   assert.deepEqual(a.suggest("en", "teh"), ["the", "ten"]);
   assert.deepEqual(a.correction(answer.misspellings[0], "the"),
     [{ op: "editSource", range: { start: 4, end: 7 }, text: "the" }]);
   // An edit since, from any window, leaves the pages behind the sources.
   b.transact("main.fol", "Typing", [{ op: "insertText", at: 0, text: "z" }], 1);
-  assert.equal(a.spelling(), null);
+  assert.equal((await a.spelling()), null);
   a.layout({ target: "pdf", variant: "exam", version: null });
-  assert.notEqual(a.spelling(), null);
+  assert.notEqual((await a.spelling()), null);
+  // An edit while the check runs makes its answer out of date.
+  const pending = a.spelling();
+  b.transact("main.fol", "Typing", [{ op: "insertText", at: 0, text: "y" }], 1);
+  assert.equal(await pending, null);
   // An addon before spell checking answers none.
   const old = new StudioCore(addon, () => {});
   old.open("paper", [
@@ -395,7 +402,7 @@ test("a window's spelling is of the pages it laid out last, while the sources ar
   ]);
   const c = windowApi(old, 1);
   c.layout({ target: "pdf", variant: null, version: null });
-  assert.equal(c.spelling(), null);
+  assert.equal((await c.spelling()), null);
   assert.deepEqual(c.suggest("en", "teh"), []);
   assert.throws(() => c.correction({ path: "main.fol", start: 0, end: 1, word: "o", lang: "en" }, "a"), /does not correct/);
 });
