@@ -496,12 +496,21 @@ export class EditorSession {
       group = this.nextGroup();
     }
     // A selection that holds markup is not deleted: the text goes in at the caret.
-    if (await this.deleteSelection(group, label) === "refused") this.anchor = { ...this.focus };
+    const deleted = await this.deleteSelection(group, label);
+    if (deleted === "refused") this.anchor = { ...this.focus };
     const parts = text.split(/\r\n|\r|\n/u);
-    for (let i = 0; i < parts.length; i++) {
-      if (i > 0) await this.transact(LABELS.split, [{ op: "splitBlock", at: this.focus.offset }], group);
-      const part = parts[i]!;
-      if (part !== "") await this.transact(label, [{ op: "insertText", at: this.focus.offset, text: part }], group);
+    try {
+      for (let i = 0; i < parts.length; i++) {
+        if (i > 0) await this.transact(LABELS.split, [{ op: "splitBlock", at: this.focus.offset }], group);
+        const part = parts[i]!;
+        if (part !== "") await this.transact(label, [{ op: "insertText", at: this.focus.offset, text: part }], group);
+      }
+    } catch (error) {
+      // The core refused the text where the caret is (not in markup): a
+      // selection deleted for it comes back, in a step of its own.
+      if (deleted === "deleted") this.apply(await this.core.undo(this.focus.path), "end");
+      this.typing = null;
+      throw error;
     }
     this.typing = label === LABELS.type && parts.length === 1 ? { group, lastSpace: /\s$/u.test(text) } : null;
   }
@@ -607,6 +616,10 @@ export class EditorSession {
         const line = here === null ? null : map.stops[here]!.line;
         const beside = map.beside(path, offset, line, forward);
         if (!beside) return;
+        // Only past delimiters of inline markup, not a formula, a call
+        // or an image, whose far side the user does not mean.
+        const between = forward ? sliceBytes(text, offset, beside.start) : sliceBytes(text, beside.end, offset);
+        if (!/^[*_ \t]*$/u.test(between)) return;
         ({ start, end } = beside);
       }
       this.focus = { path, offset: start };
@@ -741,7 +754,17 @@ export class EditorSession {
     this.anchor = { ...this.focus };
     let event: EditEvent | null = null;
     if (ops.length > 0) {
-      event = await this.core.transact(comp.path, LABELS.type, ops, comp.group);
+      try {
+        event = await this.core.transact(comp.path, LABELS.type, ops, comp.group);
+      } catch (error) {
+        // The core refused the text there (not in markup): the provisional
+        // text goes, so that nothing the input method had not committed stays.
+        if (comp.end > comp.start) {
+          this.apply(await this.core.transact(comp.path, LABELS.type,
+            [{ op: "editSource", range: { start: comp.start, end: comp.end }, text: "" }], comp.group));
+        }
+        throw error;
+      }
       this.apply(event);
       const last = event.changes[event.changes.length - 1];
       const end = last ? endOfEdit(last) : null;

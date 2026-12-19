@@ -41,6 +41,12 @@ interface CharacterBoundsUpdate extends Event {
 
 type EditContextConstructor = new (init?: { text?: string; selectionStart?: number; selectionEnd?: number }) => EditContextLike;
 
+/** Whether the system is macOS or iOS, whose Option key types characters. */
+function isMac(): boolean {
+  const nav = globalThis.navigator as (Navigator & { userAgentData?: { platform?: string } }) | undefined;
+  return /mac|iphone|ipad/iu.test(nav?.userAgentData?.platform ?? nav?.platform ?? "");
+}
+
 /** Whether this browser has EditContext. */
 export function hasEditContext(): boolean {
   return typeof (globalThis as { EditContext?: unknown }).EditContext === "function";
@@ -283,9 +289,10 @@ export class EditorInput {
         if (mod && !e.altKey && key === "z") void (e.shiftKey ? s.redo() : s.undo());
         else if (mod && !e.altKey && key === "y") void s.redo();
         else if (mod && !e.altKey && key === "a") void s.selectAll();
-        else if (!this.context && !mod && [...e.key].length === 1 && e.key >= " ") {
-          // No EditContext: the key's character is the text typed, Alt
-          // (Option on macOS) and AltGr included.
+        else if (!this.context && !mod && [...e.key].length === 1 && e.key >= " "
+          && !(e.altKey && !altGraph && !isMac())) {
+          // No EditContext: the key's character is the text typed, with
+          // AltGr and macOS's Option, not Alt elsewhere (menus' keys).
           void s.insertText(e.key);
         } else handled = false;
       }

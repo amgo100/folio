@@ -324,3 +324,19 @@ test("inline markup is skipped by deleting and left out of copied text", () => {
   assert.deepEqual(map.beside("main.fol", 7, 0, true), { start: 9, end: 10 }); // After "d": past "* ", "c".
   assert.equal(map.shown("main.fol", text, 0, text.length), "A bold claim.\nNext");
 });
+
+test("text the core refuses where the caret is leaves the source as it was", async () => {
+  const { core, session, text } = await opened("abcd\n");
+  const errors = [];
+  session.onError = (e) => errors.push(e);
+  await session.move("right");
+  await session.move("right", true);
+  core.refuse = true;
+  session.insertText("x"); // The selection "b" comes back.
+  await session.compositionStart();
+  await session.compositionUpdate("ni");
+  await session.compositionCommit("你"); // The provisional "ni" goes.
+  await session.settled();
+  assert.equal(text(), "abcd\n");
+  assert.equal(errors.length, 2);
+});

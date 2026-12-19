@@ -108,6 +108,7 @@ export function toyCore(files) {
       case "editSource":
         return { start: check(op.range.start), end: check(op.range.end), text: op.text };
       case "insertText":
+        if (core.refuse) throw new Error("not in markup");
         if (/[\r\n]/u.test(op.text)) throw new Error("insertText takes no line breaks");
         return { start: check(op.at), end: op.at, text: op.text.replaceAll("*", "\\*") };
       case "splitBlock":
@@ -117,7 +118,9 @@ export function toyCore(files) {
     }
   };
   const apply = (text, r) => text.slice(0, at(text, r.start)) + r.text + text.slice(at(text, r.end));
-  return {
+  const core = {
+    /** Refuses `insertText`, as the core does outside markup. */
+    refuse: false,
     calls,
     files,
     open(path) {
@@ -186,4 +189,5 @@ export function toyCore(files) {
       return null;
     },
   };
+  return core;
 }
