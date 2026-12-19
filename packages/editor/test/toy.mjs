@@ -141,7 +141,10 @@ export function toyCore(files) {
       files.set(path, text);
       if (changes.length > 0) {
         const last = h.undo.at(-1);
-        if (group !== null && last && last.group === group && h.redo.length === 0) last.after = text;
+        // As folio-edit's buffer: no merge into a step once saved after it.
+        if (group !== null && last && last.group === group && h.redo.length === 0 && h.saved !== h.revision) {
+          last.after = text;
+        }
         else h.undo.push({ label, group, before, after: text });
         h.redo = [];
         h.revision++;
@@ -168,8 +171,15 @@ export function toyCore(files) {
       files.set(path, step.after);
       return { path, changes: [[diff(step.before, step.after)]], state: state(path) };
     },
+    /** Marks the buffer saved, as an autosave does. */
+    save(path) {
+      buffer(path).saved = buffer(path).revision;
+    },
+    /** Makes the next layouts fail while `fail` is true. */
+    fail: false,
     layout() {
       calls.push(["layout"]);
+      if (this.fail) throw new Error("the build failed");
       return { lists: [blankList(PAGE.width, PAGE.height)], caret: caretData(files) };
     },
     glyphs() {

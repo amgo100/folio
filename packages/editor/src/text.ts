@@ -75,12 +75,14 @@ export function applyReplacements(text: string, replacements: readonly Replaceme
  * Where byte `offset` stands after an edit: before a replacement it stays,
  * after one it moves by the change in length, and inside one or at an
  * insertion it goes to the end of the new text, as a caret does after
- * typing.
+ * typing; with `bias` "before", the start of a range does not move past a
+ * replacement that starts there.
  */
-export function mapOffset(offset: number, replacements: readonly Replacement[]): number {
+export function mapOffset(offset: number, replacements: readonly Replacement[],
+  bias: "after" | "before" = "after"): number {
   let shift = 0;
   for (const r of [...replacements].sort((a, b) => a.start - b.start)) {
-    if (offset < r.start) break;
+    if (offset < r.start || (bias === "before" && offset === r.start)) break;
     const added = byteLength(r.text);
     if (offset < r.end || (r.start === r.end && offset === r.start)) return r.start + shift + added;
     shift += added - (r.end - r.start);

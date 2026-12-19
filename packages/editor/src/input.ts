@@ -12,7 +12,7 @@
 // text is the input method's, and the session shows it as provisional text.
 
 import type { EditorSession } from "./session.ts";
-import { byteAt, utf16At } from "./text.ts";
+import { utf16At } from "./text.ts";
 
 /** The parts of EditContext the editor uses (Chromium 121+). */
 interface EditContextLike extends EventTarget {
@@ -155,14 +155,13 @@ export class EditorInput {
     this.shadow = this.context!.text;
     if (path === null) return;
     if (e.updateRangeStart !== e.updateRangeEnd) {
-      // A replacement of a range: in offsets of the context's text, which
-      // is the session's once the edits waiting are made.
-      const start = byteAt(old, e.updateRangeStart);
-      const end = byteAt(old, e.updateRangeEnd);
-      void this.session.select(path, start, end);
+      // A replacement of a range, in offsets of the context's text: made
+      // only where that is still the session's text once the edits
+      // waiting are made; else the next sync puts the context right.
+      void this.session.replaceAgainst(path, old, e.updateRangeStart, e.updateRangeEnd, e.text);
+    } else if (e.text !== "") {
+      void this.session.insertText(e.text);
     }
-    if (e.text !== "") void this.session.insertText(e.text);
-    else if (e.updateRangeStart !== e.updateRangeEnd) void this.session.deleteBackward();
   }
 
   /** Puts the context in step with the session: its text and selection, when nothing waits. */
@@ -199,11 +198,20 @@ export class EditorInput {
   }
 
   private clipboard(e: ClipboardEvent, cut: boolean): void {
-    const text = this.session.selectedText();
-    if (text === "" || !e.clipboardData) return;
-    e.clipboardData.setData("text/plain", text);
+    if (!this.session.busy) {
+      const text = this.session.selectedText();
+      if (text === "" || !e.clipboardData) return;
+      e.clipboardData.setData("text/plain", text);
+      e.preventDefault();
+      if (cut) void this.session.copy(true);
+      return;
+    }
+    // Moves are still waiting: the selection is read once they are made,
+    // and written to the clipboard then.
     e.preventDefault();
-    if (cut) void this.session.copy(true);
+    void this.session.copy(cut).then((text) => {
+      if (text !== "") return navigator.clipboard?.writeText(text);
+    }).catch((error) => this.session.onError(error));
   }
 
   private keydown(e: KeyboardEvent): void {

@@ -131,3 +131,52 @@ test("clicks and drags select by the caret map", async () => {
   assert.equal(view.selection.length, 2);
   assert.equal(view.caret.y, 24);
 });
+
+test("a composition cancelled after an autosave split it leaves nothing", async () => {
+  const { core, session, text } = await opened("ab\n");
+  await session.move("right");
+  await session.compositionStart();
+  await session.compositionUpdate("n");
+  await session.compositionUpdate("ni");
+  core.save("main.fol");
+  await session.compositionUpdate("nih");
+  await session.compositionCancel();
+  assert.equal(text(), "ab\n");
+  assert.equal(session.focus.offset, 1);
+});
+
+test("typing lays the pages out again by itself, and a failing layout is not retried forever", async () => {
+  const { core, session } = await opened("ab\n");
+  const layouts = () => core.calls.filter((c) => c[0] === "layout").length;
+  const before = layouts();
+  session.insertText("x");
+  session.insertText("y");
+  await session.settled();
+  assert.equal(layouts(), before + 1);
+  assert.equal(session.caretMap.length, 5);
+  const errors = [];
+  session.onError = (e) => errors.push(e);
+  core.fail = true;
+  session.insertText("z");
+  await session.settled();
+  assert.equal(errors.length, 1);
+  assert.equal(session.text("main.fol"), "xyzab\n");
+});
+
+test("text typed while a composition is open commits it first", async () => {
+  const { session, text } = await opened("ab\n");
+  await session.move("right");
+  await session.compositionStart();
+  await session.compositionUpdate("ó");
+  await session.paste("!");
+  assert.equal(text(), "aó!b\n");
+  assert.equal(session.composition, null);
+});
+
+test("an input method's replacement is made only against the text it saw", async () => {
+  const { session, text } = await opened("teh cat\n");
+  assert.equal(await session.replaceAgainst("main.fol", "teh cat\n", 0, 3, "the"), true);
+  assert.equal(text(), "the cat\n");
+  assert.equal(await session.replaceAgainst("main.fol", "teh cat\n", 4, 7, "dog"), false);
+  assert.equal(text(), "the cat\n");
+});
