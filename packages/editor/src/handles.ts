@@ -8,13 +8,13 @@
 // events and draws with the host's own marks.
 
 import { decode, type Mark, type Overlay, type Rect } from "@folio/viewer";
-import type { EditorCore } from "./core.ts";
+import type { EditorCore, InstanceRef } from "./core.ts";
 import type { EditorSession } from "./session.ts";
 
 /** The label of the transaction a drop makes, which undo and redo show. */
 export const MOVE_LABEL = "Move block";
 
-/** A snap target's mark. */
+/** A handle's mark: a snap target's, or a block's grip. */
 export type SnapMark = Extract<Mark, { kind: "handle" }>;
 
 /** The handles' state over the pages. */
@@ -23,6 +23,11 @@ export class BlockHandles {
   hovered: { page: number; element: number } | null = null;
   /** The block being dragged, by element index. */
   dragged: number | null = null;
+  /**
+   * The dragged block's instance, which the drop names: an element index
+   * would point elsewhere on pages laid out again before the drop is made.
+   */
+  draggedRef: InstanceRef | null = null;
   /** Where a drop would put it: the nearest snap target to the pointer. */
   snap: { page: number; mark: SnapMark } | null = null;
   /** The handles' marks over each page that shows some. */
@@ -82,6 +87,10 @@ export class BlockHandles {
   async startDrag(): Promise<boolean> {
     const hovered = this.hovered;
     if (!hovered) return false;
+    const grip = (this.overlays.get(hovered.page)?.marks ?? []).find(
+      (m): m is SnapMark => m.kind === "handle" && m.handle === "drag");
+    if (!grip) return false;
+    this.draggedRef = grip.span;
     this.dragged = hovered.element;
     this.snap = null;
     await this.showTargets(hovered.page);
@@ -116,7 +125,7 @@ export class BlockHandles {
    * one undo step. Resolves with whether the source changed.
    */
   async drop(): Promise<boolean> {
-    const dragged = this.dragged;
+    const dragged = this.draggedRef;
     const snap = this.snap;
     this.cancel();
     if (dragged === null || !snap || !this.core.dropBlock) return false;
@@ -137,6 +146,7 @@ export class BlockHandles {
   /** Stops dragging without a drop. */
   cancel(): void {
     this.dragged = null;
+    this.draggedRef = null;
     this.snap = null;
     this.clear();
   }

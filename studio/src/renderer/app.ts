@@ -93,7 +93,7 @@ export class StudioClient implements EditorCore, PanelsCore, SpellingCore, Style
   // Block handles over the pages laid out last (#150).
   blockAt(page: number, x: number, y: number) { return this.call<number | null>("blockAt", page, x, y); }
   handles(page: number, request: HandleRequest) { return this.call<Uint8Array>("handles", page, request); }
-  dropBlock(dragged: number, target: InstanceRef) { return this.call<BlockDrop | null>("dropBlock", dragged, target); }
+  dropBlock(dragged: InstanceRef, target: InstanceRef) { return this.call<BlockDrop | null>("dropBlock", dragged, target); }
 
   // Spell checking of the pages laid out last.
   spelling() { return this.call<SpellingAnswer | null>("spelling"); }

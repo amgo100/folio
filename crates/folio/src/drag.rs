@@ -83,6 +83,12 @@ pub fn drop_place(
     if first.0 != to.0 || last.0 != to.0 {
         return None;
     }
+    // Within one body: a block moved into or out of a variant's or a
+    // condition's content would change which builds show it.
+    let within = body(files, to)?;
+    if body(files, first)? != within || body(files, last)? != within {
+        return None;
+    }
     Some(DropPlace {
         path: files.path(to.0)?,
         first: first.1,
@@ -158,6 +164,19 @@ fn extent(files: &dyn Files, handles: &Handles, element: usize) -> Option<(Place
         _ => {
             let at = start(files, handles.span(element))?;
             Some((at, at))
+        }
+    }
+}
+
+/// The markup body that holds the block starting at a place.
+fn body(files: &dyn Files, (id, at): Place) -> Option<std::ops::Range<usize>> {
+    let source = files.source(id)?;
+    let root = folio_syntax::LinkedNode::new(source.root());
+    let mut node = root.leaf_at(at, folio_syntax::Side::After)?;
+    loop {
+        node = node.parent()?.clone();
+        if node.kind() == SyntaxKind::Markup {
+            return Some(node.range());
         }
     }
 }

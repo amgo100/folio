@@ -527,12 +527,13 @@ export function windowApi(core: StudioCore, window: number): object {
       // The addon takes a field left out, not null, for none.
       return new Uint8Array(pages.overlay(page, { block: request.block ?? undefined, dragged: request.dragged ?? undefined }));
     },
-    dropBlock: (dragged: number, target: { source: bigint; instance: bigint }) => {
+    dropBlock: (dragged: { source: bigint; instance: bigint }, target: { source: bigint; instance: bigint }) => {
       const shown = pages;
       const project = core.panels;
       if (!shown?.elementOf || !project.dropBlock) return null;
+      const block = shown.elementOf(`${dragged.source}:${dragged.instance}`);
       const index = shown.elementOf(`${target.source}:${target.instance}`);
-      return index === null ? null : project.dropBlock(shown, dragged, index);
+      return block === null || index === null ? null : project.dropBlock(shown, block, index);
     },
     // Spell checking (#148): the misspelled words of the build the window
     // laid out last, with each page's squiggles over those pages, while

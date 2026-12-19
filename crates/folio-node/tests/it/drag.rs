@@ -245,3 +245,33 @@ fn drops_that_join_lists_or_leave_hidden_content_behind_do_nothing() {
             .is_some()
     );
 }
+
+#[test]
+fn blocks_do_not_move_into_or_out_of_a_conditions_body() {
+    let main = "Para A.\n\n#if true [\n  Para B.\n]\n\nPara C.\n";
+    let host = host(main);
+    let pages = host.pages("pdf", None, None).expect("laid out");
+    let elements: Vec<_> = (0..).map_while(|i| pages.element(i)).collect();
+    let paragraphs: Vec<_> = elements
+        .iter()
+        .enumerate()
+        .filter(|(_, e)| e.name == "paragraph")
+        .map(|(i, _)| i)
+        .collect();
+    assert_eq!(paragraphs.len(), 3, "{elements:?}");
+    assert_eq!(
+        host.drop_block(&pages, paragraphs[2], paragraphs[1])
+            .unwrap(),
+        None
+    );
+    assert_eq!(
+        host.drop_block(&pages, paragraphs[1], paragraphs[0])
+            .unwrap(),
+        None
+    );
+    assert!(
+        host.drop_block(&pages, paragraphs[2], paragraphs[0])
+            .unwrap()
+            .is_some()
+    );
+}

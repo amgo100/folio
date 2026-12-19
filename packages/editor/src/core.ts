@@ -131,10 +131,12 @@ export interface EditorCore {
   /** The handles' marks over page `page`, as an overlay in the wire format (`Pages.overlay`). */
   handles?(page: number, request: HandleRequest): Uint8Array | Promise<Uint8Array>;
   /**
-   * The drop of block `dragged` on the snap target that names `target`
-   * (`Project.dropBlock`), or null where the move is not written in source.
+   * The drop of the block `dragged` (its drag grip's instance) on the
+   * snap target that names `target` (`Project.dropBlock`), both found on
+   * the pages laid out last, or null where the move is not written in
+   * source or those pages are not of the text as it stands.
    */
-  dropBlock?(dragged: number, target: InstanceRef): BlockDrop | null | Promise<BlockDrop | null>;
+  dropBlock?(dragged: InstanceRef, target: InstanceRef): BlockDrop | null | Promise<BlockDrop | null>;
 }
 
 /** Serves an editor core on the core's end of `port`; returns a function that stops serving. */
@@ -152,7 +154,7 @@ export function serveEditorCore(port: MessagePort, core: EditorCore): () => void
       if (!core.handles) throw new Error("the core draws no handles");
       return core.handles(page, request);
     },
-    dropBlock: (dragged: number, target: InstanceRef) => core.dropBlock?.(dragged, target) ?? null,
+    dropBlock: (dragged: InstanceRef, target: InstanceRef) => core.dropBlock?.(dragged, target) ?? null,
   });
 }
 
@@ -178,7 +180,7 @@ export class EditorCoreClient implements EditorCore {
   typedCaret() { return this.call<CaretData | null>("typedCaret"); }
   blockAt(page: number, x: number, y: number) { return this.call<number | null>("blockAt", page, x, y); }
   handles(page: number, request: HandleRequest) { return this.call<Uint8Array>("handles", page, request); }
-  dropBlock(dragged: number, target: InstanceRef) { return this.call<BlockDrop | null>("dropBlock", dragged, target); }
+  dropBlock(dragged: InstanceRef, target: InstanceRef) { return this.call<BlockDrop | null>("dropBlock", dragged, target); }
   /** Stops listening; calls still waiting fail. */
   close(): void { this.connection.close(); }
 }
@@ -264,8 +266,9 @@ export function addonHandles(project: AddonProject, pages: () => AddonPages | nu
     dropBlock(dragged, target) {
       const shown = pages();
       if (!shown?.elementOf || !project.dropBlock) return null;
+      const block = shown.elementOf(`${dragged.source}:${dragged.instance}`);
       const index = shown.elementOf(`${target.source}:${target.instance}`);
-      return index === null ? null : project.dropBlock(shown, dragged, index);
+      return block === null || index === null ? null : project.dropBlock(shown, block, index);
     },
   };
 }
