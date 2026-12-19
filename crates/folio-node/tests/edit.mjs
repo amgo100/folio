@@ -41,4 +41,16 @@ assert.throws(() =>
   editor.transact(project, "main.fol", "Bad", [{ op: "insertElement", at: 0, callee: "nothing-here" }]),
 );
 assert.equal(editor.text("main.fol"), main);
+
+// An input method's composition: provisional, then committed as one step.
+const at = main.indexOf("world");
+assert.equal(editor.compose(project, "main.fol", at, at, "w").state.composing, true);
+editor.compose(project, "main.fol", at, at, "wo");
+assert.throws(() => editor.transact(project, "main.fol", "Type", [{ op: "insertText", at: 0, text: "x" }]));
+const committed = editor.endComposition(project, "main.fol", "Typing", true, 3);
+assert.equal(committed.state.composing, false);
+assert.equal(committed.state.undoLabel, "Typing");
+assert.equal(editor.text("main.fol"), main.replace("world", "woworld"));
+editor.undo(project, "main.fol");
+assert.equal(editor.text("main.fol"), main);
 console.log("editing through the addon: ok");

@@ -1,6 +1,7 @@
 //! The authoritative buffer of one open file, its history and its saving
 //! rules (SPEC §12.4, "Editable model").
 
+use std::ops::Range;
 use std::time::Duration;
 
 use ecow::EcoString;
@@ -8,7 +9,7 @@ use folio_syntax::fmt::Edits;
 use folio_syntax::{FileId, NodeId, NodeIds, Source, Span};
 
 use crate::EditError;
-use crate::patch::{Patch, diff};
+use crate::patch::{Patch, check_range, diff};
 use crate::schema::Schemas;
 use crate::transaction::Transaction;
 
@@ -47,6 +48,22 @@ pub struct Buffer {
     saved: Option<u64>,
     /// The text last read from or written to disk.
     disk: Option<EcoString>,
+    /// The composition in progress, if any ([`Buffer::compose`]).
+    composition: Option<Composition>,
+}
+
+/// Text being composed by an input method: in the buffer's text, so the
+/// views show it, but outside the history until it is committed.
+#[derive(Debug, Clone)]
+struct Composition {
+    /// The bytes of the text before the composition that it replaces.
+    range: Range<usize>,
+    /// The text composed so far, as typed.
+    text: EcoString,
+    /// The patches that put it in the text, in order.
+    patches: Vec<Patch>,
+    /// The revision before the composition began.
+    before: u64,
 }
 
 /// One entry of the history: the patches a transaction made, in order.
@@ -105,6 +122,7 @@ impl Buffer {
             last_revision: 0,
             saved: None,
             disk: None,
+            composition: None,
         }
     }
 
@@ -125,6 +143,7 @@ impl Buffer {
             last_revision: 0,
             saved: on_disk.then_some(0),
             disk,
+            composition: None,
         }
     }
 
@@ -217,6 +236,9 @@ impl Buffer {
         group: Option<u64>,
         f: impl FnOnce(&mut Transaction<'_>) -> Result<(), EditError>,
     ) -> Result<Vec<Edits>, EditError> {
+        if self.composition.is_some() {
+            return Err(EditError::Composing);
+        }
         let before = (self.source.clone(), self.ids.clone());
         let mut tx = Transaction::new(self, schemas);
         let result = f(&mut tx);
@@ -256,10 +278,14 @@ impl Buffer {
 
     /// Undoes the last step, returning the edits made, in order; `None` if
     /// there is nothing to undo. The text is byte for byte what it was
-    /// before the step.
+    /// before the step. A composition in progress is cancelled first, its
+    /// edits among those returned.
     pub fn undo(&mut self) -> Option<Vec<Edits>> {
+        if self.undo.is_empty() {
+            return None;
+        }
+        let mut changes = self.cancel_composition();
         let step = self.undo.pop()?;
-        let mut changes = Vec::with_capacity(step.patches.len());
         for patch in step.patches.iter().rev() {
             self.apply(patch.inverse());
             changes.push(patch.inverse().clone());
@@ -270,10 +296,14 @@ impl Buffer {
     }
 
     /// Redoes the last undone step, returning the edits made, in order;
-    /// `None` if there is nothing to redo.
+    /// `None` if there is nothing to redo. A composition in progress is
+    /// cancelled first, its edits among those returned.
     pub fn redo(&mut self) -> Option<Vec<Edits>> {
+        if self.redo.is_empty() {
+            return None;
+        }
+        let mut changes = self.cancel_composition();
         let step = self.redo.pop()?;
-        let mut changes = Vec::with_capacity(step.patches.len());
         for patch in &step.patches {
             self.apply(patch.forward());
             changes.push(patch.forward().clone());
@@ -283,9 +313,160 @@ impl Buffer {
         Some(changes)
     }
 
+    /// Starts or updates a composition: text an input method is composing,
+    /// such as a pinyin syllable or a dead key's accent before its letter
+    /// (EditContext, SPEC §12.4), put in the text as a provisional
+    /// transaction. `range` is a range of the text as it was before the
+    /// composition began, the selection the composition replaces, and
+    /// `text` the whole text composed so far: each call takes back the
+    /// text of the call before and puts this one in its place, written as
+    /// [`Transaction::insert_text`] writes typed text, so the page shows
+    /// it. Nothing goes into the history until
+    /// [`end_composition`](Self::end_composition) commits it. Each call
+    /// gives the buffer a new revision, so a composition never counts as
+    /// saved.
+    ///
+    /// Returns the edits made, in order, so views can follow. A call that
+    /// is refused, such as one outside markup or with a line break, leaves
+    /// the composition as it was.
+    pub fn compose(&mut self, range: Range<usize>, text: &str) -> Result<Vec<Edits>, EditError> {
+        let (base, before) = match self.composition.take() {
+            Some(composition) => {
+                let mut changes = Vec::new();
+                for patch in composition.patches.iter().rev() {
+                    self.apply(patch.inverse());
+                    changes.push(patch.inverse().clone());
+                }
+                let before = composition.before;
+                // Put back what was composed should this call be refused.
+                let undo = (changes, composition);
+                (Some(undo), before)
+            }
+            None => (None, self.revision),
+        };
+        let result = check_range(self.text(), &range).and_then(|()| {
+            let none: Vec<folio_component::ElementSchema> = Vec::new();
+            let mut tx = Transaction::new(self, &none);
+            let result = (|| {
+                if !range.is_empty() {
+                    tx.edit_source(range.clone(), "")?;
+                }
+                if !text.is_empty() {
+                    tx.insert_text(range.start, text)?;
+                }
+                Ok(())
+            })();
+            let patches = tx.finish();
+            match result {
+                Ok(()) => Ok(patches),
+                Err(error) => {
+                    for patch in patches.iter().rev() {
+                        self.apply(patch.inverse());
+                    }
+                    Err(error)
+                }
+            }
+        });
+        match result {
+            Ok(patches) => {
+                let patches: Vec<Patch> = patches.into_iter().filter(|p| !p.is_empty()).collect();
+                let mut changes = base.map(|(changes, _)| changes).unwrap_or_default();
+                changes.extend(patches.iter().map(|p| p.forward().clone()));
+                self.last_revision += 1;
+                self.revision = self.last_revision;
+                self.composition = Some(Composition {
+                    range,
+                    text: text.into(),
+                    patches,
+                    before,
+                });
+                Ok(changes)
+            }
+            Err(error) => {
+                if let Some((_, composition)) = base {
+                    for patch in &composition.patches {
+                        self.apply(patch.forward());
+                    }
+                    self.composition = Some(composition);
+                }
+                Err(error)
+            }
+        }
+    }
+
+    /// Whether a composition is in progress ([`compose`](Self::compose)).
+    pub fn is_composing(&self) -> bool {
+        self.composition.is_some()
+    }
+
+    /// Ends the composition in progress. Its provisional text is taken
+    /// back; then, where `commit` is true and the composition holds text,
+    /// the text composed replaces the composition's range as one
+    /// transaction, `label`'s, merged into the last step of `group` as
+    /// [`transact_grouped`](Self::transact_grouped) merges, so a word
+    /// typed with an input method is undone as one typed letter by letter
+    /// is. Without `commit` the buffer is as it was before the composition
+    /// began, at the same revision.
+    ///
+    /// Returns the edits made, in order; none without a composition.
+    pub fn end_composition(
+        &mut self,
+        schemas: &dyn Schemas,
+        label: impl Into<EcoString>,
+        group: Option<u64>,
+        commit: bool,
+    ) -> Result<Vec<Edits>, EditError> {
+        let Some(composition) = self.composition.clone() else {
+            return Ok(Vec::new());
+        };
+        let mut changes = self.cancel_composition();
+        if commit && (!composition.text.is_empty() || !composition.range.is_empty()) {
+            let range = composition.range.clone();
+            let text = composition.text.clone();
+            let committed = self.transact_in(schemas, label, group, |tx| {
+                if !range.is_empty() {
+                    tx.edit_source(range.clone(), "")?;
+                }
+                if !text.is_empty() {
+                    tx.insert_text(range.start, &text)?;
+                }
+                Ok(())
+            });
+            match committed {
+                Ok(committed) => changes.extend(committed),
+                Err(error) => {
+                    // The text composed went in a moment ago, so this does
+                    // not happen; should it, the composition stays.
+                    for patch in &composition.patches {
+                        self.apply(patch.forward());
+                    }
+                    self.composition = Some(composition);
+                    return Err(error);
+                }
+            }
+        }
+        Ok(changes)
+    }
+
+    /// Takes back the composition in progress, if any, and returns the
+    /// edits made.
+    fn cancel_composition(&mut self) -> Vec<Edits> {
+        let Some(composition) = self.composition.take() else {
+            return Vec::new();
+        };
+        let mut changes = Vec::new();
+        for patch in composition.patches.iter().rev() {
+            self.apply(patch.inverse());
+            changes.push(patch.inverse().clone());
+        }
+        self.revision = composition.before;
+        changes
+    }
+
     /// Whether the text differs from what is on disk: a file never saved,
     /// or one edited since it was opened, saved or reloaded. Undoing back
-    /// to the saved text makes it unmodified again.
+    /// to the saved text makes it unmodified again. A composition in
+    /// progress counts as a modification.
     pub fn is_modified(&self) -> bool {
         self.saved != Some(self.revision)
     }
@@ -301,7 +482,7 @@ impl Buffer {
     /// [`AUTOSAVE_IDLE`]. The host keeps the clock, so the buffer reads no
     /// time of its own.
     pub fn autosave_due(&self, idle: Duration) -> bool {
-        self.is_modified() && idle >= AUTOSAVE_IDLE
+        self.is_modified() && idle >= AUTOSAVE_IDLE && self.composition.is_none()
     }
 
     /// Takes in what the watcher read from the buffer's file. Folio's own
@@ -322,6 +503,11 @@ impl Buffer {
     /// that undo can take back, and marks it saved. Returns the edit made:
     /// the bytes between the common prefix and suffix of the two texts.
     pub fn reload(&mut self, on_disk: &str) -> Edits {
+        // A composition in progress is dropped with the text it was in:
+        // the history steps from the text before it, and the views from
+        // the text they show.
+        let shown = self.composition.is_some().then(|| self.text().to_owned());
+        self.cancel_composition();
         let edits = diff(self.text(), on_disk);
         if !edits.is_empty() {
             let patch = Patch::new(self.text(), edits.clone())
@@ -331,7 +517,10 @@ impl Buffer {
         }
         self.disk = Some(on_disk.into());
         self.saved = Some(self.revision);
-        edits
+        match shown {
+            Some(shown) => diff(&shown, on_disk),
+            None => edits,
+        }
     }
 
     /// Adds a step to the history, or merges the patches into the last
