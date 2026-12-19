@@ -97,9 +97,13 @@ export class ProjectWatcher {
    * Watches `root`; `onError` hears of a watcher that failed (the folder
    * gone, the system out of watches), which then stops.
    */
-  constructor(private readonly root: string,
-    private readonly report: (files: { path: string; bytes: Uint8Array | null }[]) => void,
+  private readonly root: string;
+  private readonly report: (files: { path: string; bytes: Uint8Array | null }[]) => void;
+
+  constructor(root: string, report: (files: { path: string; bytes: Uint8Array | null }[]) => void,
     onError: (problem: string) => void = () => {}) {
+    this.root = root;
+    this.report = report;
     this.watcher = watch(root, { recursive: true }, (_event, name) => {
       if (!name) return;
       const path = projectPath(root, join(root, name.toString()));

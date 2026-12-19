@@ -2,7 +2,7 @@
 // Electron's renderer modules. It hands the page its port to the core
 // process and a few calls to the main process, and nothing of Node.
 
-import { contextBridge, ipcRenderer } from "electron";
+const { contextBridge, ipcRenderer } = require("electron") as typeof import("electron");
 
 type Listener = (value: string) => void;
 
