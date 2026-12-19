@@ -98,9 +98,8 @@ pub fn flow_end(page: &super::Page) -> Option<Abs> {
         .and_then(|(at, body)| {
             body.items
                 .iter()
-                .filter(|(_, item)| matches!(item, FragmentItem::Shape { .. }))
+                .find(|(_, item)| super::footnote::is_separator(item, body.size.width))
                 .map(|(p, _)| at.y + p.y)
-                .reduce(|a, b| if b.to_pt() < a.to_pt() { b } else { a })
         });
     page.baselines
         .iter()
@@ -690,11 +689,8 @@ fn rebody(
     let separator = body
         .items
         .iter()
-        .filter(|(p, item)| {
-            matches!(item, FragmentItem::Shape { .. }) && at(p.y) >= at(foot) - EPSILON
-        })
-        .map(|(p, _)| at(p.y))
-        .fold(at(body.size.height), f64::min);
+        .find(|(_, item)| super::footnote::is_separator(item, body.size.width))
+        .map_or(at(body.size.height), |(p, _)| at(p.y));
     let flows = |p: &Point| {
         at(p.y) >= at(foot) - EPSILON && at(p.y) <= at(flow_end) + EPSILON && at(p.y) < separator
     };

@@ -675,6 +675,13 @@ fn between(end: &Boundary, start: &Boundary) -> Abs {
     joined.gap() - end.walk(Walk::Bottom, |_, _| {}) - start.walk(Walk::Top, |_, _| {})
 }
 
+/// Whether `item` is the separator rule of a body `width` wide, as
+/// [`separator`] draws it: by what it is, not by where it stands, so that a
+/// rule or background in the flow is not taken for it.
+pub(super) fn is_separator(item: &FragmentItem, width: Abs) -> bool {
+    *item == separator(Abs::zero(), width, false).1
+}
+
 /// The separator rule above the notes whose top is at `top`, for a body
 /// `width` wide: a third of it, from its start, which is its right edge
 /// when the notes' language runs right to left (`rtl`).
