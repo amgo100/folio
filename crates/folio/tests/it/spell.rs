@@ -130,3 +130,24 @@ fn a_suggestion_is_a_transaction() {
         "A wave of recieved energy.\n"
     );
 }
+
+#[test]
+fn a_word_in_a_string_is_corrected_in_the_string() {
+    let mut world = world("#strong(\"recieved\") and recieved.\n");
+    let checker = Checker::new();
+    let found = spell::misspellings(&world, &checker, Target::Pdf, None, None).unwrap();
+    assert_eq!(found.len(), 2, "{found:?}");
+    let mut editor = Editor::new();
+    editor.open(&world, "main.fol").unwrap();
+    for m in found.iter().rev() {
+        editor
+            .transact(&mut world, "main.fol", "Correct spelling", None, |tx| {
+                spell::correct(tx, m, "re\"ceived")
+            })
+            .unwrap();
+    }
+    assert_eq!(
+        editor.buffer("main.fol").unwrap().text(),
+        "#strong(\"re\\\"ceived\") and re\"ceived.\n"
+    );
+}

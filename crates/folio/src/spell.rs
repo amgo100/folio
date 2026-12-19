@@ -36,7 +36,7 @@
 use std::ops::Range;
 
 use ecow::EcoString;
-use folio_syntax::SyntaxKind;
+use folio_syntax::{LinkedNode, Side, Source, SyntaxKind};
 
 use crate::span_map::{Found, Index, text_range};
 use crate::{Failed, Name, Target, World};
@@ -182,13 +182,38 @@ pub fn marks(index: &Index, misspellings: &[Misspelling], page: usize) -> Vec<fo
 }
 
 /// Replaces a misspelling with a suggestion in a transaction on its file's
-/// buffer ([`crate::edit::Editor::transact`]): its bytes removed and the
-/// suggestion inserted as plain text, escaped where markup would read it.
+/// buffer ([`crate::edit::Editor::transact`]): in markup, its bytes removed
+/// and the suggestion inserted as plain text, escaped where markup would
+/// read it; in a string, the suggestion written over it, escaped for the
+/// string ([`replacement`]).
 pub fn correct(
     transaction: &mut folio_edit::Transaction<'_>,
     misspelling: &Misspelling,
     suggestion: &str,
 ) -> Result<(), folio_edit::EditError> {
-    transaction.edit_source(misspelling.bytes.clone(), "")?;
-    transaction.insert_text(misspelling.bytes.start, suggestion)
+    match replacement(transaction.source(), misspelling.bytes.start, suggestion) {
+        Some(escaped) => transaction.edit_source(misspelling.bytes.clone(), &escaped),
+        None => {
+            transaction.edit_source(misspelling.bytes.clone(), "")?;
+            transaction.insert_text(misspelling.bytes.start, suggestion)
+        }
+    }
+}
+
+/// For a word written at `offset` of `source` in a string literal, the
+/// suggestion as that string writes it, with `\` and `"` escaped; `None`
+/// for a word in markup.
+pub fn replacement(source: &Source, offset: usize, suggestion: &str) -> Option<String> {
+    let root = LinkedNode::new(source.root());
+    let leaf = root.leaf_at(offset + 1, Side::Before)?;
+    (leaf.kind() == SyntaxKind::Str).then(|| {
+        suggestion
+            .chars()
+            .flat_map(|c| match c {
+                '\\' | '"' => vec!['\\', c],
+                '\n' => vec!['\\', 'n'],
+                c => vec![c],
+            })
+            .collect()
+    })
 }

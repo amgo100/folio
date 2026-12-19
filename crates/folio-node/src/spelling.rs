@@ -62,7 +62,8 @@ pub fn correction(start: usize, end: usize, suggestion: &str) -> HostResult<serd
 }
 
 impl Host {
-    /// The operations that correct a misspelling ([`correction`]), once the
+    /// The operations that correct a misspelling ([`correction`]; in a
+    /// string, one edit that writes the suggestion escaped for it), once the
     /// project's source at `path` still has `word` at `start..end`: a
     /// misspelling found before an edit that moved or changed it is
     /// refused, so the operations never cut into other text.
@@ -83,7 +84,14 @@ impl Host {
                 "`{word}` is no longer at bytes {start}..{end} of `{path}`: check the spelling again"
             )));
         }
-        correction(start, end, suggestion)
+        match folio::spell::replacement(&source, start, suggestion) {
+            // In a string: the suggestion written over the word, escaped
+            // for the string.
+            Some(escaped) => Ok(serde_json::json!([
+                { "op": "editSource", "range": { "start": start, "end": end }, "text": escaped },
+            ])),
+            None => correction(start, end, suggestion),
+        }
     }
 
     /// The misspellings of a build's text ([`folio::spell::misspellings`]).

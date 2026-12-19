@@ -85,4 +85,17 @@ fn misspellings_squiggles_and_corrections() {
         .expect_err("out of date");
     assert!(stale.0.contains("check the spelling again"), "{}", stale.0);
     assert!(host.correction("other.fol", 0, 1, "x", "y").is_err());
+
+    // A word in a string is written over, escaped for the string.
+    let text = "#strong(\"recieved\")\n";
+    host.set_source("main.fol", text).expect("a source");
+    let found = host.spelling("pdf", None, None).expect("checked");
+    assert_eq!(found.len(), 1);
+    let m = &found[0];
+    let ops = host
+        .correction(&m.path, m.bytes.start, m.bytes.end, &m.word, "a \"b\"")
+        .expect("operations");
+    assert_eq!(ops.as_array().map(Vec::len), Some(1));
+    assert_eq!(ops[0]["op"], "editSource");
+    assert_eq!(ops[0]["text"], "a \\\"b\\\"");
 }
