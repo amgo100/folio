@@ -77,6 +77,34 @@ impl Font {
         FontRef::from_index(&self.0.data, self.0.index).expect("the face parsed when it was loaded")
     }
 
+    /// The caret positions the face's GDEF table gives inside the ligature
+    /// `glyph` (OpenType's ligature caret list), in font units from the
+    /// glyph's origin along its advance, in increasing order: one fewer
+    /// than the ligature's components, where editors place a caret between
+    /// them. `None` where the table gives none, and where it gives one by
+    /// a contour point of the outline (format 2), which a caret needs the
+    /// hinted outline to place: an editor then splits the ligature evenly.
+    pub fn ligature_carets(&self, glyph: u16) -> Option<Vec<i16>> {
+        use skrifa::raw::tables::gdef::CaretValue;
+        let gdef = self.font_ref().gdef().ok()?;
+        let list = gdef.lig_caret_list()?.ok()?;
+        let index = list
+            .coverage()
+            .ok()?
+            .get(skrifa::GlyphId::new(u32::from(glyph)))?;
+        let lig = list.lig_glyphs().get(usize::try_from(index).ok()?).ok()?;
+        let mut carets = Vec::new();
+        for value in lig.caret_values().iter() {
+            carets.push(match value.ok()? {
+                CaretValue::Format1(v) => v.coordinate(),
+                CaretValue::Format3(v) => v.coordinate(),
+                CaretValue::Format2(_) => return None,
+            });
+        }
+        carets.sort_unstable();
+        (!carets.is_empty()).then_some(carets)
+    }
+
     /// How far below the baseline each glyph's outline reaches, as a
     /// fraction of the em (positive below; 0 for a glyph that stays above
     /// it or draws nothing, such as a space), in its default instance;

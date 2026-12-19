@@ -1,5 +1,5 @@
 {
-  "api": "0.2.2",
+  "api": "0.2.3",
   "exports": {
     "Deck": [
       "advanceTo",
@@ -49,6 +49,14 @@
       "remove",
       "write"
     ],
+    "Pages": [
+      "caret",
+      "font",
+      "glyphs",
+      "lists",
+      "revision",
+      "sizes"
+    ],
     "PresentSession": [
       "audience",
       "blur",
@@ -86,6 +94,8 @@
       "exportPortable",
       "load",
       "lockComponents",
+      "pages",
+      "pagesAsync",
       "pin",
       "removeFile",
       "removeSource",

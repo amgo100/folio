@@ -53,4 +53,18 @@ assert.equal(committed.state.undoLabel, "Typing");
 assert.equal(editor.text("main.fol"), main.replace("world", "woworld"));
 editor.undo(project, "main.fol");
 assert.equal(editor.text("main.fol"), main);
+
+// The pages for editing: lists, the caret map as data, the revision.
+const pages = project.pages("pdf");
+assert.equal(pages.lists.length, 1);
+assert.equal(pages.sizes.length, 1);
+assert.equal(pages.caret.paths[0], "main.fol");
+const stop = pages.caret.stops.find((s) => s.offset === main.indexOf("world"));
+assert.ok(stop && pages.caret.lines[stop.line].page === 0);
+assert.ok(pages.glyphs(0, 16, ["1.0"]) !== undefined);
+const later = await project.pagesAsync("pdf");
+assert.equal(later.revision, pages.revision);
+project.setSource("main.fol", edited);
+assert.ok(project.pages("pdf").revision > pages.revision);
+assert.throws(() => project.pages("docx"));
 console.log("editing through the addon: ok");
