@@ -68,6 +68,12 @@ export interface AddonProject {
   promote?(path: string, byte: number, to: unknown): unknown;
   masters?(): unknown;
   setMasterProperty?(sheet: string | null, target: unknown, property: string, value: string | null): unknown;
+  /** Inspector forms and the insert menu in a language, from API 0.2.12. */
+  inspectorForm?(target: string, variant: string | null, path: string, byte: number, end: number | null,
+    lang: string | null): unknown;
+  insertMenu?(lang: string | null): unknown;
+  /** The DOCX outline of a variant, from API 0.2.14. */
+  docxOutline?(variant: string | null, version: string | null): unknown;
 }
 
 /** A buffer's state, as folio-node's `Editor` answers it. */
@@ -552,6 +558,20 @@ export function windowApi(core: StudioCore, window: number): object {
     styles: (b: Build, path: string, byte: number, end?: number) =>
       core.panels.styles(build(b).target, build(b).variant, path, byte, end ?? null),
     insertable: () => core.panels.insertable(),
+    // An addon before API 0.2.12 has no forms or menu: the panels fall
+    // back to a form of the fields' types and to `insertable`.
+    inspectorForm: (b: Build, path: string, byte: number, end?: number, lang?: string) => {
+      const project = core.panels;
+      if (!project.inspectorForm) return null;
+      return project.inspectorForm(build(b).target, build(b).variant, path, byte, end ?? null, lang ?? null);
+    },
+    insertMenu: (lang?: string) => core.panels.insertMenu?.(lang ?? null) ?? [],
+    // The target views (#153): what a variant's Word document holds.
+    docxOutline: (variant: string | null, version: string | null) => {
+      const project = core.panels;
+      if (!project.docxOutline) throw new Error("this addon has no DOCX outline: it needs folio-node 0.2.14 or later");
+      return project.docxOutline(variant, version);
+    },
     check: (b: Build) => {
       const { target, variant, version } = build(b);
       return JSON.parse(core.panels.check(target, variant, version).diagnostics) as unknown;

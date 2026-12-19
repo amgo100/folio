@@ -11,13 +11,19 @@
 <header class="toolbar">
   <button type="button" id="open">Open project…</button>
   <folio-build-switcher id="builds"></folio-build-switcher>
+  <label>View <select id="view" aria-label="View"></select></label>
+  <label>Beside it <select id="compare" aria-label="Variant beside it"></select></label>
   <button type="button" id="save" disabled>Save</button>
   <span class="zoom"><button type="button" id="zoom-out" title="Zoom out">−</button><span id="zoom">100%</span><button type="button" id="zoom-in" title="Zoom in">+</button></span>
   <span id="status" role="status"></span>
 </header>
 <div class="body">
   <folio-step-strip id="steps" aria-label="Slides and steps"></folio-step-strip>
-  <main id="pages" aria-label="Pages"><folio-editor id="editor" tabindex="0" aria-label="Page editor"></folio-editor></main>
+  <main id="pages" aria-label="Pages">
+    <folio-editor id="editor" tabindex="0" aria-label="Page editor"></folio-editor>
+    <folio-docx-outline id="outline" aria-label="Word outline"></folio-docx-outline>
+    <folio-editor id="compare-editor" tabindex="0" aria-label="Page editor of the variant beside it"></folio-editor>
+  </main>
   <aside class="panels" aria-label="Panels">
     <section id="spelling" class="spelling" aria-live="polite" hidden></section>
     <section><h2>Element</h2><folio-inspector id="inspector"></folio-inspector></section>

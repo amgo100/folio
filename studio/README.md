@@ -8,7 +8,10 @@ editor, with the build switcher, step strip, inspector, style panel, style
 editor, master editor, diagnostics and source pane of `@folio/panels` beside
 them. The style and master editors (#152) change stylesheets through the
 window's session, so their edits are undone, saved and shared with other
-windows as typing is.
+windows as typing is. A view switcher shows the build's pages, a deck's
+slides (its live build) or the variant's Word outline (#153), and a second
+page editor shows another variant beside the first, on its own port to the
+core, both editing the same buffers.
 
 Three processes:
 

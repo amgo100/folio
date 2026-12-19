@@ -9,20 +9,26 @@
 // script exposes (open, save's menu, problems). The style editor and the
 // master editor (#152) change stylesheets through the same session, so
 // their edits are undone, saved and shared with other windows as typing is.
+// The view switcher (#153) shows the build's pages, a deck's slides or the
+// variant's Word outline, and a second page editor shows another variant
+// beside the first, both editing the same buffers.
 
 import { Connection } from "@folio/client";
 import { byteLength, type CaretData, type EditorCore, EditorSession, type Layout, type Op } from "@folio/editor";
 import { defineFolioEditor, type FolioEditorElement } from "@folio/editor/element";
 import {
-  type Build, type Completion, type DeckManifest, type Diagnostic, type ElementStyle, type Hover, type Insertable,
-  type Inspection, MasterEditor, type Masters, type MasterTarget, Panels, type PanelsCore, type PromoteTo,
-  type RuleRef, type SheetRule, type StyleChange, type StyleCore, StyleEditor, type Styles,
+  type Build, type Completion, type DeckManifest, type Diagnostic, type DocxOutline, DocxOutlineView,
+  type ElementStyle, type Hover, type Insertable, type InspectorForm, type Inspection, MasterEditor, type Masters,
+  type MasterTarget, type MenuEntry, Panels, type PanelsCore, type PromoteTo, type RuleRef, type SheetRule,
+  type StyleChange, type StyleCore, StyleEditor, type Styles, type TargetCore,
 } from "@folio/panels";
 import { definePanels, type FolioSourcePaneElement } from "@folio/panels/element";
 import { defineStyleEditors } from "@folio/panels/style-element";
+import { defineTargetViews } from "@folio/panels/targets-element";
 import type { FolioPageElement } from "@folio/viewer/element";
 
 import type { BufferChange, Changes, EditEvent, ProjectInfo } from "../shared/messages.ts";
+import { ComparePane, receive } from "./compare.ts";
 import { Spelling, type SpellingAnswer, type SpellingCore } from "./spelling.ts";
 
 /** What the preload script exposes (`preload.cts`). */
@@ -51,7 +57,7 @@ const ZOOMS = [0.25, 0.33, 0.5, 0.67, 0.75, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2, 2.5
  * port, and the window's own calls. `build` is the build the pages are
  * laid out for, the same object the panels' build switcher changes.
  */
-export class StudioClient implements EditorCore, PanelsCore, SpellingCore, StyleCore {
+export class StudioClient implements EditorCore, PanelsCore, SpellingCore, StyleCore, TargetCore {
   readonly build: Build = { target: "pdf", variant: null, version: null };
   private readonly connection: Connection;
   constructor(port: MessagePort) { this.connection = new Connection(port); }
@@ -98,6 +104,10 @@ export class StudioClient implements EditorCore, PanelsCore, SpellingCore, Style
     return this.call<Styles | null>("styles", build, path, byte, end);
   }
   insertable() { return this.call<Insertable[]>("insertable"); }
+  inspectorForm(build: Build, path: string, byte: number, end?: number, lang?: string) {
+    return this.call<InspectorForm | null>("inspectorForm", build, path, byte, end, lang);
+  }
+  insertMenu(lang?: string) { return this.call<MenuEntry[]>("insertMenu", lang); }
   check(build: Build) { return this.call<Diagnostic[]>("check", build); }
   deckManifest(build: Build) { return this.call<DeckManifest | null>("deckManifest", build); }
 
@@ -119,7 +129,18 @@ export class StudioClient implements EditorCore, PanelsCore, SpellingCore, Style
   setMasterProperty(sheet: string | null, target: MasterTarget, property: string, value: string | null) {
     return this.call<StyleChange>("setMasterProperty", sheet, target, property, value);
   }
+
+  /** Closes the port: calls still waiting fail. */
+  close(): void { this.connection.close(); }
+
+  // The target views.
+  docxOutline(variant: string | null, version: string | null) {
+    return this.call<DocxOutline | null>("docxOutline", variant, version);
+  }
 }
+
+/** What the window shows of the build: its pages, a deck's slides, or the Word outline. */
+export type View = "pages" | "slides" | "outline";
 
 /** Waits for the port to the core, which the preload script hands over as a window message. */
 function corePort(): Promise<MessagePort> {
@@ -151,6 +172,9 @@ export class StudioWindow {
   spelling: Spelling | null = null;
   styleEditor: StyleEditor | null = null;
   masterEditor: MasterEditor | null = null;
+  outline: DocxOutlineView | null = null;
+  compare: ComparePane | null = null;
+  view: View = "pages";
   zoom = 1;
   /** The paths with buffers open in the session. */
   private readonly paths = new Set<string>();
@@ -162,12 +186,17 @@ export class StudioWindow {
   private loaded = 0;
   private stops: (() => void)[] = [];
   private readonly editor: FolioEditorElement;
+  private readonly compareEditor: FolioEditorElement;
   private readonly source: FolioSourcePaneElement;
+  /** Gives another port to the core, for the side-by-side view. */
+  private readonly connect: () => Promise<MessagePort>;
   // The last paint of each page element, for `state`.
   private readonly painted = new WeakMap<Element, { exact: boolean; holes: boolean; paints: number }>();
 
-  constructor(client: StudioClient) {
+  constructor(client: StudioClient, connect: () => Promise<MessagePort>) {
     this.client = client;
+    this.connect = connect;
+    this.compareEditor = element<FolioEditorElement>("compare-editor");
     this.editor = element<FolioEditorElement>("editor");
     this.source = element<FolioSourcePaneElement>("source");
     // Each page's paints are counted from its first, for `state`.
@@ -246,11 +275,14 @@ export class StudioWindow {
     this.masterEditor?.dispose();
     this.styleEditor = null;
     this.masterEditor = null;
+    this.outline?.dispose();
+    this.outline = null;
+    this.closeCompare();
     this.session = null;
     this.panels = null;
     this.editor.session = null;
     this.source.panels = null;
-    for (const id of ["builds", "inspector", "styles", "style-editor", "masters", "diagnostics", "steps"]) {
+    for (const id of ["builds", "inspector", "styles", "style-editor", "masters", "diagnostics", "steps", "outline"]) {
       (element(id) as HTMLElement & { model: unknown }).model = null;
     }
     const open = info.name !== "" && info.error === null && info.entry !== null;
@@ -270,7 +302,8 @@ export class StudioWindow {
 
     const session = new EditorSession(this.client);
     session.onError = (e) => this.status(e instanceof Error ? e.message : String(e));
-    const panels = new Panels(session, this.client, this.client.build);
+    // Components' words (form labels, help, menu entries) in the window's language.
+    const panels = new Panels(session, this.client, this.client.build, { lang: navigator.language || "en" });
     this.session = session;
     this.panels = panels;
     this.stops.push(session.subscribe((change) => {
@@ -311,6 +344,12 @@ export class StudioWindow {
     this.stops.push(styleEditor.subscribe(failed(styleEditor)), masterEditor.subscribe(failed(masterEditor)));
     model("style-editor", styleEditor);
     model("masters", masterEditor);
+    // The Word outline of the variant, read while it is shown.
+    const outline = new DocxOutlineView(panels, this.client);
+    this.outline = outline;
+    model("outline", outline);
+    // The variants another view can show beside this one, as the switcher lists them.
+    this.stops.push(panels.builds.subscribe(() => this.showViews()));
     model("diagnostics", panels.diagnostics);
     model("steps", panels.steps);
     const deck = () => document.body.classList.toggle("no-deck", panels.steps.slides().length === 0);
@@ -323,8 +362,73 @@ export class StudioWindow {
     // An addon without style editing (before API 0.2.11) leaves the two editors empty.
     const unstyled = (e: unknown) => this.status(e instanceof Error ? e.message : String(e));
     await Promise.all([panels.refreshAll(), styleEditor.refresh().catch(unstyled), masterEditor.refresh().catch(unstyled)]);
+    this.view = "pages";
+    this.showViews();
     document.title = `${info.name} — Folio Studio`;
     this.showState();
+  }
+
+  /**
+   * Fills the view switcher and the variants another view can show: the
+   * slides where the variant's builds include a deck (PPTX or live), the
+   * Word outline where they include DOCX.
+   */
+  private showViews(): void {
+    const panels = this.panels;
+    const view = element<HTMLSelectElement>("view");
+    const compare = element<HTMLSelectElement>("compare");
+    if (!panels) {
+      view.replaceChildren();
+      compare.replaceChildren();
+      return;
+    }
+    const { variant } = panels.build;
+    const targets = panels.builds.targets(variant);
+    const views: [View, string][] = [["pages", "Pages"]];
+    if (targets.includes("pptx") || targets.includes("live")) views.push(["slides", "Slides"]);
+    if (targets.includes("docx")) views.push(["outline", "Word outline"]);
+    view.replaceChildren(...views.map(([value, label]) => new Option(label, value, false, value === this.view)));
+    view.disabled = views.length === 1;
+    const others = panels.builds.variants.filter((v): v is string => v !== null && v !== variant);
+    const chosen = this.compare?.variant ?? "";
+    compare.replaceChildren(new Option("—", ""),
+      ...others.map((v) => new Option(v, v, false, v === chosen)));
+    compare.disabled = others.length === 0;
+    // A view the variant has not, or a comparison with itself, ends.
+    if (!views.some(([v]) => v === this.view)) void this.setView("pages");
+    if (this.compare && !others.includes(this.compare.variant ?? "")) this.closeCompare();
+  }
+
+  /** Shows the build's pages, the deck's slides (the live build) or the Word outline. */
+  async setView(view: View): Promise<void> {
+    const panels = this.panels;
+    if (!panels) return;
+    this.view = view;
+    document.body.classList.toggle("view-outline", view === "outline");
+    if (this.outline) this.outline.shown = view === "outline";
+    const target = view === "slides" ? "live" : "pdf";
+    if (panels.build.target !== target) await panels.builds.choose({ target });
+    if (view === "outline") await this.outline?.refresh();
+    this.showViews();
+  }
+
+  /** Shows another variant's pages beside the first, editable too; null ends it. */
+  async compareWith(variant: string | null): Promise<void> {
+    this.closeCompare();
+    const entry = this.info?.entry;
+    if (variant === null || !entry || !this.session) return;
+    const client = new StudioClient(await this.connect());
+    this.compare = new ComparePane(client, this.compareEditor, variant, entry, this.revision, this.epoch,
+      (e) => this.status(e instanceof Error ? e.message : String(e)));
+    document.body.classList.add("comparing");
+    this.fit();
+    this.showViews();
+  }
+
+  private closeCompare(): void {
+    this.compare?.close();
+    this.compare = null;
+    document.body.classList.remove("comparing");
   }
 
   /** Shows a file in the source pane. */
@@ -341,7 +445,7 @@ export class StudioWindow {
     if (change.kind === "saved" && change.event) {
       this.saved.set(change.path, change.event.state.revision);
     } else if (change.event && (change.kind === "edit" || change.kind === "reload")) {
-      await session.receive(change.event);
+      await receive(session, change);
       if (change.kind === "reload") {
         this.saved.set(change.path, change.event.state.revision);
         this.status(`${change.path} changed on disk and was reloaded.`);
@@ -394,6 +498,7 @@ export class StudioWindow {
     else if (command === "save") void this.save();
     else if (command === "undo" || command === "redo") void this.history(command);
     else if (command === "select-all" && inEditor) void session?.selectAll();
+    else if (command === "select-all" && document.activeElement === this.compareEditor) void this.compare?.session.selectAll();
   }
 
   /**
@@ -403,7 +508,8 @@ export class StudioWindow {
    * session's own history takes the step).
    */
   private async history(which: "undo" | "redo"): Promise<void> {
-    const session = this.session;
+    // The side-by-side view's own history where it has the keyboard.
+    const session = document.activeElement === this.compareEditor && this.compare ? this.compare.session : this.session;
     let active: Element | null = document.activeElement;
     while (active?.shadowRoot?.activeElement) active = active.shadowRoot.activeElement;
     const field = active instanceof HTMLInputElement || active instanceof HTMLTextAreaElement
@@ -441,6 +547,8 @@ export class StudioWindow {
     const lists = this.session?.view().lists ?? [];
     const widest = Math.max(595, ...lists.map((l) => l.width));
     this.editor.style.width = `${Math.round(widest * PX_PER_PT * this.zoom)}px`;
+    const other = this.compare?.session.view().lists ?? [];
+    this.compareEditor.style.width = `${Math.round(Math.max(595, ...other.map((l) => l.width)) * PX_PER_PT * this.zoom)}px`;
   }
 
   private showState(): void {
@@ -465,6 +573,8 @@ export class StudioWindow {
     inspector: string;
     styled: { name: string; formatting: string; rules: number } | null; masters: number;
     squiggles: number; overlaid: number; misspellings: string[]; suggestions: string[] | null;
+    view: View; outline: { paragraphs: number; styles: string[] } | null;
+    compare: { variant: string | null; laidOut: boolean; pages: number; text: string | null } | null;
   } {
     const session = this.session;
     const entry = this.info?.entry ?? null;
@@ -484,6 +594,11 @@ export class StudioWindow {
       styled: this.styleEditor?.element ? { name: this.styleEditor.element.name,
         formatting: this.styleEditor.element.formatting.kind, rules: this.styleEditor.element.rules.length } : null,
       masters: (this.masterEditor?.masters?.pages.length ?? 0) + (this.masterEditor?.masters?.slides.length ?? 0),
+      view: this.view,
+      outline: this.outline?.outline ? { paragraphs: this.outline.outline.paragraphs.length,
+        styles: this.outline.outline.styles.map((s) => s.name) } : null,
+      compare: this.compare ? { variant: this.compare.variant, laidOut: this.compare.session.laidOut,
+        pages: this.compare.session.view().lists.length, text: entry ? this.compare.session.text(entry) : null } : null,
       squiggles: this.spelling?.squiggles ?? 0,
       overlaid: [...this.editor.shadowRoot?.querySelectorAll("folio-page") ?? []]
         .filter((p) => (p as FolioPageElement).overlay !== null).length,
@@ -512,6 +627,7 @@ async function main(): Promise<void> {
   defineFolioEditor();
   definePanels();
   defineStyleEditors();
+  defineTargetViews();
   const show = (text: string) => { element("status").textContent = text; };
   // Opening and problems work before the core answers, and without one:
   // a missing core is a problem the main process reports.
@@ -522,11 +638,15 @@ async function main(): Promise<void> {
   window.studio.onProblem(show);
   const { problem } = await window.studio.status();
   if (problem) show(problem);
-  const studio = new StudioWindow(new StudioClient(await corePort()));
+  const studio = new StudioWindow(new StudioClient(await corePort()), corePort);
   window.folioStudio = studio;
   element("save").addEventListener("click", () => void studio.save());
   element("zoom-in").addEventListener("click", () => studio.stepZoom(1));
   element("zoom-out").addEventListener("click", () => studio.stepZoom(-1));
+  element<HTMLSelectElement>("view").addEventListener("change", (e) =>
+    void studio.setView((e.target as HTMLSelectElement).value as View));
+  element<HTMLSelectElement>("compare").addEventListener("change", (e) =>
+    void studio.compareWith((e.target as HTMLSelectElement).value || null));
   window.studio.onCommand((command) => studio.command(command));
   await studio.run();
 }

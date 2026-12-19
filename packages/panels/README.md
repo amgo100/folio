@@ -6,7 +6,7 @@ step strip, beside @folio/editor's page view and on its `EditorSession`.
 Folio Studio and host applications wrap the same modules; hosts own the
 layout of the panels, windows, menus and storage.
 
-Five layers:
+Six layers:
 
 - The core's end (`core.ts`). `PanelsCore` is what the panels ask:
   `builds`, `complete` and `hover` (the language server's completion and
@@ -65,6 +65,15 @@ Five layers:
   `addSlideMaster`). `./style-element` draws them as
   `<folio-style-editor>` and `<folio-master-editor>`
   (`defineStyleEditors()`).
+- Target views (`targets.ts`, SPEC §12.4, #153). `TargetCore` asks for a
+  variant's DOCX outline (`folio-node`'s `Project.docxOutline` from API
+  0.2.14, `addonTargetCore`). `DocxOutlineView` reads it for the panels'
+  variant, again after edits once typing pauses and when the build
+  switcher picks another variant, not while a host hides it (`shown`);
+  it names each paragraph's Word style as Word shows it, counts the
+  paragraphs of each style, and `reveal`s where a paragraph is written.
+  `./targets-element` draws it as `<folio-docx-outline>`
+  (`defineTargetViews()`).
 - Web components (`./element`): `<folio-build-switcher>`,
   `<folio-diagnostics>`, `<folio-inspector>`, `<folio-style-panel>`,
   `<folio-insert-menu>`, `<folio-step-strip>` (each given its model) and

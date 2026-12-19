@@ -587,6 +587,7 @@ mod pages;
 mod affordances;
 mod check;
 mod deck;
+mod docx_outline;
 mod math;
 mod portable;
 mod served;

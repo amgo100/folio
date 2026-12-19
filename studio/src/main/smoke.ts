@@ -19,7 +19,10 @@
 //   into the buffer, the source pane and the page through the watcher;
 // - styling (#152): the style editor follows the caret to a heading and
 //   changes the look of headings in the stylesheet's rule, the content
-//   left as it was, and the master editor lists the page masters.
+//   left as it was, and the master editor lists the page masters;
+// - variants and targets (#153): the mark scheme beside the exam, an edit
+//   in either view reaching the other, and the Word outline of the exam
+//   with its paragraphs' Word styles.
 //
 // It prints a JSON report on standard output and exits with 1 when a check
 // fails. Without a display, run it under `xvfb-run`.
@@ -83,6 +86,8 @@ type State = {
   pageOne: { exact: boolean; dark: number; width: number; paints: number } | null;
   squiggles: number; overlaid: number; misspellings: string[]; suggestions: string[] | null;
   styled: { name: string; formatting: string; rules: number } | null; masters: number;
+  view: string; outline: { paragraphs: number; styles: string[] } | null;
+  compare: { variant: string | null; laidOut: boolean; pages: number; text: string | null } | null;
 };
 const state = (window: BrowserWindow) =>
   page<State | null>(window, "window.folioStudio ? window.folioStudio.state() : null");
@@ -355,6 +360,38 @@ async function run(): Promise<void> {
     return (sheet ?? "").includes("font-size: 16pt") && s.modified.includes("styles/paper.fsty") && s.laidOut;
   }, 20_000), "the style editor's change is in the stylesheet's buffer, laid out again");
   check((await state(window))!.text === content, "changing a heading's look leaves the content as it was");
+
+  // ---- Variants side by side ----
+  // The mark scheme beside the exam: an edit in either reaches the other.
+  await page(window, 'window.folioStudio.compareWith("markscheme")');
+  check(await until("the mark scheme is laid out beside the exam", async () => {
+    const c = (await state(window))!.compare;
+    return c?.variant === "markscheme" && c.laidOut && c.pages > 0 && c.text === content;
+  }, 30_000), "another variant is laid out beside the first");
+  const besideAt = Buffer.byteLength(content.slice(0, content.indexOf("= Data and formulae")));
+  await page(window, `window.folioStudio.compare.session.edit("main.fol", "Type",
+    [{ op: "editSource", range: { start: ${besideAt}, end: ${besideAt} }, text: "Seen beside. " }])`);
+  const beside = content.replace("= Data and formulae", "Seen beside. = Data and formulae");
+  check(await until("an edit beside reaches the first view", async () => {
+    const s = (await state(window))!;
+    return s.text === beside && s.source === beside && s.laidOut && !!s.compare?.laidOut;
+  }, 30_000), "an edit in the variant beside reaches the first view and its source");
+  await page(window, `window.folioStudio.session.edit("main.fol", "Type",
+    [{ op: "editSource", range: { start: ${besideAt}, end: ${besideAt + Buffer.byteLength("Seen beside. ")} }, text: "" }])`);
+  check(await until("an edit in the first view reaches the one beside", async () => {
+    const s = (await state(window))!;
+    return s.text === content && s.compare?.text === content && !!s.compare.laidOut;
+  }, 30_000), "an edit in the first view reaches the variant beside");
+  await page(window, "window.folioStudio.compareWith(null)");
+
+  // ---- The Word outline ----
+  await page(window, 'window.folioStudio.setView("outline")');
+  check(await until("the Word outline is shown", async () => {
+    const o = (await state(window))!.outline;
+    return o !== null && o.paragraphs > 10 && o.styles.includes("Question");
+  }, 30_000), "the Word outline lists the exam's paragraphs with their Word styles");
+  report.outline = (await state(window))!.outline;
+  await page(window, 'window.folioStudio.setView("pages")');
 }
 // Not top-level await: Electron emits `ready` only once the main module has
 // been evaluated.
