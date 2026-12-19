@@ -8,7 +8,7 @@ use std::ops::Range;
 
 use ecow::EcoString;
 use folio_syntax::fmt::Edits;
-use folio_syntax::{LinkedNode, Side, SyntaxKind};
+use folio_syntax::{LinkedNode, Side, SyntaxKind, SyntaxNode};
 
 use crate::EditError;
 use crate::markup::{BlockKind, block_at};
@@ -139,6 +139,15 @@ impl Transaction<'_> {
         edits.insert(place, inserted);
         self.edit_checked(edits)
     }
+}
+
+/// The source a block that `move_blocks` would move spans, from where its
+/// text starts at `at` to the end of its last line's text: what a host
+/// checks a drop against before it offers one.
+pub fn block_span(root: &SyntaxNode, text: &str, at: usize) -> Result<Range<usize>, EditError> {
+    check_range(text, &(at..at))?;
+    let lines = lines(&LinkedNode::new(root), text, at)?;
+    Ok(lines.first..lines.end)
 }
 
 /// Whether what starts at an offset is another block of the same body,

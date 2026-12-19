@@ -162,8 +162,16 @@ fn content_a_binding_holds_does_not_move() {
         .map(|(i, _)| i)
         .collect();
     assert_eq!(paragraphs.len(), 3, "{elements:?}");
-    assert_eq!(host.drop_block(&pages, paragraphs[1], paragraphs[0]).unwrap(), None);
-    assert_eq!(host.drop_block(&pages, paragraphs[2], paragraphs[0]).unwrap(), None);
+    assert_eq!(
+        host.drop_block(&pages, paragraphs[1], paragraphs[0])
+            .unwrap(),
+        None
+    );
+    assert_eq!(
+        host.drop_block(&pages, paragraphs[2], paragraphs[0])
+            .unwrap(),
+        None
+    );
 }
 
 #[test]
@@ -182,4 +190,58 @@ fn blocks_a_loop_makes_do_not_move() {
     let last = *paragraphs.last().unwrap();
     assert_eq!(host.drop_block(&pages, paragraphs[0], last).unwrap(), None);
     assert_eq!(host.drop_block(&pages, last, paragraphs[0]).unwrap(), None);
+}
+
+#[test]
+fn drops_that_join_lists_or_leave_hidden_content_behind_do_nothing() {
+    let main = "- a\n- b\n\nSome text.\n\n- c\n\nEnd.\n";
+    let lists_host = host(main);
+    let pages = lists_host.pages("pdf", None, None).expect("laid out");
+    let elements: Vec<_> = (0..).map_while(|i| pages.element(i)).collect();
+    let lists: Vec<_> = elements
+        .iter()
+        .enumerate()
+        .filter(|(_, e)| e.name == "list")
+        .map(|(i, _)| i)
+        .collect();
+    let text = elements.iter().position(|e| e.name == "paragraph").unwrap();
+    let end = elements
+        .iter()
+        .rposition(|e| e.name == "paragraph")
+        .unwrap();
+    // The first list before the second, or the text between them away.
+    assert_eq!(
+        lists_host.drop_block(&pages, lists[0], lists[1]).unwrap(),
+        None
+    );
+    assert_eq!(lists_host.drop_block(&pages, text, end).unwrap(), None);
+    // The end paragraph before the second list moves.
+    assert!(
+        lists_host
+            .drop_block(&pages, end, lists[1])
+            .unwrap()
+            .is_some()
+    );
+
+    // A section with source after its last block shown, which the page
+    // leaves out (here a condition; another variant's content alike),
+    // does not move.
+    let main = "= A\n\nShown.\n\n#if false [Hidden.]\n\n= B\n\nIn B.\n";
+    let other = host(main);
+    let pages = other.pages("pdf", None, None).expect("laid out");
+    let elements: Vec<_> = (0..).map_while(|i| pages.element(i)).collect();
+    let doc = elements.iter().position(|e| e.name == "doc").unwrap();
+    let sections: Vec<_> = elements
+        .iter()
+        .enumerate()
+        .filter(|(_, e)| e.name == "section")
+        .map(|(i, _)| i)
+        .collect();
+    assert_eq!(other.drop_block(&pages, sections[0], doc).unwrap(), None);
+    assert!(
+        other
+            .drop_block(&pages, sections[1], sections[0])
+            .unwrap()
+            .is_some()
+    );
 }

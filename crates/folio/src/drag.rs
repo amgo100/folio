@@ -65,7 +65,7 @@ pub fn drop_place(
         {
             return None;
         }
-        (extent(files, handles, target)?.0, false)
+        (first_block(files, handles, target)?, false)
     } else if target == parent {
         let last_child = others().last()?;
         if !section(dragged) && section(last_child) {
@@ -75,6 +75,11 @@ pub fn drop_place(
     } else {
         return None;
     };
+    // Lists of one kind that come to stand next to each other, with only
+    // blank lines between them, are one list in markup.
+    if joins_lists(handles, parent, dragged, target, after) {
+        return None;
+    }
     if first.0 != to.0 || last.0 != to.0 {
         return None;
     }
@@ -85,6 +90,42 @@ pub fn drop_place(
         to: to.1,
         after,
     })
+}
+
+/// Whether moving `dragged` before `target`, or last with `after`, sets two
+/// lists of one kind next to each other among `parent`'s blocks, where
+/// they were not.
+fn joins_lists(
+    handles: &Handles,
+    parent: usize,
+    dragged: usize,
+    target: usize,
+    after: bool,
+) -> bool {
+    let kind = |e: usize| match handles.name(e) {
+        name @ ("list" | "enum") => Some(name),
+        _ => None,
+    };
+    let adjacent = |order: &[usize]| -> Vec<(usize, usize)> {
+        order
+            .windows(2)
+            .filter(|w| kind(w[0]).is_some() && kind(w[0]) == kind(w[1]))
+            .map(|w| (w[0], w[1]))
+            .collect()
+    };
+    let children = handles.children(parent);
+    let mut order: Vec<usize> = children.iter().copied().filter(|&c| c != dragged).collect();
+    let at = if after {
+        order.len()
+    } else {
+        order
+            .iter()
+            .position(|&c| c == target)
+            .unwrap_or(order.len())
+    };
+    order.insert(at, dragged);
+    let before = adjacent(children);
+    adjacent(&order).iter().any(|pair| !before.contains(pair))
 }
 
 /// A place in a file: the file and a byte offset.
@@ -108,13 +149,56 @@ fn extent(files: &dyn Files, handles: &Handles, element: usize) -> Option<(Place
         }
         _ if is_section(files, handles, element) && !children.is_empty() => {
             let first = start(files, handles.span(element))?;
-            Some((first, last(files, handles)?))
+            let last = last(files, handles)?;
+            // Only where nothing the page leaves out, such as another
+            // variant's content, stands after its last block shown.
+            (section_end(files, handles.span(element))? == block_end(files, last)?)
+                .then_some((first, last))
         }
         _ => {
             let at = start(files, handles.span(element))?;
             Some((at, at))
         }
     }
+}
+
+/// Where an element's first block starts: its own node's, or a list's
+/// first item's.
+fn first_block(files: &dyn Files, handles: &Handles, element: usize) -> Option<Place> {
+    match (handles.name(element), handles.children(element)) {
+        ("terms" | "terms-item", _) => None,
+        ("list" | "enum", [first, ..]) => start(files, handles.span(*first)),
+        _ => start(files, handles.span(element)),
+    }
+}
+
+/// Where the text of a section that a heading starts ends in source: before
+/// the next heading of its level or above, or its body's end.
+fn section_end(files: &dyn Files, span: Span) -> Option<usize> {
+    let source = files.source(span.id()?)?;
+    let heading = source.find(span)?;
+    let level = |n: &folio_syntax::LinkedNode<'_>| n.children().next().map(|m| m.len());
+    let own = level(&heading)?;
+    let mut next = heading.next_sibling();
+    let end = loop {
+        match next {
+            Some(n) if n.kind() == SyntaxKind::Heading && level(&n).is_some_and(|l| l <= own) => {
+                break n.offset();
+            }
+            Some(n) => next = n.next_sibling(),
+            None => break heading.parent()?.range().end,
+        }
+    };
+    let text = source.text();
+    Some(text[..end].trim_end().len())
+}
+
+/// Where the text of the block that starts at a place ends.
+fn block_end(files: &dyn Files, (id, at): Place) -> Option<usize> {
+    let source = files.source(id)?;
+    folio_edit::block_span(source.root(), source.text(), at)
+        .ok()
+        .map(|r| r.end)
 }
 
 /// Whether an element is a section written as a heading, not as a
