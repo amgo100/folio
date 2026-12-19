@@ -81,6 +81,8 @@ export class DefinitionsPanel extends Model {
   definitions: LetDefinition[] = [];
   /** Why the last change or reading failed, until the next succeeds. */
   error: string | null = null;
+  /** Whether `error` is a reading's, which the next reading that succeeds clears. */
+  private readFailed = false;
   /** The definition being edited, and what it is being set to, kept across redraws. */
   editing: { key: DefinitionKey; draft: DefinitionDraft } | null = null;
   /** A new definition being written, and the file it goes in. */
@@ -276,12 +278,14 @@ export class DefinitionsPanel extends Model {
             throw new Error(`${label}: the editor refused the edit`);
           }
           this.error = null;
+          this.readFailed = false;
           await this.reload();
           return true;
         }
         throw new Error(`${label}: the source kept changing`);
       } catch (error) {
         this.error = message(error);
+        this.readFailed = false;
         this.changed();
         return false;
       }
@@ -291,8 +295,12 @@ export class DefinitionsPanel extends Model {
   private async reload(): Promise<void> {
     try {
       this.definitions = await this.core.definitions(this.variantShown, this.versionShown);
+      // A reading that failed before is past.
+      if (this.readFailed) this.error = null;
+      this.readFailed = false;
     } catch (error) {
       this.error = message(error);
+      this.readFailed = true;
     }
     this.changed();
   }

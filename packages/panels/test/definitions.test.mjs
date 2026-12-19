@@ -173,3 +173,17 @@ test("edits of the sources are read once they come together", async () => {
   assert.deepEqual(errors, []);
   panel.dispose();
 });
+
+test("a reading that failed is cleared by the next that succeeds", async () => {
+  const { panel, core, errors } = await setup();
+  const read = core.definitions;
+  core.definitions = () => { throw new Error("cancelled"); };
+  await panel.refresh();
+  assert.equal(panel.error, "cancelled");
+  core.definitions = read;
+  await panel.refresh();
+  assert.equal(panel.error, null);
+  assert.equal(panel.definitions.length, 2);
+  assert.deepEqual(errors, []);
+  panel.dispose();
+});
