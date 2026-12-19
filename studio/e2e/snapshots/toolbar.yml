@@ -1,0 +1,21 @@
+- banner:
+  - button "Open project…"
+  - combobox "variant":
+    - option "exam" [selected]
+    - option "markscheme"
+  - combobox "target":
+    - option "pdf" [selected]
+    - option "docx"
+  - text: View
+  - combobox "View":
+    - option "Pages" [selected]
+    - option "Word outline"
+  - text: Beside it
+  - combobox "Variant beside it":
+    - option "—" [selected]
+    - option "markscheme"
+  - button "Save"
+  - button "−"
+  - text: 100%
+  - button "+"
+  - status: "project: 8 pages"

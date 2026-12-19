@@ -119,3 +119,27 @@ FOLIO_NODE_ADDON=/tmp/folio.node npx electron studio tests/corpus/acceptance
   no display, and with `--no-sandbox` as root; it is skipped where Electron
   or Studio's build is missing. `scripts/check.sh` installs Electron's
   binary for it.
+- The end-to-end tests (`e2e/`, #159, SPEC §14.2) drive Studio as a user
+  does, through Playwright's Electron support (`playwright-core`, a
+  development dependency): keys typed on the page with undo (Ctrl+Z) and
+  redo (Ctrl+Shift+Z) round trips that end with the source as it was, a
+  deletion and a newline undone in order, and a save from the Save button
+  (`editing.test.mjs`); text composed through an input method, as the
+  DevTools protocol drives one, Polish by dead keys and Chinese by pinyin
+  with a candidate chosen, a cancelled composition and an undo of a
+  committed one (`ime.test.mjs`); and ARIA snapshots of the toolbar, the
+  page view and the panels with the caret in a question, compared with
+  `e2e/snapshots/*.yml` (`a11y.test.mjs`; `FOLIO_BLESS=1` writes them
+  again). Each file starts Studio on a copy of the acceptance exam.
+
+  ```bash
+  npm run build -w @folio/studio
+  FOLIO_NODE_ADDON=/tmp/folio.node xvfb-run -a npm run e2e -w @folio/studio
+  ```
+
+  `cargo test -p folio-node --test it studio_e2e::` runs them with the
+  addon the test build made, so `scripts/check.sh` does on Linux; on
+  Windows they run the same way, from the Windows checks. Without
+  Playwright, Electron, Studio's build, the addon or a display they are
+  skipped with a note. Menu accelerators are the system's, which
+  synthetic keys do not reach, so a save is the Save button's.

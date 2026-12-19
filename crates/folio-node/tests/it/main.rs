@@ -22,6 +22,7 @@ mod spelling;
 mod step_edit;
 mod store;
 mod studio;
+mod studio_e2e;
 mod style_edit;
 mod typing;
 
