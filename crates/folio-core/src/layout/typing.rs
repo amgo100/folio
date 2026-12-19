@@ -713,6 +713,12 @@ fn rebody(
             items.push((Point::new(p.x, p.y + grown), moved(it, grown)));
         } else {
             if at(p.y) >= at(foot) - EPSILON {
+                // A block below the flow's last line of text may be one of
+                // the flow (a table, a display) that should move up with
+                // it, or a float at the foot that should not.
+                if at(grown) < 0.0 && at(p.y) < separator {
+                    return None;
+                }
                 limit = limit.min(at(p.y));
             } else {
                 match it {

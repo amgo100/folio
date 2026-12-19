@@ -113,9 +113,9 @@ struct Base {
 
 impl Base {
     /// Takes the new numbers a reparse gave the nodes in `renumbered` into
-    /// the layout's paragraphs other than `edited` and into its pages
-    /// other than `shown`, which the fast path renumbers itself.
-    fn renumber(&mut self, renumbered: &HashMap<Span, Span>, edited: usize, shown: usize) {
+    /// the layout's paragraphs other than `edited`; the fast path renumbers
+    /// that and the page that shows them itself.
+    fn renumber(&mut self, renumbered: &HashMap<Span, Span>, edited: usize) {
         let mut paragraphs = Vec::new();
         let moved: Vec<_> = renumbered
             .iter()
@@ -138,24 +138,10 @@ impl Base {
             renumber_paragraph(&mut paragraph, renumbered);
             self.edited.insert(index, (paragraph, layout));
         }
-        // Every page that names a renumbered node, the boxes of elements
-        // that continue across pages included.
-        let mut pages = Vec::new();
-        let moved: Vec<_> = refs(renumbered)
-            .into_iter()
-            .filter_map(|(old, new)| Some((new, self.named.remove(&old)?)))
-            .collect();
-        for (new, on) in moved {
-            pages.extend(on.iter().copied().filter(|&p| p != shown));
-            self.named.entry(new).or_default().extend(on);
-        }
-        pages.sort_unstable();
-        pages.dedup();
-        for page in pages {
-            if let Some(fragment) = self.page(page) {
-                let mut fragment = fragment.clone();
-                renumber_fragment(&mut fragment, renumbered);
-                self.retyped.insert(page, fragment);
+        // Only the page shown names them ([`set`](Typist::set) checks).
+        for (old, new) in refs(renumbered) {
+            if let Some(on) = self.named.remove(&old) {
+                self.named.entry(new).or_default().extend(on);
             }
         }
     }
@@ -282,6 +268,11 @@ impl Typist {
     /// laid out. Fails as [`crate::pages`] does.
     pub fn settle(&mut self, world: &World) -> Result<bool, Failed> {
         self.base = None;
+        // Shuffled versions lay out each version's build, which the fast
+        // path does not follow yet: every edit takes the full path.
+        if world.manifest().version_keys().iter().any(Option::is_some) {
+            return Ok(false);
+        }
         let variant = self.variant.as_ref();
         let Some(pages) = crate::pages(world, self.target, variant)? else {
             return Ok(false);
@@ -610,6 +601,15 @@ impl Typist {
             .map(|(span, visible, _)| (visible.clone(), *span))
             .collect();
         let page = *base.placed.get(&plan.index).ok_or(Slow::Layout)?;
+        // A node renumbered on another page would keep its old number in
+        // the host's span map of that page.
+        if renumbered.keys().any(|span| {
+            base.named
+                .get(&source_ref(*span))
+                .is_some_and(|on| on.iter().any(|&p| p != page))
+        }) {
+            return Err(Slow::Layout);
+        }
         let (old, layout) = base.paragraph(plan.index).ok_or(Slow::Layout)?;
         // The paragraph and its page with the new numbers, as the layout of
         // the edited source would name them.
@@ -653,7 +653,7 @@ impl Typist {
             base.spans.remove(span);
         }
         if !renumbered.is_empty() {
-            base.renumber(&renumbered, plan.index, page);
+            base.renumber(&renumbered, plan.index);
         }
         for (_, span) in &pieces {
             base.spans.insert(*span, (plan.index, 1));
