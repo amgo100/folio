@@ -586,6 +586,7 @@ mod pages;
 
 mod check;
 mod deck;
+mod math;
 mod portable;
 mod served;
 mod spelling;

@@ -7,6 +7,7 @@ mod edit;
 mod host;
 mod jobs;
 mod language;
+mod math;
 mod node;
 mod pages;
 mod paint;
