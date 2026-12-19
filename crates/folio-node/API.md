@@ -24,7 +24,7 @@ Prebuilt binaries for hosts, and how a host bundles them, are in
 
 Each version lists what it adds and, before 1.0, what it breaks.
 
-## 0.2.5
+## 0.2.7
 
 Adds spell checking for editors (SPEC §12.4, #148): `Project.spelling(target,
 variant, version)` and `Project.spellingAsync(target, variant, version,
@@ -38,6 +38,19 @@ transaction on the misspelling's file that makes one, as `Editor.transact`
 takes them, refusing a misspelling the file no longer has at its bytes.
 `Pages.overlay` and `Pages.overlaySvg` take `misspellings` (`{ path, start,
 end }`) in their request and mark each with a squiggle. Breaks nothing.
+
+## 0.2.5
+
+Adds what Folio Studio's page view needs beside a build's pages (SPEC
+§12.4; #140, #145): `Project.check(target, variant, version)` answers `{
+hasErrors, diagnostics }`, a build's diagnostics as `folio check` shows
+them, without writing its output and also where the build fails before
+layout and has no pages; `Pages.figure(hash)` answers a vector figure the
+pages show, by the content hash `@folio/viewer`'s figure loader is given,
+as SVG, as the preview's `/figure/` does; `Pages.fonts` is a key of the
+faces the lists' font ids name, which changes when an id may name another
+face, so that a viewer knows to drop its glyphs and figures. Breaks
+nothing.
 
 ## 0.2.4
 

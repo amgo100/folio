@@ -101,6 +101,13 @@ pub struct JsPages {
     pages: EditPages,
 }
 
+impl JsPages {
+    /// The pages, for the calls other modules add.
+    pub(crate) fn pages(&self) -> &EditPages {
+        &self.pages
+    }
+}
+
 #[napi]
 impl JsPages {
     /// The project's revision they were made at: an edit raises it.
