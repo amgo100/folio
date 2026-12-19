@@ -425,7 +425,7 @@ impl Docx {
     /// The sections that hold blocks: each other section starts at a block
     /// after the one before it starts, one that would hold none giving way
     /// to the next. One section of [`Docx::page`] where there are none.
-    fn kept_sections(&self) -> Vec<Section> {
+    pub fn kept_sections(&self) -> Vec<Section> {
         let blocks = self.body.len();
         let mut kept: Vec<Section> = Vec::new();
         for section in &self.sections {
