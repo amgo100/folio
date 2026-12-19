@@ -475,6 +475,7 @@ dependencies = [
  "folio-pdf",
  "folio-render",
  "folio-runtime",
+ "folio-spell",
  "folio-syntax",
  "folio-text",
  "icu_segmenter",
@@ -626,6 +627,7 @@ dependencies = [
  "folio-fonts",
  "folio-render",
  "folio-runtime",
+ "folio-spell",
  "napi-build",
  "rayon",
  "serde",
@@ -680,6 +682,16 @@ version = "0.0.0"
 dependencies = [
  "ecow",
  "folio-component",
+]
+
+[[package]]
+name = "folio-spell"
+version = "0.0.0"
+dependencies = [
+ "flate2",
+ "foldhash",
+ "icu_segmenter",
+ "spellbook",
 ]
 
 [[package]]
@@ -2045,6 +2057,15 @@ name = "smallvec"
 version = "1.16.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3244542535d5de959d90ec55d1b5ff0fd2bb7b1310223907d5f11932847f7b59"
+
+[[package]]
+name = "spellbook"
+version = "0.4.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "0d204abcbdf8e88729306a8d0ca01a79d8a49969fe1f84696909d6dbc4321c1a"
+dependencies = [
+ "hashbrown",
+]
 
 [[package]]
 name = "stable_deref_trait"
