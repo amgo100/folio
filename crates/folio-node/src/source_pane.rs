@@ -65,8 +65,8 @@ fn glyph_at<'a>(page: &'a Fragment, at: Point) -> Option<span_map::Placed<'a>> {
     })
 }
 
-/// What is drawn at a point that no glyph covers: the innermost object box,
-/// or else fragment, of a source node that holds it, inside `fragment` and,
+/// What is drawn at a point that no glyph covers: the innermost object box
+/// or image, or else fragment, of a source node that holds it, inside `fragment` and,
 /// where `own`, `fragment` itself (not the page's, which would answer for
 /// its margins).
 fn box_at(
@@ -100,6 +100,14 @@ fn box_at(
                     && inside(pos, object.size.width.to_pt(), object.size.height.to_pt()) =>
             {
                 if let Some(found) = classifier.object(object) {
+                    return Some(found);
+                }
+            }
+            FragmentItem::Image(image)
+                if !image.location.source.is_detached()
+                    && inside(pos, image.size.width.to_pt(), image.size.height.to_pt()) =>
+            {
+                if let Some(found) = classifier.node(image.location.source) {
                     return Some(found);
                 }
             }

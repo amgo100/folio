@@ -680,7 +680,11 @@ export class Panels {
   async rename(path: string, byte: number, to: string): Promise<{ files: string[] } | { error: string }> {
     const core = this.core;
     if (!core.rename) return { error: "this core cannot rename labels" };
-    await this.session.drained();
+    const session = this.session;
+    await session.drained();
+    // The text the core's answer is about: edits made while it is on its
+    // way move its ranges (`editAgainst`).
+    const asked = session.text(path);
     let renaming;
     try {
       renaming = await core.rename(path, byte, to);
@@ -693,10 +697,24 @@ export class Panels {
     const files: string[] = [];
     for (const file of renaming.files) {
       // Last first, so that each range is where the edits before left it.
-      const ops: Op[] = file.edits.slice().reverse()
-        .map((edit) => ({ op: "editSource", range: edit.range, text: edit.text }));
+      const ops = file.edits.slice().reverse()
+        .map((edit) => ({ op: "editSource" as const, range: edit.range, text: edit.text }));
       if (ops.length === 0) continue;
-      if (await this.session.edit(file.path, label, ops)) files.push(file.path);
+      const against = file.path === path && asked !== null ? asked
+        : session.text(file.path) ?? await session.load(file.path);
+      const made = against === null ? null : await session.editAgainst(file.path, against, label, ops);
+      if (!made) {
+        // Not every file could be renamed: the ones that were are put back,
+        // so that no reference is left naming the old label.
+        for (const done of files.reverse()) {
+          await session.select(done, 0, 0);
+          await session.undo();
+        }
+        const error = new Error(`the label could not be renamed in ${file.path}: it changed meanwhile, or did not open`);
+        this.emit({ kind: "error", error });
+        return { error: error.message };
+      }
+      files.push(file.path);
     }
     return { files };
   }
