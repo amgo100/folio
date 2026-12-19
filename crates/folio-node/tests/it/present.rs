@@ -186,3 +186,25 @@ fn node_drives_two_windows_in_step() {
         .arg(&copy)
         .arg(lesson_dir()));
 }
+
+#[test]
+fn a_label_moves_the_session_to_its_slide() {
+    let mut present = lesson();
+    // A figure's label names the slide that holds it.
+    assert!(
+        present
+            .go_to_label("fig:forces")
+            .expect("a label on a slide")
+    );
+    let place = present.place().expect("started");
+    let outline = present.deck().outline().expect("an outline");
+    assert_eq!(
+        outline.slides[place.slide].title.as_deref(),
+        Some("The forces on the ball")
+    );
+    assert_eq!(place.step, 1);
+    // Already there: it does not move.
+    assert!(!present.go_to_label("<fig:forces>").expect("the same label"));
+    let missing = present.go_to_label("no-such-label").unwrap_err();
+    assert!(missing.0.contains("<no-such-label>"), "{missing}");
+}

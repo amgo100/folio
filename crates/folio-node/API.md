@@ -21,6 +21,13 @@ which fixes output (SPEC §2.4).
 
 Each version lists what it adds and, before 1.0, what it breaks.
 
+## 0.1.5
+
+Adds `PresentSession.goToLabel(label)` (#1383): moves to the first step of
+the slide a label names, a `#slide`, an element on one or a deck section's
+heading, so that a host that composes a deck from many sources jumps by
+the labels its sources carry. Breaks nothing.
+
 ## 0.1.4
 
 Adds calls off the JavaScript thread, each a promise that an

@@ -235,6 +235,30 @@ impl Present {
         self.deck.go_to(slide, step)
     }
 
+    /// Moves to the first step of the slide a label names: a `#slide`
+    /// with the label or holding the element that has it, or the heading
+    /// of a deck section, whose header slide or first slide it moves to
+    /// (`folio::live::labelled_slide`, #1383); whether it moved. A host
+    /// that composes a lesson from many sources jumps by the labels its
+    /// sources carry, which stay where they are across edits and
+    /// reorderings. Fails when no element the deck shows on a slide, or
+    /// heading of a deck section, has the label, or when the project
+    /// changed since the deck was opened.
+    pub fn go_to_label(&mut self, label: &str) -> HostResult<bool> {
+        let variant = self.deck.variant().cloned();
+        let slide = self.deck.with_world(|world| {
+            folio::live::labelled_slide(world, variant.as_ref(), label)
+                .map_err(|_| HostError("finding the label was cancelled".into()))
+        })?;
+        match slide {
+            Some(slide) => Ok(self.go_to(slide, 1)),
+            None => Err(HostError(format!(
+                "no slide or deck section of the deck has the label <{}>",
+                label.trim_start_matches('<').trim_end_matches('>')
+            ))),
+        }
+    }
+
     /// The next step; whether it moved.
     pub fn next_step(&mut self) -> bool {
         self.deck.forward()

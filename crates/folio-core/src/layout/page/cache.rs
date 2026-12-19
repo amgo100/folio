@@ -10,7 +10,7 @@ use ecow::EcoVec;
 use folio_component::{Abs, Size};
 
 use super::super::container::ContainerRead;
-use super::super::flow::{Boundary, Float, FlowStats, Item, Leaf, Shared};
+use super::super::flow::{Boundary, Float, FlowStats, Item, Leaf, Part, Shared};
 use super::super::footnote::Carried;
 use super::super::master::BaselineGrid;
 use super::floats::{Limits, Waiting};
@@ -93,6 +93,12 @@ pub(super) struct Entry {
     body: Abs,
     /// The leaves of the flow the builder read.
     items: Vec<Item>,
+    /// Whether the page ends at a forced break before the last of
+    /// `items`, of which it read only the boundary before it, holding no
+    /// floats (#1383): that item is compared by [`same_at_break`], so that
+    /// a page is kept when what follows the break changes, as when a host
+    /// reorders the sources of a deck.
+    at_break: bool,
     /// The layout container leaves among them that the builder read only
     /// in part, by their index in `items`, with what their layout read of
     /// their child flows (#1195): such a leaf is compared in that part
@@ -214,7 +220,7 @@ impl PageCache {
             return (key, hit);
         }
         self.misses.fetch_add(1, Ordering::Relaxed);
-        let (out, run, read) = layout_page(page);
+        let (out, run, read, at_break) = layout_page(page);
         let out = Arc::new(out);
         let n = flow.items.len();
         let stop = run.leaves.get(read).map_or(n, |leaf| leaf.item + 1);
@@ -243,6 +249,7 @@ impl PageCache {
             note_grid: page.note_grid,
             sided: out.sided.then_some((page.outer_right, page.margin_right)),
             body: page.body,
+            at_break: at_break && stop > state.item && breaks_before(&flow.items[stop - 1]),
             items: flow.items[state.item..stop].to_vec(),
             views,
             end: run
@@ -371,16 +378,21 @@ impl Entry {
             return false;
         }
         let read = &flow.items[state.item..stop];
-        let same = if self.views.is_empty() {
-            read == &self.items[..]
-        } else {
-            read.iter().zip(&self.items).enumerate().all(|(k, (a, b))| {
-                match self.views.iter().find(|(i, _)| *i == k) {
-                    Some(&(_, view)) => same_within(a, b, view),
-                    None => a == b,
-                }
-            })
+        let (read, own, tail) = match (self.at_break, read.split_last(), self.items.split_last()) {
+            (true, Some((a, read)), Some((b, own))) => (read, own, same_at_break(a, b)),
+            _ => (read, &self.items[..], true),
         };
+        let same = tail
+            && if self.views.is_empty() {
+                read == own
+            } else {
+                read.iter().zip(own).enumerate().all(|(k, (a, b))| {
+                    match self.views.iter().find(|(i, _)| *i == k) {
+                        Some(&(_, view)) => same_within(a, b, view),
+                        None => a == b,
+                    }
+                })
+            };
         if !same {
             return false;
         }
@@ -388,6 +400,47 @@ impl Entry {
             stop == flow.items.len() && flow.end == *end && flow.floats == *floats
         })
     }
+}
+
+/// Whether a page that ends at a forced break before `item` reads of it no
+/// more than [`same_at_break`] compares: the boundary before it and the
+/// kind of its leaf, a paragraph, a box or an empty block, with no floats
+/// anchored there (#1383).
+fn breaks_before(item: &Item) -> bool {
+    item.floats.is_empty()
+        && !item
+            .before
+            .parts
+            .iter()
+            .any(|p| matches!(p, Part::Float(..)))
+        && matches!(item.leaf, Leaf::Paragraph(_) | Leaf::Empty | Leaf::Box(_))
+}
+
+/// Whether the item `a` after a forced page break is, for the page before
+/// the break, the item `b` an earlier page read there (#1383). The page
+/// reads the boundary before the item: the padding, borders, spaces and
+/// leading of the blocks that end and start there, and whether and how a
+/// break there is forced; and whether the item opens a layout container
+/// or anchors floats. It does not read the item's leaf, which the next
+/// page sets, nor which blocks start there, which the next page draws: so
+/// the boxes the boundary opens are compared by their place among its
+/// parts, not by what they hold. A break that is not forced reads more,
+/// and its page compares the item whole.
+fn same_at_break(a: &Item, b: &Item) -> bool {
+    let (x, y) = (&a.before, &b.before);
+    breaks_before(a)
+        && std::mem::discriminant(&a.leaf) == std::mem::discriminant(&b.leaf)
+        && a.clears == b.clears
+        && a.blank == b.blank
+        && x.forced
+        && y.forced
+        && x.column == y.column
+        && x.parity == y.parity
+        && x.parts.len() == y.parts.len()
+        && x.parts.iter().zip(&y.parts).all(|pair| match pair {
+            (Part::Open(..), Part::Open(..)) => true,
+            (p, q) => p == q,
+        })
 }
 
 /// The layout container leaves of the flow from leaf `first` to `stop`
