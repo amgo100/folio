@@ -217,7 +217,8 @@ export async function writeTemplate(
   try {
     // A folder the dialog was given a new name for (`promptToCreate`) is
     // made here.
-    const top = await kind(root);
+    // `stat`, which follows a link: the folder the user chose may be one.
+    const top = await stat(root).then((info) => (info.isDirectory() ? "directory" : "other"), () => null);
     if (top === "other") return `${root} is not a folder, so no project was created there`;
     if (top === null) {
       await mkdir(root, { recursive: true });
