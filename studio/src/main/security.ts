@@ -19,7 +19,10 @@ export const ORIGIN = `${SCHEME}://app`;
 export const CSP = [
   "default-src 'none'",
   "script-src 'self'",
-  "style-src 'self'",
+  // The shared modules' web components style their shadow roots with
+  // <style> elements, which only 'unsafe-inline' lets through; scripts stay
+  // limited to the app's own files.
+  "style-src 'self' 'unsafe-inline'",
   "img-src 'self' blob:",
   "connect-src 'none'",
   "font-src 'none'",

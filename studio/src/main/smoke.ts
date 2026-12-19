@@ -10,11 +10,13 @@
 //   the app's scheme: no inline script, no eval, no network), no remote
 //   content, no navigation away and no new windows, links to the web handed
 //   to the system browser;
-// - that page 1 of the variant is drawn exactly, with ink on it;
-// - the typing path through the core process: a character typed as a
-//   transaction on the buffer, to page 1 drawn again with it, ten times,
-//   then undone back to the first page; a save written to the folder; and
-//   a change on disk drawn through the watcher.
+// - that page 1 of the build is drawn exactly in the page editor, with ink
+//   on it, beside the panels (inspector, diagnostics, source pane);
+// - editing in place: ten characters typed as key presses into page 1 at
+//   the caret, each through EditContext and the core process's buffer to
+//   the source pane and page 1 drawn again; one undo taking the word back;
+//   a save writing the file to the folder; and a change on disk reloaded
+//   into the buffer, the source pane and the page through the watcher.
 //
 // It prints a JSON report on standard output and exits with 1 when a check
 // fails. Without a display, run it under `xvfb-run`.
@@ -72,15 +74,25 @@ async function until(what: string, test: () => Promise<boolean>, ms = 60_000): P
   return false;
 }
 
-type State = { revision: number; hasErrors: boolean; diagnostics: number;
-  pages: { hash: string; shown: string; exact: boolean }[] };
+type State = {
+  epoch: number; revision: number; laidOut: boolean; pages: number; modified: string[];
+  text: string | null; source: string | null; diagnostics: number; status: string; inspector: string;
+  pageOne: { exact: boolean; dark: number; width: number; paints: number } | null;
+};
 const state = (window: BrowserWindow) =>
   page<State | null>(window, "window.folioStudio ? window.folioStudio.state() : null");
-const pageOneShows = async (window: BrowserWindow, unlike?: string) => {
+/** Page 1 drawn exactly from the text as it stands, after `paints` paints. */
+const pageOneShows = async (window: BrowserWindow, paints = 0) => {
   const s = await state(window);
-  const first = s?.pages[0];
-  return !!first && first.exact && first.shown === first.hash && first.hash !== unlike;
+  return !!s?.pageOne && s.laidOut && s.pageOne.exact && s.pageOne.paints > paints;
 };
+
+/** Presses a key in the window, as the keyboard does. */
+function press(window: BrowserWindow, key: string): void {
+  window.webContents.sendInputEvent({ type: "keyDown", keyCode: key });
+  if (key.length === 1) window.webContents.sendInputEvent({ type: "char", keyCode: key });
+  window.webContents.sendInputEvent({ type: "keyUp", keyCode: key });
+}
 
 async function run(): Promise<void> {
   const window = await studio.whenReady();
@@ -131,100 +143,87 @@ async function run(): Promise<void> {
   check(opened.includes("https://example.com/opened") && opened.includes("https://example.com/navigated"),
     `links to the web go to the system browser (${opened.join(", ")})`);
 
-  // ---- Page 1 ----
-  if (variant !== null) await page(window, `window.folioStudio.showVariant(${JSON.stringify(variant)})`);
-  if (!(await until("page 1 is drawn", () => pageOneShows(window)))) return;
+  // ---- Page 1 and the panels ----
+  if (variant !== null) {
+    await page(window, `window.folioStudio.panels.builds.choose({ variant: ${JSON.stringify(variant)} })`);
+  }
+  if (!(await until("page 1 is drawn", () => pageOneShows(window)))) {
+    report.state = await state(window);
+    return;
+  }
+  await until("the panels are ready", async () => (await page<boolean>(window,
+    "window.folioStudio.panels.settled().then(() => true)")));
   const first = (await state(window))!;
-  report.pages = first.pages.length;
+  report.pages = first.pages;
   report.diagnostics = first.diagnostics;
-  check(!first.hasErrors, "the build has no errors");
-  const ink = await page<{ width: number; height: number; dark: number }>(window, `(() => {
-    const canvas = document.querySelector('.page[data-page="1"] canvas');
-    const data = canvas.getContext("2d").getImageData(0, 0, canvas.width, canvas.height).data;
-    let dark = 0;
-    for (let i = 0; i < data.length; i += 4) {
-      if (data[i + 3] > 0 && data[i] + data[i + 1] + data[i + 2] < 300) dark++;
-    }
-    return { width: canvas.width, height: canvas.height, dark };
-  })()`);
-  report.pageOne = ink;
-  check(ink.width > 300 && ink.dark > 2000, "page 1 has text drawn on it");
+  report.pageOne = first.pageOne;
+  check(first.pageOne!.width > 300 && first.pageOne!.dark > 2000, "page 1 has text drawn on it");
+  check(first.source !== null && first.source === first.text, "the source pane shows the entry's buffer");
+  check(first.modified.length === 0, "nothing is modified yet");
   if (screenshot) await writeFile(screenshot, (await window.webContents.capturePage()).toPNG());
-  // How long @folio/viewer takes to draw page 1 again from its caches, the
-  // renderer's part of a frame (#56).
-  report.drawPageOne = await page<{ p50: number; max: number }>(window, `(() => {
-    const view = window.folioStudio.slots[0].view;
-    const scale = (96 / 72) * window.folioStudio.zoom * (window.devicePixelRatio || 1);
-    const times = [];
-    for (let i = 0; i < 20; i++) {
-      view.forget();
-      const t0 = performance.now();
-      view.draw(scale);
-      times.push(performance.now() - t0);
-    }
-    times.sort((a, b) => a - b);
-    return { p50: Math.round(times[10] * 10) / 10, max: Math.round(times[19] * 10) / 10 };
-  })()`);
 
-  // ---- Typing through the core process ----
-  const typed = await page<{ transact: number[]; layout: number[]; pixels: number[] }>(window, `(async () => {
-    const studio = window.folioStudio;
-    const text = await studio.core.text("main.fol");
-    const at = new TextEncoder().encode(text.slice(0, text.indexOf("Answer *all*"))).length;
-    const out = { transact: [], layout: [], pixels: [] };
-    for (let i = 0; i < 10; i++) {
-      const before = studio.state().pages[0].hash;
-      const t0 = performance.now();
-      await studio.core.transact("main.fol", "Typing", [{ op: "insertText", at: at + i, text: "x" }], 1);
-      out.transact.push(performance.now() - t0);
-      for (;;) {
-        await studio.painted();
-        const p = studio.state().pages[0];
-        if (p.hash !== before && p.shown === p.hash && p.exact) break;
-      }
-      out.pixels.push(performance.now() - t0);
-      out.layout.push(studio.doc.elapsed);
-    }
-    return out;
-  })()`);
-  const summary = (xs: number[]) => {
-    const sorted = [...xs].sort((a, b) => a - b);
-    const at = (q: number) => sorted[Math.min(sorted.length - 1, Math.floor(q * sorted.length))]!;
-    return { p50: Math.round(at(0.5)), p95: Math.round(at(0.95)), max: Math.round(sorted.at(-1)!) };
-  };
-  report.typing = {
-    transact: summary(typed.transact), layout: summary(typed.layout), keystrokeToPixels: summary(typed.pixels),
-  };
-  // Undo is one step: the ten characters were typed in one group. The
-  // list of page 1 differs from the first in its span numbers, so it is
-  // the text that must be as it was.
-  const typedHash = (await state(window))!.pages[0]!.hash;
-  const original = await readFile(join(root, "main.fol"), "utf8");
-  await page(window, "window.folioStudio.core.undo('main.fol')");
-  check(await until("undo draws page 1 again", () => pageOneShows(window, typedHash)), "undo draws page 1");
-  check(await page<string>(window, "window.folioStudio.core.text('main.fol')") === original,
-    "undo gives the text back as it was");
-
-  // ---- Saving and watching ----
+  // ---- Typing into the page ----
   const disk = await readFile(join(root, "main.fol"), "utf8");
+  const at = Buffer.byteLength(disk.slice(0, disk.indexOf("Answer *all*")));
   await page(window, `(async () => {
     const studio = window.folioStudio;
-    const text = await studio.core.text("main.fol");
-    const at = new TextEncoder().encode(text.slice(0, text.indexOf("Answer *all*"))).length;
-    await studio.core.transact("main.fol", "Typing", [{ op: "insertText", at, text: "Saved. " }], 2);
-    await studio.core.save("main.fol");
+    document.getElementById("editor").focus();
+    await studio.session.select("main.fol", ${at}, ${at});
+    await studio.session.settled();
   })()`);
-  check(await until("the save reaches the folder", async () =>
-    (await readFile(join(root, "main.fol"), "utf8")) === disk.replace("Answer *all*", "Saved. Answer *all*"), 10_000),
-  "a save writes the file");
-  const saved = (await state(window))!.pages[0]!.hash;
-  await writeFile(join(root, "main.fol"), disk.replace("Answer *all*", "Changed on disk. Answer *all*"));
-  check(await until("a change on disk is drawn", () => pageOneShows(window, saved), 20_000),
-    "the watcher brings a change on disk to the page");
-  check(await page<string>(window, "window.folioStudio.core.text('main.fol')")
-    .then((t) => t.includes("Changed on disk.")), "the buffer reloads the change on disk");
-}
+  await until("the inspector shows the caret's element", async () => (await state(window))!.inspector !== "");
+  window.focus();
+  window.webContents.focus();
+  const pixels: number[] = [];
+  for (let i = 0; i < 10; i++) {
+    const before = (await state(window))!;
+    const t0 = performance.now();
+    press(window, "x");
+    const want = disk.replace("Answer *all*", `${"x".repeat(i + 1)}Answer *all*`);
+    const shown = await until(`key press ${i + 1} reaches the page`, async () => {
+      const s = (await state(window))!;
+      return s.text === want && s.laidOut && !!s.pageOne?.exact && s.pageOne.paints > before.pageOne!.paints;
+    }, 20_000);
+    if (!shown) return;
+    pixels.push(performance.now() - t0);
+  }
+  const summary = (xs: number[]) => {
+    const sorted = [...xs].sort((a, b) => a - b);
+    const q = (p: number) => sorted[Math.min(sorted.length - 1, Math.floor(p * sorted.length))]!;
+    return { p50: Math.round(q(0.5)), p95: Math.round(q(0.95)), max: Math.round(sorted.at(-1)!) };
+  };
+  report.typing = { keyPressToPixels: summary(pixels) };
+  const typed = disk.replace("Answer *all*", "xxxxxxxxxxAnswer *all*");
+  check(await until("the source pane shows the typing", async () => (await state(window))!.source === typed, 5_000),
+    "typing on the page changes the source");
+  check((await state(window))!.modified.includes("main.fol"), "the buffer is modified");
+  check(await readFile(join(root, "main.fol"), "utf8") === disk, "nothing is written before a save");
 
+  // Undo takes the typed word back in one step.
+  await page(window, "window.folioStudio.command('undo')");
+  check(await until("undo takes the word back", async () => {
+    const s = (await state(window))!;
+    return s.text === disk && s.source === disk && s.laidOut;
+  }, 20_000), "undo restores the text");
+
+  // ---- Saving and watching ----
+  await page(window, "window.folioStudio.command('redo')");
+  await until("redo types the word again", async () => (await state(window))!.text === typed, 20_000);
+  await page(window, "window.folioStudio.save()");
+  check(await until("the save reaches the folder", async () =>
+    (await readFile(join(root, "main.fol"), "utf8")) === typed, 10_000), "a save writes the file");
+  check(await until("nothing is modified after the save", async () => (await state(window))!.modified.length === 0,
+    5_000), "a save leaves nothing modified");
+  const paints = (await state(window))!.pageOne!.paints;
+  const changed = typed.replace("Answer *all*", "Changed on disk. Answer *all*");
+  await writeFile(join(root, "main.fol"), changed);
+  check(await until("a change on disk reaches the buffer", async () => {
+    const s = (await state(window))!;
+    return s.text === changed && s.source === changed;
+  }, 20_000), "the buffer and the source pane reload a change on disk");
+  check(await until("a change on disk is drawn", () => pageOneShows(window, paints), 20_000),
+    "the watcher brings a change on disk to the page");
+}
 // Not top-level await: Electron emits `ready` only once the main module has
 // been evaluated.
 void (async () => {
