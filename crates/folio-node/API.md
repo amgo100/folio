@@ -24,7 +24,7 @@ Prebuilt binaries for hosts, and how a host bundles them, are in
 
 Each version lists what it adds and, before 1.0, what it breaks.
 
-## 0.2.16
+## 0.2.18
 
 Adds graphic editing (SPEC §9.6, §12.4, #156). `Project.graphic(target,
 variant, path, at)` answers the drawing written around byte `at` of a
@@ -47,6 +47,43 @@ variant, path, at, part, x, y)` answers the change that sets the part's
 `label-position` to where its label was dragged, `{ files, label }` as
 `formatElement` answers it: a local override in local mode, an id rule of
 the overrides sheet in strict mode. Breaks nothing.
+
+## 0.2.17
+
+Adds what an editor's step strip asks of the core (SPEC §10.7, §12.4,
+#154). `Project.deckSteps(target, variant)` answers each slide of a build
+with its steps: `[{ index, place, steps, transition, controls }]`, each
+control `{ kind, place, steps, first, spec, entrance, exit, emphasis }` in
+document order, its kind `pause`, `paused`, `only`, `uncover`, `steps`,
+`alert` or `reveal`, `spec` where its steps are written as a string (`{
+field, range, text }`), its effects as a stylesheet writes them; `null`
+for a build without slides. `Project.moveStep(target, variant, path, byte,
+end, to)` answers the change that moves the control written there to
+start at step `to`, keeping the shape of its steps (`2-4` to 3 is `3-5`),
+and `Project.setSteps(.., steps)` the change that writes its steps; a
+pause, what follows one and a revealed item are refused.
+`Project.liveSamples(target, variant, path, byte, end)` answers a live
+region's samples, `{ region, written, samples, params }`, each sample an
+array of `[name, value]` pairs as written, and `Project.setSamples(..,
+samples)` the change that writes others, or takes them away with `[]`.
+Each change is `{ files: [{ path, range, text }], label: null, undo }`,
+which a host makes as an `editSource` operation, as it makes a style
+edit's; the core changes nothing. Effects are set with
+`Project.formatElement` on the control's element. The inputs' controls
+declare their fields' words for the inspector's forms. Breaks nothing.
+
+## 0.2.16
+
+Adds the transaction operations of the page view's shortcuts (SPEC §12.4,
+#150): `toggleEmphasis` (`{"op": "toggleEmphasis", "range": {"start": a,
+"end": b}, "style": "strong" | "emph"}`, strong or emphasised text toggled
+over a range, or the word around an empty one, written as `*..*` and
+`_.._`, or as `#strong[..]` inside a word), `setBlockKind` (`{"op":
+"setBlockKind", "at": n, "kind": "paragraph" | "heading" | "list" | "enum",
+"level": 2}`, the block whose first paragraph holds `at` made that kind)
+and `indentItem` (`{"op": "indentItem", "at": n, "outdent": false}`, a list
+item nested under the item before it, or lifted out with `outdent`).
+Breaks nothing.
 
 ## 0.2.15
 

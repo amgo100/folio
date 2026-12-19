@@ -1,4 +1,4 @@
-// The graphic editor on the real addon (folio-node API 0.2.16): the
+// The graphic editor on the real addon (folio-node API 0.2.18): the
 // free-body diagram of SPEC §9.1 edited by pointer drags alone, in a
 // strict-mode project: the reaction's head dragged, the block dragged
 // whole, the weight's label dragged to the middle of its arrow (an id rule
