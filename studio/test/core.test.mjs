@@ -75,8 +75,9 @@ class FakeEditor {
     let text = FakeEditor.buffers.get(path);
     const changes = [];
     for (const op of ops) {
-      text = text.slice(0, op.at) + op.text + text.slice(op.at);
-      changes.push({ start: op.at, end: op.at, text: op.text });
+      const [start, end] = op.op === "editSource" ? [op.range.start, op.range.end] : [op.at, op.at];
+      text = text.slice(0, start) + op.text + text.slice(end);
+      changes.push({ start, end, text: op.text });
     }
     FakeEditor.buffers.set(path, text);
     this.revisions.set(path, (this.revisions.get(path) ?? 0) + 1);
@@ -252,8 +253,9 @@ test("a window reaches only its calls", () => {
   assert.equal(a.constructor, undefined);
   assert.equal(a.toString, undefined);
   assert.deepEqual(Object.keys(a).sort(), [
-    "builds", "changes", "check", "complete", "deckManifest", "glyphs", "hover", "info", "insertable", "inspect",
-    "layout", "open", "redo", "save", "styles", "transact", "typedCaret", "undo",
+    "builds", "changes", "check", "complete", "deckManifest", "glyphs", "hover", "info", "insertable",
+    "inspect", "layout", "open", "redo", "save", "spelling", "squiggles", "styles", "suggest", "transact", "typedCaret",
+    "undo",
   ]);
 });
 
@@ -339,4 +341,94 @@ test("a window's keystrokes take the typing fast path of the build it lays out",
   event = a.transact("main.fol", "Typing", [{ op: "insertText", at: 0, text: "u" }], 1);
   assert.equal(event.page, undefined);
   assert.equal(a.typedCaret(), null);
+});
+
+test("a window's spelling is of the pages it laid out last, while the sources are theirs", async () => {
+  const overlays = [];
+  class SpellPages extends FakePages {
+    overlay(page, request) { overlays.push([page, request]); return bytes(`overlay ${page}`); }
+  }
+  class SpellProject extends FakeProject {
+    pages(target, variant) {
+      this.laidOut = { target, variant };
+      return new SpellPages(this.text("main.fol").split("\n").filter(Boolean));
+    }
+    spelling(target, variant, version) {
+      this.spelled = [target, variant, version];
+      const text = this.text("main.fol");
+      const at = text.indexOf("teh");
+      return at < 0 ? [] : [{ path: "main.fol", start: at, end: at + 3, word: "teh", lang: "en" }];
+    }
+    spellingAsync(target, variant, version) {
+      // The first is cancelled, as by a save meanwhile.
+      this.asyncCalls = (this.asyncCalls ?? 0) + 1;
+      if (this.asyncCalls === 1) return Promise.reject(new Error("cancelled"));
+      return new Promise((resolve) => setTimeout(() => resolve(this.spelling(target, variant, version)), 5));
+    }
+    suggest(lang, word) { return word === "teh" ? ["the", "ten"] : []; }
+    correction(m, s) {
+      if (this.text(m.path).slice(m.start, m.end) !== m.word) throw new Error(`${m.word} is no longer there`);
+      return [{ op: "editSource", range: { start: m.start, end: m.end }, text: s }];
+    }
+  }
+  const core = new StudioCore({ ...addon, Project: { open: (s) => new SpellProject(s) } }, () => {});
+  core.open("paper", [
+    { path: "folio.toml", bytes: bytes('[project]\nentry = "main.fol"\n') },
+    { path: "main.fol", bytes: bytes("one teh\ntwo\n") },
+  ]);
+  const a = windowApi(core, 1);
+  const b = windowApi(core, 2);
+  a.open("main.fol");
+  assert.equal((await a.spelling()), null, "nothing laid out yet");
+  const layout = a.layout({ target: "pdf", variant: "exam", version: null });
+  const answer = await a.spelling();
+  assert.equal(answer.token, layout.token);
+  assert.deepEqual(core.panels.spelled, ["pdf", "exam", null], "the laid-out build");
+  assert.deepEqual(answer.misspellings.map((m) => m.word), ["teh"]);
+  assert.deepEqual(a.squiggles(answer.token, 1), bytes("overlay 1"), "a page a call");
+  assert.deepEqual(overlays, [[1, { misspellings: [{ path: "main.fol", start: 4, end: 7 }] }]]);
+  assert.equal(a.squiggles(answer.token, 2), null, "no such page");
+  assert.equal(a.squiggles(answer.token + 1, 0), null, "another layout's");
+  // A save changes no source: the pages are still the text's.
+  a.save("main.fol");
+  assert.notEqual((await a.spelling()), null);
+  assert.deepEqual(a.suggest("en", "teh"), ["the", "ten"]);
+
+  // An edit since, from any window, leaves the pages behind the sources.
+  b.transact("main.fol", "Typing", [{ op: "insertText", at: 0, text: "z" }], 1);
+  assert.equal((await a.spelling()), null);
+  assert.equal(a.squiggles(answer.token, 0), null, "the pages are behind the sources");
+  // A correction is checked against the source as it stands, not as the
+  // window last saw it, and made in one step.
+  const correct = (m, suggestion) =>
+    a.transact("main.fol", "Correct spelling", [{ op: "correctSpelling", misspelling: m, suggestion }], 3);
+  assert.throws(() => correct(answer.misspellings[0], "the"), /no longer there/);
+  assert.throws(() => a.transact("paper.fol", "Correct spelling",
+    [{ op: "correctSpelling", misspelling: answer.misspellings[0], suggestion: "the" }], 3),
+  /misspelling of the file it edits/, "a misspelling of another file");
+  const corrected = correct({ ...answer.misspellings[0], start: 5, end: 8 }, "the");
+  assert.deepEqual(corrected.changes, [[{ start: 5, end: 8, text: "the" }]]);
+  assert.equal(FakeEditor.buffers.get("main.fol"), "zone the\ntwo\n");
+  const heard = await b.changes(0, 1);
+  assert.ok(heard.changes.some((c) => c.kind === "edit" && c.event.changes[0][0].text === "the"), "other windows hear of it");
+  a.layout({ target: "pdf", variant: "exam", version: null });
+  assert.notEqual((await a.spelling()), null);
+  // An edit while the check runs makes its answer out of date.
+  const pending = a.spelling();
+  b.transact("main.fol", "Typing", [{ op: "insertText", at: 0, text: "y" }], 1);
+  assert.equal(await pending, null);
+  // An addon before spell checking answers none.
+  const old = new StudioCore(addon, () => {});
+  old.open("paper", [
+    { path: "folio.toml", bytes: bytes('[project]\nentry = "main.fol"\n') },
+    { path: "main.fol", bytes: bytes("one\n") },
+  ]);
+  const c = windowApi(old, 1);
+  c.layout({ target: "pdf", variant: null, version: null });
+  assert.equal((await c.spelling()), null);
+  assert.deepEqual(c.suggest("en", "teh"), []);
+  c.open("main.fol");
+  assert.throws(() => c.transact("main.fol", "Correct spelling",
+    [{ op: "correctSpelling", misspelling: { path: "main.fol", start: 0, end: 1, word: "o", lang: "en" }, suggestion: "a" }],
+    1), /does not correct/);
 });

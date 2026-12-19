@@ -67,6 +67,12 @@ const page = `<!doctype html>
       undo: el.session.state("main.fol").undoLabel,
     };
   };
+  // The host's overlay of page 1, as the page shows it.
+  window.overlayShown = () => el.shadowRoot.querySelector("folio-page").overlay;
+  window.setSquiggle = async () => {
+    el.setOverlay(0, { marks: [{ kind: "misspelling", rect: { x: 10, y: 10, width: 30, height: 14 } }] });
+    await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+  };
   window.ready = el.edit(new EditorCoreClient(channel.port1), "main.fol").then(() => el.usesEditContext);
 </script>`;
 
@@ -203,6 +209,14 @@ test("typing English, Polish and pinyin through EditContext reaches the core", {
     await tab.keyboard.type("Last");
     s = await check("Folio is \\*fast\\* ąęąó 你\n\nNew\n\nLast\n");
     assert.equal(s.undo, "Type");
+
+    // A host's overlay is drawn over the page it was set for, and taken
+    // away once the page shows another layout.
+    await tab.evaluate(() => window.setSquiggle());
+    assert.deepEqual(await tab.evaluate(() => window.overlayShown()?.marks.map((m) => m.kind)), ["misspelling"]);
+    await tab.keyboard.type("s");
+    await check("Folio is \\*fast\\* ąęąó 你\n\nNew\n\nLasts\n");
+    assert.equal(await tab.evaluate(() => window.overlayShown()), null, "an edit's layout takes the overlay away");
     assert.deepEqual(errors, []);
   } finally {
     await browser.close();

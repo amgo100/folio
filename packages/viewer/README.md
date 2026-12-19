@@ -14,8 +14,10 @@ transport and handles no keys (SPEC §12.4, #1380). Three layers:
   preview's click find them) and `PortTransport`, a transport over a
   `MessagePort` (`src/port.ts` documents its messages);
 - the framework-free web component `<folio-page>` (`src/element.ts`), sized
-  by its host, which fires `folio-painted` after each paint and hit-tests
-  points of the viewport (`hitTest`, `sourceAt`);
+  by its host, which fires `folio-painted` after each paint (its detail
+  what was drawn and `time`, when the canvas was drawn), paints at once
+  for a host that shows a list from its own frame callback (`paintNow`)
+  and hit-tests points of the viewport (`hitTest`, `sourceAt`);
 - a thin React wrapper (`src/react.ts`), which takes React as an argument.
 
 `folio watch`'s viewer and `folio present`'s windows draw every page through

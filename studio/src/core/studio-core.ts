@@ -29,7 +29,15 @@ export interface AddonPages {
   /** A key of the faces the lists' font ids name. */
   readonly fonts?: string;
   glyphs(font: number, size: number, glyphs: string[]): Uint8Array | null;
+  /** The marks over a page, as an overlay message of the wire format (API 0.2.3). */
+  overlay?(page: number, request: { misspellings?: Place[] }): Uint8Array;
 }
+
+/** Bytes of a project file. */
+export interface Place { path: string; start: number; end: number }
+
+/** A word the dictionary of its language lacks, as folio-node's `Project.spelling` answers it. */
+export interface Misspelling extends Place { word: string; lang: string }
 
 /** What Studio calls of folio-node's `Project` (API 0.2.7). */
 export interface AddonProject {
@@ -44,6 +52,12 @@ export interface AddonProject {
   styles(target: string, variant: string | null, path: string, byte: number, end?: number | null): unknown;
   insertable(): unknown;
   deckManifest(target: string, variant: string | null): unknown;
+  /** Spell checking, from API 0.2.9. */
+  spelling?(target: string, variant: string | null, version: string | null): Misspelling[];
+  /** The same, checked off the core's thread; an edit cancels it. */
+  spellingAsync?(target: string, variant: string | null, version: string | null): Promise<Misspelling[]>;
+  suggest?(lang: string, word: string): string[];
+  correction?(misspelling: Misspelling, suggestion: string): unknown[];
 }
 
 /** A buffer's state, as folio-node's `Editor` answers it. */
@@ -142,6 +156,9 @@ export class StudioCore {
   private name = "";
   private openError: string | null = null;
   private revision = 0;
+  // Raised by every change of the sources (edits, reloads, a project
+  // opened), not by saves.
+  private sources = 0;
   private epoch = 0;
   private readonly store: FileStore;
   private readonly addon: Addon;
@@ -161,6 +178,7 @@ export class StudioCore {
     for (const file of files) this.store.files.set(file.path, file.bytes);
     this.name = name;
     this.epoch += 1;
+    this.sources += 1;
     this.log = [];
     this.floor = this.revision + 1;
     try {
@@ -194,6 +212,7 @@ export class StudioCore {
     }
     if (changed.length === 0 || !this.project || !this.editor) return;
     const answer = this.editor.storeChanged(this.project, this.store, changed) as StoreEvent | null;
+    this.sources += 1;
     this.bump();
     // Open buffers that took the disk's text, kept theirs or closed: every
     // window hears of it.
@@ -336,6 +355,11 @@ export class StudioCore {
     return this.need().pages(build.target, build.variant, build.version);
   }
 
+  /** A count that every change of the sources raises, and a save does not. */
+  get sourcesRevision(): number {
+    return this.sources;
+  }
+
   /** The panels' calls on the project (@folio/panels' `PanelsCore`). */
   get panels(): AddonProject {
     return this.need();
@@ -364,6 +388,7 @@ export class StudioCore {
   }
 
   private edited(origin: number, event: EditEvent): EditEvent {
+    this.sources += 1;
     this.bump();
     this.record(origin, { revision: this.revision, kind: "edit", path: event.path, event });
     return event;
@@ -425,6 +450,11 @@ export function windowApi(core: StudioCore, window: number): object {
   let token = 0;
   // The typing fast path of the build this window laid out last.
   let typing: WindowTyping | null = null;
+  // The sources' revision when the window's last pages were laid out.
+  let laidAt = -1;
+  let laidOut: { target: string; variant: string | null; version: string | null } | null = null;
+  // The words the last spelling check found, and the layout it was of.
+  let spelled: { token: number; places: Place[] } | null = null;
   // A build as a panel or the editor names it, its parts left out filled in.
   const build = (b: Partial<Build>) => ({ target: b.target ?? "pdf", variant: b.variant ?? null, version: b.version ?? null });
   return Object.assign(Object.create(null) as object, {
@@ -434,12 +464,14 @@ export function windowApi(core: StudioCore, window: number): object {
     // @folio/editor's core.
     open: (path: string) => core.openBuffer(path),
     transact: (path: string, label: string, ops: unknown[], group: number | null) =>
-      core.transact(window, path, label, ops, group, typing),
+      core.transact(window, path, label, correction(core, path, ops), group, typing),
     undo: (path: string) => core.undo(window, path),
     redo: (path: string) => core.redo(window, path),
     layout: (b: Build) => {
       const built = build(b);
       pages = core.pages(built);
+      laidAt = core.sourcesRevision;
+      laidOut = built;
       // The fast path goes on from these pages.
       typing = core.settleTyping(built, typing);
       // Without a font key, pages answer only for themselves.
@@ -460,6 +492,47 @@ export function windowApi(core: StudioCore, window: number): object {
       return kept.glyphs(font, size, glyphs);
     },
     typedCaret: () => core.typedCaret(typing),
+    // Spell checking (#148): the misspelled words of the build the window
+    // laid out last, with each page's squiggles over those pages, while
+    // the sources are as they were laid out (a save changes none); null
+    // otherwise, or with an addon before API 0.2.9.
+    spelling: async () => {
+      const project = core.panels;
+      const fresh = () => pages !== null && laidOut !== null && laidAt === core.sourcesRevision;
+      if (!fresh() || !pages!.overlay || !project.spelling) return null;
+      const asked = token;
+      const { target, variant, version } = laidOut!;
+      // Off the core's thread where the addon can, so that a keystroke
+      // meanwhile is answered at once; an edit cancels it.
+      // Any change of the project cancels the job, a save or a buffer
+      // opened too: while the pages are still the sources', it is asked
+      // again, and at last checked here.
+      let misspellings: Misspelling[] | null = null;
+      for (let attempt = 0; misspellings === null; attempt++) {
+        try {
+          misspellings = project.spellingAsync && attempt < 3
+            ? await project.spellingAsync(target, variant, version)
+            : project.spelling(target, variant, version);
+        } catch (e) {
+          if (!fresh() || token !== asked) return null;
+          if (!project.spellingAsync || attempt >= 3) throw e;
+        }
+      }
+      if (!fresh() || token !== asked) return null;
+      spelled = { token: asked, places: misspellings.map(({ path, start, end }) => ({ path, start, end })) };
+      return { token: asked, misspellings };
+    },
+    // The squiggles over one page of the layout `of` names, for the words
+    // `spelling` found in it: a page a call, so that a keystroke waits for
+    // one page's at most. Null once that layout is no longer the last.
+    squiggles: (of: number, page: number) => {
+      if (!pages?.overlay || !spelled || spelled.token !== of || token !== of || laidAt !== core.sourcesRevision
+        || page < 0 || page >= pages.lists.length) {
+        return null;
+      }
+      return new Uint8Array(pages.overlay(page, { misspellings: spelled.places }));
+    },
+    suggest: (lang: string, word: string) => core.panels.suggest?.(lang, word) ?? [],
     // @folio/panels' core.
     builds: () => core.panels.builds(),
     complete: (path: string, byte: number) => core.panels.complete(path, byte),
@@ -475,6 +548,27 @@ export function windowApi(core: StudioCore, window: number): object {
     },
     deckManifest: (b: Build) => core.panels.deckManifest(build(b).target, build(b).variant),
   });
+}
+
+/**
+ * A spelling correction, as a window's session sends it through its queue
+ * of calls: one operation `{ op: "correctSpelling", misspelling,
+ * suggestion }`, expanded here into the operations that make it
+ * (`Project.correction`), checked against the source as it stands, whatever
+ * other windows did since, and made in the same step. Other operations as
+ * they are.
+ */
+function correction(core: StudioCore, path: string, ops: unknown[]): unknown[] {
+  const [op] = ops;
+  const asked = op as { op?: string; misspelling?: Misspelling; suggestion?: unknown } | undefined;
+  if (ops.length !== 1 || asked?.op !== "correctSpelling") return ops;
+  const { misspelling, suggestion } = asked;
+  if (!misspelling || typeof suggestion !== "string" || misspelling.path !== path) {
+    throw new Error("a spelling correction names a misspelling of the file it edits and a suggestion");
+  }
+  const project = core.panels;
+  if (!project.correction) throw new Error("this addon does not correct spelling");
+  return project.correction(misspelling, suggestion);
 }
 
 /** The text edit an operation makes, where the typing fast path may read it. */

@@ -10,8 +10,13 @@ import { PageView, type Painted } from "./page.js";
 import { PortTransport } from "./port.js";
 import { decode, DecodeError, type DisplayList, type Overlay, type Point, withSpans } from "./wire.js";
 
-/** The event a `<folio-page>` fires after each paint, its detail a `Painted`. */
+/** The event a `<folio-page>` fires after each paint, its detail a `PaintedDetail`. */
 export const PAINTED_EVENT = "folio-painted";
+
+/** What a paint drew (`Painted`), and when: `performance.now()` once the canvas was drawn. */
+export interface PaintedDetail extends Painted {
+  time: number;
+}
 
 /** Draws a page or step at the width its host gives it. */
 export class FolioPageElement extends HTMLElement {
@@ -82,6 +87,18 @@ export class FolioPageElement extends HTMLElement {
       }
     };
     this.useSource(transport.glyphs);
+  }
+
+  /**
+   * Paints now what waits for the next animation frame, as a host that
+   * shows a list from its own frame callback does, so that the page is in
+   * the frame the host draws and not the one after.
+   */
+  paintNow(): void {
+    if (!this.frame) return;
+    cancelAnimationFrame(this.frame);
+    this.frame = 0;
+    this.paint();
   }
 
   /** Shows a decoded list. */
@@ -159,7 +176,8 @@ export class FolioPageElement extends HTMLElement {
     const scale = (width / list.width) * (window.devicePixelRatio || 1);
     const painted: Painted = view.draw(scale);
     this.paintOverlay();
-    this.dispatchEvent(new CustomEvent<Painted>(PAINTED_EVENT, { detail: painted }));
+    const detail: PaintedDetail = { ...painted, time: performance.now() };
+    this.dispatchEvent(new CustomEvent<PaintedDetail>(PAINTED_EVENT, { detail }));
   }
 }
 
