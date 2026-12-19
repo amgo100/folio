@@ -5,6 +5,8 @@
 //! conditions leave out,
 //! painted faded and counted nowhere. They are never an output.
 
+use serde_json::Value;
+
 use crate::host::{Host, HostResult};
 use crate::jobs::Waiting;
 use crate::pages::{EditPages, PagesJob, lay_out, names};
@@ -47,5 +49,19 @@ impl Host {
             version,
             ghosts: true,
         })
+    }
+
+    /// What a page of [`Host::ghost_pages`] shows at `x`, `y`, as
+    /// [`Host::source_at`] answers for the build's own pages.
+    pub fn ghost_source_at(
+        &self,
+        target: &str,
+        variant: Option<&str>,
+        version: Option<&str>,
+        page: usize,
+        x: f64,
+        y: f64,
+    ) -> HostResult<Option<Value>> {
+        self.source_at_in(target, variant, version, page, x, y, true)
     }
 }

@@ -408,7 +408,10 @@ export class StudioWindow {
       if (this.math === math) this.math = null;
     });
     // What the variant hides, faded in on request (#153).
-    const hidden = new ShowHidden(element("ghosts"), this.client, session, (text) => this.status(text));
+    const hidden = new ShowHidden(element("ghosts"), this.client, session, (text) => this.status(text), () => {
+      this.drawing?.close();
+      this.math?.close();
+    });
     this.hidden = hidden;
     this.stops.push(() => {
       hidden.dispose();

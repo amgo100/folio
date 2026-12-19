@@ -51,6 +51,9 @@ export interface AddonProject {
   pages(target: string, variant: string | null, version: string | null): AddonPages;
   /** The pages with what the variant hides faded in (#153), from API 0.2.20. */
   ghostPages?(target: string, variant: string | null, version: string | null): AddonPages;
+  /** What a point of `ghostPages` shows, as `sourceAt` answers, from API 0.2.20. */
+  ghostSourceAt?(target: string, variant: string | null, version: string | null, page: number, x: number,
+    y: number): unknown;
   check(target: string, variant: string | null, version: string | null): { hasErrors: boolean; diagnostics: string };
   complete(path: string, byte: number): unknown;
   hover(path: string, byte: number): unknown;
@@ -528,6 +531,8 @@ export function windowApi(core: StudioCore, window: number): object {
   // The sources' revision when the window's last pages were laid out.
   let laidAt = -1;
   let laidOut: { target: string; variant: string | null; version: string | null } | null = null;
+  // Whether those pages hold what the variant hides, faded (#153).
+  let ghosted = false;
   // The words the last spelling check found, and the layout it was of.
   let spelled: { token: number; places: Place[] } | null = null;
   // A build as a panel or the editor names it, its parts left out filled in.
@@ -566,6 +571,7 @@ export function windowApi(core: StudioCore, window: number): object {
       // the full path: the fast path lays out the variant's own pages.
       const ghosts = b.ghosts === true;
       pages = core.pages(built, ghosts);
+      ghosted = ghosts;
       laidAt = core.sourcesRevision;
       laidOut = built;
       // The fast path goes on from these pages.
@@ -671,9 +677,13 @@ export function windowApi(core: StudioCore, window: number): object {
       if (!project.rename) throw new Error("this addon cannot rename labels: it needs folio-node 0.2.14 or later");
       return project.rename(path, byte, to);
     },
+    // A point of the pages the window laid out last, with what the variant
+    // hides where they hold it (#153).
     sourceAt: (b: Build, page: number, x: number, y: number) => {
       const { target, variant, version } = build(b);
-      return core.panels.sourceAt?.(target, variant, version, page, x, y) ?? null;
+      const project = core.panels;
+      if (ghosted) return project.ghostSourceAt?.(target, variant, version, page, x, y) ?? null;
+      return project.sourceAt?.(target, variant, version, page, x, y) ?? null;
     },
     // The target views (#153): what a variant's Word document holds.
     docxOutline: (variant: string | null, version: string | null) => {

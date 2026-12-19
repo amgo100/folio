@@ -6,6 +6,8 @@ use folio_node::host::Host;
 use folio_render::wire::{Message, decode};
 use folio_render::{Command, DisplayList};
 
+const SOURCE: &str = "Find the speed.\n\n#figure(class: \"answer\")[About 19.6 m/s.]\n";
+
 fn host() -> Host {
     let mut host = Host::new(
         "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
@@ -20,11 +22,7 @@ fn host() -> Host {
         "@variant exam { figure.answer { display: none; } }\n",
     )
     .expect("a stylesheet");
-    host.set_source(
-        "main.fol",
-        "Find the speed.\n\n#figure(class: \"answer\")[About 19.6 m/s.]\n",
-    )
-    .expect("a source");
+    host.set_source("main.fol", SOURCE).expect("a source");
     host
 }
 
@@ -79,6 +77,41 @@ fn the_exam_with_its_answer_faded_in() {
             .filter(|(text, _)| text.contains("speed"))
             .all(|(_, a)| *a == 255),
         "{faded:?}"
+    );
+
+    // What the faded answer's page shows where its glyphs are: the
+    // answer's source, which the exam's own pages do not show there.
+    let list = DisplayList::clone(&match decode(&ghosts.lists[0]) {
+        Ok(Message::List(list)) => list,
+        _ => panic!("a display list"),
+    });
+    let (x, y) = list
+        .items
+        .iter()
+        .find_map(|item| match &item.command {
+            Command::Glyphs(run) if run.text.contains("19.6") => {
+                Some((f64::from(run.origin.x) + 2.0, f64::from(run.origin.y) - 2.0))
+            }
+            _ => None,
+        })
+        .expect("the answer is drawn");
+    let found = host
+        .ghost_source_at("pdf", Some("exam"), None, 0, x, y)
+        .expect("hit-tested")
+        .expect("the answer is there");
+    let range = &found["node"]["range"];
+    let (start, end) = (
+        range["start"].as_u64().unwrap() as usize,
+        range["end"].as_u64().unwrap() as usize,
+    );
+    assert!(
+        SOURCE[start..].starts_with("About 19.6") && end > start,
+        "{found}"
+    );
+    assert_ne!(
+        host.source_at("pdf", Some("exam"), None, 0, x, y)
+            .expect("hit-tested"),
+        Some(found)
     );
 
     // Off the thread, as `pages` is; an edit before it starts cancels it.

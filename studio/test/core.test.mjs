@@ -472,6 +472,13 @@ test("a window lays out what the variant hides on request, without the typing fa
   assert.deepEqual(a.layout({ target: "pdf", variant: "exam", version: null }).lists, [bytes("xone"), bytes("two")]);
   assert.equal(FakeTyping.made.length, 1);
 
+  // A point of the faded pages is looked up on them, and of the own pages on those.
+  core.panels.ghostSourceAt = (...args) => ({ ghost: args });
+  a.layout({ target: "pdf", variant: "exam", version: null, ghosts: true });
+  assert.deepEqual(a.sourceAt({ target: "pdf", variant: "exam" }, 0, 1, 2), { ghost: ["pdf", "exam", null, 0, 1, 2] });
+  a.layout({ target: "pdf", variant: "exam", version: null });
+  assert.deepEqual(a.sourceAt({ target: "pdf", variant: "exam" }, 0, 1, 2).asked, ["pdf", "exam", null, 0, 1, 2]);
+
   // An addon before API 0.2.20 cannot.
   const { a: old } = opened();
   assert.equal(old.canShowHidden(), false);

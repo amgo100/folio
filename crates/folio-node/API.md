@@ -33,7 +33,9 @@ out with what `display: none`, `display: hidden`, `display: answer-space`
 (the answer in place of its space) and variant conditions leave out kept
 where it stands and painted at 35% of its opacity, counted
 nowhere: numbers and references are the variant's own. They are an
-editor's view, never an output. Breaks nothing.
+editor's view, never an output. `Project.ghostSourceAt(target, variant,
+version, page, x, y)` answers what `sourceAt` answers, for a point of those
+pages. Breaks nothing.
 
 ## 0.2.19
 

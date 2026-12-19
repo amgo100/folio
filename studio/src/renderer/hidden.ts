@@ -22,11 +22,18 @@ export class ShowHidden {
   readonly #core: HiddenCore;
   readonly #session: EditorSession;
   readonly #status: (text: string) => void;
+  readonly #closeEditors: () => void;
   readonly #change = () => void this.set(this.#box.checked);
   #disposed = false;
 
-  constructor(box: HTMLInputElement, core: HiddenCore, session: EditorSession, status: (text: string) => void) {
+  /**
+   * `closeEditors` closes a drawing or formula open on the pages, which
+   * the next layout moves.
+   */
+  constructor(box: HTMLInputElement, core: HiddenCore, session: EditorSession, status: (text: string) => void,
+    closeEditors: () => void) {
     this.#box = box;
+    this.#closeEditors = closeEditors;
     this.#core = core;
     this.#session = session;
     this.#status = status;
@@ -46,6 +53,7 @@ export class ShowHidden {
   /** Shows what the variant hides, or stops, and lays the pages out again. */
   async set(shown: boolean): Promise<void> {
     if (this.#disposed || this.#core.ghosts === shown) return;
+    this.#closeEditors();
     this.#core.ghosts = shown;
     this.#box.checked = shown;
     await this.#session.invalidate();

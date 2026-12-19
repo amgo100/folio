@@ -20,8 +20,8 @@ fn name(variant: &str) -> Name {
     Name::new(variant).unwrap()
 }
 
-/// Each glyph run's text on the pages with its fill's opacity, in
-/// painting order.
+/// Each glyph run's text on the pages with its fill's opacity, and each
+/// shape as `-` with its paint's, in painting order.
 fn runs(pages: &[&Fragment]) -> Vec<(String, u8)> {
     fn walk(fragment: &Fragment, out: &mut Vec<(String, u8)>) {
         for (_, item) in fragment.items.iter() {
@@ -36,6 +36,16 @@ fn runs(pages: &[&Fragment]) -> Vec<(String, u8)> {
                     let folio_component::Paint::Solid(color) = run.fill;
                     out.push((text, color.a));
                 }
+                FragmentItem::Shape { shape, .. } => {
+                    let paint = shape
+                        .fill
+                        .as_ref()
+                        .or(shape.stroke.as_ref().map(|stroke| &stroke.paint));
+                    let Some(folio_component::Paint::Solid(color)) = paint else {
+                        continue;
+                    };
+                    out.push(("-".into(), color.a));
+                }
                 _ => {}
             }
         }
@@ -49,11 +59,13 @@ fn runs(pages: &[&Fragment]) -> Vec<(String, u8)> {
 
 const STYLE: &str = "heading { numbering: \"1.\"; }\nheading.extra { display: none; }\n\
                      @variant exam { figure.note { display: hidden; } }\n\
+                     figure.draft { display: none; }\n\
                      @variant markscheme { heading.extra { display: block; } }\n";
 
 const TEXT: &str = "= First\n\n#heading(class: \"extra\")[Extra]\n\n= Last\n\n\
-                    The range is #in-variant(\"markscheme\")[seven] here.\n\n\
-                    #figure(class: \"note\")[Hidden note]\n";
+                    The range is #in-variant(\"markscheme\")[seven $1/2$] here.\n\n\
+                    #figure(class: \"note\")[Hidden note]\n\n\
+                    #figure(class: \"draft\")[Draft]\n";
 
 #[test]
 fn what_a_variant_hides_is_faded_in_and_counted_nowhere() {
@@ -67,14 +79,18 @@ fn what_a_variant_hides_is_faded_in_and_counted_nowhere() {
     let faded = u8::try_from((255 * GHOST_OPACITY + 50) / 100).unwrap();
     // The heading the exam leaves out is there, faded, without a number:
     // the heading after it keeps the exam's. An inline element fades
-    // alone, its run split around it, and what `display: hidden` keeps
+    // alone, its run split around it, with the formula in it and its
+    // fraction's rule, and what `display: hidden` keeps
     // the space of is drawn in it.
     let expected: Vec<(String, u8)> = [
         ("1.\u{a0}First", 255),
         ("Extra", faded),
         ("2.\u{a0}Last", 255),
         ("The range is ", 255),
-        ("seven", faded),
+        ("seven ", faded),
+        ("1", faded),
+        ("2", faded),
+        ("-", faded),
         (" here.", 255),
         ("Hidden note", faded),
     ]
@@ -98,7 +114,8 @@ fn what_a_variant_hides_is_faded_in_and_counted_nowhere() {
     );
 }
 
-/// A variant that hides nothing has nothing to fade.
+/// A variant that hides only what no variant shows has nothing to fade:
+/// what every variant leaves out, such as a draft, stays out.
 #[test]
 fn a_variant_that_hides_nothing_fades_nothing() {
     let world = world(STYLE, TEXT);
@@ -108,5 +125,7 @@ fn a_variant_that_hides_nothing_fades_nothing() {
         .unwrap();
     assert!(ghosts.ghosts.is_empty());
     let fragments: Vec<&Fragment> = ghosts.pages.pages.iter().map(|p| &p.fragment).collect();
-    assert!(runs(&fragments).iter().all(|(_, a)| *a == 255));
+    let runs = runs(&fragments);
+    assert!(runs.iter().all(|(_, a)| *a == 255), "{runs:?}");
+    assert!(runs.iter().all(|(t, _)| !t.contains("Draft")), "{runs:?}");
 }

@@ -14,7 +14,7 @@
 
 use std::collections::HashSet;
 
-use folio_component::{Color, Fragment, FragmentItem, GlyphRun, Location, Paint, Shape};
+use folio_component::{Color, Fragment, FragmentItem, GlyphRun, Location, Paint, Shape, SourceRef};
 use folio_core::db::Build;
 use folio_core::layout::Pages;
 use folio_core::style::StyledNode;
@@ -57,14 +57,16 @@ pub fn ghost_pages(
         let selected = folio_core::pipeline::select(db, build).as_ref()?;
         let mut pages = folio_core::layout::pages(db, build).clone()?;
         let ghosts: Vec<Location> = selected.ghosts.iter().copied().collect();
-        let mut kept = HashSet::new();
+        let mut kept = Kept::default();
         collect(
             &selected.styled.root,
             &ghosts.iter().copied().collect(),
             false,
             &mut kept,
         );
-        if !kept.is_empty() {
+        let shown = std::mem::take(&mut kept.shown);
+        kept.sources.retain(|source| !shown.contains(source));
+        if !kept.locations.is_empty() {
             for page in pages.pages.make_mut() {
                 fade_fragment(&mut page.fragment, &kept, false);
             }
@@ -73,16 +75,29 @@ pub fn ghost_pages(
     })
 }
 
-/// Collects the locations of the nodes in or under one of `roots`.
-fn collect(
-    node: &StyledNode,
-    roots: &HashSet<Location>,
-    inside: bool,
-    out: &mut HashSet<Location>,
-) {
+/// The nodes kept that the variant hides, and those under them.
+#[derive(Default)]
+struct Kept {
+    /// Their instances.
+    locations: HashSet<Location>,
+    /// Their source nodes, which shapes name without their instance, less
+    /// those of nodes the variant shows: a shape of a node one of whose
+    /// instances is shown keeps its paint.
+    sources: HashSet<SourceRef>,
+    /// The source nodes of the nodes the variant shows.
+    shown: HashSet<SourceRef>,
+}
+
+/// Collects the nodes in or under one of `roots`.
+fn collect(node: &StyledNode, roots: &HashSet<Location>, inside: bool, out: &mut Kept) {
     let inside = inside || roots.contains(&node.location);
-    if inside && node.location != Location::DETACHED {
-        out.insert(node.location);
+    if node.location != Location::DETACHED {
+        if inside {
+            out.locations.insert(node.location);
+            out.sources.insert(node.location.source);
+        } else {
+            out.shown.insert(node.location.source);
+        }
     }
     for child in &node.children {
         collect(child, roots, inside, out);
@@ -91,12 +106,12 @@ fn collect(
 
 /// Fades what a fragment draws for the instances in `kept`: all of it
 /// where `faded`, or the fragment is one of them.
-fn fade_fragment(fragment: &mut Fragment, kept: &HashSet<Location>, faded: bool) {
+fn fade_fragment(fragment: &mut Fragment, kept: &Kept, faded: bool) {
     let own = Location {
         source: fragment.source,
         instance: fragment.instance,
     };
-    let faded = faded || kept.contains(&own);
+    let faded = faded || kept.locations.contains(&own);
     let mut items = Vec::with_capacity(fragment.items.len());
     let mut changed = false;
     for (pos, item) in fragment.items.iter() {
@@ -124,7 +139,10 @@ fn fade_fragment(fragment: &mut Fragment, kept: &HashSet<Location>, faded: bool)
                     continue;
                 }
             }
-            FragmentItem::Shape { shape, .. } if faded => {
+            // A shape names its node, not its instance: one that an
+            // inline element kept draws, such as an underline, fades with
+            // its glyphs.
+            FragmentItem::Shape { shape, source, .. } if faded || kept.sources.contains(source) => {
                 fade_shape(shape);
                 changed = true;
             }
@@ -142,11 +160,8 @@ fn fade_fragment(fragment: &mut Fragment, kept: &HashSet<Location>, faded: bool)
 /// `run` split where its glyphs pass between instances that are kept and
 /// those that are not, with the kept pieces faded and each piece's offset
 /// from the run's start; `None` when no glyph of it is kept.
-fn split(
-    run: &GlyphRun,
-    kept: &HashSet<Location>,
-) -> Option<Vec<(folio_component::Abs, GlyphRun)>> {
-    let ghost = |i: usize| kept.contains(&run.instance(i));
+fn split(run: &GlyphRun, kept: &Kept) -> Option<Vec<(folio_component::Abs, GlyphRun)>> {
+    let ghost = |i: usize| kept.locations.contains(&run.instance(i));
     if !(0..run.glyphs.len()).any(ghost) {
         return None;
     }

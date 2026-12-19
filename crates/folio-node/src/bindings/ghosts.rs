@@ -1,5 +1,6 @@
 //! Pages with what a variant hides faded in (`crate::ghosts`) as
-//! `Project.ghostPages` and `Project.ghostPagesAsync`.
+//! `Project.ghostPages` and `Project.ghostPagesAsync`, and what they show
+//! at a point as `Project.ghostSourceAt`.
 
 use napi::Env;
 use napi::bindgen_prelude::{AbortSignal, PromiseRaw, Result};
@@ -7,7 +8,7 @@ use napi_derive::napi;
 
 use super::jobs::spawn;
 use super::pages::{JsPages, LayOut};
-use super::{JsProject, js};
+use super::{JsProject, index, js};
 
 #[napi]
 impl JsProject {
@@ -46,5 +47,30 @@ impl JsProject {
             .ghost_pages_job(&target, variant.as_deref(), version.as_deref())
             .map_err(js)?;
         spawn(env, LayOut(Some(job)), signal)
+    }
+
+    /// What page `page` of `ghostPages` shows at `x`, `y` (points), as
+    /// `sourceAt` answers for the build's own pages
+    /// (`host::Host::ghost_source_at`).
+    #[napi]
+    pub fn ghost_source_at(
+        &self,
+        target: String,
+        variant: Option<String>,
+        version: Option<String>,
+        page: u32,
+        x: f64,
+        y: f64,
+    ) -> Result<Option<serde_json::Value>> {
+        self.host
+            .ghost_source_at(
+                &target,
+                variant.as_deref(),
+                version.as_deref(),
+                index(page),
+                x,
+                y,
+            )
+            .map_err(js)
     }
 }

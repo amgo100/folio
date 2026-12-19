@@ -36,6 +36,7 @@
 pub mod slides;
 pub mod steps;
 
+use std::collections::HashSet;
 use std::sync::Arc;
 
 use ecow::{EcoVec, eco_format};
@@ -127,6 +128,7 @@ pub fn select(db: &dyn Db, build: Build<'_>) -> Option<Selected> {
     // The document with what generators draw, where they draw (SPEC §3.2).
     let root = styled.document.as_deref().unwrap_or(&doc.root);
     let handout = crate::variants::select::is_handout(&styled.properties, &styled.root);
+    let elsewhere = build.ghosts(db).then(|| shown_elsewhere(db, build));
     let select = |root: &Element, node: &crate::style::StyledNode| {
         crate::variants::select::select_ghosts(
             db,
@@ -137,7 +139,7 @@ pub fn select(db: &dyn Db, build: Build<'_>) -> Option<Selected> {
             node,
             build.sample(db).unwrap_or(0),
             handout,
-            build.ghosts(db),
+            elsewhere.as_ref(),
         )
     };
     let selection = select(root, &styled.root);
@@ -173,6 +175,46 @@ pub fn select(db: &dyn Db, build: Build<'_>) -> Option<Selected> {
         spaces: selection.spaces,
         ghosts: selection.ghosts,
     })
+}
+
+/// The elements that the other variants of a build's project show, in the
+/// build's version and target, for a build that shows what its variant
+/// hides (D-153-1): each in their selected trees, less those whose content
+/// `hidden` or `answer-space` leaves out there too.
+fn shown_elsewhere(db: &dyn Db, build: Build<'_>) -> HashSet<folio_component::Location> {
+    fn walk(node: &crate::style::StyledNode, out: &mut HashSet<folio_component::Location>) {
+        out.insert(node.location);
+        for child in &node.children {
+            walk(child, out);
+        }
+    }
+    let project = build.project(db);
+    let mut shown = HashSet::new();
+    for declared in &project.manifest(db).variants {
+        let name = &declared.name.v;
+        if build.variant(db).as_ref() == Some(name) {
+            continue;
+        }
+        let other = Build::versioned(
+            db,
+            project,
+            build.target(db),
+            Some(name.clone()),
+            build.version(db).clone(),
+        );
+        let Some(selected) = select(db, other).as_ref() else {
+            continue;
+        };
+        let mut theirs = HashSet::new();
+        walk(&selected.styled.root, &mut theirs);
+        for space in &selected.spaces {
+            if space.part.is_none() {
+                theirs.remove(&space.location);
+            }
+        }
+        shown.extend(theirs);
+    }
+    shown
 }
 
 /// The `doc` element of the document tree that Select reads for a build:

@@ -152,7 +152,7 @@ pub fn select_in(
     handout: bool,
 ) -> Selection {
     select_ghosts(
-        db, manifest, variant, props, root, node, sample, handout, false,
+        db, manifest, variant, props, root, node, sample, handout, None,
     )
 }
 
@@ -161,9 +161,11 @@ pub fn select_in(
 /// §12.4, D-153-1): an element that `display: none` leaves out, whose
 /// content `display: hidden` or `display: answer-space` leaves out, or
 /// that a variant condition (`#in-variant`, `#except-variant`) does not
-/// show, is kept with its content and listed in [`Selection::ghosts`].
-/// Parts, placeholders, `show-only`, speaker notes a handout leaves out
-/// and live regions' renderings are selected as the variant shows them.
+/// show, is kept with its content and listed in [`Selection::ghosts`]
+/// where another variant shows it, its location one of `ghosts`. What no
+/// variant shows, parts, placeholders, `show-only`, speaker notes a
+/// handout leaves out and live regions' renderings are selected as the
+/// variant shows them.
 #[allow(clippy::too_many_arguments)]
 pub fn select_ghosts(
     db: &dyn Db,
@@ -174,7 +176,7 @@ pub fn select_ghosts(
     node: &StyledNode,
     sample: u32,
     handout: bool,
-    ghosts: bool,
+    ghosts: Option<&HashSet<Location>>,
 ) -> Selection {
     let mut select = Select {
         db,
@@ -356,8 +358,9 @@ struct Select<'a> {
     warned: HashSet<&'static str>,
     /// The spaces found so far.
     spaces: EcoVec<Space>,
-    /// Whether what the variant hides is kept ([`select_ghosts`]).
-    ghosts: bool,
+    /// The elements other variants show, of which those this variant
+    /// hides are kept ([`select_ghosts`]); `None` to keep none.
+    ghosts: Option<&'a HashSet<Location>>,
     /// The elements kept that the variant hides, so far.
     ghosted: EcoVec<Location>,
 }
@@ -817,7 +820,9 @@ impl Select<'_> {
         let ghost = matches!(
             shown,
             Shown::Removed | Shown::Space(SpaceKind::Hidden | SpaceKind::Answer)
-        ) && self.ghosts
+        ) && self
+            .ghosts
+            .is_some_and(|shown| shown.contains(&node.location))
             && element.is_some_and(|element| self.ghostly(element));
         if ghost { Shown::Ghost } else { shown }
     }
