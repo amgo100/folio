@@ -406,7 +406,7 @@ impl Op {
         Some(match rng.below(100) {
             0..30 if !texts.is_empty() => Self::InsertText {
                 at: offset(rng),
-                text: rng.pick(WORDS),
+                text: *rng.pick(WORDS),
             },
             30..36 if !texts.is_empty() => Self::SplitBlock { at: offset(rng) },
             36..50 if !calls.is_empty() => {
@@ -476,13 +476,13 @@ impl Op {
                 }
                 Self::WrapIn {
                     range: rng.pick(&words).clone(),
-                    callee: rng.pick(WRAPPERS),
+                    callee: *rng.pick(WRAPPERS),
                 }
             }
             74..82 if !texts.is_empty() => Self::InsertElement {
                 at: offset(rng),
-                callee: rng.pick(WRAPPERS),
-                body: rng.pick(&["new", "Nowe słowo", "x"]),
+                callee: *rng.pick(WRAPPERS),
+                body: *rng.pick(&["new", "Nowe słowo", "x"]),
             },
             82..86 if !calls.is_empty() => Self::DeleteNode {
                 node: id(rng.pick(&calls))?,
