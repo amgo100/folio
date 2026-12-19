@@ -74,7 +74,7 @@ fn a_page_reads_as_its_semantic_tree() {
         at("paragraph: A body at rest stays at rest unless a resultant force acts on it."),
         at("list:"),
         at("h2: Data"),
-        at("paragraph: F = m a"),
+        at("paragraph: F equals m a"),
         at("table:"),
     ];
     assert!(order.is_sorted(), "{text}");
@@ -140,10 +140,11 @@ fn the_acceptance_exam_reads_its_questions() {
         text.find(needle)
             .unwrap_or_else(|| panic!("no {needle}:\n{text}"))
     };
-    // Inline formulas read where they stand, a question's total after it.
+    // Inline formulas are spoken where they stand (#164), a question's
+    // total after it.
     let order = [
-        at("with a velocity of 18 m s^(−1) at 35 ° to the horizontal"),
-        at("is in the air for about 2.1 s."),
+        at("with a velocity of 18 metres per second at 35 degrees to the horizontal"),
+        at("is in the air for about 2.1 seconds."),
         at("paragraph: (Total for Question 2: 8 marks)"),
         at("A child pulls a sledge"),
     ];

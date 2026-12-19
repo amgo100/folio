@@ -24,6 +24,7 @@ use std::ops::Range;
 
 use folio_component::{Fragment, FragmentItem, GlyphRun, Location, SourceRef};
 use folio_core::project::Target;
+use folio_math::speech::SpeechLang;
 use folio_pdf::{Role, Tag};
 
 pub use folio_pdf::ListKind;
@@ -149,6 +150,15 @@ pub fn page_mirror(
         let fragment = &pages.pages.get(page)?.fragment;
         let input = pipeline::pdf_input(db, build).as_ref()?;
         let mut read = Reader::default();
+        // Formulas are spoken in words, not read as their notation (#164).
+        let lang = SpeechLang::from_tag(world.manifest().project.lang.v.as_str());
+        if let Some(text) = folio_core::text::text(db, build).as_ref() {
+            for math in &text.maths {
+                read.speech
+                    .entry(math.location)
+                    .or_insert_with(|| math.formula.speech(&math.settings.number, lang));
+            }
+        }
         collect(&input.structure, None, &mut read);
         read.fragment(fragment, (0.0, 0.0), &mut Vec::new());
         read.settle(None);
@@ -179,6 +189,8 @@ pub fn page_mirror(
 /// The page's text by the box that holds it.
 #[derive(Default)]
 struct Reader {
+    /// Each formula's speech, by its location.
+    speech: HashMap<Location, String>,
     /// The locations that are boxes of the tree's nodes.
     boxes: HashSet<Location>,
     /// The formulas and images in a line of text, by their location, with
@@ -393,8 +405,12 @@ fn collect(tag: &Tag, parent: Option<Role>, read: &mut Reader) {
         )
     );
     if in_line && matches!(tag.role, Role::Formula | Role::Figure) {
-        read.inline
-            .insert(location(tag), tag.text.as_deref().unwrap_or("").to_owned());
+        let text = read
+            .speech
+            .get(&location(tag))
+            .cloned()
+            .unwrap_or_else(|| tag.text.as_deref().unwrap_or("").to_owned());
+        read.inline.insert(location(tag), text);
     }
     for child in &tag.children {
         collect(child, Some(tag.role), read);
@@ -435,10 +451,12 @@ fn mirror(
     let first = read.first.get(&here).copied().unwrap_or(usize::MAX);
     let mut text = match tag.role {
         // A display or a figure of its own reads as its description.
-        Role::Formula | Role::Figure if shown => tag
-            .text
-            .as_ref()
-            .map(EcoString::to_string)
+        Role::Formula | Role::Figure if shown => read
+            .speech
+            .get(&here)
+            .filter(|_| tag.role == Role::Formula)
+            .cloned()
+            .or_else(|| tag.text.as_ref().map(EcoString::to_string))
             .or_else(|| own.cloned())
             .unwrap_or_default(),
         Role::Formula | Role::Figure => return,
