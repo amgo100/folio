@@ -594,6 +594,7 @@ mod graphic;
 mod math;
 mod mirror;
 mod portable;
+mod select;
 mod served;
 mod source_pane;
 mod spelling;

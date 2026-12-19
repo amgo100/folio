@@ -15,9 +15,9 @@
 
 import { Connection } from "@folio/client";
 import {
-  type BlockDrop, byteLength, type FloatTarget, type StyleChange as FloatChange, type CaretData, type EditorCore, EditorSession, type HandleRequest, type InstanceRef, type Layout, type Op,
+  type BlockDrop, byteLength, type Chosen, type FloatTarget, type StyleChange as FloatChange, type CaretData, type EditorCore, EditorSession, type HandleRequest, type InstanceRef, type Layout, type Op,
 } from "@folio/editor";
-import { defineFolioEditor, type FolioEditorElement } from "@folio/editor/element";
+import { CHOOSE_EVENT, defineFolioEditor, type FolioEditorElement } from "@folio/editor/element";
 import {
   type Build, type Completion, type DeckManifest, type Definition, type Diagnostic, type DocxOutline, DocxOutlineView,
   type ElementStyle, type Hover, type Insertable, type InspectorForm, type Inspection, MasterEditor, type Masters,
@@ -118,6 +118,7 @@ export class StudioClient implements EditorCore, PanelsCore, SpellingCore, Style
   floatTargets(page: number, element: InstanceRef) { return this.call<FloatTarget[]>("floatTargets", page, element); }
   formatFloat(element: InstanceRef, set: [string, string | null][]) { return this.call<FloatChange>("formatFloat", element, set); }
   resizeObject(element: InstanceRef, page: number, width: number) { return this.call<FloatChange>("resizeObject", element, page, width); }
+  selectableAt(page: number, x: number, y: number, anywhere: boolean) { return this.call<Chosen | null>("selectableAt", page, x, y, anywhere); }
 
   // Spell checking of the pages laid out last.
   spelling() { return this.call<SpellingAnswer | null>("spelling"); }
@@ -275,6 +276,12 @@ export class StudioWindow {
     element("pages").addEventListener("scroll", () => this.followPage(), { passive: true });
     // The pages' own menu: *Edit source* at the point right-clicked.
     this.editor.addEventListener("contextmenu", (e) => this.pageMenu(e));
+    // An input or a live region chosen on the page: the inspector, and so
+    // the step editor, takes it.
+    this.editor.addEventListener(CHOOSE_EVENT, (e) => {
+      const chosen = (e as CustomEvent<Chosen>).detail;
+      void this.panels?.inspector.inspectElement(chosen.path, chosen.range, chosen.name);
+    });
     element("edit-source").addEventListener("click", () => {
       const at = this.menuAt;
       this.closePageMenu();

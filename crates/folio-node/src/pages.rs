@@ -41,6 +41,8 @@ pub struct EditPages {
     overrides: Arc<Vec<Override>>,
     /// Each page's body and margin column, for dragging floats.
     frames: Arc<Vec<folio::float_drag::Frame>>,
+    /// The boxes the build's dynamic elements take, for choosing them.
+    dynamic: Arc<Vec<folio::select::DynamicArea>>,
     /// The build they are of.
     key: BuildKey,
 }
@@ -85,6 +87,11 @@ impl EditPages {
     /// The elements and their boxes.
     pub(crate) fn frames(&self) -> &[folio::float_drag::Frame] {
         &self.frames
+    }
+
+    /// The boxes the build's dynamic elements take on the pages.
+    pub(crate) fn dynamic(&self) -> &[folio::select::DynamicArea] {
+        &self.dynamic
     }
 
     pub(crate) fn key(&self) -> &BuildKey {
@@ -239,6 +246,8 @@ fn lay_out(
         target,
     };
     let key_of = key.clone();
+    let dynamic = folio::select::dynamic_areas(world, target, variant, version, &fragments)
+        .map_err(failed)?;
     let overrides = folio::overrides(world, [key]).map_err(failed)?;
     let fonts = folio::fonts(world).map_err(failed)?;
     let caret = CaretMap::with_fonts(world, &fragments, &fonts).to_json();
@@ -262,6 +271,7 @@ fn lay_out(
                 .map(|p| folio::float_drag::Frame::of(&p.master))
                 .collect(),
         ),
+        dynamic: Arc::new(dynamic),
         key: key_of,
     })
 }

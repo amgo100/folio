@@ -47,7 +47,9 @@ Three layers:
   right, and an image or a drawing a resize grip at its right edge
   (`floatTargets`, `formatFloat`, `resizeObject`, API 0.2.21): a drop
   writes a layout hint, or its id rule in strict mode (`Place float`,
-  `Resize`). It is
+  `Resize`). A click on an input's box, or an Alt-click inside a live
+  region, fires `folio-choose` with the element chosen (`selectableAt`,
+  API 0.2.22), which a host inspects for the step editor. It is
   themed by CSS custom properties (`--folio-editor-caret-color`,
   `--folio-editor-selection`, `--folio-editor-page-gap` and the others in
   `element.ts`) and fires `folio-edit` and `folio-selection`;

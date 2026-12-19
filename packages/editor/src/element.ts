@@ -25,7 +25,7 @@
 
 import type { DisplayList, Overlay } from "@folio/viewer";
 import { defineFolioPage, type FolioPageElement } from "@folio/viewer/element";
-import type { EditEvent, EditorCore } from "./core.ts";
+import type { Chosen, EditEvent, EditorCore } from "./core.ts";
 import { BlockHandles } from "./handles.ts";
 import { EditorInput } from "./input.ts";
 import { EditorSession, type View } from "./session.ts";
@@ -34,6 +34,13 @@ import { EditorSession, type View } from "./session.ts";
 export const EDIT_EVENT = "folio-edit";
 /** The event fired after each move of the caret or the selection. */
 export const SELECTION_EVENT = "folio-selection";
+/**
+ * Fired with the element (`Chosen`) a click on an input's or another
+ * dynamic element's box, or an Alt-click inside a live region, chose for
+ * the step editor (where the core has `selectableAt`): a host inspects
+ * it, as `@folio/panels`' `Inspector.inspectElement` does.
+ */
+export const CHOOSE_EVENT = "folio-choose";
 
 const STYLE = `
 :host { display: block; position: relative; outline: none; background: var(--folio-editor-background, transparent);
@@ -254,6 +261,27 @@ export class FolioEditorElement extends HTMLElement {
       e.preventDefault();
       void this.handles.startDrag({ page: index, x: at.x, y: at.y });
       return;
+    }
+    const core = session.core;
+    if (!extend && !e.shiftKey && core.selectableAt) {
+      // An input's box, or with Alt anything in a live region, chooses the
+      // element for the step editor; an Alt-click that chooses nothing
+      // places the caret as any click does.
+      const anywhere = e.altKey;
+      const asked = Promise.resolve(core.selectableAt(index, at.x, at.y, anywhere)).catch(() => null);
+      const chosen = (found: Chosen | null) => {
+        if (found) this.dispatchEvent(new CustomEvent<Chosen>(CHOOSE_EVENT, { detail: found }));
+        return found;
+      };
+      if (anywhere) {
+        this.focus({ preventScroll: true });
+        e.preventDefault();
+        void asked.then((found) => {
+          if (!chosen(found)) void session.click(index, at.x, at.y, false);
+        });
+        return;
+      }
+      void asked.then(chosen);
     }
     if (!extend) {
       this.dragging = true;

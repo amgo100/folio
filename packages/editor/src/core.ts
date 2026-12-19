@@ -160,6 +160,24 @@ export interface EditorCore {
   formatFloat?(element: InstanceRef, set: [string, string | null][]): StyleChange | Promise<StyleChange>;
   /** The change that makes a float `width` points wide on page `page` (`Project.resizeObject`). */
   resizeObject?(element: InstanceRef, page: number, width: number): StyleChange | Promise<StyleChange>;
+  /**
+   * What a click at a point of page `page` of the pages laid out last
+   * chooses for the step editor (`Project.selectableAt`, API 0.2.22): an
+   * input or other dynamic element whose box holds the point, or with
+   * `anywhere` (an Alt-click) also the live region around it; null where
+   * it chooses nothing. Optional.
+   */
+  selectableAt?(page: number, x: number, y: number, anywhere: boolean): Chosen | null | Promise<Chosen | null>;
+}
+
+/** An element a click on the page chose for the step editor: the bytes of the file its call is written at. */
+export interface Chosen {
+  /** Its index among the elements of the pages it was chosen on. */
+  element: number;
+  /** Qualified for a component's: `inputs.slider`. */
+  name: string;
+  path: string;
+  range: ByteRange;
 }
 
 /** Serves an editor core on the core's end of `port`; returns a function that stops serving. */
@@ -187,6 +205,7 @@ export function serveEditorCore(port: MessagePort, core: EditorCore): () => void
       if (!core.resizeObject) throw new Error("the core resizes no floats");
       return core.resizeObject(element, page, width);
     },
+    selectableAt: (page: number, x: number, y: number, anywhere: boolean) => core.selectableAt?.(page, x, y, anywhere) ?? null,
   });
 }
 
@@ -216,6 +235,7 @@ export class EditorCoreClient implements EditorCore {
   floatTargets(page: number, element: InstanceRef) { return this.call<FloatTarget[]>("floatTargets", page, element); }
   formatFloat(element: InstanceRef, set: [string, string | null][]) { return this.call<StyleChange>("formatFloat", element, set); }
   resizeObject(element: InstanceRef, page: number, width: number) { return this.call<StyleChange>("resizeObject", element, page, width); }
+  selectableAt(page: number, x: number, y: number, anywhere: boolean) { return this.call<Chosen | null>("selectableAt", page, x, y, anywhere); }
   /** Stops listening; calls still waiting fail. */
   close(): void { this.connection.close(); }
 }
@@ -285,6 +305,8 @@ export interface AddonProject {
   formatFloat?(pages: AddonPages, element: number, set: [string, string | null][]): StyleChange;
   /** A float's resize (API 0.2.21 or later). */
   resizeObject?(pages: AddonPages, element: number, page: number, width: number): StyleChange;
+  /** What a click chooses for the step editor (API 0.2.22 or later). */
+  selectableAt?(pages: AddonPages, page: number, x: number, y: number, anywhere: boolean): Chosen | null;
 }
 
 /**
@@ -294,7 +316,7 @@ export interface AddonProject {
  * before the first layout. A host whose addon lacks them gets none.
  */
 export function addonHandles(project: AddonProject, pages: () => AddonPages | null):
-  Pick<EditorCore, "blockAt" | "handles" | "dropBlock" | "floatTargets" | "formatFloat" | "resizeObject"> {
+  Pick<EditorCore, "blockAt" | "handles" | "dropBlock" | "floatTargets" | "formatFloat" | "resizeObject" | "selectableAt"> {
   // An instance's element on the pages laid out last.
   const element = (shown: AddonPages, ref: InstanceRef): number => {
     const index = shown.elementOf?.(`${ref.source}:${ref.instance}`) ?? null;
@@ -333,6 +355,11 @@ export function addonHandles(project: AddonProject, pages: () => AddonPages | nu
       const shown = pages();
       if (!shown || !project.resizeObject) throw new Error("the addon resizes no floats");
       return project.resizeObject(shown, element(shown, ref), page, width);
+    },
+    selectableAt(page, x, y, anywhere) {
+      const shown = pages();
+      if (!shown || !project.selectableAt) return null;
+      return project.selectableAt(shown, page, x, y, anywhere);
     },
   };
 }
