@@ -24,6 +24,20 @@ Prebuilt binaries for hosts, and how a host bundles them, are in
 
 Each version lists what it adds and, before 1.0, what it breaks.
 
+## 0.2.2
+
+Adds a document's pages for an editor's page view (SPEC §12.4; #140,
+#145): `Project.pages(variant)` answers a `Document`, the pages the variant
+shows in PDF laid out at the project as it stands, which an edit leaves as
+they were: `pageCount`, `hasErrors` and `diagnostics` (its PDF build's,
+as JSON), `info()` (each page's size, content hash and, on a deck's step
+pages, its slide and step), `page(n)` (its display list in the wire
+format, with its span map and images), `thumbnail(n, width)`, `font(id)`,
+`glyphs(font, size, glyphs)` for `@folio/viewer`'s `GlyphRequest`, and
+`figure(hash)`, a vector figure as SVG for its figure loader. Folio
+Studio's core process draws the project's pages through it. Breaks
+nothing.
+
 ## 0.2.1
 
 Adds portable copies of a project for AI coding agents (SPEC §12.1, #1388):

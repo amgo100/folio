@@ -1,11 +1,12 @@
 #!/usr/bin/env bash
 # Runs every check a change must pass before it is pushed, cheapest first,
 # so that a failure in a quick step shows within minutes: rustfmt, the
-# TypeScript packages, cargo-deny for both workspaces, clippy, then the
-# build and the tests (including the dependency-direction check, golden
-# files and fuzz regressions), rustdoc, the WebAssembly build of
-# folio-render and folio-runtime, the WebAssembly check of folio, the
-# compiler's WebAssembly module run in Chromium and the MSRV check.
+# TypeScript packages and Folio Studio, cargo-deny for both workspaces,
+# clippy, then the build and the tests (including the dependency-direction
+# check, golden files, fuzz regressions and Studio in Electron), rustdoc,
+# the WebAssembly build of folio-render and folio-runtime, the WebAssembly
+# check of folio, the compiler's WebAssembly module run in Chromium and the
+# MSRV check.
 #
 # Usage: scripts/check.sh [--full] [--fast]
 #   (none)  the per-PR gate: every test, with the corpus-wide tests in
@@ -66,17 +67,25 @@ fi
 step "rustfmt"
 cargo fmt --all --check
 
-# The TypeScript packages (packages/, an npm workspace): each one's `check`
-# script type-checks it with the TypeScript the lockfile pins and runs its
-# tests with `node --test`; @folio/viewer's also checks that the bundle the
-# preview serves is what its sources make. `npm ci` runs again only when
-# the lockfile changed since it last ran.
-step "TypeScript packages"
+# The TypeScript packages (packages/) and Folio Studio (studio/), an npm
+# workspace: each one's `check` script type-checks it with the TypeScript
+# the lockfile pins and runs its tests with `node --test`; @folio/viewer's
+# also checks that the bundle the preview serves is what its sources make,
+# and Studio's builds the app the smoke test runs. `npm ci` runs again only
+# when the lockfile changed since it last ran.
+step "TypeScript packages and Folio Studio"
 installed=node_modules/.package-lock.json
 if [[ ! -f "$installed" || package-lock.json -nt "$installed" ]]; then
     npm ci --ignore-scripts --no-audit --no-fund
 fi
 npm run --silent check
+# Electron's binary, which `npm ci --ignore-scripts` leaves out, for Folio
+# Studio's smoke test in the test step (crates/folio-node/tests/it/studio.rs):
+# downloaded once into Electron's cache. Without it, that test is skipped.
+if ! node -e "require('electron')" >/dev/null 2>&1; then
+    node node_modules/electron/install.js \
+        || echo "Electron could not be installed: Studio's smoke test will be skipped" >&2
+fi
 
 if $fast; then
     step "skipped cargo-deny (--fast)"

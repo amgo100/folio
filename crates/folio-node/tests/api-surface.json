@@ -1,5 +1,5 @@
 {
-  "api": "0.2.1",
+  "api": "0.2.2",
   "exports": {
     "Deck": [
       "advanceTo",
@@ -26,6 +26,18 @@
       "tab",
       "thumbnail",
       "views"
+    ],
+    "Document": [
+      "diagnostics",
+      "figure",
+      "font",
+      "glyphs",
+      "hasErrors",
+      "info",
+      "page",
+      "pageCount",
+      "thumbnail",
+      "variant"
     ],
     "Editor": [
       "autosave",
@@ -84,6 +96,7 @@
       "exportPortable",
       "load",
       "lockComponents",
+      "pages",
       "pin",
       "removeFile",
       "removeSource",

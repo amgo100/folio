@@ -1,0 +1,153 @@
+// Folio Studio's security settings (SPEC §12.4, §14.3): context isolation,
+// a sandboxed renderer without Node, a strict content security policy, no
+// remote content, and external links opened in the system browser. The
+// smoke test (`smoke.ts`) checks each of them in a running window.
+
+import { join, normalize, sep } from "node:path";
+import type { Session, WebContents, WebPreferences } from "electron";
+
+/** The scheme the app's own pages and scripts are served on (`protocol.ts`). */
+export const SCHEME = "folio-studio";
+/** The origin of the app's pages. */
+export const ORIGIN = `${SCHEME}://app`;
+
+/**
+ * The policy of every page the app serves: its own scripts and styles,
+ * images it makes from bytes (figures as blob URLs), and nothing else; no
+ * inline script, no network, no frames, no plugins.
+ */
+export const CSP = [
+  "default-src 'none'",
+  "script-src 'self'",
+  "style-src 'self'",
+  "img-src 'self' blob:",
+  "connect-src 'none'",
+  "font-src 'none'",
+  "object-src 'none'",
+  "media-src 'none'",
+  "frame-src 'none'",
+  "worker-src 'none'",
+  "base-uri 'none'",
+  "form-action 'none'",
+  "frame-ancestors 'none'",
+].join("; ");
+
+/** The web preferences of every window: a sandboxed renderer without Node. */
+export function webPreferences(preload: string): WebPreferences {
+  return {
+    preload,
+    contextIsolation: true,
+    sandbox: true,
+    nodeIntegration: false,
+    nodeIntegrationInWorker: false,
+    nodeIntegrationInSubFrames: false,
+    webSecurity: true,
+    allowRunningInsecureContent: false,
+    webviewTag: false,
+    experimentalFeatures: false,
+    navigateOnDragDrop: false,
+    spellcheck: false,
+    safeDialogs: true,
+  };
+}
+
+/**
+ * The file a URL path names under `roots`: `/modules/<name>/…` under the
+ * shared module `<name>`'s directory, anything else under the renderer's.
+ * `null` for a path that would leave its directory.
+ */
+export function resolvePath(path: string, roots: { renderer: string; modules: Record<string, string> }):
+  string | null {
+  let base = roots.renderer;
+  let rest: string;
+  try {
+    rest = decodeURIComponent(path).replace(/^\/+/, "");
+  } catch {
+    return null;
+  }
+  const module = rest.match(/^modules\/([a-z]+)\/(.*)$/);
+  if (module) {
+    const name = module[1]!;
+    if (!Object.hasOwn(roots.modules, name)) return null;
+    base = roots.modules[name]!;
+    rest = module[2]!;
+  }
+  if (rest === "") rest = "index.html";
+  if (rest.includes("\\") || rest.includes("\0")) return null;
+  if (rest.split("/").some((part) => part === ".." || part === "." || part === "")) return null;
+  const file = normalize(join(base, rest));
+  return file.startsWith(normalize(base) + sep) ? file : null;
+}
+
+/** Whether a URL is one of the app's own pages or resources. */
+export function isAppUrl(url: string): boolean {
+  try {
+    // By scheme and host: outside Chromium, which knows the scheme as a
+    // standard one, a URL of an unknown scheme has no origin.
+    const parsed = new URL(url);
+    return parsed.protocol === `${SCHEME}:` && parsed.host === "app";
+  } catch {
+    return false;
+  }
+}
+
+/** Whether a URL may be opened in the system browser. */
+export function isExternalUrl(url: string): boolean {
+  try {
+    return ["http:", "https:", "mailto:"].includes(new URL(url).protocol);
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Requests a renderer may make: the app's scheme, and the blob and data
+ * URLs a page makes of bytes it has. Everything else (the network, files)
+ * is cancelled before it starts.
+ */
+export function isAllowedRequest(url: string): boolean {
+  try {
+    const { protocol } = new URL(url);
+    return protocol === `${SCHEME}:` || protocol === "blob:" || protocol === "data:"
+      || protocol === "devtools:";
+  } catch {
+    return false;
+  }
+}
+
+/** Denies every permission and every request off the app's scheme in a session. */
+export function hardenSession(session: Session): void {
+  session.setPermissionRequestHandler((_contents, _permission, callback) => callback(false));
+  session.setPermissionCheckHandler(() => false);
+  session.setDevicePermissionHandler(() => false);
+  session.webRequest.onBeforeRequest((details, callback) => {
+    callback({ cancel: !isAllowedRequest(details.url) });
+  });
+  session.on("will-download", (event) => event.preventDefault());
+  // Chromium's spell checker would download its dictionaries from Google;
+  // Folio's runs in the core process (SPEC §12.4). Off, and should it ask
+  // anyway, asking the app's scheme, which has none.
+  session.setSpellCheckerEnabled(false);
+  session.setSpellCheckerDictionaryDownloadURL(`${ORIGIN}/no-dictionaries/`);
+}
+
+/**
+ * Keeps a window's contents on the app's pages: no navigation away, no new
+ * windows, no `<webview>`; links to the web open in the system browser
+ * through `openExternal`.
+ */
+export function guardContents(contents: WebContents, openExternal: (url: string) => void): void {
+  contents.setWindowOpenHandler(({ url }) => {
+    if (isExternalUrl(url)) openExternal(url);
+    return { action: "deny" };
+  });
+  contents.on("will-navigate", (event, url) => {
+    if (isAppUrl(url)) return;
+    event.preventDefault();
+    if (isExternalUrl(url)) openExternal(url);
+  });
+  contents.on("will-redirect", (event, url) => {
+    if (!isAppUrl(url)) event.preventDefault();
+  });
+  contents.on("will-attach-webview", (event) => event.preventDefault());
+}

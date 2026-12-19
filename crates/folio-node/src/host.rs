@@ -60,7 +60,7 @@ fn name(text: &str, what: &str) -> HostResult<Name> {
     Name::new(text).ok_or_else(|| error(format!("`{text}` is not a valid {what} name")))
 }
 
-fn optional_name(text: Option<&str>, what: &str) -> HostResult<Option<Name>> {
+pub(crate) fn optional_name(text: Option<&str>, what: &str) -> HostResult<Option<Name>> {
     text.map(|text| name(text, what)).transpose()
 }
 
@@ -1162,7 +1162,7 @@ fn pointer_kind(name: &str) -> Option<PointerKind> {
 }
 
 /// The fonts a build's display lists name, read on first use.
-struct FontTable {
+pub(crate) struct FontTable {
     faces: Vec<(folio::Face, std::sync::OnceLock<Option<folio_fonts::Font>>)>,
     svg: Option<folio::SvgFonts>,
 }
@@ -1176,7 +1176,7 @@ impl std::fmt::Debug for FontTable {
 }
 
 impl FontTable {
-    fn new(fonts: &folio::Fonts, svg: folio::SvgFonts) -> Self {
+    pub(crate) fn new(fonts: &folio::Fonts, svg: folio::SvgFonts) -> Self {
         Self {
             faces: fonts
                 .faces()

@@ -1,0 +1,255 @@
+// Folio Studio's main process (SPEC §12.4, #145): windows and menus, the
+// project folder (read, watched, written), the core process and the
+// MessagePort between each window's renderer and it.
+
+import { existsSync } from "node:fs";
+import { createRequire } from "node:module";
+import { basename, dirname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import {
+  app, BrowserWindow, dialog, ipcMain, Menu, MessageChannelMain, session, shell, utilityProcess,
+  type MenuItemConstructorOptions, type UtilityProcess,
+} from "electron";
+
+import type { CoreMessage, MainMessage } from "../shared/messages.js";
+import {
+  ProjectWatcher, readProject, removeProjectFile, writeProjectFile,
+} from "./project.js";
+import { registerScheme, serveApp } from "./protocol.js";
+import { guardContents, hardenSession, ORIGIN, webPreferences } from "./security.js";
+
+const here = dirname(fileURLToPath(import.meta.url));
+const dist = join(here, "..");
+
+/** How Studio starts. */
+export interface StudioOptions {
+  /** A project folder to open at start. */
+  project?: string;
+  /** Whether to show the first window. */
+  show?: boolean;
+  /** Opens a link in the system browser: `shell.openExternal` unless a test gives its own. */
+  openExternal?: (url: string) => void;
+}
+
+/** Commands the menus send to a renderer. */
+export type Command = "zoom-in" | "zoom-out" | "zoom-reset";
+
+/**
+ * Finds the addon: `FOLIO_NODE_ADDON`, else the prebuilt `@folio/node`
+ * package (`scripts/addon/`, `docs/addon.md`) where it is installed.
+ */
+export function findAddon(): string | null {
+  const named = process.env.FOLIO_NODE_ADDON;
+  if (named) return resolve(named);
+  try {
+    return createRequire(import.meta.url).resolve("@folio/node");
+  } catch {
+    return null;
+  }
+}
+
+/** The running app: one core process, one project, its windows. */
+export class Studio {
+  core: UtilityProcess | null = null;
+  root: string | null = null;
+  readonly windows = new Set<BrowserWindow>();
+  /** The web preferences each window was made with, which the smoke test checks. */
+  readonly preferences = new WeakMap<BrowserWindow, Electron.WebPreferences>();
+  private watcher: ProjectWatcher | null = null;
+  private ready: Promise<void> | null = null;
+  private opened: ((message: Extract<CoreMessage, { type: "opened" }>) => void) | null = null;
+  /** The last thing that went wrong outside a window, for the windows to show. */
+  problem: string | null = null;
+
+  constructor(private readonly options: StudioOptions) {}
+
+  /** Starts the app: call once, before `app` is ready. */
+  start(): void {
+    // Every renderer sandboxed, unless the operating system's sandbox is
+    // switched off (`--no-sandbox`, as for a test run as root), where
+    // Chromium cannot start sandboxed processes at all. Each window's own
+    // `sandbox` preference stands either way.
+    if (!app.commandLine.hasSwitch("no-sandbox")) app.enableSandbox();
+    registerScheme();
+    app.on("web-contents-created", (_event, contents) => {
+      const open = this.options.openExternal ?? ((url: string) => void shell.openExternal(url));
+      guardContents(contents, open);
+    });
+    app.on("window-all-closed", () => app.quit());
+    app.on("before-quit", () => {
+      this.watcher?.close();
+      this.core?.kill();
+    });
+    ipcMain.handle("studio:open-project", async (event) => {
+      const owner = BrowserWindow.fromWebContents(event.sender) ?? undefined;
+      return this.chooseProject(owner);
+    });
+    ipcMain.on("studio:connect", (event) => this.connect(event.sender));
+    ipcMain.handle("studio:status", () => ({ root: this.root, problem: this.problem }));
+  }
+
+  /** Once the app is ready: the session, the core and the first window. */
+  async whenReady(): Promise<BrowserWindow> {
+    await app.whenReady();
+    hardenSession(session.defaultSession);
+    const require = createRequire(import.meta.url);
+    const module = (name: string) => dirname(require.resolve(name));
+    serveApp(session.defaultSession, {
+      renderer: join(dist, "renderer"),
+      modules: { viewer: module("@folio/viewer"), client: module("@folio/client") },
+    });
+    Menu.setApplicationMenu(this.menu());
+    this.startCore();
+    const window = this.openWindow();
+    if (this.options.project) await this.open(this.options.project);
+    return window;
+  }
+
+  /** Opens a window on the app's page. */
+  openWindow(): BrowserWindow {
+    const preferences = webPreferences(join(dist, "preload", "preload.cjs"));
+    const window = new BrowserWindow({
+      width: 1100,
+      height: 900,
+      show: this.options.show ?? true,
+      title: "Folio Studio",
+      backgroundColor: "#e8e8e8",
+      webPreferences: preferences,
+    });
+    this.windows.add(window);
+    this.preferences.set(window, preferences);
+    window.on("closed", () => this.windows.delete(window));
+    void window.loadURL(`${ORIGIN}/index.html`);
+    return window;
+  }
+
+  /** Opens a project folder: its files go to the core, and it is watched. */
+  async open(root: string): Promise<string | null> {
+    root = resolve(root);
+    await this.ready;
+    const files = await readProject(root);
+    this.watcher?.close();
+    this.root = root;
+    const name = basename(root);
+    const opened = new Promise<Extract<CoreMessage, { type: "opened" }>>((done) => { this.opened = done; });
+    this.send({ type: "open", name, files });
+    const answer = await opened;
+    this.problem = answer.error;
+    this.watcher = new ProjectWatcher(root, (changed) => this.send({ type: "changed", files: changed }));
+    for (const window of this.windows) window.setTitle(`${name} — Folio Studio`);
+    if (answer.error === null) app.addRecentDocument(root);
+    return answer.error;
+  }
+
+  /** Sends a command to the focused window's renderer. */
+  command(command: Command): void {
+    BrowserWindow.getFocusedWindow()?.webContents.send("studio:command", command);
+  }
+
+  private async chooseProject(owner?: BrowserWindow): Promise<string | null> {
+    const options = { title: "Open a Folio project", properties: ["openDirectory" as const] };
+    const chosen = owner ? await dialog.showOpenDialog(owner, options) : await dialog.showOpenDialog(options);
+    const folder = chosen.filePaths[0];
+    if (chosen.canceled || !folder) return null;
+    if (!existsSync(join(folder, "folio.toml"))) {
+      return `${folder} has no folio.toml: open a project's folder`;
+    }
+    return this.open(folder);
+  }
+
+  private startCore(): void {
+    const addon = findAddon();
+    if (!addon) {
+      this.problem = "The Folio core (folio-node) was not found: set FOLIO_NODE_ADDON to the path of "
+        + "folio.node, or install the @folio/node package (docs/addon.md).";
+      return;
+    }
+    const core = utilityProcess.fork(join(dist, "core", "core.js"), [], {
+      serviceName: "Folio core",
+      env: { ...process.env, FOLIO_NODE_ADDON: addon },
+      stdio: "inherit",
+    });
+    this.core = core;
+    this.ready = new Promise((done) => {
+      core.on("message", (message: CoreMessage) => {
+        if (message.type === "ready") done();
+        else this.fromCore(message);
+      });
+    });
+    core.on("exit", (code) => {
+      if (this.core !== core) return;
+      this.core = null;
+      this.problem = `The Folio core stopped (exit code ${code}).`;
+      for (const window of this.windows) window.webContents.send("studio:core-exited", this.problem);
+    });
+  }
+
+  private fromCore(message: CoreMessage): void {
+    const root = this.root;
+    switch (message.type) {
+      case "opened":
+        this.opened?.(message);
+        this.opened = null;
+        break;
+      case "write":
+        if (root) {
+          writeProjectFile(root, message.path, message.bytes).catch((e: unknown) => this.report(e));
+        }
+        break;
+      case "remove":
+        if (root) removeProjectFile(root, message.path).catch((e: unknown) => this.report(e));
+        break;
+    }
+  }
+
+  private report(e: unknown): void {
+    this.problem = e instanceof Error ? e.message : String(e);
+    for (const window of this.windows) window.webContents.send("studio:problem", this.problem);
+  }
+
+  private send(message: MainMessage): void {
+    this.core?.postMessage(message);
+  }
+
+  /** Gives a renderer a port to the core process. */
+  private connect(contents: Electron.WebContents): void {
+    if (!this.core) return;
+    const { port1, port2 } = new MessageChannelMain();
+    this.core.postMessage({ type: "renderer" } satisfies MainMessage, [port1]);
+    contents.postMessage("studio:core-port", null, [port2]);
+  }
+
+  private menu(): Menu {
+    const mac = process.platform === "darwin";
+    const template: MenuItemConstructorOptions[] = [
+      ...(mac ? [{ role: "appMenu" as const }] : []),
+      {
+        label: "&File",
+        submenu: [
+          {
+            label: "&Open Project…",
+            accelerator: "CmdOrCtrl+O",
+            click: () => void this.chooseProject(BrowserWindow.getFocusedWindow() ?? undefined),
+          },
+          { label: "New &Window", accelerator: "CmdOrCtrl+Shift+N", click: () => this.openWindow() },
+          { type: "separator" },
+          mac ? { role: "close" } : { role: "quit" },
+        ],
+      },
+      { role: "editMenu" },
+      {
+        label: "&View",
+        submenu: [
+          { label: "Zoom &In", accelerator: "CmdOrCtrl+=", click: () => this.command("zoom-in") },
+          { label: "Zoom &Out", accelerator: "CmdOrCtrl+-", click: () => this.command("zoom-out") },
+          { label: "&Actual Size", accelerator: "CmdOrCtrl+0", click: () => this.command("zoom-reset") },
+          ...(app.isPackaged ? [] : [{ type: "separator" as const }, { role: "toggleDevTools" as const }]),
+          { type: "separator" },
+          { role: "togglefullscreen" },
+        ],
+      },
+      { role: "windowMenu" },
+    ];
+    return Menu.buildFromTemplate(template);
+  }
+}

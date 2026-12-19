@@ -6,10 +6,12 @@ mod edit;
 mod host;
 mod jobs;
 mod node;
+mod pages;
 mod paint;
 mod portable;
 mod present;
 mod store;
+mod studio;
 
 use std::path::{Path, PathBuf};
 
