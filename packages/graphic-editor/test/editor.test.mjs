@@ -69,6 +69,25 @@ test("dragging an arrow's end writes snapped points in one group", async () => {
   assert.equal(editor.state.drag, null);
 });
 
+test("moves that overlap are written in turn, the release after them", async () => {
+  const core = scripted();
+  const editor = new GraphicEditor(core, "main.fol");
+  await editor.open(3);
+  const head = reaction.points[1].page;
+  editor.pointerDown(0, head);
+  const first = editor.pointerMove({ x: head.x + 14.2, y: head.y - 14.2 });
+  const second = editor.pointerMove({ x: head.x + 28.4, y: head.y - 14.2 });
+  const third = editor.pointerMove({ x: head.x + 28.4, y: head.y - 28.4 });
+  const up = editor.pointerUp();
+  await Promise.all([first, second, third, up]);
+  assert.deepEqual(
+    core.calls.map((c) => [c.op.x, c.op.y]),
+    [[2.5, 4]],
+    "moves overtaken before their turn are left out: the last is written",
+  );
+  assert.equal(editor.state.drag, null, "the release ends the drag");
+});
+
 test("dragging the block moves it whole; arrow keys nudge it", async () => {
   const core = scripted();
   const editor = new GraphicEditor(core, "main.fol");

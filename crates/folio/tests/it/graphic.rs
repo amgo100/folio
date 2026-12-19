@@ -295,3 +295,41 @@ fn drags_snap_to_a_components_grid() {
     );
     assert_eq!(g.snap([1.3, -0.7]), [1.5, -0.5]);
 }
+
+#[test]
+fn a_smooth_path_and_a_call_made_twice() {
+    // The path's label is measured along the curve layout draws, and an
+    // arrow a function makes in two drawings drags in neither.
+    let source = "#let post(x) = arrow((x, 0), (x, 1))\n\
+                  #draw(unit: 1cm)[\n\
+                  \x20 #path((0, 0), (2, 2), (4, 0), smooth: true, label: [a])\n\
+                  \x20 #post(1)\n\
+                  ]\n\n\
+                  #draw(unit: 1cm)[#post(2)]\n";
+    let mut world = world_with(MANIFEST);
+    world.set_source("main.fol", source).unwrap();
+    let at = source.find("#draw").unwrap() + 2;
+    let g = graphic(&world, Target::Pdf, None, "main.fol", at)
+        .unwrap()
+        .unwrap();
+    let path = g.parts.iter().find(|p| p.element == "path").unwrap();
+    assert!(path.outline.len() > 3, "the curve is flattened");
+    // The curve passes through its middle point, the top of its arch,
+    // and arrives there level, so it bulges above the straight line from
+    // (0, 0) to (2, 2) that the written points make.
+    let top = g.to_page([2.0, 2.0]);
+    assert_eq!(
+        folio::graphic::label_value(path, top).as_deref(),
+        Some("middle")
+    );
+    assert!(
+        path.outline.iter().any(|&p| {
+            let [x, y] = g.from_page(p);
+            x > 0.2 && x < 1.8 && y > x + 0.05
+        }),
+        "the outline follows the curve, not the polyline"
+    );
+    let post = g.parts.iter().find(|p| p.element == "arrow").unwrap();
+    assert!(!post.movable);
+    assert!(post.points.iter().all(|p| !p.draggable));
+}

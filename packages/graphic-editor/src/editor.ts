@@ -43,7 +43,12 @@ export class GraphicEditor {
   #drag: Drag | null = null;
   /** The drawing as the drag found it: its mapping to the page holds while the drag lasts, as layout may move the drawing on the page as it grows. */
   #frozen: Graphic | null = null;
-  #group = 1;
+  /** The undo group of the drag going on; the base is random, as the core's undo groups are shared by every editor of a buffer. */
+  #group = Math.floor(Math.random() * 2 ** 40) * 1024;
+  /** Edits run one after another, each reading the drawing the one before left. */
+  #queue: Promise<void> = Promise.resolve();
+  /** Counts pointer moves: a move waiting behind a later one is left to it. */
+  #moves = 0;
   #tolerance: number;
   #radius: number;
   #listeners = new Set<(state: GraphicEditorState) => void>();
@@ -142,8 +147,13 @@ export class GraphicEditor {
     return drag;
   }
 
-  /** The pointer moved while pressed: points and moves are written as it goes, snapped; a label waits for release. */
-  async pointerMove(point: PagePoint): Promise<void> {
+  /** The pointer moved while pressed: points and moves are written as it goes, snapped; a label waits for release. Moves are written in order, a move overtaken by a later one before its turn left out. */
+  pointerMove(point: PagePoint): Promise<void> {
+    const move = ++this.#moves;
+    return this.#run(() => (move === this.#moves ? this.#move(point) : Promise.resolve()));
+  }
+
+  async #move(point: PagePoint): Promise<void> {
     const g = this.#graphic;
     const frozen = this.#frozen ?? g;
     const drag = this.#drag;
@@ -154,50 +164,64 @@ export class GraphicEditor {
       this.#emit();
       return;
     }
+    let next: Drag;
     if (drag.kind === "point") {
       if (at[0] === drag.at[0] && at[1] === drag.at[1]) return;
       const target = g.parts[drag.part]?.points[drag.point];
       if (!target) return;
       await this.#edit("Drag point", { op: "setPoint", point: target.range, x: at[0], y: at[1] });
-      this.#drag = { ...drag, at };
+      next = { ...drag, at };
     } else {
       const dx = round(at[0] - drag.from[0] - drag.moved[0]);
       const dy = round(at[1] - drag.from[1] - drag.moved[1]);
       const call = g.parts[drag.part]?.call;
       if ((dx === 0 && dy === 0) || !call) return;
       await this.#edit("Move", { op: "move", call, dx, dy });
-      this.#drag = { ...drag, moved: [round(drag.moved[0] + dx), round(drag.moved[1] + dy)] };
+      next = { ...drag, moved: [round(drag.moved[0] + dx), round(drag.moved[1] + dy)] };
     }
+    // Moves and releases run in turn, so the drag is still this one.
+    if (this.#drag === drag) this.#drag = next;
     await this.refresh();
   }
 
-  /** The pointer was released: a label drag writes its `label-position`. */
-  async pointerUp(point?: PagePoint): Promise<void> {
-    const drag = this.#drag;
-    const g = this.#graphic;
-    this.#drag = null;
-    this.#frozen = null;
-    if (drag?.kind === "label" && g) {
-      const to = point ?? drag.to;
-      const change = await this.#core.label(this.#path, g.call.start + 1, drag.part, to.x, to.y);
-      for (const file of change.files) {
-        this.events.push(await this.#core.editSource(file.path, "Move label", file.range, file.text, this.#group));
+  /** The pointer was released: a label drag writes its `label-position`. Runs after the moves before it. */
+  pointerUp(point?: PagePoint): Promise<void> {
+    return this.#run(async () => {
+      const drag = this.#drag;
+      const g = this.#graphic;
+      this.#drag = null;
+      this.#frozen = null;
+      if (drag?.kind === "label" && g) {
+        const to = point ?? drag.to;
+        const change = await this.#core.label(this.#path, g.call.start + 1, drag.part, to.x, to.y);
+        for (const file of change.files) {
+          this.events.push(await this.#core.editSource(file.path, "Move label", file.range, file.text, this.#group));
+        }
+        await this.refresh();
+        return;
       }
-      await this.refresh();
-      return;
-    }
-    this.#emit();
+      this.#emit();
+    });
   }
 
   /** Moves the selected part one grid step per unit of `dx` and `dy`, as arrow keys do. Whether it moved. */
-  async nudge(dx: number, dy: number): Promise<boolean> {
-    const g = this.#graphic;
-    const part = this.#selected !== null ? g?.parts[this.#selected] : undefined;
-    if (!g || !part?.movable || !part.call) return false;
-    this.#group += 1;
-    await this.#edit("Move", { op: "move", call: part.call, dx: round(dx * g.grid[0]), dy: round(dy * g.grid[1]) });
-    await this.refresh();
-    return true;
+  nudge(dx: number, dy: number): Promise<boolean> {
+    let moved = false;
+    return this.#run(async () => {
+      const g = this.#graphic;
+      const part = this.#selected !== null ? g?.parts[this.#selected] : undefined;
+      if (!g || !part?.movable || !part.call) return;
+      this.#group += 1;
+      await this.#edit("Move", { op: "move", call: part.call, dx: round(dx * g.grid[0]), dy: round(dy * g.grid[1]) });
+      await this.refresh();
+      moved = true;
+    }).then(() => moved);
+  }
+
+  #run(task: () => Promise<void>): Promise<void> {
+    const run = this.#queue.then(task);
+    this.#queue = run.catch(() => {});
+    return run;
   }
 
   async #edit(label: string, op: Parameters<GraphicCore["edit"]>[2]) {

@@ -230,6 +230,64 @@ fn ellipse(centre: Point, rx: Abs, ry: Abs) -> Vec<Point> {
         .collect()
 }
 
+/// A smooth path through `points` (`folio_draw::smooth`, as layout draws
+/// it) flattened into a polyline of 16 points a segment: the line a label
+/// is placed along.
+fn curve(points: &[Point], closed: bool) -> Vec<Point> {
+    use folio_draw::{PathEl, Point as P};
+    let at = |p: P| Point::new(Abs::pt(p.x), Abs::pt(p.y));
+    let path = folio_draw::smooth(
+        &points
+            .iter()
+            .map(|p| P::new(p.x.to_pt(), p.y.to_pt()))
+            .collect::<Vec<_>>(),
+        closed,
+    );
+    let mut out: Vec<Point> = Vec::new();
+    let mut last = P::ZERO;
+    let mut start = P::ZERO;
+    for el in path.elements() {
+        match *el {
+            PathEl::MoveTo(p) => {
+                out.push(at(p));
+                (last, start) = (p, p);
+            }
+            PathEl::LineTo(p) => {
+                out.push(at(p));
+                last = p;
+            }
+            PathEl::QuadTo(c, p) => {
+                for i in 1..=16 {
+                    let t = f64::from(i) / 16.0;
+                    let u = 1.0 - t;
+                    let q = P::new(
+                        u * u * last.x + 2.0 * u * t * c.x + t * t * p.x,
+                        u * u * last.y + 2.0 * u * t * c.y + t * t * p.y,
+                    );
+                    out.push(at(q));
+                }
+                last = p;
+            }
+            PathEl::CurveTo(c1, c2, p) => {
+                for i in 1..=16 {
+                    let t = f64::from(i) / 16.0;
+                    let u = 1.0 - t;
+                    let (a, b, c, d) = (u * u * u, 3.0 * u * u * t, 3.0 * u * t * t, t * t * t);
+                    let q = P::new(
+                        a * last.x + b * c1.x + c * c2.x + d * p.x,
+                        a * last.y + b * c1.y + c * c2.y + d * p.y,
+                    );
+                    out.push(at(q));
+                }
+                last = p;
+            }
+            // The outline's own closing segment (`closed`) draws it.
+            PathEl::ClosePath => last = start,
+        }
+    }
+    out
+}
+
 /// A part's outline in the drawing's box, and whether it closes.
 fn outline(kind: &ResolvedKind) -> (Vec<Point>, bool) {
     match kind {
@@ -243,6 +301,11 @@ fn outline(kind: &ResolvedKind) -> (Vec<Point>, bool) {
             ResolvedGeometry::Polygon(points) => (points.to_vec(), true),
             ResolvedGeometry::Polyline(points) => (points.to_vec(), false),
         },
+        ResolvedKind::Path {
+            points,
+            closed,
+            smooth: true,
+        } => (curve(points, *closed), *closed),
         ResolvedKind::Path { points, closed, .. } => (points.to_vec(), *closed),
         ResolvedKind::Arrow { points } => (points.to_vec(), false),
         ResolvedKind::Label { at } => (vec![*at], false),
@@ -419,7 +482,11 @@ fn part_rules(
         folio_syntax::Span,
         PartRule,
     )> = Vec::new();
+    // Each property's declarations as the cascade ranks them, highest
+    // first, by rule.
+    let mut ranked: Vec<Vec<usize>> = Vec::new();
     for entry in &explanation.entries {
+        let mut order: Vec<usize> = Vec::new();
         let name: EcoString = explanation
             .properties
             .get(entry.property)
@@ -433,9 +500,13 @@ fn part_rules(
             if !own(decl.origin) || !decl.fits {
                 continue;
             }
-            if let Some((.., rule)) = rules.iter_mut().find(|(.., span, _)| *span == selector) {
+            if let Some(at) = rules.iter().position(|(.., span, _)| *span == selector) {
+                let rule = &mut rules[at].3;
                 if !rule.properties.contains(&name) {
                     rule.properties.push(name.clone());
+                }
+                if !order.contains(&at) {
+                    order.push(at);
                 }
                 continue;
             }
@@ -457,13 +528,49 @@ fn part_rules(
                     properties: vec![name.clone()],
                 },
             ));
+            order.push(rules.len() - 1);
         }
+        ranked.push(order);
     }
-    rules.sort_by(|a, b| {
-        let start = |r: &PartRule| r.place.as_ref().map(|(_, bytes)| bytes.start);
-        (b.0, b.1, start(&b.3)).cmp(&(a.0, a.1, start(&a.3)))
-    });
-    Ok(rules.into_iter().map(|(.., rule)| rule).collect())
+    // A rule comes before every rule a property ranks below it; between
+    // rules no property ranks against each other, by origin, specificity
+    // and place in their file. Files have no order of their own, so the
+    // cascade's ranks decide where they can.
+    let below: Vec<Vec<usize>> = (0..rules.len())
+        .map(|i| {
+            let mut below = Vec::new();
+            for order in &ranked {
+                if let Some(at) = order.iter().position(|&r| r == i) {
+                    below.extend(order[at + 1..].iter().copied().filter(|r| *r != i));
+                }
+            }
+            below
+        })
+        .collect();
+    let start = |r: &PartRule| r.place.as_ref().map(|(_, bytes)| bytes.start);
+    let key = |i: usize| (rules[i].0, rules[i].1, start(&rules[i].3));
+    let mut placed = vec![false; rules.len()];
+    let mut out = Vec::with_capacity(rules.len());
+    while out.len() < rules.len() {
+        let free = |i: usize| {
+            !placed[i] && !(0..rules.len()).any(|j| !placed[j] && j != i && below[j].contains(&i))
+        };
+        // Ranks that contradict each other cannot happen in one cascade;
+        // should they, the best by the fallback order goes first.
+        let next = (0..rules.len())
+            .filter(|&i| free(i))
+            .max_by(|&a, &b| key(a).cmp(&key(b)))
+            .or_else(|| {
+                (0..rules.len())
+                    .filter(|&i| !placed[i])
+                    .max_by(|&a, &b| key(a).cmp(&key(b)))
+            })
+            .expect("a rule is left");
+        placed[next] = true;
+        out.push(next);
+    }
+    let mut rules: Vec<Option<PartRule>> = rules.into_iter().map(|(.., r)| Some(r)).collect();
+    Ok(out.into_iter().filter_map(|i| rules[i].take()).collect())
 }
 
 /// The drawing written around byte `byte` of the content file at `path`,
@@ -537,13 +644,15 @@ pub fn graphic(
         parts: Vec::new(),
     };
     let elements = primitives(found.element);
+    // A call that makes more than one element (in a loop, or a function
+    // called twice, in this drawing or another) cannot take a drag of one.
+    let everything = primitives(&document.root);
     let shared = |span: folio_syntax::Span| {
-        resolved
-            .items
+        everything
             .iter()
-            .filter(|i| i.provenance.span == span)
-            .count()
-            > 1
+            .filter(|e| e.span == span)
+            .nth(1)
+            .is_some()
     };
     for (index, item) in resolved.items.iter().enumerate() {
         if item.hidden {
@@ -554,10 +663,10 @@ pub fn graphic(
             .find(|e| e.location == item.provenance.location);
         let (outline, closed) = outline(&item.kind);
         let outline = outline.into_iter().map(|p| base + p).collect();
-        let label_box = resolved
-            .labels
-            .iter()
-            .find(|l| l.item == index)
+        // Its own label, not an axis's tick numbers.
+        let label_box = item
+            .label
+            .and_then(|l| resolved.labels.get(l))
             .map(|l| Rect::new(base + l.origin, l.size));
         let written: Option<PrimitiveSource> =
             range_of(item.provenance.span).and_then(|range| primitive(source.root(), range));
