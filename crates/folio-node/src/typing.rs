@@ -68,9 +68,17 @@ impl Typing {
     }
 
     /// Takes the host's layout of the build, after its full compile:
-    /// whether the build was laid out.
+    /// whether the build was laid out. Like [`Self::type_text`], it waits
+    /// for the last keystroke read to be in the project.
     pub fn settle(&mut self, host: &Host) -> HostResult<bool> {
-        self.pending = None;
+        if let Some(pending) = &self.pending {
+            if !pending.is_made(host.world()) {
+                return Err(HostError(
+                    "the last keystroke is not in the project: commit it first".into(),
+                ));
+            }
+            self.pending = None;
+        }
         self.typist
             .settle(host.world())
             .map_err(|failed| HostError(failed.to_string()))

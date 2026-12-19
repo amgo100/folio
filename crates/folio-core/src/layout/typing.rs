@@ -65,22 +65,34 @@ pub struct Shown<'a> {
     /// The page that shows it.
     pub page: &'a Fragment,
     /// How far down the page its body's flow of text reaches
-    /// ([`flow_end`]), as the page shows it now.
-    pub flow_end: Abs,
+    /// ([`flow_end`]), as the page shows it now, or `None` where the
+    /// paragraph may not gain or lose lines.
+    pub flow_end: Option<Abs>,
 }
 
 /// How far down `page` its body's flow of text reaches: its lowest body
 /// baseline above the footnotes' separator, from the page's top. What the
 /// body holds below it, and from the separator down, is placed apart from
 /// the flow (floats at the foot, notes) and stays where it is when a
-/// paragraph above it gains or loses a line.
-pub fn flow_end(page: &super::Page) -> Abs {
+/// paragraph above it gains or loses a line. `None` on a page with a margin
+/// column, whose notes stand beside the lines they are anchored at: there
+/// a paragraph may not gain or lose lines on the fast path.
+pub fn flow_end(page: &super::Page) -> Option<Abs> {
+    if page.master.margin_column.is_some() {
+        return None;
+    }
     let separator = page
         .fragment
         .items
         .iter()
         .find_map(|(at, item)| match item {
-            FragmentItem::Group(body) => Some((*at, body)),
+            // The body, at the master's body's place.
+            FragmentItem::Group(body)
+                if near(at.x, page.master.body.origin.x)
+                    && near(at.y, page.master.body.origin.y) =>
+            {
+                Some((*at, body))
+            }
             _ => None,
         })
         .and_then(|(at, body)| {
@@ -95,7 +107,7 @@ pub fn flow_end(page: &super::Page) -> Abs {
         .copied()
         .filter(|b| separator.is_none_or(|s| b.to_pt() < s.to_pt()))
         .reduce(|a, b| if b.to_pt() > a.to_pt() { b } else { a })
-        .unwrap_or(Abs::zero())
+        .or(Some(Abs::zero()))
 }
 
 /// The page that shows each paragraph whole, by the paragraph's index in
@@ -113,6 +125,12 @@ pub fn placed(pages: &Pages, lines: &super::Lines) -> HashMap<usize, usize> {
             entry.1 += 1;
         }
         split.extend(page.contained.iter().copied());
+        split.extend(page.rebroken.iter().copied());
+        // Lines snapped to a baseline grid one by one are not where the
+        // paragraph's breaks put them.
+        if page.master.grid.is_some() {
+            split.extend(page.lines.iter().map(|line| line.paragraph));
+        }
     }
     seen.into_iter()
         .filter(|(i, (_, count))| {
@@ -195,7 +213,7 @@ pub struct Retyped {
     pub layout: Arc<ParagraphLayout>,
     /// How far down the page the body's flow of text reaches now
     /// ([`Shown::flow_end`]).
-    pub flow_end: Abs,
+    pub flow_end: Option<Abs>,
 }
 
 /// The paragraph `paragraph` with the bytes `range` of its text replaced by
@@ -435,11 +453,15 @@ pub fn retype(
         old_foot,
         delta,
     };
-    let fragment = reset(page, &lines, 0, flow_end)?;
+    if flow_end.is_none() && !near(delta, Abs::zero()) {
+        return None;
+    }
+    let end = flow_end.unwrap_or(Abs::zero());
+    let fragment = reset(page, &lines, 0, end)?;
     Some(Retyped {
         fragment,
         layout,
-        flow_end: flow_end + delta,
+        flow_end: flow_end.map(|end| end + delta),
     })
 }
 
@@ -680,9 +702,19 @@ fn rebody(
         } else {
             if at(p.y) >= at(foot) - EPSILON {
                 limit = limit.min(at(p.y));
-            } else if matches!(it, FragmentItem::Shape { .. }) {
-                // A shape that starts above the foot may reach across it.
-                return None;
+            } else {
+                match it {
+                    // A shape that starts above the foot may reach across it.
+                    FragmentItem::Shape { .. } => return None,
+                    // As may a float beside the flow, which the lines below
+                    // it were broken around.
+                    FragmentItem::Group(block)
+                        if at(p.y + block.size.height) > at(foot) + EPSILON =>
+                    {
+                        return None;
+                    }
+                    _ => {}
+                }
             }
             items.push((*p, it.clone()));
         }

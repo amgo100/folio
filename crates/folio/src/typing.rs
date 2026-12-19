@@ -52,10 +52,11 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use ecow::{EcoString, EcoVec};
-use folio_component::{Abs, Fragment, Name, Target};
+use folio_component::{Abs, Fragment, FragmentItem, Location, Name, SourceRef, Target};
 use folio_core::db::Db;
 use folio_core::layout::typing::{self, Shown};
 use folio_core::layout::{Clock, Deadline, LineSlot, Maths, ParagraphLayout};
+use folio_core::span_map::source_ref;
 use folio_core::style::Properties;
 use folio_core::text::{Text, TextParagraph};
 use folio_render::DisplayList;
@@ -89,7 +90,7 @@ struct Base {
     pages: EcoVec<Fragment>,
     /// How far down each page its body's flow reaches
     /// ([`typing::flow_end`]), as the page shows it now.
-    flow_ends: Vec<Abs>,
+    flow_ends: Vec<Option<Abs>>,
     props: Arc<Properties>,
     fonts: Fonts,
     /// The page that shows each paragraph whole ([`typing::placed`]).
@@ -109,6 +110,50 @@ struct Base {
 }
 
 impl Base {
+    /// Takes the new numbers a reparse gave the nodes in `renumbered` into
+    /// the layout's paragraphs other than `edited` and into its pages
+    /// other than `shown`, which the fast path renumbers itself.
+    fn renumber(&mut self, renumbered: &HashMap<Span, Span>, edited: usize, shown: usize) {
+        let mut paragraphs = Vec::new();
+        let moved: Vec<_> = renumbered
+            .iter()
+            .filter_map(|(old, new)| Some((*new, self.spans.remove(old)?)))
+            .collect();
+        for (new, entry) in moved {
+            if entry.0 != edited {
+                paragraphs.push(entry.0);
+            }
+            self.spans.insert(new, entry);
+        }
+        paragraphs.sort_unstable();
+        paragraphs.dedup();
+        let mut pages = Vec::new();
+        for index in paragraphs {
+            let Some((paragraph, layout)) = self.paragraph(index) else {
+                continue;
+            };
+            let mut paragraph = paragraph.clone();
+            let layout = Arc::new(layout.clone());
+            renumber_paragraph(&mut paragraph, renumbered);
+            self.edited.insert(index, (paragraph, layout));
+            // Each is on one page ([`set`](Typist::set) checks).
+            if let Some(&page) = self.placed.get(&index)
+                && page != shown
+            {
+                pages.push(page);
+            }
+        }
+        pages.sort_unstable();
+        pages.dedup();
+        for page in pages {
+            if let Some(fragment) = self.page(page) {
+                let mut fragment = fragment.clone();
+                renumber_fragment(&mut fragment, renumbered);
+                self.retyped.insert(page, fragment);
+            }
+        }
+    }
+
     /// Paragraph `index` and its lines as the page shows them now.
     fn paragraph(&self, index: usize) -> Option<(&TextParagraph, &ParagraphLayout)> {
         match self.edited.get(&index) {
@@ -338,8 +383,8 @@ impl Typist {
             }
         };
         let mut edited = source.clone();
-        edited.edit(range, with);
-        typed.page = self.set(&edited, path, plan, world, clock);
+        let reparsed = edited.edit(range, with);
+        typed.page = self.set(&source, &edited, reparsed, path, plan, world, clock);
         typed.fast = typed.page.is_ok();
         typed.parsed = Some(edited);
         Ok(typed)
@@ -495,9 +540,12 @@ impl Typist {
     }
 
     /// Sets the planned paragraph again from the edited source.
+    #[allow(clippy::too_many_arguments)]
     fn set(
         &mut self,
+        before: &Source,
         source: &Source,
+        reparsed: Range<usize>,
         path: &str,
         plan: Plan,
         world: &World,
@@ -518,6 +566,16 @@ impl Typist {
         if !same {
             return Err(Slow::Markup);
         }
+        // The nodes around the run that the reparse numbered anew, which
+        // the layout names by their old spans.
+        let renumbered = renumbered(
+            before.root(),
+            source.root(),
+            reparsed,
+            plan.run.range.clone(),
+            run.range.clone(),
+        )
+        .ok_or(Slow::Markup)?;
         // The spaces the paragraph drops are dropped again.
         let kept = run
             .nodes
@@ -545,14 +603,39 @@ impl Typist {
             .map(|(span, visible, _)| (visible.clone(), *span))
             .collect();
         let page = *base.placed.get(&plan.index).ok_or(Slow::Layout)?;
+        // A paragraph renumbered across pages would keep its old numbers
+        // on one of them.
+        if renumbered.keys().any(|span| {
+            base.spans
+                .get(span)
+                .is_some_and(|(index, _)| !base.placed.contains_key(index))
+        }) {
+            return Err(Slow::Layout);
+        }
         let (old, layout) = base.paragraph(plan.index).ok_or(Slow::Layout)?;
-        let edited = typing::splice(old, plan.replaces.clone(), &pieces, world.db().text_cache())
-            .ok_or(Slow::Text)?;
+        // The paragraph and its page with the new numbers, as the layout of
+        // the edited source would name them.
+        let (old, page_fragment) = if renumbered.is_empty() {
+            (old.clone(), base.page(page).ok_or(Slow::Layout)?.clone())
+        } else {
+            let mut old = old.clone();
+            renumber_paragraph(&mut old, &renumbered);
+            let mut fragment = base.page(page).ok_or(Slow::Layout)?.clone();
+            renumber_fragment(&mut fragment, &renumbered);
+            (old, fragment)
+        };
+        let edited = typing::splice(
+            &old,
+            plan.replaces.clone(),
+            &pieces,
+            world.db().text_cache(),
+        )
+        .ok_or(Slow::Text)?;
         let shown = Shown {
-            paragraph: old,
+            paragraph: &old,
             layout,
             slot: *base.slots.get(plan.index).ok_or(Slow::Layout)?,
-            page: base.page(page).ok_or(Slow::Layout)?,
+            page: &page_fragment,
             flow_end: *base.flow_ends.get(page).ok_or(Slow::Layout)?,
         };
         let deadline = Deadline::after(clock, TYPING_BUDGET);
@@ -571,6 +654,9 @@ impl Typist {
         for (span, _, _) in &plan.run.nodes {
             base.spans.remove(span);
         }
+        if !renumbered.is_empty() {
+            base.renumber(&renumbered, plan.index, page);
+        }
         for (_, span) in &pieces {
             base.spans.insert(*span, (plan.index, 1));
         }
@@ -586,6 +672,160 @@ impl Typist {
             optimal,
         })
     }
+}
+
+/// The spans that the reparse of `reparsed` (a range of `new`) gave anew
+/// to the nodes of `old` around the run of text at `run_old` (`run_new` in
+/// `new`), old to new: the nodes before the run paired in order, those
+/// after it from the end and those around it from the outside in, each by
+/// kind and length. `None` where the trees differ there otherwise.
+fn renumbered(
+    old: &SyntaxNode,
+    new: &SyntaxNode,
+    reparsed: Range<usize>,
+    run_old: Range<usize>,
+    run_new: Range<usize>,
+) -> Option<HashMap<Span, Span>> {
+    let delta = (run_new.end as isize) - (run_old.end as isize);
+    let window_new = reparsed;
+    let window_old = window_new.start..window_new.end.checked_add_signed(-delta)?;
+    // The nodes in a window, before, around and after the run.
+    type Nodes = (
+        Vec<(usize, usize, SyntaxKind, Span)>,
+        Vec<(SyntaxKind, Span)>,
+        Vec<(usize, usize, SyntaxKind, Span)>,
+    );
+    fn walk(
+        node: &SyntaxNode,
+        at: usize,
+        window: &Range<usize>,
+        run: &Range<usize>,
+        out: &mut Nodes,
+    ) {
+        let end = at + node.len();
+        if end <= window.start || at >= window.end {
+            return;
+        }
+        let inside = at >= window.start && end <= window.end;
+        if inside && end <= run.start && !(at == run.start && end == run.start) {
+            out.0.push((at, end - at, node.kind(), node.span()));
+        } else if inside && at >= run.end && !(at == run.end && end == run.end) {
+            out.2
+                .push((at - run.end, end - at, node.kind(), node.span()));
+        } else if inside && at <= run.start && end >= run.end {
+            out.1.push((node.kind(), node.span()));
+        } else if at >= run.start && end <= run.end {
+            // The run's own nodes, which the fast path takes as they are.
+            return;
+        }
+        let mut child_at = at;
+        for child in node.children() {
+            walk(child, child_at, window, run, out);
+            child_at += child.len();
+        }
+    }
+    let (mut a, mut b): (Nodes, Nodes) = Default::default();
+    walk(old, 0, &window_old, &run_old, &mut a);
+    walk(new, 0, &window_new, &run_new, &mut b);
+    if a.0.len() != b.0.len() || a.1.len() != b.1.len() || a.2.len() != b.2.len() {
+        return None;
+    }
+    let mut map = HashMap::new();
+    for (x, y) in a.0.iter().zip(&b.0) {
+        if (x.0, x.1, x.2) != (y.0, y.1, y.2) {
+            return None;
+        }
+        if x.3 != y.3 {
+            map.insert(x.3, y.3);
+        }
+    }
+    for (x, y) in a.2.iter().zip(&b.2) {
+        if (x.0, x.1, x.2) != (y.0, y.1, y.2) {
+            return None;
+        }
+        if x.3 != y.3 {
+            map.insert(x.3, y.3);
+        }
+    }
+    for (x, y) in a.1.iter().zip(&b.1) {
+        if x.0 != y.0 {
+            return None;
+        }
+        if x.1 != y.1 {
+            map.insert(x.1, y.1);
+        }
+    }
+    Some(map)
+}
+
+/// `paragraph` with the spans in `renumbered` named by their new numbers.
+fn renumber_paragraph(paragraph: &mut TextParagraph, renumbered: &HashMap<Span, Span>) {
+    let to = |span: &mut Span| {
+        if let Some(new) = renumbered.get(span) {
+            *span = *new;
+        }
+    };
+    let refs = refs(renumbered);
+    renumber_location(&mut paragraph.location, &refs);
+    for source in paragraph.sources.make_mut() {
+        to(&mut source.span);
+        renumber_location(&mut source.location, &refs);
+    }
+}
+
+/// The renumbering of spans as the references fragments hold.
+fn refs(renumbered: &HashMap<Span, Span>) -> HashMap<SourceRef, SourceRef> {
+    renumbered
+        .iter()
+        .map(|(old, new)| (source_ref(*old), source_ref(*new)))
+        .collect()
+}
+
+fn renumber_location(location: &mut Location, refs: &HashMap<SourceRef, SourceRef>) {
+    if let Some(new) = refs.get(&location.source) {
+        location.source = *new;
+    }
+}
+
+/// `fragment` with the spans in `renumbered` named by their new numbers.
+fn renumber_fragment(fragment: &mut Fragment, renumbered: &HashMap<Span, Span>) {
+    fn walk(fragment: &mut Fragment, refs: &HashMap<SourceRef, SourceRef>) {
+        if let Some(new) = refs.get(&fragment.source) {
+            fragment.source = *new;
+        }
+        for (_, item) in fragment.items.make_mut() {
+            match item {
+                FragmentItem::Group(group) => walk(group, refs),
+                FragmentItem::Text(run) => {
+                    if run.glyphs.iter().any(|g| refs.contains_key(&g.source.0)) {
+                        for glyph in run.glyphs.make_mut() {
+                            if let Some(new) = refs.get(&glyph.source.0) {
+                                glyph.source.0 = *new;
+                            }
+                        }
+                    }
+                    if run
+                        .instances
+                        .iter()
+                        .any(|(_, l)| refs.contains_key(&l.source))
+                    {
+                        for (_, location) in run.instances.make_mut() {
+                            renumber_location(location, refs);
+                        }
+                    }
+                }
+                FragmentItem::Shape { source, .. } => {
+                    if let Some(new) = refs.get(source) {
+                        *source = *new;
+                    }
+                }
+                FragmentItem::Object(object) => renumber_location(&mut object.location, refs),
+                FragmentItem::Image(image) => renumber_location(&mut image.location, refs),
+                _ => {}
+            }
+        }
+    }
+    walk(fragment, &refs(renumbered));
 }
 
 /// Whether two sources have the same text: at once where they share it.

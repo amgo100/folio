@@ -358,3 +358,43 @@ fn a_space_new_at_the_end_of_a_paragraph_takes_the_full_path() {
     let typed = edit(&mut world, &mut typist, at + 1..at + 1, " ");
     assert_eq!(typed.unwrap_err(), Slow::Markup);
 }
+
+#[test]
+fn a_cell_that_gains_lines_takes_the_full_path() {
+    let source = "= Section\n\nBefore the table.\n\n#grid(column-tracks: (3cm, 3cm))[\n| Short text | Other |\n]\n\nAfter the table.\n";
+    let (mut world, mut typist) = settled(source);
+    let at = find(&world, "Short text") + "Short".len();
+    let typed = edit(
+        &mut world,
+        &mut typist,
+        at..at,
+        " and many more words that need lines",
+    );
+    assert!(typed.is_err(), "{:?}", typed.map(|p| p.index));
+}
+
+#[test]
+fn the_page_names_the_nodes_a_reparse_numbered_anew() {
+    let source = "= Section\n\nA paragraph before says little.\n\nSome *bold* words and _more_ words.\n\nAfter.\n";
+    let (mut world, mut typist) = settled(source);
+    let at = find(&world, "words and");
+    let bold = find(&world, "old*");
+    for (place, c) in [
+        (at, "x"),
+        (at + 1, "y"),
+        (bold, "e"),
+        (at + 3, " "),
+        (at + 4, "z"),
+    ] {
+        let page = edit(&mut world, &mut typist, place..place, c).unwrap();
+        let full = folio::pages(&world, Target::Pdf, None).unwrap().unwrap();
+        // Sources and all: the page's span map is the full compile's.
+        if let Some(d) = difference(&page.fragment, &full.pages[page.index].fragment, "") {
+            panic!("after {c:?}, the fast page differs from the full compile's: {d}");
+        }
+    }
+    // A keystroke in the paragraph before, renumbered by the reparses,
+    // still takes the fast path.
+    let at = find(&world, "says little");
+    assert!(edit(&mut world, &mut typist, at..at, "e").is_ok());
+}

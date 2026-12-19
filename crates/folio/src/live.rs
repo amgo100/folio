@@ -407,6 +407,7 @@ fn blank(master: folio_core::layout::PageMaster) -> Page {
         contained: Default::default(),
         master,
         baselines: Default::default(),
+        rebroken: Default::default(),
     }
 }
 
