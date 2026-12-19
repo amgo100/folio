@@ -27,9 +27,9 @@ const PLAIN: &str = "= Question one\n\n\
 /// The paper with a remark on the question, answered, and one on the
 /// hidden answer.
 const MAIN: &str = "= Question one\n\n\
-                    A ball is /*{*/dropped from rest/*}? Adam Markiewicz 2026-12-19T15:30:00.250Z: Say from what height.\n\
+                    A ball is /*{dropped from rest}? Adam Markiewicz 2026-12-19T15:30:00.250Z: Say from what height.\n\
                     > Asia: Agreed.\n  Add 20 m. */. Find its speed after two seconds.\n\n\
-                    #figure(class: \"answer\")[The speed is /*{*/nineteen point six/*}? Adam: Round to 2 s.f. */ metres per second.]\n";
+                    #figure(class: \"answer\")[The speed is /*{nineteen point six}? Adam: Round to 2 s.f. */ metres per second.]\n";
 
 fn world(main: &str) -> World {
     let mut store = MemoryStore::from_files([
@@ -133,7 +133,7 @@ fn content_shown_twice_carries_its_comment_once() {
 
 #[test]
 fn a_stretch_partly_hidden_is_not_written() {
-    let main = "/*{*/Find its speed.\n\n#figure(class: \"answer\")[Twenty metres per second.]/*}? Adam: Check it. */\n";
+    let main = "/*{Find its speed.\n\n#figure(class: \"answer\")[Twenty metres per second.]}? Adam: Check it. */\n";
     let mut world = world(main);
     world.set_export_comments(true);
     let exam = parts(&world, "exam");
@@ -228,7 +228,7 @@ fn comments_change_no_text_of_the_document() {
 
 #[test]
 fn a_range_does_not_reach_from_the_body_into_a_footnote() {
-    let main = "/*{*/Energy#footnote[In joules, as the unit says.] is/*}? Adam 2026-12-19Tx: Which energy? */ conserved.\n";
+    let main = "/*{Energy#footnote[In joules, as the unit says.] is}? Adam 2026-12-19Tx: Which energy? */ conserved.\n";
     let mut world = world(main);
     world.set_export_comments(true);
     let exam = parts(&world, "exam");

@@ -10,16 +10,28 @@
 //! > Asia 2026-12-19: Twenty metres. */ from rest.
 //! ```
 //!
-//! A longer stretch is marked by `/*{*/` before it and a remark starting
-//! `}?` (or `}✓`) after it: `/*{*/from rest/*}? Adam: Say why. */`. Openers
-//! and closers pair like brackets.
+//! A longer passage starts with `/*{`, a marker that opens no comment,
+//! and ends with `}?` (or `}✓`) and its note up to `*/`, in markup or a
+//! formula:
+//! `/*{from rest}? Adam: Say why. */`. Starts and ends pair like
+//! brackets; `\}?` is a `}` and a `?` in the text. A passage can instead
+//! end with a name, `}#split*/`, and
+//! its discussion stand anywhere in the file as a thread, a remark whose
+//! text starts with that name:
+//!
+//! ```text
+//! /*{The ball moves at constant speed.}#split*/
+//! /*? #split Adam 2026-12-19: Should this be *two* questions?
+//! > Asia: Yes. */
+//! ```
 //!
 //! The first line of a remark is its note, `author date: text`, where the
 //! date (`2026-12-19` or an RFC 3339 time) and the author can be left out;
 //! the note goes on over the lines that follow. A line starting with `>`
 //! starts a reply in the same form. In the text, `*\/` stands for `*/`,
 //! `/\*` for `/*` and `\>` at the start of a line for `>`, so that a note
-//! can say anything without ending the comment or starting a reply.
+//! can say anything without ending the comment or starting a reply. The
+//! text is Folio markup: `*bold*`, `_emphasis_` and the rest.
 //!
 //! Since remarks are comments, no build evaluates, lays out or prints
 //! them; only a Word build that asks writes them, as Word comments.
@@ -44,10 +56,16 @@ pub struct Note {
 pub struct Remark {
     /// The bytes of the text it is on (empty where there is none).
     pub range: Range<usize>,
-    /// The bytes of its comment, `/*? … */` or `/*}? … */`.
+    /// The bytes of its comment, `/*? … */` or `}? … */`.
     pub comment: Range<usize>,
-    /// The bytes of the `/*{*/` that opens its stretch, if it marks one.
+    /// The bytes of the `/*{` that opens its passage, where its comment
+    /// closes one (`}? … */`).
     pub opener: Option<Range<usize>>,
+    /// For a thread (`/*? #name … */`), the name of the passage it is on.
+    pub name: Option<String>,
+    /// For a thread, the bytes of its passage's `/*{` and `}#name*/`,
+    /// if the source has a passage of that name.
+    pub passage: Option<(Range<usize>, Range<usize>)>,
     /// Whether it is resolved (`✓`).
     pub resolved: bool,
     /// Its note.
@@ -69,39 +87,48 @@ pub struct Remarks {
 /// What a block comment's text makes it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum Kind {
-    /// `/*{*/`.
+    /// `/*{`.
     Opener,
+    /// `}#name*/`: the end of a named passage.
+    End(String),
     /// A remark; `closes` where it starts with `}`.
     Remark { closes: bool, resolved: bool },
 }
 
 fn kind(text: &str) -> Option<(Kind, &str)> {
-    if text.trim() == "{" {
+    if text == "{" {
         return Some((Kind::Opener, ""));
     }
     let (closes, rest) = match text.strip_prefix('}') {
         Some(rest) => (true, rest),
         None => (false, text),
     };
-    if let Some(rest) = rest.strip_prefix('?') {
-        Some((
-            Kind::Remark {
-                closes,
-                resolved: false,
-            },
-            rest,
-        ))
-    } else {
-        rest.strip_prefix('✓').map(|rest| {
-            (
-                Kind::Remark {
-                    closes,
-                    resolved: true,
-                },
-                rest,
-            )
-        })
+    if closes && let Some(name) = rest.trim().strip_prefix('#').filter(|n| is_name_word(n)) {
+        return Some((Kind::End(name.to_string()), ""));
     }
+    let (resolved, rest) = if let Some(rest) = rest.strip_prefix('?') {
+        (false, rest)
+    } else {
+        (true, rest.strip_prefix('✓')?)
+    };
+    Some((Kind::Remark { closes, resolved }, rest))
+}
+
+/// Whether a word names a passage: a letter, then letters, digits, `-`
+/// and `_`.
+fn is_name_word(word: &str) -> bool {
+    let mut chars = word.chars();
+    chars.next().is_some_and(char::is_alphabetic)
+        && chars.all(|c| c.is_alphanumeric() || c == '-' || c == '_')
+}
+
+/// The name a thread's text starts with (`#split …`), and the rest.
+fn thread_name(rest: &str) -> Option<(String, &str)> {
+    let trimmed = rest.trim_start();
+    let after = trimmed.strip_prefix('#')?;
+    let end = after.find(char::is_whitespace).unwrap_or(after.len());
+    let name = &after[..end];
+    is_name_word(name).then(|| (name.to_string(), &after[end..]))
 }
 
 /// Finds the remarks in a parsed source; `text` is its text.
@@ -109,7 +136,11 @@ pub fn remarks(root: &SyntaxNode, text: &str) -> Remarks {
     let mut comments = Vec::new();
     collect(root, 0, &mut comments);
     let mut found = Remarks::default();
+    // Openers pair with closers like brackets; named passages are kept
+    // for their threads.
     let mut open: Vec<Range<usize>> = Vec::new();
+    let mut passages: Vec<(String, Range<usize>, Range<usize>)> = Vec::new();
+    let mut pending = Vec::new();
     for (i, (range, body)) in comments.iter().enumerate() {
         let range = range.clone();
         let Some((kind, rest)) = kind(body) else {
@@ -117,30 +148,54 @@ pub fn remarks(root: &SyntaxNode, text: &str) -> Remarks {
         };
         match kind {
             Kind::Opener => open.push(range),
+            Kind::End(name) => match open.pop() {
+                Some(opener) => passages.push((name, opener, range)),
+                None => found.stray.push(range),
+            },
             Kind::Remark { closes, resolved } => {
-                let (opener, on) = if closes {
+                let mut remark = Remark {
+                    range: range.start..range.start,
+                    comment: range.clone(),
+                    opener: None,
+                    passage: None,
+                    name: None,
+                    resolved,
+                    note: Note::default(),
+                    replies: Vec::new(),
+                };
+                let rest = if closes {
                     match open.pop() {
-                        Some(opener) => (Some(opener.clone()), opener.end..range.start),
-                        None => {
-                            found.stray.push(range.clone());
-                            (None, range.start..range.start)
+                        Some(opener) => {
+                            remark.range = opener.end..range.start;
+                            remark.opener = Some(opener);
                         }
+                        None => found.stray.push(range.clone()),
                     }
+                    rest
+                } else if let Some((name, after)) = thread_name(rest) {
+                    remark.name = Some(name);
+                    after
                 } else {
-                    (None, word_at(text, &comments[..i], &range))
+                    remark.range = word_at(text, &comments[..i], &range);
+                    rest
                 };
                 let (note, replies) = notes(rest);
-                found.remarks.push(Remark {
-                    range: on,
-                    comment: range,
-                    opener,
-                    resolved,
-                    note,
-                    replies,
-                });
+                remark.note = note;
+                remark.replies = replies;
+                pending.push(remark);
             }
         }
     }
+    // Threads take the passage of their name, the first if several have it.
+    for remark in &mut pending {
+        if let Some(name) = &remark.name
+            && let Some((_, opener, end)) = passages.iter().find(|(n, ..)| n == name)
+        {
+            remark.range = opener.end..end.start;
+            remark.passage = Some((opener.clone(), end.clone()));
+        }
+    }
+    found.remarks = pending;
     found.stray.extend(open);
     found.stray.sort_by_key(|r| r.start);
     found
@@ -157,6 +212,16 @@ pub fn block_comments(root: &SyntaxNode) -> Vec<Range<usize>> {
 fn collect(node: &SyntaxNode, at: usize, out: &mut Vec<(Range<usize>, String)>) {
     if node.kind() == SyntaxKind::BlockComment {
         let text = node.leaf_text();
+        if text == "/*{" {
+            out.push((at..at + text.len(), "{".into()));
+            return;
+        }
+        // A passage's end, `}? … */` or `}#name*/`.
+        if text.starts_with('}') {
+            let body = text.strip_suffix("*/").unwrap_or(text);
+            out.push((at..at + text.len(), body.to_string()));
+            return;
+        }
         if let Some(body) = text.strip_prefix("/*").and_then(|t| t.strip_suffix("*/")) {
             out.push((at..at + text.len(), body.to_string()));
         }
@@ -368,14 +433,38 @@ pub fn note_problem(note: &Note) -> Option<&'static str> {
 }
 
 /// Writes the comment of a remark: `/*? … */`, `/*✓ … */`, or with
-/// `closes`, `/*}? … */`.
+/// `closes`, `}? … */`.
 pub fn write(closes: bool, resolved: bool, note: &Note, replies: &[Note]) -> String {
-    let mut out = String::from("/*");
-    if closes {
-        out.push('}');
-    }
+    write_named(closes, None, resolved, note, replies)
+}
+
+/// Writes a remark's comment again as it stands: closing its passage, or
+/// a thread of a named passage (`/*? #name … */`), or alone.
+pub fn rewrite(remark: &Remark, resolved: bool, note: &Note, replies: &[Note]) -> String {
+    write_named(
+        remark.opener.is_some(),
+        remark.name.as_deref(),
+        resolved,
+        note,
+        replies,
+    )
+}
+
+fn write_named(
+    closes: bool,
+    name: Option<&str>,
+    resolved: bool,
+    note: &Note,
+    replies: &[Note],
+) -> String {
+    let mut out = String::from(if closes { "}" } else { "/*" });
     out.push(if resolved { '✓' } else { '?' });
     out.push(' ');
+    if let Some(name) = name {
+        out.push('#');
+        out.push_str(name);
+        out.push(' ');
+    }
     write_note(note, &mut out);
     for reply in replies {
         out.push_str("\n> ");
@@ -386,7 +475,7 @@ pub fn write(closes: bool, resolved: bool, note: &Note, replies: &[Note]) -> Str
 }
 
 /// The opener of a remark's stretch.
-pub const OPENER: &str = "/*{*/";
+pub const OPENER: &str = "/*{";
 
 #[cfg(test)]
 mod tests {
@@ -398,7 +487,7 @@ mod tests {
 
     #[test]
     fn remarks_are_on_words_and_stretches() {
-        let text = "A ball is dropped/*? Adam 2026-12-19: From what height?\n> Asia: Twenty metres. */ from rest.\n\n/*{*/Air is still./*}✓ Adam: Say why. */ /* plain */\n";
+        let text = "A ball is dropped/*? Adam 2026-12-19: From what height?\n> Asia: Twenty metres. */ from rest.\n\n/*{Air is still.}✓ Adam: Say why. */ /* plain */\n";
         let found = find(text);
         assert_eq!(found.remarks.len(), 2);
         let first = &found.remarks[0];
@@ -417,6 +506,54 @@ mod tests {
     }
 
     #[test]
+    fn threads_are_on_their_named_passages() {
+        let text = "/*{The ball moves.}#split*/ Then.\n\n/*? #split Adam 2026-12-19: Should this be *two* questions?\n> Asia: Yes. */\n";
+        let found = find(text);
+        assert_eq!(found.remarks.len(), 1);
+        let thread = &found.remarks[0];
+        assert_eq!(&text[thread.range.clone()], "The ball moves.");
+        assert_eq!(thread.name.as_deref(), Some("split"));
+        assert_eq!(thread.note.author, "Adam");
+        assert_eq!(thread.note.text, "Should this be *two* questions?");
+        assert_eq!(thread.replies[0].text, "Yes.");
+        assert!(thread.passage.is_some());
+        assert!(found.stray.is_empty());
+        // A thread whose passage is gone is on nothing.
+        let found = find("/*? #gone Adam: Where? */");
+        assert!(found.remarks[0].range.is_empty());
+        assert!(found.remarks[0].passage.is_none());
+        // Written again, a thread keeps its name.
+        let text = "/*? #split Adam: Two? */";
+        let remark = &find(text).remarks[0];
+        let again = rewrite(remark, true, &remark.note, &remark.replies);
+        assert_eq!(again, "/*✓ #split Adam: Two? */");
+    }
+
+    #[test]
+    fn a_passage_start_opens_no_comment() {
+        let text = "/*{Energy /* a /*{ b */ is kept.}? Adam: Kept? */";
+        let found = find(text);
+        assert_eq!(found.remarks.len(), 1, "{found:?}");
+        assert_eq!(
+            &text[found.remarks[0].range.clone()],
+            "Energy /* a /*{ b */ is kept."
+        );
+        let root = crate::parse(text);
+        assert!(root.errors_and_warnings().0.is_empty(), "{root:?}");
+    }
+
+    #[test]
+    fn passages_end_in_formulas_too() {
+        let text = "$/*{v^2 = u^2 + 2 a s}? Adam: Why not suvat? */$";
+        let found = find(text);
+        assert_eq!(found.remarks.len(), 1, "{found:?}");
+        assert_eq!(&text[found.remarks[0].range.clone()], "v^2 = u^2 + 2 a s");
+        assert!(crate::parse(text).errors_and_warnings().0.is_empty());
+        // Braces of a set stay braces.
+        assert!(find("${x | x > 0}$").remarks.is_empty());
+    }
+
+    #[test]
     fn a_remark_alone_is_on_the_next_word() {
         let text = "/*? Look. */ Energy is kept.";
         assert_eq!(&text[find(text).remarks[0].range.clone()], "Energy");
@@ -426,7 +563,7 @@ mod tests {
 
     #[test]
     fn stray_markers_are_found() {
-        let text = "/*{*/ one /*}? a */ /*}? b */ /*{*/";
+        let text = "/*{ one }? a */ }? b */ /*{";
         let found = find(text);
         assert_eq!(found.remarks.len(), 2);
         assert_eq!(found.stray.len(), 2);

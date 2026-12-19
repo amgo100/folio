@@ -28,6 +28,8 @@ pub struct Comment {
     pub quote: String,
     /// Whether it is resolved.
     pub resolved: bool,
+    /// For a thread, the name of the passage it is on (`}#name*/`).
+    pub name: Option<String>,
     /// Its note.
     pub note: Note,
     /// Its replies, with ids `<id>.1`, `<id>.2`, ….
@@ -141,6 +143,7 @@ pub fn comments(source: &Source) -> Vec<Comment> {
             quote: quote(&r.range),
             range: r.range,
             resolved: r.resolved,
+            name: r.name,
             note: r.note,
             replies: r.replies,
         })
@@ -175,7 +178,7 @@ fn find<'a>(remarks: &'a [Remark], id: &str) -> Result<(&'a Remark, Option<usize
 fn rewrite(remark: &Remark, resolved: bool, note: &Note, replies: &[Note]) -> TextEdit {
     TextEdit {
         range: remark.comment.clone(),
-        text: remark::write(remark.opener.is_some(), resolved, note, replies),
+        text: remark::rewrite(remark, resolved, note, replies),
     }
 }
 
@@ -214,11 +217,15 @@ pub fn edits(source: &Source, change: Change) -> Result<Vec<TextEdit>, CommentsE
                 // A stretch holds other stretches whole or not at all, so
                 // that openers and closers still pair as they did.
                 let crosses = remarks.iter().any(|r| {
-                    let Some(opener) = &r.opener else {
-                        return false;
+                    let (outer, inner) = match (&r.opener, &r.passage) {
+                        (Some(opener), _) => {
+                            (opener.start..r.comment.end, opener.end..r.comment.start)
+                        }
+                        (None, Some((opener, end))) => {
+                            (opener.start..end.end, opener.end..end.start)
+                        }
+                        _ => return false,
                     };
-                    let outer = opener.start..r.comment.end;
-                    let inner = opener.end..r.comment.start;
                     let apart = range.end <= outer.start || range.start >= outer.end;
                     let around = range.start <= outer.start && range.end >= outer.end;
                     let within = range.start >= inner.start && range.end <= inner.end;
@@ -280,6 +287,34 @@ pub fn edits(source: &Source, change: Change) -> Result<Vec<TextEdit>, CommentsE
                     range: alone(text, &remark.comment),
                     text: String::new(),
                 }];
+                // A thread's passage goes with its last thread.
+                if let Some((opener, end)) = &remark.passage
+                    && !remarks
+                        .iter()
+                        .any(|r| r.comment != remark.comment && r.name == remark.name)
+                {
+                    edits.push(TextEdit {
+                        range: alone(text, end),
+                        text: String::new(),
+                    });
+                    edits.push(TextEdit {
+                        range: alone(text, opener),
+                        text: String::new(),
+                    });
+                    // Latest bytes first, and none overlapping.
+                    edits.sort_by(|a, b| b.range.start.cmp(&a.range.start));
+                    let mut merged: Vec<TextEdit> = Vec::new();
+                    for edit in edits {
+                        match merged.last_mut() {
+                            Some(last) if edit.range.end >= last.range.start => {
+                                last.range.start = last.range.start.min(edit.range.start);
+                                last.range.end = last.range.end.max(edit.range.end);
+                            }
+                            _ => merged.push(edit),
+                        }
+                    }
+                    edits = merged;
+                }
                 if let Some(opener) = &remark.opener {
                     let opener = alone(text, opener);
                     // An opener and closer whose lines meet go as one.
@@ -491,7 +526,7 @@ mod tests {
         );
         assert_eq!(
             two,
-            "A ball is /*{*/dropped from rest/*}? Adam 2026-12-19: Why? */."
+            "A ball is /*{dropped from rest}? Adam 2026-12-19: Why? */."
         );
         let listed = comments(&Source::detached(&two));
         assert_eq!(listed[0].quote, "dropped from rest");
@@ -500,7 +535,7 @@ mod tests {
 
     #[test]
     fn comments_are_answered_resolved_changed_and_removed() {
-        let text = "A ball is /*{*/dropped from rest/*}? Adam: Why? */.";
+        let text = "A ball is /*{dropped from rest}? Adam: Why? */.";
         let id = comments(&Source::detached(text))[0].id.clone();
         let replied = change(
             text,
@@ -511,7 +546,7 @@ mod tests {
         );
         assert_eq!(
             replied,
-            "A ball is /*{*/dropped from rest/*}? Adam: Why?\n> Asia 2026-12-19: It is. */."
+            "A ball is /*{dropped from rest}? Adam: Why?\n> Asia 2026-12-19: It is. */."
         );
         let resolved = change(
             &replied,
@@ -520,7 +555,7 @@ mod tests {
                 resolved: true,
             },
         );
-        assert!(resolved.contains("/*}✓ Adam: Why?"));
+        assert!(resolved.contains("}✓ Adam: Why?"));
         let edited = change(
             &resolved,
             Change::Edit {
@@ -535,7 +570,7 @@ mod tests {
                 id: format!("{id}.1"),
             },
         );
-        assert_eq!(fewer, "A ball is /*{*/dropped from rest/*}✓ Adam: Why? */.");
+        assert_eq!(fewer, "A ball is /*{dropped from rest}✓ Adam: Why? */.");
         assert_eq!(
             change(&fewer, Change::Remove { id }),
             "A ball is dropped from rest."
@@ -601,7 +636,7 @@ mod tests {
             "Why?",
             "{made}"
         );
-        let text = "/*{*/from rest/*}? x */ and on";
+        let text = "/*{from rest}? x */ and on";
         let at = text.find("from").unwrap();
         let made = change(
             text,
@@ -619,7 +654,7 @@ mod tests {
 
     #[test]
     fn stretches_do_not_cross() {
-        let text = "/*{*/one two/*}? old */ three";
+        let text = "/*{one two}? old */ three";
         let source = Source::detached(text);
         let at = text.find("two").unwrap();
         assert!(matches!(
@@ -657,7 +692,7 @@ mod tests {
             ("/*? Adam: Note. */\nText", "Text"),
             ("x\n/*? Adam: Note. */", "x"),
             ("x\n/*? Adam: Check. */\n\nz", "x\n\nz"),
-            ("/*{*/\n/*}? Adam: x */", ""),
+            ("/*{\n}? Adam: x */", ""),
             ("/*? Adam: Note. */\n\n= Heading", "\n= Heading"),
             ("x\n\n/*? Adam: n */", "x\n"),
         ] {
@@ -667,8 +702,33 @@ mod tests {
     }
 
     #[test]
+    fn threads_are_answered_and_removed_with_their_passage() {
+        let text = "/*{The ball moves.}#split*/ Then.\n\n/*? #split Adam: Two questions? */\n";
+        let listed = comments(&Source::detached(text));
+        assert_eq!(listed[0].quote, "The ball moves.");
+        assert_eq!(listed[0].name.as_deref(), Some("split"));
+        let id = listed[0].id.clone();
+        let replied = change(
+            text,
+            Change::Reply {
+                to: id.clone(),
+                note: note("Asia", "Yes."),
+            },
+        );
+        assert!(
+            replied.contains("/*? #split Adam: Two questions?\n> Asia 2026-12-19: Yes. */"),
+            "{replied}"
+        );
+        let id = comments(&Source::detached(&replied))[0].id.clone();
+        assert_eq!(
+            change(&replied, Change::Remove { id }),
+            "The ball moves. Then.\n\n"
+        );
+    }
+
+    #[test]
     fn a_stretch_does_not_hold_a_stray_opener() {
-        let text = "one /*{*/ two three";
+        let text = "one /*{ two three";
         let source = Source::detached(text);
         let end = text.find(" three").unwrap();
         assert!(matches!(

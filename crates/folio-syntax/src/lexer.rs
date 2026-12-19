@@ -124,6 +124,9 @@ impl Lexer<'_> {
             Some(c) if is_space(c, self.mode) => self.whitespace(start, c),
             Some('#') if start == 0 && self.s.eat_if('!') => self.shebang(),
             Some('/') if self.s.eat_if('/') => self.line_comment(),
+            // `/*{` marks where a remark's passage starts (SPEC §12.5): a
+            // comment leaf that opens no comment.
+            Some('/') if self.s.eat_if("*{") => SyntaxKind::BlockComment,
             Some('/') if self.s.eat_if('*') => self.block_comment(),
             Some('*') if self.s.eat_if('/') => {
                 let error = self.error("unexpected end of block comment");
@@ -187,6 +190,17 @@ impl Lexer<'_> {
         SyntaxKind::LineComment
     }
 
+    /// The end of a remark's passage (SPEC §12.5), after its `}`: a note
+    /// `? … */` or `✓ … */`, or a name `#name*/`, as a comment leaf.
+    fn passage_end(&mut self) -> SyntaxKind {
+        if self.s.eat_if('#') {
+            self.s.eat_until("*/");
+            self.s.eat_if("*/");
+            return SyntaxKind::BlockComment;
+        }
+        self.block_comment()
+    }
+
     fn block_comment(&mut self) -> SyntaxKind {
         let mut state = '_';
         let mut depth = 1;
@@ -201,6 +215,8 @@ impl Lexer<'_> {
                     }
                     '_'
                 }
+                // A passage's `/*{` opens no comment, inside one too.
+                ('/', '*') if self.s.at('{') => '_',
                 ('/', '*') => {
                     depth += 1;
                     '_'
@@ -454,6 +470,7 @@ impl Lexer<'_> {
             '*' if !self.in_word() => SyntaxKind::Star,
             '_' if !self.in_word() => SyntaxKind::Underscore,
 
+            '}' if passage_end_ahead(self.s.after()) => self.passage_end(),
             '#' => SyntaxKind::Hash,
             '[' => SyntaxKind::LeftBracket,
             ']' => SyntaxKind::RightBracket,
@@ -642,7 +659,7 @@ impl Lexer<'_> {
         table! {
             | ' ' | '\t' | '\n' | '\x0b' | '\x0c' | '\r' | '\\' | '/'
             | '[' | ']' | '~' | '-' | '.' | '\'' | '"' | '*' | '_'
-            | ':' | 'h' | '`' | '$' | '<' | '>' | '@' | '#' | '|'
+            | ':' | 'h' | '`' | '$' | '<' | '>' | '@' | '#' | '|' | '}'
         };
 
         loop {
@@ -663,6 +680,7 @@ impl Lexer<'_> {
                 Some('.') if !s.at("..") => {}
                 Some('h') if !s.at("ttp://") && !s.at("ttps://") => {}
                 Some('@') if ref_name_len(s.after()) == 0 => {}
+                Some('}') if !passage_end_ahead(s.after()) => {}
                 _ => break,
             }
 
@@ -698,6 +716,8 @@ impl Lexer<'_> {
         let kind = match c {
             '\\' => self.backslash(),
             '"' => self.string(),
+            // The end of a remark's passage (SPEC §12.5).
+            '}' if passage_end_ahead(self.s.after()) => self.passage_end(),
 
             '<' if self.at_math_label() => self.label(),
             '-' if self.s.eat_if(">>") => SyntaxKind::MathShorthand,
@@ -806,6 +826,7 @@ impl Lexer<'_> {
             s.eat_while(char::is_whitespace);
             if s.eat_if("//") {
                 s.eat_until(is_newline);
+            } else if s.eat_if("/*{") {
             } else if s.eat_if("/*") {
                 s.eat_until("*/");
                 s.eat_if("*/");
@@ -1472,4 +1493,20 @@ pub fn is_valid_label_literal_id(id: &str) -> bool {
     id.starts_with(is_label_start)
         && id.chars().all(is_valid_in_label_literal)
         && !id.ends_with([':', '-'])
+}
+
+/// Whether the text after a `}` in markup ends a remark's passage
+/// (SPEC §12.5): `?` or `✓`, or `#name*/`.
+fn passage_end_ahead(after: &str) -> bool {
+    if after.starts_with('?') || after.starts_with('✓') {
+        return true;
+    }
+    let Some(rest) = after.strip_prefix('#') else {
+        return false;
+    };
+    let len = rest
+        .char_indices()
+        .find(|&(i, c)| !(c.is_alphanumeric() || (i > 0 && (c == '-' || c == '_'))))
+        .map_or(rest.len(), |(i, _)| i);
+    len > 0 && rest.chars().next().is_some_and(char::is_alphabetic) && rest[len..].starts_with("*/")
 }

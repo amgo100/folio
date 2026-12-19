@@ -219,7 +219,9 @@ impl<'a> LineComment<'a> {
 }
 
 node! {
-    /// A block comment: `/* ... */`.
+    /// A block comment: `/* ... */`, or the `/*{` that marks where a
+    /// remark's passage starts, which opens no comment, or the `}? ... */`
+    /// or `}#name*/` that ends it (SPEC §12.5).
     struct BlockComment
 }
 
@@ -227,6 +229,14 @@ impl<'a> BlockComment<'a> {
     /// The contents of the block comment.
     pub fn text(&self) -> &'a str {
         let text = self.0.leaf_text();
+        // A passage's `/*{` (SPEC §12.5) holds no text.
+        if text == "/*{" {
+            return "";
+        }
+        // A passage's end, `}? … */` (SPEC §12.5).
+        if let Some(rest) = text.strip_prefix('}') {
+            return rest.strip_suffix("*/").unwrap_or(rest);
+        }
         text.strip_prefix("/*")
             .and_then(|text| text.strip_suffix("*/"))
             .unwrap_or(text)
