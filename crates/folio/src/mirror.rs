@@ -168,7 +168,7 @@ pub fn page_mirror(
                     role: MirrorRole::Paragraph,
                     text: text.trim().to_owned(),
                     children: Vec::new(),
-                    place: place(world, *location),
+                    place: None,
                 });
             }
         }
@@ -486,7 +486,9 @@ fn mirror(
             role: MirrorRole::Paragraph,
             text: std::mem::take(&mut text),
             children: Vec::new(),
-            place: place(world, here),
+            // The words of a template, no element's: the node holding
+            // them is where the caret is.
+            place: None,
         };
         children.insert(at, (drawn, paragraph));
     }

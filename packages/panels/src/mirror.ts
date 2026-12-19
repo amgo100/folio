@@ -124,12 +124,16 @@ export class PageMirror extends Model {
     this.stops.push(panels.builds.subscribe(() => this.later(0)));
     // The caret moved: say the node it entered (#164).
     this.stops.push(panels.session.subscribe((change) => {
+      // Places are bytes of the text the mirror was read from: after an
+      // edit they wait for the next reading.
+      if (change.kind === "text") this.stale = true;
       if (change.kind === "selection") this.follow();
     }));
   }
 
   private readonly hearers = new Set<(text: string) => void>();
   private said: string | null = null;
+  private stale = false;
 
   /**
    * Calls `hear` with what a screen reader should say as the caret enters
@@ -144,7 +148,7 @@ export class PageMirror extends Model {
   /** Says the node the caret is in, where it is another than the last said. */
   private follow(): void {
     const focus = this.panels.session.focus;
-    if (!focus || !this.nodes) return;
+    if (!focus || !this.nodes || this.stale) return;
     const node = nodeAt(this.nodes, focus.path, focus.offset);
     // A caret in no node, as past text typed since the mirror was read,
     // keeps the node said, so that it is not said again.
@@ -178,15 +182,22 @@ export class PageMirror extends Model {
   async refresh(): Promise<void> {
     const build = { ...this.panels.build };
     const page = this.shownPage;
+    // Read once the edits so far are drained: the places it gives are theirs.
+    let edited = false;
+    const stop = this.panels.session.subscribe((change) => { if (change.kind === "text") edited = true; });
     const answer = await this.latest.run(async () => {
       await this.panels.session.drained();
+      edited = false;
       try {
         return { nodes: await this.core.pageMirror(build, page), error: null };
       } catch (error) {
         return { nodes: null, error: message(error) };
       }
     });
+    stop();
     if (answer === "stale") return;
+    // An edit made while it was read leaves its places behind.
+    this.stale = edited;
     this.nodes = answer.value.nodes;
     this.error = answer.value.error;
     this.changed();

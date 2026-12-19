@@ -73,9 +73,16 @@ test("the caret's node is said as the caret enters it, once", async () => {
   await session.select("main.fol", 3, 3);
   await session.select("main.fol", 4, 4);
   assert.deepEqual(heard, ["A body at rest.", "Heading level 1: Forces"]);
+  // After an edit the places wait for the mirror's next reading.
+  await session.edit("main.fol", "Type", [{ op: "editSource", range: { start: 8, end: 8 }, text: " and motion" }]);
+  await session.select("main.fol", 15, 15);
+  assert.equal(heard.length, 2, "nothing said from places the edit moved");
+  await mirror.refresh();
+  await session.select("main.fol", 25, 25);
+  assert.equal(heard.at(-1), "A body at rest.");
   stop();
-  await session.select("main.fol", 14, 14);
-  assert.equal(heard.length, 2);
+  await session.select("main.fol", 3, 3);
+  assert.equal(heard.length, 3);
   mirror.dispose();
 });
 
