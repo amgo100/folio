@@ -16,8 +16,10 @@ import {
   Panels, type PanelsCore, type Styles,
 } from "@folio/panels";
 import { definePanels, type FolioSourcePaneElement } from "@folio/panels/element";
+import type { FolioPageElement } from "@folio/viewer/element";
 
 import type { BufferChange, Changes, EditEvent, ProjectInfo } from "../shared/messages.ts";
+import { Spelling, type SpellingAnswer, type SpellingCore } from "./spelling.ts";
 
 /** What the preload script exposes (`preload.cts`). */
 interface Bridge {
@@ -45,7 +47,7 @@ const ZOOMS = [0.25, 0.33, 0.5, 0.67, 0.75, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2, 2.5
  * port, and the window's own calls. `build` is the build the pages are
  * laid out for, the same object the panels' build switcher changes.
  */
-export class StudioClient implements EditorCore, PanelsCore {
+export class StudioClient implements EditorCore, PanelsCore, SpellingCore {
   readonly build: Build = { target: "pdf", variant: null, version: null };
   private readonly connection: Connection;
   constructor(port: MessagePort) { this.connection = new Connection(port); }
@@ -75,6 +77,11 @@ export class StudioClient implements EditorCore, PanelsCore {
   }
   /** The caret stops of the page the typing fast path set for the last edit. */
   typedCaret() { return this.call<CaretData | null>("typedCaret"); }
+
+  // Spell checking of the pages laid out last.
+  spelling() { return this.call<SpellingAnswer | null>("spelling"); }
+  suggest(lang: string, word: string) { return this.call<string[]>("suggest", lang, word); }
+  squiggles(token: number, page: number) { return this.call<Uint8Array | null>("squiggles", token, page); }
 
   // @folio/panels' core.
   builds() { return this.call<Build[]>("builds"); }
@@ -118,6 +125,7 @@ export class StudioWindow {
   info: ProjectInfo | null = null;
   session: EditorSession | null = null;
   panels: Panels | null = null;
+  spelling: Spelling | null = null;
   zoom = 1;
   /** The paths with buffers open in the session. */
   private readonly paths = new Set<string>();
@@ -207,6 +215,8 @@ export class StudioWindow {
       this.saved.clear();
       this.loaded = info.epoch;
     }
+    this.spelling?.close();
+    this.spelling = null;
     this.session = null;
     this.panels = null;
     this.editor.session = null;
@@ -247,6 +257,8 @@ export class StudioWindow {
     }));
 
     this.editor.session = session;
+    this.spelling = new Spelling(session, this.client, this.editor, element("spelling"),
+      (e) => this.status(e instanceof Error ? e.message : String(e)));
     await session.open(entry);
     this.paths.add(entry);
     const model = (id: string, value: unknown) => { (element(id) as HTMLElement & { model: unknown }).model = value; };
@@ -403,6 +415,7 @@ export class StudioWindow {
     text: string | null; source: string | null; diagnostics: number; status: string;
     pageOne: { exact: boolean; dark: number; width: number; paints: number } | null;
     inspector: string;
+    squiggles: number; overlaid: number; misspellings: string[]; suggestions: string[] | null;
   } {
     const session = this.session;
     const entry = this.info?.entry ?? null;
@@ -419,6 +432,11 @@ export class StudioWindow {
       pageOne: this.pageOne(),
       inspector: [...element("inspector").shadowRoot?.children ?? []]
         .filter((e) => e.localName !== "style").map((e) => e.textContent ?? "").join("").trim(),
+      squiggles: this.spelling?.squiggles ?? 0,
+      overlaid: [...this.editor.shadowRoot?.querySelectorAll("folio-page") ?? []]
+        .filter((p) => (p as FolioPageElement).overlay !== null).length,
+      misspellings: this.spelling?.misspellings.map((m) => m.word) ?? [],
+      suggestions: this.spelling?.offered?.suggestions ?? null,
     };
   }
 

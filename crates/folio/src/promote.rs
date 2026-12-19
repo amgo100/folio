@@ -513,7 +513,7 @@ fn promote_found(
 
 /// Whether a call stands in the body of a loop or a function, which may
 /// make its element more than once.
-fn is_repeated(call: &LinkedNode<'_>) -> bool {
+pub(crate) fn is_repeated(call: &LinkedNode<'_>) -> bool {
     let mut node = call.parent();
     while let Some(n) = node {
         if matches!(
@@ -741,13 +741,13 @@ fn stylesheet_value(
 
 /// The properties a project's builds know: the built-in ones and those of
 /// its components.
-fn registry(world: &World) -> Properties {
+pub(crate) fn registry(world: &World) -> Properties {
     let host = folio_core::db::component_host(world.db(), world.project());
     Properties::new(host.as_ref(), std::iter::empty())
 }
 
 /// A property of the registry by the name content gives it.
-fn property<'p>(registry: &'p Properties, name: &str) -> Option<&'p Property> {
+pub(crate) fn property<'p>(registry: &'p Properties, name: &str) -> Option<&'p Property> {
     let name = QualifiedName::new(name)?;
     registry.find(&name).map(|id| registry.get(id))
 }
@@ -829,7 +829,7 @@ fn enclosing_call<'a>(world: &World, node: &LinkedNode<'a>) -> Option<LinkedNode
 /// The label of an element call, written after it or as its `id`, or a
 /// generated one, which is added to the content: after the call in markup,
 /// or as an `id` argument to add in code: `(label, generated, argument)`.
-fn label_of(
+pub(crate) fn label_of(
     world: &World,
     call: &LinkedNode<'_>,
     edits: &mut Edits,
@@ -895,7 +895,7 @@ fn fresh_label(world: &World, call: &LinkedNode<'_>, reserved: &[EcoString]) -> 
 }
 
 /// The label written for a call: after it in markup, or as its `id`.
-fn label_written(world: &World, call: &LinkedNode<'_>) -> Option<EcoString> {
+pub(crate) fn label_written(world: &World, call: &LinkedNode<'_>) -> Option<EcoString> {
     if let Some(args) = call.children().find(|c| c.kind() == SyntaxKind::Args) {
         for arg in args.children() {
             if let Some(named) = arg.get().cast::<ast::Named<'_>>()

@@ -78,6 +78,7 @@ type State = {
   epoch: number; revision: number; laidOut: boolean; pages: number; modified: string[];
   text: string | null; source: string | null; diagnostics: number; status: string; inspector: string;
   pageOne: { exact: boolean; dark: number; width: number; paints: number } | null;
+  squiggles: number; overlaid: number; misspellings: string[]; suggestions: string[] | null;
 };
 const state = (window: BrowserWindow) =>
   page<State | null>(window, "window.folioStudio ? window.folioStudio.state() : null");
@@ -174,27 +175,60 @@ async function run(): Promise<void> {
   await until("the inspector shows the caret's element", async () => (await state(window))!.inspector !== "");
   window.focus();
   window.webContents.focus();
-  // Each key event's time and the end of the frame that draws the page
-  // with it (SPEC §12.4, #147), as packages/editor/test/typing.mjs times
-  // them: the session's text change, which the editor (subscribed first)
-  // draws, then the next animation frame. Whether the edit took the
-  // typing fast path is whether its event brought a page.
+  // Each key event's time, the time the canvas of the page it changed was
+  // painted with it (SPEC §12.4, #147), by the paint's own timestamp, and
+  // the start of the next frame, when the frame with the paint has been
+  // presented, as packages/editor/test/typing.mjs times them: the first
+  // paint of that page (of any page, for an edit without the fast path's
+  // page) after the session's change that shows a new list. Whether the edit took
+  // the typing fast path is whether its event brought a page.
   await page(window, `(() => {
     const studio = window.folioStudio;
+    const editor = document.getElementById("editor");
     window.typingSamples = [];
     let pending = null;
-    document.getElementById("editor").addEventListener("keydown", (e) => {
+    // The sample still waiting for its paint: a newer edit ends its wait,
+    // and it counts as not drawn.
+    let waiting = null;
+    editor.addEventListener("keydown", (e) => {
       pending = { key: e.timeStamp, fast: false };
     }, { capture: true });
     studio.session.subscribe((change) => {
       if (!pending || change.kind !== "text") return;
+      if (waiting) waiting();
       const sample = pending;
       pending = null;
       sample.fast = Boolean(change.event && change.event.page);
-      requestAnimationFrame(() => {
-        sample.drawn = performance.now();
-        window.typingSamples.push(sample);
-      });
+      // The paint that shows the edit: the next list of the fast path's
+      // page, or without it (or with a page not made yet) any page's.
+      const pages = [...editor.shadowRoot.querySelectorAll("folio-page")];
+      const fast = sample.fast && change.event.page.index < pages.length;
+      const index = fast ? change.event.page.index : null;
+      const watched = index === null ? pages : pages.slice(index, index + 1);
+      // Any list after the edit holds it: the fast path's page or a layout's.
+      const before = pages.map((p) => p.list);
+      const shows = (p) => p.list !== before[pages.indexOf(p)];
+      const stop = (painted) => {
+        for (const page of watched) page.removeEventListener("folio-painted", done);
+        waiting = null;
+        sample.painted = painted;
+        if (painted === null) {
+          sample.drawn = null;
+          window.typingSamples.push(sample);
+          return;
+        }
+        // The pixels are on screen once the frame the paint was made in is
+        // presented: at the start of the next frame.
+        requestAnimationFrame(() => {
+          sample.drawn = performance.now();
+          window.typingSamples.push(sample);
+        });
+      };
+      const done = (e) => {
+        if (e.detail.current && shows(e.currentTarget)) stop(e.detail.time);
+      };
+      for (const page of watched) page.addEventListener("folio-painted", done);
+      waiting = () => stop(null);
     });
   })()`);
   const KEYS = 20;
@@ -208,7 +242,10 @@ async function run(): Promise<void> {
     if (!drawn) return;
     await sleep(120);
   }
-  const samples = await page<{ key: number; drawn: number; fast: boolean }[]>(window, "window.typingSamples");
+  type Sample = { key: number; painted: number; drawn: number; fast: boolean };
+  const all = await page<(Omit<Sample, "drawn" | "painted"> & { drawn: number | null; painted: number | null })[]>(
+    window, "window.typingSamples");
+  const samples = all.filter((s): s is Sample => s.drawn !== null && s.painted !== null);
   const summary = (xs: number[]) => {
     const sorted = [...xs].sort((a, b) => a - b);
     const q = (p: number) => sorted[Math.min(sorted.length - 1, Math.ceil(p * sorted.length) - 1)]!;
@@ -217,11 +254,14 @@ async function run(): Promise<void> {
   // Two frames at 60 Hz (§14.1). The time is reported, not checked: a
   // machine loaded by other tests, as under scripts/check.sh, takes longer.
   const twoFrames = Math.round((2000 / 60) * 10) / 10;
-  const times = samples.map((s) => Math.round((s.drawn - s.key) * 10) / 10);
-  const keyPressToPixels = summary(times);
+  // The criterion is timed to the paint (#147); the start of the next
+  // frame, once the frame holding the paint has been presented, beside it.
+  const times = samples.map((s) => Math.round((s.painted - s.key) * 10) / 10);
+  const keyPressToPaint = summary(times);
+  const keyPressToNextFrame = summary(samples.map((s) => s.drawn - s.key));
   const fast = samples.filter((s) => s.fast).length;
-  report.typing = { keystrokes: samples.length, fastPath: fast, keyPressToPixels, twoFrames,
-    withinTwoFrames: keyPressToPixels.p95 <= twoFrames, times };
+  report.typing = { keystrokes: samples.length, fastPath: fast, keyPressToPaint, keyPressToNextFrame, twoFrames,
+    withinTwoFrames: keyPressToPaint.p95 <= twoFrames, times };
   check(samples.length === KEYS, `every keystroke is drawn (${samples.length} of ${KEYS})`);
   check(fast === samples.length, `every keystroke takes the typing fast path (${fast} of ${samples.length})`);
   const want = disk.replace("Answer *all*", `${"x".repeat(KEYS)}Answer *all*`);
@@ -259,6 +299,32 @@ async function run(): Promise<void> {
   }, 20_000), "the buffer and the source pane reload a change on disk");
   check(await until("a change on disk is drawn", () => pageOneShows(window, paints), 20_000),
     "the watcher brings a change on disk to the page");
+
+  // ---- Spelling ----
+  // The exam has two words the dictionary lacks, "constantan" and
+  // "antinodes": each is marked with a squiggle after the layout.
+  check(await until("misspelled words are marked", async () => {
+    const s = (await state(window))!;
+    return s.laidOut && s.misspellings.includes("antinodes") && s.squiggles >= 2 && s.overlaid >= 1;
+  }, 20_000), "misspelled words are marked with squiggles on their pages");
+  const spelled = (await state(window))!;
+  report.spelling = { misspellings: spelled.misspellings, squiggles: spelled.squiggles };
+  const inWord = Buffer.byteLength(changed.slice(0, changed.indexOf("antinodes") + 3));
+  await page(window, `window.folioStudio.session.select("main.fol", ${inWord}, ${inWord})`);
+  check(await until("suggestions are offered for the word at the caret", async () =>
+    ((await state(window))!.suggestions ?? []).length > 0, 10_000), "the caret in a misspelled word offers suggestions");
+  const suggestions = (await state(window))!.suggestions ?? [];
+  (report.spelling as Record<string, unknown>).suggestions = suggestions;
+  if (suggestions.length > 0) {
+    await page(window, `document.querySelector("#spelling .suggestions button").click()`);
+    const corrected = changed.replace("antinodes", suggestions[0]!);
+    check(await until("a suggestion corrects the word", async () => {
+      const s = (await state(window))!;
+      // Checked again after the correction: the other word is still marked.
+      return s.text === corrected && s.source === corrected && s.laidOut && !s.misspellings.includes("antinodes")
+        && s.misspellings.includes("constantan") && s.squiggles >= s.misspellings.length;
+    }, 20_000), "choosing a suggestion corrects the word and its squiggle goes");
+  }
 }
 // Not top-level await: Electron emits `ready` only once the main module has
 // been evaluated.
