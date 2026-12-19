@@ -39,10 +39,12 @@ export class CoreClient {
   page(revision: number, variant: string | null, index: number): Promise<PageList> {
     return this.call("page", revision, variant, index);
   }
-  glyphs(font: number, size: number, glyphs: string[]): Promise<Uint8Array | null> {
-    return this.call("glyphs", font, size, glyphs);
+  /** Glyph masks of a font the variant's lists name. */
+  glyphs(variant: string | null, font: number, size: number, glyphs: string[]): Promise<Uint8Array | null> {
+    return this.call("glyphs", variant, font, size, glyphs);
   }
-  figure(hash: string): Promise<string | null> { return this.call("figure", hash); }
+  /** A vector figure the variant's pages show, as SVG. */
+  figure(variant: string | null, hash: string): Promise<string | null> { return this.call("figure", variant, hash); }
   /** Resolves with the project's revision once it is past `since`. */
   changes(since: number): Promise<number> { return this.call("changes", since); }
   text(path: string): Promise<string> { return this.call("text", path); }
@@ -78,6 +80,8 @@ class PageSlot {
   /** The hash of the list the view holds. */
   listHash = "";
   loading = false;
+  /** The revision and hash whose list could not be had, not asked for again. */
+  failed = "";
   visible = false;
   painted: Painted | null = null;
   /** The hash of the list the last paint showed. */
@@ -119,7 +123,10 @@ export class Studio {
 
   constructor(readonly core: CoreClient) {
     const redraw = () => this.schedule();
-    this.glyphs = new GlyphCache({ request: (font, size, glyphs) => core.glyphs(font, size, glyphs), onChange: redraw });
+    this.glyphs = new GlyphCache({
+      request: (font, size, glyphs) => core.glyphs(this.doc?.variant ?? this.variant, font, size, glyphs),
+      onChange: redraw,
+    });
     this.images = new ImageCache(redraw, (key) => this.figure(key));
     this.observer = new IntersectionObserver((entries) => {
       for (const entry of entries) {
@@ -194,19 +201,21 @@ export class Studio {
   private async refreshNow(): Promise<void> {
     const info = await this.core.info();
     this.info = info;
-    document.body.classList.toggle("no-project", info.variants.length === 0 && info.name === "");
+    document.body.classList.toggle("no-project", info.name === "");
     const select = element("variant") as HTMLSelectElement;
     if (!info.variants.includes(this.variant)) this.variant = info.variants[0] ?? null;
     select.replaceChildren(...info.variants.map((v) => new Option(v ?? "(none)", v ?? "", false, v === this.variant)));
     select.disabled = info.variants.length < 2;
-    if (info.name === "") {
-      this.status("No project is open.");
+    if (info.name === "" || info.error !== null) {
+      this.clear();
+      this.status(info.error === null ? "No project is open." : `${info.name} did not open: ${info.error}`);
       return;
     }
     let doc: DocumentInfo;
     try {
       doc = await this.core.document(this.variant);
     } catch (e) {
+      this.clear();
       this.status(e instanceof Error ? e.message : String(e));
       return;
     }
@@ -231,6 +240,16 @@ export class Studio {
     this.images.retryFailed();
     this.showDiagnostics();
     this.layout();
+  }
+
+  /** Shows no pages and no diagnostics. */
+  private clear(): void {
+    this.doc = null;
+    for (const slot of this.slots.splice(0)) {
+      this.observer.unobserve(slot.element);
+      slot.element.remove();
+    }
+    element("diagnostic-list").replaceChildren();
   }
 
   private layout(): void {
@@ -273,17 +292,21 @@ export class Studio {
   private async load(slot: PageSlot): Promise<void> {
     const doc = this.doc;
     if (slot.loading || !doc) return;
-    slot.loading = true;
     const hash = slot.hash;
+    const attempt = `${doc.revision}:${hash}`;
+    if (slot.failed === attempt) return;
+    slot.loading = true;
     try {
       const page = await this.core.page(doc.revision, doc.variant, slot.index);
       const message = decode(page.list);
-      if (message.kind !== "list") return;
+      if (message.kind !== "list") throw new Error("not a display list");
       slot.list = message.list;
       slot.listHash = hash;
       slot.view.setList(message.list);
     } catch {
-      // A revision that went by meanwhile: the next refresh asks again.
+      // Not asked for again until the page or the revision changes: a
+      // revision that went by meanwhile is followed by a refresh.
+      slot.failed = attempt;
     } finally {
       slot.loading = false;
       this.schedule();
@@ -291,7 +314,7 @@ export class Studio {
   }
 
   private async figure(key: string): Promise<ImageSource | null> {
-    const svg = await this.core.figure(key);
+    const svg = await this.core.figure(this.doc?.variant ?? this.variant, key);
     if (svg === null) return null;
     const url = URL.createObjectURL(new Blob([svg], { type: "image/svg+xml" }));
     try {

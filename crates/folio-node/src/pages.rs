@@ -28,7 +28,9 @@ pub struct Document {
     pages: Vec<Page>,
     has_errors: bool,
     diagnostics: String,
-    fonts: Arc<FontTable>,
+    /// The fonts the lists name; `None` where they could not be read, and
+    /// then the document has no pages.
+    fonts: Option<Arc<FontTable>>,
 }
 
 #[derive(Debug)]
@@ -122,14 +124,24 @@ impl Host {
                     .collect()
             })
             .unwrap_or_default();
-        let fonts = folio::fonts(world).map_err(failed)?;
-        let svg = folio::svg_fonts(world, Target::Pdf, variant.as_ref()).map_err(failed)?;
+        // Fonts that cannot be read leave a document without pages, which
+        // keeps its diagnostics, as layout's failure does.
+        let fonts = match (
+            folio::fonts(world),
+            folio::svg_fonts(world, Target::Pdf, variant.as_ref()),
+        ) {
+            (Ok(fonts), Ok(svg)) => Some(Arc::new(FontTable::new(&fonts, svg))),
+            (Err(folio::Failed::Cancelled), _) | (_, Err(folio::Failed::Cancelled)) => {
+                return Err(failed(folio::Failed::Cancelled));
+            }
+            _ => None,
+        };
         Ok(Document {
             variant,
-            pages,
+            pages: if fonts.is_some() { pages } else { Vec::new() },
             has_errors,
             diagnostics,
-            fonts: Arc::new(FontTable::new(&fonts, svg)),
+            fonts,
         })
     }
 }
@@ -194,9 +206,10 @@ impl Document {
             scale: width as f32 / page.list.width,
             ..folio_render::Options::default()
         };
+        let fonts = self.fonts()?;
         folio_render::render(
             &page.list,
-            &*self.fonts,
+            &**fonts,
             &mut folio_render::Outlines::new(),
             &options,
         )
@@ -213,13 +226,17 @@ impl Document {
         size: f32,
         wanted: &[(u16, u8)],
     ) -> HostResult<Option<Vec<u8>>> {
-        crate::glyphs::message(&*self.fonts, font, size, wanted)
+        match &self.fonts {
+            Some(fonts) => crate::glyphs::message(&**fonts, font, size, wanted),
+            None => Ok(None),
+        }
     }
 
     /// The bytes of the font a list names by id, with its index in its
     /// file.
     pub fn font(&self, id: u32) -> Option<(Vec<u8>, u32)> {
-        folio_render::Fonts::font(&*self.fonts, folio_component::FontId(id))
+        let fonts = self.fonts.as_ref()?;
+        folio_render::Fonts::font(&**fonts, folio_component::FontId(id))
             .map(|font| (font.data.to_vec(), font.index))
     }
 
@@ -260,11 +277,18 @@ impl Document {
                 span: folio_render::Span::DETACHED,
             }],
         };
-        let svg = folio_render::svg(&list, &*self.fonts, &mut folio_render::Outlines::new());
+        let fonts = self.fonts.as_ref()?;
+        let svg = folio_render::svg(&list, &**fonts, &mut folio_render::Outlines::new());
         Some(match svg.strip_prefix("<svg ") {
             Some(rest) => format!("<svg preserveAspectRatio=\"none\" {rest}"),
             None => svg,
         })
+    }
+
+    fn fonts(&self) -> HostResult<&Arc<FontTable>> {
+        self.fonts
+            .as_ref()
+            .ok_or_else(|| HostError("the document's fonts could not be read".to_owned()))
     }
 
     fn get(&self, index: usize) -> HostResult<&Page> {

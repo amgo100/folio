@@ -56,12 +56,17 @@ export class Studio {
   /** The web preferences each window was made with, which the smoke test checks. */
   readonly preferences = new WeakMap<BrowserWindow, Electron.WebPreferences>();
   private watcher: ProjectWatcher | null = null;
-  private ready: Promise<void> | null = null;
+  /** Settles when the core has loaded the addon, or failed to. */
+  private ready: Promise<void> = Promise.reject(new Error("the core process has not started"));
+  // The writes of each file, one after another.
+  private writes = new Map<string, Promise<void>>();
   private opened: ((message: Extract<CoreMessage, { type: "opened" }>) => void) | null = null;
   /** The last thing that went wrong outside a window, for the windows to show. */
   problem: string | null = null;
 
-  constructor(private readonly options: StudioOptions) {}
+  constructor(private readonly options: StudioOptions) {
+    this.ready.catch(() => {});
+  }
 
   /** Starts the app: call once, before `app` is ready. */
   start(): void {
@@ -123,22 +128,35 @@ export class Studio {
     return window;
   }
 
-  /** Opens a project folder: its files go to the core, and it is watched. */
+  /**
+   * Opens a project folder: its files go to the core, and once it opens it
+   * is watched. Answers why it did not open, or null.
+   */
   async open(root: string): Promise<string | null> {
     root = resolve(root);
-    await this.ready;
-    const files = await readProject(root);
-    this.watcher?.close();
-    this.root = root;
     const name = basename(root);
-    const opened = new Promise<Extract<CoreMessage, { type: "opened" }>>((done) => { this.opened = done; });
-    this.send({ type: "open", name, files });
-    const answer = await opened;
-    this.problem = answer.error;
-    this.watcher = new ProjectWatcher(root, (changed) => this.send({ type: "changed", files: changed }));
-    for (const window of this.windows) window.setTitle(`${name} — Folio Studio`);
-    if (answer.error === null) app.addRecentDocument(root);
-    return answer.error;
+    let error: string | null;
+    try {
+      await this.ready;
+      const files = await readProject(root);
+      const opened = new Promise<Extract<CoreMessage, { type: "opened" }>>((done) => { this.opened = done; });
+      this.send({ type: "open", name, files });
+      error = (await opened).error;
+    } catch (e) {
+      error = e instanceof Error ? e.message : String(e);
+    }
+    // The core holds no other project now, opened or not.
+    this.watcher?.close();
+    this.watcher = null;
+    this.root = error === null ? root : null;
+    this.problem = error;
+    if (error === null) {
+      this.watcher = new ProjectWatcher(root, (changed) => this.send({ type: "changed", files: changed }),
+        (problem) => this.report(problem));
+      app.addRecentDocument(root);
+    }
+    for (const window of this.windows) window.setTitle(error === null ? `${name} — Folio Studio` : "Folio Studio");
+    return error;
   }
 
   /** Sends a command to the focused window's renderer. */
@@ -162,6 +180,8 @@ export class Studio {
     if (!addon) {
       this.problem = "The Folio core (folio-node) was not found: set FOLIO_NODE_ADDON to the path of "
         + "folio.node, or install the @folio/node package (docs/addon.md).";
+      this.ready = Promise.reject(new Error(this.problem));
+      this.ready.catch(() => {});
       return;
     }
     const core = utilityProcess.fork(join(dist, "core", "core.js"), [], {
@@ -170,16 +190,22 @@ export class Studio {
       stdio: "inherit",
     });
     this.core = core;
-    this.ready = new Promise((done) => {
+    this.ready = new Promise((done, fail) => {
       core.on("message", (message: CoreMessage) => {
         if (message.type === "ready") done();
         else this.fromCore(message);
       });
+      // A core that stops before it is ready, as when the addon does not load.
+      core.on("exit", (code) => fail(new Error(`The Folio core stopped (exit code ${code}).`)));
     });
+    this.ready.catch(() => {});
     core.on("exit", (code) => {
       if (this.core !== core) return;
       this.core = null;
       this.problem = `The Folio core stopped (exit code ${code}).`;
+      // An open the core will not answer now.
+      this.opened?.({ type: "opened", name: "", error: this.problem });
+      this.opened = null;
       for (const window of this.windows) window.webContents.send("studio:core-exited", this.problem);
     });
   }
@@ -192,14 +218,22 @@ export class Studio {
         this.opened = null;
         break;
       case "write":
-        if (root) {
-          writeProjectFile(root, message.path, message.bytes).catch((e: unknown) => this.report(e));
-        }
+        if (root) this.queue(message.path, () => writeProjectFile(root, message.path, message.bytes));
         break;
       case "remove":
-        if (root) removeProjectFile(root, message.path).catch((e: unknown) => this.report(e));
+        if (root) this.queue(message.path, () => removeProjectFile(root, message.path));
         break;
     }
+  }
+
+  /** Runs a write of a file after the writes of it before, in order. */
+  private queue(path: string, write: () => Promise<void>): void {
+    const before = this.writes.get(path) ?? Promise.resolve();
+    const next = before.then(write).catch((e: unknown) => this.report(e));
+    this.writes.set(path, next);
+    void next.then(() => {
+      if (this.writes.get(path) === next) this.writes.delete(path);
+    });
   }
 
   private report(e: unknown): void {

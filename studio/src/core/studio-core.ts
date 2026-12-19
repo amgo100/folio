@@ -83,12 +83,11 @@ export class StudioCore {
   private project: AddonProject | null = null;
   private editor: AddonEditor | null = null;
   private name = "";
+  private openError: string | null = null;
   private revision = 0;
   private readonly store: FileStore;
   // The last document of each variant, at the revision it was made.
   private documents = new Map<string, { revision: number; document: AddonDocument; elapsed: number }>();
-  // The document glyphs, fonts and figures come from: the last one made.
-  private latest: AddonDocument | null = null;
   private waiters: { since: number; resolve: (revision: number) => void }[] = [];
 
   constructor(private readonly addon: Addon, send: (message: CoreMessage) => void,
@@ -101,17 +100,18 @@ export class StudioCore {
     this.store.files.clear();
     for (const file of files) this.store.files.set(file.path, file.bytes);
     this.name = name;
+    this.documents.clear();
     try {
       this.project = this.addon.Project.open(this.store);
       this.editor = new this.addon.Editor();
-      this.changedNow();
-      return null;
+      this.openError = null;
     } catch (e) {
       this.project = null;
       this.editor = null;
-      this.changedNow();
-      return e instanceof Error ? e.message : String(e);
+      this.openError = e instanceof Error ? e.message : String(e);
     }
+    this.changedNow();
+    return this.openError;
   }
 
   /** Takes in files that changed on disk (SPEC §12.4's saving rules). */
@@ -120,11 +120,14 @@ export class StudioCore {
     for (const { path, bytes } of files) {
       const before = this.store.files.get(path);
       if (bytes === null) {
-        if (!this.store.files.delete(path)) continue;
-      } else {
-        if (before && equal(before, bytes)) continue;
-        this.store.files.set(path, bytes);
+        // A path that is gone may have been a directory: its files go too.
+        const gone = [...this.store.files.keys()].filter((p) => p === path || p.startsWith(`${path}/`));
+        for (const p of gone) this.store.files.delete(p);
+        changed.push(...gone);
+        continue;
       }
+      if (before && equal(before, bytes)) continue;
+      this.store.files.set(path, bytes);
       changed.push(path);
     }
     if (changed.length === 0 || !this.project || !this.editor) return;
@@ -136,7 +139,9 @@ export class StudioCore {
 
   info(): ProjectInfo {
     const { api, compiler } = this.addon.version();
-    return { name: this.name, variants: this.variants(), compiler, api, revision: this.revision };
+    return {
+      name: this.name, error: this.openError, variants: this.variants(), compiler, api, revision: this.revision,
+    };
   }
 
   /** A variant's pages at the project as it stands, with its diagnostics. */
@@ -161,16 +166,20 @@ export class StudioCore {
     return kept.document.page(index);
   }
 
-  glyphs(font: number, size: number, glyphs: string[]): Uint8Array | null {
-    return this.latest?.glyphs(font, size, glyphs) ?? null;
+  // Glyphs, fonts and figures come from the variant's last document, which
+  // a window drawing it asked for: its fonts are the variant's, and its
+  // pages hold its figures.
+
+  glyphs(variant: string | null, font: number, size: number, glyphs: string[]): Uint8Array | null {
+    return this.documents.get(variant ?? "")?.document.glyphs(font, size, glyphs) ?? null;
   }
 
-  font(id: number): { data: Uint8Array; index: number } | null {
-    return this.latest?.font(id) ?? null;
+  font(variant: string | null, id: number): { data: Uint8Array; index: number } | null {
+    return this.documents.get(variant ?? "")?.document.font(id) ?? null;
   }
 
-  figure(hash: string): string | null {
-    return this.latest?.figure(hash) ?? null;
+  figure(variant: string | null, hash: string): string | null {
+    return this.documents.get(variant ?? "")?.document.figure(hash) ?? null;
   }
 
   /** Resolves with the project's revision once it is past `since`. */
@@ -236,7 +245,6 @@ export class StudioCore {
     const document = project.pages(variant);
     const made = { revision: this.revision, document, elapsed: this.now() - started };
     this.documents.set(key, made);
-    this.latest = document;
     return made;
   }
 
@@ -270,9 +278,10 @@ export function rendererApi(core: StudioCore): object {
     info: () => core.info(),
     document: (variant: string | null) => core.document(variant),
     page: (revision: number, variant: string | null, index: number) => core.page(revision, variant, index),
-    glyphs: (font: number, size: number, glyphs: string[]) => core.glyphs(font, size, glyphs),
-    font: (id: number) => core.font(id),
-    figure: (hash: string) => core.figure(hash),
+    glyphs: (variant: string | null, font: number, size: number, glyphs: string[]) =>
+      core.glyphs(variant, font, size, glyphs),
+    font: (variant: string | null, id: number) => core.font(variant, id),
+    figure: (variant: string | null, hash: string) => core.figure(variant, hash),
     changes: (since: number) => core.changes(since),
     text: (path: string) => core.text(path),
     transact: (path: string, label: string, ops: unknown[], group: number | null) =>

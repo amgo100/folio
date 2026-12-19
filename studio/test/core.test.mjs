@@ -62,6 +62,7 @@ class FakeEditor {
   redo() { throw new Error("nothing to redo"); }
   save(project, store, path) { store.write(path, bytes(project.sources.get(path))); return { modified: false }; }
   storeChanged(project, store, changed) {
+    FakeEditor.changed = changed;
     for (const path of changed) {
       const b = store.read(path);
       if (b && path.endsWith(".fol")) project.sources.set(path, new TextDecoder().decode(b));
@@ -95,6 +96,7 @@ test("a project opens with the variants built for PDF", () => {
 test("a project that does not open reports why", () => {
   const core = new StudioCore(addon, () => {});
   assert.equal(core.open("empty", []), "no folio.toml");
+  assert.equal(core.info().error, "no folio.toml");
   assert.deepEqual(core.info().variants, []);
   assert.throws(() => core.document(null), /no project is open/);
 });
@@ -108,9 +110,11 @@ test("a document is made once per revision, and its pages are those of that revi
   assert.deepEqual(core.page(1, "exam", 1).list, bytes("two"));
   assert.throws(() => core.page(0, "exam", 0), /ask for the document again/);
   assert.throws(() => core.page(1, "slides", 0), /ask for the document again/);
-  assert.deepEqual(core.glyphs(0, 16, ["3.0"]), bytes("glyphs"));
-  assert.equal(core.glyphs(9, 16, ["3.0"]), null);
-  assert.equal(core.figure("f".repeat(16)), "<svg/>");
+  assert.deepEqual(core.glyphs("exam", 0, 16, ["3.0"]), bytes("glyphs"));
+  assert.equal(core.glyphs("exam", 9, 16, ["3.0"]), null);
+  assert.equal(core.glyphs("slides", 0, 16, ["3.0"]), null, "a variant no window asked for");
+  assert.equal(core.figure("exam", "f".repeat(16)), "<svg/>");
+  assert.deepEqual(core.font("exam", 0).data, bytes("font"));
 });
 
 test("an edit moves the revision and wakes those waiting for a change", async () => {
@@ -142,6 +146,15 @@ test("a save goes to the main process, and coming back from disk changes nothing
   assert.equal(core.document("exam").pages.length, 1);
   core.changed([{ path: "gone.fol", bytes: null }]);
   assert.equal(core.info().revision, revision + 1, "a file it never had");
+});
+
+test("a directory that is gone takes its files with it", () => {
+  const { core } = opened();
+  core.changed([{ path: "figures/a.svg", bytes: bytes("<svg/>") }, { path: "figures/b/c.svg", bytes: bytes("<svg/>") }]);
+  const revision = core.info().revision;
+  core.changed([{ path: "figures", bytes: null }]);
+  assert.equal(core.info().revision, revision + 1);
+  assert.deepEqual(FakeEditor.changed, ["figures/a.svg", "figures/b/c.svg"]);
 });
 
 test("a store keeps its files and reports writes and removals", () => {

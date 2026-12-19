@@ -6,7 +6,7 @@
 // too large to be sources.
 
 import { type FSWatcher, watch } from "node:fs";
-import { mkdir, readdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
+import { mkdir, readdir, readFile, realpath, rename, rm, stat, writeFile } from "node:fs/promises";
 import { basename, dirname, join, relative, sep } from "node:path";
 
 import type { ProjectFile } from "../shared/messages.js";
@@ -37,21 +37,45 @@ export function diskPath(root: string, path: string): string | null {
   return join(root, ...parts);
 }
 
-/** Every file of a project folder, by project path, in a stable order. */
+/**
+ * Every file of a project folder, by project path, in a stable order.
+ * Links are followed where they stay inside the folder, as Folio's loader
+ * follows them, except a link to a directory the walk is inside of.
+ */
 export async function readProject(root: string): Promise<ProjectFile[]> {
   const out: ProjectFile[] = [];
+  const real = await realpath(root);
+  const inside = (target: string) => target === real || target.startsWith(real + sep);
+  // The real directories the walk is inside of, so that a link back up ends.
+  const walking = new Set<string>();
   const walk = async (dir: string) => {
+    const target = await realpath(dir);
+    if (walking.has(target)) return;
+    walking.add(target);
     const entries = await readdir(dir, { withFileTypes: true });
     entries.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
     for (const entry of entries) {
       const file = join(dir, entry.name);
       const path = projectPath(root, file);
       if (path === null || skipped(path)) continue;
-      if (entry.isDirectory()) await walk(file);
-      else if (entry.isFile() && (await stat(file)).size <= MAX_FILE) {
+      let directory = entry.isDirectory();
+      let plain = entry.isFile();
+      if (entry.isSymbolicLink()) {
+        try {
+          if (!inside(await realpath(file))) continue;
+          const info = await stat(file);
+          directory = info.isDirectory();
+          plain = info.isFile();
+        } catch {
+          continue;
+        }
+      }
+      if (directory) await walk(file);
+      else if (plain && (await stat(file)).size <= MAX_FILE) {
         out.push({ path, bytes: new Uint8Array(await readFile(file)) });
       }
     }
+    walking.delete(target);
   };
   await walk(root);
   return out;
@@ -66,8 +90,13 @@ export class ProjectWatcher {
   private pending = new Set<string>();
   private timer: ReturnType<typeof setTimeout> | null = null;
 
+  /**
+   * Watches `root`; `onError` hears of a watcher that failed (the folder
+   * gone, the system out of watches), which then stops.
+   */
   constructor(private readonly root: string,
-    private readonly report: (files: { path: string; bytes: Uint8Array | null }[]) => void) {
+    private readonly report: (files: { path: string; bytes: Uint8Array | null }[]) => void,
+    onError: (problem: string) => void = () => {}) {
     this.watcher = watch(root, { recursive: true }, (_event, name) => {
       if (!name) return;
       const path = projectPath(root, join(root, name.toString()));
@@ -75,6 +104,10 @@ export class ProjectWatcher {
       this.pending.add(path);
       if (this.timer) clearTimeout(this.timer);
       this.timer = setTimeout(() => void this.flush(), SETTLE);
+    });
+    this.watcher.on("error", (e) => {
+      this.close();
+      onError(`The project folder is no longer watched: ${e.message}`);
     });
   }
 
@@ -110,6 +143,8 @@ export class ProjectWatcher {
   }
 }
 
+let written = 0;
+
 /**
  * Writes a file a save made, through a hidden temporary file beside it,
  * which the watcher leaves out.
@@ -118,7 +153,7 @@ export async function writeProjectFile(root: string, path: string, bytes: Uint8A
   const file = diskPath(root, path);
   if (!file) throw new Error(`not a path in the project: ${path}`);
   await mkdir(dirname(file), { recursive: true });
-  const temporary = join(dirname(file), `.${basename(file)}.folio-${process.pid}.tmp`);
+  const temporary = join(dirname(file), `.${basename(file)}.folio-${process.pid}-${++written}.tmp`);
   await writeFile(temporary, bytes);
   await rename(temporary, file);
 }

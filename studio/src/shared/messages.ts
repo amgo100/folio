@@ -38,8 +38,10 @@ export type CoreMessage =
 
 /** A project as the core describes it to a renderer. */
 export interface ProjectInfo {
-  /** The folder's name. */
+  /** The folder's name; empty before a project is opened. */
   name: string;
+  /** Why the project did not open, or null. */
+  error: string | null;
   /** The variants whose pages a renderer can show: those built for PDF, else all; `[null]` without variants. */
   variants: (string | null)[];
   /** The compiler inside the addon. */

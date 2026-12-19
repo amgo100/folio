@@ -1,7 +1,7 @@
 // The main process's pure parts: the security settings and the app's
 // scheme (`security.ts`), and the project folder (`project.ts`).
 import assert from "node:assert/strict";
-import { mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, mkdir, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -80,8 +80,15 @@ test("a folder is read, written and watched", async () => {
     await writeFile(join(root, "styles", "a.fsty"), "p {}\n");
     await mkdir(join(root, ".git"));
     await writeFile(join(root, ".git", "HEAD"), "x");
+    // Links inside the folder are followed; one out of it, or back up, is not.
+    await symlink(join(root, "styles"), join(root, "linked"));
+    await symlink(root, join(root, "styles", "up"));
+    const outside = await mkdtemp(join(tmpdir(), "studio-outside-"));
+    await writeFile(join(outside, "secret.fol"), "x");
+    await symlink(join(outside, "secret.fol"), join(root, "secret.fol"));
     const files = await readProject(root);
-    assert.deepEqual(files.map((f) => f.path), ["folio.toml", "styles/a.fsty"]);
+    await rm(outside, { recursive: true, force: true });
+    assert.deepEqual(files.map((f) => f.path), ["folio.toml", "linked/a.fsty", "styles/a.fsty"]);
 
     const reports = [];
     const changed = new Promise((resolve) => {
