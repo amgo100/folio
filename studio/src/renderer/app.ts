@@ -23,11 +23,12 @@ import {
   type ElementStyle, type Hover, type Insertable, type InspectorForm, type Inspection, MasterEditor, type Masters,
   type MasterTarget, type MenuEntry, type MirrorNode, PageMirror, Panels, type PanelsCore, type PromoteTo, type Renaming, type RuleRef,
   type LiveSamples, type Sample, type SheetRule, type SlideSteps, type SourceAt, type StepChange, StepEditor,
-  type StyleChange, type StyleCore, StyleEditor, type Styles, type TargetCore,
+  type StyleChange, type StyleCore, StyleEditor, type Styles, type TargetCore, Toolbar,
 } from "@folio/panels";
 import { definePanels, type FolioSourcePaneElement } from "@folio/panels/element";
 import { onUserEdit } from "@folio/panels/source";
 import { defineStyleEditors } from "@folio/panels/style-element";
+import { defineToolbar } from "@folio/panels/toolbar-element";
 import { defineStepEditor } from "@folio/panels/step-element";
 import { definePageMirror } from "@folio/panels/mirror-element";
 import { defineTargetViews } from "@folio/panels/targets-element";
@@ -538,6 +539,11 @@ export class StudioWindow {
     this.stops.push(styleEditor.subscribe(failed(styleEditor)), masterEditor.subscribe(failed(masterEditor)));
     model("style-editor", styleEditor);
     model("masters", masterEditor);
+    // The semantic toolbar (#150): block kinds, elements and classes, not fonts.
+    const toolbar = new Toolbar(panels, this.client);
+    this.stops.push(toolbar.subscribe(failed(toolbar)), () => toolbar.dispose());
+    model("semantic", toolbar);
+    void toolbar.refresh();
     // The Word outline of the variant, read once shown and while it is.
     const outline = new DocxOutlineView(panels, this.client, { shown: false });
     this.outline = outline;
@@ -1101,9 +1107,12 @@ async function main(): Promise<void> {
   defineFolioEditor();
   definePanels();
   defineStyleEditors();
+  defineToolbar();
   defineStepEditor();
   defineTargetViews();
   definePageMirror();
+  // A toolbar button used gives the page the keyboard back, for typing on.
+  element("semantic").addEventListener("click", () => element("editor").focus());
   const show = (text: string) => { element("status").textContent = text; };
   // Opening and problems work before the core answers, and without one:
   // a missing core is a problem the main process reports.

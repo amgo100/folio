@@ -3,6 +3,8 @@
 
 import type { Extension } from "@codemirror/state";
 import { definePanels, type FolioSourcePaneElement } from "./element.ts";
+import { defineToolbar } from "./toolbar-element.ts";
+import type { Toolbar } from "./toolbar.ts";
 import type { Model, Panels } from "./models.ts";
 
 /** The parts of React the wrapper uses. */
@@ -38,12 +40,15 @@ export interface PanelComponents {
   StylePanel: (props: PanelProps<Panels["styles"]>) => unknown;
   InsertMenu: (props: PanelProps<Panels["insert"]>) => unknown;
   StepStrip: (props: PanelProps<Panels["steps"]>) => unknown;
+  /** The semantic toolbar (`<folio-toolbar>`), over a `Toolbar` the host makes. */
+  Toolbar: (props: PanelProps<Toolbar>) => unknown;
   SourcePane: (props: SourcePaneProps) => unknown;
 }
 
 /** Makes the panels' components for a copy of React. */
 export function createPanels(React: ReactLike): PanelComponents {
   definePanels();
+  defineToolbar();
   const panel = <M extends Model>(tag: string) => function Panel(props: PanelProps<M>) {
     const ref = React.useRef<(HTMLElement & { model: M | null }) | null>(null);
     React.useEffect(() => {
@@ -76,6 +81,7 @@ export function createPanels(React: ReactLike): PanelComponents {
     StylePanel: panel("folio-style-panel"),
     InsertMenu: panel("folio-insert-menu"),
     StepStrip: panel("folio-step-strip"),
+    Toolbar: panel<Toolbar>("folio-toolbar"),
     SourcePane,
   };
 }
