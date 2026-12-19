@@ -64,12 +64,12 @@ export interface EditEvent {
 /**
  * What happened to a buffer that a window did not do itself: another
  * window's edit, a reload of a file changed on disk, a conflict (the file
- * changed on disk under unsaved edits, which the buffer keeps), or a file
- * removed from disk under its buffer.
+ * changed on disk under unsaved edits, which the buffer keeps), a file
+ * removed from disk under its buffer, or a save (any window's).
  */
 export interface BufferChange {
   revision: number;
-  kind: "edit" | "reload" | "conflict" | "removed";
+  kind: "edit" | "reload" | "conflict" | "removed" | "saved";
   path: string;
   event: EditEvent | null;
 }

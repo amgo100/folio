@@ -148,7 +148,7 @@ test("a project that does not open reports why", () => {
 
 test("a window edits a buffer and lays out the build it names", async () => {
   const { a } = opened();
-  assert.deepEqual(a.open("main.fol"), { text: "one\ntwo\n", state: { revision: 0, modified: false, undoLabel: null, redoLabel: null } });
+  assert.deepEqual(a.open("main.fol"), { text: "one\ntwo\n", state: { revision: 0, modified: false, undoLabel: null, redoLabel: null }, revision: 1 });
   const event = a.transact("main.fol", "Typing", [{ op: "insertText", at: 0, text: "zero\n" }], 1);
   assert.equal(event.state.revision, 1);
   const layout = a.layout({ target: "pdf", variant: "exam", version: null });
@@ -175,6 +175,18 @@ test("windows hear of each other's edits, not their own", async () => {
   assert.equal(own.revision, heard.revision);
 });
 
+test("a window that fell behind the kept changes is told it lost some", async () => {
+  const { core, a, b } = opened();
+  a.open("main.fol");
+  const since = core.info().revision;
+  a.save("main.fol");
+  b.transact("main.fol", "Typing", [{ op: "insertText", at: 0, text: "x" }], 1);
+  assert.equal((await a.changes(since, 1)).lost, false, "a save between changes loses none");
+  for (let i = 0; i < 600; i++) b.transact("main.fol", "Typing", [{ op: "insertText", at: 0, text: "x" }], 1);
+  assert.equal((await a.changes(since, 1)).lost, true);
+  assert.equal((await a.changes(core.info().revision - 1, 1)).lost, false);
+});
+
 test("another project wakes a waiting window", async () => {
   const { core, a } = opened();
   const waiting = a.changes(core.info().revision, 1);
@@ -199,8 +211,11 @@ test("a file changed on disk reloads a saved buffer and keeps an unsaved one", a
   assert.deepEqual(conflict.changes.map((c) => c.kind), ["conflict"]);
   assert.equal(a.open("main.fol").text, "mine disk\n", "the unsaved text is kept");
 
-  // Saving writes it; the same bytes coming back from disk change nothing.
+  // Saving writes it, and every window hears of the save, the saver too;
+  // the same bytes coming back from disk change nothing.
+  const beforeSave = core.info().revision;
   const state = a.save("main.fol");
+  assert.deepEqual((await a.changes(beforeSave, 1)).changes.map((c) => [c.kind, c.event.state.modified]), [["saved", false]]);
   assert.equal(state.modified, false);
   const write = sent.find((m) => m.type === "write");
   assert.equal(decode(write.bytes), "mine disk\n");

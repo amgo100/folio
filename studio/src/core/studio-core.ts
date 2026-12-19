@@ -115,6 +115,8 @@ export class StudioCore {
   private readonly store: FileStore;
   private readonly addon: Addon;
   private log: Logged[] = [];
+  // The revision before which changes are no longer in the log.
+  private floor = 0;
   private waiters: { since: number; resolve: () => void }[] = [];
 
   constructor(addon: Addon, send: (message: CoreMessage) => void) {
@@ -129,6 +131,7 @@ export class StudioCore {
     this.name = name;
     this.epoch += 1;
     this.log = [];
+    this.floor = this.revision + 1;
     try {
       this.project = this.addon.Project.open(this.store);
       this.editor = new this.addon.Editor();
@@ -180,11 +183,14 @@ export class StudioCore {
     };
   }
 
-  /** Opens a buffer on a source, or finds it open: its text and state. */
-  openBuffer(path: string): { text: string; state: BufferState } {
+  /**
+   * Opens a buffer on a source, or finds it open: its text and state, and
+   * the project's revision, whose changes the text holds.
+   */
+  openBuffer(path: string): { text: string; state: BufferState; revision: number } {
     const project = this.need();
     const state = this.editor!.open(project, path);
-    return { text: this.editor!.text(path), state };
+    return { text: this.editor!.text(path), state, revision: this.revision };
   }
 
   /** Runs editing operations as one transaction on a source's buffer. */
@@ -208,6 +214,8 @@ export class StudioCore {
     this.openIfClosed(path);
     const state = this.editor!.save(this.need(), this.store, path) as BufferState;
     this.bump();
+    // Every window hears that it was saved, the one that saved it too.
+    this.record(-1, { revision: this.revision, kind: "saved", path, event: { path, changes: [], state } });
     return state;
   }
 
@@ -234,8 +242,7 @@ export class StudioCore {
   }
 
   private changesNow(window: number, since: number, epoch: number): Changes {
-    const lost = epoch === this.epoch && since < this.revision
-      && this.log.length > 0 && this.log[0]!.change.revision > since + 1 && since > 0;
+    const lost = epoch === this.epoch && since < this.floor;
     return {
       revision: this.revision,
       epoch: this.epoch,
@@ -252,7 +259,10 @@ export class StudioCore {
 
   private record(origin: number, change: BufferChange): void {
     this.log.push({ origin, change });
-    if (this.log.length > KEPT) this.log.splice(0, this.log.length - KEPT);
+    if (this.log.length > KEPT) {
+      const dropped = this.log.splice(0, this.log.length - KEPT);
+      this.floor = dropped.at(-1)!.change.revision;
+    }
   }
 
   private need(): AddonProject {
@@ -297,7 +307,8 @@ export class StudioCore {
  */
 export function windowApi(core: StudioCore, window: number): object {
   let pages: AddonPages | null = null;
-  const build = (b: Build) => ({ target: b.target ?? "pdf", variant: b.variant ?? null, version: b.version ?? null });
+  // A build as a panel or the editor names it, its parts left out filled in.
+  const build = (b: Partial<Build>) => ({ target: b.target ?? "pdf", variant: b.variant ?? null, version: b.version ?? null });
   return Object.assign(Object.create(null) as object, {
     info: () => core.info(),
     changes: (since: number, epoch: number) => core.changes(window, since, epoch),
@@ -319,15 +330,15 @@ export function windowApi(core: StudioCore, window: number): object {
     complete: (path: string, byte: number) => core.panels.complete(path, byte),
     hover: (path: string, byte: number) => core.panels.hover(path, byte),
     inspect: (b: Build, path: string, byte: number, end?: number) =>
-      core.panels.inspect(b.target, b.variant, path, byte, end ?? null),
+      core.panels.inspect(build(b).target, build(b).variant, path, byte, end ?? null),
     styles: (b: Build, path: string, byte: number, end?: number) =>
-      core.panels.styles(b.target, b.variant, path, byte, end ?? null),
+      core.panels.styles(build(b).target, build(b).variant, path, byte, end ?? null),
     insertable: () => core.panels.insertable(),
     check: (b: Build) => {
       const { target, variant, version } = build(b);
       return JSON.parse(core.panels.check(target, variant, version).diagnostics) as unknown;
     },
-    deckManifest: (b: Build) => core.panels.deckManifest(b.target, b.variant),
+    deckManifest: (b: Build) => core.panels.deckManifest(build(b).target, build(b).variant),
   });
 }
 

@@ -57,7 +57,13 @@ export class StudioClient implements EditorCore, PanelsCore {
   save(path: string): Promise<EditEvent["state"]> { return this.call("save", path); }
 
   // @folio/editor's core.
-  open(path: string) { return this.call<{ text: string; state: EditEvent["state"] }>("open", path); }
+  /** The project's revision when a buffer was last opened: its text holds every change before. */
+  openedAt = 0;
+  async open(path: string) {
+    const opened = await this.call<{ text: string; state: EditEvent["state"]; revision: number }>("open", path);
+    this.openedAt = opened.revision;
+    return opened;
+  }
   transact(path: string, label: string, ops: Op[], group: number | null) {
     return this.call<EditEvent>("transact", path, label, ops, group);
   }
@@ -151,19 +157,25 @@ export class StudioWindow {
   /** Follows the project: each change elsewhere comes into the session. */
   async run(): Promise<void> {
     for (;;) {
-      const info = await this.client.info();
-      if (info.epoch !== this.epoch) {
-        await this.load(info);
-        continue;
+      try {
+        const info = await this.client.info();
+        if (info.epoch !== this.epoch) {
+          await this.load(info);
+          continue;
+        }
+        const changes = await this.client.changes(this.revision, this.epoch);
+        if (changes.epoch !== this.epoch || changes.lost) {
+          // Another project, or changes this window missed: start again.
+          this.epoch = -1;
+          continue;
+        }
+        this.revision = changes.revision;
+        for (const change of changes.changes) await this.receive(change);
+      } catch (e) {
+        // The window waits for the next change, with what went wrong shown.
+        this.status(e instanceof Error ? e.message : String(e));
+        await new Promise((r) => setTimeout(r, 250));
       }
-      const changes = await this.client.changes(this.revision, this.epoch);
-      if (changes.epoch !== this.epoch || changes.lost) {
-        // Another project, or changes this window missed: start again.
-        this.epoch = -1;
-        continue;
-      }
-      this.revision = changes.revision;
-      for (const change of changes.changes) await this.receive(change);
     }
   }
 
@@ -223,8 +235,13 @@ export class StudioWindow {
     model("styles", panels.styles);
     model("diagnostics", panels.diagnostics);
     model("steps", panels.steps);
+    const deck = () => document.body.classList.toggle("no-deck", panels.steps.slides().length === 0);
+    this.stops.push(panels.steps.subscribe(deck));
+    deck();
     this.source.panels = panels;
     await this.openSource(entry);
+    // Changes made before the entry's buffer was opened are in its text.
+    this.revision = Math.max(this.revision, this.client.openedAt);
     await panels.refreshAll();
     document.title = `${info.name} — Folio Studio`;
     this.showState();
@@ -241,7 +258,9 @@ export class StudioWindow {
   private async receive(change: BufferChange): Promise<void> {
     const session = this.session;
     if (!session) return;
-    if (change.event && (change.kind === "edit" || change.kind === "reload")) {
+    if (change.kind === "saved" && change.event) {
+      this.saved.set(change.path, change.event.state.revision);
+    } else if (change.event && (change.kind === "edit" || change.kind === "reload")) {
       await session.receive(change.event);
       if (change.kind === "reload") {
         this.saved.set(change.path, change.event.state.revision);
@@ -271,12 +290,18 @@ export class StudioWindow {
     if (!session) return;
     await session.drained();
     const paths = this.modified();
+    const failed: string[] = [];
     for (const path of paths) {
-      const state = await this.client.save(path);
-      this.saved.set(path, state.revision);
+      try {
+        const state = await this.client.save(path);
+        this.saved.set(path, state.revision);
+      } catch (e) {
+        failed.push(`${path} (${e instanceof Error ? e.message : String(e)})`);
+      }
     }
-    this.status(paths.length === 0 ? "Nothing to save." : `Saved ${paths.join(", ")}.`);
     this.showState();
+    if (failed.length > 0) this.status(`Not saved: ${failed.join("; ")}`);
+    else this.status(paths.length === 0 ? "Nothing to save." : `Saved ${paths.join(", ")}.`);
   }
 
   /** Runs a menu command. */
@@ -287,9 +312,32 @@ export class StudioWindow {
     else if (command === "zoom-out") this.stepZoom(-1);
     else if (command === "zoom-reset") this.setZoom(1);
     else if (command === "save") void this.save();
-    else if (command === "undo") void session?.undo();
-    else if (command === "redo") void session?.redo();
+    else if (command === "undo" || command === "redo") void this.history(command);
     else if (command === "select-all" && inEditor) void session?.selectAll();
+  }
+
+  /**
+   * Undo or redo where the keyboard is: the page editor's session; the
+   * source pane's file in the core, its event taken by the session; a
+   * panel's text field natively.
+   */
+  private async history(which: "undo" | "redo"): Promise<void> {
+    const session = this.session;
+    const active = document.activeElement;
+    if (!session) return;
+    if (active === this.source && this.source.path) {
+      await session.drained();
+      try {
+        const event = await (which === "undo" ? this.client.undo(this.source.path) : this.client.redo(this.source.path));
+        await session.receive(event);
+      } catch (e) {
+        this.status(e instanceof Error ? e.message : String(e));
+      }
+    } else if (active === this.editor || active === document.body || active === null) {
+      await (which === "undo" ? session.undo() : session.redo());
+    } else {
+      document.execCommand(which);
+    }
   }
 
   setZoom(zoom: number): void {

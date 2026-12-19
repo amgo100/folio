@@ -22,7 +22,7 @@ h2 { font-size: 12px; margin: 0 0 4px; color: var(--studio-muted); text-transfor
 #status { margin-left: auto; color: var(--studio-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .body { flex: 1; display: flex; min-height: 0; }
 #steps { width: 140px; overflow: auto; border-right: 1px solid var(--studio-border); background: var(--studio-panel); }
-#steps:empty, body.no-deck #steps { display: none; }
+body.no-deck #steps { display: none; }
 #pages { flex: 1; overflow: auto; padding: var(--studio-page-gap); display: flex; justify-content: safe center; align-items: flex-start; }
 #editor { flex: none; width: 794px; outline: none; }
 .panels { width: 320px; overflow: auto; padding: 8px 10px; display: flex; flex-direction: column; gap: 12px; background: var(--studio-panel); border-left: 1px solid var(--studio-border); }
