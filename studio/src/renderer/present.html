@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' blob:; connect-src 'none'; font-src 'none'; object-src 'none'; media-src 'none'; frame-src 'none'; worker-src 'none'; base-uri 'none'; form-action 'none'">
+<title>Folio Studio — Presentation</title>
+<link rel="stylesheet" href="present.css">
+<script type="module" src="present.js"></script>
+</head>
+<body>
+<main id="audience" class="audience" aria-label="Slide" hidden>
+  <folio-slide id="slide" interactive></folio-slide>
+</main>
+<main id="presenter" class="presenter" aria-label="Presenter view" hidden>
+  <header class="bar">
+    <span id="place" role="status"></span>
+    <span id="clock" class="clock" aria-label="Elapsed time">0:00</span>
+    <button type="button" id="clock-run">Pause clock</button>
+    <button type="button" id="clock-reset">Reset clock</button>
+    <button type="button" id="blank" aria-pressed="false">Blank screen</button>
+    <button type="button" id="laser" aria-pressed="false">Pointer</button>
+    <button type="button" id="end">End presentation</button>
+  </header>
+  <section class="now" aria-label="Current step">
+    <folio-slide id="current" interactive></folio-slide>
+  </section>
+  <aside class="side">
+    <section aria-label="Next step">
+      <h2>Next</h2>
+      <folio-slide id="next" show="next"></folio-slide>
+      <p id="last" hidden>End of the deck.</p>
+    </section>
+    <section aria-label="Speaker notes">
+      <h2>Notes</h2>
+      <div id="notes" class="notes"></div>
+    </section>
+  </aside>
+</main>
+<p id="error" class="error" role="alert" hidden></p>
+</body>
+</html>
