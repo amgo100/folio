@@ -1,0 +1,23 @@
+{
+  "name": "@folio/studio",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Folio Studio: the Electron shell over Folio's core process and the shared modules (SPEC §12.4).",
+  "license": "Apache-2.0",
+  "type": "module",
+  "main": "dist/main/main.js",
+  "scripts": {
+    "build": "tsc -p tsconfig.node.json && tsc -p tsconfig.renderer.json && node scripts/build.mjs",
+    "check": "npm run build && node --test test/*.test.mjs",
+    "start": "electron .",
+    "smoke": "node scripts/smoke.mjs"
+  },
+  "dependencies": {
+    "@folio/client": "0.0.0",
+    "@folio/viewer": "0.0.0"
+  },
+  "devDependencies": {
+    "@types/node": "22.20.8",
+    "electron": "45.8.2"
+  }
+}
