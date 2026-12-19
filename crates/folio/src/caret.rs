@@ -338,8 +338,9 @@ impl CaretMap {
             // An empty table cell shows no glyph: a stop of its own where
             // typing writes the cell's text (#150, #160).
             let mut cells = Vec::new();
-            group_boxes(fragment, Point::zero(), &mut cells);
-            for (node, instance, rect) in cells {
+            let whole = Rect::new(Point::zero(), fragment.size);
+            group_boxes(fragment, Point::zero(), whole, &mut cells);
+            for (node, instance, rect, row) in cells {
                 if cells_seen.contains(&(node, instance)) {
                     // The same cell again: a row broken across pages, or a
                     // box inside the cell's naming it too. Its first box
@@ -366,7 +367,7 @@ impl CaretMap {
                 let next = rank.len();
                 rank.entry(id).or_insert(next);
                 cells_seen.insert((node, instance));
-                let (line, rtl) = map.empty_cell_line(page, first_line, rect, |line| {
+                let (line, rtl) = map.empty_cell_line(page, first_line, rect, row, |line| {
                     found[first_found..]
                         .iter()
                         .find(|(stop, ..)| stop.line == line)
@@ -513,15 +514,17 @@ impl CaretMap {
     /// A line of its own for an empty cell's stop, in its box on `page`
     /// and as wide as it, so that a click anywhere in the cell finds it:
     /// as high as the text of a line of the page's from `first` on beside
-    /// it (another cell of its row, whose middle is within the box's
-    /// height), or a 10pt line below the top of the box. With the line,
-    /// whether the row reads right to left, as the line beside it does
-    /// by `rtl`, the direction of a line's first stop.
+    /// it within `row`, the box around the cell's (another cell of its
+    /// row, whose middle is within the box's height), or a 10pt line below
+    /// the top of the box. With the line, whether the row reads right to
+    /// left, as the line beside it does by `rtl`, the direction of a
+    /// line's first stop.
     fn empty_cell_line(
         &mut self,
         page: usize,
         first: usize,
         rect: Rect,
+        row: Rect,
         rtl: impl Fn(usize) -> bool,
     ) -> (usize, bool) {
         let (top, bottom) = (rect.origin.y, rect.origin.y + rect.size.height);
@@ -535,6 +538,8 @@ impl CaretMap {
                     && top <= middle
                     && middle <= bottom
                     && (l.right <= left || l.left >= right)
+                    && row.origin.x <= l.left
+                    && l.right <= row.origin.x + row.size.width
             })
             .min_by_key(|&i| ((self.lines[i].top - top).to_pt().abs() * 64.0) as i64);
         let (line_top, line_bottom, size, rtl) = match beside {
@@ -720,7 +725,7 @@ impl CaretMap {
 
     /// The stop nearest a point of page `page`, as a click places a caret:
     /// on the line whose band holds the point (an empty table cell's line,
-    /// its whole box), or else the nearest line,
+    /// a point anywhere in its box), or else the nearest line,
     /// the nearest of its stops across. Lines side by side, as in columns,
     /// are told apart by how far across the point is from each.
     pub fn hit(&self, page: usize, point: Point) -> Option<usize> {
@@ -730,7 +735,11 @@ impl CaretMap {
             .iter()
             .filter(|l| l.page == page && !l.stops.is_empty())
             .min_by_key(|l| {
-                let (top, bottom) = l.cell.unwrap_or((l.top, l.bottom));
+                // An empty cell's line takes a click anywhere in its box.
+                let (top, bottom) = match l.cell {
+                    Some(band) if l.left <= point.x && point.x <= l.right => band,
+                    _ => (l.top, l.bottom),
+                };
                 (
                     distance(top, bottom, point.y),
                     distance(l.left, l.right, point.x),
@@ -911,7 +920,8 @@ impl CaretMap {
     /// The map as data, for an editor that moves the caret on its own side
     /// of a process boundary at every key (SPEC §12.4): `paths`, the
     /// project paths of its files in the order they first appear; `lines`,
-    /// each `{ page, top, bottom, left, right, size }`; `stops`, in
+    /// each `{ page, top, bottom, left, right, size }` and, for an empty
+    /// table cell's line, `cell`, the top and bottom of its box; `stops`, in
     /// reading order, each `{ page, line, x, file, offset, rtl }`; and
     /// `segments`, each glyph's stretch between two neighbouring stops,
     /// `{ line, file, start, end, left, right }`. Lengths are in points
@@ -963,14 +973,18 @@ impl CaretMap {
             .lines
             .iter()
             .map(|l| {
-                json!({
+                let mut line = json!({
                     "page": l.page,
                     "top": pt(l.top),
                     "bottom": pt(l.bottom),
                     "left": pt(l.left),
                     "right": pt(l.right),
                     "size": pt(l.size),
-                })
+                });
+                if let Some((top, bottom)) = l.cell {
+                    line["cell"] = json!([pt(top), pt(bottom)]);
+                }
+                line
             })
             .collect();
         json!({
@@ -1078,11 +1092,13 @@ impl<'a> LigatureCarets<'a> {
 
 /// The boxes of the groups nested in a fragment that name a node, outside
 /// artifacts (a header row repeated on a later page shows text written for
-/// another place).
+/// another place), each with its instance and the box of the group around
+/// it (`parent` at the top).
 fn group_boxes(
     fragment: &Fragment,
     at: Point,
-    out: &mut Vec<(folio_component::SourceRef, u64, Rect)>,
+    parent: Rect,
+    out: &mut Vec<(folio_component::SourceRef, u64, Rect, Rect)>,
 ) {
     for (pos, item) in &fragment.items {
         if let folio_component::FragmentItem::Group(group) = item {
@@ -1091,9 +1107,14 @@ fn group_boxes(
             }
             let origin = Point::new(at.x + pos.x, at.y + pos.y);
             if !group.source.is_detached() {
-                out.push((group.source, group.instance, Rect::new(origin, group.size)));
+                out.push((
+                    group.source,
+                    group.instance,
+                    Rect::new(origin, group.size),
+                    parent,
+                ));
             }
-            group_boxes(group, origin, out);
+            group_boxes(group, origin, Rect::new(origin, group.size), out);
         }
     }
 }

@@ -6,8 +6,20 @@
 // arithmetic follows `crates/folio/src/caret.rs` step by step, so that a
 // host and the core agree on every move.
 
-/** A line of a page: runs of glyphs that share a baseline band, in points. */
-export interface CaretLine { page: number; top: number; bottom: number; left: number; right: number; size: number }
+/**
+ * A line of a page: runs of glyphs that share a baseline band, in points.
+ * An empty table cell's line has `cell`, the top and bottom of the cell's
+ * box, where a click finds it.
+ */
+export interface CaretLine {
+  page: number;
+  top: number;
+  bottom: number;
+  left: number;
+  right: number;
+  size: number;
+  cell?: [number, number];
+}
 
 /** A place where a caret can stand. */
 export interface CaretStop {
@@ -221,8 +233,9 @@ export class CaretMap {
 
   /**
    * The stop nearest a point of page `page`, as a click places a caret: on
-   * the line whose band holds the point, or else the nearest line, by how
-   * far down and then across, the nearest of its stops across.
+   * the line whose band holds the point (an empty table cell's line, a
+   * point anywhere in its box), or else the nearest line, by how far down
+   * and then across, the nearest of its stops across.
    */
   hit(page: number, x: number, y: number): number | null {
     const distance = (low: number, high: number, at: number) => Math.max(low - at, at - high, 0);
@@ -230,7 +243,8 @@ export class CaretMap {
     let key: [number, number] = [Infinity, Infinity];
     this.lines.forEach((l, i) => {
       if (l.page !== page || (this.lineStops[i]?.length ?? 0) === 0) return;
-      const k: [number, number] = [distance(l.top, l.bottom, y), distance(l.left, l.right, x)];
+      const [top, bottom] = l.cell && l.left <= x && x <= l.right ? l.cell : [l.top, l.bottom];
+      const k: [number, number] = [distance(top, bottom, y), distance(l.left, l.right, x)];
       if (k[0] < key[0] || (k[0] === key[0] && k[1] < key[1])) {
         best = i;
         key = k;
