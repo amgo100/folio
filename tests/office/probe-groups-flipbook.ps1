@@ -201,7 +201,9 @@ if (-not $SkipVideo -and (Test-Path $video)) {
   $frame = 1000.0 / $Fps
   $samples = Join-Path $Out "flipbook-frames"
   New-Item -ItemType Directory -Force $samples | Out-Null
-  for ($i = 0; $i * $frame -lt $total; $i++) {
+  # The last frame's middle must lie inside the video, or GetThumbnailAsync
+  # throws that it is outside the composition's bounds.
+  for ($i = 0; $i * $frame + $frame / 2 -lt $total; $i++) {
     # The middle of the frame, so that NearestFrame cannot pick its neighbour.
     $ms = $i * $frame + $frame / 2
     $op = $comp.GetThumbnailAsync([TimeSpan]::FromMilliseconds($ms), 960, 540, [Windows.Media.Editing.VideoFramePrecision]::NearestFrame)
