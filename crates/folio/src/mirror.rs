@@ -150,14 +150,32 @@ pub fn page_mirror(
         let fragment = &pages.pages.get(page)?.fragment;
         let input = pipeline::pdf_input(db, build).as_ref()?;
         let mut read = Reader::default();
-        // Formulas are spoken in words, not read as their notation (#164).
-        let lang = SpeechLang::from_tag(world.manifest().project.lang.v.as_str());
+        // Formulas are spoken in words, not read as their notation (#164),
+        // each in the language of its text. Only a formula the variant
+        // shows: one `hidden` or `answer-space` measures is left out, and so
+        // is a location two formulas share, which names neither for sure.
         if let Some(text) = folio_core::text::text(db, build).as_ref() {
+            let spaces: HashSet<Location> = text.spaces.iter().map(|s| s.location).collect();
+            let mut spoken: HashMap<Location, Option<String>> = HashMap::new();
             for math in &text.maths {
-                read.speech
+                if math.location == Location::DETACHED || spaces.contains(&math.location) {
+                    continue;
+                }
+                let lang = SpeechLang::from_tag(&math.settings.lang);
+                let speech = math.formula.speech(&math.settings.number, lang);
+                spoken
                     .entry(math.location)
-                    .or_insert_with(|| math.formula.speech(&math.settings.number, lang));
+                    .and_modify(|s| {
+                        if s.as_deref() != Some(speech.as_str()) {
+                            *s = None;
+                        }
+                    })
+                    .or_insert(Some(speech));
             }
+            read.speech = spoken
+                .into_iter()
+                .filter_map(|(location, speech)| Some((location, speech?)))
+                .collect();
         }
         collect(&input.structure, None, &mut read);
         read.fragment(fragment, (0.0, 0.0), &mut Vec::new());
@@ -405,11 +423,16 @@ fn collect(tag: &Tag, parent: Option<Role>, read: &mut Reader) {
         )
     );
     if in_line && matches!(tag.role, Role::Formula | Role::Figure) {
-        let text = read
-            .speech
-            .get(&location(tag))
-            .cloned()
-            .unwrap_or_else(|| tag.text.as_deref().unwrap_or("").to_owned());
+        // Spoken only where the structure describes it, as a formula the
+        // variant shows.
+        let text = match tag.text.as_deref() {
+            Some(alt) => read
+                .speech
+                .get(&location(tag))
+                .cloned()
+                .unwrap_or_else(|| alt.to_owned()),
+            None => String::new(),
+        };
         read.inline.insert(location(tag), text);
     }
     for child in &tag.children {
@@ -454,7 +477,7 @@ fn mirror(
         Role::Formula | Role::Figure if shown => read
             .speech
             .get(&here)
-            .filter(|_| tag.role == Role::Formula)
+            .filter(|_| tag.role == Role::Formula && tag.text.is_some())
             .cloned()
             .or_else(|| tag.text.as_ref().map(EcoString::to_string))
             .or_else(|| own.cloned())

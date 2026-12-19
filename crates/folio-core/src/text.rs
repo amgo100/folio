@@ -194,6 +194,9 @@ pub struct MathSettings {
     /// How the numbers of its quantities are written: by its language and
     /// `decimal-marker`.
     pub number: folio_math::NumberFormat,
+    /// The language of its text, as a BCP 47 tag: what its speech is
+    /// said in (`folio_math::speech`, #164).
+    pub lang: EcoString,
 }
 
 /// What a formula is set with, from the computed style of its element.
@@ -245,6 +248,7 @@ pub(crate) fn math_settings(
         families,
         vector,
         number: crate::locale::number_format(lang, value(style, "decimal-marker").as_ref()),
+        lang: lang.as_str().into(),
     }
 }
 

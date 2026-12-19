@@ -227,3 +227,27 @@ fn furniture_belongs_to_no_box_around_it() {
         all_text(&nodes)
     );
 }
+
+#[test]
+fn formulas_are_spoken_in_the_language_of_their_text() {
+    let world = world_styled(
+        "doc { font: \"Source Serif 4\"; font-size: 10pt; }\n.pl { lang: \"pl\"; }\n",
+        "The weight is $W = m g$.\n\n#section(class: \"pl\")[Przyspieszenie: $a = qty(9.81, \"m s^-2\")$.]\n",
+    );
+    let text = all_text(&page_mirror(&world, &pdf(None), 0).unwrap().unwrap());
+    assert!(text.contains("The weight is W equals m g."), "{text}");
+    assert!(
+        text.contains("a równa się 9,81 metra na sekundę do kwadratu"),
+        "{text}"
+    );
+}
+
+#[test]
+fn a_formula_answer_space_measures_is_not_spoken() {
+    let world = world_styled(
+        "doc { font: \"Source Serif 4\"; font-size: 10pt; }\nmath { display: answer-space; }\n",
+        "Answer:\n\n$ a = 42 $\n",
+    );
+    let text = all_text(&page_mirror(&world, &pdf(None), 0).unwrap().unwrap());
+    assert!(!text.contains("42"), "{text}");
+}

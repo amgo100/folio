@@ -17,8 +17,9 @@
 //! - roots, vectors, accents, sums, integrals, binomials, matrices and
 //!   cases by name: "the square root of x", "vector F", "x hat", "the sum
 //!   from i equals 1 to n of", "n choose k";
-//! - a function's argument in parentheses after a letter or an operator as
-//!   "of": `f(x)` is "f of x", `sin(θ)` "sine of theta";
+//! - a function's argument in parentheses after `f`, `g`, `h` or a named
+//!   operator as "of": `f(x)` is "f of x", `sin(θ)` "sine of theta", while
+//!   `m(v − u)` is a product, "m open bracket v minus u close bracket";
 //! - numbers as they are set, in the formula's number format, and the
 //!   units of a quantity by name: `9.81 m s^-2` is "9.81 metres per second
 //!   squared" (Polish "9,81 metra na sekundę do kwadratu");
@@ -61,13 +62,14 @@ impl Formula {
     pub fn speech(&self, format: &NumberFormat, lang: SpeechLang) -> String {
         let mut speaker = Speaker {
             out: String::new(),
+            decimal: false,
             full: false,
             format,
             lang,
         };
         for (i, line) in self.lines().iter().enumerate() {
             if i > 0 {
-                speaker.out.push(';');
+                speaker.mark(';');
             }
             speaker.row(&line.row);
         }
@@ -81,6 +83,9 @@ impl Formula {
 /// Writes speech.
 struct Speaker<'a> {
     out: String,
+    /// Whether the last word is a number's decimal comma, which the digits
+    /// after it join.
+    decimal: bool,
     /// Whether the speech reached [`MAX_LEN`].
     full: bool,
     format: &'a NumberFormat,
@@ -99,10 +104,12 @@ impl Speaker<'_> {
     /// Says words, after a space.
     fn say(&mut self, words: &str) {
         let words = words.trim();
+        self.decimal = false;
         if self.full || words.is_empty() {
             return;
         }
-        if self.out.len() + words.len() + 1 > MAX_LEN {
+        // Room for the ellipsis that ends a formula cut short.
+        if self.out.len() + words.len() + 1 + '…'.len_utf8() > MAX_LEN {
             self.full = true;
             return;
         }
@@ -127,7 +134,8 @@ impl Speaker<'_> {
 
     /// Says a punctuation mark glued to the word before it.
     fn mark(&mut self, mark: char) {
-        if !self.full && self.out.len() < MAX_LEN {
+        self.decimal = false;
+        if !self.full && self.out.len() + 1 + '…'.len_utf8() <= MAX_LEN {
             let trimmed = self.out.trim_end().len();
             self.out.truncate(trimmed);
             self.out.push(mark);
@@ -184,7 +192,10 @@ impl Speaker<'_> {
             }
             Node::Text(atom) => self.say(&atom.text),
             // A comma between numbers that is their decimal marker.
-            Node::Number(atom) if atom.text == "," => self.mark(','),
+            Node::Number(atom) if atom.text == "," => {
+                self.mark(',');
+                self.decimal = true;
+            }
             Node::Number(atom) => {
                 let digits: String = atom
                     .text
@@ -194,9 +205,14 @@ impl Speaker<'_> {
                 if let Some(rest) = digits.strip_prefix(['−', '-']) {
                     self.word("minus", "minus");
                     self.say(rest);
-                } else if self.out.ends_with(',') && self.format.decimal_marker == ',' {
+                } else if self.decimal {
                     // The digits after a decimal comma written apart.
-                    self.out.push_str(&digits);
+                    self.decimal = false;
+                    if !self.full && self.out.len() + digits.len() + '…'.len_utf8() <= MAX_LEN {
+                        self.out.push_str(&digits);
+                    } else {
+                        self.full = true;
+                    }
                 } else {
                     self.say(&digits);
                 }
@@ -576,8 +592,8 @@ fn power_words(power: i32, lang: SpeechLang) -> Option<String> {
         (1, _) => return None,
         (2, SpeechLang::English) => "squared".to_owned(),
         (3, SpeechLang::English) => "cubed".to_owned(),
-        (2, SpeechLang::Polish) => "kwadrat".to_owned(),
-        (3, SpeechLang::Polish) => "sześcienny".to_owned(),
+        (2, SpeechLang::Polish) => "do kwadratu".to_owned(),
+        (3, SpeechLang::Polish) => "do sześcianu".to_owned(),
         (n, SpeechLang::English) => format!("to the power {n}"),
         (n, SpeechLang::Polish) => format!("do potęgi {n}"),
     })
@@ -1046,12 +1062,12 @@ fn greek(c: char, lang: SpeechLang) -> Option<String> {
 }
 
 /// Whether a node is followed by its argument in parentheses, said "of":
-/// a letter, a named operator or a function's symbol.
+/// a function's letter (`f`, `g`, `h`) or a named operator.
 fn takes_argument(node: &Node) -> bool {
     match node {
-        Node::Ident(atom) => {
-            atom.text.chars().count() == 1 && atom.text.chars().all(char::is_alphabetic)
-        }
+        // The letters that name functions; any other letter before
+        // parentheses multiplies them: `m(v − u)`.
+        Node::Ident(atom) => matches!(atom.text.as_str(), "f" | "g" | "h"),
         Node::Operator(_) => true,
         Node::Attach(attach) => {
             attach.sup.is_none() && matches!(attach.base.nodes(), [node] if takes_argument(node))
@@ -1131,6 +1147,10 @@ mod tests {
         assert_eq!(say("\\Delta x = \\theta"), "capital delta x equals theta");
         assert_eq!(say("f(x) = \\sin(\\theta)"), "f of x equals sine of theta");
         assert_eq!(say("2 (a + b)"), "2 open bracket a plus b close bracket");
+        assert_eq!(
+            say("F t = m(v - u)"),
+            "F t equals m open bracket v minus u close bracket"
+        );
     }
 
     #[test]
@@ -1174,7 +1194,8 @@ mod tests {
         );
         assert_eq!(en("12", "kohm"), "12 kiloohms");
         let pl = |v: &str, u: &str| quantity(v, u).speech(&NumberFormat::COMMA, SpeechLang::Polish);
-        assert_eq!(pl("9.81", "m s^-2"), "9,81 metra na sekundę kwadrat");
+        assert_eq!(pl("9.81", "m s^-2"), "9,81 metra na sekundę do kwadratu");
+        assert_eq!(pl("25", "m^3"), "25 metrów do sześcianu");
         assert_eq!(pl("1", "kg"), "1 kilogram");
         assert_eq!(pl("3", "N"), "3 niutony");
         assert_eq!(pl("25", "J"), "25 dżuli");
@@ -1188,6 +1209,12 @@ mod tests {
             "wektor F równa się m wektor a"
         );
         assert_eq!(mow("x^2"), "x do kwadratu");
+        // A comma between numbers is a decimal comma; a comma between
+        // cells is not.
+        assert_eq!(
+            mow("\\begin{pmatrix} 1 & 2 \\end{pmatrix}"),
+            "macierz wiersz 1: 1, 2, koniec macierzy"
+        );
         assert_eq!(SpeechLang::from_tag("pl-PL"), SpeechLang::Polish);
         assert_eq!(SpeechLang::from_tag("en-GB"), SpeechLang::English);
     }
@@ -1195,5 +1222,15 @@ mod tests {
     #[test]
     fn lines_are_separated() {
         assert_eq!(say("a &= b \\\\ c &= d"), "a equals b; c equals d");
+    }
+
+    #[test]
+    fn a_long_formula_is_cut_short() {
+        let line = "a + ".repeat(2000);
+        let latex = format!("{line} b \\\\ ").repeat(20);
+        let speech = say(&latex);
+        assert!(speech.len() <= MAX_LEN, "{}", speech.len());
+        assert!(speech.ends_with('…'));
+        assert!(!speech.contains(";;"));
     }
 }
