@@ -538,17 +538,38 @@ export class StepStrip extends Model {
       pages: m.pages.filter((p) => p.slide === s.index),
     }));
   }
-  /** The page the caret is on, or null. */
+  /**
+   * The manifest's page each page of the session's layout shows. A live
+   * build lays out every step, as the manifest lists them; a PDF build's
+   * editor lays out each slide once, at its last step: each part of a slide
+   * one page. Null where the two are the same pages, or cannot be matched.
+   */
+  private shown(): DeckManifest["pages"] | null {
+    const m = this.manifest;
+    const laid = this.panels.session.view().lists.length;
+    if (!m || laid === m.pages.length) return null;
+    const last = new Map<string, DeckManifest["pages"][number]>();
+    for (const p of m.pages) if (p.kind === "step") last.set(`${p.slide}:${p.part ?? 0}`, p);
+    const pages = [...last.values()];
+    return pages.length === laid ? pages : null;
+  }
+  /** The manifest's page the caret is on, or null. */
   get current(): number | null {
-    return this.panels.session.view().caret?.page ?? null;
+    const page = this.panels.session.view().caret?.page ?? null;
+    if (page === null) return null;
+    const shown = this.shown();
+    return shown ? shown[page]?.index ?? null : page;
   }
   /** The page shown may have changed: tells the strip's view. */
   follow(): void {
     this.changed();
   }
-  /** Tells the views to show a page. */
+  /** Tells the views to show a page of the manifest: the session's page that shows it. */
   choose(index: number): void {
-    this.panels.emit({ kind: "page", index });
+    const shown = this.shown();
+    const chosen = this.manifest?.pages.find((p) => p.index === index);
+    const page = shown && chosen ? shown.findIndex((p) => p.slide === chosen.slide && (p.part ?? 0) === (chosen.part ?? 0)) : index;
+    if (page >= 0) this.panels.emit({ kind: "page", index: page });
   }
 }
 

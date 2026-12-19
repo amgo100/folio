@@ -202,6 +202,8 @@ export interface DeckPage {
   slide: number;
   step: number;
   kind: "step" | "frame" | "sample";
+  /** Which page of its step it is, from 0: a slide taller than its body takes more than one. */
+  part?: number;
 }
 
 /** A slide of a deck, as the deck manifest lists it. */

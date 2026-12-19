@@ -170,10 +170,17 @@ export class StepEditor extends Model {
     // The steps follow the text and the build, as the step strip's
     // manifest does (not the caret, which only moves the strip).
     let seen = panels.steps.manifest;
+    let shown = panels.steps.current;
     this.stops.push(panels.steps.subscribe(() => {
-      if (panels.steps.manifest === seen) return;
-      seen = panels.steps.manifest;
-      void this.refresh().catch((e) => this.fail(e));
+      if (panels.steps.manifest !== seen) {
+        seen = panels.steps.manifest;
+        shown = panels.steps.current;
+        void this.refresh().catch((e) => this.fail(e));
+      } else if (panels.steps.current !== shown) {
+        // Another page shown: its slide's steps are drawn.
+        shown = panels.steps.current;
+        this.changed();
+      }
     }));
     // A live region chosen in the inspector (or in the page view, which
     // moves the caret there) shows its samples.
