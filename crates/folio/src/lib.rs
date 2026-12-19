@@ -710,6 +710,19 @@ pub fn document(world: &World, variant: Option<&Name>) -> Result<Option<model::D
     })
 }
 
+/// The document tree of a version of a variant (SPEC §6.2), as [`document`]
+/// builds a variant's: the tree [`pages_versioned`] lays out. Without a
+/// version it is [`document`].
+pub fn document_versioned(
+    world: &World,
+    variant: Option<&Name>,
+    version: Option<&Name>,
+) -> Result<Option<model::Document>, Failed> {
+    stage(world, || {
+        model::document(world.db(), world.project(), variant.cloned(), version.cloned()).clone()
+    })
+}
+
 /// Styles a variant of the world's document for a target (SPEC §2.1,
 /// §5): the document tree with a computed style for every node, or `None`
 /// when the document could not be built. The variant is `None` only for a

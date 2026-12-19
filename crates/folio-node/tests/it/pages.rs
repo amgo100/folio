@@ -1,5 +1,6 @@
 //! A build's pages for editing (`folio_node::pages`, #143): display lists
-//! with span maps, the caret map as data and the project's revision.
+//! with span maps, the caret map as data and the project's revision, and
+//! the handles and marks drawn over them (#144).
 
 use folio_node::host::Host;
 
@@ -94,4 +95,78 @@ fn pages_off_the_thread_and_targets_without_pages() {
         assert!(error.0.contains("not laid out in pages"), "{}", error.0);
     }
     assert!(host.pages("epub", None, None).is_err());
+}
+
+#[test]
+fn handles_and_marks_over_the_pages() {
+    let host = host("= Title\n\nA field of force.\n\nA second paragraph.\n");
+    let pages = host.pages("pdf", None, None).expect("laid out");
+    let (width, height) = pages.sizes[0];
+
+    // A click in the first paragraph's line makes it the active block.
+    let caret = &pages.caret;
+    let stop = caret["stops"]
+        .as_array()
+        .expect("stops")
+        .iter()
+        .find(|s| s["offset"] == 9 + 2)
+        .expect("a stop in `field`");
+    let line = &caret["lines"][stop["line"].as_u64().expect("a line") as usize];
+    let y = (line["top"].as_f64().expect("top") + line["bottom"].as_f64().expect("bottom")) / 2.0;
+    let block = pages
+        .block_at(0, stop["x"].as_f64().expect("x"), y)
+        .expect("a block there");
+    let element = pages.element(block).expect("the element");
+    assert_eq!(element.name, "paragraph");
+    assert!(element.parent.is_some());
+    assert!(pages.block_at(0, f64::from(width) + 10.0, 0.0).is_none());
+    assert!(pages.element(usize::MAX).is_none());
+
+    // Its handles, the snap targets of dragging it, and a diagnostic's
+    // mark under `force`.
+    let request = folio_node::pages::OverlayRequest {
+        block: Some(block),
+        dragged: Some(block),
+        overrides: true,
+        diagnostics: vec![("main.fol".into(), 20..25, true)],
+    };
+    let overlay = pages.overlay(0, &request).expect("an overlay");
+    let has = |f: &dyn Fn(&folio_render::Mark) -> bool| overlay.marks.iter().any(f);
+    use folio_render::{HandleKind, Mark};
+    assert!(has(
+        &|m| matches!(m, Mark::Handle(h) if h.kind == HandleKind::Block && h.element == "paragraph")
+    ));
+    assert!(has(
+        &|m| matches!(m, Mark::Handle(h) if h.kind == HandleKind::Drag)
+    ));
+    assert!(has(
+        &|m| matches!(m, Mark::Handle(h) if h.kind == HandleKind::Snap)
+    ));
+    assert!(has(&|m| matches!(
+        m,
+        Mark::Diagnostic {
+            severity: folio_render::Severity::Error,
+            ..
+        }
+    )));
+    // It travels in the wire format, and as SVG.
+    let bytes = folio_render::wire::encode_overlay(&overlay);
+    assert!(matches!(
+        folio_render::wire::decode(&bytes),
+        Ok(folio_render::wire::Message::Overlay(o)) if o == overlay
+    ));
+    let svg = folio_render::overlay_svg(&overlay, width, height);
+    assert!(svg.contains("data-element=\"paragraph\""));
+
+    // Nothing asked, nothing marked; unknown pages and elements refused.
+    let none = pages
+        .overlay(0, &folio_node::pages::OverlayRequest::default())
+        .expect("an overlay");
+    assert!(none.marks.is_empty());
+    assert!(pages.overlay(5, &request).is_err());
+    let unknown = folio_node::pages::OverlayRequest {
+        block: Some(usize::MAX),
+        ..Default::default()
+    };
+    assert!(pages.overlay(0, &unknown).is_err());
 }
