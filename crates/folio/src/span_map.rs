@@ -575,6 +575,10 @@ pub struct Placed<'a> {
     /// a glyph comes from where its run names none
     /// ([`GlyphRun::instances`]).
     pub fragment: &'a Fragment,
+    /// Whether it is inside a fragment marked as an artifact (a header row
+    /// repeated on a later page, furniture): a copy of text shown where it
+    /// is written, or no text of the document's.
+    pub artifact: bool,
 }
 
 impl<'a> Placed<'a> {
@@ -592,11 +596,12 @@ impl<'a> Placed<'a> {
 /// Every glyph of a fragment and of the fragments it holds, in painting
 /// order, each in visual order within its run.
 pub fn glyphs(fragment: &Fragment) -> Vec<Placed<'_>> {
-    fn walk<'a>(fragment: &'a Fragment, at: Point, out: &mut Vec<Placed<'a>>) {
+    fn walk<'a>(fragment: &'a Fragment, at: Point, artifact: bool, out: &mut Vec<Placed<'a>>) {
+        let artifact = artifact || fragment.artifact;
         for (pos, item) in &fragment.items {
             let origin = Point::new(at.x + pos.x, at.y + pos.y);
             match item {
-                FragmentItem::Group(group) => walk(group, origin, out),
+                FragmentItem::Group(group) => walk(group, origin, artifact, out),
                 FragmentItem::Text(run) => {
                     let mut x = origin.x;
                     for glyph in &run.glyphs {
@@ -605,6 +610,7 @@ pub fn glyphs(fragment: &Fragment) -> Vec<Placed<'_>> {
                             run,
                             glyph,
                             fragment,
+                            artifact,
                         });
                         x += glyph.x_advance.at(run.size);
                     }
@@ -616,7 +622,7 @@ pub fn glyphs(fragment: &Fragment) -> Vec<Placed<'_>> {
         }
     }
     let mut out = Vec::new();
-    walk(fragment, Point::zero(), &mut out);
+    walk(fragment, Point::zero(), false, &mut out);
     out
 }
 

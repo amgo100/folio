@@ -6,7 +6,7 @@
 
 import type { ByteRange, EditEvent, Graphic, GraphicOp, StyleChange } from "./types.ts";
 
-/** The build a graphic is read in; a version of a shuffled paper from API 0.2.27. */
+/** The build a graphic is read in; a version of a shuffled paper from API 0.2.28. */
 export interface GraphicBuild { target: string; variant: string | null; version?: string | null }
 
 /** A Folio core as the graphic editor uses it. Calls may answer at once or as promises. */

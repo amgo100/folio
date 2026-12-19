@@ -7,7 +7,7 @@
 //!
 //! ```text
 //! A ball is dropped/*? Adam 2026-12-19: From what height?
-//! > Asia 2026-12-19: Twenty metres. */ from rest.
+//! > Kim 2026-12-19: Twenty metres. */ from rest.
 //! ```
 //!
 //! A longer passage starts with `/*{`, a marker that opens no comment,
@@ -21,7 +21,7 @@
 //! ```text
 //! /*{The ball moves at constant speed.}<split>*/
 //! /*? @split Adam 2026-12-19: Should this be *two* questions?
-//! > Asia: Yes. */
+//! > Kim: Yes. */
 //! ```
 //!
 //! The first line of a remark is its note, `author date: text`, where the
@@ -509,7 +509,7 @@ mod tests {
 
     #[test]
     fn remarks_are_on_words_and_stretches() {
-        let text = "A ball is dropped/*? Adam 2026-12-19: From what height?\n> Asia: Twenty metres. */ from rest.\n\n/*{Air is still.}! Adam: Say why. */ /* plain */ /*{Calm.}✓ */\n";
+        let text = "A ball is dropped/*? Adam 2026-12-19: From what height?\n> Kim: Twenty metres. */ from rest.\n\n/*{Air is still.}! Adam: Say why. */ /* plain */ /*{Calm.}✓ */\n";
         let found = find(text);
         assert_eq!(found.remarks.len(), 3);
         assert!(found.remarks[2].resolved);
@@ -518,7 +518,7 @@ mod tests {
         assert_eq!(first.note.author, "Adam");
         assert_eq!(first.note.date.as_deref(), Some("2026-12-19"));
         assert_eq!(first.note.text, "From what height?");
-        assert_eq!(first.replies[0].author, "Asia");
+        assert_eq!(first.replies[0].author, "Kim");
         assert_eq!(first.replies[0].text, "Twenty metres.");
         assert!(!first.resolved);
         let second = &found.remarks[1];
@@ -530,7 +530,7 @@ mod tests {
 
     #[test]
     fn threads_are_on_their_named_passages() {
-        let text = "/*{The ball moves.}<split>*/ Then.\n\n/*? @split Adam 2026-12-19: Should this be *two* questions?\n> Asia: Yes. */\n";
+        let text = "/*{The ball moves.}<split>*/ Then.\n\n/*? @split Adam 2026-12-19: Should this be *two* questions?\n> Kim: Yes. */\n";
         let found = find(text);
         assert_eq!(found.remarks.len(), 1);
         let thread = &found.remarks[0];
@@ -543,11 +543,11 @@ mod tests {
         assert!(found.stray.is_empty());
         // Without a passage of its name, it is a remark that mentions
         // someone, on the word before it.
-        let text = "dropped/*? @Asia can you check? */";
+        let text = "dropped/*? @Kim can you check? */";
         let found = find(text);
         assert_eq!(&text[found.remarks[0].range.clone()], "dropped");
         assert_eq!(found.remarks[0].name, None);
-        assert_eq!(found.remarks[0].note.text, "@Asia can you check?");
+        assert_eq!(found.remarks[0].note.text, "@Kim can you check?");
         // Written again, a thread keeps its name.
         let text = "/*{A}<split>*/ /*? @split Adam: Two? */";
         let remark = &find(text).remarks[0];
@@ -655,8 +655,8 @@ mod tests {
         let found = find("speed/*? Check the units: m/s or km/h? */");
         assert_eq!(found.remarks[0].note.author, "");
         assert_eq!(found.remarks[0].note.text, "Check the units: m/s or km/h?");
-        let found = find("speed/*? Asia Nowak: units? */");
-        assert_eq!(found.remarks[0].note.author, "Asia Nowak");
+        let found = find("speed/*? Kim Nowak: units? */");
+        assert_eq!(found.remarks[0].note.author, "Kim Nowak");
         let found = find("speed/*? the lab 2026-12-19: units? */");
         assert_eq!(found.remarks[0].note.author, "the lab");
     }

@@ -28,7 +28,7 @@ const PLAIN: &str = "= Question one\n\n\
 /// hidden answer.
 const MAIN: &str = "= Question one\n\n\
                     A ball is /*{dropped from rest}? Adam Markiewicz 2026-12-19T15:30:00.250Z: Say from *what height*.\n\
-                    > Asia: Agreed.\n  Add 20 m. */. Find its speed after two seconds.\n\n\
+                    > Kim: Agreed.\n  Add 20 m. */. Find its speed after two seconds.\n\n\
                     #figure(class: \"answer\")[The speed is /*{nineteen point six}? Adam: Round to 2 s.f. */ metres per second.]\n";
 
 fn world(main: &str) -> World {
@@ -96,7 +96,7 @@ fn docx_writes_word_comments_on_what_the_variant_shows() {
         "{xml}"
     );
     assert!(xml.contains("Round to 2 s.f."), "{xml}");
-    assert!(xml.contains("w:author=\"Asia\""), "{xml}");
+    assert!(xml.contains("w:author=\"Kim\""), "{xml}");
     assert!(xml.contains("w:initials=\"AM\""), "{xml}");
     assert!(xml.contains("w:date=\"2026-12-19T15:30:00Z\""), "{xml}");
     assert!(xml.contains(">Add 20 m.<"), "{xml}");

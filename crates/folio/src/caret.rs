@@ -130,6 +130,10 @@ struct Line {
     size: Abs,
     /// Its stops, as indices into the map's stops, in reading order.
     stops: Vec<usize>,
+    /// Whether all its glyphs are inside artifacts (a repeated header row,
+    /// furniture), whose text is written for another place; a line with
+    /// a decorative drawing in it (a badge) is the document's own.
+    artifact: bool,
 }
 
 /// The stretch of a glyph between two neighbouring stops.
@@ -404,6 +408,7 @@ impl CaretMap {
         }
         // Lines are made in painting order, so a run mostly joins one of
         // the last few.
+        let artifact = placed.iter().all(|g| g.artifact);
         let candidates = (first..self.lines.len()).rev().take(16);
         for i in candidates {
             let line = &mut self.lines[i];
@@ -421,6 +426,7 @@ impl CaretMap {
                 line.left = line.left.min(left);
                 line.right = line.right.max(right);
                 line.size = line.size.max(size);
+                line.artifact &= artifact;
                 return i;
             }
         }
@@ -432,6 +438,7 @@ impl CaretMap {
             right,
             size,
             stops: Vec::new(),
+            artifact,
         });
         self.lines.len() - 1
     }
@@ -610,6 +617,35 @@ impl CaretMap {
             })?;
         let line = self.stops[*line.stops.first()?].line;
         self.nearest(line, point.x)
+    }
+
+    /// The lines of page `page` whose middle stands within `within` (a
+    /// page's body, which leaves out the lines of its margin column and
+    /// its furniture), and that show no artifact, such as a header row
+    /// repeated from an earlier page, each as its box and the last of its
+    /// stops in reading order, top to bottom.
+    pub fn line_ends(&self, page: usize, within: Rect) -> Vec<(Rect, usize)> {
+        let inside = |x: Abs, y: Abs| {
+            within.origin.x <= x
+                && x <= within.origin.x + within.size.width
+                && within.origin.y <= y
+                && y <= within.origin.y + within.size.height
+        };
+        self.lines
+            .iter()
+            .filter(|l| {
+                l.page == page
+                    && !l.artifact
+                    && inside((l.left + l.right) / 2.0, (l.top + l.bottom) / 2.0)
+            })
+            .filter_map(|l| {
+                let rect = Rect::new(
+                    Point::new(l.left, l.top),
+                    Size::new(l.right - l.left, l.bottom - l.top),
+                );
+                Some((rect, *l.stops.last()?))
+            })
+            .collect()
     }
 
     /// Where a caret at byte `offset` of a formula in the file at `path`

@@ -32,6 +32,7 @@ pub mod language;
 mod manifest;
 pub mod math;
 pub mod mirror;
+pub mod notes;
 pub mod pages;
 pub mod paint;
 pub mod portable;

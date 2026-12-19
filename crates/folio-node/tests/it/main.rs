@@ -17,6 +17,7 @@ mod language;
 mod math;
 mod mirror;
 mod node;
+mod notes;
 mod page_edit;
 mod pages;
 mod paint;
