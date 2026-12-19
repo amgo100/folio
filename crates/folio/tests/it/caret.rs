@@ -784,3 +784,51 @@ fn a_function_named_cell_outside_a_grid_takes_no_stop() {
     let (map, _) = map(&world);
     assert!(map.at("main.fol", text.find("[]").unwrap() + 1).is_none());
 }
+
+#[test]
+fn empty_cells_in_loops_and_variant_blocks_take_stops() {
+    let manifest = format!("{MANIFEST}\n[variants.exam]\ntargets = [\"pdf\"]\n");
+    let text = "#grid(column-tracks: (1fr, 1fr))[\n  #for i in range(3) [\n    | #i |  |\n  ]\n  #in-variant(\"exam\")[\n    | x | #cell[] |\n  ]\n]\n";
+    let mut world = World::new(&manifest).unwrap();
+    world.set_source("main.fsty", SHEET).unwrap();
+    world.set_source("main.fol", text).unwrap();
+    let pages = folio::pages(
+        &world,
+        Target::Pdf,
+        Some(&folio::Name::new("exam").unwrap()),
+    )
+    .unwrap()
+    .unwrap();
+    let fragments: Vec<_> = pages.pages.iter().map(|p| &p.fragment).collect();
+    let map = CaretMap::new(&world, &fragments);
+    let empty = text.find("#i |").unwrap() + 5;
+    let rows = map
+        .stops()
+        .iter()
+        .filter(|s| map.path(s) == Some("main.fol") && s.offset == empty)
+        .count();
+    assert_eq!(rows, 3, "a stop in each row the loop makes");
+    assert!(map.at("main.fol", text.find("[]").unwrap() + 1).is_some());
+}
+
+#[test]
+fn a_click_low_in_an_empty_cell_beside_a_tall_one_finds_it() {
+    let text = "#grid(column-tracks: (1fr, 1fr))[\n  | force mass wave field office force mass wave field office force mass wave |  |\n]\n";
+    let world = world(SHEET, text);
+    let (map, _) = map(&world);
+    let empty = text.find("wave |").unwrap() + 7;
+    let at = map.at("main.fol", empty).unwrap();
+    let caret = map.caret(at).unwrap();
+    let last = map
+        .caret(map.at("main.fol", text.find("wave |").unwrap()).unwrap())
+        .unwrap();
+    assert!(
+        last.pos.y > caret.pos.y + Abs::pt(10.0),
+        "the left cell wraps"
+    );
+    let hit = map.hit(
+        caret.page,
+        Point::new(caret.pos.x + Abs::pt(20.0), last.pos.y + last.height / 2.0),
+    );
+    assert_eq!(hit, Some(at));
+}

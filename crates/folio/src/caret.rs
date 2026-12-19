@@ -134,9 +134,10 @@ struct Line {
     /// furniture), whose text is written for another place; a line with
     /// a decorative drawing in it (a badge) is the document's own.
     artifact: bool,
-    /// Whether it is the line of an empty table cell's one stop, which
-    /// ends no line of text.
-    empty_cell: bool,
+    /// For the line of an empty table cell's one stop, which ends no line
+    /// of text, the top and bottom of the cell's box, where a click finds
+    /// it.
+    cell: Option<(Abs, Abs)>,
 }
 
 /// The stretch of a glyph between two neighbouring stops.
@@ -338,8 +339,8 @@ impl CaretMap {
             // typing writes the cell's text (#150, #160).
             let mut cells = Vec::new();
             group_boxes(fragment, Point::zero(), &mut cells);
-            for (node, rect) in cells {
-                if cells_seen.contains(&node) {
+            for (node, instance, rect) in cells {
+                if cells_seen.contains(&(node, instance)) {
                     // The same cell again: a row broken across pages, or a
                     // box inside the cell's naming it too. Its first box
                     // has the stop.
@@ -364,7 +365,7 @@ impl CaretMap {
                 };
                 let next = rank.len();
                 rank.entry(id).or_insert(next);
-                cells_seen.insert(node);
+                cells_seen.insert((node, instance));
                 let (line, rtl) = map.empty_cell_line(page, first_line, rect, |line| {
                     found[first_found..]
                         .iter()
@@ -504,7 +505,7 @@ impl CaretMap {
             size,
             stops: Vec::new(),
             artifact,
-            empty_cell: false,
+            cell: None,
         });
         self.lines.len() - 1
     }
@@ -530,7 +531,7 @@ impl CaretMap {
                 let l = &self.lines[i];
                 let middle = (l.top + l.bottom) / 2.0;
                 l.page == page
-                    && !l.empty_cell
+                    && l.cell.is_none()
                     && top <= middle
                     && middle <= bottom
                     && (l.right <= left || l.left >= right)
@@ -556,7 +557,7 @@ impl CaretMap {
             size,
             stops: Vec::new(),
             artifact: false,
-            empty_cell: true,
+            cell: Some((top, bottom)),
         });
         (self.lines.len() - 1, rtl)
     }
@@ -718,7 +719,8 @@ impl CaretMap {
     }
 
     /// The stop nearest a point of page `page`, as a click places a caret:
-    /// on the line whose band holds the point, or else the nearest line,
+    /// on the line whose band holds the point (an empty table cell's line,
+    /// its whole box), or else the nearest line,
     /// the nearest of its stops across. Lines side by side, as in columns,
     /// are told apart by how far across the point is from each.
     pub fn hit(&self, page: usize, point: Point) -> Option<usize> {
@@ -728,8 +730,9 @@ impl CaretMap {
             .iter()
             .filter(|l| l.page == page && !l.stops.is_empty())
             .min_by_key(|l| {
+                let (top, bottom) = l.cell.unwrap_or((l.top, l.bottom));
                 (
-                    distance(l.top, l.bottom, point.y),
+                    distance(top, bottom, point.y),
                     distance(l.left, l.right, point.x),
                 )
             })?;
@@ -754,7 +757,7 @@ impl CaretMap {
             .filter(|l| {
                 l.page == page
                     && !l.artifact
-                    && !l.empty_cell
+                    && l.cell.is_none()
                     && inside((l.left + l.right) / 2.0, (l.top + l.bottom) / 2.0)
             })
             .filter_map(|l| {
@@ -1076,7 +1079,11 @@ impl<'a> LigatureCarets<'a> {
 /// The boxes of the groups nested in a fragment that name a node, outside
 /// artifacts (a header row repeated on a later page shows text written for
 /// another place).
-fn group_boxes(fragment: &Fragment, at: Point, out: &mut Vec<(folio_component::SourceRef, Rect)>) {
+fn group_boxes(
+    fragment: &Fragment,
+    at: Point,
+    out: &mut Vec<(folio_component::SourceRef, u64, Rect)>,
+) {
     for (pos, item) in &fragment.items {
         if let folio_component::FragmentItem::Group(group) = item {
             if group.artifact {
@@ -1084,7 +1091,7 @@ fn group_boxes(fragment: &Fragment, at: Point, out: &mut Vec<(folio_component::S
             }
             let origin = Point::new(at.x + pos.x, at.y + pos.y);
             if !group.source.is_detached() {
-                out.push((group.source, Rect::new(origin, group.size)));
+                out.push((group.source, group.instance, Rect::new(origin, group.size)));
             }
             group_boxes(group, origin, out);
         }
@@ -1131,12 +1138,19 @@ fn callee_is(call: &LinkedNode<'_>, name: &str) -> bool {
 }
 
 /// Whether `node` stands in the body of a `#grid(..)[..]` call, as a
-/// table's `#cell[..]` does: a call named `cell` elsewhere is no cell.
+/// table's `#cell[..]` does, maybe inside calls that pass a grid's cells
+/// through (D-596-1): a call named `cell` elsewhere is no cell.
 fn in_grid(node: &LinkedNode<'_>) -> bool {
+    const THROUGH: &[&str] = &["in-variant", "except-variant"];
     let mut at = node.parent();
     while let Some(parent) = at {
         if parent.kind() == SyntaxKind::FuncCall {
-            return callee_is(parent, "grid");
+            if callee_is(parent, "grid") {
+                return true;
+            }
+            if !THROUGH.iter().any(|name| callee_is(parent, name)) {
+                return false;
+            }
         }
         at = parent.parent();
     }
