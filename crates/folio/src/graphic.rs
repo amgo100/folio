@@ -649,7 +649,7 @@ pub fn graphic(
             .nth(1)
             .is_some()
     };
-    for (index, item) in resolved.items.iter().enumerate() {
+    for item in &resolved.items {
         if item.hidden {
             continue;
         }
