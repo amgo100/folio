@@ -612,26 +612,26 @@ impl CaretMap {
         self.nearest(line, point.x)
     }
 
-    /// The stop nearest a point of page `page`, as [`hit`](Self::hit)
-    /// finds one, among the lines that stand within `within` across (a
-    /// page's body, which leaves out the lines of its margin column).
-    pub fn hit_within(&self, page: usize, point: Point, within: Rect) -> Option<usize> {
+    /// The lines of page `page` that stand wholly within `within` (a
+    /// page's body, which leaves out the lines of its margin column and
+    /// its furniture), each as its top, its bottom and the last of its
+    /// stops in reading order, top to bottom.
+    pub fn line_ends(&self, page: usize, within: Rect) -> Vec<(Abs, Abs, usize)> {
         let slack = Abs::pt(1.0);
-        let left = within.origin.x - slack;
+        let (left, top) = (within.origin.x - slack, within.origin.y - slack);
         let right = within.origin.x + within.size.width + slack;
-        let distance = |low: Abs, high: Abs, at: Abs| (low - at).max(at - high).max(Abs::zero());
-        let line = self
-            .lines
+        let bottom = within.origin.y + within.size.height + slack;
+        self.lines
             .iter()
-            .filter(|l| l.page == page && !l.stops.is_empty() && l.left >= left && l.right <= right)
-            .min_by_key(|l| {
-                (
-                    distance(l.top, l.bottom, point.y),
-                    distance(l.left, l.right, point.x),
-                )
-            })?;
-        let line = self.stops[*line.stops.first()?].line;
-        self.nearest(line, point.x)
+            .filter(|l| {
+                l.page == page
+                    && l.left >= left
+                    && l.right <= right
+                    && l.top >= top
+                    && l.bottom <= bottom
+            })
+            .filter_map(|l| Some((l.top, l.bottom, *l.stops.last()?)))
+            .collect()
     }
 
     /// Where a caret at byte `offset` of a formula in the file at `path`

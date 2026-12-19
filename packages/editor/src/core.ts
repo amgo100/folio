@@ -175,11 +175,11 @@ export interface EditorCore {
    * them the editor adds and moves no margin notes on the page.
    */
   marginColumn?(page: number): NoteRect | null | Promise<NoteRect | null>;
-  /** Where a margin note dropped at a point would be anchored, drawn as a caret (`Pages.noteAnchor`). */
+  /** Where a margin note dropped at a point would be anchored, drawn as a caret at the end of the body line it would follow (`Project.noteAnchor`). */
   noteAnchor?(page: number, x: number, y: number): NoteCaret | null | Promise<NoteCaret | null>;
   /** The note a click at a point of a page's margin column adds (`Project.addNote`): an `insertElement`. */
   addNote?(page: number, x: number, y: number, kind: "sidenote" | "marginfigure"): BlockDrop | null | Promise<BlockDrop | null>;
-  /** The move of the margin note `note` dropped at a point (`Project.moveNote`): a `moveNode`. */
+  /** The move of the margin note `note` dropped at a point (`Project.moveNote`): its call taken out and written there. */
   moveNote?(note: InstanceRef, page: number, x: number, y: number): BlockDrop | null | Promise<BlockDrop | null>;
 }
 
@@ -282,9 +282,8 @@ export interface AddonPages {
   elementOf?(span: string): number | null;
   /** A float's targets on a page (API 0.2.21 or later). */
   floatTargets?(page: number, element: number): FloatTarget[];
-  /** A page's margin column and a dropped note's anchor (API 0.2.25 or later). */
+  /** A page's margin column (API 0.2.25 or later). */
   marginColumn?(page: number): NoteRect | null;
-  noteAnchor?(page: number, x: number, y: number): NoteCaret | null;
 }
 
 /**
@@ -337,7 +336,8 @@ export interface AddonProject {
   resizeObject?(pages: AddonPages, element: number, page: number, width: number): StyleChange;
   /** What a click chooses for the step editor (API 0.2.24 or later). */
   selectableAt?(pages: AddonPages, page: number, x: number, y: number, anywhere: boolean): Chosen | null;
-  /** A margin note added and moved (API 0.2.25 or later). */
+  /** A dropped margin note's anchor, and a note added and moved (API 0.2.25 or later). */
+  noteAnchor?(pages: AddonPages, page: number, x: number, y: number): NoteCaret | null;
   addNote?(pages: AddonPages, page: number, x: number, y: number, kind: string): BlockDrop | null;
   moveNote?(pages: AddonPages, element: number, page: number, x: number, y: number): BlockDrop | null;
 }
@@ -399,7 +399,9 @@ export function addonHandles(project: AddonProject, pages: () => AddonPages | nu
       return pages()?.marginColumn?.(page) ?? null;
     },
     noteAnchor(page, x, y) {
-      return pages()?.noteAnchor?.(page, x, y) ?? null;
+      const shown = pages();
+      if (!shown || !project.noteAnchor) return null;
+      return project.noteAnchor(shown, page, x, y);
     },
     addNote(page, x, y, kind) {
       const shown = pages();

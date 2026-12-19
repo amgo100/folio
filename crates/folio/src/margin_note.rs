@@ -5,18 +5,20 @@
 //!
 //! Both answer places in source: [`add_place`] the byte a new note's call
 //! is inserted at, [`move_place`] the byte a note's call moves to. The
-//! anchor is the caret stop nearest the pointer among the body's lines
-//! ([`CaretMap::hit_within`]), so a note is only ever anchored in text
-//! written as it is shown.
+//! anchor is the end of the body line nearest the pointer down the page
+//! ([`anchor`]), after the word that line ends in, so a note is only ever
+//! anchored after text written as it is shown, in markup.
 
 use std::ops::Range;
 
 use ecow::EcoString;
-use folio_component::{Point, Rect};
+use folio_component::{Abs, Point, Rect};
+
+use folio_syntax::{LinkedNode, Side, Source, SyntaxKind};
 
 use crate::caret::CaretMap;
 use crate::diag::Files;
-use crate::float_drag::{self, Frame};
+use crate::float_drag::Frame;
 use crate::handles::Handles;
 
 /// The elements a margin note's handle drags: sidenotes and margin
@@ -57,6 +59,7 @@ impl std::error::Error for NoteError {}
 /// note: the file and byte at the end of the body line nearest the point
 /// down the page, where the note's call is inserted.
 pub fn add_place(
+    files: &dyn Files,
     caret: &CaretMap,
     frame: &Frame,
     page: usize,
@@ -66,24 +69,43 @@ pub fn add_place(
     if !contains(margin, point) {
         return Err(NoteError::NotInMargin);
     }
-    let end = Point::new(frame.body.origin.x + frame.body.size.width, point.y);
-    let stop = caret
-        .hit_within(page, end, frame.body)
-        .ok_or(NoteError::NoAnchor)?;
+    let (stop, at) = anchor(files, caret, frame, page, point).ok_or(NoteError::NoAnchor)?;
     let found = caret.stop(stop).ok_or(NoteError::NoAnchor)?;
     let path = caret.path(found).ok_or(NoteError::NoAnchor)?;
-    Ok((path.into(), found.offset))
+    Ok((path.into(), at))
 }
 
-/// The caret stop a note dropped at `point` of page `page` is anchored
-/// at: the nearest among the body's lines.
-pub fn anchor_near(caret: &CaretMap, frame: &Frame, page: usize, point: Point) -> Option<usize> {
-    caret.hit_within(page, point, frame.body)
+/// Where a note dropped at `point` of page `page` is anchored: the caret
+/// stop at the end of the body line nearest the point down the page, and
+/// the byte its call goes to, after the last word that line ends in.
+///
+/// A body line is one that stands within the page's body, of text written
+/// in markup, outside notes (`footnote`, `sidenote`, `marginfigure`) and
+/// outside loops, functions and bindings, which may show it more than once
+/// or nowhere; the nearest such line is taken.
+pub fn anchor(
+    files: &dyn Files,
+    caret: &CaretMap,
+    frame: &Frame,
+    page: usize,
+    point: Point,
+) -> Option<(usize, usize)> {
+    let mut lines = caret.line_ends(page, frame.body);
+    let distance = |top: Abs, bottom: Abs| (top - point.y).max(point.y - bottom).max(Abs::zero());
+    lines.sort_by_key(|&(top, bottom, _)| distance(top, bottom));
+    lines.into_iter().find_map(|(_, _, stop)| {
+        let found = caret.stop(stop)?;
+        let source = files.source(found.file)?;
+        let at = word_end(source.text(), found.offset);
+        anchorable(&source, at).then_some((stop, at))
+    })
 }
 
 /// Where the note `element` (by its index among `handles`' elements)
 /// moves when dropped at `point` of page `page`: the file its call is
-/// written in, the call's bytes, and the byte it moves to.
+/// written in, the bytes that move (its call with the `#` before it, and
+/// a label written after it, which names the note), and the byte they
+/// move to.
 pub fn move_place(
     files: &dyn Files,
     handles: &Handles,
@@ -96,19 +118,111 @@ pub fn move_place(
     if element >= handles.len() || !NOTES.contains(&handles.name(element)) {
         return Err(NoteError::NotANote);
     }
-    let (path, range) = float_drag::written(files, handles, element).ok_or(NoteError::NotANote)?;
-    let stop = anchor_near(caret, frame, page, point).ok_or(NoteError::NoAnchor)?;
+    let span = handles.span(element);
+    let id = span.id().ok_or(NoteError::NotANote)?;
+    let source = files.source(id).ok_or(NoteError::NotANote)?;
+    let moved = embedded(&source, span).ok_or(NoteError::NotANote)?;
+    let path = files.path(id).ok_or(NoteError::NotANote)?;
+    let (stop, to) = anchor(files, caret, frame, page, point).ok_or(NoteError::NoAnchor)?;
     let found = caret.stop(stop).ok_or(NoteError::NoAnchor)?;
-    if caret.path(found) != Some(path.as_str()) {
+    if found.file != id {
         return Err(NoteError::OtherFile);
     }
-    let to = found.offset;
-    // The call's range leaves out the `#` before it.
-    let call = range.start.saturating_sub(1)..range.end;
-    if call.start < to && to < call.end {
+    if moved.start <= to && to <= moved.end {
         return Err(NoteError::InsideItself);
     }
-    Ok((path, range, to))
+    Ok((path, moved, to))
+}
+
+/// The bytes of an embedded call written once in markup (`#sidenote[..]`,
+/// its `#` included), with the space and label after it where a label
+/// follows; `None` for a call in code, or in a loop, a function or a
+/// binding, whose move would change what every use shows.
+fn embedded(source: &Source, span: folio_syntax::Span) -> Option<Range<usize>> {
+    let call = source.find(span)?;
+    if call.kind() != SyntaxKind::FuncCall {
+        return None;
+    }
+    let hash = call.prev_sibling_with_trivia()?;
+    if hash.kind() != SyntaxKind::Hash || hash.parent_kind() != Some(SyntaxKind::Markup) {
+        return None;
+    }
+    if outside_markup(&call) {
+        return None;
+    }
+    let mut end = call.range().end;
+    let mut next = call.next_sibling_with_trivia();
+    if next
+        .as_ref()
+        .is_some_and(|n| n.kind() == SyntaxKind::Space && !n.get().leaf_text().contains('\n'))
+    {
+        next = next.and_then(|n| n.next_sibling_with_trivia());
+    }
+    if let Some(label) = next.filter(|n| n.kind() == SyntaxKind::Label) {
+        end = label.range().end;
+    }
+    Some(hash.offset()..end)
+}
+
+/// Whether a note's call can be written at a byte: after text of markup,
+/// outside notes, raw text, strings, maths, loops, functions and
+/// bindings.
+fn anchorable(source: &Source, at: usize) -> bool {
+    let root = LinkedNode::new(source.root());
+    let Some(leaf) = root.leaf_at(at, Side::Before) else {
+        return false;
+    };
+    leaf.kind() == SyntaxKind::Text
+        && leaf.parent_kind() == Some(SyntaxKind::Markup)
+        && !outside_markup(&leaf)
+}
+
+/// Whether a node stands inside something a note's call may not be
+/// written in or moved out of: a note, raw text, a string, maths, a loop,
+/// a function or a binding.
+fn outside_markup(node: &LinkedNode<'_>) -> bool {
+    let mut up = node.parent().cloned();
+    while let Some(n) = up {
+        match n.kind() {
+            SyntaxKind::ForLoop
+            | SyntaxKind::WhileLoop
+            | SyntaxKind::Closure
+            | SyntaxKind::LetBinding
+            | SyntaxKind::Raw
+            | SyntaxKind::Str
+            | SyntaxKind::Equation => return true,
+            SyntaxKind::FuncCall
+                if n.children().next().is_some_and(|callee| {
+                    matches!(
+                        callee.get().leaf_text().as_str(),
+                        "footnote" | "sidenote" | "marginfigure"
+                    )
+                }) =>
+            {
+                return true;
+            }
+            _ => {}
+        }
+        up = n.parent().cloned();
+    }
+    false
+}
+
+/// The end of the word a byte stands inside, or the byte itself between
+/// words: a line broken inside a word (at a hyphen it adds) ends mid-word,
+/// and a note anchored there would split it.
+fn word_end(text: &str, at: usize) -> usize {
+    let Some(before) = text.get(..at).and_then(|t| t.chars().next_back()) else {
+        return at;
+    };
+    if !before.is_alphanumeric() {
+        return at;
+    }
+    let rest = &text[at..];
+    at + rest
+        .char_indices()
+        .find(|&(_, c)| !c.is_alphanumeric())
+        .map_or(rest.len(), |(i, _)| i)
 }
 
 fn contains(rect: Rect, point: Point) -> bool {
@@ -116,4 +230,18 @@ fn contains(rect: Rect, point: Point) -> bool {
         && point.x <= rect.origin.x + rect.size.width
         && rect.origin.y <= point.y
         && point.y <= rect.origin.y + rect.size.height
+}
+
+#[cfg(test)]
+mod tests {
+    use super::word_end;
+
+    #[test]
+    fn a_line_broken_inside_a_word_anchors_after_the_word() {
+        assert_eq!(word_end("transformation of", 5), "transformation".len());
+        assert_eq!(word_end("zażółć jaźń", "zaż".len()), "zażółć".len());
+        assert_eq!(word_end("energy. Next", "energy.".len()), "energy.".len());
+        assert_eq!(word_end("end", 3), 3);
+        assert_eq!(word_end("x", 0), 0);
+    }
 }

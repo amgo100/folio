@@ -28,17 +28,21 @@ Each version lists what it adds and, before 1.0, what it breaks.
 
 Adds margin notes on the page view (SPEC §7.6, §12.4, #150).
 `Pages.marginColumn(page)` answers the margin column of a page's master as
-`{ x, y, width, height }`, or `null` where it has none;
-`Pages.noteAnchor(page, x, y)` the caret at the end of the body line a
-note dropped at that height is anchored after, as `{ x, y, height }`.
+`{ x, y, width, height }`, or `null` where it has none.
 `Project.addNote(pages, page, x, y, kind)` answers the `insertElement` of
-an empty `sidenote` or `marginfigure` (`kind`) at the end of the body line
-beside a click in the margin column, and `Project.moveNote(pages, element,
-page, x, y)` the `moveNode` that re-anchors a margin note there, each as
-`{ path, ops }`; `null` where the click is outside the margin column or no
-line is beside it. A kind that is not a margin note, an element that is
-not one, an anchor in another file and pages of an earlier revision are
-refused. Breaks nothing.
+an empty `sidenote` or `marginfigure` (`kind`) after the last word of the
+body line nearest a click in the margin column, and
+`Project.moveNote(pages, element, page, x, y)` two `editSource`
+operations that take a margin note's call out, with a label written after
+it, and write it after the last word of the body line nearest the point,
+each as `{ path, ops }`; `Project.noteAnchor(pages, page, x, y)` answers
+where that is, as a caret `{ x, y, height }`. A body line is one in the
+page's body, of markup outside notes, raw text, strings, maths, loops,
+functions and bindings. They answer `null` where the click is outside the
+margin column or no body line can take a note. A kind that is not a
+margin note, an element that is not one written once in markup, an anchor
+in another file and pages of an earlier revision are refused. Breaks
+nothing.
 
 ## 0.2.24
 

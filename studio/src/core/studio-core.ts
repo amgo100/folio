@@ -37,9 +37,8 @@ export interface AddonPages {
   elementOf?(span: string): number | null;
   /** A float's targets on a page (API 0.2.21, #150). */
   floatTargets?(page: number, element: number): unknown[];
-  /** The margin column of a page and the anchor a note dropped at a point takes (API 0.2.25, #150). */
+  /** The margin column of a page (API 0.2.25, #150). */
   marginColumn?(page: number): unknown;
-  noteAnchor?(page: number, x: number, y: number): unknown;
 }
 
 /** The compiler a project pins and the one that builds it. */
@@ -102,6 +101,7 @@ export interface AddonProject {
   /** What a click on the page chooses for the step editor, from API 0.2.24 (#150, #154). */
   selectableAt?(pages: AddonPages, page: number, x: number, y: number, anywhere: boolean): unknown;
   /** Margin notes added by a click in the margin and moved by a drag, from API 0.2.25 (#150). */
+  noteAnchor?(pages: AddonPages, page: number, x: number, y: number): unknown;
   addNote?(pages: AddonPages, page: number, x: number, y: number, kind: string): { path: string; ops: unknown[] } | null;
   moveNote?(pages: AddonPages, element: number, page: number, x: number, y: number): { path: string; ops: unknown[] } | null;
   /** Style editing (`folio::style_edit`), from API 0.2.11. */
@@ -728,7 +728,11 @@ export function windowApi(core: StudioCore, window: number): object {
     // Margin notes (#150): added by a click in the margin column, moved by
     // a drag to the body line they are anchored after.
     marginColumn: (page: number) => pages?.marginColumn?.(page) ?? null,
-    noteAnchor: (page: number, x: number, y: number) => pages?.noteAnchor?.(page, x, y) ?? null,
+    noteAnchor: (page: number, x: number, y: number) => {
+      const shown = pages;
+      if (!shown || !core.panels.noteAnchor) return null;
+      return core.panels.noteAnchor(shown, page, x, y);
+    },
     addNote: (page: number, x: number, y: number, kind: string) => {
       const shown = pages;
       if (!shown || !core.panels.addNote) return null;

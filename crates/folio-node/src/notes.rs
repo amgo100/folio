@@ -4,6 +4,7 @@
 //! (`folio::margin_note`), each answered as operations the editor makes
 //! as one transaction.
 
+use folio::diag::Files;
 use folio::margin_note::{self, NoteError};
 use folio_component::{Abs, Point};
 use serde_json::{Value, json};
@@ -27,15 +28,19 @@ impl EditPages {
             "height": rect.size.height.to_pt(),
         }))
     }
+}
 
+impl Host {
     /// Where a note dropped at (`x`, `y`) points of page `page` would be
-    /// anchored, as a caret there is drawn: `{ x, y, height }`, or `None`
-    /// where the page shows no body text.
-    pub fn note_anchor(&self, page: usize, x: f64, y: f64) -> Option<Value> {
-        let frame = self.frames().get(page)?;
-        let caret = self.caret_map();
+    /// anchored, as a caret there is drawn: `{ x, y, height }` at the end
+    /// of the body line it would follow, or `None` where no body line can
+    /// take it or the pages are of an earlier revision.
+    pub fn note_anchor(&self, pages: &EditPages, page: usize, x: f64, y: f64) -> Option<Value> {
+        self.current(pages).ok()?;
+        let frame = pages.frames().get(page)?;
+        let caret = pages.caret_map();
         let point = Point::new(Abs::pt(x), Abs::pt(y));
-        let stop = margin_note::anchor_near(caret, frame, page, point)?;
+        let (stop, _) = margin_note::anchor(self.world(), caret, frame, page, point)?;
         let at = caret.caret(stop)?;
         Some(json!({
             "x": at.pos.x.to_pt(),
@@ -43,9 +48,7 @@ impl EditPages {
             "height": at.height.to_pt(),
         }))
     }
-}
 
-impl Host {
     /// The note a click at (`x`, `y`) points of page `page`'s margin
     /// column adds: an empty `kind` (`sidenote` or `marginfigure`)
     /// anchored at the end of the body line beside the click, as
@@ -70,7 +73,7 @@ impl Host {
             return Ok(None);
         };
         let point = Point::new(Abs::pt(x), Abs::pt(y));
-        match margin_note::add_place(pages.caret_map(), frame, page, point) {
+        match margin_note::add_place(self.world(), pages.caret_map(), frame, page, point) {
             Ok((path, at)) => Ok(Some(Drop {
                 path: path.into(),
                 ops: json!([{ "op": "insertElement", "at": at, "callee": kind, "body": "" }]),
@@ -83,7 +86,9 @@ impl Host {
     /// The move of the note `element` (by its index among the pages'
     /// elements) dropped at (`x`, `y`) points of page `page`: its call
     /// moved to the body text nearest the point, as `{ path, ops }` with
-    /// one `moveNode`. `None` where no body text is there; throws where
+    /// an `editSource` that takes out its call (and a label after
+    /// it) and one that writes it at the end of the body line nearest
+    /// the point. `None` where no body text is there; throws where
     /// the element is not a sidenote or margin figure written in a file,
     /// the anchor is in another file or inside the note, or the pages are
     /// of an earlier revision.
@@ -109,18 +114,27 @@ impl Host {
             page,
             point,
         );
-        let (path, _, to) = match found {
+        let (path, moved, to) = match found {
             Ok(found) => found,
             Err(NoteError::NoAnchor) => return Ok(None),
             Err(other) => return Err(HostError(other.to_string())),
         };
-        let node = self
-            .world()
-            .node_id(pages.handles().span(element))
-            .ok_or_else(|| HostError("the note's call has no node".into()))?;
+        // The call and its label move as one piece: taken out, then put in
+        // at the anchor, whose offset the removal shifts where it is after.
+        let text = pages
+            .handles()
+            .span(element)
+            .id()
+            .and_then(|id| Files::source(self.world(), id))
+            .and_then(|s| s.text().get(moved.clone()).map(str::to_owned))
+            .ok_or_else(|| HostError("the note's file is not a source".into()))?;
+        let at = if to > moved.end { to - moved.len() } else { to };
         Ok(Some(Drop {
             path: path.into(),
-            ops: json!([{ "op": "moveNode", "node": node.into_raw().get(), "to": to }]),
+            ops: json!([
+                { "op": "editSource", "range": { "start": moved.start, "end": moved.end }, "text": "" },
+                { "op": "editSource", "range": { "start": at, "end": at }, "text": text },
+            ]),
         }))
     }
 

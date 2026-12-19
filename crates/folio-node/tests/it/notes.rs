@@ -6,10 +6,13 @@ use folio_node::edit::{Editing, Op};
 use folio_node::host::Host;
 
 const MAIN: &str = "First line of text, long enough to wrap over more than one line of \
-                    the body so that a click beside it finds a line end.\n\n\
-                    Second paragraph.#sidenote[A note.] More words after it.\n";
+                    the body so that a click beside it finds a line end.#footnote[A footnote, \
+                    set at the foot of the body.]\n\n\
+                    Second paragraph.#sidenote[A note.] <n1> More words after it.\n\n\
+                    #let made = sidenote[Made.]\n\
+                    Third paragraph#made with a note a binding holds.\n";
 
-fn host() -> Host {
+fn project() -> Host {
     let mut host = Host::new(
         "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
          styles = [\"main.fsty\"]\n",
@@ -37,7 +40,7 @@ fn apply(host: &mut Host, ops: &serde_json::Value) -> String {
 
 #[test]
 fn a_click_in_the_margin_adds_a_note_at_the_line_beside_it() {
-    let mut host = host();
+    let mut host = project();
     let pages = host.pages("pdf", None, None).expect("laid out");
     let margin = pages.margin_column(0).expect("a margin column");
     let x = margin["x"].as_f64().unwrap() + 5.0;
@@ -49,7 +52,7 @@ fn a_click_in_the_margin_adds_a_note_at_the_line_beside_it() {
         .expect("a note");
     assert_eq!(add.path, "main.fol");
     // A click in the body adds none; another kind is refused.
-    let body = pages.note_anchor(0, 60.0, y).expect("an anchor");
+    let body = host.note_anchor(&pages, 0, 60.0, y).expect("an anchor");
     assert!(body["height"].as_f64().unwrap() > 0.0);
     assert!(
         host.add_note(&pages, 0, 60.0, y, "sidenote")
@@ -57,6 +60,20 @@ fn a_click_in_the_margin_adds_a_note_at_the_line_beside_it() {
             .is_none()
     );
     assert!(host.add_note(&pages, 0, x, y, "footnote").is_err());
+    // A click at the foot of the column, beside the footnote, anchors in
+    // the body text above it, never inside the footnote.
+    let foot = margin["y"].as_f64().unwrap() + margin["height"].as_f64().unwrap() - 2.0;
+    let low = host
+        .add_note(&pages, 0, x, foot, "sidenote")
+        .unwrap()
+        .expect("a note");
+    let low = apply(&mut project(), &low.ops);
+    let note = low.find("#sidenote[]").unwrap();
+    let footnote = low.find("#footnote[").unwrap();
+    assert!(
+        !(footnote < note && note < footnote + low[footnote..].find(']').unwrap()),
+        "{low}"
+    );
     let text = apply(&mut host, &add.ops);
     let at = text.find("#sidenote[]").expect("the note");
     // At the end of the first line: after a word, before the line's break.
@@ -69,7 +86,7 @@ fn a_click_in_the_margin_adds_a_note_at_the_line_beside_it() {
 
 #[test]
 fn a_dropped_note_is_anchored_where_it_lands() {
-    let mut host = host();
+    let mut host = project();
     let pages = host.pages("pdf", None, None).expect("laid out");
     let elements: Vec<_> = (0..).map_while(|i| pages.element(i)).collect();
     let note = elements
@@ -79,7 +96,14 @@ fn a_dropped_note_is_anchored_where_it_lands() {
     let paragraph = elements.iter().position(|e| e.name == "paragraph").unwrap();
     // A paragraph is not a note.
     assert!(host.move_note(&pages, paragraph, 0, 60.0, 60.0).is_err());
-    // Dropped at the start of the first line.
+    // A note a binding holds moves every use: refused.
+    let made = elements
+        .iter()
+        .rposition(|e| e.name == "sidenote")
+        .expect("the made note");
+    assert_ne!(made, note);
+    assert!(host.move_note(&pages, made, 0, 0.0, 60.0).is_err());
+    // Dropped beside the first line: after its last word, with its label.
     let margin = pages.margin_column(0).unwrap();
     let top = margin["y"].as_f64().unwrap() + 6.0;
     let moved = host
@@ -87,6 +111,13 @@ fn a_dropped_note_is_anchored_where_it_lands() {
         .unwrap()
         .expect("a move");
     let text = apply(&mut host, &moved.ops);
-    assert!(text.starts_with("#sidenote[A note.]First line"), "{text}");
+    let at = text
+        .find("#sidenote[A note.] <n1>")
+        .expect("the note with its label");
+    assert!(at < text.find("\n\n").unwrap(), "{text}");
+    assert!(
+        text[..at].ends_with(|c: char| c.is_alphanumeric() || c == ','),
+        "{text}"
+    );
     assert!(text.contains("Second paragraph. More words"), "{text}");
 }

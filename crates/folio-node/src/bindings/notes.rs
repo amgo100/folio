@@ -1,5 +1,5 @@
 //! Margin notes on the page (`crate::notes`) as `Pages.marginColumn`,
-//! `Pages.noteAnchor`, `Project.addNote` and `Project.moveNote`.
+//! `Project.noteAnchor`, `addNote` and `Project.moveNote`.
 
 use napi::bindgen_prelude::Result;
 use napi_derive::napi;
@@ -16,18 +16,25 @@ impl JsPages {
     pub fn margin_column(&self, page: u32) -> Option<serde_json::Value> {
         self.pages().margin_column(page as usize)
     }
-
-    /// Where a margin note dropped at (`x`, `y`) points of page `page`
-    /// would be anchored, as a caret there is drawn: `{ x, y, height }`,
-    /// or null where the page shows no body text.
-    #[napi]
-    pub fn note_anchor(&self, page: u32, x: f64, y: f64) -> Option<serde_json::Value> {
-        self.pages().note_anchor(page as usize, x, y)
-    }
 }
 
 #[napi]
 impl JsProject {
+    /// Where a margin note dropped at (`x`, `y`) points of page `page`
+    /// would be anchored, as a caret there is drawn: `{ x, y, height }`
+    /// at the end of the body line it would follow, or null where none
+    /// can take it or the pages are of an earlier revision.
+    #[napi]
+    pub fn note_anchor(
+        &self,
+        pages: &JsPages,
+        page: u32,
+        x: f64,
+        y: f64,
+    ) -> Option<serde_json::Value> {
+        self.host.note_anchor(pages.pages(), page as usize, x, y)
+    }
+
     /// The note a click at (`x`, `y`) points of page `page`'s margin
     /// column adds, an empty `kind` (`"sidenote"` or `"marginfigure"`)
     /// anchored at the end of the body line beside it: `{ path, ops }`,
@@ -55,7 +62,8 @@ impl JsProject {
 
     /// The move of the margin note `element` (an index among the pages'
     /// elements) dropped at (`x`, `y`) points of page `page`: `{ path,
-    /// ops }`, one `moveNode` to the body text nearest the point, or null
+    /// ops }`, its call (and a label after it) taken out and written at
+    /// the end of the body line nearest the point, or null
     /// where no body text is there. Throws where the element is not a
     /// sidenote or margin figure, the anchor is in another file or inside
     /// the note, or the pages are of an earlier revision.
