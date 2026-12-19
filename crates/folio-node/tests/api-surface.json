@@ -1,5 +1,5 @@
 {
-  "api": "0.2.3",
+  "api": "0.2.4",
   "exports": {
     "Deck": [
       "advanceTo",
@@ -50,10 +50,14 @@
       "write"
     ],
     "Pages": [
+      "blockAt",
       "caret",
+      "element",
       "font",
       "glyphs",
       "lists",
+      "overlay",
+      "overlaySvg",
       "revision",
       "sizes"
     ],

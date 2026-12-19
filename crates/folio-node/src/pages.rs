@@ -12,8 +12,11 @@
 use std::sync::Arc;
 
 use folio::caret::CaretMap;
-use folio::{Name, Target, World};
-use folio_render::DisplayList;
+use folio::handles::Handles;
+use folio::span_map::Index;
+use folio::{BuildKey, Name, Override, Target, World};
+use folio_component::{Abs, Point};
+use folio_render::{DisplayList, Mark, Overlay};
 
 use crate::host::{FontTable, Host, HostError, HostResult, build_fonts, failed};
 use crate::jobs::{Cancel, Waiting};
@@ -30,6 +33,44 @@ pub struct EditPages {
     /// The caret map of the pages, as [`CaretMap::to_json`] writes it.
     pub caret: serde_json::Value,
     fonts: Arc<FontTable>,
+    /// The elements and their boxes, for handles.
+    handles: Arc<Handles>,
+    /// Where the pages show each file's bytes, for diagnostics' marks.
+    index: Arc<Index>,
+    /// The build's local overrides, for their markers.
+    overrides: Arc<Vec<Override>>,
+}
+
+/// What an editor asks [`EditPages::overlay`] to mark on a page.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct OverlayRequest {
+    /// The element whose block is active, by its index among the pages'
+    /// elements ([`EditPages::block_at`]): outlined with its name, with its
+    /// ancestors' breadcrumb anchors and its drag grip.
+    pub block: Option<usize>,
+    /// The element being dragged: the places it may be dropped are marked.
+    pub dragged: Option<usize>,
+    /// Whether to mark the boxes the build's local overrides style.
+    pub overrides: bool,
+    /// Diagnostics to mark under what they point at: each a project path,
+    /// a byte range of the file and whether it is an error (else a
+    /// warning).
+    pub diagnostics: Vec<(String, std::ops::Range<usize>, bool)>,
+}
+
+/// An element of the pages, as [`EditPages::element`] answers.
+#[derive(Debug, Clone, PartialEq)]
+pub struct PageElement {
+    /// Its name, qualified for a component's (`exam.question`).
+    pub name: String,
+    /// The element around it, by index; `None` for the document's root.
+    pub parent: Option<usize>,
+    /// The elements around it from the nearest out, without the root: a
+    /// breadcrumb's entries in reverse.
+    pub ancestors: Vec<usize>,
+    /// Its instance, as the display lists' spans and the overlay's marks
+    /// name it: its node and instance number.
+    pub span: (u64, u64),
 }
 
 impl EditPages {
@@ -50,6 +91,76 @@ impl EditPages {
     pub fn font(&self, id: u32) -> Option<(Vec<u8>, u32)> {
         folio_render::Fonts::font(&*self.fonts, folio_component::FontId(id))
             .map(|font| (font.data.to_vec(), font.index))
+    }
+
+    /// The innermost element whose box on page `page` holds the point
+    /// `x`, `y` (points from the page's top-left corner), by its index:
+    /// the block a click makes active.
+    pub fn block_at(&self, page: usize, x: f64, y: f64) -> Option<usize> {
+        self.handles
+            .block_at(page, Point::new(Abs::pt(x), Abs::pt(y)))
+    }
+
+    /// The element at `index` among the pages' elements.
+    pub fn element(&self, index: usize) -> Option<PageElement> {
+        (index < self.handles.len()).then(|| {
+            let location = self.handles.location(index);
+            PageElement {
+                name: self.handles.name(index).to_owned(),
+                parent: self.handles.parent(index),
+                ancestors: self.handles.ancestors(index),
+                span: (location.source.0, location.instance),
+            }
+        })
+    }
+
+    /// The marks an editor draws over page `page` for what it asks
+    /// ([`OverlayRequest`]), in painting order: override markers, then
+    /// diagnostics' marks, snap targets and the active block's handles.
+    pub fn overlay(&self, page: usize, request: &OverlayRequest) -> HostResult<Overlay> {
+        let known = |element: Option<usize>| match element {
+            Some(i) if i >= self.handles.len() => {
+                Err(HostError(format!("the pages have no element {i}")))
+            }
+            _ => Ok(element),
+        };
+        let (block, dragged) = (known(request.block)?, known(request.dragged)?);
+        if page >= self.lists.len() {
+            return Err(HostError(format!("the build has no page {page}")));
+        }
+        let mut marks: Vec<Mark> = Vec::new();
+        if request.overrides {
+            marks.extend(self.handles.override_marks(page, &self.overrides));
+        }
+        for (path, bytes, error) in &request.diagnostics {
+            let severity = if *error {
+                folio_render::Severity::Error
+            } else {
+                folio_render::Severity::Warning
+            };
+            marks.extend(
+                self.index
+                    .find(path, bytes.clone())
+                    .into_iter()
+                    .filter(|found| found.page == page)
+                    .map(|found| Mark::Diagnostic {
+                        rect: folio_render::Rect {
+                            x: found.pos.x.to_pt() as f32,
+                            y: found.pos.y.to_pt() as f32,
+                            width: found.size.width.to_pt() as f32,
+                            height: found.size.height.to_pt() as f32,
+                        },
+                        severity,
+                    }),
+            );
+        }
+        if let Some(dragged) = dragged {
+            marks.extend(self.handles.snap_targets(page, dragged));
+        }
+        if let Some(block) = block {
+            marks.extend(self.handles.handles(page, block));
+        }
+        Ok(Overlay { marks })
     }
 }
 
@@ -81,6 +192,15 @@ fn lay_out(
         .map_err(failed)?
         .ok_or_else(|| HostError("the build has no pages: it fails before layout".into()))?;
     let fragments: Vec<_> = pages.pages.iter().map(|p| &p.fragment).collect();
+    let document = folio::document_versioned(world, variant, version)
+        .map_err(failed)?
+        .ok_or_else(|| HostError("the document could not be evaluated".into()))?;
+    let key = BuildKey {
+        variant: variant.cloned(),
+        version: version.cloned(),
+        target,
+    };
+    let overrides = folio::overrides(world, [key]).map_err(failed)?;
     let fonts = folio::fonts(world).map_err(failed)?;
     let caret = CaretMap::with_fonts(world, &fragments, &fonts).to_json();
     let lists: Vec<DisplayList> = fragments
@@ -93,6 +213,9 @@ fn lay_out(
         lists: lists.iter().map(folio_render::wire::encode).collect(),
         caret,
         fonts: build_fonts(world, target, variant)?,
+        handles: Arc::new(Handles::new(&document, &fragments)),
+        index: Arc::new(Index::new(world, &fragments)),
+        overrides: Arc::new(overrides),
     })
 }
 
