@@ -12,7 +12,7 @@ import type { EditorSession } from "@folio/editor";
 export interface HiddenCore {
   /** Whether the window's layouts show what the variant hides. */
   ghosts: boolean;
-  /** Whether the addon lays such pages out (API 0.2.23). */
+  /** Whether the addon lays such pages out (API 0.2.24). */
   canShowHidden(): Promise<boolean>;
 }
 
@@ -46,7 +46,7 @@ export class ShowHidden {
       if (this.#disposed) return;
       box.disabled = !can;
       box.title = can ? "Show what this variant hides, faded, where it stands"
-        : "This addon cannot show hidden content: it needs folio-node 0.2.23 or later";
+        : "This addon cannot show hidden content: it needs folio-node 0.2.24 or later";
     }, () => undefined);
   }
 

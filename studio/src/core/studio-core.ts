@@ -78,9 +78,9 @@ export interface AddonProject {
   builds(): Build[];
   sources(): string[];
   pages(target: string, variant: string | null, version: string | null): AddonPages;
-  /** The pages with what the variant hides faded in (#153), from API 0.2.23. */
+  /** The pages with what the variant hides faded in (#153), from API 0.2.24. */
   ghostPages?(target: string, variant: string | null, version: string | null): AddonPages;
-  /** What a point of `ghostPages` shows, as `sourceAt` answers, from API 0.2.23. */
+  /** What a point of `ghostPages` shows, as `sourceAt` answers, from API 0.2.24. */
   ghostSourceAt?(target: string, variant: string | null, version: string | null, page: number, x: number,
     y: number): unknown;
   check(target: string, variant: string | null, version: string | null): { hasErrors: boolean; diagnostics: string };
@@ -478,11 +478,11 @@ export class StudioCore {
   pages(build: Build, ghosts = false): AddonPages {
     const project = this.need();
     if (!ghosts) return project.pages(build.target, build.variant, build.version);
-    if (!project.ghostPages) throw new Error("this addon cannot show hidden content: it needs folio-node 0.2.23 or later");
+    if (!project.ghostPages) throw new Error("this addon cannot show hidden content: it needs folio-node 0.2.24 or later");
     return project.ghostPages(build.target, build.variant, build.version);
   }
 
-  /** Whether the addon lays out pages with what a variant hides (API 0.2.23). */
+  /** Whether the addon lays out pages with what a variant hides (API 0.2.24). */
   get canShowHidden(): boolean {
     return typeof this.project?.ghostPages === "function";
   }

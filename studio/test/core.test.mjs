@@ -500,10 +500,10 @@ test("a window lays out what the variant hides on request, without the typing fa
   a.layout({ target: "pdf", variant: "exam", version: null });
   assert.deepEqual(a.sourceAt({ target: "pdf", variant: "exam" }, 0, 1, 2).asked, ["pdf", "exam", null, 0, 1, 2]);
 
-  // An addon before API 0.2.23 cannot.
+  // An addon before API 0.2.24 cannot.
   const { a: old } = opened();
   assert.equal(old.canShowHidden(), false);
-  assert.throws(() => old.layout({ target: "pdf", variant: "exam", version: null, ghosts: true }), /0\.2\.23/u);
+  assert.throws(() => old.layout({ target: "pdf", variant: "exam", version: null, ghosts: true }), /0\.2\.24/u);
 });
 
 test("a window's spelling is of the pages it laid out last, while the sources are theirs", async () => {

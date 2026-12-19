@@ -1517,6 +1517,27 @@ fn strict_a11y_requires_alt_text() {
     assert!(output.status.success(), "{}", stderr(&output));
 }
 
+/// `--comments` (SPEC §12.5): the remarks in the sources go into the
+/// Word file as Word comments; without the flag they do not.
+#[test]
+fn comments_go_into_word_files_when_asked() {
+    let manifest = format!("{MANIFEST}\n[variants.paper]\ntargets = [\"docx\"]\n");
+    let dir = project(&[
+        ("folio.toml", &manifest),
+        ("main.fol", "A ball/*? Adam: Which ball? */ falls.\n"),
+    ]);
+    let read = |dir: &Path| fs::read(dir.join("out/main-paper.docx")).unwrap();
+    let has = |bytes: &[u8], what: &[u8]| bytes.windows(what.len()).any(|w| w == what);
+
+    let output = folio(dir.path(), &["build"]);
+    assert!(output.status.success(), "{}", stderr(&output));
+    assert!(!has(&read(dir.path()), b"word/comments.xml"));
+
+    let output = folio(dir.path(), &["build", "--comments"]);
+    assert!(output.status.success(), "{}", stderr(&output));
+    assert!(has(&read(dir.path()), b"word/comments.xml"));
+}
+
 /// A deck of two slides, the second of two steps.
 fn deck_project() -> tempfile::TempDir {
     let manifest = format!(

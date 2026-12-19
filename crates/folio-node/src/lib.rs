@@ -17,6 +17,7 @@
 
 pub mod affordances;
 pub mod check;
+pub mod comments;
 pub mod docx_outline;
 pub mod drag;
 pub mod edit;

@@ -80,6 +80,7 @@ pub(crate) fn check(
             ci,
             strict: None,
             strict_a11y,
+            comments: false,
         },
         (reports.overrides || reports.export).then_some(then),
     )

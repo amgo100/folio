@@ -149,6 +149,11 @@ pub(crate) struct BuildArgs {
     #[arg(long)]
     pub(crate) strict_a11y: bool,
 
+    /// Write the remarks in the sources (/*? … */) into each DOCX build as
+    /// Word comments, those on what its variant shows
+    #[arg(long)]
+    pub(crate) comments: bool,
+
     /// Also list the export report of each DOCX and PPTX build: properties
     /// Office cannot take, direct formatting, the fonts recipients need
     /// and where each style landed, on standard output, or with
@@ -307,6 +312,7 @@ pub(crate) fn run() -> ExitCode {
             args.strict_mode(),
             args.ci,
             args.strict_a11y,
+            args.comments,
             args.report.is_some(),
         ),
         Command::Check(args) => check::check(

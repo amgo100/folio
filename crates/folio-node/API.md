@@ -24,7 +24,7 @@ Prebuilt binaries for hosts, and how a host bundles them, are in
 
 Each version lists what it adds and, before 1.0, what it breaks.
 
-## 0.2.23
+## 0.2.24
 
 Adds the page view of what a variant hides (SPEC §12.4, #153, D-153-1).
 `Project.ghostPages(target, variant, version)` and its promise
@@ -36,6 +36,17 @@ nowhere: numbers and references are the variant's own. They are an
 editor's view, never an output. `Project.ghostSourceAt(target, variant,
 version, page, x, y)` answers what `sourceAt` answers, for a point of those
 pages. Breaks nothing.
+
+## 0.2.23
+
+Adds comments on documents (SPEC §12.5, #173), written in the sources as
+remarks (`/*? … */`, a passage as `/*{…}? … */`; notes are Folio markup), which no build prints: `Project.comments(path)` lists
+a source's comments, each with the bytes it is on, its quote and its
+replies; `commentEdits(path, change)` answers the text edits that add,
+answer, resolve, change or remove one, which the host applies through its
+`Editor` (`editSource`); `exportComments(on)` has DOCX builds write them as
+Word comments. `Pages.find(path, start, end)` gives the parts of the pages
+that show a source's bytes, where a viewer draws a comment. Breaks nothing.
 
 ## 0.2.22
 
