@@ -78,8 +78,8 @@ pub struct World {
     /// fonts ([`WorldBuilder::font_settings`]).
     font_settings: FontSettings,
     /// The roots of the packages the host served through
-    /// [`crate::served::serve`], each until anything else sets or removes
-    /// a file under it: the files there are the host's, not a store's or a
+    /// [`crate::served::serve`], each until a store or folder holds files
+    /// under it: the files there are the host's, not a store's or a
     /// folder's (#1466).
     served_roots: Arc<BTreeSet<String>>,
 }
@@ -465,22 +465,14 @@ impl World {
         }
     }
 
+    /// The roots the host serves files under.
+    pub(crate) fn served_root_list(&self) -> impl Iterator<Item = String> + use<> {
+        self.served_roots.as_ref().clone().into_iter()
+    }
+
     /// Whether the host serves the files under `root`.
     pub(crate) fn is_served_root(&self, root: &str) -> bool {
         self.served_roots.contains(root)
-    }
-
-    /// Ends the host's claim on the root `path` lies under, if any: the
-    /// files there are no longer just those it served. [`crate::served::serve`]
-    /// claims the root again after its own writes.
-    fn unclaim(&mut self, path: &str) {
-        let claimed = self.served_roots.iter().find(|root| {
-            path.strip_prefix(root.as_str())
-                .is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))
-        });
-        if let Some(root) = claimed.cloned() {
-            Arc::make_mut(&mut self.served_roots).remove(&root);
-        }
     }
 
     /// The text of `folio.toml` that the manifest was read from.
@@ -703,7 +695,6 @@ impl World {
         if let Some(file) = self.project.sources(&self.db).get(&path).copied() {
             let old = file.source(&self.db).clone();
             if old.text() != text {
-                self.unclaim(path.as_str());
                 let mut source = old.clone();
                 source.replace(text);
                 set_source(&mut self.db, file, source.clone());
@@ -720,7 +711,6 @@ impl World {
         } else {
             Source::new(id, text)
         };
-        self.unclaim(path.as_str());
         Arc::make_mut(&mut self.nodes).insert(source.root());
         let file = SourceFile::builder(path.clone(), source)
             .durability(Durability::LOW)
@@ -786,7 +776,6 @@ impl World {
         if &text[range.clone()] == with {
             return Ok(range);
         }
-        self.unclaim(path.as_str());
         let old = source.clone();
         let reparsed = source.edit(range, with);
         set_source(&mut self.db, file, source.clone());
@@ -805,7 +794,6 @@ impl World {
         if !self.project.sources(&self.db).contains_key(&path) {
             return false;
         }
-        self.unclaim(path.as_str());
         let file = self
             .edit_sources(|sources| sources.remove(&path))
             .expect("the source is there");
@@ -965,7 +953,6 @@ impl World {
     ) {
         let mut new = Vec::new();
         for (path, content) in contents {
-            self.unclaim(path.as_str());
             match self.project.files(&self.db).get(&path).copied() {
                 Some(file) => {
                     file.set_content(&mut self.db)
@@ -999,7 +986,6 @@ impl World {
         if !self.project.files(&self.db).contains_key(&path) {
             return false;
         }
-        self.unclaim(path.as_str());
         let file = self
             .edit_files(|files| files.remove(&path))
             .expect("the file is there");

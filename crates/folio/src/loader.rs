@@ -1257,16 +1257,23 @@ pub(crate) fn output_builds(world: &World) -> BTreeMap<String, ecow::EcoString> 
 }
 
 /// The roots of the packages the world's manifest declares, by version or
-/// by a path, under which the world holds just the files the host served
-/// there ([`crate::served::serve`]), and that none of `found`, the files a
-/// folder or store holds, lie under: a read of every file keeps the files
-/// there, which the host sets again only when it serves another set. Files
-/// put under a package's root any other way are the store's or folder's,
-/// and go when it no longer holds them (#1466).
+/// by a path, under which the world holds the files the host served
+/// ([`crate::served::serve`]) and none of `found`, the files a folder or
+/// store holds, lie: a read of every file keeps the files there, which the
+/// host sets again only when it serves another set. A root under which the
+/// folder or store holds files is theirs from then on, also once they no
+/// longer hold any, until the host serves the package again (#1466).
 pub(crate) fn host_served<'a>(
-    world: &World,
+    world: &mut World,
     found: impl IntoIterator<Item = &'a str> + Clone,
 ) -> Vec<String> {
+    let taken: Vec<String> = world
+        .served_root_list()
+        .filter(|root| found.clone().into_iter().any(|path| is_under(path, root)))
+        .collect();
+    for root in taken {
+        world.set_served_root(&root, false);
+    }
     world
         .manifest()
         .components
@@ -1275,7 +1282,6 @@ pub(crate) fn host_served<'a>(
         .filter_map(|decl| folio_core::package::served_root(&decl.name.v))
         .map(|root| root.as_str().to_owned())
         .filter(|root| world.is_served_root(root))
-        .filter(|root| !found.clone().into_iter().any(|path| is_under(path, root)))
         .collect()
 }
 
