@@ -21,7 +21,7 @@ fn a_fraction_written_structurally_is_compiled() {
     let mut editing = Editing::new();
     editing.open(&host, "main.fol").unwrap();
 
-    let mut edit = |editing: &mut Editing, host: &mut Host, op: MathOp| {
+    let edit = |editing: &mut Editing, host: &mut Host, op: MathOp| {
         let edit = editing
             .math_edit(host, "main.fol", "Math", Some(1), &op)
             .unwrap();
