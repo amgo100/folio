@@ -492,3 +492,45 @@ fn a_served_package_left_declared_by_its_root_fails_as_in_the_host() {
     std::fs::write(dir.path().join("x"), "").unwrap();
     assert!(export.portable.write_dir(dir.path()).is_err());
 }
+
+#[test]
+fn files_of_a_served_package_the_export_did_not_copy_are_handed_back() {
+    let (_, host) = host();
+    let export = portable::export(&host);
+    let mut files = export.portable.files().clone();
+    let manifest = String::from_utf8(files["folio.toml"].clone()).unwrap();
+    files.insert(
+        "folio.toml".into(),
+        manifest
+            .replace(
+                "[components]\n",
+                "[components]\n\"@school/other\" = { version = \"1\" }\n",
+            )
+            .into_bytes(),
+    );
+    for (path, bytes) in package("@school/other", "other", "") {
+        files.insert(format!("@school/other/{path}"), bytes);
+    }
+    let import = portable::import(
+        &Portable::from_files(files).unwrap(),
+        Some(&export.exported),
+        World::builder(),
+    )
+    .unwrap();
+    assert!(
+        !import
+            .files
+            .files()
+            .keys()
+            .any(|p| p.starts_with("@school/other/"))
+    );
+    let other = import
+        .packages
+        .iter()
+        .find(|p| p.name == "@school/other")
+        .unwrap();
+    assert!(other.changed && !other.exported);
+    assert_eq!(other.files.len(), 3);
+    // Not served: the host serves what it chooses.
+    assert!(!import.ok());
+}

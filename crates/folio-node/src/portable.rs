@@ -69,7 +69,7 @@ pub struct ImportedPackage {
     pub files: Vec<(String, Vec<u8>)>,
 }
 
-/// What [`import`] found.
+/// What [`import_zip`] or [`import_files`] found.
 #[derive(Debug, Clone)]
 pub struct Imported {
     /// Whether the host can take it: the project reads and no build has an

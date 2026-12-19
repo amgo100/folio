@@ -640,8 +640,12 @@ pub struct ImportedPackage {
     pub name: String,
     /// How the host's project declares it.
     pub source: PackageSource,
-    /// Whether its files differ from those exported.
+    /// Whether its files differ from those exported; true for one the
+    /// export did not copy.
     pub changed: bool,
+    /// Whether the export copied it. One it did not, whose files the copy
+    /// holds all the same, is not served in the import's world.
+    pub exported: bool,
     /// Its files by their paths in the package; empty, and left out of the
     /// JSON, for a package by path, whose files stay among the project's
     /// under its root.
@@ -873,6 +877,7 @@ pub fn import(
             source: moved.source,
             changed,
             files: Vec::new(),
+            exported: true,
         };
         if moved.source == PackageSource::Served {
             for path in held {
@@ -918,6 +923,55 @@ pub fn import(
         files.insert(MANIFEST.to_owned(), replace(text, edits).into_bytes());
     }
 
+    // Files under the root of any other package the copy declares by
+    // version, one the export did not move or one the agent added, are
+    // a served package's too: they leave the project's, and are handed
+    // back, but not served, since the host serves what it chooses.
+    if let Some(text) = files
+        .get(MANIFEST)
+        .and_then(|b| String::from_utf8(b.clone()).ok())
+        && let Ok(manifest) = Manifest::parse(&text, World::MANIFEST)
+    {
+        for decl in &manifest.components.declared {
+            let name = decl.name.v.as_str();
+            if !matches!(decl.source, ComponentSource::Version(_))
+                || packages.iter().any(|p| p.name == name)
+            {
+                continue;
+            }
+            let Some(root) = served_root(&decl.name.v) else {
+                continue;
+            };
+            let prefix = format!("{}/", root.as_str());
+            let held: Vec<String> = files
+                .range(prefix.clone()..)
+                .take_while(|(path, _)| path.starts_with(&prefix))
+                .map(|(path, _)| path.clone())
+                .collect();
+            if held.is_empty() {
+                continue;
+            }
+            notes.push(format!(
+                "the copy holds files of `{name}`, which the host serves and the export did not \
+                 copy; they are handed back and not served"
+            ));
+            let files = held
+                .into_iter()
+                .map(|path| {
+                    let bytes = files.remove(&path).expect("held above");
+                    (path[prefix.len()..].to_owned(), bytes)
+                })
+                .collect();
+            packages.push(ImportedPackage {
+                name: name.to_owned(),
+                source: PackageSource::Served,
+                changed: true,
+                files,
+                exported: false,
+            });
+        }
+    }
+
     let mut store = MemoryStore::from_files(files);
     let mut import = Import {
         files: MemoryStore::new(),
@@ -960,6 +1014,7 @@ pub fn import(
         .collect();
     for package in &import.packages {
         if package.source == PackageSource::Served
+            && package.exported
             && by_version.contains(&package.name)
             && let Err(e) = crate::served::serve(&mut world, &package.name, package.files.clone())
         {
