@@ -1,13 +1,14 @@
 // `<folio-page>`: a framework-free web component that draws one page or
-// step, sized by its host, from lists and glyphs a transport gives it. It
-// handles no keys.
+// step, sized by its host, from lists and glyphs a transport gives it, with
+// an editor's overlay on a canvas of its own above it. It handles no keys.
 
 import { GlyphCache, type GlyphRequest } from "./glyphs.js";
 import { type Hit, hitTest, type SourceHit, sourceAt } from "./hit.js";
 import { type FigureLoader, ImageCache } from "./images.js";
+import { OverlayView } from "./overlay.js";
 import { PageView, type Painted } from "./page.js";
 import { PortTransport } from "./port.js";
-import { decode, DecodeError, type DisplayList, type Point, withSpans } from "./wire.js";
+import { decode, DecodeError, type DisplayList, type Overlay, type Point, withSpans } from "./wire.js";
 
 /** The event a `<folio-page>` fires after each paint, its detail a `Painted`. */
 export const PAINTED_EVENT = "folio-painted";
@@ -15,6 +16,7 @@ export const PAINTED_EVENT = "folio-painted";
 /** Draws a page or step at the width its host gives it. */
 export class FolioPageElement extends HTMLElement {
   private readonly canvasEl: HTMLCanvasElement;
+  private readonly overlayView: OverlayView;
   private view: PageView | null = null;
   private transport: PortTransport | null = null;
   private resize: ResizeObserver | null = null;
@@ -25,10 +27,15 @@ export class FolioPageElement extends HTMLElement {
     super();
     const root = this.attachShadow({ mode: "open" });
     const style = document.createElement("style");
-    style.textContent = ":host{display:block}canvas{display:block;width:100%;height:auto}";
+    style.textContent = ":host{display:block;position:relative}canvas{display:block;width:100%;height:auto}"
+      + ".overlay{position:absolute;left:0;top:0;height:100%;pointer-events:none}";
     this.canvasEl = document.createElement("canvas");
     this.canvasEl.setAttribute("part", "canvas");
-    root.append(style, this.canvasEl);
+    const overlay = document.createElement("canvas");
+    overlay.className = "overlay";
+    overlay.setAttribute("part", "overlay");
+    this.overlayView = new OverlayView(overlay, { pixelRatio: window.devicePixelRatio || 1 });
+    root.append(style, this.canvasEl, overlay);
   }
 
   connectedCallback(): void {
@@ -63,6 +70,7 @@ export class FolioPageElement extends HTMLElement {
     transport.onList = (bytes) => {
       const message = decode(bytes);
       if (message.kind === "list") this.show(message.list);
+      else if (message.kind === "overlay") this.overlay = message.overlay;
       else if (message.kind === "spans" && this.pending) {
         // A port keeps its messages in order, so a span map is the list's
         // that came before it; one that does not fit it is dropped.
@@ -89,6 +97,20 @@ export class FolioPageElement extends HTMLElement {
     return this.pending;
   }
 
+  /**
+   * The editor's overlay drawn over the page: caret, selection, handles
+   * and marks (`overlay.ts`). Setting it draws the overlay again, not the
+   * page.
+   */
+  set overlay(overlay: Overlay | null) {
+    this.overlayView.overlay = overlay;
+    this.paintOverlay();
+  }
+
+  get overlay(): Overlay | null {
+    return this.overlayView.overlay;
+  }
+
   /** A point of the viewport (`clientX`, `clientY`) as a point of the page, in points. */
   pointAt(clientX: number, clientY: number): Point | null {
     const list = this.pending;
@@ -113,6 +135,14 @@ export class FolioPageElement extends HTMLElement {
     return at && this.pending ? sourceAt(this.pending, at.x, at.y) : null;
   }
 
+  private paintOverlay(): void {
+    const list = this.pending;
+    if (!list) return;
+    const width = this.clientWidth || list.width;
+    const scale = (width / list.width) * (window.devicePixelRatio || 1);
+    this.overlayView.draw(list.width, list.height, scale);
+  }
+
   private schedule(): void {
     if (this.frame) return;
     this.frame = requestAnimationFrame(() => {
@@ -128,6 +158,7 @@ export class FolioPageElement extends HTMLElement {
     const width = this.clientWidth || list.width;
     const scale = (width / list.width) * (window.devicePixelRatio || 1);
     const painted: Painted = view.draw(scale);
+    this.paintOverlay();
     this.dispatchEvent(new CustomEvent<Painted>(PAINTED_EVENT, { detail: painted }));
   }
 }

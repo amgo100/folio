@@ -40,6 +40,7 @@ pub mod editable;
 pub mod explain;
 pub mod export_json;
 mod grid;
+pub mod handles;
 pub mod hover;
 pub mod leaks;
 pub mod live;
