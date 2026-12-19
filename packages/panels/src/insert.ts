@@ -16,6 +16,8 @@ export interface InsertItem extends Insertable {
   fields: [string, string][];
   /** The markup of its body, without brackets; null for an element without a body. */
   text: string | null;
+  /** Whether an insertion may wrap the selection in its body. */
+  wraps: boolean;
 }
 
 /** A value a field may be written with, as source text, for a type as the inspector names it. */
@@ -43,6 +45,7 @@ export function itemOfInsertable(i: Insertable): InsertItem {
     entry: null,
     fields: i.required.map((f) => [f.name, placeholder(f.type)]),
     text: i.body === "none" ? null : "",
+    wraps: i.body !== "none",
   };
 }
 
@@ -58,6 +61,7 @@ export function itemOfEntry(e: MenuEntry): InsertItem {
     entry: e.entry,
     fields: e.fields,
     text: e.body,
+    wraps: e.wraps ?? true,
   };
 }
 
@@ -95,4 +99,71 @@ export function caretIn(call: string, head: number): { start: number; end: numbe
   const text = m?.[2] ?? "";
   const start = open + 1 + lead;
   return { start, end: start + text.length };
+}
+
+/**
+ * Where a block inserted after the block at `at` goes, in UTF-16 units of
+ * `text`: the blank line that ends that block, or, where the block is the
+ * last in a body (`#slide[..]`), the line break before the `]` that closes
+ * the body, so that the new block stays in it. With `top`, after the
+ * top-level block holding `at` instead (a slide after the slide the caret
+ * is in). `closes` says whether it stops before a closing bracket; `at` is
+ * `text.length` where nothing follows.
+ */
+export function blockEnd(text: string, at: number, top = false): { at: number; closes: boolean } {
+  // Brackets of markup and code, past escapes, strings, raw text and
+  // comments that start a line, which hold brackets that close nothing.
+  const scan = (from: number, to: number, depth: number, visit: (i: number, depth: number) => boolean): number => {
+    let parens = 0;
+    for (let i = from; i < to; i++) {
+      const c = text[i];
+      if (c === "\\") {
+        i++;
+      } else if (c === "`") {
+        const close = text.indexOf("`", i + 1);
+        i = close < 0 ? to : close;
+      } else if (c === '"' && parens > 0) {
+        const close = /(?<!\\)"/g;
+        close.lastIndex = i + 1;
+        i = close.exec(text)?.index ?? to;
+      } else if (c === "/" && text[i + 1] === "/" && /^[ \t]*$/.test(text.slice(text.lastIndexOf("\n", i - 1) + 1, i))) {
+        const end = text.indexOf("\n", i);
+        i = (end < 0 ? to : end) - 1;
+      } else if (c === "(") {
+        parens++;
+      } else if (c === ")") {
+        parens = Math.max(0, parens - 1);
+      } else if (c === "[") {
+        depth++;
+      } else if (c === "]") {
+        depth--;
+      }
+      if (visit(i, depth)) return i;
+    }
+    return -1;
+  };
+  let depth = 0;
+  scan(0, at, 0, (_, d) => ((depth = d), false));
+  const target = top ? 0 : depth;
+  let level = depth;
+  let closes = false;
+  const found = scan(at, text.length, depth, (i, d) => {
+    if (text[i] === "]" && d < level) {
+      const lineStart = text.lastIndexOf("\n", i - 1) + 1;
+      if (!top && /^[ \t]*$/.test(text.slice(lineStart, i))) {
+        closes = true;
+        return true;
+      }
+      // An inline body closes, or a body the block is in: its end is the block's.
+      level = d;
+      return false;
+    }
+    return text[i] === "\n" && d <= (top ? target : level) && /^\n[ \t]*\r?\n/.test(text.slice(i));
+  });
+  if (found < 0) return { at: text.length, closes: false };
+  if (closes) {
+    const lineStart = text.lastIndexOf("\n", found - 1);
+    return { at: text[lineStart - 1] === "\r" ? lineStart - 1 : lineStart, closes: true };
+  }
+  return { at: text[found - 1] === "\r" ? found - 1 : found, closes: false };
 }

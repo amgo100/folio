@@ -621,7 +621,7 @@ impl Call {
     }
 
     /// The range of the value the call gives `field` by position, as
-    /// evaluation binds positional arguments (`positional_order`): those
+    /// evaluation binds positional arguments (`bind_positional`): those
     /// in parentheses first, then the content blocks after them; and
     /// whether it is one of those content blocks. None where a spread
     /// argument takes positions the text does not show.
@@ -629,14 +629,25 @@ impl Call {
         if self.spread {
             return None;
         }
-        let index = schema.positional_order().position(|name| name == field)?;
-        let in_parens = self
+        let args: Vec<(Range<usize>, bool, bool)> = self
             .items
             .iter()
             .filter(|a| a.positional)
-            .map(|a| (a.range.clone(), false));
-        let blocks = self.blocks.iter().map(|b| (b.clone(), true));
-        in_parens.chain(blocks).nth(index)
+            .map(|a| (a.range.clone(), false, a.content))
+            .chain(self.blocks.iter().map(|b| (b.clone(), true, true)))
+            .collect();
+        let named: Vec<&str> = self
+            .items
+            .iter()
+            .filter_map(|a| a.field.as_deref())
+            .collect();
+        let content: Vec<bool> = args.iter().map(|a| a.2).collect();
+        let index = schema
+            .bind_positional(&named, &content)
+            .iter()
+            .position(|bound| *bound == Some(field))?;
+        args.get(index)
+            .map(|(range, block, _)| (range.clone(), *block))
     }
 }
 
@@ -649,6 +660,10 @@ struct Arg {
     value: Range<usize>,
     /// Whether it is given by position: neither named nor spread.
     positional: bool,
+    /// The field a named argument names, with a scope or without.
+    field: Option<EcoString>,
+    /// Whether it is a content block (`[..]`).
+    content: bool,
     /// The comma after it.
     comma: Option<Range<usize>>,
 }
@@ -656,12 +671,14 @@ struct Arg {
 impl Arg {
     fn of(node: &LinkedNode<'_>) -> Self {
         let mut name = None;
+        let mut field = None;
         let mut value = node.range();
         if node.kind() == SyntaxKind::Named {
             let children: Vec<_> = node.children().collect();
             let scoped = children.iter().any(|c| c.kind() == SyntaxKind::At);
+            field = children.first().map(|c| c.get().full_text());
             if !scoped {
-                name = children.first().map(|c| c.get().full_text());
+                name = field.clone();
             }
             if let Some(last) = children.iter().rev().find(|c| !c.kind().is_trivia()) {
                 value = last.range();
@@ -672,6 +689,8 @@ impl Arg {
             name,
             value,
             positional: !matches!(node.kind(), SyntaxKind::Named | SyntaxKind::Spread),
+            field,
+            content: node.kind() == SyntaxKind::ContentBlock,
             comma: None,
         }
     }

@@ -97,6 +97,7 @@ fn entry(entry: &MenuEntry) -> Value {
             .map(|(name, ty)| json!({ "name": name.as_str(), "type": ty }))
             .collect::<Vec<_>>(),
         "shape": crate::language::body(&entry.shape),
+        "wraps": entry.wraps,
     })
 }
 

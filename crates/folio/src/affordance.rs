@@ -357,6 +357,10 @@ pub struct MenuEntry {
     pub required: Vec<(EcoString, String)>,
     /// What its body holds.
     pub shape: BodyShape,
+    /// Whether an insertion may wrap the selection in its body: not for an
+    /// element whose body its component or function makes (a countdown, a
+    /// control, `#live`, `#animate`), which takes no content.
+    pub wraps: bool,
 }
 
 /// A value a field of a type may be written with, as source text, for a
@@ -377,6 +381,24 @@ pub fn placeholder(ty: &str) -> EcoString {
             None if ty.starts_with("dictionary") => "(:)".into(),
             None => "none".into(),
         },
+    }
+}
+
+/// A built-in element's required field as the insert menu writes it,
+/// where a placeholder of its type would not evaluate: a step control
+/// inserted shows its content from the next step (`+-`, SPEC §10.1), or
+/// emphasises it on that step (`+`); a live region's and an animation's
+/// functions make nothing until the user writes them.
+fn builtin_value(element: &str, field: &str) -> Option<EcoString> {
+    match (element, field) {
+        ("only" | "uncover", "on") => Some("\"+-\"".into()),
+        ("alert", "on") => Some("\"+\"".into()),
+        // A live region of no inputs yet, and a second's animation, whose
+        // functions the user then writes.
+        ("live", "func") => Some("() => []".into()),
+        ("animate", "func") => Some("t => []".into()),
+        ("animate", "to") => Some("1s".into()),
+        _ => None,
     }
 }
 
@@ -425,14 +447,76 @@ pub fn insert_menu(world: &World, lang: &str) -> Vec<MenuEntry> {
             fields: item
                 .required
                 .iter()
-                .map(|(name, ty)| (name.clone(), placeholder(ty)))
+                .map(|(name, ty)| {
+                    let value = (item.detail == "built in")
+                        .then(|| builtin_value(&item.name, name))
+                        .flatten()
+                        .unwrap_or_else(|| placeholder(ty));
+                    (name.clone(), value)
+                })
                 .collect(),
             body: (!matches!(item.body, BodyShape::None)).then(EcoString::new),
             required: item.required.clone(),
             shape: item.body.clone(),
+            wraps: wraps(item, host),
         });
+        if item.detail == "built in" && item.name == "heading" {
+            out.push(deck_section(item, lang));
+        }
     }
     out
+}
+
+/// A heading between slides, which starts a deck section (SPEC §11.3,
+/// D-1014-3): offered with the kind of a slide, so that an editor places it
+/// after the slide it is in rather than in it.
+fn deck_section(heading: &crate::inspect::Insertable, lang: &str) -> MenuEntry {
+    let polish = lang.split(['-', '_']).next() == Some("pl");
+    MenuEntry {
+        label: if polish {
+            "Sekcja prezentacji"
+        } else {
+            "Deck section"
+        }
+        .into(),
+        detail: heading.detail.clone(),
+        entry: Some("deck-section".into()),
+        element: heading.name.clone(),
+        kind: ElementKind::Slide,
+        fields: Vec::new(),
+        body: Some(
+            if polish {
+                "Tytuł sekcji"
+            } else {
+                "Section title"
+            }
+            .into(),
+        ),
+        required: heading.required.clone(),
+        shape: heading.body.clone(),
+        wraps: false,
+    }
+}
+
+/// Whether an insertion of `item` may wrap the selection in its body: not
+/// where the body is made for it (SPEC §10.5, §10.3, §10.6).
+fn wraps(
+    item: &crate::inspect::Insertable,
+    host: Option<&folio_core::component::ComponentHost>,
+) -> bool {
+    if matches!(item.body, BodyShape::None) {
+        return false;
+    }
+    if item.detail == "built in" {
+        return !matches!(item.name.as_str(), "live" | "animate");
+    }
+    let short = item
+        .name
+        .rsplit_once('.')
+        .map_or(item.name.as_str(), |(_, n)| n);
+    !host.into_iter().flat_map(|h| h.components()).any(|c| {
+        item.detail == eco_format!("component `{}`", c.name()) && c.runtime(short).is_some()
+    })
 }
 
 /// A component's insert-menu entries.
@@ -481,6 +565,8 @@ fn entries(
                     .map(|f| (f.name.as_str().into(), crate::definition::type_text(&f.ty)))
                     .collect(),
                 shape: BodyShape::of(schema),
+                wraps: call.body.as_ref().is_some_and(|b| b.is_empty())
+                    && component.runtime(call.element.as_str()).is_none(),
             })
         })
         .collect()

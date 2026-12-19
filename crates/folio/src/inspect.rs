@@ -294,9 +294,12 @@ pub fn inspect(
     let mut fields = Vec::new();
     // Written positional arguments, by the names evaluation binds them to.
     if let Some(schema) = schema {
+        let named: Vec<&str> = written.named.iter().map(|(n, _)| n.as_str()).collect();
         let by_position: Vec<(EcoString, Written)> = schema
-            .positional_order()
+            .bind_positional(&named, &written.content)
+            .into_iter()
             .zip(written.positional.iter())
+            .filter_map(|(name, w)| Some((name?, w)))
             .filter(|(name, _)| *name != folio_component::BODY)
             .map(|(name, w)| (EcoString::from(name), w.clone()))
             .collect();
@@ -370,6 +373,8 @@ fn classes_of(text: &str) -> Vec<EcoString> {
 struct Args {
     named: Vec<(EcoString, Written)>,
     positional: Vec<Written>,
+    /// Whether each positional argument is a content block.
+    content: Vec<bool>,
 }
 
 fn written_args(call: &LinkedNode<'_>, text: &str) -> Args {
@@ -379,7 +384,7 @@ fn written_args(call: &LinkedNode<'_>, text: &str) -> Args {
         return out;
     };
     // Every positional argument in source order, content blocks after the
-    // parentheses included, as evaluation binds them (`positional_order`).
+    // parentheses included, as evaluation binds them (`bind_positional`).
     for child in args.children() {
         match child.kind() {
             SyntaxKind::Named => {
@@ -400,6 +405,7 @@ fn written_args(call: &LinkedNode<'_>, text: &str) -> Args {
             }
             SyntaxKind::Spread => {}
             kind if !kind.is_trivia() && child.cast::<ast::Expr<'_>>().is_some() => {
+                out.content.push(kind == SyntaxKind::ContentBlock);
                 out.positional.push(Written {
                     text: slice(&child.range()),
                     range: child.range(),

@@ -6,7 +6,7 @@ import { afterEach, test } from "node:test";
 import assert from "node:assert/strict";
 
 import { EditorSession } from "@folio/editor";
-import { byteOfPlace, callText, Panels, placeholder } from "../src/index.ts";
+import { blockEnd, byteOfPlace, callText, Panels, placeholder } from "../src/index.ts";
 import { toyPanels } from "./toy.mjs";
 
 const MAIN = "#question(marks: 3)[\n#part[Find the force.]\n]\n\nA TODO here.\n";
@@ -197,11 +197,12 @@ test("the insert menu filters and inserts blocks after the caret's block, inline
   const link = panels.insert.items.find((i) => i.name === "link");
   assert.equal(await panels.insert.insert(link), true);
   assert.ok(session.text("main.fol").includes('#link(href: "")[Find] the'), session.text("main.fol"));
-  // Before a blank line: a blank line on each side.
+  // The last block of the question's body: the part stays in it, a blank
+  // line before it.
   await session.select("main.fol", offset(MAIN, "Find"), offset(MAIN, "Find"));
   const part = panels.insert.items.find((i) => i.name === "part");
   await panels.insert.insert(part);
-  assert.ok(session.text("main.fol").includes("]\n\n#part[]\n\nA TODO"));
+  assert.ok(session.text("main.fol").includes("].]\n\n#part[]\n]\n\nA TODO"), session.text("main.fol"));
 });
 
 test("the step strip lists a deck's slides and steps", async () => {
@@ -453,4 +454,21 @@ test("definitions, renames across files and Edit source go through the session",
   await session.settled();
   assert.equal(session.text("main.fol"), "See @start.\n");
   assert.equal(session.state("main.fol").undoLabel, "Rename intro to start");
+});
+
+test("a block goes after the caret's block, in the body that holds it", () => {
+  const text = "#slide[\n  First.\n\n  - One\n  - Two\n]\n\n#slide[\n  Next [inline] text.\n]\n";
+  const at = (s) => text.indexOf(s);
+  // A blank line ends the block.
+  assert.deepEqual(blockEnd(text, at("First")), { at: at("First.") + 6, closes: false });
+  // The last block of a slide: before the line of its `]`.
+  assert.deepEqual(blockEnd(text, at("One")), { at: at("Two") + 3, closes: true });
+  // An inline body's `]` closes no block.
+  assert.deepEqual(blockEnd(text, at("Next")), { at: at("text.") + 5, closes: true });
+  // A slide after the top-level block the caret is in.
+  assert.deepEqual(blockEnd(text, at("One"), true), { at: at("]\n\n#slide") + 1, closes: false });
+  assert.deepEqual(blockEnd(text, at("Next"), true), { at: text.length, closes: false });
+  // Brackets in raw text, strings and escapes close nothing.
+  const tricky = '#slide[\n  `]` and #f("]") and \\] here.\n]\n';
+  assert.deepEqual(blockEnd(tricky, tricky.indexOf("and")), { at: tricky.indexOf("here.") + 5, closes: true });
 });
