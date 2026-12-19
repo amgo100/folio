@@ -464,6 +464,11 @@ impl World {
         }
     }
 
+    /// The roots of the packages the host serves.
+    pub(crate) fn served_roots(&self) -> Vec<String> {
+        self.served_roots.iter().cloned().collect()
+    }
+
     /// Whether the host serves the files under `root`.
     pub(crate) fn is_served_root(&self, root: &str) -> bool {
         self.served_roots.contains(root)

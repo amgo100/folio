@@ -397,4 +397,18 @@ fn a_package_declared_by_version_after_a_path_drops_the_store_s_files() {
             .source("@school/house/house.fsty")
             .is_some_and(|s| s.text().contains("#0000c0"))
     );
+
+    // And to a version once more, the store's files removed: nothing of
+    // theirs is taken for what the host serves.
+    memory.insert("folio.toml", MANIFEST);
+    let mut paths = vec!["folio.toml".to_owned()];
+    for (path, _) in &changed {
+        let path = format!("@school/house/{path}");
+        memory.remove(&path).unwrap();
+        paths.push(path);
+    }
+    let paths: Vec<&str> = paths.iter().map(String::as_str).collect();
+    store::update(&mut memory, &mut world, &paths).unwrap();
+    assert!(served::served(&world, "@school/house").is_empty());
+    assert!(!errors(&world).is_empty(), "nothing is served");
 }

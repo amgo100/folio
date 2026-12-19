@@ -1262,10 +1262,10 @@ pub(crate) fn output_builds(world: &World) -> BTreeMap<String, ecow::EcoString> 
 /// there, which the host set with [`crate::served::serve`] and sets again
 /// only when it serves another set.
 pub(crate) fn host_served<'a>(
-    world: &World,
+    world: &mut World,
     found: impl IntoIterator<Item = &'a str> + Clone,
 ) -> Vec<String> {
-    world
+    let by_version: Vec<String> = world
         .manifest()
         .components
         .declared
@@ -1273,11 +1273,24 @@ pub(crate) fn host_served<'a>(
         .filter(|decl| matches!(decl.source, ComponentSource::Version(_)))
         .filter_map(|decl| folio_core::package::served_root(&decl.name.v))
         .map(|root| root.as_str().to_owned())
+        .collect();
+    // A root stops being the host's once the store or folder holds files
+    // under it, or the package is no longer declared by version: the files
+    // there are then theirs, and stay theirs after the declaration changes
+    // again (#1466).
+    for root in world.served_roots() {
+        if !by_version.contains(&root)
+            || found.clone().into_iter().any(|path| is_under(path, &root))
+        {
+            world.set_served_root(&root, false);
+        }
+    }
+    by_version
+        .into_iter()
         // Only what the host itself serves: the files a store or folder
         // held under a package's root before its declaration became one by
         // version are not the host's, and go with the store's (#1466).
         .filter(|root| world.is_served_root(root))
-        .filter(|root| !found.clone().into_iter().any(|path| is_under(path, root)))
         .collect()
 }
 
