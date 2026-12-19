@@ -220,6 +220,8 @@ export interface AddonTyping {
 /** What Studio needs of folio-node. */
 export interface Addon {
   version(): { api: string; compiler: string };
+  /** The project templates `folio new` writes, from API 0.2.31 (#160). */
+  templates?(): import("../shared/messages.ts").Template[];
   Project: { open(store: Store): AddonProject };
   Editor: new () => AddonEditor;
   /** The typing fast path, from API 0.2.8; without it every keystroke takes the full path. */

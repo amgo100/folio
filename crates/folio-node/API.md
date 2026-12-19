@@ -24,6 +24,13 @@ Prebuilt binaries for hosts, and how a host bundles them, are in
 
 Each version lists what it adds and, before 1.0, what it breaks.
 
+## 0.2.31
+
+Adds the project templates (SPEC §12.1, §12.4, #160). `templates()`
+answers each template `folio new` writes, as `{ name, what, files }`, its
+files `{ path, text }` with the manifest first, pinned to the addon's
+compiler. Breaks nothing.
+
 ## 0.2.30
 
 Adds merged cells and column widths on the page view (SPEC §7.4, §12.4,

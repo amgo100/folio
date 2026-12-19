@@ -71,6 +71,7 @@ pub mod step_edit;
 pub mod store;
 pub mod style_edit;
 pub mod table_columns;
+pub mod templates;
 pub mod toolchain;
 pub mod typing;
 mod world;

@@ -11,9 +11,9 @@ import {
   type MenuItemConstructorOptions, type UtilityProcess,
 } from "electron";
 
-import type { CoreMessage, MainMessage } from "../shared/messages.js";
+import type { CoreMessage, MainMessage, Template } from "../shared/messages.js";
 import {
-  ProjectWatcher, readProject, removeProjectFile, writeProjectFile,
+  ProjectWatcher, readProject, removeProjectFile, writeProjectFile, writeTemplate,
 } from "./project.js";
 import { registerScheme, serveApp } from "./protocol.js";
 import { guardContents, hardenSession, ORIGIN, webPreferences } from "./security.js";
@@ -33,7 +33,7 @@ export interface StudioOptions {
 }
 
 /** Commands the menus send to a renderer. */
-export type Command = "zoom-in" | "formula" | "present" | "zoom-out" | "zoom-reset" | "save" | "export-all" | "palette" | "undo" | "redo"
+export type Command = "new-project" | "zoom-in" | "formula" | "present" | "zoom-out" | "zoom-reset" | "save" | "export-all" | "palette" | "undo" | "redo"
   | "strong" | "emph" | "paragraph" | "heading-1" | "heading-2" | "heading-3" | "list" | "enum" | "indent" | "outdent"
   | "row-above" | "row-below" | "row-delete" | "column-left" | "column-right" | "column-delete"
   | "cells-merge" | "cell-split";
@@ -68,6 +68,8 @@ export class Studio {
   private opened: ((message: Extract<CoreMessage, { type: "opened" }>) => void) | null = null;
   /** The last thing that went wrong outside a window, for the windows to show. */
   problem: string | null = null;
+  /** The project templates, as the core gave them when it was ready (#160). */
+  templates: Template[] = [];
 
   private readonly options: StudioOptions;
 
@@ -119,6 +121,14 @@ export class Studio {
     ipcMain.handle("studio:open-project", async (event) => {
       const owner = BrowserWindow.fromWebContents(event.sender) ?? undefined;
       return this.chooseProject(owner);
+    });
+    ipcMain.handle("studio:templates", async () => {
+      await this.ready.catch(() => {});
+      return this.templates.map(({ name, what }) => ({ name, what }));
+    });
+    ipcMain.handle("studio:new-project", async (event, name: unknown) => {
+      const owner = BrowserWindow.fromWebContents(event.sender) ?? undefined;
+      return this.newProject(String(name), owner);
     });
     ipcMain.on("studio:connect", (event) => this.connect(event.sender));
     ipcMain.handle("studio:status", () => ({ root: this.root, problem: this.problem }));
@@ -226,6 +236,27 @@ export class Studio {
     return this.open(folder);
   }
 
+  /**
+   * Starts a project from a template (#160): asks for a folder, writes the
+   * template's files there as `folio new` does, and opens it. Answers why
+   * it did not, or null; a cancelled choice answers null and opens nothing.
+   */
+  async newProject(name: string, owner?: BrowserWindow): Promise<string | null> {
+    await this.ready.catch(() => {});
+    const template = this.templates.find((t) => t.name === name);
+    if (!template) return this.problem ?? `There is no template ${name}.`;
+    const options = {
+      title: `Choose a folder for the new project (${template.what})`,
+      buttonLabel: "Create Project Here",
+      properties: ["openDirectory" as const, "createDirectory" as const, "promptToCreate" as const],
+    };
+    const chosen = owner ? await dialog.showOpenDialog(owner, options) : await dialog.showOpenDialog(options);
+    const folder = chosen.filePaths[0];
+    if (chosen.canceled || !folder) return null;
+    const problem = await writeTemplate(resolve(folder), template.files);
+    return problem ?? this.open(folder);
+  }
+
   private startCore(): void {
     const addon = findAddon();
     if (!addon) {
@@ -243,7 +274,10 @@ export class Studio {
     this.core = core;
     this.ready = new Promise((done, fail) => {
       core.on("message", (message: CoreMessage) => {
-        if (message.type === "ready") done();
+        if (message.type === "ready") {
+          this.templates = message.templates;
+          done();
+        }
         else this.fromCore(message);
       });
       // A core that stops before it is ready, as when the addon does not load.
@@ -316,6 +350,7 @@ export class Studio {
       {
         label: "&File",
         submenu: [
+          { label: "&New Project…", accelerator: "CmdOrCtrl+N", click: () => this.command("new-project") },
           {
             label: "&Open Project…",
             accelerator: "CmdOrCtrl+O",
