@@ -35,23 +35,16 @@ impl Host {
         }
         let point = Point::new(Abs::pt(x), Abs::pt(y));
         let handles = pages.handles();
-        // The dynamic elements' boxes on the page clicked, from the same
-        // layout (memoised at this revision), found only when asked.
+        // The dynamic elements' boxes on the page clicked, in the layout
+        // the handles were made from, found only when asked.
         let key = pages.key();
-        let laid = folio::pages_versioned(
-            self.world(),
-            key.target,
-            key.variant.as_ref(),
-            key.version.as_ref(),
-        )
-        .map_err(failed)?;
-        let areas = match laid.as_ref().and_then(|l| l.pages.get(page)) {
-            Some(shown) => select::dynamic_areas(
+        let areas = match pages.fragments().get(page) {
+            Some(fragment) => select::dynamic_areas(
                 self.world(),
                 key.target,
                 key.variant.as_ref(),
                 key.version.as_ref(),
-                &[(page, &shown.fragment)],
+                &[(page, fragment)],
             )
             .map_err(failed)?,
             None => Vec::new(),

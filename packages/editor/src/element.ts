@@ -67,6 +67,9 @@ export class FolioEditorElement extends HTMLElement {
   private unsubscribe: (() => void) | null = null;
   private frame = 0;
   private dragging = false;
+  /** Counts pointer actions, so that an element chosen by an earlier one is dropped. */
+  private pointerSeq = 0;
+  private pressedAt: { x: number; y: number } | null = null;
   // The host's overlays by page, each with the list it was set over.
   private readonly overlays = new Map<number, { overlay: Overlay; list: DisplayList }>();
   // Block handles (#150), where the core draws them, and the overlay each
@@ -262,6 +265,12 @@ export class FolioEditorElement extends HTMLElement {
       void this.handles.startDrag({ page: index, x: at.x, y: at.y });
       return;
     }
+    // Each press, and a drag away from it, makes a choice of an earlier
+    // press stale; a jitter of a few pixels does not.
+    if (!extend) this.pressedAt = { x: e.clientX, y: e.clientY };
+    const from = this.pressedAt;
+    if (!extend || !from || Math.hypot(e.clientX - from.x, e.clientY - from.y) > 4) this.pointerSeq++;
+    const seq = this.pointerSeq;
     const core = session.core;
     const choosing = !extend && !e.shiftKey && core.selectableAt;
     // An input's box, or with Alt anything in a live region, chooses the
@@ -272,6 +281,7 @@ export class FolioEditorElement extends HTMLElement {
       ? new Promise<Chosen | null>((resolve) => resolve(core.selectableAt!(index, at.x, at.y, e.altKey))).catch(() => null)
       : Promise.resolve(null);
     const chosen = (found: Chosen | null) => {
+      if (seq !== this.pointerSeq) return found;
       if (found) this.dispatchEvent(new CustomEvent<Chosen>(CHOOSE_EVENT, { detail: found }));
       return found;
     };
