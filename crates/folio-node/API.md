@@ -24,6 +24,20 @@ Prebuilt binaries for hosts, and how a host bundles them, are in
 
 Each version lists what it adds and, before 1.0, what it breaks.
 
+## 0.2.15
+
+Adds the DOCX outline for an editor's target views (SPEC §12.4, #153).
+`Project.docxOutline(variant, version)` answers `{ paragraphs: [{ style,
+text, depth, source }], styles: [{ id, name, basedOn, reused }] }`: each
+paragraph of the Word document the variant's DOCX build writes, in order
+(those of table cells and anchored text boxes where they stand, `depth`
+one more inside each), with the id of the Word style it receives, its text
+and where it is written (`{ path, start, end }`, bytes of the source, or
+`null`); and the styles they name, by the names Word shows, `reused` where
+the document's Word template defines the style. It is read from the
+document the writer writes, so it matches the export's style mapping. It
+answers `null` where the build makes no document.
+
 ## 0.2.14
 
 Adds what an editor's source pane asks of the core (SPEC §12.3, §12.4,

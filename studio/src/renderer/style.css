@@ -24,7 +24,12 @@ h2 { font-size: 12px; margin: 0 0 4px; color: var(--studio-muted); text-transfor
 #steps { width: 140px; overflow: auto; border-right: 1px solid var(--studio-border); background: var(--studio-panel); }
 body.no-deck #steps { display: none; }
 #pages { flex: 1; overflow: auto; padding: var(--studio-page-gap); display: flex; justify-content: safe center; align-items: flex-start; }
-#editor { flex: none; width: 794px; outline: none; }
+#editor, #compare-editor { flex: none; width: 794px; outline: none; }
+#pages { gap: var(--studio-page-gap); }
+#compare-editor, #outline { display: none; }
+body.comparing #compare-editor { display: block; }
+body.view-outline #editor { display: none; }
+body.view-outline #outline { display: block; flex: 1; max-width: 900px; background: #fff; padding: 8px 12px; border: 1px solid var(--studio-border); }
 .panels { width: 320px; overflow: auto; padding: 8px 10px; display: flex; flex-direction: column; gap: 12px; background: var(--studio-panel); border-left: 1px solid var(--studio-border); }
 .source { height: 220px; display: flex; flex-direction: column; padding: 4px 10px 0; background: var(--studio-panel); border-top: 1px solid var(--studio-border); }
 #source { flex: 1; min-height: 0; background: #fff; border: 1px solid var(--studio-border); }
@@ -35,3 +40,13 @@ body.no-project .body, body.no-project .source { visibility: hidden; }
 .spelling .word { margin: 0 0 6px; }
 .spelling .suggestions { display: flex; flex-wrap: wrap; gap: 4px; color: var(--studio-muted); }
 .spelling .suggestions button { color: inherit; }
+
+/* The pages' menu (*Edit source*) and an element's schema page. */
+.page-menu { position: fixed; z-index: 10; display: flex; flex-direction: column; padding: 4px 0;
+  background: Canvas; color: CanvasText; border: 1px solid GrayText; border-radius: 4px;
+  box-shadow: 0 2px 8px rgb(0 0 0 / 0.2); }
+.page-menu[hidden] { display: none; }
+.page-menu button { border: 0; background: none; padding: 4px 16px; text-align: start; font: inherit; }
+.page-menu button:hover, .page-menu button:focus { background: Highlight; color: HighlightText; }
+.schema { max-width: min(48rem, 90vw); max-height: 80vh; }
+.schema pre { white-space: pre-wrap; font: 13px/1.4 ui-monospace, monospace; overflow: auto; }
