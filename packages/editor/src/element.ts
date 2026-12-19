@@ -70,6 +70,8 @@ export class FolioEditorElement extends HTMLElement {
   /** Counts pointer actions, so that an element chosen by an earlier one is dropped. */
   private pointerSeq = 0;
   private pressedAt: { x: number; y: number } | null = null;
+  // A press in the margin column that adds a note once let go unmoved.
+  private pendingNote: { page: number; x: number; y: number; seq: number } | null = null;
   // The host's overlays by page, each with the list it was set over.
   private readonly overlays = new Map<number, { overlay: Overlay; list: DisplayList }>();
   // Block handles (#150), where the core draws them, and the overlay each
@@ -94,12 +96,18 @@ export class FolioEditorElement extends HTMLElement {
     root.append(style, this.pagesEl);
     this.addEventListener("pointerdown", (e) => this.pointer(e, false));
     this.addEventListener("pointermove", (e) => {
+      // A press in the margin that moves is no click: it adds no note.
+      const from = this.pressedAt;
+      if (this.pendingNote && from && Math.hypot(e.clientX - from.x, e.clientY - from.y) > 4) this.pendingNote = null;
       if (this.movingBlock) this.moveBlock(e);
       else if (this.dragging && e.buttons & 1) this.pointer(e, true);
       else if (!e.buttons) this.hover(e);
     });
     this.addEventListener("pointerup", () => {
       this.dragging = false;
+      const note = this.pendingNote;
+      this.pendingNote = null;
+      if (note && note.seq === this.pointerSeq) this.addNote(note);
       if (this.movingBlock) {
         this.movingBlock = false;
         void this.handles?.drop();
@@ -117,6 +125,28 @@ export class FolioEditorElement extends HTMLElement {
         e.stopImmediatePropagation();
       }
     });
+  }
+
+  /**
+   * Adds a note for a click in the margin column. The hover may not have
+   * caught up with the pointer: where a block (a note) is under it after
+   * all, the click places the caret there instead.
+   */
+  private addNote(note: { page: number; x: number; y: number; seq: number }): void {
+    const session = this.current;
+    const handles = this.handles;
+    if (!session || !handles) return;
+    void (async () => {
+      let block: number | null = null;
+      try {
+        block = (await session.core.blockAt?.(note.page, note.x, note.y)) ?? null;
+      } catch {
+        block = null;
+      }
+      if (note.seq !== this.pointerSeq) return;
+      if (block !== null) await session.click(note.page, note.x, note.y);
+      else await handles.addNote(note.page, note.x, note.y);
+    })();
   }
 
   /** The session the editor shows and drives. */
@@ -271,6 +301,17 @@ export class FolioEditorElement extends HTMLElement {
       this.setPointerCapture?.(e.pointerId);
       e.preventDefault();
       void this.handles.startDrag({ page: index, x: at.x, y: at.y });
+      return;
+    }
+    const handles = this.handles;
+    if (!extend && !e.shiftKey && !e.altKey && e.detail <= 1 && handles && handles.hovered === null
+      && handles.inMargin(index, at.x, at.y)) {
+      // A click in the margin column, beside no note: a sidenote is added
+      // at the end of the body line beside it, with the caret in it, once
+      // the button is let go where it was pressed.
+      this.focus({ preventScroll: true });
+      e.preventDefault();
+      this.pendingNote = { page: index, x: at.x, y: at.y, seq };
       return;
     }
     const core = session.core;

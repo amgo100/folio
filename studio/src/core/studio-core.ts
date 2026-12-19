@@ -37,6 +37,8 @@ export interface AddonPages {
   elementOf?(span: string): number | null;
   /** A float's targets on a page (API 0.2.21, #150). */
   floatTargets?(page: number, element: number): unknown[];
+  /** The margin column of a page (API 0.2.29, #150). */
+  marginColumn?(page: number): unknown;
   /** The parts of the pages that show bytes of a source, where a comment is drawn (API 0.2.23, #173). */
   find?(path: string, start: number, end: number): CommentArea[];
 }
@@ -111,6 +113,10 @@ export interface AddonProject {
   resizeObject?(pages: AddonPages, element: number, page: number, width: number): unknown;
   /** What a click on the page chooses for the step editor, from API 0.2.24 (#150, #154). */
   selectableAt?(pages: AddonPages, page: number, x: number, y: number, anywhere: boolean): unknown;
+  /** Margin notes added by a click in the margin and moved by a drag, from API 0.2.29 (#150). */
+  noteAnchor?(pages: AddonPages, page: number, x: number, y: number, element?: number): unknown;
+  addNote?(pages: AddonPages, page: number, x: number, y: number, kind: string): { path: string; ops: unknown[] } | null;
+  moveNote?(pages: AddonPages, element: number, page: number, x: number, y: number): { path: string; ops: unknown[] } | null;
   /** Style editing (`folio::style_edit`), from API 0.2.11. */
   stylesheets?(): string[];
   styleRules?(path: string): unknown;
@@ -153,9 +159,19 @@ export interface AddonProject {
   compileAsync?(target: string, variant: string | null, version: string | null): Promise<AddonBuilt>;
   compile?(target: string, variant: string | null, version: string | null): AddonBuilt;
   /** Graphic editing (SPEC §9.6, #156), from API 0.2.16. */
-  graphic?(target: string, variant: string | null, path: string, at: number): unknown;
+  graphic?(target: string, variant: string | null, path: string, at: number, version?: string | null): unknown;
   graphicLabel?(target: string, variant: string | null, path: string, at: number, part: number, x: number,
-    y: number): unknown;
+    y: number, version?: string | null): unknown;
+}
+
+/** Whether an API version (`0.2.29`) is `wanted` or later. */
+export function apiAtLeast(api: string, wanted: string): boolean {
+  const parts = (v: string) => v.split(".").map((n) => Number.parseInt(n, 10) || 0);
+  const [a, b] = [parts(api), parts(wanted)];
+  for (let i = 0; i < 3; i++) {
+    if ((a[i] ?? 0) !== (b[i] ?? 0)) return (a[i] ?? 0) > (b[i] ?? 0);
+  }
+  return true;
 }
 
 /** A buffer's state, as folio-node's `Editor` answers it. */
@@ -205,6 +221,8 @@ export interface Addon {
   Editor: new () => AddonEditor;
   /** The typing fast path, from API 0.2.8; without it every keystroke takes the full path. */
   Typing?: new (target: string, variant?: string | null) => AddonTyping;
+  /** A presentation of a variant's live build (presentation mode, #154). */
+  PresentSession?: new (project: AddonProject, variant?: string | null) => import("./present.ts").AddonPresentSession;
 }
 
 /**
@@ -559,6 +577,21 @@ export class StudioCore {
     return this.need();
   }
 
+  /** The project open, for a presentation (`present.ts`). */
+  get openProject(): AddonProject {
+    return this.need();
+  }
+
+  /** Which project is open: it goes up each time one is opened. */
+  get projectEpoch(): number {
+    return this.epoch;
+  }
+
+  /** The addon, for a presentation's session. */
+  get addonModule(): Addon {
+    return this.addon;
+  }
+
   /**
    * The changes a window did not make itself since `since`, once there
    * are any: at once when there are, else when the next comes.
@@ -665,14 +698,19 @@ export function windowApi(core: StudioCore, window: number): object {
     redo: (path: string) => core.redo(window, path),
     // The graphic editor (#156): a drawing read as parts, and its drags.
     graphic: (b: Build, path: string, at: number) => {
-      // An addon before 0.2.16 reads no drawing: a double click on the pages finds none.
+      // An addon before 0.2.16 reads no drawing: a double click on the pages
+      // finds none; one before 0.2.29 none on a version's pages, which it
+      // would read on the variant's.
       const project = core.panels;
-      return project.graphic ? project.graphic(build(b).target, build(b).variant, path, at) : null;
+      const { target, variant, version } = build(b);
+      if (version !== null && !apiAtLeast(core.info().api, "0.2.29")) return null;
+      return project.graphic ? project.graphic(target, variant, path, at, version) : null;
     },
     graphicLabel: (b: Build, path: string, at: number, part: number, x: number, y: number) => {
       const project = core.panels;
       if (!project.graphicLabel) throw new Error("this addon cannot edit drawings: it needs folio-node 0.2.16 or later");
-      return project.graphicLabel(build(b).target, build(b).variant, path, at, part, x, y);
+      const { target, variant, version } = build(b);
+      return project.graphicLabel(target, variant, path, at, part, x, y, version);
     },
     graphicEdit: (path: string, label: string, op: unknown, group: number | null) =>
       core.graphicEdit(window, path, label, op, group),
@@ -756,6 +794,27 @@ export function windowApi(core: StudioCore, window: number): object {
       const shown = pages;
       if (!shown || !core.panels.selectableAt) return null;
       return core.panels.selectableAt(shown, page, x, y, anywhere);
+    },
+    // Margin notes (#150): added by a click in the margin column, moved by
+    // a drag to the body line they are anchored after.
+    marginColumn: (page: number) => pages?.marginColumn?.(page) ?? null,
+    noteAnchor: (page: number, x: number, y: number, ref?: { source: bigint; instance: bigint }) => {
+      const shown = pages;
+      if (!shown || !core.panels.noteAnchor) return null;
+      const index = ref ? shown.elementOf?.(`${ref.source}:${ref.instance}`) ?? null : undefined;
+      if (index === null) return null;
+      return core.panels.noteAnchor(shown, page, x, y, index);
+    },
+    addNote: (page: number, x: number, y: number, kind: string) => {
+      const shown = pages;
+      if (!shown || !core.panels.addNote) return null;
+      return core.panels.addNote(shown, page, x, y, kind);
+    },
+    moveNote: (ref: { source: bigint; instance: bigint }, page: number, x: number, y: number) => {
+      const shown = pages;
+      const index = shown?.elementOf?.(`${ref.source}:${ref.instance}`) ?? null;
+      if (!shown || index === null || !core.panels.moveNote) return null;
+      return core.panels.moveNote(shown, index, page, x, y);
     },
     // Spell checking (#148): the misspelled words of the build the window
     // laid out last, with each page's squiggles over those pages, while

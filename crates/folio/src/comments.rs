@@ -605,12 +605,12 @@ mod tests {
             text,
             Change::Reply {
                 to: id.clone(),
-                note: note("Asia", "It is."),
+                note: note("Kim", "It is."),
             },
         );
         assert_eq!(
             replied,
-            "A ball is /*{dropped from rest}? Adam: Why?\n> Asia 2026-12-19: It is. */."
+            "A ball is /*{dropped from rest}? Adam: Why?\n> Kim 2026-12-19: It is. */."
         );
         let resolved = change(
             &replied,
@@ -627,7 +627,7 @@ mod tests {
                 text: "Yes.".into(),
             },
         );
-        assert!(edited.contains("> Asia 2026-12-19: Yes. */"));
+        assert!(edited.contains("> Kim 2026-12-19: Yes. */"));
         let fewer = change(
             &edited,
             Change::Remove {
@@ -818,11 +818,11 @@ mod tests {
             text,
             Change::Reply {
                 to: id.clone(),
-                note: note("Asia", "Yes."),
+                note: note("Kim", "Yes."),
             },
         );
         assert!(
-            replied.contains("/*? @split Adam: Two questions?\n> Asia 2026-12-19: Yes. */"),
+            replied.contains("/*? @split Adam: Two questions?\n> Kim 2026-12-19: Yes. */"),
             "{replied}"
         );
         let id = comments(&Source::detached(&replied))[0].id.clone();

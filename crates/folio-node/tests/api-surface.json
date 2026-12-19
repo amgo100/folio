@@ -1,5 +1,5 @@
 {
-  "api": "0.2.26",
+  "api": "0.2.29",
   "exports": {
     "Deck": [
       "advanceTo",
@@ -64,6 +64,7 @@
       "fonts",
       "glyphs",
       "lists",
+      "marginColumn",
       "overlay",
       "overlaySvg",
       "revision",
@@ -94,6 +95,7 @@
       "tick"
     ],
     "Project": [
+      "addNote",
       "builds",
       "check",
       "commentEdits",
@@ -132,7 +134,9 @@
       "load",
       "lockComponents",
       "masters",
+      "moveNote",
       "moveStep",
+      "noteAnchor",
       "outputPath",
       "pageMirror",
       "pages",

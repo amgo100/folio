@@ -24,6 +24,51 @@ Prebuilt binaries for hosts, and how a host bundles them, are in
 
 Each version lists what it adds and, before 1.0, what it breaks.
 
+## 0.2.29
+
+Reads drawings in versions of shuffled papers (SPEC §6.4, §9.6, #156).
+`Project.graphic` and `Project.graphicLabel` take an optional last
+argument, `version`: the drawing is read on that version's pages, where
+shuffling moved it. Breaks nothing.
+
+## 0.2.28
+
+Adds table rows and columns to the editing operations (SPEC §7.4, §12.4,
+#150). `Editor.transact` takes `{ op: "insertRow", at, below }`,
+`{ op: "deleteRow", at }`, `{ op: "insertColumn", at, right }` and
+`{ op: "deleteColumn", at }`, where `at` is a byte in a row of a grid's
+pipe rows. A row is written in the table's columns and the table's rows are
+aligned again; a column is written in every row, `---` in the header's
+rule, and in `column-tracks` (a count, or `auto` in an array of tracks).
+They refuse a byte outside a table row, a header rule, a row a loop,
+function or binding writes, and a column of a table with `rows:`, merged
+cells, cells outside its rows or rows of different lengths.
+
+## 0.2.27
+
+Adds margin notes on the page view (SPEC §7.6, §12.4, #150).
+`Pages.marginColumn(page)` answers the margin column of a page's master as
+`{ x, y, width, height }`, or `null` where it has none.
+`Project.addNote(pages, page, x, y, kind)` answers the `insertElement` of
+an empty `sidenote` or `marginfigure` (`kind`) after the last word of the
+body line nearest a click in the margin column, and
+`Project.moveNote(pages, element, page, x, y)` two `editSource` operations
+that take a margin note's call out, with a label written after it, and
+write it after the last word of the body line nearest the point, each as
+`{ path, ops }`; `Project.noteAnchor(pages, page, x, y, element?)` answers
+where that is, as a caret `{ x, y, height }`, and with the dragged note's
+`element` only where its drop would move it. A body line is one in the
+page's body, showing no artifact, of markup outside headings, figures,
+captions, notes, raw text, strings, maths, loops, functions and bindings.
+They answer `null` where the click is outside the margin column or no body
+line can take a note. A kind that is not a margin note, an element that is
+not one written once in markup and pages of an earlier revision are
+refused; a drop where the note stands already answers `null`, and a
+dragged note passes over lines of other files and lines under other `#if`
+branches, element calls or `#pause`s; a move after which its call would
+read otherwise answers `null` too. Lines are ranked by their distance down
+the page, then across it. Breaks nothing.
+
 ## 0.2.26
 
 Adds what a screen reader says of a formula a maths editor has open (SPEC

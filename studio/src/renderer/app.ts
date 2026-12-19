@@ -15,7 +15,7 @@
 
 import { Connection } from "@folio/client";
 import {
-  type BlockDrop, byteLength, type Chosen, type FloatTarget, type StyleChange as FloatChange, type CaretData, type EditorCore, EditorSession, type HandleRequest, type InstanceRef, type Layout, type Op,
+  type BlockDrop, byteLength, type Chosen, type NoteCaret, type NoteRect, type FloatTarget, type StyleChange as FloatChange, type CaretData, type EditorCore, EditorSession, type HandleRequest, type InstanceRef, type Layout, type Op,
 } from "@folio/editor";
 import { CHOOSE_EVENT, defineFolioEditor, type FolioEditorElement } from "@folio/editor/element";
 import {
@@ -53,6 +53,8 @@ interface Bridge {
   status(): Promise<{ root: string | null; problem: string | null }>;
   onCommand(listener: (command: string) => void): void;
   onProblem(listener: (problem: string) => void): void;
+  /** Presents a variant's slides (#154). */
+  present(variant: string | null): void;
 }
 
 declare global {
@@ -128,6 +130,10 @@ export class StudioClient implements CommentsCalls, EditorCore, PanelsCore, Spel
   formatFloat(element: InstanceRef, set: [string, string | null][]) { return this.call<FloatChange>("formatFloat", element, set); }
   resizeObject(element: InstanceRef, page: number, width: number) { return this.call<FloatChange>("resizeObject", element, page, width); }
   selectableAt(page: number, x: number, y: number, anywhere: boolean) { return this.call<Chosen | null>("selectableAt", page, x, y, anywhere); }
+  marginColumn(page: number) { return this.call<NoteRect | null>("marginColumn", page); }
+  noteAnchor(page: number, x: number, y: number, note?: InstanceRef) { return this.call<NoteCaret | null>("noteAnchor", page, x, y, note); }
+  addNote(page: number, x: number, y: number, kind: "sidenote" | "marginfigure") { return this.call<BlockDrop | null>("addNote", page, x, y, kind); }
+  moveNote(note: InstanceRef, page: number, x: number, y: number) { return this.call<BlockDrop | null>("moveNote", note, page, x, y); }
 
   // Spell checking of the pages laid out last.
   spelling() { return this.call<SpellingAnswer | null>("spelling"); }
@@ -762,8 +768,16 @@ export class StudioWindow {
     else if (command === "undo" || command === "redo") void this.history(command);
     else if (command === "select-all" && inEditor) void session?.selectAll();
     else if (command === "select-all" && document.activeElement === this.compareEditor) void this.compare?.session.selectAll();
+    else if (command === "present") this.present();
     else if (command === "formula") void this.math?.insertAtCaret().catch((e) => this.status(e instanceof Error ? e.message : String(e)));
     else if (session) void this.format(session, command);
+  }
+
+  /** Presents the slides of the variant this window shows, in presentation mode (#154). */
+  private present(): void {
+    if (!this.session) return;
+    window.studio.present(this.client.build.variant);
+    this.status("Presenting: Escape in a presentation window ends it.");
   }
 
   /** Runs a Format menu command on the page's caret, then gives the page the keyboard. */
@@ -773,7 +787,14 @@ export class StudioWindow {
     else if (heading) await session.setBlockKind("heading", Number(heading[1]));
     else if (command === "paragraph" || command === "list" || command === "enum") await session.setBlockKind(command);
     else if (command === "indent" || command === "outdent") await session.indentItem(command === "outdent");
-    else return;
+    else if (command.startsWith("row-") || command.startsWith("column-")) {
+      const made = command === "row-above" || command === "row-below" ? await session.insertRow(command === "row-below")
+        : command === "row-delete" ? await session.deleteRow()
+        : command === "column-left" || command === "column-right" ? await session.insertColumn(command === "column-right")
+        : await session.deleteColumn();
+      // The menu says nothing by itself where the caret is in no table, or in one whose source the change cannot be made in.
+      if (!made) this.status("This table cannot be changed here: put the caret in one of its rows, or use Edit Source.");
+    } else return;
     this.editor.focus();
   }
 
@@ -892,9 +913,13 @@ export class StudioWindow {
         run: () => session && this.format(session, "indent") },
       { id: "outdent", title: "Format: Outdent Item", shortcut: "Shift+Tab", disabled: closed,
         run: () => session && this.format(session, "outdent") },
+      ...([["row-above", "Insert Row Above"], ["row-below", "Insert Row Below"], ["row-delete", "Delete Row"],
+        ["column-left", "Insert Column Left"], ["column-right", "Insert Column Right"], ["column-delete", "Delete Column"]] as const)
+        .map(([id, title]): Command => ({ id, title: `Table: ${title}`, disabled: closed, run: () => session && this.format(session, id) })),
       { id: "edit-source", title: "Go: Edit Source at the Caret", disabled: closed, run: () => this.editSourceAtCaret() },
       { id: "touches-clear", title: "View: Clear the Source-Touch Log", disabled: this.touches.touches.length === 0 ? "No source was touched." : undefined,
         run: () => this.touches.clear() },
+      { id: "present", title: "View: Present", shortcut: "F5", disabled: closed, run: () => this.present() },
       { id: "zoom-in", title: "View: Zoom In", shortcut: key("Ctrl+="), run: () => this.stepZoom(1) },
       { id: "zoom-out", title: "View: Zoom Out", shortcut: key("Ctrl+-"), run: () => this.stepZoom(-1) },
       { id: "zoom-reset", title: "View: Actual Size", shortcut: key("Ctrl+0"), run: () => this.setZoom(1) },

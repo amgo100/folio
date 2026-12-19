@@ -12,6 +12,12 @@ ipcRenderer.on("studio:core-port", (event) => {
   window.postMessage({ type: "studio:core-port" }, window.location.origin, event.ports);
 });
 
+// A presentation window's two ports (#154), to the session controller and
+// for its glyphs.
+ipcRenderer.on("studio:present-ports", (event, role: string) => {
+  window.postMessage({ type: "studio:present-ports", role: String(role) }, window.location.origin, event.ports);
+});
+
 const listen = (channel: string) => (listener: Listener) => {
   ipcRenderer.on(channel, (_event, value: string) => listener(String(value)));
 };
@@ -23,6 +29,10 @@ contextBridge.exposeInMainWorld("studio", Object.freeze({
   openProject: (): Promise<string | null> => ipcRenderer.invoke("studio:open-project"),
   /** The project folder open, and what went wrong outside the window. */
   status: (): Promise<{ root: string | null; problem: string | null }> => ipcRenderer.invoke("studio:status"),
+  /** Presents a variant's slides in presentation mode (#154). */
+  present: (variant: string | null) => ipcRenderer.send("studio:present", variant),
+  /** Ends the presentation, from one of its windows. */
+  endPresentation: () => ipcRenderer.send("studio:present-end"),
   /** Menu commands: zoom, save, undo and redo, and the Format menu's. */
   onCommand: listen("studio:command"),
   /** Problems outside the window: a file that could not be written, the core stopping. */

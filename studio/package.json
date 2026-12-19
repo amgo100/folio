@@ -21,6 +21,7 @@
     "@folio/graphic-editor": "0.0.0",
     "@folio/math-editor": "0.0.0",
     "@folio/panels": "0.0.0",
+    "@folio/present": "0.0.0",
     "@folio/viewer": "0.0.0",
     "electron-updater": "6.8.11"
   },
