@@ -165,3 +165,38 @@ fn the_corpus_decks_send_no_leaks() {
         );
     }
 }
+
+/// Samples that set every input of a live region leak nothing (#1498):
+/// its small multiples, left out where `live-static` is not `grid`, are
+/// captioned with every input's value, and their text, beside the region's
+/// at the defaults, is what the slide shows.
+#[test]
+fn samples_that_set_every_input_leak_nothing() {
+    let dir = corpus().join("lesson");
+    let mut world = project(&dir);
+    let text = world.source("main.fol").unwrap().text().to_owned();
+    let before = "samples: ((angle: 30), (angle: 60))";
+    assert!(
+        text.contains(before),
+        "the lesson's live region has samples"
+    );
+    for samples in [
+        "samples: ((angle: 50, speed: 10),)",
+        "samples: ((angle: 20, speed: 15), (angle: 70))",
+    ] {
+        world
+            .set_source("main.fol", &text.replace(before, samples))
+            .unwrap();
+        for (variant, target) in world.builds() {
+            if !matches!(target, Target::Pptx | Target::Docx) {
+                continue;
+            }
+            let found = folio::check_leaks(&world, target, variant.as_ref(), None).unwrap();
+            let bad: Vec<_> = found
+                .iter()
+                .filter(|d| [LEAK, LEAK_TEXT].contains(&d.code.as_deref().unwrap_or("")))
+                .collect();
+            assert!(bad.is_empty(), "{samples} {variant:?} {target:?}: {bad:#?}");
+        }
+    }
+}

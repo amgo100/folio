@@ -1514,8 +1514,11 @@ impl Hidden {
     /// has one, which stands for an element with none, such as a paragraph.
     fn element(&mut self, element: &Element, within: Span, kept: &Kept, seen: &mut Seen) {
         // The renderings a live region's overflow check measures are
-        // never drawn (SPEC §10.6).
-        if is_check(element) {
+        // never drawn (SPEC §10.6). Nor are its small multiples where
+        // `live-static` is not `grid`: they show its renderings at the
+        // defaults and at its samples, captioned with the inputs' values,
+        // which are told shown or hidden where they stand (#1498).
+        if is_check(element) || (is_grid(element) && !kept.locations.contains(&element.location)) {
             return;
         }
         let within = if element.span.is_detached() {
@@ -1620,7 +1623,8 @@ impl Hidden {
                 Node::Element(element)
                     if element.location != Location::DETACHED
                         && !kept.locations.contains(&element.location)
-                        && !is_check(element) =>
+                        && !is_check(element)
+                        && !is_grid(element) =>
                 {
                     self.locations.insert(element.location);
                     let at = if element.span.is_detached() {
@@ -2111,6 +2115,14 @@ fn is_check(element: &Element) -> bool {
     element.name.namespace.is_none()
         && element.name.name.as_str() == "live-rendering"
         && element.field("check").is_some()
+}
+
+/// Whether an element is the rendering of a live region's small
+/// multiples (`live-static: grid`, SPEC §10.6).
+fn is_grid(element: &Element) -> bool {
+    element.name.namespace.is_none()
+        && element.name.name.as_str() == "live-rendering"
+        && matches!(element.field("grid"), Some(Value::Bool(true)))
 }
 
 /// Checks the provenance of everything the PDF writer is given.
