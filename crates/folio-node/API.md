@@ -34,8 +34,10 @@ answers the manifest's text after one change, `{ text, label }`, keeping
 its comments and layout: `setLang`, `setStyles`, `addVariant`,
 `removeVariant` (taking the variant out of its numbering groups, and a
 group left with one variant away), `setTargets`, `setGroup`,
-`removeGroup`, `setOutput` and `setEmbedFonts`. It throws why where the
-manifest would not read, and changes nothing: the host writes the text.
+`removeGroup`, `setOutput` and `setEmbedFonts`. An optional second
+argument is the text to change, as the host's store holds the file, else
+the manifest the project last read. It throws why where the manifest
+would not read, and changes nothing: the host writes the text.
 
 ## 0.2.31
 

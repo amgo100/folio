@@ -206,6 +206,15 @@ pub fn edit(text: &str, change: &Change) -> Result<String, String> {
         .parse()
         .map_err(|e| format!("folio.toml does not read as TOML: {e}"))?;
     let root = doc.as_table_mut();
+    // The tables a removal may leave empty, where they hold something now.
+    let filled: Vec<&str> = ["output", "numbering-groups"]
+        .into_iter()
+        .filter(|key| {
+            root.get(key)
+                .and_then(Item::as_table)
+                .is_some_and(|t| !t.is_empty())
+        })
+        .collect();
     match change {
         Change::SetLang { lang } => {
             table(root, "project", false)?["lang"] = value(lang.as_str());
@@ -244,8 +253,9 @@ pub fn edit(text: &str, change: &Change) -> Result<String, String> {
                     let Some(list) = group.get_mut("variants").and_then(Item::as_array_mut) else {
                         continue;
                     };
+                    let before = list.len();
                     list.retain(|v| v.as_str() != Some(name));
-                    if list.len() < 2 {
+                    if list.len() < before && list.len() < 2 {
                         emptied.push(key.get().to_owned());
                     }
                 }
@@ -296,8 +306,8 @@ pub fn edit(text: &str, change: &Change) -> Result<String, String> {
             }
         }
     }
-    // A table left empty by a removal goes, unless it was written so.
-    for key in ["output", "numbering-groups"] {
+    // A table this change left empty goes; one written empty stays.
+    for key in filled {
         if root
             .get(key)
             .and_then(Item::as_table)
@@ -383,6 +393,19 @@ mod tests {
         );
         assert!(!out.contains("numbering-groups"), "{out}");
         assert!(!out.contains("[variants.markscheme]"), "{out}");
+        // A group the variant was not in stays, even of one variant; an
+        // empty table written so stays too.
+        let solo =
+            format!("{ACCEPTANCE}\n[numbering-groups.solo]\nvariants = [\"exam\"]\n\n[output]\n");
+        let out = change(
+            &solo,
+            Change::RemoveVariant {
+                name: "markscheme".into(),
+            },
+        );
+        assert!(out.contains("[numbering-groups.solo]"), "{out}");
+        assert!(!out.contains("[numbering-groups.paper]"), "{out}");
+        assert!(out.ends_with("[output]\n"), "{out}");
     }
 
     #[test]

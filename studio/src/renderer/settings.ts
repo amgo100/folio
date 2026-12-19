@@ -86,9 +86,16 @@ export class SettingsDialog {
       this.draw(settings);
       return true;
     } catch (e) {
+      // The controls go back to what the manifest holds.
+      if (this.shown) this.draw(this.shown);
       this.error.textContent = e instanceof Error ? e.message.replace(/^Error: /u, "") : String(e);
       return false;
     }
+  }
+
+  /** Reads the settings again where the dialog is open: `folio.toml` changed elsewhere. */
+  async reload(): Promise<void> {
+    if (this.dialog.open) this.draw(await this.core.settings());
   }
 
   private draw(settings: Settings): void {

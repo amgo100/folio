@@ -154,7 +154,7 @@ export interface AddonProject {
   /** The accessible mirror of a page and the file a build writes, from API 0.2.20. */
   /** Project settings (#160), from API 0.2.32. */
   settings?(): unknown;
-  editSettings?(change: unknown): { text: string; label: string };
+  editSettings?(change: unknown, text?: string): { text: string; label: string };
   pageMirror?(target: string, variant: string | null, version: string | null, page: number): unknown;
   outputPath?(target: string, variant: string | null, version: string | null): string | null;
   /** What a screen reader says of a formula a maths editor has open, from API 0.2.26 (#155). */
@@ -384,7 +384,9 @@ export class StudioCore {
   editSettings(change: unknown): unknown {
     const project = this.need();
     if (!project.editSettings) throw new Error("this addon edits no settings: it needs folio-node 0.2.32 or later");
-    const { text } = project.editSettings(change);
+    // The file as the folder holds it: one saved with an error was not read.
+    const now = this.store.files.get("folio.toml");
+    const { text } = project.editSettings(change, now ? new TextDecoder().decode(now) : undefined);
     this.store.write("folio.toml", new TextEncoder().encode(text));
     this.took(["folio.toml"]);
     return project.settings!();

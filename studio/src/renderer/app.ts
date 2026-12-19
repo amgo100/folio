@@ -755,6 +755,9 @@ export class StudioWindow {
   private async settingsChanged(): Promise<void> {
     const panels = this.panels;
     if (!panels) return;
+    // A dialog open here shows the file as it is now, so that its next
+    // change starts from it.
+    await this.settings.reload().catch(() => {});
     await panels.builds.refresh();
     const { target, variant } = panels.build;
     const builds = panels.builds.builds;
