@@ -7,12 +7,15 @@
   --studio-muted: #666;
   --studio-page-gap: 16px;
   --studio-font: system-ui, sans-serif;
+  /* The focus ring: at least 5:1 against the panels and the window (WCAG 1.4.11 asks 3:1). */
+  --studio-focus: #0b57d0;
   --folio-panel-border: var(--studio-border);
   --folio-editor-page-gap: var(--studio-page-gap);
   --folio-editor-caret-color: #1d1d1d;
   color-scheme: light;
 }
 * { box-sizing: border-box; }
+:where(button, select, input, textarea, a, [tabindex]):focus-visible { outline: 2px solid var(--studio-focus); outline-offset: 1px; }
 html, body { height: 100%; margin: 0; }
 body { display: flex; flex-direction: column; font: 13px/1.4 var(--studio-font); color: var(--studio-text); background: var(--studio-bg); }
 h2 { font-size: 12px; margin: 0 0 4px; color: var(--studio-muted); text-transform: uppercase; letter-spacing: 0.04em; }

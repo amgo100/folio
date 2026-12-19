@@ -76,7 +76,8 @@ export class MathEditor {
   #formula: MathFormula | null = null;
   #caret: MathCaret | null = null;
   #mode: MathMode = "structure";
-  #group = 1;
+  // Random, as undo groups are shared by every editor of a buffer.
+  #group = Math.floor(Math.random() * 2 ** 40) * 1024;
   #typing = false;
   #listeners = new Set<(state: MathEditorState) => void>();
 

@@ -29,7 +29,9 @@
 //   readers, the command palette opened by its keys, filtered and run, and
 //   every build exported to the folder.
 // - drawings (#156): a drawing added to the source, opened by a double
-//   click on its arrow, and its start dragged on the page into the source.
+//   click on its arrow, and its start dragged on the page into the source;
+// - formulas (#155): a formula added to the source, opened by a double
+//   click, and a square typed into it by keys.
 //
 // It prints a JSON report on standard output and exits with 1 when a check
 // fails. Without a display, run it under `xvfb-run`.
@@ -531,6 +533,55 @@ async function run(): Promise<void> {
     await page(window, `document.getElementById("editor").dispatchEvent(new KeyboardEvent("keydown",
       { key: "Escape", bubbles: true, composed: true }))`);
     check(await page<boolean>(window, "window.folioStudio.drawing?.open === false"), "Escape closes the drawing");
+  }
+
+  // ---- Formulas (#155) ----
+  // A formula added at the end, opened by a double click on it, a square
+  // typed after its last item by keys: the structure in the source.
+  const before = (await state(window))!.text ?? "";
+  const formula = "\nThe sum $a + b$ here.\n";
+  const formulaAt = Buffer.byteLength(before);
+  await page(window, `window.folioStudio.session.edit("main.fol", "Type",
+    [{ op: "editSource", range: { start: ${formulaAt}, end: ${formulaAt} }, text: ${JSON.stringify(formula)} }])`);
+  check(await until("the formula is laid out", async () => {
+    const s = (await state(window))!;
+    return s.text === before + formula && s.laidOut;
+  }, 30_000), "a formula added to the source is laid out");
+  const glyph = await page<{ page: number; x: number; y: number } | null>(window, `(() => {
+    const studio = window.folioStudio;
+    const map = studio.session.caretMap;
+    const file = map.paths.indexOf("main.fol");
+    const s = map.segments.find((s) => s.file === file && s.start >= ${formulaAt + Buffer.byteLength("\nThe sum $")}
+      && s.end <= ${formulaAt + Buffer.byteLength("\nThe sum $a + b")});
+    if (!s) return null;
+    const line = map.lines[s.line];
+    return { page: line.page, x: (s.left + s.right) / 2, y: (line.top + line.bottom) / 2 };
+  })()`);
+  check(glyph !== null, "the formula's glyphs are on the caret map");
+  if (glyph) {
+    await page(window, `(() => {
+      const studio = window.folioStudio;
+      const el = studio.editor.shadowRoot.querySelectorAll("folio-page")[${glyph.page}];
+      const box = el.getBoundingClientRect();
+      const list = studio.session.view().lists[${glyph.page}];
+      el.dispatchEvent(new MouseEvent("dblclick", { bubbles: true, composed: true, cancelable: true,
+        clientX: box.left + ${glyph.x} * box.width / list.width, clientY: box.top + ${glyph.y} * box.height / list.height }));
+    })()`);
+    check(await until("a double click opens the formula", async () =>
+      page<boolean>(window, "window.folioStudio.math?.open === true"), 10_000), "a double click on a formula opens it");
+    for (const key of ["End", "^", "2"]) {
+      await page(window, `document.getElementById("editor").dispatchEvent(new KeyboardEvent("keydown",
+        { key: ${JSON.stringify(key)}, bubbles: true, composed: true, cancelable: true }))`);
+    }
+    check(await until("the square is written", async () => {
+      const s = (await state(window))!;
+      const written = (s.text ?? "").slice(before.length);
+      report.formula = { text: written, status: await page<string>(window, 'document.getElementById("status").textContent') };
+      return /\$a \+ b\^\(?2\)?\$/.test(written) && s.source === s.text && s.laidOut;
+    }, 30_000), "keys typed into a formula write its structure to the source");
+    await page(window, `document.getElementById("editor").dispatchEvent(new KeyboardEvent("keydown",
+      { key: "Escape", bubbles: true, composed: true }))`);
+    check(await page<boolean>(window, "window.folioStudio.math?.open === false"), "Escape closes the formula");
   }
 }
 // Not top-level await: Electron emits `ready` only once the main module has

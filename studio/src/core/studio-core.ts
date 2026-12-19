@@ -141,6 +141,9 @@ export interface AddonEditor {
   transact(project: AddonProject, path: string, label: string, ops: unknown[], group?: number | null): EditEvent;
   undo(project: AddonProject, path: string): EditEvent;
   redo(project: AddonProject, path: string): EditEvent;
+  /** Structural maths editing (SPEC §12.4), from API 0.2.13. */
+  mathFormula?(path: string, at: number): unknown;
+  mathEdit?(project: AddonProject, path: string, label: string, op: unknown, group: number | null): unknown;
   /** A drag of a drawing's part as one transaction (SPEC §9.6), from API 0.2.16. */
   graphicEdit?(project: AddonProject, path: string, label: string, op: unknown, group: number | null): EditEvent;
   save(project: AddonProject, store: Store, path: string): unknown;
@@ -415,6 +418,27 @@ export class StudioCore {
     return this.edited(origin, this.editor!.redo(this.need(), path));
   }
 
+  /** The text of a buffer as the core holds it now. */
+  bufferText(path: string): string {
+    this.openIfClosed(path);
+    return this.editor!.text(path);
+  }
+
+  /** The formula around byte `at` of a buffer, as `Editor.mathFormula` reads it, or null where the addon reads none. */
+  mathFormula(path: string, at: number): unknown {
+    this.openIfClosed(path);
+    return this.editor!.mathFormula?.(path, at) ?? null;
+  }
+
+  /** Makes a structural maths operation (`Editor.mathEdit`) as a transaction of window `origin`: its event and the caret after it. */
+  mathEdit(origin: number, path: string, label: string, op: unknown, group: number | null): { event: EditEvent; caret: unknown } {
+    this.openIfClosed(path);
+    const editor = this.editor!;
+    if (!editor.mathEdit) throw new Error("this addon cannot edit formulas: it needs folio-node 0.2.13 or later");
+    const made = editor.mathEdit(this.need(), path, label, op, group) as { event: EditEvent; caret: unknown };
+    return { event: this.edited(origin, made.event), caret: made.caret };
+  }
+
   /** Makes a drag of a drawing's part (`Editor.graphicEdit`) on a source's buffer, as a transaction of window `origin`. */
   graphicEdit(origin: number, path: string, label: string, op: unknown, group: number | null): EditEvent {
     this.openIfClosed(path);
@@ -610,6 +634,11 @@ export function windowApi(core: StudioCore, window: number): object {
     },
     graphicEdit: (path: string, label: string, op: unknown, group: number | null) =>
       core.graphicEdit(window, path, label, op, group),
+    // The maths editor (#155).
+    mathFormula: (path: string, at: number) => core.mathFormula(path, at),
+    mathText: (path: string) => core.bufferText(path),
+    mathEdit: (path: string, label: string, op: unknown, group: number | null) =>
+      core.mathEdit(window, path, label, op, group),
     layout: (b: Build) => {
       const built = build(b);
       pages = core.pages(built);
