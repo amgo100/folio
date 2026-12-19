@@ -156,13 +156,47 @@ impl State {
             }
             false => bytes,
         };
+        let id = file.id;
+        self.covering_bytes(id, shown)
+    }
+
+    /// The comments whose text a node shown whole, such as an inline
+    /// formula, shows.
+    pub(super) fn covering_node(&mut self, span: folio_syntax::Span) -> Vec<usize> {
+        if self.suspended {
+            return Vec::new();
+        }
+        let bytes = match span.get() {
+            folio_syntax::SpanKind::Number { id, num } => self
+                .files
+                .iter()
+                .find(|f| f.id == id)
+                .and_then(|f| f.source.range(num, None))
+                .map(|bytes| (id, bytes)),
+            folio_syntax::SpanKind::Range { id, range } => Some((id, range)),
+            folio_syntax::SpanKind::Detached => None,
+        };
+        match bytes {
+            Some((id, bytes)) => self.covering_bytes(id, bytes),
+            None => {
+                self.previous.clear();
+                Vec::new()
+            }
+        }
+    }
+
+    /// The comments whose text the bytes `shown` of a file show.
+    fn covering_bytes(&mut self, id: FileId, shown: Range<usize>) -> Vec<usize> {
+        let Some(file) = self.files.iter().find(|f| f.id == id) else {
+            self.previous.clear();
+            return Vec::new();
+        };
         let covering: Vec<usize> = file
             .anchors
             .iter()
             .filter(|(_, anchor)| meets(anchor, &shown))
             .map(|(index, _)| *index)
             .collect();
-        let id = file.id;
         let covering = covering
             .into_iter()
             .filter(|&index| {
@@ -199,15 +233,25 @@ impl State {
         let mut texts = Vec::new();
         text_leaves(file.source.root(), 0, range, &mut texts);
         // A thread stands apart from its passage, perhaps in content the
-        // variant leaves out, such as an answer: inside a content block or
-        // a formula, that must show text, all of it shown.
+        // variant leaves out, such as an answer: inside a content block, a
+        // formula or a heading or item, that must show text, all of it
+        // shown; elsewhere, the text on each side of it must be shown.
         if entry.remark.name.is_some() {
             let root = file.source.root();
-            if let Some(block) = enclosing(root, 0, &entry.remark.comment) {
-                let before = texts.len();
-                text_leaves(root, 0, &block, &mut texts);
-                if texts.len() == before {
-                    return false;
+            let comment = &entry.remark.comment;
+            match enclosing(root, 0, comment) {
+                Some(block) => {
+                    let before = texts.len();
+                    text_leaves(root, 0, &block, &mut texts);
+                    if texts.len() == before {
+                        return false;
+                    }
+                }
+                None => {
+                    let mut all = Vec::new();
+                    text_leaves(root, 0, &(0..root.len()), &mut all);
+                    texts.extend(all.iter().rev().find(|t| t.end <= comment.start).cloned());
+                    texts.extend(all.iter().find(|t| t.start >= comment.end).cloned());
                 }
             }
         }
@@ -368,7 +412,7 @@ fn stories(docx: &mut Docx, f: &mut dyn FnMut(usize, &mut Vec<Inline>)) {
     }
 }
 
-/// The bytes of the innermost content block or formula, under `node`
+/// The bytes of the innermost content block, formula, heading or item, under `node`
 /// starting at byte `at`, that holds `range`; `None` at the top level.
 fn enclosing(node: &SyntaxNode, at: usize, range: &Range<usize>) -> Option<Range<usize>> {
     let mut start = at;
@@ -394,7 +438,10 @@ fn text_leaves(node: &SyntaxNode, at: usize, range: &Range<usize>, out: &mut Vec
     if end <= range.start || at >= range.end {
         return;
     }
-    if node.kind() == SyntaxKind::Text {
+    if matches!(
+        node.kind(),
+        SyntaxKind::Text | SyntaxKind::MathText | SyntaxKind::MathIdent
+    ) {
         let cut = at.max(range.start)..end.min(range.end);
         if !node.leaf_text()[cut.start - at..cut.end - at]
             .trim()

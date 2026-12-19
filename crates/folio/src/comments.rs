@@ -365,7 +365,11 @@ fn in_code(node: &SyntaxNode, offset: usize, at: usize, code: bool) -> bool {
     let mut after_hash = false;
     for child in node.children() {
         let end = start + child.len();
-        if start < at && at <= end && child.children().len() > 0 {
+        // A place at a node's end is in what holds the node, unless the
+        // node is the markup or formula inside brackets or dollars.
+        let inside = start < at
+            && (at < end || matches!(child.kind(), SyntaxKind::Markup | SyntaxKind::Math));
+        if inside && at <= end && child.children().len() > 0 {
             // In markup, what is not markup is an embedded expression; in
             // a formula, what follows a `#` is.
             let embedded = match node.kind() {
@@ -738,6 +742,20 @@ mod tests {
             },
         );
         assert_eq!(made, "#let x = (1, 2/*? Adam 2026-12-19: Why? */)\n");
+        // A selection that ends with an embedded call is markup's.
+        let text = "Some text #emph[important] here.";
+        let end = text.find(" here").unwrap();
+        let made = change(
+            text,
+            Change::Add {
+                range: 0..end,
+                note: note("Adam", "Why?"),
+            },
+        );
+        assert_eq!(
+            made,
+            "/*{Some text #emph[important]}? Adam 2026-12-19: Why? */ here."
+        );
     }
 
     #[test]

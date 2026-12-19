@@ -85,6 +85,17 @@ impl<'s> Lexer<'s> {
         self.passages.truncate(kept);
     }
 
+    /// Where the lexer read the starts and ends of remark passages.
+    pub(crate) fn passages(&self) -> &[(usize, bool)] {
+        &self.passages
+    }
+
+    /// Sets where the lexer read the starts and ends of remark passages,
+    /// as a checkpoint saved them.
+    pub(crate) fn set_passages(&mut self, passages: Vec<(usize, bool)>) {
+        self.passages = passages;
+    }
+
     /// Whether the last token contained a newline.
     pub(crate) fn newline(&self) -> bool {
         self.newline

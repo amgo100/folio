@@ -980,7 +980,20 @@ impl<'a> Cx<'a> {
                             && !seen_math.contains(&chunk.formula)
                         {
                             seen_math.push(chunk.formula);
+                            // The comments on the formula or inside it.
+                            let covering = self.comments.covering_node(object.span);
+                            let provenance = self.id(object.span, object.location);
+                            for &comment in &covering {
+                                for mark in self.comments.start(comment, provenance) {
+                                    items.push(Item::Inline(mark));
+                                }
+                            }
                             self.inline_math(chunk.formula, &style.style, context, &mut items);
+                            for &comment in &covering {
+                                for mark in self.comments.end(comment) {
+                                    items.push(Item::Inline(mark));
+                                }
+                            }
                         } else if let Some(drawing) = &object.drawing {
                             // A picture of the drawing as layout sets it,
                             // or with `export-as: native` its shapes

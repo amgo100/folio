@@ -193,6 +193,22 @@ fn a_thread_inside_a_hidden_answer_is_left_out() {
     formula.set_export_comments(true);
     let exam = parts(&formula, "exam");
     assert!(part(&exam, "word/comments.xml").is_none());
+    let markscheme = parts(&formula, "markscheme");
+    let xml = part(&markscheme, "word/comments.xml").expect("a comments part");
+    assert!(xml.contains("Accept twenty."), "{xml}");
+}
+
+#[test]
+fn a_passage_in_a_formula_reaches_word() {
+    let main = PLAIN.replace(
+        "Find its speed",
+        "Use $/*{v = u + a t}? Adam: Why not suvat? */$. Find its speed",
+    );
+    let mut world = world(&main);
+    world.set_export_comments(true);
+    let exam = parts(&world, "exam");
+    let xml = part(&exam, "word/comments.xml").expect("a comments part");
+    assert!(xml.contains("Why not suvat?"), "{xml}");
 }
 
 #[test]
