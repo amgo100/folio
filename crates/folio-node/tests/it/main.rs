@@ -9,6 +9,7 @@ mod docx_outline;
 mod drag;
 mod edit;
 mod float;
+mod ghosts;
 mod graphic;
 mod host;
 mod jobs;

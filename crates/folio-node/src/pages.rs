@@ -254,7 +254,7 @@ impl EditPages {
 }
 
 /// The build's key from its names, checked.
-fn names(
+pub(crate) fn names(
     target: &str,
     variant: Option<&str>,
     version: Option<&str>,
@@ -269,17 +269,25 @@ fn names(
     Ok((key.target, key.variant, key.version))
 }
 
-/// Lays the build out on `world`.
-fn lay_out(
+/// Lays the build out on `world`; with `ghosts`, with what its variant
+/// hides faded in ([`folio::ghosts`]).
+pub(crate) fn lay_out(
     world: &World,
     revision: u64,
     target: Target,
     variant: Option<&Name>,
     version: Option<&Name>,
+    ghosts: bool,
 ) -> HostResult<EditPages> {
-    let pages = folio::pages_versioned(world, target, variant, version)
-        .map_err(failed)?
-        .ok_or_else(|| HostError("the build has no pages: it fails before layout".into()))?;
+    let pages = if ghosts {
+        folio::ghosts::ghost_pages(world, target, variant, version)
+            .map_err(failed)?
+            .map(|ghosts| ghosts.pages)
+    } else {
+        folio::pages_versioned(world, target, variant, version).map_err(failed)?
+    };
+    let pages =
+        pages.ok_or_else(|| HostError("the build has no pages: it fails before layout".into()))?;
     let fragments: Vec<_> = pages.pages.iter().map(|p| &p.fragment).collect();
     let document = folio::document_versioned(world, variant, version)
         .map_err(failed)?
@@ -337,6 +345,7 @@ impl Host {
             target,
             variant.as_ref(),
             version.as_ref(),
+            false,
         )
     }
 
@@ -355,6 +364,7 @@ impl Host {
             target,
             variant,
             version,
+            ghosts: false,
         })
     }
 }
@@ -362,11 +372,13 @@ impl Host {
 /// A build's pages, laid out off the host's thread ([`Host::pages_job`]).
 #[derive(Debug)]
 pub struct PagesJob {
-    waiting: Waiting,
-    revision: u64,
-    target: Target,
-    variant: Option<Name>,
-    version: Option<Name>,
+    pub(crate) waiting: Waiting,
+    pub(crate) revision: u64,
+    pub(crate) target: Target,
+    pub(crate) variant: Option<Name>,
+    pub(crate) version: Option<Name>,
+    /// Whether what the variant hides is faded in ([`folio::ghosts`]).
+    pub(crate) ghosts: bool,
 }
 
 impl PagesJob {
@@ -385,6 +397,7 @@ impl PagesJob {
             self.target,
             self.variant.as_ref(),
             self.version.as_ref(),
+            self.ghosts,
         );
         drop(world);
         self.waiting.answer(result)

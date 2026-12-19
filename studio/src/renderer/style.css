@@ -67,3 +67,4 @@ body.no-project .body, body.no-project .source { visibility: hidden; }
 /* The compiler pin notice (#158). */
 .pin { padding: 0 6px; border: 1px solid #bf8700; border-radius: 3px; color: #7d4e00; font-size: 12px; }
 .pin[hidden] { display: none; }
+.touches { padding: 1px 6px; border-radius: 3px; background: #fff4d6; color: #5c3d00; white-space: nowrap; }

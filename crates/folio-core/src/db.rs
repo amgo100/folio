@@ -374,6 +374,16 @@ pub struct Build<'db> {
     /// the handout does. `false` for every other build.
     #[returns(copy)]
     pub deck: bool,
+    /// Whether the build shows, for an editor, what its variant hides
+    /// (SPEC §12.4, D-153-1): Select keeps what `display: none`, `display:
+    /// hidden`, `display: answer-space` and variant conditions leave out
+    /// and lists it
+    /// ([`crate::pipeline::Selected::ghosts`]), and the build is counted
+    /// and its references resolved as the build without it is
+    /// ([`Build::without_ghosts`]). No output is written from such a build,
+    /// and the leak check never reads one. `false` for every other build.
+    #[returns(copy)]
+    pub ghosts: bool,
 }
 
 /// The [`Build::step`] of a deck as a handout shows it: every slide at its
@@ -398,7 +408,7 @@ impl<'db> Build<'db> {
         pass: Option<crate::resolve::PageNumbers>,
     ) -> Self {
         Self::with_all(
-            db, project, target, variant, version, pass, None, None, false, false,
+            db, project, target, variant, version, pass, None, None, false, false, false,
         )
     }
 
@@ -416,6 +426,7 @@ impl<'db> Build<'db> {
             self.sample(db),
             self.untargeted(db),
             self.deck(db),
+            self.ghosts(db),
         )
     }
 
@@ -433,6 +444,7 @@ impl<'db> Build<'db> {
             self.sample(db),
             self.untargeted(db),
             self.deck(db),
+            self.ghosts(db),
         )
     }
 
@@ -450,6 +462,7 @@ impl<'db> Build<'db> {
             Some(sample),
             self.untargeted(db),
             self.deck(db),
+            self.ghosts(db),
         )
     }
 
@@ -470,6 +483,7 @@ impl<'db> Build<'db> {
             None,
             self.untargeted(db),
             self.deck(db),
+            self.ghosts(db),
         )
     }
 
@@ -502,6 +516,7 @@ impl<'db> Build<'db> {
             self.sample(db),
             self.untargeted(db),
             self.deck(db),
+            self.ghosts(db),
         )
     }
 
@@ -527,6 +542,7 @@ impl<'db> Build<'db> {
             base.sample(db),
             true,
             base.deck(db),
+            false,
         )
     }
 
@@ -545,6 +561,7 @@ impl<'db> Build<'db> {
             self.sample(db),
             self.untargeted(db),
             true,
+            self.ghosts(db),
         )
     }
 
@@ -569,6 +586,7 @@ impl<'db> Build<'db> {
             self.sample(db),
             self.untargeted(db),
             true,
+            self.ghosts(db),
         )
     }
 
@@ -589,6 +607,38 @@ impl<'db> Build<'db> {
             self.sample(db),
             self.untargeted(db),
             false,
+            self.ghosts(db),
+        )
+    }
+
+    /// The build that shows, for an editor, what `self` hides
+    /// ([`Build::ghosts`]).
+    pub fn with_ghosts(self, db: &'db dyn Db) -> Self {
+        self.ghosted(db, true)
+    }
+
+    /// The build without what [`Build::with_ghosts`] shows, or the build
+    /// itself.
+    pub fn without_ghosts(self, db: &'db dyn Db) -> Self {
+        if !self.ghosts(db) {
+            return self;
+        }
+        self.ghosted(db, false)
+    }
+
+    fn ghosted(self, db: &'db dyn Db, ghosts: bool) -> Self {
+        Self::with_all(
+            db,
+            self.project(db),
+            self.target(db),
+            self.variant(db).clone(),
+            self.version(db).clone(),
+            self.pass(db).clone(),
+            self.step(db),
+            self.sample(db),
+            self.untargeted(db),
+            self.deck(db),
+            ghosts,
         )
     }
 

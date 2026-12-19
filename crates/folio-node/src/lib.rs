@@ -23,6 +23,7 @@ pub mod docx_outline;
 pub mod drag;
 pub mod edit;
 pub mod float;
+pub mod ghosts;
 pub mod glyphs;
 pub mod graphic;
 pub mod host;

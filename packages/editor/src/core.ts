@@ -170,7 +170,7 @@ export interface EditorCore {
   selectableAt?(page: number, x: number, y: number, anywhere: boolean): Chosen | null | Promise<Chosen | null>;
   /**
    * The margin column of page `page` of the pages laid out last
-   * (`Pages.marginColumn`, API 0.2.25), or null where its master has
+   * (`Pages.marginColumn`, API 0.2.27), or null where its master has
    * none. Optional, with `noteAnchor`, `addNote` and `moveNote`: without
    * them the editor adds and moves no margin notes on the page.
    */
@@ -282,7 +282,7 @@ export interface AddonPages {
   elementOf?(span: string): number | null;
   /** A float's targets on a page (API 0.2.21 or later). */
   floatTargets?(page: number, element: number): FloatTarget[];
-  /** A page's margin column (API 0.2.25 or later). */
+  /** A page's margin column (API 0.2.27 or later). */
   marginColumn?(page: number): NoteRect | null;
 }
 
@@ -336,7 +336,7 @@ export interface AddonProject {
   resizeObject?(pages: AddonPages, element: number, page: number, width: number): StyleChange;
   /** What a click chooses for the step editor (API 0.2.24 or later). */
   selectableAt?(pages: AddonPages, page: number, x: number, y: number, anywhere: boolean): Chosen | null;
-  /** A dropped margin note's anchor, and a note added and moved (API 0.2.25 or later). */
+  /** A dropped margin note's anchor, and a note added and moved (API 0.2.27 or later). */
   noteAnchor?(pages: AddonPages, page: number, x: number, y: number, element?: number): NoteCaret | null;
   addNote?(pages: AddonPages, page: number, x: number, y: number, kind: string): BlockDrop | null;
   moveNote?(pages: AddonPages, element: number, page: number, x: number, y: number): BlockDrop | null;

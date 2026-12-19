@@ -55,7 +55,7 @@ Three layers:
   body line beside it (`Add note`), and a sidenote's or margin figure's
   handle drags it to another line, marked by a caret where it would be
   anchored (`Move note`; `marginColumn`, `noteAnchor`, `addNote`,
-  `moveNote`, API 0.2.25). It is
+  `moveNote`, API 0.2.27). It is
   themed by CSS custom properties (`--folio-editor-caret-color`,
   `--folio-editor-selection`, `--folio-editor-page-gap` and the others in
   `element.ts`) and fires `folio-edit` and `folio-selection`;

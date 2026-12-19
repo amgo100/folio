@@ -592,6 +592,7 @@ mod deck;
 mod docx_outline;
 mod drag;
 mod float;
+mod ghosts;
 mod graphic;
 mod math;
 mod mirror;

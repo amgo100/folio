@@ -24,7 +24,7 @@ Prebuilt binaries for hosts, and how a host bundles them, are in
 
 Each version lists what it adds and, before 1.0, what it breaks.
 
-## 0.2.25
+## 0.2.27
 
 Adds margin notes on the page view (SPEC §7.6, §12.4, #150).
 `Pages.marginColumn(page)` answers the margin column of a page's master as
@@ -48,6 +48,28 @@ dragged note passes over lines of other files and lines under other `#if`
 branches, element calls or `#pause`s; a move after which its call would
 read otherwise answers `null` too. Lines are ranked by their distance down
 the page, then across it. Breaks nothing.
+
+## 0.2.26
+
+Adds what a screen reader says of a formula a maths editor has open (SPEC
+§12.4, #155, #164). `Project.formulaSpeech(target, variant, version, path,
+at)` answers the speech of the innermost formula written around byte `at`
+of `path`, as that build shows it, in the words and the language the
+accessible mirror speaks it in (`folio_math::speech`), or `null` where the
+build shows no formula there. Breaks nothing.
+
+## 0.2.25
+
+Adds the page view of what a variant hides (SPEC §12.4, #153, D-153-1).
+`Project.ghostPages(target, variant, version)` and its promise
+`Project.ghostPagesAsync(…, signal)` answer `Pages` as `pages` does, laid
+out with what `display: none`, `display: hidden`, `display: answer-space`
+(the answer in place of its space) and variant conditions leave out kept
+where it stands and painted at 35% of its opacity, counted
+nowhere: numbers and references are the variant's own. They are an
+editor's view, never an output. `Project.ghostSourceAt(target, variant,
+version, page, x, y)` answers what `sourceAt` answers, for a point of those
+pages. Breaks nothing.
 
 ## 0.2.24
 

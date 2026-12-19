@@ -14,6 +14,8 @@
   - combobox "Variant beside it":
     - option "—" [selected]
     - option "markscheme"
+  - checkbox "Show hidden"
+  - text: Show hidden
   - button "Save"
   - button "−"
   - text: 100%

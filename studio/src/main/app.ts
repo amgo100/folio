@@ -32,7 +32,7 @@ export interface StudioOptions {
 }
 
 /** Commands the menus send to a renderer. */
-export type Command = "zoom-in" | "zoom-out" | "zoom-reset" | "save" | "export-all" | "palette" | "undo" | "redo"
+export type Command = "zoom-in" | "formula" | "zoom-out" | "zoom-reset" | "save" | "export-all" | "palette" | "undo" | "redo"
   | "strong" | "emph" | "paragraph" | "heading-1" | "heading-2" | "heading-3" | "list" | "enum" | "indent" | "outdent";
 
 /**
@@ -330,6 +330,8 @@ export class Studio {
           { label: "Heading &3", accelerator: "CmdOrCtrl+Shift+3", registerAccelerator: false, click: () => this.command("heading-3") },
           { label: "&Bulleted List", accelerator: "CmdOrCtrl+Shift+8", registerAccelerator: false, click: () => this.command("list") },
           { label: "&Numbered List", accelerator: "CmdOrCtrl+Shift+7", registerAccelerator: false, click: () => this.command("enum") },
+          { type: "separator" },
+          { label: "&Formula", accelerator: "Alt+=", click: () => this.command("formula") },
           { type: "separator" },
           { label: "&Indent Item", accelerator: "Tab", registerAccelerator: false, click: () => this.command("indent") },
           { label: "&Outdent Item", accelerator: "Shift+Tab", registerAccelerator: false, click: () => this.command("outdent") },

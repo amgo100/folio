@@ -371,6 +371,11 @@ fn style_pass(
     if build.sample(db).is_some() {
         return style_pass(db, build.without_sample(db)).clone();
     }
+    // A build that shows what its variant hides is styled as the build is:
+    // Select keeps what it would leave out (SPEC §12.4, D-153-1).
+    if build.ghosts(db) {
+        return style_pass(db, build.without_ghosts(db)).clone();
+    }
     let pre = pre_pass(db, build).as_ref()?;
     let (mut styled, fonts, generated) = generate::apply(db, build, pre);
     // The sampled states of animations with frames, beside the tree,

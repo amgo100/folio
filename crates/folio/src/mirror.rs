@@ -24,6 +24,7 @@ use std::ops::Range;
 
 use folio_component::{Fragment, FragmentItem, GlyphRun, Location, SourceRef};
 use folio_core::project::Target;
+use folio_math::speech::SpeechLang;
 use folio_pdf::{Role, Tag};
 
 pub use folio_pdf::ListKind;
@@ -149,6 +150,33 @@ pub fn page_mirror(
         let fragment = &pages.pages.get(page)?.fragment;
         let input = pipeline::pdf_input(db, build).as_ref()?;
         let mut read = Reader::default();
+        // Formulas are spoken in words, not read as their notation (#164),
+        // each in the language of its text. Only a formula the variant
+        // shows: one `hidden` or `answer-space` measures is left out, and so
+        // is a location two formulas share, which names neither for sure.
+        if let Some(text) = folio_core::text::text(db, build).as_ref() {
+            let spaces: HashSet<Location> = text.spaces.iter().map(|s| s.location).collect();
+            let mut spoken: HashMap<Location, Option<String>> = HashMap::new();
+            for math in &text.maths {
+                if math.location == Location::DETACHED || spaces.contains(&math.location) {
+                    continue;
+                }
+                let lang = SpeechLang::from_tag(&math.settings.lang);
+                let speech = math.formula.speech(&math.settings.number, lang);
+                spoken
+                    .entry(math.location)
+                    .and_modify(|s| {
+                        if s.as_deref() != Some(speech.as_str()) {
+                            *s = None;
+                        }
+                    })
+                    .or_insert(Some(speech));
+            }
+            read.speech = spoken
+                .into_iter()
+                .filter_map(|(location, speech)| Some((location, speech?)))
+                .collect();
+        }
         collect(&input.structure, None, &mut read);
         read.fragment(fragment, (0.0, 0.0), &mut Vec::new());
         read.settle(None);
@@ -176,9 +204,78 @@ pub fn page_mirror(
     })
 }
 
+/// The speech of the formula written around byte `at` of the file
+/// `path`, as a build shows it (#155, #164): what a screen reader says of
+/// the formula a maths editor has open, in the words of
+/// [`folio_math::speech`] and the language of its text. The innermost
+/// formula whose source holds `at`; `None` where the build shows none
+/// there (content `hidden` or `answer-space` only measures included), where a formula's two instances (content inserted twice, or a
+/// loop) read differently, or where stages before the text stage failed.
+/// It reads the text stage only, so any target's build answers.
+pub fn formula_speech(
+    world: &World,
+    key: &BuildKey,
+    path: &str,
+    at: usize,
+) -> Result<Option<String>, Failed> {
+    stage(world, || {
+        let db = world.db();
+        let build = folio_core::db::Build::versioned(
+            db,
+            world.project(),
+            key.target,
+            key.variant.clone(),
+            key.version.clone(),
+        );
+        let text = folio_core::text::text(db, build).as_ref()?;
+        let spaces: HashSet<Location> = text.spaces.iter().map(|s| s.location).collect();
+        // Only what the variant shows: content that `hidden` and
+        // `answer-space` measure is collected too, but is in no selected
+        // tree.
+        let selected = folio_core::pipeline::select(db, build).as_ref()?;
+        let mut shown = HashSet::new();
+        let mut stack = vec![&selected.styled.root];
+        while let Some(node) = stack.pop() {
+            shown.insert(node.location);
+            stack.extend(node.children.iter());
+        }
+        // The innermost formula's range and its speech; `None` once two
+        // instances of it read differently.
+        let mut best: Option<(Range<usize>, Option<String>)> = None;
+        for math in &text.maths {
+            if math.location == Location::DETACHED
+                || spaces.contains(&math.location)
+                || !shown.contains(&math.location)
+            {
+                continue;
+            }
+            let Some((file, range)) = place(world, math.location) else {
+                continue;
+            };
+            if file != path || !(range.start <= at && at < range.end) {
+                continue;
+            }
+            let lang = SpeechLang::from_tag(&math.settings.lang);
+            let speech = math.formula.speech(&math.settings.number, lang);
+            match &mut best {
+                Some((r, said)) if *r == range => {
+                    if said.as_deref() != Some(speech.as_str()) {
+                        *said = None;
+                    }
+                }
+                Some((r, _)) if r.len() <= range.len() => {}
+                _ => best = Some((range, Some(speech))),
+            }
+        }
+        best.and_then(|(_, said)| said)
+    })
+}
+
 /// The page's text by the box that holds it.
 #[derive(Default)]
 struct Reader {
+    /// Each formula's speech, by its location.
+    speech: HashMap<Location, String>,
     /// The locations that are boxes of the tree's nodes.
     boxes: HashSet<Location>,
     /// The formulas and images in a line of text, by their location, with
@@ -393,8 +490,17 @@ fn collect(tag: &Tag, parent: Option<Role>, read: &mut Reader) {
         )
     );
     if in_line && matches!(tag.role, Role::Formula | Role::Figure) {
-        read.inline
-            .insert(location(tag), tag.text.as_deref().unwrap_or("").to_owned());
+        // Spoken only where the structure describes it, as a formula the
+        // variant shows.
+        let text = match tag.text.as_deref() {
+            Some(alt) => read
+                .speech
+                .get(&location(tag))
+                .cloned()
+                .unwrap_or_else(|| alt.to_owned()),
+            None => String::new(),
+        };
+        read.inline.insert(location(tag), text);
     }
     for child in &tag.children {
         collect(child, Some(tag.role), read);
@@ -435,10 +541,12 @@ fn mirror(
     let first = read.first.get(&here).copied().unwrap_or(usize::MAX);
     let mut text = match tag.role {
         // A display or a figure of its own reads as its description.
-        Role::Formula | Role::Figure if shown => tag
-            .text
-            .as_ref()
-            .map(EcoString::to_string)
+        Role::Formula | Role::Figure if shown => read
+            .speech
+            .get(&here)
+            .filter(|_| tag.role == Role::Formula && tag.text.is_some())
+            .cloned()
+            .or_else(|| tag.text.as_ref().map(EcoString::to_string))
             .or_else(|| own.cloned())
             .unwrap_or_default(),
         Role::Formula | Role::Figure => return,

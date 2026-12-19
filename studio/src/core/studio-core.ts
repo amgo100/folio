@@ -37,7 +37,7 @@ export interface AddonPages {
   elementOf?(span: string): number | null;
   /** A float's targets on a page (API 0.2.21, #150). */
   floatTargets?(page: number, element: number): unknown[];
-  /** The margin column of a page (API 0.2.25, #150). */
+  /** The margin column of a page (API 0.2.27, #150). */
   marginColumn?(page: number): unknown;
 }
 
@@ -80,6 +80,11 @@ export interface AddonProject {
   builds(): Build[];
   sources(): string[];
   pages(target: string, variant: string | null, version: string | null): AddonPages;
+  /** The pages with what the variant hides faded in (#153), from API 0.2.25. */
+  ghostPages?(target: string, variant: string | null, version: string | null): AddonPages;
+  /** What a point of `ghostPages` shows, as `sourceAt` answers, from API 0.2.25. */
+  ghostSourceAt?(target: string, variant: string | null, version: string | null, page: number, x: number,
+    y: number): unknown;
   check(target: string, variant: string | null, version: string | null): { hasErrors: boolean; diagnostics: string };
   complete(path: string, byte: number): unknown;
   hover(path: string, byte: number): unknown;
@@ -100,7 +105,7 @@ export interface AddonProject {
   resizeObject?(pages: AddonPages, element: number, page: number, width: number): unknown;
   /** What a click on the page chooses for the step editor, from API 0.2.24 (#150, #154). */
   selectableAt?(pages: AddonPages, page: number, x: number, y: number, anywhere: boolean): unknown;
-  /** Margin notes added by a click in the margin and moved by a drag, from API 0.2.25 (#150). */
+  /** Margin notes added by a click in the margin and moved by a drag, from API 0.2.27 (#150). */
   noteAnchor?(pages: AddonPages, page: number, x: number, y: number, element?: number): unknown;
   addNote?(pages: AddonPages, page: number, x: number, y: number, kind: string): { path: string; ops: unknown[] } | null;
   moveNote?(pages: AddonPages, element: number, page: number, x: number, y: number): { path: string; ops: unknown[] } | null;
@@ -135,6 +140,8 @@ export interface AddonProject {
   /** The accessible mirror of a page and the file a build writes, from API 0.2.20. */
   pageMirror?(target: string, variant: string | null, version: string | null, page: number): unknown;
   outputPath?(target: string, variant: string | null, version: string | null): string | null;
+  /** What a screen reader says of a formula a maths editor has open, from API 0.2.26 (#155). */
+  formulaSpeech?(target: string, variant: string | null, version: string | null, path: string, at: number): string | null;
   /** The compiler version the project pins and the addon's (API 0.1.0). */
   pin?(): Pin;
   /** A build compiled off the core's thread (API 0.1.4). */
@@ -477,9 +484,17 @@ export class StudioCore {
     return state;
   }
 
-  /** The pages of a build, laid out for editing. */
-  pages(build: Build): AddonPages {
-    return this.need().pages(build.target, build.variant, build.version);
+  /** The pages of a build, laid out for editing; with `ghosts`, with what its variant hides faded in. */
+  pages(build: Build, ghosts = false): AddonPages {
+    const project = this.need();
+    if (!ghosts) return project.pages(build.target, build.variant, build.version);
+    if (!project.ghostPages) throw new Error("this addon cannot show hidden content: it needs folio-node 0.2.25 or later");
+    return project.ghostPages(build.target, build.variant, build.version);
+  }
+
+  /** Whether the addon lays out pages with what a variant hides (API 0.2.25). */
+  get canShowHidden(): boolean {
+    return typeof this.project?.ghostPages === "function";
   }
 
   /** A count that every change of the sources raises, and a save does not. */
@@ -627,6 +642,8 @@ export function windowApi(core: StudioCore, window: number): object {
   // The sources' revision when the window's last pages were laid out.
   let laidAt = -1;
   let laidOut: { target: string; variant: string | null; version: string | null } | null = null;
+  // Whether those pages hold what the variant hides, faded (#153).
+  let ghosted = false;
   // The words the last spelling check found, and the layout it was of.
   let spelled: { token: number; places: Place[] } | null = null;
   // A build as a panel or the editor names it, its parts left out filled in.
@@ -659,13 +676,22 @@ export function windowApi(core: StudioCore, window: number): object {
     mathText: (path: string) => core.bufferText(path),
     mathEdit: (path: string, label: string, op: unknown, group: number | null) =>
       core.mathEdit(window, path, label, op, group),
-    layout: (b: Build) => {
+    // An addon before 0.2.26 says nothing of a formula: its caret is still said.
+    formulaSpeech: (b: Build, path: string, at: number) => {
+      const { target, variant, version } = build(b);
+      return core.panels.formulaSpeech?.(target, variant, version, path, at) ?? null;
+    },
+    layout: (b: Build & { ghosts?: boolean }) => {
       const built = build(b);
-      pages = core.pages(built);
+      // Pages with what the variant hides faded in (#153) type through
+      // the full path: the fast path lays out the variant's own pages.
+      const ghosts = b.ghosts === true;
+      pages = core.pages(built, ghosts);
+      ghosted = ghosts;
       laidAt = core.sourcesRevision;
       laidOut = built;
       // The fast path goes on from these pages.
-      typing = core.settleTyping(built, typing);
+      typing = ghosts ? null : core.settleTyping(built, typing);
       // Without a font key, pages answer only for themselves.
       const key = pages.fonts ?? `#${token + 1}`;
       fonts.set(++token, key);
@@ -684,6 +710,7 @@ export function windowApi(core: StudioCore, window: number): object {
       return kept.glyphs(font, size, glyphs);
     },
     typedCaret: () => core.typedCaret(typing),
+    canShowHidden: () => core.canShowHidden,
     // Block handles (#150) over the pages the window laid out last; a drop
     // on pages of an older revision of the sources is refused by the addon.
     blockAt: (page: number, x: number, y: number) => pages?.blockAt?.(page, x, y) ?? null,
@@ -812,9 +839,13 @@ export function windowApi(core: StudioCore, window: number): object {
       if (!project.rename) throw new Error("this addon cannot rename labels: it needs folio-node 0.2.14 or later");
       return project.rename(path, byte, to);
     },
+    // A point of the pages the window laid out last, with what the variant
+    // hides where they hold it (#153).
     sourceAt: (b: Build, page: number, x: number, y: number) => {
       const { target, variant, version } = build(b);
-      return core.panels.sourceAt?.(target, variant, version, page, x, y) ?? null;
+      const project = core.panels;
+      if (ghosted) return project.ghostSourceAt?.(target, variant, version, page, x, y) ?? null;
+      return project.sourceAt?.(target, variant, version, page, x, y) ?? null;
     },
     // The accessible mirror of the page a window shows (#158).
     pageMirror: (b: Build, page: number) => {

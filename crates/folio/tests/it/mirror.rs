@@ -74,7 +74,7 @@ fn a_page_reads_as_its_semantic_tree() {
         at("paragraph: A body at rest stays at rest unless a resultant force acts on it."),
         at("list:"),
         at("h2: Data"),
-        at("paragraph: F = m a"),
+        at("paragraph: F equals m a"),
         at("table:"),
     ];
     assert!(order.is_sorted(), "{text}");
@@ -140,10 +140,11 @@ fn the_acceptance_exam_reads_its_questions() {
         text.find(needle)
             .unwrap_or_else(|| panic!("no {needle}:\n{text}"))
     };
-    // Inline formulas read where they stand, a question's total after it.
+    // Inline formulas are spoken where they stand (#164), a question's
+    // total after it.
     let order = [
-        at("with a velocity of 18 m s^(−1) at 35 ° to the horizontal"),
-        at("is in the air for about 2.1 s."),
+        at("with a velocity of 18 metres per second at 35 degrees to the horizontal"),
+        at("is in the air for about 2.1 seconds."),
         at("paragraph: (Total for Question 2: 8 marks)"),
         at("A child pulls a sledge"),
     ];
@@ -224,5 +225,94 @@ fn furniture_belongs_to_no_box_around_it() {
         "Turn over",
         "{}",
         all_text(&nodes)
+    );
+}
+
+#[test]
+fn formulas_are_spoken_in_the_language_of_their_text() {
+    let world = world_styled(
+        "doc { font: \"Source Serif 4\"; font-size: 10pt; }\n.pl { lang: \"pl\"; }\n",
+        "The weight is $W = m g$.\n\n#section(class: \"pl\")[Przyspieszenie: $a = qty(9.81, \"m s^-2\")$.]\n",
+    );
+    let text = all_text(&page_mirror(&world, &pdf(None), 0).unwrap().unwrap());
+    assert!(text.contains("The weight is W equals m g."), "{text}");
+    assert!(
+        text.contains("a równa się 9,81 metra na sekundę do kwadratu"),
+        "{text}"
+    );
+}
+
+#[test]
+fn a_formula_answer_space_measures_is_not_spoken() {
+    let world = world_styled(
+        "doc { font: \"Source Serif 4\"; font-size: 10pt; }\nmath { display: answer-space; }\n",
+        "Answer:\n\n$ a = 42 $\n",
+    );
+    let text = all_text(&page_mirror(&world, &pdf(None), 0).unwrap().unwrap());
+    assert!(!text.contains("42"), "{text}");
+}
+
+#[test]
+fn a_formula_is_spoken_from_its_source() {
+    use folio::mirror::formula_speech;
+    let text = "The weight is $W = m g$, and $a = sqrt(x)$.\n";
+    let world = world(text);
+    let at = text.find("m g").unwrap();
+    assert_eq!(
+        formula_speech(&world, &pdf(None), "main.fol", at)
+            .unwrap()
+            .as_deref(),
+        Some("W equals m g")
+    );
+    let root = text.find("sqrt").unwrap();
+    let said = formula_speech(&world, &pdf(None), "main.fol", root)
+        .unwrap()
+        .unwrap();
+    assert!(said.contains("square root of x"), "{said}");
+    // Outside any formula, and in another file, nothing.
+    assert_eq!(
+        formula_speech(&world, &pdf(None), "main.fol", 2).unwrap(),
+        None
+    );
+    assert_eq!(
+        formula_speech(&world, &pdf(None), "other.fol", at).unwrap(),
+        None
+    );
+}
+
+#[test]
+fn a_formula_answer_space_measures_has_no_speech() {
+    use folio::mirror::formula_speech;
+    let text = "Answer:\n\n$ a = 42 $\n";
+    let world = world_styled(
+        "doc { font: \"Source Serif 4\"; font-size: 10pt; }\nmath { display: answer-space; }\n",
+        text,
+    );
+    let at = text.find("42").unwrap();
+    assert_eq!(
+        formula_speech(&world, &pdf(None), "main.fol", at).unwrap(),
+        None
+    );
+}
+
+#[test]
+fn a_formula_in_content_answer_space_measures_has_no_speech() {
+    use folio::mirror::formula_speech;
+    let text = "Answer:\n\n- The speed is $v = 42$.\n\nShown: $w = 1$.\n";
+    let world = world_styled(
+        "doc { font: \"Source Serif 4\"; font-size: 10pt; }\nlist { display: answer-space; }\n",
+        text,
+    );
+    let at = text.find("42").unwrap();
+    assert_eq!(
+        formula_speech(&world, &pdf(None), "main.fol", at).unwrap(),
+        None
+    );
+    let at = text.find("w =").unwrap();
+    assert_eq!(
+        formula_speech(&world, &pdf(None), "main.fol", at)
+            .unwrap()
+            .as_deref(),
+        Some("w equals 1")
     );
 }

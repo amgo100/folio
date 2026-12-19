@@ -135,6 +135,7 @@ pub fn explain(db: &dyn Db, build: Build<'_>, location: Location) -> Option<Expl
     if base.sample(db).is_some() {
         base = base.without_sample(db);
     }
+    base = base.without_ghosts(db);
     let recorded = super::tree::explain_walk(db, base)
         .as_ref()?
         .get(&location)?

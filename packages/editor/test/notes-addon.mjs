@@ -1,4 +1,4 @@
-// Margin notes on the page view, on the real addon (#150, API 0.2.25):
+// Margin notes on the page view, on the real addon (#150, API 0.2.27):
 // the margins corpus opened from memory, a sidenote added by a click in
 // the margin column and one moved to another line by its handle, each one
 // undo step, laid out again by the addon.

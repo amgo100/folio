@@ -23,6 +23,8 @@ import type { EditEvent } from "../shared/messages.ts";
 /** What the drawing editor calls of the core process (`windowApi` in `studio-core.ts`). */
 export interface DrawingCore {
   readonly build: Build;
+  /** Whether the pages show what the variant hides (#153): drawings are then not opened. */
+  readonly ghosts?: boolean;
   sourceAt(build: Build, page: number, x: number, y: number): Promise<SourceAt | null>;
   graphic(build: Build, path: string, at: number): Promise<Graphic | null>;
   graphicLabel(build: Build, path: string, at: number, part: number, x: number, y: number): Promise<GraphicChange>;
@@ -180,6 +182,12 @@ export class DrawingEditing {
     // A version of a shuffled paper is laid out apart from the drawing's
     // reading, which knows no versions.
     if (this.core.build.version !== null && this.core.build.version !== undefined) return;
+    // A drawing's parts are placed on the variant's own pages, which
+    // hidden content kept on these moves.
+    if (this.core.ghosts) {
+      this.status("Untick Show hidden to edit a drawing.");
+      return;
+    }
     const found = await this.core.sourceAt(this.core.build, at.page, at.x, at.y);
     if (!found) return;
     const { path, range } = found.node;

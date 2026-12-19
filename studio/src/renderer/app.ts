@@ -26,6 +26,7 @@ import {
   type StyleChange, type StyleCore, StyleEditor, type Styles, type TargetCore,
 } from "@folio/panels";
 import { definePanels, type FolioSourcePaneElement } from "@folio/panels/element";
+import { onUserEdit } from "@folio/panels/source";
 import { defineStyleEditors } from "@folio/panels/style-element";
 import { defineStepEditor } from "@folio/panels/step-element";
 import { definePageMirror } from "@folio/panels/mirror-element";
@@ -38,7 +39,9 @@ import type { BufferChange, Changes, EditEvent, ProjectInfo } from "../shared/me
 import type { Exported } from "../core/studio-core.ts";
 import { ComparePane, receive } from "./compare.ts";
 import { type Command, Palette } from "./palette.ts";
+import { TouchLog } from "./touches.ts";
 import { DrawingEditing, OverlayLayers } from "./drawing.ts";
+import { ShowHidden } from "./hidden.ts";
 import { MathEditing } from "./math.ts";
 import { Spelling, type SpellingAnswer, type SpellingCore } from "./spelling.ts";
 
@@ -70,6 +73,8 @@ const ZOOMS = [0.25, 0.33, 0.5, 0.67, 0.75, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2, 2.5
  */
 export class StudioClient implements EditorCore, PanelsCore, SpellingCore, StyleCore, TargetCore {
   readonly build: Build = { target: "pdf", variant: null, version: null };
+  /** Whether layouts show what the variant hides, faded (`hidden.ts`). */
+  ghosts = false;
   private readonly connection: Connection;
   constructor(port: MessagePort) { this.connection = new Connection(port); }
   private call<T>(method: string, ...args: unknown[]): Promise<T> { return this.connection.call<T>(0, method, args); }
@@ -105,8 +110,10 @@ export class StudioClient implements EditorCore, PanelsCore, SpellingCore, Style
   mathEdit(path: string, label: string, op: MathOp, group: number | null) {
     return this.call<{ event: EditEvent; caret: MathCaret | null }>("mathEdit", path, label, op, group);
   }
+  formulaSpeech(build: Build, path: string, at: number) { return this.call<string | null>("formulaSpeech", build, path, at); }
   redo(path: string) { return this.call<EditEvent>("redo", path); }
-  layout() { return this.call<Layout>("layout", { ...this.build }); }
+  layout() { return this.call<Layout>("layout", { ...this.build, ghosts: this.ghosts }); }
+  canShowHidden() { return this.call<boolean>("canShowHidden"); }
   glyphs(font: number, size: number, glyphs: string[], token?: number) {
     return this.call<Uint8Array | null>("glyphs", font, size, glyphs, token);
   }
@@ -270,8 +277,12 @@ export class StudioWindow {
   private readonly overlays: OverlayLayers;
   private drawing: DrawingEditing | null = null;
   private math: MathEditing | null = null;
+  /** The "Show hidden" box's controller (#153), while a project is open. */
+  hidden: ShowHidden | null = null;
   private readonly compareEditor: FolioEditorElement;
   private readonly source: FolioSourcePaneElement;
+  /** Every touch of source (#160): the source pane, *Edit source* and fields written as source. */
+  readonly touches = new TouchLog();
   /** Gives another port to the core, for the side-by-side view. */
   private readonly connect: () => Promise<MessagePort>;
   // The last paint of each page element, for `state`.
@@ -284,6 +295,18 @@ export class StudioWindow {
     this.editor = element<FolioEditorElement>("editor");
     this.overlays = new OverlayLayers(this.editor, () => this.session?.view().lists ?? []);
     this.source = element<FolioSourcePaneElement>("source");
+    // What a person types in the source pane is a touch of source.
+    this.source.extensions = onUserEdit(() => this.touches.record({ kind: "source-pane", path: this.source.path,
+      detail: null }));
+    element("inspector").addEventListener("folio-source-field", (e) => {
+      const detail = (e as CustomEvent<{ field: string; value: string }>).detail;
+      this.touches.pause();
+      this.touches.record({ kind: "source-field", path: this.panels?.inspector.path ?? null,
+        detail: `${detail.field}: ${detail.value}` });
+    });
+    // Leaving the pane ends a run of typing there.
+    this.source.addEventListener("focusout", () => this.touches.pause());
+    this.touches.subscribe(() => this.showTouches());
     this.palette = new Palette(element<HTMLDialogElement>("palette"),
       (e) => this.status(e instanceof Error ? e.message : String(e)));
     // The palette's own keys, where the menu does not have them first.
@@ -381,6 +404,7 @@ export class StudioWindow {
       // Another project: what this window edited was the last one's.
       this.paths.clear();
       this.saved.clear();
+      this.touches.clear();
       this.loaded = info.epoch;
     }
     this.spelling?.close();
@@ -461,6 +485,16 @@ export class StudioWindow {
     this.stops.push(() => {
       math.dispose();
       if (this.math === math) this.math = null;
+    });
+    // What the variant hides, faded in on request (#153).
+    const hidden = new ShowHidden(element("ghosts"), this.client, session, (text) => this.status(text), () => {
+      this.drawing?.close();
+      this.math?.close();
+    });
+    this.hidden = hidden;
+    this.stops.push(() => {
+      hidden.dispose();
+      if (this.hidden === hidden) this.hidden = null;
     });
     await session.open(entry);
     this.paths.add(entry);
@@ -610,6 +644,10 @@ export class StudioWindow {
     if (!panels) return false;
     const found = await panels.editSource(page, x, y);
     this.edited = found?.jump ?? null;
+    if (found) {
+      this.touches.record({ kind: "edit-source", path: found.jump.path,
+        detail: `${found.class} content, byte ${found.jump.range.start}` });
+    }
     if (!found) this.status("Nothing written in a source is drawn there.");
     return found !== null;
   }
@@ -713,6 +751,7 @@ export class StudioWindow {
     else if (command === "undo" || command === "redo") void this.history(command);
     else if (command === "select-all" && inEditor) void session?.selectAll();
     else if (command === "select-all" && document.activeElement === this.compareEditor) void this.compare?.session.selectAll();
+    else if (command === "formula") void this.math?.insertAtCaret().catch((e) => this.status(e instanceof Error ? e.message : String(e)));
     else if (session) void this.format(session, command);
   }
 
@@ -832,6 +871,8 @@ export class StudioWindow {
       ...[1, 2, 3, 4, 5, 6].map((level): Command => ({ id: `heading-${level}`, title: `Format: Heading ${level}`,
         shortcut: level <= 3 ? key(`Ctrl+Shift+${level}`) : undefined, disabled: closed,
         run: () => session && this.format(session, `heading-${level}`) })),
+      { id: "formula", title: "Format: Formula", shortcut: "Alt+=", disabled: closed,
+        run: () => this.math?.insertAtCaret() },
       { id: "list", title: "Format: Bulleted List", shortcut: key("Ctrl+Shift+8"), disabled: closed,
         run: () => session && this.format(session, "list") },
       { id: "enum", title: "Format: Numbered List", shortcut: key("Ctrl+Shift+7"), disabled: closed,
@@ -841,6 +882,8 @@ export class StudioWindow {
       { id: "outdent", title: "Format: Outdent Item", shortcut: "Shift+Tab", disabled: closed,
         run: () => session && this.format(session, "outdent") },
       { id: "edit-source", title: "Go: Edit Source at the Caret", disabled: closed, run: () => this.editSourceAtCaret() },
+      { id: "touches-clear", title: "View: Clear the Source-Touch Log", disabled: this.touches.touches.length === 0 ? "No source was touched." : undefined,
+        run: () => this.touches.clear() },
       { id: "zoom-in", title: "View: Zoom In", shortcut: key("Ctrl+="), run: () => this.stepZoom(1) },
       { id: "zoom-out", title: "View: Zoom Out", shortcut: key("Ctrl+-"), run: () => this.stepZoom(-1) },
       { id: "zoom-reset", title: "View: Actual Size", shortcut: key("Ctrl+0"), run: () => this.setZoom(1) },
@@ -895,6 +938,15 @@ export class StudioWindow {
     return exported;
   }
 
+  /** The toolbar's count of touches of source, shown once there is one. */
+  private showTouches(): void {
+    const count = element("touches");
+    const n = this.touches.touches.length;
+    count.hidden = n === 0;
+    count.textContent = `Source touched ${n}×`;
+    count.title = `Where source was needed (#160):\n${this.touches.text()}`;
+  }
+
   /** The notice that the project pins another compiler than Studio's. */
   private showPin(pin: ProjectInfo["pin"]): void {
     const notice = element("pin");
@@ -906,8 +958,8 @@ export class StudioWindow {
     }
   }
 
-  /** *Edit source* at the page caret, as a right-click there does. */
-  private async editSourceAtCaret(): Promise<boolean> {
+  /** *Edit source* at the page caret, as a right-click there does; whether it found a place. */
+  async editSourceAtCaret(): Promise<boolean> {
     const caret = this.session?.view().caret;
     if (!caret) {
       this.status("Put the caret in the pages first.");
@@ -942,6 +994,7 @@ export class StudioWindow {
     edited: SourceAt["jump"] | null;
     mirror: { page: number; text: string; html: string } | null;
     palette: string[] | null;
+    touches: { kind: string; path: string | null; detail: string | null }[];
     exported: Exported | null;
     view: View; outline: { paragraphs: number; styles: string[] } | null;
     compare: { variant: string | null; laidOut: boolean; pages: number; text: string | null } | null;
@@ -969,6 +1022,7 @@ export class StudioWindow {
       mirror: this.mirror?.nodes ? { page: this.mirror.page, text: this.mirror.text(),
         html: element("mirror").shadowRoot?.innerHTML ?? "" } : null,
       palette: this.palette.open ? this.palette.titles : null,
+      touches: this.touches.touches.map((t) => ({ ...t })),
       exported: this.exported,
       view: this.view,
       outline: this.outline?.outline ? { paragraphs: this.outline.outline.paragraphs.length,

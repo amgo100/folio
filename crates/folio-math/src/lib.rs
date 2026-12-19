@@ -44,6 +44,7 @@
 pub mod layout;
 pub mod quantity;
 pub mod reading;
+pub mod speech;
 mod symbols;
 pub mod tex;
 
