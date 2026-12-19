@@ -67,6 +67,39 @@ git checkout <the commit the Linux binary was built from>
 scripts\addon\build.ps1 -Into <the package directory from Linux> -Pack
 ```
 
+*Without Visual Studio* (on a machine where you are not an administrator,
+which the Build Tools installer needs), `xwin` downloads Microsoft's C
+runtime and Windows SDK libraries into your home folder, accepting
+Microsoft's licence for them, and Rust's own `rust-lld` links against
+them; the C and assembly that `psm` and `stacker` compile need `clang-cl`
+and `llvm-lib`, as LLVM ships them (llvm-mingw's `bin` has `llvm-lib`; make
+`clang-cl.exe` a hard link to its versioned `clang-NN.exe`, not to its
+`clang.exe` wrapper, which reads its own name as a target triple). In
+PowerShell, with the MSVC toolchain installed
+(`rustup toolchain install stable-x86_64-pc-windows-msvc`):
+
+```powershell
+cargo install xwin --locked
+xwin --accept-license --arch x86_64 splat --disable-symlinks --output $HOME\.xwin
+$x = "$HOME\.xwin"; $llvm = "<the directory of clang-cl.exe and llvm-lib.exe>"
+$env:RUSTUP_TOOLCHAIN = "stable-x86_64-pc-windows-msvc"
+$env:CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER = "rust-lld"
+$env:LIB = "$x\crt\lib\x86_64;$x\sdk\lib\um\x86_64;$x\sdk\lib\ucrt\x86_64"
+$env:INCLUDE = "$x\crt\include;$x\sdk\include\ucrt;$x\sdk\include\um;$x\sdk\include\shared"
+$env:CC_x86_64_pc_windows_msvc = "$llvm\clang-cl.exe"
+$env:AR_x86_64_pc_windows_msvc = "$llvm\llvm-lib.exe"
+scripts\addon\build.ps1 -Pack
+```
+
+`splat` ends with an error about a symlink it cannot make without
+administrator rights (`os error 1314`); the libraries and headers the build
+needs are already written by then.
+
+Either way, the addon links the C runtime dynamically: it loads
+`VCRUNTIME140.dll` from the system (the Visual C++ Redistributable, which
+most Windows machines have; Node.js's own folder holds no copy). A host
+that cannot count on it ships the redistributable with its installer.
+
 Without `-Into`, it starts a package of its own. A package holds one
 commit's binaries, so both scripts refuse to add a binary built from
 another commit.
