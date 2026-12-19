@@ -16,7 +16,8 @@ const MAIN: &str = "= Forces\n\n*a*_b_\n\n\
                     ]\n\n\
                     #figure(placement: top)[A] <fig:a>\n\n\
                     #callout(title: \"Mind\")[Body]\n\n\
-                    #figure([Drawn], [The caption])\n";
+                    #figure([Drawn], [The caption])\n\n\
+                    #figure([Pictured])[Trailing caption]\n";
 
 // The project's own element.
 const DECL: &str = "#element callout(title: str, tone: str = \"calm\") {\n  kind: block\n  \
@@ -132,6 +133,17 @@ fn positional_arguments_by_the_order_they_bind_in() {
             .map(|w| w.text.clone())
     };
     assert_eq!(written("caption").as_deref(), Some("[The caption]"));
+    let caption = found.fields.iter().find(|f| f.name == "caption").unwrap();
+    assert!(caption.written.as_ref().unwrap().positional);
+
+    // A content block after the parentheses binds as the next positional
+    // argument too: here the caption, after the body.
+    let byte = at(MAIN.find("#figure([Pictured").unwrap() + 2);
+    let found = inspect::inspect(&world, Target::Pdf, Some(&paper()), "main.fol", byte..byte)
+        .unwrap()
+        .unwrap();
+    let caption = found.fields.iter().find(|f| f.name == "caption").unwrap();
+    assert_eq!(caption.written.as_ref().unwrap().text, "[Trailing caption]");
 }
 
 #[test]

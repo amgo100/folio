@@ -203,3 +203,46 @@ test("answers that a later request overtook are dropped", async () => {
   await slow;
   assert.equal(panels.inspector.inspection.element.name, "question");
 });
+
+test("edits against an older text move through edits made since, and are refused where they overlap them", async () => {
+  const { session } = await setup();
+  const old = session.text("main.fol");
+  // Elsewhere: a heading at the start.
+  await session.edit("main.fol", "Elsewhere", [{ op: "editSource", range: { start: 0, end: 0 }, text: "= T\n\n" }]);
+  // Against the old text: "!" after "TODO", which moved by five bytes.
+  const at = offset(old, "TODO") + 4;
+  const event = await session.editAgainst("main.fol", old, "Edit source", [{ op: "editSource", range: { start: at, end: at }, text: "!" }]);
+  assert.notEqual(event, null);
+  assert.ok(session.text("main.fol").startsWith("= T\n\n#question"));
+  assert.ok(session.text("main.fol").includes("A TODO! here."));
+  // A range over what changed since is not made.
+  const now = session.text("main.fol");
+  await session.edit("main.fol", "Elsewhere", [{ op: "editSource", range: { start: offset(now, "here"), end: offset(now, "here") + 4 }, text: "XYZW" }]);
+  const over = await session.editAgainst("main.fol", now, "Edit source", [{ op: "editSource", range: { start: offset(now, "here"), end: offset(now, "here") + 2 }, text: "" }]);
+  assert.equal(over, null);
+  assert.ok(session.text("main.fol").includes("A TODO! XYZW."));
+});
+
+test("blocks go after the caret's block in a file with Windows line breaks", async () => {
+  const crlf = "First para\r\ngoes on.\r\n\r\nSecond.\r\n";
+  const { session, panels } = await setup({ "main.fol": crlf });
+  await session.select("main.fol", 2, 2);
+  const question = panels.insert.items.find((i) => i.name === "question");
+  assert.equal(await panels.insert.insert(question), true);
+  assert.equal(session.text("main.fol"), "First para\r\ngoes on.\r\n\r\n#question(marks: 0)[]\r\n\r\nSecond.\r\n");
+});
+
+test("a field given by position is not set or removed by name", async () => {
+  const { session, panels } = await setup();
+  await session.select("main.fol", 1, 1);
+  await panels.settled();
+  const found = panels.inspector.inspection;
+  const marks = found.fields.find((f) => f.name === "marks");
+  panels.inspector.inspection = {
+    ...found, fields: found.fields.map((f) => (f === marks ? { ...f, written: { ...f.written, positional: true } } : f)),
+  };
+  assert.equal(panels.inspector.byPosition("marks"), true);
+  assert.equal(await panels.inspector.setField("marks", "9"), false);
+  assert.equal(await panels.inspector.removeField("marks"), false);
+  assert.equal(session.text("main.fol"), MAIN);
+});

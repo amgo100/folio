@@ -97,7 +97,7 @@ impl Host {
     /// an element's own range: that element, even where a child starts
     /// where it does): `{ element: { name, node, range, kind }, label,
     /// call, fields: [{ name, type, default, required, positional, written:
-    /// { text, range } }], classes, body, ancestors: [{ name, node, range,
+    /// { text, range, positional } }], classes, body, ancestors: [{ name, node, range,
     /// kind }] }`. `node` is the world's node id that edit operations name
     /// (`null` for an element written as markup), `body` `none`, `inline`,
     /// `blocks` or `{ slots }`, and the ancestors run from the outermost
@@ -133,6 +133,7 @@ impl Host {
                         "written": field.written.as_ref().map(|w| json!({
                             "text": w.text,
                             "range": range(&w.range),
+                            "positional": w.positional,
                         })),
                     })
                 })
@@ -211,7 +212,9 @@ impl Host {
     }
 
     /// Checks a build through every stage before writing its output: its
-    /// diagnostics as a JSON array, as [`Host::compile`] gives them.
+    /// diagnostics as a JSON array, each as [`Host::compile`] gives them
+    /// but with its bytes in the source's text, as an editor holds it,
+    /// not in the file on disk: a byte order mark is not counted.
     pub fn check(
         &self,
         target: &str,
@@ -226,10 +229,12 @@ impl Host {
             key.version.as_ref(),
         )
         .map_err(|_| cancelled())?;
-        Ok(folio::diag::to_json(
-            self.world(),
-            &crate::version::with_pin_warning(self.world(), &checked.diagnostics),
-        ))
+        let world = self.world();
+        let resolved: Vec<_> = crate::version::with_pin_warning(world, &checked.diagnostics)
+            .iter()
+            .map(|d| folio::diag::resolve(world, d))
+            .collect();
+        serde_json::to_string(&resolved).map_err(|e| crate::host::HostError(e.to_string()))
     }
 }
 

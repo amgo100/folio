@@ -230,21 +230,30 @@ export class Inspector extends Model {
     if (!found || !this.path) return;
     await this.panels.session.select(this.path, found.element.range.start, found.element.range.end);
   }
-  private async transact(label: string, op: (node: number) => Op): Promise<boolean> {
+  /** Whether the call gives the field by position, which setting or removing it by name does not change. */
+  byPosition(name: string): boolean {
+    return this.inspection?.fields.find((f) => f.name === name)?.written?.positional ?? false;
+  }
+  private async transact(label: string, op: (node: number) => Op, field?: string): Promise<boolean> {
     const found = this.inspection;
     const node = found?.element.node;
     if (!found || !this.path || node === null || node === undefined) return false;
+    if (field !== undefined && this.byPosition(field)) return false;
     const event = await this.panels.session.edit(this.path, label, [op(node)]);
     await this.panels.refreshAround();
     return event !== null && event.changes.length > 0;
   }
-  /** Writes a field's value as source text (`3`, `"top"`, `[A]`); whether the core made the edit. */
+  /**
+   * Writes a field's value as source text (`3`, `"top"`, `[A]`); whether
+   * the core made the edit. A field the call gives by position is edited
+   * in the text: false, nothing made.
+   */
   setField(name: string, value: string): Promise<boolean> {
-    return this.transact(`Set ${name}`, (node) => ({ op: "setField", node, field: name, value }));
+    return this.transact(`Set ${name}`, (node) => ({ op: "setField", node, field: name, value }), name);
   }
-  /** Removes a field from the call. */
+  /** Removes a field the call gives by name. */
   removeField(name: string): Promise<boolean> {
-    return this.transact(`Remove ${name}`, (node) => ({ op: "removeField", node, field: name }));
+    return this.transact(`Remove ${name}`, (node) => ({ op: "removeField", node, field: name }), name);
   }
   /** Sets the element's classes. */
   setClasses(classes: string[]): Promise<boolean> {
@@ -388,16 +397,20 @@ export class InsertMenu extends Model {
     let before = "";
     let after = "";
     if (!inline) {
-      // The end of the caret's block: the next blank line, or the end.
-      const from = utf16At(text, at);
-      const blank = text.indexOf("\n\n", from);
-      if (blank >= 0) {
-        at = byteAt(text, blank);
-        before = "\n\n";
+      // The end of the caret's block: the next blank line, or the end; with
+      // the file's own line breaks.
+      const nl = text.includes("\r\n") ? "\r\n" : "\n";
+      const blank = /\r?\n[ \t]*\r?\n/g;
+      blank.lastIndex = utf16At(text, at);
+      const found = blank.exec(text);
+      if (found) {
+        at = byteAt(text, found.index);
+        before = nl + nl;
       } else {
         at = byteLength(text);
-        before = text.endsWith("\n\n") || text === "" ? "" : text.endsWith("\n") ? "\n" : "\n\n";
-        after = "\n";
+        const ends = text.endsWith(nl + nl) || text === "" ? "" : text.endsWith(nl) ? nl : nl + nl;
+        before = ends;
+        after = nl;
       }
     }
     const inserted = before + call.text + after;

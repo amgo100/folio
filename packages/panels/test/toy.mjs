@@ -141,10 +141,10 @@ export function toyPanels(files) {
       const schema = SCHEMAS[c.name] ?? { kind: null, fields: [], body: "none" };
       const fields = schema.fields.map(([name, type, def]) => {
         const w = c.fields.find(([n]) => n === name);
-        return { name, type, default: def, required: def === null, positional: false, written: w ? { text: w[1], range: { start: 0, end: 0 } } : null };
+        return { name, type, default: def, required: def === null, positional: false, written: w ? { text: w[1], range: { start: 0, end: 0 }, positional: false } : null };
       });
       const cls = c.fields.find(([n]) => n === "class");
-      if (cls) fields.push({ name: "class", type: "universal", default: null, required: false, positional: false, written: { text: cls[1], range: { start: 0, end: 0 } } });
+      if (cls) fields.push({ name: "class", type: "universal", default: null, required: false, positional: false, written: { text: cls[1], range: { start: 0, end: 0 }, positional: false } });
       return {
         element: element(c),
         label: null,

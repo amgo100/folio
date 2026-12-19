@@ -1,6 +1,6 @@
 // What the panels ask of a core (SPEC §12.3, §12.4): the language
 // server's features through the library, as `folio-node`'s `Project`
-// answers them from API 0.2.5 (`complete`, `hover`, `inspect`, `styles`,
+// answers them from API 0.2.4 (`complete`, `hover`, `inspect`, `styles`,
 // `insertable`, `check`, with `builds` and `deckManifest`). Offsets are
 // bytes of the sources' UTF-8 text. A core is the addon in the host's
 // process (`addonPanelsCore`), or one on the far end of a `MessagePort`
@@ -52,7 +52,8 @@ export interface InspectedField {
   default: string | null;
   required: boolean;
   positional: boolean;
-  written: { text: string; range: ByteRange } | null;
+  /** What the call writes, and whether it gives it by position rather than by name. */
+  written: { text: string; range: ByteRange; positional: boolean } | null;
 }
 
 /** What an element's body holds. */
@@ -114,7 +115,7 @@ export interface Insertable {
   body: BodyShape;
 }
 
-/** A diagnostic, as `docs/diagnostics-json.md` writes one. */
+/** A diagnostic, as `docs/diagnostics-json.md` writes one, with bytes in the source's text (`check`). */
 export interface Diagnostic {
   severity: "error" | "warning" | "info" | "hint" | string;
   code: string | null;
@@ -165,7 +166,7 @@ export interface PanelsCore {
   deckManifest(build: Build): Maybe<DeckManifest | null>;
 }
 
-/** The parts of `folio-node`'s `Project` (API 0.2.5) the panels use. */
+/** The parts of `folio-node`'s `Project` (API 0.2.4) the panels use. */
 export interface AddonPanelsProject {
   builds(): unknown;
   complete(path: string, byte: number): unknown;
@@ -177,7 +178,7 @@ export interface AddonPanelsProject {
   deckManifest(target: string, variant: string | null): unknown;
 }
 
-/** The panels' core on a `folio-node` `Project` (API 0.2.5 or later). */
+/** The panels' core on a `folio-node` `Project` (API 0.2.4 or later). */
 export function addonPanelsCore(project: AddonPanelsProject): PanelsCore {
   return {
     builds: () => project.builds() as Build[],

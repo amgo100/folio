@@ -51,6 +51,10 @@ pub struct Written {
     pub text: String,
     /// Its bytes in the source.
     pub range: Range<usize>,
+    /// Whether the call gives it by position (`#figure([..], [Caption])`),
+    /// which edit operations that set or remove a field by name do not
+    /// change, rather than by name.
+    pub positional: bool,
 }
 
 /// An element written in a source, as the inspector shows it.
@@ -352,13 +356,10 @@ fn written_args(call: &LinkedNode<'_>, text: &str) -> Args {
     let Some(args) = call.children().find(|c| c.kind() == SyntaxKind::Args) else {
         return out;
     };
-    // Content blocks after the parentheses are the body; inside them, a
-    // content block is a positional argument like any other.
-    let mut in_parens = false;
+    // Every positional argument in source order, content blocks after the
+    // parentheses included, as evaluation binds them (`positional_order`).
     for child in args.children() {
         match child.kind() {
-            SyntaxKind::LeftParen => in_parens = true,
-            SyntaxKind::RightParen => in_parens = false,
             SyntaxKind::Named => {
                 let Some(named) = child.cast::<ast::Named<'_>>() else {
                     continue;
@@ -371,15 +372,16 @@ fn written_args(call: &LinkedNode<'_>, text: &str) -> Args {
                     Written {
                         text: slice(&value.range()),
                         range: value.range(),
+                        positional: false,
                     },
                 ));
             }
-            SyntaxKind::ContentBlock if !in_parens => {}
             SyntaxKind::Spread => {}
             kind if !kind.is_trivia() && child.cast::<ast::Expr<'_>>().is_some() => {
                 out.positional.push(Written {
                     text: slice(&child.range()),
                     range: child.range(),
+                    positional: true,
                 });
             }
             _ => {}

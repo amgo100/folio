@@ -269,6 +269,10 @@ export class FolioInspectorElement extends PanelElement<Inspector> {
       input.dataset.key = id;
       input.value = f.written?.text ?? "";
       input.placeholder = f.default ?? f.type;
+      // Given by position: edited in the text.
+      const fixed = f.written?.positional ?? false;
+      input.readOnly = fixed;
+      if (fixed) input.title = "Given by position: edit it in the text";
       // Enter and the change that follows it make one edit.
       let made: string | null = null;
       const commit = () => {
@@ -290,7 +294,7 @@ export class FolioInspectorElement extends PanelElement<Inspector> {
       const remove = el("button", "muted", "×");
       remove.title = `Remove ${f.name}`;
       remove.setAttribute("aria-label", `Remove ${f.name}`);
-      remove.hidden = !f.written;
+      remove.hidden = !f.written || fixed;
       remove.addEventListener("click", () => void model.removeField(f.name));
       fields.append(label, input, remove);
     }
@@ -521,7 +525,14 @@ export class FolioSourcePaneElement extends HTMLElement {
     await this.reopen();
   }
 
+  connectedCallback(): void {
+    // Moved in the document: open again what it showed.
+    if (!this.view) void this.reopen();
+  }
+
   disconnectedCallback(): void {
+    // Any open still under way is dropped.
+    this.opening++;
     this.close();
   }
 
@@ -539,7 +550,7 @@ export class FolioSourcePaneElement extends HTMLElement {
     const path = this.pathValue;
     if (!panels || !path) return;
     const state = await openSource(panels, path, this.extensions);
-    if (n !== this.opening || !state) return;
+    if (n !== this.opening || !state || !this.isConnected) return;
     this.view = new EditorView({ state, parent: this.holder, root: this.shadowRoot! });
     this.stop = panels.subscribe((event) => {
       if (event.kind === "reveal" && event.path === this.pathValue && this.view) revealBytes(this.view, event.range);

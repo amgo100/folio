@@ -16,7 +16,7 @@ import { type Area, type CaretBox, CaretMap } from "./caret.ts";
 import type { BufferState, EditEvent, EditorCore, Op } from "./core.ts";
 import type { Replacement } from "./text.ts";
 import {
-  applyReplacements, byteAt, byteLength, endOfEdit, graphemeAfter, graphemeBefore, mapOffset, sliceBytes,
+  applyReplacements, byteAt, byteLength, endOfEdit, graphemeAfter, graphemeBefore, mapOffset, sliceBytes, utf16At,
 } from "./text.ts";
 
 /** A place in a source: a file's project path and a byte offset in its text. */
@@ -491,6 +491,51 @@ export class EditorSession {
       this.typing = null;
       const event = await this.core.transact(path, label, ops, this.nextGroup());
       this.apply(event, options.caret ?? "map");
+      return event;
+    }).then((event) => event ?? null);
+  }
+
+  /**
+   * Makes `editSource` operations whose ranges are bytes of `against`, an
+   * older text of the buffer at `path` (a source view's copy), once the
+   * calls before are made: where the buffer has changed since, by edits
+   * made elsewhere, the ranges move through the change. Resolves with the
+   * editing event, or null where a range overlaps the change, and nothing
+   * is made, or the core refused it (reported to `onError`).
+   */
+  editAgainst(path: string, against: string, label: string,
+    ops: { op: "editSource"; range: { start: number; end: number }; text: string }[]): Promise<EditEvent | null> {
+    return this.run(async () => {
+      await this.endComposition();
+      await this.ensureOpen(path);
+      const now = this.texts.get(path) ?? "";
+      let made: Op[] = ops;
+      if (now !== against) {
+        let p = 0;
+        const max = Math.min(now.length, against.length);
+        while (p < max && now.charCodeAt(p) === against.charCodeAt(p)) p++;
+        let q = 0;
+        while (q < max - p && now.charCodeAt(now.length - 1 - q) === against.charCodeAt(against.length - 1 - q)) q++;
+        const shift = now.length - against.length;
+        const moved: Op[] = [];
+        for (const op of ops) {
+          let start = utf16At(against, op.range.start);
+          let end = utf16At(against, op.range.end);
+          if (end <= p) {
+            // Before the change: the same offsets.
+          } else if (start >= against.length - q) {
+            start += shift;
+            end += shift;
+          } else {
+            return null;
+          }
+          moved.push({ op: "editSource", range: { start: byteAt(now, start), end: byteAt(now, end) }, text: op.text });
+        }
+        made = moved;
+      }
+      this.typing = null;
+      const event = await this.core.transact(path, label, made, this.nextGroup());
+      this.apply(event);
       return event;
     }).then((event) => event ?? null);
   }

@@ -24,21 +24,22 @@ Prebuilt binaries for hosts, and how a host bundles them, are in
 
 Each version lists what it adds and, before 1.0, what it breaks.
 
-## 0.2.5
+## 0.2.4
 
 Adds what an editor's panels ask of a project (SPEC §12.3, §12.4, #1389),
 each a plain object with byte offsets in the sources' UTF-8 text:
 `Project.complete(path, byte)` and `Project.hover(path, byte)` answer
 completion and hover as the language server does;
-`Project.inspect(target, variant, path, byte)` the element of a build at a
-place with its schema's fields and the values its call writes, its classes,
+`Project.inspect(target, variant, path, byte, end)` the element of a build
+at a byte, or innermost around bytes `byte` to `end` (an element's own range
+chooses that element), with its schema's fields and the values its call writes, its classes,
 its body, its node id for edit operations and the elements around it;
-`Project.styles(target, variant, path, byte)` its computed style with the
+`Project.styles(target, variant, path, byte, end)` its computed style with the
 declaration that sets each property and those it overrides, as the language
 server's `folio/styles` answers; `Project.insertable()` the elements a call
 can make, for an insert menu; and `Project.check(target, variant, version)`
-a build's diagnostics without its output. Breaks nothing. (0.2.4 is the
-spelling API of #148.)
+a build's diagnostics without its output, with bytes in the sources' text (a
+byte order mark not counted). Breaks nothing.
 
 ## 0.2.3
 

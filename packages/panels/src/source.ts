@@ -22,7 +22,6 @@ import { type Diagnostic as LintDiagnostic, linter } from "@codemirror/lint";
 import { Annotation, EditorState, type Extension } from "@codemirror/state";
 import { EditorView, hoverTooltip, ViewPlugin, type ViewUpdate } from "@codemirror/view";
 import { tags } from "@lezer/highlight";
-import type { Op } from "@folio/editor";
 import { byteAt, utf16At } from "@folio/editor";
 import type { Panels } from "./models.ts";
 
@@ -72,7 +71,7 @@ export function folioSync(panels: Panels, path: string): Extension {
         const start = update.startState;
         const before = start.sliceDoc();
         const sep = update.state.lineBreak;
-        const ops: Op[] = [];
+        const ops: { op: "editSource"; range: { start: number; end: number }; text: string }[] = [];
         update.changes.iterChanges((fromA, toA, _fromB, _toB, inserted) => {
           ops.push({
             op: "editSource",
@@ -83,7 +82,9 @@ export function folioSync(panels: Panels, path: string): Extension {
         // Last first, so that each range is where the text before it left it.
         ops.reverse();
         inflight++;
-        void session.edit(path, SOURCE_LABEL, ops).finally(() => {
+        // Against the pane's text before the change: edits made elsewhere
+        // in the meantime move the ranges.
+        void session.editAgainst(path, before, SOURCE_LABEL, ops).finally(() => {
           inflight--;
           // The session's text, once no edit of the pane is on its way.
           if (inflight === 0) void session.drained().then(take);
