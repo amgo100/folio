@@ -6,7 +6,7 @@
 // too large to be sources.
 
 import { type FSWatcher, watch } from "node:fs";
-import { mkdir, readdir, readFile, realpath, rename, rm, stat, writeFile } from "node:fs/promises";
+import { lstat, mkdir, readdir, readFile, realpath, rename, rm, rmdir, stat, writeFile } from "node:fs/promises";
 import { basename, dirname, join, relative, sep } from "node:path";
 
 import type { ProjectFile } from "../shared/messages.js";
@@ -180,35 +180,61 @@ export async function removeProjectFile(root: string, path: string): Promise<voi
 /**
  * Writes a template's files into a folder (#160), as `folio new` does: the
  * folder may hold other files, but nothing is written when it holds a
- * `folio.toml` or any file the template would write, and a file is never
- * replaced. Answers why nothing was written, or null.
+ * `folio.toml` or any file the template would write, a file is never
+ * replaced, and a folder on the way must be a folder, not a file or a
+ * link, so that every file is written inside the folder, or none. When a
+ * write fails, what it created is removed. Answers why nothing was
+ * written, or null.
  */
 export async function writeTemplate(
   root: string, files: { path: string; text: string }[],
 ): Promise<string | null> {
-  const disk: { file: string; text: string }[] = [];
+  // `lstat`, which follows no link: a link at a file's place is taken.
+  const kind = async (file: string) => lstat(file).then(
+    (info) => (info.isDirectory() ? "directory" : "other"), () => null);
+  const disk: { file: string; parts: string[]; text: string }[] = [];
   for (const { path, text } of files) {
     const file = diskPath(root, path);
     if (!file) return `the template writes ${path}, which is not a path in a project`;
-    disk.push({ file, text });
+    disk.push({ file, parts: path.split("/"), text });
   }
-  const exists = async (file: string) => stat(file).then(() => true, () => false);
   const taken: string[] = [];
-  for (const [i, { file }] of disk.entries()) if (await exists(file)) taken.push(files[i]!.path);
-  if (!taken.includes("folio.toml") && await exists(join(root, "folio.toml"))) taken.unshift("folio.toml");
+  for (const [i, { file }] of disk.entries()) if (await kind(file) !== null) taken.push(files[i]!.path);
+  if (!taken.includes("folio.toml") && await kind(join(root, "folio.toml")) !== null) taken.unshift("folio.toml");
+  for (const { parts } of disk) {
+    for (let n = 1; n < parts.length; n++) {
+      const dir = join(root, ...parts.slice(0, n));
+      const found = await kind(dir);
+      if (found === null) break;
+      if (found !== "directory") return `${dir} is not a folder, so no project was created in ${root}`;
+    }
+  }
   if (taken.length > 0) {
     return `${root} already holds ${taken.join(", ")}, so no project was created there: choose another folder`;
   }
-  const written: string[] = [];
+  const createdDirs: string[] = [];
+  const createdFiles: string[] = [];
   try {
-    for (const { file, text } of disk) {
-      await mkdir(dirname(file), { recursive: true });
-      // A file that appeared since the check is not replaced.
-      await writeFile(file, text, { flag: "wx" });
-      written.push(file);
+    for (const { file, parts, text } of disk) {
+      for (let n = 1; n < parts.length; n++) {
+        const dir = join(root, ...parts.slice(0, n));
+        if (await kind(dir) !== null) continue;
+        await mkdir(dir);
+        createdDirs.push(dir);
+      }
+      // A file that appeared since the check is not replaced; one this
+      // created and could not fill is removed with the rest.
+      try {
+        await writeFile(file, text, { flag: "wx" });
+      } catch (e) {
+        if ((e as NodeJS.ErrnoException).code !== "EEXIST") createdFiles.push(file);
+        throw e;
+      }
+      createdFiles.push(file);
     }
   } catch (e) {
-    for (const file of written.reverse()) await rm(file, { force: true });
+    for (const file of createdFiles.reverse()) await rm(file, { force: true }).catch(() => {});
+    for (const dir of createdDirs.reverse()) await rmdir(dir).catch(() => {});
     return e instanceof Error ? e.message : String(e);
   }
   return null;
