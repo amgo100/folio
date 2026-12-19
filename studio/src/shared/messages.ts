@@ -52,13 +52,13 @@ export interface ProjectInfo {
   revision: number;
 }
 
-/** A page of a document, as `Document.info()` gives it. */
+/** A page of a document. */
 export interface PageInfo {
+  /** Its size in points. */
   width: number;
   height: number;
-  /** Its content hash, 16 hexadecimal digits. */
+  /** A hash of its display list, 16 hexadecimal digits: a page whose hash changed is drawn again. */
   hash: string;
-  label: { slide: number; step: number | null; sample: number | null; frame: number | null } | null;
 }
 
 /** A variant's pages at a revision of the project. */

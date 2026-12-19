@@ -10,17 +10,13 @@ import { FileStore, rendererApi, StudioCore } from "../dist/core/studio-core.js"
 const bytes = (text) => new TextEncoder().encode(text);
 
 // A stand-in for folio-node: a project whose pages are its main.fol's
-// lines, an editor that inserts text.
-class FakeDocument {
-  constructor(text) { this.lines = text.split("\n").filter(Boolean); }
-  get pageCount() { return this.lines.length; }
-  get hasErrors() { return this.lines.includes("error"); }
-  get diagnostics() { return this.hasErrors ? '[{"severity":"error","message":"bad"}]' : "[]"; }
-  info() { return this.lines.map((l) => ({ width: 595, height: 842, hash: l.padEnd(16, "0").slice(0, 16), label: null })); }
-  page(i) {
-    if (i >= this.lines.length) throw new Error("no page");
-    return { width: 595, height: 842, list: bytes(this.lines[i]) };
+// lines, an editor that inserts text. A line "fail" fails layout.
+class FakePages {
+  constructor(lines) {
+    this.lists = lines.map(bytes);
+    this.sizes = lines.map(() => [595, 842]);
   }
+  get revision() { return 0; }
   glyphs(font) { return font === 0 ? bytes("glyphs") : null; }
   font(id) { return id === 0 ? { data: bytes("font"), index: 0 } : null; }
   figure(hash) { return hash === "f".repeat(16) ? "<svg/>" : null; }
@@ -41,7 +37,17 @@ class FakeProject {
       { variant: "slides", version: null, target: "pptx" },
     ];
   }
-  pages() { this.laidOut++; return new FakeDocument(this.sources.get("main.fol")); }
+  lines() { return this.sources.get("main.fol").split("\n").filter(Boolean); }
+  pages(target) {
+    assert.equal(target, "pdf");
+    this.laidOut++;
+    if (this.lines().includes("fail")) throw new Error("the build has no pages");
+    return new FakePages(this.lines());
+  }
+  check() {
+    const bad = this.lines().includes("fail");
+    return { hasErrors: bad, diagnostics: bad ? '[{"severity":"error","message":"bad"}]' : "[]" };
+  }
 }
 
 class FakeEditor {
@@ -107,6 +113,9 @@ test("a document is made once per revision, and its pages are those of that revi
   assert.equal(doc.pages.length, 2);
   assert.equal(doc.revision, 1);
   assert.equal(core.document("exam").elapsed, doc.elapsed, "the same document");
+  assert.equal(doc.pages[0].hash.length, 16);
+  assert.notEqual(doc.pages[0].hash, doc.pages[1].hash);
+  assert.throws(() => core.page(1, "exam", 2), /not a page 2/);
   assert.deepEqual(core.page(1, "exam", 1).list, bytes("two"));
   assert.throws(() => core.page(0, "exam", 0), /ask for the document again/);
   assert.throws(() => core.page(1, "slides", 0), /ask for the document again/);
@@ -129,6 +138,16 @@ test("an edit moves the revision and wakes those waiting for a change", async ()
   assert.equal(doc.revision, 2);
   assert.equal(doc.pages.length, 3);
   assert.throws(() => core.page(1, "exam", 0), /ask for the document again/);
+});
+
+test("a build that fails before layout has no pages, and its diagnostics", () => {
+  const { core } = opened();
+  core.transact("main.fol", "Typing", [{ op: "insertText", at: 0, text: "fail\n" }]);
+  const doc = core.document("exam");
+  assert.equal(doc.pages.length, 0);
+  assert.equal(doc.hasErrors, true);
+  assert.match(doc.diagnostics, /bad/);
+  assert.equal(core.glyphs("exam", 0, 16, ["3.0"]), null);
 });
 
 test("a save goes to the main process, and coming back from disk changes nothing", () => {

@@ -1,113 +1,141 @@
-//! A document's pages for an editor's page view (`crate::pages`; #140,
-//! #145): `Project.pages(variant)` and the class `Document`.
+//! A build's pages for editing (`crate::pages`) as `Project.pages`,
+//! `Project.pagesAsync` and the `Pages` class.
 
-use napi::bindgen_prelude::{Buffer, Result};
+use napi::Env;
+use napi::Task;
+use napi::bindgen_prelude::{AbortSignal, Buffer, Error, PromiseRaw, Result};
 use napi_derive::napi;
 
-use super::{JsFontBytes, JsProject, index, js, json};
-use crate::pages::Document;
+use super::jobs::{Cancellable, job_error, spawn};
+use super::{JsFontBytes, JsProject, js};
+use crate::jobs::Cancel;
+use crate::pages::{EditPages, OverlayRequest, PagesJob};
 
-/// The pages a variant shows in PDF at one revision of the project
-/// (`pages::Document`).
-#[napi(js_name = "Document")]
-pub struct JsDocument {
-    document: Document,
+/// An element of the pages (`pages::PageElement`).
+#[napi(object, js_name = "PageElement")]
+pub struct JsPageElement {
+    /// Its name, qualified for a component's (`exam.question`).
+    pub name: String,
+    /// The element around it, by index; `null` for the document's root.
+    pub parent: Option<u32>,
+    /// The elements around it from the nearest out, without the root.
+    pub ancestors: Vec<u32>,
+    /// Its instance as display lists and overlays name it, `node:instance`
+    /// in decimal (the overlay SVG's `data-span`).
+    pub span: String,
 }
 
-/// A page's display list (`pages::PageList`).
-#[napi(object, js_name = "PageList")]
-pub struct JsPageList {
-    /// Its width in points.
-    pub width: f64,
-    /// Its height in points.
-    pub height: f64,
-    /// The display list in `folio-render`'s wire format, with its span
-    /// map and every image's bytes.
-    pub list: Buffer,
+/// A diagnostic to mark on a page, at bytes of a project file.
+#[napi(object, js_name = "OverlayDiagnostic")]
+pub struct JsOverlayDiagnostic {
+    /// The file's project path.
+    pub path: String,
+    /// The first byte it points at.
+    pub start: u32,
+    /// The byte after the last.
+    pub end: u32,
+    /// `error`, or anything else for a warning.
+    pub severity: String,
+}
+
+/// What to mark over a page (`pages::OverlayRequest`).
+#[napi(object, js_name = "OverlayRequest")]
+pub struct JsOverlayRequest {
+    /// The active block's element, by index: its outline and name, its
+    /// ancestors' breadcrumb anchors and its drag grip.
+    pub block: Option<u32>,
+    /// The element being dragged: where it may be dropped.
+    pub dragged: Option<u32>,
+    /// Whether to mark what the build's local overrides style.
+    pub overrides: Option<bool>,
+    /// Diagnostics to mark under what they point at.
+    pub diagnostics: Option<Vec<JsOverlayDiagnostic>>,
+}
+
+impl From<JsOverlayRequest> for OverlayRequest {
+    fn from(request: JsOverlayRequest) -> Self {
+        let index = |i: u32| i as usize;
+        Self {
+            block: request.block.map(index),
+            dragged: request.dragged.map(index),
+            overrides: request.overrides.unwrap_or(false),
+            diagnostics: request
+                .diagnostics
+                .unwrap_or_default()
+                .into_iter()
+                .map(|d| {
+                    (
+                        d.path,
+                        d.start as usize..d.end as usize,
+                        d.severity == "error",
+                    )
+                })
+                .collect(),
+        }
+    }
+}
+
+/// A build's pages laid out for editing (`pages::EditPages`).
+#[napi(js_name = "Pages")]
+pub struct JsPages {
+    pages: EditPages,
+}
+
+impl JsPages {
+    /// The pages, for the calls other modules add.
+    pub(crate) fn pages(&self) -> &EditPages {
+        &self.pages
+    }
 }
 
 #[napi]
-impl JsProject {
-    /// The pages a variant shows in PDF, laid out at the project as it
-    /// stands, with the diagnostics of its PDF build. The document keeps
-    /// them after an edit; ask again for the pages after it.
-    #[napi]
-    pub fn pages(&self, variant: Option<String>) -> Result<JsDocument> {
-        self.host
-            .pages(variant.as_deref())
-            .map(|document| JsDocument { document })
-            .map_err(js)
-    }
-}
-
-#[napi]
-impl JsDocument {
-    /// The variant, or `null` for a project without variants.
+impl JsPages {
+    /// The project's revision they were made at: an edit raises it.
     #[napi(getter)]
-    pub fn variant(&self) -> Option<String> {
-        self.document.variant().map(str::to_owned)
+    pub fn revision(&self) -> f64 {
+        self.pages.revision as f64
     }
 
-    /// How many pages it has: none where the document could not be laid
-    /// out.
+    /// Each page's display list, with its span map, in `folio-render`'s
+    /// wire format.
     #[napi(getter)]
-    pub fn page_count(&self) -> u32 {
-        u32::try_from(self.document.count()).unwrap_or(u32::MAX)
+    pub fn lists(&self) -> Vec<Buffer> {
+        self.pages
+            .lists
+            .iter()
+            .map(|l| Buffer::from(l.clone()))
+            .collect()
     }
 
-    /// Whether any diagnostic of its build is an error.
+    /// Each page's `[width, height]` in points.
     #[napi(getter)]
-    pub fn has_errors(&self) -> bool {
-        self.document.has_errors()
+    pub fn sizes(&self) -> Vec<Vec<f64>> {
+        self.pages
+            .sizes
+            .iter()
+            .map(|&(w, h)| vec![f64::from(w), f64::from(h)])
+            .collect()
     }
 
-    /// The diagnostics of its build as a JSON array
-    /// (`docs/diagnostics-json.md`).
+    /// The caret map of the pages: `{ paths, lines, stops, segments }`,
+    /// lengths in points (`folio::caret::CaretMap::to_json`).
     #[napi(getter)]
-    pub fn diagnostics(&self) -> String {
-        self.document.diagnostics().to_owned()
-    }
-
-    /// Each page's `{ width, height, hash, label }`: its size in points,
-    /// its content hash as 16 hexadecimal digits, and for a page of a deck
-    /// shown step by step `{ slide, step, sample, frame }`, else `null`.
-    #[napi]
-    pub fn info(&self) -> Result<serde_json::Value> {
-        json(&self.document.info())
-    }
-
-    /// Page `page`'s display list, counted from 0.
-    #[napi]
-    pub fn page(&self, page: u32) -> Result<JsPageList> {
-        let list = self.document.page(index(page)).map_err(js)?;
-        Ok(JsPageList {
-            width: f64::from(list.width),
-            height: f64::from(list.height),
-            list: Buffer::from(list.list),
-        })
-    }
-
-    /// A PNG of a page `width` pixels wide, on white.
-    #[napi]
-    pub fn thumbnail(&self, page: u32, width: u32) -> Result<Buffer> {
-        self.document
-            .thumbnail(index(page), width)
-            .map(Buffer::from)
-            .map_err(js)
+    pub fn caret(&self) -> serde_json::Value {
+        self.pages.caret.clone()
     }
 
     /// The font a display list names by id, or `null`.
     #[napi]
     pub fn font(&self, id: u32) -> Option<JsFontBytes> {
-        self.document.font(id).map(|(data, index)| JsFontBytes {
+        self.pages.font(id).map(|(data, index)| JsFontBytes {
             data: Buffer::from(data),
             index,
         })
     }
 
-    /// Glyphs of a font the lists name, rasterised at `size` pixels, each
-    /// written `id.sub`, as `@folio/viewer`'s `GlyphRequest` takes them;
-    /// `null` where the document has no such font.
+    /// Glyphs of a font the display lists name, rasterised at `size`
+    /// pixels, each written `id.sub`, as `Deck.glyphs` answers; `null`
+    /// where the lists name no such font.
     #[napi]
     pub fn glyphs(&self, font: u32, size: f64, glyphs: Vec<String>) -> Result<Option<Buffer>> {
         let wanted = glyphs
@@ -116,16 +144,120 @@ impl JsDocument {
             .collect::<crate::host::HostResult<Vec<_>>>()
             .map_err(js)?;
         Ok(self
-            .document
+            .pages
             .glyphs(font, size as f32, &wanted)
             .map_err(js)?
             .map(Buffer::from))
     }
 
-    /// A vector figure a page shows, by the content hash `@folio/viewer`'s
-    /// figure loader is given, as SVG text; `null` where no page shows it.
+    /// The innermost element whose box on page `page` holds the point
+    /// `x`, `y` (points from the page's top-left corner), by index, or
+    /// `null`: the block a click makes active.
     #[napi]
-    pub fn figure(&self, hash: String) -> Option<String> {
-        self.document.figure(&hash)
+    pub fn block_at(&self, page: u32, x: f64, y: f64) -> Option<u32> {
+        self.pages
+            .block_at(page as usize, x, y)
+            .and_then(|i| u32::try_from(i).ok())
+    }
+
+    /// The element at `index`, or `null`.
+    #[napi]
+    pub fn element(&self, index: u32) -> Option<JsPageElement> {
+        let small = |i: usize| u32::try_from(i).unwrap_or(u32::MAX);
+        self.pages
+            .element(index as usize)
+            .map(|element| JsPageElement {
+                name: element.name,
+                parent: element.parent.map(small),
+                ancestors: element.ancestors.into_iter().map(small).collect(),
+                span: format!("{}:{}", element.span.0, element.span.1),
+            })
+    }
+
+    /// The marks to draw over page `page` for `request`, as an overlay
+    /// message of `folio-render`'s wire format, which `@folio/viewer`
+    /// decodes and draws over the page.
+    #[napi]
+    pub fn overlay(&self, page: u32, request: JsOverlayRequest) -> Result<Buffer> {
+        let overlay = self
+            .pages
+            .overlay(page as usize, &request.into())
+            .map_err(js)?;
+        Ok(Buffer::from(folio_render::wire::encode_overlay(&overlay)))
+    }
+
+    /// The same marks as an SVG document as large as the page, to stack
+    /// over it (`folio_render::overlay_svg`).
+    #[napi]
+    pub fn overlay_svg(&self, page: u32, request: JsOverlayRequest) -> Result<String> {
+        let overlay = self
+            .pages
+            .overlay(page as usize, &request.into())
+            .map_err(js)?;
+        let (width, height) = self.pages.sizes[page as usize];
+        Ok(folio_render::overlay_svg(&overlay, width, height))
+    }
+}
+
+#[napi]
+impl JsProject {
+    /// The pages of a build (`pdf`, or `live`) laid out for editing, with
+    /// their caret map. Throws as `compile` fails before layout, and for
+    /// `docx` and `pptx`.
+    #[napi]
+    pub fn pages(
+        &self,
+        target: String,
+        variant: Option<String>,
+        version: Option<String>,
+    ) -> Result<JsPages> {
+        self.host
+            .pages(&target, variant.as_deref(), version.as_deref())
+            .map(|pages| JsPages { pages })
+            .map_err(js)
+    }
+
+    /// The pages of a build, laid out off the JavaScript thread: a promise
+    /// of what `pages` answers, cancelled as `compileAsync`.
+    #[napi(ts_return_type = "Promise<Pages>")]
+    pub fn pages_async<'env>(
+        &mut self,
+        env: &'env Env,
+        target: String,
+        variant: Option<String>,
+        version: Option<String>,
+        signal: Option<AbortSignal>,
+    ) -> Result<PromiseRaw<'env, JsPages>> {
+        let job = self
+            .host
+            .pages_job(&target, variant.as_deref(), version.as_deref())
+            .map_err(js)?;
+        spawn(env, LayOut(Some(job)), signal)
+    }
+}
+
+/// [`PagesJob`] as a task; `None` once it ran.
+struct LayOut(Option<PagesJob>);
+
+impl Cancellable for LayOut {
+    fn cancel(&self) -> Option<Cancel> {
+        self.0.as_ref().map(PagesJob::cancel)
+    }
+}
+
+impl Task for LayOut {
+    type Output = EditPages;
+    type JsValue = JsPages;
+
+    fn compute(&mut self) -> Result<Self::Output> {
+        let job = self
+            .0
+            .take()
+            .ok_or_else(|| Error::from_reason("the pages were laid out already"))?;
+        job.run().map_err(job_error)
+    }
+
+    fn resolve(&mut self, _env: Env, pages: Self::Output) -> Result<Self::JsValue> {
+        Ok(JsPages { pages })
     }
 }

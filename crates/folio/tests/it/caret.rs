@@ -415,3 +415,297 @@ fn overlay_of_a_page() {
     );
     assert!(map.overlay(caret.page, None, None).marks.is_empty());
 }
+
+/// The map as data holds every stop, line and segment, with each stop's
+/// file by its path and its place in points, so that an editor across a
+/// process boundary moves the caret as the map does.
+#[test]
+fn the_map_as_data() {
+    let world = world(SHEET, "A *field* of force.\n\nAn office.\n");
+    let (map, _) = map(&world);
+    let json = map.to_json();
+    let paths = json["paths"].as_array().unwrap();
+    assert_eq!(paths, &[serde_json::json!("main.fol")]);
+    let stops = json["stops"].as_array().unwrap();
+    assert_eq!(stops.len(), map.len());
+    let lines = json["lines"].as_array().unwrap();
+    for (i, data) in stops.iter().enumerate() {
+        let stop = map.stop(i).unwrap();
+        assert_eq!(data["page"], stop.page);
+        assert_eq!(data["line"], stop.line);
+        assert_eq!(data["offset"], stop.offset);
+        assert_eq!(data["rtl"], stop.rtl);
+        assert_eq!(data["x"].as_f64().unwrap(), stop.x.to_pt());
+        let file = data["file"].as_u64().unwrap() as usize;
+        assert_eq!(paths[file], map.path(stop).unwrap());
+        // The caret is as tall as its line.
+        let caret = map.caret(i).unwrap();
+        let line = &lines[stop.line];
+        assert_eq!(line["top"].as_f64().unwrap(), caret.pos.y.to_pt());
+        let height = line["bottom"].as_f64().unwrap() - line["top"].as_f64().unwrap();
+        assert!((height - caret.height.to_pt()).abs() < 1e-9);
+    }
+    // A selection's rectangles are the segments of its bytes on a line.
+    let segments = json["segments"].as_array().unwrap();
+    let area = map.selection("main.fol", 3..8);
+    assert_eq!(area.len(), 1);
+    let inside: Vec<_> = segments
+        .iter()
+        .filter(|s| s["start"].as_u64().unwrap() >= 3 && s["end"].as_u64().unwrap() <= 8)
+        .collect();
+    assert_eq!(inside.len(), 5);
+    let left = inside.iter().map(|s| s["left"].as_f64().unwrap());
+    let left = left.fold(f64::INFINITY, f64::min);
+    assert!((left - area[0].rect.origin.x.to_pt()).abs() < 1e-9);
+}
+
+/// A world whose text is set in `FolioCarets.ttf` (`tests/fonts`), whose
+/// ligatures carry caret positions in their GDEF table.
+fn caret_font_world(text: &str) -> World {
+    let bytes = std::fs::read(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/tests/fonts/FolioCarets.ttf"
+    ))
+    .unwrap();
+    let mut world = world(
+        "page { page-size: (150mm, 100mm); margin-inner: 10mm; margin-outer: 10mm; }\n\
+         doc { font: \"Folio Carets\"; font-size: 10pt; }\n",
+        text,
+    );
+    world.set_fonts([folio::FontFile::new(
+        folio::FontOrigin::Project("fonts/FolioCarets.ttf".into()),
+        bytes,
+    )]);
+    world
+}
+
+/// The stops' places across the page at `offsets`, in points from the
+/// first's, of a map made with fonts or without.
+fn places(world: &World, fonts: bool, offsets: impl IntoIterator<Item = usize>) -> Vec<f64> {
+    let pages = folio::pages(world, Target::Pdf, None).unwrap().unwrap();
+    let fragments: Vec<_> = pages.pages.iter().map(|p| &p.fragment).collect();
+    let map = if fonts {
+        CaretMap::with_fonts(world, &fragments, &folio::fonts(world).unwrap())
+    } else {
+        CaretMap::new(world, &fragments)
+    };
+    let xs: Vec<Abs> = offsets
+        .into_iter()
+        .map(|o| map.stop(map.at("main.fol", o).expect("a stop")).unwrap().x)
+        .collect();
+    xs.iter().map(|x| (*x - xs[0]).to_pt()).collect()
+}
+
+fn assert_places(found: &[f64], wanted: &[f64]) {
+    assert_eq!(found.len(), wanted.len(), "{found:?}");
+    for (f, w) in found.iter().zip(wanted) {
+        assert!((f - w).abs() < 0.01, "{found:?}, not {wanted:?}");
+    }
+}
+
+#[test]
+fn ligature_carets_come_from_the_font() {
+    // fi, ffi and fl are ligatures; at 10pt a font unit is 0.01pt.
+    let text = "fi ffi fl\n";
+    let world = caret_font_world(text);
+    let compiled = folio::compile(&world, Target::Pdf, None).unwrap();
+    assert!(
+        compiled
+            .diagnostics
+            .iter()
+            .all(|d| d.severity != folio::Severity::Error),
+        "{:?}",
+        compiled.diagnostics
+    );
+    // `fi`, 700 units wide, its caret at 500.
+    assert_places(&places(&world, true, 0..=2), &[0.0, 5.0, 7.0]);
+    assert_places(&places(&world, false, 0..=2), &[0.0, 3.5, 7.0]);
+    // `ffi`, 1,100 wide, carets at 400 and 850.
+    assert_places(&places(&world, true, 3..=6), &[0.0, 4.0, 8.5, 11.0]);
+    // `fl` gives its caret by contour point: split evenly.
+    assert_places(&places(&world, true, 7..=9), &[0.0, 3.5, 7.0]);
+}
+
+#[test]
+fn right_to_left_ligature_carets_come_from_the_font() {
+    // Alef, lamed and mem make one ligature, 1,200 units wide, with
+    // carets at 300 and 850 from its left: after alef, read first, the
+    // caret is at 850, and after lamed at 300.
+    let text = "x אלמ x\n";
+    let world = caret_font_world(text);
+    let start = "x ".len();
+    let letter = "א".len();
+    // The ligature's right edge, and its two inner carets; at its end the
+    // caret stands beside the space after, which starts there.
+    let found = places(&world, true, (0..3).map(|k| start + k * letter));
+    assert_places(&found, &[0.0, -3.5, -9.0]);
+    let even = places(&world, false, (0..3).map(|k| start + k * letter));
+    assert_places(&even, &[0.0, -4.0, -8.0]);
+}
+
+/// The stops reached from `from` by pressing an arrow key until the caret
+/// leaves its line or stops.
+fn walk(map: &CaretMap, from: usize, rightwards: bool) -> (Vec<usize>, Option<usize>) {
+    let line = map.stop(from).unwrap().line;
+    let mut seen = vec![from];
+    let mut at = from;
+    loop {
+        let next = if rightwards {
+            map.right(at)
+        } else {
+            map.left(at)
+        };
+        match next {
+            Some(n) if map.stop(n).unwrap().line == line => {
+                seen.push(n);
+                at = n;
+            }
+            other => return (seen, other),
+        }
+    }
+}
+
+/// The places across a line where its stops stand, those a hair apart
+/// counted once.
+fn places_on(map: &CaretMap, line: usize) -> usize {
+    let mut xs: Vec<f64> = map
+        .stops()
+        .iter()
+        .filter(|s| s.line == line)
+        .map(|s| s.x.to_pt())
+        .collect();
+    xs.sort_by(f64::total_cmp);
+    xs.dedup_by(|a, b| (*a - *b).abs() <= 0.01);
+    xs.len()
+}
+
+#[test]
+fn arrow_keys_move_the_caret_across_mixed_direction_text_as_the_eye_sees_it() {
+    let world = world(SHEET, "Peace is שלום, water מים in Hebrew.\n");
+    let (map, _) = map(&world);
+    let line = map.stop(0).unwrap().line;
+    let leftmost = (0..map.len())
+        .filter(|&i| map.stop(i).unwrap().line == line)
+        .min_by(|&a, &b| map.stop(a).unwrap().x.cmp(&map.stop(b).unwrap().x))
+        .unwrap();
+
+    // Rightwards, every place across the line once, steadily rightwards,
+    // through the Hebrew words whose offsets run the other way.
+    let (right, beyond) = walk(&map, leftmost, true);
+    assert_eq!(beyond, None, "the document has one line");
+    let xs: Vec<f64> = right
+        .iter()
+        .map(|&i| map.stop(i).unwrap().x.to_pt())
+        .collect();
+    assert!(xs.windows(2).all(|w| w[1] > w[0]), "{xs:?}");
+    assert_eq!(right.len(), places_on(&map, line));
+    let offsets: Vec<usize> = right.iter().map(|&i| map.stop(i).unwrap().offset).collect();
+    assert!(
+        offsets.windows(2).any(|w| w[1] < w[0]),
+        "the offsets go back inside the Hebrew words: {offsets:?}"
+    );
+
+    // And back leftwards to where it started, through the same places.
+    let (left, _) = walk(&map, *right.last().unwrap(), false);
+    let back: Vec<f64> = left
+        .iter()
+        .rev()
+        .map(|&i| map.stop(i).unwrap().x.to_pt())
+        .collect();
+    assert_eq!(back, xs);
+}
+
+#[test]
+fn arrow_keys_go_on_to_the_next_line_the_way_it_reads() {
+    let mut text = String::new();
+    for _ in 0..12 {
+        text.push_str("force and energy ");
+    }
+    text.push_str("\n\n");
+    for _ in 0..12 {
+        text.push_str("שלום מים ");
+    }
+    text.push('\n');
+    let world = world(SHEET, &text);
+    let (map, _) = map(&world);
+    let line_of = |i: usize| map.stop(i).unwrap().line;
+    let ends = |line: usize| {
+        let on: Vec<usize> = (0..map.len()).filter(|&i| line_of(i) == line).collect();
+        let x = |i: &&usize| map.stop(**i).unwrap().x;
+        (
+            *on.iter().min_by_key(x).unwrap(),
+            *on.iter().max_by_key(x).unwrap(),
+            on,
+        )
+    };
+
+    // Left to right: off the right end onto the left end of the next line,
+    // and back off its left end onto the right end of the first.
+    let first = line_of(0);
+    let (_, right_end, on) = ends(first);
+    let second = line_of(on.last().unwrap() + 1);
+    let (left_end, _, _) = ends(second);
+    assert_eq!(map.right(right_end), Some(left_end));
+    assert_eq!(line_of(map.left(left_end).unwrap()), first);
+
+    // Right to left: off the left end onto the right end of the next line,
+    // and back off its right end onto the left end of the one before.
+    let hebrew = map.at("main.fol", text.find('ש').unwrap()).unwrap();
+    let rtl = line_of(hebrew);
+    let (left_end, _, on) = ends(rtl);
+    assert!(map.stop(on[0]).unwrap().rtl);
+    let next = line_of(on.last().unwrap() + 1);
+    let (_, right_end, _) = ends(next);
+    assert_eq!(map.left(left_end), Some(right_end));
+    assert_eq!(line_of(map.right(right_end).unwrap()), rtl);
+}
+
+#[test]
+fn an_inline_formula_is_one_step_on_its_line() {
+    let text = "Energy $E = m c^2 + sqrt(x)$ is kept.\n";
+    let world = world(SHEET, text);
+    let (map, _) = map(&world);
+    let (open, close) = (text.find('$').unwrap(), text.rfind('$').unwrap() + 1);
+
+    // A stop each side of the formula, none inside it, all on one line
+    // although the radical stands raised.
+    let before = map.at("main.fol", open).unwrap();
+    let after = map.at("main.fol", close).unwrap();
+    assert!(
+        map.stops()
+            .iter()
+            .all(|s| s.offset <= open || s.offset >= close)
+    );
+    assert!(
+        map.stops()
+            .iter()
+            .all(|s| s.line == map.stop(0).unwrap().line)
+    );
+    assert!(map.stop(after).unwrap().x > map.stop(before).unwrap().x + Abs::pt(30.0));
+
+    // One key press passes over it, either way.
+    assert_eq!(map.next(before), Some(after));
+    assert_eq!(map.right(before), Some(after));
+    assert_eq!(map.left(after), Some(before));
+
+    // A selection over it is one rectangle, from before the formula to
+    // after it; one over a symbol inside it covers that symbol alone.
+    let area = map.selection("main.fol", open..close);
+    assert_eq!(area.len(), 1, "{area:?}");
+    let rect = area[0].rect;
+    assert!((rect.origin.x - map.stop(before).unwrap().x).to_pt().abs() < 0.01);
+    let whole = map.selection("main.fol", 0..text.len());
+    assert_eq!(whole.len(), 1, "{whole:?}");
+    let symbol = map.selection("main.fol", open + 1..open + 2);
+    assert_eq!(symbol.len(), 1, "{symbol:?}");
+    assert!(symbol[0].rect.size.width < rect.size.width / 4.0);
+}
+
+#[test]
+fn an_escape_is_selected_with_the_text_around_it() {
+    let text = "One \\* two.\n";
+    let world = world(SHEET, text);
+    let (map, _) = map(&world);
+    let area = map.selection("main.fol", 0..text.len() - 1);
+    assert_eq!(area.len(), 1, "{area:?}");
+}

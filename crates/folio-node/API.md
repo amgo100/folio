@@ -24,19 +24,43 @@ Prebuilt binaries for hosts, and how a host bundles them, are in
 
 Each version lists what it adds and, before 1.0, what it breaks.
 
+## 0.2.4
+
+Adds what Folio Studio's page view needs beside a build's pages (SPEC
+§12.4; #140, #145): `Project.check(target, variant, version)` answers `{
+hasErrors, diagnostics }`, a build's diagnostics as `folio check` shows
+them, without writing its output and also where the build fails before
+layout and has no pages; `Pages.figure(hash)` answers a vector figure the
+pages show, by the content hash `@folio/viewer`'s figure loader is given,
+as SVG, as the preview's `/figure/` does. Breaks nothing.
+
+## 0.2.3
+
+Adds editors' handles and marks over a build's pages (SPEC §12.4, #144):
+`Pages.blockAt(page, x, y)` answers the innermost element whose box holds a
+point, by its index among the pages' elements, and `Pages.element(index)`
+its `{ name, parent, ancestors, span }`. `Pages.overlay(page, request)`
+answers the marks to draw over a page as an overlay message of
+`folio-render`'s wire format, which `@folio/viewer` decodes and draws, and
+`Pages.overlaySvg(page, request)` the same marks as an SVG document as
+large as the page; the request names the active `block` (its outline and
+name, its ancestors' breadcrumb anchors and its drag grip), the `dragged`
+element (where it may be dropped), whether to mark what the build's local
+`overrides` style, and `diagnostics` to mark at bytes of project files.
+Breaks nothing.
+
 ## 0.2.2
 
-Adds a document's pages for an editor's page view (SPEC §12.4; #140,
-#145): `Project.pages(variant)` answers a `Document`, the pages the variant
-shows in PDF laid out at the project as it stands, which an edit leaves as
-they were: `pageCount`, `hasErrors` and `diagnostics` (its PDF build's,
-as JSON), `info()` (each page's size, content hash and, on a deck's step
-pages, its slide and step), `page(n)` (its display list in the wire
-format, with its span map and images), `thumbnail(n, width)`, `font(id)`,
-`glyphs(font, size, glyphs)` for `@folio/viewer`'s `GlyphRequest`, and
-`figure(hash)`, a vector figure as SVG for its figure loader. Folio
-Studio's core process draws the project's pages through it. Breaks
-nothing.
+Adds a build's pages for editing (SPEC §12.4, #143): `Project.pages(target,
+variant, version)` and `Project.pagesAsync(target, variant, version,
+signal)` answer a `Pages` of a `pdf` or `live` build, with `lists`, each
+page's display list and span map in `folio-render`'s wire format, `sizes`
+in points, `caret`, the caret map as data (`{ paths, lines, stops,
+segments }`, lengths in points, as `folio::caret::CaretMap::to_json` writes
+it), so that an editor moves the caret on its side at every key, and
+`revision`, the project's revision they were made at, which every change
+of the project raises. `Pages.glyphs` and `Pages.font` answer as `Deck`'s.
+Breaks nothing.
 
 ## 0.2.1
 

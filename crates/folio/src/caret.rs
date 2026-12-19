@@ -6,15 +6,22 @@
 //! where it is written as it is in a file (a text node's text, a string's
 //! text between its quotes, a `raw` element's lines), so that a stop maps
 //! to one byte offset of one file and back. A ligature has a stop at each
-//! boundary of the graphemes it shows, its advance split evenly between
-//! them, as editors place a caret inside a ligature whose font gives no
-//! caret positions. Right-to-left text places each stop on the side of its
+//! boundary of the graphemes it shows: where its font's GDEF table puts
+//! its carets, for a map made [`with_fonts`](CaretMap::with_fonts), or else
+//! with its advance split evenly between them, as editors place a caret
+//! inside a ligature whose font gives no caret positions. Right-to-left text places each stop on the side of its
 //! grapheme where reading starts, so a caret moves leftwards through it
 //! as its offset grows; where a right-to-left run meets a left-to-right
 //! one, the offset where they meet has a stop on each, as browsers draw
 //! the two places such a caret may be. Glyphs that stand for a whole
 //! element (a list item's marker, a heading's number, an escape) and the
 //! hyphens a break inserts give no stops: no source text is written there.
+//! Whitespace written between two nodes, which a paragraph shows as one
+//! space, has a stop at each end that stands apart from the text beside
+//! it, so a caret stands before and after an inline formula, whose symbols
+//! give no stops, and passes over it in one step. A selection over the
+//! whole of a node shown as something other than its text, such as a
+//! formula's symbol or an escape, covers its glyphs.
 //!
 //! The stops are in *reading order*: page by page, and on each page in the
 //! order of the source they show, which is document order, the order in
@@ -31,7 +38,12 @@
 //! columns side by side stay apart. A caret is as tall as its line, and a
 //! selection is a rectangle per line for each stretch of glyphs it covers
 //! that stand next to each other, so a selection over mixed-direction text
-//! may have several on one line.
+//! may have several on one line. A run joins a line whose band holds its
+//! baseline too, so a formula's raised radical stays on its line.
+//! [`next`](CaretMap::next) and [`prev`](CaretMap::prev) go in reading
+//! order; [`right`](CaretMap::right) and [`left`](CaretMap::left) across
+//! the line as the eye sees it, as arrow keys move a caret through
+//! mixed-direction text.
 //!
 //! ```
 //! use folio::{Target, World, caret::CaretMap};
@@ -62,9 +74,10 @@ use std::ops::Range;
 
 use ecow::EcoString;
 use folio_component::{Abs, Fragment, GlyphRun, Point, Rect, Size};
-use folio_syntax::{FileId, Source};
+use folio_syntax::{FileId, Source, SyntaxKind};
 use icu_segmenter::GraphemeClusterSegmenter;
 
+use crate::Fonts;
 use crate::diag::Files;
 use crate::span_map::{glyphs, span, text_range};
 
@@ -148,12 +161,37 @@ enum NodeText {
     None,
     /// Its text is written in this file, whose node spans these bytes.
     In(FileId, Range<usize>),
+    /// It is written in this file over these bytes, but not as it is
+    /// shown, as a formula's symbols or an escape: no place inside it is a
+    /// stop, but a selection over all of it covers its glyphs.
+    Atom(FileId, Range<usize>),
+    /// It is the whitespace between two other nodes, shown as one space
+    /// however it is written: one grapheme over these bytes of the file.
+    Space(FileId, Range<usize>),
 }
 
 impl CaretMap {
-    /// The caret stops of the pages, against the files they were made from.
+    /// The caret stops of the pages, against the files they were made
+    /// from, each ligature split evenly between its graphemes.
     pub fn new(files: &dyn Files, pages: &[&Fragment]) -> Self {
+        Self::build(files, pages, None)
+    }
+
+    /// The caret stops of the pages, as [`new`](Self::new) finds them,
+    /// with the stops inside a ligature where the font's GDEF table puts
+    /// its carets ([`Font::ligature_carets`]) when it gives one for each
+    /// boundary of the graphemes the ligature shows, as editors place a
+    /// caret inside a ligature. `fonts` are those the pages were laid out
+    /// with ([`crate::fonts`]), whose faces the glyph runs name by index.
+    ///
+    /// [`Font::ligature_carets`]: folio_fonts::Font::ligature_carets
+    pub fn with_fonts(files: &dyn Files, pages: &[&Fragment], fonts: &Fonts) -> Self {
+        Self::build(files, pages, Some(fonts))
+    }
+
+    fn build(files: &dyn Files, pages: &[&Fragment], fonts: Option<&Fonts>) -> Self {
         let graphemes = GraphemeClusterSegmenter::new();
+        let mut carets = LigatureCarets::new(fonts);
         let mut map = Self::default();
         let mut sources: HashMap<FileId, Source> = HashMap::new();
         let mut nodes: HashMap<u64, NodeText> = HashMap::new();
@@ -161,8 +199,9 @@ impl CaretMap {
         // stops by file before offset.
         let mut rank: HashMap<FileId, usize> = HashMap::new();
         // Stops before sorting, with whether each is at the start of a
-        // grapheme and the run's baseline, to break ties.
-        let mut found: Vec<(Stop, bool, Abs)> = Vec::new();
+        // grapheme and the run's baseline, to break ties, and whether it is
+        // an edge of whitespace between two nodes.
+        let mut found: Vec<(Stop, bool, Abs, bool)> = Vec::new();
         for (page, fragment) in pages.iter().enumerate() {
             let placed = glyphs(fragment);
             let mut start = 0;
@@ -201,29 +240,59 @@ impl CaretMap {
                         .entry(node.0)
                         .or_insert_with(|| node_text(source, id, *node))
                         .clone();
-                    let NodeText::In(file, whole) = text else {
-                        continue;
-                    };
-                    let within = within.start as usize..within.end as usize;
-                    let Some(bytes) = text_range(source, span(*node), within.clone()) else {
-                        continue;
-                    };
-                    // A part past the node's text stands for the whole
-                    // node, which is no place in its text.
-                    if bytes.is_empty() || (bytes == whole && within.len() != whole.len()) {
-                        continue;
-                    }
-                    let Some(shown) = source.text().get(bytes.clone()) else {
-                        continue;
+                    let spacer = matches!(text, NodeText::Space(..));
+                    let (file, bytes, bounds) = match text {
+                        NodeText::None => continue,
+                        NodeText::Atom(file, whole) => {
+                            let advance = g.glyph.x_advance.at(run.size);
+                            map.segments.push(Segment {
+                                line,
+                                file,
+                                bytes: whole,
+                                left: g.pos.x.min(g.pos.x + advance),
+                                right: g.pos.x.max(g.pos.x + advance),
+                            });
+                            continue;
+                        }
+                        NodeText::Space(file, whole) => {
+                            let n = whole.len();
+                            (file, whole, vec![0, n])
+                        }
+                        NodeText::In(file, whole) => {
+                            let within = within.start as usize..within.end as usize;
+                            let Some(bytes) = text_range(source, span(*node), within.clone())
+                            else {
+                                continue;
+                            };
+                            // A part past the node's text stands for the
+                            // whole node, which is no place in its text.
+                            if bytes.is_empty() || (bytes == whole && within.len() != whole.len()) {
+                                continue;
+                            }
+                            let Some(shown) = source.text().get(bytes.clone()) else {
+                                continue;
+                            };
+                            (file, bytes, graphemes.segment_str(shown).collect())
+                        }
                     };
                     let next = rank.len();
                     rank.entry(file).or_insert(next);
                     let advance = g.glyph.x_advance.at(run.size);
                     let left = g.pos.x.min(g.pos.x + advance);
                     let right = g.pos.x.max(g.pos.x + advance);
-                    let bounds: Vec<usize> = graphemes.segment_str(shown).collect();
                     let n = bounds.len().saturating_sub(1).max(1);
+                    // Where the font puts a ligature's carets, from its
+                    // left edge, one per inner boundary in reading order.
+                    let inner = (n > 1)
+                        .then(|| carets.of(run, g.glyph.id, n - 1, rtl))
+                        .flatten();
                     let x_at = |k: usize| {
+                        if let Some(inner) = &inner
+                            && 0 < k
+                            && k < n
+                        {
+                            return (left + inner[k - 1]).clamp(left, right);
+                        }
                         let part = (right - left) * (k as f64 / n as f64);
                         if rtl { right - part } else { left + part }
                     };
@@ -239,6 +308,7 @@ impl CaretMap {
                             },
                             k + 1 < bounds.len(),
                             origin.y,
+                            spacer,
                         ));
                     }
                     for (k, pair) in bounds.windows(2).enumerate() {
@@ -260,7 +330,7 @@ impl CaretMap {
         // offset by line, the one before the grapheme there first, where
         // a change of direction puts the end of the grapheme before
         // elsewhere, and then across.
-        found.sort_by(|(a, al, ay), (b, bl, by)| {
+        found.sort_by(|(a, al, ay, _), (b, bl, by, _)| {
             let key = |s: &Stop, leading: bool, y: Abs| {
                 (
                     s.page,
@@ -275,14 +345,38 @@ impl CaretMap {
             key(a, *al, *ay).cmp(&key(b, *bl, *by))
         });
         // The end of one glyph and the start of the next are one stop.
-        found.dedup_by(|(b, _, _), (a, _, _)| {
-            a.page == b.page
+        found.dedup_by(|(b, _, _, bs), (a, _, _, a_spacer)| {
+            let same = a.page == b.page
                 && a.line == b.line
                 && a.file == b.file
                 && a.offset == b.offset
-                && (a.x - b.x).to_pt().abs() < 0.01
+                && (a.x - b.x).to_pt().abs() < 0.01;
+            if same {
+                *a_spacer &= *bs;
+            }
+            same
         });
-        map.stops = found.into_iter().map(|(stop, _, _)| stop).collect();
+        // The edges of whitespace between nodes are stops only where they
+        // stand apart from the text beside them, as beside an inline
+        // formula: where they stand at the same place as a neighbouring
+        // stop of text, as before the `*` of strong text, the caret would
+        // seem not to move as it passed from one to the other.
+        let beside_text = |i: usize, j: Option<usize>| {
+            let (a, b) = (&found[i].0, j.and_then(|j| found.get(j)));
+            b.is_some_and(|(b, _, _, spacer)| {
+                !spacer && a.page == b.page && a.line == b.line && (a.x - b.x).to_pt().abs() < 0.01
+            })
+        };
+        let keep: Vec<bool> = (0..found.len())
+            .map(|i| {
+                !found[i].3 || !(beside_text(i, i.checked_sub(1)) || beside_text(i, Some(i + 1)))
+            })
+            .collect();
+        map.stops = found
+            .into_iter()
+            .zip(keep)
+            .filter_map(|((stop, _, _, _), keep)| keep.then_some(stop))
+            .collect();
         for (i, stop) in map.stops.iter().enumerate() {
             map.lines[stop.line].stops.push(i);
         }
@@ -316,7 +410,12 @@ impl CaretMap {
             let overlap = line.bottom.min(bottom) - line.top.max(top);
             let band = (line.bottom - line.top).min(bottom - top);
             let gap = (left - line.right).max(line.left - right).max(Abs::zero());
-            if overlap >= band / 2.0 && gap <= line.size.max(size) / 2.0 {
+            // A run joins a line whose band it mostly shares, or whose band
+            // holds its baseline: a radical or a tall delimiter of an inline
+            // formula stands raised on a baseline of its own, its band
+            // reaching above the line's.
+            let shares = overlap >= band / 2.0 || (line.top <= origin.y && origin.y <= line.bottom);
+            if shares && gap <= line.size.max(size) / 2.0 {
                 line.top = line.top.min(top);
                 line.bottom = line.bottom.max(bottom);
                 line.left = line.left.min(left);
@@ -420,6 +519,70 @@ impl CaretMap {
         self.nearest(self.stops[before].line, x)
     }
 
+    /// The stop to the right of stop `index` as the eye sees it, where the
+    /// Right arrow key moves a caret: the nearest stop of its line that
+    /// stands further right, whichever way the text around runs, so that
+    /// in mixed-direction text it moves steadily across the line rather
+    /// than jumping at each change of direction. From the right end of a
+    /// line it goes to the left end of the line after it in reading order
+    /// where the line reads left to right (its first stop's direction), and
+    /// of the line before it where it reads right to left.
+    pub fn right(&self, index: usize) -> Option<usize> {
+        self.across(index, true)
+    }
+
+    /// The stop to the left of stop `index` as the eye sees it, where the
+    /// Left arrow key moves a caret, as [`right`](Self::right) moves right.
+    /// From the left end of a line it goes to the right end of the line
+    /// before it where the line reads left to right, and of the line after
+    /// it where it reads right to left.
+    pub fn left(&self, index: usize) -> Option<usize> {
+        self.across(index, false)
+    }
+
+    /// The nearest stop across from stop `index`, rightwards or leftwards,
+    /// or the end of the neighbouring line it enters there.
+    fn across(&self, index: usize, rightwards: bool) -> Option<usize> {
+        let stop = self.stops.get(index)?;
+        let line = &self.lines[stop.line];
+        // Stops a hair apart (a direction change, a zero-width glyph) count
+        // as one place, so a key press always moves the caret visibly.
+        let gap = Abs::pt(0.01);
+        let beyond = |i: &usize| {
+            let x = self.stops[*i].x;
+            if rightwards {
+                x > stop.x + gap
+            } else {
+                x < stop.x - gap
+            }
+        };
+        let near = line.stops.iter().copied().filter(beyond).min_by(|&a, &b| {
+            let (a, b) = (self.stops[a].x, self.stops[b].x);
+            if rightwards { a.cmp(&b) } else { b.cmp(&a) }
+        });
+        if near.is_some() {
+            return near;
+        }
+        // The neighbouring line: on in reading order where the key points
+        // the way the line reads.
+        let rtl = self.stops[*line.stops.first()?].rtl;
+        let neighbour = if rightwards != rtl {
+            self.stops.get(*line.stops.last()? + 1)?.line
+        } else {
+            self.stops[line.stops.first()?.checked_sub(1)?].line
+        };
+        // Entered from the side the caret leaves by: its left end going
+        // right, its right end going left; the first in reading order of
+        // the stops that stand there.
+        let edge = |i: &usize| self.stops[*i].x;
+        let stops = self.lines[neighbour].stops.iter().copied();
+        if rightwards {
+            stops.min_by_key(edge)
+        } else {
+            stops.max_by(|a, b| edge(a).cmp(&edge(b)).then(b.cmp(a)))
+        }
+    }
+
     /// The stop of a line nearest `x` across it.
     fn nearest(&self, line: usize, x: Abs) -> Option<usize> {
         self.lines[line]
@@ -451,18 +614,38 @@ impl CaretMap {
 
     /// The rectangles that show the bytes `bytes` of the file at `path`
     /// selected: for each line, one for each stretch of the glyphs whose
-    /// text lies in the bytes that stand next to each other, in page order
-    /// and then from the top and from the left.
+    /// text lies in the bytes with no glyph outside them between, in page
+    /// order and then from the top and from the left.
     pub fn selection(&self, path: &str, bytes: Range<usize>) -> Vec<Area> {
         let Some(&file) = self.paths.get(path) else {
             return Vec::new();
         };
+        let chosen = |s: &Segment| {
+            s.file == file && bytes.start <= s.bytes.start && s.bytes.end <= bytes.end
+        };
         let mut parts: Vec<(usize, Abs, Abs)> = self
             .segments
             .iter()
-            .filter(|s| s.file == file && bytes.start <= s.bytes.start && s.bytes.end <= bytes.end)
+            .filter(|s| chosen(s))
             .map(|s| (s.line, s.left, s.right))
             .collect();
+        // Two stretches of a line are one rectangle where they touch, or
+        // where nothing that is not selected stands between them, as the
+        // space around a formula's symbols.
+        let lines: std::collections::HashSet<usize> = parts.iter().map(|p| p.0).collect();
+        let mut others: HashMap<usize, Vec<(Abs, Abs)>> = HashMap::new();
+        for s in &self.segments {
+            if lines.contains(&s.line) && !chosen(s) {
+                others.entry(s.line).or_default().push((s.left, s.right));
+            }
+        }
+        let apart = |line: usize, from: Abs, to: Abs| {
+            (to - from).to_pt() >= 0.01
+                && others.get(&line).is_some_and(|o| {
+                    o.iter()
+                        .any(|&(left, right)| right > from + Abs::pt(0.01) && left < to)
+                })
+        };
         parts.sort_by_key(|&(line, left, _)| {
             let l = &self.lines[line];
             (l.page, l.top, line, left)
@@ -470,7 +653,7 @@ impl CaretMap {
         let mut out: Vec<(usize, Abs, Abs)> = Vec::new();
         for (line, left, right) in parts {
             match out.last_mut() {
-                Some((l, _, r)) if *l == line && (left - *r).to_pt() < 0.01 => {
+                Some((l, _, r)) if *l == line && !apart(line, *r, left) => {
                     *r = (*r).max(right);
                 }
                 _ => out.push((line, left, right)),
@@ -488,6 +671,81 @@ impl CaretMap {
                 }
             })
             .collect()
+    }
+}
+
+impl CaretMap {
+    /// The map as data, for an editor that moves the caret on its own side
+    /// of a process boundary at every key (SPEC §12.4): `paths`, the
+    /// project paths of its files in the order they first appear; `lines`,
+    /// each `{ page, top, bottom, left, right, size }`; `stops`, in
+    /// reading order, each `{ page, line, x, file, offset, rtl }`; and
+    /// `segments`, each glyph's stretch between two neighbouring stops,
+    /// `{ line, file, start, end, left, right }`. Lengths are in points
+    /// from the page's top-left corner, `file` is an index into `paths`,
+    /// `line` into `lines`, and `offset`, `start` and `end` are byte
+    /// offsets in the file's text. What [`next`](Self::next),
+    /// [`up`](Self::up), [`hit`](Self::hit) and the others answer can be
+    /// computed from it alone, as they compute it.
+    pub fn to_json(&self) -> serde_json::Value {
+        use serde_json::json;
+        let pt = |abs: Abs| abs.to_pt();
+        let mut files: HashMap<FileId, usize> = HashMap::new();
+        let mut paths: Vec<&str> = Vec::new();
+        let mut index = |file: FileId| {
+            *files.entry(file).or_insert_with(|| {
+                paths.push(self.names.get(&file).map_or("", EcoString::as_str));
+                paths.len() - 1
+            })
+        };
+        let stops: Vec<serde_json::Value> = self
+            .stops
+            .iter()
+            .map(|s| {
+                json!({
+                    "page": s.page,
+                    "line": s.line,
+                    "x": pt(s.x),
+                    "file": index(s.file),
+                    "offset": s.offset,
+                    "rtl": s.rtl,
+                })
+            })
+            .collect();
+        let segments: Vec<serde_json::Value> = self
+            .segments
+            .iter()
+            .map(|s| {
+                json!({
+                    "line": s.line,
+                    "file": index(s.file),
+                    "start": s.bytes.start,
+                    "end": s.bytes.end,
+                    "left": pt(s.left),
+                    "right": pt(s.right),
+                })
+            })
+            .collect();
+        let lines: Vec<serde_json::Value> = self
+            .lines
+            .iter()
+            .map(|l| {
+                json!({
+                    "page": l.page,
+                    "top": pt(l.top),
+                    "bottom": pt(l.bottom),
+                    "left": pt(l.left),
+                    "right": pt(l.right),
+                    "size": pt(l.size),
+                })
+            })
+            .collect();
+        json!({
+            "paths": paths,
+            "lines": lines,
+            "stops": stops,
+            "segments": segments,
+        })
     }
 }
 
@@ -533,6 +791,58 @@ impl CaretMap {
     }
 }
 
+/// The caret positions of ligatures from their fonts' GDEF tables, read
+/// once per glyph.
+struct LigatureCarets<'a> {
+    fonts: Option<&'a Fonts>,
+    /// Each face read, by index, with its units per em.
+    faces: HashMap<u32, Option<(folio_fonts::Font, f64)>>,
+    /// The carets of each glyph of a face, in font units.
+    glyphs: HashMap<(u32, u16), Option<Vec<i16>>>,
+}
+
+impl<'a> LigatureCarets<'a> {
+    fn new(fonts: Option<&'a Fonts>) -> Self {
+        Self {
+            fonts,
+            faces: HashMap::new(),
+            glyphs: HashMap::new(),
+        }
+    }
+
+    /// The distance of each inner caret of ligature `glyph` of `run` from
+    /// the glyph's left edge, in reading order: `count` of them, or `None`
+    /// where its font gives no such carets. Right to left, the first is
+    /// the rightmost.
+    fn of(&mut self, run: &GlyphRun, glyph: u16, count: usize, rtl: bool) -> Option<Vec<Abs>> {
+        let fonts = self.fonts?;
+        let id = run.font.0;
+        let (font, em) = self
+            .faces
+            .entry(id)
+            .or_insert_with(|| {
+                let face = fonts.faces().get(usize::try_from(id).ok()?)?.font()?;
+                let em = f64::from(face.metrics().units_per_em.max(1));
+                Some((face, em))
+            })
+            .as_ref()?;
+        let units = self
+            .glyphs
+            .entry((id, glyph))
+            .or_insert_with(|| font.ligature_carets(glyph))
+            .as_ref()?;
+        if units.len() != count {
+            return None;
+        }
+        let at = |u: &i16| run.size * (f64::from(*u) / em);
+        Some(if rtl {
+            units.iter().rev().map(at).collect()
+        } else {
+            units.iter().map(at).collect()
+        })
+    }
+}
+
 /// How the text of the node a glyph names maps to its file: not at all
 /// where the start of its text maps to the whole node, as a marker's or an
 /// escape's does.
@@ -541,8 +851,12 @@ fn node_text(source: &Source, file: FileId, node: folio_component::SourceRef) ->
         return NodeText::None;
     };
     let whole = found.range();
+    if found.kind() == SyntaxKind::Space && !whole.is_empty() {
+        return NodeText::Space(file, whole);
+    }
     match text_range(source, span(node), 0..0) {
         Some(first) if first.is_empty() => NodeText::In(file, whole),
+        Some(_) if !whole.is_empty() => NodeText::Atom(file, whole),
         _ => NodeText::None,
     }
 }

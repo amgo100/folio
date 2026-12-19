@@ -7,7 +7,7 @@ use folio_component::{Color, SourceRef};
 use folio_render::wire::{self, DecodeError, MAGIC, Message, OLDEST_VERSION, VERSION};
 use folio_render::{
     ACCENT, DisplayList, Handle, HandleKind, Mark, Options, Outlines, Overlay, Rect, SELECTION,
-    Severity, Span, render, render_overlay,
+    Severity, Span, overlay_svg, render, render_overlay, svg, svg_with_overlay,
 };
 use proptest::prelude::*;
 
@@ -154,14 +154,9 @@ fn rgb(c: Color) -> [u8; 3] {
 
 /// The renderer draws the caret, a selection, a block handle and a
 /// diagnostic's mark from an overlay, over the page.
-#[test]
-fn renders_an_overlay() {
-    let fonts: Vec<folio_render::FontBytes<'_>> = Vec::new();
-    let options = Options {
-        scale: 4.0,
-        ..Options::default()
-    };
-    let overlay = Overlay {
+/// A caret, a selection, a block handle and a diagnostic's mark.
+fn marks() -> Overlay {
+    Overlay {
         marks: vec![
             Mark::Selection(Rect {
                 x: 2.0,
@@ -195,7 +190,17 @@ fn renders_an_overlay() {
                 severity: Severity::Error,
             },
         ],
+    }
+}
+
+#[test]
+fn renders_an_overlay() {
+    let fonts: Vec<folio_render::FontBytes<'_>> = Vec::new();
+    let options = Options {
+        scale: 4.0,
+        ..Options::default()
     };
+    let overlay = marks();
     let plain = render(&page(), &fonts, &mut Outlines::new(), &options).unwrap();
     let image = render_overlay(&page(), &overlay, &fonts, &mut Outlines::new(), &options).unwrap();
     assert_eq!((image.width, image.height), (plain.width, plain.height));
@@ -225,4 +230,76 @@ fn renders_an_overlay() {
     assert!(red, "a red mark under the box");
     // The page itself is untouched where no mark is.
     assert_eq!(pixel(&image, 150, 75), pixel(&plain, 150, 75));
+}
+
+/// The overlay as SVG: a document as large as the page that `usvg` reads,
+/// the same text each time, with the handle's element and instance on its
+/// group and its name in a tab; and drawn over the page's own SVG.
+#[test]
+fn writes_an_overlay_as_svg() {
+    let mut overlay = marks();
+    overlay.marks.push(Mark::Override {
+        rect: Rect {
+            x: 30.0,
+            y: 2.0,
+            width: 4.0,
+            height: 4.0,
+        },
+        span: Span {
+            source: SourceRef(7),
+            instance: 3,
+        },
+    });
+    if let Mark::Handle(handle) = &mut overlay.marks[2] {
+        handle.span = Span {
+            source: SourceRef(41),
+            instance: 2,
+        };
+        handle.element = "exam.\"q\" & <part>".into();
+    }
+    let text = overlay_svg(&overlay, 40.0, 20.0);
+    assert_eq!(text, overlay_svg(&overlay, 40.0, 20.0));
+    assert!(text.starts_with("<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"40pt\" height=\"20pt\" viewBox=\"0 0 40 20\">"), "{text}");
+    assert!(text.contains("data-kind=\"block\" data-span=\"41:2\" data-element=\"exam.&quot;q&quot; &amp; &lt;part&gt;\""), "{text}");
+    assert!(
+        text.contains(">exam.\"q\" &amp; &lt;part&gt;</text>"),
+        "{text}"
+    );
+    assert!(
+        text.contains("data-kind=\"override\" data-span=\"7:3\""),
+        "{text}"
+    );
+    assert!(
+        text.contains("fill-opacity="),
+        "the selection is translucent: {text}"
+    );
+    let tree = usvg::Tree::from_str(&text, &usvg::Options::default()).unwrap();
+    // 40pt, which usvg reads as CSS pixels.
+    assert!((tree.size().width() - 40.0 * 4.0 / 3.0).abs() < 0.01);
+
+    // Over the page: the page's document with the marks before its end.
+    let fonts: Vec<folio_render::FontBytes<'_>> = Vec::new();
+    let alone = svg(&page(), &fonts, &mut Outlines::new());
+    let both = svg_with_overlay(&page(), &overlay, &fonts, &mut Outlines::new());
+    let body = &alone[..alone.len() - "</svg>\n".len()];
+    assert!(both.starts_with(body));
+    assert!(both.ends_with("</g></svg>\n") && both.contains("data-kind=\"override\""));
+    usvg::Tree::from_str(&both, &usvg::Options::default()).unwrap();
+
+    // resvg draws the caret where the raster renderer draws it, at four
+    // pixels a point (three a CSS pixel).
+    let tree = usvg::Tree::from_str(&text, &usvg::Options::default()).unwrap();
+    let mut pixmap = tiny_skia::Pixmap::new(160, 80).unwrap();
+    pixmap.fill(tiny_skia::Color::WHITE);
+    resvg::render(
+        &tree,
+        tiny_skia::Transform::from_scale(3.0, 3.0),
+        &mut pixmap.as_mut(),
+    );
+    let at = |x: u32, y: u32| {
+        let p = pixmap.pixel(x, y).unwrap();
+        [p.red(), p.green(), p.blue()]
+    };
+    assert_eq!(at(80, 20), rgb(ACCENT));
+    assert_eq!(at(84, 20), [255; 3]);
 }

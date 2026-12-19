@@ -4,6 +4,8 @@
 // touches the disk or Electron, so the tests drive it with a stand-in
 // addon.
 
+import { createHash } from "node:crypto";
+
 import type {
   CoreMessage, DocumentInfo, EditEvent, PageInfo, PageList, ProjectFile, ProjectInfo,
 } from "../shared/messages.js";
@@ -16,13 +18,13 @@ export interface Store {
   remove(path: string): boolean;
 }
 
-/** What Studio calls of folio-node's `Document`. */
-export interface AddonDocument {
-  readonly pageCount: number;
-  readonly hasErrors: boolean;
-  readonly diagnostics: string;
-  info(): PageInfo[];
-  page(page: number): PageList;
+/** What Studio calls of folio-node's `Pages`: a build's pages laid out for editing. */
+export interface AddonPages {
+  readonly revision: number;
+  /** Each page's display list with its span map, in the wire format. */
+  readonly lists: Uint8Array[];
+  /** Each page's `[width, height]` in points. */
+  readonly sizes: number[][];
   glyphs(font: number, size: number, glyphs: string[]): Uint8Array | null;
   font(id: number): { data: Uint8Array; index: number } | null;
   figure(hash: string): string | null;
@@ -32,7 +34,19 @@ export interface AddonDocument {
 export interface AddonProject {
   readonly compilerVersion: string;
   builds(): { variant: string | null; version: string | null; target: string }[];
-  pages(variant?: string | null): AddonDocument;
+  pages(target: string, variant: string | null, version: string | null): AddonPages;
+  check(target: string, variant: string | null, version: string | null): { hasErrors: boolean; diagnostics: string };
+}
+
+/** A variant's pages at a revision of the project, as the core keeps them. */
+interface Kept {
+  revision: number;
+  /** The pages, or null where the build fails before layout. */
+  pages: AddonPages | null;
+  info: PageInfo[];
+  hasErrors: boolean;
+  diagnostics: string;
+  elapsed: number;
 }
 
 /** What Studio calls of folio-node's `Editor`. */
@@ -87,7 +101,7 @@ export class StudioCore {
   private revision = 0;
   private readonly store: FileStore;
   // The last document of each variant, at the revision it was made.
-  private documents = new Map<string, { revision: number; document: AddonDocument; elapsed: number }>();
+  private documents = new Map<string, Kept>();
   private waiters: { since: number; resolve: (revision: number) => void }[] = [];
 
   constructor(private readonly addon: Addon, send: (message: CoreMessage) => void,
@@ -146,14 +160,14 @@ export class StudioCore {
 
   /** A variant's pages at the project as it stands, with its diagnostics. */
   document(variant: string | null): DocumentInfo {
-    const { document, elapsed } = this.documentOf(variant, this.need());
+    const kept = this.documentOf(variant, this.need());
     return {
       revision: this.revision,
       variant,
-      pages: document.info(),
-      hasErrors: document.hasErrors,
-      diagnostics: document.diagnostics,
-      elapsed,
+      pages: kept.info,
+      hasErrors: kept.hasErrors,
+      diagnostics: kept.diagnostics,
+      elapsed: kept.elapsed,
     };
   }
 
@@ -163,7 +177,10 @@ export class StudioCore {
     if (!kept || kept.revision !== revision) {
       throw new Error(`the pages of revision ${revision} are gone: ask for the document again`);
     }
-    return kept.document.page(index);
+    const list = kept.pages?.lists[index];
+    const size = kept.info[index];
+    if (!list || !size) throw new Error(`the document has ${kept.info.length} pages, not a page ${index}`);
+    return { width: size.width, height: size.height, list };
   }
 
   // Glyphs, fonts and figures come from the variant's last document, which
@@ -171,15 +188,15 @@ export class StudioCore {
   // pages hold its figures.
 
   glyphs(variant: string | null, font: number, size: number, glyphs: string[]): Uint8Array | null {
-    return this.documents.get(variant ?? "")?.document.glyphs(font, size, glyphs) ?? null;
+    return this.documents.get(variant ?? "")?.pages?.glyphs(font, size, glyphs) ?? null;
   }
 
   font(variant: string | null, id: number): { data: Uint8Array; index: number } | null {
-    return this.documents.get(variant ?? "")?.document.font(id) ?? null;
+    return this.documents.get(variant ?? "")?.pages?.font(id) ?? null;
   }
 
   figure(variant: string | null, hash: string): string | null {
-    return this.documents.get(variant ?? "")?.document.figure(hash) ?? null;
+    return this.documents.get(variant ?? "")?.pages?.figure(hash) ?? null;
   }
 
   /** Resolves with the project's revision once it is past `since`. */
@@ -236,14 +253,29 @@ export class StudioCore {
     return editor;
   }
 
-  /** A variant's document at this revision, made once, with how long it took in ms. */
-  private documentOf(variant: string | null, project: AddonProject): { document: AddonDocument; elapsed: number } {
+  /**
+   * A variant's PDF pages and diagnostics at this revision, made once, with
+   * how long they took in ms. A build that fails before layout has no
+   * pages, and keeps its diagnostics.
+   */
+  private documentOf(variant: string | null, project: AddonProject): Kept {
     const key = variant ?? "";
     const kept = this.documents.get(key);
     if (kept && kept.revision === this.revision) return kept;
     const started = this.now();
-    const document = project.pages(variant);
-    const made = { revision: this.revision, document, elapsed: this.now() - started };
+    let pages: AddonPages | null = null;
+    try {
+      pages = project.pages("pdf", variant, null);
+    } catch {
+      // Its diagnostics say why.
+    }
+    const { hasErrors, diagnostics } = project.check("pdf", variant, null);
+    const info = (pages?.lists ?? []).map((list, i) => ({
+      width: pages!.sizes[i]?.[0] ?? 0,
+      height: pages!.sizes[i]?.[1] ?? 0,
+      hash: createHash("sha256").update(list).digest("hex").slice(0, 16),
+    }));
+    const made: Kept = { revision: this.revision, pages, info, hasErrors, diagnostics, elapsed: this.now() - started };
     this.documents.set(key, made);
     return made;
   }

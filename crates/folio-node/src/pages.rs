@@ -1,302 +1,296 @@
-//! A document's pages for an editor's page view (SPEC §12.4; #140, #145):
-//! the pages a variant shows in PDF as display lists in the wire format of
-//! SPEC §12.2, with the diagnostics of the build they come from, the glyphs
-//! and fonts the lists name and the vector figures they show as SVG, so
-//! that Folio Studio's renderer draws them with `@folio/viewer` as the
-//! preview's viewer does.
+//! A build's pages for editing (SPEC §12.4): each page's display list in
+//! `folio-render`'s wire format, its span map with it, and the caret map
+//! of the pages as data, so that an editor draws the pages through
+//! `@folio/viewer` and moves the caret on its own side at every key
+//! ([`folio::caret::CaretMap::to_json`]).
 //!
-//! [`Host::pages`] lays the pages out at the project as it stands and keeps
-//! them in a [`Document`], which needs nothing of the project after: an
-//! edit leaves it as it was, and the host asks for the pages again, which
-//! the page cache serves for the pages the edit left alone. Each page's
-//! content hash ([`PageInfo::hash`]) tells the host which pages to draw
-//! again.
+//! The pages are made at the project's revision ([`Host::revision`]): an
+//! editor that sends an edit asks for them again and keeps the answer with
+//! the later revision. They keep the fonts their lists name, so glyphs
+//! are still rasterised for them after the project changed.
 
 use std::sync::Arc;
 
-use folio::{Name, Target};
-use folio_render::DisplayList;
-use serde::Serialize;
+use folio::caret::CaretMap;
+use folio::handles::Handles;
+use folio::span_map::Index;
+use folio::{BuildKey, Name, Override, Target, World};
+use folio_component::{Abs, Point};
+use folio_render::{DisplayList, Mark, Overlay};
 
-use crate::host::{FontTable, Host, HostError, HostResult, failed, optional_name};
+use crate::host::{FontTable, Host, HostError, HostResult, build_fonts, failed};
+use crate::jobs::{Cancel, Waiting};
 
-/// The pages of a variant as PDF shows them, at one revision of the
-/// project.
-#[derive(Debug)]
-pub struct Document {
-    variant: Option<Name>,
-    pages: Vec<Page>,
-    has_errors: bool,
-    diagnostics: String,
-    /// The fonts the lists name; `None` where they could not be read, and
-    /// then the document has no pages.
-    fonts: Option<Arc<FontTable>>,
-}
-
-#[derive(Debug)]
-struct Page {
-    list: DisplayList,
-    hash: u64,
-    label: Option<PageLabel>,
-}
-
-/// What [`Document::info`] says of a page.
-#[derive(Debug, Clone, PartialEq, Serialize)]
-pub struct PageInfo {
-    /// Its width in points.
-    pub width: f32,
-    /// Its height in points.
-    pub height: f32,
-    /// Its content hash (`folio::layout::Pages::hashes`) as 16 hexadecimal
-    /// digits: two pages that look the same have the same hash, so a host
-    /// draws again only the pages whose hash changed.
-    pub hash: String,
-    /// For a page of a deck shown step by step, its slide and step;
-    /// `None` for a page labelled with its number.
-    pub label: Option<PageLabel>,
-}
-
-/// The label of a page of a deck shown step by step (SPEC §10.1): `4b`,
-/// `4-s1` or `4b-f1`, as numbers.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
-pub struct PageLabel {
-    /// The slide, counted from 1.
-    pub slide: u32,
-    /// The step, counted from 1, for a slide shown step by step.
-    pub step: Option<u32>,
-    /// For a sample page of a live region, the sample, counted from 1.
-    pub sample: Option<u32>,
-    /// For a frame page of a continuous animation, the frame, counted
-    /// from 1.
-    pub frame: Option<u32>,
-}
-
-/// A page's display list in the wire format, with every image's bytes.
+/// The pages of one build, laid out for editing.
 #[derive(Debug, Clone)]
-pub struct PageList {
-    /// Its width in points.
-    pub width: f32,
-    /// Its height in points.
-    pub height: f32,
-    /// The list, with its span map (`folio_render::wire::encode`).
-    pub list: Vec<u8>,
+pub struct EditPages {
+    /// The revision of the project they were made at.
+    pub revision: u64,
+    /// Each page's display list with its span map, encoded.
+    pub lists: Vec<Vec<u8>>,
+    /// Each page's width and height in points.
+    pub sizes: Vec<(f32, f32)>,
+    /// The caret map of the pages, as [`CaretMap::to_json`] writes it.
+    pub caret: serde_json::Value,
+    fonts: Arc<FontTable>,
+    /// The elements and their boxes, for handles.
+    handles: Arc<Handles>,
+    /// Where the pages show each file's bytes, for diagnostics' marks.
+    index: Arc<Index>,
+    /// The build's local overrides, for their markers.
+    overrides: Arc<Vec<Override>>,
 }
 
-impl Host {
-    /// The pages a variant shows in PDF (`folio::deck_pages`: a deck's
-    /// slides once per step), laid out at the project as it stands, with
-    /// the diagnostics of the variant's PDF build as `folio check` shows
-    /// them. A document that cannot be laid out has no pages and keeps its
-    /// diagnostics. Fails for a variant name that is not valid, and as
-    /// cancelled where the project changes while it runs.
-    pub fn pages(&self, variant: Option<&str>) -> HostResult<Document> {
-        let variant = optional_name(variant, "variant")?;
-        let world = self.world();
-        let checked = folio::check_with(world, Target::Pdf, variant.as_ref(), Default::default())
-            .map_err(|_| failed(folio::Failed::Cancelled))?;
-        let has_errors = checked.diagnostics.iter().any(folio::Diagnostic::is_error);
-        let diagnostics = folio::diag::to_json(
-            world,
-            &crate::version::with_pin_warning(world, &checked.diagnostics),
-        );
-        // Errors that stop layout leave the document without pages, not
-        // the host without its diagnostics.
-        let laid = match folio::deck_pages(world, Target::Pdf, variant.as_ref()) {
-            Ok(laid) => laid,
-            Err(folio::Failed::Cancelled) => return Err(failed(folio::Failed::Cancelled)),
-            Err(_) => None,
-        };
-        let pages = laid
-            .map(|laid| {
-                laid.pages
-                    .iter()
-                    .enumerate()
-                    .map(|(i, page)| Page {
-                        list: DisplayList::from_fragment(&page.fragment),
-                        hash: laid.hashes.get(i).copied().unwrap_or_default(),
-                        label: laid.labels.get(i).map(|l| PageLabel {
-                            slide: l.slide,
-                            step: l.step,
-                            sample: l.sample,
-                            frame: l.frame,
-                        }),
-                    })
-                    .collect()
-            })
-            .unwrap_or_default();
-        // Fonts that cannot be read leave a document without pages, which
-        // keeps its diagnostics, as layout's failure does.
-        let fonts = match (
-            folio::fonts(world),
-            folio::svg_fonts(world, Target::Pdf, variant.as_ref()),
-        ) {
-            (Ok(fonts), Ok(svg)) => Some(Arc::new(FontTable::new(&fonts, svg))),
-            (Err(folio::Failed::Cancelled), _) | (_, Err(folio::Failed::Cancelled)) => {
-                return Err(failed(folio::Failed::Cancelled));
-            }
-            _ => None,
-        };
-        Ok(Document {
-            variant,
-            pages: if fonts.is_some() { pages } else { Vec::new() },
-            has_errors,
-            diagnostics,
-            fonts,
-        })
-    }
+/// What an editor asks [`EditPages::overlay`] to mark on a page.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct OverlayRequest {
+    /// The element whose block is active, by its index among the pages'
+    /// elements ([`EditPages::block_at`]): outlined with its name, with its
+    /// ancestors' breadcrumb anchors and its drag grip.
+    pub block: Option<usize>,
+    /// The element being dragged: the places it may be dropped are marked.
+    pub dragged: Option<usize>,
+    /// Whether to mark the boxes the build's local overrides style.
+    pub overrides: bool,
+    /// Diagnostics to mark under what they point at: each a project path,
+    /// a byte range of the file and whether it is an error (else a
+    /// warning).
+    pub diagnostics: Vec<(String, std::ops::Range<usize>, bool)>,
 }
 
-impl Document {
-    /// The variant, or `None` for a project without variants.
-    pub fn variant(&self) -> Option<&str> {
-        self.variant.as_ref().map(Name::as_str)
+/// An element of the pages, as [`EditPages::element`] answers.
+#[derive(Debug, Clone, PartialEq)]
+pub struct PageElement {
+    /// Its name, qualified for a component's (`exam.question`).
+    pub name: String,
+    /// The element around it, by index; `None` for the document's root.
+    pub parent: Option<usize>,
+    /// The elements around it from the nearest out, without the root: a
+    /// breadcrumb's entries in reverse.
+    pub ancestors: Vec<usize>,
+    /// Its instance, as the display lists' spans and the overlay's marks
+    /// name it: its node and instance number.
+    pub span: (u64, u64),
+}
+
+impl EditPages {
+    /// The fonts the display lists name.
+    pub(crate) fn font_table(&self) -> &Arc<FontTable> {
+        &self.fonts
     }
 
-    /// How many pages it has; none where the document could not be laid
-    /// out.
-    pub fn count(&self) -> usize {
-        self.pages.len()
-    }
-
-    /// Whether any diagnostic of its build is an error.
-    pub fn has_errors(&self) -> bool {
-        self.has_errors
-    }
-
-    /// The diagnostics of its build as a JSON array, each as
-    /// `docs/diagnostics-json.md` writes one.
-    pub fn diagnostics(&self) -> &str {
-        &self.diagnostics
-    }
-
-    /// Each page's size, content hash and label, in order.
-    pub fn info(&self) -> Vec<PageInfo> {
-        self.pages
-            .iter()
-            .map(|page| PageInfo {
-                width: page.list.width,
-                height: page.list.height,
-                hash: format!("{:016x}", page.hash),
-                label: page.label,
-            })
-            .collect()
-    }
-
-    /// Page `index`'s display list, counted from 0.
-    pub fn page(&self, index: usize) -> HostResult<PageList> {
-        let page = self.get(index)?;
-        Ok(PageList {
-            width: page.list.width,
-            height: page.list.height,
-            list: folio_render::wire::encode(&page.list),
-        })
-    }
-
-    /// A PNG of page `index`, `width` pixels wide (at most
-    /// [`crate::host::MAX_THUMBNAIL`]), on white.
-    pub fn thumbnail(&self, index: usize, width: u32) -> HostResult<Vec<u8>> {
-        let page = self.get(index)?;
-        let max = crate::host::MAX_THUMBNAIL;
-        if width == 0 || width > max || page.list.width <= 0.0 {
-            return Err(HostError(format!(
-                "a thumbnail is 1 to {max} pixels wide, not {width}"
-            )));
-        }
-        let options = folio_render::Options {
-            scale: width as f32 / page.list.width,
-            ..folio_render::Options::default()
-        };
-        let fonts = self.fonts()?;
-        folio_render::render(
-            &page.list,
-            &**fonts,
-            &mut folio_render::Outlines::new(),
-            &options,
-        )
-        .and_then(|image| image.png())
-        .map_err(|e| HostError(e.to_string()))
-    }
-
-    /// Glyphs of a font the lists name, rasterised at `size` pixels, as
-    /// the glyph message of [`crate::glyphs`]; `None` where the document
-    /// has no such font.
+    /// Glyphs of a font the display lists name, rasterised at `size`
+    /// pixels, as [`crate::host::Deck::glyphs`] answers; `None` where the
+    /// lists name no such font.
     pub fn glyphs(
         &self,
         font: u32,
         size: f32,
         wanted: &[(u16, u8)],
     ) -> HostResult<Option<Vec<u8>>> {
-        match &self.fonts {
-            Some(fonts) => crate::glyphs::message(&**fonts, font, size, wanted),
-            None => Ok(None),
-        }
+        crate::glyphs::message(&*self.fonts, font, size, wanted)
     }
 
-    /// The bytes of the font a list names by id, with its index in its
-    /// file.
+    /// The bytes of the font a display list names by id, with its index in
+    /// its file.
     pub fn font(&self, id: u32) -> Option<(Vec<u8>, u32)> {
-        let fonts = self.fonts.as_ref()?;
-        folio_render::Fonts::font(&**fonts, folio_component::FontId(id))
+        folio_render::Fonts::font(&*self.fonts, folio_component::FontId(id))
             .map(|font| (font.data.to_vec(), font.index))
     }
 
-    /// A vector figure the pages show (an SVG or PDF image), found by its
-    /// content hash as 16 hexadecimal digits (the key `@folio/viewer`'s
-    /// figure loader is given), as SVG that `folio-render` draws at the
-    /// size of the first box that holds it, its root not keeping its
-    /// aspect ratio, as the preview's `/figure/` answers; `None` where no
-    /// page shows such a figure.
-    pub fn figure(&self, hash: &str) -> Option<String> {
-        let digits = hash.len() == 16 && hash.bytes().all(|b| b.is_ascii_hexdigit());
-        let hash = u64::from_str_radix(hash, 16).ok().filter(|_| digits)?;
-        let image = self.pages.iter().find_map(|page| {
-            page.list.items.iter().find_map(|item| match &item.command {
-                folio_render::Command::Image(image)
-                    if image.image.content_hash() == hash
-                        && matches!(
-                            image.image.format(),
-                            folio_component::ImageFormat::Svg | folio_component::ImageFormat::Pdf
-                        ) =>
-                {
-                    Some(image.clone())
-                }
-                _ => None,
-            })
-        })?;
-        let rect = folio_render::Rect {
-            x: 0.0,
-            y: 0.0,
-            ..image.rect
-        };
-        let list = DisplayList {
-            width: rect.width,
-            height: rect.height,
-            span: folio_render::Span::DETACHED,
-            items: vec![folio_render::Item {
-                command: folio_render::Command::Image(folio_render::ImageItem { rect, ..image }),
-                span: folio_render::Span::DETACHED,
-            }],
-        };
-        let fonts = self.fonts.as_ref()?;
-        let svg = folio_render::svg(&list, &**fonts, &mut folio_render::Outlines::new());
-        Some(match svg.strip_prefix("<svg ") {
-            Some(rest) => format!("<svg preserveAspectRatio=\"none\" {rest}"),
-            None => svg,
+    /// The innermost element whose box on page `page` holds the point
+    /// `x`, `y` (points from the page's top-left corner), by its index:
+    /// the block a click makes active.
+    pub fn block_at(&self, page: usize, x: f64, y: f64) -> Option<usize> {
+        self.handles
+            .block_at(page, Point::new(Abs::pt(x), Abs::pt(y)))
+    }
+
+    /// The element at `index` among the pages' elements.
+    pub fn element(&self, index: usize) -> Option<PageElement> {
+        (index < self.handles.len()).then(|| {
+            let location = self.handles.location(index);
+            PageElement {
+                name: self.handles.name(index).to_owned(),
+                parent: self.handles.parent(index),
+                ancestors: self.handles.ancestors(index),
+                span: (location.source.0, location.instance),
+            }
         })
     }
 
-    fn fonts(&self) -> HostResult<&Arc<FontTable>> {
-        self.fonts
-            .as_ref()
-            .ok_or_else(|| HostError("the document's fonts could not be read".to_owned()))
+    /// The marks an editor draws over page `page` for what it asks
+    /// ([`OverlayRequest`]), in painting order: override markers, then
+    /// diagnostics' marks, snap targets and the active block's handles.
+    pub fn overlay(&self, page: usize, request: &OverlayRequest) -> HostResult<Overlay> {
+        let known = |element: Option<usize>| match element {
+            Some(i) if i >= self.handles.len() => {
+                Err(HostError(format!("the pages have no element {i}")))
+            }
+            _ => Ok(element),
+        };
+        let (block, dragged) = (known(request.block)?, known(request.dragged)?);
+        if page >= self.lists.len() {
+            return Err(HostError(format!("the build has no page {page}")));
+        }
+        let mut marks: Vec<Mark> = Vec::new();
+        if request.overrides {
+            marks.extend(self.handles.override_marks(page, &self.overrides));
+        }
+        for (path, bytes, error) in &request.diagnostics {
+            let severity = if *error {
+                folio_render::Severity::Error
+            } else {
+                folio_render::Severity::Warning
+            };
+            marks.extend(
+                self.index
+                    .find(path, bytes.clone())
+                    .into_iter()
+                    .filter(|found| found.page == page)
+                    .map(|found| Mark::Diagnostic {
+                        rect: folio_render::Rect {
+                            x: found.pos.x.to_pt() as f32,
+                            y: found.pos.y.to_pt() as f32,
+                            width: found.size.width.to_pt() as f32,
+                            height: found.size.height.to_pt() as f32,
+                        },
+                        severity,
+                    }),
+            );
+        }
+        if let Some(dragged) = dragged {
+            marks.extend(self.handles.snap_targets(page, dragged));
+        }
+        if let Some(block) = block {
+            marks.extend(self.handles.handles(page, block));
+        }
+        Ok(Overlay { marks })
+    }
+}
+
+/// The build's key from its names, checked.
+fn names(
+    target: &str,
+    variant: Option<&str>,
+    version: Option<&str>,
+) -> HostResult<(Target, Option<Name>, Option<Name>)> {
+    let key = Host::build_key(variant, target, version)?;
+    if matches!(key.target, Target::Docx | Target::Pptx) {
+        return Err(HostError(format!(
+            "a {} build is not laid out in pages: edit the PDF build",
+            key.target.as_str()
+        )));
+    }
+    Ok((key.target, key.variant, key.version))
+}
+
+/// Lays the build out on `world`.
+fn lay_out(
+    world: &World,
+    revision: u64,
+    target: Target,
+    variant: Option<&Name>,
+    version: Option<&Name>,
+) -> HostResult<EditPages> {
+    let pages = folio::pages_versioned(world, target, variant, version)
+        .map_err(failed)?
+        .ok_or_else(|| HostError("the build has no pages: it fails before layout".into()))?;
+    let fragments: Vec<_> = pages.pages.iter().map(|p| &p.fragment).collect();
+    let document = folio::document_versioned(world, variant, version)
+        .map_err(failed)?
+        .ok_or_else(|| HostError("the document could not be evaluated".into()))?;
+    let key = BuildKey {
+        variant: variant.cloned(),
+        version: version.cloned(),
+        target,
+    };
+    let overrides = folio::overrides(world, [key]).map_err(failed)?;
+    let fonts = folio::fonts(world).map_err(failed)?;
+    let caret = CaretMap::with_fonts(world, &fragments, &fonts).to_json();
+    let lists: Vec<DisplayList> = fragments
+        .iter()
+        .map(|f| DisplayList::from_fragment(f))
+        .collect();
+    Ok(EditPages {
+        revision,
+        sizes: lists.iter().map(|l| (l.width, l.height)).collect(),
+        lists: lists.iter().map(folio_render::wire::encode).collect(),
+        caret,
+        fonts: build_fonts(world, target, variant)?,
+        handles: Arc::new(Handles::new(&document, &fragments)),
+        index: Arc::new(Index::new(world, &fragments)),
+        overrides: Arc::new(overrides),
+    })
+}
+
+impl Host {
+    /// The pages of a build (`pdf`, or `live`), with its caret map, for an
+    /// editor ([`EditPages`]). Fails as the stages do, and for a target
+    /// that is not laid out in pages.
+    pub fn pages(
+        &self,
+        target: &str,
+        variant: Option<&str>,
+        version: Option<&str>,
+    ) -> HostResult<EditPages> {
+        let (target, variant, version) = names(target, variant, version)?;
+        lay_out(
+            self.world(),
+            self.revision(),
+            target,
+            variant.as_ref(),
+            version.as_ref(),
+        )
     }
 
-    fn get(&self, index: usize) -> HostResult<&Page> {
-        self.pages.get(index).ok_or_else(|| {
-            HostError(format!(
-                "the document has {} pages, not a page {index}",
-                self.pages.len()
-            ))
+    /// A job that lays out a build's pages ([`Host::pages`]) on any thread,
+    /// cancelled as [`crate::jobs`] describes.
+    pub fn pages_job(
+        &mut self,
+        target: &str,
+        variant: Option<&str>,
+        version: Option<&str>,
+    ) -> HostResult<PagesJob> {
+        let (target, variant, version) = names(target, variant, version)?;
+        Ok(PagesJob {
+            revision: self.revision(),
+            waiting: Waiting::new(self),
+            target,
+            variant,
+            version,
         })
+    }
+}
+
+/// A build's pages, laid out off the host's thread ([`Host::pages_job`]).
+#[derive(Debug)]
+pub struct PagesJob {
+    waiting: Waiting,
+    revision: u64,
+    target: Target,
+    variant: Option<Name>,
+    version: Option<Name>,
+}
+
+impl PagesJob {
+    /// What cancels it.
+    pub fn cancel(&self) -> Cancel {
+        self.waiting.cancel()
+    }
+
+    /// Lays the pages out, as [`Host::pages`] does, and gives the
+    /// project's handle up before it answers.
+    pub fn run(self) -> HostResult<EditPages> {
+        let world = self.waiting.start()?;
+        let result = lay_out(
+            &world,
+            self.revision,
+            self.target,
+            self.variant.as_ref(),
+            self.version.as_ref(),
+        );
+        drop(world);
+        self.waiting.answer(result)
     }
 }

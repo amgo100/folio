@@ -195,12 +195,15 @@ async function run(): Promise<void> {
   report.typing = {
     transact: summary(typed.transact), layout: summary(typed.layout), keystrokeToPixels: summary(typed.pixels),
   };
-  // Undo is one step: the ten characters were typed in one group.
+  // Undo is one step: the ten characters were typed in one group. The
+  // list of page 1 differs from the first in its span numbers, so it is
+  // the text that must be as it was.
+  const typedHash = (await state(window))!.pages[0]!.hash;
+  const original = await readFile(join(root, "main.fol"), "utf8");
   await page(window, "window.folioStudio.core.undo('main.fol')");
-  check(await until("undo draws page 1 as it was", async () => {
-    const s = await state(window);
-    return s?.pages[0]?.hash === first.pages[0]!.hash && (await pageOneShows(window));
-  }), "undo restores page 1");
+  check(await until("undo draws page 1 again", () => pageOneShows(window, typedHash)), "undo draws page 1");
+  check(await page<string>(window, "window.folioStudio.core.text('main.fol')") === original,
+    "undo gives the text back as it was");
 
   // ---- Saving and watching ----
   const disk = await readFile(join(root, "main.fol"), "utf8");
