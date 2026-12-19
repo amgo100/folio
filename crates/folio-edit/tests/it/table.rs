@@ -152,3 +152,19 @@ fn rows_in_loops_and_spanning_cells_are_refused() {
         EditError::NotInTable(2)
     );
 }
+
+#[test]
+fn a_row_with_one_pipe_has_no_columns_to_change() {
+    let text = "#grid(column-tracks: 1)[\n  | a\n]\n";
+    let at = text.find('a').unwrap();
+    for right in [Some(true), Some(false), None] {
+        let error = refused(text, |tx| match right {
+            Some(right) => tx.insert_column(at, right),
+            None => tx.delete_column(at),
+        });
+        assert!(
+            matches!(error, EditError::TableSpans(_) | EditError::NotInTable(_)),
+            "{error:?}"
+        );
+    }
+}

@@ -114,9 +114,9 @@ impl Transaction<'_> {
         check_range(self.text(), &(at..at))?;
         let root = LinkedNode::new(self.source().root());
         let Row { row, grid } = row_at(&root, at)?;
+        let width = columns(&row)?;
         let index = cell_index(&row, at);
         let rows = rows_of(&grid);
-        let width = columns(&row)?;
         let args = grid
             .children()
             .find(|c| c.kind() == SyntaxKind::Args)
@@ -358,7 +358,7 @@ fn cell_index(row: &LinkedNode<'_>, at: usize) -> usize {
         .filter(|c| c.kind() == SyntaxKind::TablePipe)
         .collect();
     let before = pipes.iter().filter(|p| p.range().end <= at).count();
-    before.clamp(1, pipes.len() - 1) - 1
+    before.clamp(1, pipes.len().max(2) - 1) - 1
 }
 
 /// Whether a row is a grid's `|---|` line.
