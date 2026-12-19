@@ -245,18 +245,15 @@ impl Present {
     /// heading of a deck section, has the label, or when the project
     /// changed since the deck was opened.
     pub fn go_to_label(&mut self, label: &str) -> HostResult<bool> {
-        let variant = self.deck.variant().cloned();
-        let slide = self.deck.with_world(|world| {
-            folio::live::labelled_slide(world, variant.as_ref(), label)
-                .map_err(|_| HostError("finding the label was cancelled".into()))
-        })?;
-        match slide {
-            Some(slide) => Ok(self.go_to(slide, 1)),
-            None => Err(HostError(format!(
-                "no slide or deck section of the deck has the label <{}>",
-                label.trim_start_matches('<').trim_end_matches('>')
-            ))),
-        }
+        self.deck.go_to_label(label)
+    }
+
+    /// Opens the deck again at the project as it stands, keeping the
+    /// session and the frame budget ([`crate::host::Host::reopen`],
+    /// #1383): what a host calls after it edits or recomposes the
+    /// project while it presents.
+    pub fn reopen(&mut self, host: &mut crate::host::Host) -> HostResult<()> {
+        host.reopen(&mut self.deck)
     }
 
     /// The next step; whether it moved.

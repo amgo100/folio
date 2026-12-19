@@ -111,5 +111,24 @@ await settle();
 controller.command({ type: "next" });
 await settle();
 assert.ok(presenter.state.state.missed_count >= 1);
+
+// A label moves every window to its slide (#1383).
+presenter.send({ type: "goToLabel", label: "fig:forces" });
+await settle();
+const labelled = audience.state.state.place;
+assert.equal(outline.slides[labelled.slide].title, "The forces on the ball");
+assert.deepEqual(presenter.state.state.place, labelled);
+
+// The host edits the lesson while it presents and opens the deck again:
+// the session stays on its slide, now one place on.
+const main = text("main.fol").replace("// The title slide.", "#slide[\n  == Before we start\n]\n\n// The title slide.");
+project.setSource("main.fol", main);
+assert.equal(core.isStale, true);
+core.reopen(project);
+controller.reopened();
+await settle();
+assert.equal(core.isStale, false);
+assert.equal(audience.state.state.place.slide, labelled.slide + 1);
+assert.equal(presenter.state.state.place.slide, labelled.slide + 1);
 controller.close();
 console.log(`ok: slider ${before} -> ${left} -> ${right}`);
