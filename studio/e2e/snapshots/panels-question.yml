@@ -1,0 +1,69 @@
+- complementary "Panels":
+  - heading "Element" [level=2]
+  - navigation "Elements around the caret":
+    - button "exam.question"
+    - text: ›
+    - button "paragraph"
+  - text: "paragraph block Written as markup: edit it in the text."
+  - heading "Style" [level=2]
+  - searchbox "Filter properties"
+  - checkbox "set only" [checked]
+  - text: set only block space-before 5.5pt
+  - button "paragraph · base" [disabled]
+  - text: space-after 5.5pt
+  - button "paragraph · base" [disabled]
+  - heading "Style rules" [level=2]
+  - text: paragraph Rules No rule of the project's stylesheets styles it. New rule
+  - code: paragraph
+  - text: styles/paper.fsty
+  - textbox "New property":
+    - /placeholder: property
+  - textbox "New value":
+    - /placeholder: value
+  - button "Add"
+  - heading "Masters" [level=2]
+  - text: Page masters
+  - code: page
+  - button "styles/paper.fsty" [disabled]
+  - text: page-size
+  - textbox "page-size in page": A4
+  - text: margin-top
+  - textbox "margin-top in page": 22mm
+  - text: margin-bottom
+  - textbox "margin-bottom in page": 22mm
+  - text: margin-inner
+  - textbox "margin-inner in page": 20mm
+  - text: margin-outer
+  - textbox "margin-outer in page": 20mm
+  - combobox "New property"
+  - textbox "New value":
+    - /placeholder: value
+  - button "Add"
+  - code: page header
+  - combobox "New property"
+  - textbox "New value":
+    - /placeholder: value
+  - button "Add"
+  - code: page footer
+  - button "styles/paper.fsty" [disabled]
+  - text: content
+  - textbox "content in page footer": "continuation-note() \"\\u{2003}\" turn-over()"
+  - text: font
+  - textbox "font in page footer": "\"Source Sans 3\""
+  - text: font-size
+  - textbox "font-size in page footer": 9pt
+  - text: font-weight
+  - textbox "font-weight in page footer": "700"
+  - text: align
+  - textbox "align in page footer": end
+  - combobox "New property"
+  - textbox "New value":
+    - /placeholder: value
+  - button "Add"
+  - text: New page master
+  - textbox "New page master's name":
+    - /placeholder: "name (break-before: page(name))"
+  - textbox "New page master's page size": A4 landscape
+  - button "Add"
+  - heading "Diagnostics" [level=2]
+  - text: 0 errors, 0 warnings No problems.

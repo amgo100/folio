@@ -11,6 +11,7 @@
     "check": "npm run build && node --test test/*.test.mjs",
     "start": "electron .",
     "smoke": "node scripts/smoke.mjs",
+    "e2e": "node --test --test-concurrency=1 e2e/*.test.mjs",
     "typecheck": "tsc -p tsconfig.node.json && tsc -p tsconfig.renderer.json"
   },
   "dependencies": {
@@ -22,6 +23,7 @@
   },
   "devDependencies": {
     "@types/node": "22.20.8",
-    "electron": "45.8.2"
+    "electron": "45.8.2",
+    "playwright-core": "1.63.0"
   }
 }
