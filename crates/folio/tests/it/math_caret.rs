@@ -36,13 +36,21 @@ fn stops_are_drawn_in_order_and_found_by_clicks() {
         let mid = Point::new(caret.pos.x, caret.pos.y + caret.height / 2.0);
         let hit = map.math_hit("main.fol", range.clone(), 0, mid).unwrap();
         let again = map.math_caret("main.fol", range.clone(), hit).unwrap();
-        assert!((again.pos.x - caret.pos.x).to_pt().abs() < 0.01, "{stop:?} hit {hit}");
+        assert!(
+            (again.pos.x - caret.pos.x).to_pt().abs() < 0.01,
+            "{stop:?} hit {hit}"
+        );
         drawn += 1;
     }
     assert!(drawn > 10);
     // The stops before and after `x` stand apart, as do those around the
     // fraction.
-    let at = |offset: usize| map.math_caret("main.fol", range.clone(), offset).unwrap().pos.x;
+    let at = |offset: usize| {
+        map.math_caret("main.fol", range.clone(), offset)
+            .unwrap()
+            .pos
+            .x
+    };
     let x = TEXT.find('x').unwrap();
     assert!(at(x + 1) > at(x));
     let frac = TEXT.find("1/2").unwrap();

@@ -401,8 +401,14 @@ fn review_regressions() {
     // A named argument takes no column: `1` is above `3`.
     let buffer = open("$mat(delim: \"[\", 1, 2; 3, 4)$");
     let f = formula(&buffer, 1);
-    let one = f.slots.iter().find(|s| buffer.text()[s.range.clone()] == *"1").unwrap();
-    let down = f.down(&MathCaret::new(one.range.clone(), one.range.start)).unwrap();
+    let one = f
+        .slots
+        .iter()
+        .find(|s| buffer.text()[s.range.clone()] == *"1")
+        .unwrap();
+    let down = f
+        .down(&MathCaret::new(one.range.clone(), one.range.start))
+        .unwrap();
     assert_eq!(&buffer.text()[down.slot.clone()], "3");
     // Wrapping an item with an empty slot puts the caret in the new one.
     let mut buffer = open("$x^()$");
@@ -417,7 +423,10 @@ fn review_regressions() {
         .transact(&schemas(), "math", |tx| {
             tx.math_insert(
                 &MathCaret::new(1..1, 1),
-                &Structure::Matrix { rows: 100_000, columns: 100_000 },
+                &Structure::Matrix {
+                    rows: 100_000,
+                    columns: 100_000,
+                },
             )
             .map(|_| ())
         })

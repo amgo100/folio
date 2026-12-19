@@ -630,7 +630,11 @@ impl CaretMap {
         let (segment, x) = segments()
             .find(|s| s.bytes.start == offset)
             .map(|s| (s, s.left))
-            .or_else(|| segments().find(|s| s.bytes.end == offset).map(|s| (s, s.right)))
+            .or_else(|| {
+                segments()
+                    .find(|s| s.bytes.end == offset)
+                    .map(|s| (s, s.right))
+            })
             .or_else(|| {
                 segments()
                     .filter(|s| s.bytes.end <= offset)
