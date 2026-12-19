@@ -18,7 +18,8 @@ use crate::host::{Host, HostError, HostResult, failed};
 impl Host {
     /// The accessible mirror of page `page` (from 0) of a build that lays
     /// out pages (PDF or live): each node `{ role, level, kind, text,
-    /// children }`, `level` a heading's (1 to 6) and `kind` a list's
+    /// children, place }`, `place` `{ path, start, end }` where its element
+    /// is written (API 0.2.21) or `null`, `level` a heading's (1 to 6) and `kind` a list's
     /// (`bulleted`, `numbered` or `terms`), else `null`. `null` where the
     /// page does not exist or the build lays nothing out.
     pub fn page_mirror(
@@ -83,5 +84,10 @@ fn node(node: &MirrorNode) -> Value {
         "kind": kind,
         "text": node.text,
         "children": node.children.iter().map(self::node).collect::<Vec<_>>(),
+        "place": node.place.as_ref().map(|(path, range)| json!({
+            "path": path.as_str(),
+            "start": range.start,
+            "end": range.end,
+        })),
     })
 }

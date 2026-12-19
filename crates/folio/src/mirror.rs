@@ -105,6 +105,21 @@ pub struct MirrorNode {
     /// The nodes it holds that show something on the page, in reading
     /// order.
     pub children: Vec<MirrorNode>,
+    /// Where its element is written: a file of the project and the bytes
+    /// of its syntax node, so that an editor can tell which node holds the
+    /// caret (#164). `None` for text no element holds, such as furniture.
+    pub place: Option<(EcoString, Range<usize>)>,
+}
+
+/// Where the element at `location` is written in the sources of `world`.
+fn place(world: &World, location: Location) -> Option<(EcoString, Range<usize>)> {
+    if location.source.is_detached() {
+        return None;
+    }
+    let span = folio_core::span_map::span(location.source);
+    let path = crate::diag::Files::path(world, span.id()?)?;
+    let range = world.source(&path)?.find(span)?.range();
+    Some((path, range))
 }
 
 /// The accessible mirror of page `page` (from 0) of a build: the nodes of
@@ -139,7 +154,7 @@ pub fn page_mirror(
         read.settle(None);
         let mut nodes = Vec::new();
         let mut used = HashSet::new();
-        mirror(&input.structure, 0, &read, &mut used, &mut nodes);
+        mirror(world, &input.structure, 0, &read, &mut used, &mut nodes);
         let mut nodes: Vec<MirrorNode> = nodes.into_iter().map(|(_, node)| node).collect();
         // What no node holds, in the order the page draws it.
         for location in &read.order {
@@ -153,6 +168,7 @@ pub fn page_mirror(
                     role: MirrorRole::Paragraph,
                     text: text.trim().to_owned(),
                     children: Vec::new(),
+                    place: place(world, *location),
                 });
             }
         }
@@ -389,6 +405,7 @@ fn collect(tag: &Tag, parent: Option<Role>, read: &mut Reader) {
 /// page first draws it, where it shows something on the page; the
 /// document node is left out, its children added in its place.
 fn mirror(
+    world: &World,
     tag: &Tag,
     sections: u8,
     read: &Reader,
@@ -399,7 +416,7 @@ fn mirror(
     let depth = sections + u8::from(tag.role == Role::Section);
     let mut children = Vec::new();
     for child in &tag.children {
-        mirror(child, depth, read, used, &mut children);
+        mirror(world, child, depth, read, used, &mut children);
     }
     if tag.role == Role::Document {
         out.extend(children);
@@ -469,6 +486,7 @@ fn mirror(
             role: MirrorRole::Paragraph,
             text: std::mem::take(&mut text),
             children: Vec::new(),
+            place: place(world, here),
         };
         children.insert(at, (drawn, paragraph));
     }
@@ -496,6 +514,7 @@ fn mirror(
             role,
             text,
             children,
+            place: place(world, here),
         },
     ));
 }

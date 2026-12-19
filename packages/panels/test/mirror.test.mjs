@@ -5,7 +5,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 
 import { EditorSession } from "@folio/editor";
-import { PageMirror, Panels } from "../src/index.ts";
+import { announcement, nodeAt, PageMirror, Panels } from "../src/index.ts";
 import { toyPanels } from "./toy.mjs";
 
 const MAIN = "= Forces\n\nA body at rest.\n";
@@ -17,10 +17,12 @@ function mirrorCore(editing) {
     pageMirror(build, page) {
       asked.push([build.target, build.variant, page]);
       if (page > 0) return null;
-      const [heading, , paragraph] = editing.files.get("main.fol").split("\n");
-      return [{ role: "section", level: null, kind: null, text: "", children: [
-        { role: "heading", level: 1, kind: null, text: heading.replace(/^= /u, ""), children: [] },
-        { role: "paragraph", level: null, kind: null, text: paragraph, children: [] },
+      const text = editing.files.get("main.fol");
+      const [heading, , paragraph] = text.split("\n");
+      const at = (start, length) => ({ path: "main.fol", start, end: start + length });
+      return [{ role: "section", level: null, kind: null, text: "", place: at(0, text.length), children: [
+        { role: "heading", level: 1, kind: null, text: heading.replace(/^= /u, ""), children: [], place: at(0, heading.length) },
+        { role: "paragraph", level: null, kind: null, text: paragraph, children: [], place: at(heading.length + 2, paragraph.length) },
       ] }];
     },
   };
@@ -60,4 +62,31 @@ test("an edit laid out again, and another build, are read again", async () => {
   await tick();
   assert.deepEqual(mirrors.asked.at(-1), ["pdf", "scheme", 0]);
   mirror.dispose();
+});
+
+test("the caret's node is said as the caret enters it, once", async () => {
+  const { mirror, session } = await setup();
+  const heard = [];
+  const stop = mirror.announcements((text) => heard.push(text));
+  // The caret starts in the heading, said as the mirror was read.
+  await session.select("main.fol", 14, 14);
+  await session.select("main.fol", 3, 3);
+  await session.select("main.fol", 4, 4);
+  assert.deepEqual(heard, ["A body at rest.", "Heading level 1: Forces"]);
+  stop();
+  await session.select("main.fol", 14, 14);
+  assert.equal(heard.length, 2);
+  mirror.dispose();
+});
+
+test("the tightest node holds the caret, and a list item says its paragraph", () => {
+  const at = (start, end) => ({ path: "main.fol", start, end });
+  const item = { role: "item", level: null, kind: null, text: "1.", place: at(10, 40), children: [
+    { role: "paragraph", level: null, kind: null, text: "Mass in kg.", place: at(13, 40), children: [] },
+  ] };
+  const nodes = [{ role: "list", level: null, kind: "numbered", text: "", place: at(10, 40), children: [item] }];
+  assert.equal(nodeAt(nodes, "main.fol", 20).text, "Mass in kg.");
+  assert.equal(nodeAt(nodes, "main.fol", 11), item);
+  assert.equal(nodeAt(nodes, "other.fol", 20), null);
+  assert.equal(announcement(item), "List item: Mass in kg.");
 });
