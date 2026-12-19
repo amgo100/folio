@@ -303,10 +303,14 @@ export class StudioCore {
  * The calls a window may make over its port, as an object for
  * @folio/client's `serve`: methods only, so that nothing else of the core
  * is reachable. Each window is numbered, so that it is not told of its own
- * edits; glyphs come from the pages it was given last.
+ * edits; glyphs come from the pages a layout's token names, or those it
+ * was given last.
  */
 export function windowApi(core: StudioCore, window: number): object {
+  // The pages of the window's last few layouts, by token, for their glyphs.
+  const kept = new Map<number, AddonPages>();
   let pages: AddonPages | null = null;
+  let token = 0;
   // A build as a panel or the editor names it, its parts left out filled in.
   const build = (b: Partial<Build>) => ({ target: b.target ?? "pdf", variant: b.variant ?? null, version: b.version ?? null });
   return Object.assign(Object.create(null) as object, {
@@ -321,10 +325,13 @@ export function windowApi(core: StudioCore, window: number): object {
     redo: (path: string) => core.redo(window, path),
     layout: (b: Build) => {
       pages = core.pages(build(b));
+      kept.set(++token, pages);
+      for (const old of kept.keys()) if (old <= token - 4) kept.delete(old);
       const caret = typeof pages.caret === "string" ? JSON.parse(pages.caret) as unknown : pages.caret;
-      return { lists: pages.lists.map((l) => new Uint8Array(l)), caret };
+      return { lists: pages.lists.map((l) => new Uint8Array(l)), caret, token };
     },
-    glyphs: (font: number, size: number, glyphs: string[]) => pages?.glyphs(font, size, glyphs) ?? null,
+    glyphs: (font: number, size: number, glyphs: string[], of?: number) =>
+      (of === undefined ? pages : kept.get(of))?.glyphs(font, size, glyphs) ?? null,
     // @folio/panels' core.
     builds: () => core.panels.builds(),
     complete: (path: string, byte: number) => core.panels.complete(path, byte),

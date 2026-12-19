@@ -71,6 +71,16 @@ for (const [path, disk] of all) {
   else project.setFile(path, readFileSync(disk));
 }
 const typing = slow ? null : new Typing("pdf", variant);
+// Why each keystroke that took the full path took it.
+const slowReasons = [];
+if (typing) {
+  const typeText = typing.typeText.bind(typing);
+  typing.typeText = (...args) => {
+    const keystroke = typeText(...args);
+    if (keystroke.slow) slowReasons.push(`${keystroke.slow} ${JSON.stringify(args.slice(1))}`);
+    return keystroke;
+  };
+}
 const core = addonCore(project, new Editor(), { target: "pdf", variant }, typing);
 
 // Values cross the binding as JSON: bytes as base64.
@@ -212,8 +222,12 @@ try {
     // A layout first, so that the fast path starts from the pages shown.
     await tab.evaluate(() => window.settle());
     for (const ch of " " + TYPED.trimEnd()) {
+      const drawn = await tab.evaluate(() => window.samples.length);
       await tab.keyboard.type(ch);
       await new Promise((r) => setTimeout(r, 120));
+      // An unoptimised addon on a loaded machine may take longer than the
+      // gap: each keystroke is drawn before the next, so that none merge.
+      if (functional) await tab.waitForFunction((n) => window.samples.length > n, drawn);
     }
     const typed = await tab.evaluate(() => window.settle());
     assert.ok(typed.includes(place + " " + TYPED.trimEnd()), `typed after "${place}"`);
@@ -221,6 +235,7 @@ try {
   assert.deepEqual(errors, []);
 
   const samples = await tab.evaluate(() => window.samples);
+  if (slowReasons.length) console.log(`the full path: ${slowReasons.join(", ")}`);
   const times = samples.map((s) => s.drawn - s.key).sort((a, b) => a - b);
   const fast = samples.filter((s) => s.fast).length;
   const pct = (p) => times[Math.min(times.length - 1, Math.ceil((p / 100) * times.length) - 1)];
@@ -232,7 +247,7 @@ try {
   );
   if (!slow) {
     assert.equal(samples.length, PLACES.length * TYPED.length, "every keystroke was drawn");
-    assert.equal(fast, samples.length, "every keystroke took the fast path");
+    assert.equal(fast, samples.length, `every keystroke took the fast path (the others: ${slowReasons.join(", ")})`);
     // The caret moves with every keystroke, before the full layout.
     samples.forEach((s, i) => {
       if (i % TYPED.length === TYPED.length - 1) return;

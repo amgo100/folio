@@ -104,6 +104,7 @@ export class EditorSession {
   private reflowTimer: ReturnType<typeof setTimeout> | null = null;
   /** The page the fast path set for the last edit, whose caret stops the core is to be asked for. */
   private caretWanted: { index: number; seq: number } | null = null;
+  private layoutToken: number | undefined = undefined;
   /** The caret: where the selection ends and the caret stands. */
   focus: Position | null = null;
   /**
@@ -223,6 +224,15 @@ export class EditorSession {
     }, wait);
   }
 
+  /**
+   * The token of the layout whose pages are shown (`Layout.token`), which
+   * a view passes with its glyph requests; a page the fast path set uses
+   * that layout's fonts.
+   */
+  get token(): number | undefined {
+    return this.layoutToken;
+  }
+
   /** Whether calls to the core are waiting or running. */
   get busy(): boolean {
     return this.queued > 0;
@@ -312,6 +322,7 @@ export class EditorSession {
   private async relayout(): Promise<void> {
     let lists: DisplayList[];
     let map: CaretMap;
+    let token: number | undefined;
     // The layout is of the text as the edits made so far left it.
     const seq = this.edits.length + this.editsDropped;
     try {
@@ -322,6 +333,7 @@ export class EditorSession {
         if (message.kind === "list") lists.push(message.list);
       }
       map = new CaretMap(layout.caret);
+      token = layout.token;
     } catch (error) {
       // Not tried again by itself until the text changes: a core whose
       // pages cannot be had or read would be asked forever.
@@ -331,6 +343,7 @@ export class EditorSession {
     this.lists = lists;
     this.map = map;
     this.mapSeq = seq;
+    this.layoutToken = token;
     this.quietUntil = 0;
     if (this.reflowTimer !== null) clearTimeout(this.reflowTimer);
     this.reflowTimer = null;

@@ -421,6 +421,26 @@ fn the_acceptance_exams_paragraphs_take_the_fast_path() {
     let exam = folio::Name::new("exam").unwrap();
     let mut typist = Typist::new(Target::Pdf, Some(exam.clone()));
     assert!(typist.settle(&world).unwrap());
+    // A space typed before the punctuation after a word splits its node,
+    // and the next character, typed without a layout between, merges them
+    // again.
+    for (place, len) in [("shown in brackets", 17), ("rides along a straight", 22)] {
+        let at = find(&world, place) + len;
+        for (i, c) in [" ", "q"].into_iter().enumerate() {
+            let page = edit(&mut world, &mut typist, at + i..at + i, c)
+                .unwrap_or_else(|why| panic!("{c:?} after {place:?}: {why:?}"));
+            let full = folio::pages(&world, Target::Pdf, Some(&exam))
+                .unwrap()
+                .unwrap();
+            if let Some(d) = difference(&page.fragment, &full.pages[page.index].fragment, "") {
+                panic!("after {c:?} after {place:?}, the fast page differs: {d}");
+            }
+        }
+        assert!(typist.settle(&world).unwrap());
+        // Taken out again, so the places below read as written.
+        edit(&mut world, &mut typist, at..at + 2, "").ok();
+        assert!(typist.settle(&world).unwrap());
+    }
     for place in [
         "shown in brackets",
         "rides along a straight",
@@ -451,21 +471,21 @@ fn the_acceptance_exams_paragraphs_take_the_fast_path() {
         assert_eq!(caret, full_caret, "after {place:?}, the caret stops differ");
         assert!(typist.settle(&world).unwrap());
     }
-    // A space typed inside a word splits its node: the page, where the
-    // fast path sets it, is still the full compile's.
-    for place in [
-        "shown in brackets",
-        "rides along a straight",
-        "written in terms",
+    // A space typed inside a word splits its node: the page is still the
+    // full compile's.
+    for (place, at) in [
+        ("shown in brackets", 2),
+        ("rides along a straight", 2),
+        ("written in terms", 2),
     ] {
-        let at = find(&world, place) + 2;
-        if let Ok(page) = edit(&mut world, &mut typist, at..at, " ") {
-            let full = folio::pages(&world, Target::Pdf, Some(&exam))
-                .unwrap()
-                .unwrap();
-            if let Some(d) = difference(&page.fragment, &full.pages[page.index].fragment, "") {
-                panic!("after a space in {place:?}, the fast page differs: {d}");
-            }
+        let at = find(&world, place) + at;
+        let page = edit(&mut world, &mut typist, at..at, " ")
+            .unwrap_or_else(|why| panic!("a space in {place:?}: {why:?}"));
+        let full = folio::pages(&world, Target::Pdf, Some(&exam))
+            .unwrap()
+            .unwrap();
+        if let Some(d) = difference(&page.fragment, &full.pages[page.index].fragment, "") {
+            panic!("after a space in {place:?}, the fast page differs: {d}");
         }
         typist.settle(&world).unwrap();
     }

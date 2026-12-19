@@ -40,7 +40,8 @@ Three layers:
 
 The core's end: `EditorCore` is what the editor needs of a core (`open`,
 `transact`, `undo`, `redo`, `layout`: a build's display lists with span
-maps and their caret map, and `glyphs`). `addonCore(project, editor,
+maps and their caret map, and `glyphs` of the pages a layout's `token`
+names, so that a layout made while glyphs are fetched does not change them). `addonCore(project, editor,
 build)` makes one from `folio-node`'s `Project` and `Editor`, and
 `serveEditorCore(port, core)` serves one over a MessagePort to an
 `EditorCoreClient` on the page, as @folio/client serves projects. Given

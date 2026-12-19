@@ -473,3 +473,23 @@ test("the addon's core keeps a layout when its typist cannot settle", () => {
   assert.equal(settles, 2);
   assert.equal(core.typedCaret(), null);
 });
+
+test("the addon's core answers glyphs from the pages a layout's token names", () => {
+  let n = 0;
+  const project = {
+    pages: () => {
+      const which = ++n;
+      return { lists: [], caret: caretData(new Map()), glyphs: () => Uint8Array.of(which) };
+    },
+  };
+  const core = addonCore(project, {}, {});
+  const first = core.layout();
+  const second = core.layout();
+  assert.notEqual(first.token, second.token);
+  assert.deepEqual(core.glyphs(0, 10, ["a"], first.token), Uint8Array.of(1));
+  assert.deepEqual(core.glyphs(0, 10, ["a"], second.token), Uint8Array.of(2));
+  assert.deepEqual(core.glyphs(0, 10, ["a"]), Uint8Array.of(2));
+  // Pages laid out long ago are no longer kept.
+  for (let i = 0; i < 4; i++) core.layout();
+  assert.equal(core.glyphs(0, 10, ["a"], first.token), null);
+});
