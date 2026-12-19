@@ -535,9 +535,11 @@ pub struct Deck {
     paint: crate::paint::Painter,
     /// The fonts the display lists name, read once.
     fonts: std::sync::OnceLock<Arc<FontTable>>,
-    /// The node identity of each slide's element, by which a deck opened
-    /// again finds the slide its session showed ([`Host::reopen`]).
-    nodes: Vec<Option<folio::NodeId>>,
+    /// The node identity of each slide's element, with how many slides
+    /// before it share that identity (slides a loop or a closure makes,
+    /// or a source included twice), by which a deck opened again finds
+    /// the slide its session showed ([`Host::reopen`]).
+    nodes: Vec<Option<(folio::NodeId, usize)>>,
     /// The `#animate` timelines, which the session is given again when
     /// the deck is opened again.
     timelines: Vec<(folio_runtime::ElementId, folio_runtime::Timeline)>,
@@ -588,11 +590,18 @@ impl Deck {
         // stale still draws what it holds.
         let fonts = std::sync::OnceLock::new();
         let _ = fonts.set(font_table(&world, presentation.variant())?);
+        let mut seen: std::collections::HashMap<folio::NodeId, usize> =
+            std::collections::HashMap::new();
         let nodes = presentation
             .slides()
             .slides
             .iter()
-            .map(|slide| world.node_id(slide.span))
+            .map(|slide| {
+                let id = world.node_id(slide.span)?;
+                let n = seen.entry(id).or_default();
+                *n += 1;
+                Some((id, *n - 1))
+            })
             .collect();
         let kept = slot.lock().unwrap_or_else(|e| e.into_inner()).keep(world);
         if !kept {
