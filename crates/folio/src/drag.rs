@@ -67,7 +67,7 @@ pub fn drop_place(
         }
         (first_block(files, handles, target)?, false)
     } else if target == parent {
-        let last_child = others().last()?;
+        let last_child = others().next_back()?;
         if !section(dragged) && section(last_child) {
             return None;
         }
