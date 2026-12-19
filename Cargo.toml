@@ -41,6 +41,7 @@ folio = { path = "crates/folio" }
 folio-lsp = { path = "crates/folio-lsp" }
 folio-preview = { path = "crates/folio-preview" }
 folio-edit = { path = "crates/folio-edit" }
+folio-spell = { path = "crates/folio-spell" }
 # The Node.js addon for host applications (SPEC §12.4): N-API bindings,
 # their attribute macros and the build script that links the addon. The
 # default features load N-API's symbols when Node loads the addon
@@ -84,6 +85,9 @@ hypher = "0.1.8"
 # Line-break opportunities (UAX #14), with the models for scripts written
 # without spaces.
 icu_segmenter = "2.4.0"
+# Hunspell-compatible spell checking (SPEC §12.4), MPL-2.0: the one crate
+# that `deny.toml` allows under it.
+spellbook = { version = "0.4.2", default-features = false }
 fontdb = { version = "0.24.0", default-features = false, features = ["std", "fs", "fontconfig"] }
 indexmap = "2.14.2"
 # The scripting layer's `calc` functions: a portable maths library, so that
