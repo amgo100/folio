@@ -426,7 +426,7 @@ fn labels(world: &World, typed: &str) -> Vec<Item> {
 /// call can make, when `calls`), the project's own, and each component's,
 /// qualified and, where the name resolves to it, unqualified. Typed with a
 /// namespace (`house.`), that namespace's alone.
-fn elements(world: &World, typed: &str, calls: bool) -> Vec<Item> {
+pub(crate) fn elements(world: &World, typed: &str, calls: bool) -> Vec<Item> {
     let db = world.db();
     let project = world.project();
     let mut items = Vec::new();

@@ -210,6 +210,67 @@ impl Project {
         }
     }
 
+    /// What may be written at byte `byte` of the source at `path`:
+    /// `{ range, items }`, or `null`.
+    pub fn complete(&self, path: &str, byte: u32) -> Result<JsValue, JsError> {
+        json(&self.host.complete(path, byte as usize))
+    }
+
+    /// What hovering byte `byte` of the source at `path` shows: `{ range,
+    /// text }`, or `null`.
+    pub fn hover(&self, path: &str, byte: u32) -> Result<JsValue, JsError> {
+        json(&self.host.hover(path, byte as usize))
+    }
+
+    /// The element of a build at byte `byte` of the source at `path`, for
+    /// an inspector, or `null`.
+    pub fn inspect(
+        &self,
+        target: &str,
+        variant: Option<String>,
+        path: &str,
+        byte: u32,
+    ) -> Result<JsValue, JsError> {
+        let found = self
+            .host
+            .inspect(target, variant.as_deref(), path, byte as usize)
+            .map_err(js)?;
+        json(&found)
+    }
+
+    /// The computed style of the element of a build at byte `byte` of the
+    /// source at `path`, or `null`.
+    pub fn styles(
+        &self,
+        target: &str,
+        variant: Option<String>,
+        path: &str,
+        byte: u32,
+    ) -> Result<JsValue, JsError> {
+        let found = self
+            .host
+            .styles(target, variant.as_deref(), path, byte as usize)
+            .map_err(js)?;
+        json(&found)
+    }
+
+    /// The elements a call can make in the project, for an insert menu.
+    pub fn insertable(&self) -> Result<JsValue, JsError> {
+        json(&self.host.insertable())
+    }
+
+    /// A build's diagnostics without writing its output, as a JSON array.
+    pub fn check(
+        &self,
+        target: &str,
+        variant: Option<String>,
+        version: Option<String>,
+    ) -> Result<String, JsError> {
+        self.host
+            .check(target, variant.as_deref(), version.as_deref())
+            .map_err(js)
+    }
+
     /// The deck of a variant for the live target, or `null` when nothing
     /// in it starts a slide.
     pub fn deck(&mut self, variant: Option<String>) -> Result<Option<Deck>, JsError> {

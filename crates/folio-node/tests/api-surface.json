@@ -1,5 +1,5 @@
 {
-  "api": "0.2.3",
+  "api": "0.2.5",
   "exports": {
     "Deck": [
       "advanceTo",
@@ -85,15 +85,20 @@
     ],
     "Project": [
       "builds",
+      "check",
       "compile",
       "compileAll",
       "compileAllAsync",
       "compileAsync",
       "compilerVersion",
+      "complete",
       "deck",
       "deckAsync",
       "deckManifest",
       "exportPortable",
+      "hover",
+      "insertable",
+      "inspect",
       "load",
       "lockComponents",
       "pages",
@@ -111,6 +116,7 @@
       "setManifest",
       "setSource",
       "sources",
+      "styles",
       "update",
       "updateReport"
     ],
