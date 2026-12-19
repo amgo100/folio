@@ -20,9 +20,13 @@ release would publish Studio once they resume.
 the whole build:
 
 1. It builds the folio-node addon with `scripts/addon/build.sh`, as a
-   host's package of one commit's binaries (`docs/addon.md`), unless
-   `--addon <package-dir>` names one built already.
-2. It builds Studio (`npm run build`: the type check and `studio/dist`).
+   host's package of one commit's binaries (`docs/addon.md`; on a Mac for
+   both architectures), unless `--addon <package-dir>` names one built
+   already. It refuses a package without a binary for each architecture
+   the system's installers are built for.
+2. It builds the workspace's packages and Studio (`npm run build
+   --workspaces`: `@folio/client` and `@folio/viewer`'s `dist`, the type
+   check and `studio/dist`).
 3. It stages the app in `studio/release/app`: `dist/`, a `package.json`
    whose version is the compiler's (`[workspace.package]` in
    `Cargo.toml`, as a release ships the compiler and Studio from one
@@ -132,7 +136,9 @@ yet, *No published versions on GitHub*) is only logged.
   hashes in `latest*.yml` from the same release. Signing on Windows
   (`win.signtoolOptions.publisherName`) later makes electron-updater also
   check that an update is signed by the same publisher.
-- The repository is public, so the updater needs no token.
+- The repository is public, so the updater needs no token. Were it made
+  private again, every check would fail (and only be logged) until the
+  releases moved to a public repository or a bucket (`publish`).
 
 ### How a release feeds it
 

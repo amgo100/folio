@@ -60,7 +60,9 @@ if (!addon) {
   if (process.platform === "win32") {
     fail("on Windows, build the addon with scripts\\addon\\build.ps1 and pass its package with --addon");
   }
-  const out = execFileSync(join(root, "scripts", "addon", "build.sh"), allowDirty ? ["--allow-dirty"] : [], {
+  // On a Mac, both architectures electron-builder.yml builds for.
+  const targets = process.platform === "darwin" ? ["aarch64-apple-darwin", "x86_64-apple-darwin"] : [];
+  const out = execFileSync(join(root, "scripts", "addon", "build.sh"), [...(allowDirty ? ["--allow-dirty"] : []), ...targets], {
     stdio: ["ignore", "pipe", "inherit"],
     encoding: "utf8",
   });
@@ -75,13 +77,21 @@ if (!existsSync(addonManifest) || readJson(addonManifest).name !== "@folio/node"
 }
 const binaries = readdirSync(addon).filter((f) => f.startsWith("folio-node.") && f.endsWith(".node"));
 if (binaries.length === 0) fail(`${addon} holds no folio-node binary`);
+// The binaries the running system's installers need (electron-builder.yml).
+const needed = { linux: ["linux-x64-gnu"], win32: ["win32-x64-msvc"], darwin: ["darwin-arm64", "darwin-x64"] }[process.platform] ?? [];
+const missing = needed.filter((system) => !binaries.includes(`folio-node.${system}.node`));
+if (builderArgs === null && missing.length > 0) {
+  fail(`${addon} has no folio-node binary for ${missing.join(" or ")}, which this system's installers need`);
+}
 
 // Studio's version is the compiler's, as a release ships both from one tag.
 const cargo = readFileSync(join(root, "Cargo.toml"), "utf8");
 const version = /\[workspace\.package\][^[]*?\nversion = "([^"]+)"/.exec(cargo)?.[1];
 if (!version) fail("cannot read the compiler version from Cargo.toml");
 
-run("npm", ["run", "build"], { cwd: studio, shell: process.platform === "win32" });
+// The workspace's packages first (@folio/client and @folio/viewer build
+// their dist/, which Studio's type check and build read), then Studio.
+run("npm", ["run", "build", "--workspaces", "--if-present"], { cwd: root, shell: process.platform === "win32" });
 
 // The staged app: its build, a package.json naming its entry, and the
 // modules it loads at run time, copied from the workspace's node_modules
