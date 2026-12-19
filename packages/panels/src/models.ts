@@ -17,7 +17,9 @@ import type {
   InspectorForm, PanelsCore, SourceAt, StyleDeclaration, StyleProperty, Styles,
 } from "./core.ts";
 import { formOfFields, sourceOf, stepped } from "./inspector.ts";
-import { blockEnd, callOf, caretIn, headOf, type InsertItem, itemOfEntry, itemOfInsertable } from "./insert.ts";
+import {
+  blockEnd, callOf, caretIn, headOf, type InsertItem, itemOfEntry, itemOfInsertable, uniqueNames,
+} from "./insert.ts";
 
 /** Something a panel shows, with listeners. */
 export class Model {
@@ -449,12 +451,13 @@ export class InsertMenu extends Model {
    * the edit.
    */
   async insert(item: InsertItem | Insertable): Promise<boolean> {
-    const it: InsertItem = "entry" in item ? item : itemOfInsertable(item);
+    const given: InsertItem = "entry" in item ? item : itemOfInsertable(item);
     const session = this.panels.session;
     await session.drained();
     const focus = session.focus;
     const text = focus ? session.text(focus.path) : null;
     if (!focus || text === null) return false;
+    const it: InsertItem = { ...given, fields: uniqueNames(text, given.fields) };
     const path = focus.path;
     const label = `Insert ${it.entry === null ? it.name : it.label}`;
     const inline = it.kind === "inline" || it.kind === "note";
@@ -486,9 +489,13 @@ export class InsertMenu extends Model {
       // the top-level block it is in): the next blank line, the line before
       // the body's `]`, or the end; with the file's own line breaks.
       const top = it.kind === "slide";
-      const end = blockEnd(text, utf16At(text, at), top);
-      // The indentation of the block's own line.
-      const lineStart = text.lastIndexOf("\n", utf16At(text, at) - 1) + 1;
+      // Never inside a call of the same element: a question after the
+      // question the caret is in.
+      const end = blockEnd(text, utf16At(text, at), top, it.name);
+      // The indentation of the block's own line, or of the last body's `]`
+      // it passed.
+      const from = end.passed ?? utf16At(text, at);
+      const lineStart = text.lastIndexOf("\n", from - 1) + 1;
       indent = top ? "" : /^[ \t]*/.exec(text.slice(lineStart))?.[0] ?? "";
       if (end.at < text.length) {
         at = byteAt(text, end.at);

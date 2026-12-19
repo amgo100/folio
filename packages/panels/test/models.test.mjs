@@ -6,7 +6,7 @@ import { afterEach, test } from "node:test";
 import assert from "node:assert/strict";
 
 import { EditorSession } from "@folio/editor";
-import { blockEnd, byteOfPlace, callText, Panels, placeholder } from "../src/index.ts";
+import { blockEnd, byteOfPlace, callText, Panels, placeholder, uniqueNames } from "../src/index.ts";
 import { toyPanels } from "./toy.mjs";
 
 const MAIN = "#question(marks: 3)[\n#part[Find the force.]\n]\n\nA TODO here.\n";
@@ -460,19 +460,39 @@ test("a block goes after the caret's block, in the body that holds it", () => {
   const text = "#slide[\n  First.\n\n  - One\n  - Two\n]\n\n#slide[\n  Next #alert(\"2\")[inline] text.\n]\n";
   const at = (s) => text.indexOf(s);
   // A blank line ends the block.
-  assert.deepEqual(blockEnd(text, at("First")), { at: at("First.") + 6, closes: false, own: false });
+  assert.deepEqual(blockEnd(text, at("First")), { at: at("First.") + 6, closes: false, own: false, passed: null });
   // The last block of a slide: before the line of its `]`.
-  assert.deepEqual(blockEnd(text, at("One")), { at: at("Two") + 3, closes: true, own: false });
+  assert.deepEqual(blockEnd(text, at("One")), { at: at("Two") + 3, closes: true, own: false, passed: null });
   // An inline body's `]` closes no block, even with the caret in it.
-  assert.deepEqual(blockEnd(text, at("inline")), { at: at("text.") + 5, closes: true, own: false });
+  assert.deepEqual(blockEnd(text, at("inline")), { at: at("text.") + 5, closes: true, own: false, passed: null });
   // A slide after the top-level block the caret is in.
-  assert.deepEqual(blockEnd(text, at("One"), true), { at: at("]\n\n#slide") + 1, closes: false, own: false });
-  assert.deepEqual(blockEnd(text, at("Next"), true), { at: text.length, closes: false, own: false });
+  assert.deepEqual(blockEnd(text, at("One"), true), { at: at("]\n\n#slide") + 1, closes: false, own: false, passed: null });
+  assert.deepEqual(blockEnd(text, at("Next"), true), { at: text.length, closes: false, own: false, passed: null });
   // Brackets in raw text, strings, maths, comments and escapes close nothing.
   const tricky = '#slide[\n  `]` and #f("]") and $x in [0, 1)$ // ]\n  /* ] */ \\] here.\n\n  Last.\n]\n';
-  assert.deepEqual(blockEnd(tricky, tricky.indexOf("and")), { at: tricky.indexOf("here.") + 5, closes: false, own: false });
-  assert.deepEqual(blockEnd(tricky, tricky.indexOf("Last")), { at: tricky.indexOf("Last.") + 5, closes: true, own: false });
+  assert.deepEqual(blockEnd(tricky, tricky.indexOf("and")), { at: tricky.indexOf("here.") + 5, closes: false, own: false, passed: null });
+  assert.deepEqual(blockEnd(tricky, tricky.indexOf("Last")), { at: tricky.indexOf("Last.") + 5, closes: true, own: false, passed: null });
   // A body closed on its last line: before its `]`, which then needs a line of its own.
   const same = "#slide[\n  One.\n\n  Two.]\n\n#slide[Three.]\n";
-  assert.deepEqual(blockEnd(same, same.indexOf("Two")), { at: same.indexOf("Two.") + 4, closes: true, own: true });
+  assert.deepEqual(blockEnd(same, same.indexOf("Two")), { at: same.indexOf("Two.") + 4, closes: true, own: true, passed: null });
+  // Parentheses in prose, and maths with a bracket, leave the slide open.
+  const prose = "#slide[\n  Find $v$ (for $t in [0, 1)$).\n]\n";
+  assert.deepEqual(blockEnd(prose, prose.indexOf("Find")), { at: prose.indexOf(").") + 2, closes: true, own: false, passed: null });
+  // A body in a call's arguments leaves the call's own body to it.
+  const args = '#slide(title: [A (b])[\n  One.\n]\n';
+  assert.deepEqual(blockEnd(args, args.indexOf("One")), { at: args.indexOf("One.") + 4, closes: true, own: false, passed: null });
+  // Never inside a call of the element inserted: after it, at the indentation of its `]`.
+  const exam = "#question[\n  #part[\n    A.\n  ]\n]\n\nNext.\n";
+  assert.deepEqual(blockEnd(exam, exam.indexOf("A."), false, "part"),
+    { at: exam.indexOf("  ]") + 3, closes: true, own: false, passed: exam.indexOf("  ]") + 2 });
+  const out = blockEnd(exam, exam.indexOf("A."), false, "exam.question");
+  assert.deepEqual(out, { at: exam.indexOf("]\n\nNext") + 1, closes: false, own: false, passed: exam.indexOf("]\n\nNext") });
+});
+
+test("an input's name is one the file does not write yet", () => {
+  const fields = [["name", '"value"'], ["min", "0"]];
+  assert.deepEqual(uniqueNames("Nothing.", fields), fields);
+  assert.deepEqual(uniqueNames('#slider("value")\n#slider("value-2")', fields), [["name", '"value-3"'], ["min", "0"]]);
+  // Only a `name` given as a string.
+  assert.deepEqual(uniqueNames('"x"', [["label", '"x"'], ["name", "x"]]), [["label", '"x"'], ["name", "x"]]);
 });

@@ -477,3 +477,15 @@ fn steps_given_by_name_with_a_body() {
     let lines = |d: &str| -> Vec<String> { d.lines().map(|l| l.replace("on: ", "")).collect() };
     assert_eq!(lines(&dumped), lines(&dump(&positional)));
 }
+
+#[test]
+fn a_scoped_field_leaves_its_field_to_a_position() {
+    // A scoped field gives no field of that name: content after it still
+    // binds by position from the first field.
+    let scoped = world(
+        "",
+        "#figure(keep-with-next@pptx: true)[Body][The long caption]\n",
+    );
+    let dumped = dump(&scoped);
+    assert!(!dumped.contains("error"), "{dumped}");
+}

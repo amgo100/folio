@@ -4,7 +4,8 @@
 // stay in the slide the caret is in, a deck section goes after that slide,
 // and a countdown and each input go beside the selection, never around
 // it, since their component makes their body. After each, the slides
-// build without an error; each is undone before the next.
+// build without an error; each is undone before the next. A second input
+// of the same kind takes a name of its own.
 //
 //     node test/insert-addon.mjs <path to folio.node> <lesson directory>
 
@@ -109,6 +110,24 @@ for (const label of ["Countdown", "Slider", "Stepper", "Toggle", "Choice", "Butt
   assert.ok(text.includes(`${word} #`), `${label} goes after the selection: ${JSON.stringify(inserted)}`);
   assert.ok(inserted.endsWith(")[]"), `${label} gives no body: ${JSON.stringify(inserted)}`);
   assert.deepEqual(e, [], `${label} evaluates`);
+}
+
+// The same input twice in one slide: the second takes a name of its own.
+{
+  for (let n = 0; n < 2; n++) {
+    await session.select(source, wordAt, wordAt);
+    assert.ok(await panels.insert.insert(item("Slider")), "a slider is inserted");
+    await session.settled();
+  }
+  await panels.refreshAll();
+  await panels.settled();
+  const text = session.text(source);
+  assert.ok(text.includes('"value"') && text.includes('"value-2"'), "named apart");
+  assert.deepEqual(errors(), [], "two sliders evaluate");
+  await session.undo();
+  await session.undo();
+  await session.settled();
+  assert.equal(session.text(source), original, "both undone");
 }
 
 assert.deepEqual(failures, []);

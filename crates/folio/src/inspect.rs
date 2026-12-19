@@ -294,7 +294,7 @@ pub fn inspect(
     let mut fields = Vec::new();
     // Written positional arguments, by the names evaluation binds them to.
     if let Some(schema) = schema {
-        let named: Vec<&str> = written.named.iter().map(|(n, _)| n.as_str()).collect();
+        let named: Vec<&str> = written.unscoped.iter().map(EcoString::as_str).collect();
         let by_position: Vec<(EcoString, Written)> = schema
             .bind_positional(&named, &written.content)
             .into_iter()
@@ -375,6 +375,9 @@ struct Args {
     positional: Vec<Written>,
     /// Whether each positional argument may be content (`may_be_content`).
     content: Vec<bool>,
+    /// The fields named without a scope, which a positional argument
+    /// passes over (`caption@pptx` gives no `caption`).
+    unscoped: Vec<EcoString>,
 }
 
 fn written_args(call: &LinkedNode<'_>, text: &str) -> Args {
@@ -394,6 +397,9 @@ fn written_args(call: &LinkedNode<'_>, text: &str) -> Args {
                 let Some(value) = child.find(named.expr().span()) else {
                     continue;
                 };
+                if named.scope().is_none() {
+                    out.unscoped.push(named.name().as_str().into());
+                }
                 out.named.push((
                     named.name().as_str().into(),
                     Written {

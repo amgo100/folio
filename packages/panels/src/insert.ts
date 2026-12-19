@@ -65,6 +65,21 @@ export function itemOfEntry(e: MenuEntry): InsertItem {
   };
 }
 
+/**
+ * The fields with a `name` given as a string that the file already
+ * writes (an input's, which its scope may give once) numbered until it
+ * does not: `"value"`, then `"value-2"`, `"value-3"`.
+ */
+export function uniqueNames(text: string, fields: [string, string][]): [string, string][] {
+  return fields.map(([field, value]) => {
+    const m = /^"([^"\\]*)"$/.exec(value);
+    if (field !== "name" || !m) return [field, value];
+    let name = m[1]!;
+    for (let n = 2; text.includes(`"${name}"`); n++) name = `${m[1]}-${n}`;
+    return [field, `"${name}"`];
+  });
+}
+
 /** The body markup with each line after the first indented by `indent`. */
 export function indented(text: string, indent: string, nl = "\n"): string {
   return text.split("\n").join(nl + indent);
@@ -101,24 +116,44 @@ export function caretIn(call: string, head: number): { start: number; end: numbe
   return { start, end: start + text.length };
 }
 
+/** Where `blockEnd` puts a block. */
+export interface BlockEnd {
+  /** The place, in UTF-16 units of the text; its length where nothing follows. */
+  at: number;
+  /** Whether it is before the `]` that closes a body. */
+  closes: boolean;
+  /** Whether that `]` shares its line with the body's last text, so that the block needs a line break after it. */
+  own: boolean;
+  /** The last `]` passed on the way, whose line's indentation the block takes, or null. */
+  passed: number | null;
+}
+
 /**
  * Where a block inserted after the block at `at` goes, in UTF-16 units of
  * `text`: the blank line that ends that block, or, where the block is the
  * last in a body of blocks (`#slide[..]`, its `[` ending its line), before
- * the `]` that closes the body, so that the new block stays in it. With
- * `top`, after the top-level block holding `at` instead (a slide after the
- * slide the caret is in). `closes` says whether it stops at a closing
- * bracket, and `own` whether that bracket shares its line with the body's
- * last text, so that the block needs a line break after it; `at` is
- * `text.length` where nothing follows.
+ * the `]` that closes the body, so that the new block stays in it. A
+ * block never goes inside a call of `outside` (a question after the
+ * question the caret is in, not in it): it goes after the innermost such
+ * call around `at`. With `top`, after the top-level block holding `at`
+ * instead (a slide after the slide the caret is in).
+ * Brackets in escapes, raw text, maths, comments and strings of code close
+ * nothing; parentheses count only in code.
  */
-export function blockEnd(text: string, at: number, top = false): { at: number; closes: boolean; own: boolean } {
-  // The bodies open at each point, whether each holds blocks (its `[`
-  // ends its line); brackets in escapes, strings, raw text, maths and
-  // comments close nothing.
-  const open: boolean[] = [];
+export function blockEnd(
+  text: string,
+  at: number,
+  top = false,
+  outside: string | null = null,
+): BlockEnd {
+  // The bodies open at each point: whether each holds blocks (its `[`
+  // ends its line), its callee, and the parentheses open around it.
+  const open: { blocks: boolean; callee: string | null; parens: number; outer: string | null }[] = [];
   let parens = 0;
   let level = -1;
+  let passed: number | null = null;
+  // The element the last `#name` called, while its arguments are written.
+  let call: string | null = null;
   const lineStart = (i: number) => text.lastIndexOf("\n", i - 1) + 1;
   const skipTo = (from: number, close: RegExp): number => {
     close.lastIndex = from;
@@ -126,18 +161,25 @@ export function blockEnd(text: string, at: number, top = false): { at: number; c
     return found ? found.index + found[0].length - 1 : text.length;
   };
   for (let i = 0; i < text.length; i++) {
-    if (i >= at && level < 0) level = top ? 0 : open.length;
-    const c = text[i];
+    if (i >= at && level < 0) {
+      const base = (name: string | null) => name?.split(".").pop() ?? null;
+      let around = -1;
+      open.forEach((b, k) => {
+        if (outside !== null && base(b.callee) === base(outside)) around = k;
+      });
+      level = top ? 0 : around >= 0 ? around : open.length;
+    }
+    const c = text[i]!;
     if (i >= at) {
       if (c === "\n" && open.length <= level && /^\n[ \t]*\r?\n/.test(text.slice(i))) {
-        return { at: text[i - 1] === "\r" ? i - 1 : i, closes: false, own: false };
+        return { at: text[i - 1] === "\r" ? i - 1 : i, closes: false, own: false, passed };
       }
     }
     if (c === "\\") {
       i++;
     } else if (c === "`") {
       i = skipTo(i + 1, /`/g);
-    } else if (c === "$" && parens === 0) {
+    } else if (c === "$") {
       i = skipTo(i + 1, /(?<!\\)\$/g);
     } else if (c === '"' && parens > 0) {
       i = skipTo(i + 1, /(?<!\\)(?:\\\\)*"/g);
@@ -145,26 +187,40 @@ export function blockEnd(text: string, at: number, top = false): { at: number; c
       i = skipTo(i, /\n/g) - 1;
     } else if (c === "/" && text[i + 1] === "*") {
       i = skipTo(i + 2, /\*\//g);
-    } else if (c === "(") {
+    } else if (c === "#" && parens === 0) {
+      const name = /^#([A-Za-z_][\w.-]*)/.exec(text.slice(i, i + 80));
+      call = name ? name[1]!.replace(/[.-]+$/, "") : null;
+      if (name) i += name[0].length - 1;
+    } else if (c === "(" && (parens > 0 || (call !== null && /[\w)\]]$/.test(text.slice(Math.max(0, i - 1), i))))) {
       parens++;
-    } else if (c === ")") {
-      parens = Math.max(0, parens - 1);
+    } else if (c === ")" && parens > 0) {
+      parens--;
     } else if (c === "[") {
-      open.push(/^[ \t]*\r?\n/.test(text.slice(i + 1)));
+      // A body after a call's name, arguments or other body is the call's.
+      const callee = call !== null && /[\w)\]]$/.test(text.slice(Math.max(0, i - 1), i)) ? call : null;
+      open.push({ blocks: /^[ \t]*\r?\n/.test(text.slice(i + 1)), callee, parens, outer: call });
       parens = 0;
+      call = null;
     } else if (c === "]") {
-      const blocks = open.pop() ?? false;
+      const body = open.pop();
+      parens = body?.parens ?? 0;
+      // A body after this one is the same call's; after a body in a
+      // call's arguments, the call goes on.
+      call = body ? (body.callee ?? body.outer) : null;
       if (i >= at && open.length < level) {
-        if (blocks && !top) {
+        if (body?.blocks && !top) {
           const own = !/^[ \t]*$/.test(text.slice(lineStart(i), i));
-          if (own) return { at: i, closes: true, own: true };
+          if (own) return { at: i, closes: true, own: true, passed };
           const start = lineStart(i) - 1;
-          return { at: text[start - 1] === "\r" ? start - 1 : start, closes: true, own: false };
+          return { at: text[start - 1] === "\r" ? start - 1 : start, closes: true, own: false, passed };
         }
-        // An inline body ends, or a body the top-level block is in.
+        // An inline body ends.
         if (!top) level = open.length;
       }
+      if (i >= at && body?.blocks && !top) passed = i;
+    } else if (parens === 0 && !/[\w.-]/.test(c)) {
+      call = null;
     }
   }
-  return { at: text.length, closes: false, own: false };
+  return { at: text.length, closes: false, own: false, passed };
 }

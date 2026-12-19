@@ -85,6 +85,7 @@ impl Vm<'_> {
         let named: Vec<&str> = args
             .items
             .iter()
+            .filter(|a| a.scope.is_none())
             .filter_map(|a| a.name.as_deref())
             .collect();
         let content: Vec<bool> = args

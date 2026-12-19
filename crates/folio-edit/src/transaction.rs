@@ -639,7 +639,7 @@ impl Call {
         let named: Vec<&str> = self
             .items
             .iter()
-            .filter_map(|a| a.field.as_deref())
+            .filter_map(|a| a.name.as_deref())
             .collect();
         let content: Vec<bool> = args.iter().map(|a| a.2).collect();
         let index = schema
@@ -660,8 +660,6 @@ struct Arg {
     value: Range<usize>,
     /// Whether it is given by position: neither named nor spread.
     positional: bool,
-    /// The field a named argument names, with a scope or without.
-    field: Option<EcoString>,
     /// Whether it is a content block (`[..]`).
     content: bool,
     /// The comma after it.
@@ -671,14 +669,12 @@ struct Arg {
 impl Arg {
     fn of(node: &LinkedNode<'_>) -> Self {
         let mut name = None;
-        let mut field = None;
         let mut value = node.range();
         if node.kind() == SyntaxKind::Named {
             let children: Vec<_> = node.children().collect();
             let scoped = children.iter().any(|c| c.kind() == SyntaxKind::At);
-            field = children.first().map(|c| c.get().full_text());
             if !scoped {
-                name = field.clone();
+                name = children.first().map(|c| c.get().full_text());
             }
             if let Some(last) = children.iter().rev().find(|c| !c.kind().is_trivia()) {
                 value = last.range();
@@ -689,7 +685,6 @@ impl Arg {
             name,
             value,
             positional: !matches!(node.kind(), SyntaxKind::Named | SyntaxKind::Spread),
-            field,
             content: may_be_content(node.kind()),
             comma: None,
         }
