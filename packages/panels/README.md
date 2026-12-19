@@ -6,7 +6,7 @@ step strip, beside @folio/editor's page view and on its `EditorSession`.
 Folio Studio and host applications wrap the same modules; hosts own the
 layout of the panels, windows, menus and storage.
 
-Five layers:
+Six layers:
 
 - The core's end (`core.ts`). `PanelsCore` is what the panels ask:
   `builds`, `complete` and `hover` (the language server's completion and
@@ -72,7 +72,7 @@ Five layers:
   `<folio-style-editor>` and `<folio-master-editor>`
   (`defineStyleEditors()`).
 - Step editing (`step-edit.ts`, SPEC §10.7, #154). `StepCore` is what the
-  step editor asks of a core (`folio-node`'s `Project` from API 0.2.15,
+  step editor asks of a core (`folio-node`'s `Project` from API 0.2.16,
   `addonStepCore`; `serveStepCore` and `StepCoreClient` over a port).
   `StepEditor` lists each slide's steps and step controls (`slides`,
   `badges(slide, step)`), previews a step through the step strip
@@ -83,6 +83,15 @@ Five layers:
   `<folio-step-editor>` (`defineStepEditor()`): the slide shown's steps as
   columns, badges dragged between them or moved by Alt+Left and
   Alt+Right, the chosen control's fields and a table of samples.
+- Target views (`targets.ts`, SPEC §12.4, #153). `TargetCore` asks for a
+  variant's DOCX outline (`folio-node`'s `Project.docxOutline` from API
+  0.2.15, `addonTargetCore`). `DocxOutlineView` reads it for the panels'
+  variant, again after edits once typing pauses and when the build
+  switcher picks another variant, not while a host hides it (`shown`);
+  it names each paragraph's Word style as Word shows it, counts the
+  paragraphs of each style, and `reveal`s where a paragraph is written.
+  `./targets-element` draws it as `<folio-docx-outline>`
+  (`defineTargetViews()`).
 - Web components (`./element`): `<folio-build-switcher>`,
   `<folio-diagnostics>`, `<folio-inspector>`, `<folio-style-panel>`,
   `<folio-insert-menu>`, `<folio-step-strip>` (each given its model) and

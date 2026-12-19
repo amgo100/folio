@@ -11,6 +11,7 @@
     "./element": "./src/element.ts",
     "./style-element": "./src/style-element.ts",
     "./step-element": "./src/step-element.ts",
+    "./targets-element": "./src/targets-element.ts",
     "./react": "./src/react.ts"
   },
   "scripts": {
