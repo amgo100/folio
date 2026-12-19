@@ -68,13 +68,13 @@
 //!
 //! [`span_map`]: crate::span_map
 
-use std::collections::HashMap;
 use std::collections::hash_map::Entry;
+use std::collections::{HashMap, HashSet};
 use std::ops::Range;
 
 use ecow::EcoString;
 use folio_component::{Abs, Fragment, GlyphRun, Point, Rect, Size};
-use folio_syntax::{FileId, Source, SyntaxKind};
+use folio_syntax::{FileId, LinkedNode, Source, SyntaxKind};
 use icu_segmenter::GraphemeClusterSegmenter;
 
 use crate::Fonts;
@@ -134,6 +134,9 @@ struct Line {
     /// furniture), whose text is written for another place; a line with
     /// a decorative drawing in it (a badge) is the document's own.
     artifact: bool,
+    /// Whether it is the line of an empty table cell's one stop, which
+    /// ends no line of text.
+    empty_cell: bool,
 }
 
 /// The stretch of a glyph between two neighbouring stops.
@@ -206,7 +209,10 @@ impl CaretMap {
         // grapheme and the run's baseline, to break ties, and whether it is
         // an edge of whitespace between two nodes.
         let mut found: Vec<(Stop, bool, Abs, bool)> = Vec::new();
+        // The empty table cells given a stop.
+        let mut cells_seen = HashSet::new();
         for (page, fragment) in pages.iter().enumerate() {
+            let first_found = found.len();
             let placed = glyphs(fragment);
             let mut start = 0;
             // The page's lines start here in `map.lines`.
@@ -333,6 +339,12 @@ impl CaretMap {
             let mut cells = Vec::new();
             group_boxes(fragment, Point::zero(), &mut cells);
             for (node, rect) in cells {
+                if cells_seen.contains(&node) {
+                    // The same cell again: a row broken across pages, or a
+                    // box inside the cell's naming it too. Its first box
+                    // has the stop.
+                    continue;
+                }
                 let Some(id) = span(node).id() else {
                     continue;
                 };
@@ -352,9 +364,20 @@ impl CaretMap {
                 };
                 let next = rank.len();
                 rank.entry(id).or_insert(next);
-                let line = map.empty_cell_line(page, first_line, rect);
+                cells_seen.insert(node);
+                let (line, rtl) = map.empty_cell_line(page, first_line, rect, |line| {
+                    found[first_found..]
+                        .iter()
+                        .find(|(stop, ..)| stop.line == line)
+                        .is_some_and(|(stop, ..)| stop.rtl)
+                });
                 let size = map.lines[line].size;
-                let x = rect.origin.x + (size / 2.0).min(rect.size.width / 2.0);
+                let inset = (size / 2.0).min(rect.size.width / 2.0);
+                let x = if rtl {
+                    rect.origin.x + rect.size.width - inset
+                } else {
+                    rect.origin.x + inset
+                };
                 let baseline = map.lines[line].bottom - size / 4.0;
                 found.push((
                     Stop {
@@ -363,7 +386,7 @@ impl CaretMap {
                         x,
                         file: id,
                         offset,
-                        rtl: false,
+                        rtl,
                     },
                     true,
                     baseline,
@@ -481,45 +504,61 @@ impl CaretMap {
             size,
             stops: Vec::new(),
             artifact,
+            empty_cell: false,
         });
         self.lines.len() - 1
     }
 
-    /// A line of its own for an empty cell's stop, in its box on `page`:
+    /// A line of its own for an empty cell's stop, in its box on `page`
+    /// and as wide as it, so that a click anywhere in the cell finds it:
     /// as high as the text of a line of the page's from `first` on beside
-    /// it (another cell of its row), or a 10pt line below the top of the
-    /// box.
-    fn empty_cell_line(&mut self, page: usize, first: usize, rect: Rect) -> usize {
+    /// it (another cell of its row, whose middle is within the box's
+    /// height), or a 10pt line below the top of the box. With the line,
+    /// whether the row reads right to left, as the line beside it does
+    /// by `rtl`, the direction of a line's first stop.
+    fn empty_cell_line(
+        &mut self,
+        page: usize,
+        first: usize,
+        rect: Rect,
+        rtl: impl Fn(usize) -> bool,
+    ) -> (usize, bool) {
         let (top, bottom) = (rect.origin.y, rect.origin.y + rect.size.height);
+        let (left, right) = (rect.origin.x, rect.origin.x + rect.size.width);
         let beside = (first..self.lines.len())
             .filter(|&i| {
                 let l = &self.lines[i];
+                let middle = (l.top + l.bottom) / 2.0;
                 l.page == page
-                    && l.top >= top
-                    && l.bottom <= bottom + l.size / 4.0
-                    && (l.right < rect.origin.x || l.left > rect.origin.x + rect.size.width)
+                    && !l.empty_cell
+                    && top <= middle
+                    && middle <= bottom
+                    && (l.right <= left || l.left >= right)
             })
             .min_by_key(|&i| ((self.lines[i].top - top).to_pt().abs() * 64.0) as i64);
-        let (line_top, line_bottom, size) = match beside {
-            Some(i) => (self.lines[i].top, self.lines[i].bottom, self.lines[i].size),
+        let (line_top, line_bottom, size, rtl) = match beside {
+            Some(i) => {
+                let l = &self.lines[i];
+                (l.top, l.bottom, l.size, rtl(i))
+            }
             None => {
                 let size = Abs::pt(10.0).min(rect.size.height);
                 let top = top + size / 4.0;
-                (top, top + size + size / 4.0, size)
+                (top, top + size + size / 4.0, size, false)
             }
         };
-        let x = rect.origin.x + (size / 2.0).min(rect.size.width / 2.0);
         self.lines.push(Line {
             page,
             top: line_top,
             bottom: line_bottom,
-            left: x,
-            right: x,
+            left,
+            right,
             size,
             stops: Vec::new(),
             artifact: false,
+            empty_cell: true,
         });
-        self.lines.len() - 1
+        (self.lines.len() - 1, rtl)
     }
 
     /// How many stops there are.
@@ -715,6 +754,7 @@ impl CaretMap {
             .filter(|l| {
                 l.page == page
                     && !l.artifact
+                    && !l.empty_cell
                     && inside((l.left + l.right) / 2.0, (l.top + l.bottom) / 2.0)
             })
             .filter_map(|l| {
@@ -1069,12 +1109,7 @@ fn empty_cell(source: &Source, node: folio_component::SourceRef) -> Option<usize
                 at
             })
         }
-        SyntaxKind::FuncCall
-            if found
-                .children()
-                .next()
-                .is_some_and(|c| c.get().leaf_text() == "cell") =>
-        {
+        SyntaxKind::FuncCall if callee_is(&found, "cell") && in_grid(&found) => {
             let block = found
                 .children()
                 .filter(|c| c.kind() == SyntaxKind::Args)
@@ -1086,6 +1121,26 @@ fn empty_cell(source: &Source, node: folio_component::SourceRef) -> Option<usize
         }
         _ => None,
     }
+}
+
+/// Whether `call`'s callee is the name `name`.
+fn callee_is(call: &LinkedNode, name: &str) -> bool {
+    call.children()
+        .next()
+        .is_some_and(|c| c.get().leaf_text() == name)
+}
+
+/// Whether `node` stands in the body of a `#grid(..)[..]` call, as a
+/// table's `#cell[..]` does: a call named `cell` elsewhere is no cell.
+fn in_grid(node: &LinkedNode) -> bool {
+    let mut at = node.parent();
+    while let Some(parent) = at {
+        if parent.kind() == SyntaxKind::FuncCall {
+            return callee_is(parent, "grid");
+        }
+        at = parent.parent();
+    }
+    false
 }
 
 /// How the text of the node a glyph names maps to its file: not at all

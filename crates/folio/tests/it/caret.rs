@@ -751,3 +751,36 @@ fn an_empty_cell_call_takes_a_caret_stop_inside_its_brackets() {
         .unwrap();
     assert!(stop.pos.x > a.pos.x);
 }
+
+#[test]
+fn an_empty_cell_takes_clicks_across_its_box_and_one_stop() {
+    let text = "#grid(column-tracks: (1fr, 1fr, 1fr))[\n  | a |  | b |\n]\n";
+    let world = world(SHEET, text);
+    let (map, _) = map(&world);
+    let empty = text.find("a |").unwrap() + 4;
+    let stops: Vec<_> = map
+        .stops()
+        .iter()
+        .filter(|s| map.path(s) == Some("main.fol") && s.offset == empty)
+        .collect();
+    assert_eq!(stops.len(), 1, "one stop for the empty cell");
+    let at = map.at("main.fol", empty).unwrap();
+    let a = map
+        .caret(map.at("main.fol", text.find("| a").unwrap() + 2).unwrap())
+        .unwrap();
+    let b = map
+        .caret(map.at("main.fol", text.find("| b").unwrap() + 2).unwrap())
+        .unwrap();
+    // A click just left of `b`'s cell, well inside the empty one.
+    let x = b.pos.x - Abs::pt(8.0);
+    let hit = map.hit(a.page, Point::new(x, a.pos.y + a.height / 2.0));
+    assert_eq!(hit, Some(at));
+}
+
+#[test]
+fn a_function_named_cell_outside_a_grid_takes_no_stop() {
+    let text = "#let cell(x) = box(width: 2em, x)\nSome #cell[] text.\n";
+    let world = world(SHEET, text);
+    let (map, _) = map(&world);
+    assert!(map.at("main.fol", text.find("[]").unwrap() + 1).is_none());
+}
