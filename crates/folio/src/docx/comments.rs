@@ -198,6 +198,17 @@ impl State {
         let range = &entry.remark.range;
         let mut texts = Vec::new();
         text_leaves(file.source.root(), 0, range, &mut texts);
+        // A thread stands apart from its passage, perhaps in content the
+        // variant leaves out, such as an answer: the text on each side of
+        // it must be shown too.
+        if entry.remark.name.is_some() {
+            let comment = &entry.remark.comment;
+            let mut all = Vec::new();
+            let root = file.source.root();
+            text_leaves(root, 0, &(0..root.len()), &mut all);
+            texts.extend(all.iter().rev().find(|t| t.end <= comment.start).cloned());
+            texts.extend(all.iter().find(|t| t.start >= comment.end).cloned());
+        }
         texts
             .iter()
             .all(|text| file.shown.iter().any(|shown| meets(text, shown)))
@@ -441,61 +452,6 @@ fn word_date(time: &str) -> Option<String> {
     Some(format!("{}T{}{zone}", &time[..10], &time[11..19]))
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn notes_are_markup() {
-        let runs = note_runs("Why *all* forces\\? _Say_ `F = ma`\nNext -- line");
-        let text: String = runs.iter().map(|r| r.text.as_str()).collect();
-        assert_eq!(text, "Why all forces? Say F = ma\nNext \u{2013} line");
-        let bold: Vec<&str> = runs
-            .iter()
-            .filter(|r| r.bold)
-            .map(|r| r.text.as_str())
-            .collect();
-        assert_eq!(bold, ["all"]);
-        let italic: Vec<&str> = runs
-            .iter()
-            .filter(|r| r.italic)
-            .map(|r| r.text.as_str())
-            .collect();
-        assert_eq!(italic, ["Say"]);
-    }
-
-    #[test]
-    fn dates_lose_their_fraction() {
-        let date = |t| word_date(t);
-        assert_eq!(
-            date("2026-12-19T15:30:00.123Z").unwrap(),
-            "2026-12-19T15:30:00Z"
-        );
-        assert_eq!(
-            date("2026-12-19T15:30:00Z").unwrap(),
-            "2026-12-19T15:30:00Z"
-        );
-        assert_eq!(
-            date("2026-12-19t15:30:00+01:00").unwrap(),
-            "2026-12-19T15:30:00+01:00"
-        );
-        assert_eq!(date("2026-12-19T15:30:00").unwrap(), "2026-12-19T15:30:00");
-        assert_eq!(date("2026-12-19").unwrap(), "2026-12-19T00:00:00");
-        assert_eq!(date("yesterday"), None);
-        assert_eq!(date("2026-12-19 15:30:00Z"), None);
-        assert_eq!(date("2026-12-19T15:30:00.Z"), None);
-        assert_eq!(date("2026-12-19T15:30:00+1"), None);
-    }
-
-    #[test]
-    fn anchors_meet_what_runs_show() {
-        assert!(meets(&(3..5), &(4..10)));
-        assert!(!meets(&(3..4), &(4..10)));
-        assert!(meets(&(4..4), &(4..10)));
-        assert!(!meets(&(10..10), &(4..10)));
-    }
-}
-
 /// A note's text, which is Folio markup, as runs of Word's formatting:
 /// strong text bold, emphasis italic, escapes and shorthands as the
 /// characters they stand for, a line break a paragraph, and the rest as
@@ -550,4 +506,59 @@ fn note_runs(text: &str) -> Vec<CommentRun> {
     let mut out = Vec::new();
     walk(&folio_syntax::parse(text), false, false, &mut out);
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn notes_are_markup() {
+        let runs = note_runs("Why *all* forces\\? _Say_ `F = ma`\nNext -- line");
+        let text: String = runs.iter().map(|r| r.text.as_str()).collect();
+        assert_eq!(text, "Why all forces? Say F = ma\nNext \u{2013} line");
+        let bold: Vec<&str> = runs
+            .iter()
+            .filter(|r| r.bold)
+            .map(|r| r.text.as_str())
+            .collect();
+        assert_eq!(bold, ["all"]);
+        let italic: Vec<&str> = runs
+            .iter()
+            .filter(|r| r.italic)
+            .map(|r| r.text.as_str())
+            .collect();
+        assert_eq!(italic, ["Say"]);
+    }
+
+    #[test]
+    fn dates_lose_their_fraction() {
+        let date = |t| word_date(t);
+        assert_eq!(
+            date("2026-12-19T15:30:00.123Z").unwrap(),
+            "2026-12-19T15:30:00Z"
+        );
+        assert_eq!(
+            date("2026-12-19T15:30:00Z").unwrap(),
+            "2026-12-19T15:30:00Z"
+        );
+        assert_eq!(
+            date("2026-12-19t15:30:00+01:00").unwrap(),
+            "2026-12-19T15:30:00+01:00"
+        );
+        assert_eq!(date("2026-12-19T15:30:00").unwrap(), "2026-12-19T15:30:00");
+        assert_eq!(date("2026-12-19").unwrap(), "2026-12-19T00:00:00");
+        assert_eq!(date("yesterday"), None);
+        assert_eq!(date("2026-12-19 15:30:00Z"), None);
+        assert_eq!(date("2026-12-19T15:30:00.Z"), None);
+        assert_eq!(date("2026-12-19T15:30:00+1"), None);
+    }
+
+    #[test]
+    fn anchors_meet_what_runs_show() {
+        assert!(meets(&(3..5), &(4..10)));
+        assert!(!meets(&(3..4), &(4..10)));
+        assert!(meets(&(4..4), &(4..10)));
+        assert!(!meets(&(10..10), &(4..10)));
+    }
 }

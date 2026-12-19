@@ -186,7 +186,8 @@ fn rewrite(remark: &Remark, resolved: bool, note: &Note, replies: &[Note]) -> Te
 /// one after another leaves each one's bytes where it says.
 pub fn edits(source: &Source, change: Change) -> Result<Vec<TextEdit>, CommentsError> {
     let text = source.text();
-    let remarks = remark::remarks(source.root(), text).remarks;
+    let found = remark::remarks(source.root(), text);
+    let remarks = found.remarks;
     let edits = match change {
         Change::Add { range, note } => {
             check_note(&note)?;
@@ -216,16 +217,17 @@ pub fn edits(source: &Source, change: Change) -> Result<Vec<TextEdit>, CommentsE
             } else {
                 // A stretch holds other stretches whole or not at all, so
                 // that openers and closers still pair as they did.
-                let crosses = remarks.iter().any(|r| {
-                    let (outer, inner) = match (&r.opener, &r.passage) {
-                        (Some(opener), _) => {
-                            (opener.start..r.comment.end, opener.end..r.comment.start)
-                        }
-                        (None, Some((opener, end))) => {
+                let passages =
+                    remarks
+                        .iter()
+                        .filter_map(|r| {
+                            let opener = r.opener.as_ref()?;
+                            Some((opener.start..r.comment.end, opener.end..r.comment.start))
+                        })
+                        .chain(found.passages.iter().map(|(_, opener, end)| {
                             (opener.start..end.end, opener.end..end.start)
-                        }
-                        _ => return false,
-                    };
+                        }));
+                let crosses = passages.into_iter().any(|(outer, inner)| {
                     let apart = range.end <= outer.start || range.start >= outer.end;
                     let around = range.start <= outer.start && range.end >= outer.end;
                     let within = range.start >= inner.start && range.end <= inner.end;
@@ -233,13 +235,13 @@ pub fn edits(source: &Source, change: Change) -> Result<Vec<TextEdit>, CommentsE
                 });
                 // Nor may it hold an opener without a closer, which its
                 // closer would pair with.
-                let stray = remark::remarks(source.root(), text).stray.iter().any(|s| {
+                let stray = found.stray.iter().any(|s| {
                     &text[s.clone()] == remark::OPENER && range.start < s.end && s.start < range.end
                 });
                 if crosses || stray {
                     return Err(CommentsError::Place(range));
                 }
-                vec![
+                let passage = vec![
                     TextEdit {
                         range: range.end..range.end,
                         text: remark::write(true, false, &note, &[]),
@@ -248,7 +250,17 @@ pub fn edits(source: &Source, change: Change) -> Result<Vec<TextEdit>, CommentsE
                         range: range.start..range.start,
                         text: remark::OPENER.into(),
                     },
-                ]
+                ];
+                // Passages are markup's and formulas': in a script or a
+                // stylesheet the remark stands after the selection.
+                if keeps_meaning(source, &passage) {
+                    passage
+                } else {
+                    vec![TextEdit {
+                        range: range.end..range.end,
+                        text: remark::write(false, false, &note, &[]),
+                    }]
+                }
             }
         }
         Change::Reply { to, note } => {
@@ -302,7 +314,7 @@ pub fn edits(source: &Source, change: Change) -> Result<Vec<TextEdit>, CommentsE
                         text: String::new(),
                     });
                     // Latest bytes first, and none overlapping.
-                    edits.sort_by(|a, b| b.range.start.cmp(&a.range.start));
+                    edits.sort_by_key(|e| std::cmp::Reverse(e.range.start));
                     let mut merged: Vec<TextEdit> = Vec::new();
                     for edit in edits {
                         match merged.last_mut() {
@@ -332,17 +344,22 @@ pub fn edits(source: &Source, change: Change) -> Result<Vec<TextEdit>, CommentsE
         },
     };
     // Only comments change: what the source says stays as it was.
-    let after = apply(text, &edits);
-    let parsed = match source.root().kind() {
-        SyntaxKind::Stylesheet => folio_syntax::parse_stylesheet(&after),
-        _ => folio_syntax::parse(&after),
-    };
-    if significant(source.root()) != significant(&parsed) {
+    if !keeps_meaning(source, &edits) {
         let start = edits.iter().map(|e| e.range.start).min().unwrap_or(0);
         let end = edits.iter().map(|e| e.range.end).max().unwrap_or(0);
         return Err(CommentsError::Place(start..end));
     }
     Ok(edits)
+}
+
+/// Whether edits change only the comments of a source.
+fn keeps_meaning(source: &Source, edits: &[TextEdit]) -> bool {
+    let after = apply(source.text(), edits);
+    let parsed = match source.root().kind() {
+        SyntaxKind::Stylesheet => folio_syntax::parse_stylesheet(&after),
+        _ => folio_syntax::parse(&after),
+    };
+    significant(source.root()) == significant(&parsed)
 }
 
 /// Where a remark goes for a place: out of any comment it is in (to its
@@ -650,6 +667,34 @@ mod tests {
         assert!(listed.iter().any(|c| c.quote == "from"), "{made}");
         // A stretch's quote leaves out the remarks inside it.
         assert!(listed.iter().any(|c| c.quote == "from rest"), "{made}");
+    }
+
+    #[test]
+    fn passages_do_not_cross_named_ones_without_threads() {
+        let text = "/*{one two}<x>*/ three";
+        let at = text.find("two").unwrap();
+        let made = edits(
+            &Source::detached(text),
+            Change::Add {
+                range: at..text.len(),
+                note: note("Adam", "x"),
+            },
+        );
+        assert!(matches!(made, Err(CommentsError::Place(_))), "{made:?}");
+    }
+
+    #[test]
+    fn in_code_a_comment_stands_after_the_selection() {
+        let text = "#let x = (1, 2)\n";
+        let at = text.find("1, 2").unwrap();
+        let made = change(
+            text,
+            Change::Add {
+                range: at..at + 4,
+                note: note("Adam", "Why?"),
+            },
+        );
+        assert_eq!(made, "#let x = (1, 2/*? Adam 2026-12-19: Why? */)\n");
     }
 
     #[test]

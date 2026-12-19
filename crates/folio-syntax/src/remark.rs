@@ -81,6 +81,9 @@ pub struct Remarks {
     /// Openers without a closer and closers without an opener, by bytes:
     /// a closer is still a remark, on nothing.
     pub stray: Vec<Range<usize>>,
+    /// The named passages, by name, with the bytes of their `/*{` and
+    /// `}<name>*/`, threads or none.
+    pub passages: Vec<(String, Range<usize>, Range<usize>)>,
 }
 
 /// What a block comment's text makes it.
@@ -146,6 +149,7 @@ pub fn remarks(root: &SyntaxNode, text: &str) -> Remarks {
     let mut open: Vec<Range<usize>> = Vec::new();
     let mut passages: Vec<(String, Range<usize>, Range<usize>)> = Vec::new();
     let mut pending = Vec::new();
+    let mut threads = Vec::new();
     for (i, (range, body)) in comments.iter().enumerate() {
         let range = range.clone();
         let Some((kind, rest)) = kind(body) else {
@@ -177,12 +181,19 @@ pub fn remarks(root: &SyntaxNode, text: &str) -> Remarks {
                         None => found.stray.push(range.clone()),
                     }
                     rest
-                } else if let Some((name, after)) = thread_name(rest) {
-                    remark.name = Some(name);
-                    after
                 } else {
                     remark.range = word_at(text, &comments[..i], &range);
-                    rest
+                    if let Some((name, after)) = thread_name(rest) {
+                        // A thread only if a passage has the name; else a
+                        // remark that mentions someone.
+                        let mut plain = remark.clone();
+                        (plain.note, plain.replies) = notes(rest);
+                        remark.name = Some(name);
+                        threads.push((pending.len(), plain));
+                        after
+                    } else {
+                        rest
+                    }
                 };
                 let (note, replies) = notes(rest);
                 remark.note = note;
@@ -192,15 +203,19 @@ pub fn remarks(root: &SyntaxNode, text: &str) -> Remarks {
         }
     }
     // Threads take the passage of their name, the first if several have it.
-    for remark in &mut pending {
-        if let Some(name) = &remark.name
-            && let Some((_, opener, end)) = passages.iter().find(|(n, ..)| n == name)
-        {
-            remark.range = opener.end..end.start;
-            remark.passage = Some((opener.clone(), end.clone()));
+    for (index, plain) in threads {
+        let remark = &mut pending[index];
+        let name = remark.name.as_deref().unwrap_or_default();
+        match passages.iter().find(|(n, ..)| n == name) {
+            Some((_, opener, end)) => {
+                remark.range = opener.end..end.start;
+                remark.passage = Some((opener.clone(), end.clone()));
+            }
+            None => *remark = plain,
         }
     }
     found.remarks = pending;
+    found.passages = passages;
     found.stray.extend(open);
     found.stray.sort_by_key(|r| r.start);
     found
@@ -526,12 +541,15 @@ mod tests {
         assert_eq!(thread.replies[0].text, "Yes.");
         assert!(thread.passage.is_some());
         assert!(found.stray.is_empty());
-        // A thread whose passage is gone is on nothing.
-        let found = find("/*? @gone Adam: Where? */");
-        assert!(found.remarks[0].range.is_empty());
-        assert!(found.remarks[0].passage.is_none());
+        // Without a passage of its name, it is a remark that mentions
+        // someone, on the word before it.
+        let text = "dropped/*? @Asia can you check? */";
+        let found = find(text);
+        assert_eq!(&text[found.remarks[0].range.clone()], "dropped");
+        assert_eq!(found.remarks[0].name, None);
+        assert_eq!(found.remarks[0].note.text, "@Asia can you check?");
         // Written again, a thread keeps its name.
-        let text = "/*? @split Adam: Two? */";
+        let text = "/*{A}<split>*/ /*? @split Adam: Two? */";
         let remark = &find(text).remarks[0];
         let again = rewrite(remark, true, &remark.note, &remark.replies);
         assert_eq!(again, "/*! @split Adam: Two? */");
@@ -539,15 +557,32 @@ mod tests {
 
     #[test]
     fn a_passage_start_opens_no_comment() {
-        let text = "/*{Energy /* a /*{ b */ is kept.}? Adam: Kept? */";
+        let text = "/*{Energy /* a */ is kept.}? Adam: Kept? */";
         let found = find(text);
         assert_eq!(found.remarks.len(), 1, "{found:?}");
         assert_eq!(
             &text[found.remarks[0].range.clone()],
-            "Energy /* a /*{ b */ is kept."
+            "Energy /* a */ is kept."
         );
         let root = crate::parse(text);
         assert!(root.errors_and_warnings().0.is_empty(), "{root:?}");
+        // Commented out, a passage stays inside the comment around it.
+        let text = "/* old: /*{from rest}? Adam: Why? */ was here */ Now.";
+        assert!(find(text).remarks.is_empty());
+        assert!(crate::parse(text).errors_and_warnings().0.is_empty());
+        // In code, `/*{` is an ordinary comment.
+        let root = crate::parse_code("1 /*{ 2 }*/");
+        assert!(root.errors_and_warnings().0.is_empty(), "{root:?}");
+    }
+
+    #[test]
+    fn a_brace_ends_a_passage_only_where_one_is_open() {
+        let text = "Is the set {1, 2}? Yes. Done {now}! /*{Set}? Why? */ Is {x}? No.";
+        let found = find(text);
+        assert_eq!(found.remarks.len(), 1, "{found:?}");
+        assert_eq!(&text[found.remarks[0].range.clone()], "Set");
+        let comments = block_comments(&crate::parse(text));
+        assert_eq!(comments.len(), 2, "{comments:?}");
     }
 
     #[test]
@@ -577,8 +612,8 @@ mod tests {
     fn stray_markers_are_found() {
         let text = "/*{ one }? a */ }? b */ /*{";
         let found = find(text);
-        assert_eq!(found.remarks.len(), 2);
-        assert_eq!(found.stray.len(), 2);
+        assert_eq!(found.remarks.len(), 1);
+        assert_eq!(found.stray, vec![text.len() - 3..text.len()]);
     }
 
     #[test]

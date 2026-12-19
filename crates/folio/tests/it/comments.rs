@@ -167,6 +167,23 @@ fn a_remark_that_quotes_a_hidden_answer_is_a_leak() {
 }
 
 #[test]
+fn a_thread_inside_a_hidden_answer_is_left_out() {
+    let main = PLAIN
+        .replace("A ball is dropped", "/*{A ball is dropped}<q1>*/")
+        .replace(
+            "The speed is",
+            "The speed is /*? @q1 Adam: Accept twenty. */",
+        );
+    let mut world = world(&main);
+    world.set_export_comments(true);
+    let exam = parts(&world, "exam");
+    assert!(part(&exam, "word/comments.xml").is_none());
+    let markscheme = parts(&world, "markscheme");
+    let xml = part(&markscheme, "word/comments.xml").expect("a comments part");
+    assert!(xml.contains("Accept twenty."), "{xml}");
+}
+
+#[test]
 fn comments_added_through_the_editor_reach_word() {
     let mut world = world(PLAIN);
     world.set_export_comments(true);
