@@ -612,6 +612,77 @@ impl CaretMap {
         self.nearest(line, point.x)
     }
 
+    /// Where a caret at byte `offset` of a formula in the file at `path`
+    /// is drawn, for the structural math editor (SPEC §12.4, "Editing
+    /// objects"), whose caret stands between the items of a formula's
+    /// slots ([`folio_edit::math::Formula`]) where text carets give none:
+    /// at the left edge of the glyph whose node starts at the offset, else
+    /// at the right edge of the one whose node ends there, else after the
+    /// nearest glyph of the formula before it (`formula`, its bytes), as
+    /// in an empty slot, which draws nothing. As tall as the glyph's line.
+    pub fn math_caret(&self, path: &str, formula: Range<usize>, offset: usize) -> Option<Caret> {
+        let file = *self.paths.get(path)?;
+        let segments = || {
+            self.segments.iter().filter(move |s| {
+                s.file == file && formula.start <= s.bytes.start && s.bytes.end <= formula.end
+            })
+        };
+        let (segment, x) = segments()
+            .find(|s| s.bytes.start == offset)
+            .map(|s| (s, s.left))
+            .or_else(|| segments().find(|s| s.bytes.end == offset).map(|s| (s, s.right)))
+            .or_else(|| {
+                segments()
+                    .filter(|s| s.bytes.end <= offset)
+                    .max_by_key(|s| (s.bytes.end, s.right))
+                    .map(|s| (s, s.right))
+            })
+            .or_else(|| {
+                segments()
+                    .filter(|s| s.bytes.start >= offset)
+                    .min_by_key(|s| (s.bytes.start, s.left))
+                    .map(|s| (s, s.left))
+            })?;
+        let line = &self.lines[segment.line];
+        Some(Caret {
+            page: line.page,
+            pos: Point::new(x, line.top),
+            height: line.bottom - line.top,
+        })
+    }
+
+    /// The byte offset in a formula nearest a point on page `page`: the
+    /// edge of a glyph of the formula (`formula`, its bytes, in the file at
+    /// `path`) nearest the point, its node's start at its left edge and
+    /// its end at its right, as a click places the structural math
+    /// editor's caret. `None` where the page shows none of the formula.
+    pub fn math_hit(
+        &self,
+        path: &str,
+        formula: Range<usize>,
+        page: usize,
+        point: Point,
+    ) -> Option<usize> {
+        let file = *self.paths.get(path)?;
+        let distance = |low: Abs, high: Abs, at: Abs| (low - at).max(at - high).max(Abs::zero());
+        self.segments
+            .iter()
+            .filter(|s| {
+                s.file == file
+                    && formula.start <= s.bytes.start
+                    && s.bytes.end <= formula.end
+                    && self.lines[s.line].page == page
+            })
+            .flat_map(|s| {
+                let line = &self.lines[s.line];
+                let dy = distance(line.top, line.bottom, point.y);
+                [(s.left, s.bytes.start), (s.right, s.bytes.end)]
+                    .map(|(x, offset)| ((dy, (x - point.x).max(point.x - x)), offset))
+            })
+            .min_by_key(|(key, _)| *key)
+            .map(|(_, offset)| offset)
+    }
+
     /// The rectangles that show the bytes `bytes` of the file at `path`
     /// selected: for each line, one for each stretch of the glyphs whose
     /// text lies in the bytes with no glyph outside them between, in page
