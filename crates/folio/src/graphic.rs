@@ -371,7 +371,8 @@ fn classes(element: &Element) -> Vec<EcoString> {
     }
 }
 
-/// The primitive elements a drawing holds, by location.
+/// Every element under `element`, itself included, through the same
+/// values the walk of drawings reads.
 fn primitives(element: &Element) -> Vec<&Element> {
     fn walk<'a>(element: &'a Element, out: &mut Vec<&'a Element>) {
         out.push(element);
@@ -379,31 +380,25 @@ fn primitives(element: &Element) -> Vec<&Element> {
             visit(value, out);
         }
     }
+    fn in_content<'a>(content: &'a Content, out: &mut Vec<&'a Element>) {
+        for node in content.nodes() {
+            match node {
+                Node::Element(child) => walk(child, out),
+                Node::Slot(slot) => in_content(&slot.body, out),
+                _ => {}
+            }
+        }
+    }
     fn visit<'a>(value: &'a Value, out: &mut Vec<&'a Element>) {
         match value {
-            Value::Content(content) => {
-                for node in content.nodes() {
-                    match node {
-                        Node::Element(child) => walk(child, out),
-                        Node::Slot(slot) => {
-                            for node in slot.body.nodes() {
-                                if let Node::Element(child) = node {
-                                    walk(child, out);
-                                }
-                            }
-                        }
-                        _ => {}
-                    }
-                }
-            }
+            Value::Content(c) => in_content(c, out),
             Value::Array(items) => items.iter().for_each(|v| visit(v, out)),
+            Value::Dict(dict) => dict.iter().for_each(|(_, v)| visit(v, out)),
             _ => {}
         }
     }
     let mut out = Vec::new();
-    for (_, value) in element.fields.iter() {
-        visit(value, &mut out);
-    }
+    walk(element, &mut out);
     out
 }
 

@@ -10,13 +10,13 @@
 
 import type { GraphicCore } from "./core.ts";
 import { fromPage, holds, partAt, pointAt, snap } from "./geometry.ts";
-import type { EditEvent, Graphic, PagePoint } from "./types.ts";
+import type { EditEvent, Graphic, PagePoint, Replacement } from "./types.ts";
 
 /** What a drag holds. */
 export type Drag =
   | { kind: "point"; part: number; point: number; at: [number, number] }
   | { kind: "move"; part: number; from: [number, number]; moved: [number, number] }
-  | { kind: "label"; part: number; to: PagePoint };
+  | { kind: "label"; part: number; from: PagePoint; to: PagePoint };
 
 /** What the editor shows. */
 export interface GraphicEditorState {
@@ -54,6 +54,8 @@ export class GraphicEditor {
   #listeners = new Set<(state: GraphicEditorState) => void>();
   /** Every editing event the editor's edits made, in order, for views that follow the text. */
   readonly events: EditEvent[] = [];
+  /** The events of `events`, which `sourceChanged` has already followed. */
+  #own = new WeakSet<EditEvent>();
 
   constructor(core: GraphicCore, path: string, options: GraphicEditorOptions = {}) {
     this.#core = core;
@@ -81,17 +83,28 @@ export class GraphicEditor {
   async open(at: number): Promise<boolean> {
     this.#at = at;
     this.#graphic = await this.#core.graphic(this.#path, at);
+    if (this.#graphic) this.#at = this.#graphic.call.start + 1;
     this.#selected = null;
     this.#drag = null;
     this.#emit();
     return this.#graphic !== null;
   }
 
-  /** Reads the drawing again after the source changed: the byte it was opened at moved by the edits before it. */
+  /**
+   * Follows an edit of the buffer made elsewhere (the source pane, another
+   * editor): the drawing's place moves with the text before it. A host
+   * passes every editing event of the buffer; the editor's own, which it
+   * has followed already, are left alone.
+   */
+  sourceChanged(event: EditEvent) {
+    if (event.path !== this.#path || this.#own.has(event)) return;
+    this.#at = mapOffset(this.#at, event.changes);
+  }
+
+  /** Reads the drawing again after the source changed, where `sourceChanged` has followed it. */
   async refresh(): Promise<void> {
-    const g = this.#graphic;
-    const at = g ? g.call.start + 1 : this.#at;
-    this.#graphic = await this.#core.graphic(this.#path, at);
+    this.#graphic = await this.#core.graphic(this.#path, this.#at);
+    if (this.#graphic) this.#at = this.#graphic.call.start + 1;
     if (this.#selected !== null && !this.#graphic?.parts[this.#selected]) this.#selected = null;
     this.#emit();
   }
@@ -128,7 +141,7 @@ export class GraphicEditor {
         return this.#start(labelled, { kind: "point", part: labelled, point: 0, at: part.points[0].at });
       }
       if (["arrow", "path", "axis"].includes(part.element) && part.call) {
-        return this.#start(labelled, { kind: "label", part: labelled, to: point });
+        return this.#start(labelled, { kind: "label", part: labelled, from: point, to: point });
       }
     }
     const hit = partAt(g, point, this.#tolerance);
@@ -193,12 +206,18 @@ export class GraphicEditor {
       this.#frozen = null;
       if (drag?.kind === "label" && g) {
         const to = point ?? drag.to;
-        const change = await this.#core.label(this.#path, g.call.start + 1, drag.part, to.x, to.y);
-        for (const file of change.files) {
-          this.events.push(await this.#core.editSource(file.path, "Move label", file.range, file.text, this.#group));
+        // A press on a label that did not move it only selects its part.
+        if (Math.hypot(to.x - drag.from.x, to.y - drag.from.y) >= this.#tolerance) {
+          const change = await this.#core.label(this.#path, this.#at, drag.part, to.x, to.y);
+          // Another file first (the overrides sheet in strict mode): if the
+          // host cannot edit it, the drawing's file is left as it was.
+          const files = [...change.files].sort((a, b) => Number(a.path === this.#path) - Number(b.path === this.#path));
+          for (const file of files) {
+            this.#record(await this.#core.editSource(file.path, "Move label", file.range, file.text, this.#group));
+          }
+          await this.refresh();
+          return;
         }
-        await this.refresh();
-        return;
       }
       this.#emit();
     });
@@ -225,8 +244,34 @@ export class GraphicEditor {
   }
 
   async #edit(label: string, op: Parameters<GraphicCore["edit"]>[2]) {
-    this.events.push(await this.#core.edit(this.#path, label, op, this.#group));
+    this.#record(await this.#core.edit(this.#path, label, op, this.#group));
+  }
+
+  #record(event: EditEvent) {
+    if (event.path === this.#path) this.#at = mapOffset(this.#at, event.changes);
+    this.#own.add(event);
+    this.events.push(event);
   }
 }
 
 const round = (v: number) => Math.round(v * 10_000) / 10_000 + 0;
+
+const encoder = new TextEncoder();
+const bytes = (text: string) => encoder.encode(text).length;
+
+/** Where byte `at` goes through an editing event's changes, each a list of replacements in the text before it, in order: a byte inside a replaced range goes to its start. */
+export function mapOffset(at: number, changes: Replacement[][]): number {
+  for (const edit of changes) {
+    let shift = 0;
+    let to = -1;
+    for (const r of edit) {
+      if (at >= r.end) shift += bytes(r.text) - (r.end - r.start);
+      else {
+        if (at > r.start) to = r.start + shift;
+        break;
+      }
+    }
+    at = to >= 0 ? to : at + shift;
+  }
+  return at;
+}

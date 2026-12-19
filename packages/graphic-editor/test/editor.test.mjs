@@ -8,7 +8,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
-import { fromPage, GraphicEditor, partAt, pointAt, snap, toPage } from "../src/index.ts";
+import { fromPage, GraphicEditor, mapOffset, partAt, pointAt, snap, toPage } from "../src/index.ts";
 
 const graphic = JSON.parse(readFileSync(new URL("fixture.json", import.meta.url), "utf8"));
 const [block, reaction, weight] = graphic.parts;
@@ -122,4 +122,29 @@ test("dragging a label writes its position on release", async () => {
   assert.deepEqual(core.calls[0], { label: "label", at: graphic.call.start + 1, part: 2, x: middle.x, y: middle.y });
   assert.equal(core.calls[1].path, "styles/overrides.fsty");
   assert.equal(editor.events.length, 1);
+});
+
+test("a click on a label selects its part and writes nothing", async () => {
+  const core = scripted();
+  const editor = new GraphicEditor(core, "main.fol");
+  await editor.open(3);
+  const box = weight.labelBox;
+  editor.pointerDown(0, { x: box.x + 2, y: box.y + 2 });
+  await editor.pointerUp({ x: box.x + 3, y: box.y + 2 });
+  assert.equal(core.calls.length, 0);
+  assert.equal(editor.state.selected, 2);
+});
+
+test("the drawing's place follows edits made elsewhere", async () => {
+  const asked = [];
+  const core = { ...scripted(), graphic: (path, at) => (asked.push(at), graphic) };
+  const editor = new GraphicEditor(core, "main.fol");
+  await editor.open(graphic.call.start + 1);
+  const event = { path: "main.fol", changes: [[{ start: 0, end: 0, text: "Zażółć\n" }]], state: {} };
+  editor.sourceChanged(event);
+  editor.sourceChanged({ ...event, path: "other.fol" });
+  await editor.refresh();
+  assert.equal(asked.at(-1), graphic.call.start + 1 + 11, "eleven bytes inserted before it");
+  assert.equal(mapOffset(5, [[{ start: 2, end: 8, text: "x" }]]), 2, "inside a replaced range: its start");
+  assert.equal(mapOffset(9, [[{ start: 2, end: 8, text: "x" }], [{ start: 0, end: 1, text: "" }]]), 3);
 });

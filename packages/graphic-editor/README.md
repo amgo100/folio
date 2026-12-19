@@ -11,11 +11,14 @@ under the pointer and turns drags into edits of the source:
 - a primitive dragged whole moves every point of its call;
 - a label dragged along its line writes a `label-position` override: on
   the call in local mode, as an id rule of the overrides sheet in strict
-  mode (the host must have the sheet open in its `Editor`); a free
-  `label`'s point is dragged instead;
+  mode (the host must have the sheet open in its `Editor`; the sheet is
+  edited first, so a sheet the host cannot edit leaves the drawing's file
+  as it was); a free `label`'s point is dragged instead, and a click on a
+  label that does not move it only selects its part;
 - arrow keys nudge the selected part by one grid step.
 
-Each drag is one undo step. While a drag lasts, the page coordinates map to
+Each drag is one undo step: in strict mode a label drag is one in each of
+the two buffers, with the same undo group, which a host undoes together. While a drag lasts, the page coordinates map to
 the drawing as they did when it started, since layout moves a drawing on
 its page as it grows.
 
@@ -23,7 +26,9 @@ The grid is the snapping grid of the innermost component element around
 the drawing that declares one in its editor affordances, else a tenth of
 the drawing's unit.
 
-- `GraphicEditor`: `open(at)`, `refresh()`, `select(part)`,
+- `GraphicEditor`: `open(at)`, `sourceChanged(event)` (every editing
+  event of the buffer, so the drawing's place follows edits made elsewhere;
+  `mapOffset` is the mapping), `refresh()`, `select(part)`,
   `pointerDown(page, point)`, `pointerMove(point)`, `pointerUp(point)`,
   `nudge(dx, dy)`, `state` and `subscribe`.
 - `toPage`, `fromPage`, `snap`, `partAt`, `pointAt`, `hitsPart`: the

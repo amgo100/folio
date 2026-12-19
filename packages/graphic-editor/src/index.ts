@@ -20,5 +20,5 @@ export type {
 export { addonGraphicCore } from "./core.ts";
 export type { AddonEditor, AddonProject, GraphicBuild, GraphicCore } from "./core.ts";
 export { distance, fromPage, hitsPart, holds, partAt, pointAt, snap, toPage } from "./geometry.ts";
-export { GraphicEditor } from "./editor.ts";
+export { GraphicEditor, mapOffset } from "./editor.ts";
 export type { Drag, GraphicEditorOptions, GraphicEditorState } from "./editor.ts";

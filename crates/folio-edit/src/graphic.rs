@@ -138,9 +138,10 @@ fn args<'a>(call: &LinkedNode<'a>) -> (Vec<LinkedNode<'a>>, Vec<(EcoString, Link
             SyntaxKind::LeftParen
             | SyntaxKind::RightParen
             | SyntaxKind::Comma
-            | SyntaxKind::ContentBlock
-            | SyntaxKind::Spread => {}
+            | SyntaxKind::ContentBlock => {}
             kind if kind.is_trivia() => {}
+            // A spread is kept among the positional arguments: points it
+            // gives are not written, so the call reads as not all literal.
             _ => positional.push(child),
         }
     }

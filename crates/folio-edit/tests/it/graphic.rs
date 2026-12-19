@@ -123,3 +123,23 @@ fn coordinates() {
     assert_eq!(coordinate(1.23456), "1.2346");
     assert_eq!(coordinate(-2.5), "-2.5");
 }
+
+#[test]
+fn spread_points_are_not_written() {
+    // Points a spread gives are not in the call, so the primitive cannot
+    // move whole; its written points still drag.
+    for text in [
+        "#let more = ((1, 0), (1, 1))\n#draw[#path((0, 0), ..more, closed: true)]\n",
+        "#let more = ((1, 0), (1, 1))\n#draw[#shape(polygon((0, 0), ..more))]\n",
+    ] {
+        let buffer = open(text);
+        let root = buffer.source().root();
+        let start = text
+            .rfind("#path")
+            .or_else(|| text.rfind("#shape"))
+            .unwrap();
+        let found = primitive(root, start..start + 1).unwrap();
+        assert!(!found.movable(), "{text}");
+        assert_eq!(found.points[0].value, Some([0.0, 0.0]), "{text}");
+    }
+}
