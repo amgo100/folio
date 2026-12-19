@@ -504,14 +504,19 @@ export function windowApi(core: StudioCore, window: number): object {
       const { target, variant, version } = laidOut!;
       // Off the core's thread where the addon can, so that a keystroke
       // meanwhile is answered at once; an edit cancels it.
-      let misspellings: Misspelling[];
-      try {
-        misspellings = project.spellingAsync
-          ? await project.spellingAsync(target, variant, version)
-          : project.spelling(target, variant, version);
-      } catch (e) {
-        if (!fresh() || token !== asked) return null;
-        throw e;
+      // Any change of the project cancels the job, a save or a buffer
+      // opened too: while the pages are still the sources', it is asked
+      // again, and at last checked here.
+      let misspellings: Misspelling[] | null = null;
+      for (let attempt = 0; misspellings === null; attempt++) {
+        try {
+          misspellings = project.spellingAsync && attempt < 3
+            ? await project.spellingAsync(target, variant, version)
+            : project.spelling(target, variant, version);
+        } catch (e) {
+          if (!fresh() || token !== asked) return null;
+          if (!project.spellingAsync || attempt >= 3) throw e;
+        }
       }
       if (!fresh() || token !== asked) return null;
       spelled = { token: asked, places: misspellings.map(({ path, start, end }) => ({ path, start, end })) };

@@ -137,9 +137,8 @@ const page = `<!doctype html>
   // an edit without the fast path's page) after the session's change that
   // shows the current list, by the paint's own timestamp.
   window.samples = [];
-  // The paint that shows the edit: of the fast path's page, the list the
-  // session now shows there; without it, any page's next list, which the
-  // full layout brings.
+  // The paint that shows the edit: the next list of the fast path's page,
+  // or without it any page's, which the full layout brings.
   // A sample still waiting for its paint: a newer edit ends its wait, and
   // it counts as not drawn.
   let waiting = null;
@@ -148,10 +147,10 @@ const page = `<!doctype html>
     const pages = [...el.shadowRoot.querySelectorAll("folio-page")];
     // A page not made yet is watched as an edit without one.
     const index = at !== null && at < pages.length ? at : null;
-    const want = index === null ? null : session.view().lists[index];
     const watched = index === null ? pages : pages.slice(index, index + 1);
+    // Any list after the edit holds it: the fast path's page or a layout's.
     const before = pages.map((page) => page.list);
-    const shows = (page) => index === null ? page.list !== before[pages.indexOf(page)] : page.list === want;
+    const shows = (page) => page.list !== before[pages.indexOf(page)];
     const stop = (drawn) => {
       for (const page of watched) page.removeEventListener("folio-painted", done);
       waiting = null;

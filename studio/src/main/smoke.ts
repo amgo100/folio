@@ -198,16 +198,15 @@ async function run(): Promise<void> {
       const sample = pending;
       pending = null;
       sample.fast = Boolean(change.event && change.event.page);
-      // The paint that shows the edit: of the fast path's page, the list
-      // the session now shows there; without it (or with a page not made
-      // yet), any page's next list.
+      // The paint that shows the edit: the next list of the fast path's
+      // page, or without it (or with a page not made yet) any page's.
       const pages = [...editor.shadowRoot.querySelectorAll("folio-page")];
       const fast = sample.fast && change.event.page.index < pages.length;
       const index = fast ? change.event.page.index : null;
-      const want = index === null ? null : studio.session.view().lists[index];
-      const before = pages.map((p) => p.list);
       const watched = index === null ? pages : pages.slice(index, index + 1);
-      const shows = (p) => index === null ? p.list !== before[pages.indexOf(p)] : p.list === want;
+      // Any list after the edit holds it: the fast path's page or a layout's.
+      const before = pages.map((p) => p.list);
+      const shows = (p) => p.list !== before[pages.indexOf(p)];
       const stop = (drawn) => {
         for (const page of watched) page.removeEventListener("folio-painted", done);
         waiting = null;

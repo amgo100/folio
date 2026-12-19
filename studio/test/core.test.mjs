@@ -360,6 +360,9 @@ test("a window's spelling is of the pages it laid out last, while the sources ar
       return at < 0 ? [] : [{ path: "main.fol", start: at, end: at + 3, word: "teh", lang: "en" }];
     }
     spellingAsync(target, variant, version) {
+      // The first is cancelled, as by a save meanwhile.
+      this.asyncCalls = (this.asyncCalls ?? 0) + 1;
+      if (this.asyncCalls === 1) return Promise.reject(new Error("cancelled"));
       return new Promise((resolve) => setTimeout(() => resolve(this.spelling(target, variant, version)), 5));
     }
     suggest(lang, word) { return word === "teh" ? ["the", "ten"] : []; }
