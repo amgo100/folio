@@ -700,10 +700,10 @@ impl World {
             _ => return Err(WorldError::NotSource(path)),
         };
         self.set_unreadable(path.as_str(), None);
-        self.unclaim(path.as_str());
         if let Some(file) = self.project.sources(&self.db).get(&path).copied() {
             let old = file.source(&self.db).clone();
             if old.text() != text {
+                self.unclaim(path.as_str());
                 let mut source = old.clone();
                 source.replace(text);
                 set_source(&mut self.db, file, source.clone());
@@ -720,6 +720,7 @@ impl World {
         } else {
             Source::new(id, text)
         };
+        self.unclaim(path.as_str());
         Arc::make_mut(&mut self.nodes).insert(source.root());
         let file = SourceFile::builder(path.clone(), source)
             .durability(Durability::LOW)
@@ -773,7 +774,7 @@ impl World {
             .sources(&self.db)
             .get(&path)
             .copied()
-            .ok_or(WorldError::NotFound(path))?;
+            .ok_or_else(|| WorldError::NotFound(path.clone()))?;
         let mut source = file.source(&self.db).clone();
         let text = source.text();
         if range.start > range.end
@@ -785,6 +786,7 @@ impl World {
         if &text[range.clone()] == with {
             return Ok(range);
         }
+        self.unclaim(path.as_str());
         let old = source.clone();
         let reparsed = source.edit(range, with);
         set_source(&mut self.db, file, source.clone());

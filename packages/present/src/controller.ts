@@ -75,6 +75,8 @@ interface Channel {
   drawnSeq: number;
   /** The painted slide the window was last sent. */
   painted: Uint8Array | null;
+  /** The rest of what the window draws, as it was last sent. */
+  drawn: string | null;
   listener: (event: { data: unknown }) => void;
 }
 
@@ -238,6 +240,7 @@ export class SessionController {
       has: null,
       drawnSeq: 0,
       painted: null,
+      drawn: null,
       listener: (event) => this.#receive(channel, event.data),
     };
     this.#channels.add(channel);
@@ -359,11 +362,18 @@ export class SessionController {
     }
   }
 
-  /** The painted slide to send a window, noting when it changes. */
-  #painted(channel: Channel, seq: number): Uint8Array | null {
+  /**
+   * The painted slide to send a window, noting the state as the last to
+   * change what it draws where that changes: the painted slide, the screen
+   * over it, or its elements' places and looks. The clock and the
+   * session's time do not count.
+   */
+  #painted(channel: Channel, seq: number, state: { now: number }): Uint8Array | null {
     const painted = this.#core.painted();
-    if (!sameBytes(painted, channel.painted)) {
+    const drawn = JSON.stringify({ ...state, now: 0, screen: this.screen });
+    if (!sameBytes(painted, channel.painted) || drawn !== channel.drawn) {
       channel.painted = painted;
+      channel.drawn = drawn;
       channel.drawnSeq = seq;
     }
     return painted;
@@ -374,7 +384,7 @@ export class SessionController {
     if (channel.role === "audience") {
       const state = core.audience();
       if (!state) return;
-      const painted = this.#painted(channel, seq);
+      const painted = this.#painted(channel, seq, state);
       const message: AudienceMessage = { type: "state", seq, state, screen: this.screen, painted };
       if (channel.has !== key(state.place)) {
         message.step = core.step(state.place.slide, state.place.step);
@@ -385,7 +395,7 @@ export class SessionController {
     } else {
       const state = core.presenter();
       if (!state) return;
-      const painted = this.#painted(channel, seq);
+      const painted = this.#painted(channel, seq, state);
       const message: PresenterMessage = {
         type: "state", seq, state, screen: this.screen, clock: this.clock, painted,
       };

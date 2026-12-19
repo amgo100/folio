@@ -473,3 +473,27 @@ fn what_the_host_serves_stays_until_a_store_s_files_replace_it() {
     assert!(served::served(&world, "@school/house").is_empty());
     assert!(!errors(&world).is_empty(), "nothing is served");
 }
+
+/// Setting a served file to the text it has changes nothing, and the
+/// package stays served (#1466).
+#[test]
+fn setting_a_served_file_to_its_own_text_keeps_it_served() {
+    use folio::store::{self, MemoryStore};
+    let mut memory = MemoryStore::new();
+    memory.insert("folio.toml", MANIFEST);
+    memory.insert("main.fol", main_text());
+    memory.insert("main.fsty", SHEET);
+    let mut world = store::world(&mut memory, World::builder()).unwrap();
+    served::serve(
+        &mut world,
+        "@school/house",
+        package("1.2.0", "callout { color: #c00000; }"),
+    )
+    .unwrap();
+    let path = "@school/house/house.fsty";
+    let text = world.source(path).unwrap().text().to_owned();
+    world.set_source(path, &text).unwrap();
+    store::load(&mut memory, &mut world).unwrap();
+    assert_eq!(served::served(&world, "@school/house").len(), 3);
+    assert_eq!(errors(&world), Vec::<String>::new());
+}
