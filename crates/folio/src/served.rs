@@ -80,6 +80,7 @@ pub fn serve(
             changed.insert(path);
         }
     }
+    world.set_served_root(&root, !kept.is_empty());
     Ok(changed)
 }
 

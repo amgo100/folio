@@ -1273,6 +1273,10 @@ pub(crate) fn host_served<'a>(
         .filter(|decl| matches!(decl.source, ComponentSource::Version(_)))
         .filter_map(|decl| folio_core::package::served_root(&decl.name.v))
         .map(|root| root.as_str().to_owned())
+        // Only what the host itself serves: the files a store or folder
+        // held under a package's root before its declaration became one by
+        // version are not the host's, and go with the store's (#1466).
+        .filter(|root| world.is_served_root(root))
         .filter(|root| !found.clone().into_iter().any(|path| is_under(path, root)))
         .collect()
 }

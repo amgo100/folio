@@ -77,6 +77,10 @@ pub struct World {
     /// Where the world takes fonts from besides the bundled and project
     /// fonts ([`WorldBuilder::font_settings`]).
     font_settings: FontSettings,
+    /// The roots of the packages the host serves through
+    /// [`crate::served::serve`]: the files under them are the host's, not
+    /// a store's or a folder's (#1466).
+    served_roots: Arc<BTreeSet<String>>,
 }
 
 /// What a long-lived world keeps of each build ([`WorldBuilder::long_lived`]),
@@ -400,6 +404,7 @@ impl WorldBuilder {
             kept: self.long_lived.then(Arc::default),
             strict_a11y: false,
             font_settings: self.font_settings.unwrap_or_default(),
+            served_roots: Arc::default(),
         })
     }
 }
@@ -444,6 +449,24 @@ impl World {
     /// The lockfile; empty when the project has none.
     pub fn lockfile(&self) -> &Lockfile {
         self.project.lockfile(&self.db)
+    }
+
+    /// Records whether the host serves the package whose files are under
+    /// `root` ([`crate::served::serve`]).
+    pub(crate) fn set_served_root(&mut self, root: &str, served: bool) {
+        if served != self.served_roots.contains(root) {
+            let roots = Arc::make_mut(&mut self.served_roots);
+            if served {
+                roots.insert(root.to_owned());
+            } else {
+                roots.remove(root);
+            }
+        }
+    }
+
+    /// Whether the host serves the files under `root`.
+    pub(crate) fn is_served_root(&self, root: &str) -> bool {
+        self.served_roots.contains(root)
     }
 
     /// The text of `folio.toml` that the manifest was read from.
@@ -1118,6 +1141,7 @@ impl World {
             kept: self.kept.as_ref().map(|_| Arc::default()),
             strict_a11y: self.strict_a11y,
             font_settings: self.font_settings.clone(),
+            served_roots: self.served_roots.clone(),
         }
     }
 

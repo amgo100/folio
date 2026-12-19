@@ -96,6 +96,9 @@ const page = `<!doctype html>
     el.source = { glyphs: async () => null };
     el.presentWindow = windows[id];
   }
+  // A tick of the host's clock right away: a state that keeps the step
+  // reaches the windows before they paint, and their paints still count.
+  controller.tick(1);
   // A next-step view attached after its window had its first state: the
   // deck has no next step, so it shows nothing.
   setTimeout(() => {
@@ -142,7 +145,13 @@ test("two <folio-slide> windows stay in step", { skip: !chromium && "Playwright'
     tab.on("pageerror", (e) => problems.push(String(e)));
     tab.on("console", (m) => m.type() === "error" && problems.push(m.text()));
     await tab.goto(`http://127.0.0.1:${server.address().port}/`);
-    await tab.waitForFunction(() => window.test && window.test.log.some((e) => "frame" in e), null, { timeout: 10000 });
+    // Both windows paint and report it; a page that failed says why.
+    try {
+      await tab.waitForFunction(() => window.test && window.test.log.some((e) => "frame" in e), null, { timeout: 10000 });
+    } catch (error) {
+      const log = await tab.evaluate(() => window.test?.log ?? null).catch(() => null);
+      throw new Error(`no paint reached the core: ${error.message}; page problems ${JSON.stringify(problems)}; log ${JSON.stringify(log)}`);
+    }
     // Both draw the step: red on the left half, white on the right.
     const pixels = await tab.evaluate(() => ["a", "b"].map((id) => {
       const canvas = document.getElementById(id).shadowRoot.querySelector("folio-page").shadowRoot.querySelector("canvas");
