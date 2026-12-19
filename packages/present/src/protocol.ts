@@ -96,6 +96,8 @@ export interface StepLists {
 /** What a window sends the controller. */
 export type Command =
   | { type: "goTo"; slide: number; step: number }
+  /** Moves to the slide a label names: a `#slide`, an element on one, or a deck section's heading. */
+  | { type: "goToLabel"; label: string }
   | { type: "next" }
   | { type: "previous" }
   | { type: "start" }

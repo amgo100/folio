@@ -19,6 +19,12 @@ class Deck {
   thumbnail(_s, _t, width) { return new Uint8Array(width); }
   font(id) { return id === 0 ? { data: Uint8Array.of(1, 2, 3), index: 0 } : null; }
   goTo(slide, step) { this.at = [slide, step]; return true; }
+  goToLabel(label) {
+    if (label !== "act2") throw new Error(`no slide or deck section of the deck has the label <${label}>`);
+    this.at = [1, 1];
+    return true;
+  }
+  reopened = 0;
   forward() { this.at[1]++; return true; }
   back() { return false; }
 }
@@ -43,6 +49,7 @@ class Project {
   }
   compileAll() { return [this.compile("pdf", null)]; }
   deck(variant) { return variant === "none" ? null : new Deck(); }
+  reopen(deck) { deck.reopened++; }
 }
 
 test("a client calls a project and its deck through a port", async () => {
@@ -71,6 +78,9 @@ test("a client calls a project and its deck through a port", async () => {
     assert.deepEqual([...step.lists[0]], [0x46, 0x44, 0x4c, 1, 2]);
     assert.equal(await deck.goTo(1, 0), true);
     assert.equal(await deck.forward(), true);
+    assert.equal(await deck.goToLabel("act2"), true);
+    await assert.rejects(deck.goToLabel("missing"), (e) => e instanceof CoreError && /<missing>/.test(e.message));
+    await deck.reopen();
     assert.deepEqual((await deck.font(0)).index, 0);
     deck.release();
     await assert.rejects(deck.slideCount(), /no object/);

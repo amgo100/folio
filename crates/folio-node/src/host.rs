@@ -316,6 +316,27 @@ impl Host {
         Deck::new(self.world.clone(), variant, slot)
     }
 
+    /// Opens `deck` again at the project as it stands, in place, keeping
+    /// its session (SPEC §10.5, #1383): the dynamic elements an edit keeps,
+    /// known by node identity, keep their state (a countdown its time, a
+    /// slider its value), the timelines of `#animate` an edit keeps keep
+    /// where they stand, and the session stays on the slide it showed,
+    /// found by its element's node identity, at the same step where the
+    /// slide still has it (else the slide's first step), or on the slide
+    /// at the same place where that slide is gone. What an edit adds
+    /// starts afresh. The page cache serves the slides the edit left as
+    /// they were. Fails as [`Host::deck`] does, and where nothing in the
+    /// deck's variant starts a slide any longer, leaving `deck` as it was.
+    pub fn reopen(&mut self, deck: &mut Deck) -> HostResult<()> {
+        let variant = deck.presentation.variant().cloned();
+        let slot = self.slot(None);
+        let mut fresh = Deck::new(self.world.clone(), variant, slot)?
+            .ok_or_else(|| error("nothing in the deck's variant starts a slide any longer"))?;
+        fresh.carry(deck);
+        *deck = fresh;
+        Ok(())
+    }
+
     /// The manifest of a variant's deck in a target's build (#1382): its
     /// pages in order with their slides, steps and labels, and its slides
     /// and sections, as a JSON object; `None` when
@@ -514,6 +535,14 @@ pub struct Deck {
     paint: crate::paint::Painter,
     /// The fonts the display lists name, read once.
     fonts: std::sync::OnceLock<Arc<FontTable>>,
+    /// The node identity of each slide's element, with how many slides
+    /// before it share that identity (slides a loop or a closure makes,
+    /// or a source included twice), by which a deck opened again finds
+    /// the slide its session showed ([`Host::reopen`]).
+    nodes: Vec<Option<(folio::NodeId, usize)>>,
+    /// The `#animate` timelines, which the session is given again when
+    /// the deck is opened again.
+    timelines: Vec<(folio_runtime::ElementId, folio_runtime::Timeline)>,
 }
 
 impl Deck {
@@ -549,7 +578,8 @@ impl Deck {
         let mut session = dynamics.session();
         // The timelines of `#animate`, so that their start conditions and
         // the presenter's keys reach them.
-        session.set_timelines(animations.timelines());
+        let timelines = animations.timelines();
+        session.set_timelines(timelines.clone());
         session.start();
         let paint = crate::paint::Painter::new(&world, animations, regions);
         // The first slide and the one after it, ready to show.
@@ -560,6 +590,19 @@ impl Deck {
         // stale still draws what it holds.
         let fonts = std::sync::OnceLock::new();
         let _ = fonts.set(font_table(&world, presentation.variant())?);
+        let mut seen: std::collections::HashMap<folio::NodeId, usize> =
+            std::collections::HashMap::new();
+        let nodes = presentation
+            .slides()
+            .slides
+            .iter()
+            .map(|slide| {
+                let id = world.node_id(slide.span)?;
+                let n = seen.entry(id).or_default();
+                *n += 1;
+                Some((id, *n - 1))
+            })
+            .collect();
         let kept = slot.lock().unwrap_or_else(|e| e.into_inner()).keep(world);
         if !kept {
             return Err(cancelled());
@@ -571,6 +614,8 @@ impl Deck {
             session,
             paint,
             fonts,
+            nodes,
+            timelines,
         }))
     }
 
@@ -581,6 +626,55 @@ impl Deck {
         match &slot.world {
             Some(world) => f(world),
             None => Err(stale()),
+        }
+    }
+
+    /// Takes over the session of `old`, the same deck at an earlier
+    /// revision ([`Host::reopen`]).
+    fn carry(&mut self, old: &mut Deck) {
+        let shown = old
+            .session
+            .current()
+            .and_then(|(slide, _)| old.nodes.get(slide).copied().flatten())
+            .and_then(|node| self.nodes.iter().position(|n| *n == Some(node)));
+        let mut session = std::mem::replace(&mut old.session, Session::new(Vec::new()));
+        let entries: Vec<folio_runtime::Entry> = self
+            .dynamics
+            .elements()
+            .iter()
+            .map(|d| {
+                folio_runtime::Entry::new(
+                    d.id,
+                    d.behaviour().clone(),
+                    d.fields().clone(),
+                    d.placement.clone(),
+                )
+            })
+            .collect();
+        session.recompile(self.dynamics.slides(), entries, shown);
+        session.set_timelines(self.timelines.clone());
+        self.session = session;
+        self.follow();
+    }
+
+    /// Moves the session to the first step of the slide a label names: a
+    /// `#slide` with the label or holding the element that has it, or the
+    /// heading of a deck section, whose header slide or first slide it
+    /// moves to (`folio::live::labelled_slide`, #1383); whether it moved.
+    /// Fails when no element the deck shows on a slide, or heading of a
+    /// deck section, has the label, or when the project changed since the
+    /// deck was opened.
+    pub fn go_to_label(&mut self, label: &str) -> HostResult<bool> {
+        let variant = self.presentation.variant().cloned();
+        let slide = self.with_world(|world| {
+            folio::live::labelled_slide(world, variant.as_ref(), label).map_err(failed)
+        })?;
+        match slide {
+            Some(slide) => Ok(self.go_to(slide, 1)),
+            None => Err(error(format!(
+                "no slide or deck section of the deck has the label <{}>",
+                label.trim_start_matches('<').trim_end_matches('>')
+            ))),
         }
     }
 

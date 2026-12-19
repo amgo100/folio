@@ -21,6 +21,15 @@ which fixes output (SPEC §2.4).
 
 Each version lists what it adds and, before 1.0, what it breaks.
 
+## 0.1.6
+
+Adds `Deck.goToLabel(label)`, as `PresentSession`'s (#1383), and a deck
+opened again after an edit with its session kept: `Project.reopen(deck)`
+and `PresentSession.reopen(project)` open it at the project as it stands,
+in place; the dynamic elements and `#animate` timelines the edit keeps,
+known by node identity, keep their state, and the session stays on the
+slide it showed, found by its element's node identity. Breaks nothing.
+
 ## 0.1.5
 
 Adds `PresentSession.goToLabel(label)` (#1383): moves to the first step of

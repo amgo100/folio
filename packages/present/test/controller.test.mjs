@@ -9,6 +9,7 @@ import { MessageChannel } from "node:worker_threads";
 import { LeakError, PresentWindow, SessionController } from "../src/index.ts";
 
 function fakeCore({ leaks = false } = {}) {
+  const state = { leaks };
   const place = { slide: 0, step: 1 };
   const log = [];
   let value = 0;
@@ -20,6 +21,13 @@ function fakeCore({ leaks = false } = {}) {
     step: (slide, step) => ({ width: 100, height: 50, lists: [new Uint8Array([slide, step])] }),
     painted: () => null,
     goTo: (slide, step) => ((place.slide = slide), (place.step = step), true),
+    goToLabel: (label) => {
+      if (label !== "second") throw new Error(`no slide or deck section of the deck has the label <${label}>`);
+      if (place.slide === 1 && place.step === 1) return false;
+      place.slide = 1;
+      place.step = 1;
+      return true;
+    },
     next: () => {
       if (place.step < steps[place.slide]) place.step++;
       else if (place.slide + 1 < steps.length) (place.slide++, (place.step = 1));
@@ -54,7 +62,8 @@ function fakeCore({ leaks = false } = {}) {
       missed_count: 0,
       missed: [],
     }),
-    checkLeaks: () => ({ hasErrors: leaks, diagnostics: "[]" }),
+    checkLeaks: () => ({ hasErrors: state.leaks, diagnostics: "[]" }),
+    state,
   };
 }
 
@@ -208,4 +217,45 @@ test("the blank screen, the pointer and the clock reach every window", async () 
   assert.deepEqual(presenter.state.clock, { elapsed: 1_000_000, running: true });
   controller.close();
   for (const w of [audience, presenter, viewer]) w.close();
+});
+
+test("a label moves every window, and a deck opened again is sent again", async () => {
+  const core = fakeCore();
+  const controller = new SessionController(core);
+  const a = new MessageChannel();
+  const p = new MessageChannel();
+  controller.attachAudience(a.port1);
+  controller.attachPresenter(p.port1);
+  const audience = new PresentWindow(a.port2);
+  const presenter = new PresentWindow(p.port2);
+  const errors = [];
+  presenter.subscribe((m) => m.type === "error" && errors.push(m.message));
+  await settle();
+  presenter.send({ type: "goToLabel", label: "second" });
+  await settle();
+  assert.deepEqual(audience.state.state.place, { slide: 1, step: 1 });
+  assert.deepEqual([...audience.step.lists[0]], [1, 1]);
+  presenter.send({ type: "goToLabel", label: "missing" });
+  await settle();
+  assert.match(errors[0], /<missing>/);
+
+  // Opened again after an edit: the same step is sent again, with the
+  // outline to presenters.
+  const outlines = [];
+  presenter.subscribe((m) => m.type === "outline" && outlines.push(m));
+  const seq = controller.seq;
+  controller.reopened();
+  await settle();
+  assert.equal(outlines.length, 1);
+  assert.ok(presenter.state.seq > seq);
+  assert.ok(presenter.step);
+
+  // An edit that leaks closes the audience windows.
+  core.state.leaks = true;
+  assert.throws(() => controller.reopened(), LeakError);
+  await settle();
+  assert.ok(presenter.state.seq > seq + 1);
+  controller.close();
+  audience.close();
+  presenter.close();
 });

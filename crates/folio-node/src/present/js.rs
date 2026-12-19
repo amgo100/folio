@@ -142,6 +142,15 @@ impl JsPresent {
         self.present.go_to_label(&label).map_err(js)
     }
 
+    /// Opens the deck again at the project as it stands, keeping the
+    /// session: what a host calls after it edits or recomposes the
+    /// project while it presents. Throws where nothing in the variant
+    /// starts a slide any longer.
+    #[napi]
+    pub fn reopen(&mut self, project: &mut JsProject) -> Result<()> {
+        self.present.reopen(&mut project.host).map_err(js)
+    }
+
     /// The next step; whether it moved.
     #[napi]
     pub fn next(&mut self) -> bool {
