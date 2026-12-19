@@ -796,3 +796,27 @@ fn unknown_properties_can_be_removed() {
     let after = apply(&mut world, &change);
     assert!(!after[0].1.contains("colr"), "{}", after[0].1);
 }
+
+/// The first declaration of an empty rule that spans lines goes on a line
+/// of its own, whole, in a stylesheet with Windows line endings too.
+#[test]
+fn a_first_declaration_keeps_crlf_line_breaks() {
+    let mut world = world();
+    let text = "heading {\r\n}\r\n";
+    world.set_source("styles/main.fsty", text).unwrap();
+    let rule = RuleRef::At {
+        path: "styles/main.fsty".into(),
+        start: 0,
+    };
+    let change = style_edit::set_declaration(&world, &rule, "font-size", Some("14pt")).unwrap();
+    apply(&mut world, &change);
+    assert_eq!(sheet(&world), "heading {\r\n  font-size: 14pt;\r\n}\r\n");
+
+    // With LF line endings as before.
+    world
+        .set_source("styles/main.fsty", "heading {\n}\n")
+        .unwrap();
+    let change = style_edit::set_declaration(&world, &rule, "font-size", Some("14pt")).unwrap();
+    apply(&mut world, &change);
+    assert_eq!(sheet(&world), "heading {\n  font-size: 14pt;\n}\n");
+}

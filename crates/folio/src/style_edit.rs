@@ -665,7 +665,8 @@ fn insert_declaration(
         (None, true) => {
             // The first declaration of a block that spans lines: at the
             // indentation of what the block holds, or one step in.
-            let line_end = open + 1 + inner.find('\n').unwrap_or(0);
+            // Before the line break after `{`, a CRLF one whole.
+            let line_end = open + 1 + inner.find(['\r', '\n']).unwrap_or(0);
             let indent = first_inner_indent(inner).map_or_else(
                 || eco_format!("{}  ", indentation(text, rule.range.start)),
                 Into::into,
