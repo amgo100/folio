@@ -19,11 +19,19 @@ folio-component.workspace = true
 folio-fonts.workspace = true
 folio-render.workspace = true
 folio-runtime.workspace = true
-napi.workspace = true
-napi-derive.workspace = true
+napi = { workspace = true, optional = true }
+napi-derive = { workspace = true, optional = true }
 rayon.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+
+[features]
+# The Node bindings. Without them the crate is the safe host API alone
+# (`host` and the modules it uses), which builds for
+# `wasm32-unknown-unknown`: `crates/folio-wasm` serves the same project
+# shape from WebAssembly (#1390).
+default = ["napi"]
+napi = ["dep:napi", "dep:napi-derive"]
 
 [dev-dependencies]
 tempfile.workspace = true

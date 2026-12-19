@@ -14,6 +14,10 @@ is the native addon (`folio-node`) or WebAssembly (SPEC §12.4, #1380).
   utility process): it serves the project `open(init)` makes on each port a
   host sends, one at a time. `openWorker(worker, init)` is the host's end
   and resolves to a `ProjectClient` (`worker.ts` documents the messages).
+  The compiler as WebAssembly, `crates/folio-wasm`, exports a `Project` of
+  this shape: `tests/wasm/worker.mjs` is a Web Worker that serves it, and
+  `tests/wasm/browser.mjs` opens the acceptance lesson through it in
+  Chromium in `scripts/check.sh` (#1390).
 - `rpc.ts` is the protocol underneath (`serve`, `Connection`, `Remote`).
 
 `npm test` compiles it and runs `test/*.test.mjs` against stand-in cores,

@@ -27,5 +27,6 @@ pub mod served;
 pub mod store;
 pub mod version;
 
+#[cfg(feature = "napi")]
 #[allow(unsafe_code)]
 mod bindings;

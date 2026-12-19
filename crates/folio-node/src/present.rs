@@ -36,6 +36,7 @@ use serde::Serialize;
 
 use crate::host::{Deck, ElementView, HostError, HostResult, Views};
 
+#[cfg(feature = "napi")]
 #[allow(unsafe_code)]
 mod js;
 

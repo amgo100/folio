@@ -1,0 +1,57 @@
+# The compiler as WebAssembly for hosts without Node (#1390, SPEC §12.4,
+# §16.1): `folio-node`'s host API, without its N-API bindings, exported
+# through wasm-bindgen in the shape `@folio/client`'s `ProjectLike` and
+# `DeckLike` describe, so that a host can serve it from a Web Worker with
+# `serveWorker`. A workspace of its own, with its own lockfile, like
+# `tests/wasm` (which builds on it), so that wasm-bindgen stays out of the
+# main workspace; `README.md` says how to build it.
+[package]
+name = "folio-wasm"
+description = "Folio's compiler as WebAssembly, in the project shape of @folio/client"
+version = "0.0.0"
+edition = "2024"
+rust-version = "1.95"
+publish = false
+license = "Apache-2.0"
+
+[lib]
+# `cdylib` is the module; `rlib` lets `tests/wasm` link it with its harness.
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+folio = { path = "../folio" }
+folio-node = { path = "../folio-node", default-features = false }
+serde = "1"
+serde_json = "1"
+# The version of wasm-bindgen-cli that processes the module must match
+# (`tests/wasm/Cargo.toml` pins the same).
+wasm-bindgen = "=0.2.130"
+js-sys = "=0.3.107"
+
+[lints.rust]
+missing_docs = "warn"
+rust_2018_idioms = { level = "warn", priority = -1 }
+unused_qualifications = "warn"
+
+[lints.clippy]
+all = { level = "warn", priority = -1 }
+
+[profile.release]
+debug = "line-tables-only"
+
+[workspace]
+
+[patch.crates-io]
+hayro-interpret = { path = "../../third_party/hayro-interpret" }
+hayro-jpeg2000 = { path = "../../third_party/hayro-jpeg2000" }
+hayro-syntax = { path = "../../third_party/hayro-syntax" }
+krilla = { path = "../../third_party/krilla" }
+krilla-svg = { path = "../../third_party/krilla-svg" }
+kurbo = { path = "../../third_party/kurbo" }
+moxcms = { path = "../../third_party/moxcms" }
+resvg = { path = "../../third_party/resvg" }
+svgtypes = { path = "../../third_party/svgtypes" }
+tiny-skia = { path = "../../third_party/tiny-skia" }
+tiny-skia-path = { path = "../../third_party/tiny-skia-path" }
+ttf-parser = { path = "../../third_party/ttf-parser" }
+usvg = { path = "../../third_party/usvg" }

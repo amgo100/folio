@@ -4,8 +4,8 @@
 # TypeScript packages, cargo-deny for both workspaces, clippy, then the
 # build and the tests (including the dependency-direction check, golden
 # files and fuzz regressions), rustdoc, the WebAssembly build of
-# folio-render and folio-runtime, the WebAssembly check of folio and the
-# MSRV check.
+# folio-render and folio-runtime, the WebAssembly check of folio, the
+# compiler's WebAssembly module run in Chromium and the MSRV check.
 #
 # Usage: scripts/check.sh [--full] [--fast]
 #   (none)  the per-PR gate: every test, with the corpus-wide tests in
@@ -56,6 +56,12 @@ if ! rustup target list --installed 2>/dev/null | grep -qx wasm32-unknown-unknow
     echo "the wasm32 target is not installed: rustup target add wasm32-unknown-unknown" >&2
     exit 1
 fi
+# The version crates/folio-wasm/Cargo.toml pins.
+wasm_bindgen=$(sed -n 's/^wasm-bindgen = "=\(.*\)"/\1/p' crates/folio-wasm/Cargo.toml)
+if [[ "$(wasm-bindgen --version 2>/dev/null)" != "wasm-bindgen $wasm_bindgen" ]]; then
+    echo "wasm-bindgen-cli $wasm_bindgen is not installed: cargo install wasm-bindgen-cli --version $wasm_bindgen --locked" >&2
+    exit 1
+fi
 
 step "rustfmt"
 cargo fmt --all --check
@@ -80,6 +86,8 @@ else
 
     step "cargo-deny (fuzz workspace)"
     cargo deny --manifest-path fuzz/Cargo.toml check
+    step "cargo-deny (folio-wasm workspace)"
+    cargo deny --manifest-path crates/folio-wasm/Cargo.toml check
 fi
 
 step "clippy"
@@ -139,6 +147,22 @@ cargo build -p folio-render -p folio-runtime --target wasm32-unknown-unknown --l
 # the host passes in (#1390, SPEC §16.1; tests/wasm runs it).
 step "wasm32 check of folio"
 cargo check -p folio --target wasm32-unknown-unknown --locked
+
+# The compiler as a WebAssembly module in the project shape of
+# @folio/client (crates/folio-wasm, a workspace of its own), opened in a
+# Web Worker in headless Chromium through `openWorker`: every build of the
+# acceptance lesson and of the figures corpus must match the native
+# digests, and the lesson's deck must step (tests/wasm/browser.mjs, which
+# skips where Playwright is missing; #1390).
+# @folio/client's dist/ is what the TypeScript step built.
+step "WebAssembly module in Chromium"
+cargo fmt --manifest-path crates/folio-wasm/Cargo.toml --check
+CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$PWD/target}/folio-wasm" \
+    CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUSTFLAGS="-C target-feature=+simd128" \
+    cargo clippy --manifest-path crates/folio-wasm/Cargo.toml --target wasm32-unknown-unknown \
+    --locked -- -D warnings
+CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$PWD/target}/folio-wasm" crates/folio-wasm/build.sh
+node tests/wasm/browser.mjs crates/folio-wasm/pkg packages/client/dist
 
 if $fast; then
     # Not "all checks passed": a push needs the gate without --fast.
