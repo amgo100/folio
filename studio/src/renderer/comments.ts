@@ -33,7 +33,7 @@ const AUTHOR_KEY = "folio-studio:author";
 export class Comments {
   readonly panel: CommentsPanel;
   /** Where the pages laid out last show the comments of the source shown. */
-  private shown: { path: string; comments: ShownComment[] } | null = null;
+  private shown: { path: string; token: number; comments: ShownComment[] } | null = null;
   /** The pages that have highlights set over them. */
   private readonly drawn = new Set<number>();
   /**
@@ -94,8 +94,9 @@ export class Comments {
 
   /** How many highlights are drawn over the pages. */
   get highlights(): number {
-    if (!this.shown || this.shown.path !== this.panel.path) return 0;
-    return this.shown.comments.filter((c) => !c.resolved || this.isChosen(c)).reduce((n, c) => n + c.areas.length, 0);
+    const shown = this.current();
+    if (!shown) return 0;
+    return shown.comments.filter((c) => !c.resolved || this.isChosen(c)).reduce((n, c) => n + c.areas.length, 0);
   }
 
   /**
@@ -169,8 +170,14 @@ export class Comments {
     if (this.closed || asked !== this.asked || this.session.token !== token || path !== this.panel.path) return;
     // Null: the sources have moved on from these pages, so the areas would
     // stand out of place; the next layout asks again.
-    this.shown = comments === null ? null : { path, comments };
+    this.shown = comments === null ? null : { path, token, comments };
     this.highlight();
+  }
+
+  /** The areas of the comments shown, while they are of the pages the session shows. */
+  private current(): { comments: ShownComment[] } | null {
+    const shown = this.shown;
+    return shown && shown.path === this.panel.path && shown.token === this.session.token ? shown : null;
   }
 
   private isChosen(c: { start: number; end: number }): boolean {
@@ -182,8 +189,9 @@ export class Comments {
   private highlight(): void {
     if (this.closed) return;
     const marks = new Map<number, Mark[]>();
-    if (this.shown && this.shown.path === this.panel.path) {
-      for (const c of this.shown.comments) {
+    const shown = this.current();
+    if (shown) {
+      for (const c of shown.comments) {
         const chosen = this.isChosen(c);
         if (c.resolved && !chosen) continue;
         for (const a of c.areas) {
@@ -223,8 +231,7 @@ export class Comments {
   /** Chooses a comment from the list and reveals the page that shows it. */
   private choose(c: DocComment): void {
     this.panel.select(c.id);
-    const shown = this.shown?.path === this.panel.path
-      ? this.shown.comments.find((s) => s.start === c.start && s.end === c.end) : undefined;
+    const shown = this.current()?.comments.find((s) => s.start === c.start && s.end === c.end);
     const page = shown?.areas[0]?.page;
     if (page !== undefined) this.reveal(page);
   }
