@@ -7,6 +7,8 @@
 
 export * from "./comments.ts";
 export * from "./core.ts";
+export * from "./inspector.ts";
+export * from "./insert.ts";
 export * from "./models.ts";
 export * from "./style.ts";
 export * from "./masters.ts";

@@ -273,6 +273,78 @@ impl Project {
         json(&self.host.insertable())
     }
 
+    /// The form an inspector shows for the element of a build at byte
+    /// `byte` of the source at `path`, its words in language `lang`, or
+    /// `null`, as the addon's `Project.inspectorForm` answers.
+    #[wasm_bindgen(js_name = inspectorForm)]
+    pub fn inspector_form(
+        &self,
+        target: &str,
+        variant: Option<String>,
+        path: &str,
+        byte: u32,
+        end: Option<u32>,
+        lang: Option<String>,
+    ) -> Result<JsValue, JsError> {
+        let found = self
+            .host
+            .inspector_form(
+                target,
+                variant.as_deref(),
+                path,
+                byte as usize,
+                end.map(|e| e as usize),
+                lang.as_deref(),
+            )
+            .map_err(js)?;
+        json(&found)
+    }
+
+    /// What the insert menu offers in language `lang`, as the addon's
+    /// `Project.insertMenu` answers.
+    #[wasm_bindgen(js_name = insertMenu)]
+    pub fn insert_menu(&self, lang: Option<String>) -> Result<JsValue, JsError> {
+        json(&self.host.insert_menu(lang.as_deref()))
+    }
+
+    /// Where what is written at byte `byte` of the source at `path` is
+    /// defined, as the addon's `Project.definition` answers.
+    pub fn definition(&self, path: &str, byte: u32) -> Result<JsValue, JsError> {
+        json(&self.host.definition(path, byte as usize))
+    }
+
+    /// The edits that rename the label written at byte `byte` of the
+    /// source at `path` to `to`, as the addon's `Project.rename` answers.
+    pub fn rename(&self, path: &str, byte: u32, to: &str) -> Result<JsValue, JsError> {
+        json(&self.host.rename(path, byte as usize, to).map_err(js)?)
+    }
+
+    /// What a page of a build shows at `x`, `y` (points), with where *Edit
+    /// source* jumps, or `null`, as the addon's `Project.sourceAt` answers.
+    #[wasm_bindgen(js_name = sourceAt)]
+    pub fn source_at(
+        &self,
+        target: &str,
+        variant: Option<String>,
+        version: Option<String>,
+        page: u32,
+        x: f64,
+        y: f64,
+    ) -> Result<JsValue, JsError> {
+        let found = self
+            .host
+            .source_at(
+                target,
+                variant.as_deref(),
+                version.as_deref(),
+                page as usize,
+                x,
+                y,
+            )
+            .map_err(js)?;
+        json(&found)
+    }
+
     /// A build's diagnostics without writing its output: `{ hasErrors,
     /// diagnostics }`, the diagnostics a JSON array as `folio check` shows
     /// them, as the addon's `Project.check` answers.

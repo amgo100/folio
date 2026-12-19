@@ -45,6 +45,9 @@ test("placeholders and the text of a call", () => {
     { text: "#question(marks: 0)[]", caret: 20 });
   assert.deepEqual(callText({ name: "strong", required: [], body: "inline" }), { text: "#strong[]", caret: 8 });
   assert.deepEqual(callText({ name: "pagebreak", required: [], body: "none" }), { text: "#pagebreak()", caret: 12 });
+  // A required content field's placeholder is no place for the caret: the body is.
+  assert.deepEqual(callText({ name: "box", required: [{ name: "title", type: "content" }], body: "blocks" }),
+    { text: "#box(title: [])[]", caret: 16 });
 });
 
 test("the switcher lists the builds and edits the one chosen", async () => {
@@ -269,7 +272,7 @@ test("blocks go after the caret's block in a file with Windows line breaks", asy
   assert.equal(session.text("main.fol"), "First para\r\ngoes on.\r\n\r\n#question(marks: 0)[]\r\n\r\nSecond.\r\n");
 });
 
-test("a field given by position is not set or removed by name", async () => {
+test("a field given by position is set where it stands, not removed by name", async () => {
   const { session, panels } = await setup();
   await session.select("main.fol", 1, 1);
   await panels.settled();
@@ -279,7 +282,168 @@ test("a field given by position is not set or removed by name", async () => {
     ...found, fields: found.fields.map((f) => (f === marks ? { ...f, written: { ...f.written, positional: true } } : f)),
   };
   assert.equal(panels.inspector.byPosition("marks"), true);
-  assert.equal(await panels.inspector.setField("marks", "9"), false);
   assert.equal(await panels.inspector.removeField("marks"), false);
   assert.equal(session.text("main.fol"), MAIN);
+  // `setField` replaces a value given by position where it stands (the
+  // toy core writes it by name).
+  assert.equal(await panels.inspector.setField("marks", "9"), true);
+});
+
+/** The toy core with forms and menu entries, as API 0.2.11 answers them. */
+async function setupWithForms() {
+  const files = { "main.fol": MAIN, "main.fsty": "question { space-before: 6pt; }\n" };
+  const { editing, panels: toy } = toyPanels(files);
+  const core = Object.assign(Object.create(toy), {
+    async inspectorForm(build, path, byte, end, lang) {
+      const found = await toy.inspect(build, path, byte, end);
+      if (!found) return null;
+      return {
+        fields: found.fields.filter((f) => f.type !== "universal").map((f) => ({
+          name: f.name,
+          label: f.name === "marks" ? (lang === "pl" ? "Punkty" : "Marks") : f.name,
+          help: null,
+          widget: f.name === "marks"
+            ? { kind: "number", spinner: true, min: 0, max: null, step: 1 }
+            : f.type.startsWith("choice") ? { kind: "choice", choices: ["top", "bottom"] } : { kind: "source" },
+          type: f.type,
+          default: f.default,
+          required: f.required,
+          written: f.written,
+        })),
+        handles: [],
+        grid: null,
+      };
+    },
+    insertMenu(lang) {
+      return [{
+        label: lang === "pl" ? "Zadanie z częściami" : "Question with parts",
+        detail: "component `exam`",
+        entry: "question-with-parts",
+        element: "question",
+        kind: "block",
+        fields: [["marks", "1"]],
+        body: "\n  Question text.\n  #part(marks: 1)[]\n",
+        required: [{ name: "marks", type: "int" }],
+        shape: "blocks",
+      }, ...toy.insertable().map((i) => ({
+        label: i.name, detail: i.detail, entry: null, element: i.name, kind: i.kind,
+        fields: i.required.map((f) => [f.name, placeholder(f.type)]), body: i.body === "none" ? null : "",
+        required: i.required, shape: i.body,
+      }))];
+    },
+  });
+  const session = new EditorSession(editing);
+  session.onError = (e) => errors.push(e);
+  const panels = new Panels(session, core, { variant: "paper" }, { checkDelay: 0, caretDelay: 0, lang: "pl" });
+  panels.subscribe((e) => {
+    if (e.kind === "error") errors.push(e.error);
+  });
+  await session.open("main.fol");
+  await panels.refreshAll();
+  await panels.settled();
+  return { session, panels };
+}
+
+test("the inspector's form: a marks spinner, inputs written as source", async () => {
+  const { session, panels } = await setupWithForms();
+  await session.select("main.fol", 1, 1);
+  await panels.settled();
+  const marks = panels.inspector.field("marks");
+  assert.equal(marks.label, "Punkty");
+  assert.equal(marks.widget.kind, "number");
+  assert.equal(await panels.inspector.step("marks", 1), true);
+  assert.ok(session.text("main.fol").startsWith("#question(marks: 4)["));
+  assert.equal(await panels.inspector.step("marks", -1), true);
+  assert.ok(session.text("main.fol").startsWith("#question(marks: 3)["));
+  // Typed input on the spinner's steps, never below its least value.
+  assert.equal(await panels.inspector.setInput("marks", "-2"), true);
+  assert.ok(session.text("main.fol").startsWith("#question(marks: 0)["), session.text("main.fol"));
+  assert.equal(await panels.inspector.setInput("marks", "x"), false);
+  // A choice is written as a string; one it does not offer is refused.
+  assert.equal(await panels.inspector.setInput("placement", "bottom"), true);
+  assert.ok(session.text("main.fol").includes('placement: "bottom"'), session.text("main.fol"));
+  assert.equal(await panels.inspector.setInput("placement", "middle"), false);
+  // An empty input removes the field.
+  assert.equal(await panels.inspector.setInput("placement", ""), true);
+  assert.ok(!session.text("main.fol").includes("placement"));
+});
+
+test("the insert menu's entries insert their calls, indented, the placeholder text selected", async () => {
+  const { session, panels } = await setupWithForms();
+  assert.equal(panels.insert.items[0].label, "Zadanie z częściami");
+  panels.insert.setQuery("zadanie");
+  assert.deepEqual(panels.insert.filtered().map((i) => i.entry), ["question-with-parts"]);
+  await session.select("main.fol", offset(MAIN, "TODO"), offset(MAIN, "TODO"));
+  assert.equal(await panels.insert.insert(panels.insert.items[0]), true);
+  await panels.settled();
+  assert.equal(
+    session.text("main.fol"),
+    MAIN + "\n#question(marks: 1)[\n  Question text.\n  #part(marks: 1)[]\n]\n",
+  );
+  const { offset: start } = session.focus;
+  const range = session.range();
+  assert.equal(session.text("main.fol").slice(range.start, range.end), "Question text.");
+  assert.ok(start >= range.start);
+  assert.equal(session.state("main.fol").undoLabel, "Insert Zadanie z częściami");
+});
+
+test("definitions, renames across files and Edit source go through the session", async () => {
+  const files = { "main.fol": "See @intro.\n", "intro.fol": "= Intro <intro>\n" };
+  const { session, panels, core, events } = await setup(files);
+  // A core before API 0.2.13 answers none of them.
+  assert.equal(await panels.goToDefinition("main.fol", 6), false);
+  assert.equal(await panels.editSource(0, 1, 1), null);
+  assert.deepEqual(await panels.rename("main.fol", 6, "start"), { error: "this core cannot rename labels" });
+
+  const place = (path, needle, n) => ({ path, range: { start: offset(files[path], needle), end: offset(files[path], needle) + n } });
+  core.definition = (path, byte) => (byte === 6 ? [{ kind: "source", ...place("intro.fol", "intro>", 5) }]
+    : byte === 0 ? [{ kind: "schema", name: "exam.question", text: "# `exam.question`" }] : []);
+  core.sourceAt = (build, page) => (page === 0
+    ? { class: "instance", node: place("main.fol", "@", 6), call: null, definition: null, jump: place("intro.fol", "Intro", 5) }
+    : null);
+  core.rename = (path, byte, to) => {
+    if (to === "taken") throw new Error("the label `taken` is already used at intro.fol:2");
+    return {
+      from: "intro", to, files: [
+        { path: "intro.fol", edits: [{ range: place("intro.fol", "intro>", 5).range, text: to }] },
+        { path: "main.fol", edits: [{ range: place("main.fol", "intro.", 5).range, text: to }] },
+      ],
+    };
+  };
+
+  assert.equal(await panels.goToDefinition("main.fol", 6), true);
+  assert.equal(await panels.goToDefinition("main.fol", 0), true);
+  assert.equal(await panels.goToDefinition("main.fol", 3), false);
+  assert.deepEqual(events.splice(0), [
+    { kind: "reveal", ...place("intro.fol", "intro>", 5) },
+    { kind: "schema", name: "exam.question", text: "# `exam.question`" },
+  ]);
+
+  const found = await panels.editSource(0, 10, 10);
+  assert.equal(found.class, "instance");
+  assert.equal(await panels.editSource(1, 10, 10), null);
+  assert.deepEqual(events.splice(0), [{ kind: "reveal", ...place("intro.fol", "Intro", 5) }]);
+
+  const refused = await panels.rename("main.fol", 6, "taken");
+  assert.match(refused.error, /already used/);
+  errors.splice(0); // the refusal is reported as an error event too
+  assert.deepEqual(await panels.rename("main.fol", 6, "start"), { files: ["intro.fol", "main.fol"] });
+  await session.settled();
+  assert.equal(session.text("main.fol"), "See @start.\n");
+  assert.equal(session.text("intro.fol"), "= Intro <start>\n");
+  assert.equal(session.state("main.fol").undoLabel, "Rename intro to start");
+
+  // A file that cannot open stops the rename before anything changes.
+  core.rename = (path, byte, to) => ({
+    from: "start", to, files: [
+      { path: "main.fol", edits: [{ range: { start: 5, end: 10 }, text: to }] },
+      { path: "missing.fol", edits: [{ range: { start: 0, end: 1 }, text: to }] },
+    ],
+  });
+  const partial = await panels.rename("main.fol", 6, "again");
+  assert.match(partial.error, /missing\.fol did not open/);
+  errors.splice(0);
+  await session.settled();
+  assert.equal(session.text("main.fol"), "See @start.\n");
+  assert.equal(session.state("main.fol").undoLabel, "Rename intro to start");
 });

@@ -13,9 +13,11 @@ import type { EditorSession, Op } from "@folio/editor";
 import type { EditEvent } from "@folio/editor";
 import { byteAt, byteLength, mapOffset, utf16At } from "@folio/editor";
 import type {
-  Build, ByteRange, DeckManifest, DeckPage, Diagnostic, Inspection, InspectedElement, Insertable,
-  PanelsCore, StyleDeclaration, StyleProperty, Styles,
+  Build, ByteRange, DeckManifest, DeckPage, Diagnostic, FormField, Inspection, InspectedElement, Insertable,
+  InspectorForm, PanelsCore, SourceAt, StyleDeclaration, StyleProperty, Styles,
 } from "./core.ts";
+import { formOfFields, sourceOf, stepped } from "./inspector.ts";
+import { callOf, caretIn, headOf, type InsertItem, itemOfEntry, itemOfInsertable } from "./insert.ts";
 
 /** Something a panel shows, with listeners. */
 export class Model {
@@ -43,6 +45,8 @@ export interface Place { path: string; offset: number; end?: number }
 export type PanelsEvent =
   | { kind: "reveal"; path: string; range: ByteRange }
   | { kind: "page"; index: number }
+  /** The schema page of an element no file declares, which go-to-definition reached: its Markdown. */
+  | { kind: "schema"; name: string; text: string | null }
   | { kind: "error"; error: unknown };
 
 /** Answers that later requests have overtaken are dropped. */
@@ -178,25 +182,15 @@ export function byteOfPlace(text: string, place: { line: number; column: number 
   return byteLength(text.slice(0, i));
 }
 
-/** A value a field may be written with, as source text, for a type as the inspector names it. */
-export function placeholder(type: string): string {
-  if (type === "int" || type === "number") return "0";
-  if (type === "str") return '""';
-  if (type === "bool") return "false";
-  if (type === "content") return "[]";
-  if (type === "length") return "1em";
-  if (type === "duration") return "1s";
-  if (type === "color") return 'rgb("000000")';
-  if (type === "function") return "x => x";
-  if (type.startsWith("choice(")) return /^choice\(("(?:[^"\\]|\\.)*")/.exec(type)?.[1] ?? "none";
-  if (type.startsWith("array")) return "()";
-  if (type.startsWith("dictionary")) return "(:)";
-  return "none";
-}
-
 /** The element inspector: the element at the caret, its fields, classes and the elements around it. */
 export class Inspector extends Model {
   inspection: Inspection | null = null;
+  /**
+   * The form that edits it: its fields' widgets, labels and help, its
+   * drag handles and grid, from the core (API 0.2.12), or from its
+   * fields' types alone.
+   */
+  form: InspectorForm | null = null;
   /** The file it is in. */
   path: string | null = null;
   /** An element around the caret chosen in the breadcrumb, until the caret leaves it. */
@@ -220,13 +214,19 @@ export class Inspector extends Model {
     const answer = await this.latest.run(async () => {
       await this.panels.session.drained();
       const place = this.place();
-      if (!place) return { place, found: null };
-      return { place, found: await this.panels.core.inspect(this.panels.build, place.path, place.offset, place.end) };
+      if (!place) return { place, found: null, form: null };
+      const { core, build, lang } = this.panels;
+      const [found, form] = await Promise.all([
+        core.inspect(build, place.path, place.offset, place.end),
+        core.inspectorForm ? core.inspectorForm(build, place.path, place.offset, place.end, lang) : null,
+      ]);
+      return { place, found, form };
     });
     if (answer === "stale") return;
-    const { place, found } = answer.value;
+    const { place, found, form } = answer.value;
     this.path = place?.path ?? null;
     this.inspection = found;
+    this.form = found ? (form ?? formOfFields(found.fields)) : null;
     // The pin follows its element through edits as the core finds it again.
     if (this.pinned && found) this.pinned = found.element;
     this.changed();
@@ -261,30 +261,55 @@ export class Inspector extends Model {
     if (!found || !this.path) return;
     await this.panels.session.select(this.path, found.element.range.start, found.element.range.end);
   }
-  /** Whether the call gives the field by position, which setting or removing it by name does not change. */
+  /** Whether the call gives the field by position, which removing it by name does not change. */
   byPosition(name: string): boolean {
     return this.inspection?.fields.find((f) => f.name === name)?.written?.positional ?? false;
   }
-  private async transact(label: string, op: (node: number) => Op, field?: string): Promise<boolean> {
+  /** A field of the form. */
+  field(name: string): FormField | null {
+    return this.form?.fields.find((f) => f.name === name) ?? null;
+  }
+  private async transact(label: string, op: (node: number) => Op): Promise<boolean> {
     const found = this.inspection;
     const node = found?.element.node;
     if (!found || !this.path || node === null || node === undefined) return false;
-    if (field !== undefined && this.byPosition(field)) return false;
     const event = await this.panels.session.edit(this.path, label, [op(node)]);
     await this.panels.refreshAround();
     return event !== null && event.changes.length > 0;
   }
   /**
-   * Writes a field's value as source text (`3`, `"top"`, `[A]`); whether
-   * the core made the edit. A field the call gives by position is edited
-   * in the text: false, nothing made.
+   * Writes a field's value as source text (`3`, `"top"`, `[A]`), where
+   * the call gives it, by name or by position, or by name after its
+   * other arguments; whether the core made the edit.
    */
   setField(name: string, value: string): Promise<boolean> {
-    return this.transact(`Set ${name}`, (node) => ({ op: "setField", node, field: name, value }), name);
+    return this.transact(`Set ${name}`, (node) => ({ op: "setField", node, field: name, value }));
   }
-  /** Removes a field the call gives by name. */
+  /**
+   * Writes what a field's widget holds: a number, a string, a choice,
+   * markup or a switch's state, as its form's widget writes it; an empty
+   * input removes the field. Whether the core made the edit; false, with
+   * nothing made, for input that does not fit the widget.
+   */
+  setInput(name: string, input: string | boolean): Promise<boolean> {
+    const field = this.field(name);
+    if (!field) return Promise.resolve(false);
+    if (input === "") return field.written ? this.removeField(name) : Promise.resolve(false);
+    const value = sourceOf(field, input);
+    if (value === null || value === field.written?.text) return Promise.resolve(false);
+    return this.setField(name, value);
+  }
+  /** Steps a number field by one step of its spinner, up or down, within its range. */
+  step(name: string, direction: 1 | -1): Promise<boolean> {
+    const field = this.field(name);
+    const value = field && stepped(field, direction);
+    if (!value || value === field.written?.text) return Promise.resolve(false);
+    return this.setField(name, value);
+  }
+  /** Removes a field the call gives by name; one given by position is edited, not removed. */
   removeField(name: string): Promise<boolean> {
-    return this.transact(`Remove ${name}`, (node) => ({ op: "removeField", node, field: name }), name);
+    if (this.byPosition(name)) return Promise.resolve(false);
+    return this.transact(`Remove ${name}`, (node) => ({ op: "removeField", node, field: name }));
   }
   /** Sets the element's classes. */
   setClasses(classes: string[]): Promise<boolean> {
@@ -350,22 +375,30 @@ export class StylePanel extends Model {
   }
 }
 
-/** An insert menu's section: the elements of one origin. */
-export interface InsertGroup { detail: string; items: Insertable[] }
+/** An insert menu's section: the items of one origin. */
+export interface InsertGroup { detail: string; items: InsertItem[] }
 
-/** The insert menu: the elements a call can make, filtered, inserted at the caret. */
+/**
+ * The insert menu: the elements a call can make and the components'
+ * ready-made entries (a question with two parts), filtered, inserted at
+ * the caret by an `insertElement` operation.
+ */
 export class InsertMenu extends Model {
-  items: Insertable[] = [];
+  items: InsertItem[] = [];
   query = "";
   private readonly panels: Panels;
   constructor(panels: Panels) {
     super();
     this.panels = panels;
   }
-  /** Reads the project's elements again. */
+  /** Reads the project's elements and entries again. */
   async refresh(): Promise<void> {
     await this.panels.session.drained();
-    this.items = await this.panels.core.insertable();
+    const { core, lang } = this.panels;
+    const menu = core.insertMenu ? await core.insertMenu(lang) : [];
+    this.items = menu.length > 0
+      ? menu.map(itemOfEntry)
+      : (await core.insertable()).map(itemOfInsertable);
     this.changed();
   }
   /** Filters the menu. */
@@ -373,16 +406,16 @@ export class InsertMenu extends Model {
     this.query = query;
     this.changed();
   }
-  /** The elements shown: names starting with the query first, then those holding it. */
-  filtered(): Insertable[] {
+  /** The items shown: names or labels starting with the query first, then those holding it. */
+  filtered(): InsertItem[] {
     const q = this.query.trim().toLowerCase();
     if (!q) return [...this.items];
-    const short = (i: Insertable) => i.name.toLowerCase().split(".").pop() ?? "";
-    const starts = this.items.filter((i) => i.name.toLowerCase().startsWith(q) || short(i).startsWith(q));
-    const holds = this.items.filter((i) => !starts.includes(i) && i.name.toLowerCase().includes(q));
+    const words = (i: InsertItem) => [i.name.toLowerCase(), i.name.toLowerCase().split(".").pop() ?? "", i.label.toLowerCase()];
+    const starts = this.items.filter((i) => words(i).some((w) => w.startsWith(q)));
+    const holds = this.items.filter((i) => !starts.includes(i) && words(i).some((w) => w.includes(q)));
     return [...starts, ...holds];
   }
-  /** The elements shown, by origin. */
+  /** The items shown, by origin. */
   groups(): InsertGroup[] {
     const groups: InsertGroup[] = [];
     for (const item of this.filtered()) {
@@ -393,73 +426,83 @@ export class InsertMenu extends Model {
     return groups;
   }
   /**
-   * Inserts a call of `item` and puts the caret in its body: an inline
-   * element or a note at the caret, around the selection where it has a
-   * body; a block, float or slide after the caret's block, a blank line
-   * on each side. Its required fields are written with placeholders.
-   * Whether the core made the edit.
+   * Inserts the call of `item` and puts the caret in its body, selecting
+   * the body's placeholder text where an entry writes some: an inline
+   * element or a note at the caret, around the selection where it has an
+   * empty body; a block, float or slide after the caret's block, a blank
+   * line on each side, its body's lines at the block's indentation. Its
+   * required fields are written with placeholders. Whether the core made
+   * the edit.
    */
-  async insert(item: Insertable): Promise<boolean> {
+  async insert(item: InsertItem | Insertable): Promise<boolean> {
+    const it: InsertItem = "entry" in item ? item : itemOfInsertable(item);
     const session = this.panels.session;
     await session.drained();
     const focus = session.focus;
     const text = focus ? session.text(focus.path) : null;
     if (!focus || text === null) return false;
     const path = focus.path;
-    const label = `Insert ${item.name}`;
-    const inline = item.kind === "inline" || item.kind === "note";
+    const label = `Insert ${it.entry === null ? it.name : it.label}`;
+    const inline = it.kind === "inline" || it.kind === "note";
     const range = session.range();
-    if (inline && item.body !== "none" && range && range.path === path) {
-      // Around the selection; with required fields, written with their
-      // placeholders as the call's head.
-      const op: Op = item.required.length === 0
-        ? { op: "wrapIn", range: { start: range.start, end: range.end }, callee: item.name }
+    if (inline && it.text === "" && range && range.path === path) {
+      // Around the selection; with fields, the call written around it.
+      const op: Op = it.fields.length === 0
+        ? { op: "wrapIn", range: { start: range.start, end: range.end }, callee: it.name }
         : {
-          op: "editSource",
-          range: { start: range.start, end: range.end },
-          text: `${callText(item).text.slice(0, -2)}[${session.selectedText()}]`,
+          op: "insertElement", at: range.start, callee: it.name, fields: it.fields, body: session.selectedText(),
         };
-      const event = await session.edit(path, label, [op]);
+      const ops: Op[] = op.op === "wrapIn" ? [op] : [{ op: "editSource", range: { start: range.start, end: range.end }, text: "" }, op];
+      const event = await session.edit(path, label, ops);
       await this.panels.refreshAround();
       return event !== null && event.changes.length > 0;
     }
-    const call = callText(item);
+    const nl = text.includes("\r\n") ? "\r\n" : "\n";
     let at = range && range.path === path ? range.end : focus.offset;
     let before = "";
     let after = "";
+    let indent = "";
     if (!inline) {
       // The end of the caret's block: the next blank line, or the end; with
       // the file's own line breaks.
-      const nl = text.includes("\r\n") ? "\r\n" : "\n";
       const blank = /\r?\n[ \t]*\r?\n/g;
       blank.lastIndex = utf16At(text, at);
       const found = blank.exec(text);
+      // The indentation of the block's own line.
+      const lineStart = text.lastIndexOf("\n", utf16At(text, at) - 1) + 1;
+      indent = /^[ \t]*/.exec(text.slice(lineStart))?.[0] ?? "";
       if (found) {
         at = byteAt(text, found.index);
-        before = nl + nl;
+        before = nl + nl + indent;
       } else {
         at = byteLength(text);
         const ends = text.endsWith(nl + nl) || text === "" ? "" : text.endsWith(nl) ? nl : nl + nl;
-        before = ends;
+        before = ends + indent;
         after = nl;
       }
     }
-    const inserted = before + call.text + after;
-    const event = await session.edit(path, label, [{ op: "editSource", range: { start: at, end: at }, text: inserted }]);
+    const body = it.text === null ? null : it.text.split("\n").join(nl + indent);
+    const ops: Op[] = [];
+    if (before || after) ops.push({ op: "editSource", range: { start: at, end: at }, text: before + after });
+    const callAt = at + byteLength(before);
+    ops.push({ op: "insertElement", at: callAt, callee: it.name, fields: it.fields, body });
+    const event = await session.edit(path, label, ops);
     if (!event || event.changes.length === 0) return false;
-    const caret = at + byteLength(before) + call.caret;
-    await session.select(path, caret, caret);
+    const call = callOf(it, indent, nl);
+    const caret = caretIn(call, headOf(it).length);
+    const start = callAt + byteLength(call.slice(0, caret.start));
+    const end = callAt + byteLength(call.slice(0, caret.end));
+    await session.select(path, start, end);
     await this.panels.refreshAround();
     return true;
   }
 }
 
 /** The text of a call of `item` with placeholders, and where in it the caret goes, in bytes. */
-export function callText(item: Insertable): { text: string; caret: number } {
-  const fields = item.required.map((f) => `${f.name}: ${placeholder(f.type)}`).join(", ");
-  const head = `#${item.name}` + (fields || item.body === "none" ? `(${fields})` : "");
-  if (item.body === "none") return { text: head, caret: byteLength(head) };
-  return { text: `${head}[]`, caret: byteLength(head) + 1 };
+export function callText(item: Pick<Insertable, "name" | "required" | "body">): { text: string; caret: number } {
+  const it = itemOfInsertable({ ...item, detail: "", kind: "block" });
+  const text = callOf(it);
+  return { text, caret: byteLength(text.slice(0, caretIn(text, headOf(it).length).start)) };
 }
 
 /** A slide of the step strip with its pages. */
@@ -515,6 +558,8 @@ export interface PanelsOptions {
   checkDelay?: number;
   /** How long to wait after the caret moves before asking again, in ms (default 60). */
   caretDelay?: number;
+  /** The language of the panels' words that components give, as a BCP 47 tag (default `en`). */
+  lang?: string;
 }
 
 /**
@@ -527,6 +572,8 @@ export class Panels {
   readonly session: EditorSession;
   readonly core: PanelsCore;
   readonly build: Build;
+  /** The language of the words components give: form labels, help and menu entries. */
+  readonly lang: string;
   readonly builds: BuildSwitcher;
   readonly diagnostics: DiagnosticsPanel;
   readonly inspector: Inspector;
@@ -549,6 +596,7 @@ export class Panels {
     this.build.version ??= null;
     this.checkDelay = options.checkDelay ?? 300;
     this.caretDelay = options.caretDelay ?? 60;
+    this.lang = options.lang ?? "en";
     this.builds = new BuildSwitcher(this);
     this.diagnostics = new DiagnosticsPanel(this);
     this.inspector = new Inspector(this);
@@ -597,6 +645,104 @@ export class Panels {
   /** Asks again about the caret's element: the inspector, then its style. */
   refreshAround(): Promise<void> {
     return this.track([this.around()]);
+  }
+
+  /**
+   * Shows where what is written at byte `byte` of `path` is defined: the
+   * first place in a source as a `reveal`, else an element's schema page as
+   * a `schema` event. Resolves with whether there was one; false also
+   * where the core cannot tell (before API 0.2.14).
+   */
+  async goToDefinition(path: string, byte: number): Promise<boolean> {
+    const core = this.core;
+    if (!core.definition) return false;
+    await this.session.drained();
+    const found = await core.definition(path, byte);
+    const source = found.find((d) => d.kind === "source");
+    if (source && source.kind === "source") {
+      this.emit({ kind: "reveal", path: source.path, range: source.range });
+      return true;
+    }
+    const schema = found.find((d) => d.kind === "schema");
+    if (schema && schema.kind === "schema") {
+      this.emit({ kind: "schema", name: schema.name, text: schema.text });
+      return true;
+    }
+    return false;
+  }
+
+  /**
+   * Renames the label written at byte `byte` of `path` to `to`, in every
+   * file that names it: each file's edits one transaction of the session,
+   * an undo step of that file. Resolves with the files changed, or with
+   * the reason it was refused (an `error` event too).
+   */
+  async rename(path: string, byte: number, to: string): Promise<{ files: string[] } | { error: string }> {
+    const core = this.core;
+    if (!core.rename) return { error: "this core cannot rename labels" };
+    const session = this.session;
+    await session.drained();
+    // The text the core's answer is about: edits made while it is on its
+    // way move its ranges (`editAgainst`).
+    const asked = session.text(path);
+    let renaming;
+    try {
+      renaming = await core.rename(path, byte, to);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      this.emit({ kind: "error", error });
+      return { error: message };
+    }
+    const label = `Rename ${renaming.from} to ${renaming.to}`;
+    // Every file opened first, so that a file that cannot open stops the
+    // rename before anything is changed. Each file's edits are made against
+    // its text as it stood when the core answered (the asking file's, when
+    // it was asked), so edits made meanwhile move them, or refuse them.
+    const against = new Map<string, string>();
+    for (const file of renaming.files) {
+      const text = file.path === path && asked !== null ? asked
+        : session.text(file.path) ?? await session.load(file.path);
+      if (text === null) {
+        const error = new Error(`the label could not be renamed: ${file.path} did not open`);
+        this.emit({ kind: "error", error });
+        return { error: error.message };
+      }
+      against.set(file.path, text);
+    }
+    const files: string[] = [];
+    for (const file of renaming.files) {
+      // Last first, so that each range is where the edits before left it.
+      const ops = file.edits.slice().reverse()
+        .map((edit) => ({ op: "editSource" as const, range: edit.range, text: edit.text }));
+      if (ops.length === 0) continue;
+      if (!await session.editAgainst(file.path, against.get(file.path)!, label, ops)) {
+        // Edits made meanwhile overlap the label: what was renamed is
+        // said, and each file's step can be undone.
+        const done = files.length > 0 ? ` (renamed in ${files.join(", ")}; undo there to put it back)` : "";
+        const error = new Error(`the label could not be renamed in ${file.path}: it changed meanwhile${done}`);
+        this.emit({ kind: "error", error });
+        return { error: error.message };
+      }
+      files.push(file.path);
+    }
+    return { files };
+  }
+
+  /**
+   * *Edit source* from the pages (SPEC §12.4): shows, as a `reveal`, where
+   * what page `page` of the build shows at `x`, `y` (points from its
+   * top-left corner) is edited: the text itself, or the call, definition,
+   * loop or data-file row that made it. Resolves with what the core
+   * found, or null where nothing of a source is drawn there or the core
+   * cannot tell (before API 0.2.14).
+   */
+  async editSource(page: number, x: number, y: number): Promise<SourceAt | null> {
+    const core = this.core;
+    if (!core.sourceAt) return null;
+    await this.session.drained();
+    const found = await core.sourceAt(this.build, page, x, y);
+    if (found) this.emit({ kind: "reveal", path: found.jump.path, range: found.jump.range });
+    return found;
   }
 
   /** Resolves once every request made so far has been answered. */

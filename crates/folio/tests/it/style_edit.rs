@@ -686,3 +686,137 @@ fn rules_follow_the_sheets_order() {
         .collect();
     assert_eq!(paths, ["styles/main.fsty", "styles/late.fsty"]);
 }
+
+/// A master is edited in the project's own stylesheets: not in a
+/// variant's overlay sheet, which only that variant reads, even where
+/// the overlay styles the same master later.
+#[test]
+fn masters_stay_in_the_projects_own_sheets() {
+    let manifest = MANIFEST.replace(
+        "[variants.exam]\ntargets = [\"pdf\"]\n",
+        "[variants.exam]\ntargets = [\"pdf\"]\nstyles = [\"styles/exam.fsty\"]\n",
+    );
+    let mut world = world_with(&manifest);
+    world
+        .set_source(
+            "styles/exam.fsty",
+            "page {\n  margin-top: 30mm;\n}\n\nslide-master \"plain\" {\n  background: white;\n}\n",
+        )
+        .unwrap();
+    let page = MasterTarget::Page {
+        master: PageMasterName::Default,
+        part: None,
+    };
+    let change =
+        style_edit::set_master_property(&world, None, &page, "margin-top", Some("25mm")).unwrap();
+    assert_eq!(change.files.len(), 1);
+    assert_eq!(change.files[0].path, "styles/main.fsty");
+    apply(&mut world, &change);
+    assert!(sheet(&world).contains("page {\n  page-size: A4;\n  margin-top: 25mm;\n}"));
+    assert!(
+        world
+            .source("styles/exam.fsty")
+            .unwrap()
+            .text()
+            .contains("margin-top: 30mm;")
+    );
+
+    // A slide master only an overlay defines is made in the project's sheet.
+    let slide = MasterTarget::Slide {
+        name: "plain".into(),
+        placeholder: None,
+    };
+    let change =
+        style_edit::set_master_property(&world, None, &slide, "background", Some("black")).unwrap();
+    assert_eq!(change.files[0].path, "styles/main.fsty");
+}
+
+/// A declaration of a property no build knows, such as a misspelt one,
+/// can still be taken away: from a rule, from a master and from an
+/// element's overrides.
+#[test]
+fn unknown_properties_can_be_removed() {
+    let mut world = world();
+    let text = sheet(&world).replace("figure { space-before: 6pt; }", "figure { colr: red; }");
+    world.set_source("styles/main.fsty", &text).unwrap();
+    let figure = style_edit::rules(&world, "styles/main.fsty")
+        .unwrap()
+        .into_iter()
+        .find(|r| r.selector == "figure" && r.scopes.is_empty())
+        .unwrap();
+    let at = RuleRef::At {
+        path: "styles/main.fsty".into(),
+        start: figure.range.start,
+    };
+    // Setting it is still refused.
+    assert!(matches!(
+        style_edit::set_declaration(&world, &at, "colr", Some("blue")),
+        Err(StyleEditError::UnknownProperty(_))
+    ));
+    let change = style_edit::set_declaration(&world, &at, "colr", None).unwrap();
+    apply(&mut world, &change);
+    assert!(
+        sheet(&world).contains("figure {}") || sheet(&world).contains("figure { }"),
+        "{}",
+        sheet(&world)
+    );
+
+    let footer = MasterTarget::Page {
+        master: PageMasterName::Default,
+        part: Some("footer".into()),
+    };
+    let text = sheet(&world).replace(
+        "content: page-number();",
+        "content: page-number();\n  colr: red;",
+    );
+    world.set_source("styles/main.fsty", &text).unwrap();
+    let change = style_edit::set_master_property(&world, None, &footer, "colr", None).unwrap();
+    apply(&mut world, &change);
+    assert!(!sheet(&world).contains("colr"));
+    let slide = MasterTarget::Slide {
+        name: "plain".into(),
+        placeholder: None,
+    };
+    assert!(style_edit::set_master_property(&world, None, &slide, "colr", None).is_ok());
+
+    // An element's override of an unknown property.
+    let main = MAIN.replace("#figure[B]", "#figure(override: (colr: red))[B]");
+    world.set_source("main.fol", &main).unwrap();
+    let at = main.find("#figure(override: (colr").unwrap() + 1;
+    let change = style_edit::format_element(
+        &world,
+        Target::Pdf,
+        Some(&exam()),
+        "main.fol",
+        at..at,
+        "colr",
+        None,
+    )
+    .unwrap();
+    let after = apply(&mut world, &change);
+    assert!(!after[0].1.contains("colr"), "{}", after[0].1);
+}
+
+/// The first declaration of an empty rule that spans lines goes on a line
+/// of its own, whole, in a stylesheet with Windows line endings too.
+#[test]
+fn a_first_declaration_keeps_crlf_line_breaks() {
+    let mut world = world();
+    let text = "heading {\r\n}\r\n";
+    world.set_source("styles/main.fsty", text).unwrap();
+    let rule = RuleRef::At {
+        path: "styles/main.fsty".into(),
+        start: 0,
+    };
+    let change = style_edit::set_declaration(&world, &rule, "font-size", Some("14pt")).unwrap();
+    apply(&mut world, &change);
+    assert_eq!(sheet(&world), "heading {\r\n  font-size: 14pt;\r\n}\r\n");
+
+    // With LF line endings as before.
+    world
+        .set_source("styles/main.fsty", "heading {\n}\n")
+        .unwrap();
+    let change = style_edit::set_declaration(&world, &rule, "font-size", Some("14pt")).unwrap();
+    apply(&mut world, &change);
+    assert_eq!(sheet(&world), "heading {\n  font-size: 14pt;\n}\n");
+}

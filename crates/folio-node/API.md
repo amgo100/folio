@@ -24,7 +24,7 @@ Prebuilt binaries for hosts, and how a host bundles them, are in
 
 Each version lists what it adds and, before 1.0, what it breaks.
 
-## 0.2.12
+## 0.2.15
 
 Adds comments on documents (SPEC §12.5, #173), written in the sources as
 remarks (`/*? … */`), which no build prints: `Project.comments(path)` lists
@@ -34,6 +34,59 @@ answer, resolve, change or remove one, which the host applies through its
 `Editor` (`editSource`); `exportComments(on)` has DOCX builds write them as
 Word comments. `Pages.find(path, start, end)` gives the parts of the pages
 that show a source's bytes, where a viewer draws a comment. Breaks nothing.
+
+## 0.2.14
+
+Adds what an editor's source pane asks of the core (SPEC §12.3, §12.4,
+#157). `Project.definition(path, byte)` answers where what is written there
+is defined, as the language server's go-to-definition does: a list of `{
+kind: "source", path, range }` and `{ kind: "schema", name, text }`, the
+schema page of an element no file declares, in Markdown.
+`Project.rename(path, byte, to)` answers the edits that rename the label
+written there, `{ from, to, files: [{ path, edits: [{ range, text }] }] }`,
+which a host makes as `editSource` operations of its `Editor`, and throws
+with why where it cannot (a name in use, not a label); it changes nothing.
+`Project.sourceAt(target, variant, version, page, x, y)` answers *Edit
+source* from the pages: what page `page` shows at `x`, `y` (points from its
+top-left corner), `{ class, node, call, definition, jump }`, its class
+`literal`, `instance` or `generated` and each place `{ path, range }`,
+`jump` where the source pane opens to edit it; `null` where nothing of a
+source is drawn there. Breaks nothing.
+
+## 0.2.13
+
+Adds structural editing of formulas to `Editor` (SPEC §12.4, #155):
+`mathFormula(path, at)` answers the formula around byte `at` of an open
+buffer, `{ range, tex, display, slots, stops, lines }` (each slot `{ kind,
+range, parenthesised, parent, structure, depth, function }`, each stop a
+caret `{ slot: { start, end }, at }`), or `null`; `mathEdit(project, path,
+label, op, group)` makes one operation as a transaction and answers `{
+event, caret }`, the editing event and the caret after it. The operations:
+`insertFormula` (`at`, `display`), `insertText` (`caret`, `text`), `insert`
+(`caret`, `structure`: `{ kind: "fraction" | "root" | "group" | "quantity"
+}`, `{ kind: "call", name, args }` or `{ kind: "matrix", rows, columns }`),
+`attach` (`caret`, `script`: `"superscript"` or `"subscript"`), `wrap`
+(`caret`, `range`, `structure`), `unwrap`, `tidy`, `lineBreak` and
+`alignPoint` (`caret`), `delete` (`caret`, `range`) and `setLabel` (`at`,
+`line`, `label`, `null` to remove it). Breaks nothing.
+
+## 0.2.12
+
+Adds inspector forms and the insert menu from element schemas and the
+components' editor affordances (SPEC §3.2, §12.4, #151).
+`Project.inspectorForm(target, variant, path, byte, end, lang)` answers the
+form that edits the element `inspect` finds: `{ fields, handles, grid }`,
+each field `{ name, label, help, widget, type, default, required, written
+}` with `widget.kind` one of `number` (with `spinner`, `min`, `max`,
+`step`), `slider`, `toggle`, `choice` (with `choices`), `text`, `content`
+(with `multiline`), `label`, `source` and `hidden`, its label and help in
+language `lang`. `Project.insertMenu(lang)` answers the insert menu: the
+elements a call can make, each once, and the components' ready-made
+entries (a question with two parts), each `{ label, detail, entry,
+element, kind, fields, body, required, shape }`, the `element`, `fields`
+and `body` of an `insertElement` operation. The `setField` operation now
+also replaces a value a call gives by position (`#image("a.png")`, a
+figure's caption after its body). Breaks nothing.
 
 ## 0.2.11
 

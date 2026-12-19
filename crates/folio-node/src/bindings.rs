@@ -584,11 +584,14 @@ impl JsDeck {
 // it, in a group of its own that rustfmt does not sort.
 mod pages;
 
+mod affordances;
 mod check;
 mod comments;
 mod deck;
+mod math;
 mod portable;
 mod served;
+mod source_pane;
 mod spelling;
 mod store;
 mod style_edit;

@@ -16,7 +16,10 @@
 //   the caret, each through EditContext and the core process's buffer to
 //   the source pane and page 1 drawn again; one undo taking the word back;
 //   a save writing the file to the folder; and a change on disk reloaded
-//   into the buffer, the source pane and the page through the watcher.
+//   into the buffer, the source pane and the page through the watcher;
+// - styling (#152): the style editor follows the caret to a heading and
+//   changes the look of headings in the stylesheet's rule, the content
+//   left as it was, and the master editor lists the page masters.
 //
 // It prints a JSON report on standard output and exits with 1 when a check
 // fails. Without a display, run it under `xvfb-run`.
@@ -79,6 +82,7 @@ type State = {
   text: string | null; source: string | null; diagnostics: number; status: string; inspector: string;
   pageOne: { exact: boolean; dark: number; width: number; paints: number } | null;
   squiggles: number; overlaid: number; misspellings: string[]; suggestions: string[] | null;
+  styled: { name: string; formatting: string; rules: number } | null; masters: number;
 };
 const state = (window: BrowserWindow) =>
   page<State | null>(window, "window.folioStudio ? window.folioStudio.state() : null");
@@ -325,6 +329,32 @@ async function run(): Promise<void> {
         && s.misspellings.includes("constantan") && s.squiggles >= s.misspellings.length;
     }, 20_000), "choosing a suggestion corrects the word and its squiggle goes");
   }
+
+  // ---- Styling ----
+  // The caret in a heading: the style editor shows its rules, and setting
+  // the heading rule's size edits the stylesheet, never the content.
+  const content = (await state(window))!.text!;
+  const inHeading = Buffer.byteLength(content.slice(0, content.indexOf("= Data and formulae") + 4));
+  await page(window, `window.folioStudio.session.select("main.fol", ${inHeading}, ${inHeading})`);
+  check(await until("the style editor shows the heading", async () => {
+    const styled = (await state(window))!.styled;
+    return styled?.name === "heading" && styled.rules > 0;
+  }, 20_000), "the style editor follows the caret to a heading and lists its rules");
+  const styled = (await state(window))!.styled;
+  report.styling = { element: styled, masters: (await state(window))!.masters };
+  check((await state(window))!.masters > 0, "the master editor lists the project's masters");
+  const made = await page<boolean>(window, `(async () => {
+    const editor = window.folioStudio.styleEditor;
+    const rule = editor.element.rules.find((r) => r.selector === "heading");
+    return rule ? editor.setProperty(rule, "font-size", "16pt") : false;
+  })()`);
+  check(made, "the heading rule takes a new font size");
+  check(await until("the stylesheet holds the new size", async () => {
+    const sheet = await page<string | null>(window, 'window.folioStudio.session.text("styles/paper.fsty")');
+    const s = (await state(window))!;
+    return (sheet ?? "").includes("font-size: 16pt") && s.modified.includes("styles/paper.fsty") && s.laidOut;
+  }, 20_000), "the style editor's change is in the stylesheet's buffer, laid out again");
+  check((await state(window))!.text === content, "changing a heading's look leaves the content as it was");
 }
 // Not top-level await: Electron emits `ready` only once the main module has
 // been evaluated.

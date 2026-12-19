@@ -6,16 +6,20 @@
 // core process through one MessagePort: the buffers, transactions, layout
 // and language features are the core's. The window runs sandboxed, without
 // Node; the main process is reached only through the few calls the preload
-// script exposes (open, save's menu, problems).
+// script exposes (open, save's menu, problems). The style editor and the
+// master editor (#152) change stylesheets through the same session, so
+// their edits are undone, saved and shared with other windows as typing is.
 
 import { Connection } from "@folio/client";
 import { byteLength, type CaretData, type EditorCore, EditorSession, type Layout, type Op } from "@folio/editor";
 import { defineFolioEditor, type FolioEditorElement } from "@folio/editor/element";
 import {
-  type Build, type Completion, type DeckManifest, type Diagnostic, type Hover, type Insertable, type Inspection,
-  Panels, type PanelsCore, type Styles,
+  type Build, type Completion, type DeckManifest, type Diagnostic, type ElementStyle, type Hover, type Insertable,
+  type Inspection, MasterEditor, type Masters, type MasterTarget, Panels, type PanelsCore, type PromoteTo,
+  type RuleRef, type SheetRule, type StyleChange, type StyleCore, StyleEditor, type Styles,
 } from "@folio/panels";
 import { definePanels, type FolioSourcePaneElement } from "@folio/panels/element";
+import { defineStyleEditors } from "@folio/panels/style-element";
 import type { FolioPageElement } from "@folio/viewer/element";
 
 import type { BufferChange, Changes, EditEvent, ProjectInfo } from "../shared/messages.ts";
@@ -47,7 +51,7 @@ const ZOOMS = [0.25, 0.33, 0.5, 0.67, 0.75, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2, 2.5
  * port, and the window's own calls. `build` is the build the pages are
  * laid out for, the same object the panels' build switcher changes.
  */
-export class StudioClient implements EditorCore, PanelsCore, SpellingCore {
+export class StudioClient implements EditorCore, PanelsCore, SpellingCore, StyleCore {
   readonly build: Build = { target: "pdf", variant: null, version: null };
   private readonly connection: Connection;
   constructor(port: MessagePort) { this.connection = new Connection(port); }
@@ -96,6 +100,25 @@ export class StudioClient implements EditorCore, PanelsCore, SpellingCore {
   insertable() { return this.call<Insertable[]>("insertable"); }
   check(build: Build) { return this.call<Diagnostic[]>("check", build); }
   deckManifest(build: Build) { return this.call<DeckManifest | null>("deckManifest", build); }
+
+  // The style editors' core: the changes the window makes through its session.
+  stylesheets() { return this.call<string[]>("stylesheets"); }
+  styleRules(path: string) { return this.call<SheetRule[]>("styleRules", path); }
+  setDeclaration(rule: RuleRef, property: string, value: string | null) {
+    return this.call<StyleChange>("setDeclaration", rule, property, value);
+  }
+  elementStyle(build: Build, path: string, byte: number, end?: number) {
+    return this.call<ElementStyle | null>("elementStyle", build, path, byte, end);
+  }
+  formatElement(build: Build, path: string, byte: number, end: number | undefined, property: string,
+    value: string | null) {
+    return this.call<StyleChange>("formatElement", build, path, byte, end, property, value);
+  }
+  promote(path: string, byte: number, to: PromoteTo) { return this.call<StyleChange>("promote", path, byte, to); }
+  masters() { return this.call<Masters>("masters"); }
+  setMasterProperty(sheet: string | null, target: MasterTarget, property: string, value: string | null) {
+    return this.call<StyleChange>("setMasterProperty", sheet, target, property, value);
+  }
 }
 
 /** Waits for the port to the core, which the preload script hands over as a window message. */
@@ -126,6 +149,8 @@ export class StudioWindow {
   session: EditorSession | null = null;
   panels: Panels | null = null;
   spelling: Spelling | null = null;
+  styleEditor: StyleEditor | null = null;
+  masterEditor: MasterEditor | null = null;
   zoom = 1;
   /** The paths with buffers open in the session. */
   private readonly paths = new Set<string>();
@@ -217,11 +242,15 @@ export class StudioWindow {
     }
     this.spelling?.close();
     this.spelling = null;
+    this.styleEditor?.dispose();
+    this.masterEditor?.dispose();
+    this.styleEditor = null;
+    this.masterEditor = null;
     this.session = null;
     this.panels = null;
     this.editor.session = null;
     this.source.panels = null;
-    for (const id of ["builds", "inspector", "styles", "diagnostics", "steps"]) {
+    for (const id of ["builds", "inspector", "styles", "style-editor", "masters", "diagnostics", "steps"]) {
       (element(id) as HTMLElement & { model: unknown }).model = null;
     }
     const open = info.name !== "" && info.error === null && info.entry !== null;
@@ -265,6 +294,23 @@ export class StudioWindow {
     model("builds", panels.builds);
     model("inspector", panels.inspector);
     model("styles", panels.styles);
+    // The style editor follows the inspector's element; the master editor
+    // reads the masters again as the stylesheets change.
+    const styleEditor = new StyleEditor(panels, this.client);
+    const masterEditor = new MasterEditor(panels, this.client);
+    this.styleEditor = styleEditor;
+    this.masterEditor = masterEditor;
+    // A refused edit's reason, once in the status line.
+    const failed = (model: { error: string | null }) => {
+      let shown: string | null = null;
+      return () => {
+        if (model.error && model.error !== shown) this.status(model.error);
+        shown = model.error;
+      };
+    };
+    this.stops.push(styleEditor.subscribe(failed(styleEditor)), masterEditor.subscribe(failed(masterEditor)));
+    model("style-editor", styleEditor);
+    model("masters", masterEditor);
     model("diagnostics", panels.diagnostics);
     model("steps", panels.steps);
     const deck = () => document.body.classList.toggle("no-deck", panels.steps.slides().length === 0);
@@ -274,7 +320,9 @@ export class StudioWindow {
     await this.openSource(entry);
     // Changes made before the entry's buffer was opened are in its text.
     this.revision = Math.max(this.revision, this.client.openedAt);
-    await panels.refreshAll();
+    // An addon without style editing (before API 0.2.11) leaves the two editors empty.
+    const unstyled = (e: unknown) => this.status(e instanceof Error ? e.message : String(e));
+    await Promise.all([panels.refreshAll(), styleEditor.refresh().catch(unstyled), masterEditor.refresh().catch(unstyled)]);
     document.title = `${info.name} — Folio Studio`;
     this.showState();
   }
@@ -415,6 +463,7 @@ export class StudioWindow {
     text: string | null; source: string | null; diagnostics: number; status: string;
     pageOne: { exact: boolean; dark: number; width: number; paints: number } | null;
     inspector: string;
+    styled: { name: string; formatting: string; rules: number } | null; masters: number;
     squiggles: number; overlaid: number; misspellings: string[]; suggestions: string[] | null;
   } {
     const session = this.session;
@@ -432,6 +481,9 @@ export class StudioWindow {
       pageOne: this.pageOne(),
       inspector: [...element("inspector").shadowRoot?.children ?? []]
         .filter((e) => e.localName !== "style").map((e) => e.textContent ?? "").join("").trim(),
+      styled: this.styleEditor?.element ? { name: this.styleEditor.element.name,
+        formatting: this.styleEditor.element.formatting.kind, rules: this.styleEditor.element.rules.length } : null,
+      masters: (this.masterEditor?.masters?.pages.length ?? 0) + (this.masterEditor?.masters?.slides.length ?? 0),
       squiggles: this.spelling?.squiggles ?? 0,
       overlaid: [...this.editor.shadowRoot?.querySelectorAll("folio-page") ?? []]
         .filter((p) => (p as FolioPageElement).overlay !== null).length,
@@ -459,6 +511,7 @@ export class StudioWindow {
 async function main(): Promise<void> {
   defineFolioEditor();
   definePanels();
+  defineStyleEditors();
   const show = (text: string) => { element("status").textContent = text; };
   // Opening and problems work before the core answers, and without one:
   // a missing core is a problem the main process reports.

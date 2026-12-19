@@ -32,6 +32,7 @@
 #![forbid(unsafe_code)]
 
 mod buffer;
+pub mod math;
 mod patch;
 mod schema;
 mod transaction;
@@ -99,6 +100,11 @@ pub enum EditError {
     /// A composition is in progress: end it before another transaction
     /// ([`Buffer::end_composition`]).
     Composing,
+    /// The offset is not in a formula written in native math, or the
+    /// caret names no slot of it.
+    NotInMath(usize),
+    /// No item ends at the offset for a script to attach to.
+    NoBase(usize),
 }
 
 impl Display for EditError {
@@ -127,6 +133,8 @@ impl Display for EditError {
                 write!(f, "the block at byte {at} has no block before it to join")
             }
             Self::Composing => f.write_str("text is being composed; end the composition first"),
+            Self::NotInMath(at) => write!(f, "byte {at} is not in a slot of a formula"),
+            Self::NoBase(at) => write!(f, "nothing ends at byte {at} to take a script"),
         }
     }
 }

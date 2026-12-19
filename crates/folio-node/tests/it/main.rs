@@ -1,17 +1,20 @@
 //! The integration tests of `folio-node`: its host API without Node, and,
 //! where `node` is on the path, the addon loaded by Node (`node` module).
 
+mod affordances;
 mod check;
 mod compat;
 mod edit;
 mod host;
 mod jobs;
 mod language;
+mod math;
 mod node;
 mod pages;
 mod paint;
 mod portable;
 mod present;
+mod source_pane;
 mod spelling;
 mod store;
 mod studio;

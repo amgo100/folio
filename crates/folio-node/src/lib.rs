@@ -15,6 +15,7 @@
 
 #![deny(unsafe_code)]
 
+pub mod affordances;
 pub mod check;
 pub mod comments;
 pub mod edit;
@@ -23,11 +24,13 @@ pub mod host;
 pub mod jobs;
 pub mod language;
 mod manifest;
+pub mod math;
 pub mod pages;
 pub mod paint;
 pub mod portable;
 pub mod present;
 pub mod served;
+pub mod source_pane;
 pub mod spelling;
 pub mod store;
 pub mod style_edit;
