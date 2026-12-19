@@ -84,6 +84,15 @@ impl Typing {
             .map_err(|failed| HostError(failed.to_string()))
     }
 
+    /// Drops the last keystroke read without making it, as when the host
+    /// cancels it: the typist forgets its layout, which held the keystroke,
+    /// until the next [`Self::settle`].
+    pub fn discard(&mut self) {
+        if self.pending.take().is_some() {
+            self.typist.unsettle();
+        }
+    }
+
     /// Reads a keystroke that replaces the bytes `range` of the source at
     /// `path` with `text`, and answers the page the fast path set again,
     /// without changing the world, with total fit running for the typing
@@ -213,6 +222,13 @@ mod tests {
                 .type_text(&host, "main.fol", at..at, "x", &clock)
                 .is_err()
         );
+        assert!(typing.settle(&host).is_err());
+        // Or for it to be dropped.
+        typing.discard();
+        assert!(typing.settle(&host).unwrap());
+        typing
+            .type_text(&host, "main.fol", at..at, "*", &clock)
+            .unwrap();
         assert_eq!(typing.commit(&mut host).unwrap(), Some(at..at + 1));
         assert!(
             typing

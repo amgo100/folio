@@ -103,6 +103,8 @@ struct Base {
     spans: HashMap<Span, (usize, usize)>,
     /// The sources the layout was made from, by path.
     sources: HashMap<EcoString, Source>,
+    /// The pages that name each source node, as fragments name them.
+    named: HashMap<SourceRef, Vec<usize>>,
     /// The paragraphs the fast path set again since, with their lines.
     edited: HashMap<usize, (TextParagraph, Arc<ParagraphLayout>)>,
     /// The pages it set again.
@@ -127,7 +129,6 @@ impl Base {
         }
         paragraphs.sort_unstable();
         paragraphs.dedup();
-        let mut pages = Vec::new();
         for index in paragraphs {
             let Some((paragraph, layout)) = self.paragraph(index) else {
                 continue;
@@ -136,12 +137,17 @@ impl Base {
             let layout = Arc::new(layout.clone());
             renumber_paragraph(&mut paragraph, renumbered);
             self.edited.insert(index, (paragraph, layout));
-            // Each is on one page ([`set`](Typist::set) checks).
-            if let Some(&page) = self.placed.get(&index)
-                && page != shown
-            {
-                pages.push(page);
-            }
+        }
+        // Every page that names a renumbered node, the boxes of elements
+        // that continue across pages included.
+        let mut pages = Vec::new();
+        let moved: Vec<_> = refs(renumbered)
+            .into_iter()
+            .filter_map(|(old, new)| Some((new, self.named.remove(&old)?)))
+            .collect();
+        for (new, on) in moved {
+            pages.extend(on.iter().copied().filter(|&p| p != shown));
+            self.named.entry(new).or_default().extend(on);
         }
         pages.sort_unstable();
         pages.dedup();
@@ -326,6 +332,7 @@ impl Typist {
                 .map(|page| page.fragment.clone())
                 .collect(),
             flow_ends: pages.pages.iter().map(typing::flow_end).collect(),
+            named: named(pages.pages.iter().map(|page| &page.fragment)),
             props,
             fonts,
             placed,
@@ -603,15 +610,6 @@ impl Typist {
             .map(|(span, visible, _)| (visible.clone(), *span))
             .collect();
         let page = *base.placed.get(&plan.index).ok_or(Slow::Layout)?;
-        // A paragraph renumbered across pages would keep its old numbers
-        // on one of them.
-        if renumbered.keys().any(|span| {
-            base.spans
-                .get(span)
-                .is_some_and(|(index, _)| !base.placed.contains_key(index))
-        }) {
-            return Err(Slow::Layout);
-        }
         let (old, layout) = base.paragraph(plan.index).ok_or(Slow::Layout)?;
         // The paragraph and its page with the new numbers, as the layout of
         // the edited source would name them.
@@ -659,6 +657,10 @@ impl Typist {
         }
         for (_, span) in &pieces {
             base.spans.insert(*span, (plan.index, 1));
+            let on = base.named.entry(source_ref(*span)).or_default();
+            if !on.contains(&page) {
+                on.push(page);
+            }
         }
         base.sources.insert(EcoString::from(path), source.clone());
         let optimal = retyped.layout.optimal;
@@ -766,11 +768,67 @@ fn renumber_paragraph(paragraph: &mut TextParagraph, renumbered: &HashMap<Span, 
         }
     };
     let refs = refs(renumbered);
+    to(&mut paragraph.span);
     renumber_location(&mut paragraph.location, &refs);
     for source in paragraph.sources.make_mut() {
         to(&mut source.span);
         renumber_location(&mut source.location, &refs);
     }
+    if paragraph
+        .objects
+        .iter()
+        .any(|o| renumbered.contains_key(&o.span) || refs.contains_key(&o.location.source))
+    {
+        for object in paragraph.objects.make_mut() {
+            to(&mut object.span);
+            renumber_location(&mut object.location, &refs);
+        }
+    }
+}
+
+/// The pages that name each source node: as a box's source, an instance's,
+/// a glyph's or a shape's.
+fn named<'a>(pages: impl Iterator<Item = &'a Fragment>) -> HashMap<SourceRef, Vec<usize>> {
+    fn walk(fragment: &Fragment, page: usize, out: &mut HashMap<SourceRef, Vec<usize>>) {
+        let mut add = |source: SourceRef| {
+            let pages = out.entry(source).or_default();
+            if pages.last() != Some(&page) {
+                pages.push(page);
+            }
+        };
+        add(fragment.source);
+        let mut groups = Vec::new();
+        for (_, item) in &fragment.items {
+            match item {
+                FragmentItem::Group(group) => groups.push(group),
+                FragmentItem::Text(run) => {
+                    let mut last = None;
+                    for glyph in &run.glyphs {
+                        if last != Some(glyph.source.0) {
+                            last = Some(glyph.source.0);
+                            add(glyph.source.0);
+                        }
+                    }
+                    for (_, location) in &run.instances {
+                        add(location.source);
+                    }
+                }
+                FragmentItem::Shape { source, .. } => add(*source),
+                FragmentItem::Object(object) => add(object.location.source),
+                FragmentItem::Image(image) => add(image.location.source),
+                _ => {}
+            }
+        }
+        for group in groups {
+            walk(group, page, out);
+        }
+    }
+    let mut out = HashMap::new();
+    for (page, fragment) in pages.enumerate() {
+        walk(fragment, page, &mut out);
+    }
+    out.remove(&SourceRef::DETACHED);
+    out
 }
 
 /// The renumbering of spans as the references fragments hold.

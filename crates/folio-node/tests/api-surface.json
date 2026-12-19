@@ -112,6 +112,7 @@
     ],
     "Typing": [
       "commit",
+      "discard",
       "settle",
       "typeText"
     ],

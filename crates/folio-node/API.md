@@ -31,8 +31,11 @@ Adds `Typing` (SPEC §12.4, #147), the typing fast path of one build:
 `typeText(project, path, start, end, text)`, which answers `{ page, list,
 optimal, slow }` (the page the fast path set again and its encoded display
 list, or `slow`, why the edit takes the full path) without changing the
-project, and `commit(project)`, which makes that edit to the project for a
-host that does not make it through an `Editor`. Breaks nothing.
+project, `commit(project)`, which makes that edit to the project for a
+host that does not make it through an `Editor` (`null` where the source
+changed since), and `discard()`, which drops it. A keystroke read must be
+in the project, or dropped, before the next `typeText` or `settle`. Breaks
+nothing.
 
 ## 0.2.2
 

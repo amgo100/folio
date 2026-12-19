@@ -145,7 +145,8 @@ pub fn placed(pages: &Pages, lines: &super::Lines) -> HashMap<usize, usize> {
 }
 
 /// Which paragraphs of a build's text the fast path may set again, by
-/// index: those of the document's flow whose text nothing else reads. A
+/// index: those of the document's flow whose text nothing else reads, in
+/// no block whose height its style sets (`min-height`, `rule-lines`). A
 /// heading's text and an element's part (a caption) are read by outlines,
 /// lists and running marks, and so is the first paragraph of a block that
 /// sets a running mark (SPEC §7.8); where the document holds an outline or
@@ -173,7 +174,18 @@ pub fn editable(text: &Text, props: &Properties, listed: bool) -> Vec<bool> {
                 _ => heading || builtin("section") && crate::model::section_sets_mark(block),
             };
         let titled = listed && !builtin("doc") && !builtin("paragraph");
-        let read = read || heading || block.part.is_some();
+        // A block whose height its style sets, not only its content: a
+        // line more or less does not move what follows it.
+        let value = |name: &str| block.style.value(props, super::builtin(props, name));
+        let sized = match value("min-height") {
+            None => false,
+            Some(folio_component::Value::Length(l)) => l.to_pt() != 0.0,
+            Some(_) => true,
+        } || !matches!(
+            value("rule-lines"),
+            None | Some(folio_component::Value::None)
+        );
+        let read = read || heading || sized || block.part.is_some();
         let mut first = marks || titled;
         for child in &block.children {
             match child {

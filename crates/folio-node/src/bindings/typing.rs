@@ -101,7 +101,8 @@ impl JsTyping {
 
     /// Makes the last keystroke read to the project, for a host that does
     /// not make it through an `Editor`; answers the range reparsed, or
-    /// `null` when there is none to make.
+    /// `null` when there is none to make or the source changed since it
+    /// was read.
     #[napi]
     pub fn commit(&mut self, project: &mut JsProject) -> Result<Option<JsTypedRange>> {
         Ok(self
@@ -112,5 +113,12 @@ impl JsTyping {
                 start: to_u32(range.start),
                 end: to_u32(range.end),
             }))
+    }
+
+    /// Drops the last keystroke read without making it, as when the host
+    /// cancels it; the next `settle` takes the layout again.
+    #[napi]
+    pub fn discard(&mut self) {
+        self.typing.discard();
     }
 }
