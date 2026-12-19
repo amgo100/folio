@@ -208,18 +208,11 @@ fn an_editor_saves_through_a_store() {
             tx.insert_text(0, "Big ")
         })
         .unwrap();
-    assert!(
-        editor
-            .autosave(&mut memory, &mut world, Duration::from_millis(300))
-            .unwrap()
-            .is_empty()
-    );
-    assert_eq!(
-        editor
-            .autosave(&mut memory, &mut world, Duration::from_secs(1))
-            .unwrap(),
-        ["main.fol"]
-    );
+    let early = editor.autosave(&mut memory, &mut world, Duration::from_millis(300));
+    assert!(early.saved.is_empty() && early.failed.is_empty());
+    let idle = editor.autosave(&mut memory, &mut world, Duration::from_secs(1));
+    assert_eq!(idle.saved, ["main.fol"]);
+    assert!(idle.failed.is_empty());
     assert_eq!(stored(&memory), "Big Hello world.\n");
     assert!(!editor.buffer("main.fol").unwrap().is_modified());
 
@@ -309,4 +302,253 @@ fn an_editor_saves_through_a_store() {
     assert_eq!(removed.buffers, [("main.fol".into(), StoreChange::Removed)]);
     assert!(editor.buffer("main.fol").is_none());
     assert!(world.source("main.fol").is_none());
+}
+
+/// A store that gives a path's bytes once, then other bytes on every
+/// later read: a file changed again while the editor took in a change.
+struct Racing {
+    inner: MemoryStore,
+    path: &'static str,
+    then: &'static str,
+    read: std::cell::Cell<bool>,
+}
+
+impl SourceStore for Racing {
+    fn paths(&mut self) -> std::io::Result<Vec<String>> {
+        self.inner.paths()
+    }
+
+    fn read(&self, path: &str) -> std::io::Result<Option<Vec<u8>>> {
+        if path == self.path && self.read.replace(true) {
+            return Ok(Some(self.then.as_bytes().to_vec()));
+        }
+        self.inner.read(path)
+    }
+
+    fn write(&mut self, path: &str, bytes: &[u8]) -> std::io::Result<()> {
+        self.inner.write(path, bytes)
+    }
+
+    fn remove(&mut self, path: &str) -> std::io::Result<bool> {
+        self.inner.remove(path)
+    }
+}
+
+/// A store that keeps what it is given in capitals.
+struct Shouting(MemoryStore);
+
+impl SourceStore for Shouting {
+    fn paths(&mut self) -> std::io::Result<Vec<String>> {
+        self.0.paths()
+    }
+
+    fn read(&self, path: &str) -> std::io::Result<Option<Vec<u8>>> {
+        self.0.read(path)
+    }
+
+    fn write(&mut self, path: &str, bytes: &[u8]) -> std::io::Result<()> {
+        self.0.write(path, &bytes.to_ascii_uppercase())
+    }
+
+    fn remove(&mut self, path: &str) -> std::io::Result<bool> {
+        self.0.remove(path)
+    }
+}
+
+fn two_files() -> MemoryStore {
+    let mut memory = MemoryStore::new();
+    memory.insert(
+        "folio.toml",
+        "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n",
+    );
+    memory.insert("a.fol", "First.\n");
+    memory.insert("main.fol", "Hello world.\n");
+    memory
+}
+
+/// #1460: the world takes each file as the editor read it for its buffer,
+/// even where the store changes again in between, so every reloaded
+/// buffer and the world agree: none is left out of step with the world,
+/// and no buffer before it reloaded alone.
+#[test]
+fn a_store_change_reloads_every_buffer_as_the_world_takes_it() {
+    use folio::edit::{Editor, StoreChange};
+
+    let mut memory = two_files();
+    let mut world = store::world(&mut memory, World::builder()).unwrap();
+    let mut editor = Editor::new();
+    editor.open(&world, "a.fol").unwrap();
+    editor.open(&world, "main.fol").unwrap();
+
+    memory.insert("a.fol", "Changed.\n");
+    memory.insert("main.fol", "Theirs.\n");
+    let mut racing = Racing {
+        inner: memory,
+        path: "main.fol",
+        then: "Theirs again.\n",
+        read: std::cell::Cell::new(false),
+    };
+    let changed = editor
+        .store_changed(&mut racing, &mut world, &[""])
+        .unwrap();
+    assert!(matches!(
+        changed.buffers[..],
+        [(_, StoreChange::Reloaded(_)), (_, StoreChange::Reloaded(_))]
+    ));
+    assert_eq!(editor.buffer("a.fol").unwrap().text(), "Changed.\n");
+    assert_eq!(editor.buffer("main.fol").unwrap().text(), "Theirs.\n");
+    for path in ["a.fol", "main.fol"] {
+        assert_eq!(
+            world.source(path).unwrap().text(),
+            editor.buffer(path).unwrap().text()
+        );
+        editor
+            .transact(&mut world, path, "Typing", None, |tx| {
+                tx.insert_text(0, "A ")
+            })
+            .unwrap();
+    }
+
+    // The store's later text is a change of its own, which the next call
+    // takes in.
+    for path in ["a.fol", "main.fol"] {
+        editor.undo(&mut world, path).unwrap();
+    }
+    let again = editor
+        .store_changed(&mut racing, &mut world, &["main.fol"])
+        .unwrap();
+    assert!(matches!(again.buffers[..], [(_, StoreChange::Reloaded(_))]));
+    assert_eq!(world.source("main.fol").unwrap().text(), "Theirs again.\n");
+    assert_eq!(editor.buffer("main.fol").unwrap().text(), "Theirs again.\n");
+}
+
+/// #1460: a file gone from the store closes its unmodified buffer and
+/// leaves the world, beside a buffer that reloads.
+#[test]
+fn a_store_change_closes_and_reloads_together() {
+    use folio::edit::{Editor, StoreChange};
+
+    let mut memory = two_files();
+    let mut world = store::world(&mut memory, World::builder()).unwrap();
+    let mut editor = Editor::new();
+    editor.open(&world, "a.fol").unwrap();
+    editor.open(&world, "main.fol").unwrap();
+    memory.remove("a.fol").unwrap();
+    memory.insert("main.fol", "Theirs.\n");
+    let changed = editor
+        .store_changed(&mut memory, &mut world, &[""])
+        .unwrap();
+    assert!(matches!(
+        changed.buffers[..],
+        [(_, StoreChange::Removed), (_, StoreChange::Reloaded(_))]
+    ));
+    assert!(editor.buffer("a.fol").is_none());
+    assert!(world.source("a.fol").is_none());
+    assert_eq!(world.source("main.fol").unwrap().text(), "Theirs.\n");
+}
+
+/// #1460: a store that keeps other bytes than the buffer's makes the save
+/// an error, and the buffer stays modified, so the change coming back is
+/// a conflict that puts the buffer's text back in the world. (Main also
+/// refused this save, by the text check before `adopt`; this keeps it so.)
+#[test]
+fn a_save_the_world_does_not_take_is_an_error() {
+    use folio::edit::{Editor, EditorError, StoreChange};
+
+    let mut store = Shouting(two_files());
+    let mut world = store::world(&mut store, World::builder()).unwrap();
+    let mut editor = Editor::new();
+    editor.open(&world, "main.fol").unwrap();
+    editor
+        .transact(&mut world, "main.fol", "Typing", None, |tx| {
+            tx.insert_text(0, "Big ")
+        })
+        .unwrap();
+
+    let saved = editor.save(&mut store, &mut world, "main.fol");
+    assert!(
+        matches!(saved, Err(EditorError::Diverged(ref path)) if path == "main.fol"),
+        "{saved:?}"
+    );
+    assert_eq!(store.0.files()["main.fol"], b"BIG HELLO WORLD.\n");
+    assert_eq!(
+        world.source("main.fol").unwrap().text(),
+        "BIG HELLO WORLD.\n"
+    );
+    let buffer = editor.buffer("main.fol").unwrap();
+    assert!(buffer.is_modified());
+    assert_eq!(buffer.text(), "Big Hello world.\n");
+
+    let back = editor
+        .store_changed(&mut store, &mut world, &["main.fol"])
+        .unwrap();
+    assert_eq!(back.buffers, [("main.fol".into(), StoreChange::Conflict)]);
+    assert_eq!(
+        world.source("main.fol").unwrap().text(),
+        "Big Hello world.\n"
+    );
+}
+
+/// A store that refuses to write one path.
+struct Refusing(MemoryStore, &'static str);
+
+impl SourceStore for Refusing {
+    fn paths(&mut self) -> std::io::Result<Vec<String>> {
+        self.0.paths()
+    }
+
+    fn read(&self, path: &str) -> std::io::Result<Option<Vec<u8>>> {
+        self.0.read(path)
+    }
+
+    fn write(&mut self, path: &str, bytes: &[u8]) -> std::io::Result<()> {
+        if path == self.1 {
+            return Err(std::io::Error::other("read-only"));
+        }
+        self.0.write(path, bytes)
+    }
+
+    fn remove(&mut self, path: &str) -> std::io::Result<bool> {
+        self.0.remove(path)
+    }
+}
+
+/// #1462: a buffer autosave cannot save does not stop the buffers after
+/// it, and each failure is reported; the failed buffer stays modified and
+/// due.
+#[test]
+fn autosave_saves_every_buffer_it_can() {
+    use folio::edit::{Editor, EditorError};
+    use std::time::Duration;
+
+    let mut store = Refusing(two_files(), "a.fol");
+    let mut world = store::world(&mut store, World::builder()).unwrap();
+    let mut editor = Editor::new();
+    for path in ["a.fol", "main.fol"] {
+        editor.open(&world, path).unwrap();
+        editor
+            .transact(&mut world, path, "Typing", None, |tx| {
+                tx.insert_text(0, "Big ")
+            })
+            .unwrap();
+    }
+    let autosaved = editor.autosave(&mut store, &mut world, Duration::from_secs(1));
+    assert_eq!(autosaved.saved, ["main.fol"]);
+    assert!(
+        matches!(
+            &autosaved.failed[..],
+            [(path, EditorError::Store(_))] if path == "a.fol"
+        ),
+        "{:?}",
+        autosaved.failed
+    );
+    assert_eq!(store.0.files()["main.fol"], b"Big Hello world.\n");
+    assert_eq!(store.0.files()["a.fol"], b"First.\n");
+    assert!(editor.buffer("a.fol").unwrap().is_modified());
+    assert!(!editor.buffer("main.fol").unwrap().is_modified());
+
+    store.1 = "";
+    let again = editor.autosave(&mut store, &mut world, Duration::from_secs(1));
+    assert_eq!(again.saved, ["a.fol"]);
+    assert_eq!(store.0.files()["a.fol"], b"Big First.\n");
 }

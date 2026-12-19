@@ -16,7 +16,11 @@
 #![deny(unsafe_code)]
 
 pub mod edit;
+pub mod glyphs;
 pub mod host;
+pub mod jobs;
+mod manifest;
+pub mod paint;
 pub mod portable;
 pub mod present;
 pub mod served;

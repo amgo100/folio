@@ -89,4 +89,56 @@ assert.equal(deck.isStale, true);
 assert.throws(() => deck.outline());
 assert.equal(project.deck("slides").isStale, false);
 
+// Off the JavaScript thread: promises of the same answers, which an abort
+// or an edit of the project rejects as cancelled.
+const handout = await project.compileAsync("pdf", "handout");
+assert.equal(handout.output.subarray(0, 4).toString(), "%PDF");
+const offThread = await project.compileAllAsync();
+assert.equal(offThread.length, builds.length);
+for (const b of offThread) {
+  assert.equal(b.hasErrors, false, `${b.variant} ${b.target}: ${b.diagnostics}`);
+  if (b.target === "docx" || b.target === "pptx") {
+    assert.ok(Array.isArray(JSON.parse(b.report).items), `${b.target} report`);
+  } else {
+    assert.ok(b.report == null, `${b.target} has no report`);
+  }
+}
+const cancelled = (error) =>
+  error.code === "Cancelled" && /cancelled/.test(error.message);
+const early = new AbortController();
+early.abort();
+await assert.rejects(project.compileAsync("pdf", "slides", null, early.signal), cancelled);
+project.setSource("main.fol", text("main.fol") + "\n// Another edit.\n");
+const controller = new AbortController();
+const aborted = project.compileAllAsync(controller.signal);
+controller.abort();
+await assert.rejects(aborted, cancelled);
+const making = project.deckAsync("slides");
+project.setSource("main.fol", text("main.fol") + "\n// A third edit.\n");
+await assert.rejects(making, cancelled);
+
+// A deck made off the thread lays its slides out on demand, and paints
+// its animations and live regions.
+const live = await project.deckAsync("slides");
+assert.equal(live.isStale, false);
+assert.equal(live.isLaidOut(0), true);
+let animated = -1;
+for (let i = 0; i < live.slideCount && animated < 0; i++) {
+  live.goTo(i, 1);
+  if (live.animations().length > 0) animated = i;
+}
+assert.ok(animated >= 0, "the lesson animates");
+const [flight] = live.animations();
+live.advanceTo(3_000_000);
+assert.ok(Buffer.isBuffer(live.painted()));
+const frames = live.animationFrames(flight.id, [flight.from, flight.to]);
+assert.equal(frames.length, 2);
+assert.ok(frames.every((f) => Buffer.isBuffer(f) && f.length > 0));
+const glyphs = live.glyphs(0, 24, ["3.0", "4.1", "5"]);
+assert.equal(glyphs.readUInt32LE(0), 3);
+assert.equal(live.glyphs(9999, 24, ["3.0"]), null);
+assert.throws(() => live.glyphs(0, 24, ["3.9"]));
+const manifest = project.deckManifest("pdf", "slides");
+assert.equal(manifest.slides.length, live.slideCount);
+
 console.log(`ok: ${built.length} builds, ${deck.slideCount} slides, ${steps} steps`);

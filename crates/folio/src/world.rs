@@ -999,6 +999,20 @@ impl World {
         self.nodes.span(id)
     }
 
+    /// How often the world's page cache had a page (SPEC §2.3): `hits` the
+    /// pages it gave back, `misses` those it broke and assembled.
+    pub fn page_stats(&self) -> folio_core::layout::PageStats {
+        use folio_core::db::Db;
+        self.db.page_cache().stats()
+    }
+
+    /// How many top-level blocks the flows the world's page cache built
+    /// took from earlier flows, and how many they built anew (#831).
+    pub fn flow_stats(&self) -> folio_core::layout::FlowStats {
+        use folio_core::db::Db;
+        self.db.page_cache().flow_stats()
+    }
+
     /// How often the world's layout cache had a drawing laid out (SPEC
     /// §9.4): `hits` the drawings it reused, `misses` those it laid out.
     pub fn drawing_stats(&self) -> crate::Stats {
@@ -1150,6 +1164,23 @@ impl World {
     /// In a long-lived world, what it keeps of each build.
     pub(crate) fn kept(&self) -> Option<&Kept> {
         self.kept.as_deref()
+    }
+
+    /// What cancels the compilations running on this handle, and only on
+    /// this one, from any thread: they return [`Cancelled`](crate::Cancelled)
+    /// as an edit would make them, and nothing else changes. Other handles,
+    /// such as the clones a build makes to run several builds in parallel,
+    /// have cancellers of their own.
+    ///
+    /// A request that comes just as one of a compilation's stages ends can
+    /// be missed, and the compilation then finishes:
+    /// [`Canceller::is_requested`] still says it came, for a caller that
+    /// must answer as if it had stopped.
+    pub fn canceller(&self) -> Canceller {
+        Canceller {
+            token: salsa::Database::cancellation_token(&self.db),
+            requested: Arc::default(),
+        }
     }
 
     pub(crate) fn db(&self) -> &Database {
@@ -1580,5 +1611,38 @@ impl folio_core::db::Db for Database {
 
     fn style_interner(&self) -> &folio_core::style::StyleInterner {
         &self.style_interner
+    }
+}
+
+/// Cancels the compilations running on one handle of a world
+/// ([`World::canceller`]). A clone is the same canceller.
+#[derive(Clone)]
+pub struct Canceller {
+    token: salsa::CancellationToken,
+    requested: Arc<std::sync::atomic::AtomicBool>,
+}
+
+impl Canceller {
+    /// Asks the compilations running on the handle to stop: each returns
+    /// [`Cancelled`](crate::Cancelled) at its next query. A compilation
+    /// that starts on the handle later stops at its first query, so a
+    /// canceller is for a handle made for one job and dropped after it.
+    pub fn cancel(&self) {
+        self.requested
+            .store(true, std::sync::atomic::Ordering::Relaxed);
+        self.token.cancel();
+    }
+
+    /// Whether [`Canceller::cancel`] was called.
+    pub fn is_requested(&self) -> bool {
+        self.requested.load(std::sync::atomic::Ordering::Relaxed)
+    }
+}
+
+impl Debug for Canceller {
+    fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Canceller")
+            .field("requested", &self.is_requested())
+            .finish()
     }
 }

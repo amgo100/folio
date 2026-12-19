@@ -21,7 +21,7 @@ which fixes output (SPEC §2.4).
 
 Each version lists what it adds and, before 1.0, what it breaks.
 
-## 0.1.4
+## 0.2.1
 
 Adds portable copies of a project for AI coding agents (SPEC §12.1, #1388):
 `Project.exportPortable()` answers `{ zip, files, notes, record }`, a copy
@@ -35,6 +35,45 @@ project as the host keeps it, its declarations put back, and `packages` the
 served packages' files with whether each changed and whether the export
 copied it. `version()` gains `commit`, the commit the addon was built from
 when `FOLIO_COMMIT` named it, or `null`. Breaks nothing.
+
+## 0.2.0
+
+Adds `PresentSession.goToLabel(label)` (#1383): moves to the first step of
+the slide a label names, a `#slide`, an element on one or a deck section's
+heading, so that a host that composes a deck from many sources jumps by
+the labels its sources carry. Adds `Deck.goToLabel(label)`, as
+`PresentSession`'s, and a deck opened again after an edit with its session
+kept: `Project.reopen(deck)` and `PresentSession.reopen(project)` open it
+at the project as it stands, in place; the dynamic elements and `#animate`
+timelines the edit keeps, known by node identity, keep their state, and
+the session stays on the slide it showed, found by its element's node
+identity.
+
+Breaks `Editor.autosave`: it answers `{ saved, failed }` in place of the
+paths saved, and a buffer it cannot save no longer stops the others nor
+throws. `saved` is the paths saved and `failed` each buffer that was due
+and could not be saved, as `{ path, message }`; such a buffer stays
+modified, so the next autosave tries it again (#1462).
+
+## 0.1.4
+
+Adds calls off the JavaScript thread, each a promise that an
+`AbortSignal` or an edit of the project cancels: `Project.compileAsync`,
+`compileAllAsync` and `deckAsync`. A cancelled promise rejects with an
+error whose `code` is `Cancelled`; a pending promise leaves the project
+free to edit. Adds the export report of DOCX and PPTX builds as
+`Built.report` (a JSON object, as the diagnostics document's `export`
+writes each), the deck manifest (`Project.deckManifest`), and, on
+`Deck`, live regions and `#animate` drawings painted by `painted()`,
+`regionsDue()`, `animations()`, `animationFrames(id, times)` and
+`isLaidOut(slide)`, and glyph masks for `@folio/viewer`'s
+`GlyphRequest` on `Deck` and `PresentSession` (`glyphs(font, size,
+["id.sub", …])`, the message the preview's `/glyphs/` answers with). A deck now lays its slides out on demand: when it
+opens, the first two and those its dynamic elements, animations and live
+regions stand on; around the slide the session shows as it moves; and
+any slide `step` or `thumbnail` asks for. A deck the project changed
+since still answers for the slides it holds, and fails for the others
+with "open the deck again". Breaks nothing.
 
 ## 0.1.3
 

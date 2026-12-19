@@ -201,6 +201,12 @@ impl Present {
         &self.deck
     }
 
+    /// The deck, for what lays a slide out on demand: its step lists,
+    /// thumbnails and painted pages.
+    pub fn deck_mut(&mut self) -> &mut Deck {
+        &mut self.deck
+    }
+
     /// The step the session shows.
     pub fn place(&self) -> Option<Place> {
         self.deck
@@ -227,6 +233,27 @@ impl Present {
     /// Moves to a step of a slide; whether it moved.
     pub fn go_to(&mut self, slide: usize, step: u32) -> bool {
         self.deck.go_to(slide, step)
+    }
+
+    /// Moves to the first step of the slide a label names: a `#slide`
+    /// with the label or holding the element that has it, or the heading
+    /// of a deck section, whose header slide or first slide it moves to
+    /// (`folio::live::labelled_slide`, #1383); whether it moved. A host
+    /// that composes a lesson from many sources jumps by the labels its
+    /// sources carry, which stay where they are across edits and
+    /// reorderings. Fails when no element the deck shows on a slide, or
+    /// heading of a deck section, has the label, or when the project
+    /// changed since the deck was opened.
+    pub fn go_to_label(&mut self, label: &str) -> HostResult<bool> {
+        self.deck.go_to_label(label)
+    }
+
+    /// Opens the deck again at the project as it stands, keeping the
+    /// session and the frame budget ([`crate::host::Host::reopen`],
+    /// #1383): what a host calls after it edits or recomposes the
+    /// project while it presents.
+    pub fn reopen(&mut self, host: &mut crate::host::Host) -> HostResult<()> {
+        host.reopen(&mut self.deck)
     }
 
     /// The next step; whether it moved.

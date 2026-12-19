@@ -106,8 +106,8 @@ assert.deepEqual(project.save(store, "folio.toml", Buffer.from(manifest)).errors
 const editor = new Editor();
 editor.open(project, "main.fol");
 editor.transact(project, "main.fol", "Typing", [{ op: "insertText", at: 0, text: "Hello. " }]);
-assert.deepEqual(editor.autosave(project, store, 200), [], "not idle long enough");
-assert.deepEqual(editor.autosave(project, store, 1000), ["main.fol"]);
+assert.deepEqual(editor.autosave(project, store, 200), { saved: [], failed: [] }, "not idle long enough");
+assert.deepEqual(editor.autosave(project, store, 1000), { saved: ["main.fol"], failed: [] });
 assert.ok(store.read("main.fol").toString().startsWith("Hello. "));
 // Its own write coming back changes nothing.
 let event = editor.storeChanged(project, store, ["main.fol"]);
@@ -125,6 +125,26 @@ assert.equal(event.buffers[0].change, "conflict");
 assert.equal(editor.text("main.fol"), "Mine. Changed elsewhere.\n");
 assert.equal(editor.save(project, store, "main.fol").modified, false);
 assert.equal(store.read("main.fol").toString(), "Mine. Changed elsewhere.\n");
+
+// A buffer autosave cannot save is reported, and the others are saved.
+store.write("notes.fol", Buffer.from("Notes.\n"));
+project.update(store, ["notes.fol"]);
+editor.open(project, "notes.fol");
+editor.transact(project, "notes.fol", "Typing", [{ op: "insertText", at: 0, text: "More. " }]);
+editor.transact(project, "main.fol", "Typing", [{ op: "insertText", at: 0, text: "Again. " }]);
+const write = store.write;
+store.write = function (path, bytes) {
+  if (path === "main.fol") throw new Error("read-only");
+  return write.call(this, path, bytes);
+};
+const partly = editor.autosave(project, store, 1000);
+store.write = write;
+assert.deepEqual(partly.saved, ["notes.fol"]);
+assert.equal(partly.failed.length, 1);
+assert.equal(partly.failed[0].path, "main.fol");
+assert.match(partly.failed[0].message, /read-only/);
+assert.equal(editor.state("main.fol").modified, true);
+assert.deepEqual(editor.autosave(project, store, 1000), { saved: ["main.fol"], failed: [] });
 
 // A snapshot opens as the same project; served packages are the host's.
 const snapshot = MemoryStore.snapshot(store);

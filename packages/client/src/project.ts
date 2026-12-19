@@ -37,6 +37,8 @@ export interface DeckLike {
   thumbnail(slide: number, step: number, width: number): Uint8Array;
   font(id: number): FontBytes | null;
   goTo(slide: number, step: number): boolean;
+  /** Moves to the slide a label names (a `#slide`, an element on one, a deck section's heading); throws for a label on no slide. */
+  goToLabel(label: string): boolean;
   forward(): boolean;
   back(): boolean;
 }
@@ -57,12 +59,14 @@ export interface ProjectLike {
   compile(target: string, variant?: string | null, version?: string | null): Built;
   compileAll(): Built[];
   deck(variant?: string | null): DeckLike | null;
+  /** Opens a deck again at the project as it stands, keeping its session. */
+  reopen(deck: DeckLike): void;
 }
 
 // What the core's end serves: methods only, getters as methods, decks as
 // handles.
 class ServedDeck {
-  constructor(private readonly deck: DeckLike) {}
+  constructor(private readonly deck: DeckLike, private readonly project: ProjectLike) {}
   slideCount() { return this.deck.slideCount; }
   isStale() { return this.deck.isStale; }
   outline() { return this.deck.outline(); }
@@ -70,8 +74,10 @@ class ServedDeck {
   thumbnail(slide: number, step: number, width: number) { return this.deck.thumbnail(slide, step, width); }
   font(id: number) { return this.deck.font(id); }
   goTo(slide: number, step: number) { return this.deck.goTo(slide, step); }
+  goToLabel(label: string) { return this.deck.goToLabel(label); }
   forward() { return this.deck.forward(); }
   back() { return this.deck.back(); }
+  reopen() { this.project.reopen(this.deck); }
 }
 
 class ServedProject {
@@ -93,7 +99,7 @@ class ServedProject {
   compileAll() { return this.project.compileAll(); }
   deck(variant: string | null) {
     const deck = this.project.deck(variant);
-    return deck ? new Remote(new ServedDeck(deck)) : null;
+    return deck ? new Remote(new ServedDeck(deck, this.project)) : null;
   }
 }
 
@@ -117,8 +123,16 @@ export class DeckClient {
   }
   font(id: number): Promise<FontBytes | null> { return this.call("font", id); }
   goTo(slide: number, step: number): Promise<boolean> { return this.call("goTo", slide, step); }
+  /** Moves to the first step of the slide a label names; rejects for a label on no slide. */
+  goToLabel(label: string): Promise<boolean> { return this.call("goToLabel", label); }
   forward(): Promise<boolean> { return this.call("forward"); }
   back(): Promise<boolean> { return this.call("back"); }
+  /**
+   * Opens the deck again after the project changed, keeping its session:
+   * the elements and timelines an edit keeps keep their state, and the
+   * session stays on the slide it showed.
+   */
+  reopen(): Promise<void> { return this.call("reopen"); }
   /** Lets the core drop the deck. */
   release(): void { this.connection.release(this.handle); }
 }

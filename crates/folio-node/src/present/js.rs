@@ -97,8 +97,12 @@ impl JsPresent {
 
     /// The display lists of a step (slides from 0, steps from 1).
     #[napi]
-    pub fn step(&self, slide: u32, step: u32) -> Result<JsStepLists> {
-        let lists = self.present.deck().step(index(slide), step).map_err(js)?;
+    pub fn step(&mut self, slide: u32, step: u32) -> Result<JsStepLists> {
+        let lists = self
+            .present
+            .deck_mut()
+            .step(index(slide), step)
+            .map_err(js)?;
         Ok(JsStepLists {
             width: f64::from(lists.width),
             height: f64::from(lists.height),
@@ -106,16 +110,45 @@ impl JsPresent {
         })
     }
 
-    /// The slide shown painted for its elements' views, or `null`.
+    /// Glyphs of a font the display lists name, as `Deck.glyphs` gives
+    /// them.
     #[napi]
-    pub fn painted(&self) -> Result<Option<Buffer>> {
-        Ok(self.present.deck().painted().map_err(js)?.map(Buffer::from))
+    pub fn glyphs(&self, font: u32, size: f64, glyphs: Vec<String>) -> Result<Option<Buffer>> {
+        crate::bindings::glyph_message(self.present.deck(), font, size, &glyphs)
+    }
+
+    /// The slide shown painted at the session's time, or `null`.
+    #[napi]
+    pub fn painted(&mut self) -> Result<Option<Buffer>> {
+        Ok(self
+            .present
+            .deck_mut()
+            .painted()
+            .map_err(js)?
+            .map(Buffer::from))
     }
 
     /// Moves to a step of a slide; whether it moved.
     #[napi]
     pub fn go_to(&mut self, slide: u32, step: u32) -> bool {
         self.present.go_to(index(slide), step)
+    }
+
+    /// Moves to the first step of the slide a label names (a `#slide`, an
+    /// element on one, or a deck section's heading); whether it moved.
+    /// Throws when nothing on a slide has the label.
+    #[napi]
+    pub fn go_to_label(&mut self, label: String) -> Result<bool> {
+        self.present.go_to_label(&label).map_err(js)
+    }
+
+    /// Opens the deck again at the project as it stands, keeping the
+    /// session: what a host calls after it edits or recomposes the
+    /// project while it presents. Throws where nothing in the variant
+    /// starts a slide any longer.
+    #[napi]
+    pub fn reopen(&mut self, project: &mut JsProject) -> Result<()> {
+        self.present.reopen(&mut project.host).map_err(js)
     }
 
     /// The next step; whether it moved.

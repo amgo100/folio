@@ -169,14 +169,16 @@ impl JsEditor {
 
     /// Saves every modified buffer through the store when the editor has
     /// been idle for `idleMs` milliseconds by the host's clock, at least
-    /// one second; the paths saved.
+    /// one second. Answers `{ saved, failed }`: the paths saved, and each
+    /// buffer that could not be saved as `{ path, message }`. One that
+    /// fails does not stop the others, and stays modified.
     #[napi]
     pub fn autosave(
         &mut self,
         project: &mut JsProject,
         store: Object<'_>,
         idle_ms: f64,
-    ) -> Result<Vec<String>> {
+    ) -> Result<serde_json::Value> {
         // A negative or unknown time is no idle time; one past what a
         // duration holds is the longest.
         let idle = if idle_ms > 0.0 {
@@ -185,9 +187,7 @@ impl JsEditor {
             Duration::ZERO
         };
         let mut store = JsStore { object: &store };
-        self.editing
-            .autosave(&mut project.host, &mut store, idle)
-            .map_err(js)
+        json(&self.editing.autosave(&mut project.host, &mut store, idle))
     }
 
     /// Takes in paths that changed in the store outside the editor: the

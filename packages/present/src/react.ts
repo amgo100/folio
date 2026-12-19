@@ -38,9 +38,16 @@ export function createFolioSlide(React: ReactLike): (props: FolioSlideProps) => 
     React.useEffect(() => {
       if (ref.current) ref.current.presentWindow = props.presentWindow;
     }, [props.presentWindow]);
+    // `show` is set as the attribute from the ref, as the element is
+    // committed: React 19 would assign a prop of that name to the
+    // element's getter-only `show` property, which throws. A new callback
+    // each render sets it again when the prop changes.
+    const show = props.show ?? "current";
     const attributes: Record<string, unknown> = {
-      ref,
-      show: props.show ?? "current",
+      ref: (node: FolioSlideElement | null) => {
+        ref.current = node;
+        if (node && node.getAttribute("show") !== show) node.setAttribute("show", show);
+      },
       class: props.className,
       style: props.style,
     };

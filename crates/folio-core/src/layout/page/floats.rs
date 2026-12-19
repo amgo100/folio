@@ -895,7 +895,7 @@ pub(in crate::layout) fn measure(page: &PageRequest<'_>, float: &Float, top: boo
         column_breaks: false,
         until: None,
     };
-    let (out, _, _) = layout_page(&request);
+    let (out, ..) = layout_page(&request);
     let fragment = &out.fragment;
     let lined = fragment.first_baseline != Abs::zero() || fragment.last_baseline != Abs::zero();
     Laid {
@@ -937,7 +937,7 @@ pub(in crate::layout) fn measure_at(page: &PageRequest<'_>, float: &Float, width
         column_breaks: false,
         until: None,
     };
-    let (out, _, _) = layout_page(&request);
+    let (out, ..) = layout_page(&request);
     let fragment = &out.fragment;
     let lined = fragment.first_baseline != Abs::zero() || fragment.last_baseline != Abs::zero();
     Laid {

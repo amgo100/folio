@@ -56,6 +56,15 @@
 //! project laid out again after a word is added to the last segment of
 //! its two-column set.
 //!
+//! `recompose` counts what a host waits for after it changes a deck it
+//! composes from twenty sources in memory (#1383,
+//! [`folio_testkit::composed`]): every step of every slide laid out again
+//! for the live target, as a host that opens the deck again does, after
+//! an edit to a word of one source (`edit`) and after a swap of two
+//! sources in the entry file (`swap`). The page cache gives back every
+//! slide the change leaves as it was, so each counts the deck's queries
+//! and the one slide, or none, it breaks again.
+//!
 //! Callgrind counts only the benchmark function's thread. The benchmarks
 //! run with one `rayon` thread (`RAYON_NUM_THREADS=1`), and with one
 //! thread `folio-text` shapes on the calling thread instead of handing
@@ -80,6 +89,7 @@ use std::hint::black_box;
 use std::ops::Range;
 
 use folio::{BuildMode, Name, Target, World};
+use folio_testkit::composed::{self, Change, Composed};
 use folio_testkit::corpus::{self, Project};
 use folio_testkit::live_budget::{AnimationFrames, RegionFrames};
 use folio_testkit::refdoc::{self, Edit, Spec};
@@ -393,6 +403,38 @@ fn recompile_reference_after_edit(
     )
 }
 
+/// The composed deck of [`composed::SOURCES`] sources laid out, with an
+/// edit to a word of its eighth source.
+fn composed_edit() -> (World, Change) {
+    let world = Composed::new(composed::SOURCES).world();
+    composed::lay_out(&world);
+    (world, Composed::word_edit(7))
+}
+
+/// The composed deck laid out, with a swap of its fourth and thirteenth
+/// sources.
+fn composed_swap() -> (World, Change) {
+    let mut deck = Composed::new(composed::SOURCES);
+    let world = deck.world();
+    composed::lay_out(&world);
+    let swap = deck.swap(3, 12);
+    (world, swap)
+}
+
+// Lays a composed deck out again after a change to it, as a host that
+// opens the deck again does: every step of every slide, with the memoised
+// queries and the shaping, line and page caches warm; returns the number
+// of pages.
+#[library_benchmark]
+#[bench::edit(setup = composed_edit, teardown = drop_world)]
+#[bench::swap(setup = composed_swap, teardown = drop_world)]
+fn recompose((mut world, change): (World, Change)) -> (usize, World) {
+    world
+        .edit_source(&change.path, change.range, &change.with)
+        .expect("a valid edit");
+    (black_box(composed::lay_out(&world)), world)
+}
+
 /// The acceptance lesson's animated slide, compiled for the live target and
 /// one frame drawn.
 fn animation_frames() -> AnimationFrames {
@@ -444,6 +486,7 @@ library_benchmark_group!(
         rebalance,
         compile_variants,
         compile_paper,
+        recompose,
         parse
     ]
 );

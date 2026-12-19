@@ -403,7 +403,7 @@ pub(super) fn lay(
         column_breaks: false,
         until: None,
     };
-    let (out, _, _) = layout_page(&request);
+    let (out, ..) = layout_page(&request);
     // The space before its first block's box, which parts it from the note
     // above it.
     let gap = note.flow.items.first().map_or(Abs::zero(), |item| {
