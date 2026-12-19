@@ -13,7 +13,7 @@
 
 import { decode, type DisplayList } from "@folio/viewer";
 import { type Area, type CaretBox, type CaretData, type CaretLine, CaretMap, type CaretSegment, type CaretStop } from "./caret.ts";
-import type { BlockKind, BufferState, EditEvent, EditorCore, EmphasisStyle, Op } from "./core.ts";
+import type { BlockKind, BufferState, EditEvent, EditorCore, EmphasisStyle, MirrorNode, Op } from "./core.ts";
 import type { Replacement } from "./text.ts";
 import {
   applyReplacements, byteAt, byteLength, endOfEdit, graphemeAfter, graphemeBefore, mapOffset, sliceBytes, utf16At,
@@ -63,6 +63,8 @@ export interface Change { kind: ChangeKind; event?: EditEvent }
 /** What a view draws: the pages, the caret, the selection and the composition. */
 export interface View {
   lists: DisplayList[];
+  /** What a screen reader reads of each page, as the pages shown were laid out; empty without one. */
+  mirror: (MirrorNode[] | null)[];
   caret: CaretBox | null;
   selection: Area[];
   composition: Area[];
@@ -96,6 +98,7 @@ export class EditorSession {
   /** How many edits had been made when the pages shown were laid out (`edits` counted with those dropped). */
   private mapSeq = 0;
   private lists: DisplayList[] = [];
+  private mirror: (MirrorNode[] | null)[] = [];
   /** Whether the text changed since the last layout. */
   private stale = true;
   /** Whether the last layout of the text as it stands failed: it is not tried again by itself. */
@@ -333,6 +336,7 @@ export class EditorSession {
     let lists: DisplayList[];
     let map: CaretMap;
     let token: number | undefined;
+    let mirror: (MirrorNode[] | null)[];
     // The layout is of the text as the edits made so far left it.
     const seq = this.edits.length + this.editsDropped;
     try {
@@ -344,6 +348,7 @@ export class EditorSession {
       }
       map = new CaretMap(layout.caret);
       token = layout.token;
+      mirror = layout.mirror ?? [];
     } catch (error) {
       // Not tried again by itself until the text changes: a core whose
       // pages cannot be had or read would be asked forever.
@@ -351,6 +356,7 @@ export class EditorSession {
       throw error;
     }
     this.lists = lists;
+    this.mirror = mirror;
     this.map = map;
     this.mapSeq = seq;
     this.layoutToken = token;
@@ -468,6 +474,7 @@ export class EditorSession {
     const comp = this.composition;
     return {
       lists: this.lists,
+      mirror: this.mirror,
       caret: caretAt === null ? null : map.caret(caretAt),
       selection: range ? map.selection(range.path, range.start, range.end) : [],
       composition: comp && comp.end > comp.start ? map.selection(comp.path, comp.start, comp.end) : [],

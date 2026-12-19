@@ -31,6 +31,8 @@ export interface AddonPages {
   glyphs(font: number, size: number, glyphs: string[]): Uint8Array | null;
   /** The marks over a page, as an overlay message of the wire format (API 0.2.3). */
   overlay?(page: number, request: { misspellings?: Place[] }): Uint8Array;
+  /** A page's text for screen readers, from the build's structure (API 0.2.19). */
+  mirror?(page: number): unknown;
 }
 
 /** Bytes of a project file. */
@@ -530,7 +532,15 @@ export function windowApi(core: StudioCore, window: number): object {
       byFonts.set(key, pages);
       if (byFonts.size > 4) byFonts.delete(byFonts.keys().next().value!);
       const caret = typeof pages.caret === "string" ? JSON.parse(pages.caret) as unknown : pages.caret;
-      return { lists: pages.lists.map((l) => new Uint8Array(l)), caret, token };
+      const lists = pages.lists.map((l) => new Uint8Array(l));
+      const of = pages;
+      if (!of.mirror) return { lists, caret, token };
+      // The page view's text for screen readers (#164).
+      const mirror = lists.map((_, i) => {
+        const page = of.mirror!(i);
+        return typeof page === "string" ? JSON.parse(page) as unknown : page;
+      });
+      return { lists, caret, token, mirror };
     },
     glyphs: (font: number, size: number, glyphs: string[], of?: number) => {
       if (of === undefined) return pages?.glyphs(font, size, glyphs) ?? null;

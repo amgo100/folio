@@ -52,10 +52,21 @@ test("the window's landmarks and toolbar", { skip }, async () => {
 });
 
 test("the page view", { skip }, async () => {
-  // The pages as a screen reader meets them. They show no text to it yet:
-  // the accessibility review (#164) gives the page view its reading, and
-  // this snapshot changes with it.
-  await matches("pages", studio.window.getByRole("main"));
+  // The pages as a screen reader meets them (#164): the canvases are
+  // hidden from it, and their text is read from the editor's mirror, page
+  // by page. The first page is the snapshot; every page has its section.
+  const { window } = studio;
+  const pages = window.getByRole("document", { name: "Pages as text" });
+  assert.equal(await pages.getByRole("region").count(), await window.locator("folio-page").count(),
+    "a section per page");
+  await matches("pages", pages.getByRole("region", { name: "Page 1", exact: true }));
+});
+
+test("the caret's place is announced", { skip }, async () => {
+  const { window, caretBefore } = studio;
+  await caretBefore("A cyclist rides");
+  const status = window.locator("folio-editor").getByRole("status");
+  await status.filter({ hasText: "A cyclist rides" }).waitFor({ timeout: 10_000 });
 });
 
 test("the panels with the caret in a question", { skip }, async () => {

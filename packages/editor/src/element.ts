@@ -19,11 +19,18 @@
 // owns windows, menus, storage and shortcuts it binds before the editor's.
 // A host draws marks of its own over a page, such as misspelled words'
 // squiggles, with `setOverlay`.
+//
+// For screen readers it is a text field of many lines (`role="textbox"`,
+// unless the host sets a role) whose pages, canvases, are hidden from them:
+// they read the pages' mirror instead, which the core gives with each
+// layout (`Layout.mirror`, `mirror.ts`), and hear the node the caret
+// enters through a live region.
 
 import type { DisplayList, Overlay } from "@folio/viewer";
 import { defineFolioPage, type FolioPageElement } from "@folio/viewer/element";
 import type { EditEvent, EditorCore } from "./core.ts";
 import { EditorInput } from "./input.ts";
+import { PageMirror } from "./mirror.ts";
 import { EditorSession, type View } from "./session.ts";
 
 /** The event fired after each change of the text; its detail is the editing event. */
@@ -50,6 +57,7 @@ const STYLE = `
 /** Edits the pages of a build. */
 export class FolioEditorElement extends HTMLElement {
   private readonly pagesEl: HTMLDivElement;
+  private readonly mirror = new PageMirror();
   private pages: { page: FolioPageElement; overlay: HTMLDivElement; wrap: HTMLDivElement }[] = [];
   private current: EditorSession | null = null;
   private input: EditorInput | null = null;
@@ -67,7 +75,9 @@ export class FolioEditorElement extends HTMLElement {
     this.pagesEl = document.createElement("div");
     this.pagesEl.className = "pages";
     this.pagesEl.setAttribute("part", "pages");
-    root.append(style, this.pagesEl);
+    // The pages are canvases: a screen reader reads their mirror instead.
+    this.pagesEl.setAttribute("aria-hidden", "true");
+    root.append(style, this.pagesEl, this.mirror.document, this.mirror.live);
     this.addEventListener("pointerdown", (e) => this.pointer(e, false));
     this.addEventListener("pointermove", (e) => {
       if (this.dragging && e.buttons & 1) this.pointer(e, true);
@@ -90,6 +100,12 @@ export class FolioEditorElement extends HTMLElement {
   }
 
   connectedCallback(): void {
+    // A text field of many lines, unless the host says otherwise.
+    if (!this.hasAttribute("role")) this.setAttribute("role", "textbox");
+    if (!this.hasAttribute("aria-multiline")) this.setAttribute("aria-multiline", "true");
+    if (!this.hasAttribute("aria-label") && !this.hasAttribute("aria-labelledby")) {
+      this.setAttribute("aria-label", "Pages");
+    }
     if (!this.input) this.attach();
   }
 
@@ -105,6 +121,8 @@ export class FolioEditorElement extends HTMLElement {
     this.input = null;
     if (this.frame) cancelAnimationFrame(this.frame);
     this.frame = 0;
+    // No pages to read until a session draws them again.
+    this.mirror.clear();
   }
 
   /** Takes input for the session and listens to it. */
@@ -239,6 +257,8 @@ export class FolioEditorElement extends HTMLElement {
       el.style.height = pct(h, list.height);
       p.overlay.append(el);
     };
+    const focus = session.focus;
+    this.mirror.update(view.mirror, focus && { page: view.caret?.page ?? null, path: focus.path, offset: focus.offset });
     for (const a of view.selection) box(a.page, "selection", a.x, a.y, a.width, a.height);
     for (const a of view.composition) box(a.page, "composition", a.x, a.y, a.width, a.height);
     if (view.caret) box(view.caret.page, "caret", view.caret.x, view.caret.y, 0, view.caret.height);

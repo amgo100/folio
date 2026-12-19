@@ -1,5 +1,5 @@
 {
-  "api": "0.2.18",
+  "api": "0.2.19",
   "exports": {
     "Deck": [
       "advanceTo",
@@ -61,6 +61,7 @@
       "fonts",
       "glyphs",
       "lists",
+      "mirror",
       "overlay",
       "overlaySvg",
       "revision",

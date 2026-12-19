@@ -24,6 +24,21 @@ Prebuilt binaries for hosts, and how a host bundles them, are in
 
 Each version lists what it adds and, before 1.0, what it breaks.
 
+## 0.2.19
+
+Adds what a screen reader reads of an editor's pages (SPEC §12.4, #164).
+`Pages.mirror(page)` answers page `page`'s accessible mirror, read from
+the build's structure as the PDF writer tags it: `[{ role, level, text,
+place }]` in the order the page draws them, `role` one of `title`,
+`heading`, `paragraph`, `listitem`, `caption`, `note`, `code`,
+`columnheader`, `cell`, `figure`, `formula` and `text` (text no node
+holds, such as a page's header), `level` a heading's level or a list
+item's depth (else `null`), `text` what is read (the page's text of a
+node, a figure's alt text, a formula's reading inline in its sentence or
+as a node of its own for a display), `place` `{ path, start, end }`
+where its element is written, or `null`; `null` past the last page. A
+table's repeated header rows are left out. Breaks nothing.
+
 ## 0.2.18
 
 Adds graphic editing (SPEC §9.6, §12.4, #156). `Project.graphic(target,

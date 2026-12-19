@@ -67,6 +67,13 @@ Chromium on the real addon, from the key event to the frame that draws
 them, against the two frames of the M8 exit criterion; `cargo test -p
 folio-node` runs it on the unoptimised addon without the timing.
 
+Screen readers read the pages from their mirror (`mirror.ts`, #164): the
+text of each page by role and level, from `Layout.mirror` (the addon's
+`Pages.mirror`, API 0.2.19), drawn out of sight in the editor's shadow
+root with a section per page, while the canvases are hidden from them; the
+editor itself is a multi-line `textbox` named "Pages", and a polite live
+region says the heading, list item or paragraph the caret moves into.
+
 Plain TypeScript with erasable syntax only, so Node runs it directly.
 `tsc -p tsconfig.json` type-checks it; `node --test test/*.test.mjs` runs
 its tests: the session on the stand-in core, and in Chromium through

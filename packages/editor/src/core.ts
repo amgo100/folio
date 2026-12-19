@@ -76,6 +76,27 @@ export interface Layout {
    * Optional: without it, glyphs come from the pages laid out last.
    */
   token?: number;
+  /**
+   * What a screen reader reads of each page (`folio-node`'s `Pages.mirror`,
+   * API 0.2.19), or null for a page without one. Optional: without it the
+   * editor offers no reading of its pages.
+   */
+  mirror?: (MirrorNode[] | null)[];
+}
+
+/**
+ * A node of a page's accessible mirror (SPEC §12.4): a heading, paragraph,
+ * list item, caption, note, code, table cell, figure (by its alt text),
+ * formula (by its reading) or text no node holds, with where its element
+ * is written.
+ */
+export interface MirrorNode {
+  role: "title" | "heading" | "paragraph" | "listitem" | "caption" | "note" | "code"
+    | "columnheader" | "cell" | "figure" | "formula" | "text";
+  /** A heading's level or a list item's depth, from 1. */
+  level: number | null;
+  text: string;
+  place: { path: string; start: number; end: number } | null;
 }
 
 /**
@@ -152,6 +173,8 @@ export interface AddonPages {
   /** A key of the faces the lists' font ids name (API 0.2.5 or later). */
   fonts?: string;
   glyphs(font: number, size: number, glyphs: string[]): Uint8Array | null;
+  /** What a screen reader reads of a page (API 0.2.19 or later). */
+  mirror?(page: number): unknown;
 }
 
 /**
@@ -299,7 +322,14 @@ export function addonCore(
         }
       }
       const caret = typeof pages.caret === "string" ? JSON.parse(pages.caret) : pages.caret;
-      return { lists: pages.lists.map((l) => new Uint8Array(l)), caret: caret as CaretData, token };
+      const lists = pages.lists.map((l) => new Uint8Array(l));
+      const mirror = pages.mirror
+        ? lists.map((_, i) => {
+          const page = pages.mirror!(i);
+          return (typeof page === "string" ? JSON.parse(page) : page) as MirrorNode[] | null;
+        })
+        : undefined;
+      return mirror ? { lists, caret: caret as CaretData, token, mirror } : { lists, caret: caret as CaretData, token };
     },
     glyphs: (font, size, glyphs, token) => kept.glyphs(font, size, glyphs, token),
     typedCaret() {

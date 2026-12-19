@@ -39,6 +39,8 @@ pub struct EditPages {
     index: Arc<Index>,
     /// The build's local overrides, for their markers.
     overrides: Arc<Vec<Override>>,
+    /// What a screen reader reads of each page (`crate::mirror`).
+    pub(crate) mirror: Arc<folio::mirror::Mirror>,
 }
 
 /// What an editor asks [`EditPages::overlay`] to mark on a page.
@@ -237,6 +239,9 @@ fn lay_out(
         handles: Arc::new(Handles::new(&document, &fragments)),
         index: Arc::new(Index::new(world, &fragments)),
         overrides: Arc::new(overrides),
+        mirror: Arc::new(
+            folio::mirror::mirror(world, target, variant, version, &fragments).map_err(failed)?,
+        ),
     })
 }
 
