@@ -209,11 +209,16 @@ export class EditorInput {
       if (cut) void this.session.copy(true);
       return;
     }
-    // Moves are still waiting: the selection is read once they are made,
-    // and written to the clipboard then.
+    // Moves are still waiting: the selection is read once they are made
+    // and written to the clipboard then; a cut deletes it only once the
+    // clipboard has it.
     e.preventDefault();
-    void this.session.copy(cut).then((text) => {
-      if (text !== "") return navigator.clipboard?.writeText(text);
+    const clipboard = globalThis.navigator?.clipboard;
+    if (!clipboard) return;
+    void this.session.copy(false).then(async (text) => {
+      if (text === "") return;
+      await clipboard.writeText(text);
+      if (cut) await this.session.cutIf(text);
     }).catch((error) => this.session.onError(error));
   }
 

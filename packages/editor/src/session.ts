@@ -163,19 +163,36 @@ export class EditorSession {
   /** Opens a buffer on `path` and puts the caret on its first stop. */
   open(path: string): Promise<void> {
     return this.run(async () => {
-      const { text, state } = await this.core.open(path);
-      this.texts.set(path, text);
-      this.states.set(path, state);
+      await this.ensureOpen(path);
       this.stale = true;
-      await this.relayout();
-      if (!this.focus) {
-        const first = this.map.stops.findIndex((s) => this.map.paths[s.file] === path);
-        const offset = first >= 0 ? this.map.stops[first]!.offset : 0;
-        this.focus = { path, offset };
+      // The caret starts at the file's start, and moves to its first stop
+      // once the pages are laid out; a layout that fails leaves it there.
+      const placed = !this.focus;
+      if (placed) {
+        this.focus = { path, offset: 0 };
         this.anchor = { ...this.focus };
-        this.emit({ kind: "selection" });
+      }
+      try {
+        await this.relayout();
+      } finally {
+        if (placed) {
+          const first = this.map.stops.findIndex((s) => this.map.paths[s.file] === path);
+          if (first >= 0) {
+            this.focus = { path, offset: this.map.stops[first]!.offset };
+            this.anchor = { ...this.focus };
+          }
+          this.emit({ kind: "selection" });
+        }
       }
     }).then(() => undefined);
+  }
+
+  /** Opens a buffer on `path` unless one is open: the pages may show text of files the host did not open. */
+  private async ensureOpen(path: string): Promise<void> {
+    if (this.texts.has(path)) return;
+    const { text, state } = await this.core.open(path);
+    this.texts.set(path, text);
+    this.states.set(path, state);
   }
 
   /** Lays out the pages again and finds the caret's stop in them. */
@@ -232,11 +249,12 @@ export class EditorSession {
   }
 
   /** Places the caret at a stop, keeping the anchor when extending. */
-  private place(stop: number | null, extend: boolean, keepGoal = false): void {
+  private async place(stop: number | null, extend: boolean, keepGoal = false): Promise<void> {
     if (stop === null) return;
     const s = this.map.stops[stop];
     const path = this.map.path(stop);
     if (!s || path === null) return;
+    await this.ensureOpen(path);
     this.focus = { path, offset: s.offset };
     if (!extend || !this.anchor) this.anchor = { ...this.focus };
     if (!keepGoal) this.goalX = null;
@@ -274,7 +292,7 @@ export class EditorSession {
         case "up": case "down": {
           const x = this.goalX ?? map.stops[here]!.x;
           to = motion === "up" ? map.up(here, x) : map.down(here, x);
-          this.place(to, extend, true);
+          await this.place(to, extend, true);
           if (to !== null) this.goalX = x;
           return;
         }
@@ -291,7 +309,7 @@ export class EditorSession {
         if (further === null) break;
         to = further;
       }
-      this.place(to, extend);
+      await this.place(to, extend);
     }).then(() => undefined);
   }
 
@@ -299,13 +317,14 @@ export class EditorSession {
   click(page: number, x: number, y: number, extend = false): Promise<void> {
     return this.run(async () => {
       await this.fresh();
-      this.place(this.map.hit(page, x, y), extend);
+      await this.place(this.map.hit(page, x, y), extend);
     }).then(() => undefined);
   }
 
   /** Selects bytes `anchor` to `focus` of `path`, as an input method asks. */
   select(path: string, anchor: number, focus: number): Promise<void> {
     return this.run(async () => {
+      await this.ensureOpen(path);
       this.anchor = { path, offset: anchor };
       this.focus = { path, offset: focus };
       this.goalX = null;
@@ -473,8 +492,10 @@ export class EditorSession {
       const path = this.focus.path;
       const text = this.texts.get(path) ?? "";
       const offset = this.focus.offset;
+      // From the caret's own stop to the neighbouring stop at another
+      // offset; from a caret at no stop (in markup), the grapheme beside it.
       let other: number | null = null;
-      let at = map.near(path, offset);
+      let at = map.at(path, offset);
       while (at !== null) {
         at = forward ? map.next(at) : map.prev(at);
         if (at === null || map.path(at) !== path) {
@@ -484,7 +505,6 @@ export class EditorSession {
         if (map.stops[at]!.offset !== offset) break;
       }
       if (at !== null) other = map.stops[at]!.offset;
-      // Without a stop beside it, the grapheme beside the caret where the pages show it.
       if (other === null || (forward ? other <= offset : other >= offset)) {
         other = forward ? graphemeAfter(text, offset) : graphemeBefore(text, offset);
       }
@@ -533,6 +553,19 @@ export class EditorSession {
       return selected;
     });
     return text ?? "";
+  }
+
+  /**
+   * Deletes the selection as a cut, if its source text is still `text`:
+   * for a cut whose text was put on the clipboard first.
+   */
+  cutIf(text: string): Promise<boolean> {
+    return this.run(async () => {
+      if (text === "" || this.selectedText() !== text) return false;
+      await this.endComposition();
+      this.typing = null;
+      return this.deleteSelection(this.nextGroup(), LABELS.cut);
+    }).then((done) => done ?? false);
   }
 
   /** Pastes plain text at the caret, as one undo step. */

@@ -180,3 +180,30 @@ test("an input method's replacement is made only against the text it saw", async
   assert.equal(await session.replaceAgainst("main.fol", "teh cat\n", 4, 7, "dog"), false);
   assert.equal(text(), "the cat\n");
 });
+
+test("a click in text of a file the host did not open opens its buffer", async () => {
+  const core = toyCore({ "main.fol": "ab\n", "chapter.fol": "cd\n" });
+  const session = new EditorSession(core);
+  session.onError = (e) => { throw e; };
+  await session.open("main.fol");
+  await session.click(0, 10, 30); // The second line: chapter.fol's "cd".
+  assert.deepEqual(session.focus, { path: "chapter.fol", offset: 0 });
+  session.insertText("x");
+  await session.settled();
+  assert.equal(core.files.get("chapter.fol"), "xcd\n");
+  assert.equal(core.files.get("main.fol"), "ab\n");
+});
+
+test("a first layout that fails leaves a caret to type with", async () => {
+  const core = toyCore({ "main.fol": "ab\n" });
+  core.fail = true;
+  const session = new EditorSession(core);
+  session.onError = () => {};
+  await session.open("main.fol");
+  assert.deepEqual(session.focus, { path: "main.fol", offset: 0 });
+  core.fail = false;
+  session.insertText("x");
+  await session.settled();
+  assert.equal(core.files.get("main.fol"), "xab\n");
+  assert.equal(session.caretMap.length, 4);
+});
