@@ -24,7 +24,7 @@ Prebuilt binaries for hosts, and how a host bundles them, are in
 
 Each version lists what it adds and, before 1.0, what it breaks.
 
-## 0.2.21
+## 0.2.22
 
 Adds comments on documents (SPEC §12.5, #173), written in the sources as
 remarks (`/*? … */`, a passage as `/*{…}? … */`; notes are Folio markup), which no build prints: `Project.comments(path)` lists
@@ -34,6 +34,23 @@ answer, resolve, change or remove one, which the host applies through its
 `Editor` (`editSource`); `exportComments(on)` has DOCX builds write them as
 Word comments. `Pages.find(path, start, end)` gives the parts of the pages
 that show a source's bytes, where a viewer draws a comment. Breaks nothing.
+
+## 0.2.21
+
+Adds float handles on the page (SPEC §12.4, "Editing objects", #150).
+`Pages.floatTargets(page, element)` answers the places on a page where a
+float may be dropped, `[{ set, x, y, width, height }]`: a line at the
+body's top (`[["placement", "top"]]`) and foot (`bottom`), the left and
+right halves of the body beside it (`[["placement", "wrap"], ["side",
+"left"]]`); none for an element that is not a float. `Project.formatFloat(pages, element,
+set)` answers the change that sets those properties on the float, one
+replacement per file as `formatElement` answers: layout hints on its call
+in local mode (`placement: "top"`), its id rule in the overrides sheet in
+strict mode. `Project.resizeObject(pages, element, page, width)` sets the
+`width` of an image or a drawing to `width` points on that page, written
+as a whole percentage (5% to 100%) of the box around it, its parent's on
+the page or else the body's. Pages of
+an earlier revision are refused. Breaks nothing.
 
 ## 0.2.20
 

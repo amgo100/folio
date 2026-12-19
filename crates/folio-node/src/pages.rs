@@ -39,6 +39,10 @@ pub struct EditPages {
     index: Arc<Index>,
     /// The build's local overrides, for their markers.
     overrides: Arc<Vec<Override>>,
+    /// Each page's body and margin column, for dragging floats.
+    frames: Arc<Vec<folio::float_drag::Frame>>,
+    /// The build they are of.
+    key: BuildKey,
 }
 
 /// What an editor asks [`EditPages::overlay`] to mark on a page.
@@ -115,6 +119,14 @@ impl EditPages {
     }
 
     /// The elements and their boxes.
+    pub(crate) fn frames(&self) -> &[folio::float_drag::Frame] {
+        &self.frames
+    }
+
+    pub(crate) fn key(&self) -> &BuildKey {
+        &self.key
+    }
+
     pub(crate) fn handles(&self) -> &Handles {
         &self.handles
     }
@@ -262,6 +274,7 @@ fn lay_out(
         version: version.cloned(),
         target,
     };
+    let key_of = key.clone();
     let overrides = folio::overrides(world, [key]).map_err(failed)?;
     let fonts = folio::fonts(world).map_err(failed)?;
     let caret = CaretMap::with_fonts(world, &fragments, &fonts).to_json();
@@ -278,6 +291,14 @@ fn lay_out(
         handles: Arc::new(Handles::new(&document, &fragments)),
         index: Arc::new(Index::new(world, &fragments)),
         overrides: Arc::new(overrides),
+        frames: Arc::new(
+            pages
+                .pages
+                .iter()
+                .map(|p| folio::float_drag::Frame::of(&p.master))
+                .collect(),
+        ),
+        key: key_of,
     })
 }
 

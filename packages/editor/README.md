@@ -42,7 +42,12 @@ Three layers:
   outline with its element's name and a grip; dragging the grip shows the
   nearest place among the blocks around it where it would land, and a drop
   moves its lines in source as one undo step (`Move block`); Escape
-  cancels the drag. It is
+  cancels the drag. A float (or a block inside one) also offers its
+  placements while dragged, the body's top and foot, wrapped left or
+  right, and an image or a drawing a resize grip at its right edge
+  (`floatTargets`, `formatFloat`, `resizeObject`, API 0.2.21): a drop
+  writes a layout hint, or its id rule in strict mode (`Place float`,
+  `Resize`). It is
   themed by CSS custom properties (`--folio-editor-caret-color`,
   `--folio-editor-selection`, `--folio-editor-page-gap` and the others in
   `element.ts`) and fires `folio-edit` and `folio-selection`;
