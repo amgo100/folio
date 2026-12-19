@@ -91,7 +91,9 @@ impl Component for Inputs {
         declarations.input_scopes = EcoVec::from([name(INPUTS)]);
         // How an editor's inspector shows the controls' fields (#154).
         declarations.affordances = affordances::declarations();
-        declarations.locale_strings = affordances::locale_strings();
+        declarations
+            .locale_strings
+            .extend(affordances::locale_strings());
         // The states of each control's signature, which stylesheets
         // address as pseudo-classes (`slider:dragging`, SPEC §3.2).
         declarations.states = CONTROLS
