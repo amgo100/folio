@@ -52,7 +52,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use ecow::{EcoString, EcoVec};
-use folio_component::{Fragment, Name, Target};
+use folio_component::{Abs, Fragment, Name, Target};
 use folio_core::db::Db;
 use folio_core::layout::typing::{self, Shown};
 use folio_core::layout::{Clock, Deadline, LineSlot, Maths, ParagraphLayout};
@@ -87,6 +87,9 @@ struct Base {
     /// The build's lines and pages, as it set them.
     layouts: EcoVec<Arc<ParagraphLayout>>,
     pages: EcoVec<Fragment>,
+    /// How far down each page its body's flow reaches
+    /// ([`typing::flow_end`]), as the page shows it now.
+    flow_ends: Vec<Abs>,
     props: Arc<Properties>,
     fonts: Fonts,
     /// The page that shows each paragraph whole ([`typing::placed`]).
@@ -133,8 +136,10 @@ pub struct Typed {
     path: EcoString,
     range: Range<usize>,
     with: EcoString,
-    /// The source before and after it, where the fast path parsed it.
-    parsed: Option<(Source, Source)>,
+    /// The source the edit's range is in, as it was before the edit.
+    before: Option<Source>,
+    /// The source after it, where the fast path parsed it.
+    parsed: Option<Source>,
 }
 
 /// A page the fast path set again.
@@ -253,6 +258,7 @@ impl Typist {
                 .iter()
                 .map(|page| page.fragment.clone())
                 .collect(),
+            flow_ends: pages.pages.iter().map(typing::flow_end).collect(),
             props,
             fonts,
             placed,
@@ -285,6 +291,7 @@ impl Typist {
             path: path.into(),
             range: range.clone(),
             with: with.into(),
+            before: None,
             parsed: None,
         };
         let project_path =
@@ -300,6 +307,7 @@ impl Typist {
         {
             return Err(WorldError::InvalidRange(range));
         }
+        typed.before = Some(source.clone());
         let plan = match self.plan(world, &source, path, range.clone(), with) {
             Ok(plan) => plan,
             Err(slow) => {
@@ -311,27 +319,47 @@ impl Typist {
         edited.edit(range, with);
         typed.page = self.set(&edited, path, plan, world, clock);
         typed.fast = typed.page.is_ok();
-        typed.parsed = Some((source, edited));
+        typed.parsed = Some(edited);
         Ok(typed)
     }
 
     /// Makes an edit that [`Self::type_text`] read to the world, as
     /// [`World::edit_source`] does, and returns the range of the source's
     /// new text that was reparsed. Where the edit took the full path, the
-    /// typist forgets its layout until the next [`Self::settle`].
-    pub fn commit(&mut self, world: &mut World, typed: Typed) -> Result<Range<usize>, WorldError> {
+    /// typist forgets its layout until the next [`Self::settle`]. Where the
+    /// source changed since `type_text` read it, the edit's range is no
+    /// longer the one it named: nothing is made and the answer is `None`,
+    /// and the caller makes the edit again against the source as it is.
+    pub fn commit(
+        &mut self,
+        world: &mut World,
+        typed: Typed,
+    ) -> Result<Option<Range<usize>>, WorldError> {
         if !typed.fast {
             self.base = None;
         }
-        if let Some((old, new)) = typed.parsed {
-            let reparsed = typed.range.start..typed.range.start + typed.with.len();
-            if world.set_edited_source(&typed.path, &old, new)? {
-                return Ok(reparsed);
+        let Some(before) = typed.before else {
+            return Ok(None);
+        };
+        let reparsed = typed.range.start..typed.range.start + typed.with.len();
+        if let Some(new) = typed.parsed {
+            if world.set_edited_source(&typed.path, &before, new)? {
+                return Ok(Some(reparsed));
             }
             // The world changed in between: the layout is not its.
             self.base = None;
+            return Ok(None);
         }
-        world.edit_source(&typed.path, typed.range, &typed.with)
+        if !world
+            .source(&typed.path)
+            .is_some_and(|now| same_text(&now, &before))
+        {
+            self.base = None;
+            return Ok(None);
+        }
+        world
+            .edit_source(&typed.path, typed.range, &typed.with)
+            .map(Some)
     }
 
     /// [`Self::type_text`] and [`Self::commit`] at once: the edit made to
@@ -496,6 +524,7 @@ impl Typist {
             layout,
             slot: *base.slots.get(plan.index).ok_or(Slow::Layout)?,
             page: base.page(page).ok_or(Slow::Layout)?,
+            flow_end: *base.flow_ends.get(page).ok_or(Slow::Layout)?,
         };
         let deadline = Deadline::after(clock, TYPING_BUDGET);
         let retyped = typing::retype(
@@ -520,6 +549,7 @@ impl Typist {
         let optimal = retyped.layout.optimal;
         base.edited.insert(plan.index, (edited, retyped.layout));
         base.retyped.insert(page, retyped.fragment.clone());
+        base.flow_ends[page] = retyped.flow_end;
         Ok(TypedPage {
             index: page,
             list: DisplayList::from_fragment(&retyped.fragment),

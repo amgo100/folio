@@ -115,14 +115,14 @@ impl Typing {
     /// Makes the last keystroke read to the host's world, for a host that
     /// does not make it through the editing model; answers the range of
     /// the source's new text that was reparsed, or `None` when there is
-    /// none to make.
+    /// none to make or the source changed since the keystroke was read (the
+    /// host then makes it again against the source as it is).
     pub fn commit(&mut self, host: &mut Host) -> HostResult<Option<Range<usize>>> {
         let Some(typed) = self.pending.take() else {
             return Ok(None);
         };
         self.typist
             .commit(host.world_mut(), typed)
-            .map(Some)
             .map_err(|e| HostError(e.to_string()))
     }
 }

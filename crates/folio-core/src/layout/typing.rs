@@ -20,11 +20,16 @@
 //!   and the edit takes the full path.
 //! - Where the paragraph gains or loses lines, what follows it inside its
 //!   box and each box around it moves by as much, and the boxes grow or
-//!   shrink, up to the page's body: the page below the edit re-flows only
-//!   when the full compile's pages are taken, after a pause in typing
-//!   (SPEC §12.4). A box whose shapes start above the paragraph's foot,
-//!   such as a background, cannot be stretched, so such an edit takes the
-//!   full path too.
+//!   shrink, up to the page's body. In the body, the blocks of the flow
+//!   below move with it, while what the body places apart from the flow
+//!   (floats at the foot, the footnotes' separator and notes, and notes
+//!   nested below their anchor's box) keeps its place; where the flow
+//!   would then reach into those or past the body's foot, the edit takes
+//!   the full path, which breaks the page again. The pages below the edit
+//!   re-flow only when the full compile's pages are taken, after a pause
+//!   in typing (SPEC §12.4). A box whose shapes start above the
+//!   paragraph's foot, such as a background, cannot be stretched, so such
+//!   an edit takes the full path too.
 //!
 //! The result is provisional: once idle, the pages are the full compile's,
 //! which are the export's.
@@ -43,7 +48,7 @@ use super::flow::{InlineObject, ParagraphInfo, SegmentPaint, fill, object_metric
 use super::linebreak::Deadline;
 use super::paragraph::{LineSlot, ParagraphLayout};
 use super::set::set_line;
-use super::{FaceMetrics, Lines, Maths, Pages, input_with, paragraph_style};
+use super::{FaceMetrics, Maths, Pages, input_with, paragraph_style};
 use crate::fonts::Fonts;
 use crate::style::Properties;
 use crate::text::{Text, TextParagraph, TextSource};
@@ -55,16 +60,48 @@ pub struct Shown<'a> {
     pub paragraph: &'a TextParagraph,
     /// Its lines.
     pub layout: &'a ParagraphLayout,
-    /// The slot of its lines ([`Lines::slots`]).
+    /// The slot of its lines ([`super::Lines::slots`]).
     pub slot: LineSlot,
     /// The page that shows it.
     pub page: &'a Fragment,
+    /// How far down the page its body's flow of text reaches
+    /// ([`flow_end`]), as the page shows it now.
+    pub flow_end: Abs,
+}
+
+/// How far down `page` its body's flow of text reaches: its lowest body
+/// baseline above the footnotes' separator, from the page's top. What the
+/// body holds below it, and from the separator down, is placed apart from
+/// the flow (floats at the foot, notes) and stays where it is when a
+/// paragraph above it gains or loses a line.
+pub fn flow_end(page: &super::Page) -> Abs {
+    let separator = page
+        .fragment
+        .items
+        .iter()
+        .find_map(|(at, item)| match item {
+            FragmentItem::Group(body) => Some((*at, body)),
+            _ => None,
+        })
+        .and_then(|(at, body)| {
+            body.items
+                .iter()
+                .filter(|(_, item)| matches!(item, FragmentItem::Shape { .. }))
+                .map(|(p, _)| at.y + p.y)
+                .reduce(|a, b| if b.to_pt() < a.to_pt() { b } else { a })
+        });
+    page.baselines
+        .iter()
+        .copied()
+        .filter(|b| separator.is_none_or(|s| b.to_pt() < s.to_pt()))
+        .reduce(|a, b| if b.to_pt() > a.to_pt() { b } else { a })
+        .unwrap_or(Abs::zero())
 }
 
 /// The page that shows each paragraph whole, by the paragraph's index in
 /// the text: on one page, outside any layout container, with as many lines
-/// as [`Lines`] broke it into. Other paragraphs are left to the full path.
-pub fn placed(pages: &Pages, lines: &Lines) -> HashMap<usize, usize> {
+/// as [`super::Lines`] broke it into. Other paragraphs are left to the full path.
+pub fn placed(pages: &Pages, lines: &super::Lines) -> HashMap<usize, usize> {
     let mut seen: HashMap<usize, (usize, usize)> = HashMap::new();
     let mut split = HashSet::new();
     for (p, page) in pages.pages.iter().enumerate() {
@@ -156,6 +193,9 @@ pub struct Retyped {
     pub fragment: Fragment,
     /// The paragraph's new lines, in the slot its old lines were in.
     pub layout: Arc<ParagraphLayout>,
+    /// How far down the page the body's flow of text reaches now
+    /// ([`Shown::flow_end`]).
+    pub flow_end: Abs,
 }
 
 /// The paragraph `paragraph` with the bytes `range` of its text replaced by
@@ -328,17 +368,26 @@ pub fn retype(
         layout: old_layout,
         slot,
         page,
+        flow_end,
     } = shown;
     if old_layout.lines.is_empty() || edited.objects.len() != old.objects.len() {
         return None;
     }
     let mut metrics = FaceMetrics::new(fonts);
     let objects = inline_objects(old, maths);
-    let (old_info, old_check) = info(old, &objects, props, &mut metrics, cache, slot, None);
-    // The lines the page builder set are the lines this sets.
-    if old_check.lines != old_layout.lines {
-        return None;
-    }
+    // The old lines as they were set, total fit's or, after a keystroke
+    // past the budget, greedy ones: what the page shows is checked against
+    // them below, so nothing is broken again here.
+    let old_check = Arc::new(old_layout.clone());
+    let old_info = info(
+        old,
+        &objects,
+        props,
+        &mut metrics,
+        cache,
+        slot,
+        Lines::Given(old_check.clone()),
+    );
     let edited_objects: EcoVec<InlineObject> = objects
         .iter()
         .zip(&edited.objects)
@@ -347,15 +396,16 @@ pub fn retype(
             ..o.clone()
         })
         .collect();
-    let (new_info, layout) = info(
+    let new_info = info(
         edited,
         &edited_objects,
         props,
         &mut metrics,
         cache,
         slot,
-        deadline,
+        Lines::Broken(deadline),
     );
+    let layout = new_info.layout.clone();
     if layout.lines.is_empty() {
         return None;
     }
@@ -385,8 +435,12 @@ pub fn retype(
         old_foot,
         delta,
     };
-    let fragment = reset(page, &lines, 0)?;
-    Some(Retyped { fragment, layout })
+    let fragment = reset(page, &lines, 0, flow_end)?;
+    Some(Retyped {
+        fragment,
+        layout,
+        flow_end: flow_end + delta,
+    })
 }
 
 /// The inline objects of a paragraph as the page builder sizes them in the
@@ -413,8 +467,15 @@ fn inline_objects(paragraph: &TextParagraph, maths: &Maths) -> EcoVec<InlineObje
         .collect()
 }
 
-/// A paragraph as the page builder sets it in `slot`, with its lines
-/// broken through `cache` until `deadline`.
+/// Where [`info`] takes a paragraph's lines from.
+enum Lines<'a> {
+    /// The lines it was set in.
+    Given(Arc<ParagraphLayout>),
+    /// Broken now through the cache, by total fit until the deadline.
+    Broken(Option<Deadline<'a>>),
+}
+
+/// A paragraph as the page builder sets it in `slot`, with its lines.
 fn info(
     paragraph: &TextParagraph,
     objects: &EcoVec<InlineObject>,
@@ -422,19 +483,22 @@ fn info(
     metrics: &mut FaceMetrics<'_>,
     cache: &Cache,
     slot: LineSlot,
-    deadline: Option<Deadline<'_>>,
-) -> (ParagraphInfo, Arc<ParagraphLayout>) {
+    lines: Lines<'_>,
+) -> ParagraphInfo {
     let mut input = input_with(paragraph, props, metrics);
     input.objects = object_metrics(objects);
     let style = paragraph_style(&paragraph.style, props);
-    let layout = cache.layout(
-        &input,
-        &[LineSlot {
-            offset: Abs::zero(),
-            width: slot.width,
-        }],
-        deadline,
-    );
+    let layout = match lines {
+        Lines::Given(layout) => layout,
+        Lines::Broken(deadline) => cache.layout(
+            &input,
+            &[LineSlot {
+                offset: Abs::zero(),
+                width: slot.width,
+            }],
+            deadline,
+        ),
+    };
     let base: EcoVec<SegmentPaint> = paragraph
         .segments
         .iter()
@@ -449,9 +513,9 @@ fn info(
         })
         .collect();
     let segments = paints(cache, &paragraph.shaped, &layout, &base);
-    let info = ParagraphInfo {
+    ParagraphInfo {
         shaped: paragraph.shaped.clone(),
-        layout: layout.clone(),
+        layout,
         slot,
         style,
         metrics: input.segments.clone(),
@@ -467,8 +531,7 @@ fn info(
         notes: EcoVec::new(),
         trailer: paragraph.trailer,
         line_slots: EcoVec::new(),
-    };
-    (info, layout)
+    }
 }
 
 /// A paragraph's old and new lines as set from the top of the paragraph,
@@ -506,7 +569,12 @@ fn near(a: Abs, b: Abs) -> bool {
 /// it; `None` where no box shows the old lines exactly or the new ones
 /// cannot be fitted in (see the module's documentation). The page itself
 /// keeps its size and furniture.
-fn reset(fragment: &Fragment, lines: &Relined<'_>, depth: usize) -> Option<Fragment> {
+fn reset(
+    fragment: &Fragment,
+    lines: &Relined<'_>,
+    depth: usize,
+    flow_end: Abs,
+) -> Option<Fragment> {
     if fragment.location() == lines.location
         && let Some(found) = relined(fragment, lines)
     {
@@ -516,18 +584,30 @@ fn reset(fragment: &Fragment, lines: &Relined<'_>, depth: usize) -> Option<Fragm
         let FragmentItem::Group(child) = item else {
             continue;
         };
-        let Some(new_child) = reset(child, lines, depth + 1) else {
+        let Some(new_child) = reset(child, lines, depth + 1, flow_end - pos.y) else {
             continue;
         };
         let mut out = fragment.clone();
         let grown = new_child.size.height - child.size.height;
+        if depth > 0 && near(out.first_baseline, pos.y + child.first_baseline) {
+            out.first_baseline = pos.y + new_child.first_baseline;
+        }
         if depth == 0 || near(grown, Abs::zero()) {
+            if depth > 0 && near(out.last_baseline, pos.y + child.last_baseline) {
+                out.last_baseline = pos.y + new_child.last_baseline;
+            }
             out.items.make_mut()[i].1 = FragmentItem::Group(new_child);
             return Some(out);
         }
+        let foot = pos.y + child.size.height;
+        if depth == 1 {
+            let first = out.first_baseline;
+            let mut body = rebody(fragment, i, new_child, foot, grown, flow_end)?;
+            body.first_baseline = first;
+            return Some(body);
+        }
         // What follows the child inside this box moves with its foot; a
         // shape that starts above it may reach across it.
-        let foot = pos.y + child.size.height;
         let mut items = EcoVec::with_capacity(fragment.items.len());
         for (j, (p, it)) in fragment.items.iter().enumerate() {
             if j == i {
@@ -539,21 +619,141 @@ fn reset(fragment: &Fragment, lines: &Relined<'_>, depth: usize) -> Option<Fragm
             if !below && matches!(it, FragmentItem::Shape { .. }) {
                 return None;
             }
-            let at = if below {
-                Point::new(p.x, p.y + grown)
+            if below {
+                items.push((Point::new(p.x, p.y + grown), moved(it, grown)));
             } else {
-                *p
-            };
-            items.push((at, it.clone()));
+                items.push((*p, it.clone()));
+            }
         }
-        if out.last_baseline.to_pt() >= foot.to_pt() - EPSILON {
-            out.last_baseline += grown;
-        }
+        out.last_baseline =
+            last_baseline(fragment, pos.y, child, &new_child, foot, grown, Abs::inf());
         out.items = items;
         out.size.height += grown;
         return Some(out);
     }
     None
+}
+
+/// The page's body with its item `i` replaced by `new_child`, which is
+/// `grown` taller than the old one, whose foot was at `foot`: the blocks of
+/// the flow below it move with its foot, and what the body places apart
+/// from the flow (floats at the foot, the footnotes' separator and notes)
+/// stays. `None` where the flow would then reach into what stays or past
+/// the body's foot, which only the full path can break again.
+fn rebody(
+    body: &Fragment,
+    i: usize,
+    new_child: Fragment,
+    foot: Abs,
+    grown: Abs,
+    flow_end: Abs,
+) -> Option<Fragment> {
+    let at = |p: Abs| p.to_pt();
+    // The separator, or the body's foot.
+    let separator = body
+        .items
+        .iter()
+        .filter(|(p, item)| {
+            matches!(item, FragmentItem::Shape { .. }) && at(p.y) >= at(foot) - EPSILON
+        })
+        .map(|(p, _)| at(p.y))
+        .fold(at(body.size.height), f64::min);
+    let flows = |p: &Point| {
+        at(p.y) >= at(foot) - EPSILON && at(p.y) <= at(flow_end) + EPSILON && at(p.y) < separator
+    };
+    let mut items = EcoVec::with_capacity(body.items.len());
+    // The lowest foot of what moves, and the highest top of what stays
+    // below the old foot.
+    let mut reach = at(body.items[i].0.y + new_child.size.height);
+    let mut limit = at(body.size.height);
+    for (j, (p, it)) in body.items.iter().enumerate() {
+        if j == i {
+            items.push((*p, FragmentItem::Group(new_child.clone())));
+            continue;
+        }
+        if flows(p) {
+            let FragmentItem::Group(block) = it else {
+                return None;
+            };
+            reach = reach.max(at(p.y + grown + block.size.height));
+            items.push((Point::new(p.x, p.y + grown), moved(it, grown)));
+        } else {
+            if at(p.y) >= at(foot) - EPSILON {
+                limit = limit.min(at(p.y));
+            } else if matches!(it, FragmentItem::Shape { .. }) {
+                // A shape that starts above the foot may reach across it.
+                return None;
+            }
+            items.push((*p, it.clone()));
+        }
+    }
+    if reach > limit + EPSILON {
+        return None;
+    }
+    let mut out = body.clone();
+    let top = body.items[i].0.y;
+    let FragmentItem::Group(child) = &body.items[i].1 else {
+        return None;
+    };
+    out.last_baseline = last_baseline(body, top, child, &new_child, foot, grown, flow_end);
+    out.items = items;
+    Some(out)
+}
+
+/// The last baseline of `fragment` once its child at `top`, `child`, is
+/// `new_child`, `grown` taller, and what follows the child's old foot
+/// `foot` down to `end` moved with it.
+fn last_baseline(
+    fragment: &Fragment,
+    top: Abs,
+    child: &Fragment,
+    new_child: &Fragment,
+    foot: Abs,
+    grown: Abs,
+    end: Abs,
+) -> Abs {
+    let last = fragment.last_baseline;
+    if near(last, top + child.last_baseline) {
+        top + new_child.last_baseline
+    } else if last.to_pt() >= foot.to_pt() - EPSILON && last.to_pt() <= end.to_pt() + EPSILON {
+        last + grown
+    } else {
+        last
+    }
+}
+
+/// `item` moved down by `by`: a box's content placed outside it (notes,
+/// which nest in their anchor's box below its foot) keeps its place on the
+/// page.
+fn moved(item: &FragmentItem, by: Abs) -> FragmentItem {
+    let FragmentItem::Group(group) = item else {
+        return item.clone();
+    };
+    if !group
+        .items
+        .iter()
+        .any(|(_, it)| matches!(it, FragmentItem::Group(_)))
+    {
+        return item.clone();
+    }
+    FragmentItem::Group(kept(group, by))
+}
+
+/// `group` with each box inside it that lies outside it moved up by `by`.
+fn kept(group: &Fragment, by: Abs) -> Fragment {
+    let mut out = group.clone();
+    let height = group.size.height.to_pt();
+    for (p, it) in out.items.make_mut().iter_mut() {
+        let FragmentItem::Group(inner) = it else {
+            continue;
+        };
+        if p.y.to_pt() > height + EPSILON || p.y.to_pt() < -EPSILON {
+            p.y -= by;
+        } else {
+            *inner = kept(inner, by);
+        }
+    }
+    out
 }
 
 /// The box `fragment` with the paragraph's new lines in place of its old

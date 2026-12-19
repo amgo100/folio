@@ -223,24 +223,55 @@ fn an_edit_made_another_way_makes_the_typist_stale() {
     assert_eq!(typed.unwrap_err(), Slow::Stale);
 }
 
+const MORE: &str = "Many more words are typed here so that the paragraph needs another line. ";
+
 #[test]
 fn a_paragraph_that_gains_a_line_pushes_its_page_down() {
+    // The last page has room below its text.
+    let (mut world, mut typist) = settled(&document(4));
+    let at = find(&world, "Sentence 9 of paragraph 1 in section 3");
+    let before = folio::pages(&world, Target::Pdf, None).unwrap().unwrap();
+    let page = edit(&mut world, &mut typist, at..at, MORE).unwrap();
+    assert_eq!(page.index, before.pages.len() - 1);
+    assert_ne!(
+        shown(&page.fragment),
+        shown(&before.pages[page.index].fragment)
+    );
+    let full = folio::pages(&world, Target::Pdf, None).unwrap().unwrap();
+    if let Some(d) = difference(
+        &shown(&page.fragment),
+        &shown(&full.pages[page.index].fragment),
+        "",
+    ) {
+        panic!("the fast page differs from the full compile's: {d}");
+    }
+}
+
+#[test]
+fn a_line_gained_on_a_full_page_takes_the_full_path() {
+    // Every page but the last is full: the line would go to the next.
     let (mut world, mut typist) = settled(&document(4));
     let at = find(&world, "Sentence 9 of paragraph 0 in section 1");
-    let before = folio::pages(&world, Target::Pdf, None).unwrap().unwrap();
-    let typed = edit(
-        &mut world,
-        &mut typist,
-        at..at,
-        "Many more words are typed here so that the paragraph needs another line. ",
-    );
-    let page = typed.unwrap();
+    let typed = edit(&mut world, &mut typist, at..at, MORE);
+    assert!(matches!(typed, Err(Slow::Layout)), "{typed:?}");
+}
+
+#[test]
+fn notes_stay_at_the_foot_when_a_line_is_gained() {
+    let source = "= Notes\n\nA first paragraph says little.#footnote[A note at the foot.] It goes on.\n\n\
+                  A second paragraph says little more than the first.\n\n\
+                  A third paragraph closes the page.\n";
+    let (mut world, mut typist) = settled(source);
+    let at = find(&world, "A second paragraph");
+    let page = edit(&mut world, &mut typist, at..at, MORE).unwrap();
     let full = folio::pages(&world, Target::Pdf, None).unwrap().unwrap();
-    // The page keeps its size; what follows the paragraph on it moved down.
-    assert_eq!(page.fragment.size, before.pages[page.index].fragment.size);
-    assert_ne!(page.fragment, before.pages[page.index].fragment);
-    assert!(!page.list.items.is_empty());
-    let _ = full;
+    if let Some(d) = difference(
+        &shown(&page.fragment),
+        &shown(&full.pages[page.index].fragment),
+        "",
+    ) {
+        panic!("the fast page differs from the full compile's: {d}");
+    }
 }
 
 #[test]
@@ -254,27 +285,24 @@ fn type_text_leaves_the_world_to_commit() {
     assert!(typed.page.is_ok());
     assert_eq!(world.source("main.fol").unwrap().text(), before);
     let range = typist.commit(&mut world, typed).unwrap();
-    assert_eq!(range, at..at + 1);
+    assert_eq!(range, Some(at..at + 1));
     assert_eq!(&world.source("main.fol").unwrap().text()[at..at + 1], "z");
     // The next keystroke goes on from the committed edit.
     assert!(edit(&mut world, &mut typist, at + 1..at + 1, "y").is_ok());
 }
 
 #[test]
-fn a_commit_after_another_edit_still_makes_the_edit() {
+fn a_commit_after_another_edit_makes_nothing() {
     let (mut world, mut typist) = settled(&document(2));
     let at = find(&world, "Sentence 3 of paragraph 1");
     let typed = typist
         .type_text(&world, "main.fol", at..at, "z", &SystemClock::new())
         .unwrap();
-    let end = world.source("main.fol").unwrap().text().len();
-    world
-        .edit_source("main.fol", end..end, "\nMore.\n")
-        .unwrap();
-    typist.commit(&mut world, typed).unwrap();
-    let text = world.source("main.fol").unwrap().text().to_owned();
-    assert_eq!(&text[at..at + 1], "z");
-    assert!(text.ends_with("\nMore.\n"));
+    // An edit before the keystroke's place moves the text it was read in.
+    world.edit_source("main.fol", 0..0, "Before.\n\n").unwrap();
+    let before = world.source("main.fol").unwrap().text().to_owned();
+    assert_eq!(typist.commit(&mut world, typed).unwrap(), None);
+    assert_eq!(world.source("main.fol").unwrap().text(), before);
     assert!(!typist.is_settled());
 }
 
