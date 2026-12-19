@@ -27,7 +27,16 @@ export type Motion =
   | "lineStart" | "lineEnd" | "documentStart" | "documentEnd";
 
 /** An IME composition under way: the bytes of its provisional text, and the undo group that holds it. */
-export interface Composition { path: string; start: number; end: number; group: number; made: boolean }
+export interface Composition {
+  path: string;
+  start: number;
+  end: number;
+  group: number;
+  /** Whether an update wrote provisional text. */
+  made: boolean;
+  /** The buffer's revision after the last update, while its step is the buffer's last. */
+  revision: number | null;
+}
 
 /** What deleting a selection did: nothing to delete, deleted, or refused as it holds markup. */
 type Deleted = "none" | "deleted" | "refused";
@@ -75,6 +84,12 @@ export class EditorSession {
   private readonly autoLayout: boolean;
   /** The caret: where the selection ends and the caret stands. */
   focus: Position | null = null;
+  /**
+   * The stop the caret was placed at, while its offset is the caret's:
+   * which of the stops at one offset it is (the end of a line or the start
+   * of the next, after a hyphen), until an edit or a layout.
+   */
+  private hint: number | null = null;
   /** Where the selection starts; the caret alone when equal to `focus`. */
   anchor: Position | null = null;
   /** The place across the page that vertical moves keep, in points. */
@@ -223,6 +238,7 @@ export class EditorSession {
     }
     this.lists = lists;
     this.map = map;
+    this.hint = null;
     this.stale = false;
     this.emit({ kind: "layout" });
   }
@@ -235,7 +251,7 @@ export class EditorSession {
   /** What a view draws now. */
   view(): View {
     const map = this.map;
-    const caretAt = this.focus ? map.near(this.focus.path, this.focus.offset) : null;
+    const caretAt = this.stop();
     const range = this.range();
     const comp = this.composition;
     return {
@@ -273,6 +289,7 @@ export class EditorSession {
     if (committed && committed.path === path) for (const change of committed.changes) offset = mapOffset(offset, change);
     await this.ensureOpen(path);
     this.focus = { path, offset };
+    this.hint = offset === s.offset ? stop : null;
     if (!extend || !this.anchor) this.anchor = { ...this.focus };
     if (!keepGoal) this.goalX = null;
     this.typing = null;
@@ -281,7 +298,11 @@ export class EditorSession {
 
   /** The caret's stop in the pages shown. */
   private stop(): number | null {
-    return this.focus ? this.map.near(this.focus.path, this.focus.offset) : null;
+    const focus = this.focus;
+    if (!focus) return null;
+    const hint = this.hint === null ? undefined : this.map.stops[this.hint];
+    if (hint && hint.offset === focus.offset && this.map.path(this.hint!) === focus.path) return this.hint;
+    return this.map.near(focus.path, focus.offset);
   }
 
   /** Moves the caret, extending the selection with `extend`. */
@@ -377,8 +398,9 @@ export class EditorSession {
   }
 
   /** Applies an editing event to the texts, the caret and the composition. */
-  private apply(event: EditEvent, caret: "map" | "end" = "map"): void {
+  private apply(event: EditEvent, caret: "map" | "end" = "map", foreign = false): void {
     const path = event.path;
+    if (event.changes.length > 0) this.hint = null;
     let text = this.texts.get(path) ?? "";
     for (const change of event.changes) {
       text = applyReplacements(text, change);
@@ -387,8 +409,10 @@ export class EditorSession {
       this.anchor = through(this.anchor);
       const comp = this.composition;
       if (comp && comp.path === path) {
-        comp.start = mapOffset(comp.start, change, "before");
-        comp.end = Math.max(comp.start, mapOffset(comp.end, change));
+        // The session's own edits of the composition widen it; another
+        // view's text written at its edges stays outside it.
+        comp.start = mapOffset(comp.start, change, foreign ? "after" : "before");
+        comp.end = Math.max(comp.start, mapOffset(comp.end, change, foreign ? "before" : "after"));
       }
     }
     if (caret === "end") {
@@ -632,7 +656,7 @@ export class EditorSession {
       // starts at the caret, as typing over it does.
       if (await this.deleteSelection(this.nextGroup()) === "refused") this.anchor = { ...this.focus };
       const { path, offset } = this.focus;
-      this.composition = { path, start: offset, end: offset, group: this.nextGroup(), made: false };
+      this.composition = { path, start: offset, end: offset, group: this.nextGroup(), made: false, revision: null };
       this.emit({ kind: "selection" });
     }).then(() => undefined);
   }
@@ -650,6 +674,7 @@ export class EditorSession {
         [{ op: "editSource", range: { start, end }, text }], comp.group);
       comp.made = true;
       this.apply(event);
+      comp.revision = event.state.revision;
       comp.end = start + byteLength(text);
       this.focus = { path: comp.path, offset: comp.end };
       this.anchor = { ...this.focus };
@@ -710,16 +735,18 @@ export class EditorSession {
     return this.run(async () => {
       const comp = this.composition;
       if (!comp) return;
-      if (comp.made) {
+      // Undone only while its step is the buffer's last; else (another
+      // view edited since) its text is deleted instead.
+      if (comp.made && comp.revision !== null && this.states.get(comp.path)?.revision === comp.revision) {
         const event = await this.core.undo(comp.path);
         this.apply(event);
         this.cancelled = { path: comp.path, revision: event.state.revision };
-        // `apply` moved the composition's range through the undo.
-        if (comp.end > comp.start) {
-          const left = await this.core.transact(comp.path, LABELS.type,
-            [{ op: "editSource", range: { start: comp.start, end: comp.end }, text: "" }], comp.group);
-          this.apply(left);
-        }
+      }
+      // What undo did not take back (`apply` moved the range through it).
+      if (comp.made && comp.end > comp.start) {
+        const left = await this.core.transact(comp.path, LABELS.type,
+          [{ op: "editSource", range: { start: comp.start, end: comp.end }, text: "" }], comp.group);
+        this.apply(left);
       }
       this.composition = null;
       this.focus = { path: comp.path, offset: comp.start };
@@ -737,7 +764,7 @@ export class EditorSession {
   receive(event: EditEvent): Promise<void> {
     return this.run(async () => {
       if (!this.texts.has(event.path)) return;
-      this.apply(event);
+      this.apply(event, "map", true);
     }).then(() => undefined);
   }
 

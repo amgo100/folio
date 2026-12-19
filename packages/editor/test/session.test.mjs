@@ -271,3 +271,41 @@ test("an IME's text with a line break splits the block, and events from elsewher
   assert.equal(session.text("main.fol"), text());
   assert.equal(session.focus.offset, caret + 2);
 });
+
+test("a cancelled composition undoes only its own step", async () => {
+  const { core, session, text } = await opened("ab\n");
+  await session.move("documentEnd");
+  await session.compositionStart();
+  await session.compositionUpdate("zh");
+  // Another view types at the start and right after the composition, its
+  // steps now the buffer's last.
+  await session.receive(core.transact("main.fol", "Type", [{ op: "insertText", at: 0, text: "Q" }], null));
+  await session.receive(core.transact("main.fol", "Type", [{ op: "insertText", at: 5, text: "R" }], null));
+  assert.equal(text(), "QabzhR\n");
+  await session.compositionCancel();
+  assert.equal(text(), "QabR\n");
+});
+
+test("a caret placed at the start of a line keeps to that line where the line before ends at its offset", async () => {
+  const core = toyCore({ "main.fol": "abcdef\n" });
+  // Two lines whose end and start share offset 3, as after a hyphen.
+  core.layout = () => {
+    const line = (n) => ({ page: 0, top: 10 + 14 * n, bottom: 24 + 14 * n, left: 10, right: 28, size: 11 });
+    const stops = [];
+    const segments = [];
+    for (const [l, from] of [[0, 0], [1, 3]]) {
+      for (let k = 0; k <= 3; k++) stops.push({ page: 0, line: l, x: 10 + 6 * k, file: 0, offset: from + k, rtl: false });
+      for (let k = 0; k < 3; k++) segments.push({ line: l, file: 0, start: from + k, end: from + k + 1, left: 10 + 6 * k, right: 16 + 6 * k });
+    }
+    return { lists: [], caret: { paths: ["main.fol"], lines: [line(0), line(1)], stops, segments } };
+  };
+  const session = new EditorSession(core);
+  session.onError = (e) => failures.push(e);
+  await session.open("main.fol");
+  await session.move("documentEnd");
+  await session.move("lineStart");
+  assert.equal(session.focus.offset, 3);
+  assert.equal(session.view().caret.y, 24, "drawn on the second line");
+  await session.move("up");
+  assert.equal(session.focus.offset, 0);
+});
