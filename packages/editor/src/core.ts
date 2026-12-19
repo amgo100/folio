@@ -1,0 +1,149 @@
+// What the editor needs of a Folio core (SPEC §12.4): buffers and
+// transactions (`folio-node`'s `Editor`), the pages of the build being
+// edited with their span maps and caret map, and glyphs to draw them. A
+// host makes an `EditorCore` on its core's end, from the addon in a
+// utility process or from WebAssembly in a worker, and serves it over a
+// MessagePort (`serveEditorCore`); the page's end is `EditorCoreClient`.
+
+import { Connection, serve } from "@folio/client";
+import type { CaretData } from "./caret.ts";
+import type { Replacement } from "./text.ts";
+
+/** The state of a buffer that a host's interface shows (`folio-node`'s `BufferState`). */
+export interface BufferState {
+  /** The revision; equal revisions have equal text. */
+  revision: number;
+  /** Whether the text differs from the saved text. */
+  modified: boolean;
+  /** The label of the step undo would take back. */
+  undoLabel: string | null;
+  /** The label of the step redo would make again. */
+  redoLabel: string | null;
+}
+
+/** What a call that changed a buffer did (`folio-node`'s `EditEvent`). */
+export interface EditEvent {
+  path: string;
+  /** The edits made, in order, each replacements on the text the one before left. */
+  changes: Replacement[][];
+  state: BufferState;
+}
+
+/** A byte range of a source. */
+export interface ByteRange { start: number; end: number }
+
+/** An operation of a transaction, as `folio-node`'s `Editor.transact` takes it; offsets in bytes. */
+export type Op =
+  | { op: "editSource"; range: ByteRange; text: string }
+  | { op: "insertText"; at: number; text: string }
+  | { op: "splitBlock"; at: number }
+  | { op: "insertElement"; at: number; callee: string; fields?: [string, string][]; body?: string | null }
+  | { op: "setField"; node: number; field: string; value: string }
+  | { op: "removeField"; node: number; field: string }
+  | { op: "setClass"; node: number; classes: string[] }
+  | { op: "setHint"; node: number; hint: string; value?: string | null }
+  | { op: "wrapIn"; range: ByteRange; callee: string }
+  | { op: "deleteNode"; node: number }
+  | { op: "moveNode"; node: number; to: number };
+
+/**
+ * The pages of the build being edited: display lists in the wire format
+ * of SPEC §12.2 with their span maps, and the caret map of the same pages.
+ */
+export interface Layout {
+  lists: Uint8Array[];
+  caret: CaretData;
+}
+
+/**
+ * A core as the editor uses it. Every call may be a promise. A core edits
+ * one build's sources; which build (target, variant, version) is the
+ * host's choice when it makes the core.
+ */
+export interface EditorCore {
+  /** Opens a buffer on a source; answers its text and state. */
+  open(path: string): { text: string; state: BufferState } | Promise<{ text: string; state: BufferState }>;
+  /** Runs operations as one transaction, merged into the last step of `group` if given. */
+  transact(path: string, label: string, ops: Op[], group: number | null): EditEvent | Promise<EditEvent>;
+  undo(path: string): EditEvent | Promise<EditEvent>;
+  redo(path: string): EditEvent | Promise<EditEvent>;
+  /** The pages and caret map of the build as the sources stand. */
+  layout(): Layout | Promise<Layout>;
+  /** Glyph masks, as `@folio/viewer`'s `GlyphRequest` fetches them. */
+  glyphs(font: number, size: number, glyphs: string[]): Uint8Array | null | Promise<Uint8Array | null>;
+}
+
+/** Serves an editor core on the core's end of `port`; returns a function that stops serving. */
+export function serveEditorCore(port: MessagePort, core: EditorCore): () => void {
+  return serve(port, {
+    open: (path: string) => core.open(path),
+    transact: (path: string, label: string, ops: Op[], group: number | null) => core.transact(path, label, ops, group),
+    undo: (path: string) => core.undo(path),
+    redo: (path: string) => core.redo(path),
+    layout: () => core.layout(),
+    glyphs: (font: number, size: number, glyphs: string[]) => core.glyphs(font, size, glyphs),
+  });
+}
+
+/** An editor core at the other end of a port. */
+export class EditorCoreClient implements EditorCore {
+  private readonly connection: Connection;
+  constructor(port: MessagePort) {
+    this.connection = new Connection(port);
+  }
+  private call<T>(method: string, ...args: unknown[]): Promise<T> {
+    return this.connection.call<T>(0, method, args);
+  }
+  open(path: string) { return this.call<{ text: string; state: BufferState }>("open", path); }
+  transact(path: string, label: string, ops: Op[], group: number | null) {
+    return this.call<EditEvent>("transact", path, label, ops, group);
+  }
+  undo(path: string) { return this.call<EditEvent>("undo", path); }
+  redo(path: string) { return this.call<EditEvent>("redo", path); }
+  layout() { return this.call<Layout>("layout"); }
+  glyphs(font: number, size: number, glyphs: string[]) {
+    return this.call<Uint8Array | null>("glyphs", font, size, glyphs);
+  }
+  /** Stops listening; calls still waiting fail. */
+  close(): void { this.connection.close(); }
+}
+
+/** The parts of `folio-node`'s `Project` the addon's core uses. */
+export interface AddonProject {
+  pages(target: string, variant?: string | null, version?: string | null): { lists: Uint8Array[]; caret: unknown };
+  glyphs(font: number, size: number, glyphs: string[]): Uint8Array | null;
+}
+
+/** The parts of `folio-node`'s `Editor` the addon's core uses. */
+export interface AddonEditor {
+  open(project: AddonProject, path: string): BufferState;
+  text(path: string): string;
+  transact(project: AddonProject, path: string, label: string, ops: Op[], group?: number | null): EditEvent;
+  undo(project: AddonProject, path: string): EditEvent;
+  redo(project: AddonProject, path: string): EditEvent;
+}
+
+/** The build an addon's core edits. */
+export interface Build { target?: string; variant?: string | null; version?: string | null }
+
+/**
+ * An editor core on `folio-node`: a `Project`, an `Editor` on it and the
+ * build whose pages are edited (PDF of the default variant unless given).
+ */
+export function addonCore(project: AddonProject, editor: AddonEditor, build: Build = {}): EditorCore {
+  return {
+    open(path) {
+      const state = editor.open(project, path);
+      return { text: editor.text(path), state };
+    },
+    transact: (path, label, ops, group) => editor.transact(project, path, label, ops, group ?? undefined),
+    undo: (path) => editor.undo(project, path),
+    redo: (path) => editor.redo(project, path),
+    layout() {
+      const pages = project.pages(build.target ?? "pdf", build.variant ?? null, build.version ?? null);
+      const caret = typeof pages.caret === "string" ? JSON.parse(pages.caret) : pages.caret;
+      return { lists: pages.lists.map((l) => new Uint8Array(l)), caret: caret as CaretData };
+    },
+    glyphs: (font, size, glyphs) => project.glyphs(font, size, glyphs),
+  };
+}

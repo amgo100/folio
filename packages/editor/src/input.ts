@@ -1,0 +1,240 @@
+// Text input for the page view (SPEC §12.4): Chromium's EditContext gives
+// the editor typed text, IME composition and the input method's selection
+// without a hidden text field, and the keyboard's editing commands come
+// from key events. Where EditContext is missing, typed characters come
+// from key events alone, without composition.
+//
+// The EditContext holds the text of the caret's file, in UTF-16 offsets,
+// with the selection in it. Typing changes it at once, and the session
+// makes the edit on the core; once the session is idle, the context takes
+// the text as the core holds it (where an insertion was escaped, say) and
+// the session's selection. While a composition is under way, the context's
+// text is the input method's, and the session shows it as provisional text.
+
+import type { EditorSession } from "./session.ts";
+import { byteAt, utf16At } from "./text.ts";
+
+/** The parts of EditContext the editor uses (Chromium 121+). */
+interface EditContextLike extends EventTarget {
+  readonly text: string;
+  readonly selectionStart: number;
+  readonly selectionEnd: number;
+  updateText(start: number, end: number, text: string): void;
+  updateSelection(start: number, end: number): void;
+  updateControlBounds(bounds: DOMRect): void;
+  updateSelectionBounds(bounds: DOMRect): void;
+  updateCharacterBounds(start: number, bounds: DOMRect[]): void;
+}
+
+interface TextUpdate extends Event {
+  readonly updateRangeStart: number;
+  readonly updateRangeEnd: number;
+  readonly text: string;
+  readonly selectionStart: number;
+  readonly selectionEnd: number;
+}
+
+interface CharacterBoundsUpdate extends Event {
+  readonly rangeStart: number;
+  readonly rangeEnd: number;
+}
+
+type EditContextConstructor = new (init?: { text?: string; selectionStart?: number; selectionEnd?: number }) => EditContextLike;
+
+/** Whether this browser has EditContext. */
+export function hasEditContext(): boolean {
+  return typeof (globalThis as { EditContext?: unknown }).EditContext === "function";
+}
+
+/** Where the view draws the caret, for the input method's windows. */
+export interface InputGeometry {
+  /** The caret's rectangle in viewport coordinates, or null when it is not shown. */
+  caretRect(): DOMRect | null;
+}
+
+/** What a key does, for hosts that bind their own shortcuts first. */
+export interface KeyCommand { key: string; extend: boolean; mod: boolean }
+
+/** The connection between an element's input and a session. */
+export class EditorInput {
+  private context: EditContextLike | null = null;
+  /** The file whose text the context holds. */
+  private path: string | null = null;
+  /** The composition's start in the context's text, and its length, in UTF-16. */
+  private composing: { start: number; length: number } | null = null;
+  /** The context's text as it stood after the last update, to read the next one against. */
+  private shadow = "";
+  private readonly cleanup: (() => void)[] = [];
+
+  readonly element: HTMLElement;
+  readonly session: EditorSession;
+  private readonly geometry: InputGeometry | null;
+
+  constructor(element: HTMLElement, session: EditorSession, geometry: InputGeometry | null = null) {
+    this.element = element;
+    this.session = session;
+    this.geometry = geometry;
+    if (element.tabIndex < 0) element.tabIndex = 0;
+    if (hasEditContext()) this.attachContext();
+    this.on(element, "keydown", (e) => this.keydown(e as KeyboardEvent));
+    this.on(element, "copy", (e) => this.clipboard(e as ClipboardEvent, false));
+    this.on(element, "cut", (e) => this.clipboard(e as ClipboardEvent, true));
+    this.on(element, "paste", (e) => {
+      const ev = e as ClipboardEvent;
+      const text = ev.clipboardData?.getData("text/plain") ?? "";
+      ev.preventDefault();
+      if (text !== "") void this.session.paste(text);
+    });
+    const unsubscribe = session.subscribe((change) => {
+      if (change.kind === "idle") this.sync();
+      else if (change.kind === "layout" || change.kind === "selection") this.bounds();
+    });
+    this.cleanup.push(unsubscribe);
+    this.sync();
+  }
+
+  private on(target: EventTarget, type: string, listener: (e: Event) => void): void {
+    target.addEventListener(type, listener);
+    this.cleanup.push(() => target.removeEventListener(type, listener));
+  }
+
+  /** Whether the element takes input through EditContext. */
+  get usesEditContext(): boolean {
+    return this.context !== null;
+  }
+
+  /** Stops taking input. */
+  detach(): void {
+    for (const f of this.cleanup.splice(0)) f();
+    if (this.context) (this.element as unknown as { editContext: unknown }).editContext = null;
+    this.context = null;
+  }
+
+  private attachContext(): void {
+    const EditContext = (globalThis as unknown as { EditContext: EditContextConstructor }).EditContext;
+    const context = new EditContext();
+    this.context = context;
+    (this.element as unknown as { editContext: EditContextLike }).editContext = context;
+    this.on(context, "textupdate", (e) => this.textUpdate(e as TextUpdate));
+    this.on(context, "compositionstart", () => {
+      // The composition starts as the selection, which its first update replaces.
+      const start = Math.min(context.selectionStart, context.selectionEnd);
+      this.composing = { start, length: Math.abs(context.selectionEnd - context.selectionStart) };
+      void this.session.compositionStart();
+    });
+    this.on(context, "compositionend", () => {
+      const comp = this.composing;
+      this.composing = null;
+      if (!comp) return;
+      const text = context.text.slice(comp.start, comp.start + comp.length);
+      void (text === "" ? this.session.compositionCancel() : this.session.compositionCommit(text));
+    });
+    this.on(context, "characterboundsupdate", (e) => {
+      const ev = e as CharacterBoundsUpdate;
+      const caret = this.geometry?.caretRect();
+      if (!caret) return;
+      const n = Math.max(0, ev.rangeEnd - ev.rangeStart);
+      context.updateCharacterBounds(ev.rangeStart, Array.from({ length: n }, () => caret));
+    });
+  }
+
+  private textUpdate(e: TextUpdate): void {
+    const comp = this.composing;
+    if (comp) {
+      // The input method's provisional text: the context's text between
+      // the composition's start and its length after this update.
+      if (e.updateRangeStart < comp.start) comp.start = e.updateRangeStart;
+      comp.length = Math.max(0, comp.length - (e.updateRangeEnd - e.updateRangeStart) + e.text.length);
+      this.shadow = this.context!.text;
+      const text = this.shadow.slice(comp.start, comp.start + comp.length);
+      void this.session.compositionUpdate(text);
+      return;
+    }
+    const path = this.path;
+    const old = this.shadow;
+    this.shadow = this.context!.text;
+    if (path === null) return;
+    if (e.updateRangeStart !== e.updateRangeEnd) {
+      // A replacement of a range: in offsets of the context's text, which
+      // is the session's once the edits waiting are made.
+      const start = byteAt(old, e.updateRangeStart);
+      const end = byteAt(old, e.updateRangeEnd);
+      void this.session.select(path, start, end);
+    }
+    if (e.text !== "") void this.session.insertText(e.text);
+    else if (e.updateRangeStart !== e.updateRangeEnd) void this.session.deleteBackward();
+  }
+
+  /** Puts the context in step with the session: its text and selection, when nothing waits. */
+  sync(): void {
+    const context = this.context;
+    if (!context || this.composing || this.session.busy) return;
+    const focus = this.session.focus;
+    if (!focus) return;
+    const text = this.session.text(focus.path);
+    if (text === null) return;
+    this.path = focus.path;
+    const old = context.text;
+    if (old !== text) {
+      let a = 0;
+      const max = Math.min(old.length, text.length);
+      while (a < max && old.charCodeAt(a) === text.charCodeAt(a)) a++;
+      let b = 0;
+      while (b < max - a && old.charCodeAt(old.length - 1 - b) === text.charCodeAt(text.length - 1 - b)) b++;
+      context.updateText(a, old.length - b, text.slice(a, text.length - b));
+    }
+    this.shadow = text;
+    const anchor = this.session.anchor && this.session.anchor.path === focus.path ? this.session.anchor : focus;
+    context.updateSelection(utf16At(text, anchor.offset), utf16At(text, focus.offset));
+    this.bounds();
+  }
+
+  /** Tells the input method where the editor and its caret are. */
+  private bounds(): void {
+    const context = this.context;
+    if (!context) return;
+    context.updateControlBounds(this.element.getBoundingClientRect());
+    const caret = this.geometry?.caretRect();
+    if (caret) context.updateSelectionBounds(caret);
+  }
+
+  private clipboard(e: ClipboardEvent, cut: boolean): void {
+    const text = this.session.selectedText();
+    if (text === "" || !e.clipboardData) return;
+    e.clipboardData.setData("text/plain", text);
+    e.preventDefault();
+    if (cut) void this.session.copy(true);
+  }
+
+  private keydown(e: KeyboardEvent): void {
+    if (e.isComposing || this.composing || e.defaultPrevented) return;
+    // AltGr arrives as Ctrl+Alt on Windows: it types, it is no shortcut.
+    const altGraph = e.getModifierState?.("AltGraph") || (e.ctrlKey && e.altKey);
+    const mod = !altGraph && (e.ctrlKey || e.metaKey);
+    const extend = e.shiftKey;
+    const s = this.session;
+    let handled = true;
+    switch (e.key) {
+      case "ArrowLeft": void s.move(mod ? "lineStart" : "left", extend); break;
+      case "ArrowRight": void s.move(mod ? "lineEnd" : "right", extend); break;
+      case "ArrowUp": void s.move(mod ? "documentStart" : "up", extend); break;
+      case "ArrowDown": void s.move(mod ? "documentEnd" : "down", extend); break;
+      case "Home": void s.move(mod ? "documentStart" : "lineStart", extend); break;
+      case "End": void s.move(mod ? "documentEnd" : "lineEnd", extend); break;
+      case "Backspace": void s.deleteBackward(); break;
+      case "Delete": void s.deleteForward(); break;
+      case "Enter": void s.splitBlock(); break;
+      default: {
+        const key = e.key.toLowerCase();
+        if (mod && !e.altKey && key === "z") void (e.shiftKey ? s.redo() : s.undo());
+        else if (mod && !e.altKey && key === "y") void s.redo();
+        else if (mod && !e.altKey && key === "a") void s.selectAll();
+        else if (!this.context && !mod && [...e.key].length === 1 && !(e.altKey && !altGraph)) {
+          // No EditContext: the key's character is the text typed.
+          void s.insertText(e.key);
+        } else handled = false;
+      }
+    }
+    if (handled) e.preventDefault();
+  }
+}

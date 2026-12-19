@@ -1,0 +1,179 @@
+// A stand-in core for the editor's tests, with the shape of `EditorCore`:
+// buffers with undo groups as `folio-node`'s `Editor` keeps them, and a
+// layout of its own, one page on which each non-empty line of the source is
+// a line of text 6 pt a grapheme wide and 14 pt high, every grapheme a
+// caret stop. Its display lists are blank pages of the right size. Like the
+// core, `insertText` escapes what markup would read (here `*`), so that the
+// text the core writes may differ from the text typed.
+
+const encoder = new TextEncoder();
+const bytes = (s) => encoder.encode(s).length;
+const graphemes = new Intl.Segmenter("en", { granularity: "grapheme" });
+
+/** The UTF-16 index of a byte offset of `text`, checked to be a character boundary. */
+function at(text, offset) {
+  let n = 0;
+  let i = 0;
+  for (const ch of text) {
+    if (n === offset) return i;
+    n += bytes(ch);
+    i += ch.length;
+  }
+  if (n === offset) return text.length;
+  throw new Error(`${offset} is not a character boundary of the text`);
+}
+
+/** The smallest replacement that turns `a` into `b`, in bytes of `a`. */
+function diff(a, b) {
+  let p = 0;
+  while (p < a.length && p < b.length && a[p] === b[p]) p++;
+  let s = 0;
+  while (s < a.length - p && s < b.length - p && a[a.length - 1 - s] === b[b.length - 1 - s]) s++;
+  // Keep surrogate pairs whole.
+  if (p > 0 && /[\ud800-\udbff]/u.test(a[p - 1] ?? "")) p--;
+  if (s > 0 && /[\udc00-\udfff]/u.test(a[a.length - s] ?? "")) s--;
+  return { start: bytes(a.slice(0, p)), end: bytes(a.slice(0, a.length - s)), text: b.slice(p, b.length - s) };
+}
+
+/** A blank display list `width` × `height` points, in the wire format of `folio_render::wire`. */
+export function blankList(width, height) {
+  const out = [0x46, 0x44, 0x4c, 3, 0];
+  for (const v of [width, height]) {
+    const x = new Uint8Array(4);
+    new DataView(x.buffer).setFloat32(0, v, true);
+    out.push(...x);
+  }
+  out.push(0, 0, 0); // The list's span; no items.
+  return Uint8Array.from(out);
+}
+
+export const PAGE = { width: 300, height: 400, left: 10, top: 10, advance: 6, line: 14 };
+
+/** The caret map of the toy layout of `files` (path → text), as the core's `to_json` gives it. */
+export function caretData(files) {
+  const paths = [...files.keys()];
+  const lines = [];
+  const stops = [];
+  const segments = [];
+  paths.forEach((path, file) => {
+    const text = files.get(path);
+    let offset = 0;
+    for (const source of text.split("\n")) {
+      if (source.trim() !== "") {
+        const line = lines.length;
+        const top = PAGE.top + line * PAGE.line;
+        const parts = [...graphemes.segment(source)].map((g) => g.segment);
+        lines.push({ page: 0, top, bottom: top + PAGE.line, left: PAGE.left,
+          right: PAGE.left + parts.length * PAGE.advance, size: 11 });
+        let o = offset;
+        parts.forEach((g, k) => {
+          const x = PAGE.left + k * PAGE.advance;
+          stops.push({ page: 0, line, x, file, offset: o, rtl: false });
+          segments.push({ line, file, start: o, end: o + bytes(g), left: x, right: x + PAGE.advance });
+          o += bytes(g);
+        });
+        stops.push({ page: 0, line, x: PAGE.left + parts.length * PAGE.advance, file, offset: o, rtl: false });
+      }
+      offset += bytes(source) + 1;
+    }
+  });
+  return { paths, lines, stops, segments };
+}
+
+/** A toy core on `files` (path → text). */
+export function toyCore(files) {
+  files = new Map(Object.entries(files));
+  const history = new Map(); // path → { undo: [], redo: [] }
+  const calls = [];
+  const state = (path) => {
+    const h = history.get(path);
+    return {
+      revision: h.revision,
+      modified: h.undo.length > 0,
+      undoLabel: h.undo.at(-1)?.label ?? null,
+      redoLabel: h.redo.at(-1)?.label ?? null,
+    };
+  };
+  const buffer = (path) => {
+    if (!history.has(path)) throw new Error(`\`${path}\` is not open for editing`);
+    return history.get(path);
+  };
+  // An operation as the replacement it makes, on `text`.
+  const replacement = (text, op) => {
+    const check = (o) => {
+      at(text, o);
+      return o;
+    };
+    switch (op.op) {
+      case "editSource":
+        return { start: check(op.range.start), end: check(op.range.end), text: op.text };
+      case "insertText":
+        if (/[\r\n]/u.test(op.text)) throw new Error("insertText takes no line breaks");
+        return { start: check(op.at), end: op.at, text: op.text.replaceAll("*", "\\*") };
+      case "splitBlock":
+        return { start: check(op.at), end: op.at, text: "\n\n" };
+      default:
+        throw new Error(`the toy core does not make \`${op.op}\``);
+    }
+  };
+  const apply = (text, r) => text.slice(0, at(text, r.start)) + r.text + text.slice(at(text, r.end));
+  return {
+    calls,
+    files,
+    open(path) {
+      calls.push(["open", path]);
+      if (!files.has(path)) throw new Error(`no source \`${path}\``);
+      if (!history.has(path)) history.set(path, { undo: [], redo: [], revision: 0 });
+      return { text: files.get(path), state: state(path) };
+    },
+    transact(path, label, ops, group) {
+      calls.push(["transact", path, label, ops, group]);
+      const h = buffer(path);
+      const before = files.get(path);
+      let text = before;
+      const changes = [];
+      for (const op of ops) {
+        const r = replacement(text, op);
+        const next = apply(text, r);
+        if (next !== text) changes.push([r]);
+        text = next;
+      }
+      files.set(path, text);
+      if (changes.length > 0) {
+        const last = h.undo.at(-1);
+        if (group !== null && last && last.group === group && h.redo.length === 0) last.after = text;
+        else h.undo.push({ label, group, before, after: text });
+        h.redo = [];
+        h.revision++;
+      }
+      return { path, changes, state: state(path) };
+    },
+    undo(path) {
+      calls.push(["undo", path]);
+      const h = buffer(path);
+      const step = h.undo.pop();
+      if (!step) return { path, changes: [], state: state(path) };
+      h.redo.push(step);
+      h.revision++;
+      files.set(path, step.before);
+      return { path, changes: [[diff(step.after, step.before)]], state: state(path) };
+    },
+    redo(path) {
+      calls.push(["redo", path]);
+      const h = buffer(path);
+      const step = h.redo.pop();
+      if (!step) return { path, changes: [], state: state(path) };
+      h.undo.push(step);
+      h.revision++;
+      files.set(path, step.after);
+      return { path, changes: [[diff(step.before, step.after)]], state: state(path) };
+    },
+    layout() {
+      calls.push(["layout"]);
+      return { lists: [blankList(PAGE.width, PAGE.height)], caret: caretData(files) };
+    },
+    glyphs() {
+      return null;
+    },
+  };
+}

@@ -1,0 +1,195 @@
+// `<folio-editor>`: a framework-free web component that shows the pages of
+// a build with @folio/viewer's `<folio-page>` and edits them: a click places
+// the caret, a drag selects, and the keyboard and input methods type
+// through EditContext (`input.ts`) into an `EditorSession`. The host gives
+// it a session, or a core and the path of the file to edit, and themes it
+// by CSS custom properties:
+//
+//   --folio-editor-background       behind the pages (default: transparent)
+//   --folio-editor-page-gap         between pages (default: 16px)
+//   --folio-editor-page-shadow      around each page (default: a soft shadow)
+//   --folio-editor-caret-color      the caret (default: currentColor)
+//   --folio-editor-caret-width      the caret (default: 2px)
+//   --folio-editor-selection        the selection (default: translucent blue)
+//   --folio-editor-composition      the underline of provisional IME text (default: currentColor)
+//   --folio-editor-focus-ring       the outline when focused (default: none)
+//
+// It fires `folio-edit` (detail: the editing event) after each change of
+// the text and `folio-selection` after each move of the caret. The host
+// owns windows, menus, storage and shortcuts it binds before the editor's.
+
+import { defineFolioPage, type FolioPageElement } from "@folio/viewer/element";
+import type { EditEvent, EditorCore } from "./core.ts";
+import { EditorInput } from "./input.ts";
+import { EditorSession, type View } from "./session.ts";
+
+/** The event fired after each change of the text; its detail is the editing event. */
+export const EDIT_EVENT = "folio-edit";
+/** The event fired after each move of the caret or the selection. */
+export const SELECTION_EVENT = "folio-selection";
+
+const STYLE = `
+:host { display: block; position: relative; outline: none; background: var(--folio-editor-background, transparent);
+  color: inherit; cursor: text; }
+:host(:focus-visible) { outline: var(--folio-editor-focus-ring, none); }
+.pages { display: flex; flex-direction: column; gap: var(--folio-editor-page-gap, 16px); }
+.page { position: relative; box-shadow: var(--folio-editor-page-shadow, 0 1px 4px rgba(0, 0, 0, 0.2)); background: white; }
+.overlay { position: absolute; inset: 0; pointer-events: none; }
+.selection { position: absolute; background: var(--folio-editor-selection, rgba(56, 132, 255, 0.3)); }
+.composition { position: absolute; border-bottom: 2px solid var(--folio-editor-composition, currentColor); }
+.caret { position: absolute; width: var(--folio-editor-caret-width, 2px); margin-left: calc(var(--folio-editor-caret-width, 2px) / -2);
+  background: var(--folio-editor-caret-color, currentColor); animation: blink 1s step-end infinite; }
+:host(:not(:focus)) .caret { display: none; }
+@keyframes blink { 50% { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .caret { animation: none; } }
+`;
+
+/** Edits the pages of a build. */
+export class FolioEditorElement extends HTMLElement {
+  private readonly pagesEl: HTMLDivElement;
+  private pages: { page: FolioPageElement; overlay: HTMLDivElement; wrap: HTMLDivElement }[] = [];
+  private current: EditorSession | null = null;
+  private input: EditorInput | null = null;
+  private unsubscribe: (() => void) | null = null;
+  private frame = 0;
+  private dragging = false;
+
+  constructor() {
+    super();
+    const root = this.attachShadow({ mode: "open" });
+    const style = document.createElement("style");
+    style.textContent = STYLE;
+    this.pagesEl = document.createElement("div");
+    this.pagesEl.className = "pages";
+    this.pagesEl.setAttribute("part", "pages");
+    root.append(style, this.pagesEl);
+    this.addEventListener("pointerdown", (e) => this.pointer(e, false));
+    this.addEventListener("pointermove", (e) => {
+      if (this.dragging && e.buttons & 1) this.pointer(e, true);
+    });
+    this.addEventListener("pointerup", () => { this.dragging = false; });
+  }
+
+  /** The session the editor shows and drives. */
+  get session(): EditorSession | null {
+    return this.current;
+  }
+
+  set session(session: EditorSession | null) {
+    this.unsubscribe?.();
+    this.input?.detach();
+    this.unsubscribe = null;
+    this.input = null;
+    this.current = session;
+    // Pages draw with their session's glyphs: a new session makes new ones.
+    for (const p of this.pages.splice(0)) p.wrap.remove();
+    if (!session) return;
+    this.input = new EditorInput(this, session, { caretRect: () => this.caretRect() });
+    this.unsubscribe = session.subscribe((change) => {
+      if (change.kind === "text") {
+        this.dispatchEvent(new CustomEvent<EditEvent>(EDIT_EVENT, { detail: change.event! }));
+      } else if (change.kind === "selection") {
+        this.dispatchEvent(new CustomEvent(SELECTION_EVENT));
+      }
+      this.schedule();
+    });
+    this.schedule();
+  }
+
+  /** Makes a session on `core` and opens the file at `path` in it. */
+  async edit(core: EditorCore, path: string): Promise<EditorSession> {
+    const session = new EditorSession(core);
+    this.session = session;
+    await session.open(path);
+    return session;
+  }
+
+  /** Whether typing goes through EditContext. */
+  get usesEditContext(): boolean {
+    return this.input?.usesEditContext ?? false;
+  }
+
+  /** The caret's rectangle in viewport coordinates, or null. */
+  caretRect(): DOMRect | null {
+    const caret = this.shadowRoot?.querySelector<HTMLElement>(".caret");
+    if (!caret) return null;
+    const r = caret.getBoundingClientRect();
+    return new DOMRect(r.x, r.y, Math.max(1, r.width), r.height);
+  }
+
+  private pointer(e: PointerEvent, extend: boolean): void {
+    const session = this.current;
+    if (!session || e.button > 0) return;
+    const path = e.composedPath();
+    const index = this.pages.findIndex((p) => path.includes(p.wrap));
+    if (index < 0) return;
+    const at = this.pages[index]!.page.pointAt(e.clientX, e.clientY);
+    if (!at) return;
+    if (!extend) {
+      this.dragging = true;
+      this.focus({ preventScroll: true });
+      e.preventDefault();
+    }
+    void session.click(index, at.x, at.y, extend || e.shiftKey);
+  }
+
+  private schedule(): void {
+    if (this.frame) return;
+    this.frame = requestAnimationFrame(() => {
+      this.frame = 0;
+      this.render();
+    });
+  }
+
+  /** Shows the session's pages, caret and selection. */
+  private render(): void {
+    const session = this.current;
+    if (!session) return;
+    const view: View = session.view();
+    this.ensurePages(view.lists.length, session);
+    view.lists.forEach((list, i) => {
+      const p = this.pages[i]!;
+      if (p.page.list !== list) p.page.show(list);
+      p.wrap.style.aspectRatio = `${list.width} / ${list.height}`;
+      p.overlay.replaceChildren();
+    });
+    const pct = (v: number, of: number) => `${(v / of) * 100}%`;
+    const box = (page: number, cls: string, x: number, y: number, w: number, h: number) => {
+      const p = this.pages[page];
+      const list = view.lists[page];
+      if (!p || !list) return;
+      const el = document.createElement("div");
+      el.className = cls;
+      el.style.left = pct(x, list.width);
+      el.style.top = pct(y, list.height);
+      if (w > 0) el.style.width = pct(w, list.width);
+      el.style.height = pct(h, list.height);
+      p.overlay.append(el);
+    };
+    for (const a of view.selection) box(a.page, "selection", a.x, a.y, a.width, a.height);
+    for (const a of view.composition) box(a.page, "composition", a.x, a.y, a.width, a.height);
+    if (view.caret) box(view.caret.page, "caret", view.caret.x, view.caret.y, 0, view.caret.height);
+  }
+
+  private ensurePages(n: number, session: EditorSession): void {
+    while (this.pages.length > n) this.pages.pop()!.wrap.remove();
+    while (this.pages.length < n) {
+      const wrap = document.createElement("div");
+      wrap.className = "page";
+      wrap.setAttribute("part", "page");
+      const page = document.createElement("folio-page") as FolioPageElement;
+      page.useSource(async (font, size, glyphs) => (await session.core.glyphs(font, size, glyphs)) ?? null);
+      const overlay = document.createElement("div");
+      overlay.className = "overlay";
+      wrap.append(page, overlay);
+      this.pagesEl.append(wrap);
+      this.pages.push({ page, overlay, wrap });
+    }
+  }
+}
+
+/** Defines `<folio-editor>` (or `name`) once, and `<folio-page>` with it. */
+export function defineFolioEditor(name = "folio-editor"): void {
+  defineFolioPage();
+  if (!customElements.get(name)) customElements.define(name, FolioEditorElement);
+}

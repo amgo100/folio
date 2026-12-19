@@ -1,0 +1,243 @@
+// The caret map of laid-out pages as the core sends it (`folio::caret::
+// CaretMap`, serialised by its `to_json`), and the same moves on it: the
+// stops a caret can stand at in reading order, up and down by line, a
+// click's stop and the rectangles of a selection. The editor moves the
+// caret here, on the host's side, without a call to the core per key; the
+// arithmetic follows `crates/folio/src/caret.rs` step by step, so that a
+// host and the core agree on every move.
+
+/** A line of a page: runs of glyphs that share a baseline band, in points. */
+export interface CaretLine { page: number; top: number; bottom: number; left: number; right: number; size: number }
+
+/** A place where a caret can stand. */
+export interface CaretStop {
+  /** The index of the page. */
+  page: number;
+  /** Its line, an index into the map's lines. */
+  line: number;
+  /** Where the caret is drawn across the page, in points from its left edge. */
+  x: number;
+  /** Its file, an index into the map's paths. */
+  file: number;
+  /** The byte offset in the file's text, at a grapheme boundary. */
+  offset: number;
+  /** Whether the text around it runs right to left. */
+  rtl: boolean;
+}
+
+/** The stretch of a glyph between two neighbouring stops. */
+export interface CaretSegment { line: number; file: number; start: number; end: number; left: number; right: number }
+
+/** The caret map as JSON gives it. */
+export interface CaretData {
+  paths: string[];
+  lines: CaretLine[];
+  /** In reading order: a stop's index is its place here. */
+  stops: CaretStop[];
+  segments: CaretSegment[];
+}
+
+/** Where a caret is drawn: its page, the top of it and its height, in points. */
+export interface CaretBox { page: number; x: number; y: number; height: number }
+
+/** A rectangle of a selection on a page, in points. */
+export interface Area { page: number; x: number; y: number; width: number; height: number }
+
+/** The caret stops, lines and glyph segments of laid-out pages. */
+export class CaretMap {
+  readonly paths: readonly string[];
+  readonly lines: readonly CaretLine[];
+  readonly stops: readonly CaretStop[];
+  readonly segments: readonly CaretSegment[];
+  /** Each line's stops in reading order. */
+  private readonly lineStops: number[][];
+  private readonly fileOf = new Map<string, number>();
+
+  constructor(data: CaretData) {
+    this.paths = data.paths;
+    this.lines = data.lines;
+    this.stops = data.stops;
+    this.segments = data.segments;
+    this.lineStops = data.lines.map(() => []);
+    data.stops.forEach((stop, i) => this.lineStops[stop.line]?.push(i));
+    data.paths.forEach((path, i) => this.fileOf.set(path, i));
+  }
+
+  /** A map of no stops, as of pages that show no text. */
+  static empty(): CaretMap {
+    return new CaretMap({ paths: [], lines: [], stops: [], segments: [] });
+  }
+
+  /** How many stops there are. */
+  get length(): number {
+    return this.stops.length;
+  }
+
+  /** The project path of a stop's file. */
+  path(index: number): string | null {
+    const stop = this.stops[index];
+    return stop ? this.paths[stop.file] ?? null : null;
+  }
+
+  /** Where the caret at stop `index` is drawn: as tall as its line. */
+  caret(index: number): CaretBox | null {
+    const stop = this.stops[index];
+    const line = stop && this.lines[stop.line];
+    if (!stop || !line) return null;
+    return { page: stop.page, x: stop.x, y: line.top, height: line.bottom - line.top };
+  }
+
+  /** The first stop in reading order at byte `offset` of the file at `path`, or null. */
+  at(path: string, offset: number): number | null {
+    const file = this.fileOf.get(path);
+    if (file === undefined) return null;
+    const i = this.stops.findIndex((s) => s.file === file && s.offset === offset);
+    return i < 0 ? null : i;
+  }
+
+  /**
+   * The stop at byte `offset` of `path`, or else the stop of that file
+   * nearest after it, or the last before it: where a caret goes when its
+   * offset shows no text, as after an edit that wrote markup.
+   */
+  near(path: string, offset: number): number | null {
+    const exact = this.at(path, offset);
+    if (exact !== null) return exact;
+    const file = this.fileOf.get(path);
+    if (file === undefined) return null;
+    let before: number | null = null;
+    let after: number | null = null;
+    this.stops.forEach((s, i) => {
+      if (s.file !== file) return;
+      if (s.offset < offset && (before === null || s.offset >= this.stops[before]!.offset)) before = i;
+      if (s.offset > offset && (after === null || s.offset < this.stops[after]!.offset)) after = i;
+    });
+    return after ?? before;
+  }
+
+  /** The stop after `index` in reading order. */
+  next(index: number): number | null {
+    return index + 1 < this.stops.length ? index + 1 : null;
+  }
+
+  /** The stop before `index` in reading order. */
+  prev(index: number): number | null {
+    return index >= 1 && index <= this.stops.length ? index - 1 : null;
+  }
+
+  /** The stop on the line after stop `index`'s, nearest `x` across it. */
+  down(index: number, x: number): number | null {
+    const stop = this.stops[index];
+    const own = stop && this.lineStops[stop.line];
+    if (!own || own.length === 0) return null;
+    const next = this.stops[own[own.length - 1]! + 1];
+    return next ? this.nearest(next.line, x) : null;
+  }
+
+  /** The stop on the line before stop `index`'s, nearest `x` across it. */
+  up(index: number, x: number): number | null {
+    const stop = this.stops[index];
+    const own = stop && this.lineStops[stop.line];
+    if (!own || own.length === 0 || own[0]! === 0) return null;
+    return this.nearest(this.stops[own[0]! - 1]!.line, x);
+  }
+
+  /** The first stop of stop `index`'s line in reading order: where Home goes. */
+  lineStart(index: number): number | null {
+    const stop = this.stops[index];
+    return stop ? this.lineStops[stop.line]?.[0] ?? null : null;
+  }
+
+  /** The last stop of stop `index`'s line in reading order: where End goes. */
+  lineEnd(index: number): number | null {
+    const stop = this.stops[index];
+    const own = stop && this.lineStops[stop.line];
+    return own && own.length > 0 ? own[own.length - 1]! : null;
+  }
+
+  /** The stop of a line nearest `x` across it, the first in reading order of equals. */
+  private nearest(line: number, x: number): number | null {
+    let best: number | null = null;
+    let distance = Infinity;
+    for (const i of this.lineStops[line] ?? []) {
+      const d = Math.abs(this.stops[i]!.x - x);
+      if (d < distance) {
+        best = i;
+        distance = d;
+      }
+    }
+    return best;
+  }
+
+  /**
+   * The stop nearest a point of page `page`, as a click places a caret: on
+   * the line whose band holds the point, or else the nearest line, by how
+   * far down and then across, the nearest of its stops across.
+   */
+  hit(page: number, x: number, y: number): number | null {
+    const distance = (low: number, high: number, at: number) => Math.max(low - at, at - high, 0);
+    let best = -1;
+    let key: [number, number] = [Infinity, Infinity];
+    this.lines.forEach((l, i) => {
+      if (l.page !== page || (this.lineStops[i]?.length ?? 0) === 0) return;
+      const k: [number, number] = [distance(l.top, l.bottom, y), distance(l.left, l.right, x)];
+      if (k[0] < key[0] || (k[0] === key[0] && k[1] < key[1])) {
+        best = i;
+        key = k;
+      }
+    });
+    if (best < 0) return null;
+    return this.nearest(best, x);
+  }
+
+  /**
+   * The rectangles that show bytes `start` to `end` of the file at `path`
+   * selected: per line, one for each stretch of neighbouring glyphs, in
+   * page order and then from the top and from the left.
+   */
+  selection(path: string, start: number, end: number): Area[] {
+    const file = this.fileOf.get(path);
+    if (file === undefined) return [];
+    const parts = this.segments
+      .filter((s) => s.file === file && start <= s.start && s.end <= end)
+      .map((s) => ({ line: s.line, left: s.left, right: s.right }));
+    parts.sort((a, b) => {
+      const la = this.lines[a.line]!;
+      const lb = this.lines[b.line]!;
+      return la.page - lb.page || la.top - lb.top || a.line - b.line || a.left - b.left;
+    });
+    const out: { line: number; left: number; right: number }[] = [];
+    for (const p of parts) {
+      const last = out[out.length - 1];
+      if (last && last.line === p.line && p.left - last.right < 0.01) last.right = Math.max(last.right, p.right);
+      else out.push({ ...p });
+    }
+    return out.map(({ line, left, right }) => {
+      const l = this.lines[line]!;
+      return { page: l.page, x: left, y: l.top, width: right - left, height: l.bottom - l.top };
+    });
+  }
+
+  /**
+   * Whether every byte from `start` to `end` of `path` is shown as text
+   * written as it is, or is a space or tab: what Backspace and Delete may
+   * take without touching markup or joining blocks.
+   */
+  shows(path: string, text: string, start: number, end: number): boolean {
+    const file = this.fileOf.get(path);
+    if (file === undefined || start >= end) return false;
+    const covered = this.segments
+      .filter((s) => s.file === file && s.end > start && s.start < end)
+      .map((s) => [s.start, s.end] as const)
+      .sort((a, b) => a[0] - b[0]);
+    const bytes = new TextEncoder().encode(text);
+    let at = start;
+    for (const [s, e] of covered) {
+      for (; at < Math.min(s, end); at++) if (bytes[at] !== 0x20 && bytes[at] !== 0x09) return false;
+      at = Math.max(at, e);
+      if (at >= end) return true;
+    }
+    for (; at < end; at++) if (bytes[at] !== 0x20 && bytes[at] !== 0x09) return false;
+    return true;
+  }
+}

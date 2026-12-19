@@ -1,0 +1,133 @@
+// The headless editor on a stand-in core (`toy.mjs`): byte offsets,
+// the caret map's moves against `folio::caret`'s rules, and the session's
+// typing, deleting, undo groups and IME composition as transactions.
+
+import { test } from "node:test";
+import assert from "node:assert/strict";
+
+import {
+  byteAt, byteLength, CaretMap, EditorSession, endOfEdit, graphemeAfter, graphemeBefore, mapOffset, utf16At,
+} from "../src/index.ts";
+import { caretData, toyCore } from "./toy.mjs";
+
+test("byte offsets and UTF-16 offsets agree", () => {
+  const text = "zażółć 你好 🙂!";
+  assert.equal(byteLength(text), new TextEncoder().encode(text).length);
+  for (let i = 0; i <= text.length; i++) {
+    if (/[\udc00-\udfff]/u.test(text[i] ?? "")) continue;
+    assert.equal(utf16At(text, byteAt(text, i)), i);
+  }
+  assert.equal(graphemeBefore("ae\u0301x", 4), 1);
+  assert.equal(graphemeAfter("ae\u0301x", 1), 4);
+  assert.equal(graphemeBefore("", 0), null);
+});
+
+test("offsets move through replacements as a caret does", () => {
+  const r = [{ start: 2, end: 2, text: "ab" }, { start: 5, end: 7, text: "" }];
+  assert.equal(mapOffset(1, r), 1);
+  assert.equal(mapOffset(2, r), 4); // At an insertion: after it.
+  assert.equal(mapOffset(4, r), 6);
+  assert.equal(mapOffset(6, r), 7); // Inside a deletion: its end.
+  assert.equal(mapOffset(9, r), 9);
+  assert.equal(endOfEdit(r), 7);
+});
+
+test("the caret map moves as folio::caret does", () => {
+  const map = new CaretMap(caretData(new Map([["main.fol", "abc\n\nde\nfghij"]])));
+  // Lines: "abc" (stops 0–3), "de" (4–6), "fghij" (7–12).
+  assert.equal(map.length, 13);
+  assert.equal(map.at("main.fol", 5), 4);
+  assert.equal(map.next(3), 4);
+  assert.equal(map.prev(0), null);
+  assert.equal(map.down(2, map.stops[2].x), 6); // From "ab|c" to "de|".
+  assert.equal(map.down(6, map.stops[2].x), 9);
+  assert.equal(map.up(9, map.stops[9].x), 6);
+  assert.equal(map.up(1, 0), null);
+  assert.equal(map.lineStart(9), 7);
+  assert.equal(map.lineEnd(9), 12);
+  assert.equal(map.hit(0, 22, 30), 6); // Past the end of "de", on its band.
+  assert.equal(map.hit(0, 0, 1000), 7); // Below everything: the last line's start.
+  assert.deepEqual(map.selection("main.fol", 1, 6), [
+    { page: 0, x: 16, y: 10, width: 12, height: 14 },
+    { page: 0, x: 10, y: 24, width: 6, height: 14 },
+  ]);
+  assert.equal(map.near("main.fol", 4), 4); // The blank line: the next stop.
+  assert.equal(map.shows("main.fol", "abc\n\nde\nfghij", 0, 2), true);
+  assert.equal(map.shows("main.fol", "abc\n\nde\nfghij", 2, 6), false); // Across the blank line.
+  assert.deepEqual(map.caret(4), { page: 0, x: 10, y: 24, height: 14 });
+});
+
+async function opened(text) {
+  const core = toyCore({ "main.fol": text });
+  const session = new EditorSession(core);
+  session.onError = (e) => { throw e; };
+  await session.open("main.fol");
+  return { core, session, text: () => core.files.get("main.fol") };
+}
+
+test("typing makes one undo step per word, escaped as the core writes it", async () => {
+  const { core, session, text } = await opened("Hello\n");
+  await session.move("lineEnd");
+  for (const ch of " big *world*") session.insertText(ch);
+  await session.settled();
+  assert.equal(text(), "Hello big \\*world\\*\n");
+  assert.equal(session.text("main.fol"), text());
+  assert.equal(session.focus.offset, byteLength("Hello big \\*world\\*"));
+  const steps = new Set(core.calls.filter((c) => c[0] === "transact").map((c) => c[4]));
+  assert.equal(steps.size, 2); // " big" and " *world*".
+  await session.undo();
+  assert.equal(text(), "Hello big\n");
+  assert.equal(session.focus.offset, byteLength("Hello big"));
+  await session.redo();
+  assert.equal(text(), "Hello big \\*world\\*\n");
+});
+
+test("arrows, Backspace and Delete move and delete by graphemes the pages show", async () => {
+  const { session, text } = await opened("zażółć\n\ngęślą\n");
+  await session.move("documentEnd");
+  await session.deleteBackward();
+  assert.equal(text(), "zażółć\n\ngęśl\n");
+  await session.move("up");
+  await session.move("lineStart");
+  await session.deleteBackward(); // At the start of the document: nothing.
+  await session.deleteForward();
+  assert.equal(text(), "ażółć\n\ngęśl\n");
+  await session.move("lineEnd");
+  await session.deleteForward(); // Would join the blocks: not yet.
+  assert.equal(text(), "ażółć\n\ngęśl\n");
+  await session.move("left", true);
+  await session.move("left", true);
+  assert.equal(session.selectedText(), "łć");
+  session.insertText("x\ny");
+  await session.settled();
+  assert.equal(text(), "ażóx\n\ny\n\ngęśl\n");
+});
+
+test("a composition is provisional: committed as one step, or undone", async () => {
+  const { core, session, text } = await opened("ab\n");
+  await session.move("right");
+  await session.compositionStart();
+  for (const t of ["n", "ni", "nih", "niha", "nihao"]) await session.compositionUpdate(t);
+  assert.equal(text(), "anihaob\n");
+  await session.compositionCommit("你好");
+  assert.equal(text(), "a你好b\n");
+  assert.equal(session.focus.offset, byteLength("a你好"));
+  assert.equal(core.files.size, 1);
+  await session.compositionStart();
+  await session.compositionUpdate("zh");
+  await session.compositionCancel();
+  assert.equal(text(), "a你好b\n");
+  assert.equal(session.state("main.fol").redoLabel, "Type");
+  await session.undo();
+  assert.equal(text(), "ab\n");
+});
+
+test("clicks and drags select by the caret map", async () => {
+  const { session } = await opened("abcdef\nghij\n");
+  await session.click(0, 10 + 6 * 2, 15);
+  await session.click(0, 10 + 6 * 2, 29, true);
+  assert.equal(session.selectedText(), "cdef\ngh");
+  const view = session.view();
+  assert.equal(view.selection.length, 2);
+  assert.equal(view.caret.y, 24);
+});
