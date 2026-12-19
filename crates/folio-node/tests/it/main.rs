@@ -15,6 +15,7 @@ mod present;
 mod spelling;
 mod store;
 mod studio;
+mod typing;
 
 use std::path::{Path, PathBuf};
 

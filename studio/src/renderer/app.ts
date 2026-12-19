@@ -70,7 +70,9 @@ export class StudioClient implements EditorCore, PanelsCore {
   undo(path: string) { return this.call<EditEvent>("undo", path); }
   redo(path: string) { return this.call<EditEvent>("redo", path); }
   layout() { return this.call<Layout>("layout", { ...this.build }); }
-  glyphs(font: number, size: number, glyphs: string[]) { return this.call<Uint8Array | null>("glyphs", font, size, glyphs); }
+  glyphs(font: number, size: number, glyphs: string[], token?: number) {
+    return this.call<Uint8Array | null>("glyphs", font, size, glyphs, token);
+  }
 
   // @folio/panels' core.
   builds() { return this.call<Build[]>("builds"); }

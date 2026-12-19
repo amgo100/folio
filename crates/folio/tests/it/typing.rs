@@ -1,7 +1,6 @@
 //! The typing fast path (SPEC §12.4, #147): which edits it takes, and that
 //! the page it sets is the page the full compile lays out.
 
-use folio::layout::SystemClock;
 use folio::typing::{Slow, TypedPage, Typist};
 use folio::{Fragment, FragmentItem, SourceRef, Target, World};
 
@@ -124,8 +123,18 @@ fn edit(
     with: &str,
 ) -> Result<TypedPage, Slow> {
     typist
-        .edit(world, "main.fol", range, with, &SystemClock::new())
+        .edit(world, "main.fol", range, with, &Stopped)
         .unwrap()
+}
+
+/// A clock that never moves, so that total fit always finishes: a test
+/// run beside others may take longer than the typing budget.
+struct Stopped;
+
+impl folio::layout::Clock for Stopped {
+    fn now(&self) -> std::time::Duration {
+        std::time::Duration::ZERO
+    }
 }
 
 /// Where `needle` starts in the world's main source.
@@ -280,7 +289,7 @@ fn type_text_leaves_the_world_to_commit() {
     let at = find(&world, "Sentence 3 of paragraph 1");
     let before = world.source("main.fol").unwrap().text().to_owned();
     let typed = typist
-        .type_text(&world, "main.fol", at..at, "z", &SystemClock::new())
+        .type_text(&world, "main.fol", at..at, "z", &Stopped)
         .unwrap();
     assert!(typed.page.is_ok());
     assert_eq!(world.source("main.fol").unwrap().text(), before);
@@ -296,7 +305,7 @@ fn a_commit_after_another_edit_makes_nothing() {
     let (mut world, mut typist) = settled(&document(2));
     let at = find(&world, "Sentence 3 of paragraph 1");
     let typed = typist
-        .type_text(&world, "main.fol", at..at, "z", &SystemClock::new())
+        .type_text(&world, "main.fol", at..at, "z", &Stopped)
         .unwrap();
     // An edit before the keystroke's place moves the text it was read in.
     world.edit_source("main.fol", 0..0, "Before.\n\n").unwrap();
@@ -397,4 +406,113 @@ fn the_page_names_the_nodes_a_reparse_numbered_anew() {
     // still takes the fast path.
     let at = find(&world, "says little");
     assert!(edit(&mut world, &mut typist, at..at, "e").is_ok());
+}
+
+#[test]
+fn the_acceptance_exams_paragraphs_take_the_fast_path() {
+    // Its questions and parts are set through render templates, whose
+    // boxes and cells hold their paragraphs.
+    let dir =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/corpus/acceptance");
+    let mut loader = folio::loader::Loader::new(&dir).unwrap();
+    let mut world = loader.world(World::builder()).unwrap();
+    let mut warnings = Vec::new();
+    loader.load(&mut world, &mut warnings).unwrap();
+    let exam = folio::Name::new("exam").unwrap();
+    let mut typist = Typist::new(Target::Pdf, Some(exam.clone()));
+    assert!(typist.settle(&world).unwrap());
+    // A space typed before the punctuation after a word splits its node,
+    // and the next character, typed without a layout between, merges them
+    // again.
+    for (place, len) in [("shown in brackets", 17), ("rides along a straight", 22)] {
+        let at = find(&world, place) + len;
+        for (i, c) in [" ", "q"].into_iter().enumerate() {
+            let page = edit(&mut world, &mut typist, at + i..at + i, c)
+                .unwrap_or_else(|why| panic!("{c:?} after {place:?}: {why:?}"));
+            let full = folio::pages(&world, Target::Pdf, Some(&exam))
+                .unwrap()
+                .unwrap();
+            if let Some(d) = difference(&page.fragment, &full.pages[page.index].fragment, "") {
+                panic!("after {c:?} after {place:?}, the fast page differs: {d}");
+            }
+        }
+        // A space typed again, and both taken out, so the places below read
+        // as written: deleting nodes keeps the full compile's page too.
+        assert!(typist.settle(&world).unwrap());
+        for (range, with) in [(at + 1..at + 1, " "), (at..at + 3, "")] {
+            if let Ok(page) = edit(&mut world, &mut typist, range, with) {
+                let full = folio::pages(&world, Target::Pdf, Some(&exam))
+                    .unwrap()
+                    .unwrap();
+                if let Some(d) = difference(&page.fragment, &full.pages[page.index].fragment, "") {
+                    panic!("after deleting after {place:?}, the fast page differs: {d}");
+                }
+            }
+        }
+        assert!(typist.settle(&world).unwrap());
+    }
+    for place in [
+        "shown in brackets",
+        "rides along a straight",
+        "Show that she travels",
+        "written in terms",
+    ] {
+        let at = find(&world, place) + place.len();
+        let typed = typist
+            .type_text(&world, "main.fol", at..at, " quickly", &Stopped)
+            .unwrap();
+        let page = typed
+            .page
+            .clone()
+            .unwrap_or_else(|why| panic!("after {place:?}: {why:?}"));
+        // The page's caret stops, before the edit is made and after.
+        let caret = typist.caret(&world, &typed).expect("a caret map").to_json();
+        typist.commit(&mut world, typed.clone()).unwrap();
+        assert_eq!(typist.caret(&world, &typed).unwrap().to_json(), caret);
+        let full = folio::pages(&world, Target::Pdf, Some(&exam))
+            .unwrap()
+            .unwrap();
+        let full_page = &full.pages[page.index].fragment;
+        if let Some(d) = difference(&page.fragment, full_page, "") {
+            panic!("after {place:?}, the fast page differs from the full compile's: {d}");
+        }
+        let fonts = folio::fonts(&world).unwrap();
+        let full_caret = folio::caret::CaretMap::with_fonts(&world, &[full_page], &fonts).to_json();
+        assert_eq!(caret, full_caret, "after {place:?}, the caret stops differ");
+        assert!(typist.settle(&world).unwrap());
+    }
+    // A space typed inside a word splits its node: the page is still the
+    // full compile's.
+    for (place, at) in [
+        ("shown in brackets", 2),
+        ("rides along a straight", 2),
+        ("written in terms", 2),
+    ] {
+        let at = find(&world, place) + at;
+        let page = edit(&mut world, &mut typist, at..at, " ")
+            .unwrap_or_else(|why| panic!("a space in {place:?}: {why:?}"));
+        let full = folio::pages(&world, Target::Pdf, Some(&exam))
+            .unwrap()
+            .unwrap();
+        if let Some(d) = difference(&page.fragment, &full.pages[page.index].fragment, "") {
+            panic!("after a space in {place:?}, the fast page differs: {d}");
+        }
+        typist.settle(&world).unwrap();
+    }
+}
+
+#[test]
+fn a_space_typed_inside_a_word_keeps_the_full_compiles_page() {
+    // The space splits the word's node in two.
+    let source = "= Section\n\nA paragraph before says little.\n\nSome *bold* words and _more_ words.\n\nAfter.\n";
+    for word in ["Some", "paragraph", "little", "After", "more"] {
+        let (mut world, mut typist) = settled(source);
+        let at = find(&world, word) + 1;
+        let page = edit(&mut world, &mut typist, at..at, " ")
+            .unwrap_or_else(|why| panic!("in {word:?}: {why:?}"));
+        let full = folio::pages(&world, Target::Pdf, None).unwrap().unwrap();
+        if let Some(d) = difference(&page.fragment, &full.pages[page.index].fragment, "") {
+            panic!("after a space in {word:?}, the fast page differs: {d}");
+        }
+    }
 }

@@ -1,5 +1,5 @@
 {
-  "api": "0.2.8",
+  "api": "0.2.9",
   "exports": {
     "Deck": [
       "advanceTo",
@@ -129,6 +129,7 @@
       "updateReport"
     ],
     "Typing": [
+      "caret",
       "commit",
       "discard",
       "settle",
