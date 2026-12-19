@@ -36,6 +36,12 @@ Three processes:
   typed into by `<folio-editor>`, and `Panels` on the same session with
   their web components. Save (Ctrl+S) saves every modified buffer; undo and
   redo in the Edit menu are the session's. It runs sandboxed, without Node.
+  After each full layout it asks the core for the build's misspelled
+  words (`Project.spelling`) and each page's squiggles (`Pages.overlay`),
+  drawn with `<folio-editor>`'s `setOverlay`; with the caret in a
+  misspelled word, the spelling panel offers the dictionary's suggestions,
+  and choosing one corrects the word as one undo step
+  (`Project.correction`; `src/renderer/spelling.ts`, #148).
   Chromium's `DeferRendererTasksAfterInput` is off: it held the core's
   answer to a keystroke back until the next frame, a frame more between key
   and pixels.
@@ -86,7 +92,9 @@ FOLIO_NODE_ADDON=/tmp/folio.node npx electron studio tests/corpus/acceptance
   max) against two frames at 60 Hz, waits for the full layout after the
   pause, undoes the word, saves, and changes
   the file on disk to see the watcher reload it into the buffer, the source
-  pane and the page. It prints a JSON report.
+  pane and the page. Then it waits for squiggles under the exam's two
+  words the dictionaries lack, puts the caret in one, and corrects it with
+  the first suggestion. It prints a JSON report.
 
   ```bash
   FOLIO_NODE_ADDON=/tmp/folio.node xvfb-run -a node_modules/electron/dist/electron \

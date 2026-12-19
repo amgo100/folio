@@ -17,7 +17,10 @@
 // It fires `folio-edit` (detail: the editing event) after each change of
 // the text and `folio-selection` after each move of the caret. The host
 // owns windows, menus, storage and shortcuts it binds before the editor's.
+// A host draws marks of its own over a page, such as misspelled words'
+// squiggles, with `setOverlay`.
 
+import type { DisplayList, Overlay } from "@folio/viewer";
 import { defineFolioPage, type FolioPageElement } from "@folio/viewer/element";
 import type { EditEvent, EditorCore } from "./core.ts";
 import { EditorInput } from "./input.ts";
@@ -53,6 +56,8 @@ export class FolioEditorElement extends HTMLElement {
   private unsubscribe: (() => void) | null = null;
   private frame = 0;
   private dragging = false;
+  // The host's overlays by page, each with the list it was set over.
+  private readonly overlays = new Map<number, { overlay: Overlay; list: DisplayList }>();
 
   constructor() {
     super();
@@ -80,6 +85,7 @@ export class FolioEditorElement extends HTMLElement {
     this.current = session;
     // Pages draw with their session's glyphs: a new session makes new ones.
     for (const p of this.pages.splice(0)) p.wrap.remove();
+    this.overlays.clear();
     if (this.isConnected) this.attach();
   }
 
@@ -180,6 +186,22 @@ export class FolioEditorElement extends HTMLElement {
     });
   }
 
+  /**
+   * Draws a host's overlay over a page (`@folio/viewer`'s `Overlay`, as
+   * `folio-node`'s `Pages.overlay` answers one: squiggles, diagnostics,
+   * handles), or takes it away with null. The overlay belongs to the page
+   * as the session shows it now: once the page shows another list (an
+   * edit's page, a new layout), it is taken away, as its marks would be
+   * out of place. A host that asked for it at a layout's `token` sets it
+   * only while the session still shows that layout.
+   */
+  setOverlay(page: number, overlay: Overlay | null): void {
+    const list = this.current?.view().lists[page];
+    if (!overlay || !list) this.overlays.delete(page);
+    else this.overlays.set(page, { overlay, list });
+    this.schedule();
+  }
+
   /** Shows the session's pages, caret and selection. */
   private render(): void {
     const session = this.current;
@@ -189,6 +211,11 @@ export class FolioEditorElement extends HTMLElement {
     view.lists.forEach((list, i) => {
       const p = this.pages[i]!;
       if (p.page.list !== list) p.page.show(list);
+      // A host's overlay over the list it was set for, and none over another.
+      const kept = this.overlays.get(i);
+      if (kept && kept.list !== list) this.overlays.delete(i);
+      const overlay = kept && kept.list === list ? kept.overlay : null;
+      if (p.page.overlay !== overlay) p.page.overlay = overlay;
       p.wrap.style.aspectRatio = `${list.width} / ${list.height}`;
       p.overlay.replaceChildren();
     });
@@ -212,6 +239,7 @@ export class FolioEditorElement extends HTMLElement {
 
   private ensurePages(n: number, session: EditorSession): void {
     while (this.pages.length > n) this.pages.pop()!.wrap.remove();
+    for (const page of this.overlays.keys()) if (page >= n) this.overlays.delete(page);
     while (this.pages.length < n) {
       const wrap = document.createElement("div");
       wrap.className = "page";

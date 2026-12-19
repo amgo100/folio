@@ -78,6 +78,7 @@ type State = {
   epoch: number; revision: number; laidOut: boolean; pages: number; modified: string[];
   text: string | null; source: string | null; diagnostics: number; status: string; inspector: string;
   pageOne: { exact: boolean; dark: number; width: number; paints: number } | null;
+  squiggles: number; overlaid: number; misspellings: string[]; suggestions: string[] | null;
 };
 const state = (window: BrowserWindow) =>
   page<State | null>(window, "window.folioStudio ? window.folioStudio.state() : null");
@@ -259,6 +260,31 @@ async function run(): Promise<void> {
   }, 20_000), "the buffer and the source pane reload a change on disk");
   check(await until("a change on disk is drawn", () => pageOneShows(window, paints), 20_000),
     "the watcher brings a change on disk to the page");
+
+  // ---- Spelling ----
+  // The exam has two words the dictionary lacks, "constantan" and
+  // "antinodes": each is marked with a squiggle after the layout.
+  check(await until("misspelled words are marked", async () => {
+    const s = (await state(window))!;
+    return s.laidOut && s.misspellings.includes("antinodes") && s.squiggles >= 2 && s.overlaid >= 1;
+  }, 20_000), "misspelled words are marked with squiggles on their pages");
+  const spelled = (await state(window))!;
+  report.spelling = { misspellings: spelled.misspellings, squiggles: spelled.squiggles };
+  const inWord = Buffer.byteLength(changed.slice(0, changed.indexOf("antinodes") + 3));
+  await page(window, `window.folioStudio.session.select("main.fol", ${inWord}, ${inWord})`);
+  check(await until("suggestions are offered for the word at the caret", async () =>
+    ((await state(window))!.suggestions ?? []).length > 0, 10_000), "the caret in a misspelled word offers suggestions");
+  const suggestions = (await state(window))!.suggestions ?? [];
+  (report.spelling as Record<string, unknown>).suggestions = suggestions;
+  if (suggestions.length > 0) {
+    await page(window, `document.querySelector("#spelling .suggestions button").click()`);
+    const corrected = changed.replace("antinodes", suggestions[0]!);
+    check(await until("a suggestion corrects the word", async () => {
+      const s = (await state(window))!;
+      return s.text === corrected && s.source === corrected && s.laidOut && !s.misspellings.includes("antinodes")
+        && s.squiggles >= 1;
+    }, 20_000), "choosing a suggestion corrects the word and its squiggle goes");
+  }
 }
 // Not top-level await: Electron emits `ready` only once the main module has
 // been evaluated.

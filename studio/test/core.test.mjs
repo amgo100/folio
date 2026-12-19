@@ -252,8 +252,8 @@ test("a window reaches only its calls", () => {
   assert.equal(a.constructor, undefined);
   assert.equal(a.toString, undefined);
   assert.deepEqual(Object.keys(a).sort(), [
-    "builds", "changes", "check", "complete", "deckManifest", "glyphs", "hover", "info", "insertable", "inspect",
-    "layout", "open", "redo", "save", "styles", "transact", "typedCaret", "undo",
+    "builds", "changes", "check", "complete", "correction", "deckManifest", "glyphs", "hover", "info", "insertable",
+    "inspect", "layout", "open", "redo", "save", "spelling", "styles", "suggest", "transact", "typedCaret", "undo",
   ]);
 });
 
@@ -339,4 +339,60 @@ test("a window's keystrokes take the typing fast path of the build it lays out",
   event = a.transact("main.fol", "Typing", [{ op: "insertText", at: 0, text: "u" }], 1);
   assert.equal(event.page, undefined);
   assert.equal(a.typedCaret(), null);
+});
+
+test("a window's spelling is of the pages it laid out last, while the sources are theirs", () => {
+  const overlays = [];
+  class SpellPages extends FakePages {
+    overlay(page, request) { overlays.push([page, request]); return bytes(`overlay ${page}`); }
+  }
+  class SpellProject extends FakeProject {
+    pages(target, variant) {
+      this.laidOut = { target, variant };
+      return new SpellPages(this.text("main.fol").split("\n").filter(Boolean));
+    }
+    spelling(target, variant, version) {
+      this.spelled = [target, variant, version];
+      const text = this.text("main.fol");
+      const at = text.indexOf("teh");
+      return at < 0 ? [] : [{ path: "main.fol", start: at, end: at + 3, word: "teh", lang: "en" }];
+    }
+    suggest(lang, word) { return word === "teh" ? ["the", "ten"] : []; }
+    correction(m, s) { return [{ op: "editSource", range: { start: m.start, end: m.end }, text: s }]; }
+  }
+  const core = new StudioCore({ ...addon, Project: { open: (s) => new SpellProject(s) } }, () => {});
+  core.open("paper", [
+    { path: "folio.toml", bytes: bytes('[project]\nentry = "main.fol"\n') },
+    { path: "main.fol", bytes: bytes("one teh\ntwo\n") },
+  ]);
+  const a = windowApi(core, 1);
+  const b = windowApi(core, 2);
+  a.open("main.fol");
+  assert.equal(a.spelling(), null, "nothing laid out yet");
+  const layout = a.layout({ target: "pdf", variant: "exam", version: null });
+  const answer = a.spelling();
+  assert.equal(answer.token, layout.token);
+  assert.deepEqual(core.panels.spelled, ["pdf", "exam", null], "the laid-out build");
+  assert.deepEqual(answer.misspellings.map((m) => m.word), ["teh"]);
+  assert.deepEqual(answer.overlays, [bytes("overlay 0"), bytes("overlay 1")]);
+  assert.deepEqual(overlays[0], [0, { misspellings: [{ path: "main.fol", start: 4, end: 7 }] }]);
+  assert.deepEqual(a.suggest("en", "teh"), ["the", "ten"]);
+  assert.deepEqual(a.correction(answer.misspellings[0], "the"),
+    [{ op: "editSource", range: { start: 4, end: 7 }, text: "the" }]);
+  // An edit since, from any window, leaves the pages behind the sources.
+  b.transact("main.fol", "Typing", [{ op: "insertText", at: 0, text: "z" }], 1);
+  assert.equal(a.spelling(), null);
+  a.layout({ target: "pdf", variant: "exam", version: null });
+  assert.notEqual(a.spelling(), null);
+  // An addon before spell checking answers none.
+  const old = new StudioCore(addon, () => {});
+  old.open("paper", [
+    { path: "folio.toml", bytes: bytes('[project]\nentry = "main.fol"\n') },
+    { path: "main.fol", bytes: bytes("one\n") },
+  ]);
+  const c = windowApi(old, 1);
+  c.layout({ target: "pdf", variant: null, version: null });
+  assert.equal(c.spelling(), null);
+  assert.deepEqual(c.suggest("en", "teh"), []);
+  assert.throws(() => c.correction({ path: "main.fol", start: 0, end: 1, word: "o", lang: "en" }, "a"), /does not correct/);
 });

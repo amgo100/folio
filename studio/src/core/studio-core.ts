@@ -29,7 +29,15 @@ export interface AddonPages {
   /** A key of the faces the lists' font ids name. */
   readonly fonts?: string;
   glyphs(font: number, size: number, glyphs: string[]): Uint8Array | null;
+  /** The marks over a page, as an overlay message of the wire format (API 0.2.3). */
+  overlay?(page: number, request: { misspellings?: Place[] }): Uint8Array;
 }
+
+/** Bytes of a project file. */
+export interface Place { path: string; start: number; end: number }
+
+/** A word the dictionary of its language lacks, as folio-node's `Project.spelling` answers it. */
+export interface Misspelling extends Place { word: string; lang: string }
 
 /** What Studio calls of folio-node's `Project` (API 0.2.7). */
 export interface AddonProject {
@@ -44,6 +52,10 @@ export interface AddonProject {
   styles(target: string, variant: string | null, path: string, byte: number, end?: number | null): unknown;
   insertable(): unknown;
   deckManifest(target: string, variant: string | null): unknown;
+  /** Spell checking, from API 0.2.9. */
+  spelling?(target: string, variant: string | null, version: string | null): Misspelling[];
+  suggest?(lang: string, word: string): string[];
+  correction?(misspelling: Misspelling, suggestion: string): unknown[];
 }
 
 /** A buffer's state, as folio-node's `Editor` answers it. */
@@ -336,6 +348,11 @@ export class StudioCore {
     return this.need().pages(build.target, build.variant, build.version);
   }
 
+  /** The project's revision, which every change raises. */
+  get revisionNow(): number {
+    return this.revision;
+  }
+
   /** The panels' calls on the project (@folio/panels' `PanelsCore`). */
   get panels(): AddonProject {
     return this.need();
@@ -425,6 +442,9 @@ export function windowApi(core: StudioCore, window: number): object {
   let token = 0;
   // The typing fast path of the build this window laid out last.
   let typing: WindowTyping | null = null;
+  // The project's revision when the window's last pages were laid out.
+  let laidAt = -1;
+  let laidOut: { target: string; variant: string | null; version: string | null } | null = null;
   // A build as a panel or the editor names it, its parts left out filled in.
   const build = (b: Partial<Build>) => ({ target: b.target ?? "pdf", variant: b.variant ?? null, version: b.version ?? null });
   return Object.assign(Object.create(null) as object, {
@@ -440,6 +460,8 @@ export function windowApi(core: StudioCore, window: number): object {
     layout: (b: Build) => {
       const built = build(b);
       pages = core.pages(built);
+      laidAt = core.revisionNow;
+      laidOut = built;
       // The fast path goes on from these pages.
       typing = core.settleTyping(built, typing);
       // Without a font key, pages answer only for themselves.
@@ -460,6 +482,26 @@ export function windowApi(core: StudioCore, window: number): object {
       return kept.glyphs(font, size, glyphs);
     },
     typedCaret: () => core.typedCaret(typing),
+    // Spell checking (#148): the misspelled words of the build the window
+    // laid out last, with each page's squiggles over those pages, while
+    // the sources are as they were laid out; null otherwise, or with an
+    // addon before API 0.2.9.
+    spelling: () => {
+      const shown = pages;
+      const project = core.panels;
+      if (!shown || !laidOut || !shown.overlay || !project.spelling || laidAt !== core.revisionNow) return null;
+      const { target, variant, version } = laidOut;
+      const misspellings = project.spelling(target, variant, version);
+      const places = misspellings.map(({ path, start, end }) => ({ path, start, end }));
+      const overlays = shown.lists.map((_, i) => new Uint8Array(shown.overlay!(i, { misspellings: places })));
+      return { token, misspellings, overlays };
+    },
+    suggest: (lang: string, word: string) => core.panels.suggest?.(lang, word) ?? [],
+    correction: (misspelling: Misspelling, suggestion: string) => {
+      const project = core.panels;
+      if (!project.correction) throw new Error("this addon does not correct spelling");
+      return project.correction(misspelling, suggestion);
+    },
     // @folio/panels' core.
     builds: () => core.panels.builds(),
     complete: (path: string, byte: number) => core.panels.complete(path, byte),
