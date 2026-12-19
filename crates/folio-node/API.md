@@ -43,6 +43,19 @@ build writes, relative to the project, as `[output] path` names it, or
 `null` where it writes none; it throws for a build the manifest does not
 declare. Breaks nothing.
 
+## 0.2.16
+
+Adds the transaction operations of the page view's shortcuts (SPEC §12.4,
+#150): `toggleEmphasis` (`{"op": "toggleEmphasis", "range": {"start": a,
+"end": b}, "style": "strong" | "emph"}`, strong or emphasised text toggled
+over a range, or the word around an empty one, written as `*..*` and
+`_.._`, or as `#strong[..]` inside a word), `setBlockKind` (`{"op":
+"setBlockKind", "at": n, "kind": "paragraph" | "heading" | "list" | "enum",
+"level": 2}`, the block whose first paragraph holds `at` made that kind)
+and `indentItem` (`{"op": "indentItem", "at": n, "outdent": false}`, a list
+item nested under the item before it, or lifted out with `outdent`).
+Breaks nothing.
+
 ## 0.2.15
 
 Adds the DOCX outline for an editor's target views (SPEC §12.4, #153).

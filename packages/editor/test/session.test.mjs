@@ -160,6 +160,49 @@ test("typing makes one undo step per word, escaped as the core writes it", async
   assert.equal(text(), "Hello big \\*world\\*\n");
 });
 
+test("Ctrl+B and Ctrl+I toggle emphasis and keep the selection on its text", async () => {
+  const { core, session, text } = await opened("A quick fox\n");
+  await session.select("main.fol", 2, 7);
+  assert.equal(await session.toggleEmphasis("strong"), true);
+  assert.equal(text(), "A *quick* fox\n");
+  assert.equal(session.selectedText(), "quick");
+  assert.equal(session.state("main.fol").undoLabel, "Strong");
+  assert.equal(await session.toggleEmphasis("strong"), true);
+  assert.equal(text(), "A quick fox\n");
+  assert.equal(session.selectedText(), "quick");
+  const ops = core.calls.filter((c) => c[0] === "transact").map((c) => c[3][0]);
+  assert.deepEqual(ops[0], { op: "toggleEmphasis", range: { start: 2, end: 7 }, style: "strong" });
+  // A refusal changes nothing and reports nothing.
+  let reported = null;
+  session.onError = (e) => { reported = e; };
+  await session.select("main.fol", 2, 2);
+  assert.equal(await session.toggleEmphasis("emph"), false);
+  assert.equal(text(), "A quick fox\n");
+  assert.equal(reported, null);
+  await session.undo();
+  assert.equal(text(), "A *quick* fox\n");
+});
+
+test("block kinds and Tab in list items go to the core's operations", async () => {
+  const { core, session, text } = await opened("Intro\n- one\n- two\n");
+  await session.select("main.fol", 2, 2);
+  assert.equal(session.inListItem(), false);
+  assert.equal(await session.setBlockKind("heading", 2), true);
+  assert.equal(text(), "== Intro\n- one\n- two\n");
+  assert.equal(session.focus.offset, 5);
+  const two = byteLength("== Intro\n- one\n- t");
+  await session.select("main.fol", two, two);
+  assert.equal(session.inListItem(), true);
+  assert.equal(await session.indentItem(), true);
+  assert.equal(text(), "== Intro\n- one\n  - two\n");
+  assert.equal(session.focus.offset, two + 2);
+  assert.equal(await session.indentItem(true), true);
+  assert.equal(text(), "== Intro\n- one\n- two\n");
+  const ops = core.calls.filter((c) => c[0] === "transact").map((c) => c[3][0]);
+  assert.deepEqual(ops[0], { op: "setBlockKind", at: 2, kind: "heading", level: 2 });
+  assert.deepEqual(ops[2], { op: "indentItem", at: two + 2, outdent: true });
+});
+
 test("arrows, Backspace and Delete move and delete by graphemes the pages show", async () => {
   const { session, text } = await opened("zażółć\n\ngęślą\n");
   await session.move("documentEnd");

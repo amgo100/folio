@@ -872,7 +872,7 @@ fn indentation(text: &str, at: usize) -> &str {
 
 /// The marker a list, enum or term item's line starts with: `-`, `+`,
 /// `/` or a number with a full stop (`3.`).
-fn list_marker(line: &str) -> Option<&str> {
+pub(crate) fn list_marker(line: &str) -> Option<&str> {
     let word = line.split([' ', '\t', '\n']).next()?;
     let followed = line.len() > word.len();
     let numbered = word
@@ -882,7 +882,7 @@ fn list_marker(line: &str) -> Option<&str> {
 }
 
 /// Whether a node is a heading or an item, a block with a marker.
-fn is_block_item(kind: SyntaxKind) -> bool {
+pub(crate) fn is_block_item(kind: SyntaxKind) -> bool {
     matches!(
         kind,
         SyntaxKind::Heading | SyntaxKind::ListItem | SyntaxKind::EnumItem | SyntaxKind::TermItem
@@ -890,7 +890,7 @@ fn is_block_item(kind: SyntaxKind) -> bool {
 }
 
 /// Whether a leaf is the marker of a heading or an item.
-fn is_marker(kind: SyntaxKind) -> bool {
+pub(crate) fn is_marker(kind: SyntaxKind) -> bool {
     matches!(
         kind,
         SyntaxKind::HeadingMarker
@@ -910,7 +910,7 @@ fn has_kind(node: &LinkedNode<'_>, range: Range<usize>, kind: SyntaxKind) -> boo
 }
 
 /// A node and its ancestors, nearest first.
-fn ancestors<'n>(node: LinkedNode<'n>) -> impl Iterator<Item = LinkedNode<'n>> {
+pub(crate) fn ancestors<'n>(node: LinkedNode<'n>) -> impl Iterator<Item = LinkedNode<'n>> {
     std::iter::successors(Some(node), |n| n.parent().cloned())
 }
 
@@ -961,7 +961,7 @@ fn textual_path(leaf: LinkedNode<'_>, to: &Range<usize>, starts: bool) -> bool {
 }
 
 /// The marker a heading's line starts with (`==`), where it is one.
-fn heading_marker(line: &str) -> Option<&str> {
+pub(crate) fn heading_marker(line: &str) -> Option<&str> {
     let marker = &line[..line.len() - line.trim_start_matches('=').len()];
     (!marker.is_empty() && line[marker.len()..].starts_with([' ', '\t', '\n'])).then_some(marker)
 }
