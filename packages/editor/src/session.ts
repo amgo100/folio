@@ -281,6 +281,7 @@ export class EditorSession {
   /** Moves the caret, extending the selection with `extend`. */
   move(motion: Motion, extend = false): Promise<void> {
     return this.run(async () => {
+      await this.endComposition();
       await this.fresh();
       const map = this.map;
       const here = this.stop();
@@ -327,6 +328,7 @@ export class EditorSession {
   /** Places the caret at the stop nearest a point of a page, in points; extends with `extend`. */
   click(page: number, x: number, y: number, extend = false): Promise<void> {
     return this.run(async () => {
+      await this.endComposition();
       await this.fresh();
       await this.place(this.map.hit(page, x, y), extend);
     }).then(() => undefined);
@@ -348,6 +350,7 @@ export class EditorSession {
   /** Selects the text of the caret's file that the pages show. */
   selectAll(): Promise<void> {
     return this.run(async () => {
+      await this.endComposition();
       await this.fresh();
       const path = this.focus?.path;
       if (!path) return;
@@ -618,7 +621,9 @@ export class EditorSession {
     return this.run(async () => {
       if (!this.focus) return;
       this.typing = null;
-      await this.deleteSelection(this.nextGroup());
+      // A selection that holds markup is not replaced: the composition is
+      // refused as typing over it is, and its updates are dropped.
+      if (await this.deleteSelection(this.nextGroup()) === "refused") return;
       const { path, offset } = this.focus;
       this.composition = { path, start: offset, end: offset, group: this.nextGroup(), made: false };
       this.emit({ kind: "selection" });

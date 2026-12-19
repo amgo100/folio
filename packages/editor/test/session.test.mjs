@@ -6,7 +6,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 
 import {
-  byteAt, byteLength, CaretMap, EditorSession, endOfEdit, graphemeAfter, graphemeBefore, mapOffset, utf16At,
+  applyReplacements, byteAt, byteLength, CaretMap, EditorSession, endOfEdit, graphemeAfter, graphemeBefore, mapOffset, utf16At,
 } from "../src/index.ts";
 import { caretData, toyCore } from "./toy.mjs";
 
@@ -30,6 +30,9 @@ test("offsets move through replacements as a caret does", () => {
   assert.equal(mapOffset(6, r), 7); // Inside a deletion: its end.
   assert.equal(mapOffset(9, r), 9);
   assert.equal(endOfEdit(r), 7);
+  // An insertion and a replacement at one offset: the insertion goes first.
+  assert.equal(applyReplacements("0123456789", [{ start: 2, end: 2, text: "x" }, { start: 2, end: 4, text: "y" }]),
+    "01xy456789");
 });
 
 test("the caret map moves as folio::caret does", () => {

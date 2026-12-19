@@ -64,7 +64,9 @@ export function sliceBytes(text: string, start: number, end: number): string {
 
 /** Applies one edit, replacements on the text before it in increasing order, to `text`. */
 export function applyReplacements(text: string, replacements: readonly Replacement[]): string {
-  const sorted = [...replacements].sort((a, b) => b.start - a.start);
+  // From the last to the first: an insertion at the start of a
+  // replacement goes before it, so it is made after it.
+  const sorted = [...replacements].sort((a, b) => a.start - b.start || a.end - b.end).reverse();
   for (const r of sorted) {
     text = text.slice(0, utf16At(text, r.start)) + r.text + text.slice(utf16At(text, r.end));
   }
