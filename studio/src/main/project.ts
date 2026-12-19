@@ -215,6 +215,14 @@ export async function writeTemplate(
   const createdDirs: string[] = [];
   const createdFiles: string[] = [];
   try {
+    // A folder the dialog was given a new name for (`promptToCreate`) is
+    // made here.
+    const top = await kind(root);
+    if (top === "other") return `${root} is not a folder, so no project was created there`;
+    if (top === null) {
+      await mkdir(root, { recursive: true });
+      createdDirs.push(root);
+    }
     for (const { file, parts, text } of disk) {
       for (let n = 1; n < parts.length; n++) {
         const dir = join(root, ...parts.slice(0, n));

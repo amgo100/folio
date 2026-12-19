@@ -144,6 +144,9 @@ test("a template is written as folio new writes one, or not at all (#160)", asyn
     assert.equal(await writeTemplate(project, files), null);
     assert.equal(await readFile(join(project, "styles/exam.fsty"), "utf8"), "c");
     assert.equal(await readFile(join(project, "plan.txt"), "utf8"), "mine");
+    // A folder not made yet is made.
+    assert.equal(await writeTemplate(join(dir, "new/exam"), files), null);
+    assert.equal(await readFile(join(dir, "new/exam/main.fol"), "utf8"), "b");
     // Again: the folder holds a project.
     assert.match(await writeTemplate(project, files), /already holds folio\.toml, main\.fol, styles\/exam\.fsty/u);
   } finally {
