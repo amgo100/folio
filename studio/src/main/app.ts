@@ -32,7 +32,8 @@ export interface StudioOptions {
 }
 
 /** Commands the menus send to a renderer. */
-export type Command = "zoom-in" | "zoom-out" | "zoom-reset" | "save" | "undo" | "redo";
+export type Command = "zoom-in" | "zoom-out" | "zoom-reset" | "save" | "undo" | "redo"
+  | "strong" | "emph" | "paragraph" | "heading-1" | "heading-2" | "heading-3" | "list" | "enum" | "indent" | "outdent";
 
 /**
  * Finds the addon: `FOLIO_NODE_ADDON`, else the prebuilt `@folio/node`
@@ -311,6 +312,26 @@ export class Studio {
           { role: "copy" },
           { role: "paste" },
           { role: "selectAll" },
+        ],
+      },
+      {
+        // Semantic formatting on the page (SPEC §12.4): the editor binds
+        // the keys itself, so they stay the source pane's there; the menu
+        // shows them and acts on the page's caret.
+        label: "F&ormat",
+        submenu: [
+          { label: "&Strong", accelerator: "CmdOrCtrl+B", registerAccelerator: false, click: () => this.command("strong") },
+          { label: "&Emphasis", accelerator: "CmdOrCtrl+I", registerAccelerator: false, click: () => this.command("emph") },
+          { type: "separator" },
+          { label: "&Paragraph", accelerator: "CmdOrCtrl+Shift+0", registerAccelerator: false, click: () => this.command("paragraph") },
+          { label: "Heading &1", accelerator: "CmdOrCtrl+Shift+1", registerAccelerator: false, click: () => this.command("heading-1") },
+          { label: "Heading &2", accelerator: "CmdOrCtrl+Shift+2", registerAccelerator: false, click: () => this.command("heading-2") },
+          { label: "Heading &3", accelerator: "CmdOrCtrl+Shift+3", registerAccelerator: false, click: () => this.command("heading-3") },
+          { label: "&Bulleted List", accelerator: "CmdOrCtrl+Shift+8", registerAccelerator: false, click: () => this.command("list") },
+          { label: "&Numbered List", accelerator: "CmdOrCtrl+Shift+7", registerAccelerator: false, click: () => this.command("enum") },
+          { type: "separator" },
+          { label: "&Indent Item", accelerator: "Tab", registerAccelerator: false, click: () => this.command("indent") },
+          { label: "&Outdent Item", accelerator: "Shift+Tab", registerAccelerator: false, click: () => this.command("outdent") },
         ],
       },
       {

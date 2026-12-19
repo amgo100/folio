@@ -52,7 +52,16 @@ export type Op =
   | { op: "setHint"; node: number; hint: string; value?: string | null }
   | { op: "wrapIn"; range: ByteRange; callee: string }
   | { op: "deleteNode"; node: number }
-  | { op: "moveNode"; node: number; to: number };
+  | { op: "moveNode"; node: number; to: number }
+  | { op: "toggleEmphasis"; range: ByteRange; style: EmphasisStyle }
+  | { op: "setBlockKind"; at: number; kind: BlockKind; level?: number }
+  | { op: "indentItem"; at: number; outdent?: boolean };
+
+/** Inline emphasis that `toggleEmphasis` toggles: `*strong*` or `_emph_`. */
+export type EmphasisStyle = "strong" | "emph";
+
+/** The kinds of block that `setBlockKind` makes. */
+export type BlockKind = "paragraph" | "heading" | "list" | "enum";
 
 /**
  * The pages of the build being edited: display lists in the wire format

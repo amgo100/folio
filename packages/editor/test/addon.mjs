@@ -75,5 +75,24 @@ assert.equal(session.text(source), original, "undo takes every step back");
 await session.redo();
 await session.settled();
 assert.notEqual(session.text(source), original);
+
+// Ctrl+B on the typed word, then the block made a level-2 heading and back
+// (SPEC §12.4, "Editing objects", #150), each laid out again and undone.
+const before = session.text(source);
+const word = Buffer.byteLength(before.slice(0, before.indexOf("zażółć")));
+await session.select(source, word, word + Buffer.byteLength("zażółć"));
+assert.equal(await session.toggleEmphasis("strong"), true);
+await session.settled();
+assert.ok(session.text(source).includes("*zażółć*"), "the word is strong");
+assert.equal(session.selectedText(), "zażółć");
+assert.notEqual(session.caretMap.near(source, session.focus.offset), null);
+assert.equal(await session.toggleEmphasis("strong"), true);
+await session.settled();
+assert.equal(session.text(source), before, "toggled back");
+await session.undo();
+await session.undo();
+await session.settled();
+assert.equal(session.text(source), before);
+
 assert.deepEqual(failures, []);
 console.log(`edited ${source}: ${session.caretMap.length} stops on ${session.view().lists.length} pages`);

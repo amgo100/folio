@@ -23,7 +23,7 @@ contextBridge.exposeInMainWorld("studio", Object.freeze({
   openProject: (): Promise<string | null> => ipcRenderer.invoke("studio:open-project"),
   /** The project folder open, and what went wrong outside the window. */
   status: (): Promise<{ root: string | null; problem: string | null }> => ipcRenderer.invoke("studio:status"),
-  /** Menu commands: zoom-in, zoom-out, zoom-reset. */
+  /** Menu commands: zoom, save, undo and redo, and the Format menu's. */
   onCommand: listen("studio:command"),
   /** Problems outside the window: a file that could not be written, the core stopping. */
   onProblem: (listener: Listener) => {

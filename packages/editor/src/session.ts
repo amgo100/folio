@@ -13,7 +13,7 @@
 
 import { decode, type DisplayList } from "@folio/viewer";
 import { type Area, type CaretBox, type CaretData, type CaretLine, CaretMap, type CaretSegment, type CaretStop } from "./caret.ts";
-import type { BufferState, EditEvent, EditorCore, Op } from "./core.ts";
+import type { BlockKind, BufferState, EditEvent, EditorCore, EmphasisStyle, Op } from "./core.ts";
 import type { Replacement } from "./text.ts";
 import {
   applyReplacements, byteAt, byteLength, endOfEdit, graphemeAfter, graphemeBefore, mapOffset, sliceBytes, utf16At,
@@ -75,7 +75,17 @@ export const LABELS = {
   split: "New paragraph",
   paste: "Paste",
   cut: "Cut",
+  strong: "Strong",
+  emph: "Emphasis",
+  block: "Block kind",
+  indent: "Indent",
+  outdent: "Outdent",
 } as const;
+
+/** Whether a line of markup is a list or enum item's first line: its marker, then a space. */
+export function itemLine(line: string): boolean {
+  return /^[ \t]*(?:[-+]|\d+\.)(?:[ \t]|$)/u.test(line);
+}
 
 /** A page-view editing session on one core. */
 export class EditorSession {
@@ -916,6 +926,94 @@ export class EditorSession {
   /** Splits the block at the caret, as Enter does. */
   splitBlock(): Promise<void> {
     return this.insertText("\n", LABELS.split);
+  }
+
+  /**
+   * Toggles strong (Ctrl+B) or emphasised (Ctrl+I) text over the
+   * selection, or the word at the caret (SPEC §12.4, "Editing objects"):
+   * the core writes `*..*` or `_.._`, takes them off, or splits them
+   * around the selection. The selection stays on the same text. Resolves
+   * with whether the core made it; where it refused (a selection across
+   * blocks, nothing to style), nothing changes and nothing is reported.
+   */
+  toggleEmphasis(style: EmphasisStyle): Promise<boolean> {
+    return this.structural(LABELS[style], (start, end) => [{ op: "toggleEmphasis", range: { start, end }, style }]);
+  }
+
+  /**
+   * Makes the block at the caret a paragraph, a heading of `level` (from 1)
+   * or a list or enum item, as a toolbar's block menu or Ctrl+Shift+digit
+   * does. Resolves with whether the core made it.
+   */
+  setBlockKind(kind: BlockKind, level = 1): Promise<boolean> {
+    return this.structural(LABELS.block, (start) => [
+      kind === "heading" ? { op: "setBlockKind", at: start, kind, level } : { op: "setBlockKind", at: start, kind },
+    ]);
+  }
+
+  /**
+   * Nests the list item at the caret under the item before it (Tab), or
+   * lifts it out of the item around it (Shift+Tab). Resolves with whether
+   * the core made it.
+   */
+  indentItem(outdent = false): Promise<boolean> {
+    return this.structural(outdent ? LABELS.outdent : LABELS.indent, (start) => [{ op: "indentItem", at: start, outdent }]);
+  }
+
+  /**
+   * Whether the caret stands on a list or enum item's first line of
+   * source, where Tab nests the item rather than moving the focus on.
+   */
+  inListItem(): boolean {
+    const focus = this.focus;
+    const text = focus && this.texts.get(focus.path);
+    if (!focus || text === undefined || text === null) return false;
+    const before = sliceBytes(text, 0, focus.offset);
+    const start = before.lastIndexOf("\n") + 1;
+    const rest = text.slice(start);
+    const end = rest.indexOf("\n");
+    return itemLine(end < 0 ? rest : rest.slice(0, end));
+  }
+
+  /**
+   * A transaction of the core's operations on text structure, made on the
+   * selection (`start` to `end`, or the caret at both) as an undo step of
+   * its own. The selection keeps its text: its start moves past what is
+   * written there, its end stays before it. A refusal is no error.
+   */
+  private structural(label: string, ops: (start: number, end: number) => Op[]): Promise<boolean> {
+    return this.run(async () => {
+      if (!this.focus) return false;
+      await this.endComposition();
+      this.typing = null;
+      const path = this.focus.path;
+      const anchor = this.anchor && this.anchor.path === path ? this.anchor : this.focus;
+      const start = Math.min(anchor.offset, this.focus.offset);
+      const end = Math.max(anchor.offset, this.focus.offset);
+      const forward = this.focus.offset >= anchor.offset;
+      let event: EditEvent;
+      try {
+        event = await this.core.transact(path, label, ops(start, end), this.nextGroup());
+      } catch {
+        return false;
+      }
+      let from = start;
+      let to = end;
+      for (const change of event.changes) {
+        from = mapOffset(from, change, "after");
+        to = Math.max(from, mapOffset(to, change, start === end ? "after" : "before"));
+      }
+      this.apply(event);
+      if (start === end) {
+        this.focus = { path, offset: from };
+        this.anchor = { ...this.focus };
+      } else {
+        this.focus = { path, offset: forward ? to : from };
+        this.anchor = { path, offset: forward ? from : to };
+      }
+      this.emit({ kind: "selection" });
+      return true;
+    }).then((made) => made ?? false);
   }
 
   /** Deletes the selection, or the character before the caret (Backspace). */

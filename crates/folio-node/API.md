@@ -24,7 +24,7 @@ Prebuilt binaries for hosts, and how a host bundles them, are in
 
 Each version lists what it adds and, before 1.0, what it breaks.
 
-## 0.2.16
+## 0.2.17
 
 Adds comments on documents (SPEC §12.5, #173), written in the sources as
 remarks (`/*? … */`), which no build prints: `Project.comments(path)` lists
@@ -34,6 +34,19 @@ answer, resolve, change or remove one, which the host applies through its
 `Editor` (`editSource`); `exportComments(on)` has DOCX builds write them as
 Word comments. `Pages.find(path, start, end)` gives the parts of the pages
 that show a source's bytes, where a viewer draws a comment. Breaks nothing.
+
+## 0.2.16
+
+Adds the transaction operations of the page view's shortcuts (SPEC §12.4,
+#150): `toggleEmphasis` (`{"op": "toggleEmphasis", "range": {"start": a,
+"end": b}, "style": "strong" | "emph"}`, strong or emphasised text toggled
+over a range, or the word around an empty one, written as `*..*` and
+`_.._`, or as `#strong[..]` inside a word), `setBlockKind` (`{"op":
+"setBlockKind", "at": n, "kind": "paragraph" | "heading" | "list" | "enum",
+"level": 2}`, the block whose first paragraph holds `at` made that kind)
+and `indentItem` (`{"op": "indentItem", "at": n, "outdent": false}`, a list
+item nested under the item before it, or lifted out with `outdent`).
+Breaks nothing.
 
 ## 0.2.15
 
