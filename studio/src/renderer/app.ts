@@ -40,11 +40,13 @@ export class CoreClient {
     return this.call("page", revision, variant, index);
   }
   /** Glyph masks of a font the variant's lists name. */
-  glyphs(variant: string | null, font: number, size: number, glyphs: string[]): Promise<Uint8Array | null> {
-    return this.call("glyphs", variant, font, size, glyphs);
+  glyphs(doc: DocumentInfo, font: number, size: number, glyphs: string[]): Promise<Uint8Array | null> {
+    return this.call("glyphs", doc.revision, doc.variant, font, size, glyphs);
   }
-  /** A vector figure the variant's pages show, as SVG. */
-  figure(variant: string | null, hash: string): Promise<string | null> { return this.call("figure", variant, hash); }
+  /** A vector figure a document's pages show, as SVG. */
+  figure(doc: DocumentInfo, hash: string): Promise<string | null> {
+    return this.call("figure", doc.revision, doc.variant, hash);
+  }
   /** Resolves with the project's revision once it is past `since`. */
   changes(since: number): Promise<number> { return this.call("changes", since); }
   text(path: string): Promise<string> { return this.call("text", path); }
@@ -124,7 +126,9 @@ export class Studio {
   constructor(readonly core: CoreClient) {
     const redraw = () => this.schedule();
     this.glyphs = new GlyphCache({
-      request: (font, size, glyphs) => core.glyphs(this.doc?.variant ?? this.variant, font, size, glyphs),
+      request: (font, size, glyphs) => this.doc
+        ? core.glyphs(this.doc, font, size, glyphs)
+        : Promise.reject(new Error("no document is shown")),
       onChange: redraw,
     });
     this.images = new ImageCache(redraw, (key) => this.figure(key));
@@ -218,6 +222,11 @@ export class Studio {
       this.clear();
       this.status(e instanceof Error ? e.message : String(e));
       return;
+    }
+    if (this.doc && this.doc.fonts !== doc.fonts) {
+      // Font ids may name other faces now, and figures' text other fonts.
+      this.glyphs.drop();
+      this.images.dropFigures();
     }
     this.doc = doc;
     this.status(`${info.name}: ${doc.pages.length} pages · laid out in ${Math.round(doc.elapsed)} ms`);
@@ -314,7 +323,8 @@ export class Studio {
   }
 
   private async figure(key: string): Promise<ImageSource | null> {
-    const svg = await this.core.figure(this.doc?.variant ?? this.variant, key);
+    if (!this.doc) throw new Error("no document is shown");
+    const svg = await this.core.figure(this.doc, key);
     if (svg === null) return null;
     const url = URL.createObjectURL(new Blob([svg], { type: "image/svg+xml" }));
     try {
@@ -365,12 +375,18 @@ function element(id: string): HTMLElement {
 
 async function main(): Promise<void> {
   document.body.classList.add("no-project");
-  const studio = new Studio(new CoreClient(await corePort()));
-  window.folioStudio = studio;
+  const show = (text: string) => { element("status").textContent = text; };
+  // Opening and problems work before the core answers, and without one:
+  // a missing core is a problem the main process reports.
   element("open").addEventListener("click", async () => {
     const problem = await window.studio.openProject();
-    if (problem) studio.status(problem);
+    if (problem) show(problem);
   });
+  window.studio.onProblem(show);
+  const { problem } = await window.studio.status();
+  if (problem) show(problem);
+  const studio = new Studio(new CoreClient(await corePort()));
+  window.folioStudio = studio;
   element("variant").addEventListener("change", (event) => {
     const value = (event.target as HTMLSelectElement).value;
     void studio.showVariant(value === "" ? null : value);
@@ -382,9 +398,6 @@ async function main(): Promise<void> {
     else if (command === "zoom-out") studio.stepZoom(-1);
     else if (command === "zoom-reset") studio.setZoom(1);
   });
-  window.studio.onProblem((problem) => studio.status(problem));
-  const { problem } = await window.studio.status();
-  if (problem) studio.status(problem);
   await studio.run();
 }
 

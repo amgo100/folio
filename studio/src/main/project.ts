@@ -89,6 +89,9 @@ export class ProjectWatcher {
   private watcher: FSWatcher | null;
   private pending = new Set<string>();
   private timer: ReturnType<typeof setTimeout> | null = null;
+  // Flushes one after another, so a slow read never reports older bytes
+  // after a later flush reported newer ones.
+  private flushing: Promise<void> = Promise.resolve();
 
   /**
    * Watches `root`; `onError` hears of a watcher that failed (the folder
@@ -103,7 +106,10 @@ export class ProjectWatcher {
       if (path === null || skipped(path)) return;
       this.pending.add(path);
       if (this.timer) clearTimeout(this.timer);
-      this.timer = setTimeout(() => void this.flush(), SETTLE);
+      this.timer = setTimeout(() => {
+        this.timer = null;
+        this.flushing = this.flushing.then(() => this.flush());
+      }, SETTLE);
     });
     this.watcher.on("error", (e) => {
       this.close();
@@ -118,7 +124,6 @@ export class ProjectWatcher {
   }
 
   private async flush(): Promise<void> {
-    this.timer = null;
     const paths = [...this.pending].sort();
     this.pending.clear();
     const files: { path: string; bytes: Uint8Array | null }[] = [];
@@ -138,6 +143,7 @@ export class ProjectWatcher {
       } catch {
         files.push({ path, bytes: null });
       }
+      if (!this.watcher) return;
     }
     if (files.length > 0 && this.watcher) this.report(files);
   }

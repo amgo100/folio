@@ -71,6 +71,8 @@ export interface DocumentInfo {
   diagnostics: string;
   /** How long the core took to lay the pages out, in ms. */
   elapsed: number;
+  /** A fingerprint of the fonts the pages' font ids name. */
+  fonts: string;
 }
 
 /** A page's display list in the wire format of SPEC §12.2. */

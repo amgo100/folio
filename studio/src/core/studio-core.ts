@@ -47,7 +47,12 @@ interface Kept {
   hasErrors: boolean;
   diagnostics: string;
   elapsed: number;
+  /** A fingerprint of the fonts its glyphs' font ids name. */
+  fonts: string;
 }
+
+/** How many revisions of a variant's pages are kept for windows still drawing them. */
+const KEPT = 4;
 
 /** What Studio calls of folio-node's `Editor`. */
 export interface AddonEditor {
@@ -101,7 +106,7 @@ export class StudioCore {
   private revision = 0;
   private readonly store: FileStore;
   // The last document of each variant, at the revision it was made.
-  private documents = new Map<string, Kept>();
+  private documents = new Map<string, Kept[]>();
   private waiters: { since: number; resolve: (revision: number) => void }[] = [];
 
   constructor(private readonly addon: Addon, send: (message: CoreMessage) => void,
@@ -168,35 +173,40 @@ export class StudioCore {
       hasErrors: kept.hasErrors,
       diagnostics: kept.diagnostics,
       elapsed: kept.elapsed,
+      fonts: kept.fonts,
     };
   }
 
   /** A page's display list, of the document `document` gave at `revision`. */
   page(revision: number, variant: string | null, index: number): PageList {
-    const kept = this.documents.get(variant ?? "");
-    if (!kept || kept.revision !== revision) {
-      throw new Error(`the pages of revision ${revision} are gone: ask for the document again`);
-    }
+    const kept = this.kept(revision, variant);
     const list = kept.pages?.lists[index];
     const size = kept.info[index];
     if (!list || !size) throw new Error(`the document has ${kept.info.length} pages, not a page ${index}`);
     return { width: size.width, height: size.height, list };
   }
 
-  // Glyphs, fonts and figures come from the variant's last document, which
-  // a window drawing it asked for: its fonts are the variant's, and its
-  // pages hold its figures.
+  // Glyphs, fonts and figures come from the document a window draws, at
+  // its revision: its font ids name its fonts, and its pages hold its
+  // figures. Where that document is gone, the call fails, and the window's
+  // caches ask again with the document it draws next.
 
-  glyphs(variant: string | null, font: number, size: number, glyphs: string[]): Uint8Array | null {
-    return this.documents.get(variant ?? "")?.pages?.glyphs(font, size, glyphs) ?? null;
+  glyphs(revision: number, variant: string | null, font: number, size: number, glyphs: string[]): Uint8Array | null {
+    return this.kept(revision, variant).pages?.glyphs(font, size, glyphs) ?? null;
   }
 
-  font(variant: string | null, id: number): { data: Uint8Array; index: number } | null {
-    return this.documents.get(variant ?? "")?.pages?.font(id) ?? null;
+  font(revision: number, variant: string | null, id: number): { data: Uint8Array; index: number } | null {
+    return this.kept(revision, variant).pages?.font(id) ?? null;
   }
 
-  figure(variant: string | null, hash: string): string | null {
-    return this.documents.get(variant ?? "")?.pages?.figure(hash) ?? null;
+  figure(revision: number, variant: string | null, hash: string): string | null {
+    return this.kept(revision, variant).pages?.figure(hash) ?? null;
+  }
+
+  private kept(revision: number, variant: string | null): Kept {
+    const kept = this.documents.get(variant ?? "")?.find((k) => k.revision === revision);
+    if (!kept) throw new Error(`the pages of revision ${revision} are gone: ask for the document again`);
+    return kept;
   }
 
   /** Resolves with the project's revision once it is past `since`. */
@@ -260,8 +270,9 @@ export class StudioCore {
    */
   private documentOf(variant: string | null, project: AddonProject): Kept {
     const key = variant ?? "";
-    const kept = this.documents.get(key);
-    if (kept && kept.revision === this.revision) return kept;
+    const list = this.documents.get(key) ?? [];
+    const kept = list.find((k) => k.revision === this.revision);
+    if (kept) return kept;
     const started = this.now();
     let pages: AddonPages | null = null;
     try {
@@ -275,8 +286,10 @@ export class StudioCore {
       height: pages!.sizes[i]?.[1] ?? 0,
       hash: createHash("sha256").update(list).digest("hex").slice(0, 16),
     }));
-    const made: Kept = { revision: this.revision, pages, info, hasErrors, diagnostics, elapsed: this.now() - started };
-    this.documents.set(key, made);
+    const made: Kept = {
+      revision: this.revision, pages, info, hasErrors, diagnostics, elapsed: this.now() - started, fonts: fonts(pages),
+    };
+    this.documents.set(key, [made, ...list].slice(0, KEPT));
     return made;
   }
 
@@ -301,6 +314,21 @@ export class StudioCore {
 }
 
 /**
+ * A fingerprint of the fonts pages name by id: each face's index, length
+ * and the hash of its first 64 KB, where its tables' directory and names
+ * are. A window drops its glyphs and figures when it changes.
+ */
+function fonts(pages: AddonPages | null): string {
+  const hash = createHash("sha256");
+  for (let id = 0; pages; id++) {
+    const font = pages.font(id);
+    if (!font) break;
+    hash.update(`${id}:${font.index}:${font.data.length}:`).update(font.data.subarray(0, 65536));
+  }
+  return hash.digest("hex").slice(0, 16);
+}
+
+/**
  * The calls a renderer may make, as an object for @folio/client's `serve`:
  * methods only, so that nothing else of the core is reachable over the port.
  */
@@ -310,10 +338,10 @@ export function rendererApi(core: StudioCore): object {
     info: () => core.info(),
     document: (variant: string | null) => core.document(variant),
     page: (revision: number, variant: string | null, index: number) => core.page(revision, variant, index),
-    glyphs: (variant: string | null, font: number, size: number, glyphs: string[]) =>
-      core.glyphs(variant, font, size, glyphs),
-    font: (variant: string | null, id: number) => core.font(variant, id),
-    figure: (variant: string | null, hash: string) => core.figure(variant, hash),
+    glyphs: (revision: number, variant: string | null, font: number, size: number, glyphs: string[]) =>
+      core.glyphs(revision, variant, font, size, glyphs),
+    font: (revision: number, variant: string | null, id: number) => core.font(revision, variant, id),
+    figure: (revision: number, variant: string | null, hash: string) => core.figure(revision, variant, hash),
     changes: (since: number) => core.changes(since),
     text: (path: string) => core.text(path),
     transact: (path: string, label: string, ops: unknown[], group: number | null) =>

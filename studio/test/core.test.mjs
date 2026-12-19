@@ -119,11 +119,13 @@ test("a document is made once per revision, and its pages are those of that revi
   assert.deepEqual(core.page(1, "exam", 1).list, bytes("two"));
   assert.throws(() => core.page(0, "exam", 0), /ask for the document again/);
   assert.throws(() => core.page(1, "slides", 0), /ask for the document again/);
-  assert.deepEqual(core.glyphs("exam", 0, 16, ["3.0"]), bytes("glyphs"));
-  assert.equal(core.glyphs("exam", 9, 16, ["3.0"]), null);
-  assert.equal(core.glyphs("slides", 0, 16, ["3.0"]), null, "a variant no window asked for");
-  assert.equal(core.figure("exam", "f".repeat(16)), "<svg/>");
-  assert.deepEqual(core.font("exam", 0).data, bytes("font"));
+  assert.deepEqual(core.glyphs(1, "exam", 0, 16, ["3.0"]), bytes("glyphs"));
+  assert.equal(core.glyphs(1, "exam", 9, 16, ["3.0"]), null);
+  assert.throws(() => core.glyphs(1, "slides", 0, 16, ["3.0"]), /ask for the document again/,
+    "a variant no window asked for");
+  assert.equal(core.figure(1, "exam", "f".repeat(16)), "<svg/>");
+  assert.deepEqual(core.font(1, "exam", 0).data, bytes("font"));
+  assert.equal(doc.fonts.length, 16);
 });
 
 test("an edit moves the revision and wakes those waiting for a change", async () => {
@@ -137,7 +139,15 @@ test("an edit moves the revision and wakes those waiting for a change", async ()
   const doc = core.document("exam");
   assert.equal(doc.revision, 2);
   assert.equal(doc.pages.length, 3);
-  assert.throws(() => core.page(1, "exam", 0), /ask for the document again/);
+  // A window still drawing the revision before gets its pages and figures.
+  assert.deepEqual(core.page(1, "exam", 0).list, bytes("one"));
+  assert.equal(core.figure(1, "exam", "f".repeat(16)), "<svg/>");
+  assert.equal(core.document("exam").fonts, doc.fonts, "the same fonts");
+  for (let i = 0; i < 4; i++) {
+    core.transact("main.fol", "Typing", [{ op: "insertText", at: 0, text: "x" }], 1);
+    core.document("exam");
+  }
+  assert.throws(() => core.page(1, "exam", 0), /ask for the document again/, "only the last few are kept");
 });
 
 test("a build that fails before layout has no pages, and its diagnostics", () => {
@@ -147,7 +157,7 @@ test("a build that fails before layout has no pages, and its diagnostics", () =>
   assert.equal(doc.pages.length, 0);
   assert.equal(doc.hasErrors, true);
   assert.match(doc.diagnostics, /bad/);
-  assert.equal(core.glyphs("exam", 0, 16, ["3.0"]), null);
+  assert.equal(core.glyphs(doc.revision, "exam", 0, 16, ["3.0"]), null);
 });
 
 test("a save goes to the main process, and coming back from disk changes nothing", () => {

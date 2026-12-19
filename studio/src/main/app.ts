@@ -60,6 +60,7 @@ export class Studio {
   private ready: Promise<void> = Promise.reject(new Error("the core process has not started"));
   // The writes of each file, one after another.
   private writes = new Map<string, Promise<void>>();
+  private opening: Promise<void> = Promise.resolve();
   private opened: ((message: Extract<CoreMessage, { type: "opened" }>) => void) | null = null;
   /** The last thing that went wrong outside a window, for the windows to show. */
   problem: string | null = null;
@@ -81,8 +82,17 @@ export class Studio {
       guardContents(contents, open);
     });
     app.on("window-all-closed", () => app.quit());
-    app.on("before-quit", () => {
+    let quitting = false;
+    app.on("before-quit", (event) => {
       this.watcher?.close();
+      // Saves still being written finish first, so quitting right after a
+      // save keeps it.
+      if (!quitting && this.writes.size > 0) {
+        event.preventDefault();
+        quitting = true;
+        void Promise.allSettled(this.writes.values()).then(() => app.quit());
+        return;
+      }
       this.core?.kill();
     });
     ipcMain.handle("studio:open-project", async (event) => {
@@ -133,7 +143,17 @@ export class Studio {
    * is watched. Answers why it did not open, or null.
    */
   async open(root: string): Promise<string | null> {
+    // One open at a time: the core answers each in turn.
+    const opening = this.opening.then(() => this.openNow(root));
+    this.opening = opening.then(() => {}, () => {});
+    return opening;
+  }
+
+  private async openNow(root: string): Promise<string | null> {
     root = resolve(root);
+    // The old project's changes stop before the new one goes to the core.
+    this.watcher?.close();
+    this.watcher = null;
     const name = basename(root);
     let error: string | null;
     try {
@@ -145,9 +165,6 @@ export class Studio {
     } catch (e) {
       error = e instanceof Error ? e.message : String(e);
     }
-    // The core holds no other project now, opened or not.
-    this.watcher?.close();
-    this.watcher = null;
     this.root = error === null ? root : null;
     this.problem = error;
     if (error === null) {
