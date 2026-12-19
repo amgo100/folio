@@ -153,19 +153,21 @@ export class BlockHandles {
   async startDrag(at?: { page: number; x: number; y: number }): Promise<boolean> {
     const hovered = this.hovered;
     if (!hovered) return false;
-    const grip = this.grip(hovered.page);
-    if (!grip) return false;
-    this.draggedRef = grip.span;
-    this.dragged = hovered.element;
     this.snap = null;
     this.placement = null;
     const resizable = this.resizable;
     if (at && resizable && this.onResizeGrip(at.page, at.x, at.y)) {
+      // The resize grip needs no drag grip of the block's.
+      this.dragged = hovered.element;
       this.draggedRef = resizable.ref;
       this.resizing = { ...resizable, width: resizable.box.width };
       this.onChange();
       return true;
     }
+    const grip = this.grip(hovered.page);
+    if (!grip) return false;
+    this.draggedRef = grip.span;
+    this.dragged = hovered.element;
     const float = this.float;
     if (float) this.draggedRef = float.ref;
     if (float && !float.own) {

@@ -152,3 +152,45 @@ fn an_image_is_resized_by_a_share_of_its_box() {
         "#figure(caption: [A shape])[#image(\"a.svg\", width: 25%)]\n"
     );
 }
+
+#[test]
+fn in_strict_mode_a_resize_writes_the_calls_own_width() {
+    // A sizing hint stays the call's own in strict mode (§5.5).
+    let svg = b"<svg xmlns='http://www.w3.org/2000/svg' width='100' height='50'><rect width='100' height='50'/></svg>";
+    let manifest = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
+                    styles = [\"main.fsty\"]\n\n[formatting]\nmode = \"strict\"\n\
+                    overrides-sheet = \"overrides.fsty\"\n";
+    let main = "#figure(caption: [A shape])[#image(\"a.svg\", width: 50%)]\n";
+    let mut host = Host::new(manifest, None).unwrap();
+    host.set_source("main.fol", main).unwrap();
+    host.set_source("main.fsty", "").unwrap();
+    host.set_source("overrides.fsty", "").unwrap();
+    host.set_file("a.svg", svg.to_vec()).unwrap();
+    let pages = host.pages("pdf", None, None).expect("laid out");
+    let elements: Vec<_> = (0..).map_while(|i| pages.element(i)).collect();
+    let image = elements.iter().position(|e| e.name == "image").unwrap();
+    let figure = elements.iter().position(|e| e.name == "figure").unwrap();
+    let body = pages.float_targets(0, figure)[0]["width"].as_f64().unwrap();
+    let change = host.resize_object(&pages, image, 0, body / 4.0).unwrap();
+    let files = change["files"].as_array().unwrap();
+    assert_eq!(files.len(), 1, "{change}");
+    assert_eq!(
+        apply(main, &change),
+        "#figure(caption: [A shape])[#image(\"a.svg\", width: 25%)]\n"
+    );
+}
+
+#[test]
+fn a_hint_set_for_some_builds_only_is_not_written_beside() {
+    let main = "#figure(caption: [A box], placement@pdf: \"here\")[Boxed text.]\n";
+    let host = host(main);
+    let pages = host.pages("pdf", None, None).expect("laid out");
+    let elements: Vec<_> = (0..).map_while(|i| pages.element(i)).collect();
+    let figure = elements.iter().position(|e| e.name == "figure").unwrap();
+    let set = vec![("placement".to_string(), Some("top".to_string()))];
+    let refused = host.format_float(&pages, figure, &set).unwrap_err();
+    assert!(
+        refused.to_string().contains("for some builds only"),
+        "{refused}"
+    );
+}

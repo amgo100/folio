@@ -181,7 +181,10 @@ fn moved(range: std::ops::Range<usize>, change: &FileChange) -> std::ops::Range<
     } else if change.range.start >= range.end {
         range
     } else {
-        range.start..shift(range.end).max(range.start)
+        // The change overlaps the element: it starts where the change does,
+        // if that is before it, and ends where its end moved.
+        let start = range.start.min(change.range.start);
+        start..shift(range.end).max(start)
     }
 }
 

@@ -135,6 +135,12 @@ export class EditorSession {
    */
   private cancelled: { path: string; depth: number } | null = null;
   /**
+   * Changes made in several files at once (`changeFrom`): each file's
+   * revision after the step, so that undo or redo in one file takes the
+   * others' steps with it while they are still those files' last.
+   */
+  private linked: { revisions: Map<string, number>; undone: boolean }[] = [];
+  /**
    * The last undo group used. Groups live in the core's buffers, which
    * outlast a session, so each session starts at a random base, and
    * sessions on one core never merge each other's steps.
@@ -696,6 +702,10 @@ export class EditorSession {
         for (const made of events.reverse()) this.apply(await this.core.undo(made.path), "map", false, true);
         throw error;
       }
+      if (events.length > 1) {
+        this.linked.push({ revisions: new Map(events.map((e) => [e.path, e.event.state.revision])), undone: false });
+        if (this.linked.length > 64) this.linked.shift();
+      }
       return events.map((e) => e.event);
     }).then((events) => events ?? []);
   }
@@ -1163,9 +1173,22 @@ export class EditorSession {
       this.typing = null;
       const c = this.cancelled?.path === path ? this.cancelled : null;
       if (which === "redo" && c && c.depth <= 1) return;
+      const link = this.linked.find((l) => l.undone === (which === "redo")
+        && l.revisions.get(path) === this.states.get(path)?.revision);
       const event = await (which === "undo" ? this.core.undo(path) : this.core.redo(path));
       if (c && event.changes.length > 0) c.depth += which === "undo" ? 1 : -1;
       this.apply(event, "end", false, true);
+      if (link && event.changes.length > 0) {
+        // The other files' steps of the same change, where still their last.
+        link.revisions.set(path, event.state.revision);
+        for (const [other, revision] of link.revisions) {
+          if (other === path || this.states.get(other)?.revision !== revision) continue;
+          const made = await (which === "undo" ? this.core.undo(other) : this.core.redo(other));
+          this.apply(made, "map", false, true);
+          link.revisions.set(other, made.state.revision);
+        }
+        link.undone = which === "undo";
+      }
     }).then(() => undefined);
   }
 

@@ -550,3 +550,25 @@ test("the addon's core answers glyphs from the pages a layout's token names", ()
   core.layout();
   assert.deepEqual(core.glyphs(0, 10, ["a"], third.token), Uint8Array.of(15));
 });
+
+test("a change made in two files is undone and redone in both as one step", async () => {
+  const core = toyCore({ "main.fol": "#figure[A]\n", "overrides.fsty": "" });
+  const session = new EditorSession(core);
+  session.onError = (e) => failures.push(e);
+  await session.open("main.fol");
+  await session.changeFrom("Place float", async () => ({
+    files: [
+      { path: "main.fol", range: { start: 7, end: 7 }, text: "(id: <f>)" },
+      { path: "overrides.fsty", range: { start: 0, end: 0 }, text: "#f { placement: top; }\n" },
+    ],
+    label: "f",
+  }));
+  assert.equal(core.files.get("main.fol"), "#figure(id: <f>)[A]\n");
+  assert.equal(core.files.get("overrides.fsty"), "#f { placement: top; }\n");
+  await session.undo();
+  assert.equal(core.files.get("main.fol"), "#figure[A]\n");
+  assert.equal(core.files.get("overrides.fsty"), "", "the other file's step goes with it");
+  await session.redo();
+  assert.equal(core.files.get("main.fol"), "#figure(id: <f>)[A]\n");
+  assert.equal(core.files.get("overrides.fsty"), "#f { placement: top; }\n");
+});

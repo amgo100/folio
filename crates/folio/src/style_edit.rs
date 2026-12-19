@@ -103,6 +103,9 @@ pub enum StyleEditError {
     ContentProperty(EcoString),
     /// The element's `override` is computed by the script: its text.
     Script(EcoString),
+    /// The call sets the hint for some targets or variants only: the
+    /// argument's text.
+    ScopedHint(EcoString),
     /// The file is strict and the project has no overrides sheet that may
     /// hold id rules, so only class and element rules change a look
     /// (SPEC §5.5).
@@ -143,6 +146,10 @@ impl Display for StyleEditError {
             Self::Script(text) => write!(
                 f,
                 "the element's override `{text}` is computed by the script: edit it in the source"
+            ),
+            Self::ScopedHint(text) => write!(
+                f,
+                "`{text}` sets it for some builds only: edit it in the source"
             ),
             Self::ClassesOnly => f.write_str(
                 "strict mode without an overrides sheet: format elements by creating or \
@@ -1145,7 +1152,17 @@ fn format_with(
     let source = world.source(path).ok_or(StyleEditError::NoElement)?;
     let root = LinkedNode::new(source.root());
     let call = find_call(&root, &element.range);
-    match element_formatting(world, path) {
+    let mut formatting = element_formatting(world, path);
+    // A sizing hint stays the call's own in strict mode too (§5.5), so a
+    // resize writes the call's field, which outranks any id rule.
+    if hint
+        && call.is_some()
+        && folio_core::lint::SIZING_HINTS.contains(&property)
+        && matches!(formatting, ElementFormatting::IdRule { .. })
+    {
+        formatting = ElementFormatting::Overrides;
+    }
+    match formatting {
         ElementFormatting::ClassesOnly => Err(StyleEditError::ClassesOnly),
         ElementFormatting::Overrides => {
             let Some(call) = call else {
@@ -1358,6 +1375,27 @@ fn override_text(
                     .is_some_and(|n| n.name().get() == property)
             })
     });
+    // A hint asked for where the call sets the property in a way it cannot
+    // edit, for some targets or variants alone or through a value it does
+    // not read, is refused rather than written beside it.
+    if hint {
+        let override_script = named("override").and_then(|arg| {
+            let expr = arg.get().cast::<ast::Named<'_>>()?.expr();
+            (!matches!(expr, ast::Expr::Dict(_))).then(|| expr.to_untyped().full_text())
+        });
+        if let Some(text) = override_script {
+            return Err(StyleEditError::Script(text));
+        }
+        let scoped = args.as_ref().and_then(|args| {
+            args.children().find_map(|arg| {
+                let n = arg.get().cast::<ast::Named<'_>>()?;
+                (n.name().get() == property && n.scope().is_some()).then(|| arg.get().full_text())
+            })
+        });
+        if let Some(text) = scoped {
+            return Err(StyleEditError::ScopedHint(text));
+        }
+    }
     // A hint the call writes takes the value, as does one asked for.
     if LAYOUT_HINTS.contains(&property)
         && (named(property).is_some() || (hint && value.is_some() && !overridden))
