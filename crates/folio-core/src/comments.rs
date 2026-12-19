@@ -25,17 +25,32 @@ impl Exported {
     }
 }
 
-/// A comment to export, anchored at bytes of its file's current text.
+/// A comment to export, with its anchor as its comment file keeps it: the
+/// build finds it again in the file's text as it is then, so that edits
+/// made after the comments were handed over move it as they move the file.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct ExportComment {
-    /// The bytes it is anchored to; empty for a place between two bytes.
-    pub range: Range<usize>,
+    /// Its anchor.
+    pub anchor: ExportAnchor,
     /// The comment itself.
     pub note: ExportNote,
     /// Whether it is resolved.
     pub resolved: bool,
     /// Its replies, in order.
     pub replies: EcoVec<ExportNote>,
+}
+
+/// Where a comment is anchored, as its comment file keeps it.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct ExportAnchor {
+    /// The bytes it held when it was last placed; empty for a place.
+    pub range: Range<usize>,
+    /// Their text.
+    pub quote: EcoString,
+    /// The text just before them.
+    pub before: EcoString,
+    /// The text just after them.
+    pub after: EcoString,
 }
 
 /// The text of a comment or a reply, with who wrote it and when.

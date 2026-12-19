@@ -63,14 +63,19 @@ impl State {
             let text = source.text();
             let mut anchors = Vec::new();
             for comment in comments {
-                let range = comment.range.clone();
-                if range.start > range.end
-                    || range.end > text.len()
-                    || !text.is_char_boundary(range.start)
-                    || !text.is_char_boundary(range.end)
-                {
-                    continue;
-                }
+                // Found again in the text as it is now.
+                let anchor = crate::comments::Anchor {
+                    start: comment.anchor.range.start,
+                    end: comment.anchor.range.end,
+                    quote: comment.anchor.quote.to_string(),
+                    before: comment.anchor.before.to_string(),
+                    after: comment.anchor.after.to_string(),
+                };
+                let range = match anchor.locate(text) {
+                    crate::comments::Located::Exact(range)
+                    | crate::comments::Located::Moved(range) => range,
+                    crate::comments::Located::Detached => continue,
+                };
                 let ids = (0..=comment.replies.len() as u32)
                     .map(|i| next + i)
                     .collect();
@@ -166,47 +171,79 @@ impl State {
             .collect()
     }
 
-    /// Keeps the last end of each comment's range and writes the comments
-    /// the walk started into the document.
+    /// Keeps, of each comment's range, its start and the last end in the
+    /// same part (the body, or the footnotes), and writes the comments
+    /// whose ranges have both into the document; the marks of the others
+    /// go. A range never starts in one part and ends in another.
     pub(super) fn finish(self, docx: &mut Docx) {
+        use std::collections::HashMap;
+
         if self.comments.is_empty() {
             return;
         }
-        // The last end of each id, counted in document order: the body,
-        // then the footnotes.
-        let mut last: std::collections::HashMap<u32, usize> = Default::default();
-        let mut count = 0usize;
-        let mut note = |content: &mut Vec<Inline>| {
-            for inline in content.iter() {
-                if let Inline::Mark(Mark::CommentEnd { id }) = inline {
-                    last.insert(*id, count);
-                    count += 1;
+        // Where each id starts and how many ends each part holds of it:
+        // part 0 is the body, part 1 the footnotes.
+        let mut starts: HashMap<u32, usize> = HashMap::new();
+        let mut ends: HashMap<(u32, usize), usize> = HashMap::new();
+        let survey = |part: usize| {
+            move |content: &mut Vec<Inline>,
+                  starts: &mut HashMap<u32, usize>,
+                  ends: &mut HashMap<(u32, usize), usize>| {
+                for inline in content.iter() {
+                    match inline {
+                        Inline::Mark(Mark::CommentStart { id }) => {
+                            starts.entry(*id).or_insert(part);
+                        }
+                        Inline::Mark(Mark::CommentEnd { id }) => {
+                            *ends.entry((*id, part)).or_default() += 1;
+                        }
+                        _ => {}
+                    }
                 }
             }
         };
-        each(&mut docx.body, &mut note);
+        let body = survey(0);
+        each(&mut docx.body, &mut |c| body(c, &mut starts, &mut ends));
+        let notes = survey(1);
         for footnote in &mut docx.footnotes {
-            each(&mut footnote.blocks, &mut note);
+            each(&mut footnote.blocks, &mut |c| {
+                notes(c, &mut starts, &mut ends)
+            });
         }
-        let mut count = 0usize;
-        let mut keep = |content: &mut Vec<Inline>| {
+        // An id is written where it starts and has an end in that part.
+        let written = |id: u32| {
+            starts
+                .get(&id)
+                .filter(|part| ends.contains_key(&(id, **part)))
+                .copied()
+        };
+        let mut seen: HashMap<u32, usize> = HashMap::new();
+        let mut keep = |part: usize, content: &mut Vec<Inline>| {
             content.retain(|inline| match inline {
+                Inline::Mark(Mark::CommentStart { id }) => written(*id) == Some(part),
                 Inline::Mark(Mark::CommentEnd { id }) => {
-                    count += 1;
-                    last.get(id) == Some(&(count - 1))
+                    if written(*id) != Some(part) {
+                        return false;
+                    }
+                    let n = seen.entry(*id).or_default();
+                    *n += 1;
+                    *n == ends[&(*id, part)]
                 }
                 _ => true,
             });
         };
-        each(&mut docx.body, &mut keep);
+        each(&mut docx.body, &mut |c| keep(0, c));
         for footnote in &mut docx.footnotes {
-            each(&mut footnote.blocks, &mut keep);
+            each(&mut footnote.blocks, &mut |c| keep(1, c));
         }
 
         for entry in self.comments {
             let Some(provenance) = entry.provenance else {
                 continue;
             };
+            if entry.ids.iter().any(|id| written(*id).is_none()) {
+                continue;
+            }
             let comment = &entry.comment;
             let parent = entry.ids[0];
             let notes = std::iter::once(&comment.note).chain(comment.replies.iter());
@@ -214,7 +251,7 @@ impl State {
                 docx.comments.push(Comment {
                     id,
                     author: note.author.to_string(),
-                    date: note.created.as_ref().map(|d| word_date(d)),
+                    date: note.created.as_deref().and_then(word_date),
                     text: note.text.to_string(),
                     parent: (index > 0).then_some(parent),
                     done: comment.resolved,
@@ -240,16 +277,53 @@ fn meets(anchor: &Range<usize>, shown: &Range<usize>) -> bool {
     anchor.start < shown.end && shown.start < anchor.end
 }
 
-/// An RFC 3339 time as Word writes a comment's date: to the second, in
-/// UTC where it says so (`2026-12-19T15:30:00Z`), its fraction left out.
-fn word_date(time: &str) -> String {
-    match time.split_once('.') {
-        Some((whole, rest)) => {
-            let zone = rest.trim_start_matches(|c: char| c.is_ascii_digit());
-            format!("{whole}{zone}")
-        }
-        None => time.to_owned(),
+/// An RFC 3339 time as Word writes a comment's date (an `xsd:dateTime`):
+/// to the second, its fraction left out, with its zone (`Z` or `+01:00`)
+/// where it has one; `None` for text that is no such time, which the
+/// comment is then written without.
+fn word_date(time: &str) -> Option<String> {
+    let b = time.as_bytes();
+    let digits = |r: Range<usize>| b.get(r).is_some_and(|d| d.iter().all(u8::is_ascii_digit));
+    let shape = b.len() >= 19
+        && digits(0..4)
+        && b[4] == b'-'
+        && digits(5..7)
+        && b[7] == b'-'
+        && digits(8..10)
+        && matches!(b[10], b'T' | b't')
+        && digits(11..13)
+        && b[13] == b':'
+        && digits(14..16)
+        && b[16] == b':'
+        && digits(17..19);
+    if !shape {
+        return None;
     }
+    let mut rest = &time[19..];
+    if let Some(fraction) = rest.strip_prefix('.') {
+        let n = fraction.bytes().take_while(u8::is_ascii_digit).count();
+        if n == 0 {
+            return None;
+        }
+        rest = &fraction[n..];
+    }
+    let zone = match rest {
+        "" => "",
+        "Z" | "z" => "Z",
+        zone => {
+            let z = zone.as_bytes();
+            let ok = z.len() == 6
+                && matches!(z[0], b'+' | b'-')
+                && z[1..3].iter().all(u8::is_ascii_digit)
+                && z[3] == b':'
+                && z[4..6].iter().all(u8::is_ascii_digit);
+            if !ok {
+                return None;
+            }
+            zone
+        }
+    };
+    Some(format!("{}T{}{zone}", &time[..10], &time[11..19]))
 }
 
 #[cfg(test)]
@@ -258,11 +332,24 @@ mod tests {
 
     #[test]
     fn dates_lose_their_fraction() {
+        let date = |t| word_date(t);
         assert_eq!(
-            word_date("2026-12-19T15:30:00.123Z"),
+            date("2026-12-19T15:30:00.123Z").unwrap(),
             "2026-12-19T15:30:00Z"
         );
-        assert_eq!(word_date("2026-12-19T15:30:00Z"), "2026-12-19T15:30:00Z");
+        assert_eq!(
+            date("2026-12-19T15:30:00Z").unwrap(),
+            "2026-12-19T15:30:00Z"
+        );
+        assert_eq!(
+            date("2026-12-19t15:30:00+01:00").unwrap(),
+            "2026-12-19T15:30:00+01:00"
+        );
+        assert_eq!(date("2026-12-19T15:30:00").unwrap(), "2026-12-19T15:30:00");
+        assert_eq!(date("yesterday"), None);
+        assert_eq!(date("2026-12-19 15:30:00Z"), None);
+        assert_eq!(date("2026-12-19T15:30:00.Z"), None);
+        assert_eq!(date("2026-12-19T15:30:00+1"), None);
     }
 
     #[test]

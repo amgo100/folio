@@ -200,8 +200,88 @@ fn editor_transactions_move_anchors() {
         })
         .unwrap();
     let text = world.source("main.fol").unwrap().text().to_owned();
-    on_main.follow(&changes, &text);
+    on_main.follow(&changes);
     let q = on_main.get("q").unwrap();
     assert_eq!(&text[q.anchor.range()], "dropped from rest");
     on_main.write(&mut store).unwrap();
+}
+
+/// The text of a part's `w:t` elements, joined.
+fn text_of(xml: &str) -> String {
+    let mut out = String::new();
+    let mut rest = xml;
+    while let Some(start) = rest.find("<w:t") {
+        let after = &rest[start + 4..];
+        if !(after.starts_with('>') || after.starts_with(' ')) {
+            rest = after;
+            continue;
+        }
+        let open = after.find('>').unwrap() + 1;
+        let close = after.find("</w:t>").unwrap();
+        out.push_str(&after[open..close]);
+        rest = &after[close..];
+    }
+    out
+}
+
+#[test]
+fn comments_change_no_text_of_the_document() {
+    let (_, mut world) = commented();
+    let with = parts(&world, "markscheme");
+    world.set_export_comments(None);
+    let without = parts(&world, "markscheme");
+    let document = |p: &[(String, String)]| text_of(part(p, "word/document.xml").unwrap());
+    assert_eq!(document(&with), document(&without));
+}
+
+#[test]
+fn exported_comments_follow_later_edits() {
+    let (_, mut world) = commented();
+    world
+        .set_source(
+            "main.fol",
+            &format!("= Intro\n\nRead this first.\n\n{MAIN}"),
+        )
+        .unwrap();
+    let markscheme = parts(&world, "markscheme");
+    let document = part(&markscheme, "word/document.xml").unwrap();
+    let start = document.find("<w:commentRangeStart w:id=\"0\"/>").unwrap();
+    let end = document.find("<w:commentRangeEnd w:id=\"0\"/>").unwrap();
+    assert!(document[start..end].contains(">dropped from rest<"));
+}
+
+#[test]
+fn a_range_does_not_reach_from_the_body_into_a_footnote() {
+    let main = "Energy#footnote[In joules, as the unit says.] is conserved.\n";
+    let mut store = MemoryStore::from_files([
+        ("folio.toml".to_owned(), MANIFEST.as_bytes().to_vec()),
+        ("paper.fsty".to_owned(), STYLE.as_bytes().to_vec()),
+        ("main.fol".to_owned(), main.as_bytes().to_vec()),
+    ]);
+    let mut on_main = Comments::new("main.fol");
+    let end = main.find(" conserved").unwrap();
+    on_main.add(Comment {
+        id: "c".into(),
+        anchor: Anchor::at(main, 0..end).unwrap(),
+        note: Note {
+            author: "Adam".into(),
+            created: Some("not a time".into()),
+            text: "Which energy?".into(),
+        },
+        resolved: false,
+        replies: Vec::new(),
+    });
+    on_main.write(&mut store).unwrap();
+    let mut world = folio::store::world(&mut store, World::builder()).unwrap();
+    let (exported, _) = comments::export(&mut store, &world).unwrap();
+    world.set_export_comments(Some(exported));
+    let exam = parts(&world, "exam");
+    let document = part(&exam, "word/document.xml").unwrap();
+    assert_eq!(document.matches("<w:commentRangeStart ").count(), 1);
+    assert_eq!(document.matches("<w:commentRangeEnd ").count(), 1);
+    let notes = part(&exam, "word/footnotes.xml").unwrap();
+    assert!(!notes.contains("w:commentRange"), "{notes}");
+    // A time that is not one is left out.
+    let xml = part(&exam, "word/comments.xml").unwrap();
+    assert!(!xml.contains("w:date"), "{xml}");
 }

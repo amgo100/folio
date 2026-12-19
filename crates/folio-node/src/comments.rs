@@ -293,15 +293,15 @@ impl Host {
     }
 
     /// Moves the anchors of a source's comments through an editor's edits
-    /// (an `Editor` event's `changes`), the project's text being the text
-    /// after them, and saves them.
+    /// (an `Editor` event's `changes`) and saves them. It reads no text,
+    /// so the host may pass each event's changes after later edits, as
+    /// long as it passes every event's, in order.
     pub fn follow_comments(
         &self,
         store: &mut dyn SourceStore,
         path: &str,
         changes: Vec<Vec<HostReplacement>>,
     ) -> HostResult<()> {
-        let text = self.comment_text(path)?;
         let mut edits = Vec::with_capacity(changes.len());
         for change in changes {
             let mut one = Edits::new();
@@ -318,7 +318,7 @@ impl Host {
             edits.push(one);
         }
         self.change_comment(store, path, |comments| {
-            comments.follow(&edits, &text);
+            comments.follow(&edits);
             Ok(())
         })
     }

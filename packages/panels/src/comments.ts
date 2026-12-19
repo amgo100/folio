@@ -135,11 +135,18 @@ export class CommentsPanel extends Model {
       .sort((a, b) => (a.end - a.start) - (b.end - b.start));
   }
 
-  /** Shows the comments on a source. */
+  /**
+   * Shows the comments on a source, found again in its text first, so that
+   * the anchors hold their quotes before the session's edits move them.
+   */
   show(path: string): Promise<void> {
     this.path = path;
     this.selected = null;
-    return this.refresh();
+    return this.queue(async () => {
+      await this.core.reanchor(path);
+      if (path !== this.path) return;
+      await this.reload();
+    });
   }
 
   /** Reads the source's comments again. */

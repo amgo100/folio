@@ -36,7 +36,7 @@ use std::io;
 use std::ops::Range;
 
 use ecow::EcoVec;
-use folio_core::comments::{ExportComment, ExportNote, Exported};
+use folio_core::comments::{ExportAnchor, ExportComment, ExportNote, Exported};
 use folio_syntax::fmt::Edits;
 
 use crate::span_map::{Found, Index};
@@ -240,8 +240,7 @@ impl Anchor {
             .take(MAX_CANDIDATES)
         {
             let start = at + self.before.len();
-            let rest = &text[start..text.len().min(start + window)];
-            let rest = &rest[..floor_boundary(rest, rest.len())];
+            let rest = &text[start..floor_boundary(text, start + window)];
             let Some(gap) = rest.find(self.after.as_str()) else {
                 continue;
             };
@@ -258,55 +257,103 @@ impl Anchor {
 
     /// Maps the anchor through edits of the text, each on the text the one
     /// before left: text inserted at either end stays outside, text that
-    /// replaces part of it is inside. Its quote and surroundings are taken
-    /// again from `text`, the text after the edits, unless the edits
-    /// deleted everything it held.
-    fn follow(&mut self, changes: &[Edits], text: &str) {
-        let (mut start, mut end) = (self.start, self.end);
+    /// replaces part of it is inside. Its quote and surroundings are the
+    /// same edits made on the text it keeps, so it needs no copy of the
+    /// source and follows edits in order whenever they are passed. Once
+    /// the edits delete everything it held, it keeps its quote, and
+    /// [`Anchor::locate`] reports it detached unless the text comes back.
+    ///
+    /// The anchor must hold its quote in the text before the edits: after
+    /// a change outside the editor, [`Comments::reanchor`] first.
+    fn follow(&mut self, changes: &[Edits]) {
+        let deleted_quote = self.quote.clone();
         for edits in changes {
-            let (mut s, mut e) = (start, end);
-            // Edits are in order and their ranges refer to the text before
-            // them all, so each is mapped by the shift of those before it.
-            let mut shift: isize = 0;
-            let (mut ns, mut ne) = (None, None);
-            for edit in edits {
+            let (s, e) = map_range(self.start, self.end, edits);
+            // The text it keeps, `before`, `quote` and `after` in a row,
+            // edited where the edits reach it; an edit across its edge cuts
+            // it there.
+            let mut window = format!("{}{}{}", self.before, self.quote, self.after);
+            let mut ws = self.start.saturating_sub(self.before.len());
+            for edit in edits.iter().rev() {
                 let (a, b) = (edit.range.start, edit.range.end);
-                let len = edit.text.len();
-                if ns.is_none() {
-                    if s < a || (s == a && a < b) {
-                        ns = Some(offset(s, shift));
-                    } else if s < b {
-                        ns = Some(offset(a, shift));
+                let we = ws + window.len();
+                if a >= we {
+                    continue;
+                }
+                if b <= ws {
+                    ws = offset(ws, edit.text.len() as isize - (b - a) as isize);
+                    continue;
+                }
+                match (a >= ws, b <= we) {
+                    (true, true) => window.replace_range(a - ws..b - ws, &edit.text),
+                    (false, true) => {
+                        window.replace_range(..b - ws, "");
+                        ws = a + edit.text.len();
+                    }
+                    (true, false) => window.truncate(a - ws),
+                    (false, false) => {
+                        window.clear();
+                        ws = a + edit.text.len();
                     }
                 }
-                if ne.is_none() {
-                    if e <= a {
-                        ne = Some(offset(e, shift));
-                    } else if e < b {
-                        ne = Some(offset(a, shift) + len);
-                    }
-                }
-                shift += len as isize - (b - a) as isize;
             }
-            s = ns.unwrap_or_else(|| offset(s, shift));
-            e = ne.unwrap_or_else(|| offset(e, shift)).max(s);
-            start = s;
-            end = e;
+            let we = ws + window.len();
+            let s = s.clamp(ws, we);
+            let e = e.clamp(s, we);
+            let quote = &window[s - ws..e - ws];
+            let before = &window[..s - ws];
+            let before = &before[before
+                .char_indices()
+                .rev()
+                .nth(CONTEXT - 1)
+                .map_or(0, |(i, _)| i)..];
+            let after = &window[e - ws..];
+            let after = &after[..after
+                .char_indices()
+                .nth(CONTEXT)
+                .map_or(after.len(), |(i, _)| i)];
+            *self = Self {
+                start: s,
+                end: e,
+                quote: quote.to_owned(),
+                before: before.to_owned(),
+                after: after.to_owned(),
+            };
         }
-        let deleted = start == end && !self.quote.is_empty();
-        if deleted {
-            // Kept with its quote, so that [`Anchor::locate`] reports it
-            // detached unless the text comes back (an undo).
-            self.start = start.min(text.len());
-            self.end = self.start;
-            return;
-        }
-        let start = floor_boundary(text, start.min(text.len()));
-        let end = floor_boundary(text, end.min(text.len())).max(start);
-        if let Some(anchor) = Self::at(text, start..end) {
-            *self = anchor;
+        if self.start == self.end && !deleted_quote.is_empty() {
+            self.quote = deleted_quote;
         }
     }
+}
+
+/// Maps the range `start..end` through edits of one text, given in the
+/// order of their ranges on the text before them all: text inserted at
+/// either end stays outside, text that replaces part of it is inside.
+fn map_range(start: usize, end: usize, edits: &Edits) -> (usize, usize) {
+    let mut shift: isize = 0;
+    let (mut ns, mut ne) = (None, None);
+    for edit in edits {
+        let (a, b) = (edit.range.start, edit.range.end);
+        let len = edit.text.len();
+        if ns.is_none() {
+            if start < a || (start == a && a < b) {
+                ns = Some(offset(start, shift));
+            } else if start < b {
+                ns = Some(offset(a, shift));
+            }
+        }
+        if ne.is_none() {
+            if end <= a {
+                ne = Some(offset(end, shift));
+            } else if end < b {
+                ne = Some(offset(a, shift) + len);
+            }
+        }
+        shift += len as isize - (b - a) as isize;
+    }
+    let s = ns.unwrap_or_else(|| offset(start, shift));
+    let e = ne.unwrap_or_else(|| offset(end, shift)).max(s);
+    (s, e)
 }
 
 /// How many occurrences of a quote or its context are weighed at most.
@@ -478,10 +525,13 @@ impl Comments {
 
     /// Moves every anchor through an editor's edits of the source, as
     /// [`crate::edit::Editor::transact`], `undo` and `redo` return them,
-    /// `text` being the source after them.
-    pub fn follow(&mut self, changes: &[Edits], text: &str) {
+    /// in the order they were made. It reads no text, so a host may pass
+    /// edits after the source has changed again, as long as it passes
+    /// them all, in order. The anchors must hold their quotes in the text
+    /// before the edits ([`Comments::reanchor`] after an outside change).
+    pub fn follow(&mut self, changes: &[Edits]) {
         for comment in &mut self.comments {
-            comment.anchor.follow(changes, text);
+            comment.anchor.follow(changes);
         }
         self.sort();
     }
@@ -721,8 +771,9 @@ fn quote(text: &str) -> String {
 
 /// The comments a DOCX build writes as Word comments (D-173-3), for
 /// [`World::set_export_comments`]: those of the comment file of each of
-/// the world's sources that the store has, each anchor found again in the
-/// world's text, detached comments left out. Reports the comment files it
+/// the world's sources that the store has, but those found nowhere in the
+/// world's text. Each build finds them again in the text as it is then
+/// (`Anchor::locate`), so edits made afterwards move them. Reports the comment files it
 /// cannot read, by path, and goes on.
 ///
 /// It reads each source's comment file by its path, as a store lists no
@@ -738,7 +789,6 @@ pub fn export(
         let Some(file) = world.source(source.as_str()) else {
             continue;
         };
-        let text = file.text();
         let comments = match Comments::read(store, source.as_str()) {
             Ok(comments) => comments,
             Err(CommentsError::Io(e)) => return Err(e),
@@ -749,12 +799,19 @@ pub fn export(
         };
         let mut out = EcoVec::new();
         for comment in &comments.comments {
-            let range = match comment.anchor.locate(text) {
-                Located::Exact(range) | Located::Moved(range) => range,
-                Located::Detached => continue,
-            };
+            // Detached comments are left out where the build finds them
+            // again (`docx::comments`), in the text as it is then.
+            if comment.anchor.locate(file.text()) == Located::Detached {
+                continue;
+            }
+            let anchor = &comment.anchor;
             out.push(ExportComment {
-                range,
+                anchor: ExportAnchor {
+                    range: anchor.range(),
+                    quote: anchor.quote.as_str().into(),
+                    before: anchor.before.as_str().into(),
+                    after: anchor.after.as_str().into(),
+                },
                 note: export_note(&comment.note),
                 resolved: comment.resolved,
                 replies: comment
@@ -848,21 +905,21 @@ mod tests {
         edits.insert(4, "x");
         edits.insert(7, "y");
         let after = edits.apply(text);
-        comments.follow(&[edits], &after);
+        comments.follow(&[edits]);
         let anchor = &comments.comments[0].anchor;
         assert_eq!(&after[anchor.range()], "two");
         // Replacing part of it is inside.
         let mut edits = Edits::new();
         edits.replace(anchor.start + 1..anchor.start + 2, "OO");
         let next = edits.apply(&after);
-        comments.follow(&[edits], &next);
+        comments.follow(&[edits]);
         assert_eq!(comments.comments[0].anchor.quote, "tOOo");
         // Deleting all of it keeps the quote, and it is then detached.
         let anchor = comments.comments[0].anchor.clone();
         let mut edits = Edits::new();
         edits.delete(anchor.range());
         let gone = edits.apply(&next);
-        comments.follow(&[edits], &gone);
+        comments.follow(&[edits]);
         assert_eq!(comments.comments[0].anchor.quote, "tOOo");
         assert_eq!(comments.comments[0].anchor.locate(&gone), Located::Detached);
     }
@@ -885,6 +942,38 @@ mod tests {
         assert_eq!(comments.comments[0].anchor.quote, "Work");
         // Gone.
         assert_eq!(comments.reanchor("Nothing here.")[0].1, Placement::Detached);
+    }
+
+    #[test]
+    fn reanchors_in_text_of_many_bytes_a_character() {
+        // The window after the surroundings ends inside a character.
+        let text = format!("Zadanie {}", "ą".repeat(400));
+        let mut comments = Comments::new("main.fol");
+        comments.add(comment("c", &text, 0..7));
+        let changed = format!("Pytanie {}", "ą".repeat(400));
+        let placed = comments.reanchor(&changed);
+        assert_eq!(placed[0].1, Placement::Detached);
+        let edited = text.replace("Zadanie ", "Zadanie nowe ");
+        assert_ne!(comments.reanchor(&edited)[0].1, Placement::Detached);
+    }
+
+    #[test]
+    fn follows_edits_in_order_without_the_text() {
+        // Two edits passed together, the second made after the first:
+        // the quote is the edits made on the text the anchor keeps.
+        let text = "alpha beta gamma";
+        let mut comments = Comments::new("main.fol");
+        comments.add(comment("c", text, 6..10));
+        let mut one = Edits::new();
+        one.insert(0, "x ");
+        let mut two = Edits::new();
+        two.replace(9..10, "E");
+        comments.follow(&[one, two]);
+        let anchor = &comments.comments[0].anchor;
+        assert_eq!(anchor.quote, "bEta");
+        assert_eq!(anchor.before, "alpha ");
+        assert_eq!(anchor.after, " gamma");
+        assert_eq!(anchor.range(), 8..12);
     }
 
     #[test]
