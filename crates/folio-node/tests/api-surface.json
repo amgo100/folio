@@ -1,5 +1,5 @@
 {
-  "api": "0.2.14",
+  "api": "0.2.15",
   "exports": {
     "Deck": [
       "advanceTo",
@@ -102,6 +102,7 @@
       "deck",
       "deckAsync",
       "deckManifest",
+      "definition",
       "elementStyle",
       "exportPortable",
       "formatElement",
@@ -119,6 +120,7 @@
       "promote",
       "removeFile",
       "removeSource",
+      "rename",
       "reopen",
       "save",
       "serve",
@@ -130,6 +132,7 @@
       "setManifest",
       "setMasterProperty",
       "setSource",
+      "sourceAt",
       "sources",
       "spelling",
       "spellingAsync",

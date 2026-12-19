@@ -8,6 +8,10 @@
 //   folioHover(panels, path)    hover documentation from `Project.hover`
 //   folioLint(panels, path)     the diagnostics panel's diagnostics of the file
 //   folioHighlight(path)        highlighting of content (`.fol`) or stylesheets (`.fsty`)
+//   folioHistory(panels, path)  undo and redo through the session, one history with the pages
+//   folioCaret(panels, path)    the caret kept in step with the page view's
+//   folioDefinition(panels, path)  go-to-definition (F12, or a click with Ctrl or Cmd)
+//   folioRename(panels, path)   rename the label at the caret (F2), in every file
 //
 // Edits typed in the pane are transactions of the session (`editSource`
 // operations), so undo, the page view and the other panels see them; edits
@@ -15,12 +19,20 @@
 // is on its way, the pane does not take the session's text; once the calls
 // are made, it takes whatever differs. The document must be the buffer's
 // text when the pane is made (`openSource` loads it).
+//
+// The pane keeps no history of its own: undo and redo are the session's,
+// on the pane's file, so a step typed in the pane and one made on the pages
+// or by a panel are undone in the order they were made. A host that adds
+// CodeMirror's `history()` (as `basicSetup` does) gives the pane a second
+// history; `folioHistory`'s keys take precedence over its keymap.
 
 import { autocompletion, type CompletionContext, type CompletionResult } from "@codemirror/autocomplete";
 import { HighlightStyle, StreamLanguage, syntaxHighlighting, type StringStream } from "@codemirror/language";
 import { type Diagnostic as LintDiagnostic, linter } from "@codemirror/lint";
-import { Annotation, EditorState, type Extension } from "@codemirror/state";
-import { EditorView, hoverTooltip, ViewPlugin, type ViewUpdate } from "@codemirror/view";
+import { Annotation, EditorState, type Extension, Prec, StateEffect, StateField } from "@codemirror/state";
+import {
+  EditorView, hoverTooltip, keymap, type Panel, showPanel, ViewPlugin, type ViewUpdate,
+} from "@codemirror/view";
 import { tags } from "@lezer/highlight";
 import { byteAt, utf16At } from "@folio/editor";
 import type { Panels } from "./models.ts";
@@ -354,20 +366,228 @@ export function lineSeparator(text: string): Extension {
   return EditorState.lineSeparator.of(text.includes("\r\n") ? "\r\n" : "\n");
 }
 
+/** The bytes of the pane's selection, anchor and head, in the session's text. */
+function selectionBytes(state: EditorState): { anchor: number; head: number } {
+  const { anchor, head } = state.selection.main;
+  return { anchor: byteOf(state, anchor), head: byteOf(state, head) };
+}
+
+/**
+ * Puts the session's caret where the pane's is, when it is in another file
+ * or elsewhere, so that what the session does at its caret (undo, redo)
+ * is done in the pane's file.
+ */
+async function caretToSession(panels: Panels, path: string, view: EditorView): Promise<void> {
+  const session = panels.session;
+  await session.drained();
+  if (view.state.sliceDoc() !== session.text(path)) return;
+  const { anchor, head } = selectionBytes(view.state);
+  if (session.focus?.path === path && session.focus.offset === head && session.anchor?.path === path
+    && session.anchor.offset === anchor) return;
+  await session.select(path, anchor, head);
+}
+
+/**
+ * Undo and redo with the session's history of the pane's file: Mod-z,
+ * Mod-Shift-z and Mod-y, ahead of any other keymap of the pane.
+ */
+export function folioHistory(panels: Panels, path: string): Extension {
+  const run = (which: "undo" | "redo") => (view: EditorView) => {
+    void (async () => {
+      await caretToSession(panels, path, view);
+      await (which === "undo" ? panels.session.undo() : panels.session.redo());
+    })().catch((error) => panels.emit({ kind: "error", error }));
+    return true;
+  };
+  return Prec.highest(keymap.of([
+    { key: "Mod-z", run: run("undo"), preventDefault: true },
+    { key: "Mod-Shift-z", run: run("redo"), preventDefault: true },
+    { key: "Mod-y", run: run("redo"), preventDefault: true },
+  ]));
+}
+
+/**
+ * The caret kept in step with the page view's: a caret or selection made in
+ * the pane is the session's (so the inspector and the pages follow it), and
+ * one made on the pages, while the pane does not have the focus, is shown
+ * in the pane and scrolled into view.
+ */
+export function folioCaret(panels: Panels, path: string): Extension {
+  return ViewPlugin.define((view) => {
+    const session = panels.session;
+    let sending = 0;
+    const show = () => {
+      if (view.hasFocus || sending > 0) return;
+      const focus = session.focus;
+      const anchor = session.anchor;
+      if (!focus || focus.path !== path) return;
+      const state = view.state;
+      if (state.sliceDoc() !== session.text(path)) return;
+      const head = posOf(state, focus.offset);
+      const from = anchor && anchor.path === path ? posOf(state, anchor.offset) : head;
+      const main = state.selection.main;
+      if (main.anchor === from && main.head === head) return;
+      view.dispatch({
+        selection: { anchor: from, head },
+        effects: EditorView.scrollIntoView(head, { y: "nearest" }),
+        annotations: [fromSession.of(true)],
+      });
+    };
+    const unsubscribe = session.subscribe((change) => {
+      if (change.kind === "selection" || change.kind === "idle") show();
+    });
+    return {
+      update(update: ViewUpdate) {
+        // Typing moves the caret too: the session's follows at the next
+        // move of the caret alone, or before an undo (`folioHistory`).
+        if (!update.selectionSet || update.docChanged || !view.hasFocus) return;
+        if (update.transactions.some((t) => t.annotation(fromSession))) return;
+        sending++;
+        void caretToSession(panels, path, view)
+          .catch((error) => panels.emit({ kind: "error", error }))
+          .finally(() => { sending--; });
+      },
+      destroy: unsubscribe,
+    };
+  });
+}
+
+/**
+ * Go-to-definition: F12, or a click with Ctrl (Cmd on a Mac), shows where
+ * what is written at the caret or the click is defined (`Panels.goToDefinition`):
+ * in this pane, or in another file the host opens on the `reveal` event.
+ */
+export function folioDefinition(panels: Panels, path: string): Extension {
+  const go = (view: EditorView, pos: number) => {
+    const state = view.state;
+    if (state.sliceDoc() !== panels.session.text(path)) return;
+    void panels.goToDefinition(path, byteOf(state, pos)).catch((error) => panels.emit({ kind: "error", error }));
+  };
+  return [
+    keymap.of([{ key: "F12", run: (view) => { go(view, view.state.selection.main.head); return true; } }]),
+    EditorView.domEventHandlers({
+      mousedown: (event, view) => {
+        const mac = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform);
+        if (event.button !== 0 || !(mac ? event.metaKey : event.ctrlKey)) return false;
+        const pos = view.posAtCoords({ x: event.clientX, y: event.clientY });
+        if (pos === null) return false;
+        event.preventDefault();
+        go(view, pos);
+        return true;
+      },
+    }),
+  ];
+}
+
+/** The characters of a label, for the name a rename box starts with. */
+const LABEL_CHAR = /[\p{L}\p{N}_:.-]/u;
+
+/** The label written around `pos` (without `<`, `>`, `@` or `#{`), or "". */
+export function labelAround(state: EditorState, pos: number): string {
+  const line = state.doc.lineAt(pos);
+  const text = line.text;
+  let start = pos - line.from;
+  let end = start;
+  while (start > 0 && LABEL_CHAR.test(text[start - 1]!)) start--;
+  while (end < text.length && LABEL_CHAR.test(text[end]!)) end++;
+  return text.slice(start, end).replace(/[:.-]+$/u, "");
+}
+
+/** Opens or closes the rename box: the byte it renames at, or null. */
+const renameBox = StateEffect.define<{ byte: number; name: string } | null>();
+
+/**
+ * Rename: F2 opens a box under the pane with the label at the caret; Enter
+ * renames it in every file that names it (`Panels.rename`, an undo step per
+ * file), Escape closes it. Where the core refuses, the box says why.
+ */
+export function folioRename(panels: Panels, path: string): Extension {
+  const field = StateField.define<{ byte: number; name: string } | null>({
+    create: () => null,
+    update(value, tr) {
+      for (const effect of tr.effects) if (effect.is(renameBox)) value = effect.value;
+      return value;
+    },
+    provide: (f) => showPanel.from(f, (open) => (open ? (view) => box(view, open) : null)),
+  });
+  const box = (view: EditorView, open: { byte: number; name: string }): Panel => {
+    const dom = document.createElement("form");
+    dom.className = "folio-rename";
+    const label = document.createElement("label");
+    label.textContent = "Rename label to ";
+    const input = document.createElement("input");
+    input.value = open.name;
+    input.setAttribute("aria-label", "New label");
+    const message = document.createElement("span");
+    message.className = "folio-rename-error";
+    message.setAttribute("role", "status");
+    label.append(input);
+    dom.append(label, message);
+    const close = () => {
+      view.dispatch({ effects: renameBox.of(null) });
+      view.focus();
+    };
+    dom.addEventListener("submit", (event) => {
+      event.preventDefault();
+      const to = input.value.trim();
+      if (!to || to === open.name) {
+        close();
+        return;
+      }
+      void panels.rename(path, open.byte, to).then((done) => {
+        if ("error" in done) message.textContent = done.error;
+        else close();
+      });
+    });
+    input.addEventListener("keydown", (event) => {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        close();
+      }
+    });
+    return {
+      dom,
+      mount: () => {
+        input.focus();
+        input.select();
+      },
+    };
+  };
+  return [
+    field,
+    keymap.of([{
+      key: "F2",
+      run: (view) => {
+        const state = view.state;
+        if (state.sliceDoc() !== panels.session.text(path)) return false;
+        const pos = state.selection.main.head;
+        view.dispatch({ effects: renameBox.of({ byte: byteOf(state, pos), name: labelAround(state, pos) }) });
+        return true;
+      },
+    }]),
+  ];
+}
+
 /** Every extension of the source pane for the file at `path`, beside `lineSeparator` of its text. */
 export function folioSource(panels: Panels, path: string): Extension {
   return [
     folioHighlight(path),
     folioSync(panels, path),
+    folioHistory(panels, path),
+    folioCaret(panels, path),
     folioCompletion(panels, path),
     folioHover(panels, path),
     folioLint(panels, path),
+    folioDefinition(panels, path),
+    folioRename(panels, path),
     EditorView.theme({
       "&": { color: "var(--folio-source-color, inherit)", backgroundColor: "var(--folio-source-background, transparent)" },
       ".cm-content": { fontFamily: "var(--folio-source-font, ui-monospace, monospace)" },
       ".cm-cursor": { borderLeftColor: "var(--folio-source-caret, currentColor)" },
       ".folio-hover": { padding: "4px 8px", maxWidth: "40em", fontSize: "90%" },
       ".folio-hover .item": { paddingLeft: "0.5em" },
+      ".folio-rename": { padding: "2px 6px", display: "flex", gap: "1em", alignItems: "center" },
+      ".folio-rename-error": { color: "var(--folio-source-error, #cf222e)" },
     }),
   ];
 }
