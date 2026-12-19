@@ -142,6 +142,56 @@ export class CaretMap {
     return this.nearest(this.stops[own[0]! - 1]!.line, x);
   }
 
+  /**
+   * The stop to the right of stop `index` as the eye sees it, where the
+   * Right arrow key moves a caret: the nearest stop of its line further
+   * right, whichever way the text runs; from the line's right end, the
+   * left end of the line after it in reading order where the line reads
+   * left to right, and of the line before it where it reads right to left.
+   */
+  right(index: number): number | null {
+    return this.across(index, true);
+  }
+
+  /** The stop to the left of stop `index` as the eye sees it, as `right` moves right. */
+  left(index: number): number | null {
+    return this.across(index, false);
+  }
+
+  private across(index: number, rightwards: boolean): number | null {
+    const stop = this.stops[index];
+    const own = stop && this.lineStops[stop.line];
+    if (!stop || !own || own.length === 0) return null;
+    // Stops a hair apart count as one place, so a key press always moves
+    // the caret visibly.
+    const gap = 0.01;
+    let near: number | null = null;
+    for (const i of own) {
+      const x = this.stops[i]!.x;
+      if (rightwards ? !(x > stop.x + gap) : !(x < stop.x - gap)) continue;
+      if (near === null || (rightwards ? x < this.stops[near]!.x : x > this.stops[near]!.x)) near = i;
+    }
+    if (near !== null) return near;
+    const rtl = this.stops[own[0]!]!.rtl;
+    let neighbour: number;
+    if (rightwards !== rtl) {
+      const next = this.stops[own[own.length - 1]! + 1];
+      if (!next) return null;
+      neighbour = next.line;
+    } else {
+      if (own[0]! === 0) return null;
+      neighbour = this.stops[own[0]! - 1]!.line;
+    }
+    // Entered from the side the caret leaves by, the first in reading
+    // order of the stops that stand there.
+    let edge: number | null = null;
+    for (const i of this.lineStops[neighbour] ?? []) {
+      const x = this.stops[i]!.x;
+      if (edge === null || (rightwards ? x < this.stops[edge]!.x : x > this.stops[edge]!.x)) edge = i;
+    }
+    return edge;
+  }
+
   /** The first stop of stop `index`'s line in reading order: where Home goes. */
   lineStart(index: number): number | null {
     const stop = this.stops[index];

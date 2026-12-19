@@ -336,11 +336,10 @@ export class EditorSession {
         this.emit({ kind: "selection" });
         return;
       }
-      const rtl = map.stops[here]?.rtl ?? false;
       let to: number | null = null;
       switch (motion) {
-        case "left": to = rtl ? map.next(here) : map.prev(here); break;
-        case "right": to = rtl ? map.prev(here) : map.next(here); break;
+        case "left": to = map.left(here); break;
+        case "right": to = map.right(here); break;
         case "up": case "down": {
           const x = this.goalX ?? map.stops[here]!.x;
           to = motion === "up" ? map.up(here, x) : map.down(here, x);
@@ -352,14 +351,6 @@ export class EditorSession {
         case "lineEnd": to = map.lineEnd(here); break;
         case "documentStart": to = map.length > 0 ? 0 : null; break;
         case "documentEnd": to = map.length > 0 ? map.length - 1 : null; break;
-      }
-      // A stop at the same offset (the two sides of a line break) is no move.
-      while (to !== null && (motion === "left" || motion === "right")) {
-        const s = map.stops[to]!;
-        if (map.path(to) !== this.focus!.path || s.offset !== this.focus!.offset) break;
-        const further: number | null = (motion === "left") !== rtl ? map.prev(to) : map.next(to);
-        if (further === null) break;
-        to = further;
       }
       await this.place(to, extend);
     }).then(() => undefined);

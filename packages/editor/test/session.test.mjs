@@ -58,6 +58,11 @@ test("the caret map moves as folio::caret does", () => {
   assert.equal(map.shows("main.fol", "abc\n\nde\nfghij", 0, 2), true);
   assert.equal(map.shows("main.fol", "abc\n\nde\nfghij", 2, 6), false); // Across the blank line.
   assert.deepEqual(map.caret(4), { page: 0, x: 10, y: 24, height: 14 });
+  // Across as the eye sees it: from a line's right end to the next line's left end.
+  assert.equal(map.right(3), 4);
+  assert.equal(map.left(4), 3);
+  assert.equal(map.right(1), 2);
+  assert.equal(map.left(0), null);
 });
 
 // The failures the sessions of a test reported: none, unless it expects them.
