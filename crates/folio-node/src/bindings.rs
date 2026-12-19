@@ -355,20 +355,6 @@ impl JsProject {
     pub fn insertable(&self) -> serde_json::Value {
         self.host.insertable()
     }
-
-    /// A build's diagnostics without writing its output, as a JSON array
-    /// as `compile` gives them (`host::Host::check`).
-    #[napi]
-    pub fn check(
-        &self,
-        target: String,
-        variant: Option<String>,
-        version: Option<String>,
-    ) -> Result<String> {
-        self.host
-            .check(&target, variant.as_deref(), version.as_deref())
-            .map_err(js)
-    }
 }
 
 /// A step's display lists (`host::StepLists`).
@@ -594,6 +580,7 @@ impl JsDeck {
 // a class before the impl blocks that add to it. An impl block it reads
 // first names the class by its Rust name (`JsProject`), and whichever of
 // the two registers last at load names the class for JavaScript.
+mod check;
 mod deck;
 mod pages;
 mod portable;

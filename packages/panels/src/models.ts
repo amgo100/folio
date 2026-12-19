@@ -135,7 +135,17 @@ export class DiagnosticsPanel extends Model {
       return this.panels.core.check(this.panels.build);
     });
     if (answer === "stale") return;
-    this.items = answer.value;
+    // `bytes` count from the file's first byte, a byte order mark the
+    // text leaves out included: where the session holds the text, they
+    // are taken from the line and column, which count in the text.
+    this.items = answer.value.map((d) => {
+      const at = d.location;
+      const text = at ? this.panels.session.text(at.path) : null;
+      if (!at || text === null) return d;
+      const start = byteOfPlace(text, at.start);
+      const end = Math.max(start, byteOfPlace(text, at.end));
+      return { ...d, location: { ...at, bytes: { start, end } } };
+    });
     this.changed();
   }
   /** Selects what a diagnostic points at, and tells the views to show it. */
@@ -145,6 +155,27 @@ export class DiagnosticsPanel extends Model {
     this.panels.emit({ kind: "reveal", path: at.path, range: at.bytes });
     await this.panels.session.select(at.path, at.bytes.start, at.bytes.end);
   }
+}
+
+/**
+ * The byte in `text` of a line and column as `docs/diagnostics-json.md`
+ * gives them: both from 1, columns in Unicode scalar values, lines broken
+ * where Folio breaks them (`\r\n` one break). Past a line's end, its end;
+ * past the last line, the text's end.
+ */
+export function byteOfPlace(text: string, place: { line: number; column: number }): number {
+  let i = 0;
+  for (let line = 1; line < place.line; line++) {
+    const next = text.slice(i).search(/\r\n|[\n\v\f\r\u0085\u2028\u2029]/u);
+    if (next < 0) return byteLength(text);
+    i += next + (text.startsWith("\r\n", i + next) ? 2 : 1);
+  }
+  for (let column = 1; column < place.column && i < text.length; column++) {
+    const code = text.charCodeAt(i);
+    if (code === 10 || code === 11 || code === 12 || code === 13 || code === 0x85 || code === 0x2028 || code === 0x2029) break;
+    i += code >= 0xd800 && code < 0xdc00 ? 2 : 1;
+  }
+  return byteLength(text.slice(0, i));
 }
 
 /** A value a field may be written with, as source text, for a type as the inspector names it. */

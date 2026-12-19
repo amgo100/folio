@@ -24,7 +24,7 @@ Prebuilt binaries for hosts, and how a host bundles them, are in
 
 Each version lists what it adds and, before 1.0, what it breaks.
 
-## 0.2.4
+## 0.2.6
 
 Adds what an editor's panels ask of a project (SPEC §12.3, §12.4, #1389),
 each a plain object with byte offsets in the sources' UTF-8 text:
@@ -36,10 +36,34 @@ chooses that element), with its schema's fields and the values its call writes, 
 its body, its node id for edit operations and the elements around it;
 `Project.styles(target, variant, path, byte, end)` its computed style with the
 declaration that sets each property and those it overrides, as the language
-server's `folio/styles` answers; `Project.insertable()` the elements a call
-can make, for an insert menu; and `Project.check(target, variant, version)`
-a build's diagnostics without its output, with bytes in the sources' text (a
-byte order mark not counted). Breaks nothing.
+server's `folio/styles` answers; and `Project.insertable()` the elements a call
+can make, for an insert menu. Breaks nothing.
+
+## 0.2.5
+
+Adds what Folio Studio's page view needs beside a build's pages (SPEC
+§12.4; #140, #145): `Project.check(target, variant, version)` answers `{
+hasErrors, diagnostics }`, a build's diagnostics as `folio check` shows
+them, without writing its output and also where the build fails before
+layout and has no pages; `Pages.figure(hash)` answers a vector figure the
+pages show, by the content hash `@folio/viewer`'s figure loader is given,
+as SVG, as the preview's `/figure/` does; `Pages.fonts` is a key of the
+faces the lists' font ids name, which changes when an id may name another
+face, so that a viewer knows to drop its glyphs and figures. Breaks
+nothing.
+
+## 0.2.4
+
+Adds input-method composition to `Editor` (SPEC §12.4, #141), for
+EditContext: `compose(project, path, start, end, text)` puts the text an
+input method is composing in place of bytes `start`..`end` of the text as
+it was before the composition began, as a provisional transaction outside
+the history, each call taking back the last; `endComposition(project,
+path, label, commit, group?)` commits it as one transaction, merged into
+`group`'s last step like typed letters, or takes it back. Both answer the
+editing event, whose state gains `composing`. While a composition is in
+progress, `transact` and `save` refuse, and `undo`, `redo` and a reload
+take it back first. Breaks nothing.
 
 ## 0.2.3
 

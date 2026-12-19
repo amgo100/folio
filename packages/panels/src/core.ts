@@ -1,8 +1,9 @@
 // What the panels ask of a core (SPEC §12.3, §12.4): the language
 // server's features through the library, as `folio-node`'s `Project`
-// answers them from API 0.2.4 (`complete`, `hover`, `inspect`, `styles`,
+// answers them from API 0.2.6 (`complete`, `hover`, `inspect`, `styles`,
 // `insertable`, `check`, with `builds` and `deckManifest`). Offsets are
-// bytes of the sources' UTF-8 text. A core is the addon in the host's
+// bytes of the sources' UTF-8 text (`check`'s in the file, as
+// `docs/diagnostics-json.md` gives them). A core is the addon in the host's
 // process (`addonPanelsCore`), or one on the far end of a `MessagePort`
 // (`servePanelsCore` there, `PanelsCoreClient` here), as `@folio/editor`'s
 // core is.
@@ -115,7 +116,11 @@ export interface Insertable {
   body: BodyShape;
 }
 
-/** A diagnostic, as `docs/diagnostics-json.md` writes one, with bytes in the source's text (`check`). */
+/**
+ * A diagnostic, as `docs/diagnostics-json.md` writes one. The core gives
+ * `bytes` in the file; the diagnostics panel gives them in the text the
+ * session holds (a byte order mark not counted).
+ */
 export interface Diagnostic {
   severity: "error" | "warning" | "info" | "hint" | string;
   code: string | null;
@@ -166,7 +171,7 @@ export interface PanelsCore {
   deckManifest(build: Build): Maybe<DeckManifest | null>;
 }
 
-/** The parts of `folio-node`'s `Project` (API 0.2.4) the panels use. */
+/** The parts of `folio-node`'s `Project` (API 0.2.6) the panels use. */
 export interface AddonPanelsProject {
   builds(): unknown;
   complete(path: string, byte: number): unknown;
@@ -174,11 +179,11 @@ export interface AddonPanelsProject {
   inspect(target: string, variant: string | null, path: string, byte: number, end?: number | null): unknown;
   styles(target: string, variant: string | null, path: string, byte: number, end?: number | null): unknown;
   insertable(): unknown;
-  check(target: string, variant: string | null, version: string | null): string;
+  check(target: string, variant: string | null, version: string | null): { hasErrors: boolean; diagnostics: string };
   deckManifest(target: string, variant: string | null): unknown;
 }
 
-/** The panels' core on a `folio-node` `Project` (API 0.2.4 or later). */
+/** The panels' core on a `folio-node` `Project` (API 0.2.6 or later). */
 export function addonPanelsCore(project: AddonPanelsProject): PanelsCore {
   return {
     builds: () => project.builds() as Build[],
@@ -187,7 +192,7 @@ export function addonPanelsCore(project: AddonPanelsProject): PanelsCore {
     inspect: (b, path, byte, end) => project.inspect(b.target, b.variant, path, byte, end ?? null) as Inspection | null,
     styles: (b, path, byte, end) => project.styles(b.target, b.variant, path, byte, end ?? null) as Styles | null,
     insertable: () => project.insertable() as Insertable[],
-    check: (b) => JSON.parse(project.check(b.target, b.variant, b.version)) as Diagnostic[],
+    check: (b) => JSON.parse(project.check(b.target, b.variant, b.version).diagnostics) as Diagnostic[],
     deckManifest: (b) => project.deckManifest(b.target, b.variant) as DeckManifest | null,
   };
 }

@@ -74,6 +74,11 @@ pub struct PageElement {
 }
 
 impl EditPages {
+    /// The fonts the display lists name.
+    pub(crate) fn font_table(&self) -> &Arc<FontTable> {
+        &self.fonts
+    }
+
     /// Glyphs of a font the display lists name, rasterised at `size`
     /// pixels, as [`crate::host::Deck::glyphs`] answers; `None` where the
     /// lists name no such font.

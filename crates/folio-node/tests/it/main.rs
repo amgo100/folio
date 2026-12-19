@@ -1,6 +1,7 @@
 //! The integration tests of `folio-node`: its host API without Node, and,
 //! where `node` is on the path, the addon loaded by Node (`node` module).
 
+mod check;
 mod compat;
 mod edit;
 mod host;
@@ -12,6 +13,7 @@ mod paint;
 mod portable;
 mod present;
 mod store;
+mod studio;
 
 use std::path::{Path, PathBuf};
 

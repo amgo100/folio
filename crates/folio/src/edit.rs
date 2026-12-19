@@ -43,7 +43,8 @@ use crate::store::{self, SourceStore};
 use crate::{World, WorldError};
 
 pub use folio_edit::{
-    AUTOSAVE_IDLE, Buffer, DiskChange, EditError, FileKind as SourceKind, Patch, Transaction,
+    AUTOSAVE_IDLE, Buffer, DiskChange, EditError, FileKind as SourceKind, Patch, Schemas,
+    Transaction,
 };
 
 /// The element schemas of a world, as transactions check them.
@@ -63,7 +64,7 @@ impl fmt::Debug for WorldSchemas<'_> {
     }
 }
 
-impl folio_edit::Schemas for WorldSchemas<'_> {
+impl Schemas for WorldSchemas<'_> {
     fn element(&self, callee: &str) -> Option<&ElementSchema> {
         let (namespace, name) = match callee.rsplit_once('.') {
             Some((namespace, name)) => (Some(namespace), name),
@@ -256,6 +257,42 @@ impl Editor {
         Ok(Some(changes))
     }
 
+    /// Starts or updates a composition in the buffer at `path`
+    /// ([`Buffer::compose`]): the text an input method is composing, put
+    /// in the buffer and the world as a provisional transaction, outside
+    /// the history. Returns the edits made.
+    pub fn compose(
+        &mut self,
+        world: &mut World,
+        path: &str,
+        range: std::ops::Range<usize>,
+        text: &str,
+    ) -> Result<Vec<Edits>, EditorError> {
+        let buffer = self.checked(world, path)?;
+        let changes = buffer.compose(range, text)?;
+        follow(world, path, buffer, &changes)?;
+        Ok(changes)
+    }
+
+    /// Ends the composition in the buffer at `path`, committing its text
+    /// as one transaction (in `group`, if given) or taking it back
+    /// ([`Buffer::end_composition`]), in the buffer and the world. Returns
+    /// the edits made.
+    pub fn end_composition(
+        &mut self,
+        world: &mut World,
+        path: &str,
+        label: &str,
+        group: Option<u64>,
+        commit: bool,
+    ) -> Result<Vec<Edits>, EditorError> {
+        let buffer = self.checked(world, path)?;
+        let schemas = WorldSchemas::new(world);
+        let changes = buffer.end_composition(&schemas, label, group, commit)?;
+        follow(world, path, buffer, &changes)?;
+        Ok(changes)
+    }
+
     /// Saves the buffer at `path` through the store (SPEC §12.4): writes
     /// its text, brings the world in step, as [`store::save`] does, and
     /// marks the buffer saved, so its own write coming back through
@@ -265,7 +302,9 @@ impl Editor {
     /// the world without the buffer's text: the save is then
     /// [`EditorError::Diverged`] or [`EditorError::NoSource`], and the
     /// buffer stays modified, so [`Self::store_changed`] on the path finds
-    /// a conflict and puts its text back in the world.
+    /// a conflict and puts its text back in the world. A buffer with a
+    /// composition in progress is not saved ([`EditError::Composing`]):
+    /// its provisional text is no text of the file.
     pub fn save(
         &mut self,
         store: &mut dyn SourceStore,
@@ -273,6 +312,9 @@ impl Editor {
         path: &str,
     ) -> Result<(), EditorError> {
         let buffer = self.checked(world, path)?;
+        if buffer.is_composing() {
+            return Err(EditError::Composing.into());
+        }
         let text = buffer.text().to_owned();
         store::save(store, world, path, text.as_bytes())?;
         let source = world

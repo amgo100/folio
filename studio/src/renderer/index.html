@@ -1,0 +1,23 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' blob:; connect-src 'none'; font-src 'none'; object-src 'none'; media-src 'none'; frame-src 'none'; worker-src 'none'; base-uri 'none'; form-action 'none'">
+<title>Folio Studio</title>
+<link rel="stylesheet" href="style.css">
+<script type="module" src="app.js"></script>
+</head>
+<body>
+<header class="toolbar">
+  <button type="button" id="open">Open project…</button>
+  <label class="variant">Variant <select id="variant" disabled></select></label>
+  <span class="zoom"><button type="button" id="zoom-out" title="Zoom out">−</button><span id="zoom">100%</span><button type="button" id="zoom-in" title="Zoom in">+</button></span>
+  <span id="status" role="status"></span>
+</header>
+<div class="body">
+  <main id="pages" tabindex="0" aria-label="Pages"></main>
+  <aside id="diagnostics" aria-label="Diagnostics"><h2>Diagnostics</h2><ul id="diagnostic-list"></ul></aside>
+</div>
+<div id="empty" class="empty"><p>Open a Folio project's folder to see its pages.</p></div>
+</body>
+</html>

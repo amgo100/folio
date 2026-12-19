@@ -273,16 +273,23 @@ impl Project {
         json(&self.host.insertable())
     }
 
-    /// A build's diagnostics without writing its output, as a JSON array.
+    /// A build's diagnostics without writing its output: `{ hasErrors,
+    /// diagnostics }`, the diagnostics a JSON array as `folio check` shows
+    /// them, as the addon's `Project.check` answers.
     pub fn check(
         &self,
         target: &str,
         variant: Option<String>,
         version: Option<String>,
-    ) -> Result<String, JsError> {
-        self.host
+    ) -> Result<JsValue, JsError> {
+        let checked = self
+            .host
             .check(target, variant.as_deref(), version.as_deref())
-            .map_err(js)
+            .map_err(js)?;
+        json(&serde_json::json!({
+            "hasErrors": checked.has_errors,
+            "diagnostics": checked.diagnostics,
+        }))
     }
 
     /// The deck of a variant for the live target, or `null` when nothing

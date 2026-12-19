@@ -14,7 +14,6 @@
 //!   (`folio::explain`).
 //! - [`Host::insertable`]: the elements a call can make, for an insert
 //!   menu.
-//! - [`Host::check`]: a build's diagnostics without writing its output.
 
 use std::collections::HashMap;
 
@@ -22,7 +21,7 @@ use folio::inspect::{BodyShape, Inspected};
 use folio::{Span, World};
 use serde_json::{Value, json};
 
-use crate::host::{Host, HostResult, cancelled, failed};
+use crate::host::{Host, HostResult, failed};
 
 /// Bytes `start` to `end`, or the byte `start` alone.
 fn span(start: usize, end: Option<usize>) -> std::ops::Range<usize> {
@@ -209,32 +208,6 @@ impl Host {
             })
             .collect();
         Value::Array(items)
-    }
-
-    /// Checks a build through every stage before writing its output: its
-    /// diagnostics as a JSON array, each as [`Host::compile`] gives them
-    /// but with its bytes in the source's text, as an editor holds it,
-    /// not in the file on disk: a byte order mark is not counted.
-    pub fn check(
-        &self,
-        target: &str,
-        variant: Option<&str>,
-        version: Option<&str>,
-    ) -> HostResult<String> {
-        let key = Host::build_key(variant, target, version)?;
-        let checked = folio::check_versioned(
-            self.world(),
-            key.target,
-            key.variant.as_ref(),
-            key.version.as_ref(),
-        )
-        .map_err(|_| cancelled())?;
-        let world = self.world();
-        let resolved: Vec<_> = crate::version::with_pin_warning(world, &checked.diagnostics)
-            .iter()
-            .map(|d| folio::diag::resolve(world, d))
-            .collect();
-        serde_json::to_string(&resolved).map_err(|e| crate::host::HostError(e.to_string()))
     }
 }
 

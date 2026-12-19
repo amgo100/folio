@@ -1,5 +1,5 @@
 {
-  "api": "0.2.4",
+  "api": "0.2.6",
   "exports": {
     "Deck": [
       "advanceTo",
@@ -30,6 +30,8 @@
     "Editor": [
       "autosave",
       "close",
+      "compose",
+      "endComposition",
       "open",
       "redo",
       "save",
@@ -51,7 +53,9 @@
       "blockAt",
       "caret",
       "element",
+      "figure",
       "font",
+      "fonts",
       "glyphs",
       "lists",
       "overlay",

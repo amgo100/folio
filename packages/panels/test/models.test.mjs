@@ -6,7 +6,7 @@ import { afterEach, test } from "node:test";
 import assert from "node:assert/strict";
 
 import { EditorSession } from "@folio/editor";
-import { callText, Panels, placeholder } from "../src/index.ts";
+import { byteOfPlace, callText, Panels, placeholder } from "../src/index.ts";
 import { toyPanels } from "./toy.mjs";
 
 const MAIN = "#question(marks: 3)[\n#part[Find the force.]\n]\n\nA TODO here.\n";
@@ -79,6 +79,28 @@ test("diagnostics follow the text and reveal where they point", async () => {
   assert.deepEqual(events.at(-1), { kind: "reveal", path: "main.fol", range: first.location.bytes });
   const range = session.range();
   assert.deepEqual([range.start, range.end], [first.location.bytes.start, first.location.bytes.end]);
+});
+
+test("a diagnostic's bytes in the file are taken to the text by line and column", async () => {
+  // The file on disk starts with a byte order mark the text leaves out.
+  const text = "Zażółć\r\nB TODO.\n";
+  const { session, panels } = await setup({ "main.fol": "Intro.\n", "bom.fol": text });
+  await panels.diagnostics.refresh();
+  const [inFile] = panels.diagnostics.of("bom.fol");
+  assert.equal(inFile.location.bytes.start, offset(text, "TODO") + 3, "not loaded: as the file counts");
+  await session.load("bom.fol");
+  await panels.diagnostics.refresh();
+  const [inText] = panels.diagnostics.of("bom.fol");
+  assert.deepEqual(inText.location.bytes, { start: offset(text, "TODO"), end: offset(text, "TODO") + 4 });
+});
+
+test("places by line and column", () => {
+  const text = "ab\r\nżó\u2028x😀y\n";
+  assert.equal(byteOfPlace(text, { line: 1, column: 1 }), 0);
+  assert.equal(byteOfPlace(text, { line: 2, column: 2 }), offset(text, "ó"));
+  assert.equal(byteOfPlace(text, { line: 2, column: 9 }), offset(text, "\u2028"));
+  assert.equal(byteOfPlace(text, { line: 3, column: 3 }), offset(text, "y"));
+  assert.equal(byteOfPlace(text, { line: 9, column: 1 }), new TextEncoder().encode(text).length);
 });
 
 test("the inspector follows the caret and pins an element of the breadcrumb", async () => {

@@ -98,6 +98,52 @@ impl JsEditor {
         json(&self.editing.undo(&mut project.host, &path).map_err(js)?)
     }
 
+    /// Starts or updates an input method's composition: `text` in place of
+    /// the bytes `start`..`end` of the text before the composition began,
+    /// outside the history; answers the editing event.
+    #[napi]
+    pub fn compose(
+        &mut self,
+        project: &mut JsProject,
+        path: String,
+        start: u32,
+        end: u32,
+        text: String,
+    ) -> Result<serde_json::Value> {
+        let range = start as usize..end as usize;
+        json(
+            &self
+                .editing
+                .compose(&mut project.host, &path, range, &text)
+                .map_err(js)?,
+        )
+    }
+
+    /// Ends the composition: committed as one transaction (merged into the
+    /// last step of `group`, if given) or, without `commit`, taken back;
+    /// answers the editing event.
+    #[napi]
+    pub fn end_composition(
+        &mut self,
+        project: &mut JsProject,
+        path: String,
+        label: String,
+        commit: bool,
+        group: Option<f64>,
+    ) -> Result<serde_json::Value> {
+        let event = self
+            .editing
+            .end_composition(
+                &mut project.host,
+                &path,
+                &label,
+                self::group(group)?,
+                commit,
+            )
+            .map_err(js)?;
+        json(&event)
+    }
+
     /// Redoes the last undone step of a buffer; answers the editing event.
     #[napi]
     pub fn redo(&mut self, project: &mut JsProject, path: String) -> Result<serde_json::Value> {

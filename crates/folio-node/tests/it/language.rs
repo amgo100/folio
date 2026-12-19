@@ -90,8 +90,9 @@ fn the_insert_menu_and_a_check() {
         .find(|i| i["name"] == "figure")
         .unwrap();
     assert_eq!(figure["kind"], "float");
-    let diagnostics: serde_json::Value =
-        serde_json::from_str(&host.check("pdf", None, None).unwrap()).unwrap();
+    let checked = host.check("pdf", None, None).unwrap();
+    assert!(checked.has_errors);
+    let diagnostics: serde_json::Value = serde_json::from_str(&checked.diagnostics).unwrap();
     // `#fig` names no element.
     assert!(
         diagnostics

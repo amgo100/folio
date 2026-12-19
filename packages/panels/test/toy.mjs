@@ -184,10 +184,16 @@ export function toyPanels(files) {
       const out = [];
       for (const [path, t] of editing.files) {
         for (const m of t.matchAll(/TODO/g)) {
-          const start = bytes(t.slice(0, m.index));
+          // As the file on disk counts them: a byte order mark before the
+          // text of a file named so.
+          const mark = path.endsWith("bom.fol") ? 3 : 0;
+          const start = bytes(t.slice(0, m.index)) + mark;
+          const before = t.slice(0, m.index).split(/\r\n|\n/);
+          const line = before.length;
+          const column = [...before[before.length - 1]].length + 1;
           out.push({
             severity: "warning", code: "todo", message: "a TODO is left", hints: [],
-            location: { path, bytes: { start, end: start + 4 }, start: { line: 1, column: 1 }, end: { line: 1, column: 5 } },
+            location: { path, bytes: { start, end: start + 4 }, start: { line, column }, end: { line, column: column + 4 } },
           });
         }
       }

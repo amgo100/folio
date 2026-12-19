@@ -1,4 +1,4 @@
-// The panels on the real addon (folio-node API 0.2.4): the acceptance
+// The panels on the real addon (folio-node API 0.2.6): the acceptance
 // exam opened from memory with an editing session and its panels on one
 // build. The caret is put in a part of the first question; the inspector,
 // style panel, completion, hover, insert menu and diagnostics answer from
