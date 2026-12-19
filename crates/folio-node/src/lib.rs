@@ -29,6 +29,7 @@ pub mod present;
 pub mod served;
 pub mod spelling;
 pub mod store;
+pub mod style_edit;
 pub mod typing;
 pub mod version;
 
