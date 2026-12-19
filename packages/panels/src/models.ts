@@ -490,13 +490,14 @@ export class InsertMenu extends Model {
       // the body's `]`, or the end; with the file's own line breaks.
       const top = it.kind === "slide";
       // Never inside a call of the same element: a question after the
-      // question the caret is in.
-      const end = blockEnd(text, utf16At(text, at), top, it.name);
+      // question the caret is in; a slide after the slide the caret is in,
+      // in the body around it (`#in-variant(..)[..]`), else at the top level.
+      const end = blockEnd(text, utf16At(text, at), top, top ? "slide" : it.name);
       // The indentation of the block's own line, or of the last body's `]`
       // it passed.
       const from = end.passed ?? utf16At(text, at);
       const lineStart = text.lastIndexOf("\n", from - 1) + 1;
-      indent = top ? "" : /^[ \t]*/.exec(text.slice(lineStart))?.[0] ?? "";
+      indent = top && end.passed === null ? "" : /^[ \t]*/.exec(text.slice(lineStart))?.[0] ?? "";
       if (end.at < text.length) {
         at = byteAt(text, end.at);
         before = nl + nl + indent;

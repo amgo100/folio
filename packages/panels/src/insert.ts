@@ -73,7 +73,7 @@ export function itemOfEntry(e: MenuEntry): InsertItem {
 export function uniqueNames(text: string, fields: [string, string][]): [string, string][] {
   return fields.map(([field, value]) => {
     const m = /^"([^"\\]*)"$/.exec(value);
-    if (field !== "name" || !m) return [field, value];
+    if (field !== "name" || !m?.[1]) return [field, value];
     let name = m[1]!;
     for (let n = 2; text.includes(`"${name}"`); n++) name = `${m[1]}-${n}`;
     return [field, `"${name}"`];
@@ -136,7 +136,9 @@ export interface BlockEnd {
  * block never goes inside a call of `outside` (a question after the
  * question the caret is in, not in it): it goes after the innermost such
  * call around `at`. With `top`, after the top-level block holding `at`
- * instead (a slide after the slide the caret is in).
+ * instead (a slide after the slide the caret is in), unless a call of
+ * `outside` is around `at`, after which it goes, in the body that holds
+ * that call (a slide in `#in-variant("slides")[..]` stays in it).
  * Brackets in escapes, raw text, maths, comments and strings of code close
  * nothing; parentheses count only in code.
  */
@@ -167,6 +169,7 @@ export function blockEnd(
       open.forEach((b, k) => {
         if (outside !== null && base(b.callee) === base(outside)) around = k;
       });
+      if (around >= 0) top = false;
       level = top ? 0 : around >= 0 ? around : open.length;
     }
     const c = text[i]!;

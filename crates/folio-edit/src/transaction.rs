@@ -685,7 +685,7 @@ impl Arg {
             name,
             value,
             positional: !matches!(node.kind(), SyntaxKind::Named | SyntaxKind::Spread),
-            content: may_be_content(node.kind()),
+            content: may_be_content(node.get()),
             comma: None,
         }
     }
@@ -695,27 +695,41 @@ impl Arg {
     }
 }
 
-/// Whether a positional argument of this kind may be content, as
-/// evaluation binds a content argument past fields given by name
+/// Whether a positional argument may be content, as evaluation binds a
+/// content argument past fields given by name
 /// (`ElementSchema::bind_positional`): anything but a literal of another
-/// type, so that a variable or a call is taken as the content it most
-/// often is.
-pub fn may_be_content(kind: SyntaxKind) -> bool {
-    !matches!(
-        kind,
+/// type or a label, so that a variable or a call is taken as the content
+/// it most often is; a sum is content where one of its terms may be
+/// (`[a] + [b]`), and a parenthesised expression where what it holds is.
+pub fn may_be_content(node: &SyntaxNode) -> bool {
+    let operands = || {
+        node.children().filter(|c| {
+            !c.kind().is_trivia()
+                && !matches!(c.kind(), SyntaxKind::LeftParen | SyntaxKind::RightParen)
+        })
+    };
+    match node.kind() {
         SyntaxKind::Str
-            | SyntaxKind::Int
-            | SyntaxKind::Float
-            | SyntaxKind::Numeric
-            | SyntaxKind::Bool
-            | SyntaxKind::None
-            | SyntaxKind::Auto
-            | SyntaxKind::Array
-            | SyntaxKind::Dict
-            | SyntaxKind::Closure
-            | SyntaxKind::Unary
-            | SyntaxKind::Binary
-    )
+        | SyntaxKind::Int
+        | SyntaxKind::Float
+        | SyntaxKind::Numeric
+        | SyntaxKind::Bool
+        | SyntaxKind::None
+        | SyntaxKind::Auto
+        | SyntaxKind::Array
+        | SyntaxKind::Dict
+        | SyntaxKind::Closure
+        | SyntaxKind::Unary
+        | SyntaxKind::Label => false,
+        SyntaxKind::Binary => {
+            operands().any(|c| c.kind() == SyntaxKind::Plus)
+                && operands()
+                    .filter(|c| c.kind() != SyntaxKind::Plus)
+                    .any(may_be_content)
+        }
+        SyntaxKind::Parenthesized => operands().next().is_some_and(may_be_content),
+        _ => true,
+    }
 }
 
 /// Whether a value's source is one content block (`[New caption]`).

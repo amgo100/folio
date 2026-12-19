@@ -485,6 +485,10 @@ test("a block goes after the caret's block, in the body that holds it", () => {
   const exam = "#question[\n  #part[\n    A.\n  ]\n]\n\nNext.\n";
   assert.deepEqual(blockEnd(exam, exam.indexOf("A."), false, "part"),
     { at: exam.indexOf("  ]") + 3, closes: true, own: false, passed: exam.indexOf("  ]") + 2 });
+  // A slide after the slide the caret is in, in the body around that slide.
+  const wrapped = '#in-variant("slides")[\n  #slide[\n    One.\n  ]\n]\n';
+  assert.deepEqual(blockEnd(wrapped, wrapped.indexOf("One"), true, "slide"),
+    { at: wrapped.indexOf("  ]") + 3, closes: true, own: false, passed: wrapped.indexOf("  ]") + 2 });
   const out = blockEnd(exam, exam.indexOf("A."), false, "exam.question");
   assert.deepEqual(out, { at: exam.indexOf("]\n\nNext") + 1, closes: false, own: false, passed: exam.indexOf("]\n\nNext") });
 });
@@ -493,6 +497,8 @@ test("an input's name is one the file does not write yet", () => {
   const fields = [["name", '"value"'], ["min", "0"]];
   assert.deepEqual(uniqueNames("Nothing.", fields), fields);
   assert.deepEqual(uniqueNames('#slider("value")\n#slider("value-2")', fields), [["name", '"value-3"'], ["min", "0"]]);
+  // A placeholder is left as it is.
+  assert.deepEqual(uniqueNames('#f("")', [["name", '""']]), [["name", '""']]);
   // Only a `name` given as a string.
   assert.deepEqual(uniqueNames('"x"', [["label", '"x"'], ["name", "x"]]), [["label", '"x"'], ["name", "x"]]);
 });

@@ -411,7 +411,7 @@ fn written_args(call: &LinkedNode<'_>, text: &str) -> Args {
             }
             SyntaxKind::Spread => {}
             kind if !kind.is_trivia() && child.cast::<ast::Expr<'_>>().is_some() => {
-                out.content.push(folio_edit::may_be_content(kind));
+                out.content.push(folio_edit::may_be_content(child.get()));
                 out.positional.push(Written {
                     text: slice(&child.range()),
                     range: child.range(),
