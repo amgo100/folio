@@ -38,7 +38,7 @@ use std::ops::Range;
 use ecow::EcoString;
 use folio_syntax::SyntaxKind;
 
-use crate::span_map::{Found, Index, span, text_range};
+use crate::span_map::{Found, Index, text_range};
 use crate::{Failed, Name, Target, World};
 
 /// A word that the dictionary of its language does not have.

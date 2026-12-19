@@ -25,6 +25,7 @@ pub mod paint;
 pub mod portable;
 pub mod present;
 pub mod served;
+pub mod spelling;
 pub mod store;
 pub mod version;
 

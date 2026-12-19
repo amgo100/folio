@@ -1,5 +1,5 @@
 {
-  "api": "0.2.3",
+  "api": "0.2.4",
   "exports": {
     "Deck": [
       "advanceTo",
@@ -90,6 +90,7 @@
       "compileAllAsync",
       "compileAsync",
       "compilerVersion",
+      "correction",
       "deck",
       "deckAsync",
       "deckManifest",
@@ -111,6 +112,9 @@
       "setManifest",
       "setSource",
       "sources",
+      "spelling",
+      "spellingAsync",
+      "suggest",
       "update",
       "updateReport"
     ],

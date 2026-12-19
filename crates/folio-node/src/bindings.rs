@@ -515,4 +515,5 @@ impl JsDeck {
 mod deck;
 mod portable;
 mod served;
+mod spelling;
 mod store;

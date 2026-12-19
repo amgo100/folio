@@ -130,6 +130,7 @@ fn handles_and_marks_over_the_pages() {
         dragged: Some(block),
         overrides: true,
         diagnostics: vec![("main.fol".into(), 20..25, true)],
+        misspellings: Vec::new(),
     };
     let overlay = pages.overlay(0, &request).expect("an overlay");
     let has = |f: &dyn Fn(&Mark) -> bool| overlay.marks.iter().any(f);

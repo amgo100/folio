@@ -10,6 +10,7 @@ mod pages;
 mod paint;
 mod portable;
 mod present;
+mod spelling;
 mod store;
 
 use std::path::{Path, PathBuf};

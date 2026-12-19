@@ -905,6 +905,7 @@ dependencies = [
  "folio-fonts",
  "folio-render",
  "folio-runtime",
+ "folio-spell",
  "napi",
  "napi-build",
  "napi-derive",
