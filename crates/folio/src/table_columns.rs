@@ -28,6 +28,9 @@ pub struct Columns {
     /// The edges of the columns from the page's left: one more than there
     /// are columns, the first the first column's left side.
     pub edges: Vec<Abs>,
+    /// The width of the grid's content box, which shares of it are of:
+    /// its box less the inset of its first column on both sides.
+    pub content: Abs,
 }
 
 /// The columns of the innermost grid around a point of page `page`, from
@@ -96,17 +99,22 @@ pub fn columns_of(
         .unwrap_or(rect.origin.x);
     let mut edges: Vec<Abs> = layout.offsets[..n].iter().map(|&o| x0 + o).collect();
     edges.push(x0 + layout.offsets[n - 1] + layout.columns[n - 1]);
+    // Padding and borders inset the content box on both sides alike.
+    let inset = (x0 - rect.origin.x).max(Abs::zero());
+    let content = (rect.size.width - inset - inset).max(edges[n] - edges[0]);
     Some(Columns {
         element,
         page,
         rect,
         edges,
+        content,
     })
 }
 
 /// The `column-tracks` a drag of edge `edge` (between columns `edge - 1`
 /// and `edge`) to `x` gives, as the grid's call writes them in a list
-/// (`20%, 45%, 35%`): each column's width as a share of the grid's box, to
+/// (`20%, 45%, 35%`): each column's width as a share of the grid's
+/// content box, to
 /// a tenth of a percent, the two beside the edge resized and the others
 /// kept. `None` for the first or last edge, which no drag moves.
 pub fn dragged_tracks(columns: &Columns, edge: usize, x: Abs) -> Option<EcoString> {
@@ -114,7 +122,7 @@ pub fn dragged_tracks(columns: &Columns, edge: usize, x: Abs) -> Option<EcoStrin
     if edge == 0 || edge + 1 >= edges.len() {
         return None;
     }
-    let base = columns.rect.size.width.to_pt();
+    let base = columns.content.to_pt();
     if base <= 0.0 {
         return None;
     }
@@ -172,6 +180,7 @@ mod tests {
                 folio_component::Size::new(Abs::pt(width), Abs::pt(10.0)),
             ),
             edges: edges.iter().map(|&e| Abs::pt(e)).collect(),
+            content: Abs::pt(width),
         }
     }
 
