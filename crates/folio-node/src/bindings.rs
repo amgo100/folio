@@ -24,6 +24,7 @@ use crate::host::{self, HostError};
 
 mod edit;
 mod jobs;
+mod pages;
 mod version;
 
 fn js(error: HostError) -> Error {

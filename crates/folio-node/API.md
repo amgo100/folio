@@ -24,6 +24,19 @@ Prebuilt binaries for hosts, and how a host bundles them, are in
 
 Each version lists what it adds and, before 1.0, what it breaks.
 
+## 0.2.2
+
+Adds a build's pages for editing (SPEC §12.4, #143): `Project.pages(target,
+variant, version)` and `Project.pagesAsync(target, variant, version,
+signal)` answer a `Pages` of a `pdf` or `live` build, with `lists`, each
+page's display list and span map in `folio-render`'s wire format, `sizes`
+in points, `caret`, the caret map as data (`{ paths, lines, stops,
+segments }`, lengths in points, as `folio::caret::CaretMap::to_json` writes
+it), so that an editor moves the caret on its side at every key, and
+`revision`, the project's revision they were made at, which every change
+of the project raises. `Pages.glyphs` and `Pages.font` answer as `Deck`'s.
+Breaks nothing.
+
 ## 0.2.1
 
 Adds portable copies of a project for AI coding agents (SPEC §12.1, #1388):

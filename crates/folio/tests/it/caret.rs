@@ -415,3 +415,130 @@ fn overlay_of_a_page() {
     );
     assert!(map.overlay(caret.page, None, None).marks.is_empty());
 }
+
+/// The map as data holds every stop, line and segment, with each stop's
+/// file by its path and its place in points, so that an editor across a
+/// process boundary moves the caret as the map does.
+#[test]
+fn the_map_as_data() {
+    let world = world(SHEET, "A *field* of force.\n\nAn office.\n");
+    let (map, _) = map(&world);
+    let json = map.to_json();
+    let paths = json["paths"].as_array().unwrap();
+    assert_eq!(paths, &[serde_json::json!("main.fol")]);
+    let stops = json["stops"].as_array().unwrap();
+    assert_eq!(stops.len(), map.len());
+    let lines = json["lines"].as_array().unwrap();
+    for (i, data) in stops.iter().enumerate() {
+        let stop = map.stop(i).unwrap();
+        assert_eq!(data["page"], stop.page);
+        assert_eq!(data["line"], stop.line);
+        assert_eq!(data["offset"], stop.offset);
+        assert_eq!(data["rtl"], stop.rtl);
+        assert_eq!(data["x"].as_f64().unwrap(), stop.x.to_pt());
+        let file = data["file"].as_u64().unwrap() as usize;
+        assert_eq!(paths[file], map.path(stop).unwrap());
+        // The caret is as tall as its line.
+        let caret = map.caret(i).unwrap();
+        let line = &lines[stop.line];
+        assert_eq!(line["top"].as_f64().unwrap(), caret.pos.y.to_pt());
+        let height = line["bottom"].as_f64().unwrap() - line["top"].as_f64().unwrap();
+        assert!((height - caret.height.to_pt()).abs() < 1e-9);
+    }
+    // A selection's rectangles are the segments of its bytes on a line.
+    let segments = json["segments"].as_array().unwrap();
+    let area = map.selection("main.fol", 3..8);
+    assert_eq!(area.len(), 1);
+    let inside: Vec<_> = segments
+        .iter()
+        .filter(|s| s["start"].as_u64().unwrap() >= 3 && s["end"].as_u64().unwrap() <= 8)
+        .collect();
+    assert_eq!(inside.len(), 5);
+    let left = inside.iter().map(|s| s["left"].as_f64().unwrap());
+    let left = left.fold(f64::INFINITY, f64::min);
+    assert!((left - area[0].rect.origin.x.to_pt()).abs() < 1e-9);
+}
+
+/// A world whose text is set in `FolioCarets.ttf` (`tests/fonts`), whose
+/// ligatures carry caret positions in their GDEF table.
+fn caret_font_world(text: &str) -> World {
+    let bytes = std::fs::read(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/tests/fonts/FolioCarets.ttf"
+    ))
+    .unwrap();
+    let mut world = world(
+        "page { page-size: (150mm, 100mm); margin-inner: 10mm; margin-outer: 10mm; }\n\
+         doc { font: \"Folio Carets\"; font-size: 10pt; }\n",
+        text,
+    );
+    world.set_fonts([folio::FontFile::new(
+        folio::FontOrigin::Project("fonts/FolioCarets.ttf".into()),
+        bytes,
+    )]);
+    world
+}
+
+/// The stops' places across the page at `offsets`, in points from the
+/// first's, of a map made with fonts or without.
+fn places(world: &World, fonts: bool, offsets: impl IntoIterator<Item = usize>) -> Vec<f64> {
+    let pages = folio::pages(world, Target::Pdf, None).unwrap().unwrap();
+    let fragments: Vec<_> = pages.pages.iter().map(|p| &p.fragment).collect();
+    let map = if fonts {
+        CaretMap::with_fonts(world, &fragments, &folio::fonts(world).unwrap())
+    } else {
+        CaretMap::new(world, &fragments)
+    };
+    let xs: Vec<Abs> = offsets
+        .into_iter()
+        .map(|o| map.stop(map.at("main.fol", o).expect("a stop")).unwrap().x)
+        .collect();
+    xs.iter().map(|x| (*x - xs[0]).to_pt()).collect()
+}
+
+fn assert_places(found: &[f64], wanted: &[f64]) {
+    assert_eq!(found.len(), wanted.len(), "{found:?}");
+    for (f, w) in found.iter().zip(wanted) {
+        assert!((f - w).abs() < 0.01, "{found:?}, not {wanted:?}");
+    }
+}
+
+#[test]
+fn ligature_carets_come_from_the_font() {
+    // fi, ffi and fl are ligatures; at 10pt a font unit is 0.01pt.
+    let text = "fi ffi fl\n";
+    let world = caret_font_world(text);
+    let compiled = folio::compile(&world, Target::Pdf, None).unwrap();
+    assert!(
+        compiled
+            .diagnostics
+            .iter()
+            .all(|d| d.severity != folio::Severity::Error),
+        "{:?}",
+        compiled.diagnostics
+    );
+    // `fi`, 700 units wide, its caret at 500.
+    assert_places(&places(&world, true, 0..=2), &[0.0, 5.0, 7.0]);
+    assert_places(&places(&world, false, 0..=2), &[0.0, 3.5, 7.0]);
+    // `ffi`, 1,100 wide, carets at 400 and 850.
+    assert_places(&places(&world, true, 3..=6), &[0.0, 4.0, 8.5, 11.0]);
+    // `fl` gives its caret by contour point: split evenly.
+    assert_places(&places(&world, true, 7..=9), &[0.0, 3.5, 7.0]);
+}
+
+#[test]
+fn right_to_left_ligature_carets_come_from_the_font() {
+    // Alef, lamed and mem make one ligature, 1,200 units wide, with
+    // carets at 300 and 850 from its left: after alef, read first, the
+    // caret is at 850, and after lamed at 300.
+    let text = "x אלמ x\n";
+    let world = caret_font_world(text);
+    let start = "x ".len();
+    let letter = "א".len();
+    // The ligature's right edge, and its two inner carets; at its end the
+    // caret stands beside the space after, which starts there.
+    let found = places(&world, true, (0..3).map(|k| start + k * letter));
+    assert_places(&found, &[0.0, -3.5, -9.0]);
+    let even = places(&world, false, (0..3).map(|k| start + k * letter));
+    assert_places(&even, &[0.0, -4.0, -8.0]);
+}
