@@ -477,7 +477,7 @@ impl<'a> Transaction<'a> {
     }
 
     /// Makes edits and keeps their patch.
-    fn edit(&mut self, edits: Edits) -> Result<(), EditError> {
+    pub(crate) fn edit(&mut self, edits: Edits) -> Result<(), EditError> {
         let patch = Patch::new(self.text(), edits)?;
         self.buffer.apply(patch.forward());
         self.patches.push(patch);
@@ -486,7 +486,7 @@ impl<'a> Transaction<'a> {
 
     /// Makes edits, and takes them back if the file has more syntax errors
     /// after them than before.
-    fn edit_checked(&mut self, edits: Edits) -> Result<(), EditError> {
+    pub(crate) fn edit_checked(&mut self, edits: Edits) -> Result<(), EditError> {
         let before = errors(self.buffer.source.root());
         self.edit(edits)?;
         if errors(self.buffer.source.root()) > before {
@@ -497,7 +497,7 @@ impl<'a> Transaction<'a> {
     }
 
     /// Takes back the last patch.
-    fn revert(&mut self) {
+    pub(crate) fn revert(&mut self) {
         let patch = self.patches.pop().expect("a patch to revert");
         self.buffer.apply(patch.inverse());
     }
@@ -791,7 +791,7 @@ fn plain_text(root: &SyntaxNode, range: Range<usize>) -> bool {
 }
 
 /// The number of syntax errors in a tree.
-fn errors(node: &SyntaxNode) -> usize {
+pub(crate) fn errors(node: &SyntaxNode) -> usize {
     usize::from(node.kind() == SyntaxKind::Error) + node.children().map(errors).sum::<usize>()
 }
 
@@ -815,7 +815,7 @@ fn indentation(text: &str, at: usize) -> &str {
 
 /// The marker a list, enum or term item's line starts with: `-`, `+`,
 /// `/` or a number with a full stop (`3.`).
-fn list_marker(line: &str) -> Option<&str> {
+pub(crate) fn list_marker(line: &str) -> Option<&str> {
     let word = line.split([' ', '\t', '\n']).next()?;
     let followed = line.len() > word.len();
     let numbered = word
@@ -825,7 +825,7 @@ fn list_marker(line: &str) -> Option<&str> {
 }
 
 /// Whether a node is a heading or an item, a block with a marker.
-fn is_block_item(kind: SyntaxKind) -> bool {
+pub(crate) fn is_block_item(kind: SyntaxKind) -> bool {
     matches!(
         kind,
         SyntaxKind::Heading | SyntaxKind::ListItem | SyntaxKind::EnumItem | SyntaxKind::TermItem
@@ -833,7 +833,7 @@ fn is_block_item(kind: SyntaxKind) -> bool {
 }
 
 /// Whether a leaf is the marker of a heading or an item.
-fn is_marker(kind: SyntaxKind) -> bool {
+pub(crate) fn is_marker(kind: SyntaxKind) -> bool {
     matches!(
         kind,
         SyntaxKind::HeadingMarker
@@ -853,7 +853,7 @@ fn has_kind(node: &LinkedNode<'_>, range: Range<usize>, kind: SyntaxKind) -> boo
 }
 
 /// A node and its ancestors, nearest first.
-fn ancestors<'n>(node: LinkedNode<'n>) -> impl Iterator<Item = LinkedNode<'n>> {
+pub(crate) fn ancestors<'n>(node: LinkedNode<'n>) -> impl Iterator<Item = LinkedNode<'n>> {
     std::iter::successors(Some(node), |n| n.parent().cloned())
 }
 
@@ -904,7 +904,7 @@ fn textual_path(leaf: LinkedNode<'_>, to: &Range<usize>, starts: bool) -> bool {
 }
 
 /// The marker a heading's line starts with (`==`), where it is one.
-fn heading_marker(line: &str) -> Option<&str> {
+pub(crate) fn heading_marker(line: &str) -> Option<&str> {
     let marker = &line[..line.len() - line.trim_start_matches('=').len()];
     (!marker.is_empty() && line[marker.len()..].starts_with([' ', '\t', '\n'])).then_some(marker)
 }

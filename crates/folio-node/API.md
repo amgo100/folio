@@ -24,6 +24,19 @@ Prebuilt binaries for hosts, and how a host bundles them, are in
 
 Each version lists what it adds and, before 1.0, what it breaks.
 
+## 0.2.11
+
+Adds the transaction operations of the page view's shortcuts (SPEC §12.4,
+#150): `toggleEmphasis` (`{"op": "toggleEmphasis", "range": {"start": a,
+"end": b}, "style": "strong" | "emph"}`, strong or emphasised text toggled
+over a range, or the word around an empty one, written as `*..*` and
+`_.._`, or as `#strong[..]` inside a word), `setBlockKind` (`{"op":
+"setBlockKind", "at": n, "kind": "paragraph" | "heading" | "list" | "enum",
+"level": 2}`, the block whose first paragraph holds `at` made that kind)
+and `indentItem` (`{"op": "indentItem", "at": n, "outdent": false}`, a list
+item nested under the item before it, or lifted out with `outdent`).
+Breaks nothing.
+
 ## 0.2.10
 
 Adds the transaction operations `joinBlocks` (`{"op": "joinBlocks", "at":

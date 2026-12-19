@@ -19,7 +19,7 @@ use std::ops::Range;
 use std::time::Duration;
 
 use folio::NodeId;
-use folio::edit::{EditError, Editor, Edits, StoreChange, Transaction};
+use folio::edit::{BlockKind, EditError, Editor, Edits, Emphasis, StoreChange, Transaction};
 use folio::store::SourceStore;
 use serde::{Deserialize, Serialize};
 
@@ -132,6 +132,57 @@ pub enum Op {
         /// The offset, in the text before the move.
         to: usize,
     },
+    /// Toggles strong or emphasised text over a range, or the word around
+    /// an empty one, as Ctrl+B and Ctrl+I do.
+    ToggleEmphasis {
+        /// The bytes styled.
+        range: Range<usize>,
+        /// `strong` or `emph`.
+        style: EmphasisStyle,
+    },
+    /// Makes the block at an offset a paragraph, a heading or an item.
+    SetBlockKind {
+        /// The offset, in the block's first paragraph.
+        at: usize,
+        /// `paragraph`, `heading`, `list` or `enum`.
+        kind: BlockStyle,
+        /// A heading's level, from 1; 1 where it is not given.
+        #[serde(default)]
+        level: Option<u8>,
+    },
+    /// Nests the list item at an offset under the item before it, or lifts
+    /// it out of the item around it, as Tab and Shift+Tab do.
+    IndentItem {
+        /// The offset, in the item's first paragraph.
+        at: usize,
+        /// Whether it is lifted out rather than nested.
+        #[serde(default)]
+        outdent: bool,
+    },
+}
+
+/// The emphasis [`Op::ToggleEmphasis`] toggles.
+#[derive(Debug, Copy, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum EmphasisStyle {
+    /// Strong text, `*..*`.
+    Strong,
+    /// Emphasised text, `_.._`.
+    Emph,
+}
+
+/// The kind of block [`Op::SetBlockKind`] makes.
+#[derive(Debug, Copy, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum BlockStyle {
+    /// A paragraph.
+    Paragraph,
+    /// A heading of the op's level.
+    Heading,
+    /// A bullet list item.
+    List,
+    /// A numbered list item.
+    Enum,
 }
 
 impl Op {
@@ -179,6 +230,23 @@ impl Op {
             Self::WrapIn { range, callee } => tx.wrap_in(range.clone(), callee),
             Self::DeleteNode { .. } => tx.delete_node(node()),
             Self::MoveNode { to, .. } => tx.move_node(node(), *to),
+            Self::ToggleEmphasis { range, style } => tx.toggle_emphasis(
+                range.clone(),
+                match style {
+                    EmphasisStyle::Strong => Emphasis::Strong,
+                    EmphasisStyle::Emph => Emphasis::Emph,
+                },
+            ),
+            Self::SetBlockKind { at, kind, level } => tx.set_block_kind(
+                *at,
+                match kind {
+                    BlockStyle::Paragraph => BlockKind::Paragraph,
+                    BlockStyle::Heading => BlockKind::Heading(level.unwrap_or(1)),
+                    BlockStyle::List => BlockKind::List,
+                    BlockStyle::Enum => BlockKind::Enum,
+                },
+            ),
+            Self::IndentItem { at, outdent } => tx.indent_item(*at, *outdent),
         }
     }
 }

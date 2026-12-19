@@ -346,6 +346,18 @@ export class StudioWindow {
     else if (command === "save") void this.save();
     else if (command === "undo" || command === "redo") void this.history(command);
     else if (command === "select-all" && inEditor) void session?.selectAll();
+    else if (session) void this.format(session, command);
+  }
+
+  /** Runs a Format menu command on the page's caret, then gives the page the keyboard. */
+  private async format(session: EditorSession, command: string): Promise<void> {
+    const heading = /^heading-([1-6])$/u.exec(command);
+    if (command === "strong" || command === "emph") await session.toggleEmphasis(command);
+    else if (heading) await session.setBlockKind("heading", Number(heading[1]));
+    else if (command === "paragraph" || command === "list" || command === "enum") await session.setBlockKind(command);
+    else if (command === "indent" || command === "outdent") await session.indentItem(command === "outdent");
+    else return;
+    this.editor.focus();
   }
 
   /**

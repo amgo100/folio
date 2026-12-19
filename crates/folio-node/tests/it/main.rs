@@ -9,6 +9,7 @@ mod jobs;
 mod language;
 mod node;
 mod pages;
+mod page_edit;
 mod paint;
 mod portable;
 mod present;
