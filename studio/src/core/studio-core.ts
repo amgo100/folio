@@ -37,7 +37,7 @@ export interface AddonPages {
   elementOf?(span: string): number | null;
   /** A float's targets on a page (API 0.2.21, #150). */
   floatTargets?(page: number, element: number): unknown[];
-  /** The margin column of a page (API 0.2.28, #150). */
+  /** The margin column of a page (API 0.2.29, #150). */
   marginColumn?(page: number): unknown;
   /** The parts of the pages that show bytes of a source, where a comment is drawn (API 0.2.23, #173). */
   find?(path: string, start: number, end: number): CommentArea[];
@@ -113,7 +113,7 @@ export interface AddonProject {
   resizeObject?(pages: AddonPages, element: number, page: number, width: number): unknown;
   /** What a click on the page chooses for the step editor, from API 0.2.24 (#150, #154). */
   selectableAt?(pages: AddonPages, page: number, x: number, y: number, anywhere: boolean): unknown;
-  /** Margin notes added by a click in the margin and moved by a drag, from API 0.2.28 (#150). */
+  /** Margin notes added by a click in the margin and moved by a drag, from API 0.2.29 (#150). */
   noteAnchor?(pages: AddonPages, page: number, x: number, y: number, element?: number): unknown;
   addNote?(pages: AddonPages, page: number, x: number, y: number, kind: string): { path: string; ops: unknown[] } | null;
   moveNote?(pages: AddonPages, element: number, page: number, x: number, y: number): { path: string; ops: unknown[] } | null;
@@ -164,7 +164,7 @@ export interface AddonProject {
     y: number, version?: string | null): unknown;
 }
 
-/** Whether an API version (`0.2.28`) is `wanted` or later. */
+/** Whether an API version (`0.2.29`) is `wanted` or later. */
 export function apiAtLeast(api: string, wanted: string): boolean {
   const parts = (v: string) => v.split(".").map((n) => Number.parseInt(n, 10) || 0);
   const [a, b] = [parts(api), parts(wanted)];
@@ -682,11 +682,11 @@ export function windowApi(core: StudioCore, window: number): object {
     // The graphic editor (#156): a drawing read as parts, and its drags.
     graphic: (b: Build, path: string, at: number) => {
       // An addon before 0.2.16 reads no drawing: a double click on the pages
-      // finds none; one before 0.2.28 none on a version's pages, which it
+      // finds none; one before 0.2.29 none on a version's pages, which it
       // would read on the variant's.
       const project = core.panels;
       const { target, variant, version } = build(b);
-      if (version !== null && !apiAtLeast(core.info().api, "0.2.28")) return null;
+      if (version !== null && !apiAtLeast(core.info().api, "0.2.29")) return null;
       return project.graphic ? project.graphic(target, variant, path, at, version) : null;
     },
     graphicLabel: (b: Build, path: string, at: number, part: number, x: number, y: number) => {

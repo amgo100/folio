@@ -80,6 +80,10 @@ export const LABELS = {
   block: "Block kind",
   indent: "Indent",
   outdent: "Outdent",
+  insertRow: "Insert row",
+  deleteRow: "Delete row",
+  insertColumn: "Insert column",
+  deleteColumn: "Delete column",
 } as const;
 
 /** Whether a line of markup is a list or enum item's first line: its marker, then a space. */
@@ -1022,6 +1026,35 @@ export class EditorSession {
    */
   indentItem(outdent = false): Promise<boolean> {
     return this.structural(outdent ? LABELS.outdent : LABELS.indent, (start) => [{ op: "indentItem", at: start, outdent }]);
+  }
+
+  /**
+   * Inserts an empty row in the table whose row holds the caret, above it
+   * or below it, written in the table's columns. Resolves with whether the
+   * core made it: a row a loop writes, or the header's rule, is refused.
+   */
+  insertRow(below = true): Promise<boolean> {
+    return this.structural(LABELS.insertRow, (start) => [{ op: "insertRow", at: start, below }]);
+  }
+
+  /** Deletes the table row that holds the caret. Resolves with whether the core made it. */
+  deleteRow(): Promise<boolean> {
+    return this.structural(LABELS.deleteRow, (start) => [{ op: "deleteRow", at: start }]);
+  }
+
+  /**
+   * Inserts an empty column beside the cell that holds the caret, on its
+   * right or its left, in every row of the table and in its
+   * `column-tracks`. Resolves with whether the core made it: a table with
+   * merged cells or rows that differ in length is refused.
+   */
+  insertColumn(right = true): Promise<boolean> {
+    return this.structural(LABELS.insertColumn, (start) => [{ op: "insertColumn", at: start, right }]);
+  }
+
+  /** Deletes the table column of the cell that holds the caret. Resolves with whether the core made it. */
+  deleteColumn(): Promise<boolean> {
+    return this.structural(LABELS.deleteColumn, (start) => [{ op: "deleteColumn", at: start }]);
   }
 
   /**

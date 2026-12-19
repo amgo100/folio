@@ -172,6 +172,34 @@ pub enum Op {
         #[serde(default)]
         outdent: bool,
     },
+    /// Inserts an empty row above or below the pipe row of a grid at an
+    /// offset (#150).
+    InsertRow {
+        /// The offset, in the row.
+        at: usize,
+        /// Whether it goes below the row rather than above.
+        #[serde(default)]
+        below: bool,
+    },
+    /// Deletes the pipe row of a grid at an offset, with its line.
+    DeleteRow {
+        /// The offset, in the row.
+        at: usize,
+    },
+    /// Inserts an empty column left or right of the cell of a pipe row at
+    /// an offset, in every row of its grid and its `column-tracks`.
+    InsertColumn {
+        /// The offset, in the cell.
+        at: usize,
+        /// Whether it goes right of the cell rather than left.
+        #[serde(default)]
+        right: bool,
+    },
+    /// Deletes the column of the cell of a pipe row at an offset.
+    DeleteColumn {
+        /// The offset, in the cell.
+        at: usize,
+    },
 }
 
 /// The emphasis [`Op::ToggleEmphasis`] toggles.
@@ -260,6 +288,10 @@ impl Op {
                 },
             ),
             Self::IndentItem { at, outdent } => tx.indent_item(*at, *outdent),
+            Self::InsertRow { at, below } => tx.insert_row(*at, *below),
+            Self::DeleteRow { at } => tx.delete_row(*at),
+            Self::InsertColumn { at, right } => tx.insert_column(*at, *right),
+            Self::DeleteColumn { at } => tx.delete_column(*at),
             Self::MoveBlocks {
                 first,
                 last,

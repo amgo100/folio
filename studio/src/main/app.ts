@@ -33,7 +33,8 @@ export interface StudioOptions {
 
 /** Commands the menus send to a renderer. */
 export type Command = "zoom-in" | "formula" | "zoom-out" | "zoom-reset" | "save" | "export-all" | "palette" | "undo" | "redo"
-  | "strong" | "emph" | "paragraph" | "heading-1" | "heading-2" | "heading-3" | "list" | "enum" | "indent" | "outdent";
+  | "strong" | "emph" | "paragraph" | "heading-1" | "heading-2" | "heading-3" | "list" | "enum" | "indent" | "outdent"
+  | "row-above" | "row-below" | "row-delete" | "column-left" | "column-right" | "column-delete";
 
 /**
  * Finds the addon: `FOLIO_NODE_ADDON`, else the prebuilt `@folio/node`
@@ -335,6 +336,16 @@ export class Studio {
           { type: "separator" },
           { label: "&Indent Item", accelerator: "Tab", registerAccelerator: false, click: () => this.command("indent") },
           { label: "&Outdent Item", accelerator: "Shift+Tab", registerAccelerator: false, click: () => this.command("outdent") },
+          { type: "separator" },
+          { label: "&Table", submenu: [
+            { label: "Insert Row &Above", click: () => this.command("row-above") },
+            { label: "Insert Row &Below", click: () => this.command("row-below") },
+            { label: "&Delete Row", click: () => this.command("row-delete") },
+            { type: "separator" },
+            { label: "Insert Column &Left", click: () => this.command("column-left") },
+            { label: "Insert Column &Right", click: () => this.command("column-right") },
+            { label: "Delete &Column", click: () => this.command("column-delete") },
+          ] },
         ],
       },
       {

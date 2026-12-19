@@ -146,7 +146,7 @@ impl Host {
     }
 
     /// The drawing around byte `at` of `path` in a version of a shuffled
-    /// paper, placed on that version's pages (API 0.2.28); without a
+    /// paper, placed on that version's pages (API 0.2.29); without a
     /// version it is [`Host::graphic`].
     pub fn graphic_in(
         &self,
@@ -181,7 +181,7 @@ impl Host {
     }
 
     /// [`Host::graphic_label`] for a drawing on the pages of a version of a
-    /// shuffled paper (API 0.2.28).
+    /// shuffled paper (API 0.2.29).
     #[allow(clippy::too_many_arguments)]
     pub fn graphic_label_in(
         &self,

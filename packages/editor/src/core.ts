@@ -56,6 +56,11 @@ export type Op =
   | { op: "toggleEmphasis"; range: ByteRange; style: EmphasisStyle }
   | { op: "setBlockKind"; at: number; kind: BlockKind; level?: number }
   | { op: "indentItem"; at: number; outdent?: boolean }
+  // Table rows and columns, API 0.2.28 or later.
+  | { op: "insertRow"; at: number; below?: boolean }
+  | { op: "deleteRow"; at: number }
+  | { op: "insertColumn"; at: number; right?: boolean }
+  | { op: "deleteColumn"; at: number }
   | { op: "moveBlocks"; first: number; last: number; to: number; after?: boolean };
 
 /**
