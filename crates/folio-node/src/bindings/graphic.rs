@@ -13,7 +13,8 @@ impl JsProject {
     /// The drawing written around byte `at` of a content file, as a build
     /// lays it out: its frame on its page, origin, unit, snapping grid and
     /// parts, each with its outline, label box, points and the rule that
-    /// styles it; or `null`.
+    /// styles it; or `null`. With `version`, on the pages of that version
+    /// of a shuffled paper (API 0.2.29).
     #[napi]
     pub fn graphic(
         &self,
@@ -21,16 +22,24 @@ impl JsProject {
         variant: Option<String>,
         path: String,
         at: u32,
+        version: Option<String>,
     ) -> Result<serde_json::Value> {
         self.host
-            .graphic(&target, variant.as_deref(), &path, at as usize)
+            .graphic_in(
+                &target,
+                variant.as_deref(),
+                version.as_deref(),
+                &path,
+                at as usize,
+            )
             .map_err(js)
     }
 
     /// The change that sets `label-position` for part `part` of the
     /// drawing around byte `at` to where its label was dragged, `(x, y)`
     /// on the page: `{ files: [{ path, range, text }], label }`, to make
-    /// as `editSource` operations.
+    /// as `editSource` operations. With `version`, for a drawing on the
+    /// pages of that version of a shuffled paper (API 0.2.29).
     #[napi]
     #[allow(clippy::too_many_arguments)]
     pub fn graphic_label(
@@ -42,11 +51,13 @@ impl JsProject {
         part: u32,
         x: f64,
         y: f64,
+        version: Option<String>,
     ) -> Result<serde_json::Value> {
         self.host
-            .graphic_label(
+            .graphic_label_in(
                 &target,
                 variant.as_deref(),
+                version.as_deref(),
                 &path,
                 at as usize,
                 part as usize,

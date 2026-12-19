@@ -212,8 +212,13 @@ export class GraphicEditor {
           // Another file first (the overrides sheet in strict mode): if the
           // host cannot edit it, the drawing's file is left as it was.
           const files = [...change.files].sort((a, b) => Number(a.path === this.#path) - Number(b.path === this.#path));
-          for (const file of files) {
-            this.#record(await this.#core.editSource(file.path, "Move label", file.range, file.text, this.#group));
+          if (files.length > 1 && this.#core.change) {
+            // One undo step across the files, where the host can make one.
+            for (const event of await this.#core.change("Move label", { ...change, files })) this.#record(event);
+          } else {
+            for (const file of files) {
+              this.#record(await this.#core.editSource(file.path, "Move label", file.range, file.text, this.#group));
+            }
           }
           await this.refresh();
           return;

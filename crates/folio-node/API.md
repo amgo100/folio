@@ -24,6 +24,13 @@ Prebuilt binaries for hosts, and how a host bundles them, are in
 
 Each version lists what it adds and, before 1.0, what it breaks.
 
+## 0.2.29
+
+Reads drawings in versions of shuffled papers (SPEC §6.4, §9.6, #156).
+`Project.graphic` and `Project.graphicLabel` take an optional last
+argument, `version`: the drawing is read on that version's pages, where
+shuffling moved it. Breaks nothing.
+
 ## 0.2.28
 
 Adds table rows and columns to the editing operations (SPEC §7.4, §12.4,
