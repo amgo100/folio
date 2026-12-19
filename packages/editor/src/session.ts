@@ -194,6 +194,14 @@ export class EditorSession {
     }
   }
 
+  /**
+   * Resolves once every call made so far has finished (and any layout
+   * the session started by itself after them), without asking for one.
+   */
+  async drained(): Promise<void> {
+    do await this.chain; while (this.queued > 0);
+  }
+
   /** The text of an open buffer. */
   text(path: string): string | null {
     return this.texts.get(path) ?? null;
@@ -207,6 +215,18 @@ export class EditorSession {
   /** The caret map of the pages shown. */
   get caretMap(): CaretMap {
     return this.map;
+  }
+
+  /**
+   * Opens a buffer on `path` unless one is open, leaving the caret where
+   * it is: for a view of the file's source. Resolves with its text, or
+   * null where the core could not open it (reported to `onError`).
+   */
+  load(path: string): Promise<string | null> {
+    return this.run(async () => {
+      await this.ensureOpen(path);
+      return this.texts.get(path) ?? null;
+    }).then((text) => text ?? null);
   }
 
   /** Opens a buffer on `path` and puts the caret on its first stop. */
@@ -454,6 +474,25 @@ export class EditorSession {
       this.typing = null;
       this.emit({ kind: "selection" });
     }).then(() => undefined);
+  }
+
+  /**
+   * Makes a transaction of `ops` on the buffer at `path` once the calls
+   * before are made, as an undo step of its own: what a host's panels do
+   * (set a field or the classes of an element, insert one). The caret
+   * moves through it, or with `caret: "end"` to the end of its last
+   * change. Resolves with the editing event, or null where the core
+   * refused it (reported to `onError`).
+   */
+  edit(path: string, label: string, ops: Op[], options: { caret?: "map" | "end" } = {}): Promise<EditEvent | null> {
+    return this.run(async () => {
+      await this.endComposition();
+      await this.ensureOpen(path);
+      this.typing = null;
+      const event = await this.core.transact(path, label, ops, this.nextGroup());
+      this.apply(event, options.caret ?? "map");
+      return event;
+    }).then((event) => event ?? null);
   }
 
   /** Selects the text of the caret's file that the pages show. */
@@ -966,6 +1005,19 @@ export class EditorSession {
     const text = this.texts.get(path) ?? "";
     if (this.stale) return !sliceBytes(text, start, end).includes("\n");
     return this.map.shows(path, text, start, end);
+  }
+
+  /**
+   * Lays the pages out again although no edit was made here: after the
+   * host chose another build of an `addonCore` (its `Build` changed), or
+   * changed what the core lays out by other means.
+   */
+  invalidate(): Promise<void> {
+    return this.run(async () => {
+      this.stale = true;
+      this.failed = false;
+      await this.relayout();
+    }).then(() => undefined);
   }
 
   /** Relays out after edits once nothing else waits: for views that show the pages. */

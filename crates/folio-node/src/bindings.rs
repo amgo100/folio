@@ -24,7 +24,6 @@ use crate::host::{self, HostError};
 
 mod edit;
 mod jobs;
-mod pages;
 mod version;
 
 fn js(error: HostError) -> Error {
@@ -579,8 +578,11 @@ impl JsDeck {
 }
 
 // After `JsProject` and `JsEditor`, whose methods they add: napi-rs reads
-// a class before the impl blocks that add to it.
+// a class before the impl blocks that add to it. An impl block it reads
+// first names the class by its Rust name (`JsProject`), and whichever of
+// the two registers last at load names the class for JavaScript.
 mod deck;
+mod pages;
 mod portable;
 mod served;
 mod store;
