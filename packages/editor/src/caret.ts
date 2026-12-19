@@ -233,13 +233,17 @@ export class CaretMap {
       .map((s) => [s.start, s.end] as const)
       .sort((a, b) => a[0] - b[0]);
     const bytes = new TextEncoder().encode(text);
-    // A gap between shown text: blanks and at most one line break.
+    // A gap between shown text: blanks and at most one line break, which
+    // joins two lines of one paragraph, not a heading's or a list item's
+    // line to the next, nor a line of an element call.
     const gap = (from: number, to: number) => {
       let breaks = 0;
       for (let i = from; i < to; i++) {
         const b = bytes[i];
-        if (b === 0x0a) breaks++;
-        else if (b !== 0x20 && b !== 0x09 && b !== 0x0d) return false;
+        if (b === 0x0a) {
+          breaks++;
+          if (endsBlock(bytes, i)) return false;
+        } else if (b !== 0x20 && b !== 0x09 && b !== 0x0d) return false;
       }
       return breaks <= 1;
     };
@@ -251,4 +255,22 @@ export class CaretMap {
     }
     return gap(at, end);
   }
+}
+
+const decoder = new TextDecoder();
+
+/**
+ * Whether the line break at byte `at` ends a block rather than a line of a
+ * paragraph: the line before it or after it is a heading (`=`), a list,
+ * enum or term item (`-`, `+`, `1.`, `/`), a table row (`|`) or starts
+ * with a call (`#`). The markup's own rule, read from the text until the
+ * core's caret map says which lines share a block.
+ */
+function endsBlock(bytes: Uint8Array, at: number): boolean {
+  let start = at;
+  while (start > 0 && bytes[start - 1] !== 0x0a) start--;
+  let end = at + 1;
+  while (end < bytes.length && bytes[end] !== 0x0a) end++;
+  const marked = (line: string) => /^\s*(=+\s|[-+]\s|\d+\.\s|\/\s|\||#)/u.test(line);
+  return marked(decoder.decode(bytes.subarray(start, at))) || marked(decoder.decode(bytes.subarray(at + 1, end)));
 }

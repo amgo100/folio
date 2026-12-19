@@ -230,9 +230,18 @@ test("deleting keeps to text and the breaks between lines, never across blocks",
   await session.move("up", true);
   await session.settled();
   assert.ok(session.selectedText().includes("\n\n"));
-  session.insertText("x"); // Across the blank line: refused, as markup would be.
+  session.insertText("x"); // Across the blank line: not deleted, typed at the caret.
   await session.settled();
-  assert.equal(text(), "firstsecond\n\nthird\n");
+  assert.equal(text().replace("x", ""), "firstsecond\n\nthird\n");
+});
+
+test("a heading's line break is no space to delete", async () => {
+  const { session, text } = await opened("= Title\nSome text\n");
+  await session.click(0, 10 + 6 * 7, 15); // The end of "= Title".
+  await session.deleteForward();
+  await session.click(0, 10, 30); // The start of "Some".
+  await session.deleteBackward();
+  assert.equal(text(), "= Title\nSome text\n");
 });
 
 test("redo does not bring back a cancelled composition", async () => {

@@ -87,6 +87,10 @@ export class EditorInput {
     });
     const unsubscribe = session.subscribe((change) => {
       if (change.kind === "idle") this.sync();
+      // The session committed the composition itself (a click, a move):
+      // what the input method sends next is read as plain input, its
+      // replacements made against the committed text.
+      else if (change.kind === "composition") this.composing = null;
       else if (change.kind === "selection") this.syncSelection();
       else if (change.kind === "layout") this.bounds();
     });

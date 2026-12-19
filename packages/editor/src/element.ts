@@ -130,12 +130,22 @@ export class FolioEditorElement extends HTMLElement {
     return this.input?.usesEditContext ?? false;
   }
 
-  /** The caret's rectangle in viewport coordinates, or null. */
+  /**
+   * The caret's rectangle in viewport coordinates, or null: from the
+   * session's caret as it stands, not the one last drawn, so that an
+   * input method's window opens beside the caret it is about.
+   */
   caretRect(): DOMRect | null {
-    const caret = this.shadowRoot?.querySelector<HTMLElement>(".caret");
-    if (!caret) return null;
-    const r = caret.getBoundingClientRect();
-    return new DOMRect(r.x, r.y, Math.max(1, r.width), r.height);
+    const view = this.current?.view();
+    const caret = view?.caret;
+    const list = caret ? view.lists[caret.page] : undefined;
+    const page = caret ? this.pages[caret.page] : undefined;
+    if (!caret || !list || !page) return null;
+    const box = page.wrap.getBoundingClientRect();
+    if (!(box.width > 0 && box.height > 0)) return null;
+    const sx = box.width / list.width;
+    const sy = box.height / list.height;
+    return new DOMRect(box.left + caret.x * sx, box.top + caret.y * sy, 1, caret.height * sy);
   }
 
   private pointer(e: PointerEvent, extend: boolean): void {

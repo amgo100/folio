@@ -33,11 +33,13 @@ export interface Composition { path: string; start: number; end: number; group: 
 type Deleted = "none" | "deleted" | "refused";
 
 /** What changed, for listeners. */
-export type ChangeKind = "layout" | "selection" | "text" | "idle";
+export type ChangeKind = "layout" | "selection" | "text" | "idle" | "composition";
 
 /**
  * A change of the session: its kind, and the editing event for `text`.
- * `idle` comes when the last call to the core waiting has finished.
+ * `idle` comes when the last call to the core waiting has finished, and
+ * `composition` when the session ended a composition by itself, committing
+ * its provisional text before another edit or a move of the caret.
  */
 export interface Change { kind: ChangeKind; event?: EditEvent }
 
@@ -120,7 +122,11 @@ export class EditorSession {
   private run<T>(task: () => Promise<T>): Promise<T | undefined> {
     this.queued++;
     const result = this.chain.then(task).catch((error) => {
-      this.onError(error);
+      try {
+        this.onError(error);
+      } catch {
+        // A host's handler that throws does not stop the session.
+      }
       return undefined;
     }).finally(() => {
       this.queued--;
@@ -452,7 +458,8 @@ export class EditorSession {
     } else {
       group = this.nextGroup();
     }
-    if (await this.deleteSelection(group, label) === "refused") return;
+    // A selection that holds markup is not deleted: the text goes in at the caret.
+    if (await this.deleteSelection(group, label) === "refused") this.anchor = { ...this.focus };
     const parts = text.split(/\r\n|\r|\n/u);
     for (let i = 0; i < parts.length; i++) {
       if (i > 0) await this.transact(LABELS.split, [{ op: "splitBlock", at: this.focus.offset }], group);
@@ -621,9 +628,9 @@ export class EditorSession {
     return this.run(async () => {
       if (!this.focus) return;
       this.typing = null;
-      // A selection that holds markup is not replaced: the composition is
-      // refused as typing over it is, and its updates are dropped.
-      if (await this.deleteSelection(this.nextGroup()) === "refused") return;
+      // A selection that holds markup is not replaced: the composition
+      // starts at the caret, as typing over it does.
+      if (await this.deleteSelection(this.nextGroup()) === "refused") this.anchor = { ...this.focus };
       const { path, offset } = this.focus;
       this.composition = { path, start: offset, end: offset, group: this.nextGroup(), made: false };
       this.emit({ kind: "selection" });
@@ -658,7 +665,10 @@ export class EditorSession {
   /** Commits a composition left open with its provisional text, before another edit. */
   private async endComposition(): Promise<EditEvent | null> {
     const comp = this.composition;
-    return comp ? this.commit(sliceBytes(this.texts.get(comp.path) ?? "", comp.start, comp.end)) : null;
+    if (!comp) return null;
+    const event = await this.commit(sliceBytes(this.texts.get(comp.path) ?? "", comp.start, comp.end));
+    this.emit({ kind: "composition" });
+    return event;
   }
 
   /** `compositionCommit`, run in the queue. */

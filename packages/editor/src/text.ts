@@ -83,7 +83,7 @@ export function applyReplacements(text: string, replacements: readonly Replaceme
 export function mapOffset(offset: number, replacements: readonly Replacement[],
   bias: "after" | "before" = "after"): number {
   let shift = 0;
-  for (const r of [...replacements].sort((a, b) => a.start - b.start)) {
+  for (const r of [...replacements].sort((a, b) => a.start - b.start || a.end - b.end)) {
     if (offset < r.start || (bias === "before" && offset === r.start)) break;
     const added = byteLength(r.text);
     if (offset < r.end || (r.start === r.end && offset === r.start)) return r.start + shift + added;
@@ -97,7 +97,7 @@ export function endOfEdit(replacements: readonly Replacement[]): number | null {
   if (replacements.length === 0) return null;
   let shift = 0;
   let end = 0;
-  for (const r of [...replacements].sort((a, b) => a.start - b.start)) {
+  for (const r of [...replacements].sort((a, b) => a.start - b.start || a.end - b.end)) {
     const added = byteLength(r.text);
     end = r.start + shift + added;
     shift += added - (r.end - r.start);
