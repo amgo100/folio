@@ -208,8 +208,8 @@ export class MathEditing {
     this.announcer.say(`Formula: ${speech}${where}`);
   }
 
-  /** Shows the formula's source in the source bar, which takes the keyboard. */
-  private showSource(math: MathEditor): void {
+  /** Shows the formula's source in the source bar, which takes the keyboard unless `focus` is false. */
+  private showSource(math: MathEditor, focus = true): void {
     const tex = math.state.formula?.tex ?? false;
     this.sourceBar.show({
       edit: async (source) => this.math === math && (await math.editSource(source)),
@@ -228,7 +228,7 @@ export class MathEditing {
         this.close();
         this.status("");
       },
-    }, math.source ?? "", tex);
+    }, math.source ?? "", tex, focus);
   }
 
   /** Switches the formula open to its source (F2). */
@@ -247,7 +247,15 @@ export class MathEditing {
     if (this.math !== math) return;
     const caret = math.state.caret;
     const at = caret ? mapThrough(caret.at, event.changes) : null;
-    if (at === null || !(await math.open(at)) || this.math !== math) this.close();
+    // A formula open as source stays so, its field showing the new source.
+    const source = this.sourceBar.shown;
+    if (at === null || !(await math.open(at)) || this.math !== math) {
+      this.close();
+      return;
+    }
+    if (!source) return;
+    if (math.state.mode !== "source" && (await math.toggleSource()) !== "source") return;
+    if (this.math === math) this.showSource(math, false);
   }
 
   /** The page and point of the pages under a pointer event, or null. */

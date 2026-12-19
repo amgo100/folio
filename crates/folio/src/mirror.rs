@@ -209,7 +209,7 @@ pub fn page_mirror(
 /// the formula a maths editor has open, in the words of
 /// [`folio_math::speech`] and the language of its text. The innermost
 /// formula whose source holds `at`; `None` where the build shows none
-/// there, where a formula's two instances (content inserted twice, or a
+/// there (content `hidden` or `answer-space` only measures included), where a formula's two instances (content inserted twice, or a
 /// loop) read differently, or where stages before the text stage failed.
 /// It reads the text stage only, so any target's build answers.
 pub fn formula_speech(
@@ -229,11 +229,24 @@ pub fn formula_speech(
         );
         let text = folio_core::text::text(db, build).as_ref()?;
         let spaces: HashSet<Location> = text.spaces.iter().map(|s| s.location).collect();
+        // Only what the variant shows: content that `hidden` and
+        // `answer-space` measure is collected too, but is in no selected
+        // tree.
+        let selected = folio_core::pipeline::select(db, build).as_ref()?;
+        let mut shown = HashSet::new();
+        let mut stack = vec![&selected.styled.root];
+        while let Some(node) = stack.pop() {
+            shown.insert(node.location);
+            stack.extend(node.children.iter());
+        }
         // The innermost formula's range and its speech; `None` once two
         // instances of it read differently.
         let mut best: Option<(Range<usize>, Option<String>)> = None;
         for math in &text.maths {
-            if math.location == Location::DETACHED || spaces.contains(&math.location) {
+            if math.location == Location::DETACHED
+                || spaces.contains(&math.location)
+                || !shown.contains(&math.location)
+            {
                 continue;
             }
             let Some((file, range)) = place(world, math.location) else {

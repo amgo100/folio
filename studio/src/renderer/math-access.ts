@@ -129,8 +129,12 @@ export class MathSourceBar {
     return !this.element.hidden;
   }
 
-  /** Shows the source of a formula and gives it the keyboard; `tex` says Enter cannot go back to structure. */
-  show(target: MathSourceTarget, source: string, tex: boolean): void {
+  /**
+   * Shows the source of a formula, giving it the keyboard unless `focus` is
+   * false (the formula read again after an edit made elsewhere); `tex` says
+   * Enter cannot go back to structure.
+   */
+  show(target: MathSourceTarget, source: string, tex: boolean, focus = true): void {
     this.target = target;
     this.input.value = source;
     this.input.removeAttribute("aria-invalid");
@@ -138,7 +142,7 @@ export class MathSourceBar {
       ? "LaTeX: Escape closes."
       : "Enter edits by structure again; Escape closes.";
     this.element.hidden = false;
-    this.input.focus();
+    if (focus) this.input.focus();
   }
 
   /** Hides the bar; the next changes of its field write nothing. */
