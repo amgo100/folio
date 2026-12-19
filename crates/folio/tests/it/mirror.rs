@@ -212,3 +212,17 @@ fn a_dash_the_furniture_prints_is_read() {
     let last = nodes.last().unwrap();
     assert_eq!(last.text, "-", "{}", all_text(&nodes));
 }
+
+#[test]
+fn furniture_belongs_to_no_box_around_it() {
+    let world = project("acceptance");
+    let nodes = page_mirror(&world, &pdf(Some("exam")), 0).unwrap().unwrap();
+    assert_eq!(nodes[0].role, MirrorRole::Title, "{}", all_text(&nodes));
+    assert_eq!(nodes[0].text, "Physics: Paper 1", "{}", all_text(&nodes));
+    assert_eq!(
+        nodes.last().unwrap().text,
+        "Turn over",
+        "{}",
+        all_text(&nodes)
+    );
+}

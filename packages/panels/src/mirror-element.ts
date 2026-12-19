@@ -85,7 +85,9 @@ function draw(node: MirrorNode): HTMLElement {
       return code;
     }
     case "note": {
-      const note = el("aside");
+      // A note, not a landmark: a page's footnotes are no region of the window.
+      const note = el("div");
+      note.setAttribute("role", "note");
       if (node.text) note.append(el("p", undefined, node.text));
       note.append(...children());
       return note;

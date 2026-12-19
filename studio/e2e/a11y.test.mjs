@@ -52,9 +52,8 @@ test("the window's landmarks and toolbar", { skip }, async () => {
 });
 
 test("the page view", { skip }, async () => {
-  // The pages as a screen reader meets them. They show no text to it yet:
-  // the accessibility review (#164) gives the page view its reading, and
-  // this snapshot changes with it.
+  // The pages as a screen reader meets them: the mirror of the page in view
+  // (#158), read from the document's semantic tree.
   await matches("pages", studio.window.getByRole("main"));
 });
 

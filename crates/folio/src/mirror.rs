@@ -193,8 +193,13 @@ struct Reader {
 impl Reader {
     fn fragment(&mut self, fragment: &Fragment, at: (f64, f64), around: &mut Vec<Location>) {
         let location = fragment.location();
-        let pushed = location != Location::DETACHED;
-        if pushed {
+        // Furniture is drawn as an artifact of no box: what it holds is the
+        // page's, not the boxes' around it (a step's copies keep theirs).
+        let furniture = fragment.artifact && !self.boxes.contains(&location);
+        let pushed = location != Location::DETACHED || furniture;
+        if furniture {
+            around.push(Location::DETACHED);
+        } else if pushed {
             self.seen(location);
             around.push(location);
         }
@@ -227,13 +232,18 @@ impl Reader {
     }
 
     /// The innermost box of `around` that the tree knows, or the innermost
-    /// box at all.
+    /// box at all, inside the innermost furniture.
     fn owner(&self, around: &[Location]) -> Location {
-        around
+        // Nothing outside a furniture's artifact owns what it draws.
+        let inside = around
+            .iter()
+            .rposition(|l| *l == Location::DETACHED)
+            .map_or(around, |at| &around[at + 1..]);
+        inside
             .iter()
             .rev()
             .find(|l| self.boxes.contains(l))
-            .or(around.last())
+            .or(inside.last())
             .copied()
             .unwrap_or(Location::DETACHED)
     }
