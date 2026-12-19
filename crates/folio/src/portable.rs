@@ -16,7 +16,8 @@
 //! compiler made it; the loader leaves hidden files out, so no build reads
 //! it.
 //!
-//! [`import`] reads the copy back, puts back the declarations the export
+//! [`import`] reads the copy back with the record the export gave the
+//! host ([`Exported`]), which the host keeps, puts back the declarations the export
 //! rewrote where the agent left them as written, hands the files of the
 //! packages the host serves back apart from the project's own, and checks
 //! the result as the host will hold it: every build in every version
@@ -37,7 +38,7 @@ use std::path::Path;
 
 use ecow::EcoVec;
 use folio_core::package::{leaves_project, served_root};
-use folio_core::project::{ComponentSource, Manifest};
+use folio_core::project::{ComponentName, ComponentSource, Manifest};
 use folio_fonts::FontOrigin;
 use folio_syntax::DiagSpanKind;
 use serde::{Deserialize, Serialize};
@@ -281,7 +282,8 @@ impl Portable {
 
     /// Reads a copy from a project directory: every file, other than those
     /// in hidden files and directories (`.git`), the [`MARKER`] excepted.
-    /// A link is refused, so nothing outside the directory is read.
+    /// A link, a pipe or a device is refused, so nothing outside the
+    /// directory is read and no read blocks.
     pub fn read_dir(dir: &Path) -> Result<Self, PortableError> {
         let mut files = Vec::new();
         let mut total = 0u64;
@@ -309,7 +311,16 @@ impl Portable {
                 if !allowed(&path) {
                     return Err(PortableError::Path(path));
                 }
-                let bytes = fs::read(entry.path())?;
+                if !kind.is_file() {
+                    // A pipe or a device, which reading could block on.
+                    return Err(PortableError::Path(path));
+                }
+                // The size the file system gives may change while it is
+                // read: what is read is counted.
+                let mut bytes = Vec::new();
+                fs::File::open(entry.path())?
+                    .take(MAX_BYTES - total + 1)
+                    .read_to_end(&mut bytes)?;
                 total += bytes.len() as u64;
                 if files.len() >= MAX_FILES || total > MAX_BYTES {
                     return Err(PortableError::TooLarge);
@@ -613,7 +624,7 @@ pub struct Import {
     /// What the import noticed, one line each: declarations the agent
     /// changed, which stay as the agent wrote them, packages it changed.
     pub notes: Vec<String>,
-    /// What the marker recorded, or `None` for a copy without one.
+    /// The export's record the import was given, or `None`.
     pub exported: Option<Exported>,
     /// The world the builds were made in, which the diagnostics resolve
     /// against.
@@ -714,7 +725,12 @@ impl Import {
 
 /// Reads a portable copy back and checks it as the host will hold it.
 ///
-/// The declarations the export rewrote are put back where the copy still
+/// `record` is what [`export`] answered in [`Export::exported`], which the
+/// host keeps beside the copy: the copy's own [`MARKER`] is the agent's to
+/// change, so it is not trusted, and a copy whose marker differs from the
+/// record has a note. Without a record, as for a project that was never
+/// exported, nothing is put back and no package is handed back. The
+/// declarations the export rewrote are put back where the copy still
 /// declares the package by the root the export wrote; one the agent
 /// changed stays as it is, with a note. The files of packages the host
 /// serves leave the project's files and are handed back in
@@ -723,9 +739,21 @@ impl Import {
 /// with `builder` from the project's files with those packages served, and
 /// every build in every version is compiled and checked for leaks
 /// ([`crate::check_leaks`]), whatever `[leaks] check` says.
-pub fn import(portable: &Portable, builder: WorldBuilder) -> Result<Import, PortableError> {
-    let exported = portable.exported()?;
+pub fn import(
+    portable: &Portable,
+    record: Option<&Exported>,
+    builder: WorldBuilder,
+) -> Result<Import, PortableError> {
     let mut notes = Vec::new();
+    // The copy's marker is the agent's to change: what the export did is
+    // read from the host's own record.
+    let in_copy = portable.exported().ok().flatten();
+    if record.is_some() && in_copy.as_ref() != record {
+        notes.push(format!(
+            "the copy's `{MARKER}` differs from the export's record; the record is used"
+        ));
+    }
+    let exported = record.cloned();
     let mut files: BTreeMap<String, Vec<u8>> = portable
         .files
         .iter()
@@ -741,6 +769,16 @@ pub fn import(portable: &Portable, builder: WorldBuilder) -> Result<Import, Port
     {
         let mut edits = Vec::new();
         for moved in &exported.packages {
+            // A record names each package's own root, and no other path.
+            let root = ComponentName::new(&moved.name).and_then(|name| served_root(&name));
+            if root.is_none_or(|root| root.as_str() != moved.root) {
+                notes.push(format!(
+                    "the record names `{}` for `{}`, which is not its root; it is left as the \
+                     copy has it",
+                    moved.root, moved.name
+                ));
+                continue;
+            }
             let decl = manifest
                 .components
                 .declared

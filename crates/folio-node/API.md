@@ -24,10 +24,11 @@ Each version lists what it adds and, before 1.0, what it breaks.
 ## 0.1.4
 
 Adds portable copies of a project for AI coding agents (SPEC §12.1,
-#1388): `Project.exportPortable()` answers `{ zip, files, notes }`, a copy
-the command line builds as it is, with served packages and packages outside
-the project declared by their paths in the copy; `importPortable(zip)` and
-`importPortableFiles(files)` check an agent's copy (every build in every
+#1388): `Project.exportPortable()` answers `{ zip, files, notes, record }`,
+a copy the command line builds as it is, with served packages and packages
+outside the project declared by their paths in the copy, and the export's
+record, JSON the host keeps; `importPortable(zip, record)` and
+`importPortableFiles(files, record)` check an agent's copy (every build in every
 version, the leak check on each) and answer `{ ok, report, files, packages
 }`, `report` the JSON document of `docs/agents.md`, `files` the project as
 the host keeps it, its declarations put back, and `packages` the served

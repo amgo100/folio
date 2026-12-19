@@ -158,7 +158,7 @@ fn an_exported_project_edited_by_the_cli_imports_with_the_hosts_outputs() {
 
     // The agent pushes its folder back as a zip.
     let back = Portable::from_zip(&Portable::read_dir(dir.path()).unwrap().to_zip()).unwrap();
-    let import = portable::import(&back, World::builder()).unwrap();
+    let import = portable::import(&back, Some(&export.exported), World::builder()).unwrap();
     assert!(import.ok(), "{}", import.to_json());
     assert_eq!(import.notes, Vec::<String>::new());
     // The declarations are the host's again, the served package's files
@@ -212,13 +212,19 @@ fn an_import_runs_the_leak_check_and_reports_it() {
     let (_, host) = host();
     // No numbering group: the leak check is not on by default.
     assert!(!folio::checks_leaks_by_default(&host));
-    let mut files = portable::export(&host).portable.files().clone();
+    let export = portable::export(&host);
+    let mut files = export.portable.files().clone();
     // The agent repeats the answer the exam hides in its metadata.
     files.insert(
         "main.fol".into(),
         main_text(ANSWER, "Air resistance is ignored.").into_bytes(),
     );
-    let import = portable::import(&Portable::from_files(files).unwrap(), World::builder()).unwrap();
+    let import = portable::import(
+        &Portable::from_files(files).unwrap(),
+        Some(&export.exported),
+        World::builder(),
+    )
+    .unwrap();
     assert!(!import.ok());
     let exam = import
         .builds
@@ -241,7 +247,8 @@ fn an_import_runs_the_leak_check_and_reports_it() {
 #[test]
 fn an_import_reports_what_the_agent_changed_in_a_package_and_its_declarations() {
     let (_, host) = host();
-    let mut files = portable::export(&host).portable.files().clone();
+    let export = portable::export(&host);
+    let mut files = export.portable.files().clone();
     files.insert(
         "@school/house/style.fsty".into(),
         b"callout { color: #0000c0; }".to_vec(),
@@ -253,7 +260,25 @@ fn an_import_reports_what_the_agent_changed_in_a_package_and_its_declarations() 
             .replace("path = \"@school/extra\"", "path = \"vendor/extra\"")
             .into_bytes(),
     );
-    let import = portable::import(&Portable::from_files(files).unwrap(), World::builder()).unwrap();
+    // The agent also records the new files' hash in the copy's marker,
+    // which the import does not trust.
+    let mut marker: serde_json::Value = serde_json::from_slice(&files[MARKER]).unwrap();
+    marker["packages"][0]["hash"] = "0".repeat(64).into();
+    files.insert(MARKER.into(), serde_json::to_vec(&marker).unwrap());
+    let import = portable::import(
+        &Portable::from_files(files).unwrap(),
+        Some(&export.exported),
+        World::builder(),
+    )
+    .unwrap();
+    assert!(
+        import
+            .notes
+            .iter()
+            .any(|n| n.contains("differs from the export's record")),
+        "{:?}",
+        import.notes
+    );
     let house = import
         .packages
         .iter()
@@ -288,6 +313,7 @@ fn an_import_reports_what_the_agent_changed_in_a_package_and_its_declarations() 
 fn a_project_that_cannot_be_read_is_reported_not_built() {
     let import = portable::import(
         &Portable::from_files([("folio.toml".to_owned(), b"[project\n".to_vec())]).unwrap(),
+        None,
         World::builder(),
     )
     .unwrap();
@@ -327,4 +353,37 @@ fn a_copy_holds_only_paths_a_project_can_hold() {
     let read = Portable::read_dir(dir.path()).unwrap();
     assert!(read.files().contains_key(MARKER));
     assert!(!read.files().keys().any(|p| p.starts_with(".git")));
+}
+
+#[test]
+fn a_record_names_only_a_package_s_own_root() {
+    let (_, host) = host();
+    let export = portable::export(&host);
+    let mut files = export.portable.files().clone();
+    // A record that would take the project's `chapters` for a package's.
+    let mut record = export.exported.clone();
+    record.packages[0].root = "chapters".into();
+    files.insert("chapters/one.fol".into(), b"Text.".to_vec());
+    let import = portable::import(
+        &Portable::from_files(files.clone()).unwrap(),
+        Some(&record),
+        World::builder(),
+    )
+    .unwrap();
+    assert!(import.files.files().contains_key("chapters/one.fol"));
+    assert!(
+        import.notes.iter().any(|n| n.contains("not its root")),
+        "{:?}",
+        import.notes
+    );
+    // Without a record, nothing is put back.
+    let import = portable::import(
+        &Portable::from_files(files).unwrap(),
+        None,
+        World::builder(),
+    )
+    .unwrap();
+    assert!(import.packages.is_empty());
+    let manifest = std::str::from_utf8(&import.files.files()["folio.toml"]).unwrap();
+    assert!(manifest.contains("path = \"@school/house\""), "{manifest}");
 }

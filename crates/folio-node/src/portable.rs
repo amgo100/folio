@@ -5,7 +5,7 @@
 //! ([`folio::portable`]).
 
 use folio::World;
-use folio::portable::{self, PackageSource, Portable};
+use folio::portable::{self, Exported as Record, PackageSource, Portable};
 use serde::Serialize;
 
 use crate::host::{Host, HostError, HostResult};
@@ -23,6 +23,10 @@ pub struct Exported {
     pub files: Vec<(String, Vec<u8>)>,
     /// What the copy lacks, one line each.
     pub notes: Vec<String>,
+    /// The export's record as JSON ([`folio::portable::Exported`]), which
+    /// the host keeps and gives the import: the copy's own marker is the
+    /// agent's to change.
+    pub record: String,
 }
 
 /// Exports the host's project as a portable copy
@@ -40,7 +44,14 @@ pub fn export(host: &Host) -> Exported {
             .map(|(p, b)| (p.clone(), b.clone()))
             .collect(),
         notes: export.notes,
+        record: serde_json::to_string(&export.exported).expect("the record serialises"),
     }
+}
+
+fn record(record: Option<&str>) -> HostResult<Option<Record>> {
+    record
+        .map(|text| serde_json::from_str(text).map_err(|e| error(format!("the record: {e}"))))
+        .transpose()
 }
 
 /// A package the host serves, as an import hands it back.
@@ -74,21 +85,25 @@ pub struct Imported {
 }
 
 /// Reads a copy from a zip file and checks it ([`import_files`]).
-pub fn import_zip(zip: &[u8]) -> HostResult<Imported> {
-    import(&Portable::from_zip(zip).map_err(error)?)
+pub fn import_zip(zip: &[u8], record: Option<&str>) -> HostResult<Imported> {
+    import(&Portable::from_zip(zip).map_err(error)?, record)
 }
 
-/// Reads a copy from its files by project path and checks it: every build
+/// Reads a copy from its files by project path and checks it, with the
+/// record [`export`] gave (`None` for a project that was never exported,
+/// which is taken as it is): every build
 /// in every version compiled with the addon's compiler, the leak check run
 /// on each, in a world of its own, so the host's projects are left as they
 /// were ([`folio::portable::import`]). Fails only when the copy cannot be
 /// read at all; a project with errors answers with `ok` false.
-pub fn import_files(files: Vec<(String, Vec<u8>)>) -> HostResult<Imported> {
-    import(&Portable::from_files(files).map_err(error)?)
+pub fn import_files(files: Vec<(String, Vec<u8>)>, record: Option<&str>) -> HostResult<Imported> {
+    import(&Portable::from_files(files).map_err(error)?, record)
 }
 
-fn import(copy: &Portable) -> HostResult<Imported> {
-    let import = portable::import(copy, World::builder().long_lived(true)).map_err(error)?;
+fn import(copy: &Portable, record_json: Option<&str>) -> HostResult<Imported> {
+    let record = record(record_json)?;
+    let import = portable::import(copy, record.as_ref(), World::builder().long_lived(true))
+        .map_err(error)?;
     Ok(Imported {
         ok: import.ok(),
         report: import.to_json(),

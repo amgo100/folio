@@ -32,6 +32,9 @@ pub struct JsPortableExport {
     pub files: Vec<JsStoredFile>,
     /// What the copy lacks, one line each.
     pub notes: Vec<String>,
+    /// The export's record as JSON, which the host keeps and passes to the
+    /// import: the copy's own marker is the agent's to change.
+    pub record: String,
 }
 
 /// A package the host serves, as an import hands it back.
@@ -94,6 +97,7 @@ impl JsProject {
             zip: Buffer::from(export.zip),
             files: stored(export.files),
             notes: export.notes,
+            record: export.record,
         }
     }
 }
@@ -109,12 +113,15 @@ pub(crate) fn import_portable(zip: Buffer) -> Result<JsPortableImport> {
 
 /// Checks an agent's copy from its files, as `importPortable` does.
 #[napi(js_name = "importPortableFiles")]
-pub(crate) fn import_portable_files(files: Vec<JsStoredFile>) -> Result<JsPortableImport> {
+pub(crate) fn import_portable_files(
+    files: Vec<JsStoredFile>,
+    record: Option<String>,
+) -> Result<JsPortableImport> {
     let files = files
         .into_iter()
         .map(|f| (f.path, f.bytes.to_vec()))
         .collect();
-    crate::portable::import_files(files)
+    crate::portable::import_files(files, record.as_deref())
         .map(Into::into)
         .map_err(js)
 }

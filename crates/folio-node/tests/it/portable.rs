@@ -12,7 +12,7 @@ fn the_lesson_round_trips_through_a_portable_zip() {
     assert_eq!(export.notes, Vec::<String>::new());
     assert!(export.files.iter().any(|(p, _)| p == ".folio-export.json"));
 
-    let import = portable::import_zip(&export.zip).expect("the zip reads");
+    let import = portable::import_zip(&export.zip, Some(&export.record)).expect("the zip reads");
     assert!(import.ok, "{}", import.report);
     let report: serde_json::Value = serde_json::from_str(&import.report).unwrap();
     assert_eq!(report["builds"].as_array().unwrap().len(), builds.len());
@@ -25,8 +25,8 @@ fn the_lesson_round_trips_through_a_portable_zip() {
             bytes.extend_from_slice(b"\n#nosuchelement[]\n");
         }
     }
-    let import = portable::import_files(files).expect("the files read");
+    let import = portable::import_files(files, Some(&export.record)).expect("the files read");
     assert!(!import.ok);
     assert!(import.report.contains("\"ok\": false"), "{}", import.report);
-    assert!(portable::import_zip(b"no zip").is_err());
+    assert!(portable::import_zip(b"no zip", None).is_err());
 }

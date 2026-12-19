@@ -19,8 +19,9 @@ The host exports a folder or a zip file (`folio::portable::export`, or
   that path (`"@school/house" = { path = "@school/house" }`);
 - `.folio-export.json`, which records what the export rewrote, the compiler
   version that made the copy and the commit it was built from. No build
-  reads it. Leave it where it is: the import needs it to put the
-  declarations back.
+  reads it. The host keeps its own copy of the record and imports by that
+  one, so changing this file changes nothing but a note in the import's
+  report.
 
 Unpack a zip into an empty folder. `folio build`, `folio check`, `folio
 query`, `folio fmt` and `folio watch` work in it as in any project.
@@ -79,14 +80,15 @@ to the host, which decides whether to serve and lock them
 
 ## The import's report
 
-`folio::portable::import` (`importPortable(zip)` and
-`importPortableFiles(files)` in `folio-node`) answers with a JSON document:
+`folio::portable::import` (`importPortable(zip, record)` and
+`importPortableFiles(files, record)` in `folio-node`, `record` the one
+`exportPortable()` gave) answers with a JSON document:
 
 | Field | What it holds |
 | --- | --- |
 | `version` | 1 |
 | `ok` | Whether the host can take it: the project reads, and no build has an error, leaks included |
-| `exported` | What `.folio-export.json` recorded, if the copy has one |
+| `exported` | The export's record the host gave the import, if any |
 | `compiler` | The compiler version that checked it |
 | `notes` | What the import noticed: declarations the agent changed, packages whose files changed |
 | `packages` | Each package the export moved: `name`, `source` (`served` or `path`) and `changed` |
