@@ -34,6 +34,7 @@
 
 #![forbid(unsafe_code)]
 
+mod blocks;
 mod buffer;
 pub mod graphic;
 mod markup;
@@ -48,6 +49,7 @@ use std::ops::Range;
 use ecow::EcoString;
 use folio_syntax::NodeId;
 
+pub use self::blocks::block_span;
 pub use self::buffer::{AUTOSAVE_IDLE, Buffer, DiskChange, FileKind};
 pub use self::markup::{BlockKind, Emphasis};
 pub use self::patch::Patch;

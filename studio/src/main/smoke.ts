@@ -28,6 +28,8 @@
 // - accessibility and export (#158): the page in view mirrored for screen
 //   readers, the command palette opened by its keys, filtered and run, and
 //   every build exported to the folder.
+// - drawings (#156): a drawing added to the source, opened by a double
+//   click on its arrow, and its start dragged on the page into the source.
 //
 // It prints a JSON report on standard output and exits with 1 when a check
 // fails. Without a display, run it under `xvfb-run`.
@@ -475,6 +477,61 @@ async function run(): Promise<void> {
   check(await until("the exports reach the folder", async () =>
     paths.every((p) => existsSync(join(root, p)) && statSync(join(root, p)).size > 0), 20_000),
     "the exported files are in the project folder");
+  // ---- Drawings (#156) ----
+  // A drawing added at the end, opened by a double click on its arrow, its
+  // start dragged one unit to the right: the new coordinates in the source.
+  const drawn = "\n#draw(unit: 1cm)[#arrow((0, 0), (2, 0))]\n";
+  const drawAt = Buffer.byteLength(content);
+  await page(window, `window.folioStudio.session.edit("main.fol", "Type",
+    [{ op: "editSource", range: { start: ${drawAt}, end: ${drawAt} }, text: ${JSON.stringify(drawn)} }])`);
+  check(await until("the drawing is laid out", async () => {
+    const s = (await state(window))!;
+    return s.text === content + drawn && s.laidOut;
+  }, 30_000), "a drawing added to the source is laid out");
+  // Client coordinates of a page point, and a pointer event there.
+  const pointer = `const studio = window.folioStudio;
+    const at = (page, x, y) => {
+      const el = studio.editor.shadowRoot.querySelectorAll("folio-page")[page];
+      const box = el.getBoundingClientRect();
+      const list = studio.session.view().lists[page];
+      return { el, x: box.left + x * box.width / list.width, y: box.top + y * box.height / list.height };
+    };
+    const send = (type, page, x, y, Kind = PointerEvent) => {
+      const p = at(page, x, y);
+      p.el.dispatchEvent(new Kind(type, { bubbles: true, composed: true, cancelable: true, clientX: p.x, clientY: p.y,
+        button: 0, buttons: type === "pointerup" ? 0 : 1, pointerId: 1, isPrimary: true }));
+    };`;
+  const arrow = await page<{ page: number; from: { x: number; y: number }; to: { x: number; y: number };
+    unit: number } | null>(window, `(async () => {
+    const studio = window.folioStudio;
+    const g = await studio.client.graphic(studio.client.build, "main.fol", ${drawAt + 2});
+    const part = g?.parts.find((p) => p.element === "arrow");
+    return part ? { page: g.page, from: part.points[0].page, to: part.points[1].page, unit: g.unit[0] } : null;
+  })()`);
+  check(arrow !== null, "the core reads the drawing as parts");
+  if (arrow) {
+    const middle = { x: (arrow.from.x + arrow.to.x) / 2, y: (arrow.from.y + arrow.to.y) / 2 };
+    await page(window, `(() => { ${pointer}
+      send("dblclick", ${arrow.page}, ${middle.x}, ${middle.y}, MouseEvent);
+    })()`);
+    check(await until("a double click opens the drawing", async () =>
+      page<boolean>(window, "window.folioStudio.drawing?.open === true"), 10_000), "a double click on a drawing opens it");
+    await page(window, `(() => { ${pointer}
+      send("pointerdown", ${arrow.page}, ${arrow.from.x}, ${arrow.from.y});
+      send("pointermove", ${arrow.page}, ${arrow.from.x + arrow.unit}, ${arrow.from.y});
+      send("pointerup", ${arrow.page}, ${arrow.from.x + arrow.unit}, ${arrow.from.y});
+    })()`);
+    const dragged = content + drawn.replace("#arrow((0, 0)", "#arrow((1, 0)");
+    check(await until("the drag is written", async () => {
+      const s = (await state(window))!;
+      report.drawing = { text: s.text?.slice(content.length) ?? null,
+        status: await page<string>(window, 'document.getElementById("status").textContent') };
+      return s.text === dragged && s.source === dragged && s.laidOut;
+    }, 30_000), "dragging an arrow's end writes its new coordinates to the source");
+    await page(window, `document.getElementById("editor").dispatchEvent(new KeyboardEvent("keydown",
+      { key: "Escape", bubbles: true, composed: true }))`);
+    check(await page<boolean>(window, "window.folioStudio.drawing?.open === false"), "Escape closes the drawing");
+  }
 }
 // Not top-level await: Electron emits `ready` only once the main module has
 // been evaluated.

@@ -202,6 +202,17 @@ impl Handles {
         out
     }
 
+    /// The span of the node an element was made from: its call, its
+    /// heading or item, or a paragraph's first node.
+    pub fn span(&self, element: usize) -> Span {
+        self.items[element].span
+    }
+
+    /// The elements an element holds, in document order.
+    pub fn children(&self, element: usize) -> &[usize] {
+        &self.items[element].children
+    }
+
     /// The element of a location, if the document has one.
     pub fn of_location(&self, location: Location) -> Option<usize> {
         self.items.iter().position(|i| i.location == location)
@@ -280,8 +291,8 @@ impl Handles {
     /// The places on page `page` where the element `dragged` may be
     /// dropped among the blocks around it: a line above each other block
     /// of its parent, as wide as that block, which names that block, and
-    /// one below the last, which names the parent, where the block would
-    /// become its last. The two places beside the block itself, where a
+    /// one below the parent's last block where the page shows it, which
+    /// names the parent, where the block would become its last. The two places beside the block itself, where a
     /// drop would not move it, are left out.
     pub fn snap_targets(&self, page: usize, dragged: usize) -> Vec<Mark> {
         let Some(parent) = self.items[dragged].parent else {
@@ -315,8 +326,17 @@ impl Handles {
             };
             marks.push(self.snap(first.origin.x, y, first.size.width, child));
         }
+        // The parent's own target goes below its last block, which a drop
+        // there follows; below a page's last block when that is not the
+        // parent's last, the next page's first target stands for it.
+        let parents_last = self.items[parent]
+            .children
+            .iter()
+            .rev()
+            .find(|&&c| c != dragged);
         if let Some(&(last, _, rect)) = blocks.last()
             && last != dragged
+            && parents_last == Some(&last)
         {
             marks.push(self.snap(rect.origin.x, bottom(rect), rect.size.width, parent));
         }

@@ -38,14 +38,14 @@ export class Spelling {
   private readonly stop: () => void;
   private readonly session: EditorSession;
   private readonly core: SpellingCore;
-  private readonly editor: FolioEditorElement;
+  private readonly editor: Pick<FolioEditorElement, "setOverlay">;
   private readonly panel: HTMLElement;
   private readonly onError: (error: unknown) => void;
   private asked = 0;
   private closed = false;
 
   constructor(
-    session: EditorSession, core: SpellingCore, editor: FolioEditorElement, panel: HTMLElement,
+    session: EditorSession, core: SpellingCore, editor: Pick<FolioEditorElement, "setOverlay">, panel: HTMLElement,
     onError: (error: unknown) => void,
   ) {
     this.session = session;

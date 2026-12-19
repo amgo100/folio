@@ -94,7 +94,7 @@ Seven layers:
   (`defineTargetViews()`).
 - The accessible mirror (`mirror.ts`, SPEC §12.4, #158). `MirrorCore` asks
   for the mirror of a page (`folio-node`'s `Project.pageMirror` from API
-  0.2.19, `addonMirrorCore`): the nodes of the document's semantic tree
+  0.2.20, `addonMirrorCore`): the nodes of the document's semantic tree
   that hold what it shows, in reading order. `PageMirror` reads it for the
   page a host sets (`page`), again as the pages are laid out again and as
   the build changes. `./mirror-element` draws it as `<folio-page-mirror>`

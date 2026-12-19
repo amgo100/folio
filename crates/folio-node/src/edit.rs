@@ -132,6 +132,19 @@ pub enum Op {
         /// The offset, in the text before the move.
         to: usize,
     },
+    /// Moves blocks before or after another block, as a drop of a
+    /// dragged handle does (`Project.dropBlock` answers one).
+    MoveBlocks {
+        /// Where the first block moved starts.
+        first: usize,
+        /// Where the last block moved starts; `first` for one block.
+        last: usize,
+        /// Where the block they go before or after starts.
+        to: usize,
+        /// Whether they go after it.
+        #[serde(default)]
+        after: bool,
+    },
     /// Toggles strong or emphasised text over a range, or the word around
     /// an empty one, as Ctrl+B and Ctrl+I do.
     ToggleEmphasis {
@@ -247,6 +260,12 @@ impl Op {
                 },
             ),
             Self::IndentItem { at, outdent } => tx.indent_item(*at, *outdent),
+            Self::MoveBlocks {
+                first,
+                last,
+                to,
+                after,
+            } => tx.move_blocks(*first, *last, *to, *after),
         }
     }
 }

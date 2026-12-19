@@ -1,5 +1,5 @@
 {
-  "api": "0.2.19",
+  "api": "0.2.20",
   "exports": {
     "Deck": [
       "advanceTo",
@@ -56,6 +56,7 @@
       "blockAt",
       "caret",
       "element",
+      "elementOf",
       "figure",
       "font",
       "fonts",
@@ -106,6 +107,7 @@
       "deckSteps",
       "definition",
       "docxOutline",
+      "dropBlock",
       "elementStyle",
       "exportPortable",
       "formatElement",

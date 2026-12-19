@@ -9,3 +9,4 @@ export * from "./caret.ts";
 export * from "./core.ts";
 export * from "./session.ts";
 export * from "./input.ts";
+export * from "./handles.ts";

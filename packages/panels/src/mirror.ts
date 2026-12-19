@@ -37,7 +37,7 @@ export interface MirrorCore {
   pageMirror(build: Build, page: number): Maybe<MirrorNode[] | null>;
 }
 
-/** The mirror's core on a `folio-node` `Project` (API 0.2.19 or later). */
+/** The mirror's core on a `folio-node` `Project` (API 0.2.20 or later). */
 export function addonMirrorCore(project: {
   pageMirror(target: string, variant: string | null, version: string | null, page: number): unknown;
 }): MirrorCore {
