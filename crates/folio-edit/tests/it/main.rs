@@ -2,6 +2,7 @@
 
 mod buffer;
 mod markup;
+mod math;
 mod operations;
 mod roundtrip;
 

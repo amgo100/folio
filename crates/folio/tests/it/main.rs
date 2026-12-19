@@ -81,6 +81,7 @@ mod margins;
 mod marks;
 mod masters;
 mod math;
+mod math_caret;
 mod maths;
 mod model;
 mod multicol;

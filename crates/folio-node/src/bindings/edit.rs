@@ -19,7 +19,7 @@ pub struct JsEditor {
 }
 
 /// A group number from JavaScript: a whole number from 0 up.
-fn group(group: Option<f64>) -> Result<Option<u64>> {
+pub(super) fn group(group: Option<f64>) -> Result<Option<u64>> {
     group
         .map(|g| {
             if g.fract() == 0.0 && (0.0..9_007_199_254_740_992.0).contains(&g) {

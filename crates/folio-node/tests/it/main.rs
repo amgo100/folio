@@ -8,6 +8,7 @@ mod edit;
 mod host;
 mod jobs;
 mod language;
+mod math;
 mod node;
 mod page_edit;
 mod pages;

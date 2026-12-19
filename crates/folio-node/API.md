@@ -24,7 +24,7 @@ Prebuilt binaries for hosts, and how a host bundles them, are in
 
 Each version lists what it adds and, before 1.0, what it breaks.
 
-## 0.2.13
+## 0.2.14
 
 Adds the transaction operations of the page view's shortcuts (SPEC §12.4,
 #150): `toggleEmphasis` (`{"op": "toggleEmphasis", "range": {"start": a,
@@ -36,6 +36,23 @@ over a range, or the word around an empty one, written as `*..*` and
 and `indentItem` (`{"op": "indentItem", "at": n, "outdent": false}`, a list
 item nested under the item before it, or lifted out with `outdent`).
 Breaks nothing.
+
+## 0.2.13
+
+Adds structural editing of formulas to `Editor` (SPEC §12.4, #155):
+`mathFormula(path, at)` answers the formula around byte `at` of an open
+buffer, `{ range, tex, display, slots, stops, lines }` (each slot `{ kind,
+range, parenthesised, parent, structure, depth, function }`, each stop a
+caret `{ slot: { start, end }, at }`), or `null`; `mathEdit(project, path,
+label, op, group)` makes one operation as a transaction and answers `{
+event, caret }`, the editing event and the caret after it. The operations:
+`insertFormula` (`at`, `display`), `insertText` (`caret`, `text`), `insert`
+(`caret`, `structure`: `{ kind: "fraction" | "root" | "group" | "quantity"
+}`, `{ kind: "call", name, args }` or `{ kind: "matrix", rows, columns }`),
+`attach` (`caret`, `script`: `"superscript"` or `"subscript"`), `wrap`
+(`caret`, `range`, `structure`), `unwrap`, `tidy`, `lineBreak` and
+`alignPoint` (`caret`), `delete` (`caret`, `range`) and `setLabel` (`at`,
+`line`, `label`, `null` to remove it). Breaks nothing.
 
 ## 0.2.12
 

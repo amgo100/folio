@@ -42,6 +42,7 @@ use crate::loader::{LoadError, Update};
 use crate::store::{self, SourceStore};
 use crate::{World, WorldError};
 
+pub use folio_edit::math;
 pub use folio_edit::{
     AUTOSAVE_IDLE, BlockKind, Buffer, DiskChange, EditError, Emphasis, FileKind as SourceKind,
     Patch, Schemas, Transaction,

@@ -36,6 +36,7 @@
 
 mod buffer;
 mod markup;
+pub mod math;
 mod patch;
 mod schema;
 mod transaction;
@@ -117,6 +118,11 @@ pub enum EditError {
     /// The item has no item before it to nest under, or none around it to
     /// lift out of.
     CannotNest(usize),
+    /// The offset is not in a formula written in native math, or the
+    /// caret names no slot of it.
+    NotInMath(usize),
+    /// No item ends at the offset for a script to attach to.
+    NoBase(usize),
 }
 
 impl Display for EditError {
@@ -152,6 +158,8 @@ impl Display for EditError {
             }
             Self::NotAnItem(at) => write!(f, "byte {at} is not in a list item"),
             Self::CannotNest(at) => write!(f, "the item at byte {at} cannot move a level"),
+            Self::NotInMath(at) => write!(f, "byte {at} is not in a slot of a formula"),
+            Self::NoBase(at) => write!(f, "nothing ends at byte {at} to take a script"),
         }
     }
 }
