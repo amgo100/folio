@@ -24,6 +24,17 @@ Prebuilt binaries for hosts, and how a host bundles them, are in
 
 Each version lists what it adds and, before 1.0, what it breaks.
 
+## 0.2.24
+
+Adds choosing what the step editor edits from the page view (SPEC §10.7,
+§12.4, #150, #154). `Project.selectableAt(pages, page, x, y, anywhere)`
+answers the element a click at a point of a page chooses: an input or
+another dynamic element whose reserved box holds the point, and with
+`anywhere` (an Alt-click) the live region around the innermost block
+there, as `{ element, name, path, range: { start, end } }`, the bytes its
+call is written at; `null` where it chooses nothing. Pages of an earlier
+revision are refused. Breaks nothing.
+
 ## 0.2.23
 
 Adds comments on documents (SPEC §12.5, #173), written in the sources as
