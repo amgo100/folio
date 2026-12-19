@@ -9,7 +9,10 @@
 //! [`join_blocks`](Transaction::join_blocks),
 //! [`delete_range`](Transaction::delete_range),
 //! [`set_field`](Transaction::set_field) or
-//! [`wrap_in`](Transaction::wrap_in), checked against element schemas
+//! [`wrap_in`](Transaction::wrap_in) and the shortcuts' operations on
+//! text structure ([`toggle_emphasis`](Transaction::toggle_emphasis),
+//! [`set_block_kind`](Transaction::set_block_kind),
+//! [`indent_item`](Transaction::indent_item)), checked against element schemas
 //! ([`Schemas`]) and made as minimal text patches, so comments and
 //! formatting elsewhere stay as they were and no editor metadata reaches
 //! the file. Each transaction is one step of the buffer's history, kept as
@@ -32,6 +35,7 @@
 #![forbid(unsafe_code)]
 
 mod buffer;
+mod markup;
 pub mod math;
 mod patch;
 mod schema;
@@ -44,6 +48,7 @@ use ecow::EcoString;
 use folio_syntax::NodeId;
 
 pub use self::buffer::{AUTOSAVE_IDLE, Buffer, DiskChange, FileKind};
+pub use self::markup::{BlockKind, Emphasis};
 pub use self::patch::Patch;
 pub use self::schema::Schemas;
 pub use self::transaction::Transaction;
@@ -100,6 +105,19 @@ pub enum EditError {
     /// A composition is in progress: end it before another transaction
     /// ([`Buffer::end_composition`]).
     Composing,
+    /// No letters of markup's text stand in the range or around the
+    /// offset to style.
+    NoText(usize),
+    /// The range reaches across a paragraph break or into another heading
+    /// or item.
+    AcrossBlocks(Range<usize>),
+    /// The offset is not in a paragraph, heading or list item of markup.
+    NotABlock(usize),
+    /// The offset is not in a list or enum item's first paragraph.
+    NotAnItem(usize),
+    /// The item has no item before it to nest under, or none around it to
+    /// lift out of.
+    CannotNest(usize),
     /// The offset is not in a formula written in native math, or the
     /// caret names no slot of it.
     NotInMath(usize),
@@ -133,6 +151,13 @@ impl Display for EditError {
                 write!(f, "the block at byte {at} has no block before it to join")
             }
             Self::Composing => f.write_str("text is being composed; end the composition first"),
+            Self::NoText(at) => write!(f, "there is no text to style at byte {at}"),
+            Self::AcrossBlocks(r) => write!(f, "the range {r:?} reaches across blocks"),
+            Self::NotABlock(at) => {
+                write!(f, "byte {at} is not in a paragraph, heading or list item")
+            }
+            Self::NotAnItem(at) => write!(f, "byte {at} is not in a list item"),
+            Self::CannotNest(at) => write!(f, "the item at byte {at} cannot move a level"),
             Self::NotInMath(at) => write!(f, "byte {at} is not in a slot of a formula"),
             Self::NoBase(at) => write!(f, "nothing ends at byte {at} to take a script"),
         }

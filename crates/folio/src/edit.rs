@@ -44,8 +44,8 @@ use crate::{World, WorldError};
 
 pub use folio_edit::math;
 pub use folio_edit::{
-    AUTOSAVE_IDLE, Buffer, DiskChange, EditError, FileKind as SourceKind, Patch, Schemas,
-    Transaction,
+    AUTOSAVE_IDLE, BlockKind, Buffer, DiskChange, EditError, Emphasis, FileKind as SourceKind,
+    Patch, Schemas, Transaction,
 };
 
 /// The element schemas of a world, as transactions check them.

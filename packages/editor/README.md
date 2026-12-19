@@ -15,7 +15,13 @@ Three layers:
   core sends), and makes edits as transactions on an `EditorCore`: typing
   through `insertText` (one undo step per word), Enter through
   `splitBlock`, Backspace and Delete only over text the pages show as
-  written, undo and redo, copy, cut and paste. An IME composition is a
+  written, undo and redo, copy, cut and paste. The shortcuts for text
+  structure (#150) are the core's operations, each an undo step that keeps
+  the selection on its text: `toggleEmphasis` (Ctrl+B, Ctrl+I),
+  `setBlockKind` (Ctrl+Shift with 0 for a paragraph, 1 to 6 for a heading,
+  8 and 7 for a bulleted and a numbered item, by key code) and
+  `indentItem` (Tab and Shift+Tab on an item's line, `inListItem`, else the
+  focus moves on); a refusal changes nothing and is not reported. An IME composition is a
   provisional transaction in an undo group of its own: its text replaced as
   the input method changes it, written through `insertText` on commit, and
   undone on cancel. Calls to the core run one after another; moves wait for

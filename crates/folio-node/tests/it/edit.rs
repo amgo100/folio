@@ -131,3 +131,31 @@ fn blocks_join_and_a_selection_is_deleted_across_elements() {
     assert_eq!(editing.text("main.fol").unwrap(), main);
     assert_eq!(pdf(&host), before);
 }
+
+/// The page view's shortcuts through the host API (#150): strong text
+/// toggled on a word, a paragraph made a heading, a list item nested, each
+/// compiled as the edited text would be from the start.
+#[test]
+fn shortcuts_toggle_strong_set_block_kinds_and_nest_items() {
+    let main = "Intro text.\n\nA quick fox.\n\n- one\n- two\n";
+    let mut host = host(main);
+    let mut editing = Editing::new();
+    editing.open(&host, "main.fol").unwrap();
+    let quick = main.find("quick").unwrap();
+    let ops: Vec<Op> = serde_json::from_str(&format!(
+        r#"[{{"op": "toggleEmphasis", "range": {{"start": {quick}, "end": {quick}}}, "style": "strong"}},
+            {{"op": "setBlockKind", "at": 2, "kind": "heading", "level": 2}},
+            {{"op": "indentItem", "at": {}}}]"#,
+        // Offsets in the text as the operations before left it.
+        main.find("two").unwrap() + 2 + 3,
+    ))
+    .unwrap();
+    editing
+        .transact(&mut host, "main.fol", "Format", None, &ops)
+        .unwrap();
+    let edited = "== Intro text.\n\nA *quick* fox.\n\n- one\n  - two\n";
+    assert_eq!(editing.text("main.fol").unwrap(), edited);
+    assert_eq!(pdf(&host), pdf(&self::host(edited)));
+    editing.undo(&mut host, "main.fol").unwrap();
+    assert_eq!(editing.text("main.fol").unwrap(), main);
+}
