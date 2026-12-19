@@ -26,7 +26,7 @@
 //!   sheet in strict mode, and nothing in strict mode without one, where
 //!   only class and element rules change a look, so strict mode never
 //!   writes formatting into content.
-//! - [`promote`]: moves a local override into an id or class rule as
+//! - [`promote()`]: moves a local override into an id or class rule as
 //!   `folio promote` does, checked to leave every PDF build's pages as
 //!   they were.
 //! - [`masters`] and [`set_master_property`]: the page masters (`page`,
