@@ -41,6 +41,8 @@ export class Comments {
   private draft = "";
   private asked = 0;
   private closed = false;
+  /** Why comments cannot be read, once the first reading failed (an addon before API 0.2.23). */
+  private off: string | null = null;
   private readonly stops: (() => void)[] = [];
   private readonly session: EditorSession;
   private readonly calls: CommentsCalls;
@@ -75,9 +77,11 @@ export class Comments {
     this.stops.push(session.subscribe((change) => {
       if (change.kind === "layout") void this.find();
       else if (change.kind === "text") {
-        // Areas still to come are of text that has changed: the next
-        // layout asks again.
+        // The areas are of text that has changed: taken away, and those
+        // still to come dropped, until the next layout asks again.
         this.asked += 1;
+        this.shown = null;
+        this.highlight();
       } else if (change.kind === "selection") this.follow();
     }));
     this.render();
@@ -89,9 +93,25 @@ export class Comments {
     return this.shown.comments.filter((c) => !c.resolved || this.isChosen(c)).reduce((n, c) => n + c.areas.length, 0);
   }
 
-  /** Shows the comments of a source. */
+  /**
+   * Shows the comments of a source. Where the first reading fails, as
+   * with an addon that reads no comments, the panel says why and follows
+   * nothing more; a later failure is reported as it comes (`onError`).
+   */
   async show(path: string): Promise<void> {
-    await this.panel.show(path);
+    if (this.off !== null || this.closed) return;
+    const first = this.panel.path === null;
+    try {
+      await this.panel.show(path);
+    } catch (e) {
+      if (first) {
+        this.off = e instanceof Error ? e.message : String(e);
+        for (const stop of this.stops.splice(0)) stop();
+        this.panel.dispose();
+        this.render();
+      }
+      return;
+    }
     await this.find();
   }
 
@@ -107,9 +127,17 @@ export class Comments {
 
   /** Comments on the text selected. */
   async add(text: string): Promise<void> {
-    const range = this.session.range();
-    if (!range || range.path !== this.panel.path || text.trim() === "") return;
+    const range = this.commentable();
+    if (text.trim() === "") return;
     await this.panel.add({ start: range.start, end: range.end }, text);
+  }
+
+  /** The text selected in the source shown, which a new comment goes on; refused otherwise. */
+  private commentable(): { start: number; end: number } {
+    const range = this.session.range();
+    if (!range) throw new Error("Select the text to comment on first");
+    if (range.path !== this.panel.path) throw new Error(`The comments shown are of ${this.panel.path ?? "no source"}: select text there`);
+    return range;
   }
 
   /** Asks where the pages laid out last show the comments, and draws them there. */
@@ -126,10 +154,10 @@ export class Comments {
       return;
     }
     // A later layout or edit asks again.
-    if (this.closed || asked !== this.asked || comments === null || this.session.token !== token || path !== this.panel.path) {
-      return;
-    }
-    this.shown = { path, comments };
+    if (this.closed || asked !== this.asked || this.session.token !== token || path !== this.panel.path) return;
+    // Null: the sources have moved on from these pages, so the areas would
+    // stand out of place; the next layout asks again.
+    this.shown = comments === null ? null : { path, comments };
     this.highlight();
   }
 
@@ -166,13 +194,15 @@ export class Comments {
 
   /** The caret in a comment's text chooses it; the caret in another source shows that source's comments. */
   private follow(): void {
+    const focus = this.session.focus;
+    if (!focus) return;
     const range = this.session.range();
-    if (!range) return;
-    if (range.path !== this.panel.path) {
-      void this.show(range.path);
+    const path = range?.path ?? focus.path;
+    if (path !== this.panel.path) {
+      void this.show(path);
       return;
     }
-    const at = this.panel.at(range.start)[0];
+    const at = this.panel.at(range?.start ?? focus.offset)[0];
     if (at && !this.isChosen(at)) this.panel.select(at.id);
   }
 
@@ -188,8 +218,18 @@ export class Comments {
   /** Draws the panel: who writes, a new comment on the selection, and the comments. */
   private render(): void {
     if (this.closed) return;
+    if (this.off !== null) {
+      this.root.replaceChildren(this.make("p", "none", `Comments are not available: ${this.off}`));
+      return;
+    }
+    // The control with the focus, found again once drawn anew.
+    const active = this.root.ownerDocument.activeElement;
+    const focused = active instanceof HTMLElement && this.root.contains(active) ? active.dataset["key"] ?? null : null;
+    const caret = active instanceof HTMLInputElement || active instanceof HTMLTextAreaElement
+      ? [active.selectionStart, active.selectionEnd] as const : null;
     // Who writes.
     const author = this.make("input", "", "") as HTMLInputElement;
+    author.dataset["key"] = "author";
     author.type = "text";
     author.value = this.panel.author;
     author.placeholder = "Your name";
@@ -207,13 +247,21 @@ export class Comments {
     // A new comment on the text selected.
     const note = this.textarea("New comment", this.draft, (text) => { this.draft = text; });
     note.placeholder = "Comment on the selected text";
+    note.dataset["key"] = "new";
     const form = this.make("div", "new", "");
-    form.append(note, this.button("Comment", async () => {
+    form.append(note, this.button("Comment", "new", async () => {
       const text = this.draft;
       if (text.trim() === "") return;
-      if (!this.session.range()) throw new Error("Select the text to comment on first");
+      // Refused before the draft is cleared, so that nothing written is lost.
+      this.commentable();
       this.draft = "";
-      await this.add(text);
+      try {
+        await this.add(text);
+      } catch (e) {
+        this.draft ||= text;
+        this.render();
+        throw e;
+      }
     }));
 
     // The comments, open first.
@@ -222,12 +270,22 @@ export class Comments {
     const empty = this.panel.ordered.length === 0
       ? [this.make("p", "none", this.panel.path === null ? "No source is open." : "No comments.")] : [];
     this.root.replaceChildren(name, form, ...(empty.length > 0 ? empty : [list]));
+    if (focused !== null) {
+      const again = this.root.querySelector<HTMLElement>(`[data-key="${CSS.escape(focused)}"]`);
+      again?.focus();
+      if (caret && (again instanceof HTMLInputElement || again instanceof HTMLTextAreaElement)) {
+        again.setSelectionRange(caret[0], caret[1]);
+      }
+    }
   }
 
   /** A comment in the list, with its replies and what can be done with it. */
   private item(c: DocComment): HTMLElement {
     const chosen = this.isChosen(c);
     const li = this.make("li", `comment${c.resolved ? " resolved" : ""}${chosen ? " chosen" : ""}`, "");
+    // Keyed by the comment's place, which ids are not across edits.
+    const key = `comment:${c.start}:${c.end}`;
+    li.dataset["key"] = key;
     li.tabIndex = 0;
     li.setAttribute("aria-current", String(chosen));
     li.addEventListener("click", () => this.choose(c));
@@ -249,25 +307,26 @@ export class Comments {
     const actions = this.make("div", "actions", "");
     if (replying) {
       const text = this.textarea("Reply", replying.text, (t) => { replying.text = t; });
+      text.dataset["key"] = `${key}:reply`;
       text.addEventListener("click", (e) => e.stopPropagation());
       li.append(text);
-      actions.append(this.button("Send", async () => {
+      actions.append(this.button("Send", `${key}:send`, async () => {
         this.replying = null;
         if (replying.text.trim() !== "") await this.panel.reply(c.id, replying.text);
         else this.render();
-      }), this.button("Cancel", () => {
+      }), this.button("Cancel", `${key}:cancel`, () => {
         this.replying = null;
         this.render();
       }));
     } else {
-      actions.append(this.button("Reply", () => {
+      actions.append(this.button("Reply", `${key}:reply-button`, () => {
         this.replying = { start: c.start, end: c.end, text: "" };
         this.render();
       }));
     }
     actions.append(
-      this.button(c.resolved ? "Reopen" : "Resolve", () => this.panel.resolve(c.id, !c.resolved)),
-      this.button("Remove", () => this.panel.remove(c.id)),
+      this.button(c.resolved ? "Reopen" : "Resolve", `${key}:resolve`, () => this.panel.resolve(c.id, !c.resolved)),
+      this.button("Remove", `${key}:remove`, () => this.panel.remove(c.id)),
     );
     li.append(actions);
     return li;
@@ -294,9 +353,10 @@ export class Comments {
     return text;
   }
 
-  private button(text: string, act: () => Promise<void> | void): HTMLButtonElement {
+  private button(text: string, key: string, act: () => Promise<void> | void): HTMLButtonElement {
     const b = this.make("button", "", text) as HTMLButtonElement;
     b.type = "button";
+    b.dataset["key"] = key;
     b.addEventListener("click", (e) => {
       e.stopPropagation();
       void Promise.resolve().then(act).catch(this.onError);

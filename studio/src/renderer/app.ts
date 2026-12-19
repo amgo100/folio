@@ -490,7 +490,7 @@ export class StudioWindow {
     });
     await session.open(entry);
     this.paths.add(entry);
-    await comments.show(entry);
+    void comments.show(entry);
     const model = (id: string, value: unknown) => { (element(id) as HTMLElement & { model: unknown }).model = value; };
     model("builds", panels.builds);
     model("inspector", panels.inspector);
