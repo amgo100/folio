@@ -1,5 +1,5 @@
 {
-  "api": "0.2.7",
+  "api": "0.2.8",
   "exports": {
     "Deck": [
       "advanceTo",
@@ -95,11 +95,15 @@
       "compileAllAsync",
       "compileAsync",
       "compilerVersion",
+      "complete",
       "correction",
       "deck",
       "deckAsync",
       "deckManifest",
       "exportPortable",
+      "hover",
+      "insertable",
+      "inspect",
       "load",
       "lockComponents",
       "pages",
@@ -119,9 +123,16 @@
       "sources",
       "spelling",
       "spellingAsync",
+      "styles",
       "suggest",
       "update",
       "updateReport"
+    ],
+    "Typing": [
+      "commit",
+      "discard",
+      "settle",
+      "typeText"
     ],
     "compatible": "function",
     "importPortable": "function",

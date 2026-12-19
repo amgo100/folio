@@ -24,7 +24,6 @@ use crate::host::{self, HostError};
 
 mod edit;
 mod jobs;
-mod pages;
 mod version;
 
 fn js(error: HostError) -> Error {
@@ -289,6 +288,73 @@ impl JsProject {
             .map(|deck| deck.map(|deck| JsDeck { deck }))
             .map_err(js)
     }
+
+    /// What may be written at byte `byte` of the source at `path`, for
+    /// an editor's completion: `{ range, items }`, or `null`
+    /// (`host::Host::complete`).
+    #[napi]
+    pub fn complete(&self, path: String, byte: u32) -> Option<serde_json::Value> {
+        self.host.complete(&path, index(byte))
+    }
+
+    /// What hovering byte `byte` of the source at `path` shows: `{ range,
+    /// text }` in Markdown, or `null` (`host::Host::hover`).
+    #[napi]
+    pub fn hover(&self, path: String, byte: u32) -> Option<serde_json::Value> {
+        self.host.hover(&path, index(byte))
+    }
+
+    /// The element of a build at byte `byte` of the source at `path`, or
+    /// innermost around bytes `byte` to `end`, for an inspector: its fields as written, classes, body and the
+    /// elements around it, or `null` (`host::Host::inspect`).
+    #[napi]
+    pub fn inspect(
+        &self,
+        target: String,
+        variant: Option<String>,
+        path: String,
+        byte: u32,
+        end: Option<u32>,
+    ) -> Result<Option<serde_json::Value>> {
+        self.host
+            .inspect(
+                &target,
+                variant.as_deref(),
+                &path,
+                index(byte),
+                end.map(index),
+            )
+            .map_err(js)
+    }
+
+    /// The computed style of the element `inspect` answers for, with the declaration that sets each property and
+    /// those it overrides, or `null` (`host::Host::styles`).
+    #[napi]
+    pub fn styles(
+        &self,
+        target: String,
+        variant: Option<String>,
+        path: String,
+        byte: u32,
+        end: Option<u32>,
+    ) -> Result<Option<serde_json::Value>> {
+        self.host
+            .styles(
+                &target,
+                variant.as_deref(),
+                &path,
+                index(byte),
+                end.map(index),
+            )
+            .map_err(js)
+    }
+
+    /// The elements a call can make in the project, for an insert menu
+    /// (`host::Host::insertable`).
+    #[napi]
+    pub fn insertable(&self) -> serde_json::Value {
+        self.host.insertable()
+    }
 }
 
 /// A step's display lists (`host::StepLists`).
@@ -511,10 +577,14 @@ impl JsDeck {
 }
 
 // After `JsProject` and `JsEditor`, whose methods they add: napi-rs reads
-// a class before the impl blocks that add to it.
+// a class before the impl blocks that add to it. An impl block it reads
+// first names the class by its Rust name (`JsProject`), and whichever of
+// the two registers last at load names the class for JavaScript.
 mod check;
 mod deck;
+mod pages;
 mod portable;
 mod served;
 mod spelling;
 mod store;
+mod typing;

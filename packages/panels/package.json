@@ -1,0 +1,33 @@
+{
+  "name": "@folio/panels",
+  "version": "0.0.0",
+  "private": true,
+  "description": "The panels of Folio's editor: inspector, insert menu, style panel, source pane, diagnostics, variant switcher and step strip (SPEC \u00a712.4)",
+  "license": "Apache-2.0",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./source": "./src/source.ts",
+    "./element": "./src/element.ts",
+    "./react": "./src/react.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "node --disable-warning=ExperimentalWarning --test test/*.test.mjs",
+    "check": "tsc -p tsconfig.json && node --disable-warning=ExperimentalWarning --test test/*.test.mjs"
+  },
+  "dependencies": {
+    "@codemirror/autocomplete": "6.20.4",
+    "@codemirror/language": "6.13.1",
+    "@codemirror/lint": "6.9.8",
+    "@codemirror/state": "6.7.6",
+    "@codemirror/view": "6.44.3",
+    "@folio/client": "0.0.0",
+    "@folio/editor": "0.0.0",
+    "@lezer/highlight": "1.2.5"
+  },
+  "devDependencies": {
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
+  }
+}

@@ -22,13 +22,19 @@ Three layers:
   the layout of the text as it stands, typing does not. `EditorInput` binds
   an element's EditContext and key events to a session (typed characters
   from key events where EditContext is missing; AltGr, which Windows
-  reports as Ctrl+Alt, is never a shortcut).
+  reports as Ctrl+Alt, is never a shortcut). For a host's panels (the
+  inspector, the insert menu and the source pane of @folio/panels) it
+  makes their transactions as undo steps of their own (`edit`), opens a
+  file's buffer without moving the caret (`load`), lays out again when the
+  host chose another build (`invalidate`), and resolves once the calls
+  before are made without waiting for a layout (`drained`).
 - `<folio-editor>` (`./element`): the pages drawn by @folio/viewer's
   `<folio-page>`, with the caret, the selection and the composition's
   underline over them; a click places the caret and a drag selects. It is
   themed by CSS custom properties (`--folio-editor-caret-color`,
   `--folio-editor-selection`, `--folio-editor-page-gap` and the others in
-  `element.ts`) and fires `folio-edit` and `folio-selection`.
+  `element.ts`) and fires `folio-edit` and `folio-selection`;
+  `revealPage(i)` scrolls a page into view.
 - `./react`: `createFolioEditor(React)`, a thin wrapper that takes React as
   an argument.
 

@@ -7,8 +7,8 @@
 import { createRequire } from "node:module";
 import { serve } from "@folio/client";
 
-import type { CoreMessage, MainMessage } from "../shared/messages.js";
-import { type Addon, rendererApi, StudioCore } from "./studio-core.js";
+import type { CoreMessage, MainMessage } from "../shared/messages.ts";
+import { type Addon, StudioCore, windowApi } from "./studio-core.ts";
 
 /** A port of Electron's main side (`MessagePortMain`), as far as this file uses it. */
 interface MainPort {
@@ -50,6 +50,7 @@ const addonPath = process.env.FOLIO_NODE_ADDON;
 if (!addonPath) throw new Error("the main process names the addon in FOLIO_NODE_ADDON");
 const addon = createRequire(import.meta.url)(addonPath) as Addon;
 const core = new StudioCore(addon, send);
+let windows = 0;
 
 parent.on("message", ({ data, ports }) => {
   switch (data.type) {
@@ -62,7 +63,7 @@ parent.on("message", ({ data, ports }) => {
     case "renderer": {
       const port = ports[0];
       if (!port) break;
-      const stop = serve(asMessagePort(port), rendererApi(core));
+      const stop = serve(asMessagePort(port), windowApi(core, ++windows));
       port.on("close", stop);
       break;
     }

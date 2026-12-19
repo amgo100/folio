@@ -6,6 +6,7 @@ mod compat;
 mod edit;
 mod host;
 mod jobs;
+mod language;
 mod node;
 mod pages;
 mod paint;

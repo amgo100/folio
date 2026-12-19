@@ -91,6 +91,7 @@ mod math;
 mod page;
 mod paragraph;
 mod set;
+pub mod typing;
 
 use crate::db::component_host;
 use container::Containers;

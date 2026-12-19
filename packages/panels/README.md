@@ -1,0 +1,62 @@
+# @folio/panels
+
+The panels of Folio's editor (SPEC §12.4, #1389): an inspector, an insert
+menu, a style panel, a source pane, diagnostics, a variant switcher and a
+step strip, beside @folio/editor's page view and on its `EditorSession`.
+Folio Studio and host applications wrap the same modules; hosts own the
+layout of the panels, windows, menus and storage.
+
+Four layers:
+
+- The core's end (`core.ts`). `PanelsCore` is what the panels ask:
+  `builds`, `complete` and `hover` (the language server's completion and
+  hover), `inspect` (the element at a place, with its schema's fields and
+  the values its call writes, its classes and the elements around it),
+  `styles` (its computed style with the declaration behind each property),
+  `insertable` (the elements a call can make), `check` (a build's
+  diagnostics) and `deckManifest`, all in bytes of the sources' UTF-8 text.
+  `addonPanelsCore(project)` makes one from `folio-node`'s `Project` (API
+  0.2.7), and `servePanelsCore(port, core)` serves one over a MessagePort
+  to a `PanelsCoreClient`.
+- The headless models (`models.ts`). `Panels` makes them on one session,
+  core and build and keeps them in step: `BuildSwitcher` (the variant,
+  target and version edited; choosing one changes the build object an
+  `addonCore` lays out, in place, and lays out again), `DiagnosticsPanel`
+  (checked again after edits, by file, `reveal` selects what one points
+  at), `Inspector` (the element at the caret, a breadcrumb whose elements
+  it can pin, fields, classes and hints set by `setField`, `removeField`,
+  `setClasses` and `setHint` as undo steps), `StylePanel` (the computed
+  style of the inspector's element by group, filtered, `reveal` of a
+  declaration), `InsertMenu` (the elements filtered as typed; `insert`
+  writes a block after the caret's block, an inline element at the caret or
+  around the selection, with placeholders for required fields and the
+  caret in its body) and `StepStrip` (a deck's slides and steps, the page
+  the caret is on, `choose` to show one). Requests wait for the edits
+  before them, and answers a later request overtook are dropped. They tell
+  views what to show by `Panels.subscribe` (`reveal` a range of a file,
+  `page` to show).
+- The source pane (`./source`): CodeMirror 6 extensions on a file of the
+  session. `folioSync` keeps the document and the buffer in step both ways
+  (typing in the pane makes `editSource` transactions, so undo, the page
+  view and the panels see them), with completion (`folioCompletion`),
+  hover (`folioHover`), the file's diagnostics (`folioLint`) and
+  highlighting of content and stylesheets (`folioHighlight`);
+  `folioSource` is all of them, `openSource` loads the buffer and makes the
+  state.
+- Web components (`./element`): `<folio-build-switcher>`,
+  `<folio-diagnostics>`, `<folio-inspector>`, `<folio-style-panel>`,
+  `<folio-insert-menu>`, `<folio-step-strip>` (each given its model) and
+  `<folio-source-pane>` (given `panels` and a `path`), themed by CSS custom
+  properties (`--folio-panel-accent`, `--folio-panel-border` and the
+  others in `element.ts`, `--folio-source-*` for the pane), with `part`
+  names. `./react`: `createPanels(React)`, a thin wrapper that takes React
+  as an argument.
+
+Plain TypeScript with erasable syntax only, so Node runs it directly.
+`tsc -p tsconfig.json` type-checks it; `node --test test/*.test.mjs` runs
+its tests: the models on a stand-in core (`test/toy.mjs`), and in Chromium
+through Playwright (skipped without it) the web components making their
+edits and the source pane edited both ways with completion, and the React
+wrapper under React 19. `node test/addon.mjs <folio.node> <exam
+directory>` runs the panels on the real addon with the acceptance exam.
+`npm run check` in the workspace root runs the checks in `scripts/check.sh`.
