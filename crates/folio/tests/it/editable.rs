@@ -15,8 +15,10 @@ const DATA: &str = r#"{"title": "Waves", "rows": ["Alpha", "Beta"],
   "people": [{"name": "Ann"}, {"name": "Bob", "age": 7}],
   "groups": [{"members": ["Xa", "Xb"]}, {"members": ["Ya", "Yb"]}]}"#;
 const TABLE: &str = "Cu,copper\r\nFe,\"iron, cast\"\r\nZn,zinc\r\n";
+const SEMI: &str = "k;Ka,ba\nl;Lu;Mo\n";
 const MAIN: &str = "#import \"lib.fol\": shout, note, tag\n\
                     #let metals = csv(\"t.csv\")\n\
+                    #let semi = csv(\"s.csv\", delimiter: \";\")\n\
                     #let d = json(\"d.json\")\n\
                     #let s = \"Strung\"\n\
                     Plain words.\n\n\
@@ -27,6 +29,7 @@ const MAIN: &str = "#import \"lib.fol\": shout, note, tag\n\
                     #for p in d.people [#strong[#p.name] ]\n\n\
                     #for g in d.groups [#for m in g.members [#emph[#m] ]]\n\n\
                     #for row in metals [- #row.at(1)\n]\n\n\
+                    #for r in semi [#for f in r [#emph[#f] ]]\n\n\
                     #tag[first] and #tag[second]\n\n\
                     #note\n\n\
                     #include \"part.fol\"\n\n\
@@ -36,6 +39,7 @@ fn world() -> World {
     let mut world = World::new(MANIFEST).unwrap();
     world.set_file("d.json", DATA.as_bytes().to_vec()).unwrap();
     world.set_file("t.csv", TABLE.as_bytes().to_vec()).unwrap();
+    world.set_file("s.csv", SEMI.as_bytes().to_vec()).unwrap();
     world.set_source("lib.fol", LIB).unwrap();
     world.set_source("part.fol", PART).unwrap();
     world.set_source("main.fol", MAIN).unwrap();
@@ -248,6 +252,9 @@ fn edit_source_on_a_data_loop_jumps_to_the_row() {
         ("copper", "t.csv", at(TABLE, "Cu,copper")),
         ("cast", "t.csv", at(TABLE, "Fe,\"iron, cast\"")),
         ("zinc", "t.csv", at(TABLE, "Zn,zinc")),
+        // A field of a row, split on the delimiter the call gives.
+        ("Ka,ba", "s.csv", at(SEMI, "Ka,ba")),
+        ("Mo", "s.csv", at(SEMI, "Mo")),
     ] {
         let editable = fixture.word(word);
         assert_eq!(editable.class, Class::Generated, "{word}: {editable:?}");

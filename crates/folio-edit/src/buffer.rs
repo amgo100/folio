@@ -64,6 +64,9 @@ struct Composition {
     patches: Vec<Patch>,
     /// The revision before the composition began.
     before: u64,
+    /// The text and node ids before the composition began, which a
+    /// cancelled composition puts back as they were.
+    base: (Source, NodeIds),
 }
 
 /// One entry of the history: the patches a transaction made, in order.
@@ -330,19 +333,14 @@ impl Buffer {
     /// is refused, such as one outside markup or with a line break, leaves
     /// the composition as it was.
     pub fn compose(&mut self, range: Range<usize>, text: &str) -> Result<Vec<Edits>, EditError> {
-        let (base, before) = match self.composition.take() {
-            Some(composition) => {
-                let mut changes = Vec::new();
-                for patch in composition.patches.iter().rev() {
-                    self.apply(patch.inverse());
-                    changes.push(patch.inverse().clone());
-                }
-                let before = composition.before;
-                // Put back what was composed should this call be refused.
-                let undo = (changes, composition);
-                (Some(undo), before)
-            }
-            None => (None, self.revision),
+        // What a refused update puts back: the buffer as it is now, its
+        // composition and node ids included.
+        let snapshot = (self.source.clone(), self.ids.clone());
+        let previous = self.composition.clone();
+        let mut changes = self.take_back_composition();
+        let (before, base) = match &previous {
+            Some(composition) => (composition.before, composition.base.clone()),
+            None => (self.revision, snapshot.clone()),
         };
         let result = check_range(self.text(), &range).and_then(|()| {
             let none: Vec<folio_component::ElementSchema> = Vec::new();
@@ -357,20 +355,11 @@ impl Buffer {
                 Ok(())
             })();
             let patches = tx.finish();
-            match result {
-                Ok(()) => Ok(patches),
-                Err(error) => {
-                    for patch in patches.iter().rev() {
-                        self.apply(patch.inverse());
-                    }
-                    Err(error)
-                }
-            }
+            result.map(|()| patches)
         });
         match result {
             Ok(patches) => {
                 let patches: Vec<Patch> = patches.into_iter().filter(|p| !p.is_empty()).collect();
-                let mut changes = base.map(|(changes, _)| changes).unwrap_or_default();
                 changes.extend(patches.iter().map(|p| p.forward().clone()));
                 self.last_revision += 1;
                 self.revision = self.last_revision;
@@ -379,16 +368,13 @@ impl Buffer {
                     text: text.into(),
                     patches,
                     before,
+                    base,
                 });
                 Ok(changes)
             }
             Err(error) => {
-                if let Some((_, composition)) = base {
-                    for patch in &composition.patches {
-                        self.apply(patch.forward());
-                    }
-                    self.composition = Some(composition);
-                }
+                (self.source, self.ids) = snapshot;
+                self.composition = previous;
                 Err(error)
             }
         }
@@ -440,6 +426,8 @@ impl Buffer {
                     for patch in &composition.patches {
                         self.apply(patch.forward());
                     }
+                    self.last_revision += 1;
+                    self.revision = self.last_revision;
                     self.composition = Some(composition);
                     return Err(error);
                 }
@@ -448,9 +436,22 @@ impl Buffer {
         Ok(changes)
     }
 
-    /// Takes back the composition in progress, if any, and returns the
-    /// edits made.
+    /// Takes back the composition in progress, if any, putting the text,
+    /// node ids and revision back as they were before it began, and
+    /// returns the edits made.
     fn cancel_composition(&mut self) -> Vec<Edits> {
+        let Some(composition) = self.composition.clone() else {
+            return Vec::new();
+        };
+        let changes = self.take_back_composition();
+        (self.source, self.ids) = composition.base;
+        self.revision = composition.before;
+        changes
+    }
+
+    /// Takes the composition's text out of the buffer's text, ending the
+    /// composition, and returns the edits made.
+    fn take_back_composition(&mut self) -> Vec<Edits> {
         let Some(composition) = self.composition.take() else {
             return Vec::new();
         };
@@ -459,7 +460,6 @@ impl Buffer {
             self.apply(patch.inverse());
             changes.push(patch.inverse().clone());
         }
-        self.revision = composition.before;
         changes
     }
 

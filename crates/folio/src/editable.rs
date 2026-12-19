@@ -492,12 +492,43 @@ fn collect_made(
         out.insert(element.location, made);
     }
     for (_, value) in element.fields.iter() {
-        if let Value::Content(content) = value {
-            for node in content.nodes() {
-                if let Node::Element(child) = node {
-                    collect_made(child, made, out);
-                }
+        collect_value(value, made, out);
+    }
+}
+
+/// Collects the elements a field's value holds: in content, slots'
+/// bodies, arrays and dictionaries.
+fn collect_value(
+    value: &Value,
+    made: Option<(Origin, Span)>,
+    out: &mut HashMap<Location, (Origin, Span)>,
+) {
+    match value {
+        Value::Content(content) => collect_content(content, made, out),
+        Value::Array(items) => {
+            for item in items.iter() {
+                collect_value(item, made, out);
             }
+        }
+        Value::Dict(dict) => {
+            for (_, item) in dict.iter() {
+                collect_value(item, made, out);
+            }
+        }
+        _ => {}
+    }
+}
+
+fn collect_content(
+    content: &folio_core::eval::Content,
+    made: Option<(Origin, Span)>,
+    out: &mut HashMap<Location, (Origin, Span)>,
+) {
+    for node in content.nodes() {
+        match node {
+            Node::Element(child) => collect_made(child, made, out),
+            Node::Slot(slot) => collect_content(&slot.body, made, out),
+            _ => {}
         }
     }
 }
@@ -585,8 +616,9 @@ struct DataRef {
 /// How a data file is read.
 #[derive(Debug, Copy, Clone, Eq, PartialEq)]
 enum Format {
-    /// By `csv(..)`: an array of rows, each an array of fields.
-    Csv,
+    /// By `csv(..)`, with its delimiter: an array of rows, each an array
+    /// of fields.
+    Csv(char),
     /// By `json(..)`.
     Json,
 }
@@ -608,8 +640,8 @@ impl DataRef {
         };
         let text = std::str::from_utf8(&bytes[skip..]).ok()?;
         let range = match self.format {
-            Format::Csv => {
-                let records = csv_records(text);
+            Format::Csv(delimiter) => {
+                let records = csv_records(text, delimiter);
                 match self.steps[..] {
                     [Step::Index(row)] => records.get(usize::try_from(row).ok()?)?.0.clone(),
                     [Step::Index(row), Step::Index(field)] => records
@@ -688,7 +720,7 @@ fn resolve(
                 return None;
             };
             let format = match callee.get().as_str() {
-                "csv" => Format::Csv,
+                "csv" => Format::Csv(csv_delimiter(call.args())?),
                 "json" => Format::Json,
                 _ => return None,
             };
@@ -720,6 +752,25 @@ fn resolve(
     }
 }
 
+/// The delimiter a call of `csv` gives, `,` by default; `None` for one
+/// that is not a literal of one character.
+fn csv_delimiter(args: ast::Args<'_>) -> Option<char> {
+    let given = args.items().find_map(|arg| match arg {
+        ast::Arg::Named(named) if named.name().get() == "delimiter" => Some(named.expr()),
+        _ => None,
+    });
+    let Some(given) = given else {
+        return Some(',');
+    };
+    let ast::Expr::Str(text) = given else {
+        return None;
+    };
+    let text = text.get();
+    let mut chars = text.chars();
+    let c = chars.next()?;
+    chars.next().is_none().then_some(c)
+}
+
 /// The last `let name = ..` written before `before` outside any function:
 /// its offset and the span of its value.
 fn binding(node: &LinkedNode<'_>, name: &str, before: usize) -> Option<(usize, Span)> {
@@ -746,48 +797,42 @@ fn binding(node: &LinkedNode<'_>, name: &str, before: usize) -> Option<(usize, S
 
 /// The records of a CSV text as `csv(..)` reads them, each with its bytes
 /// (without its line break) and those of its fields (quotes included).
-fn csv_records(text: &str) -> Vec<(Range<usize>, Vec<Range<usize>>)> {
+fn csv_records(text: &str, delimiter: char) -> Vec<(Range<usize>, Vec<Range<usize>>)> {
     let mut records = Vec::new();
     let mut fields = Vec::new();
     let mut record_start = 0;
     let mut field_start = 0;
     let mut quoted = false;
     let mut any = false;
-    let bytes = text.as_bytes();
-    let mut i = 0;
-    while i < bytes.len() {
-        let c = bytes[i];
+    let mut chars = text.char_indices().peekable();
+    while let Some((i, c)) = chars.next() {
         any = true;
+        let next = i + c.len_utf8();
         if quoted {
-            if c == b'"' {
-                if bytes.get(i + 1) == Some(&b'"') {
-                    i += 1;
+            if c == '"' {
+                if chars.peek().is_some_and(|&(_, c)| c == '"') {
+                    chars.next();
                 } else {
                     quoted = false;
                 }
             }
-        } else if c == b'"' {
+        } else if c == '"' {
             quoted = true;
-        } else if c == b',' {
+        } else if c == delimiter {
             fields.push(field_start..i);
-            field_start = i + 1;
-        } else if c == b'\n' {
-            let end = if i > 0 && bytes[i - 1] == b'\r' {
-                i - 1
-            } else {
-                i
-            };
+            field_start = next;
+        } else if c == '\n' {
+            let end = if text[..i].ends_with('\r') { i - 1 } else { i };
             fields.push(field_start..end);
             records.push((record_start..end, std::mem::take(&mut fields)));
-            record_start = i + 1;
-            field_start = i + 1;
+            record_start = next;
+            field_start = next;
             any = false;
         }
-        i += 1;
     }
     if any {
-        fields.push(field_start..bytes.len());
-        records.push((record_start..bytes.len(), fields));
+        fields.push(field_start..text.len());
+        records.push((record_start..text.len(), fields));
     }
     records
 }

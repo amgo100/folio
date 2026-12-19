@@ -348,3 +348,18 @@ fn undo_and_reload_end_a_composition() {
     buffer.undo().unwrap();
     assert_eq!(buffer.text(), "a", "the reload steps from the text before");
 }
+
+#[test]
+fn a_cancelled_or_refused_composition_keeps_node_ids() {
+    let mut buffer = open("Before #term[x] after");
+    let term = call(&buffer, 0);
+    buffer.compose(6..6, "#").unwrap();
+    let composing = call(&buffer, 0);
+    assert!(buffer.compose(6..6, "a\nb").is_err());
+    assert_eq!(call(&buffer, 0), composing, "a refused update keeps ids");
+    buffer
+        .end_composition(&schemas(), "Type", None, false)
+        .unwrap();
+    assert_eq!(buffer.text(), "Before #term[x] after");
+    assert_eq!(call(&buffer, 0), term, "a cancelled composition keeps ids");
+}
