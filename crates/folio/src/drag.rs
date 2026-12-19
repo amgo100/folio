@@ -100,9 +100,15 @@ fn extent(files: &dyn Files, handles: &Handles, element: usize) -> Option<(Place
     }
 }
 
-/// Where the node a span names starts, in its file.
+/// Where the node a span names starts, in its file; `None` where it
+/// stands in the body of a loop or a function, which may make it more than
+/// once, so that moving its lines would move every element it makes.
 fn start(files: &dyn Files, span: Span) -> Option<Place> {
     let id = span.id()?;
-    let node = files.source(id)?.find(span)?.offset();
-    Some((id, node))
+    let source = files.source(id)?;
+    let node = source.find(span)?;
+    if crate::promote::is_repeated(&node) {
+        return None;
+    }
+    Some((id, node.offset()))
 }

@@ -147,3 +147,21 @@ fn sections_move_with_their_blocks() {
         "= A\n\nIn A.\n\n= B\n\nIn B.\n\n- b1\n- b2\n\nIntro.\n"
     );
 }
+
+#[test]
+fn blocks_a_loop_makes_do_not_move() {
+    let main = "#for q in (1, 2) [\n  Made #q.\n\n]\n\nA paragraph.\n";
+    let host = host(main);
+    let pages = host.pages("pdf", None, None).expect("laid out");
+    let elements: Vec<_> = (0..).map_while(|i| pages.element(i)).collect();
+    let paragraphs: Vec<_> = elements
+        .iter()
+        .enumerate()
+        .filter(|(_, e)| e.name == "paragraph")
+        .map(|(i, _)| i)
+        .collect();
+    assert_eq!(paragraphs.len(), 3, "{elements:?}");
+    let last = *paragraphs.last().unwrap();
+    assert_eq!(host.drop_block(&pages, paragraphs[0], last).unwrap(), None);
+    assert_eq!(host.drop_block(&pages, last, paragraphs[0]).unwrap(), None);
+}

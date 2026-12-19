@@ -65,7 +65,11 @@ impl Transaction<'_> {
             lines(&root, text, last)?
         };
         let target = lines(&root, text, to)?;
-        if till.end < from.start {
+        // The last block is the first or a later one of the same body,
+        // not one nested in another (a list item's child, say).
+        if last != first
+            && (till.start < from.end || till.first - till.start != from.first - from.start)
+        {
             return Err(EditError::NotABlock(last));
         }
         let moved = from.start..till.end;
@@ -152,61 +156,23 @@ fn indent_before(text: &str, at: usize) -> usize {
 fn lines(root: &LinkedNode<'_>, text: &str, at: usize) -> Result<Lines, EditError> {
     let line_start = |p: usize| text[..p].rfind('\n').map_or(0, |i| i + 1);
     let only_spaces = |r: Range<usize>| text[r].bytes().all(|b| b == b' ');
-    // A call written on lines of its own.
-    let leaf = root
-        .leaf_at(at, Side::After)
-        .ok_or(EditError::NotABlock(at))?;
-    let call = if leaf.kind() == SyntaxKind::Hash {
-        leaf.next_sibling()
-            .filter(|n| n.kind() == SyntaxKind::FuncCall)
-    } else {
-        ancestors(leaf.clone())
-            .find(|n| n.kind() == SyntaxKind::FuncCall)
-            .filter(|n| n.offset() == at)
-    };
-    // A display equation or a raw block on lines of its own.
-    let call = call.or_else(|| {
-        ancestors(leaf.clone()).find(|n| {
-            matches!(
-                n.kind(),
-                SyntaxKind::Equation | SyntaxKind::TexEquation | SyntaxKind::Raw
-            ) && n.offset() == at
-                && n.parent_kind() == Some(SyntaxKind::Markup)
-        })
-    });
-    if let Some(call) = call {
-        if call.kind() != SyntaxKind::FuncCall {
-            let start = line_start(at);
-            let end = call.range().end;
-            let line_end = text[end..].find('\n').map_or(text.len(), |i| end + i);
-            if !only_spaces(start..at) || !text[end..line_end].trim().is_empty() {
-                return Err(EditError::NotABlock(at));
-            }
+    // A call, a display equation or a raw block written on lines of its
+    // own; one that text follows on its line starts a paragraph.
+    if let Some((first, node)) = standalone(root, at) {
+        let start = line_start(first);
+        let end = node.range().end;
+        let line_end = text[end..].find('\n').map_or(text.len(), |i| end + i);
+        if !only_spaces(start..first) {
+            return Err(EditError::NotABlock(at));
+        }
+        if text[end..line_end].trim().is_empty() {
             return Ok(Lines {
                 start,
-                first: at,
+                first,
                 end,
                 item: false,
             });
         }
-        let hash = call.offset() - 1;
-        if call.prev_sibling_kind() != Some(SyntaxKind::Hash)
-            || call.parent_kind() != Some(SyntaxKind::Markup)
-        {
-            return Err(EditError::NotABlock(at));
-        }
-        let start = line_start(hash);
-        let end = call.range().end;
-        let line_end = text[end..].find('\n').map_or(text.len(), |i| end + i);
-        if !only_spaces(start..hash) || !text[end..line_end].trim().is_empty() {
-            return Err(EditError::NotABlock(at));
-        }
-        return Ok(Lines {
-            start,
-            first: hash,
-            end,
-            item: false,
-        });
     }
     let block = block_at(root, text, at)?;
     if block.range.start != at && !(block.kind == BlockKind::Paragraph && block.range.start == at) {
@@ -229,4 +195,32 @@ fn lines(root: &LinkedNode<'_>, text: &str, at: usize) -> Result<Lines, EditErro
         end,
         item: matches!(block.kind, BlockKind::List | BlockKind::Enum),
     })
+}
+
+/// The call (from its `#`), display equation or raw block that starts at
+/// an offset directly in markup, with where its text starts.
+fn standalone<'a>(root: &LinkedNode<'a>, at: usize) -> Option<(usize, LinkedNode<'a>)> {
+    let leaf = root.leaf_at(at, Side::After)?;
+    let call = if leaf.kind() == SyntaxKind::Hash {
+        leaf.next_sibling()
+            .filter(|n| n.kind() == SyntaxKind::FuncCall)
+    } else {
+        ancestors(leaf.clone())
+            .find(|n| n.kind() == SyntaxKind::FuncCall)
+            .filter(|n| n.offset() == at)
+    };
+    if let Some(call) = call {
+        let in_markup = call.prev_sibling_kind() == Some(SyntaxKind::Hash)
+            && call.parent_kind() == Some(SyntaxKind::Markup);
+        return in_markup.then(|| (call.offset() - 1, call));
+    }
+    ancestors(leaf)
+        .find(|n| {
+            matches!(
+                n.kind(),
+                SyntaxKind::Equation | SyntaxKind::TexEquation | SyntaxKind::Raw
+            ) && n.offset() == at
+                && n.parent_kind() == Some(SyntaxKind::Markup)
+        })
+        .map(|n| (at, n))
 }

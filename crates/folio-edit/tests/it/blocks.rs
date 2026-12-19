@@ -105,3 +105,29 @@ fn displays_and_raw_blocks_move_whole() {
         tx.move_blocks(at(text, "$"), at(text, "$"), at(text, "```"), true)
     });
 }
+
+#[test]
+fn paragraphs_that_open_with_inline_math_or_a_call_move() {
+    let text = "$v$ is the speed.\n\n#emph[Here] it is.\n\nLast.\n";
+    check(
+        text,
+        "#emph[Here] it is.\n\n$v$ is the speed.\n\nLast.\n",
+        |tx| tx.move_blocks(0, 0, at(text, "#emph"), true),
+    );
+    check(
+        text,
+        "Last.\n\n$v$ is the speed.\n\n#emph[Here] it is.\n",
+        |tx| tx.move_blocks(at(text, "Last"), at(text, "Last"), at(text, "$"), false),
+    );
+}
+
+#[test]
+fn a_last_block_nested_in_the_first_is_refused() {
+    let text = "- a\n  - b\n  - c\n\nP\n";
+    let mut buffer = open(text);
+    let result = buffer.transact(&schemas(), "test", |tx| {
+        tx.move_blocks(0, at(text, "- b"), at(text, "P"), true)
+    });
+    assert!(matches!(result, Err(EditError::NotABlock(_))), "{result:?}");
+    assert_eq!(buffer.text(), text);
+}
