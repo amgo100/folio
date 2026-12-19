@@ -367,9 +367,11 @@ impl CaretMap {
                 rank.entry(id).or_insert(next);
                 cells_seen.insert((node, instance));
                 let (line, rtl, x) = map.empty_cell_line(page, first_line, rect, row, |line| {
+                    // The line's first stop in reading order.
                     found[first_found..]
                         .iter()
-                        .find(|(stop, ..)| stop.line == line)
+                        .filter(|(stop, ..)| stop.line == line)
+                        .min_by_key(|(stop, ..)| (rank.get(&stop.file), stop.offset))
                         .is_some_and(|(stop, ..)| stop.rtl)
                 });
                 let size = map.lines[line].size;
