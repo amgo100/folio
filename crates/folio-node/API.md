@@ -24,7 +24,7 @@ Prebuilt binaries for hosts, and how a host bundles them, are in
 
 Each version lists what it adds and, before 1.0, what it breaks.
 
-## 0.2.5
+## 0.2.6
 
 Adds the transaction operations `joinBlocks` (`{"op": "joinBlocks", "at":
 n}`, the block whose text starts at `at` joined to the one before it, as
@@ -33,6 +33,19 @@ Backspace at a block's start) and `deleteRange` (`{"op": "deleteRange",
 it reaches into, their syntax kept balanced) for `@folio/editor` (SPEC
 §12.4, #141). `compose` deletes the range it replaces as `deleteRange`
 does, and refuses one that would break the file's syntax. Breaks nothing.
+
+## 0.2.5
+
+Adds what Folio Studio's page view needs beside a build's pages (SPEC
+§12.4; #140, #145): `Project.check(target, variant, version)` answers `{
+hasErrors, diagnostics }`, a build's diagnostics as `folio check` shows
+them, without writing its output and also where the build fails before
+layout and has no pages; `Pages.figure(hash)` answers a vector figure the
+pages show, by the content hash `@folio/viewer`'s figure loader is given,
+as SVG, as the preview's `/figure/` does; `Pages.fonts` is a key of the
+faces the lists' font ids name, which changes when an id may name another
+face, so that a viewer knows to drop its glyphs and figures. Breaks
+nothing.
 
 ## 0.2.4
 
