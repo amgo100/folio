@@ -159,3 +159,57 @@ fn shortcuts_toggle_strong_set_block_kinds_and_nest_items() {
     editing.undo(&mut host, "main.fol").unwrap();
     assert_eq!(editing.text("main.fol").unwrap(), main);
 }
+
+/// The table commands through the host API (#150): a column added to the
+/// right of a cell and a row deleted, compiled as the edited text would be
+/// from the start, and undone back to the bytes before.
+#[test]
+fn table_commands_add_a_column_and_delete_a_row() {
+    let main = "#grid(column-tracks: 2)[\n  | a | b |\n  | c | d |\n]\n";
+    let mut host = host(main);
+    let before = pdf(&host);
+    let mut editing = Editing::new();
+    editing.open(&host, "main.fol").unwrap();
+    let ops: Vec<Op> = serde_json::from_str(&format!(
+        r#"[{{"op": "insertColumn", "at": {}, "right": true}}]"#,
+        main.find("| b").unwrap() + 2,
+    ))
+    .unwrap();
+    editing
+        .transact(&mut host, "main.fol", "Insert column", None, &ops)
+        .unwrap();
+    let widened = editing.text("main.fol").unwrap().to_string();
+    assert!(widened.starts_with("#grid(column-tracks: 3)"), "{widened}");
+    assert!(
+        widened
+            .lines()
+            .skip(1)
+            .take(2)
+            .all(|l| l.matches('|').count() == 4),
+        "{widened}"
+    );
+    assert_eq!(pdf(&host), pdf(&self::host(&widened)));
+    let ops: Vec<Op> = serde_json::from_str(&format!(
+        r#"[{{"op": "deleteRow", "at": {}}}]"#,
+        widened.find("| c").unwrap() + 2,
+    ))
+    .unwrap();
+    editing
+        .transact(&mut host, "main.fol", "Delete row", None, &ops)
+        .unwrap();
+    let edited = editing.text("main.fol").unwrap().to_string();
+    assert!(!edited.contains("| c"), "{edited}");
+    assert_eq!(pdf(&host), pdf(&self::host(&edited)));
+    // A byte outside every table row is refused, and nothing changes.
+    let ops: Vec<Op> = serde_json::from_str(r#"[{"op": "deleteRow", "at": 0}]"#).unwrap();
+    assert!(
+        editing
+            .transact(&mut host, "main.fol", "Delete row", None, &ops)
+            .is_err()
+    );
+    assert_eq!(editing.text("main.fol").unwrap(), edited);
+    editing.undo(&mut host, "main.fol").unwrap();
+    editing.undo(&mut host, "main.fol").unwrap();
+    assert_eq!(editing.text("main.fol").unwrap(), main);
+    assert_eq!(pdf(&host), before);
+}

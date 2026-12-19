@@ -55,7 +55,9 @@ Three layers:
   body line beside it (`Add note`), and a sidenote's or margin figure's
   handle drags it to another line, marked by a caret where it would be
   anchored (`Move note`; `marginColumn`, `noteAnchor`, `addNote`,
-  `moveNote`, API 0.2.27). It is
+  `moveNote`, API 0.2.27). `insertRow`, `deleteRow`, `insertColumn` and
+  `deleteColumn` change the table row or cell at the caret (API 0.2.28),
+  resolving with whether the core made the change. It is
   themed by CSS custom properties (`--folio-editor-caret-color`,
   `--folio-editor-selection`, `--folio-editor-page-gap` and the others in
   `element.ts`) and fires `folio-edit` and `folio-selection`;

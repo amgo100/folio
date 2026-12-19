@@ -7,6 +7,7 @@ mod markup;
 mod math;
 mod operations;
 mod roundtrip;
+mod table;
 
 use std::num::NonZeroU16;
 

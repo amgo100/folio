@@ -777,7 +777,14 @@ export class StudioWindow {
     else if (heading) await session.setBlockKind("heading", Number(heading[1]));
     else if (command === "paragraph" || command === "list" || command === "enum") await session.setBlockKind(command);
     else if (command === "indent" || command === "outdent") await session.indentItem(command === "outdent");
-    else return;
+    else if (command.startsWith("row-") || command.startsWith("column-")) {
+      const made = command === "row-above" || command === "row-below" ? await session.insertRow(command === "row-below")
+        : command === "row-delete" ? await session.deleteRow()
+        : command === "column-left" || command === "column-right" ? await session.insertColumn(command === "column-right")
+        : await session.deleteColumn();
+      // The menu says nothing by itself where the caret is in no table, or in one whose source the change cannot be made in.
+      if (!made) this.status("This table cannot be changed here: put the caret in one of its rows, or use Edit Source.");
+    } else return;
     this.editor.focus();
   }
 
@@ -896,6 +903,9 @@ export class StudioWindow {
         run: () => session && this.format(session, "indent") },
       { id: "outdent", title: "Format: Outdent Item", shortcut: "Shift+Tab", disabled: closed,
         run: () => session && this.format(session, "outdent") },
+      ...([["row-above", "Insert Row Above"], ["row-below", "Insert Row Below"], ["row-delete", "Delete Row"],
+        ["column-left", "Insert Column Left"], ["column-right", "Insert Column Right"], ["column-delete", "Delete Column"]] as const)
+        .map(([id, title]): Command => ({ id, title: `Table: ${title}`, disabled: closed, run: () => session && this.format(session, id) })),
       { id: "edit-source", title: "Go: Edit Source at the Caret", disabled: closed, run: () => this.editSourceAtCaret() },
       { id: "touches-clear", title: "View: Clear the Source-Touch Log", disabled: this.touches.touches.length === 0 ? "No source was touched." : undefined,
         run: () => this.touches.clear() },
