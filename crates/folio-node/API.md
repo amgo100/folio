@@ -24,6 +24,16 @@ Prebuilt binaries for hosts, and how a host bundles them, are in
 
 Each version lists what it adds and, before 1.0, what it breaks.
 
+## 0.2.2
+
+Adds `Typing` (SPEC §12.4, #147), the typing fast path of one build:
+`new Typing(target, variant?)`, `settle(project)` after each full compile,
+`typeText(project, path, start, end, text)`, which answers `{ page, list,
+optimal, slow }` (the page the fast path set again and its encoded display
+list, or `slow`, why the edit takes the full path) without changing the
+project, and `commit(project)`, which makes that edit to the project for a
+host that does not make it through an `Editor`. Breaks nothing.
+
 ## 0.2.1
 
 Adds portable copies of a project for AI coding agents (SPEC §12.1, #1388):

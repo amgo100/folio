@@ -56,6 +56,7 @@ pub mod served;
 pub mod span_map;
 pub mod store;
 pub mod toolchain;
+pub mod typing;
 mod world;
 
 use std::any::Any;

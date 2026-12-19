@@ -448,7 +448,7 @@ pub(super) struct InlineObject {
 
 /// The sizes of a paragraph's objects as the paragraph builder reads them:
 /// zero for an object without a size, which adds nothing to its line.
-fn object_metrics(objects: &[InlineObject]) -> EcoVec<ObjectMetrics> {
+pub(super) fn object_metrics(objects: &[InlineObject]) -> EcoVec<ObjectMetrics> {
     objects
         .iter()
         .map(|o| o.metrics.unwrap_or_default())
@@ -1572,7 +1572,7 @@ fn mark_text(text: &str) -> EcoString {
 
 /// The first paragraph of `block`, in document order, as an index into the
 /// build's text.
-fn first_paragraph(block: &TextBlock) -> Option<usize> {
+pub(super) fn first_paragraph(block: &TextBlock) -> Option<usize> {
     block.children.iter().find_map(|child| match child {
         TextFlow::Paragraph(i) => Some(*i),
         TextFlow::Block(b) => first_paragraph(b),
@@ -4712,7 +4712,7 @@ pub(super) fn set_alone(
 /// The paints of a paragraph's segments, `base`, with the hyphens that its
 /// lines in `layout` need: an inserted one at a line's end, and the
 /// explicit one a line repeats at its start, each in its segment's font.
-fn paints(
+pub(super) fn paints(
     cache: &Cache,
     shaped: &Shaped,
     layout: &ParagraphLayout,
@@ -4760,7 +4760,7 @@ fn paints(
 }
 
 /// The paint of text in a style: its `color`.
-fn fill(style: &ComputedStyle, props: &Properties) -> Paint {
+pub(super) fn fill(style: &ComputedStyle, props: &Properties) -> Paint {
     match style.value(props, super::builtin(props, "color")) {
         Some(Value::Color(color)) => Paint::Solid(*color),
         _ => Paint::Solid(Color::BLACK),
