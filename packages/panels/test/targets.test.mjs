@@ -132,3 +132,17 @@ test("a view made hidden reads the outline when first shown", async () => {
   assert.equal(view.outline.paragraphs[0].text, "#question(marks: 3)[");
   view.dispose();
 });
+
+test("pages laid out again, or another version, are read again", async () => {
+  const { view, session, panels, targets } = await setup();
+  const asked = targets.asked.length;
+  // A stylesheet the session has not opened changed elsewhere.
+  await session.invalidate();
+  await tick();
+  assert.equal(targets.asked.length, asked + 1);
+  await panels.builds.choose({ version: "B" });
+  await tick();
+  assert.deepEqual(targets.asked.at(-1), ["paper", "B"]);
+  assert.equal(view.version, "B");
+  view.dispose();
+});

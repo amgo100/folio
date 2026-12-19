@@ -150,16 +150,22 @@ export class StudioClient implements EditorCore, PanelsCore, SpellingCore, Style
 export type View = "pages" | "slides" | "outline";
 
 /** Waits for the port to the core, which the preload script hands over as a window message. */
+// Those waiting for a port to the core, served one port each, in the order
+// they asked: the main process answers each `connect` with one port.
+const waiting: ((port: MessagePort) => void)[] = [];
+window.addEventListener("message", (event: MessageEvent) => {
+  const data = event.data as { type?: string } | null;
+  if (event.source !== window || event.origin !== window.location.origin) return;
+  if (data?.type !== "studio:core-port" || !event.ports[0]) return;
+  const next = waiting.shift();
+  // A port nobody waits for is closed, so the core lets its window go.
+  if (next) next(event.ports[0]);
+  else event.ports[0].close();
+});
+
 function corePort(): Promise<MessagePort> {
   return new Promise((resolve) => {
-    const listen = (event: MessageEvent) => {
-      const data = event.data as { type?: string } | null;
-      if (event.source !== window || event.origin !== window.location.origin) return;
-      if (data?.type !== "studio:core-port" || !event.ports[0]) return;
-      window.removeEventListener("message", listen);
-      resolve(event.ports[0]);
-    };
-    window.addEventListener("message", listen);
+    waiting.push(resolve);
     window.studio.connect();
   });
 }
@@ -416,7 +422,9 @@ export class StudioWindow {
     if (targets.includes("docx")) views.push(["outline", "Word outline"]);
     view.replaceChildren(...views.map(([value, label]) => new Option(label, value, false, value === this.view)));
     view.disabled = views.length === 1;
-    const others = panels.builds.variants.filter((v): v is string => v !== null && v !== variant);
+    // Another variant with pages: the pane beside lays out its PDF build.
+    const others = panels.builds.variants.filter((v): v is string => v !== null && v !== variant
+      && panels.builds.targets(v).includes("pdf"));
     const chosen = this.compare?.variant ?? "";
     compare.replaceChildren(new Option("—", ""),
       ...others.map((v) => new Option(v, v, false, v === chosen)));

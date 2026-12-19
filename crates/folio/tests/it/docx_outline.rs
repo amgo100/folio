@@ -123,6 +123,31 @@ fn paragraphs_have_their_word_style_text_and_source() {
     assert!(text[bytes].contains('b'));
 }
 
+/// A table cell that is empty, or ends with a table, is written with an
+/// empty paragraph at its end, which the outline lists too.
+#[test]
+fn cells_written_with_an_empty_paragraph_are_listed() {
+    let text = "#grid(column-tracks: 2)[\n| a | |\n| #grid(column-tracks: 1)[| inner |] | d |\n]\n";
+    let world = world("doc { font: \"Source Serif 4\"; }\n", text);
+    let notes = Name::new("notes").unwrap();
+    let outline = docx_outline(&world, Some(&notes), None)
+        .unwrap()
+        .expect("an outline");
+    let (document, _) = written(&world, &notes);
+    let ids: Vec<&str> = outline
+        .paragraphs
+        .iter()
+        .map(|p| p.style.as_str())
+        .collect();
+    assert_eq!(ids, written_styles(&document), "{outline:#?}");
+    let empty = outline
+        .paragraphs
+        .iter()
+        .filter(|p| p.depth > 0 && p.text.is_empty())
+        .count();
+    assert!(empty >= 2, "{outline:#?}");
+}
+
 #[test]
 fn the_outline_matches_the_written_style_mapping() {
     let world = project("acceptance");
@@ -190,6 +215,14 @@ fn the_outline_follows_a_word_template() {
                 .unwrap_or_else(|| panic!("{variant:?}: {} is not written", style.id));
             if !style.reused {
                 assert_eq!(name.to_lowercase(), style.name.to_lowercase());
+            }
+            // A style's base is named by its id in the file.
+            if let Some(base) = &style.based_on {
+                assert!(
+                    written_name(&styles, base).is_some(),
+                    "{variant:?}: {} is based on {base}, which is not written",
+                    style.id
+                );
             }
         }
         let heading = outline

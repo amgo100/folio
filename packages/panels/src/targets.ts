@@ -65,6 +65,8 @@ export class DocxOutlineView extends Model {
   error: string | null = null;
   /** The variant the outline is of. */
   variant: string | null = null;
+  /** The version the outline is of. */
+  version: string | null = null;
   private readonly latest = new Latest();
   readonly panels: Panels;
   readonly core: TargetCore;
@@ -89,12 +91,15 @@ export class DocxOutlineView extends Model {
       this.visible = false;
       this.stale = true;
     }
+    // Text edits, and pages laid out again for a file the session has not
+    // opened (a stylesheet another window changed).
     this.stops.push(panels.session.subscribe((change) => {
-      if (change.kind === "text") this.later();
+      if (change.kind === "text" || change.kind === "layout") this.later();
     }));
     // The build switcher changes the panels' build in place.
     this.stops.push(panels.builds.subscribe(() => {
-      if (this.panels.build.variant !== this.variant) this.later(0);
+      const { variant, version } = this.panels.build;
+      if (variant !== this.variant || version !== this.version) this.later(0);
     }));
   }
 
@@ -132,6 +137,7 @@ export class DocxOutlineView extends Model {
     });
     if (answer === "stale") return;
     this.variant = variant;
+    this.version = version;
     this.outline = answer.value.outline;
     this.error = answer.value.error
       ?? (answer.value.outline === null ? "This variant makes no Word document: see the diagnostics." : null);

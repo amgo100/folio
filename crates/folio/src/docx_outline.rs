@@ -61,7 +61,9 @@ pub struct OutlineStyle {
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct DocxOutline {
     /// The body's paragraphs, in the order Word reads them: those of
-    /// table cells and anchored text boxes where they stand.
+    /// table cells and anchored text boxes where they stand, and the empty
+    /// paragraphs the writer adds after a table that ends the body or a
+    /// section, and at the end of a cell that does not end with one.
     pub paragraphs: Vec<OutlineParagraph>,
     /// The paragraph styles they name, in the order first named.
     pub styles: Vec<OutlineStyle>,
@@ -111,7 +113,7 @@ pub fn docx_outline(
                 _ => None,
             })
             .collect();
-        // The names the written file gives its styles.
+        // The names the written file gives its styles, and their bases.
         let written = office
             .written
             .as_ref()
@@ -127,8 +129,27 @@ pub fn docx_outline(
         let mut outline = DocxOutline::default();
         let mut paragraphs = Vec::new();
         walk(&made.docx.body, 0, &mut paragraphs);
+        // The writer ends the body, and each section, that ends with a
+        // table with an empty paragraph.
+        let sections = made.docx.kept_sections();
+        let mut ended = Vec::new();
+        let mut at = 0;
+        for (index, block) in made.docx.body.iter().enumerate() {
+            at += count(std::slice::from_ref(block));
+            let ends = index + 1 == made.docx.body.len()
+                || sections.iter().skip(1).any(|s| s.from == index + 1);
+            if matches!(block, Block::Table(_)) && ends {
+                ended.push(at + ended.len());
+            }
+        }
+        for at in ended {
+            paragraphs.insert(at, (None, 0));
+        }
         for (paragraph, depth) in paragraphs {
-            let own = paragraph.style.as_str();
+            // The paragraph the writer ends a cell with is in the default
+            // style.
+            let own = paragraph.map_or("Normal", |p| p.style.as_str());
+            let content = paragraph.map_or(&[][..], |p| &p.content[..]);
             let style = defined.get(own);
             // The name the writer places it by: a built-in style's is
             // Word's (`heading 1`).
@@ -142,17 +163,22 @@ pub fn docx_outline(
                 .copied()
                 .unwrap_or((own, false));
             if !outline.styles.iter().any(|s| s.id == id) {
-                let name = written.get(id).cloned().unwrap_or(name);
+                // The file's name and base where it writes the style (on a
+                // template, the template's ids), else the document's.
+                let (name, based_on) = match written.get(id) {
+                    Some((name, based_on)) => (name.clone(), based_on.clone()),
+                    None => (name, style.and_then(|s| s.based_on.clone())),
+                };
                 outline.styles.push(OutlineStyle {
                     id: id.into(),
                     name: shown_name(id, &name).into(),
-                    based_on: style.and_then(|s| s.based_on.clone()).map(Into::into),
+                    based_on: based_on.map(Into::into),
                     reused,
                 });
             }
             let mut text = String::new();
             let mut first = None;
-            for inline in &paragraph.content {
+            for inline in content {
                 let (part, provenance) = match inline {
                     Inline::Run(run) => (run.text.as_str(), run.provenance),
                     Inline::Field(field) => (field.result.as_str(), field.provenance),
@@ -201,9 +227,9 @@ fn shown_name(id: &str, name: &str) -> String {
     name.to_owned()
 }
 
-/// The name of each paragraph style of a written package's `styles.xml`,
-/// by its id.
-fn style_names(package: &[u8]) -> Option<HashMap<String, String>> {
+/// The name and base of each paragraph style of a written package's
+/// `styles.xml`, by its id.
+fn style_names(package: &[u8]) -> Option<HashMap<String, (String, Option<String>)>> {
     let mut archive = zip::ZipArchive::new(std::io::Cursor::new(package)).ok()?;
     let mut xml = String::new();
     std::io::Read::read_to_string(&mut archive.by_name("word/styles.xml").ok()?, &mut xml).ok()?;
@@ -221,8 +247,11 @@ fn style_names(package: &[u8]) -> Option<HashMap<String, String>> {
         let name = style
             .split_once("<w:name ")
             .and_then(|(_, rest)| attribute(rest, "w:val"));
+        let based_on = style
+            .split_once("<w:basedOn ")
+            .and_then(|(_, rest)| attribute(rest, "w:val"));
         if let (Some(id), Some(name)) = (attribute(head, "w:styleId"), name) {
-            out.insert(id, name);
+            out.insert(id, (name, based_on));
         }
     }
     Some(out)
@@ -237,14 +266,21 @@ fn unescape(text: &str) -> String {
         .replace("&amp;", "&")
 }
 
-/// The paragraphs of blocks in the order the writer writes them, as
-/// [`folio_ooxml::docx::Docx::paragraphs`] walks the body, each with its
-/// depth.
-fn walk<'a>(blocks: &'a [Block], depth: u32, out: &mut Vec<(&'a Paragraph, u32)>) {
+/// How many paragraphs [`walk`] lists for blocks.
+fn count(blocks: &[Block]) -> usize {
+    let mut out = Vec::new();
+    walk(blocks, 0, &mut out);
+    out.len()
+}
+
+/// The paragraphs of blocks in the order the writer writes them, each with
+/// its depth; `None` for the empty paragraph the writer ends a table cell
+/// with where its content does not end with one, as Word requires.
+fn walk<'a>(blocks: &'a [Block], depth: u32, out: &mut Vec<(Option<&'a Paragraph>, u32)>) {
     for block in blocks {
         match block {
             Block::Paragraph(paragraph) => {
-                out.push((paragraph, depth));
+                out.push((Some(paragraph), depth));
                 for inline in &paragraph.content {
                     if let Inline::Anchored(anchored) = inline
                         && let folio_ooxml::docx::drawing::Floated::TextBox(boxed) =
@@ -257,8 +293,13 @@ fn walk<'a>(blocks: &'a [Block], depth: u32, out: &mut Vec<(&'a Paragraph, u32)>
             Block::Table(table) => {
                 for row in &table.rows {
                     for cell in &row.cells {
-                        if cell.merge != folio_ooxml::docx::RowMerge::Continue {
-                            walk(&cell.content, depth + 1, out);
+                        let content: &[Block] = match cell.merge {
+                            folio_ooxml::docx::RowMerge::Continue => &[],
+                            _ => &cell.content,
+                        };
+                        walk(content, depth + 1, out);
+                        if !matches!(content.last(), Some(Block::Paragraph(_))) {
+                            out.push((None, depth + 1));
                         }
                     }
                 }
