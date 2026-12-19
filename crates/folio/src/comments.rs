@@ -281,10 +281,16 @@ pub fn edits(source: &Source, change: Change) -> Result<Vec<TextEdit>, CommentsE
                     text: String::new(),
                 }];
                 if let Some(opener) = &remark.opener {
-                    edits.push(TextEdit {
-                        range: alone(text, opener),
-                        text: String::new(),
-                    });
+                    let opener = alone(text, opener);
+                    // An opener and closer whose lines meet go as one.
+                    if opener.end >= edits[0].range.start {
+                        edits[0].range.start = opener.start.min(edits[0].range.start);
+                    } else {
+                        edits.push(TextEdit {
+                            range: opener,
+                            text: String::new(),
+                        });
+                    }
                 }
                 edits
             }
@@ -360,6 +366,7 @@ fn significant(node: &SyntaxNode) -> Vec<(SyntaxKind, String)> {
     fn walk(node: &SyntaxNode, out: &mut Vec<(SyntaxKind, String)>) {
         match node.kind() {
             SyntaxKind::BlockComment | SyntaxKind::LineComment => {}
+            _ if node.children().len() == 0 && node.leaf_text().is_empty() => {}
             _ if node.children().len() == 0 => {
                 // Markup's spaces and text read alike: a comment after a
                 // word makes the space after it a leaf of its own.
@@ -398,6 +405,25 @@ fn significant(node: &SyntaxNode) -> Vec<(SyntaxKind, String)> {
             }
         }
     }
+    // Spaces at the ends of the file and beside a paragraph break, which
+    // a line removed with its remark takes, read as none.
+    let n = out.len();
+    let breaks: Vec<bool> = out
+        .iter()
+        .map(|(k, _)| *k == SyntaxKind::Parbreak)
+        .collect();
+    for (i, (kind, text)) in out.iter_mut().enumerate() {
+        if *kind != SyntaxKind::Text {
+            continue;
+        }
+        if i == 0 || breaks[i - 1] {
+            *text = text.trim_start().to_string();
+        }
+        if i + 1 == n || breaks[i + 1] {
+            *text = text.trim_end().to_string();
+        }
+    }
+    out.retain(|(kind, text)| *kind != SyntaxKind::Text || !text.is_empty());
     out
 }
 
@@ -610,6 +636,19 @@ mod tests {
         let text = "x\n/*? Adam: Check. */\nz";
         let id = comments(&Source::detached(text))[0].id.clone();
         assert_eq!(change(text, Change::Remove { id }), "x\nz");
+    }
+
+    #[test]
+    fn remarks_at_the_edges_of_a_file_are_removed() {
+        for (text, left) in [
+            ("/*? Adam: Note. */\nText", "Text"),
+            ("x\n/*? Adam: Note. */", "x"),
+            ("x\n/*? Adam: Check. */\n\nz", "x\n\nz"),
+            ("/*{*/\n/*}? Adam: x */", ""),
+        ] {
+            let id = comments(&Source::detached(text))[0].id.clone();
+            assert_eq!(change(text, Change::Remove { id }), left, "{text:?}");
+        }
     }
 
     #[test]
