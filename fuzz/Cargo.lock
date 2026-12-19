@@ -529,6 +529,7 @@ dependencies = [
  "folio-syntax",
  "folio-text",
  "icu_segmenter",
+ "libm",
  "rayon",
  "salsa",
  "semver",

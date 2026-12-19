@@ -95,7 +95,7 @@ await session.settled();
 assert.equal(session.text(source), before);
 
 // A block dragged by its handle and dropped among the blocks after it
-// (#150, API 0.2.17): one undo step that takes it back.
+// (#150, API 0.2.19): one undo step that takes it back.
 const handles = new BlockHandles(session);
 assert.ok(handles.available, "the addon draws block handles");
 const moved = session.text(source);

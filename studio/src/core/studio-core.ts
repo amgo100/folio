@@ -33,7 +33,7 @@ export interface AddonPages {
   overlay?(page: number, request: { misspellings?: Place[]; block?: number | undefined; dragged?: number | undefined }): Uint8Array;
   /** The block at a point, by element index (API 0.2.3). */
   blockAt?(page: number, x: number, y: number): number | null;
-  /** The element of an overlay mark's instance (API 0.2.17). */
+  /** The element of an overlay mark's instance (API 0.2.19). */
   elementOf?(span: string): number | null;
 }
 
@@ -62,7 +62,7 @@ export interface AddonProject {
   spellingAsync?(target: string, variant: string | null, version: string | null): Promise<Misspelling[]>;
   suggest?(lang: string, word: string): string[];
   correction?(misspelling: Misspelling, suggestion: string): unknown[];
-  /** A dragged block's drop on a snap target, from API 0.2.17 (#150). */
+  /** A dragged block's drop on a snap target, from API 0.2.19 (#150). */
   dropBlock?(pages: AddonPages, dragged: number, target: number): { path: string; ops: unknown[] } | null;
   /** Style editing (`folio::style_edit`), from API 0.2.11. */
   stylesheets?(): string[];
@@ -85,6 +85,10 @@ export interface AddonProject {
     y: number): unknown;
   /** The DOCX outline of a variant, from API 0.2.15. */
   docxOutline?(variant: string | null, version: string | null): unknown;
+  /** Graphic editing (SPEC §9.6, #156), from API 0.2.16. */
+  graphic?(target: string, variant: string | null, path: string, at: number): unknown;
+  graphicLabel?(target: string, variant: string | null, path: string, at: number, part: number, x: number,
+    y: number): unknown;
 }
 
 /** A buffer's state, as folio-node's `Editor` answers it. */
@@ -102,6 +106,8 @@ export interface AddonEditor {
   transact(project: AddonProject, path: string, label: string, ops: unknown[], group?: number | null): EditEvent;
   undo(project: AddonProject, path: string): EditEvent;
   redo(project: AddonProject, path: string): EditEvent;
+  /** A drag of a drawing's part as one transaction (SPEC §9.6), from API 0.2.16. */
+  graphicEdit?(project: AddonProject, path: string, label: string, op: unknown, group: number | null): EditEvent;
   save(project: AddonProject, store: Store, path: string): unknown;
   storeChanged(project: AddonProject, store: Store, changed: string[]): unknown;
 }
@@ -367,6 +373,14 @@ export class StudioCore {
     return this.edited(origin, this.editor!.redo(this.need(), path));
   }
 
+  /** Makes a drag of a drawing's part (`Editor.graphicEdit`) on a source's buffer, as a transaction of window `origin`. */
+  graphicEdit(origin: number, path: string, label: string, op: unknown, group: number | null): EditEvent {
+    this.openIfClosed(path);
+    const editor = this.editor!;
+    if (!editor.graphicEdit) throw new Error("this addon cannot edit drawings: it needs folio-node 0.2.16 or later");
+    return this.edited(origin, editor.graphicEdit(this.need(), path, label, op, group));
+  }
+
   /** Saves a buffer through the store: the main process writes the file. Its state. */
   save(path: string): BufferState {
     this.openIfClosed(path);
@@ -494,6 +508,19 @@ export function windowApi(core: StudioCore, window: number): object {
       core.transact(window, path, label, correction(core, path, ops), group, typing),
     undo: (path: string) => core.undo(window, path),
     redo: (path: string) => core.redo(window, path),
+    // The graphic editor (#156): a drawing read as parts, and its drags.
+    graphic: (b: Build, path: string, at: number) => {
+      // An addon before 0.2.16 reads no drawing: a double click on the pages finds none.
+      const project = core.panels;
+      return project.graphic ? project.graphic(build(b).target, build(b).variant, path, at) : null;
+    },
+    graphicLabel: (b: Build, path: string, at: number, part: number, x: number, y: number) => {
+      const project = core.panels;
+      if (!project.graphicLabel) throw new Error("this addon cannot edit drawings: it needs folio-node 0.2.16 or later");
+      return project.graphicLabel(build(b).target, build(b).variant, path, at, part, x, y);
+    },
+    graphicEdit: (path: string, label: string, op: unknown, group: number | null) =>
+      core.graphicEdit(window, path, label, op, group),
     layout: (b: Build) => {
       const built = build(b);
       pages = core.pages(built);

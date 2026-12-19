@@ -24,7 +24,7 @@ Prebuilt binaries for hosts, and how a host bundles them, are in
 
 Each version lists what it adds and, before 1.0, what it breaks.
 
-## 0.2.17
+## 0.2.19
 
 Adds block drag on the page (SPEC §12.4, #150). `Project.dropBlock(pages,
 dragged, target)` answers where a block the page's handles dragged lands
@@ -36,6 +36,53 @@ block's lines there (`{"op": "moveBlocks", "first": a, "last": b, "to": c,
 its place), or `null` where no move writes the drop. Pages of an older
 revision than the project's are refused. `Pages.elementOf("node:instance")`
 gives the element index of an overlay mark's instance. Breaks nothing.
+## 0.2.18
+
+Adds graphic editing (SPEC §9.6, §12.4, #156). `Project.graphic(target,
+variant, path, at)` answers the drawing written around byte `at` of a
+content file as the build lays it out, or `null`: `{ path, call, page,
+frame, origin, unit, grid, parts }`, `frame` its box on its page (`{ x, y,
+width, height }` in points), `origin` where its point `(0, 0)` stands,
+`unit` the length of its units along `x` and `y` in points (`y` grows
+upwards), `grid` the grid drags snap to in its units (a component's
+snapping grid around it, else a tenth of a unit), and each part `{ element,
+classes, label, call, geometry, outline, closed, labelBox, points,
+movable, rules }`: its outline and label box on the page, each point it
+writes `{ at: [x, y], page: { x, y }, range, draggable }`, and `rules`,
+the rules of the project's stylesheets that style it, highest priority
+first (`{ selector, path, range, properties }`). `Editor.graphicEdit(project, path, label,
+op, group)` makes one drag as a transaction and answers the editing event:
+`{ op: "setPoint", point: { start, end }, x, y }` writes new coordinates
+for a point written as two numbers, and `{ op: "move", call: { start, end
+}, dx, dy }` moves every point of a primitive. `Project.graphicLabel(target,
+variant, path, at, part, x, y)` answers the change that sets the part's
+`label-position` to where its label was dragged, `{ files, label }` as
+`formatElement` answers it: a local override in local mode, an id rule of
+the overrides sheet in strict mode. Breaks nothing.
+
+## 0.2.17
+
+Adds what an editor's step strip asks of the core (SPEC §10.7, §12.4,
+#154). `Project.deckSteps(target, variant)` answers each slide of a build
+with its steps: `[{ index, place, steps, transition, controls }]`, each
+control `{ kind, place, steps, first, spec, entrance, exit, emphasis }` in
+document order, its kind `pause`, `paused`, `only`, `uncover`, `steps`,
+`alert` or `reveal`, `spec` where its steps are written as a string (`{
+field, range, text }`), its effects as a stylesheet writes them; `null`
+for a build without slides. `Project.moveStep(target, variant, path, byte,
+end, to)` answers the change that moves the control written there to
+start at step `to`, keeping the shape of its steps (`2-4` to 3 is `3-5`),
+and `Project.setSteps(.., steps)` the change that writes its steps; a
+pause, what follows one and a revealed item are refused.
+`Project.liveSamples(target, variant, path, byte, end)` answers a live
+region's samples, `{ region, written, samples, params }`, each sample an
+array of `[name, value]` pairs as written, and `Project.setSamples(..,
+samples)` the change that writes others, or takes them away with `[]`.
+Each change is `{ files: [{ path, range, text }], label: null, undo }`,
+which a host makes as an `editSource` operation, as it makes a style
+edit's; the core changes nothing. Effects are set with
+`Project.formatElement` on the control's element. The inputs' controls
+declare their fields' words for the inspector's forms. Breaks nothing.
 
 ## 0.2.16
 

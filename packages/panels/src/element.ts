@@ -125,8 +125,16 @@ export abstract class PanelElement<M extends Model> extends HTMLElement {
     const kept = key !== undefined && active instanceof HTMLInputElement
       ? { value: active.value, start: active.selectionStart, end: active.selectionEnd }
       : null;
+    // Any other control with a key, such as a button, keeps focus, so
+    // that keyboard use goes on where it was.
+    const focusKey = active instanceof HTMLElement && !(active instanceof HTMLInputElement)
+      ? active.dataset.key : undefined;
     this.body.replaceChildren();
     if (this.current) this.render(this.current, this.body);
+    if (focusKey !== undefined) {
+      this.body.querySelector<HTMLElement>(`[data-key="${CSS.escape(focusKey)}"]`)?.focus();
+      return;
+    }
     if (!kept || key === undefined) return;
     const next = this.body.querySelector<HTMLInputElement>(`input[data-key="${CSS.escape(key)}"]`);
     if (!next) return;

@@ -36,6 +36,7 @@
 
 mod blocks;
 mod buffer;
+pub mod graphic;
 mod markup;
 pub mod math;
 mod patch;
@@ -95,6 +96,11 @@ pub enum EditError {
     NotInMarkup(usize),
     /// Typed text holds a line break.
     LineBreakInText,
+    /// No call of a graphic primitive is at or around the offset.
+    NotAPrimitive(usize),
+    /// The bytes at the offset are not a point a drag can write: a
+    /// primitive's point written as a literal of two numbers.
+    NotAPoint(usize),
     /// The operation would have broken the file's syntax.
     Unbalanced,
     /// A node cannot move to an offset inside itself.
@@ -162,6 +168,13 @@ impl Display for EditError {
             Self::CannotNest(at) => write!(f, "the item at byte {at} cannot move a level"),
             Self::NotInMath(at) => write!(f, "byte {at} is not in a slot of a formula"),
             Self::NoBase(at) => write!(f, "nothing ends at byte {at} to take a script"),
+            Self::NotAPrimitive(at) => {
+                write!(f, "no call of a graphic primitive is at byte {at}")
+            }
+            Self::NotAPoint(at) => write!(
+                f,
+                "the point at byte {at} is not written as two numbers, so it cannot be dragged"
+            ),
         }
     }
 }

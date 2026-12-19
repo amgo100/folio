@@ -7,6 +7,7 @@ mod compat;
 mod docx_outline;
 mod drag;
 mod edit;
+mod graphic;
 mod host;
 mod jobs;
 mod language;
@@ -19,8 +20,10 @@ mod portable;
 mod present;
 mod source_pane;
 mod spelling;
+mod step_edit;
 mod store;
 mod studio;
+mod studio_e2e;
 mod style_edit;
 mod typing;
 

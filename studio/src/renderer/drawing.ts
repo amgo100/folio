@@ -1,0 +1,338 @@
+// Drawings edited on the pages (SPEC §9.6, #156): a double click on a
+// drawing opens it in @folio/graphic-editor; while it is open, a press
+// inside its frame selects a part (the status line names the rule that
+// styles it) and drags a point, the part or its label, arrow keys nudge the
+// selected part and Escape or a press outside closes it. Its marks are
+// drawn over the page as an overlay layer beside the spelling squiggles.
+// Every edit is made by the core as a transaction of this window and taken
+// into the session as an edit made elsewhere, so its text, pages, undo and
+// saving follow it.
+
+import type { EditorSession } from "@folio/editor";
+import type { FolioEditorElement } from "@folio/editor/element";
+import {
+  describePart, type EditEvent as GraphicEvent, type Graphic, GraphicEditor, type GraphicCore, type GraphicOp,
+  graphicOverlay, type StyleChange as GraphicChange,
+} from "@folio/graphic-editor";
+import type { Build, SourceAt } from "@folio/panels";
+import type { Overlay } from "@folio/viewer";
+import type { FolioPageElement } from "@folio/viewer/element";
+
+import type { EditEvent } from "../shared/messages.ts";
+
+/** What the drawing editor calls of the core process (`windowApi` in `studio-core.ts`). */
+export interface DrawingCore {
+  readonly build: Build;
+  sourceAt(build: Build, page: number, x: number, y: number): Promise<SourceAt | null>;
+  graphic(build: Build, path: string, at: number): Promise<Graphic | null>;
+  graphicLabel(build: Build, path: string, at: number, part: number, x: number, y: number): Promise<GraphicChange>;
+  graphicEdit(path: string, label: string, op: GraphicOp, group: number | null): Promise<EditEvent>;
+  transact(path: string, label: string, ops: unknown[], group: number | null): Promise<EditEvent>;
+}
+
+/**
+ * The overlays of the pages as layers: each layer's marks over a page,
+ * drawn together through `<folio-editor>`'s one overlay a page.
+ */
+export class OverlayLayers {
+  /** Each layer's marks over each page, with the list they were set over. */
+  private readonly layers = new Map<string, Map<number, { overlay: Overlay; list: unknown }>>();
+  private readonly editor: Pick<FolioEditorElement, "setOverlay">;
+  private readonly lists: () => readonly unknown[];
+  /** `lists` answers the lists the pages show now. */
+  constructor(editor: Pick<FolioEditorElement, "setOverlay">, lists: () => readonly unknown[]) {
+    this.editor = editor;
+    this.lists = lists;
+  }
+
+  /** Takes every layer away, as when another project opens. */
+  clear(): void {
+    const pages = new Set([...this.layers.values()].flatMap((l) => [...l.keys()]));
+    this.layers.clear();
+    for (const page of pages) this.editor.setOverlay(page, null);
+  }
+
+  /** A layer `name` of `editor`, which it takes as its overlays. */
+  layer(name: string): Pick<FolioEditorElement, "setOverlay"> {
+    return { setOverlay: (page, overlay) => this.set(name, page, overlay) };
+  }
+
+  /** Sets layer `name`'s marks over page `page`, or takes them away. */
+  set(name: string, page: number, overlay: Overlay | null): void {
+    let layer = this.layers.get(name);
+    if (!layer) this.layers.set(name, (layer = new Map()));
+    const list = this.lists()[page];
+    if (overlay) layer.set(page, { overlay, list });
+    else layer.delete(page);
+    // Only marks set over the list the page shows: another layer's, set
+    // over an earlier list, would stand out of place.
+    const marks = [...this.layers.values()].flatMap((l) => {
+      const kept = l.get(page);
+      return kept && kept.list === list ? kept.overlay.marks : [];
+    });
+    this.editor.setOverlay(page, marks.length > 0 ? { marks } : null);
+  }
+}
+
+/** The drawing editor of a window's pages. */
+export class DrawingEditing {
+  private graphic: GraphicEditor | null = null;
+  /** Stops following the open drawing's editor. */
+  private unsubscribe: (() => void) | null = null;
+  /** The build the open drawing was read in. */
+  private openedIn: string | null = null;
+  private shown: number | null = null;
+  private dragging = false;
+  /** Drags and nudges not yet written: the drawing is read again only by them meanwhile. */
+  private busy = 0;
+  /** The events of the graphic editor's edits, which it follows itself. */
+  private readonly made = new WeakSet<object>();
+  /** The part whose rule the status line names. */
+  private described: unknown = undefined;
+  private readonly stops: (() => void)[] = [];
+  private readonly session: EditorSession;
+  private readonly core: DrawingCore;
+  private readonly editor: FolioEditorElement;
+  private readonly overlays: OverlayLayers;
+  private readonly status: (text: string) => void;
+  private readonly onError: (e: unknown) => void;
+
+  constructor(
+    session: EditorSession, core: DrawingCore, editor: FolioEditorElement, overlays: OverlayLayers,
+    status: (text: string) => void, onError: (e: unknown) => void,
+  ) {
+    this.session = session;
+    this.core = core;
+    this.editor = editor;
+    this.overlays = overlays;
+    this.status = status;
+    this.onError = (e) => {
+      if (!(e instanceof Closed)) onError(e);
+    };
+    const on = <K extends keyof HTMLElementEventMap>(type: K, f: (e: HTMLElementEventMap[K]) => void) => {
+      editor.addEventListener(type, f, { capture: true });
+      this.stops.push(() => editor.removeEventListener(type, f, { capture: true }));
+    };
+    on("dblclick", (e) => void this.openAt(e).catch(this.onError));
+    on("pointerdown", (e) => this.down(e));
+    on("pointermove", (e) => this.move(e));
+    on("pointerup", (e) => this.up(e));
+    on("keydown", (e) => this.key(e));
+    this.stops.push(session.subscribe((change) => {
+      const graphic = this.graphic;
+      if (!graphic) return;
+      if (change.kind === "text" && change.event) {
+        // Any edit of the buffer, this window's own included (typing, the
+        // source pane, undo): the drawing's place follows it and its parts
+        // are read again. The graphic editor's own edits it has followed.
+        if (this.made.has(change.event)) return;
+        const before = graphic.state.graphic;
+        graphic.sourceChanged(change.event as GraphicEvent);
+        if (change.event.path === before?.path && this.busy === 0) void graphic.refresh().catch(this.onError);
+      } else if (change.kind === "layout") {
+        // Another build closes it; the page shows another list, without
+        // its overlay, and the drawing may have moved on it.
+        if (this.openedIn !== key(core.build)) this.close();
+        else if (this.busy === 0) void graphic.refresh().catch(this.onError);
+        else this.draw();
+      }
+    }));
+  }
+
+  /** Whether a drawing is open. */
+  get open(): boolean {
+    return this.graphic?.state.graphic != null;
+  }
+
+  /** Stops following the pages. */
+  dispose(): void {
+    for (const stop of this.stops.splice(0)) stop();
+    this.close();
+  }
+
+  /** Closes the drawing open, if any. */
+  close(): void {
+    // Drags and nudges left waiting end with the drawing; they write nothing.
+    this.busy = 0;
+    this.unsubscribe?.();
+    this.unsubscribe = null;
+    this.openedIn = null;
+    this.graphic = null;
+    this.dragging = false;
+    this.described = undefined;
+    if (this.shown !== null) this.overlays.set("drawing", this.shown, null);
+    this.shown = null;
+  }
+
+  /** The page and point of the pages under a pointer event, or null. */
+  private at(e: MouseEvent): { page: number; x: number; y: number } | null {
+    const pages = [...this.editor.shadowRoot?.querySelectorAll("folio-page") ?? []] as FolioPageElement[];
+    const path = e.composedPath();
+    const page = pages.findIndex((p) => path.includes(p));
+    const at = page < 0 ? null : pages[page]!.pointAt(e.clientX, e.clientY);
+    return at ? { page, x: at.x, y: at.y } : null;
+  }
+
+  /** Opens the drawing double-clicked, where there is one. */
+  private async openAt(e: MouseEvent): Promise<void> {
+    const at = this.at(e);
+    if (!at) return;
+    // A version of a shuffled paper is laid out apart from the drawing's
+    // reading, which knows no versions.
+    if (this.core.build.version !== null && this.core.build.version !== undefined) return;
+    const found = await this.core.sourceAt(this.core.build, at.page, at.x, at.y);
+    if (!found) return;
+    const { path, range } = found.node;
+    const build = key(this.core.build);
+    let graphic: GraphicEditor | null = null;
+    graphic = new GraphicEditor(this.graphicCore(() => this.graphic === graphic), path);
+    if (!(await graphic.open(range.start)) || graphic.state.graphic!.page !== at.page
+      || key(this.core.build) !== build) return;
+    this.close();
+    this.graphic = graphic;
+    this.openedIn = build;
+    this.unsubscribe = graphic.subscribe(() => {
+      if (this.graphic === graphic) this.draw();
+    });
+    this.draw();
+    this.status("Drawing: drag a point, a part or a label; arrow keys nudge; Escape closes.");
+  }
+
+  /** The graphic editor's core: this window's calls, each edit taken into the session. */
+  private graphicCore(open: () => boolean): GraphicCore {
+    const core = this.core;
+    const session = this.session;
+    // A closed drawing's editor writes nothing more: its waiting drags end.
+    const check = () => {
+      if (!open()) throw new Closed();
+    };
+    const take = async (event: EditEvent): Promise<GraphicEvent> => {
+      this.made.add(event);
+      await session.receive(event);
+      return event as GraphicEvent;
+    };
+    return {
+      graphic: (path, at) => core.graphic(core.build, path, at),
+      label: (path, at, part, x, y) => core.graphicLabel(core.build, path, at, part, x, y),
+      edit: async (path, label, op, group) => {
+        check();
+        return take(await core.graphicEdit(path, label, op, group ?? null));
+      },
+      editSource: async (path, label, range, text, group) => {
+        check();
+        // A file the session has not opened (the overrides sheet) is opened
+        // first, so that the edit is shown as unsaved and saved with the rest.
+        if (session.state(path) === null) await session.load(path);
+        return take(await core.transact(path, label, [{ op: "editSource", range, text }], group ?? null));
+      },
+    };
+  }
+
+  /** Draws the open drawing's marks, and names the selected part's rule. */
+  private draw(): void {
+    const state = this.graphic?.state;
+    const overlay = state ? graphicOverlay(state) : null;
+    if (this.shown !== null && this.shown !== overlay?.page) this.overlays.set("drawing", this.shown, null);
+    this.shown = overlay?.page ?? null;
+    if (overlay) this.overlays.set("drawing", overlay.page, overlay.overlay as unknown as Overlay);
+    // Named again when another part is selected, not when the same is read again.
+    const part = state?.selected ?? null;
+    if (part !== this.described) {
+      this.described = part;
+      const said = state ? describePart(state) : null;
+      if (said) this.status(said);
+    }
+  }
+
+  /** Whether a press at `at` is inside the open drawing's frame, a little around it included. */
+  private inside(at: { page: number; x: number; y: number }): boolean {
+    const g = this.graphic?.state.graphic;
+    if (!g || g.page !== at.page) return false;
+    const m = 6;
+    const f = g.frame;
+    return at.x >= f.x - m && at.x <= f.x + f.width + m && at.y >= f.y - m && at.y <= f.y + f.height + m;
+  }
+
+  private down(e: PointerEvent): void {
+    const graphic = this.graphic;
+    if (!graphic || e.button > 0) return;
+    const at = this.at(e);
+    if (!at || !this.inside(at)) {
+      // A press elsewhere goes back to the text.
+      this.close();
+      return;
+    }
+    // Inside the drawing the text does not take the press.
+    e.stopImmediatePropagation();
+    e.preventDefault();
+    const drag = graphic.pointerDown(at.page, { x: at.x, y: at.y });
+    if (drag) {
+      this.dragging = true;
+      this.busy += 1;
+      // A pointer the window does not know (a synthetic event) cannot be captured.
+      try {
+        this.editor.setPointerCapture(e.pointerId);
+      } catch {
+        // The drag still follows the pointer over the pages.
+      }
+    }
+  }
+
+  private move(e: PointerEvent): void {
+    const graphic = this.graphic;
+    if (!graphic || !this.dragging) return;
+    e.stopImmediatePropagation();
+    const at = this.at(e) ?? this.beside(e);
+    if (at) void graphic.pointerMove({ x: at.x, y: at.y }).catch(this.onError);
+  }
+
+  private up(e: PointerEvent): void {
+    const graphic = this.graphic;
+    if (!graphic || !this.dragging) return;
+    e.stopImmediatePropagation();
+    this.dragging = false;
+    const at = this.at(e) ?? this.beside(e);
+    void graphic.pointerUp(at ? { x: at.x, y: at.y } : undefined).catch(this.onError)
+      .finally(() => { if (this.graphic === graphic) this.busy -= 1; });
+  }
+
+  /** The point of the drawing's page under a pointer that left it while dragging. */
+  private beside(e: MouseEvent): { page: number; x: number; y: number } | null {
+    const page = this.graphic?.state.graphic?.page;
+    if (page === undefined) return null;
+    const pages = [...this.editor.shadowRoot?.querySelectorAll("folio-page") ?? []] as FolioPageElement[];
+    const el = pages[page];
+    const box = el?.getBoundingClientRect();
+    const list = this.session.view().lists[page];
+    if (!box || !list || !(box.width > 0)) return null;
+    return { page, x: ((e.clientX - box.left) / box.width) * list.width, y: ((e.clientY - box.top) / box.height) * list.height };
+  }
+
+  private key(e: KeyboardEvent): void {
+    const graphic = this.graphic;
+    if (!graphic) return;
+    if (e.key === "Escape") {
+      e.stopImmediatePropagation();
+      this.close();
+      this.status("");
+      return;
+    }
+    const steps: Record<string, [number, number]> = {
+      ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, 1], ArrowDown: [0, -1],
+    };
+    const step = steps[e.key];
+    if (!step || graphic.state.selected === null) return;
+    e.stopImmediatePropagation();
+    e.preventDefault();
+    const n = e.shiftKey ? 10 : 1;
+    this.busy += 1;
+    void graphic.nudge(step[0] * n, step[1] * n).catch(this.onError)
+      .finally(() => { if (this.graphic === graphic) this.busy -= 1; });
+  }
+}
+
+/** What a closed drawing's editor meets when it would write. */
+class Closed extends Error {}
+
+/** A build as a key. */
+const key = (b: Build) => `${b.target}\u0000${b.variant ?? ""}\u0000${b.version ?? ""}`;

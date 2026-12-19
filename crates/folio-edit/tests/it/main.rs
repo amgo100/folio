@@ -2,6 +2,7 @@
 
 mod blocks;
 mod buffer;
+mod graphic;
 mod markup;
 mod math;
 mod operations;

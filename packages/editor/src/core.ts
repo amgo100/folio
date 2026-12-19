@@ -196,7 +196,7 @@ export interface AddonPages {
   blockAt?(page: number, x: number, y: number): number | null;
   /** An overlay of handles and snap targets (API 0.2.3 or later). */
   overlay?(page: number, request: { block?: number | undefined; dragged?: number | undefined }): Uint8Array;
-  /** The element of an instance, `"node:instance"` in decimal (API 0.2.17 or later). */
+  /** The element of an instance, `"node:instance"` in decimal (API 0.2.19 or later). */
   elementOf?(span: string): number | null;
 }
 
@@ -242,7 +242,7 @@ export class KeptPages {
 /** The parts of `folio-node`'s `Project` the addon's core uses. */
 export interface AddonProject {
   pages(target: string, variant?: string | null, version?: string | null): AddonPages;
-  /** A dragged block's drop (API 0.2.17 or later). */
+  /** A dragged block's drop (API 0.2.19 or later). */
   dropBlock?(pages: AddonPages, dragged: number, target: number): BlockDrop | null;
 }
 
