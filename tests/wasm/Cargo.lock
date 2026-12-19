@@ -468,6 +468,7 @@ dependencies = [
  "folio-component-timer",
  "folio-core",
  "folio-draw",
+ "folio-edit",
  "folio-fonts",
  "folio-math",
  "folio-ooxml",
@@ -485,6 +486,7 @@ dependencies = [
  "sha2",
  "toml",
  "unicode-bidi",
+ "zip",
 ]
 
 [[package]]
@@ -580,6 +582,15 @@ version = "0.0.0"
 dependencies = [
  "kurbo",
  "libm",
+]
+
+[[package]]
+name = "folio-edit"
+version = "0.0.0"
+dependencies = [
+ "ecow",
+ "folio-component",
+ "folio-syntax",
 ]
 
 [[package]]

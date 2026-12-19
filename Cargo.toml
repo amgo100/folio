@@ -3,7 +3,7 @@ resolver = "3"
 members = ["crates/*"]
 # The patched upstream crates (below) are dependencies, not members: they
 # keep their own lints and tests.
-exclude = ["third_party"]
+exclude = ["third_party", "crates/folio-wasm"]
 
 [workspace.package]
 version = "0.0.0"

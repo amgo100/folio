@@ -5,7 +5,9 @@
 // worker thread or an Electron utility process running the native addon
 // (SPEC §12.4). What a project is made from is the worker's own: `open`
 // instantiates the core (a wasm module's glue, `folio-node`'s `Project`)
-// and returns an object of the `Project` shape.
+// and returns an object of the `Project` shape. `crates/folio-wasm` is
+// that module: its `Project` is of the shape as it stands, and
+// `tests/wasm/worker.mjs` is a worker that serves it (#1390).
 //
 // The host posts `{ type: "folio-open", id, port, init }` with `port`
 // transferred; the worker answers `{ type: "folio-opened", id }` once it

@@ -324,14 +324,20 @@ fn draw_list(
 }
 
 fn to_image(pixmap: &sk::Pixmap) -> Image {
-    let rgba = pixmap
-        .pixels()
-        .iter()
-        .flat_map(|p| {
+    // Most pixels of a page are blank or opaque, which demultiplying
+    // leaves as they are; only the others need the division. One pass
+    // into a buffer of the final size: an iterator of arrays collected
+    // into a `Vec` cost most of a PPTX build's time in WebAssembly
+    // (#1390).
+    let mut rgba = Vec::with_capacity(pixmap.data().len());
+    for p in pixmap.pixels() {
+        if p.alpha() == 255 || (p.alpha() == 0 && p.red() == 0 && p.green() == 0 && p.blue() == 0) {
+            rgba.extend_from_slice(&[p.red(), p.green(), p.blue(), p.alpha()]);
+        } else {
             let c = p.demultiply();
-            [c.red(), c.green(), c.blue(), c.alpha()]
-        })
-        .collect();
+            rgba.extend_from_slice(&[c.red(), c.green(), c.blue(), c.alpha()]);
+        }
+    }
     Image {
         width: pixmap.width(),
         height: pixmap.height(),
@@ -499,10 +505,11 @@ impl Image {
         encoder.set_compression(compression);
         let data: Vec<u8> = if opaque {
             encoder.set_color(png::ColorType::Rgb);
-            self.rgba
-                .chunks_exact(4)
-                .flat_map(|p| [p[0], p[1], p[2]])
-                .collect()
+            let mut rgb = Vec::with_capacity(self.rgba.len() / 4 * 3);
+            for p in self.rgba.chunks_exact(4) {
+                rgb.extend_from_slice(&p[..3]);
+            }
+            rgb
         } else {
             encoder.set_color(png::ColorType::Rgba);
             self.rgba.clone()
@@ -554,5 +561,34 @@ impl Image {
             height: info.height,
             rgba,
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// `to_image` copies blank and opaque pixels without demultiplying
+    /// them: every pixel it gives is what `demultiply` gives (#1390).
+    #[test]
+    fn to_image_demultiplies_as_tiny_skia_does() {
+        let mut pixels = Vec::new();
+        for a in 0..=255u8 {
+            for c in [0, a / 3, a / 2, a] {
+                pixels.extend(sk::PremultipliedColorU8::from_rgba(c, a / 2, a, a));
+            }
+        }
+        let width = u32::try_from(pixels.len()).unwrap();
+        let mut pixmap = sk::Pixmap::new(width, 1).unwrap();
+        pixmap.pixels_mut().copy_from_slice(&pixels);
+        let image = to_image(&pixmap);
+        let expected: Vec<u8> = pixels
+            .iter()
+            .flat_map(|p| {
+                let c = p.demultiply();
+                [c.red(), c.green(), c.blue(), c.alpha()]
+            })
+            .collect();
+        assert_eq!(image.rgba, expected);
     }
 }
