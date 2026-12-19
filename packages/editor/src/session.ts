@@ -276,6 +276,19 @@ export class EditorSession {
     return range && text !== undefined && text !== null ? sliceBytes(text, range.start, range.end) : "";
   }
 
+  /**
+   * The selection as the pages show it: its text written as it is, without
+   * the markup between, the breaks between lines as spaces and between
+   * blocks as line breaks. What copying puts on the clipboard, and what
+   * pasting types back.
+   */
+  shownText(): string {
+    const range = this.range();
+    const text = range && this.texts.get(range.path);
+    if (!range || text === undefined || text === null) return "";
+    return this.map.shown(range.path, text, range.start, range.end);
+  }
+
   /** Places the caret at a stop, keeping the anchor when extending. */
   private async place(stop: number | null, extend: boolean, keepGoal = false): Promise<void> {
     if (stop === null) return;
@@ -522,6 +535,14 @@ export class EditorSession {
       this.focus = { path, offset: byteAt(now, start) };
       this.anchor = { path, offset: byteAt(now, end) };
       this.typing = null;
+      // A range that holds markup is not replaced, nor typed beside.
+      if (start !== end) {
+        await this.fresh();
+        if (!this.selectionDeletable()) {
+          this.anchor = { ...this.focus };
+          return false;
+        }
+      }
       if (text === "") return await this.deleteSelection(this.nextGroup()) === "deleted";
       await this.typeText(text, LABELS.type);
       return true;
@@ -576,9 +597,18 @@ export class EditorSession {
         other = forward ? graphemeAfter(text, offset) : graphemeBefore(text, offset);
       }
       if (other === null) return;
-      const start = Math.min(offset, other);
-      const end = Math.max(offset, other);
-      if (!map.shows(path, text, start, end)) return;
+      let start = Math.min(offset, other);
+      let end = Math.max(offset, other);
+      if (!map.shows(path, text, start, end)) {
+        // Markup stands between the caret and the character beside it on
+        // its line (the `*` of `*bold*`): that character goes, the markup
+        // stays.
+        const here = this.stop();
+        const line = here === null ? null : map.stops[here]!.line;
+        const beside = map.beside(path, offset, line, forward);
+        if (!beside) return;
+        ({ start, end } = beside);
+      }
       this.focus = { path, offset: start };
       this.anchor = { ...this.focus };
       await this.transact(LABELS.delete, [{ op: "editSource", range: { start, end }, text: "" }], this.nextGroup());
@@ -613,7 +643,7 @@ export class EditorSession {
    */
   async copy(cut = false): Promise<string> {
     const text = await this.run(async () => {
-      const selected = this.selectedText();
+      const selected = this.shownText();
       if (cut && selected !== "") {
         await this.endComposition();
         this.typing = null;
@@ -630,7 +660,7 @@ export class EditorSession {
    */
   cutIf(text: string): Promise<boolean> {
     return this.run(async () => {
-      if (text === "" || this.selectedText() !== text) return false;
+      if (text === "" || this.shownText() !== text) return false;
       await this.endComposition();
       this.typing = null;
       return await this.deleteSelection(this.nextGroup(), LABELS.cut) === "deleted";

@@ -309,3 +309,18 @@ test("a caret placed at the start of a line keeps to that line where the line be
   await session.move("up");
   assert.equal(session.focus.offset, 0);
 });
+
+test("inline markup is skipped by deleting and left out of copied text", () => {
+  const text = "A *bold* claim.\n\nNext";
+  // Segments for the characters the pages show, none for the asterisks.
+  const shown = [...text].map((c, i) => [c, i]).filter(([c, i]) => c !== "*" && c !== "\n" && !(i === 1 || i === 8));
+  const segments = shown.map(([, i]) => ({ line: i < 16 ? 0 : 1, file: 0, start: i, end: i + 1, left: i * 6, right: i * 6 + 6 }));
+  const map = new CaretMap({
+    paths: ["main.fol"],
+    lines: [{ page: 0, top: 0, bottom: 14, left: 0, right: 100, size: 11 }, { page: 0, top: 14, bottom: 28, left: 0, right: 100, size: 11 }],
+    stops: [], segments,
+  });
+  assert.deepEqual(map.beside("main.fol", 3, 0, false), { start: 0, end: 1 }); // Before "b": "A", past "*" and the space.
+  assert.deepEqual(map.beside("main.fol", 7, 0, true), { start: 9, end: 10 }); // After "d": past "* ", "c".
+  assert.equal(map.shown("main.fol", text, 0, text.length), "A bold claim.\nNext");
+});

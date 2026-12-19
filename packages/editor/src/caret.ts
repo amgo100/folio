@@ -255,6 +255,51 @@ export class CaretMap {
     }
     return gap(at, end);
   }
+
+  /**
+   * The bytes of the character the pages show nearest byte `offset` of
+   * `path` on line `line`, before it or (`forward`) after it: the glyph
+   * segment Backspace or Delete takes where markup stands between.
+   */
+  beside(path: string, offset: number, line: number | null, forward: boolean): { start: number; end: number } | null {
+    const file = this.fileOf.get(path);
+    if (file === undefined) return null;
+    let best: CaretSegment | null = null;
+    for (const s of this.segments) {
+      if (s.file !== file || (line !== null && s.line !== line)) continue;
+      if (forward ? s.start >= offset && (!best || s.start < best.start)
+        : s.end <= offset && (!best || s.end > best.end)) best = s;
+    }
+    return best ? { start: best.start, end: best.end } : null;
+  }
+
+  /**
+   * Bytes `start` to `end` of `path` as the pages show them: the text of
+   * its glyph segments, a gap with a blank line between them a line
+   * break, any other gap with a space or line break a space, and markup
+   * left out.
+   */
+  shown(path: string, text: string, start: number, end: number): string {
+    const file = this.fileOf.get(path);
+    if (file === undefined) return "";
+    const bytes = new TextEncoder().encode(text);
+    const parts = this.segments
+      .filter((s) => s.file === file && s.start >= start && s.end <= end)
+      .sort((a, b) => a.start - b.start);
+    let out = "";
+    let at = -1;
+    for (const s of parts) {
+      if (s.start < at) continue;
+      if (at >= 0 && s.start > at) {
+        const gap = decoder.decode(bytes.subarray(at, s.start));
+        if (/\n[ \t\r]*\n/u.test(gap)) out += "\n";
+        else if (/\s/u.test(gap)) out += " ";
+      }
+      out += decoder.decode(bytes.subarray(s.start, s.end));
+      at = s.end;
+    }
+    return out;
+  }
 }
 
 const decoder = new TextDecoder();

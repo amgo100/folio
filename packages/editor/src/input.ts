@@ -235,7 +235,7 @@ export class EditorInput {
 
   private clipboard(e: ClipboardEvent, cut: boolean): void {
     if (!this.session.busy) {
-      const text = this.session.selectedText();
+      const text = this.session.shownText();
       if (text === "" || !e.clipboardData) return;
       if (cut && !this.session.selectionDeletable()) {
         // A selection that holds markup is not cut: nothing is taken.
