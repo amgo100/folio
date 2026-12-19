@@ -516,3 +516,31 @@ fn a_space_typed_inside_a_word_keeps_the_full_compiles_page() {
         }
     }
 }
+
+#[test]
+fn the_flow_ends_above_the_footnotes_separator_not_another_shape() {
+    use folio::{Abs, Point};
+    use folio_component::{Color, Path, Shape};
+    let source = "A first paragraph says little.#footnote[A note at the foot.] It goes on.\n\n\
+                  A second paragraph says little more than the first.\n";
+    let world = world(source);
+    let pages = folio::pages(&world, Target::Pdf, None).unwrap().unwrap();
+    let page = pages.pages[0].clone();
+    let end = folio_core::layout::typing::flow_end(&page).unwrap();
+    assert!(end > Abs::zero());
+    // A shape in the body above the flow, such as a background or a rule,
+    // is not the separator: the flow still ends where it did.
+    let mut shaped = page.clone();
+    for (_, item) in shaped.fragment.items.make_mut() {
+        if let FragmentItem::Group(body) = item {
+            let rect = Shape::filled(Path::rect(Abs::pt(40.0), Abs::pt(4.0)), Color::BLACK);
+            let mut items = vec![(
+                Point::zero(),
+                FragmentItem::shape(rect, SourceRef::DETACHED),
+            )];
+            items.extend(body.items.iter().cloned());
+            body.items = items.into_iter().collect();
+        }
+    }
+    assert_eq!(folio_core::layout::typing::flow_end(&shaped), Some(end));
+}
