@@ -20,18 +20,20 @@ export class ComparePane {
   private revision: number;
   private readonly epoch: number;
   private closed = false;
+  private readonly onLost: () => void;
 
   /**
    * Opens the entry in the pane for `variant`, as of the project's
    * `revision` and `epoch`, which the window's changes are counted from.
    */
   constructor(client: StudioClient, editor: FolioEditorElement, variant: string | null, entry: string,
-    revision: number, epoch: number, onError: (error: unknown) => void) {
+    revision: number, epoch: number, onError: (error: unknown) => void, onLost: () => void) {
     this.client = client;
     this.editor = editor;
     this.variant = variant;
     this.revision = revision;
     this.epoch = epoch;
+    this.onLost = onLost;
     Object.assign(client.build, { target: "pdf", variant, version: null });
     this.session = new EditorSession(client);
     this.session.onError = onError;
@@ -43,22 +45,32 @@ export class ComparePane {
     }).catch(onError);
   }
 
-  /** Follows the project: other views' edits, reloads and saves come into this pane. */
+  /**
+   * Follows the project: other views' edits, reloads and saves come into
+   * this pane. A failure is shown and the pane asks again a moment later;
+   * where it missed changes, or the project is another, it hands itself
+   * back to the window (`onLost`), which opens the variant again.
+   */
   private async follow(): Promise<void> {
     while (!this.closed) {
-      let changes;
       try {
-        changes = await this.client.changes(this.revision, this.epoch);
+        const changes = await this.client.changes(this.revision, this.epoch);
+        if (this.closed) return;
+        if (changes.epoch !== this.epoch || changes.lost) {
+          this.onLost();
+          return;
+        }
+        for (const change of changes.changes) {
+          await receive(this.session, change);
+          this.revision = change.revision;
+        }
+        this.revision = changes.revision;
       } catch (error) {
         // Closing the pane closes its port: its wait ends.
         if (this.closed) return;
-        throw error;
+        this.session.onError(error);
+        await new Promise((r) => setTimeout(r, 1000));
       }
-      if (this.closed) return;
-      // Another project, or changes missed: the window closes the pane.
-      if (changes.epoch !== this.epoch || changes.lost) return;
-      for (const change of changes.changes) await receive(this.session, change);
-      this.revision = changes.revision;
     }
   }
 

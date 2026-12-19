@@ -43,6 +43,10 @@ function targetCore(editing) {
 
 async function setup() {
   const { editing, panels: core } = toyPanels({ "main.fol": MAIN });
+  // Every variant but `slides` makes a Word document.
+  core.builds = () => ["paper", "markscheme", "broken", "slides"].flatMap((variant) =>
+    (variant === "slides" ? ["pdf", "pptx"] : ["pdf", "docx"])
+      .map((target) => ({ variant, version: null, target })));
   const session = new EditorSession(editing);
   const panels = new Panels(session, core, { variant: "paper" }, { checkDelay: 0, caretDelay: 0 });
   await session.open("main.fol");
@@ -78,7 +82,7 @@ test("a paragraph reveals where it is written; one from no source does not", asy
 });
 
 test("an edit and another variant are read again", async () => {
-  const { view, session, panels } = await setup();
+  const { view, session, panels, targets } = await setup();
   await session.edit("main.fol", "Type", [{ op: "editSource", range: { start: 0, end: 0 }, text: "= Forces\n" }]);
   await tick();
   await view.refresh();
@@ -89,10 +93,12 @@ test("an edit and another variant are read again", async () => {
   assert.equal(view.variant, "markscheme");
   assert.equal(view.styleName("Question"), "Question (markscheme)");
 
+  const asked = targets.asked.length;
   await panels.builds.choose({ variant: "slides" });
   await tick();
   assert.equal(view.outline, null);
   assert.match(view.error, /no Word document/u);
+  assert.equal(targets.asked.length, asked, "a variant without a DOCX build is not asked for");
 
   await panels.builds.choose({ variant: "broken" });
   await tick();
@@ -111,5 +117,18 @@ test("a hidden outline reads nothing until it is shown again", async () => {
   await tick();
   assert.equal(targets.asked.length, asked + 1);
   assert.equal(view.outline.paragraphs[0].text, "= Waves");
+  view.dispose();
+});
+
+test("a view made hidden reads the outline when first shown", async () => {
+  const { panels, targets } = await setup();
+  const asked = targets.asked.length;
+  const view = new DocxOutlineView(panels, targets, { delay: 0, shown: false });
+  await tick();
+  assert.equal(targets.asked.length, asked);
+  view.shown = true;
+  await tick();
+  assert.equal(targets.asked.length, asked + 1);
+  assert.equal(view.outline.paragraphs[0].text, "#question(marks: 3)[");
   view.dispose();
 });

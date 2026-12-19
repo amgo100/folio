@@ -167,3 +167,42 @@ fn the_outline_matches_the_written_style_mapping() {
         assert_eq!(sourced, texted, "{variant:?}");
     }
 }
+
+/// On a Word template the outline names the template's own style ids and
+/// marks the styles it reuses (SPEC §11.2, D-111-1).
+#[test]
+fn the_outline_follows_a_word_template() {
+    let world = project("wordtemplate");
+    for variant in ["worksheet", "answers"] {
+        let variant = Name::new(variant).unwrap();
+        let outline = docx_outline(&world, Some(&variant), None)
+            .unwrap()
+            .expect("an outline");
+        let (document, styles) = written(&world, &variant);
+        let ids: Vec<&str> = outline
+            .paragraphs
+            .iter()
+            .map(|p| p.style.as_str())
+            .collect();
+        assert_eq!(ids, written_styles(&document), "{variant:?}");
+        for style in &outline.styles {
+            let name = written_name(&styles, &style.id)
+                .unwrap_or_else(|| panic!("{variant:?}: {} is not written", style.id));
+            if !style.reused {
+                assert_eq!(name.to_lowercase(), style.name.to_lowercase());
+            }
+        }
+        let heading = outline
+            .styles
+            .iter()
+            .find(|s| s.name == "Heading 1")
+            .unwrap_or_else(|| panic!("{:?}", outline.styles));
+        if variant.as_str() == "worksheet" {
+            assert_eq!(heading.id, "Kop1", "the template's own id");
+            assert!(heading.reused);
+        } else {
+            assert_eq!(heading.id, "Heading1");
+            assert!(!heading.reused);
+        }
+    }
+}

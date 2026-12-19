@@ -5,11 +5,13 @@
 //! document beside the pages.
 //!
 //! The outline is read from the document the DOCX target's Emit stage
-//! makes, the one the writer writes, so it follows the style mapping of
-//! SPEC §11.2 exactly: a paragraph's style is the one its `w:pStyle`
-//! names, by the name Word shows. On a Word template (`docx-template`), a
-//! style the template already has keeps the template's id in the file;
-//! [`OutlineStyle::reused`] says so.
+//! makes and the file the writer writes from it, so it follows the style
+//! mapping of SPEC §11.2 exactly: a paragraph's style is the one its
+//! `w:pStyle` names in the file, by the name the file's `styles.xml` gives
+//! it, as Word shows it. On a Word template (`docx-template`), a style the
+//! template already has is the template's, under its id
+//! ([`OutlineStyle::reused`]), and a style of Folio's own whose id or name
+//! the template takes has the fresh one the writer gives it.
 
 use std::collections::HashMap;
 use std::ops::Range;
@@ -18,7 +20,7 @@ use ecow::EcoString;
 use folio_component::Name;
 use folio_core::project::Target;
 use folio_ooxml::docx::{Block, BuiltinStyle, Inline, Paragraph};
-use folio_ooxml::report::{ReportItem, StyleOrigin};
+use folio_ooxml::report::{ReportItem, ReportStyleKind, StyleOrigin};
 
 use crate::diag::locate;
 use crate::{BuildKey, Failed, World, pipeline, stage};
@@ -26,8 +28,9 @@ use crate::{BuildKey, Failed, World, pipeline, stage};
 /// A paragraph of the outline.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct OutlineParagraph {
-    /// The id of its style in the document Folio makes (`Heading1`,
-    /// `Question2`), an index into [`DocxOutline::styles`] by id.
+    /// The id of its style in the written file, which its `w:pStyle`
+    /// names (`Heading1`, `Question2`, a template's `Kop1`), an index into
+    /// [`DocxOutline::styles`] by id.
     pub style: EcoString,
     /// Its text: its runs' and fields' results, without what Word
     /// numbers itself (list numbers) or draws (formulas, pictures).
@@ -43,7 +46,7 @@ pub struct OutlineParagraph {
 /// A paragraph style the outline's paragraphs name.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct OutlineStyle {
-    /// Its id in the document Folio makes.
+    /// Its id in the written file.
     pub id: EcoString,
     /// Its name as Word shows it (`Heading 1`, `Question 2`).
     pub name: EcoString,
@@ -87,19 +90,33 @@ pub fn docx_outline(
             key.version.clone(),
         );
         let made = pipeline::docx_made(db, build).as_ref()?;
-        // Where each of the document's styles landed, where the writer
-        // reports it: on a template, a reused style.
         let office = pipeline::docx_package(db, build);
-        let reused: HashMap<&str, bool> = office
+        // Where each of the document's paragraph styles landed, by its
+        // name, as the writer reports it on a template: its id in the
+        // file, and whether it is the template's.
+        let placed: HashMap<String, (&str, bool)> = office
             .report
             .styles()
             .filter_map(|item| match item {
-                ReportItem::Style { name, origin, .. } => {
-                    Some((name.as_str(), *origin == StyleOrigin::Template))
-                }
+                ReportItem::Style {
+                    name,
+                    kind: ReportStyleKind::Paragraph,
+                    origin,
+                    id,
+                    ..
+                } => Some((
+                    name.to_lowercase(),
+                    (id.as_str(), *origin == StyleOrigin::Template),
+                )),
                 _ => None,
             })
             .collect();
+        // The names the written file gives its styles.
+        let written = office
+            .written
+            .as_ref()
+            .and_then(|(bytes, _)| style_names(bytes))
+            .unwrap_or_default();
         let defined: HashMap<&str, &folio_ooxml::docx::ParagraphStyle> = made
             .docx
             .styles
@@ -111,22 +128,26 @@ pub fn docx_outline(
         let mut paragraphs = Vec::new();
         walk(&made.docx.body, 0, &mut paragraphs);
         for (paragraph, depth) in paragraphs {
-            let id = paragraph.style.as_str();
+            let own = paragraph.style.as_str();
+            let style = defined.get(own);
+            // The name the writer places it by: a built-in style's is
+            // Word's (`heading 1`).
+            let name = match (style, BuiltinStyle::from_id(own)) {
+                (Some(style), _) => style.name.clone(),
+                (None, Some(builtin)) => builtin.name(),
+                (None, None) => own.to_owned(),
+            };
+            let (id, reused) = placed
+                .get(&name.to_lowercase())
+                .copied()
+                .unwrap_or((own, false));
             if !outline.styles.iter().any(|s| s.id == id) {
-                // Word's built-in styles by the names Word shows
-                // (`Heading 1`, not `heading 1`).
-                let style = defined.get(id);
-                let name = match (BuiltinStyle::from_id(id), style) {
-                    (Some(builtin), _) => builtin.display_name(),
-                    (None, Some(style)) => style.name.clone(),
-                    (None, None) => id.to_owned(),
-                };
-                let based_on = style.and_then(|s| s.based_on.clone());
+                let name = written.get(id).cloned().unwrap_or(name);
                 outline.styles.push(OutlineStyle {
                     id: id.into(),
-                    reused: reused.get(name.as_str()).copied().unwrap_or(false),
-                    name: name.into(),
-                    based_on: based_on.map(Into::into),
+                    name: shown_name(id, &name).into(),
+                    based_on: style.and_then(|s| s.based_on.clone()).map(Into::into),
+                    reused,
                 });
             }
             let mut text = String::new();
@@ -154,6 +175,66 @@ pub fn docx_outline(
         }
         Some(outline)
     })
+}
+
+/// The name Word shows for a style of the file: a built-in style's in
+/// English with a capital (`Heading 1` for `heading 1`), by its id or by
+/// its name (a template's `Kop1` named `heading 1`).
+fn shown_name(id: &str, name: &str) -> String {
+    if let Some(builtin) = BuiltinStyle::from_id(id) {
+        return builtin.display_name();
+    }
+    let builtins = [
+        BuiltinStyle::Normal,
+        BuiltinStyle::Title,
+        BuiltinStyle::FootnoteText,
+        BuiltinStyle::TableOfFigures,
+    ]
+    .into_iter()
+    .chain((1..=9).map(BuiltinStyle::Heading))
+    .chain((1..=9).map(BuiltinStyle::Toc));
+    for builtin in builtins {
+        if builtin.name().eq_ignore_ascii_case(name) {
+            return builtin.display_name();
+        }
+    }
+    name.to_owned()
+}
+
+/// The name of each paragraph style of a written package's `styles.xml`,
+/// by its id.
+fn style_names(package: &[u8]) -> Option<HashMap<String, String>> {
+    let mut archive = zip::ZipArchive::new(std::io::Cursor::new(package)).ok()?;
+    let mut xml = String::new();
+    std::io::Read::read_to_string(&mut archive.by_name("word/styles.xml").ok()?, &mut xml).ok()?;
+    let attribute = |text: &str, name: &str| -> Option<String> {
+        let (_, rest) = text.split_once(&format!("{name}=\""))?;
+        Some(unescape(rest.split_once('"')?.0))
+    };
+    let mut out = HashMap::new();
+    for style in xml.split("<w:style ").skip(1) {
+        let style = style.split("</w:style>").next().unwrap_or(style);
+        let head = style.split_once('>').map_or(style, |(h, _)| h);
+        if attribute(head, "w:type").as_deref() != Some("paragraph") {
+            continue;
+        }
+        let name = style
+            .split_once("<w:name ")
+            .and_then(|(_, rest)| attribute(rest, "w:val"));
+        if let (Some(id), Some(name)) = (attribute(head, "w:styleId"), name) {
+            out.insert(id, name);
+        }
+    }
+    Some(out)
+}
+
+/// XML's five escapes undone.
+fn unescape(text: &str) -> String {
+    text.replace("&lt;", "<")
+        .replace("&gt;", ">")
+        .replace("&quot;", "\"")
+        .replace("&apos;", "'")
+        .replace("&amp;", "&")
 }
 
 /// The paragraphs of blocks in the order the writer writes them, as

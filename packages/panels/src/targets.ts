@@ -76,11 +76,19 @@ export class DocxOutlineView extends Model {
   private visible = true;
   private stale = false;
 
-  constructor(panels: Panels, core: TargetCore, options: { delay?: number } = {}) {
+  /**
+   * `shown: false` makes a view a host shows later: it reads the outline
+   * when first shown.
+   */
+  constructor(panels: Panels, core: TargetCore, options: { delay?: number; shown?: boolean } = {}) {
     super();
     this.panels = panels;
     this.core = core;
     this.delay = options.delay ?? 300;
+    if (options.shown === false) {
+      this.visible = false;
+      this.stale = true;
+    }
     this.stops.push(panels.session.subscribe((change) => {
       if (change.kind === "text") this.later();
     }));
@@ -112,6 +120,9 @@ export class DocxOutlineView extends Model {
   async refresh(): Promise<void> {
     const { variant, version } = this.panels.build;
     const answer = await this.latest.run(async () => {
+      if (!this.panels.builds.targets(variant).includes("docx")) {
+        return { outline: null, error: "This variant makes no Word document: the project declares no DOCX build of it." };
+      }
       await this.panels.session.drained();
       try {
         return { outline: await this.core.docxOutline(variant, version), error: null };

@@ -174,6 +174,8 @@ export class StudioWindow {
   masterEditor: MasterEditor | null = null;
   outline: DocxOutlineView | null = null;
   compare: ComparePane | null = null;
+  // Counts the comparisons begun and ended, so that one whose port opens late is dropped.
+  private compareToken = 0;
   view: View = "pages";
   zoom = 1;
   /** The paths with buffers open in the session. */
@@ -278,6 +280,8 @@ export class StudioWindow {
     this.outline?.dispose();
     this.outline = null;
     this.closeCompare();
+    this.view = "pages";
+    document.body.classList.remove("view-outline");
     this.session = null;
     this.panels = null;
     this.editor.session = null;
@@ -344,8 +348,8 @@ export class StudioWindow {
     this.stops.push(styleEditor.subscribe(failed(styleEditor)), masterEditor.subscribe(failed(masterEditor)));
     model("style-editor", styleEditor);
     model("masters", masterEditor);
-    // The Word outline of the variant, read while it is shown.
-    const outline = new DocxOutlineView(panels, this.client);
+    // The Word outline of the variant, read once shown and while it is.
+    const outline = new DocxOutlineView(panels, this.client, { shown: false });
     this.outline = outline;
     model("outline", outline);
     // The variants another view can show beside this one, as the switcher lists them.
@@ -362,7 +366,6 @@ export class StudioWindow {
     // An addon without style editing (before API 0.2.11) leaves the two editors empty.
     const unstyled = (e: unknown) => this.status(e instanceof Error ? e.message : String(e));
     await Promise.all([panels.refreshAll(), styleEditor.refresh().catch(unstyled), masterEditor.refresh().catch(unstyled)]);
-    this.view = "pages";
     this.showViews();
     document.title = `${info.name} — Folio Studio`;
     this.showState();
@@ -399,16 +402,22 @@ export class StudioWindow {
     if (this.compare && !others.includes(this.compare.variant ?? "")) this.closeCompare();
   }
 
-  /** Shows the build's pages, the deck's slides (the live build) or the Word outline. */
+  /**
+   * Shows the build's pages, the deck's slides (the live build, else the
+   * PDF build's step pages) or the Word outline, which is read as it is
+   * shown.
+   */
   async setView(view: View): Promise<void> {
     const panels = this.panels;
     if (!panels) return;
     this.view = view;
     document.body.classList.toggle("view-outline", view === "outline");
     if (this.outline) this.outline.shown = view === "outline";
-    const target = view === "slides" ? "live" : "pdf";
-    if (panels.build.target !== target) await panels.builds.choose({ target });
-    if (view === "outline") await this.outline?.refresh();
+    // Only a build the variant declares is laid out.
+    const targets = panels.builds.targets(panels.build.variant);
+    const target = view === "slides" && targets.includes("live") ? "live"
+      : targets.includes("pdf") ? "pdf" : null;
+    if (target !== null && panels.build.target !== target) await panels.builds.choose({ target });
     this.showViews();
   }
 
@@ -417,15 +426,25 @@ export class StudioWindow {
     this.closeCompare();
     const entry = this.info?.entry;
     if (variant === null || !entry || !this.session) return;
+    // A later choice, or another project, while the port opens wins.
+    const token = this.compareToken;
     const client = new StudioClient(await this.connect());
-    this.compare = new ComparePane(client, this.compareEditor, variant, entry, this.revision, this.epoch,
-      (e) => this.status(e instanceof Error ? e.message : String(e)));
+    if (token !== this.compareToken || entry !== this.info?.entry || !this.session) {
+      client.close();
+      return;
+    }
+    const pane: ComparePane = new ComparePane(client, this.compareEditor, variant, entry, this.revision, this.epoch,
+      (e) => this.status(e instanceof Error ? e.message : String(e)),
+      // Changes it missed: the variant is opened again, as of now.
+      () => { if (this.compare === pane) void this.compareWith(variant); });
+    this.compare = pane;
     document.body.classList.add("comparing");
     this.fit();
     this.showViews();
   }
 
   private closeCompare(): void {
+    this.compareToken += 1;
     this.compare?.close();
     this.compare = null;
     document.body.classList.remove("comparing");

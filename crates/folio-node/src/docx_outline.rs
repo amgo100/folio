@@ -14,19 +14,19 @@ use crate::host::{Host, HostError, HostResult, failed};
 impl Host {
     /// The DOCX outline of a variant and version: each paragraph of the
     /// Word document its DOCX build writes, with the Word style it
-    /// receives and where its text is written.
+    /// receives and where its text is written. An error where the manifest
+    /// declares no DOCX build of that variant and version.
     pub fn docx_outline(&self, variant: Option<&str>, version: Option<&str>) -> HostResult<Value> {
         let key = Host::build_key(variant, "docx", version)?;
-        if let Some(name) = &key.variant
-            && !self
-                .world()
-                .builds()
-                .iter()
-                .any(|(v, _)| v.as_ref() == Some(name))
-        {
-            return Err(HostError(format!(
-                "the project declares no variant `{name}`"
-            )));
+        if !self.world().versioned_builds().contains(&key) {
+            let mut build = String::from("a DOCX build");
+            if let Some(name) = &key.variant {
+                build.push_str(&format!(" of variant `{name}`"));
+            }
+            if let Some(name) = &key.version {
+                build.push_str(&format!(" in version `{name}`"));
+            }
+            return Err(HostError(format!("the project declares no {build}")));
         }
         let outline = docx_outline(self.world(), key.variant.as_ref(), key.version.as_ref())
             .map_err(failed)?;
