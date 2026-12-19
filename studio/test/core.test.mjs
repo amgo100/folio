@@ -102,6 +102,11 @@ class FakeEditor {
     this.revisions.set(path, (this.revisions.get(path) ?? 0) + 1);
     return { path, changes: [changes], state: this.state(path) };
   }
+  // The maths editor (API 0.2.13): a formula around an offset, and an operation typing text.
+  mathFormula(path, at) { return { path, at }; }
+  mathEdit(project, path, label, op, group) {
+    return { event: this.transact(project, path, label, [{ op: "insertText", at: op.at, text: op.text }]), caret: null };
+  }
   // A drag of a drawing's point (API 0.2.16): its coordinates written over the range.
   graphicEdit(project, path, label, op, group) {
     return this.transact(project, path, label, [{ op: "editSource", range: op.point, text: `(${op.x}, ${op.y})` }]);
@@ -278,7 +283,7 @@ test("a window reaches only its calls", () => {
   assert.deepEqual(Object.keys(a).sort(), [
     "blockAt", "builds", "changes", "check", "complete", "deckManifest", "definition", "docxOutline", "dropBlock", "elementStyle",
     "formatElement", "glyphs", "graphic", "graphicEdit", "graphicLabel", "handles", "hover", "info", "insertMenu", "insertable",
-    "inspect", "inspectorForm", "layout", "masters", "open", "promote",
+    "inspect", "inspectorForm", "layout", "masters", "mathEdit", "mathFormula", "mathText", "open", "promote",
     "redo", "rename", "save", "setDeclaration",
     "setMasterProperty", "sourceAt", "spelling", "squiggles", "styleRules", "styles", "stylesheets", "suggest",
     "transact",
@@ -539,4 +544,16 @@ test("a window reads drawings and drags them, its drags shared with other window
   const seen = await b.changes(0, 1);
   assert.ok(seen.changes.some((c) => c.kind === "edit" && c.event.path === "main.fol"), "the other window is told");
   assert.equal(event.path, "main.fol");
+});
+
+test("a window reads formulas and edits them, its edits shared with other windows", async () => {
+  const { a, b } = opened();
+  a.open("main.fol");
+  assert.deepEqual(a.mathFormula("main.fol", 2), { path: "main.fol", at: 2 });
+  assert.equal(a.mathText("main.fol"), "one\ntwo\n");
+  const made = a.mathEdit("main.fol", "Type", { op: "insertText", at: 0, text: "x" }, 3);
+  assert.equal(FakeEditor.buffers.get("main.fol"), "xone\ntwo\n");
+  assert.equal(made.event.path, "main.fol");
+  const seen = await b.changes(0, 1);
+  assert.ok(seen.changes.some((c) => c.kind === "edit" && c.event.path === "main.fol"), "the other window is told");
 });
