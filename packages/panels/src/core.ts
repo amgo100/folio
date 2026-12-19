@@ -2,7 +2,8 @@
 // server's features through the library, as `folio-node`'s `Project`
 // answers them from API 0.2.7 (`complete`, `hover`, `inspect`, `styles`,
 // `insertable`, `check`, with `builds` and `deckManifest`), and from 0.2.12
-// `inspectorForm` and `insertMenu`. Offsets are
+// `inspectorForm` and `insertMenu`, and from 0.2.14 `definition`, `rename`
+// and `sourceAt`. Offsets are
 // bytes of the sources' UTF-8 text (`check`'s in the file, as
 // `docs/diagnostics-json.md` gives them). A core is the addon in the host's
 // process (`addonPanelsCore`), or one on the far end of a `MessagePort`
@@ -215,6 +216,33 @@ export interface DeckSlide {
 /** A deck build's manifest: the parts the step strip reads. */
 export interface DeckManifest { pages: DeckPage[]; slides: DeckSlide[] }
 
+/** A place in a source: its project path and bytes. */
+export interface SourcePlace { path: string; range: ByteRange }
+
+/** Where something is defined (API 0.2.14): a place in a source, or the schema page of an element no file declares. */
+export type Definition =
+  | { kind: "source"; path: string; range: ByteRange }
+  | { kind: "schema"; name: string; text: string | null };
+
+/** The edits of each file that rename a label (API 0.2.14), each file's in the order of their ranges. */
+export interface Renaming {
+  from: string;
+  to: string;
+  files: { path: string; edits: { range: ByteRange; text: string }[] }[];
+}
+
+/**
+ * What a page shows at a point (API 0.2.14): its editability class (SPEC
+ * §12.4) and where *Edit source* jumps to edit it.
+ */
+export interface SourceAt {
+  class: "literal" | "instance" | "generated";
+  node: SourcePlace;
+  call: SourcePlace | null;
+  definition: SourcePlace | null;
+  jump: SourcePlace;
+}
+
 type Maybe<T> = T | Promise<T>;
 
 /** What the panels need of a core. */
@@ -237,6 +265,12 @@ export interface PanelsCore {
   inspectorForm?(build: Build, path: string, byte: number, end?: number, lang?: string): Maybe<InspectorForm | null>;
   /** The insert menu in `lang` (API 0.2.12). A core without it offers `insertable`'s elements alone. */
   insertMenu?(lang?: string): Maybe<MenuEntry[]>;
+  /** Where what is written at `byte` of `path` is defined (API 0.2.14). */
+  definition?(path: string, byte: number): Maybe<Definition[]>;
+  /** The edits that rename the label written at `byte` of `path` to `to`; rejects with why it cannot (API 0.2.14). */
+  rename?(path: string, byte: number, to: string): Maybe<Renaming>;
+  /** What page `page` of a build shows at `x`, `y` (points), with where *Edit source* jumps (API 0.2.14). */
+  sourceAt?(build: Build, page: number, x: number, y: number): Maybe<SourceAt | null>;
 }
 
 /** The parts of `folio-node`'s `Project` (API 0.2.7) the panels use. */
@@ -253,9 +287,19 @@ export interface AddonPanelsProject {
   inspectorForm?(target: string, variant: string | null, path: string, byte: number, end: number | null, lang: string | null): unknown;
   /** API 0.2.12. */
   insertMenu?(lang: string | null): unknown;
+  /** API 0.2.14. */
+  definition?(path: string, byte: number): unknown;
+  /** API 0.2.14. */
+  rename?(path: string, byte: number, to: string): unknown;
+  /** API 0.2.14. */
+  sourceAt?(target: string, variant: string | null, version: string | null, page: number, x: number, y: number): unknown;
 }
 
-/** The panels' core on a `folio-node` `Project` (API 0.2.7 or later; forms and entries from 0.2.12). */
+/**
+ * The panels' core on a `folio-node` `Project` (API 0.2.7 or later; forms
+ * and entries from 0.2.12; definitions, renames and *Edit source* from
+ * 0.2.14).
+ */
 export function addonPanelsCore(project: AddonPanelsProject): PanelsCore {
   return {
     builds: () => project.builds() as Build[],
@@ -270,6 +314,12 @@ export function addonPanelsCore(project: AddonPanelsProject): PanelsCore {
       inspectorForm: (b: Build, path: string, byte: number, end?: number, lang?: string) =>
         project.inspectorForm!(b.target, b.variant, path, byte, end ?? null, lang ?? null) as InspectorForm | null,
       insertMenu: (lang?: string) => project.insertMenu!(lang ?? null) as MenuEntry[],
+    } : {}),
+    ...(project.definition && project.rename && project.sourceAt ? {
+      definition: (path: string, byte: number) => project.definition!(path, byte) as Definition[],
+      rename: (path: string, byte: number, to: string) => project.rename!(path, byte, to) as Renaming,
+      sourceAt: (b: Build, page: number, x: number, y: number) =>
+        project.sourceAt!(b.target, b.variant, b.version, page, x, y) as SourceAt | null,
     } : {}),
   };
 }
@@ -288,6 +338,13 @@ export function servePanelsCore(port: MessagePort, core: PanelsCore): () => void
     inspectorForm: (build: Build, path: string, byte: number, end?: number, lang?: string) =>
       core.inspectorForm ? core.inspectorForm(build, path, byte, end, lang) : null,
     insertMenu: (lang?: string) => (core.insertMenu ? core.insertMenu(lang) : null),
+    definition: (path: string, byte: number) => (core.definition ? core.definition(path, byte) : null),
+    rename: (path: string, byte: number, to: string) => {
+      if (!core.rename) throw new Error("this core cannot rename labels");
+      return core.rename(path, byte, to);
+    },
+    sourceAt: (build: Build, page: number, x: number, y: number) =>
+      core.sourceAt ? core.sourceAt(build, page, x, y) : null,
   });
 }
 
@@ -314,6 +371,14 @@ export class PanelsCoreClient implements PanelsCore {
   }
   /** An empty menu where the far core has no entries: the panels then use `insertable`. */
   async insertMenu(lang?: string) { return (await this.call<MenuEntry[] | null>("insertMenu", lang)) ?? []; }
+  /** Nothing where the far core has no definitions. */
+  async definition(path: string, byte: number) { return (await this.call<Definition[] | null>("definition", path, byte)) ?? []; }
+  /** Rejects with why the label cannot be renamed, or where the far core cannot rename. */
+  rename(path: string, byte: number, to: string) { return this.call<Renaming>("rename", path, byte, to); }
+  /** Null where the far core cannot tell. */
+  sourceAt(build: Build, page: number, x: number, y: number) {
+    return this.call<SourceAt | null>("sourceAt", build, page, x, y);
+  }
   /** Stops listening; calls still waiting fail. */
   close(): void { this.connection.close(); }
 }

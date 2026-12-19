@@ -80,7 +80,7 @@ use std::collections::{HashMap, HashSet};
 use std::ops::Range;
 
 use ecow::EcoString;
-use folio_component::{Fragment, Glyph, Location, Name, ObjectBox, SourceRef};
+use folio_component::{Fragment, Glyph, ImageBox, Location, Name, ObjectBox, SourceRef};
 use folio_core::eval::{Element, Node, Value};
 use folio_core::locate::{Frame, Origin};
 use folio_core::project::ProjectPath;
@@ -284,6 +284,11 @@ impl<'a> Classifier<'a> {
     /// The class of the element an object is the box of.
     pub fn object(&self, object: &ObjectBox) -> Option<Editable> {
         self.classify(object.location.source, None, Some(object.location))
+    }
+
+    /// The class of the element an image is the picture of.
+    pub fn image(&self, image: &ImageBox) -> Option<Editable> {
+        self.classify(image.location.source, None, Some(image.location))
     }
 
     /// The class of a source node, as a glyph, shape or fragment names it,

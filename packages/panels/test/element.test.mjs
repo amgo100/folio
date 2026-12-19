@@ -48,6 +48,7 @@ const imports = Object.fromEntries([
 ]);
 
 const MAIN = "#question(marks: 3)[\n#part[Find the force.]\n]\n\nA TODO here.\n";
+const LABELS = "= Intro <intro>\n\nSee @intro and MARK.\n";
 
 const page = `<!doctype html>
 <script type="importmap">${JSON.stringify({ imports })}</script>
@@ -65,7 +66,7 @@ const page = `<!doctype html>
   import { definePanels } from "/panels/src/element.ts";
   import { toyPanels } from "/panels/test/toy.mjs";
   definePanels();
-  const { editing, panels: core } = toyPanels({ "main.fol": ${JSON.stringify(MAIN)}, "main.fsty": "question { space-before: 6pt; }\\n", "crlf.fol": "First\\r\\nSecond\\r\\n" });
+  const { editing, panels: core } = toyPanels({ "main.fol": ${JSON.stringify(MAIN)}, "main.fsty": "question { space-before: 6pt; }\\n", "crlf.fol": "First\\r\\nSecond\\r\\n", "labels.fol": ${JSON.stringify(LABELS)} });
   // A form as API 0.2.11 gives it: a question's marks as a spinner.
   core.inspectorForm = async (build, path, byte, end) => {
     const found = await core.inspect(build, path, byte, end);
@@ -76,11 +77,53 @@ const page = `<!doctype html>
     }));
     return { fields, handles: [], grid: null };
   };
+  // Definitions, renames and Edit source as API 0.2.13 gives them, read
+  // from the text: a label's references are defined where \`<label>\` is.
+  const enc = new TextEncoder();
+  const len = (t) => enc.encode(t).length;
+  const labelAt = (text, byte) => {
+    const i = new TextDecoder().decode(enc.encode(text).slice(0, byte)).length;
+    let a = i, b = i;
+    while (a > 0 && /[\\w:-]/.test(text[a - 1])) a--;
+    while (b < text.length && /[\\w:-]/.test(text[b])) b++;
+    return a < b && /[@<]/.test(text[a - 1] ?? "") ? text.slice(a, b) : null;
+  };
+  core.definition = (path, byte) => {
+    const text = editing.files.get(path);
+    const label = labelAt(text, byte);
+    if (label === null) return [];
+    const i = text.indexOf("<" + label + ">");
+    return i < 0 ? [] : [{ kind: "source", path, range: { start: len(text.slice(0, i + 1)), end: len(text.slice(0, i + 1 + label.length)) } }];
+  };
+  core.rename = (path, byte, to) => {
+    const text = editing.files.get(path);
+    const from = labelAt(text, byte);
+    if (from === null) throw new Error("there is no label here to rename");
+    if (!/^[\\w:-]+$/.test(to)) throw new Error(to + " is not a label");
+    const edits = [];
+    for (const m of text.matchAll(new RegExp("[@<]" + from + "(?![\\w:-])", "g"))) {
+      const start = len(text.slice(0, m.index + 1));
+      edits.push({ range: { start, end: start + len(from) }, text: to });
+    }
+    return { from, to, files: [{ path, edits }] };
+  };
+  core.sourceAt = (build, page, x, y) => {
+    const text = editing.files.get("labels.fol");
+    const i = text.indexOf("MARK");
+    const place = { path: "labels.fol", range: { start: len(text.slice(0, i)), end: len(text.slice(0, i + 4)) } };
+    return page === 0 ? { class: "generated", node: place, call: null, definition: null, jump: place } : null;
+  };
   const session = new EditorSession(editing);
   window.errors = [];
   session.onError = (e) => window.errors.push(String(e));
   const panels = new Panels(session, core, { variant: "paper" }, { checkDelay: 0, caretDelay: 0 });
-  panels.subscribe((e) => { if (e.kind === "error") window.errors.push(String(e.error)); });
+  panels.subscribe((e) => {
+    if (e.kind === "error") window.errors.push(String(e.error));
+    if (e.kind === "reveal" && e.path !== $("source").path) {
+      // As a host does: the file opened in the pane, then shown.
+      void $("source").open(e.path).then(() => panels.emit(e));
+    }
+  });
   window.session = session;
   window.panels = panels;
   const $ = (id) => document.getElementById(id);
@@ -243,6 +286,115 @@ test("the panels draw their models, make their edits, and the source pane edits 
     assert.deepEqual(crlf, ["First\r\nThe Second\r\n", "First\r\nThe Second\r\n"]);
 
     assert.deepEqual(s.errors, []);
+    assert.deepEqual(errors, []);
+  } finally {
+    await browser.close();
+    server.close();
+  }
+});
+
+test("the source pane shares the session's undo, caret, definitions, renames and Edit source", { skip: !chromium }, async () => {
+  const server = serveFiles();
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const browser = await chromium.launch();
+  try {
+    const tab = await browser.newPage();
+    const errors = [];
+    tab.on("pageerror", (e) => errors.push(e));
+    tab.on("console", (m) => { if (m.type() === "error") errors.push(m.text()); });
+    await tab.goto(`http://127.0.0.1:${server.address().port}/`);
+    assert.equal(await tab.evaluate(() => window.ready), true);
+    const settled = () => tab.evaluate(() => window.settled());
+    const state = () => tab.evaluate(async () => {
+      await window.settled();
+      const pane = document.getElementById("source");
+      const sel = pane.editor.state.selection.main;
+      return {
+        path: pane.path,
+        pane: pane.editor.state.sliceDoc(),
+        core: window.session.text(pane.path),
+        selection: [sel.anchor, sel.head],
+        focus: window.session.focus,
+        anchor: window.session.anchor,
+      };
+    });
+
+    // One history: typed in the pane, then an edit on the pages (a panel's),
+    // undone from the pane last first.
+    await tab.locator("#source .cm-content").click();
+    await tab.keyboard.press("Control+End");
+    await tab.keyboard.type("Typed.");
+    await settled();
+    await tab.evaluate(() => window.session.edit("main.fol", "Elsewhere",
+      [{ op: "editSource", range: { start: 0, end: 0 }, text: "= Title\n\n" }]));
+    let s = await state();
+    assert.ok(s.pane.startsWith("= Title\n\n") && s.pane.endsWith("Typed."), s.pane);
+    await tab.locator("#source .cm-content").click();
+    await tab.keyboard.press("Control+z");
+    s = await state();
+    assert.equal(s.pane, MAIN + "Typed.", "the last step, made on the pages, undone first");
+    assert.equal(s.core, s.pane);
+    await tab.keyboard.press("Control+z");
+    s = await state();
+    assert.equal(s.pane, MAIN, "then the typing");
+    await tab.keyboard.press("Control+y");
+    s = await state();
+    assert.equal(s.pane, MAIN + "Typed.", "redone");
+    await tab.keyboard.press("Control+z");
+    await tab.keyboard.press("Control+Shift+KeyZ");
+    s = await state();
+    assert.equal(s.pane, MAIN + "Typed.", "redone with Shift");
+
+    // The caret: one put on the pages shows in the pane, and one put in the
+    // pane is the session's.
+    await tab.locator("#builds").click();
+    await tab.evaluate((at) => window.session.select("main.fol", at, at + 4), offset(MAIN, "Find"));
+    s = await state();
+    assert.deepEqual(s.selection, [MAIN.indexOf("Find"), MAIN.indexOf("Find") + 4]);
+    await tab.locator("#source .cm-line", { hasText: "A TODO here." }).click();
+    await tab.keyboard.press("Home");
+    s = await state();
+    assert.deepEqual(s.focus, { path: "main.fol", offset: offset(MAIN, "A TODO") });
+    assert.deepEqual(s.anchor, s.focus);
+
+    // Go-to-definition with F12.
+    await tab.evaluate(() => document.getElementById("source").open("labels.fol"));
+    await tab.locator("#source .cm-line", { hasText: "See" }).click();
+    await tab.keyboard.press("Home");
+    for (let i = 0; i < "See @in".length; i++) await tab.keyboard.press("ArrowRight");
+    await tab.keyboard.press("F12");
+    s = await state();
+    const intro = LABELS.indexOf("intro");
+    assert.deepEqual(s.selection, [intro, intro + 5]);
+
+    // Rename with F2: the label and its reference, one undo step.
+    await tab.keyboard.press("F2");
+    const box = tab.locator("#source .folio-rename input");
+    assert.equal(await box.inputValue(), "intro");
+    await box.fill("taken>");
+    await box.press("Enter");
+    s = await state();
+    assert.equal(s.pane, LABELS, "a refused name changes nothing");
+    assert.match(await tab.locator("#source .folio-rename-error").textContent(), /is not a label/);
+    await box.fill("opening");
+    await box.press("Enter");
+    s = await state();
+    assert.equal(s.pane, "= Intro <opening>\n\nSee @opening and MARK.\n");
+    assert.equal(s.core, s.pane);
+    assert.equal(await tab.locator("#source .folio-rename").count(), 0, "the box closed");
+    await tab.keyboard.press("Control+z");
+    s = await state();
+    assert.equal(s.pane, LABELS, "the rename undone in one step");
+
+    // Edit source from a point on the pages opens the pane at what made it.
+    await tab.evaluate(() => document.getElementById("source").open("main.fol"));
+    const found = await tab.evaluate(() => window.panels.editSource(0, 10, 10));
+    assert.equal(found.class, "generated");
+    s = await state();
+    assert.equal(s.path, "labels.fol");
+    assert.deepEqual(s.selection, [LABELS.indexOf("MARK"), LABELS.indexOf("MARK") + 4]);
+    assert.equal(await tab.evaluate(() => window.panels.editSource(3, 10, 10)), null);
+
     assert.deepEqual(errors, []);
   } finally {
     await browser.close();

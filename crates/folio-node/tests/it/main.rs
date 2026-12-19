@@ -14,6 +14,7 @@ mod pages;
 mod paint;
 mod portable;
 mod present;
+mod source_pane;
 mod spelling;
 mod store;
 mod studio;
