@@ -24,6 +24,21 @@ Prebuilt binaries for hosts, and how a host bundles them, are in
 
 Each version lists what it adds and, before 1.0, what it breaks.
 
+## 0.2.32
+
+Adds project settings (SPEC §4.1, §12.4, #160). `Project.settings()`
+answers what an editor shows of `folio.toml`: `{ entry, lang, styles,
+variants: [{ name, targets, styles }], groups: [{ name, variants,
+counters }], output, embedFonts, targets }`. `Project.editSettings(change)`
+answers the manifest's text after one change, `{ text, label }`, keeping
+its comments and layout: `setLang`, `setStyles`, `addVariant`,
+`removeVariant` (taking the variant out of its numbering groups, and a
+group left with one variant away), `setTargets`, `setGroup`,
+`removeGroup`, `setOutput` and `setEmbedFonts`. An optional second
+argument is the text to change, as the host's store holds the file, else
+the manifest the project last read. It throws why where the manifest
+would not read, and changes nothing: the host writes the text.
+
 ## 0.2.31
 
 Adds the project templates (SPEC §12.1, §12.4, #160). `templates()`

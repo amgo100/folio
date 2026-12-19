@@ -100,7 +100,8 @@ export interface EditEvent {
  */
 export interface BufferChange {
   revision: number;
-  kind: "edit" | "reload" | "conflict" | "removed" | "saved";
+  /** `settings`: `folio.toml` changed (#160), so builds may have come or gone. */
+  kind: "edit" | "reload" | "conflict" | "removed" | "saved" | "settings";
   path: string;
   event: EditEvent | null;
 }

@@ -54,6 +54,7 @@ pub mod inspect;
 pub mod leaks;
 pub mod live;
 pub mod loader;
+pub mod manifest_edit;
 pub mod margin_note;
 pub mod mirror;
 mod office_shapes;
