@@ -28,7 +28,7 @@ export interface MirrorNode {
   /** The nodes it holds that the page shows, in reading order. */
   children: MirrorNode[];
   /**
-   * Where its element is written, in bytes of the file (API 0.2.21 or
+   * Where its element is written, in bytes of the file (API 0.2.22 or
    * later; absent before, null for text no element holds).
    */
   place?: { path: string; start: number; end: number } | null;

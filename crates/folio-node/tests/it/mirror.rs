@@ -26,7 +26,7 @@ fn a_page_s_mirror_follows_edits() {
     assert_eq!(list["kind"], "numbered");
     assert_eq!(list["children"][0]["text"], "1.");
     assert_eq!(list["children"][0]["children"][0]["text"], "Mass in kg.");
-    // Each node says where its element is written (API 0.2.21).
+    // Each node says where its element is written (API 0.2.22).
     assert_eq!(heading["place"]["path"], "main.fol");
     let start = heading["place"]["start"].as_u64().unwrap() as usize;
     let end = heading["place"]["end"].as_u64().unwrap() as usize;

@@ -19,7 +19,7 @@ impl Host {
     /// The accessible mirror of page `page` (from 0) of a build that lays
     /// out pages (PDF or live): each node `{ role, level, kind, text,
     /// children, place }`, `place` `{ path, start, end }` where its element
-    /// is written (API 0.2.21) or `null`, `level` a heading's (1 to 6) and `kind` a list's
+    /// is written (API 0.2.22) or `null`, `level` a heading's (1 to 6) and `kind` a list's
     /// (`bulleted`, `numbered` or `terms`), else `null`. `null` where the
     /// page does not exist or the build lays nothing out.
     pub fn page_mirror(

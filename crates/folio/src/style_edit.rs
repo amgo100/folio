@@ -103,6 +103,9 @@ pub enum StyleEditError {
     ContentProperty(EcoString),
     /// The element's `override` is computed by the script: its text.
     Script(EcoString),
+    /// The call sets the hint for some targets or variants only: the
+    /// argument's text.
+    ScopedHint(EcoString),
     /// The file is strict and the project has no overrides sheet that may
     /// hold id rules, so only class and element rules change a look
     /// (SPEC §5.5).
@@ -143,6 +146,10 @@ impl Display for StyleEditError {
             Self::Script(text) => write!(
                 f,
                 "the element's override `{text}` is computed by the script: edit it in the source"
+            ),
+            Self::ScopedHint(text) => write!(
+                f,
+                "`{text}` sets it for some builds only: edit it in the source"
             ),
             Self::ClassesOnly => f.write_str(
                 "strict mode without an overrides sheet: format elements by creating or \
@@ -1106,6 +1113,36 @@ pub fn format_element(
     property: &str,
     value: Option<&str>,
 ) -> Result<StyleChange, StyleEditError> {
+    format_with(world, target, variant, path, range, property, value, false)
+}
+
+/// Formats an element as [`format_element`] does, but in local mode writes
+/// a layout hint (§5.4) as a field of its call, `placement: "top"`, where
+/// the property is one and its `override` does not set it already: what a
+/// page view's float handles write (SPEC §12.4, "Editing objects").
+pub fn format_element_hint(
+    world: &World,
+    target: Target,
+    variant: Option<&Name>,
+    path: &str,
+    range: Range<usize>,
+    property: &str,
+    value: Option<&str>,
+) -> Result<StyleChange, StyleEditError> {
+    format_with(world, target, variant, path, range, property, value, true)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn format_with(
+    world: &World,
+    target: Target,
+    variant: Option<&Name>,
+    path: &str,
+    range: Range<usize>,
+    property: &str,
+    value: Option<&str>,
+    hint: bool,
+) -> Result<StyleChange, StyleEditError> {
     let Some(element) = element_written(world, target, variant, path, range)? else {
         return Err(StyleEditError::NoElement);
     };
@@ -1115,7 +1152,20 @@ pub fn format_element(
     let source = world.source(path).ok_or(StyleEditError::NoElement)?;
     let root = LinkedNode::new(source.root());
     let call = find_call(&root, &element.range);
-    match element_formatting(world, path) {
+    let mut formatting = element_formatting(world, path);
+    // A sizing hint stays the call's own in strict mode too (§5.5), so a
+    // resize writes the call's field, which outranks any id rule.
+    if hint
+        && call.is_some()
+        && folio_core::lint::SIZING_HINTS.contains(&property)
+        && matches!(
+            formatting,
+            ElementFormatting::IdRule { .. } | ElementFormatting::ClassesOnly
+        )
+    {
+        formatting = ElementFormatting::Overrides;
+    }
+    match formatting {
         ElementFormatting::ClassesOnly => Err(StyleEditError::ClassesOnly),
         ElementFormatting::Overrides => {
             let Some(call) = call else {
@@ -1125,7 +1175,15 @@ pub fn format_element(
                 return Err(StyleEditError::ContentProperty(property.into()));
             }
             let value = value.map(content_value).transpose()?;
-            let new = override_text(world, path, &source, &call, property, value.as_deref())?;
+            let new = override_text(
+                world,
+                path,
+                &source,
+                &call,
+                property,
+                value.as_deref(),
+                hint,
+            )?;
             let errors = |text: &str| folio_syntax::parse(text).errors_and_warnings().0.len();
             if errors(&new) > errors(source.text()) {
                 return Err(StyleEditError::ContentValue(value.unwrap_or_default()));
@@ -1296,6 +1354,7 @@ fn override_text(
     call: &LinkedNode<'_>,
     property: &str,
     value: Option<&str>,
+    hint: bool,
 ) -> Result<String, StyleEditError> {
     let text = source.text();
     let args = call.children().find(|c| c.kind() == SyntaxKind::Args);
@@ -1308,8 +1367,42 @@ fn override_text(
             })
         })
     };
-    // A hint the call writes takes the value.
-    if LAYOUT_HINTS.contains(&property) && named(property).is_some() {
+    // Whether the call's `override` sets the property.
+    let overridden = named("override").is_some_and(|arg| {
+        arg.children()
+            .filter(|c| c.kind() == SyntaxKind::Dict)
+            .flat_map(|dict| dict.children().collect::<Vec<_>>())
+            .any(|pair| {
+                pair.get()
+                    .cast::<ast::Named<'_>>()
+                    .is_some_and(|n| n.name().get() == property)
+            })
+    });
+    // A hint asked for where the call sets the property in a way it cannot
+    // edit, for some targets or variants alone or through a value it does
+    // not read, is refused rather than written beside it.
+    if hint {
+        let override_script = named("override").and_then(|arg| {
+            let expr = arg.get().cast::<ast::Named<'_>>()?.expr();
+            (!matches!(expr, ast::Expr::Dict(_))).then(|| expr.to_untyped().full_text())
+        });
+        if let Some(text) = override_script {
+            return Err(StyleEditError::Script(text));
+        }
+        let scoped = args.as_ref().and_then(|args| {
+            args.children().find_map(|arg| {
+                let n = arg.get().cast::<ast::Named<'_>>()?;
+                (n.name().get() == property && n.scope().is_some()).then(|| arg.get().full_text())
+            })
+        });
+        if let Some(text) = scoped {
+            return Err(StyleEditError::ScopedHint(text));
+        }
+    }
+    // A hint the call writes takes the value, as does one asked for.
+    if LAYOUT_HINTS.contains(&property)
+        && (named(property).is_some() || (hint && value.is_some() && !overridden))
+    {
         return match value {
             Some(value) => with_field(world, path, source, call, property, value),
             None => edit_call(world, path, source, call, |tx, node| {

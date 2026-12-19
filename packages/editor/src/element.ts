@@ -252,7 +252,7 @@ export class FolioEditorElement extends HTMLElement {
       this.movingBlock = true;
       this.setPointerCapture?.(e.pointerId);
       e.preventDefault();
-      void this.handles.startDrag();
+      void this.handles.startDrag({ page: index, x: at.x, y: at.y });
       return;
     }
     if (!extend) {

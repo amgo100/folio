@@ -1,5 +1,5 @@
 {
-  "api": "0.2.21",
+  "api": "0.2.22",
   "exports": {
     "Deck": [
       "advanceTo",
@@ -58,6 +58,7 @@
       "element",
       "elementOf",
       "figure",
+      "floatTargets",
       "font",
       "fonts",
       "glyphs",
@@ -111,6 +112,7 @@
       "elementStyle",
       "exportPortable",
       "formatElement",
+      "formatFloat",
       "graphic",
       "graphicLabel",
       "hover",
@@ -133,6 +135,7 @@
       "removeSource",
       "rename",
       "reopen",
+      "resizeObject",
       "save",
       "serve",
       "served",
