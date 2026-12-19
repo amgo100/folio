@@ -32,8 +32,9 @@ pub struct DynamicArea {
 }
 
 /// The boxes the dynamic elements of a build's variant (and version) take
-/// on `pages`, which must have been laid out for that build: each on every
-/// page that shows it, in page order. Empty for a build without slides,
+/// on `pages`, each a page's number and its fragment, which must have been
+/// laid out for that build: each on every page given that shows it, in
+/// the order given. An editor asks for the page clicked alone. Empty for a build without slides,
 /// whose elements cannot be dynamic (SPEC §10.5).
 ///
 /// Fails when an edit to the world cancels it, or a query panics in a
@@ -43,7 +44,7 @@ pub fn dynamic_areas(
     target: Target,
     variant: Option<&Name>,
     version: Option<&Name>,
-    pages: &[&Fragment],
+    pages: &[(usize, &Fragment)],
 ) -> Result<Vec<DynamicArea>, Failed> {
     stage(world, || {
         let db = world.db();
@@ -56,7 +57,7 @@ pub fn dynamic_areas(
         );
         let sites = folio_core::runtime::sites(db, build);
         let mut areas = Vec::new();
-        for (page, fragment) in pages.iter().enumerate() {
+        for &(page, fragment) in pages {
             for site in &sites {
                 if let Some(rect) = folio_core::runtime::area(fragment, site) {
                     areas.push(DynamicArea {

@@ -15,7 +15,7 @@ fn a_click_chooses_a_slider_and_an_alt_click_a_live_region() {
     let laid = folio::pages(world, Target::Pdf, Some(&slides))
         .expect("laid out")
         .expect("pages");
-    let fragments: Vec<_> = laid.pages.iter().map(|p| &p.fragment).collect();
+    let fragments: Vec<_> = laid.pages.iter().map(|p| &p.fragment).enumerate().collect();
     let areas = folio::select::dynamic_areas(world, Target::Pdf, Some(&slides), None, &fragments)
         .expect("the dynamic elements");
     let slider = areas.iter().find(|a| a.input).expect("a slider on a page");

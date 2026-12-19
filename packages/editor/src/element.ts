@@ -263,32 +263,33 @@ export class FolioEditorElement extends HTMLElement {
       return;
     }
     const core = session.core;
-    if (!extend && !e.shiftKey && core.selectableAt) {
-      // An input's box, or with Alt anything in a live region, chooses the
-      // element for the step editor; an Alt-click that chooses nothing
-      // places the caret as any click does.
-      const anywhere = e.altKey;
-      const asked = Promise.resolve(core.selectableAt(index, at.x, at.y, anywhere)).catch(() => null);
-      const chosen = (found: Chosen | null) => {
-        if (found) this.dispatchEvent(new CustomEvent<Chosen>(CHOOSE_EVENT, { detail: found }));
-        return found;
-      };
-      if (anywhere) {
-        this.focus({ preventScroll: true });
-        e.preventDefault();
-        void asked.then((found) => {
-          if (!chosen(found)) void session.click(index, at.x, at.y, false);
-        });
-        return;
-      }
-      void asked.then(chosen);
+    const choosing = !extend && !e.shiftKey && core.selectableAt;
+    // An input's box, or with Alt anything in a live region, chooses the
+    // element for the step editor, which a host inspects (moving the caret
+    // to where it is written) once the click's own caret is placed; an
+    // Alt-click that chooses nothing places the caret as any click does.
+    const asked: Promise<Chosen | null> = choosing
+      ? new Promise<Chosen | null>((resolve) => resolve(core.selectableAt!(index, at.x, at.y, e.altKey))).catch(() => null)
+      : Promise.resolve(null);
+    const chosen = (found: Chosen | null) => {
+      if (found) this.dispatchEvent(new CustomEvent<Chosen>(CHOOSE_EVENT, { detail: found }));
+      return found;
+    };
+    if (choosing && e.altKey) {
+      this.focus({ preventScroll: true });
+      e.preventDefault();
+      void asked.then((found) => {
+        if (!chosen(found)) void session.click(index, at.x, at.y, false);
+      });
+      return;
     }
     if (!extend) {
       this.dragging = true;
       this.focus({ preventScroll: true });
       e.preventDefault();
     }
-    void session.click(index, at.x, at.y, extend || e.shiftKey);
+    const clicked = session.click(index, at.x, at.y, extend || e.shiftKey);
+    if (choosing) void Promise.all([asked, clicked]).then(([found]) => chosen(found));
   }
 
   private schedule(): void {

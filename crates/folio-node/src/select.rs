@@ -9,7 +9,7 @@ use folio::select;
 use folio_component::{Abs, Point};
 use serde_json::{Value, json};
 
-use crate::host::{Host, HostError, HostResult};
+use crate::host::{Host, HostError, HostResult, failed};
 use crate::pages::EditPages;
 
 impl Host {
@@ -35,8 +35,28 @@ impl Host {
         }
         let point = Point::new(Abs::pt(x), Abs::pt(y));
         let handles = pages.handles();
-        let Some(element) = select::selectable_at(handles, pages.dynamic(), page, point, anywhere)
-        else {
+        // The dynamic elements' boxes on the page clicked, from the same
+        // layout (memoised at this revision), found only when asked.
+        let key = pages.key();
+        let laid = folio::pages_versioned(
+            self.world(),
+            key.target,
+            key.variant.as_ref(),
+            key.version.as_ref(),
+        )
+        .map_err(failed)?;
+        let areas = match laid.as_ref().and_then(|l| l.pages.get(page)) {
+            Some(shown) => select::dynamic_areas(
+                self.world(),
+                key.target,
+                key.variant.as_ref(),
+                key.version.as_ref(),
+                &[(page, &shown.fragment)],
+            )
+            .map_err(failed)?,
+            None => Vec::new(),
+        };
+        let Some(element) = select::selectable_at(handles, &areas, page, point, anywhere) else {
             return Ok(Value::Null);
         };
         let Some((path, range)) = float_drag::written(self.world(), handles, element) else {
