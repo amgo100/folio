@@ -201,6 +201,29 @@ impl Typed {
     }
 }
 
+/// A world's files with one source as an edit made it.
+struct Edited<'a> {
+    world: &'a World,
+    parsed: &'a Source,
+}
+
+impl crate::diag::Files for Edited<'_> {
+    fn path(&self, id: folio_syntax::FileId) -> Option<EcoString> {
+        crate::diag::Files::path(self.world, id)
+    }
+
+    fn source(&self, id: folio_syntax::FileId) -> Option<Source> {
+        if id == self.parsed.id() {
+            return Some(self.parsed.clone());
+        }
+        crate::diag::Files::source(self.world, id)
+    }
+
+    fn text_start(&self, id: folio_syntax::FileId) -> usize {
+        crate::diag::Files::text_start(self.world, id)
+    }
+}
+
 /// A page the fast path set again.
 #[derive(Debug, Clone)]
 pub struct TypedPage {
@@ -261,6 +284,28 @@ impl Typist {
     /// the next [`Self::settle`].
     pub fn unsettle(&mut self) {
         self.base = None;
+    }
+
+    /// The caret map of the page the fast path set again for `typed`, its
+    /// stops at page 0 and resolved against the source the edit makes, so
+    /// that an editor can move the caret over the new text before the full
+    /// layout: `None` where the edit took the full path, or the world's
+    /// source is neither the one the keystroke was read against nor the
+    /// one it makes. The fonts are the layout's, so nothing is compiled.
+    pub fn caret(&self, world: &World, typed: &Typed) -> Option<crate::caret::CaretMap> {
+        let (Ok(page), Some(parsed), Some(base)) = (&typed.page, &typed.parsed, &self.base) else {
+            return None;
+        };
+        let now = world.source(&typed.path)?;
+        if !same_text(&now, parsed) && !typed.before.as_ref().is_some_and(|b| same_text(&now, b)) {
+            return None;
+        }
+        let files = Edited { world, parsed };
+        Some(crate::caret::CaretMap::with_fonts(
+            &files,
+            &[&page.fragment],
+            &base.fonts,
+        ))
     }
 
     /// Takes the world's layout of the build, after the full compile (the

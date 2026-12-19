@@ -106,7 +106,9 @@ const page = `<!doctype html>
     return v;
   };
   const call = async (method, ...args) => {
-    const answer = await window.folioCore(method, args);
+    // One string each way: Playwright's own serialisation of thousands of
+    // small objects, such as a caret map's stops, takes longer than a frame.
+    const answer = JSON.parse(await window.folioCore(method, JSON.stringify(args)));
     if (answer.error) throw new Error(answer.error);
     return unpack(answer.value);
   };
@@ -117,6 +119,7 @@ const page = `<!doctype html>
     redo: (path) => call("redo", path),
     layout: () => call("layout"),
     glyphs: (font, size, glyphs) => call("glyphs", font, size, glyphs),
+    typedCaret: () => call("typedCaret"),
   };
   const el = document.getElementById("e");
   // Each key event's time, and the time each page view was drawn with
@@ -124,8 +127,16 @@ const page = `<!doctype html>
   // element (subscribed first) has drawn it.
   window.samples = [];
   let pending = null;
-  el.addEventListener("keydown", (e) => { pending = { key: e.timeStamp, fast: false }; }, { capture: true });
-  window.ready = el.edit(core, "${PATH}").then((session) => {
+  let session = null;
+  el.addEventListener("keydown", (e) => {
+    // Where the caret stood when the next key came: it follows the new
+    // text a moment after the page, once its stops are in.
+    const last = window.samples.at(-1);
+    if (last && session && last.caret === undefined) last.caret = session.view().caret;
+    pending = { key: e.timeStamp, fast: false };
+  }, { capture: true });
+  window.ready = el.edit(core, "${PATH}").then((opened) => {
+    session = opened;
     session.subscribe((change) => {
       if (!pending) return;
       if (change.kind === "text") {
@@ -162,7 +173,7 @@ const server = createServer((req, res) => {
   const [, rootName, ...rest] = url.pathname.split("/");
   const base = roots[rootName];
   const path = base && normalize(join(base, ...rest));
-  if (!path || !path.startsWith(base) || !existsSync(path)) {
+  if (!path || (path !== base && !path.startsWith(base + sep)) || !existsSync(path)) {
     res.writeHead(404);
     res.end();
     return;
@@ -184,9 +195,9 @@ try {
   tab.on("console", (m) => { if (m.type() === "error") errors.push(m.text()); });
   await tab.exposeFunction("folioCore", async (method, callArgs) => {
     try {
-      return { value: pack(await core[method](...callArgs)) };
+      return JSON.stringify({ value: pack(await core[method](...JSON.parse(callArgs))) });
     } catch (error) {
-      return { error: String(error?.message ?? error) };
+      return JSON.stringify({ error: String(error?.message ?? error) });
     }
   });
   await tab.goto(`http://127.0.0.1:${server.address().port}/`);
@@ -222,6 +233,13 @@ try {
   if (!slow) {
     assert.equal(samples.length, PLACES.length * TYPED.length, "every keystroke was drawn");
     assert.equal(fast, samples.length, "every keystroke took the fast path");
+    // The caret moves with every keystroke, before the full layout.
+    samples.forEach((s, i) => {
+      if (i % TYPED.length === TYPED.length - 1) return;
+      assert.ok(s.caret, `keystroke ${i} draws a caret`);
+      const before = i % TYPED.length === 0 ? null : samples[i - 1].caret;
+      if (before) assert.ok(s.caret.x !== before.x || s.caret.y !== before.y, `keystroke ${i} moves the caret`);
+    });
     if (!functional) {
       assert.ok(pct(95) <= limit, `the 95th percentile, ${pct(95).toFixed(1)} ms, is within two frames`);
     }

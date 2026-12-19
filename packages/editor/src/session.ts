@@ -12,7 +12,7 @@
 // does not, so that keystrokes are never dropped or reordered.
 
 import { decode, type DisplayList } from "@folio/viewer";
-import { type Area, type CaretBox, CaretMap } from "./caret.ts";
+import { type Area, type CaretBox, type CaretData, type CaretLine, CaretMap, type CaretSegment, type CaretStop } from "./caret.ts";
 import type { BufferState, EditEvent, EditorCore, Op } from "./core.ts";
 import type { Replacement } from "./text.ts";
 import {
@@ -102,6 +102,8 @@ export class EditorSession {
   private quietUntil = 0;
   /** The timer that lays out again once typing pauses. */
   private reflowTimer: ReturnType<typeof setTimeout> | null = null;
+  /** The page the fast path set for the last edit, whose caret stops the core is to be asked for. */
+  private caretWanted: { index: number; seq: number } | null = null;
   /** The caret: where the selection ends and the caret stands. */
   focus: Position | null = null;
   /**
@@ -192,6 +194,10 @@ export class EditorSession {
     }).finally(() => {
       this.queued--;
       if (this.queued > 0) return;
+      if (this.caretWanted !== null) {
+        void this.run(() => this.typedCaret());
+        return;
+      }
       if (this.autoLayout && this.stale && !this.failed) this.layOutSoon();
       else this.emit({ kind: "idle" });
     });
@@ -342,12 +348,93 @@ export class EditorSession {
 
   /** The offset of stop `stop` of the pages shown, in the text as it stands. */
   private current(map: CaretMap, seq: number, stop: number): number {
-    let offset = map.stops[stop]!.offset;
-    const path = map.path(stop);
+    return this.through(map.path(stop), map.stops[stop]!.offset, seq);
+  }
+
+  /** An offset in a file as of edit `seq`, through the edits since. */
+  private through(path: string | null | undefined, offset: number, seq: number): number {
     for (const e of this.edits.slice(Math.max(0, seq - this.editsDropped))) {
       if (e.path === path) offset = mapOffset(offset, e.change);
     }
     return offset;
+  }
+
+  /**
+   * Takes the caret stops of the page the fast path set for the last edit
+   * from the core, unless the text or the pages changed since.
+   */
+  private async typedCaret(): Promise<void> {
+    const wanted = this.caretWanted;
+    this.caretWanted = null;
+    const now = () => this.edits.length + this.editsDropped;
+    if (!wanted || !this.core.typedCaret || wanted.seq !== now() || this.mapSeq >= wanted.seq) return;
+    const data = await this.core.typedCaret();
+    if (!data || wanted.seq !== now() || this.mapSeq >= wanted.seq) return;
+    this.spliceCaret(wanted.index, data);
+    this.emit({ kind: "selection" });
+  }
+
+  /**
+   * Puts the caret stops of a page the fast path set in place of the
+   * map's stops on that page, the other pages' stops moved through the
+   * edits since the map, so that the caret, clicks and selections follow
+   * the new text until the full layout.
+   */
+  private spliceCaret(index: number, data: CaretData): void {
+    const old = this.map;
+    const seq = this.mapSeq;
+    const paths = old.paths.slice();
+    const fileOf = (path: string): number => {
+      let i = paths.indexOf(path);
+      if (i < 0) i = paths.push(path) - 1;
+      return i;
+    };
+    // Lines, stops and segments are in page order: the page's own go where
+    // the old page's were.
+    const lines: CaretLine[] = [];
+    const oldLine = new Map<number, number>();
+    const newLine: number[] = [];
+    let placed = false;
+    const placeLines = () => {
+      if (placed) return;
+      placed = true;
+      for (const l of data.lines) newLine.push(lines.push({ ...l, page: index }) - 1);
+    };
+    old.lines.forEach((l, i) => {
+      if (l.page === index) return;
+      if (l.page > index) placeLines();
+      oldLine.set(i, lines.push(l) - 1);
+    });
+    placeLines();
+    const stops: CaretStop[] = [];
+    placed = false;
+    const placeStops = () => {
+      if (placed) return;
+      placed = true;
+      for (const s of data.stops) {
+        stops.push({ ...s, page: index, line: newLine[s.line]!, file: fileOf(data.paths[s.file]!) });
+      }
+    };
+    old.stops.forEach((s, i) => {
+      if (s.page === index) return;
+      if (s.page > index) placeStops();
+      stops.push({ ...s, line: oldLine.get(s.line)!, offset: this.current(old, seq, i) });
+    });
+    placeStops();
+    const segments: CaretSegment[] = [];
+    for (const g of old.segments) {
+      const line = oldLine.get(g.line);
+      if (line === undefined) continue;
+      const path = old.paths[g.file];
+      segments.push({ ...g, line, start: this.through(path, g.start, seq), end: this.through(path, g.end, seq) });
+    }
+    for (const g of data.segments) {
+      segments.push({ ...g, line: newLine[g.line]!, file: fileOf(data.paths[g.file]!) });
+    }
+    segments.sort((a, b) => a.line - b.line);
+    this.map = new CaretMap({ paths, lines, stops, segments });
+    this.mapSeq = this.edits.length + this.editsDropped;
+    this.hint = null;
   }
 
   /** What a view draws now. */
@@ -665,15 +752,26 @@ export class EditorSession {
       this.stale = true;
       this.failed = false;
     }
-    // The page the core's fast path set for the edit, shown until the
-    // full layout, which waits for a pause in typing.
+    // The page the core's fast path set for the edit, shown with its caret
+    // stops until the full layout, which waits for a pause in typing. An
+    // edit without one is laid out at once.
+    let fast = false;
     if (event.page && event.page.index < this.lists.length) {
       const message = decode(event.page.list);
       if (message.kind === "list") {
         this.lists = this.lists.slice();
         this.lists[event.page.index] = message.list;
         this.quietUntil = performance.now() + this.reflowPause;
+        // Its caret stops are asked for once the page is drawn.
+        this.caretWanted = { index: event.page.index, seq: this.edits.length + this.editsDropped };
+        fast = true;
       }
+    }
+    if (!fast && event.changes.length > 0) {
+      this.caretWanted = null;
+      this.quietUntil = 0;
+      if (this.reflowTimer !== null) clearTimeout(this.reflowTimer);
+      this.reflowTimer = null;
     }
     this.emit({ kind: "text", event });
     this.emit({ kind: "selection" });

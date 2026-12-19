@@ -84,9 +84,13 @@ test("a page the core's typing fast path set is shown at once, and laid out in f
   const transact = core.transact.bind(core);
   core.transact = (path, label, ops, group) => {
     const event = transact(path, label, ops, group);
-    if (ops[0].op === "insertText") event.page = { index: 0, list: blankList(PAGE.width, PAGE.height + 1) };
+    if (ops[0].op === "insertText") {
+      event.page = { index: 0, list: blankList(PAGE.width, PAGE.height + 1) };
+    }
     return event;
   };
+  // Its caret stops, asked for once the page is shown.
+  core.typedCaret = () => caretData(core.files);
   const session = new EditorSession(core, { reflowPause: 50 });
   session.onError = (e) => failures.push(e);
   await session.open("main.fol");
@@ -95,19 +99,48 @@ test("a page the core's typing fast path set is shown at once, and laid out in f
   const before = layouts();
   await session.insertText("!");
   await session.drained();
-  // Shown at once, without a layout.
+  // Shown at once, without a layout, the caret after the new text.
   assert.equal(session.view().lists[0].height, PAGE.height + 1);
+  assert.equal(session.view().caret.x, PAGE.left + 6 * PAGE.advance);
   assert.equal(layouts(), before);
   // Typing goes on: still no layout.
   await session.insertText("?");
   await session.drained();
   assert.equal(layouts(), before);
+  assert.equal(session.view().caret.x, PAGE.left + 7 * PAGE.advance);
   // Once typing pauses, the full layout replaces the fast page.
   await new Promise((resolve) => setTimeout(resolve, 120));
   await session.drained();
   assert.equal(layouts(), before + 1);
   assert.equal(session.view().lists[0].height, PAGE.height);
   assert.equal(core.files.get("main.fol"), "Hello!?\n");
+});
+
+test("an edit the fast path does not take while typing is laid out at once", async () => {
+  const core = toyCore({ "main.fol": "Hello\n" });
+  const transact = core.transact.bind(core);
+  core.transact = (path, label, ops, group) => {
+    const event = transact(path, label, ops, group);
+    // Letters take the fast path; anything else the full one.
+    if (ops[0].op === "insertText" && /^[a-z!]$/i.test(ops[0].text)) {
+      event.page = { index: 0, list: blankList(PAGE.width, PAGE.height + 1) };
+    }
+    return event;
+  };
+  const session = new EditorSession(core, { reflowPause: 60_000 });
+  session.onError = (e) => failures.push(e);
+  await session.open("main.fol");
+  await session.move("lineEnd");
+  const layouts = () => core.calls.filter((c) => c[0] === "layout").length;
+  const before = layouts();
+  await session.insertText("!");
+  await session.drained();
+  assert.equal(layouts(), before);
+  await session.insertText("1");
+  await session.drained();
+  // Laid out without waiting for the pause.
+  assert.equal(layouts(), before + 1);
+  assert.equal(session.view().lists[0].height, PAGE.height);
 });
 
 test("typing makes one undo step per word, escaped as the core writes it", async () => {

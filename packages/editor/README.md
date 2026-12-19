@@ -46,9 +46,11 @@ build)` makes one from `folio-node`'s `Project` and `Editor`, and
 `EditorCoreClient` on the page, as @folio/client serves projects. Given
 `folio-node`'s `Typing` too (`addonCore(project, editor, build, typing)`),
 a keystroke's transaction answers the page the core's typing fast path set
-again (`EditEvent.page`, SPEC §12.4), which the session shows at once; it
-lays the pages out in full once typing has paused for `REFLOW_PAUSE`
-(300 ms, the session's `reflowPause` option).
+again (`EditEvent.page`, SPEC §12.4), which the session shows at once,
+and then the page's caret stops (`typedCaret`), which it moves the caret
+by; it lays the pages out in full once typing has paused for
+`REFLOW_PAUSE` (300 ms, the session's `reflowPause` option), and at once
+after an edit that took the full path.
 
 `test/typing.mjs <folio.node> <exam directory>` times keystrokes in
 Chromium on the real addon, from the key event to the frame that draws

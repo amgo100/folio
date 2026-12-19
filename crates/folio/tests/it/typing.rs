@@ -419,14 +419,27 @@ fn the_acceptance_exams_paragraphs_take_the_fast_path() {
         "written in terms",
     ] {
         let at = find(&world, place) + place.len();
-        let page = edit(&mut world, &mut typist, at..at, " quickly")
+        let typed = typist
+            .type_text(&world, "main.fol", at..at, " quickly", &SystemClock::new())
+            .unwrap();
+        let page = typed
+            .page
+            .clone()
             .unwrap_or_else(|why| panic!("after {place:?}: {why:?}"));
+        // The page's caret stops, before the edit is made and after.
+        let caret = typist.caret(&world, &typed).expect("a caret map").to_json();
+        typist.commit(&mut world, typed.clone()).unwrap();
+        assert_eq!(typist.caret(&world, &typed).unwrap().to_json(), caret);
         let full = folio::pages(&world, Target::Pdf, Some(&exam))
             .unwrap()
             .unwrap();
-        if let Some(d) = difference(&page.fragment, &full.pages[page.index].fragment, "") {
+        let full_page = &full.pages[page.index].fragment;
+        if let Some(d) = difference(&page.fragment, full_page, "") {
             panic!("after {place:?}, the fast page differs from the full compile's: {d}");
         }
+        let fonts = folio::fonts(&world).unwrap();
+        let full_caret = folio::caret::CaretMap::with_fonts(&world, &[full_page], &fonts).to_json();
+        assert_eq!(caret, full_caret, "after {place:?}, the caret stops differ");
         assert!(typist.settle(&world).unwrap());
     }
 }

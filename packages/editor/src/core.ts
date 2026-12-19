@@ -31,8 +31,8 @@ export interface EditEvent {
    * The page the core's typing fast path set again for this edit (SPEC
    * §12.4, #147): its index and its display list in the wire format, the
    * last layout's page with the edited paragraph's new lines. A view shows
-   * it at once; the full layout follows. Absent where the edit took the
-   * full path.
+   * it at once, and then asks for its caret stops (`typedCaret`); the full
+   * layout follows. Absent where the edit took the full path.
    */
   page?: { index: number; list: Uint8Array };
 }
@@ -79,6 +79,14 @@ export interface EditorCore {
   layout(): Layout | Promise<Layout>;
   /** Glyph masks, as `@folio/viewer`'s `GlyphRequest` fetches them. */
   glyphs(font: number, size: number, glyphs: string[]): Uint8Array | null | Promise<Uint8Array | null>;
+  /**
+   * The caret map of the page the typing fast path set for the last edit
+   * (`EditEvent.page`), its stops at page 0 and at offsets of the text
+   * after the edit, or null where there is none. Optional: without it the
+   * caret keeps to the stops of the pages last laid out until the next
+   * layout.
+   */
+  typedCaret?(): CaretData | null | Promise<CaretData | null>;
 }
 
 /** Serves an editor core on the core's end of `port`; returns a function that stops serving. */
@@ -90,6 +98,7 @@ export function serveEditorCore(port: MessagePort, core: EditorCore): () => void
     redo: (path: string) => core.redo(path),
     layout: () => core.layout(),
     glyphs: (font: number, size: number, glyphs: string[]) => core.glyphs(font, size, glyphs),
+    typedCaret: () => core.typedCaret?.() ?? null,
   });
 }
 
@@ -112,6 +121,7 @@ export class EditorCoreClient implements EditorCore {
   glyphs(font: number, size: number, glyphs: string[]) {
     return this.call<Uint8Array | null>("glyphs", font, size, glyphs);
   }
+  typedCaret() { return this.call<CaretData | null>("typedCaret"); }
   /** Stops listening; calls still waiting fail. */
   close(): void { this.connection.close(); }
 }
@@ -137,7 +147,7 @@ export interface AddonEditor {
   redo(project: AddonProject, path: string): EditEvent;
 }
 
-/** What `folio-node`'s `Typing.typeText` answers (API 0.2.3 or later). */
+/** What `folio-node`'s `Typing.typeText` answers (API 0.2.6 or later). */
 export interface AddonKeystroke {
   page: number | null;
   list: Uint8Array | null;
@@ -145,11 +155,12 @@ export interface AddonKeystroke {
   slow: string | null;
 }
 
-/** The parts of `folio-node`'s `Typing` (API 0.2.3 or later) the addon's core uses. */
+/** The parts of `folio-node`'s `Typing` (API 0.2.8 or later) the addon's core uses. */
 export interface AddonTyping {
   settle(project: AddonProject): boolean;
   typeText(project: AddonProject, path: string, start: number, end: number, text: string): AddonKeystroke;
   discard(): void;
+  caret(project: AddonProject): unknown;
 }
 
 /** The build an addon's core edits. */
@@ -159,9 +170,10 @@ export interface Build { target?: string; variant?: string | null; version?: str
  * An editor core on `folio-node` (API 0.2.2 or later): a `Project`, an
  * `Editor` on it and the build whose pages are edited (PDF of the default
  * variant unless given). Glyphs come from the pages last laid out. With a
- * `Typing` of the same build (API 0.2.6 or later), a transaction that
+ * `Typing` of the same build (API 0.2.8 or later), a transaction that
  * replaces text answers the page the typing fast path set again
- * (`EditEvent.page`) where the edit takes it.
+ * (`EditEvent.page`) where the edit takes it, and `typedCaret` that page's
+ * caret stops.
  */
 export function addonCore(
   project: AddonProject,
@@ -222,6 +234,10 @@ export function addonCore(
       return { lists: pages.lists.map((l) => new Uint8Array(l)), caret: caret as CaretData };
     },
     glyphs: (font, size, glyphs) => pages?.glyphs(font, size, glyphs) ?? null,
+    typedCaret() {
+      const caret = typing?.caret(project) ?? null;
+      return (typeof caret === "string" ? JSON.parse(caret) : caret) as CaretData | null;
+    },
   };
 }
 
