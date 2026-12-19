@@ -650,8 +650,17 @@ impl Typist {
                 .zip(&new_nodes[new_nodes.len() - back..])
                 .map(|(a, b)| (a.0, b.0)),
         );
-        if old_nodes.len() - front - back == 1 && new_nodes.len() - front - back == 1 {
-            pairs.push((old_nodes[front].0, new_nodes[front].0));
+        let middle = &old_nodes[front..old_nodes.len() - back];
+        if middle.len() == 1 && new_nodes.len() - front - back == 1 {
+            pairs.push((middle[0].0, new_nodes[front].0));
+        } else if middle
+            .iter()
+            .any(|node| base.named.contains_key(&source_ref(node.0)))
+        {
+            // A node the edit split or merged (a space typed inside a
+            // word) that the layout names: which new node names it is the
+            // full compile's to say.
+            return Err(Slow::Markup);
         }
         renumbered.extend(pairs.into_iter().filter(|(a, b)| a != b));
         // The spaces the paragraph drops are dropped again.

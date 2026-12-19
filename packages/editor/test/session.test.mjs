@@ -6,7 +6,7 @@ import { afterEach, test } from "node:test";
 import assert from "node:assert/strict";
 
 import {
-  applyReplacements, byteAt, byteLength, CaretMap, EditorSession, endOfEdit, graphemeAfter, graphemeBefore, mapOffset, utf16At,
+  addonCore, applyReplacements, byteAt, byteLength, CaretMap, EditorSession, endOfEdit, graphemeAfter, graphemeBefore, mapOffset, utf16At,
 } from "../src/index.ts";
 import { blankList, caretData, PAGE, toyCore } from "./toy.mjs";
 
@@ -455,4 +455,21 @@ test("a click lands where it was made on the pages shown, through the edits made
   session.insertText("y");
   await session.settled();
   assert.equal(text(), "x\n\nab\ncyd\n");
+});
+
+test("the addon's core keeps a layout when its typist cannot settle", () => {
+  const pages = { lists: [blankList(PAGE.width, PAGE.height)], caret: caretData(new Map()), glyphs: () => null };
+  const project = { pages: () => pages };
+  let settles = 0;
+  const typing = {
+    settle() { settles++; throw new Error("the typist's build is not this one"); },
+    typeText() { throw new Error("unused"); },
+    discard() {},
+    caret: () => null,
+  };
+  const core = addonCore(project, {}, {}, typing);
+  const layout = core.layout();
+  assert.equal(layout.lists.length, 1);
+  assert.equal(settles, 2);
+  assert.equal(core.typedCaret(), null);
 });

@@ -222,12 +222,18 @@ export function addonCore(
     layout() {
       pages = project.pages(build.target ?? "pdf", build.variant ?? null, build.version ?? null);
       if (typing) {
-        // The fast path goes on from these pages.
+        // The fast path goes on from these pages. A keystroke read and not
+        // made is dropped; a typist that cannot settle still leaves the
+        // pages laid out, its keystrokes taking the full path.
         try {
           typing.settle(project);
         } catch {
           typing.discard();
-          typing.settle(project);
+          try {
+            typing.settle(project);
+          } catch {
+            // Unsettled: every keystroke takes the full path.
+          }
         }
       }
       const caret = typeof pages.caret === "string" ? JSON.parse(pages.caret) : pages.caret;
