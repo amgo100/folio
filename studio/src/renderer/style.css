@@ -83,3 +83,4 @@ body.no-project .body, body.no-project .source { visibility: hidden; }
 .comments .reply { margin-left: 10px; }
 .comments .actions { display: flex; gap: 4px; margin-top: 4px; }
 .comments .none { color: var(--studio-muted); margin: 0; }
+.touches { padding: 1px 6px; border-radius: 3px; background: #fff4d6; color: #5c3d00; white-space: nowrap; }

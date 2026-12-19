@@ -43,6 +43,22 @@ const fromSession = Annotation.define<boolean>();
 /** The label of the transactions the pane makes, which undo shows. */
 export const SOURCE_LABEL = "Edit source";
 
+/**
+ * Calls `listener` for each edit a person makes in the pane, each change
+ * `folioSync` sends to the session: not the changes the pane takes from
+ * the session, nor undo and redo. Hosts count these to see where source still
+ * has to be touched (SPEC §15, #160).
+ */
+export function onUserEdit(listener: () => void): Extension {
+  return EditorView.updateListener.of((update: ViewUpdate) => {
+    if (!update.docChanged) return;
+    // As `folioSync` sends edits to the session: any change not taken from it.
+    if (update.transactions.some((tr) => tr.annotation(fromSession))) return;
+    if (update.transactions.some((tr) => tr.isUserEvent("undo") || tr.isUserEvent("redo"))) return;
+    listener();
+  });
+}
+
 /** Keeps the document in step with the session's buffer at `path`. */
 export function folioSync(panels: Panels, path: string): Extension {
   return ViewPlugin.define((view) => {
