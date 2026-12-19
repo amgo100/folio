@@ -192,7 +192,6 @@ fn value_text(value: &folio_component::Value) -> String {
                 .collect::<Vec<_>>()
                 .join(", ")
         ),
-        other => format!("{other:?}"),
     }
 }
 
