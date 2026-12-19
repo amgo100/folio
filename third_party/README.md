@@ -26,6 +26,25 @@ changes what some documents show: besides the COLR limits below, it turns
 a JPEG an SVG drawing embeds by its Exif orientation, as browsers show it,
 and writes it out with that orientation set to as stored (#708, D-708-1).
 
+`tiny-skia`'s vector types (`src/wide`) pick SSE2 on x86-64, NEON on
+aarch64 and, when the compiler is built for WebAssembly with `+simd128`
+(`crates/folio-wasm/build.sh`, #1390), WebAssembly's SIMD; otherwise
+scalar code. The WebAssembly paths compute as the scalar ones: their
+arithmetic, square roots and `nearest` are IEEE-exact; `max` and `min`
+are `pmax` and `pmin`, the same comparisons as the scalar
+`faster_max` and `faster_min`; `recip_fast` and `recip_sqrt` divide
+exactly, as the scalar code does (and `recip_fast` is no longer called,
+above); conversions to integers saturate, as Rust's `as` does; and no
+relaxed-SIMD or fused multiply-add is enabled. The one difference is
+`floor`, which the scalar and SSE2 code take through a conversion to
+`i32` and back and WebAssembly computes exactly, as NEON's `vrndmq` does:
+they differ only for magnitudes past 2³¹ and in the sign of a zero, as
+aarch64 and x86-64 do already. `tests/wasm/browser.mjs` builds the
+acceptance lesson and `tests/corpus/figures` in Chromium on the SIMD
+build and checks every output against the native digests. The other
+crates with WebAssembly SIMD paths (`memchr`, `sha2`, `simd-adler32`,
+`zlib-rs`, and `fearless_simd` through `hayro-jbig2`) compute in integers.
+
 The text of SVG figures is set by `usvg` with `ttf-parser`, which also
 reads the colour glyphs of fonts that have them. A COLR v1 glyph turns and
 skews its layers with `ttf_parser::Transform::new_rotate` and `new_skew`,

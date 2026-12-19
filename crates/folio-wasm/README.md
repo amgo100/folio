@@ -23,7 +23,8 @@ crates/folio-wasm/build.sh      # pkg/folio_wasm.js and pkg/folio_wasm_bg.wasm
 
 `build.sh` builds in release with WebAssembly's 128-bit SIMD
 (`+simd128`), which every current browser and Node run; the outputs are
-the same bytes as without it, and a PPTX build takes half the time. The
+the same bytes as without it (`third_party/README.md` says why), and a
+PPTX build takes half the time. The
 module is about 44 MB with line tables; `wasm-opt` and no debug
 information shrink it for shipping.
 
@@ -56,10 +57,11 @@ const built = await project.compile("pdf", "slides");
 ```
 
 `tests/wasm/worker.mjs` is that worker, and `tests/wasm/browser.mjs`,
-which `scripts/check.sh` runs, opens the acceptance lesson through it in
-headless Chromium: every build's output must have the SHA-256 the
-determinism test records for the native build, and the deck must step
-through every slide, move by label and draw a thumbnail.
+which `scripts/check.sh` runs, opens the acceptance lesson and
+`tests/corpus/figures` through it in headless Chromium: every build's
+output must have the SHA-256 the determinism test records for the native
+build, and the lesson's deck must step through every slide, move by label
+and draw a thumbnail.
 
 The module runs on one thread. There are no system fonts and no font
 cache: the bundled fonts are compiled in, and a project's own come as

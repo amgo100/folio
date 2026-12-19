@@ -151,8 +151,9 @@ cargo check -p folio --target wasm32-unknown-unknown --locked
 # The compiler as a WebAssembly module in the project shape of
 # @folio/client (crates/folio-wasm, a workspace of its own), opened in a
 # Web Worker in headless Chromium through `openWorker`: every build of the
-# acceptance lesson must match the native digests, and its deck must step
-# (tests/wasm/browser.mjs, which skips where Playwright is missing; #1390).
+# acceptance lesson and of the figures corpus must match the native
+# digests, and the lesson's deck must step (tests/wasm/browser.mjs, which
+# skips where Playwright is missing; #1390).
 # @folio/client's dist/ is what the TypeScript step built.
 step "WebAssembly module in Chromium"
 cargo fmt --manifest-path crates/folio-wasm/Cargo.toml --check

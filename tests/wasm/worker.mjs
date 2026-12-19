@@ -4,8 +4,9 @@
 // test's server maps `/pkg/` to the module's web build and `/client/` to
 // @folio/client's `dist`.
 //
-// `init` is `{ manifest, lockfile, sources, files }`: the manifest's and
-// lockfile's text, `[path, text]` pairs and `[path, Uint8Array]` pairs.
+// `init` is `{ manifest, lockfile, sources, files, fonts }`: the manifest's
+// and lockfile's text, `[path, text]` pairs, `[path, Uint8Array]` pairs and
+// the project's fonts as `{ path, bytes }`.
 import init, { Project } from '/pkg/folio_wasm.js';
 import { serveWorker } from '/client/index.js';
 
@@ -17,5 +18,6 @@ serveWorker(self, async (project) => {
   const p = new Project(project.manifest, project.lockfile ?? null);
   for (const [path, text] of project.sources ?? []) p.setSource(path, text);
   for (const [path, bytes] of project.files ?? []) p.setFile(path, bytes);
+  if (project.fonts?.length) p.setFonts(project.fonts);
   return p;
 });

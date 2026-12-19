@@ -1,10 +1,13 @@
-// The browser test of #1390, which scripts/check.sh runs: the acceptance
-// lesson opened in headless Chromium through @folio/client's `openWorker`,
-// on the compiler built for WebAssembly (`crates/folio-wasm`) in a Web
-// Worker (worker.mjs). Every build's output must have the SHA-256 the
+// The browser test of #1390, which scripts/check.sh runs: corpus projects
+// opened in headless Chromium through @folio/client's `openWorker`, on the
+// compiler built for WebAssembly (`crates/folio-wasm`) in a Web Worker
+// (worker.mjs). Every build's output must have the SHA-256 the
 // determinism test records for the native build
-// (`crates/folio/tests/determinism/digests.txt`), and the deck must step
-// through every slide and step, move by label and draw a thumbnail.
+// (`crates/folio/tests/determinism/digests.txt`), and the acceptance
+// lesson's deck must step through every slide and step, move by label and
+// draw a thumbnail. The projects are the lesson and `figures`, whose SVG,
+// PDF and raster figures go through the rasteriser's SIMD paths in the
+// pictures DOCX keeps as fallbacks (third_party/README.md).
 //
 // Usage: node browser.mjs <folio-wasm web build dir> <@folio/client dist dir>
 // Exits 0 with a note where Playwright is missing, as the preview's browser
@@ -32,24 +35,30 @@ try {
   process.exit(0);
 }
 
-const project = path.join(root, 'tests/corpus/lesson');
-const sources = [], files = [];
-(function walk(dir) {
-  for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
-    const p = path.join(dir, e.name);
-    const rel = path.relative(project, p).split(path.sep).join('/');
-    if (e.isDirectory()) { if (e.name !== 'out') walk(p); }
-    else if (rel === 'folio.toml' || rel === 'folio.lock') continue;
-    else if (/\.(fol|fsty)$/.test(rel)) sources.push(rel);
-    else files.push(rel);
-  }
-})(project);
-const lockfile = path.join(project, 'folio.lock');
-
+const corpus = path.join(root, 'tests/corpus');
 // The digests of the native outputs, by file name (`lesson-slides.pdf`).
 const digests = new Map(fs.readFileSync(path.join(root, 'crates/folio/tests/determinism/digests.txt'), 'utf8')
   .split('\n').filter(Boolean).map((l) => l.split(/\s+/)).map(([d, f]) => [f, d]));
-const expected = Object.fromEntries([...digests].filter(([f]) => f.startsWith('lesson-')));
+
+// Each project's files by kind, as paths under /project/<name>/, and the
+// digests its builds must have.
+const projects = ['lesson', 'figures'].map((name) => {
+  const dir = path.join(corpus, name);
+  const sources = [], files = [], fonts = [];
+  (function walk(d) {
+    for (const e of fs.readdirSync(d, { withFileTypes: true })) {
+      const p = path.join(d, e.name);
+      const rel = path.relative(dir, p).split(path.sep).join('/');
+      if (e.isDirectory()) { if (e.name !== 'out') walk(p); }
+      else if (rel === 'folio.toml' || rel === 'folio.lock') continue;
+      else if (/\.(fol|fsty)$/.test(rel)) sources.push(rel);
+      else if (rel.startsWith('fonts/') && /\.(otf|ttf|otc|ttc)$/i.test(rel)) fonts.push(rel);
+      else files.push(rel);
+    }
+  })(dir);
+  const expected = Object.fromEntries([...digests].filter(([f]) => f.startsWith(name + '-')));
+  return { name, sources, files, fonts, lockfile: fs.existsSync(path.join(dir, 'folio.lock')), expected };
+});
 
 // What the page runs: opens the project in the worker, compiles every
 // build and steps the deck; `window.result` is `{ lines, failures }`.
@@ -59,22 +68,25 @@ const lines = [], failures = [];
 const fail = (m) => failures.push(m);
 const time = async (label, f) => { const t = performance.now(); const r = await f(); lines.push(label + ': ' + (performance.now() - t).toFixed(0) + ' ms'); return r; };
 const hex = async (bytes) => [...new Uint8Array(await crypto.subtle.digest('SHA-256', bytes))].map((b) => b.toString(16).padStart(2, '0')).join('');
+const bytes = async (r) => new Uint8Array(await r.arrayBuffer());
+const worker = new Worker('/worker.mjs', { type: 'module' });
 try {
-  const get = async (p) => fetch('/project/' + p.split('/').map(encodeURIComponent).join('/'));
+ for (const p of ${JSON.stringify(projects)}) {
+  const get = async (f) => fetch('/project/' + p.name + '/' + f.split('/').map(encodeURIComponent).join('/'));
   const init = {
     manifest: await (await get('folio.toml')).text(),
-    lockfile: ${fs.existsSync(lockfile)} ? await (await get('folio.lock')).text() : null,
-    sources: await Promise.all(${JSON.stringify(sources)}.map(async (p) => [p, await (await get(p)).text()])),
-    files: await Promise.all(${JSON.stringify(files)}.map(async (p) => [p, new Uint8Array(await (await get(p)).arrayBuffer())])),
+    lockfile: p.lockfile ? await (await get('folio.lock')).text() : null,
+    sources: await Promise.all(p.sources.map(async (f) => [f, await (await get(f)).text()])),
+    files: await Promise.all(p.files.map(async (f) => [f, await bytes(await get(f))])),
+    fonts: await Promise.all(p.fonts.map(async (f) => ({ path: f, bytes: await bytes(await get(f)) }))),
   };
-  const worker = new Worker('/worker.mjs', { type: 'module' });
-  const project = await time('open in a worker', () => openWorker(worker, init));
+  const project = await time(p.name + ': open in a worker', () => openWorker(worker, init));
   lines.push('compiler ' + await project.compilerVersion());
-  const expected = ${JSON.stringify(expected)};
-  const builds = await time('compile every build', () => project.compileAll());
+  const expected = p.expected;
+  const builds = await time(p.name + ': compile every build', () => project.compileAll());
   const seen = new Set();
   for (const b of builds) {
-    const name = 'lesson-' + b.variant + '.' + b.target;
+    const name = p.name + '-' + b.variant + '.' + b.target;
     seen.add(name);
     if (b.hasErrors) fail(name + ' has errors: ' + b.diagnostics);
     if (!b.output) { fail(name + ' has no output'); continue; }
@@ -83,6 +95,7 @@ try {
     if (digest !== expected[name]) fail(name + ': ' + digest + ', natively ' + expected[name]);
   }
   for (const name of Object.keys(expected)) if (!seen.has(name)) fail('no build of ' + name);
+  if (p.name !== 'lesson') { project.close(); continue; }
 
   const deck = await time('open the deck', () => project.deck('slides'));
   if (!deck) throw new Error('the lesson has no deck');
@@ -111,12 +124,13 @@ try {
   if (png[0] !== 0x89 || png[1] !== 0x50) fail('the thumbnail is not a PNG');
   deck.release();
   project.close();
+ }
 } catch (e) { fail('error: ' + (e?.stack ?? e)); }
 window.result = { lines, failures };
 </script>`;
 
 const types = { '.wasm': 'application/wasm', '.js': 'text/javascript', '.mjs': 'text/javascript' };
-const mounts = [['/pkg/', pkg], ['/client/', client], ['/project/', project]];
+const mounts = [['/pkg/', pkg], ['/client/', client], ['/project/', corpus]];
 const server = http.createServer((req, res) => {
   const url = decodeURIComponent(new URL(req.url, 'http://x').pathname);
   let file;
