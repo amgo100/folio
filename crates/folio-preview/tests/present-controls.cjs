@@ -10,7 +10,9 @@
 // shows in its accessible mirror (`#mirror`), and that the slide's canvas
 // changes as a value does. It exits with 1 and a message on standard error
 // when a check fails. With the presenter view's URL, it also checks that
-// the presenter view's Pause button resumes the paused countdown. Needs Node.js with Playwright and Chromium.
+// the presenter view's Pause button resumes the paused countdown, and that
+// its current slide shows the countdown counting down (#1458). Needs
+// Node.js with Playwright and Chromium.
 'use strict';
 
 const { chromium } = require('playwright');
@@ -125,6 +127,10 @@ async function main() {
       // it lets the countdown run again.
       const presenter = await browser.newPage({ viewport: { width: 1280, height: 720 } });
       presenter.on('pageerror', (e) => problems.push(String(e)));
+      // What the view last reported it shows (`folioPresenter`).
+      await presenter.addInitScript(() => {
+        window.folioPresenter = (report) => { window.folioReport = report; };
+      });
       await presenter.goto(presenterUrl);
       await presenter.waitForFunction(() => {
         const el = document.getElementById('pause');
@@ -134,6 +140,21 @@ async function main() {
       });
       await presenter.click('#pause');
       await wait(() => !(document.querySelector('#runtime .dynamic').dataset.states || '').includes('paused'), null, 'the countdown resumed by the presenter view');
+      // #1458: the presenter view's current slide shows the countdown as
+      // the audience sees it, the step's page painted for its views, and a
+      // new one as it counts down.
+      const shown = () => presenter.evaluate(() => (window.folioReport || {}).painted);
+      await presenter.waitForFunction(() => (window.folioReport || {}).painted != null, null, { timeout: TIMEOUT })
+        .catch(() => {
+          throw new Error('timed out waiting for the presenter view to show the painted countdown');
+        });
+      const first = await shown();
+      await presenter.waitForFunction((was) => {
+        const now = (window.folioReport || {}).painted;
+        return now != null && now !== was;
+      }, first, { timeout: TIMEOUT }).catch(() => {
+        throw new Error('timed out waiting for the presenter view to show the countdown counting down');
+      });
     }
     if (problems.length) throw new Error(problems.join('\n'));
   } finally {

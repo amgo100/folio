@@ -64,8 +64,8 @@ function movesPlace(message) {
 
 // The list a place shows: the first page of its step's layout.
 function listAt(place) {
-  // A step whose dynamic elements' views change it (`runtime.js`, which
-  // only the audience view loads).
+  // A step whose dynamic elements' views change it (`runtime.js` in the
+  // audience view, `presenter.js` for its current step).
   const painted = typeof runtimeListAt === "function" ? runtimeListAt(place) : null;
   if (painted) return painted;
   const slide = slides.get(place.slide);
