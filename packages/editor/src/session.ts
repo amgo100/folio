@@ -13,7 +13,7 @@
 
 import { decode, type DisplayList } from "@folio/viewer";
 import { type Area, type CaretBox, type CaretData, type CaretLine, CaretMap, type CaretSegment, type CaretStop } from "./caret.ts";
-import type { BlockKind, BufferState, EditEvent, EditorCore, EmphasisStyle, Op } from "./core.ts";
+import type { BlockKind, BufferState, EditEvent, EditorCore, EmphasisStyle, Op, StyleChange } from "./core.ts";
 import type { Replacement } from "./text.ts";
 import {
   applyReplacements, byteAt, byteLength, endOfEdit, graphemeAfter, graphemeBefore, mapOffset, sliceBytes, utf16At,
@@ -134,6 +134,12 @@ export class EditorSession {
    * any other edit of the buffer drops it.
    */
   private cancelled: { path: string; depth: number } | null = null;
+  /**
+   * Changes made in several files at once (`changeFrom`): each file's
+   * revision after the step, so that undo or redo in one file takes the
+   * others' steps with it while they are still those files' last.
+   */
+  private linked: { revisions: Map<string, number>; undone: boolean }[] = [];
   /**
    * The last undo group used. Groups live in the core's buffers, which
    * outlast a session, so each session starts at a random base, and
@@ -670,6 +676,41 @@ export class EditorSession {
   }
 
   /**
+   * Makes the style change `make` answers, asked for once the calls before
+   * are made: an `editSource` transaction per file, each an undo step of
+   * its own (a float's drop writes its content file, or the overrides
+   * sheet in strict mode). Resolves with the editing events made, none
+   * where `make` answers null or the core refused the first (reported to
+   * `onError`); a refusal after the first undoes those before it.
+   */
+  changeFrom(label: string, make: () => Promise<StyleChange | null>): Promise<EditEvent[]> {
+    return this.run(async () => {
+      await this.endComposition();
+      const change = await make();
+      if (!change) return [];
+      const events: { path: string; event: EditEvent }[] = [];
+      try {
+        for (const file of change.files) {
+          await this.ensureOpen(file.path);
+          this.typing = null;
+          const ops: Op[] = [{ op: "editSource", range: file.range, text: file.text }];
+          const event = await this.core.transact(file.path, label, ops, this.nextGroup());
+          this.apply(event, "map");
+          events.push({ path: file.path, event });
+        }
+      } catch (error) {
+        for (const made of events.reverse()) this.apply(await this.core.undo(made.path), "map", false, true);
+        throw error;
+      }
+      if (events.length > 1) {
+        this.linked.push({ revisions: new Map(events.map((e) => [e.path, e.event.state.revision])), undone: false });
+        if (this.linked.length > 64) this.linked.shift();
+      }
+      return events.map((e) => e.event);
+    }).then((events) => events ?? []);
+  }
+
+  /**
    * Makes `editSource` operations whose ranges are bytes of `against`, an
    * older text of the buffer at `path` (a source view's copy), once the
    * calls before are made: where the buffer has changed since, by edits
@@ -755,6 +796,9 @@ export class EditorSession {
     const path = event.path;
     if (event.changes.length > 0) {
       this.hint = null;
+      // A new edit of a file ends the links of its earlier changes: its
+      // history no longer holds their steps on top.
+      if (!history) this.linked = this.linked.filter((l) => !l.revisions.has(path));
       // An edit (not an undo or redo) clears the buffer's redo stack; one
       // from elsewhere may be an undo or redo, which the state tells.
       if (!history && this.cancelled?.path === path && (!foreign || event.state.redoLabel === null)) {
@@ -1132,9 +1176,22 @@ export class EditorSession {
       this.typing = null;
       const c = this.cancelled?.path === path ? this.cancelled : null;
       if (which === "redo" && c && c.depth <= 1) return;
+      const link = this.linked.find((l) => l.undone === (which === "redo")
+        && l.revisions.get(path) === this.states.get(path)?.revision);
       const event = await (which === "undo" ? this.core.undo(path) : this.core.redo(path));
       if (c && event.changes.length > 0) c.depth += which === "undo" ? 1 : -1;
       this.apply(event, "end", false, true);
+      if (link && event.changes.length > 0) {
+        // The other files' steps of the same change, where still their last.
+        link.revisions.set(path, event.state.revision);
+        for (const [other, revision] of link.revisions) {
+          if (other === path || this.states.get(other)?.revision !== revision) continue;
+          const made = await (which === "undo" ? this.core.undo(other) : this.core.redo(other));
+          this.apply(made, "map", false, true);
+          link.revisions.set(other, made.state.revision);
+        }
+        link.undone = which === "undo";
+      }
     }).then(() => undefined);
   }
 

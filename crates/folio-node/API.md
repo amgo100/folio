@@ -24,6 +24,23 @@ Prebuilt binaries for hosts, and how a host bundles them, are in
 
 Each version lists what it adds and, before 1.0, what it breaks.
 
+## 0.2.21
+
+Adds float handles on the page (SPEC §12.4, "Editing objects", #150).
+`Pages.floatTargets(page, element)` answers the places on a page where a
+float may be dropped, `[{ set, x, y, width, height }]`: a line at the
+body's top (`[["placement", "top"]]`) and foot (`bottom`), the left and
+right halves of the body beside it (`[["placement", "wrap"], ["side",
+"left"]]`); none for an element that is not a float. `Project.formatFloat(pages, element,
+set)` answers the change that sets those properties on the float, one
+replacement per file as `formatElement` answers: layout hints on its call
+in local mode (`placement: "top"`), its id rule in the overrides sheet in
+strict mode. `Project.resizeObject(pages, element, page, width)` sets the
+`width` of an image or a drawing to `width` points on that page, written
+as a whole percentage (5% to 100%) of the box around it, its parent's on
+the page or else the body's. Pages of
+an earlier revision are refused. Breaks nothing.
+
 ## 0.2.20
 
 Adds what an editor needs for accessibility and export (SPEC §12.4,
@@ -42,7 +59,6 @@ the page does not exist or the build lays out no pages.
 build writes, relative to the project, as `[output] path` names it, or
 `null` where it writes none; it throws for a build the manifest does not
 declare. Breaks nothing.
-
 
 ## 0.2.19
 
