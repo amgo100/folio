@@ -52,7 +52,13 @@ export class Toolbar extends Model {
     this.style = style ?? null;
     this.stops.push(
       panels.session.subscribe((change) => {
-        if (change.kind === "text" && change.event?.path.endsWith(".fsty")) this.rules.delete(change.event.path);
+        const path = change.kind === "text" ? change.event?.path : undefined;
+        if (path?.endsWith(".fsty") || path === "folio.toml") {
+          // A sheet's rules, or the sheets themselves, read again.
+          this.rules.delete(path);
+          if (path === "folio.toml") this.sheets = null;
+          void this.readClasses();
+        }
         if (change.kind === "selection" || change.kind === "text") this.readBlock();
       }),
       panels.inspector.subscribe(() => void this.readClasses()),
@@ -166,7 +172,8 @@ export class Toolbar extends Model {
 export function lineAt(text: string, offset: number): string {
   const bytes = new TextEncoder().encode(text);
   const at = Math.min(Math.max(0, offset), bytes.length);
-  const start = bytes.lastIndexOf(10, at - 1) + 1;
+  // `lastIndexOf` counts a negative start from the end.
+  const start = at === 0 ? 0 : bytes.lastIndexOf(10, at - 1) + 1;
   const end = bytes.indexOf(10, at);
   return new TextDecoder().decode(bytes.subarray(start, end < 0 ? bytes.length : end));
 }

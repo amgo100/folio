@@ -28,6 +28,7 @@ test("a line of markup is a heading, an item or a paragraph", () => {
   assert.deepEqual(blockOfLine("Text with = sign"), { kind: "paragraph", level: 1 });
   assert.equal(lineAt("ab\nżółw\ncd", 5), "żółw");
   assert.equal(lineAt("ab\n", 3), "");
+  assert.equal(lineAt("= Title\nbody\n", 0), "= Title");
 });
 
 test("a rule's selectors give an element their subject's classes", () => {
