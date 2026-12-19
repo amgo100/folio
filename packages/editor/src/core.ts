@@ -168,7 +168,26 @@ export interface EditorCore {
    * it chooses nothing. Optional.
    */
   selectableAt?(page: number, x: number, y: number, anywhere: boolean): Chosen | null | Promise<Chosen | null>;
+  /**
+   * The margin column of page `page` of the pages laid out last
+   * (`Pages.marginColumn`, API 0.2.27), or null where its master has
+   * none. Optional, with `noteAnchor`, `addNote` and `moveNote`: without
+   * them the editor adds and moves no margin notes on the page.
+   */
+  marginColumn?(page: number): NoteRect | null | Promise<NoteRect | null>;
+  /** Where a margin note dropped at a point would be anchored, drawn as a caret at the end of the body line it would follow (`Project.noteAnchor`); with the note dragged, only where its drop would move it. */
+  noteAnchor?(page: number, x: number, y: number, note?: InstanceRef): NoteCaret | null | Promise<NoteCaret | null>;
+  /** The note a click at a point of a page's margin column adds (`Project.addNote`): an `insertElement`. */
+  addNote?(page: number, x: number, y: number, kind: "sidenote" | "marginfigure"): BlockDrop | null | Promise<BlockDrop | null>;
+  /** The move of the margin note `note` dropped at a point (`Project.moveNote`): its call taken out and written there. */
+  moveNote?(note: InstanceRef, page: number, x: number, y: number): BlockDrop | null | Promise<BlockDrop | null>;
 }
+
+/** A rectangle of a page, in points from its top left. */
+export interface NoteRect { x: number; y: number; width: number; height: number }
+
+/** Where a caret is drawn: its top and height. */
+export interface NoteCaret { x: number; y: number; height: number }
 
 /** An element a click on the page chose for the step editor: the bytes of the file its call is written at. */
 export interface Chosen {
@@ -206,6 +225,10 @@ export function serveEditorCore(port: MessagePort, core: EditorCore): () => void
       return core.resizeObject(element, page, width);
     },
     selectableAt: (page: number, x: number, y: number, anywhere: boolean) => core.selectableAt?.(page, x, y, anywhere) ?? null,
+    marginColumn: (page: number) => core.marginColumn?.(page) ?? null,
+    noteAnchor: (page: number, x: number, y: number, note?: InstanceRef) => core.noteAnchor?.(page, x, y, note) ?? null,
+    addNote: (page: number, x: number, y: number, kind: "sidenote" | "marginfigure") => core.addNote?.(page, x, y, kind) ?? null,
+    moveNote: (note: InstanceRef, page: number, x: number, y: number) => core.moveNote?.(note, page, x, y) ?? null,
   });
 }
 
@@ -236,6 +259,10 @@ export class EditorCoreClient implements EditorCore {
   formatFloat(element: InstanceRef, set: [string, string | null][]) { return this.call<StyleChange>("formatFloat", element, set); }
   resizeObject(element: InstanceRef, page: number, width: number) { return this.call<StyleChange>("resizeObject", element, page, width); }
   selectableAt(page: number, x: number, y: number, anywhere: boolean) { return this.call<Chosen | null>("selectableAt", page, x, y, anywhere); }
+  marginColumn(page: number) { return this.call<NoteRect | null>("marginColumn", page); }
+  noteAnchor(page: number, x: number, y: number, note?: InstanceRef) { return this.call<NoteCaret | null>("noteAnchor", page, x, y, note); }
+  addNote(page: number, x: number, y: number, kind: "sidenote" | "marginfigure") { return this.call<BlockDrop | null>("addNote", page, x, y, kind); }
+  moveNote(note: InstanceRef, page: number, x: number, y: number) { return this.call<BlockDrop | null>("moveNote", note, page, x, y); }
   /** Stops listening; calls still waiting fail. */
   close(): void { this.connection.close(); }
 }
@@ -255,6 +282,8 @@ export interface AddonPages {
   elementOf?(span: string): number | null;
   /** A float's targets on a page (API 0.2.21 or later). */
   floatTargets?(page: number, element: number): FloatTarget[];
+  /** A page's margin column (API 0.2.27 or later). */
+  marginColumn?(page: number): NoteRect | null;
 }
 
 /**
@@ -307,6 +336,10 @@ export interface AddonProject {
   resizeObject?(pages: AddonPages, element: number, page: number, width: number): StyleChange;
   /** What a click chooses for the step editor (API 0.2.24 or later). */
   selectableAt?(pages: AddonPages, page: number, x: number, y: number, anywhere: boolean): Chosen | null;
+  /** A dropped margin note's anchor, and a note added and moved (API 0.2.27 or later). */
+  noteAnchor?(pages: AddonPages, page: number, x: number, y: number, element?: number): NoteCaret | null;
+  addNote?(pages: AddonPages, page: number, x: number, y: number, kind: string): BlockDrop | null;
+  moveNote?(pages: AddonPages, element: number, page: number, x: number, y: number): BlockDrop | null;
 }
 
 /**
@@ -316,7 +349,8 @@ export interface AddonProject {
  * before the first layout. A host whose addon lacks them gets none.
  */
 export function addonHandles(project: AddonProject, pages: () => AddonPages | null):
-  Pick<EditorCore, "blockAt" | "handles" | "dropBlock" | "floatTargets" | "formatFloat" | "resizeObject" | "selectableAt"> {
+  Pick<EditorCore, "blockAt" | "handles" | "dropBlock" | "floatTargets" | "formatFloat" | "resizeObject" | "selectableAt"
+    | "marginColumn" | "noteAnchor" | "addNote" | "moveNote"> {
   // An instance's element on the pages laid out last.
   const element = (shown: AddonPages, ref: InstanceRef): number => {
     const index = shown.elementOf?.(`${ref.source}:${ref.instance}`) ?? null;
@@ -360,6 +394,25 @@ export function addonHandles(project: AddonProject, pages: () => AddonPages | nu
       const shown = pages();
       if (!shown || !project.selectableAt) return null;
       return project.selectableAt(shown, page, x, y, anywhere);
+    },
+    marginColumn(page) {
+      return pages()?.marginColumn?.(page) ?? null;
+    },
+    noteAnchor(page, x, y, note) {
+      const shown = pages();
+      if (!shown || !project.noteAnchor) return null;
+      // The addon takes a field left out, not null, for none.
+      return project.noteAnchor(shown, page, x, y, note ? element(shown, note) : undefined);
+    },
+    addNote(page, x, y, kind) {
+      const shown = pages();
+      if (!shown || !project.addNote) return null;
+      return project.addNote(shown, page, x, y, kind);
+    },
+    moveNote(note, page, x, y) {
+      const shown = pages();
+      if (!shown || !project.moveNote) return null;
+      return project.moveNote(shown, element(shown, note), page, x, y);
     },
   };
 }

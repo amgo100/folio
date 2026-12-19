@@ -24,12 +24,17 @@ use crate::handles::Handles;
 pub struct Frame {
     /// The body.
     pub body: Rect,
+    /// The margin column, where the master has one (SPEC §7.6).
+    pub margin: Option<Rect>,
 }
 
 impl Frame {
     /// The frame of a page laid out on `master`.
     pub fn of(master: &PageMaster) -> Self {
-        Self { body: master.body }
+        Self {
+            body: master.body,
+            margin: master.margin_column(),
+        }
     }
 }
 

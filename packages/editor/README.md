@@ -50,7 +50,12 @@ Three layers:
   writes a layout hint, or its id rule in strict mode (`Place float`,
   `Resize`). A click on an input's box, or an Alt-click inside a live
   region, fires `folio-choose` with the element chosen (`selectableAt`,
-  API 0.2.24), which a host inspects for the step editor. It is
+  API 0.2.24), which a host inspects for the step editor. On a page with
+  a margin column, a click in it adds an empty sidenote at the end of the
+  body line beside it (`Add note`), and a sidenote's or margin figure's
+  handle drags it to another line, marked by a caret where it would be
+  anchored (`Move note`; `marginColumn`, `noteAnchor`, `addNote`,
+  `moveNote`, API 0.2.27). It is
   themed by CSS custom properties (`--folio-editor-caret-color`,
   `--folio-editor-selection`, `--folio-editor-page-gap` and the others in
   `element.ts`) and fires `folio-edit` and `folio-selection`;
