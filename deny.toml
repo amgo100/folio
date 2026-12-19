@@ -75,7 +75,7 @@ exceptions = [
     # Spell checking in the editor (SPEC §12.4, #148): spellbook, the pure
     # Rust Hunspell of the Helix editor, is MPL-2.0, copyleft per file only.
     # Folio uses it unchanged, so its own code keeps its licence. It alone
-    # may use that licence (decision pending on #148).
+    # may use that licence (decision recorded: D-148-1).
     { name = "spellbook", allow = ["MPL-2.0"] },
 ]
 

@@ -144,7 +144,7 @@ Components take part in every stage through the extension points of §3.
 | `folio-anim` | Step model, timelines, effects | — |
 | `folio-runtime` | Live renderer: clock, events, dynamic elements, triggers. No tokio or threads, so it also compiles to WebAssembly (§16.1); `scripts/check.sh` builds it for wasm32 | folio-component, folio-anim, folio-render; the live-region sub-pipeline is injected by the folio library as a callback |
 | `folio-edit` | Editable model: buffers, transactions, undo, hit-testing, caret geometry | `folio-syntax`, `folio-component` (element schemas), `folio-layout` |
-| `folio-spell` | Spell checking: the bundled Hunspell dictionaries, words, checks and suggestions | `spellbook` |
+| `folio-spell` | Spell checking: the bundled Hunspell dictionaries, words, checks and suggestions | `spellbook` (MPL-2.0, the one crate `deny.toml` allows under that licence; decision recorded: D-148-1) |
 | `folio-render` | Display lists and their binary wire format (§12.2), glyph rasterisation, SVG and raster output. No tokio, threads or file system, so it also compiles to WebAssembly (§16.1); fonts reach it as bytes | `tiny-skia`, `skrifa`, `png` |
 | `folio-pdf` | PDF output through krilla: tagging, PDF/UA, PDF/A, font subsetting, colour management, import of PDF figures | `krilla`, `hayro-svg` (PDF figures under PDF/A and PDF/UA, §11.1) |
 | `folio-ooxml` | OOXML package writer (parts, content types, relationships, deterministic zip files, the theme part, images stored once each with SVG and its PNG fallback, the export report, and the provenance of every run and picture, returned beside the file for the leak check); DOCX and PPTX backends; OMML; animation timing | `zip` (Deflate through `miniz_oxide` only), `quick-xml` (writing only) |
