@@ -19,7 +19,7 @@ import {
 } from "@folio/editor";
 import { CHOOSE_EVENT, defineFolioEditor, type FolioEditorElement } from "@folio/editor/element";
 import {
-  type Build, type Completion, type DeckManifest, type Definition, type Diagnostic, type DocxOutline, DocxOutlineView,
+  type Build, type CommentChange, type CommentEdit, type Completion, type DeckManifest, type DocComment, type Definition, type Diagnostic, type DocxOutline, DocxOutlineView,
   type ElementStyle, type Hover, type Insertable, type InspectorForm, type Inspection, MasterEditor, type Masters,
   type MasterTarget, type MenuEntry, type MirrorNode, PageMirror, Panels, type PanelsCore, type PromoteTo, type Renaming, type RuleRef,
   type LiveSamples, type Sample, type SheetRule, type SlideSteps, type SourceAt, type StepChange, StepEditor,
@@ -43,6 +43,7 @@ import { TouchLog } from "./touches.ts";
 import { DrawingEditing, OverlayLayers } from "./drawing.ts";
 import { ShowHidden } from "./hidden.ts";
 import { MathEditing } from "./math.ts";
+import { Comments, type CommentsCalls, type ShownComment } from "./comments.ts";
 import { Spelling, type SpellingAnswer, type SpellingCore } from "./spelling.ts";
 
 /** What the preload script exposes (`preload.cts`). */
@@ -71,7 +72,7 @@ const ZOOMS = [0.25, 0.33, 0.5, 0.67, 0.75, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2, 2.5
  * port, and the window's own calls. `build` is the build the pages are
  * laid out for, the same object the panels' build switcher changes.
  */
-export class StudioClient implements EditorCore, PanelsCore, SpellingCore, StyleCore, TargetCore {
+export class StudioClient implements CommentsCalls, EditorCore, PanelsCore, SpellingCore, StyleCore, TargetCore {
   readonly build: Build = { target: "pdf", variant: null, version: null };
   /** Whether layouts show what the variant hides, faded (`hidden.ts`). */
   ghosts = false;
@@ -132,6 +133,11 @@ export class StudioClient implements EditorCore, PanelsCore, SpellingCore, Style
   spelling() { return this.call<SpellingAnswer | null>("spelling"); }
   suggest(lang: string, word: string) { return this.call<string[]>("suggest", lang, word); }
   squiggles(token: number, page: number) { return this.call<Uint8Array | null>("squiggles", token, page); }
+
+  // Comments in the sources (#173).
+  comments(path: string) { return this.call<DocComment[]>("comments", path); }
+  commentEdits(path: string, change: CommentChange) { return this.call<CommentEdit[]>("commentEdits", path, change); }
+  commentAreas(token: number, path: string) { return this.call<ShownComment[] | null>("commentAreas", token, path); }
 
   // @folio/panels' core.
   builds() { return this.call<Build[]>("builds"); }
@@ -240,6 +246,8 @@ export class StudioWindow {
   session: EditorSession | null = null;
   panels: Panels | null = null;
   spelling: Spelling | null = null;
+  /** The comments panel and the comments drawn over the pages (#173). */
+  comments: Comments | null = null;
   styleEditor: StyleEditor | null = null;
   masterEditor: MasterEditor | null = null;
   stepEditor: StepEditor | null = null;
@@ -405,6 +413,8 @@ export class StudioWindow {
     }
     this.spelling?.close();
     this.spelling = null;
+    this.comments?.close();
+    this.comments = null;
     this.overlays.clear();
     this.styleEditor?.dispose();
     this.masterEditor?.dispose();
@@ -482,6 +492,10 @@ export class StudioWindow {
       math.dispose();
       if (this.math === math) this.math = null;
     });
+    // Comments on the text, drawn over the pages (#173).
+    const comments = new Comments(session, this.client, this.overlays.layer("comments"), element("comments"),
+      (page) => this.editor.revealPage(page), (e) => this.status(e instanceof Error ? e.message : String(e)));
+    this.comments = comments;
     // What the variant hides, faded in on request (#153).
     const hidden = new ShowHidden(element("ghosts"), this.client, session, (text) => this.status(text), () => {
       this.drawing?.close();
@@ -494,6 +508,7 @@ export class StudioWindow {
     });
     await session.open(entry);
     this.paths.add(entry);
+    void comments.show(entry);
     const model = (id: string, value: unknown) => { (element(id) as HTMLElement & { model: unknown }).model = value; };
     model("builds", panels.builds);
     model("inspector", panels.inspector);
@@ -987,6 +1002,7 @@ export class StudioWindow {
     styled: { name: string; formatting: string; rules: number } | null; masters: number;
     stepEditor: { slides: number; error: string | null } | null;
     squiggles: number; overlaid: number; misspellings: string[]; suggestions: string[] | null;
+    comments: { text: string; resolved: boolean }[]; highlights: number;
     edited: SourceAt["jump"] | null;
     mirror: { page: number; text: string; html: string } | null;
     palette: string[] | null;
@@ -1030,6 +1046,8 @@ export class StudioWindow {
         .filter((p) => (p as FolioPageElement).overlay !== null).length,
       misspellings: this.spelling?.misspellings.map((m) => m.word) ?? [],
       suggestions: this.spelling?.offered?.suggestions ?? null,
+      comments: this.comments?.panel.comments.map((c) => ({ text: c.text, resolved: c.resolved })) ?? [],
+      highlights: this.comments?.highlights ?? 0,
     };
   }
 

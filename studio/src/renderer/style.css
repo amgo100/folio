@@ -67,4 +67,20 @@ body.no-project .body, body.no-project .source { visibility: hidden; }
 /* The compiler pin notice (#158). */
 .pin { padding: 0 6px; border: 1px solid #bf8700; border-radius: 3px; color: #7d4e00; font-size: 12px; }
 .pin[hidden] { display: none; }
+/* Comments (#173). */
+.comments .author { display: flex; gap: 6px; align-items: center; margin: 0 0 6px; }
+.comments .author input { flex: 1; min-width: 0; }
+.comments .new { display: flex; flex-direction: column; gap: 4px; margin: 0 0 8px; }
+.comments .new button { align-self: flex-end; }
+.comments textarea { width: 100%; box-sizing: border-box; font: inherit; resize: vertical; }
+.comments .list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.comments .comment { border-left: 3px solid #ffc800; padding: 4px 6px; cursor: pointer; }
+.comments .comment.chosen { border-left-color: #ffa800; background: rgba(255, 200, 0, 0.12); }
+.comments .comment.resolved { opacity: 0.6; border-left-color: var(--studio-muted); }
+.comments .comment p { margin: 2px 0; }
+.comments .who { color: var(--studio-muted); font-size: 0.9em; }
+.comments blockquote { margin: 2px 0; padding-left: 6px; border-left: 1px solid var(--studio-muted); font-style: italic; }
+.comments .reply { margin-left: 10px; }
+.comments .actions { display: flex; gap: 4px; margin-top: 4px; }
+.comments .none { color: var(--studio-muted); margin: 0; }
 .touches { padding: 1px 6px; border-radius: 3px; background: #fff4d6; color: #5c3d00; white-space: nowrap; }

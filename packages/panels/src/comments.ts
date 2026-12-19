@@ -106,6 +106,15 @@ export class CommentsPanel extends Model {
     });
   }
 
+  /** Who writes the comments and replies added from now on. */
+  get author(): string {
+    return this.options.author;
+  }
+
+  set author(name: string) {
+    this.options.author = name;
+  }
+
   /** The open comments, then the resolved ones. */
   get ordered(): DocComment[] {
     return [...this.comments.filter((c) => !c.resolved), ...this.comments.filter((c) => c.resolved)];

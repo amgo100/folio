@@ -37,7 +37,15 @@ export interface AddonPages {
   elementOf?(span: string): number | null;
   /** A float's targets on a page (API 0.2.21, #150). */
   floatTargets?(page: number, element: number): unknown[];
+  /** The parts of the pages that show bytes of a source, where a comment is drawn (API 0.2.23, #173). */
+  find?(path: string, start: number, end: number): CommentArea[];
 }
+
+/** A part of a page that shows bytes of a source (`Pages.find`), in points from the page's top-left corner. */
+export interface CommentArea { page: number; x: number; y: number; width: number; height: number; glyphs: boolean }
+
+/** A comment of a source as the pages laid out last show it, for the overlay of comments. */
+export interface ShownComment { start: number; end: number; resolved: boolean; areas: CommentArea[] }
 
 /** The compiler a project pins and the one that builds it. */
 export interface Pin { pinned: string; compiler: string; matches: boolean }
@@ -129,6 +137,9 @@ export interface AddonProject {
   rename?(path: string, byte: number, to: string): unknown;
   sourceAt?(target: string, variant: string | null, version: string | null, page: number, x: number,
     y: number): unknown;
+  /** Comments in the sources (SPEC §12.5, #173), from API 0.2.23. */
+  comments?(path: string): unknown;
+  commentEdits?(path: string, change: unknown): unknown;
   /** The DOCX outline of a variant, from API 0.2.15. */
   docxOutline?(variant: string | null, version: string | null): unknown;
   /** The accessible mirror of a page and the file a build writes, from API 0.2.20. */
@@ -839,6 +850,29 @@ export function windowApi(core: StudioCore, window: number): object {
     pageMirror: (b: Build, page: number) => {
       const { target, variant, version } = build(b);
       return core.panels.pageMirror?.(target, variant, version, page) ?? null;
+    },
+    // Comments (#173): the comments in a source and the edits that change
+    // them, which the window applies through its session.
+    comments: (path: string) => {
+      const project = core.panels;
+      if (!project.comments) throw new Error("this addon reads no comments: it needs folio-node 0.2.23 or later");
+      return project.comments(path);
+    },
+    commentEdits: (path: string, change: unknown) => {
+      const project = core.panels;
+      if (!project.commentEdits) throw new Error("this addon reads no comments: it needs folio-node 0.2.23 or later");
+      return project.commentEdits(path, change);
+    },
+    // Where the pages of the layout `of` names show each comment of a
+    // source, read while the sources are as they were laid out, so that
+    // the comments' bytes are the pages'; null once that layout is not the
+    // last, or with an addon before API 0.2.23.
+    commentAreas: (of: number, path: string): ShownComment[] | null => {
+      const shown = pages;
+      const project = core.panels;
+      if (!shown?.find || !project.comments || token !== of || laidAt !== core.sourcesRevision) return null;
+      const comments = project.comments(path) as { start: number; end: number; resolved: boolean }[];
+      return comments.map(({ start, end, resolved }) => ({ start, end, resolved, areas: shown.find!(path, start, end) }));
     },
     // Export (#158): the builds written where the manifest puts them.
     exportBuilds: (builds: Build[] | null) => core.exportBuilds(builds),

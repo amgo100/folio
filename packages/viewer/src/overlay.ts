@@ -1,8 +1,9 @@
 // Drawing an editor's overlay of a page (SPEC §12.2, §12.4; #144): the
 // caret, a selection, handles of elements with their names, snap targets,
-// override markers, diagnostic marks and misspelled words' squiggles, as `folio_render::render_overlay`
-// draws them, on a canvas of its own over the page's, so that moving the
-// caret draws the overlay again and never the page.
+// override markers, diagnostic marks and misspelled words' squiggles, as
+// `folio_render::render_overlay` draws them, and the highlights of comments
+// (#173), which only hosts make, on a canvas of its own over the page's, so
+// that moving the caret draws the overlay again and never the page.
 
 import { type AnyCanvas, type Context2D, context, css } from "./canvas.js";
 import type { Mark, MarkSeverity, Overlay, Paint, Rect } from "./wire.js";
@@ -15,6 +16,12 @@ export const ACCENT: Paint = { r: 0x1a, g: 0x5f, b: 0xd0, a: 0xff };
 export const OVERRIDE: Paint = { r: 0xe0, g: 0x8a, b: 0x00, a: 0xff };
 /** The colour of a misspelled word's squiggle (`folio_render::MISSPELLING`). */
 export const MISSPELLING: Paint = { r: 0xe0, g: 0x30, b: 0x60, a: 0xff };
+/** The colour of a comment's highlight: a translucent yellow. */
+export const COMMENT: Paint = { r: 0xff, g: 0xc8, b: 0x00, a: 0x48 };
+/** The colour of the highlight of the comment a panel shows. */
+export const COMMENT_CHOSEN: Paint = { r: 0xff, g: 0xa8, b: 0x00, a: 0x88 };
+/** The width of the bar beside an element a comment is on, in points. */
+const COMMENT_BAR = 3;
 /** The colour of each severity's marks (`folio_render::Severity::color`). */
 export const SEVERITY: Record<MarkSeverity, Paint> = {
   error: { r: 0xd0, g: 0x1f, b: 0x1f, a: 0xff },
@@ -103,6 +110,14 @@ function drawMark(ctx: Context2D, mark: Mark, scale: number): void {
     case "misspelling":
       squiggle(ctx, mark.rect, MISSPELLING);
       return;
+    case "comment": {
+      const paint = mark.chosen ? COMMENT_CHOSEN : COMMENT;
+      // Text is highlighted; an element's box gets a bar at its left, so
+      // that its content stays readable.
+      if (mark.glyphs) fill(ctx, mark.rect, paint);
+      else fill(ctx, { x: mark.rect.x - COMMENT_BAR - 3, y: mark.rect.y, width: COMMENT_BAR, height: mark.rect.height }, paint);
+      return;
+    }
     case "unknown":
       return;
   }
