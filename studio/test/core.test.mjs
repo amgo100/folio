@@ -400,6 +400,9 @@ test("a window's spelling is of the pages it laid out last, while the sources ar
   const correct = (m, suggestion) =>
     a.transact("main.fol", "Correct spelling", [{ op: "correctSpelling", misspelling: m, suggestion }], 3);
   assert.throws(() => correct(answer.misspellings[0], "the"), /no longer there/);
+  assert.throws(() => a.transact("paper.fol", "Correct spelling",
+    [{ op: "correctSpelling", misspelling: answer.misspellings[0], suggestion: "the" }], 3),
+  /misspelling of the file it edits/, "a misspelling of another file");
   const corrected = correct({ ...answer.misspellings[0], start: 5, end: 8 }, "the");
   assert.deepEqual(corrected.changes, [[{ start: 5, end: 8, text: "the" }]]);
   assert.equal(FakeEditor.buffers.get("main.fol"), "zone the\ntwo\n");

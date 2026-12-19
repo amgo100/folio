@@ -464,7 +464,7 @@ export function windowApi(core: StudioCore, window: number): object {
     // @folio/editor's core.
     open: (path: string) => core.openBuffer(path),
     transact: (path: string, label: string, ops: unknown[], group: number | null) =>
-      core.transact(window, path, label, correction(core, ops), group, typing),
+      core.transact(window, path, label, correction(core, path, ops), group, typing),
     undo: (path: string) => core.undo(window, path),
     redo: (path: string) => core.redo(window, path),
     layout: (b: Build) => {
@@ -553,13 +553,17 @@ export function windowApi(core: StudioCore, window: number): object {
  * other windows did since, and made in the same step. Other operations as
  * they are.
  */
-function correction(core: StudioCore, ops: unknown[]): unknown[] {
+function correction(core: StudioCore, path: string, ops: unknown[]): unknown[] {
   const [op] = ops;
-  const asked = op as { op?: string; misspelling?: Misspelling; suggestion?: string } | undefined;
+  const asked = op as { op?: string; misspelling?: Misspelling; suggestion?: unknown } | undefined;
   if (ops.length !== 1 || asked?.op !== "correctSpelling") return ops;
+  const { misspelling, suggestion } = asked;
+  if (!misspelling || typeof suggestion !== "string" || misspelling.path !== path) {
+    throw new Error("a spelling correction names a misspelling of the file it edits and a suggestion");
+  }
   const project = core.panels;
   if (!project.correction) throw new Error("this addon does not correct spelling");
-  return project.correction(asked.misspelling!, asked.suggestion!);
+  return project.correction(misspelling, suggestion);
 }
 
 /** The text edit an operation makes, where the typing fast path may read it. */

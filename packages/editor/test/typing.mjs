@@ -140,23 +140,29 @@ const page = `<!doctype html>
   // The paint that shows the edit: of the fast path's page, the list the
   // session now shows there; without it, any page's next list, which the
   // full layout brings.
-  const paintOf = (sample, index) => {
+  // A sample still waiting for its paint: a newer edit ends its wait, and
+  // it counts as not drawn.
+  let waiting = null;
+  const paintOf = (sample, at) => {
+    if (waiting) waiting();
     const pages = [...el.shadowRoot.querySelectorAll("folio-page")];
-    const lists = session.view().lists;
+    // A page not made yet is watched as an edit without one.
+    const index = at !== null && at < pages.length ? at : null;
+    const want = index === null ? null : session.view().lists[index];
     const watched = index === null ? pages : pages.slice(index, index + 1);
     const before = pages.map((page) => page.list);
-    const shows = (page) => index === null ? page.list !== before[pages.indexOf(page)] : page.list === lists[index];
-    const stops = [];
-    const done = (e) => {
-      if (!e.detail.current || !shows(e.currentTarget)) return;
-      for (const stop of stops) stop();
-      sample.drawn = e.detail.time;
+    const shows = (page) => index === null ? page.list !== before[pages.indexOf(page)] : page.list === want;
+    const stop = (drawn) => {
+      for (const page of watched) page.removeEventListener("folio-painted", done);
+      waiting = null;
+      sample.drawn = drawn;
       window.samples.push(sample);
     };
-    for (const page of watched) {
-      page.addEventListener("folio-painted", done);
-      stops.push(() => page.removeEventListener("folio-painted", done));
-    }
+    const done = (e) => {
+      if (e.detail.current && shows(e.currentTarget)) stop(e.detail.time);
+    };
+    for (const page of watched) page.addEventListener("folio-painted", done);
+    waiting = () => stop(null);
   };
   let pending = null;
   let session = null;
@@ -253,7 +259,8 @@ try {
   }
   assert.deepEqual(errors, []);
 
-  const samples = await tab.evaluate(() => window.samples);
+  const all = await tab.evaluate(() => window.samples);
+  const samples = all.filter((s) => s.drawn !== null);
   if (slowReasons.length) console.log(`the full path: ${slowReasons.join(", ")}`);
   const times = samples.map((s) => s.drawn - s.key).sort((a, b) => a - b);
   const fast = samples.filter((s) => s.fast).length;

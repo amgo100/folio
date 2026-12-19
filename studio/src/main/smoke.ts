@@ -186,29 +186,39 @@ async function run(): Promise<void> {
     const editor = document.getElementById("editor");
     window.typingSamples = [];
     let pending = null;
+    // The sample still waiting for its paint: a newer edit ends its wait,
+    // and it counts as not drawn.
+    let waiting = null;
     editor.addEventListener("keydown", (e) => {
       pending = { key: e.timeStamp, fast: false };
     }, { capture: true });
     studio.session.subscribe((change) => {
       if (!pending || change.kind !== "text") return;
+      if (waiting) waiting();
       const sample = pending;
       pending = null;
       sample.fast = Boolean(change.event && change.event.page);
       // The paint that shows the edit: of the fast path's page, the list
-      // the session now shows there; without it, any page's next list.
+      // the session now shows there; without it (or with a page not made
+      // yet), any page's next list.
       const pages = [...editor.shadowRoot.querySelectorAll("folio-page")];
-      const index = sample.fast ? change.event.page.index : null;
+      const fast = sample.fast && change.event.page.index < pages.length;
+      const index = fast ? change.event.page.index : null;
       const want = index === null ? null : studio.session.view().lists[index];
       const before = pages.map((p) => p.list);
       const watched = index === null ? pages : pages.slice(index, index + 1);
       const shows = (p) => index === null ? p.list !== before[pages.indexOf(p)] : p.list === want;
-      const done = (e) => {
-        if (!e.detail.current || !shows(e.currentTarget)) return;
+      const stop = (drawn) => {
         for (const page of watched) page.removeEventListener("folio-painted", done);
-        sample.drawn = e.detail.time;
+        waiting = null;
+        sample.drawn = drawn;
         window.typingSamples.push(sample);
       };
+      const done = (e) => {
+        if (e.detail.current && shows(e.currentTarget)) stop(e.detail.time);
+      };
       for (const page of watched) page.addEventListener("folio-painted", done);
+      waiting = () => stop(null);
     });
   })()`);
   const KEYS = 20;
@@ -222,7 +232,8 @@ async function run(): Promise<void> {
     if (!drawn) return;
     await sleep(120);
   }
-  const samples = await page<{ key: number; drawn: number; fast: boolean }[]>(window, "window.typingSamples");
+  const all = await page<{ key: number; drawn: number | null; fast: boolean }[]>(window, "window.typingSamples");
+  const samples = all.filter((s): s is { key: number; drawn: number; fast: boolean } => s.drawn !== null);
   const summary = (xs: number[]) => {
     const sorted = [...xs].sort((a, b) => a - b);
     const q = (p: number) => sorted[Math.min(sorted.length - 1, Math.ceil(p * sorted.length) - 1)]!;
@@ -294,8 +305,9 @@ async function run(): Promise<void> {
     const corrected = changed.replace("antinodes", suggestions[0]!);
     check(await until("a suggestion corrects the word", async () => {
       const s = (await state(window))!;
+      // Checked again after the correction: the other word is still marked.
       return s.text === corrected && s.source === corrected && s.laidOut && !s.misspellings.includes("antinodes")
-        && s.squiggles >= 1;
+        && s.misspellings.includes("constantan") && s.squiggles >= s.misspellings.length;
     }, 20_000), "choosing a suggestion corrects the word and its squiggle goes");
   }
 }

@@ -30,8 +30,8 @@ const SHOWN = 5;
 export class Spelling {
   /** The misspelled words of the pages shown, until the text changes. */
   misspellings: Misspelling[] = [];
-  /** How many squiggles are drawn, over every page. */
-  squiggles = 0;
+  // The squiggles set over each page, with the list they were set over.
+  private readonly drawn = new Map<number, { list: unknown; marks: number }>();
   /** The word the panel offers suggestions for, with them (null while they are asked for). */
   offered: { misspelling: Misspelling; suggestions: string[] | null } | null = null;
   private readonly suggestions = new Map<string, Promise<string[]>>();
@@ -67,6 +67,14 @@ export class Spelling {
     this.show();
   }
 
+  /** How many squiggles are drawn: over the pages that still show the lists they were set over. */
+  get squiggles(): number {
+    const lists = this.session.view().lists;
+    let n = 0;
+    for (const [page, { list, marks }] of this.drawn) if (lists[page] === list) n += marks;
+    return n;
+  }
+
   /** Stops following the session and clears the panel. */
   close(): void {
     this.closed = true;
@@ -95,8 +103,9 @@ export class Spelling {
     this.misspellings = answer.misspellings;
     this.follow();
     // Page by page, so that the core answers a keystroke between them.
-    let squiggles = 0;
-    const pages = this.session.view().lists.length;
+    const lists = this.session.view().lists;
+    const pages = lists.length;
+    for (const page of [...this.drawn.keys()]) if (page >= pages) this.drawn.delete(page);
     for (let page = 0; page < pages; page++) {
       let bytes: Uint8Array | null;
       try {
@@ -108,10 +117,9 @@ export class Spelling {
       if (this.closed || asked !== this.asked || this.session.token !== token || !bytes) return;
       const message = decode(bytes);
       const marks = message.kind === "overlay" ? message.overlay.marks.filter((m) => m.kind === "misspelling") : [];
-      squiggles += marks.length;
       this.editor.setOverlay(page, marks.length > 0 && message.kind === "overlay" ? message.overlay : null);
+      this.drawn.set(page, { list: lists[page], marks: marks.length });
     }
-    this.squiggles = squiggles;
   }
 
   /** Offers suggestions for the misspelled word the caret stands in, if any. */
