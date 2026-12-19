@@ -55,6 +55,7 @@ mod footnote_settle;
 mod footnotes;
 mod frames;
 mod generators;
+mod graphic;
 mod graphics;
 mod grid;
 mod grid_overlay;
