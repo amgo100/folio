@@ -8,8 +8,8 @@
 
 /**
  * A line of a page: runs of glyphs that share a baseline band, in points.
- * An empty table cell's line has `cell`, the top and bottom of the cell's
- * box, where a click finds it.
+ * An empty table cell's line has `cell`, the cell's box as `[left, top,
+ * right, bottom]`, where a click finds it.
  */
 export interface CaretLine {
   page: number;
@@ -18,7 +18,7 @@ export interface CaretLine {
   left: number;
   right: number;
   size: number;
-  cell?: [number, number];
+  cell?: [number, number, number, number];
 }
 
 /** A place where a caret can stand. */
@@ -234,7 +234,7 @@ export class CaretMap {
   /**
    * The stop nearest a point of page `page`, as a click places a caret: on
    * the line whose band holds the point (an empty table cell's line, a
-   * point anywhere in its box), or else the nearest line, by how far down
+   * point anywhere in its box and only there), or else the nearest line, by how far down
    * and then across, the nearest of its stops across.
    */
   hit(page: number, x: number, y: number): number | null {
@@ -243,8 +243,16 @@ export class CaretMap {
     let key: [number, number] = [Infinity, Infinity];
     this.lines.forEach((l, i) => {
       if (l.page !== page || (this.lineStops[i]?.length ?? 0) === 0) return;
-      const [top, bottom] = l.cell && l.left <= x && x <= l.right ? l.cell : [l.top, l.bottom];
-      const k: [number, number] = [distance(top, bottom, y), distance(l.left, l.right, x)];
+      // An empty cell's line takes a click anywhere in its box.
+      const c = l.cell;
+      const inCell = c !== undefined && c[0] <= x && x <= c[2] && c[1] <= y && y <= c[3];
+      // Outside its box, after every line of text: a click in the blank
+      // of the cell beside stays in that cell.
+      const k: [number, number] = inCell
+        ? [0, 0]
+        : c !== undefined
+          ? [Number.MAX_VALUE, 0]
+          : [distance(l.top, l.bottom, y), distance(l.left, l.right, x)];
       if (k[0] < key[0] || (k[0] === key[0] && k[1] < key[1])) {
         best = i;
         key = k;

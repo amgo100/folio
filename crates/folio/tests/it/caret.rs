@@ -775,6 +775,13 @@ fn an_empty_cell_takes_clicks_across_its_box_and_one_stop() {
     let x = b.pos.x - Abs::pt(8.0);
     let hit = map.hit(a.page, Point::new(x, a.pos.y + a.height / 2.0));
     assert_eq!(hit, Some(at));
+    // A click in `a`'s cell, right of its text, stays in that cell.
+    let empty_x = map.caret(at).unwrap().pos.x;
+    let x = empty_x - Abs::pt(12.0);
+    let hit = map
+        .hit(a.page, Point::new(x, a.pos.y + a.height / 2.0))
+        .unwrap();
+    assert_eq!(map.stop(hit).unwrap().offset, text.find("| a").unwrap() + 3);
 }
 
 #[test]

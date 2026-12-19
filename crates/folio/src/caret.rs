@@ -135,9 +135,8 @@ struct Line {
     /// a decorative drawing in it (a badge) is the document's own.
     artifact: bool,
     /// For the line of an empty table cell's one stop, which ends no line
-    /// of text, the top and bottom of the cell's box, where a click finds
-    /// it.
-    cell: Option<(Abs, Abs)>,
+    /// of text, the cell's box, where a click finds it.
+    cell: Option<Rect>,
 }
 
 /// The stretch of a glyph between two neighbouring stops.
@@ -367,19 +366,13 @@ impl CaretMap {
                 let next = rank.len();
                 rank.entry(id).or_insert(next);
                 cells_seen.insert((node, instance));
-                let (line, rtl) = map.empty_cell_line(page, first_line, rect, row, |line| {
+                let (line, rtl, x) = map.empty_cell_line(page, first_line, rect, row, |line| {
                     found[first_found..]
                         .iter()
                         .find(|(stop, ..)| stop.line == line)
                         .is_some_and(|(stop, ..)| stop.rtl)
                 });
                 let size = map.lines[line].size;
-                let inset = (size / 2.0).min(rect.size.width / 2.0);
-                let x = if rtl {
-                    rect.origin.x + rect.size.width - inset
-                } else {
-                    rect.origin.x + inset
-                };
                 let baseline = map.lines[line].bottom - size / 4.0;
                 found.push((
                     Stop {
@@ -511,8 +504,9 @@ impl CaretMap {
         self.lines.len() - 1
     }
 
-    /// A line of its own for an empty cell's stop, in its box on `page`
-    /// and as wide as it, so that a click anywhere in the cell finds it:
+    /// A line of its own for an empty cell's stop at `x`, in its box on
+    /// `page`, which it keeps, so that a click anywhere in the cell finds
+    /// it:
     /// as high as the text of a line of the page's from `first` on beside
     /// it within `row`, the box around the cell's (another cell of its
     /// row, whose middle is within the box's height), or a 10pt line below
@@ -526,7 +520,7 @@ impl CaretMap {
         rect: Rect,
         row: Rect,
         rtl: impl Fn(usize) -> bool,
-    ) -> (usize, bool) {
+    ) -> (usize, bool, Abs) {
         let (top, bottom) = (rect.origin.y, rect.origin.y + rect.size.height);
         let (left, right) = (rect.origin.x, rect.origin.x + rect.size.width);
         let beside = (first..self.lines.len())
@@ -553,18 +547,20 @@ impl CaretMap {
                 (top, top + size + size / 4.0, size, false)
             }
         };
+        let inset = (size / 2.0).min(rect.size.width / 2.0);
+        let x = if rtl { right - inset } else { left + inset };
         self.lines.push(Line {
             page,
             top: line_top,
             bottom: line_bottom,
-            left,
-            right,
+            left: x,
+            right: x,
             size,
             stops: Vec::new(),
             artifact: false,
-            cell: Some((top, bottom)),
+            cell: Some(rect),
         });
-        (self.lines.len() - 1, rtl)
+        (self.lines.len() - 1, rtl, x)
     }
 
     /// How many stops there are.
@@ -725,7 +721,8 @@ impl CaretMap {
 
     /// The stop nearest a point of page `page`, as a click places a caret:
     /// on the line whose band holds the point (an empty table cell's line,
-    /// a point anywhere in its box), or else the nearest line,
+    /// a point anywhere in its box and only there), or else the nearest
+    /// line,
     /// the nearest of its stops across. Lines side by side, as in columns,
     /// are told apart by how far across the point is from each.
     pub fn hit(&self, page: usize, point: Point) -> Option<usize> {
@@ -736,12 +733,21 @@ impl CaretMap {
             .filter(|l| l.page == page && !l.stops.is_empty())
             .min_by_key(|l| {
                 // An empty cell's line takes a click anywhere in its box.
-                let (top, bottom) = match l.cell {
-                    Some(band) if l.left <= point.x && point.x <= l.right => band,
-                    _ => (l.top, l.bottom),
+                let inside = |cell: Rect| {
+                    cell.origin.x <= point.x
+                        && point.x <= cell.origin.x + cell.size.width
+                        && cell.origin.y <= point.y
+                        && point.y <= cell.origin.y + cell.size.height
                 };
+                match l.cell {
+                    Some(cell) if inside(cell) => return (Abs::zero(), Abs::zero()),
+                    // Outside its box, after every line of text: a click
+                    // in the blank of the cell beside stays in that cell.
+                    Some(_) => return (Abs::inf(), Abs::zero()),
+                    None => {}
+                }
                 (
-                    distance(top, bottom, point.y),
+                    distance(l.top, l.bottom, point.y),
                     distance(l.left, l.right, point.x),
                 )
             })?;
@@ -921,8 +927,8 @@ impl CaretMap {
     /// of a process boundary at every key (SPEC §12.4): `paths`, the
     /// project paths of its files in the order they first appear; `lines`,
     /// each `{ page, top, bottom, left, right, size }` and, for an empty
-    /// table cell's line, `cell`, the top and bottom of its box; `stops`, in
-    /// reading order, each `{ page, line, x, file, offset, rtl }`; and
+    /// table cell's line, `cell`, its box as `[left, top, right, bottom]`;
+    /// `stops`, in reading order, each `{ page, line, x, file, offset, rtl }`; and
     /// `segments`, each glyph's stretch between two neighbouring stops,
     /// `{ line, file, start, end, left, right }`. Lengths are in points
     /// from the page's top-left corner, `file` is an index into `paths`,
@@ -981,8 +987,13 @@ impl CaretMap {
                     "right": pt(l.right),
                     "size": pt(l.size),
                 });
-                if let Some((top, bottom)) = l.cell {
-                    line["cell"] = json!([pt(top), pt(bottom)]);
+                if let Some(cell) = l.cell {
+                    line["cell"] = json!([
+                        pt(cell.origin.x),
+                        pt(cell.origin.y),
+                        pt(cell.origin.x + cell.size.width),
+                        pt(cell.origin.y + cell.size.height),
+                    ]);
                 }
                 line
             })
