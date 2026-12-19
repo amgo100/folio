@@ -650,6 +650,26 @@ export class EditorSession {
   }
 
   /**
+   * Makes the transaction `make` answers, asked for once the calls before
+   * are made, so that offsets it reads from the pages shown are the
+   * buffer's own: a drop of a block's handle. Resolves with the editing
+   * event, or null where `make` answers null and nothing is made, or the
+   * core refused it (reported to `onError`).
+   */
+  editFrom(label: string, make: () => Promise<{ path: string; ops: Op[] } | null>): Promise<EditEvent | null> {
+    return this.run(async () => {
+      await this.endComposition();
+      const made = await make();
+      if (!made) return null;
+      await this.ensureOpen(made.path);
+      this.typing = null;
+      const event = await this.core.transact(made.path, label, made.ops, this.nextGroup());
+      this.apply(event, "map");
+      return event;
+    }).then((event) => event ?? null);
+  }
+
+  /**
    * Makes `editSource` operations whose ranges are bytes of `against`, an
    * older text of the buffer at `path` (a source view's copy), once the
    * calls before are made: where the buffer has changed since, by edits

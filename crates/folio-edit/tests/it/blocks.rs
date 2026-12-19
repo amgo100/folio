@@ -131,3 +131,19 @@ fn a_last_block_nested_in_the_first_is_refused() {
     assert!(matches!(result, Err(EditError::NotABlock(_))), "{result:?}");
     assert_eq!(buffer.text(), text);
 }
+
+#[test]
+fn a_lists_last_item_leaves_the_blank_line_after_the_list() {
+    let text = "- one\n- two\n\nPara.\n";
+    check(text, "- two\n- one\n\nPara.\n", |tx| {
+        tx.move_blocks(at(text, "- two"), at(text, "- two"), 0, false)
+    });
+}
+
+#[test]
+fn a_paragraph_opening_with_a_call_moves_by_its_name() {
+    let text = "#emph[Here] it is.\n\nLast.\n";
+    check(text, "Last.\n\n#emph[Here] it is.\n", |tx| {
+        tx.move_blocks(1, 1, at(text, "Last"), true)
+    });
+}

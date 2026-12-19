@@ -48,6 +48,8 @@ export class BlockHandles {
   /** The pointer is over a point of page `page` (in points): shows the handle of the block there. */
   async hover(page: number, x: number, y: number): Promise<void> {
     if (!this.available || this.dragged !== null) return;
+    // The grip stands beside the block, outside its box: keep the block.
+    if (this.onGrip(page, x, y)) return;
     const seq = ++this.seq;
     let element: number | null = null;
     try {
@@ -73,7 +75,7 @@ export class BlockHandles {
   onGrip(page: number, x: number, y: number, slop = 3): boolean {
     if (this.hovered?.page !== page) return false;
     return (this.overlays.get(page)?.marks ?? []).some((m) =>
-      m.kind === "handle" && m.handle === "drag" && inside(m.rect, x, y, slop));
+      m.kind === "handle" && m.handle === "drag" && inside(gripRect(m.rect), x, y, slop));
   }
 
   /** Starts dragging the hovered block: its snap targets are shown on its page. */
@@ -118,15 +120,17 @@ export class BlockHandles {
     const snap = this.snap;
     this.cancel();
     if (dragged === null || !snap || !this.core.dropBlock) return false;
-    let drop = null;
-    try {
-      drop = await this.core.dropBlock(dragged, snap.mark.span);
-    } catch {
-      // Pages of an older revision: nothing to drop on.
-      return false;
-    }
-    if (!drop) return false;
-    const event = await this.session.edit(drop.path, MOVE_LABEL, drop.ops);
+    const core = this.core;
+    // Asked for in the session's queue, after any typing still waiting, so
+    // that its offsets are of the text the move is made on; pages laid out
+    // before such typing are refused, and the drop does nothing.
+    const event = await this.session.editFrom(MOVE_LABEL, async () => {
+      try {
+        return (await core.dropBlock!(dragged, snap.mark.span)) ?? null;
+      } catch {
+        return null;
+      }
+    });
     return event !== null && event.changes.length > 0;
   }
 
@@ -169,6 +173,13 @@ export class BlockHandles {
       return null;
     }
   }
+}
+
+/** The grip @folio/viewer draws for a drag handle's box: a bar left of its middle. */
+export function gripRect(r: Rect): Rect {
+  const GRIP = 6; // As `drawOverlay` and `folio_render::overlay` draw it.
+  const height = Math.min(r.height, 2 * GRIP);
+  return { x: r.x - GRIP - 2, y: r.y + Math.max(0, r.height - 2 * GRIP) / 2, width: GRIP, height };
 }
 
 function inside(rect: Rect, x: number, y: number, slop: number): boolean {

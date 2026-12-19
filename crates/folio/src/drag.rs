@@ -10,7 +10,7 @@
 //! from.
 
 use ecow::EcoString;
-use folio_syntax::{FileId, Span};
+use folio_syntax::{FileId, Span, SyntaxKind};
 
 use crate::diag::Files;
 use crate::handles::Handles;
@@ -48,14 +48,29 @@ pub fn drop_place(
     }
     let parent = handles.parent(dragged)?;
     let (first, last) = extent(files, handles, dragged)?;
-    let (to, after) = if handles.parent(target) == Some(parent) {
-        (extent(files, handles, target)?.0, false)
-    } else if target == parent {
-        let last_child = *handles
+    let others = || {
+        handles
             .children(parent)
             .iter()
-            .rev()
-            .find(|&&c| c != dragged)?;
+            .copied()
+            .filter(|&c| c != dragged)
+    };
+    let section = |e: usize| is_section(files, handles, e);
+    // A section written as a heading runs on to the next heading: a block
+    // dropped where it would join a section, or a section dropped where a
+    // block would join it, is no move of that block alone.
+    let (to, after) = if handles.parent(target) == Some(parent) {
+        let before = others().take_while(|&c| c != target).last();
+        if section(dragged) && !section(target) || !section(dragged) && before.is_some_and(section)
+        {
+            return None;
+        }
+        (extent(files, handles, target)?.0, false)
+    } else if target == parent {
+        let last_child = others().last()?;
+        if !section(dragged) && section(last_child) {
+            return None;
+        }
         (extent(files, handles, last_child)?.1, true)
     } else {
         return None;
@@ -77,7 +92,8 @@ type Place = (FileId, usize);
 
 /// Where an element's first and last blocks start: its own node's; a
 /// list's first and last items'; or a section's heading and the last
-/// block of its body, which runs on to the next heading of its level.
+/// block of its body, which runs on to the next heading of its level. A
+/// term list or its items, which a move does not take, have none.
 fn extent(files: &dyn Files, handles: &Handles, element: usize) -> Option<(Place, Place)> {
     let children = handles.children(element);
     let last = |files, handles| match children.last() {
@@ -85,11 +101,12 @@ fn extent(files: &dyn Files, handles: &Handles, element: usize) -> Option<(Place
         None => None,
     };
     match handles.name(element) {
-        "list" | "enum" | "terms" if !children.is_empty() => {
+        "terms" | "terms-item" => None,
+        "list" | "enum" if !children.is_empty() => {
             let first = start(files, handles.span(children[0]))?;
             Some((first, last(files, handles)?))
         }
-        "section" if !children.is_empty() => {
+        _ if is_section(files, handles, element) && !children.is_empty() => {
             let first = start(files, handles.span(element))?;
             Some((first, last(files, handles)?))
         }
@@ -100,15 +117,38 @@ fn extent(files: &dyn Files, handles: &Handles, element: usize) -> Option<(Place
     }
 }
 
+/// Whether an element is a section written as a heading, not as a
+/// `#section(..)[..]` call, whose body its brackets close.
+fn is_section(files: &dyn Files, handles: &Handles, element: usize) -> bool {
+    handles.name(element) == "section"
+        && node(files, handles.span(element)).is_some_and(|n| n == SyntaxKind::Heading)
+}
+
+/// The kind of the node a span names.
+fn node(files: &dyn Files, span: Span) -> Option<SyntaxKind> {
+    Some(files.source(span.id()?)?.find(span)?.kind())
+}
+
 /// Where the node a span names starts, in its file; `None` where it
 /// stands in the body of a loop or a function, which may make it more than
-/// once, so that moving its lines would move every element it makes.
+/// once, or in content a binding holds, which may be shown
+/// anywhere: moving its lines would move what every use shows.
 fn start(files: &dyn Files, span: Span) -> Option<Place> {
     let id = span.id()?;
     let source = files.source(id)?;
     let node = source.find(span)?;
-    if crate::promote::is_repeated(&node) {
-        return None;
+    let mut up = node.parent();
+    while let Some(n) = up {
+        if matches!(
+            n.kind(),
+            SyntaxKind::ForLoop
+                | SyntaxKind::WhileLoop
+                | SyntaxKind::Closure
+                | SyntaxKind::LetBinding
+        ) {
+            return None;
+        }
+        up = n.parent();
     }
     Some((id, node.offset()))
 }

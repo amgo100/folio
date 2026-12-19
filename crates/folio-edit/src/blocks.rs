@@ -107,7 +107,13 @@ impl Transaction<'_> {
         let follows = moved.end + gap;
         let at_end = follows == text.len()
             || text[follows..].starts_with(']')
-            || !continues(&root, text, follows);
+            || !continues(&root, text, follows)
+            // The last item of a list: the blank line after it parts the
+            // list from the next block, so the line break before it goes.
+            // (unless the list opens its body: then what follows moves up).
+            || (till.item
+                && !opens_body(text, moved.start)
+                && !lines(&root, text, follows).is_ok_and(|l| l.item));
         let removed = if at_end {
             let before = text[..moved.start]
                 .trim_end_matches([' ', '\t', '\n', '\r'])
@@ -158,7 +164,10 @@ fn lines(root: &LinkedNode<'_>, text: &str, at: usize) -> Result<Lines, EditErro
     let only_spaces = |r: Range<usize>| text[r].bytes().all(|b| b == b' ');
     // A call, a display equation or a raw block written on lines of its
     // own; one that text follows on its line starts a paragraph.
+    let mut from = at;
     if let Some((first, node)) = standalone(root, at) {
+        // A paragraph that opens with it starts at its `#`.
+        from = first;
         let start = line_start(first);
         let end = node.range().end;
         let line_end = text[end..].find('\n').map_or(text.len(), |i| end + i);
@@ -174,8 +183,8 @@ fn lines(root: &LinkedNode<'_>, text: &str, at: usize) -> Result<Lines, EditErro
             });
         }
     }
-    let block = block_at(root, text, at)?;
-    if block.range.start != at && !(block.kind == BlockKind::Paragraph && block.range.start == at) {
+    let block = block_at(root, text, from).map_err(|_| EditError::NotABlock(at))?;
+    if block.range.start != from {
         return Err(EditError::NotABlock(at));
     }
     let start = line_start(block.range.start);
@@ -223,4 +232,11 @@ fn standalone<'a>(root: &LinkedNode<'a>, at: usize) -> Option<(usize, LinkedNode
                 && n.parent_kind() == Some(SyntaxKind::Markup)
         })
         .map(|n| (at, n))
+}
+
+/// Whether nothing but spaces stands before an offset in its body: the
+/// file's start, or an opening bracket.
+fn opens_body(text: &str, at: usize) -> bool {
+    let before = text[..at].trim_end_matches([' ', '\t', '\n', '\r']);
+    before.is_empty() || before.ends_with('[')
 }

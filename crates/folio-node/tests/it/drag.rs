@@ -140,12 +140,30 @@ fn sections_move_with_their_blocks() {
         apply(&mut host, a, doc),
         "Intro.\n\n= B\n\nIn B.\n\n- b1\n- b2\n\n= A\n\nIn A.\n"
     );
-    // The first paragraph moved last in the document goes inside the last
-    // section, as its last block; before section A it stays in place.
-    assert_eq!(
-        apply(&mut host, intro, doc),
-        "= A\n\nIn A.\n\n= B\n\nIn B.\n\n- b1\n- b2\n\nIntro.\n"
-    );
+    // Where a block would join a section, or a section take in a block,
+    // there is no drop: the first paragraph after the last section or
+    // before section B, section A before the first paragraph.
+    let pages = host.pages("pdf", None, None).expect("laid out");
+    assert_eq!(host.drop_block(&pages, intro, doc).unwrap(), None);
+    assert_eq!(host.drop_block(&pages, intro, b).unwrap(), None);
+    assert_eq!(host.drop_block(&pages, a, intro).unwrap(), None);
+}
+
+#[test]
+fn content_a_binding_holds_does_not_move() {
+    let main = "#let note = [\n  Remember.\n\n  Twice.\n]\n\n#note\n\nAfter.\n";
+    let host = host(main);
+    let pages = host.pages("pdf", None, None).expect("laid out");
+    let elements: Vec<_> = (0..).map_while(|i| pages.element(i)).collect();
+    let paragraphs: Vec<_> = elements
+        .iter()
+        .enumerate()
+        .filter(|(_, e)| e.name == "paragraph")
+        .map(|(i, _)| i)
+        .collect();
+    assert_eq!(paragraphs.len(), 3, "{elements:?}");
+    assert_eq!(host.drop_block(&pages, paragraphs[1], paragraphs[0]).unwrap(), None);
+    assert_eq!(host.drop_block(&pages, paragraphs[2], paragraphs[0]).unwrap(), None);
 }
 
 #[test]
