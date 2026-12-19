@@ -185,7 +185,7 @@ export class Inspector extends Model {
   inspection: Inspection | null = null;
   /**
    * The form that edits it: its fields' widgets, labels and help, its
-   * drag handles and grid, from the core (API 0.2.11), or from its
+   * drag handles and grid, from the core (API 0.2.12), or from its
    * fields' types alone.
    */
   form: InspectorForm | null = null;

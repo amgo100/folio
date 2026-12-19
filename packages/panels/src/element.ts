@@ -36,7 +36,8 @@ import type {
 } from "./models.ts";
 import { openSource, revealBytes } from "./source.ts";
 
-const BASE = `
+/** The style every panel starts with. */
+export const BASE = `
 :host { display: block; font: var(--folio-panel-font, inherit); color: var(--folio-panel-color, inherit);
   background: var(--folio-panel-background, transparent); }
 [hidden] { display: none !important; }
@@ -53,7 +54,7 @@ code { font-family: ui-monospace, monospace; font-size: 90%; }
 `;
 
 /** Makes an element with a class and text. */
-function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls?: string, text?: string): HTMLElementTagNameMap[K] {
+export function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls?: string, text?: string): HTMLElementTagNameMap[K] {
   const e = document.createElement(tag);
   if (cls) e.className = cls;
   if (text !== undefined) e.textContent = text;
@@ -61,7 +62,7 @@ function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls?: string, text?: 
 }
 
 /** A panel drawing a model in its shadow root. */
-abstract class PanelElement<M extends Model> extends HTMLElement {
+export abstract class PanelElement<M extends Model> extends HTMLElement {
   protected readonly root: ShadowRoot;
   protected readonly body: HTMLDivElement;
   private current: M | null = null;

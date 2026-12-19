@@ -5,7 +5,7 @@
 
 import type { FormField, FormHandle, FormWidget, InspectedField, InspectorForm } from "./core.ts";
 
-/** The widget a field's type gets, where the core gives no form (API before 0.2.11). */
+/** The widget a field's type gets, where the core gives no form (API before 0.2.12). */
 export function widgetOfType(type: string): FormWidget {
   if (type === "int") return { kind: "number", spinner: false, min: null, max: null, step: 1 };
   if (type === "number") return { kind: "number", spinner: false, min: null, max: null, step: null };

@@ -1,7 +1,7 @@
 // What the panels ask of a core (SPEC §12.3, §12.4): the language
 // server's features through the library, as `folio-node`'s `Project`
 // answers them from API 0.2.7 (`complete`, `hover`, `inspect`, `styles`,
-// `insertable`, `check`, with `builds` and `deckManifest`), and from 0.2.11
+// `insertable`, `check`, with `builds` and `deckManifest`), and from 0.2.12
 // `inspectorForm` and `insertMenu`. Offsets are
 // bytes of the sources' UTF-8 text (`check`'s in the file, as
 // `docs/diagnostics-json.md` gives them). A core is the addon in the host's
@@ -117,7 +117,7 @@ export interface Insertable {
   body: BodyShape;
 }
 
-/** The widget a field of an inspector's form is edited with (API 0.2.11). */
+/** The widget a field of an inspector's form is edited with (API 0.2.12). */
 export type FormWidget =
   | { kind: "number"; spinner: boolean; min: number | null; max: number | null; step: number | null }
   | { kind: "slider"; min: number | null; max: number | null; step: number }
@@ -158,7 +158,7 @@ export interface InspectorForm {
   grid: { x: number; y: number } | null;
 }
 
-/** An entry of the insert menu (API 0.2.11): an element on its own, or a component's ready-made call. */
+/** An entry of the insert menu (API 0.2.12): an element on its own, or a component's ready-made call. */
 export interface MenuEntry {
   /** The element's name, or the entry's word in the editor's language. */
   label: string;
@@ -231,11 +231,11 @@ export interface PanelsCore {
   deckManifest(build: Build): Maybe<DeckManifest | null>;
   /**
    * The form that edits the element `inspect` answers for, its words in
-   * `lang` (API 0.2.11). A core without it gives the inspector a form from
+   * `lang` (API 0.2.12). A core without it gives the inspector a form from
    * the element's field types alone.
    */
   inspectorForm?(build: Build, path: string, byte: number, end?: number, lang?: string): Maybe<InspectorForm | null>;
-  /** The insert menu in `lang` (API 0.2.11). A core without it offers `insertable`'s elements alone. */
+  /** The insert menu in `lang` (API 0.2.12). A core without it offers `insertable`'s elements alone. */
   insertMenu?(lang?: string): Maybe<MenuEntry[]>;
 }
 
@@ -249,13 +249,13 @@ export interface AddonPanelsProject {
   insertable(): unknown;
   check(target: string, variant: string | null, version: string | null): { hasErrors: boolean; diagnostics: string };
   deckManifest(target: string, variant: string | null): unknown;
-  /** API 0.2.11. */
+  /** API 0.2.12. */
   inspectorForm?(target: string, variant: string | null, path: string, byte: number, end: number | null, lang: string | null): unknown;
-  /** API 0.2.11. */
+  /** API 0.2.12. */
   insertMenu?(lang: string | null): unknown;
 }
 
-/** The panels' core on a `folio-node` `Project` (API 0.2.7 or later; forms and entries from 0.2.11). */
+/** The panels' core on a `folio-node` `Project` (API 0.2.7 or later; forms and entries from 0.2.12). */
 export function addonPanelsCore(project: AddonPanelsProject): PanelsCore {
   return {
     builds: () => project.builds() as Build[],
