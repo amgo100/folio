@@ -1,0 +1,211 @@
+// `<folio-editor>` in Chromium, typing through EditContext into a core in a
+// Web Worker (the stand-in core of `toy.mjs`): English from the keyboard,
+// Polish by AltGr (Ctrl+Alt on Windows, so no shortcut) and by a dead key
+// as the input method composes it, and Chinese by a pinyin composition,
+// committed and cancelled; then undo, redo, End, Backspace and Enter. The
+// input method's events are made through the DevTools protocol
+// (`Input.imeSetComposition`, `Input.insertText`), as Playwright drives
+// them. The page loads the package's TypeScript with its types stripped
+// and @folio/viewer's and @folio/client's compiled modules, from a server
+// on 127.0.0.1. Needs Playwright and its Chromium; without them the test
+// is skipped.
+
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { createServer } from "node:http";
+import { existsSync, readFileSync } from "node:fs";
+import { createRequire, stripTypeScriptTypes } from "node:module";
+import { join, normalize } from "node:path";
+
+const require = createRequire(import.meta.url);
+let chromium = null;
+try {
+  const playwright = require("playwright");
+  if (existsSync(playwright.chromium.executablePath())) chromium = playwright.chromium;
+} catch {
+  // No Playwright: skipped.
+}
+
+const here = import.meta.dirname;
+const roots = {
+  editor: join(here, "../src"),
+  test: here,
+  viewer: join(here, "../../viewer/dist"),
+  client: join(here, "../../client/dist"),
+};
+// Workers have no import maps: bare names are rewritten as files are served.
+const bare = [
+  ['"@folio/viewer/element"', '"/viewer/element.js"'],
+  ['"@folio/viewer"', '"/viewer/index.js"'],
+  ['"@folio/client"', '"/client/index.js"'],
+];
+
+const page = `<!doctype html>
+<style>body { margin: 0 } folio-editor { width: 600px; --folio-editor-caret-color: #c00 }</style>
+<folio-editor id="e"></folio-editor>
+<script type="module">
+  import { EditorCoreClient } from "/editor/core.ts";
+  import { defineFolioEditor } from "/editor/element.ts";
+  defineFolioEditor();
+  const worker = new Worker("/test/worker.mjs", { type: "module" });
+  const channel = new MessageChannel();
+  worker.postMessage({ type: "open", port: channel.port2 }, [channel.port2]);
+  const el = document.getElementById("e");
+  window.coreText = () => new Promise((resolve) => {
+    const listener = (e) => { worker.removeEventListener("message", listener); resolve(e.data.text); };
+    worker.addEventListener("message", listener);
+    worker.postMessage({ type: "text" });
+  });
+  window.settled = async () => {
+    await el.session.settled();
+    await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+    const text = el.session.text("main.fol");
+    return {
+      text, core: await window.coreText(), context: el.editContext ? el.editContext.text : null,
+      focus: el.session.focus.offset, carets: el.shadowRoot.querySelectorAll(".caret").length,
+      compositions: el.shadowRoot.querySelectorAll(".composition").length,
+      undo: el.session.state("main.fol").undoLabel,
+    };
+  };
+  window.ready = el.edit(new EditorCoreClient(channel.port1), "main.fol").then(() => el.usesEditContext);
+</script>`;
+
+function serveFiles() {
+  return createServer((req, res) => {
+    const url = new URL(req.url, "http://localhost");
+    if (url.pathname === "/") {
+      res.writeHead(200, { "content-type": "text/html" });
+      res.end(page);
+      return;
+    }
+    const [, root, ...rest] = url.pathname.split("/");
+    const base = roots[root];
+    const path = base && normalize(join(base, ...rest));
+    if (!path || !path.startsWith(base) || !existsSync(path)) {
+      res.writeHead(404);
+      res.end();
+      return;
+    }
+    let text = readFileSync(path, "utf8");
+    if (path.endsWith(".ts")) text = stripTypeScriptTypes(text);
+    for (const [from, to] of bare) text = text.replaceAll(`from ${from}`, `from ${to}`);
+    res.writeHead(200, { "content-type": "text/javascript" });
+    res.end(text);
+  });
+}
+
+test("typing English, Polish and pinyin through EditContext reaches the core", { skip: !chromium }, async () => {
+  const server = serveFiles();
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const browser = await chromium.launch();
+  try {
+    const tab = await browser.newPage();
+    const errors = [];
+    tab.on("pageerror", (e) => errors.push(e));
+    tab.on("console", (m) => { if (m.type() === "error") errors.push(m.text()); });
+    await tab.goto(`http://127.0.0.1:${server.address().port}/`);
+    assert.equal(await tab.evaluate(() => window.ready), true, "the editor takes input through EditContext");
+    const cdp = await tab.context().newCDPSession(tab);
+    const settled = () => tab.evaluate(() => window.settled());
+    const check = async (expected) => {
+      const s = await settled();
+      assert.equal(s.core, expected);
+      assert.equal(s.text, expected, "the session's text is the core's");
+      assert.equal(s.context, expected, "the EditContext's text is the core's");
+      return s;
+    };
+
+    // Click past the end of "Folio": the page is drawn 2 px a point, its
+    // first line 10 pt down, 14 pt high.
+    const box = await tab.locator("#e").boundingBox();
+    await tab.mouse.click(box.x + 2 * 80, box.y + 2 * 17);
+    let s = await settled();
+    assert.equal(s.focus, 5);
+    assert.equal(s.carets, 1);
+
+    // English, with a character the core escapes.
+    await tab.keyboard.type(" is *fast*");
+    await check("Folio is \\*fast\\*\n\nSecond line\n");
+
+    // Polish by AltGr. On Linux AltGr is a level-3 shift and its key
+    // event carries "ą" with no Ctrl: typed through the keyboard's path.
+    await tab.keyboard.type(" ");
+    for (const type of ["keyDown", "keyUp"]) {
+      await cdp.send("Input.dispatchKeyEvent", {
+        type, key: "ą", code: "KeyA", windowsVirtualKeyCode: 65,
+        ...(type === "keyDown" ? { text: "ą", unmodifiedText: "a" } : {}),
+      });
+    }
+    await check("Folio is \\*fast\\* ą\n\nSecond line\n");
+    // On Windows AltGr arrives as Ctrl+Alt, whose key event must not be
+    // read as Ctrl+A (select all), and the text follows as input. Blink
+    // inserts no text for Ctrl on Linux, so the key event is made in the
+    // page and the text sent as the input method sends it.
+    const prevented = await tab.evaluate(() => {
+      const event = new KeyboardEvent("keydown", { key: "ę", code: "KeyE", ctrlKey: true, altKey: true,
+        bubbles: true, cancelable: true });
+      document.getElementById("e").dispatchEvent(event);
+      return event.defaultPrevented;
+    });
+    assert.equal(prevented, false, "Ctrl+Alt+E is AltGr, no shortcut");
+    await cdp.send("Input.insertText", { text: "ę" });
+    await check("Folio is \\*fast\\* ąę\n\nSecond line\n");
+    const altA = await tab.evaluate(() => {
+      const event = new KeyboardEvent("keydown", { key: "ą", code: "KeyA", ctrlKey: true, altKey: true,
+        bubbles: true, cancelable: true });
+      document.getElementById("e").dispatchEvent(event);
+      return event.defaultPrevented;
+    });
+    assert.equal(altA, false, "Ctrl+Alt+A is AltGr, not select all");
+    await cdp.send("Input.insertText", { text: "ą" });
+    await check("Folio is \\*fast\\* ąęą\n\nSecond line\n");
+
+    // Polish by a dead key: the acute accent composes, then "o" commits "ó".
+    await cdp.send("Input.imeSetComposition", { text: "´", selectionStart: 1, selectionEnd: 1 });
+    s = await settled();
+    assert.equal(s.core, "Folio is \\*fast\\* ąęą´\n\nSecond line\n", "the dead key's accent is provisional");
+    await cdp.send("Input.insertText", { text: "ó" });
+    await check("Folio is \\*fast\\* ąęąó\n\nSecond line\n");
+
+    // Chinese by pinyin.
+    await tab.keyboard.type(" ");
+    for (const t of ["n", "ni", "nih", "niha", "nihao"]) {
+      await cdp.send("Input.imeSetComposition", { text: t, selectionStart: t.length, selectionEnd: t.length });
+    }
+    s = await settled();
+    assert.equal(s.core, "Folio is \\*fast\\* ąęąó nihao\n\nSecond line\n");
+    assert.equal(s.compositions, 1, "the provisional text is underlined");
+    await cdp.send("Input.insertText", { text: "你好" });
+    s = await check("Folio is \\*fast\\* ąęąó 你好\n\nSecond line\n");
+    assert.equal(s.compositions, 0);
+
+    // A composition cancelled leaves nothing.
+    await cdp.send("Input.imeSetComposition", { text: "zh", selectionStart: 2, selectionEnd: 2 });
+    await cdp.send("Input.imeSetComposition", { text: "", selectionStart: 0, selectionEnd: 0 });
+    s = await check("Folio is \\*fast\\* ąęąó 你好\n\nSecond line\n");
+
+    // Undo takes the whole composition back; redo makes it again.
+    await tab.keyboard.press("Control+z");
+    await check("Folio is \\*fast\\* ąęąó \n\nSecond line\n");
+    await tab.keyboard.press("Control+y");
+    await check("Folio is \\*fast\\* ąęąó 你好\n\nSecond line\n");
+
+    // End, Backspace and Enter, then typing in the new paragraph.
+    await tab.keyboard.press("End");
+    await tab.keyboard.press("Backspace");
+    await check("Folio is \\*fast\\* ąęąó 你\n\nSecond line\n");
+    await tab.keyboard.press("Enter");
+    await tab.keyboard.type("New");
+    await check("Folio is \\*fast\\* ąęąó 你\n\nNew\n\nSecond line\n");
+    await tab.keyboard.press("ArrowDown");
+    await tab.keyboard.press("Home");
+    await tab.keyboard.press("Shift+End");
+    await tab.keyboard.type("Last");
+    s = await check("Folio is \\*fast\\* ąęąó 你\n\nNew\n\nLast\n");
+    assert.equal(s.undo, "Type");
+    assert.deepEqual(errors, []);
+  } finally {
+    await browser.close();
+    server.close();
+  }
+});

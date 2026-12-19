@@ -1,0 +1,26 @@
+{
+  "name": "@folio/editor",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Editing on Folio's page view: caret, selection, keyboard commands, EditContext input and IME composition, transactions and undo through a core (SPEC \u00a712.4)",
+  "license": "Apache-2.0",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./element": "./src/element.ts",
+    "./react": "./src/react.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "node --disable-warning=ExperimentalWarning --test test/*.test.mjs",
+    "check": "tsc -p tsconfig.json && node --disable-warning=ExperimentalWarning --test test/*.test.mjs"
+  },
+  "dependencies": {
+    "@folio/client": "0.0.0",
+    "@folio/viewer": "0.0.0"
+  },
+  "devDependencies": {
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
+  }
+}

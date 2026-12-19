@@ -7,7 +7,8 @@
   "workspaces": [
     "packages/viewer",
     "packages/client",
-    "packages/present"
+    "packages/present",
+    "packages/editor"
   ],
   "scripts": {
     "check": "npm run check --workspaces"
