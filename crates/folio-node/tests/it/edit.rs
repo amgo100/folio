@@ -75,3 +75,30 @@ fn a_refused_transaction_changes_nothing() {
     assert_eq!(host.world().source("main.fol").unwrap().text(), main);
     assert!(editing.state("main.fol").unwrap().undo_label.is_none());
 }
+
+/// A composition through the host API: provisional text the next compile
+/// sees, committed as one step, as a project given the text from the
+/// start would build it.
+#[test]
+fn a_composition_is_compiled_and_committed_as_one_step() {
+    let main = "Ni hao.\n";
+    let mut host = host(main);
+    let mut editing = Editing::new();
+    editing.open(&host, "main.fol").unwrap();
+    let event = editing.compose(&mut host, "main.fol", 3..6, "ha").unwrap();
+    assert!(event.state.composing);
+    assert!(event.state.undo_label.is_none());
+    let event = editing.compose(&mut host, "main.fol", 3..6, "hó").unwrap();
+    // The last update's deletion and insertion taken back, then this
+    // one's made.
+    assert_eq!(event.changes.len(), 4);
+    assert_eq!(pdf(&host), pdf(&self::host("Ni hó.\n")));
+    let event = editing
+        .end_composition(&mut host, "main.fol", "Typing", Some(2), true)
+        .unwrap();
+    assert!(!event.state.composing);
+    assert_eq!(event.state.undo_label.as_deref(), Some("Typing"));
+    assert_eq!(editing.text("main.fol").unwrap(), "Ni hó.\n");
+    editing.undo(&mut host, "main.fol").unwrap();
+    assert_eq!(host.world().source("main.fol").unwrap().text(), main);
+}

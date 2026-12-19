@@ -24,6 +24,19 @@ Prebuilt binaries for hosts, and how a host bundles them, are in
 
 Each version lists what it adds and, before 1.0, what it breaks.
 
+## 0.2.4
+
+Adds input-method composition to `Editor` (SPEC §12.4, #141), for
+EditContext: `compose(project, path, start, end, text)` puts the text an
+input method is composing in place of bytes `start`..`end` of the text as
+it was before the composition began, as a provisional transaction outside
+the history, each call taking back the last; `endComposition(project,
+path, label, commit, group?)` commits it as one transaction, merged into
+`group`'s last step like typed letters, or takes it back. Both answer the
+editing event, whose state gains `composing`. While a composition is in
+progress, `transact` and `save` refuse, and `undo`, `redo` and a reload
+take it back first. Breaks nothing.
+
 ## 0.2.3
 
 Adds editors' handles and marks over a build's pages (SPEC §12.4, #144):
