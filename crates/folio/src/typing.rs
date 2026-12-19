@@ -142,6 +142,28 @@ pub struct Typed {
     parsed: Option<Source>,
 }
 
+impl Typed {
+    /// Whether `world` holds the edit: its source is the one the edit
+    /// made, as after [`Typist::commit`] or the same edit made another way.
+    pub fn is_made(&self, world: &World) -> bool {
+        let Some(now) = world.source(&self.path) else {
+            return false;
+        };
+        if let Some(parsed) = &self.parsed {
+            return same_text(&now, parsed);
+        }
+        let Some(before) = &self.before else {
+            return false;
+        };
+        let (old, now) = (before.text(), now.text());
+        let (head, tail) = (&old[..self.range.start], &old[self.range.end..]);
+        now.len() == head.len() + self.with.len() + tail.len()
+            && now.starts_with(head)
+            && now[head.len()..].starts_with(self.with.as_str())
+            && now.ends_with(tail)
+    }
+}
+
 /// A page the fast path set again.
 #[derive(Debug, Clone)]
 pub struct TypedPage {
@@ -459,10 +481,13 @@ impl Typist {
         if !base.placed.contains_key(&index) {
             return Err(Slow::Layout);
         }
+        let space =
+            |n: Option<&(Span, EcoString, SyntaxKind)>| n.is_some_and(|n| n.2 == SyntaxKind::Space);
         Ok(Plan {
             index,
             front,
             back,
+            edges: (space(nodes.first()), space(nodes.last())),
             replaces: shown.sources[first].range.start..at,
             delta: with.len() as isize - range.len() as isize,
             run,
@@ -508,6 +533,10 @@ impl Typist {
             || !spaces(&run.nodes[plan.front + kept..])
             || nodes.first().is_some_and(|n| n.2 == SyntaxKind::Space) && plan.front > 0
             || nodes.last().is_some_and(|n| n.2 == SyntaxKind::Space) && plan.back > 0
+            // A space new at an end of the run, which the paragraph may
+            // drop there as it drops one at its own end.
+            || nodes.first().is_some_and(|n| n.2 == SyntaxKind::Space) && !plan.edges.0
+            || nodes.last().is_some_and(|n| n.2 == SyntaxKind::Space) && !plan.edges.1
         {
             return Err(Slow::Markup);
         }
@@ -584,6 +613,9 @@ struct Plan {
     /// How many spaces at its start and at its end the paragraph drops.
     front: usize,
     back: usize,
+    /// Whether the run's first and last nodes that the paragraph shows are
+    /// spaces.
+    edges: (bool, bool),
     /// The bytes of the paragraph's text that the run is.
     replaces: Range<usize>,
     /// How much longer the source gets.

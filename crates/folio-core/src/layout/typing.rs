@@ -806,12 +806,11 @@ fn relined(fragment: &Fragment, lines: &Relined<'_>) -> Option<Option<Fragment>>
         if moves && !below && matches!(item, FragmentItem::Shape { .. }) {
             return Some(None);
         }
-        let at = if moves && below {
-            Point::new(pos.x, pos.y + delta)
+        if moves && below {
+            items.push((Point::new(pos.x, pos.y + delta), moved(item, delta)));
         } else {
-            *pos
-        };
-        items.push((at, item.clone()));
+            items.push((*pos, item.clone()));
+        }
     }
     let mut out = fragment.clone();
     out.items = items;

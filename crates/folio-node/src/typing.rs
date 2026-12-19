@@ -79,8 +79,11 @@ impl Typing {
     /// Reads a keystroke that replaces the bytes `range` of the source at
     /// `path` with `text`, and answers the page the fast path set again,
     /// without changing the world, with total fit running for the typing
-    /// budget by `clock`. A keystroke read before and not committed is
-    /// dropped: the host made it to the world another way, or not at all.
+    /// budget by `clock`. A keystroke read before must be in the world by
+    /// now, committed or made through the editing model: otherwise this
+    /// one's range, counted with it, would not be the world's, and the
+    /// answer is an error, the earlier keystroke still waiting for its
+    /// commit.
     pub fn type_text(
         &mut self,
         host: &Host,
@@ -89,7 +92,14 @@ impl Typing {
         text: &str,
         clock: &dyn Clock,
     ) -> HostResult<Keystroke> {
-        self.pending = None;
+        if let Some(pending) = &self.pending {
+            if !pending.is_made(host.world()) {
+                return Err(HostError(
+                    "the last keystroke is not in the project: commit it first".into(),
+                ));
+            }
+            self.pending = None;
+        }
         let typed = self
             .typist
             .type_text(host.world(), path, range, text, clock)
@@ -189,5 +199,17 @@ mod tests {
             .type_text(&host, "main.fol", at..at, "*", &clock)
             .unwrap();
         assert_eq!(keystroke.slow, Some("markup"));
+        // The next keystroke waits for that one's commit.
+        assert!(
+            typing
+                .type_text(&host, "main.fol", at..at, "x", &clock)
+                .is_err()
+        );
+        assert_eq!(typing.commit(&mut host).unwrap(), Some(at..at + 1));
+        assert!(
+            typing
+                .type_text(&host, "main.fol", at..at, "x", &clock)
+                .is_ok()
+        );
     }
 }

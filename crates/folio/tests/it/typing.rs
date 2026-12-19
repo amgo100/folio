@@ -348,3 +348,13 @@ fn closures_text_shown_twice_takes_the_full_path() {
         Slow::NotOneParagraph
     );
 }
+
+#[test]
+fn a_space_new_at_the_end_of_a_paragraph_takes_the_full_path() {
+    let (mut world, mut typist) = settled("= Section\n\nOne two three\n\nFour five.\n");
+    let at = find(&world, "three") + "three".len();
+    assert!(edit(&mut world, &mut typist, at..at, "s").is_ok());
+    // The paragraph would drop a space at its end; the full compile does.
+    let typed = edit(&mut world, &mut typist, at + 1..at + 1, " ");
+    assert_eq!(typed.unwrap_err(), Slow::Markup);
+}
