@@ -1,8 +1,9 @@
 // The wire format of display lists (`folio_render::wire`, versions 2 and 3;
 // SPEC §12.2), decoded into plain objects that `draw` reads, and their span
 // maps, which `hit` reads: read from a list's bytes the first time they are
-// asked for (`spanMap`), or sent alone (`withSpans`). An editor's overlay,
-// the kind version 3 added, is recognised but not read yet (#144).
+// asked for (`spanMap`), or sent alone (`withSpans`), and an editor's
+// overlay of a page, the kind version 3 added (#144), which `overlay.ts`
+// draws.
 
 /** A colour with 8-bit channels, alpha 255 opaque. */
 export interface Paint { r: number; g: number; b: number; a: number }
@@ -80,11 +81,34 @@ export interface ItemSpans { span: Span; text: string; glyphs: GlyphSpan[] }
 /** The span map of a list: the span of its fragment and an entry per item. */
 export interface SpanMap { span: Span; items: ItemSpans[] }
 
-/** A decoded message: a whole list, a span map alone, or an editor's overlay (not read yet). */
+/** What a handle is for (`folio_render::HandleKind`). */
+export type HandleKind = "block" | "breadcrumb" | "drag" | "snap";
+/** The severity of a diagnostic's mark. */
+export type MarkSeverity = "error" | "warning" | "info";
+
+/**
+ * A mark of an editor's overlay (`folio_render::Mark`), in the page's
+ * points: the caret, a selection's rectangle, a handle of an element (its
+ * box, or for a snap target the line it snaps to, with the element's span
+ * to send back and its name), a local override's marker, a diagnostic's
+ * mark, or a mark of a later version, which draws nothing.
+ */
+export type Mark =
+  | { kind: "caret"; x: number; y: number; height: number }
+  | { kind: "selection"; rect: Rect }
+  | { kind: "handle"; handle: HandleKind; rect: Rect; span: Span; element: string }
+  | { kind: "override"; rect: Rect; span: Span }
+  | { kind: "diagnostic"; rect: Rect; severity: MarkSeverity }
+  | { kind: "unknown" };
+
+/** An editor's overlay of a page: its marks in painting order. */
+export interface Overlay { marks: Mark[] }
+
+/** A decoded message: a whole list, a span map alone, or an editor's overlay of a page. */
 export type Message =
   | { kind: "list"; list: DisplayList }
   | { kind: "spans"; spans: SpanMap }
-  | { kind: "overlay" };
+  | { kind: "overlay"; overlay: Overlay };
 
 /** Bytes that are not a display list this version reads. */
 export class DecodeError extends Error {}
@@ -195,7 +219,7 @@ export function decode(bytes: Uint8Array): Message {
   }
   const kind = r.u8();
   if (kind === 1) return { kind: "spans", spans: spansMessage(r) };
-  if (kind === 2 && version >= 3) return { kind: "overlay" };
+  if (kind === 2 && version >= 3) return { kind: "overlay", overlay: overlayMessage(r) };
   if (kind !== 0) throw new DecodeError(`unknown display list message kind ${kind}`);
   const width = r.f32();
   const height = r.f32();
@@ -239,6 +263,52 @@ function spansMessage(r: Reader): SpanMap {
 }
 
 const TEXT = new TextDecoder("utf-8", { fatal: true });
+
+const HANDLE_KINDS: HandleKind[] = ["block", "breadcrumb", "drag", "snap"];
+const SEVERITIES: MarkSeverity[] = ["error", "warning", "info"];
+
+// An overlay (`encode_overlay`): its marks, each a tag, its body's length
+// and the body, whose bytes past what this version reads are skipped.
+function overlayMessage(r: Reader): Overlay {
+  const count = r.count(2);
+  const marks: Mark[] = [];
+  for (let i = 0; i < count; i++) {
+    const tag = r.uint();
+    const len = r.uint();
+    if (len > r.left()) throw new DecodeError("a mark is longer than the message");
+    const body = new Reader(r.bytes.subarray(r.pos, r.pos + len));
+    r.pos += len;
+    marks.push(mark(tag, body));
+  }
+  if (r.left() !== 0) throw new DecodeError("bytes follow the overlay");
+  return { marks };
+}
+
+function mark(tag: number, r: Reader): Mark {
+  switch (tag) {
+    case 0: return { kind: "caret", x: r.f32(), y: r.f32(), height: r.f32() };
+    case 1: return { kind: "selection", rect: r.rect() };
+    case 2: {
+      const handle = HANDLE_KINDS[r.u8()];
+      if (!handle) throw new DecodeError("an unknown kind of handle");
+      const rect = r.rect();
+      const span = r.spanOf();
+      const len = r.uint();
+      if (len > r.left()) throw new DecodeError("an element's name is longer than its mark");
+      const element = TEXT.decode(r.bytes.subarray(r.pos, r.pos + len));
+      r.pos += len;
+      return { kind: "handle", handle, rect, span, element };
+    }
+    case 3: return { kind: "override", rect: r.rect(), span: r.spanOf() };
+    case 4: {
+      const rect = r.rect();
+      const severity = SEVERITIES[r.u8()];
+      if (!severity) throw new DecodeError("an unknown severity");
+      return { kind: "diagnostic", rect, severity };
+    }
+    default: return { kind: "unknown" }; // A mark of a later version.
+  }
+}
 
 /**
  * The span map of a decoded list: the one sent after it (`withSpans`), or

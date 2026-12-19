@@ -542,3 +542,170 @@ fn right_to_left_ligature_carets_come_from_the_font() {
     let even = places(&world, false, (0..3).map(|k| start + k * letter));
     assert_places(&even, &[0.0, -4.0, -8.0]);
 }
+
+/// The stops reached from `from` by pressing an arrow key until the caret
+/// leaves its line or stops.
+fn walk(map: &CaretMap, from: usize, rightwards: bool) -> (Vec<usize>, Option<usize>) {
+    let line = map.stop(from).unwrap().line;
+    let mut seen = vec![from];
+    let mut at = from;
+    loop {
+        let next = if rightwards {
+            map.right(at)
+        } else {
+            map.left(at)
+        };
+        match next {
+            Some(n) if map.stop(n).unwrap().line == line => {
+                seen.push(n);
+                at = n;
+            }
+            other => return (seen, other),
+        }
+    }
+}
+
+/// The places across a line where its stops stand, those a hair apart
+/// counted once.
+fn places_on(map: &CaretMap, line: usize) -> usize {
+    let mut xs: Vec<f64> = map
+        .stops()
+        .iter()
+        .filter(|s| s.line == line)
+        .map(|s| s.x.to_pt())
+        .collect();
+    xs.sort_by(f64::total_cmp);
+    xs.dedup_by(|a, b| (*a - *b).abs() <= 0.01);
+    xs.len()
+}
+
+#[test]
+fn arrow_keys_move_the_caret_across_mixed_direction_text_as_the_eye_sees_it() {
+    let world = world(SHEET, "Peace is שלום, water מים in Hebrew.\n");
+    let (map, _) = map(&world);
+    let line = map.stop(0).unwrap().line;
+    let leftmost = (0..map.len())
+        .filter(|&i| map.stop(i).unwrap().line == line)
+        .min_by(|&a, &b| map.stop(a).unwrap().x.cmp(&map.stop(b).unwrap().x))
+        .unwrap();
+
+    // Rightwards, every place across the line once, steadily rightwards,
+    // through the Hebrew words whose offsets run the other way.
+    let (right, beyond) = walk(&map, leftmost, true);
+    assert_eq!(beyond, None, "the document has one line");
+    let xs: Vec<f64> = right
+        .iter()
+        .map(|&i| map.stop(i).unwrap().x.to_pt())
+        .collect();
+    assert!(xs.windows(2).all(|w| w[1] > w[0]), "{xs:?}");
+    assert_eq!(right.len(), places_on(&map, line));
+    let offsets: Vec<usize> = right.iter().map(|&i| map.stop(i).unwrap().offset).collect();
+    assert!(
+        offsets.windows(2).any(|w| w[1] < w[0]),
+        "the offsets go back inside the Hebrew words: {offsets:?}"
+    );
+
+    // And back leftwards to where it started, through the same places.
+    let (left, _) = walk(&map, *right.last().unwrap(), false);
+    let back: Vec<f64> = left
+        .iter()
+        .rev()
+        .map(|&i| map.stop(i).unwrap().x.to_pt())
+        .collect();
+    assert_eq!(back, xs);
+}
+
+#[test]
+fn arrow_keys_go_on_to_the_next_line_the_way_it_reads() {
+    let mut text = String::new();
+    for _ in 0..12 {
+        text.push_str("force and energy ");
+    }
+    text.push_str("\n\n");
+    for _ in 0..12 {
+        text.push_str("שלום מים ");
+    }
+    text.push('\n');
+    let world = world(SHEET, &text);
+    let (map, _) = map(&world);
+    let line_of = |i: usize| map.stop(i).unwrap().line;
+    let ends = |line: usize| {
+        let on: Vec<usize> = (0..map.len()).filter(|&i| line_of(i) == line).collect();
+        let x = |i: &&usize| map.stop(**i).unwrap().x;
+        (
+            *on.iter().min_by_key(x).unwrap(),
+            *on.iter().max_by_key(x).unwrap(),
+            on,
+        )
+    };
+
+    // Left to right: off the right end onto the left end of the next line,
+    // and back off its left end onto the right end of the first.
+    let first = line_of(0);
+    let (_, right_end, on) = ends(first);
+    let second = line_of(on.last().unwrap() + 1);
+    let (left_end, _, _) = ends(second);
+    assert_eq!(map.right(right_end), Some(left_end));
+    assert_eq!(line_of(map.left(left_end).unwrap()), first);
+
+    // Right to left: off the left end onto the right end of the next line,
+    // and back off its right end onto the left end of the one before.
+    let hebrew = map.at("main.fol", text.find('ש').unwrap()).unwrap();
+    let rtl = line_of(hebrew);
+    let (left_end, _, on) = ends(rtl);
+    assert!(map.stop(on[0]).unwrap().rtl);
+    let next = line_of(on.last().unwrap() + 1);
+    let (_, right_end, _) = ends(next);
+    assert_eq!(map.left(left_end), Some(right_end));
+    assert_eq!(line_of(map.right(right_end).unwrap()), rtl);
+}
+
+#[test]
+fn an_inline_formula_is_one_step_on_its_line() {
+    let text = "Energy $E = m c^2 + sqrt(x)$ is kept.\n";
+    let world = world(SHEET, text);
+    let (map, _) = map(&world);
+    let (open, close) = (text.find('$').unwrap(), text.rfind('$').unwrap() + 1);
+
+    // A stop each side of the formula, none inside it, all on one line
+    // although the radical stands raised.
+    let before = map.at("main.fol", open).unwrap();
+    let after = map.at("main.fol", close).unwrap();
+    assert!(
+        map.stops()
+            .iter()
+            .all(|s| s.offset <= open || s.offset >= close)
+    );
+    assert!(
+        map.stops()
+            .iter()
+            .all(|s| s.line == map.stop(0).unwrap().line)
+    );
+    assert!(map.stop(after).unwrap().x > map.stop(before).unwrap().x + Abs::pt(30.0));
+
+    // One key press passes over it, either way.
+    assert_eq!(map.next(before), Some(after));
+    assert_eq!(map.right(before), Some(after));
+    assert_eq!(map.left(after), Some(before));
+
+    // A selection over it is one rectangle, from before the formula to
+    // after it; one over a symbol inside it covers that symbol alone.
+    let area = map.selection("main.fol", open..close);
+    assert_eq!(area.len(), 1, "{area:?}");
+    let rect = area[0].rect;
+    assert!((rect.origin.x - map.stop(before).unwrap().x).to_pt().abs() < 0.01);
+    let whole = map.selection("main.fol", 0..text.len());
+    assert_eq!(whole.len(), 1, "{whole:?}");
+    let symbol = map.selection("main.fol", open + 1..open + 2);
+    assert_eq!(symbol.len(), 1, "{symbol:?}");
+    assert!(symbol[0].rect.size.width < rect.size.width / 4.0);
+}
+
+#[test]
+fn an_escape_is_selected_with_the_text_around_it() {
+    let text = "One \\* two.\n";
+    let world = world(SHEET, text);
+    let (map, _) = map(&world);
+    let area = map.selection("main.fol", 0..text.len() - 1);
+    assert_eq!(area.len(), 1, "{area:?}");
+}
