@@ -130,7 +130,11 @@ fn anchor_in(
         let found = caret.stop(stop)?;
         let source = files.source(found.file)?;
         let at = word_end(source.text(), found.offset);
-        (anchorable(&source, at) && accept(found.file, &source, at)).then_some((stop, at))
+        if !anchorable(&source, at) {
+            return None;
+        }
+        let at = past_spans(&source, at);
+        accept(found.file, &source, at).then_some((stop, at))
     })
 }
 
@@ -186,9 +190,7 @@ pub fn move_place(
         if file != id {
             return false;
         }
-        LinkedNode::new(other.root())
-            .leaf_at(at, Side::Before)
-            .is_some_and(|leaf| gates(&leaf) == own)
+        gates_at(other, at).is_some_and(|g| g == own)
             && (stands_at(text, &moved, &remove, at) || moves_whole(text, &moved, &remove, at))
     })
     .ok_or(NoteError::NoAnchor)?;
@@ -339,6 +341,64 @@ fn anchorable(source: &Source, at: usize) -> bool {
         && leaf.parent_kind() == Some(SyntaxKind::Markup)
         && !outside_markup(&leaf)
         && !repeated(&leaf)
+}
+
+/// A byte after text of markup moved out of the inline spans it ends
+/// (`*strong*`, `_emphasis_`, `#link(..)[..]`, `#styled[..]`), so that a
+/// note written there takes neither their style nor their link.
+fn past_spans(source: &Source, at: usize) -> usize {
+    let root = LinkedNode::new(source.root());
+    let Some(leaf) = root.leaf_at(at, Side::Before) else {
+        return at;
+    };
+    let mut at = at;
+    let mut up = leaf.parent().cloned();
+    while let Some(n) = up {
+        let inline = match n.kind() {
+            SyntaxKind::Strong | SyntaxKind::Emph => true,
+            SyntaxKind::FuncCall => n
+                .children()
+                .next()
+                .is_some_and(|c| INLINE.contains(&c.get().leaf_text().as_str())),
+            SyntaxKind::Markup | SyntaxKind::ContentBlock | SyntaxKind::Args => false,
+            _ => break,
+        };
+        // Only a span the text ends: where more of it follows, the line
+        // breaks inside it, and the note stays in it.
+        if inline {
+            let rest = source.text().get(at..n.range().end).unwrap_or("");
+            if !rest.chars().all(|c| matches!(c, '*' | '_' | ']' | ' ')) {
+                break;
+            }
+            at = n.range().end;
+        }
+        up = n.parent().cloned();
+    }
+    at
+}
+
+/// The inline elements whose body a note written at its end leaves.
+const INLINE: &[&str] = &[
+    "link",
+    "styled",
+    "strong",
+    "emph",
+    "underline",
+    "highlight",
+    "sub",
+    "super",
+    "smallcaps",
+    "strike",
+];
+
+/// The conditions at a byte of markup, by the leaf that follows it (or,
+/// at the file's end, the one before it).
+fn gates_at(source: &Source, at: usize) -> Option<(Vec<Range<usize>>, usize)> {
+    let root = LinkedNode::new(source.root());
+    let leaf = root
+        .leaf_at(at, Side::After)
+        .or_else(|| root.leaf_at(at, Side::Before))?;
+    Some(gates(&leaf))
 }
 
 /// Whether a node stands where the build repeats or moves its text: in a
@@ -539,6 +599,22 @@ mod tests {
         assert!(!at(text, "Cap"));
         assert!(!at(text, "Body"));
         assert!(!at("`raw words`", "raw"));
+    }
+
+    #[test]
+    fn a_note_is_written_after_the_spans_its_line_ends_in() {
+        let past = |text: &str, word: &str| {
+            super::past_spans(
+                &Source::detached(text),
+                text.find(word).unwrap() + word.len(),
+            )
+        };
+        let text = "the *key result* and _more words_ then #link(\"u\")[a link]";
+        assert_eq!(past(text, "result"), text.find(" and").unwrap());
+        assert_eq!(past(text, "words"), text.find(" then").unwrap());
+        assert_eq!(past(text, "a link"), text.len());
+        // A line broken inside a span keeps the note in it.
+        assert_eq!(past(text, "key"), text.find("key").unwrap() + 3);
     }
 
     #[test]
