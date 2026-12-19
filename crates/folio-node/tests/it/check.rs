@@ -72,4 +72,13 @@ fn the_pages_key_their_fonts() {
     host.set_fonts(vec![("fonts/FiraMath-Regular.otf".into(), fira)]);
     let after = host.pages("pdf", Some("exam"), None).expect("laid out");
     assert_ne!(before.fonts_key(), after.fonts_key());
+
+    // The same file changed in place, its length kept, is another face too.
+    let mut changed = std::fs::read(acceptance_dir().join("../strict/fonts/FiraMath-Regular.otf"))
+        .expect("the strict corpus's font");
+    let last = changed.len() - 1;
+    changed[last] ^= 1;
+    host.set_fonts(vec![("fonts/FiraMath-Regular.otf".into(), changed)]);
+    let patched = host.pages("pdf", Some("exam"), None).expect("laid out");
+    assert_ne!(after.fonts_key(), patched.fonts_key());
 }
