@@ -34,7 +34,10 @@ Three layers:
   themed by CSS custom properties (`--folio-editor-caret-color`,
   `--folio-editor-selection`, `--folio-editor-page-gap` and the others in
   `element.ts`) and fires `folio-edit` and `folio-selection`;
-  `revealPage(i)` scrolls a page into view.
+  `revealPage(i)` scrolls a page into view. `setOverlay(i, overlay)` draws
+  a host's marks over page `i` (an `Overlay` of @folio/viewer, as
+  `folio-node`'s `Pages.overlay` answers one: misspelled words'
+  squiggles, diagnostics), until that page shows another list.
 - `./react`: `createFolioEditor(React)`, a thin wrapper that takes React as
   an argument.
 

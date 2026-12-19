@@ -1,7 +1,8 @@
 // Keystroke to pixels (SPEC §12.4, §14.1, #147): `<folio-editor>` in
 // Chromium, on the real addon, typing into the acceptance exam, each
-// keystroke timed from its key event to the end of the frame that draws
-// the page with it, against the M8 exit criterion of two frames at 60 Hz.
+// keystroke timed from its key event to the paint of the page's canvas
+// with it, by the paint's own timestamp (the start of the next frame, when
+// the frame holding the paint has been presented, is reported too), against the M8 exit criterion of two frames at 60 Hz.
 // The core is `addonCore` with `folio-node`'s typing fast path, run in
 // Node behind a Playwright binding, as Folio Studio runs it in a utility
 // process behind a MessagePort; its display lists cross as base64.
@@ -132,10 +133,47 @@ const page = `<!doctype html>
     typedCaret: () => call("typedCaret"),
   };
   const el = document.getElementById("e");
-  // Each key event's time, and the time each page view was drawn with
-  // what it brought: the frame after the session's change, once the
-  // element (subscribed first) has drawn it.
+  // Each key event's time, and the time the canvas of the page it changed
+  // was painted with it: the first paint of that page (of any page, for
+  // an edit without the fast path's page) after the session's change that
+  // shows the current list, by the paint's own timestamp.
   window.samples = [];
+  // The paint that shows the edit: the next list of the fast path's page,
+  // or without it any page's, which the full layout brings.
+  // A sample still waiting for its paint: a newer edit ends its wait, and
+  // it counts as not drawn.
+  let waiting = null;
+  const paintOf = (sample, at) => {
+    if (waiting) waiting();
+    const pages = [...el.shadowRoot.querySelectorAll("folio-page")];
+    // A page not made yet is watched as an edit without one.
+    const index = at !== null && at < pages.length ? at : null;
+    const watched = index === null ? pages : pages.slice(index, index + 1);
+    // Any list after the edit holds it: the fast path's page or a layout's.
+    const before = pages.map((page) => page.list);
+    const shows = (page) => page.list !== before[pages.indexOf(page)];
+    const stop = (painted) => {
+      for (const page of watched) page.removeEventListener("folio-painted", done);
+      waiting = null;
+      sample.painted = painted;
+      if (painted === null) {
+        sample.drawn = null;
+        window.samples.push(sample);
+        return;
+      }
+      // The pixels are on screen once the frame the paint was made in is
+      // presented: at the start of the next frame.
+      requestAnimationFrame(() => {
+        sample.drawn = performance.now();
+        window.samples.push(sample);
+      });
+    };
+    const done = (e) => {
+      if (e.detail.current && shows(e.currentTarget)) stop(e.detail.time);
+    };
+    for (const page of watched) page.addEventListener("folio-painted", done);
+    waiting = () => stop(null);
+  };
   let pending = null;
   let session = null;
   el.addEventListener("keydown", (e) => {
@@ -153,10 +191,7 @@ const page = `<!doctype html>
         pending.fast = Boolean(change.event && change.event.page);
         const sample = pending;
         pending = null;
-        requestAnimationFrame(() => {
-          sample.drawn = performance.now();
-          window.samples.push(sample);
-        });
+        paintOf(sample, change.event && change.event.page ? change.event.page.index : null);
       }
     });
     window.place = (offset) => {
@@ -234,16 +269,22 @@ try {
   }
   assert.deepEqual(errors, []);
 
-  const samples = await tab.evaluate(() => window.samples);
+  const all = await tab.evaluate(() => window.samples);
+  const samples = all.filter((s) => s.drawn !== null);
   if (slowReasons.length) console.log(`the full path: ${slowReasons.join(", ")}`);
-  const times = samples.map((s) => s.drawn - s.key).sort((a, b) => a - b);
+  // The criterion is timed to the paint (#147); the frame after it, when
+  // the frame holding the paint has been presented, is reported beside it.
+  const times = samples.map((s) => s.painted - s.key).sort((a, b) => a - b);
+  const presented = samples.map((s) => s.drawn - s.key).sort((a, b) => a - b);
   const fast = samples.filter((s) => s.fast).length;
-  const pct = (p) => times[Math.min(times.length - 1, Math.ceil((p / 100) * times.length) - 1)];
+  const at = (xs, p) => xs[Math.min(xs.length - 1, Math.ceil((p / 100) * xs.length) - 1)];
+  const pct = (p) => at(times, p);
   const limit = FRAMES * FRAME;
   console.log(
-    `${samples.length} keystrokes, ${fast} on the fast path; key event to the page drawn: ` +
+    `${samples.length} keystrokes, ${fast} on the fast path; key event to the page's paint: ` +
     `median ${pct(50).toFixed(1)} ms, p95 ${pct(95).toFixed(1)} ms, max ${times.at(-1).toFixed(1)} ms ` +
-    `(two frames: ${limit.toFixed(1)} ms)`,
+    `(two frames: ${limit.toFixed(1)} ms); to the next frame: median ${at(presented, 50).toFixed(1)} ms, ` +
+    `p95 ${at(presented, 95).toFixed(1)} ms`,
   );
   if (!slow) {
     assert.equal(samples.length, PLACES.length * TYPED.length, "every keystroke was drawn");

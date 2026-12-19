@@ -36,6 +36,14 @@ Three processes:
   typed into by `<folio-editor>`, and `Panels` on the same session with
   their web components. Save (Ctrl+S) saves every modified buffer; undo and
   redo in the Edit menu are the session's. It runs sandboxed, without Node.
+  After each full layout it asks the core for the build's misspelled
+  words (`Project.spelling`) and each page's squiggles (`Pages.overlay`),
+  drawn with `<folio-editor>`'s `setOverlay`; with the caret in a
+  misspelled word, the spelling panel offers the dictionary's suggestions,
+  and choosing one corrects the word as one undo step
+  (`Project.correction`, made in the core in the same step as its check,
+  through the session's queue; `src/renderer/spelling.ts`, #148). The
+  squiggles come a page a call, so a keystroke waits for one page's at most.
   Chromium's `DeferRendererTasksAfterInput` is off: it held the core's
   answer to a keystroke back until the next frame, a frame more between key
   and pixels.
@@ -82,11 +90,14 @@ FOLIO_NODE_ADDON=/tmp/folio.node npx electron studio tests/corpus/acceptance
   window, waits for page 1 to be drawn exactly with ink on it and the
   source pane to show the entry, presses twenty keys on page 1, 120 ms
   apart, checks that each takes the typing fast path and reports the time
-  from each key event to the end of the frame that draws it (p50, p95,
-  max) against two frames at 60 Hz, waits for the full layout after the
+  from each key event to the paint of the page's canvas with it (p50, p95,
+  max) against two frames at 60 Hz, and to the start of the next frame,
+  when the frame holding the paint has been presented, waits for the full layout after the
   pause, undoes the word, saves, and changes
   the file on disk to see the watcher reload it into the buffer, the source
-  pane and the page. It prints a JSON report.
+  pane and the page. Then it waits for squiggles under the exam's two
+  words the dictionaries lack, puts the caret in one, and corrects it with
+  the first suggestion. It prints a JSON report.
 
   ```bash
   FOLIO_NODE_ADDON=/tmp/folio.node xvfb-run -a node_modules/electron/dist/electron \

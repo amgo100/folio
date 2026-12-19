@@ -1542,7 +1542,7 @@ class PortTransport {
 // `<folio-page>`: a framework-free web component that draws one page or
 // step, sized by its host, from lists and glyphs a transport gives it, with
 // an editor's overlay on a canvas of its own above it. It handles no keys.
-/** The event a `<folio-page>` fires after each paint, its detail a `Painted`. */
+/** The event a `<folio-page>` fires after each paint, its detail a `PaintedDetail`. */
 const PAINTED_EVENT = "folio-painted";
 /** Draws a page or step at the width its host gives it. */
 class FolioPageElement extends HTMLElement {
@@ -1614,6 +1614,18 @@ class FolioPageElement extends HTMLElement {
             }
         };
         this.useSource(transport.glyphs);
+    }
+    /**
+     * Paints now what waits for the next animation frame, as a host that
+     * shows a list from its own frame callback does, so that the page is in
+     * the frame the host draws and not the one after.
+     */
+    paintNow() {
+        if (!this.frame)
+            return;
+        cancelAnimationFrame(this.frame);
+        this.frame = 0;
+        this.paint();
     }
     /** Shows a decoded list. */
     show(list) {
@@ -1687,7 +1699,8 @@ class FolioPageElement extends HTMLElement {
         const scale = (width / list.width) * (window.devicePixelRatio || 1);
         const painted = view.draw(scale);
         this.paintOverlay();
-        this.dispatchEvent(new CustomEvent(PAINTED_EVENT, { detail: painted }));
+        const detail = { ...painted, time: performance.now() };
+        this.dispatchEvent(new CustomEvent(PAINTED_EVENT, { detail }));
     }
 }
 /** Defines `<folio-page>` (or `name`) once. */

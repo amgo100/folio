@@ -31,3 +31,7 @@ body.no-deck #steps { display: none; }
 .empty { position: fixed; inset: 40px 320px 220px 0; display: none; align-items: center; justify-content: center; color: var(--studio-muted); pointer-events: none; }
 body.no-project .empty { display: flex; }
 body.no-project .body, body.no-project .source { visibility: hidden; }
+
+.spelling .word { margin: 0 0 6px; }
+.spelling .suggestions { display: flex; flex-wrap: wrap; gap: 4px; color: var(--studio-muted); }
+.spelling .suggestions button { color: inherit; }
