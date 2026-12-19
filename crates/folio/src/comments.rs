@@ -424,6 +424,19 @@ fn significant(node: &SyntaxNode) -> Vec<(SyntaxKind, String)> {
         }
     }
     out.retain(|(kind, text)| *kind != SyntaxKind::Text || !text.is_empty());
+    // Nor does a paragraph break at either end of the file.
+    while out
+        .first()
+        .is_some_and(|(kind, _)| *kind == SyntaxKind::Parbreak)
+    {
+        out.remove(0);
+    }
+    while out
+        .last()
+        .is_some_and(|(kind, _)| *kind == SyntaxKind::Parbreak)
+    {
+        out.pop();
+    }
     out
 }
 
@@ -645,6 +658,8 @@ mod tests {
             ("x\n/*? Adam: Note. */", "x"),
             ("x\n/*? Adam: Check. */\n\nz", "x\n\nz"),
             ("/*{*/\n/*}? Adam: x */", ""),
+            ("/*? Adam: Note. */\n\n= Heading", "\n= Heading"),
+            ("x\n\n/*? Adam: n */", "x\n"),
         ] {
             let id = comments(&Source::detached(text))[0].id.clone();
             assert_eq!(change(text, Change::Remove { id }), left, "{text:?}");
