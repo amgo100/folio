@@ -12,7 +12,11 @@
 //! [`wrap_in`](Transaction::wrap_in) and the shortcuts' operations on
 //! text structure ([`toggle_emphasis`](Transaction::toggle_emphasis),
 //! [`set_block_kind`](Transaction::set_block_kind),
-//! [`indent_item`](Transaction::indent_item)), checked against element schemas
+//! [`indent_item`](Transaction::indent_item)) and on tables' rows and
+//! columns ([`insert_row`](Transaction::insert_row),
+//! [`delete_row`](Transaction::delete_row),
+//! [`insert_column`](Transaction::insert_column),
+//! [`delete_column`](Transaction::delete_column)), checked against element schemas
 //! ([`Schemas`]) and made as minimal text patches, so comments and
 //! formatting elsewhere stay as they were and no editor metadata reaches
 //! the file. Each transaction is one step of the buffer's history, kept as
@@ -41,6 +45,7 @@ mod markup;
 pub mod math;
 mod patch;
 mod schema;
+mod table;
 mod transaction;
 
 use std::fmt::{self, Display};
@@ -131,6 +136,13 @@ pub enum EditError {
     NotInMath(usize),
     /// No item ends at the offset for a script to attach to.
     NoBase(usize),
+    /// The offset is in no pipe row of a grid the operation can change: in
+    /// none, in one a loop or a function writes, or in its `|---|` line.
+    NotInTable(usize),
+    /// The grid's columns cannot be told from its pipe rows: a cell spans
+    /// columns or rows, a cell is written outside the rows, the rows or the
+    /// tracks are computed, or the rows have different numbers of cells.
+    TableSpans(usize),
 }
 
 impl Display for EditError {
@@ -168,6 +180,13 @@ impl Display for EditError {
             Self::CannotNest(at) => write!(f, "the item at byte {at} cannot move a level"),
             Self::NotInMath(at) => write!(f, "byte {at} is not in a slot of a formula"),
             Self::NoBase(at) => write!(f, "nothing ends at byte {at} to take a script"),
+            Self::NotInTable(at) => write!(f, "byte {at} is not in a row of a table"),
+            Self::TableSpans(at) => {
+                write!(
+                    f,
+                    "the columns of the table at byte {at} cannot be told from its rows"
+                )
+            }
             Self::NotAPrimitive(at) => {
                 write!(f, "no call of a graphic primitive is at byte {at}")
             }

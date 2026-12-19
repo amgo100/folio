@@ -24,6 +24,19 @@ Prebuilt binaries for hosts, and how a host bundles them, are in
 
 Each version lists what it adds and, before 1.0, what it breaks.
 
+## 0.2.28
+
+Adds table rows and columns to the editing operations (SPEC §7.4, §12.4,
+#150). `Editor.transact` takes `{ op: "insertRow", at, below }`,
+`{ op: "deleteRow", at }`, `{ op: "insertColumn", at, right }` and
+`{ op: "deleteColumn", at }`, where `at` is a byte in a row of a grid's
+pipe rows. A row is written in the table's columns and the table's rows are
+aligned again; a column is written in every row, `---` in the header's
+rule, and in `column-tracks` (a count, or `auto` in an array of tracks).
+They refuse a byte outside a table row, a header rule, a row a loop,
+function or binding writes, and a column of a table with `rows:`, merged
+cells, cells outside its rows or rows of different lengths.
+
 ## 0.2.27
 
 Adds margin notes on the page view (SPEC §7.6, §12.4, #150).
