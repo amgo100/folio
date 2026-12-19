@@ -250,6 +250,7 @@ impl Transaction<'_> {
                 );
                 if leaves.iter().any(|l| {
                     l.kind() == SyntaxKind::LineComment
+                        && l.range().end < block.range.end
                         && text[l.range().end..block.range.end].contains('\n')
                 }) {
                     return Err(EditError::Unbalanced);
@@ -314,7 +315,7 @@ impl Transaction<'_> {
                 .skip(1)
                 .find(|n| is_item(n.kind()))
                 .ok_or(EditError::CannotNest(at))?;
-            column_of(text, parent.offset())?
+            width(text, parent.offset())?
         } else {
             let parent = item.parent().ok_or(EditError::CannotNest(at))?;
             let before = parent
@@ -328,8 +329,7 @@ impl Transaction<'_> {
                 .children()
                 .find(|c| c.kind() == SyntaxKind::Markup)
                 .map_or(before.range().end, |m| m.offset());
-            // The marker and the spaces after it are ASCII.
-            column_of(text, before.offset())? + (content - before.offset())
+            width(text, content)?
         };
         if target == column {
             return Err(EditError::CannotNest(at));
@@ -525,7 +525,7 @@ fn owner(leaf: &LinkedNode<'_>, emphasis: Emphasis) -> Option<Owner> {
             {
                 continue;
             }
-            let args = node.children().last()?;
+            let args = node.children().next_back()?;
             let parts: Vec<_> = args.children().filter(|c| !c.kind().is_trivia()).collect();
             let [block] = parts.as_slice() else {
                 return None;
@@ -534,7 +534,7 @@ fn owner(leaf: &LinkedNode<'_>, emphasis: Emphasis) -> Option<Owner> {
                 return None;
             }
             let markup = block.children().find(|c| c.kind() == SyntaxKind::Markup)?;
-            let close = block.children().last()?;
+            let close = block.children().next_back()?;
             if close.kind() != SyntaxKind::RightBracket {
                 return None;
             }
@@ -618,6 +618,17 @@ fn is_item(kind: SyntaxKind) -> bool {
 fn column_of(text: &str, at: usize) -> Result<usize, EditError> {
     let start = text[..at].rfind('\n').map_or(0, |i| i + 1);
     if !text[start..at].bytes().all(|b| b == b' ') {
+        return Err(EditError::Unbalanced);
+    }
+    Ok(at - start)
+}
+
+/// The column of an offset that an item moves to, where only ASCII
+/// characters other than tabs come before it on its line (spaces and other
+/// items' markers), so that bytes count columns.
+fn width(text: &str, at: usize) -> Result<usize, EditError> {
+    let start = text[..at].rfind('\n').map_or(0, |i| i + 1);
+    if !text[start..at].bytes().all(|b| b.is_ascii() && b != b'\t') {
         return Err(EditError::Unbalanced);
     }
     Ok(at - start)

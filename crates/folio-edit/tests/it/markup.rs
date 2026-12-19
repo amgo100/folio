@@ -272,3 +272,22 @@ fn an_item_that_does_not_start_its_line_is_not_moved() {
     let at = text.rfind('a').unwrap();
     assert!(refused(text, |tx| tx.indent_item(at, true)) != EditError::NotAnItem(at));
 }
+
+#[test]
+fn review_cases_of_columns_and_comments() {
+    // Spaces after a comment at a paragraph's end.
+    let text = "Forces act in pairs // see p. 4  ";
+    check(text, "= Forces act in pairs // see p. 4  ", |tx| {
+        tx.set_block_kind(0, BlockKind::Heading(1))
+    });
+    // The item before has its text on the next line.
+    let text = "- a\n-\n  b\n- c";
+    check(text, "- a\n-\n  b\n  - c", |tx| {
+        tx.indent_item(text.len() - 1, false)
+    });
+    // The item around starts after another marker on its line.
+    let text = "- - a\n    - b";
+    check(text, "- - a\n  - b", |tx| {
+        tx.indent_item(text.len() - 1, true)
+    });
+}
