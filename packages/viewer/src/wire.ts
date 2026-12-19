@@ -91,8 +91,10 @@ export type MarkSeverity = "error" | "warning" | "info";
  * points: the caret, a selection's rectangle, a handle of an element (its
  * box, or for a snap target the line it snaps to, with the element's span
  * to send back and its name), a local override's marker, a diagnostic's
- * mark, a misspelled word's squiggle, or a mark of a later version, which
- * draws nothing.
+ * mark, a misspelled word's squiggle, a comment's highlight (which hosts
+ * make from `Pages.find`, never the wire format; `chosen` for the comment
+ * a panel shows, `glyphs` false for the box of an element that holds the
+ * text), or a mark of a later version, which draws nothing.
  */
 export type Mark =
   | { kind: "caret"; x: number; y: number; height: number }
@@ -101,6 +103,7 @@ export type Mark =
   | { kind: "override"; rect: Rect; span: Span }
   | { kind: "diagnostic"; rect: Rect; severity: MarkSeverity }
   | { kind: "misspelling"; rect: Rect }
+  | { kind: "comment"; rect: Rect; chosen: boolean; glyphs: boolean }
   | { kind: "unknown" };
 
 /** An editor's overlay of a page: its marks in painting order. */
