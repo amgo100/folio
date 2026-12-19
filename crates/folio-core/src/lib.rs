@@ -13,7 +13,6 @@
 #![forbid(unsafe_code)]
 
 pub mod aggregate;
-pub mod comments;
 pub mod component;
 pub mod db;
 pub mod diag;

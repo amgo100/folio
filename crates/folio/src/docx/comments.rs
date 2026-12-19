@@ -1,35 +1,37 @@
-//! Comments as Word comments (SPEC §12.5, D-173-3): each comment the host
-//! passed the world ([`crate::World::set_export_comments`]) around the
-//! runs that show the text it is anchored to, its replies with it.
+//! Comments as Word comments (SPEC §12.5, D-173-3): when a build asks
+//! ([`crate::World::set_export_comments`]), each remark in the sources
+//! (`/*? … */`, [`folio_syntax::remark`]) around the runs that show the
+//! text it is on, its replies with it.
 //!
 //! A comment's range starts before the first run whose source bytes meet
-//! its anchor and ends after the last. Runs are cut where an anchor starts
+//! its text and ends after the last. Runs are cut where that text starts
 //! or ends inside text written as it is, so a comment on a word marks that
-//! word. A comment whose anchor no run of the build shows, because the
-//! variant leaves that content out or the anchor is in what Word gets as
-//! a picture, is not written: a variant never carries a comment on what it
+//! word. A remark whose text no run of the build shows, because the
+//! variant leaves that content out or it is in what Word gets as a
+//! picture, is not written: a variant never carries a comment on what it
 //! does not show (SPEC §6.4).
 
 use std::ops::Range;
 
-use folio_core::comments::ExportComment;
 use folio_core::db::{Build, Db};
 use folio_core::text::TextSource;
 use folio_ooxml::docx::drawing::Floated;
 use folio_ooxml::docx::{Block, Comment, Docx, Inline, Mark};
 use folio_ooxml::provenance::ProvenanceId;
+use folio_syntax::remark::{self, Remark};
 use folio_syntax::{FileId, Source};
 
 /// The comments of a build and which of them the walk has started.
 #[derive(Default)]
 pub(super) struct State {
-    /// The files that hold anchors.
+    /// The files that hold remarks.
     files: Vec<File>,
-    /// The comments, in the order of their files' paths and then as given.
+    /// The comments, in the order of their files' paths and then of their
+    /// remarks.
     comments: Vec<Entry>,
 }
 
-/// A file's source and the anchors in it.
+/// A file's source and the ranges of its remarks.
 struct File {
     id: FileId,
     source: Source,
@@ -39,7 +41,7 @@ struct File {
 
 /// A comment, with the ids of its range and of its replies' ranges.
 struct Entry {
-    comment: ExportComment,
+    remark: Remark,
     /// The id of the comment, then of each reply.
     ids: Vec<u32>,
     /// The first run it covers, once the walk has met one.
@@ -47,43 +49,30 @@ struct Entry {
 }
 
 impl State {
-    /// The comments the world passes the build; none unless the host
-    /// asked for them.
+    /// The remarks of the project's content files, where the build asks
+    /// for them; none otherwise.
     pub(super) fn new(db: &dyn Db, build: Build<'_>) -> Self {
         let project = build.project(db);
-        let Some(exported) = project.comments(db).as_ref().filter(|c| !c.is_empty()) else {
+        if !*project.comments(db) {
             return Self::default();
-        };
+        }
         let mut state = Self::default();
         let mut next = 0u32;
-        for (path, comments) in &exported.files {
-            let Some(file) = project.sources(db).get(path) else {
-                continue;
-            };
+        for file in project.sources(db).values() {
             let source = file.source(db).clone();
-            let text = source.text();
+            let remarks = remark::remarks(source.root(), source.text()).remarks;
+            if remarks.is_empty() {
+                continue;
+            }
             let mut anchors = Vec::new();
-            for comment in comments {
-                // Found again in the text as it is now.
-                let anchor = crate::comments::Anchor {
-                    start: comment.anchor.range.start,
-                    end: comment.anchor.range.end,
-                    quote: comment.anchor.quote.to_string(),
-                    before: comment.anchor.before.to_string(),
-                    after: comment.anchor.after.to_string(),
-                };
-                let range = match anchor.locate(text) {
-                    crate::comments::Located::Exact(range)
-                    | crate::comments::Located::Moved(range) => range,
-                    crate::comments::Located::Detached => continue,
-                };
-                let ids = (0..=comment.replies.len() as u32)
+            for remark in remarks {
+                let ids = (0..=remark.replies.len() as u32)
                     .map(|i| next + i)
                     .collect();
-                next += comment.replies.len() as u32 + 1;
-                anchors.push((state.comments.len(), range));
+                next += remark.replies.len() as u32 + 1;
+                anchors.push((state.comments.len(), remark.range.clone()));
                 state.comments.push(Entry {
-                    comment: comment.clone(),
+                    remark,
                     ids,
                     provenance: None,
                 });
@@ -229,17 +218,17 @@ impl State {
             if entry.ids.iter().any(|id| written(*id).is_none()) {
                 continue;
             }
-            let comment = &entry.comment;
+            let remark = &entry.remark;
             let parent = entry.ids[0];
-            let notes = std::iter::once(&comment.note).chain(comment.replies.iter());
+            let notes = std::iter::once(&remark.note).chain(remark.replies.iter());
             for (index, (note, &id)) in notes.zip(&entry.ids).enumerate() {
                 docx.comments.push(Comment {
                     id,
-                    author: note.author.to_string(),
-                    date: note.created.as_deref().and_then(word_date),
-                    text: note.text.to_string(),
+                    author: note.author.clone(),
+                    date: note.date.as_deref().and_then(word_date),
+                    text: note.text.clone(),
                     parent: (index > 0).then_some(parent),
-                    done: comment.resolved,
+                    done: remark.resolved,
                     provenance,
                 });
             }
@@ -299,11 +288,15 @@ fn meets(anchor: &Range<usize>, shown: &Range<usize>) -> bool {
     anchor.start < shown.end && shown.start < anchor.end
 }
 
-/// An RFC 3339 time as Word writes a comment's date (an `xsd:dateTime`):
+/// An RFC 3339 time, or a date, as Word writes a comment's date (an `xsd:dateTime`):
 /// to the second, its fraction left out, with its zone (`Z` or `+01:00`)
 /// where it has one; `None` for text that is no such time, which the
 /// comment is then written without.
 fn word_date(time: &str) -> Option<String> {
+    // A date alone is its midnight.
+    if time.len() == 10 && remark::is_date(time) {
+        return Some(format!("{time}T00:00:00"));
+    }
     let b = time.as_bytes();
     let digits = |r: Range<usize>| b.get(r).is_some_and(|d| d.iter().all(u8::is_ascii_digit));
     let shape = b.len() >= 19
@@ -368,6 +361,7 @@ mod tests {
             "2026-12-19T15:30:00+01:00"
         );
         assert_eq!(date("2026-12-19T15:30:00").unwrap(), "2026-12-19T15:30:00");
+        assert_eq!(date("2026-12-19").unwrap(), "2026-12-19T00:00:00");
         assert_eq!(date("yesterday"), None);
         assert_eq!(date("2026-12-19 15:30:00Z"), None);
         assert_eq!(date("2026-12-19T15:30:00.Z"), None);

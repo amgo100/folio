@@ -54,9 +54,10 @@ pub(crate) enum Strict {
 /// checks for leaks as the project's own does. With `ci` it is a CI build
 /// ([`BuildMode::Ci`], `--ci`). With `strict_a11y` every image and
 /// drawing needs alt text (`--strict-a11y`, SPEC §9.4, §11.1). With
-/// `comments` the DOCX builds write the project's comments as Word
-/// comments (`--comments`, SPEC §12.5). With `export` it lists the export report of each DOCX and PPTX build after
-/// the builds (`--report export`, SPEC §11.2).
+/// `comments` the DOCX builds write the remarks in the sources as Word
+/// comments (`--comments`, SPEC §12.5). With `export` it lists the export
+/// report of each DOCX and PPTX build after the builds (`--report
+/// export`, SPEC §11.2).
 pub(crate) fn build(
     args: &ProjectArgs,
     strict: Option<Strict>,
@@ -139,7 +140,7 @@ pub(super) struct Checks {
     pub(super) strict: Option<Strict>,
     /// Require alt text (`--strict-a11y`).
     pub(super) strict_a11y: bool,
-    /// Write the project's comments into DOCX builds (`--comments`).
+    /// Write the remarks in the sources into DOCX builds (`--comments`).
     pub(super) comments: bool,
 }
 
@@ -220,25 +221,9 @@ fn run(
         world.set_mode(BuildMode::Ci);
     }
     world.set_strict_a11y(strict_a11y);
-    if comments {
-        // The comment files beside the sources, as Word comments in each
-        // DOCX build (SPEC §12.5).
-        match folio::loader::Loader::new(&root) {
-            Ok(mut store) => match folio::comments::export(&mut store, &world) {
-                Ok((exported, errors)) => {
-                    for (path, e) in errors {
-                        diagnostics.push(Diagnostic::warning(
-                            DiagSpan::detached(),
-                            format!("{path}: {e}; its comments are left out"),
-                        ));
-                    }
-                    world.set_export_comments(Some(exported));
-                }
-                Err(e) => return fail(format!("cannot read the comments: {e}")),
-            },
-            Err(e) => return fail(format!("cannot read the comments: {e}")),
-        }
-    }
+    // The remarks in the sources, as Word comments in each DOCX build
+    // (SPEC §12.5).
+    world.set_export_comments(comments);
     match strict {
         Some(Strict::Enforce) => world.set_formatting_mode(FormattingMode::Strict, false),
         Some(Strict::Report) => {

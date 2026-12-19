@@ -149,8 +149,8 @@ pub(crate) struct BuildArgs {
     #[arg(long)]
     pub(crate) strict_a11y: bool,
 
-    /// Write the comments kept beside the sources (.folio/comments) into
-    /// each DOCX build as Word comments, those on what its variant shows
+    /// Write the remarks in the sources (/*? … */) into each DOCX build as
+    /// Word comments, those on what its variant shows
     #[arg(long)]
     pub(crate) comments: bool,
 
