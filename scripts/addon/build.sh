@@ -101,6 +101,9 @@ api=$(sed -n 's/^pub const API_VERSION: &str = "\(.*\)";/\1/p' \
 }
 
 pkg=${into:-$root/target/addon-dist/folio-node-$api-$short}
+# Absolute, as npm and Node's require read the path from other directories.
+mkdir -p "$pkg"
+pkg=$(cd "$pkg" && pwd)
 if [ -f "$pkg/package.json" ]; then
     # One package holds the binaries of one commit, so that a host loads
     # the same compiler and API on every system.

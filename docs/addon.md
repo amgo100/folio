@@ -104,7 +104,7 @@ taking it, the host runs `compat.mjs` against the API surface it records
 (`crates/folio-node/API.md`):
 
 ```sh
-node path/to/folio/crates/folio-node/tests/compat.mjs node_modules/@folio/node host-surface.json
+node path/to/folio/crates/folio-node/tests/compat.mjs ./node_modules/@folio/node host-surface.json
 ```
 
 ### electron-builder

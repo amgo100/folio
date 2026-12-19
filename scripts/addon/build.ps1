@@ -64,6 +64,9 @@ if ($versionRs -notmatch 'pub const API_VERSION: &str = "([^"]+)";') {
 $api = $Matches[1]
 
 $pkg = if ($Into) { $Into } else { Join-Path $root "target\addon-dist\folio-node-$api-$short" }
+# Absolute, as .NET, npm and Node's require read the path from other
+# directories than PowerShell's location.
+$pkg = [IO.Path]::GetFullPath([IO.Path]::Combine((Get-Location).ProviderPath, $pkg))
 $manifest = Join-Path $pkg "package.json"
 if (Test-Path $manifest) {
     # One package holds the binaries of one commit, so that a host loads
