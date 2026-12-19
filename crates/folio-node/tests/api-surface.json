@@ -53,6 +53,7 @@
       "frame",
       "glyphs",
       "goTo",
+      "goToLabel",
       "isStale",
       "key",
       "next",

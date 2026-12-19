@@ -23,6 +23,11 @@ Each version lists what it adds and, before 1.0, what it breaks.
 
 ## 0.2.0
 
+Adds `PresentSession.goToLabel(label)` (#1383): moves to the first step of
+the slide a label names, a `#slide`, an element on one or a deck section's
+heading, so that a host that composes a deck from many sources jumps by
+the labels its sources carry.
+
 Breaks `Editor.autosave`: it answers `{ saved, failed }` in place of the
 paths saved, and a buffer it cannot save no longer stops the others nor
 throws. `saved` is the paths saved and `failed` each buffer that was due

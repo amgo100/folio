@@ -3,6 +3,7 @@
 //! (#1029). Run one module with
 //! `cargo test -p folio-testkit --test it <module>::`.
 
+mod composed;
 mod containers;
 mod deck_manifest;
 mod differential;

@@ -988,6 +988,20 @@ impl World {
         self.nodes.span(id)
     }
 
+    /// How often the world's page cache had a page (SPEC §2.3): `hits` the
+    /// pages it gave back, `misses` those it broke and assembled.
+    pub fn page_stats(&self) -> folio_core::layout::PageStats {
+        use folio_core::db::Db;
+        self.db.page_cache().stats()
+    }
+
+    /// How many top-level blocks the flows the world's page cache built
+    /// took from earlier flows, and how many they built anew (#831).
+    pub fn flow_stats(&self) -> folio_core::layout::FlowStats {
+        use folio_core::db::Db;
+        self.db.page_cache().flow_stats()
+    }
+
     /// How often the world's layout cache had a drawing laid out (SPEC
     /// §9.4): `hits` the drawings it reused, `misses` those it laid out.
     pub fn drawing_stats(&self) -> crate::Stats {
