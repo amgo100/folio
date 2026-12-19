@@ -83,4 +83,6 @@ speller.open(spelt, "main.fol");
 speller.transact(spelt, "main.fol", "Correct spelling", spelt.correction(miss, best));
 assert.equal(speller.text("main.fol"), "A wave of received energy.\n");
 assert.deepEqual(spelt.spelling("pdf"), []);
+// A misspelling found before an edit is refused.
+assert.throws(() => spelt.correction(miss, best), /check the spelling again/);
 console.log("editing through the addon: ok");

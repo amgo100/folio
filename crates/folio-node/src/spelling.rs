@@ -49,7 +49,8 @@ pub fn suggest(lang: &str, word: &str) -> Vec<String> {
 /// The operations of a transaction that replaces a misspelling's bytes
 /// (`start..end`) with `suggestion`: the bytes removed, then the
 /// suggestion inserted as plain text, escaped where markup would read it,
-/// as `Editor.transact` takes them.
+/// as `Editor.transact` takes them. They hold no path: the host runs them
+/// on the misspelling's file, which [`Host::correction`] checks.
 pub fn correction(start: usize, end: usize, suggestion: &str) -> HostResult<serde_json::Value> {
     if end < start {
         return Err(HostError("a misspelling ends before it starts".into()));
@@ -61,6 +62,30 @@ pub fn correction(start: usize, end: usize, suggestion: &str) -> HostResult<serd
 }
 
 impl Host {
+    /// The operations that correct a misspelling ([`correction`]), once the
+    /// project's source at `path` still has `word` at `start..end`: a
+    /// misspelling found before an edit that moved or changed it is
+    /// refused, so the operations never cut into other text.
+    pub fn correction(
+        &self,
+        path: &str,
+        start: usize,
+        end: usize,
+        word: &str,
+        suggestion: &str,
+    ) -> HostResult<serde_json::Value> {
+        let source = self
+            .world()
+            .source(path)
+            .ok_or_else(|| HostError(format!("the project has no source `{path}`")))?;
+        if source.text().get(start..end) != Some(word) {
+            return Err(HostError(format!(
+                "`{word}` is no longer at bytes {start}..{end} of `{path}`: check the spelling again"
+            )));
+        }
+        correction(start, end, suggestion)
+    }
+
     /// The misspellings of a build's text ([`folio::spell::misspellings`]).
     pub fn spelling(
         &self,

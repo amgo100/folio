@@ -85,20 +85,25 @@ impl JsProject {
         crate::spelling::suggest(&lang, &word)
     }
 
-    /// The operations of a transaction that replaces a misspelling with a
-    /// suggestion, as `Editor.transact` takes them.
+    /// The operations of a transaction on the misspelling's file (its
+    /// `path`) that replace it with a suggestion, as `Editor.transact`
+    /// takes them. Throws where the file no longer has the word there, as
+    /// after an edit since the check.
     #[napi]
     pub fn correction(
         &self,
         misspelling: JsMisspelling,
         suggestion: String,
     ) -> Result<serde_json::Value> {
-        crate::spelling::correction(
-            misspelling.start as usize,
-            misspelling.end as usize,
-            &suggestion,
-        )
-        .map_err(js)
+        self.host
+            .correction(
+                &misspelling.path,
+                misspelling.start as usize,
+                misspelling.end as usize,
+                &misspelling.word,
+                &suggestion,
+            )
+            .map_err(js)
     }
 }
 

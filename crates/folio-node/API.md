@@ -34,7 +34,8 @@ and American English and Polish built in), off the typing path: a host
 asks once it has shown an edit's pages, and an edit cancels the promise.
 `Project.suggest(lang, word)` answers the dictionary's suggestions, best
 first, and `Project.correction(misspelling, suggestion)` the operations of a
-transaction that makes one, as `Editor.transact` takes them.
+transaction on the misspelling's file that makes one, as `Editor.transact`
+takes them, refusing a misspelling the file no longer has at its bytes.
 `Pages.overlay` and `Pages.overlaySvg` take `misspellings` (`{ path, start,
 end }`) in their request and mark each with a squiggle. Breaks nothing.
 

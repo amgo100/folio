@@ -72,4 +72,17 @@ fn misspellings_squiggles_and_corrections() {
     assert_eq!(ops[1]["op"], "insertText");
     assert_eq!(ops[1]["text"], "received");
     assert!(folio_node::spelling::correction(5, 2, "x").is_err());
+    // Through the host, only while the file still has the word there.
+    let m = &found[0];
+    assert!(
+        host.correction(&m.path, m.bytes.start, m.bytes.end, &m.word, "received")
+            .is_ok()
+    );
+    host.set_source("main.fol", &format!("Now. {text}"))
+        .expect("a source");
+    let stale = host
+        .correction(&m.path, m.bytes.start, m.bytes.end, &m.word, "received")
+        .expect_err("out of date");
+    assert!(stale.0.contains("check the spelling again"), "{}", stale.0);
+    assert!(host.correction("other.fol", 0, 1, "x", "y").is_err());
 }
