@@ -477,7 +477,7 @@ impl<'a> Transaction<'a> {
     }
 
     /// Makes edits and keeps their patch.
-    fn edit(&mut self, edits: Edits) -> Result<(), EditError> {
+    pub(crate) fn edit(&mut self, edits: Edits) -> Result<(), EditError> {
         let patch = Patch::new(self.text(), edits)?;
         self.buffer.apply(patch.forward());
         self.patches.push(patch);
@@ -486,7 +486,7 @@ impl<'a> Transaction<'a> {
 
     /// Makes edits, and takes them back if the file has more syntax errors
     /// after them than before.
-    fn edit_checked(&mut self, edits: Edits) -> Result<(), EditError> {
+    pub(crate) fn edit_checked(&mut self, edits: Edits) -> Result<(), EditError> {
         let before = errors(self.buffer.source.root());
         self.edit(edits)?;
         if errors(self.buffer.source.root()) > before {
@@ -497,7 +497,7 @@ impl<'a> Transaction<'a> {
     }
 
     /// Takes back the last patch.
-    fn revert(&mut self) {
+    pub(crate) fn revert(&mut self) {
         let patch = self.patches.pop().expect("a patch to revert");
         self.buffer.apply(patch.inverse());
     }
@@ -791,7 +791,7 @@ fn plain_text(root: &SyntaxNode, range: Range<usize>) -> bool {
 }
 
 /// The number of syntax errors in a tree.
-fn errors(node: &SyntaxNode) -> usize {
+pub(crate) fn errors(node: &SyntaxNode) -> usize {
     usize::from(node.kind() == SyntaxKind::Error) + node.children().map(errors).sum::<usize>()
 }
 
