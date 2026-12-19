@@ -32,7 +32,10 @@
 //! - typing: one character every 100 ms into a paragraph in the middle of
 //!   the reference document (`N` keystrokes, 40 by default), each timed
 //!   from the edit to the pages (the preview path), against the preview
-//!   limit.
+//!   limit; then the same keystrokes as the editor makes them, through
+//!   the typing fast path (`folio::typing`), each timed from the edit to
+//!   the encoded display list of the page it sets again, against the 5 ms
+//!   of SPEC §14.1, with the full compile after each outside the timing.
 //!
 //! `--check` exits with an error when a scenario that is gated exceeds its
 //! hard limit; the others are release criteria (M1, M8, 1.0) and are
@@ -69,7 +72,8 @@
 //! `paper-check` and `paper-sibling`, which time a one-word edit to the
 //! generated exam paper, in a numbering group with its mark scheme, to
 //! the preview's pages, to the check that pairs its instances, and to the
-//! mark scheme's document that the pairing reads.
+//! mark scheme's document that the pairing reads. `--only typing-fast`
+//! runs the typing fast path's measurement alone.
 
 #![forbid(unsafe_code)]
 
@@ -1394,6 +1398,86 @@ fn typing(keystrokes: usize) -> Vec<Duration> {
         .collect()
 }
 
+/// The name `--only` gives the typing fast path's measurement.
+const TYPING_FAST_NAME: &str = "typing-fast";
+
+/// The editor's typing target (SPEC §14.1): the core returns the edited
+/// paragraph's display list within 5 ms, 10 ms at most.
+const TYPING_FAST: Bounds = Bounds {
+    source: "editor typing: core returns the edited paragraph's display list (§14.1)",
+    target: Some(Duration::from_millis(5)),
+    limit: Duration::from_millis(10),
+    gated: false,
+};
+
+/// Types `keystrokes` characters of [`TYPED`] into a compiled reference
+/// document as the editor does (SPEC §12.4, #147): each through the typing
+/// fast path ([`folio::typing::Typist`]), timed from the edit to the
+/// encoded display list of the page it sets again; then, outside the
+/// timing, the edit made to the world, the full compile of the preview
+/// path and the typist settled on it. Returns each keystroke's time, how
+/// many took the fast path and the median time of making the edit to the
+/// world, which the host does once the page is on its way to the screen.
+fn typing_fast(keystrokes: usize) -> (Vec<Duration>, usize, Duration) {
+    let Prepared::Compiled(mut world, edit) = reference_word_edit() else {
+        unreachable!("set up as a compiled world")
+    };
+    preview(&world);
+    let clock = folio::layout::SystemClock::new();
+    let mut typist = folio::typing::Typist::new(Target::Pdf, None);
+    typist.settle(&world).expect("not cancelled");
+    let mut at = edit.range.start;
+    let mut fast = 0;
+    let mut commits = Vec::new();
+    let times = TYPED
+        .chars()
+        .cycle()
+        .take(keystrokes)
+        .map(|c| {
+            let start = Instant::now();
+            let mut buf = [0; 4];
+            let typed = typist
+                .type_text(&world, &edit.path, at..at, c.encode_utf8(&mut buf), &clock)
+                .expect("a valid edit");
+            if let Ok(page) = &typed.page {
+                std::hint::black_box(wire::encode(&page.list));
+                fast += 1;
+            }
+            let took = start.elapsed();
+            let commit = Instant::now();
+            typist.commit(&mut world, typed).expect("a valid edit");
+            commits.push(commit.elapsed());
+            at += c.len_utf8();
+            preview(&world);
+            typist.settle(&world).expect("not cancelled");
+            took
+        })
+        .collect();
+    commits.sort();
+    (times, fast, percentile(&commits, 50))
+}
+
+/// Runs [`typing_fast`] and prints its line.
+fn report_typing_fast(keystrokes: usize) {
+    let (mut times, fast, commit) = typing_fast(keystrokes);
+    times.sort();
+    let bounds = TYPING_FAST;
+    let p95 = percentile(&times, 95);
+    println!(
+        "typing, fast path: {keystrokes} characters, {fast} on the fast path, edit to the page's \
+         encoded display list: median {}, p95 {}, max {}, target {}, limit {}: {}, {}; \
+         the edit then made to the world: median {}",
+        ms(percentile(&times, 50)),
+        ms(p95),
+        ms(*times.last().expect("a keystroke")),
+        ms(bounds.target.expect("a target")),
+        ms(bounds.limit),
+        status(p95, bounds),
+        bounds.source,
+        ms(commit),
+    );
+}
+
 /// The `p`-th percentile of sorted durations, by the nearest rank.
 fn percentile(sorted: &[Duration], p: usize) -> Duration {
     let rank = (sorted.len() * p).div_ceil(100).max(1);
@@ -1477,7 +1561,8 @@ fn main() -> ExitCode {
     if cfg!(debug_assertions) {
         eprintln!("warning: an unoptimised build; run with `cargo run --release`");
     }
-    let known: Vec<&str> = scenarios().iter().map(|s| s.name).collect();
+    let mut known: Vec<&str> = scenarios().iter().map(|s| s.name).collect();
+    known.push(TYPING_FAST_NAME);
     if let Some(name) = only.iter().find(|name| !known.contains(&name.as_str())) {
         eprintln!(
             "no scenario `{name}`; the scenarios are {}",
@@ -1546,8 +1631,12 @@ fn main() -> ExitCode {
     // The live scenarios' lessons are kept between their runs; nothing
     // after the scenarios shares the process with them.
     LIVE.with(|live| *live.borrow_mut() = Live::default());
-    // With `--only`, the scenarios chosen are the whole report.
+    // With `--only`, the scenarios chosen are the whole report;
+    // `typing-fast` is the typing fast path's measurement alone.
     if !only.is_empty() {
+        if only.iter().any(|name| name == TYPING_FAST_NAME) {
+            report_typing_fast(keystrokes);
+        }
         return if check && failed {
             ExitCode::FAILURE
         } else {
@@ -1634,6 +1723,8 @@ fn main() -> ExitCode {
         status(p95, bounds),
         bounds.source,
     );
+
+    report_typing_fast(keystrokes);
 
     if check && failed {
         eprintln!("a gated scenario exceeded its limit");

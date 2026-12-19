@@ -352,6 +352,12 @@ pub struct Page {
     /// of a grid's cells, displays, objects and floats are not among them.
     /// Not part of the page's content hash, which its fragment gives.
     pub baselines: EcoVec<Abs>,
+    /// The paragraphs that start on the page and were broken at another
+    /// width than [`Lines`](super::Lines) broke them at, or with sized
+    /// objects (beside a `wrap` float, in an extended block), as indices
+    /// into the build's text: the typing fast path leaves them to the full
+    /// path.
+    pub rebroken: EcoVec<usize>,
 }
 
 /// A line of a build's text.
@@ -1472,6 +1478,7 @@ fn deck_steps(db: &dyn Db, build: Build<'_>) -> Option<Option<Pages>> {
                     contained: EcoVec::new(),
                     master,
                     baselines: EcoVec::new(),
+                    rebroken: EcoVec::new(),
                 });
                 labels.push(label(at, None));
                 places.push(place);
@@ -2933,6 +2940,7 @@ fn build_pages(
                 contained: EcoVec::new(),
                 master: page_master,
                 baselines: EcoVec::new(),
+                rebroken: EcoVec::new(),
             });
             // The page after it may have another master, and so another
             // flow.
@@ -3011,6 +3019,11 @@ fn build_pages(
             .map(|(k, layout)| (paragraph(state.item + k), &**layout))
             .collect();
         notes(&out, &rebroken);
+        let rebroken_paragraphs: EcoVec<usize> = out
+            .rebroken
+            .iter()
+            .map(|(k, _)| paragraph(state.item + k))
+            .collect();
         // The running marks set on the page (SPEC §7.8): at the leaves
         // whose first line or part it places.
         let starts_inside = state.line > 0 || !state.band.is_empty() || state.container.is_some();
@@ -3266,6 +3279,7 @@ fn build_pages(
                 .iter()
                 .map(|&b| page_master.body.origin.y + b)
                 .collect(),
+            rebroken: rebroken_paragraphs,
             master: page_master,
         });
         if !out.slices.is_empty() {
@@ -3371,6 +3385,7 @@ fn build_pages(
             contained: EcoVec::new(),
             master: page_master,
             baselines: EcoVec::new(),
+            rebroken: EcoVec::new(),
         });
     }
     // The backdrops of blocks broken across pages, cut at their breaks.

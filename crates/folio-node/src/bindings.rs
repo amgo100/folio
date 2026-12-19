@@ -517,3 +517,4 @@ mod deck;
 mod portable;
 mod served;
 mod store;
+mod typing;

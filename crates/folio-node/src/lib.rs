@@ -27,6 +27,7 @@ pub mod portable;
 pub mod present;
 pub mod served;
 pub mod store;
+pub mod typing;
 pub mod version;
 
 #[cfg(feature = "napi")]

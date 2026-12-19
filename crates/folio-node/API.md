@@ -24,6 +24,18 @@ Prebuilt binaries for hosts, and how a host bundles them, are in
 
 Each version lists what it adds and, before 1.0, what it breaks.
 
+## 0.2.6
+
+Adds `Typing` (SPEC §12.4, #147), the typing fast path of one build:
+`new Typing(target, variant?)`, `settle(project)` after each full compile,
+`typeText(project, path, start, end, text)`, which answers `{ page, list,
+optimal, slow }` (the page the fast path set again and its encoded display
+list, or `slow`, why the edit takes the full path) without changing the
+project, `commit(project)`, which makes that edit to the project for a
+host that does not make it through an `Editor` (`null` where the source
+changed since), and `discard()`, which drops it. A keystroke read must be
+in the project, or dropped, before the next `typeText` or `settle`. Breaks nothing.
+
 ## 0.2.5
 
 Adds what Folio Studio's page view needs beside a build's pages (SPEC
