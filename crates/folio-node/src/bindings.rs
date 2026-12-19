@@ -589,6 +589,7 @@ mod check;
 mod deck;
 mod docx_outline;
 mod math;
+mod mirror;
 mod portable;
 mod served;
 mod source_pane;

@@ -1,0 +1,153 @@
+//! The accessible mirror of a page (SPEC §12.4, #158): what a page shows,
+//! as the nodes of the document's semantic tree that hold it, in reading
+//! order.
+
+use folio::mirror::ListKind;
+use folio::mirror::{MirrorNode, MirrorRole, page_mirror};
+use folio::{BuildKey, Name, Target, World};
+
+fn world(text: &str) -> World {
+    let manifest = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
+                    lang = \"en-GB\"\nstyles = [\"styles/main.fsty\"]\n";
+    let mut world = World::new(manifest).unwrap();
+    world
+        .set_source(
+            "styles/main.fsty",
+            "doc { font: \"Source Serif 4\"; font-size: 10pt; }\n",
+        )
+        .unwrap();
+    world.set_source("main.fol", text).unwrap();
+    world
+}
+
+/// A corpus project, read as `folio build` reads it.
+fn project(name: &str) -> World {
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../tests/corpus")
+        .join(name);
+    let mut loader = folio::loader::Loader::new(&dir).unwrap();
+    let mut world = loader.world(World::builder()).unwrap();
+    let mut warnings = Vec::new();
+    loader.load(&mut world, &mut warnings).unwrap();
+    world.load_fonts(&dir, None).unwrap();
+    world
+}
+
+fn pdf(variant: Option<&str>) -> BuildKey {
+    BuildKey {
+        variant: variant.map(|v| Name::new(v).unwrap()),
+        version: None,
+        target: Target::Pdf,
+    }
+}
+
+/// Each node as `role: text`, indented by depth, in order.
+fn lines(nodes: &[MirrorNode], depth: usize, out: &mut Vec<String>) {
+    for node in nodes {
+        let role = match node.role {
+            MirrorRole::Heading(level) => format!("h{level}"),
+            role => role.name().to_owned(),
+        };
+        out.push(format!("{}{role}: {}", "  ".repeat(depth), node.text));
+        lines(&node.children, depth + 1, out);
+    }
+}
+
+#[test]
+fn a_page_reads_as_its_semantic_tree() {
+    let world = world(
+        "= Forces\n\nA body at rest stays at rest unless a resultant force acts on it.\n\n\
+         - Mass in kg.\n- Force in N.\n\n== Data\n\n$F = m a$\n\n#grid(column-tracks: 2)[\n| a | b |\n]\n",
+    );
+    let nodes = page_mirror(&world, &pdf(None), 0)
+        .unwrap()
+        .expect("a mirror");
+    let mut out = Vec::new();
+    lines(&nodes, 0, &mut out);
+    let text = out.join("\n");
+    let at = |needle: &str| {
+        out.iter()
+            .position(|l| l.trim_start().starts_with(needle))
+            .unwrap_or_else(|| panic!("no {needle}:\n{text}"))
+    };
+    let order = [
+        at("h1: Forces"),
+        at("paragraph: A body at rest stays at rest unless a resultant force acts on it."),
+        at("list:"),
+        at("h2: Data"),
+        at("paragraph: F = m a"),
+        at("table:"),
+    ];
+    assert!(order.is_sorted(), "{text}");
+    assert!(text.contains("Mass in kg."), "{text}");
+    assert!(
+        text.contains("item: •\n      paragraph: Mass in kg."),
+        "{text}"
+    );
+    assert!(text.contains("cell: \n          paragraph: b"), "{text}");
+    let list = find(&nodes, &|n| {
+        matches!(n.role, MirrorRole::List(ListKind::Bulleted))
+    });
+    assert_eq!(list.expect("a bulleted list").children.len(), 2, "{text}");
+}
+
+fn find<'a>(nodes: &'a [MirrorNode], test: &dyn Fn(&MirrorNode) -> bool) -> Option<&'a MirrorNode> {
+    nodes
+        .iter()
+        .find_map(|n| test(n).then_some(n).or_else(|| find(&n.children, test)))
+}
+
+#[test]
+fn each_page_reads_only_what_it_shows() {
+    let paragraphs: String = (1..=120)
+        .map(|i| format!("Paragraph number {i} of the long document.\n\n"))
+        .collect();
+    let world = world(&paragraphs);
+    let first = page_mirror(&world, &pdf(None), 0).unwrap().unwrap();
+    let second = page_mirror(&world, &pdf(None), 1).unwrap().unwrap();
+    let texts = |nodes: &[MirrorNode]| {
+        let mut out = Vec::new();
+        lines(nodes, 0, &mut out);
+        out.join("\n")
+    };
+    let (first, second) = (texts(&first), texts(&second));
+    assert!(first.contains("Paragraph number 1 of"), "{first}");
+    assert!(!second.contains("Paragraph number 1 of"), "{second}");
+    assert!(second.contains("Paragraph number"), "{second}");
+    assert!(page_mirror(&world, &pdf(None), 99).unwrap().is_none());
+}
+
+#[test]
+fn no_mirror_for_a_target_without_pages() {
+    let world = world("Text.\n");
+    let docx = BuildKey {
+        variant: None,
+        version: None,
+        target: Target::Docx,
+    };
+    assert!(page_mirror(&world, &docx, 0).unwrap().is_none());
+}
+
+#[test]
+fn the_acceptance_exam_reads_its_questions() {
+    let world = project("acceptance");
+    let nodes = page_mirror(&world, &pdf(Some("exam")), 1)
+        .unwrap()
+        .expect("page 2");
+    let mut out = Vec::new();
+    lines(&nodes, 0, &mut out);
+    let text = out.join("\n");
+    let at = |needle: &str| {
+        text.find(needle)
+            .unwrap_or_else(|| panic!("no {needle}:\n{text}"))
+    };
+    // Inline formulas read where they stand, a question's total after it.
+    let order = [
+        at("with a velocity of 18 m s^(−1) at 35 ° to the horizontal"),
+        at("is in the air for about 2.1 s."),
+        at("paragraph: (Total for Question 2: 8 marks)"),
+        at("A child pulls a sledge"),
+    ];
+    assert!(order.is_sorted(), "{text}");
+    assert_eq!(text.matches("(Total for Question 2").count(), 1, "{text}");
+}

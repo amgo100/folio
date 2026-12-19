@@ -48,6 +48,7 @@ pub mod inspect;
 pub mod leaks;
 pub mod live;
 pub mod loader;
+pub mod mirror;
 mod office_shapes;
 mod pipeline;
 pub mod portable;
