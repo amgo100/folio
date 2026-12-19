@@ -359,7 +359,9 @@ export class CaretMap {
         if (block) out += "\n";
         else if (/\s/u.test(gap)) out += " ";
       }
-      out += decoder.decode(bytes.subarray(s.start, s.end));
+      // An escape shows the character it escapes.
+      const written = decoder.decode(bytes.subarray(s.start, s.end));
+      out += /^\\.$/su.test(written) ? written.slice(1) : written;
       at = s.end;
     }
     return out;

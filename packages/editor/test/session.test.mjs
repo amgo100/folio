@@ -372,3 +372,12 @@ test("copied text keeps the breaks between list items, and a selection spans wha
   assert.equal(gapped.selection("main.fol", 0, 5).length, 1, "nothing unselected between: one rectangle");
   assert.equal(gapped.selection("main.fol", 0, 1).length + gapped.selection("main.fol", 4, 5).length, 2);
 });
+
+test("a click lands where it was made on the pages shown, through the edits made since", async () => {
+  const { session, text } = await opened("ab\ncd\n");
+  session.insertText("x\n");
+  session.click(0, 10 + 6, 30); // After "c" on the pages before the edit.
+  session.insertText("y");
+  await session.settled();
+  assert.equal(text(), "x\n\nab\ncyd\n");
+});
