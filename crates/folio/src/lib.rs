@@ -719,7 +719,13 @@ pub fn document_versioned(
     version: Option<&Name>,
 ) -> Result<Option<model::Document>, Failed> {
     stage(world, || {
-        model::document(world.db(), world.project(), variant.cloned(), version.cloned()).clone()
+        model::document(
+            world.db(),
+            world.project(),
+            variant.cloned(),
+            version.cloned(),
+        )
+        .clone()
     })
 }
 
