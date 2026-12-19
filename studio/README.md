@@ -94,6 +94,18 @@ only) with its types stripped, and the modules the renderer imports
 CodeMirror and Lezer) copied into `dist/renderer/lib/` with their imports
 rewritten to paths the app's scheme serves.
 
+## Installers and updates
+
+`npm run package` (`scripts/package.mjs`) builds the addon with
+`scripts/addon`, stages the app and builds installers with electron-builder
+(`electron-builder.yml`): an AppImage and a `.deb` on Linux, an NSIS
+installer on Windows and a `.dmg` on a Mac, unsigned, in `release/out`.
+A packaged Studio checks the repository's latest GitHub release for an
+update when it starts (`src/main/update.ts`, electron-updater); nothing
+is published from a build. `docs/studio-packaging.md` describes the
+builds, what an unsigned installer shows its users and how a release
+would publish Studio.
+
 ## Running it
 
 The core needs the addon: set `FOLIO_NODE_ADDON` to the path of a

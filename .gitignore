@@ -9,3 +9,5 @@ __pycache__/
 /node_modules/
 # Folio Studio's build.
 /studio/dist/
+# Folio Studio's staged app and installers (studio/scripts/package.mjs).
+/studio/release/

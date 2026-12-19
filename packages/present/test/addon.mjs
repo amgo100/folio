@@ -11,7 +11,7 @@
 import { createRequire } from "node:module";
 import { readFileSync, readdirSync, statSync } from "node:fs";
 import { join, relative, sep } from "node:path";
-import { MessageChannel } from "node:worker_threads";
+import { MessageChannel, settle } from "./channel.mjs";
 import assert from "node:assert/strict";
 
 import { PresentWindow, SessionController } from "../src/index.ts";
@@ -50,7 +50,6 @@ const audience = new PresentWindow(a.port2);
 const presenter = new PresentWindow(p.port2);
 const audienceText = [];
 a.port2.on("message", (m) => audienceText.push(JSON.stringify(m, (k, v) => (v instanceof Uint8Array ? undefined : v))));
-const settle = () => new Promise((r) => setTimeout(r, 30));
 await settle();
 
 // Find a slide with a slider from the presenter's state.
