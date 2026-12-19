@@ -95,7 +95,7 @@ impl Host {
         self.format_written(pages, element, &[("width".into(), Some(value.into()))])
     }
 
-    fn format_written(
+    pub(crate) fn format_written(
         &self,
         pages: &EditPages,
         element: usize,

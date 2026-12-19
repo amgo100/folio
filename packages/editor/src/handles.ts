@@ -8,7 +8,7 @@
 // events and draws with the host's own marks.
 
 import { decode, type Mark, type Overlay, type Rect } from "@folio/viewer";
-import type { EditorCore, FloatTarget, InstanceRef, NoteCaret, NoteRect, StyleChange } from "./core.ts";
+import type { EditorCore, FloatTarget, InstanceRef, NoteCaret, NoteRect, StyleChange, TableColumns } from "./core.ts";
 import type { EditorSession } from "./session.ts";
 
 /** The label of the transaction a drop makes, which undo and redo show. */
@@ -19,6 +19,10 @@ export const RESIZE_LABEL = "Resize";
 /** The labels of a margin note added by a click in the margin and of one anchored again. */
 export const ADD_NOTE_LABEL = "Add note";
 export const MOVE_NOTE_LABEL = "Move note";
+/** The label of a table column's edge dragged to another place. */
+export const RESIZE_COLUMN_LABEL = "Resize column";
+/** The narrowest a dragged column becomes, in points, as `folio::table_columns` keeps it. */
+const MIN_COLUMN = 6;
 
 /** The elements whose handle anchors them again: margin notes (SPEC §7.6). */
 const NOTES = new Set(["sidenote", "marginfigure"]);
@@ -56,6 +60,10 @@ export class BlockHandles {
   resizing: { page: number; ref: InstanceRef; box: Rect; width: number } | null = null;
   /** The margin note the hovered block is, or is inside (`own` where it is the note), whose drag onto the body anchors it again. */
   note: { page: number; ref: InstanceRef; own: boolean } | null = null;
+  /** The columns of the grid the hovered block is in, whose edges between columns are dragged. */
+  columns: { page: number; table: TableColumns } | null = null;
+  /** The edge of a grid's columns being dragged, and where it would go. */
+  columnDrag: { page: number; table: TableColumns; edge: number; x: number } | null = null;
   /** Where a dragged note would be anchored: the point and the caret there. */
   noteTarget: { page: number; x: number; y: number; caret: NoteCaret } | null = null;
   /** The handles' marks over each page that shows some. */
@@ -113,6 +121,7 @@ export class BlockHandles {
     this.float = null;
     this.resizable = null;
     this.note = null;
+    this.columns = null;
     const overlay = await this.overlay(page, { block: element, dragged: null });
     if (seq !== this.seq || this.dragged !== null) return;
     this.overlays.clear();
@@ -130,6 +139,16 @@ export class BlockHandles {
     // the note's blocks while in the margin.
     const noted = own ? [own, ...around].find((m) => NOTES.has(m.element)) : undefined;
     this.note = noted && this.core.moveNote ? { page, ref: noted.span, own: noted === own } : null;
+    if (this.core.tableColumns && this.core.resizeColumn) {
+      let table: TableColumns | null = null;
+      try {
+        table = (await this.core.tableColumns(page, x, y)) ?? null;
+      } catch {
+        table = null;
+      }
+      if (seq !== this.seq || this.dragged !== null) return;
+      this.columns = table && table.edges.length > 2 ? { page, table } : null;
+    }
     if (own && this.core.floatTargets) {
       for (const [i, m] of [own, ...around].entries()) {
         let targets: FloatTarget[] = [];
@@ -158,10 +177,27 @@ export class BlockHandles {
     return inside(resizeRect(r.box), x, y, slop);
   }
 
-  /** Whether a point of page `page` is on the hovered block's drag grip, or its float's resize grip. */
+  /**
+   * The edge between two columns of the hovered block's grid that a point
+   * of page `page` is on, counted from the grid's left side, or null.
+   */
+  onColumnEdge(page: number, x: number, y: number, slop = 3): number | null {
+    const c = this.columns;
+    if (!c || c.page !== page) return null;
+    const t = c.table;
+    if (y < t.y - slop || y > t.y + t.height + slop) return null;
+    let best: number | null = null;
+    for (let i = 1; i + 1 < t.edges.length; i++) {
+      if (Math.abs(x - t.edges[i]!) <= slop && (best === null || Math.abs(x - t.edges[i]!) < Math.abs(x - t.edges[best]!))) best = i;
+    }
+    return best;
+  }
+
+  /** Whether a point of page `page` is on the hovered block's drag grip, its float's resize grip or an edge of its grid's columns. */
   onGrip(page: number, x: number, y: number, slop = 3): boolean {
     if (this.hovered?.page !== page) return false;
     if (this.onResizeGrip(page, x, y, slop)) return true;
+    if (this.onColumnEdge(page, x, y, slop) !== null) return true;
     return (this.overlays.get(page)?.marks ?? []).some((m) =>
       m.kind === "handle" && m.handle === "drag" && inside(gripRect(m.rect), x, y, slop));
   }
@@ -188,6 +224,16 @@ export class BlockHandles {
       this.dragged = hovered.element;
       this.draggedRef = resizable.ref;
       this.resizing = { ...resizable, width: resizable.box.width };
+      this.onChange();
+      return true;
+    }
+    const edge = at ? this.onColumnEdge(at.page, at.x, at.y) : null;
+    if (at && edge !== null && this.columns) {
+      // An edge between two columns: dragged sideways, the block stays.
+      const table = this.columns.table;
+      this.dragged = hovered.element;
+      this.draggedRef = table.grid;
+      this.columnDrag = { page: at.page, table, edge, x: table.edges[edge]! };
       this.onChange();
       return true;
     }
@@ -256,6 +302,14 @@ export class BlockHandles {
         return;
       }
     }
+    const column = this.columnDrag;
+    if (column) {
+      if (page !== column.page) return;
+      const edges = column.table.edges;
+      column.x = Math.min(Math.max(x, edges[column.edge - 1]! + MIN_COLUMN), edges[column.edge + 1]! - MIN_COLUMN);
+      this.onChange();
+      return;
+    }
     const resizing = this.resizing;
     if (resizing) {
       if (page !== resizing.page) return;
@@ -311,8 +365,14 @@ export class BlockHandles {
     const resizing = this.resizing;
     const noteRef = this.noteRef;
     const noteTarget = this.noteTarget;
+    const column = this.columnDrag;
     this.cancel();
     if (dragged === null) return false;
+    if (column) {
+      if (Math.abs(column.x - column.table.edges[column.edge]!) < 1 || !this.core.resizeColumn) return false;
+      const core = this.core;
+      return this.change(RESIZE_COLUMN_LABEL, () => core.resizeColumn!(column.table.grid, column.page, column.edge, column.x));
+    }
     if (noteTarget && noteRef) {
       if (!this.core.moveNote) return false;
       const core = this.core;
@@ -368,6 +428,7 @@ export class BlockHandles {
     this.draggedRef = null;
     this.placement = null;
     this.resizing = null;
+    this.columnDrag = null;
     this.snap = null;
     this.noting = false;
     this.noteRef = null;
@@ -449,6 +510,7 @@ export class BlockHandles {
     this.float = null;
     this.resizable = null;
     this.note = null;
+    this.columns = null;
     this.overlays.clear();
     if (had) this.onChange();
   }
@@ -459,6 +521,13 @@ export class BlockHandles {
       this.dragged === null || m.kind !== "handle" || m.handle !== "snap" || m === this.snap?.mark);
     const mark = (kind: SnapMark["handle"], rect: Rect, span: InstanceRef, element: string): Mark =>
       ({ kind: "handle", handle: kind, rect, span, element });
+    const column = this.columnDrag;
+    if (column && column.page === page) {
+      // The edge where a drop would put it, as tall as the grid on the page.
+      const t = column.table;
+      marks.push(mark("snap", { x: column.x, y: t.y, width: 0, height: t.height }, t.grid, "column"));
+      return marks;
+    }
     const resizing = this.resizing;
     if (resizing && resizing.page === page) {
       marks.push(mark("block", { ...resizing.box, width: resizing.width }, resizing.ref, "width"));
@@ -486,6 +555,12 @@ export class BlockHandles {
     }
     const r = this.resizable;
     if (r && r.page === page && this.dragged === null) marks.push(mark("snap", resizeRect(r.box), r.ref, "width"));
+    const columns = this.columns;
+    if (columns && columns.page === page && this.dragged === null) {
+      // A grip on each edge between two columns, at the grid's top.
+      const t = columns.table;
+      for (const e of t.edges.slice(1, -1)) marks.push(mark("snap", { x: e - 3, y: t.y - 3, width: 6, height: 6 }, t.grid, "column"));
+    }
     return marks;
   }
 

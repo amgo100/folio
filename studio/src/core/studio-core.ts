@@ -117,6 +117,9 @@ export interface AddonProject {
   noteAnchor?(pages: AddonPages, page: number, x: number, y: number, element?: number): unknown;
   addNote?(pages: AddonPages, page: number, x: number, y: number, kind: string): { path: string; ops: unknown[] } | null;
   moveNote?(pages: AddonPages, element: number, page: number, x: number, y: number): { path: string; ops: unknown[] } | null;
+  /** A grid's columns on a page and the change a drag of an edge makes, from API 0.2.30 (#150). */
+  tableColumns?(pages: AddonPages, page: number, x: number, y: number): { span: string } & Record<string, unknown> | null;
+  resizeColumn?(pages: AddonPages, element: number, page: number, edge: number, x: number): unknown;
   /** Style editing (`folio::style_edit`), from API 0.2.11. */
   stylesheets?(): string[];
   styleRules?(path: string): unknown;
@@ -815,6 +818,22 @@ export function windowApi(core: StudioCore, window: number): object {
       const index = shown?.elementOf?.(`${ref.source}:${ref.instance}`) ?? null;
       if (!shown || index === null || !core.panels.moveNote) return null;
       return core.panels.moveNote(shown, index, page, x, y);
+    },
+    // Table columns (#150): a grid's column edges on the page, and the
+    // `column-tracks` a drag of one writes, as a style change.
+    tableColumns: (page: number, x: number, y: number) => {
+      const shown = pages;
+      const found = shown && core.panels.tableColumns ? core.panels.tableColumns(shown, page, x, y) : null;
+      if (!found) return null;
+      const [source, instance] = found.span.split(":");
+      return { grid: { source: BigInt(source!), instance: BigInt(instance!) }, x: found.x, y: found.y,
+        width: found.width, height: found.height, edges: found.edges };
+    },
+    resizeColumn: (ref: { source: bigint; instance: bigint }, page: number, edge: number, x: number) => {
+      const shown = pages;
+      const index = shown?.elementOf?.(`${ref.source}:${ref.instance}`) ?? null;
+      if (!shown || index === null || !core.panels.resizeColumn) throw new Error("the table is not on the pages laid out last");
+      return core.panels.resizeColumn(shown, index, page, edge, x);
     },
     // Spell checking (#148): the misspelled words of the build the window
     // laid out last, with each page's squiggles over those pages, while

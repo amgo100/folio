@@ -200,6 +200,19 @@ pub enum Op {
         /// The offset, in the cell.
         at: usize,
     },
+    /// Merges the cells of a table from the one at the range's start to
+    /// the one at its end into one that spans them
+    /// ([`Transaction::merge_cells`]).
+    MergeCells {
+        /// From a byte in the first cell to a byte in the last.
+        range: Range<usize>,
+    },
+    /// Splits a table cell that spans columns or rows into one per place
+    /// ([`Transaction::split_cell`]).
+    SplitCell {
+        /// The offset, in the cell.
+        at: usize,
+    },
 }
 
 /// The emphasis [`Op::ToggleEmphasis`] toggles.
@@ -292,6 +305,8 @@ impl Op {
             Self::DeleteRow { at } => tx.delete_row(*at),
             Self::InsertColumn { at, right } => tx.insert_column(*at, *right),
             Self::DeleteColumn { at } => tx.delete_column(*at),
+            Self::MergeCells { range } => tx.merge_cells(range.start, range.end),
+            Self::SplitCell { at } => tx.split_cell(*at),
             Self::MoveBlocks {
                 first,
                 last,

@@ -24,6 +24,25 @@ Prebuilt binaries for hosts, and how a host bundles them, are in
 
 Each version lists what it adds and, before 1.0, what it breaks.
 
+## 0.2.30
+
+Adds merged cells and column widths on the page view (SPEC §7.4, §12.4,
+#150). `Editor.transact` takes `{ op: "mergeCells", range }`, which
+merges the cells of a run of pipe rows from the one at the range's start
+to the one at its end, grown to the smallest rectangle that cuts no cell,
+into its top-left cell written `#cell(colspan: .., rowspan: ..)[..]` with
+the others' text, and `{ op: "splitCell", at }`, which writes a spanning
+cell without its spans and an empty cell in each place it took. Both
+refuse cells in different runs, one cell, a span not written as a number
+and a change that would move another cell.
+`Project.tableColumns(pages, page, x, y)` answers the innermost grid
+around a point as `{ element, span, x, y, width, height, edges }`, its
+columns' edges from the page's left, or `null`; and
+`Project.resizeColumn(pages, element, page, edge, x)` the change that
+drags one edge between two columns to `x`, the grid's `column-tracks` as
+shares of its width (`(25%, 75%,)`), as `{ files, label }` like
+`formatFloat`.
+
 ## 0.2.29
 
 Reads drawings in versions of shuffled papers (SPEC §6.4, §9.6, #156).

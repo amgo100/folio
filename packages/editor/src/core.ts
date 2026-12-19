@@ -61,6 +61,9 @@ export type Op =
   | { op: "deleteRow"; at: number }
   | { op: "insertColumn"; at: number; right?: boolean }
   | { op: "deleteColumn"; at: number }
+  // Merged cells, API 0.2.30 or later.
+  | { op: "mergeCells"; range: ByteRange }
+  | { op: "splitCell"; at: number }
   | { op: "moveBlocks"; first: number; last: number; to: number; after?: boolean };
 
 /**
@@ -89,6 +92,12 @@ export interface BlockDrop { path: string; ops: Op[] }
 
 /** An element instance, as a handle's or a snap target's mark names it. */
 export interface InstanceRef { source: bigint; instance: bigint }
+
+/**
+ * A grid's columns where a page shows it: the grid, its box and the edges
+ * of its columns from the page's left, one more than its columns.
+ */
+export interface TableColumns { grid: InstanceRef; x: number; y: number; width: number; height: number; edges: number[] }
 
 /** Inline emphasis that `toggleEmphasis` toggles: `*strong*` or `_emph_`. */
 export type EmphasisStyle = "strong" | "emph";
@@ -166,6 +175,15 @@ export interface EditorCore {
   /** The change that makes a float `width` points wide on page `page` (`Project.resizeObject`). */
   resizeObject?(element: InstanceRef, page: number, width: number): StyleChange | Promise<StyleChange>;
   /**
+   * The columns of the innermost grid around a point of page `page` of
+   * the pages laid out last (`Project.tableColumns`, API 0.2.30): its box
+   * and its columns' edges, or null where no grid is there. Optional, with
+   * `resizeColumn`.
+   */
+  tableColumns?(page: number, x: number, y: number): TableColumns | null | Promise<TableColumns | null>;
+  /** The change that drags edge `edge` of a grid's columns on page `page` to `x` (`Project.resizeColumn`). */
+  resizeColumn?(grid: InstanceRef, page: number, edge: number, x: number): StyleChange | Promise<StyleChange>;
+  /**
    * What a click at a point of page `page` of the pages laid out last
    * chooses for the step editor (`Project.selectableAt`, API 0.2.24): an
    * input or other dynamic element whose box holds the point, or with
@@ -229,6 +247,11 @@ export function serveEditorCore(port: MessagePort, core: EditorCore): () => void
       if (!core.resizeObject) throw new Error("the core resizes no floats");
       return core.resizeObject(element, page, width);
     },
+    tableColumns: (page: number, x: number, y: number) => core.tableColumns?.(page, x, y) ?? null,
+    resizeColumn: (grid: InstanceRef, page: number, edge: number, x: number) => {
+      if (!core.resizeColumn) throw new Error("the core resizes no columns");
+      return core.resizeColumn(grid, page, edge, x);
+    },
     selectableAt: (page: number, x: number, y: number, anywhere: boolean) => core.selectableAt?.(page, x, y, anywhere) ?? null,
     marginColumn: (page: number) => core.marginColumn?.(page) ?? null,
     noteAnchor: (page: number, x: number, y: number, note?: InstanceRef) => core.noteAnchor?.(page, x, y, note) ?? null,
@@ -263,6 +286,8 @@ export class EditorCoreClient implements EditorCore {
   floatTargets(page: number, element: InstanceRef) { return this.call<FloatTarget[]>("floatTargets", page, element); }
   formatFloat(element: InstanceRef, set: [string, string | null][]) { return this.call<StyleChange>("formatFloat", element, set); }
   resizeObject(element: InstanceRef, page: number, width: number) { return this.call<StyleChange>("resizeObject", element, page, width); }
+  tableColumns(page: number, x: number, y: number) { return this.call<TableColumns | null>("tableColumns", page, x, y); }
+  resizeColumn(grid: InstanceRef, page: number, edge: number, x: number) { return this.call<StyleChange>("resizeColumn", grid, page, edge, x); }
   selectableAt(page: number, x: number, y: number, anywhere: boolean) { return this.call<Chosen | null>("selectableAt", page, x, y, anywhere); }
   marginColumn(page: number) { return this.call<NoteRect | null>("marginColumn", page); }
   noteAnchor(page: number, x: number, y: number, note?: InstanceRef) { return this.call<NoteCaret | null>("noteAnchor", page, x, y, note); }
@@ -345,7 +370,13 @@ export interface AddonProject {
   noteAnchor?(pages: AddonPages, page: number, x: number, y: number, element?: number): NoteCaret | null;
   addNote?(pages: AddonPages, page: number, x: number, y: number, kind: string): BlockDrop | null;
   moveNote?(pages: AddonPages, element: number, page: number, x: number, y: number): BlockDrop | null;
+  /** A grid's columns on a page, and the change a drag of one of their edges makes (API 0.2.30 or later). */
+  tableColumns?(pages: AddonPages, page: number, x: number, y: number): AddonColumns | null;
+  resizeColumn?(pages: AddonPages, element: number, page: number, edge: number, x: number): StyleChange;
 }
+
+/** A grid's columns as the addon answers them: its element, and its instance as `"node:instance"`. */
+export interface AddonColumns { element: number; span: string; x: number; y: number; width: number; height: number; edges: number[] }
 
 /**
  * The handle calls of an editor core on `folio-node`'s pages laid out
@@ -355,7 +386,7 @@ export interface AddonProject {
  */
 export function addonHandles(project: AddonProject, pages: () => AddonPages | null):
   Pick<EditorCore, "blockAt" | "handles" | "dropBlock" | "floatTargets" | "formatFloat" | "resizeObject" | "selectableAt"
-    | "marginColumn" | "noteAnchor" | "addNote" | "moveNote"> {
+    | "marginColumn" | "noteAnchor" | "addNote" | "moveNote" | "tableColumns" | "resizeColumn"> {
   // An instance's element on the pages laid out last.
   const element = (shown: AddonPages, ref: InstanceRef): number => {
     const index = shown.elementOf?.(`${ref.source}:${ref.instance}`) ?? null;
@@ -394,6 +425,19 @@ export function addonHandles(project: AddonProject, pages: () => AddonPages | nu
       const shown = pages();
       if (!shown || !project.resizeObject) throw new Error("the addon resizes no floats");
       return project.resizeObject(shown, element(shown, ref), page, width);
+    },
+    tableColumns(page, x, y) {
+      const shown = pages();
+      const found = shown && project.tableColumns ? project.tableColumns(shown, page, x, y) : null;
+      if (!found) return null;
+      const [source, instance] = found.span.split(":");
+      return { grid: { source: BigInt(source!), instance: BigInt(instance!) }, x: found.x, y: found.y,
+        width: found.width, height: found.height, edges: found.edges };
+    },
+    resizeColumn(grid, page, edge, x) {
+      const shown = pages();
+      if (!shown || !project.resizeColumn) throw new Error("the addon resizes no columns");
+      return project.resizeColumn(shown, element(shown, grid), page, edge, x);
     },
     selectableAt(page, x, y, anywhere) {
       const shown = pages();

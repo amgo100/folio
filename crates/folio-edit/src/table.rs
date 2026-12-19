@@ -18,9 +18,9 @@ use crate::patch::check_range;
 use crate::transaction::{Transaction, ancestors};
 
 /// A table row and the grid it is a row of.
-struct Row<'a> {
-    row: LinkedNode<'a>,
-    grid: LinkedNode<'a>,
+pub(crate) struct Row<'a> {
+    pub(crate) row: LinkedNode<'a>,
+    pub(crate) grid: LinkedNode<'a>,
 }
 
 impl Transaction<'_> {
@@ -217,7 +217,7 @@ impl Transaction<'_> {
 
     /// Aligns the pipes of the grid that starts at byte `start` as the
     /// formatter does, changing nothing outside its pipe rows.
-    fn align(&mut self, start: usize) -> Result<(), EditError> {
+    pub(crate) fn align(&mut self, start: usize) -> Result<(), EditError> {
         let root = LinkedNode::new(self.source().root());
         let Some(grid) = root
             .leaf_at(start + 1, Side::Before)
@@ -246,7 +246,7 @@ impl Transaction<'_> {
 }
 
 /// The pipe row that holds byte `at`, the innermost, and its grid.
-fn row_at<'a>(root: &LinkedNode<'a>, at: usize) -> Result<Row<'a>, EditError> {
+pub(crate) fn row_at<'a>(root: &LinkedNode<'a>, at: usize) -> Result<Row<'a>, EditError> {
     let leaf = root
         .leaf_at(at, Side::After)
         .filter(|l| l.offset() <= at)
@@ -278,7 +278,7 @@ fn grid_of<'a>(row: &LinkedNode<'a>) -> Option<LinkedNode<'a>> {
 }
 
 /// The name a call's callee is written as.
-fn callee(call: &LinkedNode<'_>) -> EcoString {
+pub(crate) fn callee(call: &LinkedNode<'_>) -> EcoString {
     call.children()
         .next()
         .map(|c| c.get().leaf_text().clone())
@@ -288,7 +288,7 @@ fn callee(call: &LinkedNode<'_>) -> EcoString {
 /// The pipe rows of a grid, in source order: those of its body, and of the
 /// loops, conditions and variant calls in it, not of grids nested in its
 /// cells.
-fn rows_of<'a>(grid: &LinkedNode<'a>) -> Vec<LinkedNode<'a>> {
+pub(crate) fn rows_of<'a>(grid: &LinkedNode<'a>) -> Vec<LinkedNode<'a>> {
     fn walk<'a>(node: &LinkedNode<'a>, grid: &LinkedNode<'a>, out: &mut Vec<LinkedNode<'a>>) {
         for child in node.children() {
             if child.kind() == SyntaxKind::TableRow {
@@ -362,7 +362,7 @@ fn cell_index(row: &LinkedNode<'_>, at: usize) -> usize {
 }
 
 /// Whether a row is a grid's `|---|` line.
-fn is_separator(row: &LinkedNode<'_>, text: &str) -> bool {
+pub(crate) fn is_separator(row: &LinkedNode<'_>, text: &str) -> bool {
     let cells: Vec<_> = row
         .children()
         .filter(|c| c.kind() == SyntaxKind::Markup)
@@ -376,7 +376,7 @@ fn is_separator(row: &LinkedNode<'_>, text: &str) -> bool {
 
 /// Whether a row is written in a loop, a function or a binding inside its
 /// grid, which may write it more than once.
-fn repeated(row: &LinkedNode<'_>, grid: &LinkedNode<'_>) -> bool {
+pub(crate) fn repeated(row: &LinkedNode<'_>, grid: &LinkedNode<'_>) -> bool {
     ancestors(row.clone())
         .skip(1)
         .take_while(|n| n.range() != grid.range())
