@@ -130,6 +130,176 @@ fn split_block_list_items() {
 }
 
 #[test]
+fn join_blocks_undoes_a_split() {
+    // Paragraphs, and a split block joined back.
+    check("one\n\ntwo\n", "onetwo\n", |tx, _| tx.join_blocks(5));
+    check("- one\n- two\n", "- onetwo\n", |tx, _| tx.join_blocks(8));
+    check("3. three\n4. four\n", "3. threefour\n", |tx, _| {
+        tx.join_blocks(12)
+    });
+    // A heading's text continues the paragraph before it, and a
+    // paragraph's the heading.
+    check("Text\n\n== Head\n", "TextHead\n", |tx, _| tx.join_blocks(9));
+    check("= Head\n\nText\n", "= HeadText\n", |tx, _| {
+        tx.join_blocks(8)
+    });
+    // Emphasis on either side stays whole.
+    check("*bold*\n\n_it_\n", "*bold*_it_\n", |tx, _| {
+        tx.join_blocks(8)
+    });
+    // Inside an element's body.
+    check("#q[\n  one\n\n  two\n]\n", "#q[\n  onetwo\n]\n", |tx, _| {
+        tx.join_blocks(13)
+    });
+    // A paragraph after a single line break still leaves an item, and
+    // an empty item or heading before keeps its marker and takes the text.
+    check("- one\ntwo\n", "- onetwo\n", |tx, _| tx.join_blocks(6));
+    check("- \n\ntwo\n", "- two\n", |tx, _| tx.join_blocks(4));
+    check("= \n\nText\n", "= Text\n", |tx, _| tx.join_blocks(4));
+    // An offset among the spaces after a marker joins without them.
+    check("- one\n-   two\n", "- onetwo\n", |tx, _| tx.join_blocks(8));
+    // Labels, references and links end a block as text does, and an
+    // embedded call may start the block after.
+    check(
+        "= Intro <intro>\n\nText\n",
+        "= Intro <intro>Text\n",
+        |tx, _| tx.join_blocks(17),
+    );
+    check("see @fig\n\ntwo\n", "see @figtwo\n", |tx, _| {
+        tx.join_blocks(10)
+    });
+    check("one\n\n#q[x] two\n", "one#q[x] two\n", |tx, _| {
+        tx.join_blocks(5)
+    });
+    // A nested item joins the item it is nested in.
+    check("- a\n  - b\n", "- ab\n", |tx, _| tx.join_blocks(8));
+}
+
+#[test]
+fn join_blocks_refuses_what_is_not_a_join() {
+    // Not at the start of a block's text.
+    assert_eq!(
+        refused("one\n\ntwo\n", |tx, _| tx.join_blocks(6)),
+        EditError::NotAtBlockStart(6)
+    );
+    assert_eq!(
+        refused("- one\n- two\n", |tx, _| tx.join_blocks(6)),
+        EditError::NotAtBlockStart(6)
+    );
+    // A line break inside a paragraph or an item is no block break.
+    assert_eq!(
+        refused("one\ntwo\n", |tx, _| tx.join_blocks(4)),
+        EditError::NotAtBlockStart(4)
+    );
+    assert_eq!(
+        refused("- one\n  two\n", |tx, _| tx.join_blocks(8)),
+        EditError::NotAtBlockStart(8)
+    );
+    // Nothing before, an element's closing bracket before, or the start
+    // of a body.
+    assert_eq!(
+        refused("one\n", |tx, _| tx.join_blocks(0)),
+        EditError::NothingToJoin(0)
+    );
+    assert_eq!(
+        refused("#q[a]\n\ntwo\n", |tx, _| tx.join_blocks(7)),
+        EditError::NothingToJoin(7)
+    );
+    assert_eq!(
+        refused("#q[\n  one\n]\n", |tx, _| tx.join_blocks(6)),
+        EditError::NothingToJoin(6)
+    );
+    assert_eq!(
+        refused("$ x $\n\ntwo\n", |tx, _| tx.join_blocks(7)),
+        EditError::NothingToJoin(7)
+    );
+}
+
+#[test]
+fn delete_range_within_and_across_blocks() {
+    // Text alone.
+    check("Hello wide world", "Hello world", |tx, _| {
+        tx.delete_range(6..11)
+    });
+    // Across paragraphs: the second joins the first.
+    check("one two\n\nthree four\n", "one four\n", |tx, _| {
+        tx.delete_range(4..15)
+    });
+    // Into a heading and out of an item: the heading's marker goes, an
+    // item's stays where the range starts in it.
+    check("Text\n\n= Head\n", "Tead\n", |tx, _| tx.delete_range(2..10));
+    check("- one\n- two\n", "- owo\n", |tx, _| tx.delete_range(3..9));
+    // Into and out of emphasis: its delimiters stay.
+    check("a *bold* b\n", "a *bo* b\n", |tx, _| tx.delete_range(5..7));
+    check("a *bold* b\n", "a *ld* b\n", |tx, _| tx.delete_range(2..5));
+    // Where the kept delimiter would no longer read as one, the deletion
+    // is refused, and the editor deletes less.
+    assert_eq!(
+        refused("a *bold* b\n", |tx, _| tx.delete_range(1..5)),
+        EditError::Unbalanced
+    );
+    // Across an element: its call and brackets stay, its text goes.
+    let text = "one\n\n#q(marks: 2)[ans wer]\n\ntwo\n";
+    check(text, "one\n\n#q(marks: 2)[an]wo\n", |tx, _| {
+        tx.delete_range(20..29)
+    });
+    check(text, "o#q(marks: 2)[s wer]\n\ntwo\n", |tx, _| {
+        tx.delete_range(1..20)
+    });
+    // Deleting only the break before a heading or item joins it too.
+    check("Text\n\n= Head\n", "TextHead\n", |tx, _| {
+        tx.delete_range(4..6)
+    });
+    check("one\n- two\n", "onetwo\n", |tx, _| tx.delete_range(3..4));
+    check("- a\n  - b\n", "- ab\n", |tx, _| tx.delete_range(3..5));
+    // A range ending inside a longer marker takes it whole.
+    check("Text\n\n== Head\n", "TeHead\n", |tx, _| {
+        tx.delete_range(2..7)
+    });
+    check("Text\n\n10. Head\n", "TeHead\n", |tx, _| {
+        tx.delete_range(2..8)
+    });
+    // A break left before it keeps it what it is.
+    check("Text\n\n= Head\n", "Text\n= Head\n", |tx, _| {
+        tx.delete_range(5..6)
+    });
+    // Into a reference's supplement and a table row: the reference and
+    // the pipes stay.
+    check("see @fig[p. 2] and\n", "s@fig[2] and\n", |tx, _| {
+        tx.delete_range(1..12)
+    });
+    check("a\n\n| b | c |\n", "|  | c |\n", |tx, _| {
+        tx.delete_range(0..6)
+    });
+    // An escape or shorthand the range cuts into goes whole.
+    check("a \\# b --- c\n", "a  c\n", |tx, _| tx.delete_range(3..9));
+    // All of a span's or a body's text: the delimiters stay.
+    check("a *bold* b\n", "a ** b\n", |tx, _| tx.delete_range(3..7));
+    check("#q[ans]\n", "#q[]\n", |tx, _| tx.delete_range(3..6));
+    // A call the range holds whole takes its `#` with it, even when the
+    // range starts after the `#`.
+    check("a #q[x] b\n", "a  b\n", |tx, _| tx.delete_range(3..7));
+    // A whole element inside the range goes with its `#`.
+    check("a #q[x] b\n", "a b\n", |tx, _| tx.delete_range(2..8));
+}
+
+#[test]
+fn delete_range_refuses_code_and_math() {
+    assert_eq!(
+        refused("a #q(marks: 2)[x]\n", |tx, _| tx.delete_range(1..10)),
+        EditError::NotInMarkup(5)
+    );
+    assert_eq!(
+        refused("a #f(\"hello\") b\n", |tx, _| tx.delete_range(7..14)),
+        EditError::NotInMarkup(7)
+    );
+    assert_eq!(
+        refused("a $x + y$ b\n", |tx, _| tx.delete_range(1..5)),
+        EditError::NotInMarkup(2)
+    );
+}
+
+#[test]
 fn set_field_replaces_a_value() {
     check(
         "#question(marks: 3)[Q]",

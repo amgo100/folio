@@ -363,3 +363,32 @@ fn a_cancelled_or_refused_composition_keeps_node_ids() {
     assert_eq!(buffer.text(), "Before #term[x] after");
     assert_eq!(call(&buffer, 0), term, "a cancelled composition keeps ids");
 }
+
+/// A composition over a selection that crosses markup deletes it as
+/// `delete_range` does, keeping the syntax balanced.
+#[test]
+fn a_composition_over_markup_keeps_it_balanced() {
+    let mut buffer = open("Text\n\n= Head\n");
+    buffer.compose(2..10, "x").unwrap();
+    assert_eq!(buffer.text(), "Texad\n");
+    buffer
+        .end_composition(&schemas(), "Typing", None, true)
+        .unwrap();
+    buffer.undo().unwrap();
+    assert_eq!(buffer.text(), "Text\n\n= Head\n");
+    // A range starting inside an escape, which goes whole: the text goes
+    // where the escape stood.
+    let mut buffer = open("a \\# b\n");
+    buffer.compose(3..4, "x").unwrap();
+    assert_eq!(buffer.text(), "a x b\n");
+    buffer
+        .end_composition(&schemas(), "Typing", None, true)
+        .unwrap();
+    assert_eq!(buffer.text(), "a x b\n");
+    // Where the kept delimiter would no longer read as one, the
+    // composition is refused and the text stays as it was.
+    let mut buffer = open("a *bold* b\n");
+    assert!(buffer.compose(1..5, "x").is_err());
+    assert_eq!(buffer.text(), "a *bold* b\n");
+    assert!(!buffer.is_composing());
+}
