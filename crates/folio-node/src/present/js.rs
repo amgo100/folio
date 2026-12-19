@@ -97,8 +97,12 @@ impl JsPresent {
 
     /// The display lists of a step (slides from 0, steps from 1).
     #[napi]
-    pub fn step(&self, slide: u32, step: u32) -> Result<JsStepLists> {
-        let lists = self.present.deck().step(index(slide), step).map_err(js)?;
+    pub fn step(&mut self, slide: u32, step: u32) -> Result<JsStepLists> {
+        let lists = self
+            .present
+            .deck_mut()
+            .step(index(slide), step)
+            .map_err(js)?;
         Ok(JsStepLists {
             width: f64::from(lists.width),
             height: f64::from(lists.height),
@@ -106,10 +110,22 @@ impl JsPresent {
         })
     }
 
-    /// The slide shown painted for its elements' views, or `null`.
+    /// Glyphs of a font the display lists name, as `Deck.glyphs` gives
+    /// them.
     #[napi]
-    pub fn painted(&self) -> Result<Option<Buffer>> {
-        Ok(self.present.deck().painted().map_err(js)?.map(Buffer::from))
+    pub fn glyphs(&self, font: u32, size: f64, glyphs: Vec<String>) -> Result<Option<Buffer>> {
+        crate::bindings::glyph_message(self.present.deck(), font, size, &glyphs)
+    }
+
+    /// The slide shown painted at the session's time, or `null`.
+    #[napi]
+    pub fn painted(&mut self) -> Result<Option<Buffer>> {
+        Ok(self
+            .present
+            .deck_mut()
+            .painted()
+            .map_err(js)?
+            .map(Buffer::from))
     }
 
     /// Moves to a step of a slide; whether it moved.

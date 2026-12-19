@@ -21,6 +21,26 @@ which fixes output (SPEC §2.4).
 
 Each version lists what it adds and, before 1.0, what it breaks.
 
+## 0.1.4
+
+Adds calls off the JavaScript thread, each a promise that an
+`AbortSignal` or an edit of the project cancels: `Project.compileAsync`,
+`compileAllAsync` and `deckAsync`. A cancelled promise rejects with an
+error whose `code` is `Cancelled`; a pending promise leaves the project
+free to edit. Adds the export report of DOCX and PPTX builds as
+`Built.report` (a JSON object, as the diagnostics document's `export`
+writes each), the deck manifest (`Project.deckManifest`), and, on
+`Deck`, live regions and `#animate` drawings painted by `painted()`,
+`regionsDue()`, `animations()`, `animationFrames(id, times)` and
+`isLaidOut(slide)`, and glyph masks for `@folio/viewer`'s
+`GlyphRequest` on `Deck` and `PresentSession` (`glyphs(font, size,
+["id.sub", …])`, the message the preview's `/glyphs/` answers with). A deck now lays its slides out on demand: when it
+opens, the first two and those its dynamic elements, animations and live
+regions stand on; around the slide the session shows as it moves; and
+any slide `step` or `thumbnail` asks for. A deck the project changed
+since still answers for the slides it holds, and fails for the others
+with "open the deck again". Breaks nothing.
+
 ## 0.1.3
 
 Adds a project kept in the host's own store (SPEC §12.4, #1386) and

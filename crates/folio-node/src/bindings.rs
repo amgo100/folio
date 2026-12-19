@@ -16,12 +16,14 @@
 // JavaScript sees.
 #![allow(missing_debug_implementations)]
 
-use napi::bindgen_prelude::{Buffer, Error, Result};
+use napi::Env;
+use napi::bindgen_prelude::{AbortSignal, Buffer, Error, PromiseRaw, Result};
 use napi_derive::napi;
 
 use crate::host::{self, HostError};
 
 mod edit;
+mod jobs;
 mod version;
 
 fn js(error: HostError) -> Error {
@@ -30,6 +32,24 @@ fn js(error: HostError) -> Error {
 
 fn json<T: serde::Serialize>(value: &T) -> Result<serde_json::Value> {
     serde_json::to_value(value).map_err(|e| Error::from_reason(e.to_string()))
+}
+
+/// The glyph message of a deck's glyphs, for `Deck` and `PresentSession`.
+pub(crate) fn glyph_message(
+    deck: &host::Deck,
+    font: u32,
+    size: f64,
+    glyphs: &[String],
+) -> Result<Option<Buffer>> {
+    let wanted = glyphs
+        .iter()
+        .map(|g| crate::glyphs::parse_glyph(g))
+        .collect::<host::HostResult<Vec<_>>>()
+        .map_err(js)?;
+    Ok(deck
+        .glyphs(font, size as f32, &wanted)
+        .map_err(js)?
+        .map(Buffer::from))
 }
 
 fn index(n: u32) -> usize {
@@ -58,6 +78,9 @@ pub struct JsBuilt {
     /// The diagnostics as a JSON array, each as `docs/diagnostics-json.md`
     /// writes one.
     pub diagnostics: String,
+    /// The export report of a DOCX or PPTX build that wrote its file, as
+    /// a JSON object (`items` and a deck's `coverage`), or `null`.
+    pub report: Option<String>,
 }
 
 impl From<host::Built> for JsBuilt {
@@ -69,6 +92,7 @@ impl From<host::Built> for JsBuilt {
             output: built.output.map(Buffer::from),
             has_errors: built.has_errors,
             diagnostics: built.diagnostics,
+            report: built.report,
         }
     }
 }
@@ -190,6 +214,68 @@ impl JsProject {
             .map_err(js)
     }
 
+    /// Compiles one build off the JavaScript thread: a promise of what
+    /// `compile` answers. An abort of `signal`, or an edit of the project
+    /// before it is done, rejects it as cancelled.
+    #[napi(ts_return_type = "Promise<Built>")]
+    pub fn compile_async<'env>(
+        &mut self,
+        env: &'env Env,
+        target: String,
+        variant: Option<String>,
+        version: Option<String>,
+        signal: Option<AbortSignal>,
+    ) -> Result<PromiseRaw<'env, JsBuilt>> {
+        let job = self
+            .host
+            .compile_job(variant.as_deref(), &target, version.as_deref())
+            .map_err(js)?;
+        jobs::spawn(env, jobs::Compile(Some(job)), signal)
+    }
+
+    /// Compiles every build off the JavaScript thread, in parallel: a
+    /// promise of what `compileAll` answers, cancelled as `compileAsync`.
+    #[napi(ts_return_type = "Promise<Array<Built>>")]
+    pub fn compile_all_async<'env>(
+        &mut self,
+        env: &'env Env,
+        signal: Option<AbortSignal>,
+    ) -> Result<PromiseRaw<'env, Vec<JsBuilt>>> {
+        let job = self.host.compile_all_job();
+        jobs::spawn(env, jobs::CompileAll(Some(job)), signal)
+    }
+
+    /// The deck of a variant, made off the JavaScript thread: a promise of
+    /// what `deck` answers, cancelled as `compileAsync`.
+    #[napi(ts_return_type = "Promise<Deck | null>")]
+    pub fn deck_async<'env>(
+        &mut self,
+        env: &'env Env,
+        variant: Option<String>,
+        signal: Option<AbortSignal>,
+    ) -> Result<PromiseRaw<'env, Option<JsDeck>>> {
+        let job = self.host.deck_job(variant.as_deref()).map_err(js)?;
+        jobs::spawn(env, jobs::MakeDeck(Some(job)), signal)
+    }
+
+    /// The manifest of a variant's deck in a target's build: its pages
+    /// with their slides, steps and labels, and its slides and sections;
+    /// `null` when nothing in it starts a slide.
+    #[napi]
+    pub fn deck_manifest(
+        &self,
+        target: String,
+        variant: Option<String>,
+    ) -> Result<Option<serde_json::Value>> {
+        let manifest = self
+            .host
+            .deck_manifest(&target, variant.as_deref())
+            .map_err(js)?;
+        manifest
+            .map(|m| serde_json::from_str(&m).map_err(|e| Error::from_reason(e.to_string())))
+            .transpose()
+    }
+
     /// The deck of a variant for the live target, or `null` when nothing
     /// in it starts a slide.
     ///
@@ -228,7 +314,7 @@ pub struct JsFontBytes {
 /// elements (`host::Deck`).
 #[napi(js_name = "Deck")]
 pub struct JsDeck {
-    deck: host::Deck,
+    pub(crate) deck: host::Deck,
 }
 
 #[napi]
@@ -253,7 +339,7 @@ impl JsDeck {
 
     /// The display lists of a step (slides from 0, steps from 1).
     #[napi]
-    pub fn step(&self, slide: u32, step: u32) -> Result<JsStepLists> {
+    pub fn step(&mut self, slide: u32, step: u32) -> Result<JsStepLists> {
         let lists = self.deck.step(index(slide), step).map_err(js)?;
         Ok(JsStepLists {
             width: f64::from(lists.width),
@@ -264,7 +350,7 @@ impl JsDeck {
 
     /// A PNG of a step, `width` pixels wide.
     #[napi]
-    pub fn thumbnail(&self, slide: u32, step: u32, width: u32) -> Result<Buffer> {
+    pub fn thumbnail(&mut self, slide: u32, step: u32, width: u32) -> Result<Buffer> {
         self.deck
             .thumbnail(index(slide), step, width)
             .map(Buffer::from)
@@ -282,6 +368,15 @@ impl JsDeck {
                 data: Buffer::from(data),
                 index,
             }))
+    }
+
+    /// Glyphs of a font the display lists name, rasterised at `size`
+    /// pixels, each written `id.sub` (`sub` the quarter-pixel offset, 0 to
+    /// 3), as the glyph message `@folio/viewer`'s `GlyphRequest` takes;
+    /// `null` where the deck has no such font.
+    #[napi]
+    pub fn glyphs(&self, font: u32, size: f64, glyphs: Vec<String>) -> Result<Option<Buffer>> {
+        glyph_message(&self.deck, font, size, &glyphs)
     }
 
     /// Moves to a step of a slide; whether it moved.
@@ -359,11 +454,58 @@ impl JsDeck {
         self.deck.views().as_ref().map(json).transpose()
     }
 
-    /// The slide shown painted for its elements' views, or `null` where
-    /// they change nothing on it.
+    /// The slide shown painted at the session's time: its elements'
+    /// views, its animations where their timelines stand and its live
+    /// regions at their values; `null` where they change nothing on it.
     #[napi]
-    pub fn painted(&self) -> Result<Option<Buffer>> {
+    pub fn painted(&mut self) -> Result<Option<Buffer>> {
         Ok(self.deck.painted().map_err(js)?.map(Buffer::from))
+    }
+
+    /// When a live region of the slide shown holds back a change that is
+    /// due, in microseconds of the session's time, or `null`: paint again
+    /// then.
+    #[napi]
+    pub fn regions_due(&self) -> Option<f64> {
+        self.deck.regions_due().map(|t| t as f64)
+    }
+
+    /// Whether a slide is laid out now, so that `step` and `thumbnail`
+    /// answer without laying it out.
+    #[napi]
+    pub fn is_laid_out(&self, slide: u32) -> bool {
+        self.deck.is_laid_out(index(slide))
+    }
+
+    /// The animations of the slide shown that move, with where their
+    /// timelines stand: `{ id, from, to, duration, run, elapsed, at }`,
+    /// times in microseconds.
+    #[napi]
+    pub fn animations(&self) -> Result<serde_json::Value> {
+        json(&self.deck.animations())
+    }
+
+    /// The step shown with one of its animations drawn at each time (in
+    /// microseconds of its time parameter), each the page's display list.
+    #[napi]
+    pub fn animation_frames(&mut self, id: String, times: Vec<f64>) -> Result<Vec<Buffer>> {
+        let times: Vec<u64> = times
+            .into_iter()
+            .map(|t| {
+                if t.is_finite() && t > 0.0 {
+                    t as u64
+                } else {
+                    0
+                }
+            })
+            .collect();
+        Ok(self
+            .deck
+            .animation_frames(&id, &times)
+            .map_err(js)?
+            .into_iter()
+            .map(Buffer::from)
+            .collect())
     }
 }
 

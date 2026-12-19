@@ -201,6 +201,12 @@ impl Present {
         &self.deck
     }
 
+    /// The deck, for what lays a slide out on demand: its step lists,
+    /// thumbnails and painted pages.
+    pub fn deck_mut(&mut self) -> &mut Deck {
+        &mut self.deck
+    }
+
     /// The step the session shows.
     pub fn place(&self) -> Option<Place> {
         self.deck
