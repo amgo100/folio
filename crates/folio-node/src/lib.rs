@@ -23,6 +23,7 @@ pub mod host;
 pub mod jobs;
 pub mod language;
 mod manifest;
+pub mod math;
 pub mod pages;
 pub mod paint;
 pub mod portable;

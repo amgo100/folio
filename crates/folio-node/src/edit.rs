@@ -25,7 +25,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::host::{Host, HostError, HostResult};
 
-fn error(message: impl ToString) -> HostError {
+pub(crate) fn error(message: impl ToString) -> HostError {
     HostError(message.to_string())
 }
 
@@ -279,7 +279,7 @@ pub struct BufferChange {
 /// The buffers a host opened on its project's sources.
 #[derive(Debug, Default)]
 pub struct Editing {
-    editor: Editor,
+    pub(crate) editor: Editor,
 }
 
 impl Editing {
@@ -493,13 +493,13 @@ impl Editing {
         })
     }
 
-    fn buffer(&self, path: &str) -> HostResult<&folio::edit::Buffer> {
+    pub(crate) fn buffer(&self, path: &str) -> HostResult<&folio::edit::Buffer> {
         self.editor
             .buffer(path)
             .ok_or_else(|| error(format!("`{path}` is not open for editing")))
     }
 
-    fn event(&self, path: &str, changes: Vec<Edits>) -> HostResult<EditEvent> {
+    pub(crate) fn event(&self, path: &str, changes: Vec<Edits>) -> HostResult<EditEvent> {
         let changes = changes
             .iter()
             .map(|edits| {

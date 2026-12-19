@@ -1,0 +1,16 @@
+{
+  "name": "@folio/math-editor",
+  "version": "0.0.0",
+  "private": true,
+  "description": "The structural math editor of Folio's editor: slots, caret moves through a formula's structure, keys to structural operations and a toggle to inline source editing, headless, over a core (SPEC \u00a712.4)",
+  "license": "Apache-2.0",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "node --disable-warning=ExperimentalWarning --test test/*.test.mjs",
+    "check": "tsc -p tsconfig.json && node --disable-warning=ExperimentalWarning --test test/*.test.mjs"
+  }
+}

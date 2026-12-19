@@ -49,7 +49,7 @@ Five layers:
   redo through the session's one history (`folioHistory`), the caret kept
   in step with the page view's (`folioCaret`), go-to-definition on F12 or
   a Ctrl/Cmd click (`folioDefinition`) and rename on F2 (`folioRename`),
-  from API 0.2.13 (`Panels.goToDefinition`, `Panels.rename`, and
+  from API 0.2.14 (`Panels.goToDefinition`, `Panels.rename`, and
   `Panels.editSource` for *Edit source* from a point on the pages, which a
   host shows as a `reveal`; a schema page comes as a `schema` event);
   `folioSource` is all of them, `openSource` loads the buffer and makes the

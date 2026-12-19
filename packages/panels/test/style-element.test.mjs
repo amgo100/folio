@@ -65,6 +65,10 @@ const page = `<!doctype html>
   const panels = new Panels(session, core, { variant: "paper" }, { checkDelay: 0, caretDelay: 0 });
   panels.subscribe((e) => { if (e.kind === "error") window.errors.push(String(e.error)); });
   const styles = styleCore(editing);
+  // Each declaration edit asked of the core, to see an edit made once.
+  window.declarationCalls = 0;
+  const setDeclaration = styles.setDeclaration.bind(styles);
+  styles.setDeclaration = (...args) => { window.declarationCalls += 1; return setDeclaration(...args); };
   const editor = new StyleEditor(panels, styles);
   const masters = new MasterEditor(panels, styles, { delay: 0 });
   const $ = (id) => document.getElementById(id);
@@ -85,6 +89,7 @@ const page = `<!doctype html>
       masters: [...shadow("masters").querySelectorAll("[part=rule] code")].map((c) => c.textContent),
       errors: window.errors,
       editorError: editor.error,
+      declarationCalls: window.declarationCalls,
     };
   };
   window.ready = (async () => {
@@ -137,6 +142,11 @@ test("the style editor and the master editor draw and make their edits", { skip:
     await styles.locator("[part=declaration] input").fill("12pt");
     await styles.locator("[part=declaration] input").press("Enter");
     state = await tab.evaluate(() => window.settled());
+    assert.equal(state.sheet, "question {\n  space-before: 12pt;\n}\n");
+    // Leaving the field after Enter makes no second edit.
+    await styles.locator("[part=declaration] input").press("Tab");
+    state = await tab.evaluate(() => window.settled());
+    assert.equal(state.declarationCalls, 1);
     assert.equal(state.sheet, "question {\n  space-before: 12pt;\n}\n");
 
     // A property added to the rule.

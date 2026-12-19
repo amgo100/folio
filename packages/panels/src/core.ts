@@ -2,7 +2,7 @@
 // server's features through the library, as `folio-node`'s `Project`
 // answers them from API 0.2.7 (`complete`, `hover`, `inspect`, `styles`,
 // `insertable`, `check`, with `builds` and `deckManifest`), and from 0.2.12
-// `inspectorForm` and `insertMenu`, and from 0.2.13 `definition`, `rename`
+// `inspectorForm` and `insertMenu`, and from 0.2.14 `definition`, `rename`
 // and `sourceAt`. Offsets are
 // bytes of the sources' UTF-8 text (`check`'s in the file, as
 // `docs/diagnostics-json.md` gives them). A core is the addon in the host's
@@ -219,12 +219,12 @@ export interface DeckManifest { pages: DeckPage[]; slides: DeckSlide[] }
 /** A place in a source: its project path and bytes. */
 export interface SourcePlace { path: string; range: ByteRange }
 
-/** Where something is defined (API 0.2.13): a place in a source, or the schema page of an element no file declares. */
+/** Where something is defined (API 0.2.14): a place in a source, or the schema page of an element no file declares. */
 export type Definition =
   | { kind: "source"; path: string; range: ByteRange }
   | { kind: "schema"; name: string; text: string | null };
 
-/** The edits of each file that rename a label (API 0.2.13), each file's in the order of their ranges. */
+/** The edits of each file that rename a label (API 0.2.14), each file's in the order of their ranges. */
 export interface Renaming {
   from: string;
   to: string;
@@ -232,7 +232,7 @@ export interface Renaming {
 }
 
 /**
- * What a page shows at a point (API 0.2.13): its editability class (SPEC
+ * What a page shows at a point (API 0.2.14): its editability class (SPEC
  * §12.4) and where *Edit source* jumps to edit it.
  */
 export interface SourceAt {
@@ -265,11 +265,11 @@ export interface PanelsCore {
   inspectorForm?(build: Build, path: string, byte: number, end?: number, lang?: string): Maybe<InspectorForm | null>;
   /** The insert menu in `lang` (API 0.2.12). A core without it offers `insertable`'s elements alone. */
   insertMenu?(lang?: string): Maybe<MenuEntry[]>;
-  /** Where what is written at `byte` of `path` is defined (API 0.2.13). */
+  /** Where what is written at `byte` of `path` is defined (API 0.2.14). */
   definition?(path: string, byte: number): Maybe<Definition[]>;
-  /** The edits that rename the label written at `byte` of `path` to `to`; rejects with why it cannot (API 0.2.13). */
+  /** The edits that rename the label written at `byte` of `path` to `to`; rejects with why it cannot (API 0.2.14). */
   rename?(path: string, byte: number, to: string): Maybe<Renaming>;
-  /** What page `page` of a build shows at `x`, `y` (points), with where *Edit source* jumps (API 0.2.13). */
+  /** What page `page` of a build shows at `x`, `y` (points), with where *Edit source* jumps (API 0.2.14). */
   sourceAt?(build: Build, page: number, x: number, y: number): Maybe<SourceAt | null>;
 }
 
@@ -287,18 +287,18 @@ export interface AddonPanelsProject {
   inspectorForm?(target: string, variant: string | null, path: string, byte: number, end: number | null, lang: string | null): unknown;
   /** API 0.2.12. */
   insertMenu?(lang: string | null): unknown;
-  /** API 0.2.13. */
+  /** API 0.2.14. */
   definition?(path: string, byte: number): unknown;
-  /** API 0.2.13. */
+  /** API 0.2.14. */
   rename?(path: string, byte: number, to: string): unknown;
-  /** API 0.2.13. */
+  /** API 0.2.14. */
   sourceAt?(target: string, variant: string | null, version: string | null, page: number, x: number, y: number): unknown;
 }
 
 /**
  * The panels' core on a `folio-node` `Project` (API 0.2.7 or later; forms
  * and entries from 0.2.12; definitions, renames and *Edit source* from
- * 0.2.13).
+ * 0.2.14).
  */
 export function addonPanelsCore(project: AddonPanelsProject): PanelsCore {
   return {

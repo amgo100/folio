@@ -587,6 +587,7 @@ mod pages;
 mod affordances;
 mod check;
 mod deck;
+mod math;
 mod portable;
 mod served;
 mod source_pane;

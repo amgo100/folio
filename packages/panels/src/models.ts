@@ -651,7 +651,7 @@ export class Panels {
    * Shows where what is written at byte `byte` of `path` is defined: the
    * first place in a source as a `reveal`, else an element's schema page as
    * a `schema` event. Resolves with whether there was one; false also
-   * where the core cannot tell (before API 0.2.13).
+   * where the core cannot tell (before API 0.2.14).
    */
   async goToDefinition(path: string, byte: number): Promise<boolean> {
     const core = this.core;
@@ -734,7 +734,7 @@ export class Panels {
    * top-left corner) is edited: the text itself, or the call, definition,
    * loop or data-file row that made it. Resolves with what the core
    * found, or null where nothing of a source is drawn there or the core
-   * cannot tell (before API 0.2.13).
+   * cannot tell (before API 0.2.14).
    */
   async editSource(page: number, x: number, y: number): Promise<SourceAt | null> {
     const core = this.core;

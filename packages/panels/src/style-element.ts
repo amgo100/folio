@@ -33,14 +33,19 @@ function valueField(key: string, value: string, label: string, onSet: (value: st
   input.dataset.key = key;
   input.value = value;
   input.setAttribute("aria-label", label);
+  // The value last committed: Enter commits and the change event that
+  // follows when the field loses focus finds nothing new, so an edit is
+  // made once, against the ranges it was read with.
+  let committed = value;
   const set = () => {
     const next = input.value.trim();
-    if (next === value) return;
+    if (next === committed) return;
+    committed = next;
     onSet(next === "" ? null : next);
   };
   input.addEventListener("keydown", (e) => {
     if (e.key === "Enter") set();
-    else if (e.key === "Escape") input.value = value;
+    else if (e.key === "Escape") input.value = committed;
   });
   input.addEventListener("change", set);
   return input;
