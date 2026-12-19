@@ -72,7 +72,7 @@ export interface AddonProject {
   inspectorForm?(target: string, variant: string | null, path: string, byte: number, end: number | null,
     lang: string | null): unknown;
   insertMenu?(lang: string | null): unknown;
-  /** The DOCX outline of a variant, from API 0.2.14. */
+  /** The DOCX outline of a variant, from API 0.2.15. */
   docxOutline?(variant: string | null, version: string | null): unknown;
 }
 
@@ -569,7 +569,7 @@ export function windowApi(core: StudioCore, window: number): object {
     // The target views (#153): what a variant's Word document holds.
     docxOutline: (variant: string | null, version: string | null) => {
       const project = core.panels;
-      if (!project.docxOutline) throw new Error("this addon has no DOCX outline: it needs folio-node 0.2.14 or later");
+      if (!project.docxOutline) throw new Error("this addon has no DOCX outline: it needs folio-node 0.2.15 or later");
       return project.docxOutline(variant, version);
     },
     check: (b: Build) => {

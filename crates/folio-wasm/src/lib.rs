@@ -307,6 +307,44 @@ impl Project {
         json(&self.host.insert_menu(lang.as_deref()))
     }
 
+    /// Where what is written at byte `byte` of the source at `path` is
+    /// defined, as the addon's `Project.definition` answers.
+    pub fn definition(&self, path: &str, byte: u32) -> Result<JsValue, JsError> {
+        json(&self.host.definition(path, byte as usize))
+    }
+
+    /// The edits that rename the label written at byte `byte` of the
+    /// source at `path` to `to`, as the addon's `Project.rename` answers.
+    pub fn rename(&self, path: &str, byte: u32, to: &str) -> Result<JsValue, JsError> {
+        json(&self.host.rename(path, byte as usize, to).map_err(js)?)
+    }
+
+    /// What a page of a build shows at `x`, `y` (points), with where *Edit
+    /// source* jumps, or `null`, as the addon's `Project.sourceAt` answers.
+    #[wasm_bindgen(js_name = sourceAt)]
+    pub fn source_at(
+        &self,
+        target: &str,
+        variant: Option<String>,
+        version: Option<String>,
+        page: u32,
+        x: f64,
+        y: f64,
+    ) -> Result<JsValue, JsError> {
+        let found = self
+            .host
+            .source_at(
+                target,
+                variant.as_deref(),
+                version.as_deref(),
+                page as usize,
+                x,
+                y,
+            )
+            .map_err(js)?;
+        json(&found)
+    }
+
     /// A build's diagnostics without writing its output: `{ hasErrors,
     /// diagnostics }`, the diagnostics a JSON array as `folio check` shows
     /// them, as the addon's `Project.check` answers.

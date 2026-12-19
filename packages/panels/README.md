@@ -45,7 +45,13 @@ Six layers:
   (typing in the pane makes `editSource` transactions, so undo, the page
   view and the panels see them), with completion (`folioCompletion`),
   hover (`folioHover`), the file's diagnostics (`folioLint`) and
-  highlighting of content and stylesheets (`folioHighlight`);
+  highlighting of content and stylesheets (`folioHighlight`), undo and
+  redo through the session's one history (`folioHistory`), the caret kept
+  in step with the page view's (`folioCaret`), go-to-definition on F12 or
+  a Ctrl/Cmd click (`folioDefinition`) and rename on F2 (`folioRename`),
+  from API 0.2.14 (`Panels.goToDefinition`, `Panels.rename`, and
+  `Panels.editSource` for *Edit source* from a point on the pages, which a
+  host shows as a `reveal`; a schema page comes as a `schema` event);
   `folioSource` is all of them, `openSource` loads the buffer and makes the
   state.
 - Style editing (`style.ts`, `masters.ts`, SPEC §5.4, §5.5, #152).
@@ -67,7 +73,7 @@ Six layers:
   (`defineStyleEditors()`).
 - Target views (`targets.ts`, SPEC §12.4, #153). `TargetCore` asks for a
   variant's DOCX outline (`folio-node`'s `Project.docxOutline` from API
-  0.2.14, `addonTargetCore`). `DocxOutlineView` reads it for the panels'
+  0.2.15, `addonTargetCore`). `DocxOutlineView` reads it for the panels'
   variant, again after edits once typing pauses and when the build
   switcher picks another variant, not while a host hides it (`shown`);
   it names each paragraph's Word style as Word shows it, counts the

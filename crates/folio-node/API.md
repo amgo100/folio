@@ -24,7 +24,7 @@ Prebuilt binaries for hosts, and how a host bundles them, are in
 
 Each version lists what it adds and, before 1.0, what it breaks.
 
-## 0.2.14
+## 0.2.15
 
 Adds the DOCX outline for an editor's target views (SPEC §12.4, #153).
 `Project.docxOutline(variant, version)` answers `{ paragraphs: [{ style,
@@ -37,6 +37,24 @@ and where it is written (`{ path, start, end }`, bytes of the source, or
 the document's Word template defines the style. It is read from the
 document the writer writes, so it matches the export's style mapping. It
 answers `null` where the build makes no document.
+
+## 0.2.14
+
+Adds what an editor's source pane asks of the core (SPEC §12.3, §12.4,
+#157). `Project.definition(path, byte)` answers where what is written there
+is defined, as the language server's go-to-definition does: a list of `{
+kind: "source", path, range }` and `{ kind: "schema", name, text }`, the
+schema page of an element no file declares, in Markdown.
+`Project.rename(path, byte, to)` answers the edits that rename the label
+written there, `{ from, to, files: [{ path, edits: [{ range, text }] }] }`,
+which a host makes as `editSource` operations of its `Editor`, and throws
+with why where it cannot (a name in use, not a label); it changes nothing.
+`Project.sourceAt(target, variant, version, page, x, y)` answers *Edit
+source* from the pages: what page `page` shows at `x`, `y` (points from its
+top-left corner), `{ class, node, call, definition, jump }`, its class
+`literal`, `instance` or `generated` and each place `{ path, range }`,
+`jump` where the source pane opens to edit it; `null` where nothing of a
+source is drawn there. Breaks nothing.
 
 ## 0.2.13
 

@@ -46,7 +46,7 @@ export interface TargetCore {
   docxOutline(variant: string | null, version: string | null): Maybe<DocxOutline | null>;
 }
 
-/** The target views' core on a `folio-node` `Project` (API 0.2.14 or later). */
+/** The target views' core on a `folio-node` `Project` (API 0.2.15 or later). */
 export function addonTargetCore(project: {
   docxOutline(variant: string | null, version: string | null): unknown;
 }): TargetCore {

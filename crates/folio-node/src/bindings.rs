@@ -591,6 +591,7 @@ mod docx_outline;
 mod math;
 mod portable;
 mod served;
+mod source_pane;
 mod spelling;
 mod store;
 mod style_edit;
