@@ -26,6 +26,7 @@ import {
   type StyleChange, type StyleCore, StyleEditor, type Styles, type TargetCore,
 } from "@folio/panels";
 import { definePanels, type FolioSourcePaneElement } from "@folio/panels/element";
+import { onUserEdit } from "@folio/panels/source";
 import { defineStyleEditors } from "@folio/panels/style-element";
 import { defineStepEditor } from "@folio/panels/step-element";
 import { definePageMirror } from "@folio/panels/mirror-element";
@@ -38,6 +39,7 @@ import type { BufferChange, Changes, EditEvent, ProjectInfo } from "../shared/me
 import type { Exported } from "../core/studio-core.ts";
 import { ComparePane, receive } from "./compare.ts";
 import { type Command, Palette } from "./palette.ts";
+import { TouchLog } from "./touches.ts";
 import { DrawingEditing, OverlayLayers } from "./drawing.ts";
 import { ShowHidden } from "./hidden.ts";
 import { MathEditing } from "./math.ts";
@@ -274,6 +276,8 @@ export class StudioWindow {
   hidden: ShowHidden | null = null;
   private readonly compareEditor: FolioEditorElement;
   private readonly source: FolioSourcePaneElement;
+  /** Every touch of source (#160): the source pane, *Edit source* and fields written as source. */
+  readonly touches = new TouchLog();
   /** Gives another port to the core, for the side-by-side view. */
   private readonly connect: () => Promise<MessagePort>;
   // The last paint of each page element, for `state`.
@@ -286,6 +290,18 @@ export class StudioWindow {
     this.editor = element<FolioEditorElement>("editor");
     this.overlays = new OverlayLayers(this.editor, () => this.session?.view().lists ?? []);
     this.source = element<FolioSourcePaneElement>("source");
+    // What a person types in the source pane is a touch of source.
+    this.source.extensions = onUserEdit(() => this.touches.record({ kind: "source-pane", path: this.source.path,
+      detail: null }));
+    element("inspector").addEventListener("folio-source-field", (e) => {
+      const detail = (e as CustomEvent<{ field: string; value: string }>).detail;
+      this.touches.pause();
+      this.touches.record({ kind: "source-field", path: this.panels?.inspector.path ?? null,
+        detail: `${detail.field}: ${detail.value}` });
+    });
+    // Leaving the pane ends a run of typing there.
+    this.source.addEventListener("focusout", () => this.touches.pause());
+    this.touches.subscribe(() => this.showTouches());
     this.palette = new Palette(element<HTMLDialogElement>("palette"),
       (e) => this.status(e instanceof Error ? e.message : String(e)));
     // The palette's own keys, where the menu does not have them first.
@@ -383,6 +399,7 @@ export class StudioWindow {
       // Another project: what this window edited was the last one's.
       this.paths.clear();
       this.saved.clear();
+      this.touches.clear();
       this.loaded = info.epoch;
     }
     this.spelling?.close();
@@ -622,6 +639,10 @@ export class StudioWindow {
     if (!panels) return false;
     const found = await panels.editSource(page, x, y);
     this.edited = found?.jump ?? null;
+    if (found) {
+      this.touches.record({ kind: "edit-source", path: found.jump.path,
+        detail: `${found.class} content, byte ${found.jump.range.start}` });
+    }
     if (!found) this.status("Nothing written in a source is drawn there.");
     return found !== null;
   }
@@ -853,6 +874,8 @@ export class StudioWindow {
       { id: "outdent", title: "Format: Outdent Item", shortcut: "Shift+Tab", disabled: closed,
         run: () => session && this.format(session, "outdent") },
       { id: "edit-source", title: "Go: Edit Source at the Caret", disabled: closed, run: () => this.editSourceAtCaret() },
+      { id: "touches-clear", title: "View: Clear the Source-Touch Log", disabled: this.touches.touches.length === 0 ? "No source was touched." : undefined,
+        run: () => this.touches.clear() },
       { id: "zoom-in", title: "View: Zoom In", shortcut: key("Ctrl+="), run: () => this.stepZoom(1) },
       { id: "zoom-out", title: "View: Zoom Out", shortcut: key("Ctrl+-"), run: () => this.stepZoom(-1) },
       { id: "zoom-reset", title: "View: Actual Size", shortcut: key("Ctrl+0"), run: () => this.setZoom(1) },
@@ -907,6 +930,15 @@ export class StudioWindow {
     return exported;
   }
 
+  /** The toolbar's count of touches of source, shown once there is one. */
+  private showTouches(): void {
+    const count = element("touches");
+    const n = this.touches.touches.length;
+    count.hidden = n === 0;
+    count.textContent = `Source touched ${n}×`;
+    count.title = `Where source was needed (#160):\n${this.touches.text()}`;
+  }
+
   /** The notice that the project pins another compiler than Studio's. */
   private showPin(pin: ProjectInfo["pin"]): void {
     const notice = element("pin");
@@ -918,8 +950,8 @@ export class StudioWindow {
     }
   }
 
-  /** *Edit source* at the page caret, as a right-click there does. */
-  private async editSourceAtCaret(): Promise<boolean> {
+  /** *Edit source* at the page caret, as a right-click there does; whether it found a place. */
+  async editSourceAtCaret(): Promise<boolean> {
     const caret = this.session?.view().caret;
     if (!caret) {
       this.status("Put the caret in the pages first.");
@@ -954,6 +986,7 @@ export class StudioWindow {
     edited: SourceAt["jump"] | null;
     mirror: { page: number; text: string; html: string } | null;
     palette: string[] | null;
+    touches: { kind: string; path: string | null; detail: string | null }[];
     exported: Exported | null;
     view: View; outline: { paragraphs: number; styles: string[] } | null;
     compare: { variant: string | null; laidOut: boolean; pages: number; text: string | null } | null;
@@ -981,6 +1014,7 @@ export class StudioWindow {
       mirror: this.mirror?.nodes ? { page: this.mirror.page, text: this.mirror.text(),
         html: element("mirror").shadowRoot?.innerHTML ?? "" } : null,
       palette: this.palette.open ? this.palette.titles : null,
+      touches: this.touches.touches.map((t) => ({ ...t })),
       exported: this.exported,
       view: this.view,
       outline: this.outline?.outline ? { paragraphs: this.outline.outline.paragraphs.length,

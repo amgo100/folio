@@ -53,7 +53,9 @@ Seven layers:
   `Panels.editSource` for *Edit source* from a point on the pages, which a
   host shows as a `reveal`; a schema page comes as a `schema` event);
   `folioSource` is all of them, `openSource` loads the buffer and makes the
-  state.
+  state. `onUserEdit` tells a host of each edit a person types in the pane, and
+  the inspector's fields written as source send a `folio-source-field`
+  event, so a host can count where source is still touched (#160).
 - Style editing (`style.ts`, `masters.ts`, SPEC §5.4, §5.5, #152).
   `StyleCore` is what the style editors ask of a core (`folio-node`'s
   `Project` from API 0.2.11, `addonStyleCore`; `serveStyleCore` and
