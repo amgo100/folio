@@ -20,6 +20,7 @@ pub mod edit;
 pub mod glyphs;
 pub mod host;
 pub mod jobs;
+pub mod language;
 mod manifest;
 pub mod pages;
 pub mod paint;

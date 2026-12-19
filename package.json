@@ -9,6 +9,7 @@
     "packages/client",
     "packages/present",
     "packages/editor",
+    "packages/panels",
     "studio"
   ],
   "scripts": {

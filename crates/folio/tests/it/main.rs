@@ -66,6 +66,7 @@ mod importers;
 mod inapplicable;
 mod incremental;
 mod input_keys;
+mod inspect;
 mod layout;
 mod leak_default;
 mod leaks;
