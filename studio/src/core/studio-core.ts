@@ -518,10 +518,14 @@ export function windowApi(core: StudioCore, window: number): object {
       return { token: asked, misspellings, overlays };
     },
     suggest: (lang: string, word: string) => core.panels.suggest?.(lang, word) ?? [],
-    correction: (misspelling: Misspelling, suggestion: string) => {
+    // A correction made in one step on the core's thread: the word is
+    // checked at its bytes in the source as it stands, whatever other
+    // windows did since, and replaced as one undo step.
+    correct: (misspelling: Misspelling, suggestion: string) => {
       const project = core.panels;
       if (!project.correction) throw new Error("this addon does not correct spelling");
-      return project.correction(misspelling, suggestion);
+      const ops = project.correction(misspelling, suggestion);
+      return core.transact(window, misspelling.path, "Correct spelling", ops, null);
     },
     // @folio/panels' core.
     builds: () => core.panels.builds(),

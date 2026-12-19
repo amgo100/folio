@@ -3,9 +3,9 @@
 // squiggles over each page, and draws them over the pages they were made
 // for (`<folio-editor>`'s `setOverlay`). When the caret stands in a
 // misspelled word, the spelling panel offers the dictionary's suggestions,
-// and choosing one makes the correction an undo step of the session.
+// and choosing one makes the correction an undo step in the core.
 
-import type { EditorSession, Op } from "@folio/editor";
+import type { EditEvent, EditorSession } from "@folio/editor";
 import type { FolioEditorElement } from "@folio/editor/element";
 import { decode } from "@folio/viewer";
 
@@ -19,7 +19,8 @@ export interface SpellingAnswer { token: number; misspellings: Misspelling[]; ov
 export interface SpellingCore {
   spelling(): Promise<SpellingAnswer | null>;
   suggest(lang: string, word: string): Promise<string[]>;
-  correction(misspelling: Misspelling, suggestion: string): Promise<Op[]>;
+  /** Replaces a misspelling with a suggestion as one undo step, where the word still stands at its bytes. */
+  correct(misspelling: Misspelling, suggestion: string): Promise<EditEvent>;
 }
 
 /** How many suggestions the panel offers. */
@@ -41,8 +42,6 @@ export class Spelling {
   private readonly panel: HTMLElement;
   private readonly onError: (error: unknown) => void;
   private asked = 0;
-  // How many changes of the text the session has made.
-  private edits = 0;
   private closed = false;
 
   constructor(
@@ -60,7 +59,6 @@ export class Spelling {
         // Byte offsets after the edit are out of place: the next layout
         // checks again. The editor takes away the squiggles of the pages
         // the edit drew again.
-        this.edits += 1;
         this.misspellings = [];
         this.follow();
       } else if (change.kind === "selection") this.follow();
@@ -144,15 +142,11 @@ export class Spelling {
     this.misspellings = this.misspellings.filter((m) => m !== misspelling);
     this.offered = null;
     this.show();
-    const edits = this.edits;
     try {
-      // The core refuses a word that is no longer at its bytes.
-      const ops = await this.core.correction(misspelling, suggestion);
-      // An edit since the answer moved the bytes: the next check offers
-      // the word again where it is.
-      await this.session.drained();
-      if (this.closed || this.edits !== edits) return;
-      await this.session.edit(misspelling.path, "Correct spelling", ops);
+      // The core checks the word where it stands now and makes the edit in
+      // one step; the session takes it as an edit made by another route.
+      const event = await this.core.correct(misspelling, suggestion);
+      await this.session.receive(event);
     } catch (e) {
       this.onError(e);
     }

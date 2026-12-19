@@ -81,7 +81,7 @@ export class StudioClient implements EditorCore, PanelsCore, SpellingCore {
   // Spell checking of the pages laid out last.
   spelling() { return this.call<SpellingAnswer | null>("spelling"); }
   suggest(lang: string, word: string) { return this.call<string[]>("suggest", lang, word); }
-  correction(misspelling: Misspelling, suggestion: string) { return this.call<Op[]>("correction", misspelling, suggestion); }
+  correct(misspelling: Misspelling, suggestion: string) { return this.call<EditEvent>("correct", misspelling, suggestion); }
 
   // @folio/panels' core.
   builds() { return this.call<Build[]>("builds"); }

@@ -175,16 +175,18 @@ async function run(): Promise<void> {
   await until("the inspector shows the caret's element", async () => (await state(window))!.inspector !== "");
   window.focus();
   window.webContents.focus();
-  // Each key event's time and the end of the frame that draws the page
-  // with it (SPEC §12.4, #147), as packages/editor/test/typing.mjs times
-  // them: the session's text change, which the editor (subscribed first)
-  // draws, then the next animation frame. Whether the edit took the
-  // typing fast path is whether its event brought a page.
+  // Each key event's time and the time the canvas of the page it changed
+  // was painted with it (SPEC §12.4, #147), as packages/editor/test/typing.mjs
+  // times them: the first paint of that page (of any page, for an edit
+  // without the fast path's page) after the session's change that shows
+  // the current list, by the paint's own timestamp. Whether the edit took
+  // the typing fast path is whether its event brought a page.
   await page(window, `(() => {
     const studio = window.folioStudio;
+    const editor = document.getElementById("editor");
     window.typingSamples = [];
     let pending = null;
-    document.getElementById("editor").addEventListener("keydown", (e) => {
+    editor.addEventListener("keydown", (e) => {
       pending = { key: e.timeStamp, fast: false };
     }, { capture: true });
     studio.session.subscribe((change) => {
@@ -192,10 +194,15 @@ async function run(): Promise<void> {
       const sample = pending;
       pending = null;
       sample.fast = Boolean(change.event && change.event.page);
-      requestAnimationFrame(() => {
-        sample.drawn = performance.now();
+      const pages = [...editor.shadowRoot.querySelectorAll("folio-page")];
+      const watched = sample.fast ? pages.slice(change.event.page.index, change.event.page.index + 1) : pages;
+      const done = (e) => {
+        if (!e.detail.current) return;
+        for (const page of watched) page.removeEventListener("folio-painted", done);
+        sample.drawn = e.detail.time;
         window.typingSamples.push(sample);
-      });
+      };
+      for (const page of watched) page.addEventListener("folio-painted", done);
     });
   })()`);
   const KEYS = 20;

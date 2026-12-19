@@ -75,8 +75,9 @@ class FakeEditor {
     let text = FakeEditor.buffers.get(path);
     const changes = [];
     for (const op of ops) {
-      text = text.slice(0, op.at) + op.text + text.slice(op.at);
-      changes.push({ start: op.at, end: op.at, text: op.text });
+      const [start, end] = op.op === "editSource" ? [op.range.start, op.range.end] : [op.at, op.at];
+      text = text.slice(0, start) + op.text + text.slice(end);
+      changes.push({ start, end, text: op.text });
     }
     FakeEditor.buffers.set(path, text);
     this.revisions.set(path, (this.revisions.get(path) ?? 0) + 1);
@@ -252,7 +253,7 @@ test("a window reaches only its calls", () => {
   assert.equal(a.constructor, undefined);
   assert.equal(a.toString, undefined);
   assert.deepEqual(Object.keys(a).sort(), [
-    "builds", "changes", "check", "complete", "correction", "deckManifest", "glyphs", "hover", "info", "insertable",
+    "builds", "changes", "check", "complete", "correct", "deckManifest", "glyphs", "hover", "info", "insertable",
     "inspect", "layout", "open", "redo", "save", "spelling", "styles", "suggest", "transact", "typedCaret", "undo",
   ]);
 });
@@ -361,7 +362,10 @@ test("a window's spelling is of the pages it laid out last, while the sources ar
       return new Promise((resolve) => setTimeout(() => resolve(this.spelling(target, variant, version)), 5));
     }
     suggest(lang, word) { return word === "teh" ? ["the", "ten"] : []; }
-    correction(m, s) { return [{ op: "editSource", range: { start: m.start, end: m.end }, text: s }]; }
+    correction(m, s) {
+      if (this.text(m.path).slice(m.start, m.end) !== m.word) throw new Error(`${m.word} is no longer there`);
+      return [{ op: "editSource", range: { start: m.start, end: m.end }, text: s }];
+    }
   }
   const core = new StudioCore({ ...addon, Project: { open: (s) => new SpellProject(s) } }, () => {});
   core.open("paper", [
@@ -383,11 +387,18 @@ test("a window's spelling is of the pages it laid out last, while the sources ar
   a.save("main.fol");
   assert.notEqual((await a.spelling()), null);
   assert.deepEqual(a.suggest("en", "teh"), ["the", "ten"]);
-  assert.deepEqual(a.correction(answer.misspellings[0], "the"),
-    [{ op: "editSource", range: { start: 4, end: 7 }, text: "the" }]);
+
   // An edit since, from any window, leaves the pages behind the sources.
   b.transact("main.fol", "Typing", [{ op: "insertText", at: 0, text: "z" }], 1);
   assert.equal((await a.spelling()), null);
+  // A correction is checked against the source as it stands, not as the
+  // window last saw it, and made in one step.
+  assert.throws(() => a.correct(answer.misspellings[0], "the"), /no longer there/);
+  const corrected = a.correct({ ...answer.misspellings[0], start: 5, end: 8 }, "the");
+  assert.deepEqual(corrected.changes, [[{ start: 5, end: 8, text: "the" }]]);
+  assert.equal(FakeEditor.buffers.get("main.fol"), "zone the\ntwo\n");
+  const heard = await b.changes(0, 1);
+  assert.ok(heard.changes.some((c) => c.kind === "edit" && c.event.changes[0][0].text === "the"), "other windows hear of it");
   a.layout({ target: "pdf", variant: "exam", version: null });
   assert.notEqual((await a.spelling()), null);
   // An edit while the check runs makes its answer out of date.
@@ -404,5 +415,5 @@ test("a window's spelling is of the pages it laid out last, while the sources ar
   c.layout({ target: "pdf", variant: null, version: null });
   assert.equal((await c.spelling()), null);
   assert.deepEqual(c.suggest("en", "teh"), []);
-  assert.throws(() => c.correction({ path: "main.fol", start: 0, end: 1, word: "o", lang: "en" }, "a"), /does not correct/);
+  assert.throws(() => c.correct({ path: "main.fol", start: 0, end: 1, word: "o", lang: "en" }, "a"), /does not correct/);
 });

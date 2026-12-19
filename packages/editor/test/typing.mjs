@@ -1,7 +1,7 @@
 // Keystroke to pixels (SPEC §12.4, §14.1, #147): `<folio-editor>` in
 // Chromium, on the real addon, typing into the acceptance exam, each
-// keystroke timed from its key event to the end of the frame that draws
-// the page with it, against the M8 exit criterion of two frames at 60 Hz.
+// keystroke timed from its key event to the paint of the page's canvas
+// with it, by the paint's own timestamp, against the M8 exit criterion of two frames at 60 Hz.
 // The core is `addonCore` with `folio-node`'s typing fast path, run in
 // Node behind a Playwright binding, as Folio Studio runs it in a utility
 // process behind a MessagePort; its display lists cross as base64.
@@ -132,10 +132,26 @@ const page = `<!doctype html>
     typedCaret: () => call("typedCaret"),
   };
   const el = document.getElementById("e");
-  // Each key event's time, and the time each page view was drawn with
-  // what it brought: the frame after the session's change, once the
-  // element (subscribed first) has drawn it.
+  // Each key event's time, and the time the canvas of the page it changed
+  // was painted with it: the first paint of that page (of any page, for
+  // an edit without the fast path's page) after the session's change that
+  // shows the current list, by the paint's own timestamp.
   window.samples = [];
+  const paintOf = (sample, index) => {
+    const pages = [...el.shadowRoot.querySelectorAll("folio-page")];
+    const watched = index === null ? pages : pages.slice(index, index + 1);
+    const stops = [];
+    const done = (e) => {
+      if (!e.detail.current) return;
+      for (const stop of stops) stop();
+      sample.drawn = e.detail.time;
+      window.samples.push(sample);
+    };
+    for (const page of watched) {
+      page.addEventListener("folio-painted", done);
+      stops.push(() => page.removeEventListener("folio-painted", done));
+    }
+  };
   let pending = null;
   let session = null;
   el.addEventListener("keydown", (e) => {
@@ -153,10 +169,7 @@ const page = `<!doctype html>
         pending.fast = Boolean(change.event && change.event.page);
         const sample = pending;
         pending = null;
-        requestAnimationFrame(() => {
-          sample.drawn = performance.now();
-          window.samples.push(sample);
-        });
+        paintOf(sample, change.event && change.event.page ? change.event.page.index : null);
       }
     });
     window.place = (offset) => {

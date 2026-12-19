@@ -88,7 +88,7 @@ FOLIO_NODE_ADDON=/tmp/folio.node npx electron studio tests/corpus/acceptance
   window, waits for page 1 to be drawn exactly with ink on it and the
   source pane to show the entry, presses twenty keys on page 1, 120 ms
   apart, checks that each takes the typing fast path and reports the time
-  from each key event to the end of the frame that draws it (p50, p95,
+  from each key event to the paint of the page's canvas with it (p50, p95,
   max) against two frames at 60 Hz, waits for the full layout after the
   pause, undoes the word, saves, and changes
   the file on disk to see the watcher reload it into the buffer, the source

@@ -210,13 +210,20 @@ export class FolioEditorElement extends HTMLElement {
     this.ensurePages(view.lists.length, session);
     view.lists.forEach((list, i) => {
       const p = this.pages[i]!;
-      if (p.page.list !== list) p.page.show(list);
+      p.wrap.style.aspectRatio = `${list.width} / ${list.height}`;
       // A host's overlay over the list it was set for, and none over another.
       const kept = this.overlays.get(i);
       if (kept && kept.list !== list) this.overlays.delete(i);
       const overlay = kept && kept.list === list ? kept.overlay : null;
-      if (p.page.overlay !== overlay) p.page.overlay = overlay;
-      p.wrap.style.aspectRatio = `${list.width} / ${list.height}`;
+      if (p.page.list !== list) {
+        p.page.show(list);
+        p.page.overlay = overlay;
+        // In this frame, not the next: the page would otherwise wait a
+        // frame behind the caret drawn here.
+        p.page.paintNow();
+      } else if (p.page.overlay !== overlay) {
+        p.page.overlay = overlay;
+      }
       p.overlay.replaceChildren();
     });
     const pct = (v: number, of: number) => `${(v / of) * 100}%`;
