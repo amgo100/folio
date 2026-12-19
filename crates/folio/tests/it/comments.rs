@@ -214,6 +214,39 @@ fn a_thread_before_a_hidden_answer_is_written() {
 }
 
 #[test]
+fn a_comment_in_a_display_formula_reaches_word() {
+    let main = PLAIN.replace(
+        "Find its speed",
+        "Use\n\n$ /*{v = u + a t}? Adam: Why not suvat? */ $\n\nFind its speed",
+    );
+    let mut world = world(&main);
+    world.set_export_comments(true);
+    let exam = parts(&world, "exam");
+    let xml = part(&exam, "word/comments.xml").expect("a comments part");
+    assert!(xml.contains("Why not suvat?"), "{xml}");
+    let document = part(&exam, "word/document.xml").unwrap();
+    let start = document.find("<w:commentRangeStart w:id=\"0\"/>").unwrap();
+    let end = document.find("<w:commentRangeEnd w:id=\"0\"/>").unwrap();
+    assert!(document[start..end].contains("<m:oMathPara"), "{document}");
+
+    // Numbered, it is still Word's numbered display.
+    let main = format!("{main}\n$ /*{{s = u t}}? Adam: And this? */ $ <eq:s>\n");
+    let style = format!("{STYLE}math {{ numbering: \"(1)\"; }}\n");
+    let mut store = MemoryStore::from_files([
+        ("folio.toml".to_owned(), MANIFEST.as_bytes().to_vec()),
+        ("paper.fsty".to_owned(), style.into_bytes()),
+        ("main.fol".to_owned(), main.into_bytes()),
+    ]);
+    let mut world = folio::store::world(&mut store, World::builder()).unwrap();
+    world.set_export_comments(true);
+    let exam = parts(&world, "exam");
+    let xml = part(&exam, "word/comments.xml").expect("a comments part");
+    assert!(xml.contains("And this?"), "{xml}");
+    let document = part(&exam, "word/document.xml").unwrap();
+    assert!(document.contains("SEQ"), "{document}");
+}
+
+#[test]
 fn a_passage_in_a_formula_reaches_word() {
     let main = PLAIN.replace(
         "Find its speed",

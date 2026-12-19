@@ -1293,6 +1293,23 @@ impl<'a> Cx<'a> {
             whole.paragraph = true;
             paragraphs.push(vec![Item::Inline(Inline::Math(whole.into()))]);
         }
+        // The comments on the formula or inside it (SPEC §12.5): around
+        // all its paragraphs.
+        let covering = self.comments.covering_node(math.span);
+        if !covering.is_empty() {
+            let mut starts = Vec::new();
+            let mut ends = Vec::new();
+            for &comment in &covering {
+                starts.extend(self.comments.start(comment, provenance));
+                ends.extend(self.comments.end(comment));
+            }
+            if let Some(first) = paragraphs.first_mut() {
+                first.splice(0..0, starts.into_iter().map(Item::Inline));
+            }
+            if let Some(last) = paragraphs.last_mut() {
+                last.extend(ends.into_iter().map(Item::Inline));
+            }
+        }
         let first = self.drafts.len();
         let count = u32::try_from(paragraphs.len()).unwrap_or(u32::MAX);
         for items in paragraphs {
