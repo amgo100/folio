@@ -168,10 +168,20 @@ fn node_drives_two_windows_in_step() {
             String::from_utf8_lossy(&output.stderr)
         );
     };
+    // The window tests draw with @folio/viewer's compiled modules, which
+    // `scripts/check.sh` builds (`npm run check`) before the cargo tests.
+    let viewer = package.join("../viewer/dist/index.js");
+    if !viewer.exists() {
+        eprintln!(
+            "packages/viewer/dist is not built (run `npm run --silent check` or \
+             scripts/check.sh): the @folio/present window tests are skipped"
+        );
+    }
     let tests: Vec<_> = std::fs::read_dir(package.join("test"))
         .expect("the tests")
         .map(|e| e.expect("a test").path())
         .filter(|p| p.to_string_lossy().ends_with(".test.mjs"))
+        .filter(|p| viewer.exists() || !p.to_string_lossy().ends_with("element.test.mjs"))
         .collect();
     run(Command::new("node").arg("--test").args(&tests));
     let Some(addon) = crate::node::addon() else {
@@ -207,4 +217,71 @@ fn a_label_moves_the_session_to_its_slide() {
     assert!(!present.go_to_label("<fig:forces>").expect("the same label"));
     let missing = present.go_to_label("no-such-label").unwrap_err();
     assert!(missing.0.contains("<no-such-label>"), "{missing}");
+}
+
+#[test]
+fn a_deck_opened_again_after_an_edit_keeps_its_session() {
+    let mut host = open_in_memory(&lesson_dir());
+    let deck = host
+        .deck(Some("slides"))
+        .expect("lays out")
+        .expect("a deck");
+    let mut present = Present::new(deck);
+    let element = slider(&mut present);
+    let place = present.place().expect("a place");
+    let lists = present
+        .deck_mut()
+        .step(place.slide, place.step)
+        .expect("a step");
+    let [x, y, w, h] = element.rect;
+    let view = Viewport::new(0.0, 0.0, f64::from(lists.width), f64::from(lists.height))
+        .expect("a viewport");
+    present
+        .pointer("down", x + w / 2.0, y + h / 2.0, view)
+        .expect("down");
+    present
+        .pointer("move", x + 1.0, y + h / 2.0, view)
+        .expect("move");
+    present
+        .pointer("up", x + 1.0, y + h / 2.0, view)
+        .expect("up");
+    let value = |present: &Present| {
+        present
+            .audience()
+            .expect("started")
+            .elements
+            .into_iter()
+            .find(|e| e.id == element.id)
+            .map(|e| e.values["value"].clone())
+    };
+    let moved = value(&present).expect("the slider");
+
+    // The host adds a slide before the title slide: the deck goes stale.
+    let main = host.world().source("main.fol").expect("main.fol");
+    let text = main.text().replacen(
+        "// The title slide.",
+        "#slide[\n  == Before we start\n]\n\n// The title slide.",
+        1,
+    );
+    host.set_source("main.fol", &text).expect("an edit");
+    assert!(present.deck().is_stale());
+    present.reopen(&mut host).expect("opens again");
+    assert!(!present.deck().is_stale());
+    // The session shows the same slide, one place on, and the slider keeps
+    // the value it was dragged to.
+    let now = present.place().expect("a place");
+    assert_eq!((now.slide, now.step), (place.slide + 1, place.step));
+    assert_eq!(value(&present), Some(moved));
+    assert!(present.deck_mut().step(now.slide, now.step).is_ok());
+}
+
+#[test]
+fn a_deck_jumps_to_a_label() {
+    let mut host = open_in_memory(&lesson_dir());
+    let mut deck = host
+        .deck(Some("slides"))
+        .expect("lays out")
+        .expect("a deck");
+    assert!(deck.go_to_label("fig:forces").expect("a label on a slide"));
+    assert!(deck.go_to_label("missing").is_err());
 }

@@ -24,6 +24,8 @@ export interface PresentCore {
   step(slide: number, step: number): StepLists;
   painted(): Uint8Array | null;
   goTo(slide: number, step: number): boolean;
+  /** Moves to the slide a label names; throws for a label on no slide. */
+  goToLabel(label: string): boolean;
   next(): boolean;
   previous(): boolean;
   start(): void;
@@ -170,6 +172,34 @@ export class SessionController {
     this.#broadcast();
   }
 
+  /**
+   * Tells every window that the host opened the core's deck again after
+   * an edit (`PresentSession.reopen`): the step lists are sent again, the
+   * presenters get the new outline, and the live build's leak check runs
+   * again, so that an edit that leaks closes the audience windows with a
+   * `LeakError`, which this throws after the presenters have the new state.
+   */
+  reopened(): void {
+    this.#leaks = this.#core.checkLeaks();
+    const leaks = this.#leaks;
+    for (const channel of [...this.#channels]) {
+      if (channel.role === "audience" && leaks.hasErrors) {
+        channel.port.postMessage({ type: "error", message: new LeakError(leaks.diagnostics).message });
+        this.#detach(channel);
+        continue;
+      }
+      channel.has = null;
+      if (channel.role === "presenter") {
+        const message: PresenterMessage = { type: "outline", outline: this.#core.outline() };
+        channel.port.postMessage(message);
+      }
+    }
+    this.#broadcast();
+    if (leaks.hasErrors) {
+      throw new LeakError(leaks.diagnostics);
+    }
+  }
+
   /** Runs a command as if a navigating presenter window had sent it. */
   command(command: Command): void {
     this.#run(command, true, "presenter");
@@ -233,6 +263,8 @@ export class SessionController {
     switch (command?.type) {
       case "goTo":
         return navigate && this.#move(() => core.goTo(command.slide, command.step));
+      case "goToLabel":
+        return navigate && this.#move(() => core.goToLabel(String(command.label)));
       case "next":
         return navigate && this.#move(() => core.next());
       case "previous":

@@ -26,7 +26,13 @@ Each version lists what it adds and, before 1.0, what it breaks.
 Adds `PresentSession.goToLabel(label)` (#1383): moves to the first step of
 the slide a label names, a `#slide`, an element on one or a deck section's
 heading, so that a host that composes a deck from many sources jumps by
-the labels its sources carry.
+the labels its sources carry. Adds `Deck.goToLabel(label)`, as
+`PresentSession`'s, and a deck opened again after an edit with its session
+kept: `Project.reopen(deck)` and `PresentSession.reopen(project)` open it
+at the project as it stands, in place; the dynamic elements and `#animate`
+timelines the edit keeps, known by node identity, keep their state, and
+the session stays on the slide it showed, found by its element's node
+identity.
 
 Breaks `Editor.autosave`: it answers `{ saved, failed }` in place of the
 paths saved, and a buffer it cannot save no longer stops the others nor
