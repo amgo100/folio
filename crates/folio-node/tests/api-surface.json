@@ -1,5 +1,5 @@
 {
-  "api": "0.2.15",
+  "api": "0.2.16",
   "exports": {
     "Deck": [
       "advanceTo",
@@ -104,6 +104,7 @@
       "deckAsync",
       "deckManifest",
       "definition",
+      "docxOutline",
       "elementStyle",
       "exportPortable",
       "formatElement",

@@ -36,6 +36,7 @@ mod docx_leaks;
 mod docx_math;
 mod docx_notes;
 mod docx_numbering;
+mod docx_outline;
 mod docx_sections;
 mod docx_space;
 mod docx_styles;

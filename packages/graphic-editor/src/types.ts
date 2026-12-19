@@ -1,5 +1,5 @@
 // The shapes `folio-node`'s `Project.graphic`, `Project.graphicLabel` and
-// `Editor.graphicEdit` answer and take (API 0.2.15, SPEC §9.6, #156).
+// `Editor.graphicEdit` answer and take (API 0.2.16, SPEC §9.6, #156).
 // Offsets are bytes of the source's UTF-8 text; places on a page are in
 // points from its top-left corner; a drawing's coordinates are in its
 // units, `y` growing upwards.
