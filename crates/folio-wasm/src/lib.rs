@@ -319,6 +319,123 @@ impl Project {
         json(&self.host.rename(path, byte as usize, to).map_err(js)?)
     }
 
+    /// Each slide of a build with its steps and step controls, or `null`,
+    /// as the addon's `Project.deckSteps` answers.
+    #[wasm_bindgen(js_name = deckSteps)]
+    pub fn deck_steps(&self, target: &str, variant: Option<String>) -> Result<JsValue, JsError> {
+        json(
+            &self
+                .host
+                .deck_steps(target, variant.as_deref())
+                .map_err(js)?,
+        )
+    }
+
+    /// The change that moves a step control to start at step `to`, as the
+    /// addon's `Project.moveStep` answers.
+    #[wasm_bindgen(js_name = moveStep)]
+    pub fn move_step(
+        &self,
+        target: &str,
+        variant: Option<String>,
+        path: &str,
+        byte: u32,
+        end: Option<u32>,
+        to: u32,
+    ) -> Result<JsValue, JsError> {
+        let found = self
+            .host
+            .move_step(
+                target,
+                variant.as_deref(),
+                path,
+                byte as usize,
+                end.map(|e| e as usize),
+                to,
+            )
+            .map_err(js)?;
+        json(&found)
+    }
+
+    /// The change that writes a step control's steps, as the addon's
+    /// `Project.setSteps` answers.
+    #[wasm_bindgen(js_name = setSteps)]
+    pub fn set_steps(
+        &self,
+        target: &str,
+        variant: Option<String>,
+        path: &str,
+        byte: u32,
+        end: Option<u32>,
+        steps: &str,
+    ) -> Result<JsValue, JsError> {
+        let found = self
+            .host
+            .set_steps(
+                target,
+                variant.as_deref(),
+                path,
+                byte as usize,
+                end.map(|e| e as usize),
+                steps,
+            )
+            .map_err(js)?;
+        json(&found)
+    }
+
+    /// A live region's samples, as the addon's `Project.liveSamples`
+    /// answers.
+    #[wasm_bindgen(js_name = liveSamples)]
+    pub fn live_samples(
+        &self,
+        target: &str,
+        variant: Option<String>,
+        path: &str,
+        byte: u32,
+        end: Option<u32>,
+    ) -> Result<JsValue, JsError> {
+        let found = self
+            .host
+            .live_samples(
+                target,
+                variant.as_deref(),
+                path,
+                byte as usize,
+                end.map(|e| e as usize),
+            )
+            .map_err(js)?;
+        json(&found)
+    }
+
+    /// The change that writes a live region's samples, given as JSON text
+    /// of arrays of `[name, value]` pairs, as the addon's
+    /// `Project.setSamples` answers.
+    #[wasm_bindgen(js_name = setSamples)]
+    pub fn set_samples(
+        &self,
+        target: &str,
+        variant: Option<String>,
+        path: &str,
+        byte: u32,
+        end: Option<u32>,
+        samples: &str,
+    ) -> Result<JsValue, JsError> {
+        let samples: serde_json::Value =
+            serde_json::from_str(samples).map_err(|e| JsError::new(&e.to_string()))?;
+        let found = self
+            .host
+            .set_samples(
+                target,
+                variant.as_deref(),
+                path,
+                byte as usize,
+                end.map(|e| e as usize),
+                &samples,
+            )
+            .map_err(js)?;
+        json(&found)
+    }
+
     /// What a page of a build shows at `x`, `y` (points), with where *Edit
     /// source* jumps, or `null`, as the addon's `Project.sourceAt` answers.
     #[wasm_bindgen(js_name = sourceAt)]

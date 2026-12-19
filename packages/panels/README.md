@@ -71,6 +71,18 @@ Five layers:
   `addSlideMaster`). `./style-element` draws them as
   `<folio-style-editor>` and `<folio-master-editor>`
   (`defineStyleEditors()`).
+- Step editing (`step-edit.ts`, SPEC §10.7, #154). `StepCore` is what the
+  step editor asks of a core (`folio-node`'s `Project` from API 0.2.15,
+  `addonStepCore`; `serveStepCore` and `StepCoreClient` over a port).
+  `StepEditor` lists each slide's steps and step controls (`slides`,
+  `badges(slide, step)`), previews a step through the step strip
+  (`preview`), moves a control to another step or writes its steps
+  (`moveTo`, `setSteps`), sets its effects as style edits (`setEffect`),
+  and reads and writes the samples of the live region the inspector shows
+  (`live`, `setSamples`). `./step-element` draws it as
+  `<folio-step-editor>` (`defineStepEditor()`): the slide shown's steps as
+  columns, badges dragged between them or moved by Alt+Left and
+  Alt+Right, the chosen control's fields and a table of samples.
 - Web components (`./element`): `<folio-build-switcher>`,
   `<folio-diagnostics>`, `<folio-inspector>`, `<folio-style-panel>`,
   `<folio-insert-menu>`, `<folio-step-strip>` (each given its model) and

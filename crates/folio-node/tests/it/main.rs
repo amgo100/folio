@@ -16,6 +16,7 @@ mod portable;
 mod present;
 mod source_pane;
 mod spelling;
+mod step_edit;
 mod store;
 mod studio;
 mod style_edit;

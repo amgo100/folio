@@ -129,6 +129,7 @@ mod speaker;
 mod spell;
 mod stages;
 mod states;
+mod step_edit;
 mod step_pages;
 mod steps;
 mod store;
