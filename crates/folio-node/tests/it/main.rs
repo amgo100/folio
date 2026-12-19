@@ -7,6 +7,7 @@ mod compat;
 mod docx_outline;
 mod drag;
 mod edit;
+mod ghosts;
 mod graphic;
 mod host;
 mod jobs;

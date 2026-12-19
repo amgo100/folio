@@ -49,6 +49,8 @@ export interface AddonProject {
   builds(): Build[];
   sources(): string[];
   pages(target: string, variant: string | null, version: string | null): AddonPages;
+  /** The pages with what the variant hides faded in (#153), from API 0.2.20. */
+  ghostPages?(target: string, variant: string | null, version: string | null): AddonPages;
   check(target: string, variant: string | null, version: string | null): { hasErrors: boolean; diagnostics: string };
   complete(path: string, byte: number): unknown;
   hover(path: string, byte: number): unknown;
@@ -415,9 +417,17 @@ export class StudioCore {
     return state;
   }
 
-  /** The pages of a build, laid out for editing. */
-  pages(build: Build): AddonPages {
-    return this.need().pages(build.target, build.variant, build.version);
+  /** The pages of a build, laid out for editing; with `ghosts`, with what its variant hides faded in. */
+  pages(build: Build, ghosts = false): AddonPages {
+    const project = this.need();
+    if (!ghosts) return project.pages(build.target, build.variant, build.version);
+    if (!project.ghostPages) throw new Error("this addon cannot show hidden content: it needs folio-node 0.2.20 or later");
+    return project.ghostPages(build.target, build.variant, build.version);
+  }
+
+  /** Whether the addon lays out pages with what a variant hides (API 0.2.20). */
+  get canShowHidden(): boolean {
+    return typeof this.project?.ghostPages === "function";
   }
 
   /** A count that every change of the sources raises, and a save does not. */
@@ -550,13 +560,16 @@ export function windowApi(core: StudioCore, window: number): object {
     mathText: (path: string) => core.bufferText(path),
     mathEdit: (path: string, label: string, op: unknown, group: number | null) =>
       core.mathEdit(window, path, label, op, group),
-    layout: (b: Build) => {
+    layout: (b: Build & { ghosts?: boolean }) => {
       const built = build(b);
-      pages = core.pages(built);
+      // Pages with what the variant hides faded in (#153) type through
+      // the full path: the fast path lays out the variant's own pages.
+      const ghosts = b.ghosts === true;
+      pages = core.pages(built, ghosts);
       laidAt = core.sourcesRevision;
       laidOut = built;
       // The fast path goes on from these pages.
-      typing = core.settleTyping(built, typing);
+      typing = ghosts ? null : core.settleTyping(built, typing);
       // Without a font key, pages answer only for themselves.
       const key = pages.fonts ?? `#${token + 1}`;
       fonts.set(++token, key);
@@ -575,6 +588,7 @@ export function windowApi(core: StudioCore, window: number): object {
       return kept.glyphs(font, size, glyphs);
     },
     typedCaret: () => core.typedCaret(typing),
+    canShowHidden: () => core.canShowHidden,
     // Block handles (#150) over the pages the window laid out last; a drop
     // on pages of an older revision of the sources is refused by the addon.
     blockAt: (page: number, x: number, y: number) => pages?.blockAt?.(page, x, y) ?? null,

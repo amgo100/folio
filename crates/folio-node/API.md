@@ -24,6 +24,17 @@ Prebuilt binaries for hosts, and how a host bundles them, are in
 
 Each version lists what it adds and, before 1.0, what it breaks.
 
+## 0.2.20
+
+Adds the page view of what a variant hides (SPEC §12.4, #153, D-153-1).
+`Project.ghostPages(target, variant, version)` and its promise
+`Project.ghostPagesAsync(…, signal)` answer `Pages` as `pages` does, laid
+out with what `display: none`, `display: hidden`, `display: answer-space`
+(the answer in place of its space) and variant conditions leave out kept
+where it stands and painted at 35% of its opacity, counted
+nowhere: numbers and references are the variant's own. They are an
+editor's view, never an output. Breaks nothing.
+
 ## 0.2.19
 
 Adds block drag on the page (SPEC §12.4, #150). `Project.dropBlock(pages,

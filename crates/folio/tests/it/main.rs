@@ -56,6 +56,7 @@ mod footnote_settle;
 mod footnotes;
 mod frames;
 mod generators;
+mod ghosts;
 mod graphic;
 mod graphics;
 mod grid;

@@ -589,6 +589,7 @@ mod check;
 mod deck;
 mod docx_outline;
 mod drag;
+mod ghosts;
 mod graphic;
 mod math;
 mod portable;
