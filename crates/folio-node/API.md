@@ -24,6 +24,30 @@ Prebuilt binaries for hosts, and how a host bundles them, are in
 
 Each version lists what it adds and, before 1.0, what it breaks.
 
+## 0.2.17
+
+Adds what an editor's step strip asks of the core (SPEC §10.7, §12.4,
+#154). `Project.deckSteps(target, variant)` answers each slide of a build
+with its steps: `[{ index, place, steps, transition, controls }]`, each
+control `{ kind, place, steps, first, spec, entrance, exit, emphasis }` in
+document order, its kind `pause`, `paused`, `only`, `uncover`, `steps`,
+`alert` or `reveal`, `spec` where its steps are written as a string (`{
+field, range, text }`), its effects as a stylesheet writes them; `null`
+for a build without slides. `Project.moveStep(target, variant, path, byte,
+end, to)` answers the change that moves the control written there to
+start at step `to`, keeping the shape of its steps (`2-4` to 3 is `3-5`),
+and `Project.setSteps(.., steps)` the change that writes its steps; a
+pause, what follows one and a revealed item are refused.
+`Project.liveSamples(target, variant, path, byte, end)` answers a live
+region's samples, `{ region, written, samples, params }`, each sample an
+array of `[name, value]` pairs as written, and `Project.setSamples(..,
+samples)` the change that writes others, or takes them away with `[]`.
+Each change is `{ files: [{ path, range, text }], label: null, undo }`,
+which a host makes as an `editSource` operation, as it makes a style
+edit's; the core changes nothing. Effects are set with
+`Project.formatElement` on the control's element. The inputs' controls
+declare their fields' words for the inspector's forms. Breaks nothing.
+
 ## 0.2.16
 
 Adds the transaction operations of the page view's shortcuts (SPEC §12.4,

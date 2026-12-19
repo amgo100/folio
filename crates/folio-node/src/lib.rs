@@ -32,6 +32,7 @@ pub mod present;
 pub mod served;
 pub mod source_pane;
 pub mod spelling;
+pub mod step_edit;
 pub mod store;
 pub mod style_edit;
 pub mod typing;
