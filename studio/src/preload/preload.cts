@@ -27,6 +27,13 @@ contextBridge.exposeInMainWorld("studio", Object.freeze({
   connect: () => ipcRenderer.send("studio:connect"),
   /** Asks for a project folder; resolves with an error message, or null once it opened. */
   openProject: (): Promise<string | null> => ipcRenderer.invoke("studio:open-project"),
+  /** The project templates (#160), each its name and what it makes. */
+  templates: (): Promise<{ name: string; what: string }[]> => ipcRenderer.invoke("studio:templates"),
+  /**
+   * Starts a project from a template: asks for a folder, writes the
+   * template there and opens it; resolves with an error message, or null.
+   */
+  newProject: (name: string): Promise<string | null> => ipcRenderer.invoke("studio:new-project", name),
   /** The project folder open, and what went wrong outside the window. */
   status: (): Promise<{ root: string | null; problem: string | null }> => ipcRenderer.invoke("studio:status"),
   /** Presents a variant's slides in presentation mode (#154). */

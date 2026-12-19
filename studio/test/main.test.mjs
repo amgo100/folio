@@ -9,7 +9,9 @@ import { test } from "node:test";
 import {
   CSP, isAllowedRequest, isAppUrl, isExternalUrl, ORIGIN, resolvePath, webPreferences,
 } from "../dist/main/security.js";
-import { diskPath, ProjectWatcher, projectPath, readProject, skipped, writeProjectFile } from "../dist/main/project.js";
+import {
+  diskPath, ProjectWatcher, projectPath, readProject, skipped, writeProjectFile, writeTemplate,
+} from "../dist/main/project.js";
 
 test("windows are isolated, sandboxed and without Node", () => {
   const prefs = webPreferences("/preload.cjs");
@@ -110,5 +112,44 @@ test("a folder is read, written and watched", async () => {
     await assert.rejects(writeProjectFile(root, "../outside.fol", new Uint8Array()));
   } finally {
     await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("a template is written as folio new writes one, or not at all (#160)", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "studio-template-"));
+  const files = [
+    { path: "folio.toml", text: "a" },
+    { path: "main.fol", text: "b" },
+    { path: "styles/exam.fsty", text: "c" },
+  ];
+  try {
+    // A link on the way would lead outside the folder: nothing is written.
+    const outside = join(dir, "outside");
+    const project = join(dir, "project");
+    await mkdir(outside);
+    await mkdir(project);
+    await symlink(outside, join(project, "styles"));
+    assert.match(await writeTemplate(project, files), /is not a folder/u);
+    await assert.rejects(readFile(join(project, "folio.toml")));
+    await rm(join(project, "styles"));
+
+    // A file in the place of a folder deeper on the way: nothing is written.
+    const failing = [...files.slice(0, 2), { path: "deep/x/y.fsty", text: "d" }];
+    await writeFile(join(project, "deep"), "in the way");
+    assert.match(await writeTemplate(project, failing), /is not a folder/u);
+    await assert.rejects(readFile(join(project, "main.fol")));
+    await rm(join(project, "deep"));
+
+    await writeFile(join(project, "plan.txt"), "mine");
+    assert.equal(await writeTemplate(project, files), null);
+    assert.equal(await readFile(join(project, "styles/exam.fsty"), "utf8"), "c");
+    assert.equal(await readFile(join(project, "plan.txt"), "utf8"), "mine");
+    // A folder not made yet is made.
+    assert.equal(await writeTemplate(join(dir, "new/exam"), files), null);
+    assert.equal(await readFile(join(dir, "new/exam/main.fol"), "utf8"), "b");
+    // Again: the folder holds a project.
+    assert.match(await writeTemplate(project, files), /already holds folio\.toml, main\.fol, styles\/exam\.fsty/u);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
   }
 });

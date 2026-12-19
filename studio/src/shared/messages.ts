@@ -16,6 +16,16 @@ export interface ProjectFile {
   bytes: Uint8Array;
 }
 
+/**
+ * A project template (`folio new`'s, #160): its name, what it makes and its
+ * files, the manifest pinned to the addon's compiler.
+ */
+export interface Template {
+  name: string;
+  what: string;
+  files: { path: string; text: string }[];
+}
+
 /** What the main process tells the core process. */
 export type MainMessage =
   /** Opens the project of a folder, from all of its files. */
@@ -37,7 +47,7 @@ export type MainMessage =
 /** What the core process tells the main process. */
 export type CoreMessage =
   /** The core loaded the addon and waits for a project. */
-  | { type: "ready"; api: string; compiler: string }
+  | { type: "ready"; api: string; compiler: string; templates: Template[] }
   /** A project opened, or failed to. */
   | { type: "opened"; name: string; error: string | null }
   /** A file to write to the project's folder, which a save made. */

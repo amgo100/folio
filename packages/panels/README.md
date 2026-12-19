@@ -103,6 +103,18 @@ Seven layers:
   (`definePageMirror()`), a document of headings, paragraphs, lists,
   tables, figures and formulas for screen readers, hidden from sight with
   `visually-hidden`.
+- The semantic toolbar (`toolbar.ts`, #150; SPEC §12.4, "Semantic
+  editing first"). `Toolbar(panels, styleCore?)` shows what the caret's
+  line is (a paragraph, a heading of a level, a list or enum item, from
+  its markup), the elements the project and its components offer to
+  insert (blocks, floats and notes, then the core's figure and notes,
+  eight at most), and the classes the project's stylesheets give the
+  inspector's element (`classesOf`, each rule's subject), with whether it
+  has each. `setBlock`, `toggle`, `insert` and `toggleClass` are the
+  session's, the insert menu's and the inspector's operations, one undo
+  step each; never fonts or colours. `./toolbar-element` draws it as
+  `<folio-toolbar>` (`defineToolbar()`), an ARIA toolbar with one tab stop
+  and the arrow keys, a button that is on pressed.
 - Web components (`./element`): `<folio-build-switcher>`,
   `<folio-diagnostics>`, `<folio-inspector>`, `<folio-style-panel>`,
   `<folio-insert-menu>`, `<folio-step-strip>` (each given its model) and
@@ -110,7 +122,7 @@ Seven layers:
   properties (`--folio-panel-accent`, `--folio-panel-border` and the
   others in `element.ts`, `--folio-source-*` for the pane), with `part`
   names. `./react`: `createPanels(React)`, a thin wrapper that takes React
-  as an argument.
+  as an argument, with the toolbar as `Toolbar`.
 
 Plain TypeScript with erasable syntax only, so Node runs it directly.
 `tsc -p tsconfig.json` type-checks it; `node --test test/*.test.mjs` runs

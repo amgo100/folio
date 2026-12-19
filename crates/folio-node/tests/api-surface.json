@@ -184,6 +184,7 @@
     "compatible": "function",
     "importPortable": "function",
     "importPortableFiles": "function",
+    "templates": "function",
     "version": "function"
   }
 }

@@ -9,6 +9,7 @@
 </head>
 <body class="no-project no-deck">
 <header class="toolbar">
+  <button type="button" id="new-project-button">New project…</button>
   <button type="button" id="open">Open project…</button>
   <folio-build-switcher id="builds"></folio-build-switcher>
   <label>View <select id="view" aria-label="View"></select></label>
@@ -20,6 +21,7 @@
   <span id="touches" class="touches" role="status" hidden></span>
   <span id="status" role="status"></span>
 </header>
+<div class="semantic"><folio-toolbar id="semantic" aria-label="Semantic toolbar"></folio-toolbar></div>
 <div class="body">
   <folio-step-strip id="steps" aria-label="Slides and steps"></folio-step-strip>
   <main id="pages" aria-label="Pages">
@@ -56,6 +58,17 @@
   <pre id="schema-text"></pre>
   <button type="button" id="schema-close">Close</button>
 </dialog>
-<div id="empty" class="empty"><p>Open a Folio project's folder to edit it.</p></div>
+<dialog id="new-project" class="new-project" aria-labelledby="new-project-title">
+  <form method="dialog">
+    <h2 id="new-project-title">New project</h2>
+    <div role="radiogroup" aria-labelledby="new-project-title"></div>
+    <p>Next, choose an empty folder for it.</p>
+    <menu>
+      <button type="submit" value="cancel">Cancel</button>
+      <button type="submit" value="create">Create…</button>
+    </menu>
+  </form>
+</dialog>
+<div id="empty" class="empty"><p>Open a Folio project's folder to edit it, or start a new project.</p></div>
 </body>
 </html>
