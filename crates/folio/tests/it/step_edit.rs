@@ -343,3 +343,82 @@ fn a_sliders_form_edits_its_range_and_default() {
     assert_eq!(value.widget.kind(), "number");
     assert_eq!(value.written.as_ref().unwrap().text, "45");
 }
+
+/// A one-slide deck in memory.
+fn small(main: &str) -> World {
+    let mut world =
+        World::new("[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n")
+            .unwrap();
+    world.set_source("main.fol", main).unwrap();
+    world
+}
+
+#[test]
+fn steps_by_the_pause_counter_and_a_paused_control_keep_their_meaning() {
+    let main = "#slide[\n#uncover(\"+-\")[A]\n#uncover(\"+-\")[B]\n#pause\n#only(\"3\")[Hint]\n]\n";
+    let world = small(main);
+    let all = step_edit::deck_steps(&world, Target::Pdf, None)
+        .unwrap()
+        .unwrap()
+        .remove(0)
+        .controls;
+    // `+` follows the controls before it: not offered for rewriting.
+    let a = main.find("#uncover").unwrap();
+    assert!(matches!(
+        step_edit::move_to(&world, Target::Pdf, None, "main.fol", a + 2..a + 2, 2),
+        Err(StepEditError::NotWritten(_))
+    ));
+    // An element after a pause: its own control, not the pause's, moves.
+    let only = main.find("#only").unwrap();
+    assert!(all.iter().any(|c| c.kind == "only" && c.spec.is_some()));
+    let moved =
+        step_edit::move_to(&world, Target::Pdf, None, "main.fol", only + 2..only + 2, 4).unwrap();
+    assert_eq!(moved.text, "\"4\"");
+}
+
+#[test]
+fn samples_are_added_after_a_trailing_comma_and_spreads_are_kept_to_the_source() {
+    let main = "#slider(\"angle\", min: 10, max: 80, value: 45)\n#slide[\n#slider(\"angle\", min: 10, max: 80, value: 45)\n#live(\n  reserve: (100%, 3cm),\n  (angle) => [Angle #angle.],\n)\n]\n";
+    let main = &main[main.find("#slide").unwrap()..];
+    let mut world = small(main);
+    let at = main.find("#live").unwrap() + 2;
+    let change = step_edit::set_samples(
+        &world,
+        Target::Pdf,
+        None,
+        "main.fol",
+        at..at,
+        &[vec![("angle".into(), "30".into())]],
+    )
+    .unwrap();
+    apply(&mut world, &change);
+    assert!(
+        text(&world).contains("(angle) => [Angle #angle.], samples: ((angle: 30),)\n)"),
+        "{}",
+        text(&world)
+    );
+    let found = step_edit::samples(&world, Target::Pdf, None, "main.fol", at..at).unwrap();
+    assert_eq!(
+        found.samples,
+        Some(vec![vec![("angle".into(), "30".into())]])
+    );
+    // An escape in a string is refused rather than written broken.
+    assert!(matches!(
+        step_edit::set_samples(
+            &world,
+            Target::Pdf,
+            None,
+            "main.fol",
+            at..at,
+            &[vec![("angle".into(), "\"C:\\\"".into())]],
+        ),
+        Err(StepEditError::BadSample(_))
+    ));
+
+    // A spread in a sample: not offered as literals.
+    let spread = "#slide[\n#slider(\"angle\", min: 10, max: 80, value: 45)\n#let base = (angle: 20)\n#live(reserve: (100%, 3cm), samples: ((..base, angle: 30),), (angle) => [Angle #angle.])\n]\n";
+    let world = small(spread);
+    let at = spread.find("#live").unwrap() + 2;
+    let found = step_edit::samples(&world, Target::Pdf, None, "main.fol", at..at).unwrap();
+    assert_eq!(found.samples, None);
+}

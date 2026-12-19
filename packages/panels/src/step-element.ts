@@ -200,7 +200,7 @@ export class FolioStepEditorElement extends PanelElement<StepEditor> {
         const input = field(`sample:${i}:${p}`, row.get(p) ?? "", fresh ? `${p} in a new sample` : `${p} in sample ${i + 1}`, (v) => {
           if (v === "") row.delete(p);
           else row.set(p, v);
-          if (fresh) {
+          if (fresh && !rows.includes(row)) {
             if (row.size === 0) return;
             rows.push(row);
           }

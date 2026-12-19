@@ -154,30 +154,67 @@ impl From<Failed> for StepEditError {
     }
 }
 
+/// A value as a stylesheet writes it: `left`, `"x"`, `#c00`, `300ms`,
+/// `color(#c00)`.
+fn value_text(value: &folio_component::Value) -> String {
+    use folio_component::Value;
+    let number = |n: f64| n.to_string();
+    match value {
+        Value::None => "none".into(),
+        Value::Auto => "auto".into(),
+        Value::Bool(b) => b.to_string(),
+        Value::Int(n) => n.to_string(),
+        Value::Number(n) => number(n.get()),
+        Value::Str(text) => format!("{text:?}"),
+        Value::Keyword(name) => name.as_str().to_owned(),
+        Value::Length(abs) => format!("{}pt", number(abs.get())),
+        Value::Em(em) => format!("{}em", number(em.get())),
+        Value::Ratio(ratio) => format!("{}%", number(ratio.get() * 100.0)),
+        Value::Color(c) if c.a == 255 => format!("#{:02x}{:02x}{:02x}", c.r, c.g, c.b),
+        Value::Color(c) => format!("#{:02x}{:02x}{:02x}{:02x}", c.r, c.g, c.b, c.a),
+        Value::Duration(d) => duration_text(d.get()),
+        Value::Angle(a) => format!("{}deg", number(a.get())),
+        Value::Fraction(f) => format!("{}fr", number(f.get())),
+        Value::Call(name, args) => format!(
+            "{}({})",
+            name.as_str(),
+            args.iter().map(value_text).collect::<Vec<_>>().join(", ")
+        ),
+        Value::Array(items) => format!(
+            "({})",
+            items.iter().map(value_text).collect::<Vec<_>>().join(", ")
+        ),
+        Value::Dict(pairs) => format!(
+            "({})",
+            pairs
+                .iter()
+                .map(|(k, v)| format!("{}: {}", k.as_str(), value_text(v)))
+                .collect::<Vec<_>>()
+                .join(", ")
+        ),
+        other => format!("{other:?}"),
+    }
+}
+
+/// A duration in seconds as a stylesheet writes it: `300ms`, `1.5s`.
+fn duration_text(seconds: f64) -> String {
+    let ms = seconds * 1000.0;
+    if ms.fract() == 0.0 {
+        format!("{ms}ms")
+    } else {
+        format!("{seconds}s")
+    }
+}
+
 /// An effect as a stylesheet writes it: `wipe(from-left) 400ms`.
 fn effect_text(effect: &Effect) -> String {
     let mut out = String::from(effect.name.as_str());
     if !effect.args.is_empty() {
-        let args: Vec<String> = effect
-            .args
-            .iter()
-            .map(|arg| match arg {
-                folio_component::Value::Keyword(name) => name.as_str().to_owned(),
-                folio_component::Value::Str(text) => format!("{text:?}"),
-                folio_component::Value::Int(n) => n.to_string(),
-                folio_component::Value::Number(n) => n.get().to_string(),
-                other => format!("{other:?}"),
-            })
-            .collect();
+        let args: Vec<String> = effect.args.iter().map(value_text).collect();
         let _ = write!(out, "({})", args.join(", "));
     }
     if let Some(duration) = effect.duration {
-        let ms = duration.get() * 1000.0;
-        if ms.fract() == 0.0 {
-            let _ = write!(out, " {ms}ms");
-        } else {
-            let _ = write!(out, " {}s", duration.get());
-        }
+        let _ = write!(out, " {}", duration_text(duration.get()));
     }
     out
 }
@@ -231,6 +268,10 @@ fn spec_of(
         .find(|f| f.name == field)
         .and_then(|f| f.written.as_ref())
         .filter(|w| w.text.starts_with('"') && w.text.ends_with('"') && w.text.len() >= 2)
+        // Steps by the pause counter (`+`, `.`) follow the controls before
+        // them; writing them as numbers would stop the counter there, so
+        // they are left to the source.
+        .filter(|w| !w.text.contains(['+', '.', '\\']))
         .map(|w| Spec {
             field,
             range: w.range.clone(),
@@ -343,7 +384,14 @@ fn control_at(
                 p.path == path && p.range.start <= range.start && range.end <= p.range.end
             })
         })
-        .min_by_key(|c| c.place.as_ref().map_or(usize::MAX, |p| p.range.len()))
+        // The tightest; of an element's controls at one place (what follows
+        // a pause and the element's own), the one with written steps.
+        .min_by_key(|c| {
+            (
+                c.place.as_ref().map_or(usize::MAX, |p| p.range.len()),
+                c.spec.is_none(),
+            )
+        })
         .ok_or(StepEditError::NoControl)
 }
 
@@ -514,8 +562,22 @@ pub fn samples(
                 SyntaxKind::Dict => {
                     let mut sample = Vec::new();
                     for pair in item.children() {
-                        if pair.kind() != SyntaxKind::Named {
-                            continue;
+                        match pair.kind() {
+                            SyntaxKind::Named => {}
+                            kind if kind.is_trivia()
+                                || matches!(
+                                    kind,
+                                    SyntaxKind::LeftParen
+                                        | SyntaxKind::RightParen
+                                        | SyntaxKind::Comma
+                                        | SyntaxKind::Colon
+                                ) =>
+                            {
+                                continue;
+                            }
+                            // A spread or a keyed pair: not offered, so
+                            // that writing the samples cannot lose it.
+                            _ => return None,
                         }
                         let named = pair.cast::<ast::Named<'_>>()?;
                         let value = pair.find(named.expr().span())?;
@@ -548,7 +610,8 @@ pub fn samples(
 }
 
 /// Whether a value can be written in a sample as it is: a number, with
-/// an optional sign, a string, `true`, `false` or `none`.
+/// an optional sign, a string without quotes or escapes inside, `true`,
+/// `false` or `none`.
 fn writable(value: &str) -> bool {
     let value = value.trim();
     let number = value.strip_prefix('-').unwrap_or(value);
@@ -560,7 +623,7 @@ fn writable(value: &str) -> bool {
         || (value.len() >= 2
             && value.starts_with('"')
             && value.ends_with('"')
-            && !value[1..value.len() - 1].contains('"'))
+            && !value[1..value.len() - 1].contains(['"', '\\']))
 }
 
 /// The change that writes `samples` as the `samples:` of the live region
@@ -638,10 +701,20 @@ pub fn set_samples(
         (None, true) => Err(StepEditError::BadSample(String::new())),
         (None, false) => {
             let at = found.insert_at.ok_or(StepEditError::NoRegion)?;
+            let source = world.source(path).ok_or(StepEditError::NoRegion)?;
+            let before = source.text()[..at].trim_end();
+            // After the arguments' trailing comma, or as the only argument.
+            let (at, text) = if before.ends_with(',') {
+                (before.len(), format!(" samples: {array}"))
+            } else if before.ends_with('(') {
+                (before.len(), format!("samples: {array}"))
+            } else {
+                (at, format!(", samples: {array}"))
+            };
             Ok(Change {
                 path: path.into(),
                 range: at..at,
-                text: format!(", samples: {array}"),
+                text,
                 label,
             })
         }

@@ -318,6 +318,9 @@ export class StepEditor extends Model {
       await this.panels.session.drained();
       const change = await ask();
       const made = await makeChange(this.panels.session, change, label);
+      // The inspector finds its element again, so a live region's place
+      // is its edited one.
+      await this.panels.refreshAround();
       await this.refresh();
       return made && change.files.length > 0;
     } catch (error) {

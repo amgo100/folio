@@ -407,9 +407,9 @@ impl Project {
         json(&found)
     }
 
-    /// The change that writes a live region's samples, given as JSON text
+    /// The change that writes a live region's samples, given as an array
     /// of arrays of `[name, value]` pairs, as the addon's
-    /// `Project.setSamples` answers.
+    /// `Project.setSamples` takes and answers them.
     #[wasm_bindgen(js_name = setSamples)]
     pub fn set_samples(
         &self,
@@ -418,10 +418,15 @@ impl Project {
         path: &str,
         byte: u32,
         end: Option<u32>,
-        samples: &str,
+        samples: JsValue,
     ) -> Result<JsValue, JsError> {
+        // The array itself, as the addon takes it, read through its JSON.
+        let text = JSON::stringify(&samples)
+            .ok()
+            .and_then(|t| t.as_string())
+            .ok_or_else(|| JsError::new("samples are an array of arrays of [name, value] pairs"))?;
         let samples: serde_json::Value =
-            serde_json::from_str(samples).map_err(|e| JsError::new(&e.to_string()))?;
+            serde_json::from_str(&text).map_err(|e| JsError::new(&e.to_string()))?;
         let found = self
             .host
             .set_samples(
