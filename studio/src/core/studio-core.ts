@@ -303,8 +303,8 @@ export class StudioCore {
  * The calls a window may make over its port, as an object for
  * @folio/client's `serve`: methods only, so that nothing else of the core
  * is reachable. Each window is numbered, so that it is not told of its own
- * edits; glyphs come from the pages a layout's token names, or those it
- * was given last.
+ * edits; glyphs come from the pages a layout's token names, or from those
+ * it was given last where the token is not kept.
  */
 export function windowApi(core: StudioCore, window: number): object {
   // The pages of the window's last few layouts, by token, for their glyphs.
@@ -331,7 +331,7 @@ export function windowApi(core: StudioCore, window: number): object {
       return { lists: pages.lists.map((l) => new Uint8Array(l)), caret, token };
     },
     glyphs: (font: number, size: number, glyphs: string[], of?: number) =>
-      (of === undefined ? pages : kept.get(of))?.glyphs(font, size, glyphs) ?? null,
+      ((of === undefined ? null : kept.get(of)) ?? pages)?.glyphs(font, size, glyphs) ?? null,
     // @folio/panels' core.
     builds: () => core.panels.builds(),
     complete: (path: string, byte: number) => core.panels.complete(path, byte),

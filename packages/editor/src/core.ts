@@ -85,8 +85,8 @@ export interface EditorCore {
   layout(): Layout | Promise<Layout>;
   /**
    * Glyph masks, as `@folio/viewer`'s `GlyphRequest` fetches them, of the
-   * fonts of the pages a layout's `token` names (null where the core no
-   * longer keeps them), or of the pages laid out last without one.
+   * fonts of the pages a layout's `token` names, or of the pages laid out
+   * last without one or where the core no longer keeps those.
    */
   glyphs(font: number, size: number, glyphs: string[], token?: number): Uint8Array | null | Promise<Uint8Array | null>;
   /**
@@ -254,7 +254,7 @@ export function addonCore(
       const caret = typeof pages.caret === "string" ? JSON.parse(pages.caret) : pages.caret;
       return { lists: pages.lists.map((l) => new Uint8Array(l)), caret: caret as CaretData, token };
     },
-    glyphs: (font, size, glyphs, of) => (of === undefined ? pages : kept.get(of))?.glyphs(font, size, glyphs) ?? null,
+    glyphs: (font, size, glyphs, of) => ((of === undefined ? null : kept.get(of)) ?? pages)?.glyphs(font, size, glyphs) ?? null,
     typedCaret() {
       const caret = typing?.caret(project) ?? null;
       return (typeof caret === "string" ? JSON.parse(caret) : caret) as CaretData | null;

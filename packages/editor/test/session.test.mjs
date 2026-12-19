@@ -489,7 +489,7 @@ test("the addon's core answers glyphs from the pages a layout's token names", ()
   assert.deepEqual(core.glyphs(0, 10, ["a"], first.token), Uint8Array.of(1));
   assert.deepEqual(core.glyphs(0, 10, ["a"], second.token), Uint8Array.of(2));
   assert.deepEqual(core.glyphs(0, 10, ["a"]), Uint8Array.of(2));
-  // Pages laid out long ago are no longer kept.
+  // Pages laid out long ago are no longer kept: the last pages answer.
   for (let i = 0; i < 4; i++) core.layout();
-  assert.equal(core.glyphs(0, 10, ["a"], first.token), null);
+  assert.deepEqual(core.glyphs(0, 10, ["a"], first.token), Uint8Array.of(6));
 });

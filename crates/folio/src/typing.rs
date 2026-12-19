@@ -660,6 +660,14 @@ impl Typist {
         let new_middle = &new_nodes[front..new_nodes.len() - back];
         if let [new] = new_middle {
             pairs.extend(middle.iter().map(|old| (old.0, new.0)));
+        } else if new_middle.is_empty() {
+            // Deleted: a node the layout names has no node to stand for it.
+            if middle
+                .iter()
+                .any(|node| base.named.contains_key(&source_ref(node.0)))
+            {
+                return Err(Slow::Markup);
+            }
         } else if let (Some(old), Some(new)) = (middle.first(), new_middle.first()) {
             pairs.push((old.0, new.0));
             if middle[1..]

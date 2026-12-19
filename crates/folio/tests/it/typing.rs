@@ -436,9 +436,19 @@ fn the_acceptance_exams_paragraphs_take_the_fast_path() {
                 panic!("after {c:?} after {place:?}, the fast page differs: {d}");
             }
         }
+        // A space typed again, and both taken out, so the places below read
+        // as written: deleting nodes keeps the full compile's page too.
         assert!(typist.settle(&world).unwrap());
-        // Taken out again, so the places below read as written.
-        edit(&mut world, &mut typist, at..at + 2, "").ok();
+        for (range, with) in [(at + 1..at + 1, " "), (at..at + 3, "")] {
+            if let Ok(page) = edit(&mut world, &mut typist, range, with) {
+                let full = folio::pages(&world, Target::Pdf, Some(&exam))
+                    .unwrap()
+                    .unwrap();
+                if let Some(d) = difference(&page.fragment, &full.pages[page.index].fragment, "") {
+                    panic!("after deleting after {place:?}, the fast page differs: {d}");
+                }
+            }
+        }
         assert!(typist.settle(&world).unwrap());
     }
     for place in [
