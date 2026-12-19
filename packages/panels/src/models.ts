@@ -14,7 +14,7 @@ import type { EditEvent } from "@folio/editor";
 import { byteAt, byteLength, mapOffset, utf16At } from "@folio/editor";
 import type {
   Build, ByteRange, DeckManifest, DeckPage, Diagnostic, FormField, Inspection, InspectedElement, Insertable,
-  InspectorForm, PanelsCore, StyleDeclaration, StyleProperty, Styles,
+  InspectorForm, PanelsCore, SourceAt, StyleDeclaration, StyleProperty, Styles,
 } from "./core.ts";
 import { formOfFields, sourceOf, stepped } from "./inspector.ts";
 import { callOf, caretIn, headOf, type InsertItem, itemOfEntry, itemOfInsertable } from "./insert.ts";
@@ -45,6 +45,8 @@ export interface Place { path: string; offset: number; end?: number }
 export type PanelsEvent =
   | { kind: "reveal"; path: string; range: ByteRange }
   | { kind: "page"; index: number }
+  /** The schema page of an element no file declares, which go-to-definition reached: its Markdown. */
+  | { kind: "schema"; name: string; text: string | null }
   | { kind: "error"; error: unknown };
 
 /** Answers that later requests have overtaken are dropped. */
@@ -643,6 +645,77 @@ export class Panels {
   /** Asks again about the caret's element: the inspector, then its style. */
   refreshAround(): Promise<void> {
     return this.track([this.around()]);
+  }
+
+  /**
+   * Shows where what is written at byte `byte` of `path` is defined: the
+   * first place in a source as a `reveal`, else an element's schema page as
+   * a `schema` event. Resolves with whether there was one; false also
+   * where the core cannot tell (before API 0.2.13).
+   */
+  async goToDefinition(path: string, byte: number): Promise<boolean> {
+    const core = this.core;
+    if (!core.definition) return false;
+    await this.session.drained();
+    const found = await core.definition(path, byte);
+    const source = found.find((d) => d.kind === "source");
+    if (source && source.kind === "source") {
+      this.emit({ kind: "reveal", path: source.path, range: source.range });
+      return true;
+    }
+    const schema = found.find((d) => d.kind === "schema");
+    if (schema && schema.kind === "schema") {
+      this.emit({ kind: "schema", name: schema.name, text: schema.text });
+      return true;
+    }
+    return false;
+  }
+
+  /**
+   * Renames the label written at byte `byte` of `path` to `to`, in every
+   * file that names it: each file's edits one transaction of the session,
+   * an undo step of that file. Resolves with the files changed, or with
+   * the reason it was refused (an `error` event too).
+   */
+  async rename(path: string, byte: number, to: string): Promise<{ files: string[] } | { error: string }> {
+    const core = this.core;
+    if (!core.rename) return { error: "this core cannot rename labels" };
+    await this.session.drained();
+    let renaming;
+    try {
+      renaming = await core.rename(path, byte, to);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      this.emit({ kind: "error", error });
+      return { error: message };
+    }
+    const label = `Rename ${renaming.from} to ${renaming.to}`;
+    const files: string[] = [];
+    for (const file of renaming.files) {
+      // Last first, so that each range is where the edits before left it.
+      const ops: Op[] = file.edits.slice().reverse()
+        .map((edit) => ({ op: "editSource", range: edit.range, text: edit.text }));
+      if (ops.length === 0) continue;
+      if (await this.session.edit(file.path, label, ops)) files.push(file.path);
+    }
+    return { files };
+  }
+
+  /**
+   * *Edit source* from the pages (SPEC §12.4): shows, as a `reveal`, where
+   * what page `page` of the build shows at `x`, `y` (points from its
+   * top-left corner) is edited: the text itself, or the call, definition,
+   * loop or data-file row that made it. Resolves with what the core
+   * found, or null where nothing of a source is drawn there or the core
+   * cannot tell (before API 0.2.13).
+   */
+  async editSource(page: number, x: number, y: number): Promise<SourceAt | null> {
+    const core = this.core;
+    if (!core.sourceAt) return null;
+    await this.session.drained();
+    const found = await core.sourceAt(this.build, page, x, y);
+    if (found) this.emit({ kind: "reveal", path: found.jump.path, range: found.jump.range });
+    return found;
   }
 
   /** Resolves once every request made so far has been answered. */

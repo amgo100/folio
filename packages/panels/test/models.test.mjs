@@ -386,3 +386,50 @@ test("the insert menu's entries insert their calls, indented, the placeholder te
   assert.ok(start >= range.start);
   assert.equal(session.state("main.fol").undoLabel, "Insert Zadanie z częściami");
 });
+
+test("definitions, renames across files and Edit source go through the session", async () => {
+  const files = { "main.fol": "See @intro.\n", "intro.fol": "= Intro <intro>\n" };
+  const { session, panels, core, events } = await setup(files);
+  // A core before API 0.2.13 answers none of them.
+  assert.equal(await panels.goToDefinition("main.fol", 6), false);
+  assert.equal(await panels.editSource(0, 1, 1), null);
+  assert.deepEqual(await panels.rename("main.fol", 6, "start"), { error: "this core cannot rename labels" });
+
+  const place = (path, needle, n) => ({ path, range: { start: offset(files[path], needle), end: offset(files[path], needle) + n } });
+  core.definition = (path, byte) => (byte === 6 ? [{ kind: "source", ...place("intro.fol", "intro>", 5) }]
+    : byte === 0 ? [{ kind: "schema", name: "exam.question", text: "# `exam.question`" }] : []);
+  core.sourceAt = (build, page) => (page === 0
+    ? { class: "instance", node: place("main.fol", "@", 6), call: null, definition: null, jump: place("intro.fol", "Intro", 5) }
+    : null);
+  core.rename = (path, byte, to) => {
+    if (to === "taken") throw new Error("the label `taken` is already used at intro.fol:2");
+    return {
+      from: "intro", to, files: [
+        { path: "intro.fol", edits: [{ range: place("intro.fol", "intro>", 5).range, text: to }] },
+        { path: "main.fol", edits: [{ range: place("main.fol", "intro.", 5).range, text: to }] },
+      ],
+    };
+  };
+
+  assert.equal(await panels.goToDefinition("main.fol", 6), true);
+  assert.equal(await panels.goToDefinition("main.fol", 0), true);
+  assert.equal(await panels.goToDefinition("main.fol", 3), false);
+  assert.deepEqual(events.splice(0), [
+    { kind: "reveal", ...place("intro.fol", "intro>", 5) },
+    { kind: "schema", name: "exam.question", text: "# `exam.question`" },
+  ]);
+
+  const found = await panels.editSource(0, 10, 10);
+  assert.equal(found.class, "instance");
+  assert.equal(await panels.editSource(1, 10, 10), null);
+  assert.deepEqual(events.splice(0), [{ kind: "reveal", ...place("intro.fol", "Intro", 5) }]);
+
+  const refused = await panels.rename("main.fol", 6, "taken");
+  assert.match(refused.error, /already used/);
+  errors.splice(0); // the refusal is reported as an error event too
+  assert.deepEqual(await panels.rename("main.fol", 6, "start"), { files: ["intro.fol", "main.fol"] });
+  await session.settled();
+  assert.equal(session.text("main.fol"), "See @start.\n");
+  assert.equal(session.text("intro.fol"), "= Intro <start>\n");
+  assert.equal(session.state("main.fol").undoLabel, "Rename intro to start");
+});

@@ -24,6 +24,24 @@ Prebuilt binaries for hosts, and how a host bundles them, are in
 
 Each version lists what it adds and, before 1.0, what it breaks.
 
+## 0.2.13
+
+Adds what an editor's source pane asks of the core (SPEC §12.3, §12.4,
+#157). `Project.definition(path, byte)` answers where what is written there
+is defined, as the language server's go-to-definition does: a list of `{
+kind: "source", path, range }` and `{ kind: "schema", name, text }`, the
+schema page of an element no file declares, in Markdown.
+`Project.rename(path, byte, to)` answers the edits that rename the label
+written there, `{ from, to, files: [{ path, edits: [{ range, text }] }] }`,
+which a host makes as `editSource` operations of its `Editor`, and throws
+with why where it cannot (a name in use, not a label); it changes nothing.
+`Project.sourceAt(target, variant, version, page, x, y)` answers *Edit
+source* from the pages: what page `page` shows at `x`, `y` (points from its
+top-left corner), `{ class, node, call, definition, jump }`, its class
+`literal`, `instance` or `generated` and each place `{ path, range }`,
+`jump` where the source pane opens to edit it; `null` where nothing of a
+source is drawn there. Breaks nothing.
+
 ## 0.2.12
 
 Adds inspector forms and the insert menu from element schemas and the
