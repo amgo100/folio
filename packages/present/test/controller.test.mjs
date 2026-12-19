@@ -4,7 +4,7 @@
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { MessageChannel } from "node:worker_threads";
+import { MessageChannel, settle } from "./channel.mjs";
 
 import { LeakError, PresentWindow, SessionController } from "../src/index.ts";
 
@@ -67,7 +67,6 @@ function fakeCore({ leaks = false } = {}) {
   };
 }
 
-const settle = () => new Promise((r) => setTimeout(r, 20));
 
 test("windows stay in step while either drags", async () => {
   const core = fakeCore();
