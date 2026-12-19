@@ -223,7 +223,13 @@ pub fn check(project: &corpus::Project, seed: u64, edits: usize) -> Outcome {
             follow(followed.get_mut(&path).expect("followed"), &redone);
         }
     }
-    let context = || format!("{} seed {seed} after {:#?}", project.name, log);
+    let context = || {
+        format!(
+            "{} seed {seed} ({edits} edits; rerun with FOLIO_ROUNDTRIP_SEED={seed} \
+             FOLIO_ROUNDTRIP_EDITS={edits} FOLIO_ROUNDTRIP_SEQUENCE={edits}) after {:#?}",
+            project.name, log
+        )
+    };
 
     // The views, the buffers and the world hold one text.
     for path in &paths {

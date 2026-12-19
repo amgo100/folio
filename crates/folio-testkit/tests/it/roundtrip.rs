@@ -9,7 +9,8 @@
 //! `FOLIO_ROUNDTRIP_EDITS` sets how many edits run in all (1,000 by
 //! default), `FOLIO_ROUNDTRIP_SEQUENCE` how many each sequence makes (100)
 //! and `FOLIO_ROUNDTRIP_SEED` the first sequence's seed, so that a failing
-//! sequence can be rerun alone. The sequences run side by side, one per
+//! sequence can be rerun alone: its seed, which also picks its project,
+//! and its length are in the failure's message. The sequences run side by side, one per
 //! core.
 
 use std::env;
@@ -57,9 +58,11 @@ fn a_thousand_visual_edits_round_trip() {
                         break;
                     }
                     let edits = per.min(total - n * per) as usize;
-                    // The projects take turns.
-                    let project = &projects[n as usize % projects.len()];
-                    let outcome = roundtrip::check(project, first + n, edits);
+                    // The projects take turns by seed, so that a seed
+                    // rerun alone edits the same project.
+                    let seed = first + n;
+                    let project = &projects[(seed % projects.len() as u64) as usize];
+                    let outcome = roundtrip::check(project, seed, edits);
                     made.lock().unwrap().push((project.name.clone(), outcome));
                 }
             });
