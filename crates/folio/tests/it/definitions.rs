@@ -196,3 +196,52 @@ fn definitions_are_added_and_removed() {
     let change = definitions::edit(&empty, &add("k", None, "2")).unwrap();
     assert_eq!(apply(&mut empty, &change), "#let k = 2\nText.\n");
 }
+
+#[test]
+fn reads_in_patterns_count_and_imports_come_first() {
+    let main = "#import \"consts.fol\": c\n\n#let (a, b) = (c, 2)\n#let _ = c\n#for (k, v) in (c,) [#k]\nText.\n";
+    let mut world = World::new(MANIFEST).unwrap();
+    world.set_source("main.fol", main).unwrap();
+    world.set_source("consts.fol", "#let c = 3\n").unwrap();
+    let found = definitions::definitions(&world, None).unwrap();
+    // The entry file defines nothing listed; `c` is read by the import
+    // and in the three patterns' values.
+    assert_eq!(found.len(), 1);
+    assert_eq!((found[0].path.as_str(), found[0].uses), ("consts.fol", 4));
+    assert_eq!(found[0].value.as_deref(), Some("3"));
+    // A first definition goes after the imports it may read.
+    let change = definitions::edit(
+        &world,
+        &Change::Add {
+            path: "main.fol".into(),
+            name: "speed".into(),
+            params: None,
+            expr: "c * 2".into(),
+        },
+    )
+    .unwrap();
+    let text = apply(&mut world, &change);
+    assert!(
+        text.starts_with("#import \"consts.fol\": c\n#let speed = c * 2\n\n#let (a, b)"),
+        "{text}"
+    );
+}
+
+#[test]
+fn a_package_s_files_are_not_listed() {
+    let manifest = format!("{MANIFEST}\n[components]\nhouse = {{ path = \"packages/house\" }}\n");
+    let mut world = World::new(&manifest).unwrap();
+    world.set_source("main.fol", "#let k = 1\n").unwrap();
+    world
+        .set_source("packages/house/lib.fol", "#let shared = 2\n")
+        .unwrap();
+    world
+        .set_source("@school/house/lib.fol", "#let outside = 3\n")
+        .unwrap();
+    let names: Vec<_> = definitions::definitions(&world, None)
+        .unwrap()
+        .into_iter()
+        .map(|d| d.name)
+        .collect();
+    assert_eq!(names, ["k"]);
+}

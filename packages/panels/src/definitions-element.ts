@@ -202,7 +202,16 @@ export class FolioDefinitionsElement extends PanelElement<DefinitionsPanel> {
       this.confirming = null;
       model.cancel();
     });
-    buttons.append(save, cancel);
+    // A value becomes a function with parameters, and a function a value
+    // without them.
+    const kind = el("button", "", draft.params === null ? "Make it a function" : "Make it a value");
+    kind.type = "button";
+    kind.dataset.key = `kind:${id}`;
+    kind.addEventListener("click", () => {
+      draft.params = draft.params === null ? "x" : null;
+      this.draw();
+    });
+    buttons.append(save, cancel, kind);
     if (actions.remove) {
       const remove = el("button", "remove", actions.removeLabel ?? "Remove");
       remove.type = "button";

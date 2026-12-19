@@ -330,8 +330,11 @@ pub fn file_bindings(
     variant: Option<Name>,
     version: Option<Name>,
 ) -> Option<Scope> {
+    // At the depth a build evaluates it, so that its evaluation is the
+    // build's: 0 for the entry file, 1 for a file it imports.
+    let depth = u32::from(path != project.manifest(db).project.entry.v);
     let file = source_file(db, project, path)?;
-    let memo = eval_file_for(db, project, file, &Mode::Variant(variant, version), 0);
+    let memo = eval_file_for(db, project, file, &Mode::Variant(variant, version), depth);
     memo.outcome
         .as_ref()
         .ok()

@@ -35,8 +35,8 @@ project's content files, the entry file's first, each in source order, as
 what a value evaluates to in the build of `variant` (as `repr` writes it,
 `null` for a function or where evaluation bound nothing), and `uses` how
 many identifiers in the content files read the name. Bindings that
-destructure, and those inside code blocks, functions and loops, are not
-listed. `Project.definitionEdit(change)` answers the change, `{ files:
+destructure, those inside code blocks, functions and loops, and the files
+of packages are not listed. `Project.definitionEdit(change)` answers the change, `{ files:
 [{ path, range, text }], label }` as style edits answer, that makes `{
 kind: "set", path, start, params?, expr }`, `{ kind: "add", path, name,
 params?, expr }` or `{ kind: "remove", path, start }`; a host makes it as

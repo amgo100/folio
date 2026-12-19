@@ -67,7 +67,7 @@ export function addonDefinitionsCore(project: AddonDefinitionsProject): Definiti
 
 /** What a definition is set to, or a new one written as. */
 export interface DefinitionDraft {
-  /** A function's parameters; empty or null for a value. */
+  /** A function's parameters; null for a value, and empty ones make a value too. */
   params: string | null;
   expr: string;
 }
@@ -90,16 +90,26 @@ export class DefinitionsPanel extends Model {
   private readonly core: DefinitionsCore;
   private readonly unsubscribe: () => void;
   private chain: Promise<unknown> = Promise.resolve();
-  /** Whether a reading after an edit waits to run. */
-  private stale = false;
+  /** A reading after edits, waiting for them to pause. */
+  private pending: ReturnType<typeof setTimeout> | null = null;
+  /** How long edits pause before the definitions are read again, in ms. */
+  private readonly delay: number;
   /** Called with each failure of a call to the core or the session. */
   onError: (error: unknown) => void = (error) => console.error(error);
 
-  constructor(session: EditorSession, core: DefinitionsCore, options: { variant?: string | null } = {}) {
+  /**
+   * `delay`: how long edits of the sources pause before the definitions
+   * are read again (300 ms by default, as the editor lays pages out after
+   * typing), so that typing on the pages never waits on the evaluation
+   * that reading takes.
+   */
+  constructor(session: EditorSession, core: DefinitionsCore,
+    options: { variant?: string | null; delay?: number } = {}) {
     super();
     this.session = session;
     this.core = core;
     this.variantShown = options.variant ?? null;
+    this.delay = options.delay ?? 300;
     this.unsubscribe = session.subscribe((change) => {
       if (change.kind === "text" && change.event?.path.endsWith(".fol")) this.textChanged();
     });
@@ -216,16 +226,17 @@ export class DefinitionsPanel extends Model {
   /** Stops following the session. */
   dispose(): void {
     this.unsubscribe();
+    if (this.pending !== null) clearTimeout(this.pending);
+    this.pending = null;
   }
 
-  /** Reads the definitions again after an edit, once for edits that come together. */
+  /** Reads the definitions again once edits pause, once for edits that come together. */
   private textChanged(): void {
-    if (this.stale) return;
-    this.stale = true;
-    void this.queue(async () => {
-      this.stale = false;
-      await this.reload();
-    });
+    if (this.pending !== null) clearTimeout(this.pending);
+    this.pending = setTimeout(() => {
+      this.pending = null;
+      void this.queue(() => this.reload());
+    }, this.delay);
   }
 
   /**
@@ -277,10 +288,10 @@ export class DefinitionsPanel extends Model {
   }
 }
 
-/** A draft's parameters as a change gives them: none for a value. */
+/** A draft's parameters as a change gives them: none for a value, which empty ones make. */
 function paramsOf(draft: DefinitionDraft): string | null {
   const params = draft.params?.trim() ?? "";
-  return draft.params === null ? null : params;
+  return params === "" ? null : params;
 }
 
 /** How a definition reads: `g = 9.81`, `height(x, u: 1) = …`. */

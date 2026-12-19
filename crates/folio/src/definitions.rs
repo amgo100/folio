@@ -9,23 +9,25 @@
 //! written, a function's parameters, what a value evaluates to and how
 //! often its name is read. A binding that destructures (`#let (a, b) =
 //! ..`) or binds nothing is left out, as are bindings inside code blocks,
-//! functions and loops.
+//! functions and loops, and the files of packages.
 //!
 //! [`edit`] answers a [`Change`] with the replacement of the file's text
 //! that makes it, as style edits answer ([`StyleChange`]): an editor makes
 //! it as an `edit_source` transaction, one undo step. Nothing is changed
 //! by the call. A definition is set where it is written, keeping what is
 //! around it; a new one goes on a line of its own after the file's last
-//! top-level `#let`, or at the file's start. Each change is read back
+//! top-level `#let`, else after the imports the file starts with, else at
+//! its start. Each change is read back
 //! before it is answered: the file must read the binding as written, with
 //! no more syntax errors than before, and so an expression that runs past
 //! its end (`1 #let y = 2`) is refused. Evaluation checks the rest, as it
 //! checks any source.
 
+use std::collections::HashMap;
 use std::ops::Range;
 
 use ecow::{EcoString, eco_format};
-use folio_core::project::ProjectPath;
+use folio_core::project::{ComponentSource, ProjectPath};
 use folio_syntax::ast::{self, AstNode};
 use folio_syntax::{LinkedNode, Source, SyntaxKind, SyntaxNode};
 
@@ -142,13 +144,29 @@ impl std::fmt::Display for DefinitionError {
 impl std::error::Error for DefinitionError {}
 
 /// The content files a project's definitions are listed from: the entry
-/// file first, then the others by path.
+/// file first, then the others by path. A package's files are its own,
+/// pinned by `folio.lock`, so they are left out: those read from outside
+/// the project (`@scope/name/…`) and those under the directory of a
+/// package the manifest declares by path.
 fn content_files(world: &World) -> Vec<EcoString> {
-    let entry = world.manifest().project.entry.v.as_str().to_owned();
+    let manifest = world.manifest();
+    let entry = manifest.project.entry.v.as_str().to_owned();
+    let packages: Vec<String> = manifest
+        .components
+        .declared
+        .iter()
+        .filter_map(|c| match &c.source {
+            ComponentSource::Path(dir) => ProjectPath::new(dir.v.as_str()),
+            ComponentSource::Version(_) => None,
+        })
+        .map(|dir| format!("{}/", dir.as_str()))
+        .collect();
     let mut paths: Vec<EcoString> = world
         .source_paths()
-        .filter(|p| p.as_str().ends_with(".fol"))
-        .map(|p| EcoString::from(p.as_str()))
+        .map(ProjectPath::as_str)
+        .filter(|p| p.ends_with(".fol") && !p.starts_with('@'))
+        .filter(|p| !packages.iter().any(|dir| p.starts_with(dir.as_str())))
+        .map(EcoString::from)
         .collect();
     paths.sort_by_key(|p| (p.as_str() != entry, p.clone()));
     paths
@@ -221,32 +239,26 @@ fn bindings(root: &SyntaxNode) -> Vec<Binding<'_>> {
     out
 }
 
-/// How many identifiers in `root` read `name`, outside the binding at
-/// `skip`: in code and in math, but not a field's or argument's name, a
-/// parameter or a binding's pattern.
-fn uses_in(root: &SyntaxNode, name: &str, skip: Option<&Range<usize>>) -> usize {
-    fn walk(node: &LinkedNode<'_>, name: &str, skip: Option<&Range<usize>>, count: &mut usize) {
-        if let Some(skip) = skip
-            && node.range() == *skip
-            && node.kind() == SyntaxKind::LetBinding
-        {
-            return;
-        }
+/// Where the identifiers of `root` that read a variable stand, by the
+/// name they read: in code and in math, but not a field's or argument's
+/// name, a parameter or a binding's pattern.
+fn reads_in(root: &SyntaxNode) -> HashMap<EcoString, Vec<usize>> {
+    fn walk(node: &LinkedNode<'_>, out: &mut HashMap<EcoString, Vec<usize>>) {
+        let text = node.get().leaf_text();
         // A single letter in math reads a variable too (SPEC §8.1).
-        let letter = node.kind() == SyntaxKind::MathText && name.chars().count() == 1;
+        let letter = node.kind() == SyntaxKind::MathText && text.chars().count() == 1;
         if (matches!(node.kind(), SyntaxKind::Ident | SyntaxKind::MathIdent) || letter)
-            && node.get().leaf_text() == name
             && reads(node)
         {
-            *count += 1;
+            out.entry(text.clone()).or_default().push(node.offset());
         }
         for child in node.children() {
-            walk(&child, name, skip, count);
+            walk(&child, out);
         }
     }
-    let mut count = 0;
-    walk(&LinkedNode::new(root), name, skip, &mut count);
-    count
+    let mut out = HashMap::new();
+    walk(&LinkedNode::new(root), &mut out);
+    out
 }
 
 /// Whether an identifier reads a variable, rather than naming a field, an
@@ -260,9 +272,10 @@ fn reads(ident: &LinkedNode<'_>) -> bool {
             .find(|c| !c.kind().is_trivia())
             .is_some_and(|c| c.range() == ident.range())
     };
-    let first_ident = |of: &LinkedNode<'_>| {
+    // The pattern of `let` and `for`: the first child after the keyword.
+    let pattern = |of: &LinkedNode<'_>| {
         of.children()
-            .find(|c| c.kind() == SyntaxKind::Ident)
+            .find(|c| !c.kind().is_trivia() && !c.kind().is_keyword())
             .is_some_and(|c| c.range() == ident.range())
     };
     match parent.kind() {
@@ -278,7 +291,7 @@ fn reads(ident: &LinkedNode<'_>) -> bool {
             Some(SyntaxKind::Params | SyntaxKind::Destructuring)
         ),
         // `let x = ..` and `for x in ..`: the name bound.
-        SyntaxKind::LetBinding | SyntaxKind::ForLoop => !first_ident(parent),
+        SyntaxKind::LetBinding | SyntaxKind::ForLoop => !pattern(parent),
         // `let f(..) = ..`: the name before the parameters.
         SyntaxKind::Closure => !parent
             .children()
@@ -298,6 +311,8 @@ pub fn definitions(world: &World, variant: Option<&Name>) -> Result<Vec<Definiti
         .iter()
         .filter_map(|p| Some((p.clone(), world.source(p)?)))
         .collect();
+    let read: Vec<HashMap<EcoString, Vec<usize>>> =
+        sources.iter().map(|(_, s)| reads_in(s.root())).collect();
     let mut out = Vec::new();
     for (path, source) in &sources {
         let scope = match ProjectPath::new(path) {
@@ -315,11 +330,15 @@ pub fn definitions(world: &World, variant: Option<&Name>) -> Result<Vec<Definiti
         let text = source.text();
         for binding in bindings(source.root()) {
             let range = binding.node.range();
+            // Every read of the name, but those in the binding itself.
             let uses = sources
                 .iter()
-                .map(|(other, s)| {
-                    let skip = (other == path).then_some(&range);
-                    uses_in(s.root(), &binding.name, skip)
+                .zip(&read)
+                .map(|((other, _), read)| {
+                    let at = read.get(&binding.name).map_or(&[][..], Vec::as_slice);
+                    at.iter()
+                        .filter(|&&at| other != path || !range.contains(&at))
+                        .count()
                 })
                 .sum();
             let value = match (&binding.params, &scope) {
@@ -410,12 +429,29 @@ pub fn edit(world: &World, change: &Change) -> Result<StyleChange, DefinitionErr
                 return Err(DefinitionError::Taken(name.clone()));
             }
             let line = eco_format!("#let {name}{}", tail(params.as_deref(), expr));
-            let (at, replacement) = match found.last() {
-                // After the line the last binding ends on.
-                Some(last) => {
-                    let end = text[last.node.range().end..]
-                        .find('\n')
-                        .map_or(text.len(), |n| last.node.range().end + n);
+            // After the line the last binding ends on, or else the last
+            // import before the file's content, so that the expression
+            // may read what it imports.
+            let after = found.last().map(|b| b.node.range().end).or_else(|| {
+                LinkedNode::new(source.root())
+                    .children()
+                    .take_while(|c| {
+                        c.kind().is_trivia()
+                            || matches!(
+                                c.kind(),
+                                SyntaxKind::Hash
+                                    | SyntaxKind::ModuleImport
+                                    | SyntaxKind::Space
+                                    | SyntaxKind::Parbreak
+                            )
+                    })
+                    .filter(|c| c.kind() == SyntaxKind::ModuleImport)
+                    .last()
+                    .map(|c| c.range().end)
+            });
+            let (at, replacement) = match after {
+                Some(end) => {
+                    let end = text[end..].find('\n').map_or(text.len(), |n| end + n);
                     (end, eco_format!("\n{line}"))
                 }
                 None => (0, eco_format!("{line}\n")),

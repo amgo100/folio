@@ -78,7 +78,7 @@ async function setup(files = { "main.fol": MAIN }) {
   const session = new EditorSession(editing);
   for (const path of Object.keys(files)) await session.open(path);
   const core = toyDefinitions(editing);
-  const panel = new DefinitionsPanel(session, core);
+  const panel = new DefinitionsPanel(session, core, { delay: 0 });
   const errors = [];
   panel.onError = (e) => errors.push(e);
   await panel.refresh();
@@ -95,9 +95,12 @@ test("definitions are listed and set in place", async () => {
   assert.equal(await panel.commitEdit(), true);
   assert.equal(panel.editing, null);
   assert.match(editing.files.get("main.fol"), /^#let g = 9\.8\n/u);
-  // A value made a function.
+  // A value made a function, and back: empty parameters make a value.
   assert.equal(await panel.set(panel.keyOf(panel.definitions[0]), { params: "k", expr: "9.8 * k" }), true);
   assert.match(editing.files.get("main.fol"), /^#let g\(k\) = 9\.8 \* k\n/u);
+  assert.equal(await panel.set(panel.keyOf(panel.definitions[0]), { params: " ", expr: "9.8" }), true);
+  assert.match(editing.files.get("main.fol"), /^#let g = 9\.8\n/u);
+  await session.undo();
   // Each change is an undo step.
   await session.undo();
   await panel.refresh();
@@ -160,6 +163,7 @@ test("edits of the sources are read once they come together", async () => {
     session.edit("lib.fol", "Edit source", [{ op: "editSource", range: { start: 0, end: 0 }, text: "#let a = 1\n" }]),
     session.edit("lib.fol", "Edit source", [{ op: "editSource", range: { start: 0, end: 0 }, text: "#let b = 2\n" }]),
   ]);
+  await new Promise((resolve) => setTimeout(resolve, 5));
   await panel.refresh();
   assert.deepEqual(panel.files[1].definitions.map((d) => d.name), ["b", "a", "c"]);
   assert.ok(core.calls - before <= 3, `${core.calls - before} readings`);
