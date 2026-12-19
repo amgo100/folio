@@ -255,11 +255,16 @@ test("a heading's line break is no space to delete", async () => {
 
 test("redo does not bring back a cancelled composition", async () => {
   const { session, text } = await opened("ab\n");
+  session.insertText("c");
   await session.compositionStart();
   await session.compositionUpdate("zh");
   await session.compositionCancel();
   await session.redo();
-  assert.equal(text(), "ab\n");
+  assert.equal(text(), "cab\n");
+  await session.undo();
+  await session.redo();
+  await session.redo();
+  assert.equal(text(), "cab\n");
 });
 
 test("an IME's text with a line break splits the block, and events from elsewhere are followed", async () => {
@@ -337,7 +342,10 @@ test("text the core refuses where the caret is leaves the source as it was", asy
   await session.move("right");
   await session.move("right", true);
   core.refuse = true;
-  session.insertText("x"); // The selection "b" comes back.
+  session.insertText("x"); // The selection "b" comes back, selected.
+  await session.settled();
+  assert.equal(session.selectedText(), "b");
+  await session.move("right");
   await session.compositionStart();
   await session.compositionUpdate("ni");
   await session.compositionCommit("你"); // The provisional "ni" goes.

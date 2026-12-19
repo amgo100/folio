@@ -95,8 +95,12 @@ export class EditorSession {
   /** The place across the page that vertical moves keep, in points. */
   private goalX: number | null = null;
   composition: Composition | null = null;
-  /** The buffer and revision a cancelled composition's undo left, whose redo would bring it back. */
-  private cancelled: { path: string; revision: number } | null = null;
+  /**
+   * A cancelled composition's step on the redo stack of a buffer, and how
+   * many redos it lies under: a redo that would reach it does nothing, and
+   * any other edit of the buffer drops it.
+   */
+  private cancelled: { path: string; depth: number } | null = null;
   /**
    * The last undo group used. Groups live in the core's buffers, which
    * outlast a session, so each session starts at a random base, and
@@ -402,9 +406,13 @@ export class EditorSession {
   }
 
   /** Applies an editing event to the texts, the caret and the composition. */
-  private apply(event: EditEvent, caret: "map" | "end" = "map", foreign = false): void {
+  private apply(event: EditEvent, caret: "map" | "end" = "map", foreign = false, history = false): void {
     const path = event.path;
-    if (event.changes.length > 0) this.hint = null;
+    if (event.changes.length > 0) {
+      this.hint = null;
+      // An edit (not an undo or redo) clears the buffer's redo stack.
+      if (!history && this.cancelled?.path === path) this.cancelled = null;
+    }
     let text = this.texts.get(path) ?? "";
     for (const change of event.changes) {
       text = applyReplacements(text, change);
@@ -487,7 +495,10 @@ export class EditorSession {
       group = this.nextGroup();
     }
     // A selection that holds markup is not deleted: the text goes in at the caret.
+    const range = this.range();
+    const removed = range ? sliceBytes(this.texts.get(range.path) ?? "", range.start, range.end) : "";
     const deleted = await this.deleteSelection(group, label);
+    const at = this.focus.offset;
     if (deleted === "refused") this.anchor = { ...this.focus };
     const parts = text.split(/\r\n|\r|\n/u);
     try {
@@ -498,8 +509,14 @@ export class EditorSession {
       }
     } catch (error) {
       // The core refused the text where the caret is (not in markup): a
-      // selection deleted for it comes back, in a step of its own.
-      if (deleted === "deleted") this.apply(await this.core.undo(this.focus.path), "end");
+      // selection deleted for it is written back where it was, if nothing
+      // typed went in before the refusal.
+      if (deleted === "deleted" && this.focus.offset === at) {
+        this.apply(await this.core.transact(this.focus.path, label,
+          [{ op: "editSource", range: { start: at, end: at }, text: removed }], group));
+        this.focus = { path: this.focus.path, offset: at };
+        this.anchor = { path: this.focus.path, offset: at + byteLength(removed) };
+      }
       this.typing = null;
       throw error;
     }
@@ -634,10 +651,11 @@ export class EditorSession {
       const path = this.focus?.path;
       if (!path || this.composition) return;
       this.typing = null;
-      const c = this.cancelled;
-      if (which === "redo" && c && c.path === path && this.states.get(path)?.revision === c.revision) return;
+      const c = this.cancelled?.path === path ? this.cancelled : null;
+      if (which === "redo" && c && c.depth <= 1) return;
       const event = await (which === "undo" ? this.core.undo(path) : this.core.redo(path));
-      this.apply(event, "end");
+      if (c && event.changes.length > 0) c.depth += which === "undo" ? 1 : -1;
+      this.apply(event, "end", false, true);
     }).then(() => undefined);
   }
 
@@ -783,8 +801,8 @@ export class EditorSession {
       // view edited since) its text is deleted instead.
       if (comp.made && comp.revision !== null && this.states.get(comp.path)?.revision === comp.revision) {
         const event = await this.core.undo(comp.path);
-        this.apply(event);
-        this.cancelled = { path: comp.path, revision: event.state.revision };
+        this.apply(event, "map", false, true);
+        this.cancelled = { path: comp.path, depth: 1 };
       }
       // What undo did not take back (`apply` moved the range through it).
       if (comp.made && comp.end > comp.start) {
