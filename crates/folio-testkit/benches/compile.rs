@@ -56,6 +56,11 @@
 //! project laid out again after a word is added to the last segment of
 //! its two-column set.
 //!
+//! `type_keystroke` counts a keystroke through the typing fast path (SPEC
+//! §12.4, #147): a letter typed into the reference document's edited
+//! paragraph, set again on its page and encoded as a display list before
+//! the world takes the edit.
+//!
 //! `recompose` counts what a host waits for after it changes a deck it
 //! composes from twenty sources in memory (#1383,
 //! [`folio_testkit::composed`]): every step of every slide laid out again
@@ -88,6 +93,7 @@
 use std::hint::black_box;
 use std::ops::Range;
 
+use folio::typing::Typist;
 use folio::{BuildMode, Name, Target, World};
 use folio_testkit::composed::{self, Change, Composed};
 use folio_testkit::corpus::{self, Project};
@@ -226,6 +232,45 @@ fn preview_after_edit((mut world, edit): (World, Edit)) -> (usize, World) {
         .edit_source(&edit.path, edit.range, edit.with)
         .expect("a valid edit");
     (black_box(preview(&world)), world)
+}
+
+/// A clock that stands still: total fit is never cut short, so that the
+/// count does not depend on the time.
+struct Still;
+
+impl folio::layout::Clock for Still {
+    fn now(&self) -> std::time::Duration {
+        std::time::Duration::ZERO
+    }
+}
+
+/// The reference document laid out, with a typist settled on it and the
+/// place of the one-word edit to type at (SPEC §12.4, #147).
+fn typist_on_reference() -> (World, Typist, Edit) {
+    let (world, edit) = previewed_word_edit();
+    let mut typist = Typist::new(Target::Pdf, None);
+    assert!(typist.settle(&world).expect("not cancelled"));
+    (world, typist, edit)
+}
+
+fn drop_typist((_, world, typist): (usize, World, Typist)) {
+    drop(typist);
+    drop_world((0, world));
+}
+
+// A keystroke through the typing fast path: the edited paragraph set again
+// on its page and its display list encoded, before the world takes the
+// edit (`folio-wall --only typing-fast` times it against 5 ms).
+#[library_benchmark]
+#[bench::reference(setup = typist_on_reference, teardown = drop_typist)]
+fn type_keystroke((world, mut typist, edit): (World, Typist, Edit)) -> (usize, World, Typist) {
+    let at = edit.range.start;
+    let typed = typist
+        .type_text(&world, &edit.path, at..at, "x", &Still)
+        .expect("a valid edit");
+    let page = typed.page.expect("the fast path");
+    let bytes = folio_render::wire::encode(&page.list).len();
+    (black_box(bytes), world, typist)
 }
 
 /// The reference document checked ([`folio::check`]), with a one-word
@@ -487,7 +532,8 @@ library_benchmark_group!(
         compile_variants,
         compile_paper,
         recompose,
-        parse
+        parse,
+        type_keystroke
     ]
 );
 

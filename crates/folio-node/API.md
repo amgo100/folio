@@ -24,7 +24,7 @@ Prebuilt binaries for hosts, and how a host bundles them, are in
 
 Each version lists what it adds and, before 1.0, what it breaks.
 
-## 0.2.6
+## 0.2.7
 
 Adds what an editor's panels ask of a project (SPEC §12.3, §12.4, #1389),
 each a plain object with byte offsets in the sources' UTF-8 text:
@@ -38,6 +38,18 @@ its body, its node id for edit operations and the elements around it;
 declaration that sets each property and those it overrides, as the language
 server's `folio/styles` answers; and `Project.insertable()` the elements a call
 can make, for an insert menu. Breaks nothing.
+
+## 0.2.6
+
+Adds `Typing` (SPEC §12.4, #147), the typing fast path of one build:
+`new Typing(target, variant?)`, `settle(project)` after each full compile,
+`typeText(project, path, start, end, text)`, which answers `{ page, list,
+optimal, slow }` (the page the fast path set again and its encoded display
+list, or `slow`, why the edit takes the full path) without changing the
+project, `commit(project)`, which makes that edit to the project for a
+host that does not make it through an `Editor` (`null` where the source
+changed since), and `discard()`, which drops it. A keystroke read must be
+in the project, or dropped, before the next `typeText` or `settle`. Breaks nothing.
 
 ## 0.2.5
 

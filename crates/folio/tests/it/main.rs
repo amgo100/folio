@@ -140,6 +140,7 @@ mod templates;
 mod tex;
 mod text;
 mod trailers;
+mod typing;
 mod unsupported;
 mod untrusted_images;
 mod variants;

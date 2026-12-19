@@ -1,6 +1,6 @@
 // What the panels ask of a core (SPEC §12.3, §12.4): the language
 // server's features through the library, as `folio-node`'s `Project`
-// answers them from API 0.2.6 (`complete`, `hover`, `inspect`, `styles`,
+// answers them from API 0.2.7 (`complete`, `hover`, `inspect`, `styles`,
 // `insertable`, `check`, with `builds` and `deckManifest`). Offsets are
 // bytes of the sources' UTF-8 text (`check`'s in the file, as
 // `docs/diagnostics-json.md` gives them). A core is the addon in the host's
@@ -171,7 +171,7 @@ export interface PanelsCore {
   deckManifest(build: Build): Maybe<DeckManifest | null>;
 }
 
-/** The parts of `folio-node`'s `Project` (API 0.2.6) the panels use. */
+/** The parts of `folio-node`'s `Project` (API 0.2.7) the panels use. */
 export interface AddonPanelsProject {
   builds(): unknown;
   complete(path: string, byte: number): unknown;
@@ -183,7 +183,7 @@ export interface AddonPanelsProject {
   deckManifest(target: string, variant: string | null): unknown;
 }
 
-/** The panels' core on a `folio-node` `Project` (API 0.2.6 or later). */
+/** The panels' core on a `folio-node` `Project` (API 0.2.7 or later). */
 export function addonPanelsCore(project: AddonPanelsProject): PanelsCore {
   return {
     builds: () => project.builds() as Build[],

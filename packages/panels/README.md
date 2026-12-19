@@ -16,7 +16,7 @@ Four layers:
   `insertable` (the elements a call can make), `check` (a build's
   diagnostics) and `deckManifest`, all in bytes of the sources' UTF-8 text.
   `addonPanelsCore(project)` makes one from `folio-node`'s `Project` (API
-  0.2.6), and `servePanelsCore(port, core)` serves one over a MessagePort
+  0.2.7), and `servePanelsCore(port, core)` serves one over a MessagePort
   to a `PanelsCoreClient`.
 - The headless models (`models.ts`). `Panels` makes them on one session,
   core and build and keeps them in step: `BuildSwitcher` (the variant,
