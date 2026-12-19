@@ -302,8 +302,10 @@ test("a window reaches only its calls", () => {
   assert.equal(a.constructor, undefined);
   assert.equal(a.toString, undefined);
   assert.deepEqual(Object.keys(a).sort(), [
-    "addNote", "blockAt", "builds", "canShowHidden", "changes", "check", "complete", "deckManifest", "deckSteps", "definition", "docxOutline",
-    "dropBlock", "elementStyle", "exportBuilds", "floatTargets", "formatElement", "formatFloat", "formulaSpeech", "glyphs", "graphic",
+    "addNote", "blockAt", "builds", "canShowHidden", "changes", "check", "commentAreas", "commentEdits", "comments", "complete",
+    "deckManifest", "deckSteps", "definition", "docxOutline",
+    "dropBlock", "elementStyle", "exportBuilds", "floatTargets", "formatElement", "formatFloat", "formulaSpeech", "glyphs",
+    "graphic",
     "graphicEdit", "graphicLabel", "handles", "hover", "info", "insertMenu", "insertable", "inspect", "inspectorForm",
     "layout", "liveSamples", "marginColumn", "masters", "mathEdit", "mathFormula", "mathText", "moveNote", "moveStep",
     "noteAnchor", "open", "pageMirror",
@@ -464,6 +466,56 @@ test("a window's keystrokes take the typing fast path of the build it lays out",
   event = a.transact("main.fol", "Typing", [{ op: "insertText", at: 0, text: "u" }], 1);
   assert.equal(event.page, undefined);
   assert.equal(a.typedCaret(), null);
+});
+
+test("a window's comments are drawn where the pages it laid out last show them", () => {
+  const found = [];
+  class FindPages extends FakePages {
+    find(path, start, end) {
+      found.push([path, start, end]);
+      return [{ page: 0, x: start, y: 0, width: end - start, height: 10, glyphs: true }];
+    }
+  }
+  class CommentProject extends FakeProject {
+    pages(target, variant) {
+      this.laidOut = { target, variant };
+      return new FindPages(this.text("main.fol").split("\n").filter(Boolean));
+    }
+    comments(path) {
+      const at = this.text(path).indexOf("/*?");
+      return at < 0 ? [] : [{ id: "c1", start: 0, end: 3, resolved: false, text: "why?", quote: "one" }];
+    }
+    commentEdits(path, change) { return [{ start: 3, end: 3, text: ` /*? ${change.text} */`, asked: path }]; }
+  }
+  const core = new StudioCore({ ...addon, Project: { open: (s) => new CommentProject(s) } }, () => {});
+  core.open("paper", [
+    { path: "folio.toml", bytes: bytes('[project]\nentry = "main.fol"\n') },
+    { path: "main.fol", bytes: bytes("one/*? why? */\ntwo\n") },
+  ]);
+  const a = windowApi(core, 1);
+  a.open("main.fol");
+  assert.equal(a.comments("main.fol")[0].text, "why?");
+  assert.deepEqual(a.commentEdits("main.fol", { kind: "add", start: 0, end: 3, author: "", text: "how?" }),
+    [{ start: 3, end: 3, text: " /*? how? */", asked: "main.fol" }]);
+  assert.equal(a.commentAreas(0, "main.fol"), null, "nothing laid out yet");
+  const { token } = a.layout({ target: "pdf", variant: "exam", version: null });
+  assert.deepEqual(a.commentAreas(token, "main.fol"),
+    [{ start: 0, end: 3, resolved: false, areas: [{ page: 0, x: 0, y: 0, width: 3, height: 10, glyphs: true }] }]);
+  assert.deepEqual(found, [["main.fol", 0, 3]]);
+  assert.equal(a.commentAreas(token + 1, "main.fol"), null, "another layout's");
+  // An edit since leaves the pages behind the comments' bytes.
+  a.transact("main.fol", "Typing", [{ op: "insertText", at: 0, text: "z" }], 1);
+  assert.equal(a.commentAreas(token, "main.fol"), null);
+  // An addon before API 0.2.23 reads none.
+  const old = new StudioCore(addon, () => {});
+  old.open("paper", [
+    { path: "folio.toml", bytes: bytes('[project]\nentry = "main.fol"\n') },
+    { path: "main.fol", bytes: bytes("one\n") },
+  ]);
+  const w = windowApi(old, 1);
+  assert.throws(() => w.comments("main.fol"), /0\.2\.23/);
+  w.layout({ target: "pdf", variant: "exam", version: null });
+  assert.equal(w.commentAreas(1, "main.fol"), null);
 });
 
 test("a window lays out what the variant hides on request, without the typing fast path", () => {

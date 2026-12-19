@@ -1,4 +1,13 @@
 - complementary "Panels":
+  - heading "Comments" [level=2]
+  - region "Comments":
+    - text: Name
+    - textbox "Name":
+      - /placeholder: Your name
+    - textbox "New comment":
+      - /placeholder: Comment on the selected text
+    - button "Comment"
+    - paragraph: No comments.
   - heading "Element" [level=2]
   - navigation "Elements around the caret":
     - button "exam.question"

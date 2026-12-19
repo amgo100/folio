@@ -9,7 +9,7 @@ import { pathToFileURL } from "node:url";
 const dist = process.env.FOLIO_VIEWER_DIST ?? join(import.meta.dirname, "../dist");
 const load = (name) => import(pathToFileURL(join(dist, `${name}.js`)).href);
 const { decode, DecodeError } = await load("wire");
-const { drawOverlay, ACCENT } = await load("overlay");
+const { drawOverlay, ACCENT, COMMENT, COMMENT_CHOSEN } = await load("overlay");
 
 // A writer of the wire format, as `folio_render::wire::Writer`.
 class Writer {
@@ -126,4 +126,30 @@ test("an overlay draws its marks and labels on a context", () => {
   assert.ok(calls.some((c) => c[0] === "fillText" && c[1] === "exam.question"));
   assert.ok(calls.some((c) => c[0] === "=fillStyle" && c[1] === `rgba(${ACCENT.r},${ACCENT.g},${ACCENT.b},1)`));
   assert.ok(!calls.some((c) => c[0] === "fillText" && c[1] === "paragraph"));
+});
+
+test("a comment's highlight fills its text, or a bar beside an element's box", () => {
+  const calls = [];
+  const ctx = new Proxy({}, {
+    get(target, name) {
+      if (name in target) return target[name];
+      return (...args) => calls.push([name, ...args]);
+    },
+    set(target, name, value) { target[name] = value; calls.push([`=${String(name)}`, value]); return true; },
+  });
+  const rgba = (p) => `rgba(${p.r},${p.g},${p.b},${p.a / 255})`;
+  drawOverlay(ctx, { marks: [
+    { kind: "comment", rect: { x: 10, y: 20, width: 30, height: 12 }, chosen: false, glyphs: true },
+    { kind: "comment", rect: { x: 10, y: 40, width: 200, height: 50 }, chosen: true, glyphs: false },
+  ] }, 1);
+  const fills = calls.filter((c) => c[0] === "fillRect");
+  assert.deepEqual(fills[0], ["fillRect", 10, 20, 30, 12]);
+  // The box's bar stands left of it, as tall as it.
+  assert.equal(fills[1][3], 3);
+  assert.equal(fills[1][4], 50);
+  assert.ok(fills[1][1] < 10);
+  const styles = calls.filter((c) => c[0] === "=fillStyle").map((c) => c[1]);
+  assert.notEqual(rgba(COMMENT), rgba(COMMENT_CHOSEN));
+  assert.equal(styles.length, 2);
+  assert.notEqual(styles[0], styles[1]);
 });

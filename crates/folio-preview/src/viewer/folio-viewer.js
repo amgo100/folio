@@ -1191,9 +1191,10 @@ function drawList(ctx, list, scale, res) {
 // ---- overlay.ts
 // Drawing an editor's overlay of a page (SPEC §12.2, §12.4; #144): the
 // caret, a selection, handles of elements with their names, snap targets,
-// override markers, diagnostic marks and misspelled words' squiggles, as `folio_render::render_overlay`
-// draws them, on a canvas of its own over the page's, so that moving the
-// caret draws the overlay again and never the page.
+// override markers, diagnostic marks and misspelled words' squiggles, as
+// `folio_render::render_overlay` draws them, and the highlights of comments
+// (#173), which only hosts make, on a canvas of its own over the page's, so
+// that moving the caret draws the overlay again and never the page.
 /** The colour of a selection's rectangles: a translucent blue (`folio_render::SELECTION`). */
 const SELECTION = { r: 0x33, g: 0x88, b: 0xff, a: 0x55 };
 /** The colour of the caret, handles and their grips (`folio_render::ACCENT`). */
@@ -1202,6 +1203,12 @@ const ACCENT = { r: 0x1a, g: 0x5f, b: 0xd0, a: 0xff };
 const OVERRIDE = { r: 0xe0, g: 0x8a, b: 0x00, a: 0xff };
 /** The colour of a misspelled word's squiggle (`folio_render::MISSPELLING`). */
 const MISSPELLING = { r: 0xe0, g: 0x30, b: 0x60, a: 0xff };
+/** The colour of a comment's highlight: a translucent yellow. */
+const COMMENT = { r: 0xff, g: 0xc8, b: 0x00, a: 0x48 };
+/** The colour of the highlight of the comment a panel shows. */
+const COMMENT_CHOSEN = { r: 0xff, g: 0xa8, b: 0x00, a: 0x88 };
+/** The width of the bar beside an element a comment is on, in points. */
+const COMMENT_BAR = 3;
 /** The colour of each severity's marks (`folio_render::Severity::color`). */
 const SEVERITY = {
     error: { r: 0xd0, g: 0x1f, b: 0x1f, a: 0xff },
@@ -1277,6 +1284,16 @@ function drawMark(ctx, mark, scale) {
         case "misspelling":
             squiggle(ctx, mark.rect, MISSPELLING);
             return;
+        case "comment": {
+            const paint = mark.chosen ? COMMENT_CHOSEN : COMMENT;
+            // Text is highlighted; an element's box gets a bar at its left, so
+            // that its content stays readable.
+            if (mark.glyphs)
+                fill(ctx, mark.rect, paint);
+            else
+                fill(ctx, { x: mark.rect.x - COMMENT_BAR - 3, y: mark.rect.y, width: COMMENT_BAR, height: mark.rect.height }, paint);
+            return;
+        }
         case "unknown":
             return;
     }
@@ -1709,5 +1726,5 @@ function defineFolioPage(name = "folio-page") {
         customElements.define(name, FolioPageElement);
 }
 
-globalThis.FolioViewer = Object.freeze({ ACCENT, DecodeError, FRAME_THICKNESS, FolioPageElement, GLYPHS_PER_REQUEST, GlyphCache, IMAGE_RETRIES, ImageCache, MAX_CANVAS_PIXELS, MAX_GLYPH_SIZE, MISSPELLING, OVERRIDE, OverlayView, PAINTED_EVENT, PageView, PortTransport, RASTER_TYPES, RETRY_AFTER, SELECTION, SEVERITY, SHOW_AFTER, areasOf, contentHash, context, createCanvas, css, decode, decodeRaster, defineFolioPage, drawGlyphs, drawList, drawOriented, drawOverlay, drawPath, drawState, drawThumbnail, hitTest, pathBounds, sourceAt, spanMap, withSpans, withoutExif });
+globalThis.FolioViewer = Object.freeze({ ACCENT, COMMENT, COMMENT_CHOSEN, DecodeError, FRAME_THICKNESS, FolioPageElement, GLYPHS_PER_REQUEST, GlyphCache, IMAGE_RETRIES, ImageCache, MAX_CANVAS_PIXELS, MAX_GLYPH_SIZE, MISSPELLING, OVERRIDE, OverlayView, PAINTED_EVENT, PageView, PortTransport, RASTER_TYPES, RETRY_AFTER, SELECTION, SEVERITY, SHOW_AFTER, areasOf, contentHash, context, createCanvas, css, decode, decodeRaster, defineFolioPage, drawGlyphs, drawList, drawOriented, drawOverlay, drawPath, drawState, drawThumbnail, hitTest, pathBounds, sourceAt, spanMap, withSpans, withoutExif });
 })();
