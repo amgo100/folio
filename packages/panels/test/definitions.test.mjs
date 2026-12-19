@@ -95,11 +95,14 @@ test("definitions are listed and set in place", async () => {
   assert.equal(await panel.commitEdit(), true);
   assert.equal(panel.editing, null);
   assert.match(editing.files.get("main.fol"), /^#let g = 9\.8\n/u);
-  // A value made a function, and back: empty parameters make a value.
+  // A value made a function, a function of none, and a value again.
   assert.equal(await panel.set(panel.keyOf(panel.definitions[0]), { params: "k", expr: "9.8 * k" }), true);
   assert.match(editing.files.get("main.fol"), /^#let g\(k\) = 9\.8 \* k\n/u);
   assert.equal(await panel.set(panel.keyOf(panel.definitions[0]), { params: " ", expr: "9.8" }), true);
+  assert.match(editing.files.get("main.fol"), /^#let g\(\) = 9\.8\n/u);
+  assert.equal(await panel.set(panel.keyOf(panel.definitions[0]), { params: null, expr: "9.8" }), true);
   assert.match(editing.files.get("main.fol"), /^#let g = 9\.8\n/u);
+  await session.undo();
   await session.undo();
   // Each change is an undo step.
   await session.undo();

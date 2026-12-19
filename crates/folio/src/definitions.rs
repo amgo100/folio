@@ -55,7 +55,8 @@ pub struct Definition {
     pub expr_range: Range<usize>,
     /// What a value evaluates to, as a script's `repr` writes it (cut to
     /// [`VALUE_CHARS`] characters, with `…`), where evaluation bound it;
-    /// `None` for a function.
+    /// `None` for a function, and for a binding of a name the file binds
+    /// again later.
     pub value: Option<EcoString>,
     /// How many times the project's content files read its name, outside
     /// the binding itself: a count of the identifiers that name it, which
@@ -344,7 +345,8 @@ pub fn definitions(world: &World, variant: Option<&Name>) -> Result<Vec<Definiti
             None => None,
         };
         let text = source.text();
-        for binding in bindings(source.root()) {
+        let found = bindings(source.root());
+        for (n, binding) in found.iter().enumerate() {
             let range = binding.node.range();
             // Every read of the name, but those in the binding itself, and
             // for a file other files may import as a module, every field
@@ -370,8 +372,11 @@ pub fn definitions(world: &World, variant: Option<&Name>) -> Result<Vec<Definiti
                         }
                 })
                 .sum();
+            // The file's scope holds what its last binding of a name
+            // binds: an earlier one's value is not known.
+            let last = !found[n + 1..].iter().any(|b| b.name == binding.name);
             let value = match (&binding.params, &scope) {
-                (None, Some(scope)) => scope.get(&binding.name).map(|v| cut(&v.repr())),
+                (None, Some(scope)) if last => scope.get(&binding.name).map(|v| cut(&v.repr())),
                 _ => None,
             };
             out.push(Definition {
@@ -382,7 +387,7 @@ pub fn definitions(world: &World, variant: Option<&Name>) -> Result<Vec<Definiti
                 range,
                 value,
                 uses,
-                name: binding.name,
+                name: binding.name.clone(),
             });
         }
     }

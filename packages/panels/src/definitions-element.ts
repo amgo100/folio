@@ -39,6 +39,8 @@ textarea:focus-visible { outline: 2px solid var(--folio-panel-accent, #0969da); 
 export class FolioDefinitionsElement extends PanelElement<DefinitionsPanel> {
   /** The definition a first click on Remove asked about, by its key's text, until a second confirms. */
   private confirming: string | null = null;
+  /** The new definition whose Name field was focused when it opened; a redraw leaves focus where it is. */
+  private focusedAdding: object | null = null;
 
   constructor() {
     super(STYLE);
@@ -143,7 +145,10 @@ export class FolioDefinitionsElement extends PanelElement<DefinitionsPanel> {
     const label = el("label");
     label.append(el("span", "", "Name"), name);
     editor.prepend(label);
-    queueMicrotask(() => { if (!this.root.activeElement) name.focus(); });
+    if (this.focusedAdding !== adding) {
+      this.focusedAdding = adding;
+      queueMicrotask(() => name.focus());
+    }
     return editor;
   }
 

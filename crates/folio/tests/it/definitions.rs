@@ -247,3 +247,14 @@ fn a_package_s_files_are_not_listed() {
         .collect();
     assert_eq!(names, ["k"]);
 }
+
+#[test]
+fn a_name_bound_again_has_only_its_last_value() {
+    let mut world = World::new(MANIFEST).unwrap();
+    world
+        .set_source("main.fol", "#let g = 9.81\nOld #g.\n#let g = 10\nNew #g.\n")
+        .unwrap();
+    let found = definitions::definitions(&world, None).unwrap();
+    let values: Vec<_> = found.iter().map(|d| d.value.as_deref()).collect();
+    assert_eq!(values, [None, Some("10")]);
+}

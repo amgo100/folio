@@ -67,7 +67,7 @@ export function addonDefinitionsCore(project: AddonDefinitionsProject): Definiti
 
 /** What a definition is set to, or a new one written as. */
 export interface DefinitionDraft {
-  /** A function's parameters; null for a value, and empty ones make a value too. */
+  /** A function's parameters (empty for a function of none); null for a value. */
   params: string | null;
   expr: string;
 }
@@ -292,10 +292,9 @@ export class DefinitionsPanel extends Model {
   }
 }
 
-/** A draft's parameters as a change gives them: none for a value, which empty ones make. */
+/** A draft's parameters as a change gives them: null for a value, empty for a function of none. */
 function paramsOf(draft: DefinitionDraft): string | null {
-  const params = draft.params?.trim() ?? "";
-  return params === "" ? null : params;
+  return draft.params === null ? null : draft.params.trim();
 }
 
 /** How a definition reads: `g = 9.81`, `height(x, u: 1) = …`. */
