@@ -36,66 +36,7 @@ pub(crate) struct NewArgs {
     pub(crate) dir: Option<PathBuf>,
 }
 
-/// A template: its name, what it makes, and its files, each a path in the
-/// project and its text, in which `{compiler}` stands for the compiler
-/// version the manifest pins.
-struct Template {
-    name: &'static str,
-    what: &'static str,
-    files: &'static [(&'static str, &'static str)],
-}
-
-const TEMPLATES: &[Template] = &[
-    Template {
-        name: "exam",
-        what: "a question paper and its mark scheme",
-        files: &[
-            (
-                "folio.toml",
-                include_str!("../../templates/exam/folio.toml"),
-            ),
-            ("main.fol", include_str!("../../templates/exam/main.fol")),
-            (
-                "styles/exam.fsty",
-                include_str!("../../templates/exam/styles/exam.fsty"),
-            ),
-        ],
-    },
-    Template {
-        name: "notes",
-        what: "notes",
-        files: &[
-            (
-                "folio.toml",
-                include_str!("../../templates/notes/folio.toml"),
-            ),
-            ("main.fol", include_str!("../../templates/notes/main.fol")),
-            (
-                "styles/notes.fsty",
-                include_str!("../../templates/notes/styles/notes.fsty"),
-            ),
-        ],
-    },
-    Template {
-        name: "slides",
-        what: "a lesson's slides",
-        files: &[
-            (
-                "folio.toml",
-                include_str!("../../templates/slides/folio.toml"),
-            ),
-            ("main.fol", include_str!("../../templates/slides/main.fol")),
-            (
-                "styles/deck.fsty",
-                include_str!("../../templates/slides/styles/deck.fsty"),
-            ),
-            (
-                "styles/handout.fsty",
-                include_str!("../../templates/slides/styles/handout.fsty"),
-            ),
-        ],
-    },
-];
+use folio::templates::{TEMPLATES, Template};
 
 /// The names of the templates, for messages.
 fn names() -> String {
@@ -109,7 +50,7 @@ fn names() -> String {
 
 /// Runs `folio new`.
 pub(crate) fn new(args: &NewArgs) -> ExitCode {
-    let Some(template) = TEMPLATES.iter().find(|t| t.name == args.template) else {
+    let Some(template) = folio::templates::template(&args.template) else {
         errln!("error: there is no template `{}`", args.template);
         errln!("  = hint: the templates are {}", names());
         return ExitCode::from(USAGE);
@@ -163,15 +104,15 @@ fn create(template: &Template, dir: &Path) -> Result<(), String> {
         _ => {}
     }
     // Every template writes a `folio.toml`.
-    let taken: Vec<&str> = template
-        .files
+    let files = template.files();
+    let taken: Vec<&str> = files
         .iter()
         .map(|(path, _)| *path)
         .filter(|path| fs::symlink_metadata(dir.join(path)).is_ok())
         .collect();
     // A directory on the way must be one, not a file or a link, so that
     // every file is written, inside `dir`, or none.
-    for (path, _) in template.files {
+    for (path, _) in &files {
         let mut walked = PathBuf::new();
         let parents: Vec<_> = Path::new(path).components().collect();
         for component in &parents[..parents.len().saturating_sub(1)] {
@@ -197,11 +138,6 @@ fn create(template: &Template, dir: &Path) -> Result<(), String> {
             listed.join(", ")
         ));
     }
-    let files: Vec<(&str, String)> = template
-        .files
-        .iter()
-        .map(|(path, text)| (*path, text.replace("{compiler}", folio::VERSION)))
-        .collect();
     write_all(dir, &files, |file, bytes| {
         // A file that appeared since the check is not replaced.
         let mut out = fs::OpenOptions::new()
@@ -270,18 +206,6 @@ fn write_all(
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn templates_pin_this_compiler() {
-        for template in TEMPLATES {
-            let (_, manifest) = template.files[0];
-            assert!(
-                manifest.contains("compiler = \"{compiler}\""),
-                "{}",
-                template.name
-            );
-        }
-    }
 
     #[test]
     fn quotes_paths_for_the_shell() {

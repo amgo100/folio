@@ -45,11 +45,16 @@ import { ShowHidden } from "./hidden.ts";
 import { MathEditing } from "./math.ts";
 import { Comments, type CommentsCalls, type ShownComment } from "./comments.ts";
 import { Spelling, type SpellingAnswer, type SpellingCore } from "./spelling.ts";
+import { NewProjectDialog } from "./new-project.ts";
 
 /** What the preload script exposes (`preload.cts`). */
 interface Bridge {
   connect(): void;
   openProject(): Promise<string | null>;
+  /** The project templates (#160). */
+  templates(): Promise<{ name: string; what: string }[]>;
+  /** Starts a project from a template: resolves with an error message, or null. */
+  newProject(name: string): Promise<string | null>;
   status(): Promise<{ root: string | null; problem: string | null }>;
   onCommand(listener: (command: string) => void): void;
   onProblem(listener: (problem: string) => void): void;
@@ -761,7 +766,8 @@ export class StudioWindow {
   command(command: string): void {
     const session = this.session;
     const inEditor = document.activeElement === this.editor;
-    if (command === "zoom-in") this.stepZoom(1);
+    if (command === "new-project") void newProject?.open();
+    else if (command === "zoom-in") this.stepZoom(1);
     else if (command === "zoom-out") this.stepZoom(-1);
     else if (command === "zoom-reset") this.setZoom(1);
     else if (command === "save") void this.save();
@@ -889,6 +895,8 @@ export class StudioWindow {
     const key = (k: string) => (mac ? k.replace("Ctrl+", "⌘") : k);
     const closed = session === null ? "no project is open" : undefined;
     const out: Command[] = [
+      { id: "new-project", title: "File: New Project…", shortcut: key("Ctrl+N"),
+        run: () => newProject?.open() },
       { id: "open", title: "File: Open Project…", shortcut: key("Ctrl+O"),
         run: async () => { const problem = await window.studio.openProject(); if (problem) this.status(problem); } },
       { id: "save", title: "File: Save", shortcut: key("Ctrl+S"), disabled: closed, run: () => this.save() },
@@ -1097,6 +1105,9 @@ export class StudioWindow {
   }
 }
 
+/** The New Project dialog, which works before the core answers. */
+let newProject: NewProjectDialog | null = null;
+
 async function main(): Promise<void> {
   defineFolioEditor();
   definePanels();
@@ -1111,6 +1122,8 @@ async function main(): Promise<void> {
     const problem = await window.studio.openProject();
     if (problem) show(problem);
   });
+  newProject = new NewProjectDialog(element<HTMLDialogElement>("new-project"), window.studio, show);
+  element("new-project-button").addEventListener("click", () => void newProject?.open());
   window.studio.onProblem(show);
   const { problem } = await window.studio.status();
   if (problem) show(problem);

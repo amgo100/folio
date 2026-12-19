@@ -605,4 +605,5 @@ mod step_edit;
 mod store;
 mod style_edit;
 mod tables;
+mod templates;
 mod typing;

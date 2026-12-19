@@ -48,6 +48,12 @@ its tooltip), and the palette clears the log; another project starts a
 log of its own. S2's exit check is that the acceptance exam and lesson
 are written with none.
 
+*New project…* (File menu, Ctrl+N, the toolbar or the palette) offers the
+templates of `folio new` (`folio::templates`, folio-node's `templates()`),
+asks for a folder, writes the template there as `folio new` does (nothing
+when the folder holds a `folio.toml` or a file the template writes) and
+opens it.
+
 Three processes:
 
 - **Main** (`src/main/`): windows and menus, the project folder (read once,

@@ -176,3 +176,40 @@ export async function removeProjectFile(root: string, path: string): Promise<voi
   if (!file) throw new Error(`not a path in the project: ${path}`);
   await rm(file, { force: true });
 }
+
+/**
+ * Writes a template's files into a folder (#160), as `folio new` does: the
+ * folder may hold other files, but nothing is written when it holds a
+ * `folio.toml` or any file the template would write, and a file is never
+ * replaced. Answers why nothing was written, or null.
+ */
+export async function writeTemplate(
+  root: string, files: { path: string; text: string }[],
+): Promise<string | null> {
+  const disk: { file: string; text: string }[] = [];
+  for (const { path, text } of files) {
+    const file = diskPath(root, path);
+    if (!file) return `the template writes ${path}, which is not a path in a project`;
+    disk.push({ file, text });
+  }
+  const exists = async (file: string) => stat(file).then(() => true, () => false);
+  const taken: string[] = [];
+  for (const [i, { file }] of disk.entries()) if (await exists(file)) taken.push(files[i]!.path);
+  if (!taken.includes("folio.toml") && await exists(join(root, "folio.toml"))) taken.unshift("folio.toml");
+  if (taken.length > 0) {
+    return `${root} already holds ${taken.join(", ")}, so no project was created there: choose another folder`;
+  }
+  const written: string[] = [];
+  try {
+    for (const { file, text } of disk) {
+      await mkdir(dirname(file), { recursive: true });
+      // A file that appeared since the check is not replaced.
+      await writeFile(file, text, { flag: "wx" });
+      written.push(file);
+    }
+  } catch (e) {
+    for (const file of written.reverse()) await rm(file, { force: true });
+    return e instanceof Error ? e.message : String(e);
+  }
+  return null;
+}
