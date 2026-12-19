@@ -32,7 +32,9 @@
 // - drawings (#156): a drawing added to the source, opened by a double
 //   click on its arrow, and its start dragged on the page into the source;
 // - formulas (#155): a formula added to the source, opened by a double
-//   click, and a square typed into it by keys.
+//   click, a square typed into it by keys, the formula and its caret
+//   spoken, its source edited in the source field, and a new formula put
+//   at the page's caret by Format > Formula.
 //
 // It prints a JSON report on standard output and exits with 1 when a check
 // fails. Without a display, run it under `xvfb-run`.
@@ -602,9 +604,54 @@ async function run(): Promise<void> {
       report.formula = { text: written, status: await page<string>(window, 'document.getElementById("status").textContent') };
       return /\$a \+ b\^\(?2\)?\$/.test(written) && s.source === s.text && s.laidOut;
     }, 30_000), "keys typed into a formula write its structure to the source");
+    // A screen reader hears the formula in words once the pages are laid
+    // out again, and the caret as it moves.
+    const said = () => page<string>(window, 'document.getElementById("math-speech")?.textContent ?? ""');
+    check(await until("the formula is spoken", async () => {
+      report.formulaSpeech = await said();
+      return /^Formula: a plus b squared/u.test(report.formulaSpeech as string);
+    }, 30_000), "the formula open is spoken in words");
+    await page(window, `document.getElementById("editor").dispatchEvent(new KeyboardEvent("keydown",
+      { key: "Home", bubbles: true, composed: true, cancelable: true }))`);
+    check(await until("the caret is spoken", async () => (await said()) === "In the formula, at the start", 10_000),
+      "the caret of the formula is spoken as it moves");
+    // F2 edits the formula as source; Enter goes back to structure.
+    await page(window, `document.getElementById("editor").dispatchEvent(new KeyboardEvent("keydown",
+      { key: "F2", bubbles: true, composed: true, cancelable: true }))`);
+    check(await until("the source bar opens", async () =>
+      page<boolean>(window, '!document.getElementById("math-source").hidden && document.activeElement?.id === "math-source-input"'),
+    10_000), "F2 opens the formula's source with the keyboard in it");
+    await page(window, `(() => {
+      const input = document.getElementById("math-source-input");
+      input.value = input.value.replace("b^2", "b^3");
+      input.dispatchEvent(new Event("input"));
+    })()`);
+    check(await until("the source is written", async () => /\$a \+ b\^3\$/.test((await state(window))!.text ?? ""), 10_000),
+      "the formula's source field writes the source");
+    await page(window, `document.getElementById("math-source-input").dispatchEvent(new KeyboardEvent("keydown",
+      { key: "Enter", bubbles: true, cancelable: true }))`);
+    check(await until("structure again", async () =>
+      page<boolean>(window, 'document.getElementById("math-source").hidden && window.folioStudio.math?.open === true'),
+    10_000), "Enter in the source field goes back to editing by structure");
     await page(window, `document.getElementById("editor").dispatchEvent(new KeyboardEvent("keydown",
       { key: "Escape", bubbles: true, composed: true }))`);
     check(await page<boolean>(window, "window.folioStudio.math?.open === false"), "Escape closes the formula");
+    // Format > Formula puts a new formula at the page's caret.
+    const text = (await state(window))!.text ?? "";
+    const at = Buffer.byteLength(text.slice(0, text.lastIndexOf("here.")));
+    await page(window, `window.folioStudio.session.select("main.fol", ${at}, ${at})`);
+    await page(window, `window.folioStudio.command("formula")`);
+    check(await until("a new formula opens", async () =>
+      page<boolean>(window, "window.folioStudio.math?.open === true"), 10_000), "Format > Formula opens a new formula");
+    await page(window, `document.getElementById("editor").dispatchEvent(new KeyboardEvent("keydown",
+      { key: "x", bubbles: true, composed: true, cancelable: true }))`);
+    check(await until("the new formula is typed", async () => {
+      const typed = (await state(window))!.text ?? "";
+      report.newFormula = typed.slice(typed.lastIndexOf("\n", typed.lastIndexOf("here.")));
+      return /\$x\$ ?here\./u.test(typed);
+    }, 10_000), "a new formula is typed into by keys");
+    await page(window, `document.getElementById("editor").dispatchEvent(new KeyboardEvent("keydown",
+      { key: "Escape", bubbles: true, composed: true }))`);
   }
 }
 // Not top-level await: Electron emits `ready` only once the main module has

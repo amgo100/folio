@@ -204,6 +204,73 @@ pub fn page_mirror(
     })
 }
 
+/// The speech of the formula written around byte `at` of the file
+/// `path`, as a build shows it (#155, #164): what a screen reader says of
+/// the formula a maths editor has open, in the words of
+/// [`folio_math::speech`] and the language of its text. The innermost
+/// formula whose source holds `at`; `None` where the build shows none
+/// there (content `hidden` or `answer-space` only measures included), where a formula's two instances (content inserted twice, or a
+/// loop) read differently, or where stages before the text stage failed.
+/// It reads the text stage only, so any target's build answers.
+pub fn formula_speech(
+    world: &World,
+    key: &BuildKey,
+    path: &str,
+    at: usize,
+) -> Result<Option<String>, Failed> {
+    stage(world, || {
+        let db = world.db();
+        let build = folio_core::db::Build::versioned(
+            db,
+            world.project(),
+            key.target,
+            key.variant.clone(),
+            key.version.clone(),
+        );
+        let text = folio_core::text::text(db, build).as_ref()?;
+        let spaces: HashSet<Location> = text.spaces.iter().map(|s| s.location).collect();
+        // Only what the variant shows: content that `hidden` and
+        // `answer-space` measure is collected too, but is in no selected
+        // tree.
+        let selected = folio_core::pipeline::select(db, build).as_ref()?;
+        let mut shown = HashSet::new();
+        let mut stack = vec![&selected.styled.root];
+        while let Some(node) = stack.pop() {
+            shown.insert(node.location);
+            stack.extend(node.children.iter());
+        }
+        // The innermost formula's range and its speech; `None` once two
+        // instances of it read differently.
+        let mut best: Option<(Range<usize>, Option<String>)> = None;
+        for math in &text.maths {
+            if math.location == Location::DETACHED
+                || spaces.contains(&math.location)
+                || !shown.contains(&math.location)
+            {
+                continue;
+            }
+            let Some((file, range)) = place(world, math.location) else {
+                continue;
+            };
+            if file != path || !(range.start <= at && at < range.end) {
+                continue;
+            }
+            let lang = SpeechLang::from_tag(&math.settings.lang);
+            let speech = math.formula.speech(&math.settings.number, lang);
+            match &mut best {
+                Some((r, said)) if *r == range => {
+                    if said.as_deref() != Some(speech.as_str()) {
+                        *said = None;
+                    }
+                }
+                Some((r, _)) if r.len() <= range.len() => {}
+                _ => best = Some((range, Some(speech))),
+            }
+        }
+        best.and_then(|(_, said)| said)
+    })
+}
+
 /// The page's text by the box that holds it.
 #[derive(Default)]
 struct Reader {

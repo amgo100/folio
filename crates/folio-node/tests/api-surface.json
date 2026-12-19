@@ -1,5 +1,5 @@
 {
-  "api": "0.2.25",
+  "api": "0.2.26",
   "exports": {
     "Deck": [
       "advanceTo",
@@ -117,6 +117,7 @@
       "exportPortable",
       "formatElement",
       "formatFloat",
+      "formulaSpeech",
       "ghostPages",
       "ghostPagesAsync",
       "ghostSourceAt",
