@@ -42,15 +42,24 @@ export function folioSync(panels: Panels, path: string): Extension {
     const take = () => {
       if (disposed || inflight > 0) return;
       const text = session.text(path);
-      const doc = view.state.doc.toString();
+      const state = view.state;
+      const doc = state.sliceDoc();
       if (text === null || text === doc) return;
       let start = 0;
       while (start < doc.length && start < text.length && doc.charCodeAt(start) === text.charCodeAt(start)) start++;
       let end = 0;
       while (end < doc.length - start && end < text.length - start
         && doc.charCodeAt(doc.length - 1 - end) === text.charCodeAt(text.length - 1 - end)) end++;
+      // Never between the two characters of a line break.
+      const sep = state.lineBreak;
+      while (start > 0 && sep.length > 1 && doc.startsWith(sep, start - 1)) start--;
+      while (end > 0 && sep.length > 1 && doc.startsWith(sep, doc.length - end - 1)) end--;
       view.dispatch({
-        changes: { from: start, to: doc.length - end, insert: text.slice(start, text.length - end) },
+        changes: {
+          from: posAtIndex(state, start),
+          to: posAtIndex(state, doc.length - end),
+          insert: text.slice(start, text.length - end),
+        },
         annotations: [fromSession.of(true)],
       });
     };
@@ -60,13 +69,15 @@ export function folioSync(panels: Panels, path: string): Extension {
     return {
       update(update: ViewUpdate) {
         if (!update.docChanged || update.transactions.some((t) => t.annotation(fromSession))) return;
-        const before = update.startState.doc.toString();
+        const start = update.startState;
+        const before = start.sliceDoc();
+        const sep = update.state.lineBreak;
         const ops: Op[] = [];
         update.changes.iterChanges((fromA, toA, _fromB, _toB, inserted) => {
           ops.push({
             op: "editSource",
-            range: { start: byteAt(before, fromA), end: byteAt(before, toA) },
-            text: inserted.toString(),
+            range: { start: byteAt(before, indexAt(start, fromA)), end: byteAt(before, indexAt(start, toA)) },
+            text: inserted.sliceString(0, inserted.length, sep),
           });
         });
         // Last first, so that each range is where the text before it left it.
@@ -86,14 +97,34 @@ export function folioSync(panels: Panels, path: string): Extension {
   });
 }
 
+/**
+ * The index in the document's text (`sliceDoc()`, its line breaks as the
+ * file writes them) of a document position, which counts a line break as
+ * one character.
+ */
+function indexAt(state: EditorState, pos: number): number {
+  const extra = state.lineBreak.length - 1;
+  return extra > 0 ? pos + (state.doc.lineAt(pos).number - 1) * extra : pos;
+}
+
+/** The document position of an index in the document's text. */
+function posAtIndex(state: EditorState, index: number): number {
+  const sep = state.lineBreak;
+  if (sep.length === 1) return index;
+  const text = state.sliceDoc();
+  let breaks = 0;
+  for (let i = text.indexOf(sep); i !== -1 && i < index; i = text.indexOf(sep, i + sep.length)) breaks++;
+  return index - breaks * (sep.length - 1);
+}
+
 /** The byte offset of a document position, in the session's text as the pane has it. */
 function byteOf(state: EditorState, pos: number): number {
-  return byteAt(state.doc.sliceString(0, pos), pos);
+  return byteAt(state.sliceDoc(), indexAt(state, pos));
 }
 
 /** The document position of a byte offset of the pane's text. */
 function posOf(state: EditorState, byte: number): number {
-  return utf16At(state.doc.toString(), byte);
+  return posAtIndex(state, utf16At(state.sliceDoc(), byte));
 }
 
 /** Completion from the core: element names, fields, labels, properties, keywords and tokens. */
@@ -104,7 +135,7 @@ export function folioCompletion(panels: Panels, path: string): Extension {
       await panels.session.drained();
       if (context.aborted) return null;
       const state = context.state;
-      if (state.doc.toString() !== panels.session.text(path)) return null;
+      if (state.sliceDoc() !== panels.session.text(path)) return null;
       const answer = await panels.core.complete(path, byteOf(state, context.pos));
       if (!answer || context.aborted || answer.items.length === 0) return null;
       return {
@@ -128,7 +159,7 @@ export function folioCompletion(panels: Panels, path: string): Extension {
 export function folioHover(panels: Panels, path: string): Extension {
   return hoverTooltip(async (view, pos) => {
     const state = view.state;
-    if (state.doc.toString() !== panels.session.text(path)) return null;
+    if (state.sliceDoc() !== panels.session.text(path)) return null;
     const answer = await panels.core.hover(path, byteOf(state, pos));
     if (!answer) return null;
     return {
@@ -172,7 +203,7 @@ export function folioLint(panels: Panels, path: string): Extension {
   return [
     linter((view) => {
       const state = view.state;
-      if (state.doc.toString() !== panels.session.text(path)) return [];
+      if (state.sliceDoc() !== panels.session.text(path)) return [];
       const out: LintDiagnostic[] = [];
       for (const d of panels.diagnostics.of(path)) {
         const at = d.location!;
@@ -312,7 +343,17 @@ export function folioHighlight(path: string): Extension {
   return [path.endsWith(".fsty") ? stylesheet : content, syntaxHighlighting(style)];
 }
 
-/** Every extension of the source pane for the file at `path`. */
+/**
+ * The file's own line breaks, so that the document's text is the file's
+ * byte for byte: CRLF where the file has one, else LF alone, a lone CR
+ * kept as a character. A pane's state must have it for its offsets to be
+ * the session's.
+ */
+export function lineSeparator(text: string): Extension {
+  return EditorState.lineSeparator.of(text.includes("\r\n") ? "\r\n" : "\n");
+}
+
+/** Every extension of the source pane for the file at `path`, beside `lineSeparator` of its text. */
 export function folioSource(panels: Panels, path: string): Extension {
   return [
     folioHighlight(path),
@@ -338,7 +379,7 @@ export function folioSource(panels: Panels, path: string): Extension {
 export async function openSource(panels: Panels, path: string, extensions: Extension = []): Promise<EditorState | null> {
   const text = await panels.session.load(path);
   if (text === null) return null;
-  return EditorState.create({ doc: text, extensions: [folioSource(panels, path), extensions] });
+  return EditorState.create({ doc: text, extensions: [lineSeparator(text), folioSource(panels, path), extensions] });
 }
 
 /** Shows `range` (bytes) of the pane's file: selects it and scrolls it into view. */

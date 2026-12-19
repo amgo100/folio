@@ -146,6 +146,7 @@ test("the style panel groups and filters the computed style and reveals declarat
 test("the insert menu filters and inserts blocks after the caret's block, inline elements around the selection", async () => {
   const { session, panels } = await setup();
   assert.deepEqual(panels.insert.groups().map((g) => g.detail), ["component `exam`", "built in"]);
+  assert.deepEqual(panels.insert.groups()[1].items.map((i) => i.name), ["strong"]);
   panels.insert.setQuery("str");
   assert.deepEqual(panels.insert.filtered().map((i) => i.name), ["strong"]);
   panels.insert.setQuery("ar");
@@ -165,6 +166,12 @@ test("the insert menu filters and inserts blocks after the caret's block, inline
   const strong = panels.insert.items.find((i) => i.name === "strong");
   assert.equal(await panels.insert.insert(strong), true);
   assert.ok(session.text("main.fol").includes("Find the #strong[force]."));
+  // With a required field, written with its placeholder.
+  const t2 = session.text("main.fol");
+  await session.select("main.fol", offset(t2, "Find"), offset(t2, "Find") + 4);
+  const link = panels.insert.items.find((i) => i.name === "link");
+  assert.equal(await panels.insert.insert(link), true);
+  assert.ok(session.text("main.fol").includes('#link(href: "")[Find] the'), session.text("main.fol"));
   // Before a blank line: a blank line on each side.
   await session.select("main.fol", offset(MAIN, "Find"), offset(MAIN, "Find"));
   const part = panels.insert.items.find((i) => i.name === "part");

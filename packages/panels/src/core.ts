@@ -156,8 +156,10 @@ export interface PanelsCore {
   builds(): Maybe<Build[]>;
   complete(path: string, byte: number): Maybe<Completion | null>;
   hover(path: string, byte: number): Maybe<Hover | null>;
-  inspect(build: Build, path: string, byte: number): Maybe<Inspection | null>;
-  styles(build: Build, path: string, byte: number): Maybe<Styles | null>;
+  /** The element at `byte`, or innermost around bytes `byte` to `end`: an element's own range chooses it. */
+  inspect(build: Build, path: string, byte: number, end?: number): Maybe<Inspection | null>;
+  /** The computed style of the element `inspect` answers for. */
+  styles(build: Build, path: string, byte: number, end?: number): Maybe<Styles | null>;
   insertable(): Maybe<Insertable[]>;
   check(build: Build): Maybe<Diagnostic[]>;
   deckManifest(build: Build): Maybe<DeckManifest | null>;
@@ -168,8 +170,8 @@ export interface AddonPanelsProject {
   builds(): unknown;
   complete(path: string, byte: number): unknown;
   hover(path: string, byte: number): unknown;
-  inspect(target: string, variant: string | null, path: string, byte: number): unknown;
-  styles(target: string, variant: string | null, path: string, byte: number): unknown;
+  inspect(target: string, variant: string | null, path: string, byte: number, end?: number | null): unknown;
+  styles(target: string, variant: string | null, path: string, byte: number, end?: number | null): unknown;
   insertable(): unknown;
   check(target: string, variant: string | null, version: string | null): string;
   deckManifest(target: string, variant: string | null): unknown;
@@ -181,8 +183,8 @@ export function addonPanelsCore(project: AddonPanelsProject): PanelsCore {
     builds: () => project.builds() as Build[],
     complete: (path, byte) => project.complete(path, byte) as Completion | null,
     hover: (path, byte) => project.hover(path, byte) as Hover | null,
-    inspect: (b, path, byte) => project.inspect(b.target, b.variant, path, byte) as Inspection | null,
-    styles: (b, path, byte) => project.styles(b.target, b.variant, path, byte) as Styles | null,
+    inspect: (b, path, byte, end) => project.inspect(b.target, b.variant, path, byte, end ?? null) as Inspection | null,
+    styles: (b, path, byte, end) => project.styles(b.target, b.variant, path, byte, end ?? null) as Styles | null,
     insertable: () => project.insertable() as Insertable[],
     check: (b) => JSON.parse(project.check(b.target, b.variant, b.version)) as Diagnostic[],
     deckManifest: (b) => project.deckManifest(b.target, b.variant) as DeckManifest | null,
@@ -195,8 +197,8 @@ export function servePanelsCore(port: MessagePort, core: PanelsCore): () => void
     builds: () => core.builds(),
     complete: (path: string, byte: number) => core.complete(path, byte),
     hover: (path: string, byte: number) => core.hover(path, byte),
-    inspect: (build: Build, path: string, byte: number) => core.inspect(build, path, byte),
-    styles: (build: Build, path: string, byte: number) => core.styles(build, path, byte),
+    inspect: (build: Build, path: string, byte: number, end?: number) => core.inspect(build, path, byte, end),
+    styles: (build: Build, path: string, byte: number, end?: number) => core.styles(build, path, byte, end),
     insertable: () => core.insertable(),
     check: (build: Build) => core.check(build),
     deckManifest: (build: Build) => core.deckManifest(build),
@@ -211,8 +213,12 @@ export class PanelsCoreClient implements PanelsCore {
   builds() { return this.call<Build[]>("builds"); }
   complete(path: string, byte: number) { return this.call<Completion | null>("complete", path, byte); }
   hover(path: string, byte: number) { return this.call<Hover | null>("hover", path, byte); }
-  inspect(build: Build, path: string, byte: number) { return this.call<Inspection | null>("inspect", build, path, byte); }
-  styles(build: Build, path: string, byte: number) { return this.call<Styles | null>("styles", build, path, byte); }
+  inspect(build: Build, path: string, byte: number, end?: number) {
+    return this.call<Inspection | null>("inspect", build, path, byte, end);
+  }
+  styles(build: Build, path: string, byte: number, end?: number) {
+    return this.call<Styles | null>("styles", build, path, byte, end);
+  }
   insertable() { return this.call<Insertable[]>("insertable"); }
   check(build: Build) { return this.call<Diagnostic[]>("check", build); }
   deckManifest(build: Build) { return this.call<DeckManifest | null>("deckManifest", build); }

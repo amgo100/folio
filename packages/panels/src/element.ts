@@ -269,10 +269,13 @@ export class FolioInspectorElement extends PanelElement<Inspector> {
       input.dataset.key = id;
       input.value = f.written?.text ?? "";
       input.placeholder = f.default ?? f.type;
+      // Enter and the change that follows it make one edit.
+      let made: string | null = null;
       const commit = () => {
         if (!input.isConnected) return;
         const value = input.value.trim();
-        if (value === (f.written?.text ?? "")) return;
+        if (value === (f.written?.text ?? "") || value === made) return;
+        made = value;
         void (value === "" ? model.removeField(f.name) : model.setField(f.name, value));
       };
       input.addEventListener("keydown", (e) => {
@@ -301,10 +304,14 @@ export class FolioInspectorElement extends PanelElement<Inspector> {
     input.setAttribute("part", "classes");
     input.value = found.classes.join(" ");
     input.placeholder = "none";
+    let made: string | null = null;
     const commit = () => {
       if (!input.isConnected) return;
       const next = input.value.split(/\s+/).filter(Boolean);
-      if (next.join(" ") !== found.classes.join(" ")) void model.setClasses(next);
+      const text = next.join(" ");
+      if (text === found.classes.join(" ") || text === made) return;
+      made = text;
+      void model.setClasses(next);
     };
     input.addEventListener("keydown", (e) => {
       if (e.key === "Enter") {

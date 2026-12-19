@@ -36,8 +36,8 @@ export class Model {
   }
 }
 
-/** A place in a source: a path and a byte offset. */
-export interface Place { path: string; offset: number }
+/** A place in a source: a path and a byte offset, or bytes `offset` to `end`. */
+export interface Place { path: string; offset: number; end?: number }
 
 /** What the panels tell a host or another view to show. */
 export type PanelsEvent =
@@ -176,12 +176,13 @@ export class Inspector extends Model {
     super();
     this.panels = panels;
   }
-  /** Where it asks: the pinned element's start, or the caret. */
+  /** Where it asks: the pinned element's range, which chooses it, or the caret. */
   place(): Place | null {
     const focus = this.panels.session.focus;
     if (!focus) return null;
-    if (this.pinned && this.path === focus.path) return { path: focus.path, offset: this.pinned.range.start };
-    return { ...focus };
+    const pin = this.pinned;
+    if (pin && this.path === focus.path) return { path: focus.path, offset: pin.range.start, end: pin.range.end };
+    return { path: focus.path, offset: focus.offset };
   }
   /** Asks again for the element at its place. */
   async refresh(): Promise<void> {
@@ -189,7 +190,7 @@ export class Inspector extends Model {
       await this.panels.session.drained();
       const place = this.place();
       if (!place) return { place, found: null };
-      return { place, found: await this.panels.core.inspect(this.panels.build, place.path, place.offset) };
+      return { place, found: await this.panels.core.inspect(this.panels.build, place.path, place.offset, place.end) };
     });
     if (answer === "stale") return;
     const { place, found } = answer.value;
@@ -276,7 +277,7 @@ export class StylePanel extends Model {
     const answer = await this.latest.run(async () => {
       await this.panels.session.drained();
       const place = this.panels.inspector.place();
-      return place ? this.panels.core.styles(this.panels.build, place.path, place.offset) : null;
+      return place ? this.panels.core.styles(this.panels.build, place.path, place.offset, place.end) : null;
     });
     if (answer === "stale") return;
     this.styles = answer.value;
@@ -369,7 +370,16 @@ export class InsertMenu extends Model {
     const inline = item.kind === "inline" || item.kind === "note";
     const range = session.range();
     if (inline && item.body !== "none" && range && range.path === path) {
-      const event = await session.edit(path, label, [{ op: "wrapIn", range: { start: range.start, end: range.end }, callee: item.name }]);
+      // Around the selection; with required fields, written with their
+      // placeholders as the call's head.
+      const op: Op = item.required.length === 0
+        ? { op: "wrapIn", range: { start: range.start, end: range.end }, callee: item.name }
+        : {
+          op: "editSource",
+          range: { start: range.start, end: range.end },
+          text: `${callText(item).text.slice(0, -2)}[${session.selectedText()}]`,
+        };
+      const event = await session.edit(path, label, [op]);
       await this.panels.refreshAround();
       return event !== null && event.changes.length > 0;
     }

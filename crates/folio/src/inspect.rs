@@ -21,6 +21,7 @@ use folio_syntax::ast::AstNode;
 use folio_syntax::{LinkedNode, NodeId, Span, SyntaxKind, ast};
 
 use crate::definition::type_text;
+use crate::explain::ElementAt;
 use crate::{Failed, Name, World};
 
 /// A field of an element, as its schema declares it and its call writes
@@ -127,56 +128,123 @@ pub fn kind_name(kind: ElementKind) -> &'static str {
     }
 }
 
-/// What the inspector shows for the element of a build written innermost
-/// around a byte of a source (of the instances one place makes, the first
-/// in document order). `None` where the build styles no element written
-/// there, or the document could not be styled. Fails when an edit to the
-/// world cancels it, or a query panics in a long-lived world.
-pub fn inspect(
+/// The element of a build written innermost around bytes `range` of a
+/// source (of the instances one place makes, the first in document order),
+/// with the elements around it in the styled tree that are written in the
+/// same source, from the outermost in. With an empty range, the element
+/// [`crate::explain::element_at`] finds at that byte; with an element's own
+/// range, that element, even where a child starts at the same byte. `None`
+/// where the build styles no element written there. Fails when an edit to
+/// the world cancels it, or a query panics in a long-lived world.
+pub fn element_around(
     world: &World,
     target: Target,
     variant: Option<&Name>,
     path: &str,
-    byte: usize,
-) -> Result<Option<Inspection>, Failed> {
-    let Some(at) = crate::explain::element_at(world, target, variant, path, byte)? else {
+    range: Range<usize>,
+) -> Result<Option<(ElementAt, Vec<Around>)>, Failed> {
+    let Some(styled) = crate::styles(world, target, variant)? else {
         return Ok(None);
     };
     let Some(source) = world.source(path) else {
         return Ok(None);
     };
-    let Some(styled) = crate::styles(world, target, variant)? else {
-        return Ok(None);
-    };
-    // Every element written around the byte in this source, once per
-    // place: the first instance in document order.
-    let mut around: Vec<(QualifiedName, Span, Range<usize>)> = Vec::new();
-    fn walk(
-        node: &StyledNode,
+    struct Best<'a> {
+        node: &'a StyledNode,
+        range: Range<usize>,
+        chain: Vec<Around>,
+    }
+    fn walk<'a>(
+        node: &'a StyledNode,
         source: &folio_syntax::Source,
-        byte: usize,
-        around: &mut Vec<(QualifiedName, Span, Range<usize>)>,
+        want: &Range<usize>,
+        stack: &mut Vec<Around>,
+        best: &mut Option<Best<'a>>,
     ) {
+        let mut pushed = false;
         if let NodeName::Element(name) = &node.name
             && node.span.id() == Some(source.id())
             && let Some(found) = source.find(node.span)
         {
             let range = found.range();
-            if range.start <= byte
-                && byte <= range.end
-                && !around.iter().any(|(_, s, _)| *s == node.span)
-            {
-                around.push((name.clone(), node.span, range));
+            if range.start <= want.start && want.end <= range.end {
+                // Of nodes written in the same place, the first in
+                // document order.
+                if best.as_ref().is_none_or(|b| range.len() < b.range.len()) {
+                    *best = Some(Best {
+                        node,
+                        range: range.clone(),
+                        chain: stack.clone(),
+                    });
+                }
+                stack.push(Around {
+                    name: name.clone(),
+                    span: node.span,
+                    range,
+                });
+                pushed = true;
             }
         }
         for child in &node.children {
-            walk(child, source, byte, around);
+            walk(child, source, want, stack, best);
+        }
+        if pushed {
+            stack.pop();
         }
     }
-    walk(&styled.root, &source, byte, &mut around);
-    // Outermost first; of equal ranges (an element made by markup inside
-    // another's), the one met first.
-    around.sort_by(|a, b| b.2.len().cmp(&a.2.len()).then(a.2.start.cmp(&b.2.start)));
+    let mut best = None;
+    walk(&styled.root, &source, &range, &mut Vec::new(), &mut best);
+    let Some(best) = best else {
+        return Ok(None);
+    };
+    let NodeName::Element(name) = &best.node.name else {
+        return Ok(None);
+    };
+    let label = crate::document(world, variant)?
+        .as_ref()
+        .and_then(|doc| crate::explain::label_of(&doc.root, best.node.location));
+    Ok(Some((
+        ElementAt {
+            name: name.clone(),
+            label,
+            location: best.node.location,
+            span: best.node.span,
+            range: best.range,
+        },
+        best.chain,
+    )))
+}
+
+/// An element around another in the styled tree, written in the same
+/// source.
+#[derive(Debug, Clone, Eq, PartialEq, Hash)]
+pub struct Around {
+    /// Its name.
+    pub name: QualifiedName,
+    /// Its node in the source.
+    pub span: Span,
+    /// Its bytes in the source.
+    pub range: Range<usize>,
+}
+
+/// What the inspector shows for the element of a build written innermost
+/// around bytes `range` of a source, as [`element_around`] finds it. `None`
+/// where the build styles no element written there, or the document could
+/// not be styled. Fails when an edit to the world cancels it, or a query
+/// panics in a long-lived world.
+pub fn inspect(
+    world: &World,
+    target: Target,
+    variant: Option<&Name>,
+    path: &str,
+    range: Range<usize>,
+) -> Result<Option<Inspection>, Failed> {
+    let Some((at, around)) = element_around(world, target, variant, path, range)? else {
+        return Ok(None);
+    };
+    let Some(source) = world.source(path) else {
+        return Ok(None);
+    };
     let inspected = |name: &QualifiedName, span: Span, range: Range<usize>| Inspected {
         kind: schema_of(world, name).map(|s| s.kind),
         node: source
@@ -188,8 +256,7 @@ pub fn inspect(
     };
     let ancestors = around
         .iter()
-        .filter(|(_, span, _)| *span != at.span)
-        .map(|(name, span, range)| inspected(name, *span, range.clone()))
+        .map(|a| inspected(&a.name, a.span, a.range.clone()))
         .collect();
     let element = inspected(&at.name, at.span, at.range.clone());
     let linked = source.find(at.span);
@@ -199,27 +266,28 @@ pub fn inspect(
         .unwrap_or_default();
     let schema = schema_of(world, &at.name);
     let mut fields = Vec::new();
-    let mut positional_written = written.positional.iter();
+    // Written positional arguments, by the names evaluation binds them to.
     if let Some(schema) = schema {
+        let by_position: Vec<(EcoString, Written)> = schema
+            .positional_order()
+            .zip(written.positional.iter())
+            .filter(|(name, _)| *name != folio_component::BODY)
+            .map(|(name, w)| (EcoString::from(name), w.clone()))
+            .collect();
         for decl in &schema.fields {
             let name: EcoString = decl.name.as_str().into();
             let positional = schema.positional.contains(&decl.name);
-            let by_name = written
-                .named
-                .iter()
-                .find(|(n, _)| *n == name)
-                .map(|(_, w)| w.clone());
-            let by_position = if positional && by_name.is_none() {
-                positional_written.next().cloned()
-            } else {
-                None
+            let find = |list: &[(EcoString, Written)]| {
+                list.iter()
+                    .find(|(n, _)| *n == name)
+                    .map(|(_, w)| w.clone())
             };
             fields.push(Field {
                 ty: type_text(&decl.ty),
                 default: decl.default.as_ref().map(crate::explain::value_text),
                 required: decl.default.is_none(),
                 positional,
-                written: by_name.or(by_position),
+                written: find(&written.named).or_else(|| find(&by_position)),
                 name,
             });
         }
@@ -284,8 +352,13 @@ fn written_args(call: &LinkedNode<'_>, text: &str) -> Args {
     let Some(args) = call.children().find(|c| c.kind() == SyntaxKind::Args) else {
         return out;
     };
+    // Content blocks after the parentheses are the body; inside them, a
+    // content block is a positional argument like any other.
+    let mut in_parens = false;
     for child in args.children() {
         match child.kind() {
+            SyntaxKind::LeftParen => in_parens = true,
+            SyntaxKind::RightParen => in_parens = false,
             SyntaxKind::Named => {
                 let Some(named) = child.cast::<ast::Named<'_>>() else {
                     continue;
@@ -301,8 +374,8 @@ fn written_args(call: &LinkedNode<'_>, text: &str) -> Args {
                     },
                 ));
             }
-            // A content block is the body, not a field.
-            SyntaxKind::ContentBlock | SyntaxKind::Spread => {}
+            SyntaxKind::ContentBlock if !in_parens => {}
+            SyntaxKind::Spread => {}
             kind if !kind.is_trivia() && child.cast::<ast::Expr<'_>>().is_some() => {
                 out.positional.push(Written {
                     text: slice(&child.range()),
@@ -340,11 +413,43 @@ pub struct Insertable {
 /// after `#` offers them: the project's own, the built-in ones, then each
 /// component's.
 pub fn insertable(world: &World) -> Vec<Insertable> {
+    let db = world.db();
+    let host = folio_core::db::component_host(db, world.project()).as_ref();
+    // Each item's schema as completion resolved it: the project's own, a
+    // built-in one, or its component's.
+    let schema = |label: &str, detail: &str| -> Option<&ElementSchema> {
+        fn in_component<'a>(
+            component: &'a folio_component::Registered,
+            name: &str,
+        ) -> Option<&'a ElementSchema> {
+            component
+                .declarations
+                .elements
+                .iter()
+                .find(|s| s.name.as_str() == name)
+        }
+        if detail == "this project" {
+            let project = host?
+                .components()
+                .find(|c| c.name().as_str() == folio_core::eval::PROJECT)?;
+            return in_component(project, label);
+        }
+        if detail == "built in" {
+            return folio_core::model::builtins()
+                .iter()
+                .find(|b| b.schema.name.as_str() == label)
+                .map(|b| &b.schema);
+        }
+        let component = host?
+            .components()
+            .find(|c| detail == format!("component `{}`", c.name()))?;
+        let name = label.rsplit_once('.').map_or(label, |(_, name)| name);
+        in_component(component, name)
+    };
     crate::complete::elements(world, "", true)
         .into_iter()
         .filter_map(|item| {
-            let name = QualifiedName::new(&item.label)?;
-            let schema = schema_of(world, &name)?;
+            let schema = schema(&item.label, &item.detail)?;
             Some(Insertable {
                 name: item.label,
                 detail: item.detail,

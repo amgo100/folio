@@ -42,7 +42,7 @@ fn the_inspector_and_styles_of_a_figure() {
     let host = host();
     let byte = MAIN.find("placement").unwrap();
     let found = host
-        .inspect("pdf", None, "main.fol", byte)
+        .inspect("pdf", None, "main.fol", byte, None)
         .unwrap()
         .unwrap();
     assert_eq!(found["element"]["name"], "figure");
@@ -57,7 +57,10 @@ fn the_inspector_and_styles_of_a_figure() {
         .expect("a placement field");
     assert_eq!(placement["written"]["text"], "top");
 
-    let styles = host.styles("pdf", None, "main.fol", byte).unwrap().unwrap();
+    let styles = host
+        .styles("pdf", None, "main.fol", byte, None)
+        .unwrap()
+        .unwrap();
     let space = styles["properties"]
         .as_array()
         .unwrap()
@@ -69,11 +72,11 @@ fn the_inspector_and_styles_of_a_figure() {
     assert_eq!(space["declaration"]["selector"], "figure");
 
     assert!(
-        host.inspect("pdf", None, "main.fol", 10_000)
+        host.inspect("pdf", None, "main.fol", 10_000, None)
             .unwrap()
             .is_none()
     );
-    assert!(host.inspect("nope", None, "main.fol", byte).is_err());
+    assert!(host.inspect("nope", None, "main.fol", byte, None).is_err());
 }
 
 #[test]

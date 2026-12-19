@@ -58,6 +58,7 @@ const SCHEMAS = {
   part: { kind: "block", fields: [["marks", "int", "none"]], body: "blocks" },
   slide: { kind: "slide", fields: [], body: "blocks" },
   strong: { kind: "inline", fields: [], body: "inline" },
+  link: { kind: "inline", fields: [["href", "str", null]], body: "inline" },
 };
 
 /** The panels' core and the editing core on `files` (path → text). */
@@ -100,7 +101,7 @@ export function toyPanels(files) {
     return transact(path, label, out, group);
   };
   const element = (c) => ({ name: c.name, node: c.start + 1, range: { start: c.start, end: c.end }, kind: SCHEMAS[c.name]?.kind ?? null });
-  const around = (path, byte) => calls(text(path)).filter((c) => c.start <= byte && byte <= c.end)
+  const around = (path, byte, end = byte) => calls(text(path)).filter((c) => c.start <= byte && end <= c.end)
     .sort((a, b) => (b.end - b.start) - (a.end - a.start));
   const panels = {
     calls: panelCalls,
@@ -130,11 +131,11 @@ export function toyPanels(files) {
       if (!c || byte > c.start + 1 + bytes(c.name)) return null;
       return { range: { start: c.start + 1, end: c.start + 1 + bytes(c.name) }, text: `# \`${c.name}\`\n\nA toy element.` };
     },
-    async inspect(build, path, byte) {
-      panelCalls.push(["inspect", build.variant, path, byte]);
+    async inspect(build, path, byte, end) {
+      panelCalls.push(["inspect", build.variant, path, byte, end]);
       const delay = panels.delays.shift();
       if (delay) await new Promise((r) => setTimeout(r, delay));
-      const chain = around(path, byte);
+      const chain = around(path, byte, end ?? byte);
       const c = chain.pop();
       if (!c) return null;
       const schema = SCHEMAS[c.name] ?? { kind: null, fields: [], body: "none" };
@@ -154,9 +155,9 @@ export function toyPanels(files) {
         ancestors: chain.map(element),
       };
     },
-    styles(build, path, byte) {
-      panelCalls.push(["styles", build.variant, path, byte]);
-      const c = around(path, byte).pop();
+    styles(build, path, byte, end) {
+      panelCalls.push(["styles", build.variant, path, byte, end]);
+      const c = around(path, byte, end ?? byte).pop();
       if (!c) return null;
       const decl = { path: "main.fsty", range: { start: 0, end: 18 }, text: "space-before: 6pt", selector: c.name, origin: "project", specificity: [0, 0, 1], override: false, fits: true };
       return {

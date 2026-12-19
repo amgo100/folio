@@ -304,8 +304,8 @@ impl JsProject {
         self.host.hover(&path, index(byte))
     }
 
-    /// The element of a build at byte `byte` of the source at `path`,
-    /// for an inspector: its fields as written, classes, body and the
+    /// The element of a build at byte `byte` of the source at `path`, or
+    /// innermost around bytes `byte` to `end`, for an inspector: its fields as written, classes, body and the
     /// elements around it, or `null` (`host::Host::inspect`).
     #[napi]
     pub fn inspect(
@@ -314,14 +314,20 @@ impl JsProject {
         variant: Option<String>,
         path: String,
         byte: u32,
+        end: Option<u32>,
     ) -> Result<Option<serde_json::Value>> {
         self.host
-            .inspect(&target, variant.as_deref(), &path, index(byte))
+            .inspect(
+                &target,
+                variant.as_deref(),
+                &path,
+                index(byte),
+                end.map(index),
+            )
             .map_err(js)
     }
 
-    /// The computed style of the element of a build at byte `byte` of the
-    /// source at `path`, with the declaration that sets each property and
+    /// The computed style of the element `inspect` answers for, with the declaration that sets each property and
     /// those it overrides, or `null` (`host::Host::styles`).
     #[napi]
     pub fn styles(
@@ -330,9 +336,16 @@ impl JsProject {
         variant: Option<String>,
         path: String,
         byte: u32,
+        end: Option<u32>,
     ) -> Result<Option<serde_json::Value>> {
         self.host
-            .styles(&target, variant.as_deref(), &path, index(byte))
+            .styles(
+                &target,
+                variant.as_deref(),
+                &path,
+                index(byte),
+                end.map(index),
+            )
             .map_err(js)
     }
 

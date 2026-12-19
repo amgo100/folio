@@ -22,7 +22,12 @@ use folio::inspect::{BodyShape, Inspected};
 use folio::{Span, World};
 use serde_json::{Value, json};
 
-use crate::host::{Host, HostResult};
+use crate::host::{Host, HostResult, cancelled, failed};
+
+/// Bytes `start` to `end`, or the byte `start` alone.
+fn span(start: usize, end: Option<usize>) -> std::ops::Range<usize> {
+    start..end.unwrap_or(start).max(start)
+}
 
 fn range(range: &std::ops::Range<usize>) -> Value {
     json!({ "start": range.start, "end": range.end })
@@ -44,10 +49,6 @@ fn inspected(element: &Inspected) -> Value {
         "range": range(&element.range),
         "kind": element.kind.map(folio::inspect::kind_name),
     })
-}
-
-fn cancelled() -> crate::host::HostError {
-    crate::host::HostError("an edit cancelled the request".to_owned())
 }
 
 impl Host {
@@ -91,8 +92,10 @@ impl Host {
         Some(json!({ "range": range(&hover.range), "text": hover.text }))
     }
 
-    /// The element of a build written innermost around byte `byte` of the
-    /// source at `path`: `{ element: { name, node, range, kind }, label,
+    /// The element of a build written innermost around bytes `start` to
+    /// `end` of the source at `path` (`end` left out: the byte `start`;
+    /// an element's own range: that element, even where a child starts
+    /// where it does): `{ element: { name, node, range, kind }, label,
     /// call, fields: [{ name, type, default, required, positional, written:
     /// { text, range } }], classes, body, ancestors: [{ name, node, range,
     /// kind }] }`. `node` is the world's node id that edit operations name
@@ -104,12 +107,18 @@ impl Host {
         target: &str,
         variant: Option<&str>,
         path: &str,
-        byte: usize,
+        start: usize,
+        end: Option<usize>,
     ) -> HostResult<Option<Value>> {
         let key = Host::build_key(variant, target, None)?;
-        let found =
-            folio::inspect::inspect(self.world(), key.target, key.variant.as_ref(), path, byte)
-                .map_err(|_| cancelled())?;
+        let found = folio::inspect::inspect(
+            self.world(),
+            key.target,
+            key.variant.as_ref(),
+            path,
+            span(start, end),
+        )
+        .map_err(failed)?;
         Ok(found.map(|found| {
             let fields: Vec<Value> = found
                 .fields
@@ -141,7 +150,8 @@ impl Host {
     }
 
     /// The computed style of the element of a build written innermost
-    /// around byte `byte` of the source at `path`, as the language server's
+    /// around bytes `start` to `end` of the source at `path`, the element
+    /// [`Host::inspect`] answers for, as the language server's
     /// `folio/styles` answers it, with places as `{ path, range }` in
     /// bytes: `{ element: { name, label, path, range }, properties: [{
     /// name, group, value, source, declaration, overridden }] }`, each
@@ -153,14 +163,19 @@ impl Host {
         target: &str,
         variant: Option<&str>,
         path: &str,
-        byte: usize,
+        start: usize,
+        end: Option<usize>,
     ) -> HostResult<Option<Value>> {
         let key = Host::build_key(variant, target, None)?;
         let world = self.world();
-        let failed = |_| cancelled();
-        let Some(element) =
-            folio::explain::element_at(world, key.target, key.variant.as_ref(), path, byte)
-                .map_err(failed)?
+        let Some((element, _)) = folio::inspect::element_around(
+            world,
+            key.target,
+            key.variant.as_ref(),
+            path,
+            span(start, end),
+        )
+        .map_err(failed)?
         else {
             return Ok(None);
         };

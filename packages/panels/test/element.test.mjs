@@ -65,7 +65,7 @@ const page = `<!doctype html>
   import { definePanels } from "/panels/src/element.ts";
   import { toyPanels } from "/panels/test/toy.mjs";
   definePanels();
-  const { editing, panels: core } = toyPanels({ "main.fol": ${JSON.stringify(MAIN)}, "main.fsty": "question { space-before: 6pt; }\\n" });
+  const { editing, panels: core } = toyPanels({ "main.fol": ${JSON.stringify(MAIN)}, "main.fsty": "question { space-before: 6pt; }\\n", "crlf.fol": "First\\r\\nSecond\\r\\n" });
   const session = new EditorSession(editing);
   window.errors = [];
   session.onError = (e) => window.errors.push(String(e));
@@ -88,7 +88,7 @@ const page = `<!doctype html>
     return {
       text: session.text("main.fol"),
       core: editing.files.get("main.fol"),
-      pane: $("source").editor?.state.doc.toString() ?? null,
+      pane: $("source").editor?.state.sliceDoc() ?? null,
       paneSelection: (() => { const s = $("source").editor?.state.selection.main; return s ? [s.from, s.to] : null; })(),
       diagnostics: [...shadow("diagnostics").querySelectorAll("[part=diagnostic]")].map((b) => b.textContent),
       crumbs: [...shadow("inspector").querySelectorAll("nav button")].map((b) => b.textContent),
@@ -147,7 +147,7 @@ test("the panels draw their models, make their edits, and the source pane edits 
     let s = await settled();
     assert.equal(s.pane, MAIN, "the pane shows the buffer");
     assert.deepEqual(s.diagnostics.length, 1);
-    assert.deepEqual(s.items, ["question", "part", "slide", "strong"]);
+    assert.deepEqual(s.items, ["question", "part", "slide", "link", "strong"]);
 
     // The caret in the part: the breadcrumb and the style follow.
     await tab.evaluate((at) => window.session.select("main.fol", at, at), offset(MAIN, "Find"));
@@ -213,6 +213,15 @@ test("the panels draw their models, make their edits, and the source pane edits 
     s = await settled();
     assert.equal(s.variant, "scheme");
     assert.ok(s.diagnostics.some((d) => d.includes("the scheme fails")), s.diagnostics.join("|"));
+
+    // A file with Windows line breaks: typed where the caret is.
+    await tab.evaluate(() => document.getElementById("source").open("crlf.fol"));
+    await tab.locator("#source .cm-line", { hasText: "Second" }).click();
+    await tab.keyboard.press("Home");
+    await tab.keyboard.type("The ");
+    s = await settled();
+    const crlf = await tab.evaluate(() => [window.session.text("crlf.fol"), document.getElementById("source").editor.state.sliceDoc()]);
+    assert.deepEqual(crlf, ["First\r\nThe Second\r\n", "First\r\nThe Second\r\n"]);
 
     assert.deepEqual(s.errors, []);
     assert.deepEqual(errors, []);

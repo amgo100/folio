@@ -230,10 +230,11 @@ impl Project {
         variant: Option<String>,
         path: &str,
         byte: u32,
+        end: Option<u32>,
     ) -> Result<JsValue, JsError> {
         let found = self
             .host
-            .inspect(target, variant.as_deref(), path, byte as usize)
+            .inspect(target, variant.as_deref(), path, byte as usize, end.map(|e| e as usize))
             .map_err(js)?;
         json(&found)
     }
@@ -246,10 +247,11 @@ impl Project {
         variant: Option<String>,
         path: &str,
         byte: u32,
+        end: Option<u32>,
     ) -> Result<JsValue, JsError> {
         let found = self
             .host
-            .styles(target, variant.as_deref(), path, byte as usize)
+            .styles(target, variant.as_deref(), path, byte as usize, end.map(|e| e as usize))
             .map_err(js)?;
         json(&found)
     }
