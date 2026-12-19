@@ -306,7 +306,7 @@ test("a window reaches only its calls", () => {
     "dropBlock", "elementStyle", "exportBuilds", "floatTargets", "formatElement", "formatFloat", "glyphs", "graphic",
     "graphicEdit", "graphicLabel", "handles", "hover", "info", "insertMenu", "insertable", "inspect", "inspectorForm",
     "layout", "liveSamples", "masters", "mathEdit", "mathFormula", "mathText", "moveStep", "open", "pageMirror",
-    "promote", "redo", "rename", "resizeObject", "save", "setDeclaration", "setMasterProperty", "setSamples",
+    "promote", "redo", "rename", "resizeObject", "save", "selectableAt", "setDeclaration", "setMasterProperty", "setSamples",
     "setSteps", "sourceAt", "spelling", "squiggles", "styleRules", "styles", "stylesheets", "suggest", "transact",
     "typedCaret", "undo",
   ]);

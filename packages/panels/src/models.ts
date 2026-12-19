@@ -255,6 +255,19 @@ export class Inspector extends Model {
     this.pinned = element;
     await this.panels.refreshAround();
   }
+  /**
+   * Inspects the element written at `range` of `path`, as a click on the
+   * page chose it (`<folio-editor>`'s `folio-choose`: an input, another
+   * dynamic element or a live region, which the step editor then edits):
+   * the caret moves to where it is written and the inspector holds it
+   * until the caret leaves it.
+   */
+  async inspectElement(path: string, range: { start: number; end: number }, name: string): Promise<void> {
+    await this.panels.session.select(path, range.start, range.start);
+    this.path = path;
+    this.pinned = { name, node: null, range: { start: range.start, end: range.end }, kind: null };
+    await this.panels.refreshAround();
+  }
   /** Selects the element's source. */
   async select(): Promise<void> {
     const found = this.inspection;

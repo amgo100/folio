@@ -96,6 +96,8 @@ export interface AddonProject {
   /** A float's style change and resize (API 0.2.21, #150). */
   formatFloat?(pages: AddonPages, element: number, set: [string, string | null][]): unknown;
   resizeObject?(pages: AddonPages, element: number, page: number, width: number): unknown;
+  /** What a click on the page chooses for the step editor, from API 0.2.24 (#150, #154). */
+  selectableAt?(pages: AddonPages, page: number, x: number, y: number, anywhere: boolean): unknown;
   /** Style editing (`folio::style_edit`), from API 0.2.11. */
   stylesheets?(): string[];
   styleRules?(path: string): unknown;
@@ -710,6 +712,12 @@ export function windowApi(core: StudioCore, window: number): object {
       const index = shown?.elementOf?.(`${ref.source}:${ref.instance}`) ?? null;
       if (!shown || index === null || !core.panels.resizeObject) throw new Error("the float is not on the pages laid out last");
       return core.panels.resizeObject(shown, index, page, width);
+    },
+    // Inputs and live regions chosen on the page for the step editor.
+    selectableAt: (page: number, x: number, y: number, anywhere: boolean) => {
+      const shown = pages;
+      if (!shown || !core.panels.selectableAt) return null;
+      return core.panels.selectableAt(shown, page, x, y, anywhere);
     },
     // Spell checking (#148): the misspelled words of the build the window
     // laid out last, with each page's squiggles over those pages, while

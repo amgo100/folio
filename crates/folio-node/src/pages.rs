@@ -41,6 +41,9 @@ pub struct EditPages {
     overrides: Arc<Vec<Override>>,
     /// Each page's body and margin column, for dragging floats.
     frames: Arc<Vec<folio::float_drag::Frame>>,
+    /// Each page's fragment as laid out, for finding the boxes of dynamic
+    /// elements when a click asks (`crate::choose`).
+    fragments: Arc<Vec<folio_component::Fragment>>,
     /// The build they are of.
     key: BuildKey,
 }
@@ -121,6 +124,11 @@ impl EditPages {
     /// The elements and their boxes.
     pub(crate) fn frames(&self) -> &[folio::float_drag::Frame] {
         &self.frames
+    }
+
+    /// Each page's fragment as laid out.
+    pub(crate) fn fragments(&self) -> &[folio_component::Fragment] {
+        &self.fragments
     }
 
     pub(crate) fn key(&self) -> &BuildKey {
@@ -298,6 +306,7 @@ fn lay_out(
                 .map(|p| folio::float_drag::Frame::of(&p.master))
                 .collect(),
         ),
+        fragments: Arc::new(pages.pages.iter().map(|p| p.fragment.clone()).collect()),
         key: key_of,
     })
 }
