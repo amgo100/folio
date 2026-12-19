@@ -24,6 +24,15 @@ Prebuilt binaries for hosts, and how a host bundles them, are in
 
 Each version lists what it adds and, before 1.0, what it breaks.
 
+## 0.2.26
+
+Adds what a screen reader says of a formula a maths editor has open (SPEC
+§12.4, #155, #164). `Project.formulaSpeech(target, variant, version, path,
+at)` answers the speech of the innermost formula written around byte `at`
+of `path`, as that build shows it, in the words and the language the
+accessible mirror speaks it in (`folio_math::speech`), or `null` where the
+build shows no formula there. Breaks nothing.
+
 ## 0.2.25
 
 Adds the page view of what a variant hides (SPEC §12.4, #153, D-153-1).

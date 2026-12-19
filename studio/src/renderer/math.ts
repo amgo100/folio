@@ -7,13 +7,16 @@
 // caret is an overlay layer beside the drawing editor's and spelling's
 // marks. Every edit is made by the core as a transaction of this window and
 // taken into the session as an edit made elsewhere, so its text, pages,
-// undo and saving follow it.
+// undo and saving follow it. Format > Formula (Alt+=) puts a new formula at
+// the page's caret and opens it; F2 edits the formula open as source, as a
+// LaTeX formula always is, and a screen reader hears the formula and its
+// caret (`math-access.ts`).
 
 import type { EditorSession } from "@folio/editor";
 import type { FolioEditorElement } from "@folio/editor/element";
 import {
   type CaretMapData, type EditEvent as MathEvent, type MathCaret, type MathCore, type MathEdit, MathEditor,
-  type MathFormula, type MathOp, mathCaretAt, mathHit, stopAt,
+  type MathFormula, type MathOp, describeCaret, mathCaretAt, mathHit, stopAt,
 } from "@folio/math-editor";
 import type { Build, SourceAt } from "@folio/panels";
 import type { Overlay } from "@folio/viewer";
@@ -21,6 +24,7 @@ import type { FolioPageElement } from "@folio/viewer/element";
 
 import type { EditEvent } from "../shared/messages.ts";
 import type { OverlayLayers } from "./drawing.ts";
+import { MathAnnouncer, MathSourceBar } from "./math-access.ts";
 
 /** What the maths editor calls of the core process (`windowApi` in `studio-core.ts`). */
 export interface MathsCore {
@@ -31,6 +35,8 @@ export interface MathsCore {
   mathText(path: string): Promise<string>;
   mathEdit(path: string, label: string, op: MathOp, group: number | null): Promise<{ event: EditEvent; caret: MathCaret | null }>;
   transact(path: string, label: string, ops: unknown[], group: number | null): Promise<EditEvent>;
+  /** What a screen reader says of the formula around byte `at`, as a build shows it (API 0.2.26); null where none. */
+  formulaSpeech(build: Build, path: string, at: number): Promise<string | null>;
 }
 
 /** What a closed formula's editor meets when it would write. */
@@ -55,6 +61,11 @@ export class MathEditing {
   private readonly overlays: OverlayLayers;
   private readonly status: (text: string) => void;
   private readonly onError: (e: unknown) => void;
+  private readonly announcer = new MathAnnouncer();
+  private readonly sourceBar: MathSourceBar;
+  /** The caret last said, as `slot:at`, and the formula's speech last said. */
+  private saidCaret = "";
+  private saidFormula: string | null = null;
 
   constructor(
     session: EditorSession, core: MathsCore, editor: FolioEditorElement, overlays: OverlayLayers,
@@ -68,6 +79,7 @@ export class MathEditing {
     this.onError = (e) => {
       if (!(e instanceof Closed)) onError(e);
     };
+    this.sourceBar = new MathSourceBar(document.body, this.onError);
     const on = <K extends keyof HTMLElementEventMap>(type: K, f: (e: HTMLElementEventMap[K]) => void) => {
       editor.addEventListener(type, f, { capture: true });
       this.stops.push(() => editor.removeEventListener(type, f, { capture: true }));
@@ -86,6 +98,8 @@ export class MathEditing {
         this.run(() => this.follow(math, event));
       } else if (change.kind === "layout") {
         this.draw();
+        // The formula's speech, from the pages laid out after an edit.
+        this.run(() => this.speak(math, false));
       }
     }));
   }
@@ -105,6 +119,8 @@ export class MathEditing {
   dispose(): void {
     for (const stop of this.stops.splice(0)) stop();
     this.close();
+    this.announcer.dispose();
+    this.sourceBar.dispose();
   }
 
   /** Closes the formula open, if any. */
@@ -115,6 +131,111 @@ export class MathEditing {
     this.path = null;
     if (this.shown !== null) this.overlays.set("math", this.shown, null);
     this.shown = null;
+    this.saidCaret = "";
+    this.saidFormula = null;
+    if (this.sourceBar.shown) {
+      this.sourceBar.hide();
+      this.editor.focus();
+    }
+  }
+
+  /**
+   * Puts a new inline formula at the page's caret and opens it (Format >
+   * Formula). Whether there was a caret to put it at.
+   */
+  async insertAtCaret(): Promise<boolean> {
+    const focus = this.session.focus;
+    if (!focus) return false;
+    const anchor = this.session.anchor;
+    if (anchor && (anchor.path !== focus.path || anchor.offset !== focus.offset)) {
+      this.status("Formula: put the caret where the formula goes, without a selection.");
+      return false;
+    }
+    this.close();
+    // The insert writes before the formula is open.
+    let inserting = true;
+    let math: MathEditor | null = null;
+    math = new MathEditor(this.mathCore((): boolean => inserting || this.math === math), focus.path);
+    try {
+      await math.insertFormula(focus.offset, false);
+    } finally {
+      inserting = false;
+    }
+    if (!math.state.formula) return false;
+    this.adopt(math, focus.path);
+    this.editor.focus();
+    this.opened(math);
+    return true;
+  }
+
+  /** Makes `math` the formula open, drawing its caret and saying it as it moves. */
+  private adopt(math: MathEditor, path: string): void {
+    this.close();
+    this.math = math;
+    this.path = path;
+    this.unsubscribe = math.subscribe((state) => {
+      if (this.math !== math) return;
+      this.draw();
+      const caret = state.caret;
+      const key = caret ? `${caret.slot.start}-${caret.slot.end}:${caret.at}` : "";
+      if (state.mode === "structure" && state.formula && caret && key !== this.saidCaret) {
+        this.saidCaret = key;
+        this.announcer.say(describeCaret(state.formula, caret, math.text));
+      }
+    });
+  }
+
+  /** Says what was opened, and opens a LaTeX formula's source. */
+  private opened(math: MathEditor): void {
+    const f = math.state.formula!;
+    this.status(f.tex
+      ? "Formula (LaTeX): edit its source below; Escape closes."
+      : "Formula: type to edit; arrows and Tab move; / ^ _ ( make structures; F2 edits source; Escape closes.");
+    if (f.tex) this.showSource(math);
+    this.run(() => this.speak(math, true));
+  }
+
+  /** Says the formula open in words, where the build shows it: always on opening, else where it changed. */
+  private async speak(math: MathEditor, opening: boolean): Promise<void> {
+    const f = math.state.formula;
+    const path = this.path;
+    if (this.math !== math || !f || !path) return;
+    const speech = await this.core.formulaSpeech(this.core.build, path, f.range.start + 1).catch(() => null);
+    if (this.math !== math || speech === null || (!opening && speech === this.saidFormula)) return;
+    this.saidFormula = speech;
+    const caret = math.state.caret;
+    const where = opening && caret && math.state.mode === "structure" ? `. ${describeCaret(f, caret, math.text)}` : "";
+    this.announcer.say(`Formula: ${speech}${where}`);
+  }
+
+  /** Shows the formula's source in the source bar, which takes the keyboard unless `focus` is false. */
+  private showSource(math: MathEditor, focus = true): void {
+    const tex = math.state.formula?.tex ?? false;
+    this.sourceBar.show({
+      edit: async (source) => this.math === math && (await math.editSource(source)),
+      structure: async () => {
+        if (this.math !== math || tex) return false;
+        if ((await math.toggleSource()) !== "structure") {
+          this.status("Formula: the source does not read as a formula yet.");
+          return false;
+        }
+        this.sourceBar.hide();
+        this.editor.focus();
+        this.status("Formula: type to edit; arrows and Tab move; F2 edits source; Escape closes.");
+        return true;
+      },
+      close: () => {
+        this.close();
+        this.status("");
+      },
+    }, math.source ?? "", tex, focus);
+  }
+
+  /** Switches the formula open to its source (F2). */
+  private async editAsSource(math: MathEditor): Promise<void> {
+    if (this.math !== math) return;
+    if (math.state.mode !== "source" && (await math.toggleSource()) !== "source") return;
+    if (this.math === math) this.showSource(math);
   }
 
   private run(task: () => Promise<unknown>): void {
@@ -126,7 +247,15 @@ export class MathEditing {
     if (this.math !== math) return;
     const caret = math.state.caret;
     const at = caret ? mapThrough(caret.at, event.changes) : null;
-    if (at === null || !(await math.open(at)) || this.math !== math) this.close();
+    // A formula open as source stays so, its field showing the new source.
+    const source = this.sourceBar.shown;
+    if (at === null || !(await math.open(at)) || this.math !== math) {
+      this.close();
+      return;
+    }
+    if (!source) return;
+    if (math.state.mode !== "source" && (await math.toggleSource()) !== "source") return;
+    if (this.math === math) this.showSource(math, false);
   }
 
   /** The page and point of the pages under a pointer event, or null. */
@@ -148,20 +277,13 @@ export class MathEditing {
     let math: MathEditor | null = null;
     math = new MathEditor(this.mathCore((): boolean => this.math === math), path);
     if (!(await math.open(range.start))) return;
-    this.close();
-    this.math = math;
-    this.path = path;
-    this.unsubscribe = math.subscribe(() => {
-      if (this.math === math) this.draw();
-    });
+    this.adopt(math, path);
     const f = math.state.formula!;
     const offset = mathHit(this.map(), path, f.range, at.page, at.x, at.y);
     const caret = offset !== null ? stopAt(f, offset) : null;
     if (caret) await math.moveTo(caret);
     this.draw();
-    this.status(f.tex
-      ? "Formula (LaTeX): edit it in the source pane; Escape closes."
-      : "Formula: type to edit; arrows and Tab move; / ^ _ ( make structures; Escape closes.");
+    this.opened(math);
   }
 
   /** The caret map of the pages shown. */
@@ -268,6 +390,10 @@ export class MathEditing {
     }
     e.stopImmediatePropagation();
     e.preventDefault();
+    if (e.key === "F2") {
+      this.run(() => this.editAsSource(math));
+      return;
+    }
     if (math.state.mode !== "structure") return;
     const key = e.key;
     const mods = { shift: e.shiftKey, alt: e.altKey && !altGraph };

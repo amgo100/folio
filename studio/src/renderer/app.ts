@@ -111,6 +111,7 @@ export class StudioClient implements CommentsCalls, EditorCore, PanelsCore, Spel
   mathEdit(path: string, label: string, op: MathOp, group: number | null) {
     return this.call<{ event: EditEvent; caret: MathCaret | null }>("mathEdit", path, label, op, group);
   }
+  formulaSpeech(build: Build, path: string, at: number) { return this.call<string | null>("formulaSpeech", build, path, at); }
   redo(path: string) { return this.call<EditEvent>("redo", path); }
   layout() { return this.call<Layout>("layout", { ...this.build, ghosts: this.ghosts }); }
   canShowHidden() { return this.call<boolean>("canShowHidden"); }
@@ -761,6 +762,7 @@ export class StudioWindow {
     else if (command === "undo" || command === "redo") void this.history(command);
     else if (command === "select-all" && inEditor) void session?.selectAll();
     else if (command === "select-all" && document.activeElement === this.compareEditor) void this.compare?.session.selectAll();
+    else if (command === "formula") void this.math?.insertAtCaret().catch((e) => this.status(e instanceof Error ? e.message : String(e)));
     else if (session) void this.format(session, command);
   }
 
@@ -880,6 +882,8 @@ export class StudioWindow {
       ...[1, 2, 3, 4, 5, 6].map((level): Command => ({ id: `heading-${level}`, title: `Format: Heading ${level}`,
         shortcut: level <= 3 ? key(`Ctrl+Shift+${level}`) : undefined, disabled: closed,
         run: () => session && this.format(session, `heading-${level}`) })),
+      { id: "formula", title: "Format: Formula", shortcut: "Alt+=", disabled: closed,
+        run: () => this.math?.insertAtCaret() },
       { id: "list", title: "Format: Bulleted List", shortcut: key("Ctrl+Shift+8"), disabled: closed,
         run: () => session && this.format(session, "list") },
       { id: "enum", title: "Format: Numbered List", shortcut: key("Ctrl+Shift+7"), disabled: closed,

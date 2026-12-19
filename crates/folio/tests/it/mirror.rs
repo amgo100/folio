@@ -251,3 +251,68 @@ fn a_formula_answer_space_measures_is_not_spoken() {
     let text = all_text(&page_mirror(&world, &pdf(None), 0).unwrap().unwrap());
     assert!(!text.contains("42"), "{text}");
 }
+
+#[test]
+fn a_formula_is_spoken_from_its_source() {
+    use folio::mirror::formula_speech;
+    let text = "The weight is $W = m g$, and $a = sqrt(x)$.\n";
+    let world = world(text);
+    let at = text.find("m g").unwrap();
+    assert_eq!(
+        formula_speech(&world, &pdf(None), "main.fol", at)
+            .unwrap()
+            .as_deref(),
+        Some("W equals m g")
+    );
+    let root = text.find("sqrt").unwrap();
+    let said = formula_speech(&world, &pdf(None), "main.fol", root)
+        .unwrap()
+        .unwrap();
+    assert!(said.contains("square root of x"), "{said}");
+    // Outside any formula, and in another file, nothing.
+    assert_eq!(
+        formula_speech(&world, &pdf(None), "main.fol", 2).unwrap(),
+        None
+    );
+    assert_eq!(
+        formula_speech(&world, &pdf(None), "other.fol", at).unwrap(),
+        None
+    );
+}
+
+#[test]
+fn a_formula_answer_space_measures_has_no_speech() {
+    use folio::mirror::formula_speech;
+    let text = "Answer:\n\n$ a = 42 $\n";
+    let world = world_styled(
+        "doc { font: \"Source Serif 4\"; font-size: 10pt; }\nmath { display: answer-space; }\n",
+        text,
+    );
+    let at = text.find("42").unwrap();
+    assert_eq!(
+        formula_speech(&world, &pdf(None), "main.fol", at).unwrap(),
+        None
+    );
+}
+
+#[test]
+fn a_formula_in_content_answer_space_measures_has_no_speech() {
+    use folio::mirror::formula_speech;
+    let text = "Answer:\n\n- The speed is $v = 42$.\n\nShown: $w = 1$.\n";
+    let world = world_styled(
+        "doc { font: \"Source Serif 4\"; font-size: 10pt; }\nlist { display: answer-space; }\n",
+        text,
+    );
+    let at = text.find("42").unwrap();
+    assert_eq!(
+        formula_speech(&world, &pdf(None), "main.fol", at).unwrap(),
+        None
+    );
+    let at = text.find("w =").unwrap();
+    assert_eq!(
+        formula_speech(&world, &pdf(None), "main.fol", at)
+            .unwrap()
+            .as_deref(),
+        Some("w equals 1")
+    );
+}

@@ -145,6 +145,8 @@ export interface AddonProject {
   /** The accessible mirror of a page and the file a build writes, from API 0.2.20. */
   pageMirror?(target: string, variant: string | null, version: string | null, page: number): unknown;
   outputPath?(target: string, variant: string | null, version: string | null): string | null;
+  /** What a screen reader says of a formula a maths editor has open, from API 0.2.26 (#155). */
+  formulaSpeech?(target: string, variant: string | null, version: string | null, path: string, at: number): string | null;
   /** The compiler version the project pins and the addon's (API 0.1.0). */
   pin?(): Pin;
   /** A build compiled off the core's thread (API 0.1.4). */
@@ -679,6 +681,11 @@ export function windowApi(core: StudioCore, window: number): object {
     mathText: (path: string) => core.bufferText(path),
     mathEdit: (path: string, label: string, op: unknown, group: number | null) =>
       core.mathEdit(window, path, label, op, group),
+    // An addon before 0.2.26 says nothing of a formula: its caret is still said.
+    formulaSpeech: (b: Build, path: string, at: number) => {
+      const { target, variant, version } = build(b);
+      return core.panels.formulaSpeech?.(target, variant, version, path, at) ?? null;
+    },
     layout: (b: Build & { ghosts?: boolean }) => {
       const built = build(b);
       // Pages with what the variant hides faded in (#153) type through

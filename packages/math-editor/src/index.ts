@@ -24,3 +24,4 @@ export { mathCaretAt, mathHit } from "./caret.ts";
 export type { CaretMapData, DrawnCaret } from "./caret.ts";
 export { applyChanges, mapOffset, MathEditor } from "./editor.ts";
 export type { MathEditorState, MathMode, Modifiers } from "./editor.ts";
+export { describeCaret, slotName } from "./speech.ts";
