@@ -60,12 +60,15 @@ fn runs(pages: &[&Fragment]) -> Vec<(String, u8)> {
 const STYLE: &str = "heading { numbering: \"1.\"; }\nheading.extra { display: none; }\n\
                      @variant exam { figure.note { display: hidden; } }\n\
                      figure.draft { display: none; }\n\
+                     figure.key { display: none; }\n\
+                     @variant markscheme { figure.key { display: placeholder(\"[key]\"); } }\n\
                      @variant markscheme { heading.extra { display: block; } }\n";
 
 const TEXT: &str = "= First\n\n#heading(class: \"extra\")[Extra]\n\n= Last\n\n\
                     The range is #in-variant(\"markscheme\")[seven $1/2$] here.\n\n\
                     #figure(class: \"note\")[Hidden note]\n\n\
-                    #figure(class: \"draft\")[Draft]\n";
+                    #figure(class: \"draft\")[Draft]\n\n\
+                    #figure(class: \"key\")[Secret key]\n";
 
 #[test]
 fn what_a_variant_hides_is_faded_in_and_counted_nowhere() {
@@ -81,7 +84,8 @@ fn what_a_variant_hides_is_faded_in_and_counted_nowhere() {
     // the heading after it keeps the exam's. An inline element fades
     // alone, its run split around it, with the formula in it and its
     // fraction's rule, and what `display: hidden` keeps
-    // the space of is drawn in it.
+    // the space of is drawn in it. The draft no variant shows, and the
+    // key the mark scheme shows only a placeholder of, stay out.
     let expected: Vec<(String, u8)> = [
         ("1.\u{a0}First", 255),
         ("Extra", faded),

@@ -73,6 +73,9 @@ pub struct Selected {
     /// ([`Selection::ghosts`](crate::variants::select::Selection::ghosts));
     /// empty in every other build.
     pub ghosts: EcoVec<folio_component::Location>,
+    /// The elements whose content a placeholder replaced
+    /// ([`Selection::replaced`](crate::variants::select::Selection::replaced)).
+    pub replaced: EcoVec<folio_component::Location>,
 }
 
 /// The selected tree after Sequence (SPEC §2.1, §10.1, §11.3): split into
@@ -174,13 +177,15 @@ pub fn select(db: &dyn Db, build: Build<'_>) -> Option<Selected> {
             .or_else(|| styled.document.as_deref().cloned()),
         spaces: selection.spaces,
         ghosts: selection.ghosts,
+        replaced: selection.replaced,
     })
 }
 
 /// The elements that the other variants of a build's project show, in the
 /// build's version and target, for a build that shows what its variant
 /// hides (D-153-1): each in their selected trees, less those whose content
-/// `hidden` or `answer-space` leaves out there too.
+/// `hidden` or `answer-space` leaves out or a placeholder replaces there
+/// too.
 fn shown_elsewhere(db: &dyn Db, build: Build<'_>) -> HashSet<folio_component::Location> {
     fn walk(node: &crate::style::StyledNode, out: &mut HashSet<folio_component::Location>) {
         out.insert(node.location);
@@ -211,6 +216,9 @@ fn shown_elsewhere(db: &dyn Db, build: Build<'_>) -> HashSet<folio_component::Lo
             if space.part.is_none() {
                 theirs.remove(&space.location);
             }
+        }
+        for location in &selected.replaced {
+            theirs.remove(location);
         }
         shown.extend(theirs);
     }

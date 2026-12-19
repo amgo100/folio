@@ -73,6 +73,9 @@ pub struct Selection {
     /// the elements kept that it would leave out, outer ones before inner
     /// ones; empty in every other build.
     pub ghosts: EcoVec<Location>,
+    /// The elements whose content a placeholder replaced (`display:
+    /// placeholder(..)`), which keep their location with no content.
+    pub replaced: EcoVec<Location>,
 }
 
 /// What keeps the space of content that a variant does not show (SPEC
@@ -192,16 +195,19 @@ pub fn select_ghosts(
         spaces: EcoVec::new(),
         ghosts,
         ghosted: EcoVec::new(),
+        replaced: EcoVec::new(),
     };
     let out = select.element(root, node, None);
     let spaces = select.spaces;
     let ghosts = select.ghosted;
+    let replaced = select.replaced;
     match out {
         Out::Same => Selection {
             root: None,
             styled: node.clone(),
             spaces,
             ghosts,
+            replaced,
         },
         // A variant that hides the whole document shows an empty one.
         Out::Removed => {
@@ -225,6 +231,7 @@ pub fn select_ghosts(
                 },
                 spaces,
                 ghosts,
+                replaced,
             }
         }
         Out::Changed(changed) => {
@@ -234,6 +241,7 @@ pub fn select_ghosts(
                 styled,
                 spaces,
                 ghosts,
+                replaced,
             }
         }
     }
@@ -363,6 +371,8 @@ struct Select<'a> {
     ghosts: Option<&'a HashSet<Location>>,
     /// The elements kept that the variant hides, so far.
     ghosted: EcoVec<Location>,
+    /// The elements whose content a placeholder replaced, so far.
+    replaced: EcoVec<Location>,
 }
 
 impl Select<'_> {
@@ -372,6 +382,7 @@ impl Select<'_> {
         match self.shown(Some(element), node) {
             Shown::Removed => return Out::Removed,
             Shown::Placeholder(text) => {
+                self.replaced.push(node.location);
                 return Out::Changed(Box::new((
                     placeholder(element, text),
                     placeholder_node(node),
