@@ -70,6 +70,11 @@ impl Rng {
         &items[self.below(items.len())]
     }
 
+    /// One of the words, which are not empty.
+    pub fn word(&mut self, words: &[&'static str]) -> &'static str {
+        words[self.below(words.len())]
+    }
+
     /// Whether an event of chance `percent` in a hundred happens.
     pub fn chance(&mut self, percent: usize) -> bool {
         self.below(100) < percent
@@ -406,7 +411,7 @@ impl Op {
         Some(match rng.below(100) {
             0..30 if !texts.is_empty() => Self::InsertText {
                 at: offset(rng),
-                text: *rng.pick(WORDS),
+                text: rng.word(WORDS),
             },
             30..36 if !texts.is_empty() => Self::SplitBlock { at: offset(rng) },
             36..50 if !calls.is_empty() => {
@@ -476,13 +481,13 @@ impl Op {
                 }
                 Self::WrapIn {
                     range: rng.pick(&words).clone(),
-                    callee: *rng.pick(WRAPPERS),
+                    callee: rng.word(WRAPPERS),
                 }
             }
             74..82 if !texts.is_empty() => Self::InsertElement {
                 at: offset(rng),
-                callee: *rng.pick(WRAPPERS),
-                body: *rng.pick(&["new", "Nowe słowo", "x"]),
+                callee: rng.word(WRAPPERS),
+                body: rng.word(&["new", "Nowe słowo", "x"]),
             },
             82..86 if !calls.is_empty() => Self::DeleteNode {
                 node: id(rng.pick(&calls))?,
