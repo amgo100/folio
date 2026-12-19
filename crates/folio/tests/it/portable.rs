@@ -473,3 +473,22 @@ fn a_dotted_declaration_is_rewritten_and_a_broken_manifest_still_hands_packages_
     );
     assert_eq!(import.packages[0].files.len(), 3);
 }
+
+#[test]
+fn a_served_package_left_declared_by_its_root_fails_as_in_the_host() {
+    let (_, host) = host();
+    let export = portable::export(&host);
+    // The agent's declaration cannot be put back: the record says the copy
+    // kept the project's, which it no longer does.
+    let mut record = export.exported.clone();
+    record.packages[0].rewritten = false;
+    let import = portable::import(&export.portable, Some(&record), World::builder()).unwrap();
+    let manifest = std::str::from_utf8(&import.files.files()["folio.toml"]).unwrap();
+    assert!(manifest.contains("path = \"@school/house\""), "{manifest}");
+    assert!(!import.ok(), "the package has no files at its path");
+
+    // A non-empty folder is not written into.
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(dir.path().join("x"), "").unwrap();
+    assert!(export.portable.write_dir(dir.path()).is_err());
+}

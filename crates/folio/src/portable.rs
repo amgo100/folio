@@ -275,10 +275,23 @@ impl Portable {
         Self::from_files(files)
     }
 
-    /// Writes the copy into a directory, creating it and the directories
-    /// its paths need. Files already there that the copy does not hold are
-    /// left alone.
+    /// Writes the copy into a new or empty directory, creating it and the
+    /// directories its paths need. A directory that holds anything is
+    /// refused: links an agent left in a folder it worked in could lead a
+    /// write out of it.
     pub fn write_dir(&self, dir: &Path) -> io::Result<()> {
+        match fs::read_dir(dir) {
+            Ok(mut entries) => {
+                if entries.next().is_some() {
+                    return Err(io::Error::new(
+                        io::ErrorKind::AlreadyExists,
+                        format!("`{}` is not empty", dir.display()),
+                    ));
+                }
+            }
+            Err(e) if e.kind() == io::ErrorKind::NotFound => fs::create_dir_all(dir)?,
+            Err(e) => return Err(e),
+        }
         for (path, bytes) in &self.files {
             let disk = dir.join(path);
             if let Some(parent) = disk.parent() {
@@ -934,8 +947,20 @@ pub fn import(
             return Ok(import);
         }
     };
+    // A served package is served as the host serves it: to a project that
+    // declares it by version. One the copy still declares by its root has
+    // no files there, as in the host's store.
+    let by_version: BTreeSet<String> = world
+        .manifest()
+        .components
+        .declared
+        .iter()
+        .filter(|d| matches!(d.source, ComponentSource::Version(_)))
+        .map(|d| d.name.v.as_str().to_owned())
+        .collect();
     for package in &import.packages {
         if package.source == PackageSource::Served
+            && by_version.contains(&package.name)
             && let Err(e) = crate::served::serve(&mut world, &package.name, package.files.clone())
         {
             import.project_errors.push(Diagnostic::error(
