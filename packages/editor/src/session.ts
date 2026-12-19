@@ -676,9 +676,12 @@ export class EditorSession {
     const comp = this.composition;
     if (!comp) return null;
     this.composition = null;
+    // The provisional text goes, and the committed text is typed in its
+    // place, a line break splitting the block, in the composition's group.
+    const [first = "", ...rest] = text.split(/\r\n|\r|\n/u);
     const ops: Op[] = [];
     if (comp.end > comp.start) ops.push({ op: "editSource", range: { start: comp.start, end: comp.end }, text: "" });
-    if (text !== "") ops.push({ op: "insertText", at: comp.start, text });
+    if (first !== "") ops.push({ op: "insertText", at: comp.start, text: first });
     this.focus = { path: comp.path, offset: comp.end };
     this.anchor = { ...this.focus };
     let event: EditEvent | null = null;
@@ -687,10 +690,12 @@ export class EditorSession {
       this.apply(event);
       const last = event.changes[event.changes.length - 1];
       const end = last ? endOfEdit(last) : null;
-      if (end !== null && text !== "") {
-        this.focus = { path: comp.path, offset: end };
-        this.anchor = { ...this.focus };
-      }
+      this.focus = { path: comp.path, offset: end !== null && first !== "" ? end : comp.start };
+      this.anchor = { ...this.focus };
+    }
+    for (const part of rest) {
+      event = await this.transact(LABELS.split, [{ op: "splitBlock", at: this.focus!.offset }], comp.group);
+      if (part !== "") event = await this.transact(LABELS.type, [{ op: "insertText", at: this.focus!.offset, text: part }], comp.group);
     }
     this.emit({ kind: "selection" });
     return event;
@@ -721,6 +726,25 @@ export class EditorSession {
       this.anchor = { ...this.focus };
       this.emit({ kind: "selection" });
     }).then(() => undefined);
+  }
+
+  /**
+   * Takes an editing event of a buffer this session has open that came by
+   * another route (another view's session on the same core, the source
+   * pane, a reload from the host's store): its text, caret and pages
+   * follow it. Events of the session's own calls must not be passed.
+   */
+  receive(event: EditEvent): Promise<void> {
+    return this.run(async () => {
+      if (!this.texts.has(event.path)) return;
+      this.apply(event);
+    }).then(() => undefined);
+  }
+
+  /** Whether the selection could be deleted (it holds no markup), by the pages shown. */
+  selectionDeletable(): boolean {
+    const range = this.range();
+    return range !== null && this.map.shows(range.path, this.texts.get(range.path) ?? "", range.start, range.end);
   }
 
   /** Relays out after edits once nothing else waits: for views that show the pages. */

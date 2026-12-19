@@ -2,7 +2,7 @@
 // the caret map's moves against `folio::caret`'s rules, and the session's
 // typing, deleting, undo groups and IME composition as transactions.
 
-import { test } from "node:test";
+import { afterEach, test } from "node:test";
 import assert from "node:assert/strict";
 
 import {
@@ -60,10 +60,14 @@ test("the caret map moves as folio::caret does", () => {
   assert.deepEqual(map.caret(4), { page: 0, x: 10, y: 24, height: 14 });
 });
 
+// The failures the sessions of a test reported: none, unless it expects them.
+const failures = [];
+afterEach(() => assert.deepEqual(failures.splice(0), []));
+
 async function opened(text) {
   const core = toyCore({ "main.fol": text });
   const session = new EditorSession(core);
-  session.onError = (e) => { throw e; };
+  session.onError = (e) => failures.push(e);
   await session.open("main.fol");
   return { core, session, text: () => core.files.get("main.fol") };
 }
@@ -197,7 +201,7 @@ test("an input method's replacement is made only against the text it saw", async
 test("a click in text of a file the host did not open opens its buffer", async () => {
   const core = toyCore({ "main.fol": "ab\n", "chapter.fol": "cd\n" });
   const session = new EditorSession(core);
-  session.onError = (e) => { throw e; };
+  session.onError = (e) => failures.push(e);
   await session.open("main.fol");
   await session.click(0, 10, 30); // The second line: chapter.fol's "cd".
   assert.deepEqual(session.focus, { path: "chapter.fol", offset: 0 });
@@ -251,4 +255,19 @@ test("redo does not bring back a cancelled composition", async () => {
   await session.compositionCancel();
   await session.redo();
   assert.equal(text(), "ab\n");
+});
+
+test("an IME's text with a line break splits the block, and events from elsewhere are followed", async () => {
+  const { core, session, text } = await opened("ab\n");
+  await session.move("right");
+  await session.compositionStart();
+  await session.compositionUpdate("x");
+  await session.compositionCommit("x\ny");
+  assert.equal(text(), "ax\n\nyb\n");
+  const caret = session.focus.offset;
+  // Another view types at the start of the file.
+  const event = core.transact("main.fol", "Type", [{ op: "insertText", at: 0, text: "12" }], null);
+  await session.receive(event);
+  assert.equal(session.text("main.fol"), text());
+  assert.equal(session.focus.offset, caret + 2);
 });

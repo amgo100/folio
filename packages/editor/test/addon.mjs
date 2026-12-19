@@ -39,9 +39,8 @@ for (const [path, disk] of all) {
 }
 
 const session = new EditorSession(addonCore(project, new Editor()));
-session.onError = (e) => {
-  throw e;
-};
+const failures = [];
+session.onError = (e) => failures.push(e);
 await session.open(source);
 const map = session.caretMap;
 assert.ok(map.length > 0, "the pages show text of the source");
@@ -76,4 +75,5 @@ assert.equal(session.text(source), original, "undo takes every step back");
 await session.redo();
 await session.settled();
 assert.notEqual(session.text(source), original);
+assert.deepEqual(failures, []);
 console.log(`edited ${source}: ${session.caretMap.length} stops on ${session.view().lists.length} pages`);

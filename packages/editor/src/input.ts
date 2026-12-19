@@ -167,6 +167,10 @@ export class EditorInput {
       return;
     }
     if (e.updateRangeStart !== e.updateRangeEnd) {
+      // The caret moved to another file since the context took this one's
+      // text: the range names nothing there, and the next sync puts the
+      // context right.
+      if (this.session.focus?.path !== path) return;
       // A replacement of a range, in offsets of the context's text: made
       // only where that is still the session's text once the edits
       // waiting are made; else the next sync puts the context right.
@@ -233,6 +237,11 @@ export class EditorInput {
     if (!this.session.busy) {
       const text = this.session.selectedText();
       if (text === "" || !e.clipboardData) return;
+      if (cut && !this.session.selectionDeletable()) {
+        // A selection that holds markup is not cut: nothing is taken.
+        e.preventDefault();
+        return;
+      }
       e.clipboardData.setData("text/plain", text);
       e.preventDefault();
       if (cut) void this.session.copy(true);
