@@ -108,7 +108,9 @@ export class ProjectWatcher {
       if (this.timer) clearTimeout(this.timer);
       this.timer = setTimeout(() => {
         this.timer = null;
-        this.flushing = this.flushing.then(() => this.flush());
+        this.flushing = this.flushing.then(() => this.flush()).catch((e: unknown) => {
+          onError(`A change in the project folder was not read: ${e instanceof Error ? e.message : String(e)}`);
+        });
       }, SETTLE);
     });
     this.watcher.on("error", (e) => {

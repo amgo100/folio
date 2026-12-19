@@ -122,6 +122,9 @@ export class Studio {
   private readonly observer: IntersectionObserver;
   private paintWaiters: (() => void)[] = [];
   private refreshing: Promise<void> | null = null;
+  // The fonts of the last document shown, kept when the window is cleared,
+  // so that the next document's glyphs are never drawn from other faces.
+  private fonts: string | null = null;
 
   constructor(readonly core: CoreClient) {
     const redraw = () => this.schedule();
@@ -223,12 +226,13 @@ export class Studio {
       this.status(e instanceof Error ? e.message : String(e));
       return;
     }
-    if (this.doc && this.doc.fonts !== doc.fonts) {
+    if (this.fonts !== null && this.fonts !== doc.fonts) {
       // Font ids may name other faces now, and figures' text other fonts.
       this.glyphs.drop();
       this.images.dropFigures();
     }
     this.doc = doc;
+    this.fonts = doc.fonts;
     this.status(`${info.name}: ${doc.pages.length} pages · laid out in ${Math.round(doc.elapsed)} ms`);
     const pages = element("pages");
     while (this.slots.length > doc.pages.length) {

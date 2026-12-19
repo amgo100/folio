@@ -56,3 +56,20 @@ fn the_pages_give_their_figures_as_svg() {
     assert!(pages.figure("0000000000000000").is_none());
     assert!(pages.figure("not a hash").is_none());
 }
+
+#[test]
+fn the_pages_key_their_fonts() {
+    let host = crate::open_in_memory(&acceptance_dir());
+    let before = host.pages("pdf", Some("exam"), None).expect("laid out");
+    let again = host.pages("pdf", Some("exam"), None).expect("laid out");
+    assert_eq!(before.fonts_key(), again.fonts_key(), "the same faces");
+    assert_eq!(before.fonts_key().len(), 16);
+
+    // A font of the project's own is another face.
+    let mut host = host;
+    let fira = std::fs::read(acceptance_dir().join("../strict/fonts/FiraMath-Regular.otf"))
+        .expect("the strict corpus's font");
+    host.set_fonts(vec![("fonts/FiraMath-Regular.otf".into(), fira)]);
+    let after = host.pages("pdf", Some("exam"), None).expect("laid out");
+    assert_ne!(before.fonts_key(), after.fonts_key());
+}

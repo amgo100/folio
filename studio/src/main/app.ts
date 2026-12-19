@@ -90,7 +90,11 @@ export class Studio {
       if (!quitting && this.writes.size > 0) {
         event.preventDefault();
         quitting = true;
-        void Promise.allSettled(this.writes.values()).then(() => app.quit());
+        void (async () => {
+          // Writes the core sends meanwhile are waited for too.
+          while (this.writes.size > 0) await Promise.allSettled([...this.writes.values()]);
+          app.quit();
+        })();
         return;
       }
       this.core?.kill();

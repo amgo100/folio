@@ -32,7 +32,10 @@ hasErrors, diagnostics }`, a build's diagnostics as `folio check` shows
 them, without writing its output and also where the build fails before
 layout and has no pages; `Pages.figure(hash)` answers a vector figure the
 pages show, by the content hash `@folio/viewer`'s figure loader is given,
-as SVG, as the preview's `/figure/` does. Breaks nothing.
+as SVG, as the preview's `/figure/` does; `Pages.fonts` is a key of the
+faces the lists' font ids name, which changes when an id may name another
+face, so that a viewer knows to drop its glyphs and figures. Breaks
+nothing.
 
 ## 0.2.3
 

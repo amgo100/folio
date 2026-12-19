@@ -28,6 +28,8 @@ export interface AddonPages {
   glyphs(font: number, size: number, glyphs: string[]): Uint8Array | null;
   font(id: number): { data: Uint8Array; index: number } | null;
   figure(hash: string): string | null;
+  /** A key of the faces the lists' font ids name. */
+  readonly fonts: string;
 }
 
 /** What Studio calls of folio-node's `Project`. */
@@ -287,7 +289,8 @@ export class StudioCore {
       hash: createHash("sha256").update(list).digest("hex").slice(0, 16),
     }));
     const made: Kept = {
-      revision: this.revision, pages, info, hasErrors, diagnostics, elapsed: this.now() - started, fonts: fonts(pages),
+      revision: this.revision, pages, info, hasErrors, diagnostics, elapsed: this.now() - started,
+      fonts: pages?.fonts ?? "",
     };
     this.documents.set(key, [made, ...list].slice(0, KEPT));
     return made;
@@ -311,21 +314,6 @@ export class StudioCore {
     this.waiters = [];
     for (const waiter of waiters) waiter.resolve(this.revision);
   }
-}
-
-/**
- * A fingerprint of the fonts pages name by id: each face's index, length
- * and the hash of its first 64 KB, where its tables' directory and names
- * are. A window drops its glyphs and figures when it changes.
- */
-function fonts(pages: AddonPages | null): string {
-  const hash = createHash("sha256");
-  for (let id = 0; pages; id++) {
-    const font = pages.font(id);
-    if (!font) break;
-    hash.update(`${id}:${font.index}:${font.data.length}:`).update(font.data.subarray(0, 65536));
-  }
-  return hash.digest("hex").slice(0, 16);
 }
 
 /**

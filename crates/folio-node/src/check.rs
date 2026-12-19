@@ -52,6 +52,19 @@ impl Host {
 }
 
 impl EditPages {
+    /// A key of the faces the display lists' font ids name: their
+    /// origins, names, pins and sizes in id order, read without reading the
+    /// faces. Within a process, two keys differ when an id may name
+    /// another face.
+    pub fn fonts_key(&self) -> String {
+        use std::hash::{Hash, Hasher};
+        let mut hasher = std::collections::hash_map::DefaultHasher::new();
+        for face in self.font_table().faces() {
+            face.hash(&mut hasher);
+        }
+        format!("{:016x}", hasher.finish())
+    }
+
     /// A vector figure the pages show (an SVG or PDF image), found by its
     /// content hash as 16 hexadecimal digits, the key `@folio/viewer`'s
     /// figure loader is given: SVG that `folio-render` draws at the size of

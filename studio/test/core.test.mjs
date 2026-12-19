@@ -20,6 +20,7 @@ class FakePages {
   glyphs(font) { return font === 0 ? bytes("glyphs") : null; }
   font(id) { return id === 0 ? { data: bytes("font"), index: 0 } : null; }
   figure(hash) { return hash === "f".repeat(16) ? "<svg/>" : null; }
+  get fonts() { return "0123456789abcdef"; }
 }
 
 class FakeProject {
