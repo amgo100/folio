@@ -1242,10 +1242,7 @@ async fn serve_window(mut ws: WebSocketStream<TcpStream>, shared: Arc<Shared>, m
     if send_state(&mut ws, &shared, me, &mut said).await.is_err() {
         return;
     }
-    if send_views(&mut ws, &shared, me, &mut said)
-        .await
-        .is_err()
-    {
+    if send_views(&mut ws, &shared, me, &mut said).await.is_err() {
         return;
     }
     loop {
