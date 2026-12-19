@@ -20,6 +20,7 @@ pub mod check;
 pub mod docx_outline;
 pub mod edit;
 pub mod glyphs;
+pub mod graphic;
 pub mod host;
 pub mod jobs;
 pub mod language;

@@ -1,0 +1,150 @@
+// The graphic editor's model on a scripted core: the free-body diagram of
+// SPEC §9.1 as `Project.graphic` reads it (fixture.json, from folio-node),
+// parts hit by the pointer, drags made into operations snapped to the
+// grid, one undo group per drag, and a label drag made as the change the
+// core answers.
+
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+
+import { fromPage, GraphicEditor, mapOffset, partAt, pointAt, snap, toPage } from "../src/index.ts";
+
+const graphic = JSON.parse(readFileSync(new URL("fixture.json", import.meta.url), "utf8"));
+const [block, reaction, weight] = graphic.parts;
+
+test("coordinates, snapping and hits", () => {
+  const p = toPage(graphic, [1.5, 3]);
+  assert.ok(Math.abs(p.x - reaction.points[1].page.x) < 1e-6 && Math.abs(p.y - reaction.points[1].page.y) < 1e-6);
+  const [x, y] = fromPage(graphic, p);
+  assert.ok(Math.abs(x - 1.5) < 1e-9 && Math.abs(y - 3) < 1e-9);
+  assert.deepEqual(snap(graphic, [1.234, -0.06]), [1.2, -0.1]);
+  assert.equal(partAt(graphic, toPage(graphic, [1, 0.5])), 0, "inside the block");
+  assert.equal(partAt(graphic, toPage(graphic, [1.5, -1])), 2, "on the weight's line");
+  assert.equal(partAt(graphic, toPage(graphic, [6, 6])), null);
+  assert.equal(pointAt(reaction, reaction.points[1].page), 1);
+  assert.equal(pointAt(block, toPage(graphic, [2, 2])), null);
+  assert.equal(weight.rules[0].selector, "arrow.force");
+});
+
+/** A core that answers with the fixture and records what it was asked. */
+function scripted() {
+  const calls = [];
+  return {
+    calls,
+    graphic: () => graphic,
+    edit: (path, label, op, group) => {
+      calls.push({ label, op, group });
+      return { path, changes: [[]], state: {} };
+    },
+    label: (path, at, part, x, y) => {
+      calls.push({ label: "label", at, part, x, y });
+      return { files: [{ path: "styles/overrides.fsty", range: { start: 0, end: 0 }, text: "#{a} { label-position: middle; }\n" }], label: "arrow:1" };
+    },
+    editSource: (path, label, range, text, group) => {
+      calls.push({ label, path, range, text, group });
+      return { path, changes: [[{ ...range, text }]], state: {} };
+    },
+  };
+}
+
+test("dragging an arrow's end writes snapped points in one group", async () => {
+  const core = scripted();
+  const editor = new GraphicEditor(core, "main.fol");
+  assert.ok(await editor.open(3));
+  const drag = editor.pointerDown(0, reaction.points[1].page);
+  assert.equal(drag.kind, "point");
+  assert.equal(editor.state.selected, 1);
+  const head = reaction.points[1].page;
+  await editor.pointerMove({ x: head.x + 1, y: head.y });
+  assert.equal(core.calls.length, 0, "a move inside the grid's step writes nothing");
+  await editor.pointerMove({ x: head.x + 14.2, y: head.y - 14.2 });
+  await editor.pointerMove({ x: head.x + 28.4, y: head.y - 14.2 });
+  await editor.pointerUp();
+  assert.deepEqual(core.calls.map((c) => c.op), [
+    { op: "setPoint", point: reaction.points[1].range, x: 2, y: 3.5 },
+    { op: "setPoint", point: reaction.points[1].range, x: 2.5, y: 3.5 },
+  ]);
+  assert.equal(core.calls[0].group, core.calls[1].group, "one drag, one undo step");
+  assert.equal(editor.state.drag, null);
+});
+
+test("moves that overlap are written in turn, the release after them", async () => {
+  const core = scripted();
+  const editor = new GraphicEditor(core, "main.fol");
+  await editor.open(3);
+  const head = reaction.points[1].page;
+  editor.pointerDown(0, head);
+  const first = editor.pointerMove({ x: head.x + 14.2, y: head.y - 14.2 });
+  const second = editor.pointerMove({ x: head.x + 28.4, y: head.y - 14.2 });
+  const third = editor.pointerMove({ x: head.x + 28.4, y: head.y - 28.4 });
+  const up = editor.pointerUp();
+  await Promise.all([first, second, third, up]);
+  assert.deepEqual(
+    core.calls.map((c) => [c.op.x, c.op.y]),
+    [[2.5, 4]],
+    "moves overtaken before their turn are left out: the last is written",
+  );
+  assert.equal(editor.state.drag, null, "the release ends the drag");
+});
+
+test("dragging the block moves it whole; arrow keys nudge it", async () => {
+  const core = scripted();
+  const editor = new GraphicEditor(core, "main.fol");
+  await editor.open(3);
+  const inside = toPage(graphic, [1, 0.5]);
+  const drag = editor.pointerDown(0, inside);
+  assert.equal(drag.kind, "move");
+  await editor.pointerMove(toPage(graphic, [1.5, 0.5]));
+  await editor.pointerMove(toPage(graphic, [1.5, 0.7]));
+  await editor.pointerUp();
+  assert.deepEqual(core.calls.map((c) => [c.op.dx, c.op.dy]), [[0.5, 0], [0, 0.2]]);
+  assert.ok(await editor.nudge(-1, 0));
+  assert.deepEqual(core.calls.at(-1).op, { op: "move", call: block.call, dx: -0.1, dy: 0 });
+  assert.notEqual(core.calls.at(-1).group, core.calls[0].group);
+  // A click away clears the selection.
+  assert.equal(editor.pointerDown(0, toPage(graphic, [8, 8])), null);
+  assert.equal(editor.state.selected, null);
+  assert.equal(await editor.nudge(1, 0), false);
+});
+
+test("dragging a label writes its position on release", async () => {
+  const core = scripted();
+  const editor = new GraphicEditor(core, "main.fol");
+  await editor.open(3);
+  const box = weight.labelBox;
+  const drag = editor.pointerDown(0, { x: box.x + 2, y: box.y + 2 });
+  assert.equal(drag.kind, "label");
+  const middle = toPage(graphic, [1.5, -0.75]);
+  await editor.pointerMove(middle);
+  assert.equal(core.calls.length, 0);
+  await editor.pointerUp(middle);
+  assert.deepEqual(core.calls[0], { label: "label", at: graphic.call.start + 1, part: 2, x: middle.x, y: middle.y });
+  assert.equal(core.calls[1].path, "styles/overrides.fsty");
+  assert.equal(editor.events.length, 1);
+});
+
+test("a click on a label selects its part and writes nothing", async () => {
+  const core = scripted();
+  const editor = new GraphicEditor(core, "main.fol");
+  await editor.open(3);
+  const box = weight.labelBox;
+  editor.pointerDown(0, { x: box.x + 2, y: box.y + 2 });
+  await editor.pointerUp({ x: box.x + 3, y: box.y + 2 });
+  assert.equal(core.calls.length, 0);
+  assert.equal(editor.state.selected, 2);
+});
+
+test("the drawing's place follows edits made elsewhere", async () => {
+  const asked = [];
+  const core = { ...scripted(), graphic: (path, at) => (asked.push(at), graphic) };
+  const editor = new GraphicEditor(core, "main.fol");
+  await editor.open(graphic.call.start + 1);
+  const event = { path: "main.fol", changes: [[{ start: 0, end: 0, text: "Zażółć\n" }]], state: {} };
+  editor.sourceChanged(event);
+  editor.sourceChanged({ ...event, path: "other.fol" });
+  await editor.refresh();
+  assert.equal(asked.at(-1), graphic.call.start + 1 + 11, "eleven bytes inserted before it");
+  assert.equal(mapOffset(5, [[{ start: 2, end: 8, text: "x" }]]), 2, "inside a replaced range: its start");
+  assert.equal(mapOffset(9, [[{ start: 2, end: 8, text: "x" }], [{ start: 0, end: 1, text: "" }]]), 3);
+});

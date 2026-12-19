@@ -11,6 +11,7 @@
     "packages/editor",
     "packages/panels",
     "packages/math-editor",
+    "packages/graphic-editor",
     "studio"
   ],
   "scripts": {

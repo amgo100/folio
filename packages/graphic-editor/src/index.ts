@@ -1,0 +1,24 @@
+// @folio/graphic-editor: the graphic editor of Folio's editor (SPEC §9.6,
+// §12.4), headless. A drawing is read by the core as parts with their
+// outlines, points and the rule that styles each; a pointer selects a
+// part and drags its points, the whole part or its label, written back to
+// the source as clean coordinates or a `label-position` override.
+
+export type {
+  ByteRange,
+  EditEvent,
+  Graphic,
+  GraphicOp,
+  GraphicPart,
+  GraphicPoint,
+  PagePoint,
+  PageRect,
+  PartRule,
+  Replacement,
+  StyleChange,
+} from "./types.ts";
+export { addonGraphicCore } from "./core.ts";
+export type { AddonEditor, AddonProject, GraphicBuild, GraphicCore } from "./core.ts";
+export { distance, fromPage, hitsPart, holds, partAt, pointAt, snap, toPage } from "./geometry.ts";
+export { GraphicEditor, mapOffset } from "./editor.ts";
+export type { Drag, GraphicEditorOptions, GraphicEditorState } from "./editor.ts";

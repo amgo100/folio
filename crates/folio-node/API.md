@@ -24,6 +24,30 @@ Prebuilt binaries for hosts, and how a host bundles them, are in
 
 Each version lists what it adds and, before 1.0, what it breaks.
 
+## 0.2.18
+
+Adds graphic editing (SPEC §9.6, §12.4, #156). `Project.graphic(target,
+variant, path, at)` answers the drawing written around byte `at` of a
+content file as the build lays it out, or `null`: `{ path, call, page,
+frame, origin, unit, grid, parts }`, `frame` its box on its page (`{ x, y,
+width, height }` in points), `origin` where its point `(0, 0)` stands,
+`unit` the length of its units along `x` and `y` in points (`y` grows
+upwards), `grid` the grid drags snap to in its units (a component's
+snapping grid around it, else a tenth of a unit), and each part `{ element,
+classes, label, call, geometry, outline, closed, labelBox, points,
+movable, rules }`: its outline and label box on the page, each point it
+writes `{ at: [x, y], page: { x, y }, range, draggable }`, and `rules`,
+the rules of the project's stylesheets that style it, highest priority
+first (`{ selector, path, range, properties }`). `Editor.graphicEdit(project, path, label,
+op, group)` makes one drag as a transaction and answers the editing event:
+`{ op: "setPoint", point: { start, end }, x, y }` writes new coordinates
+for a point written as two numbers, and `{ op: "move", call: { start, end
+}, dx, dy }` moves every point of a primitive. `Project.graphicLabel(target,
+variant, path, at, part, x, y)` answers the change that sets the part's
+`label-position` to where its label was dragged, `{ files, label }` as
+`formatElement` answers it: a local override in local mode, an id rule of
+the overrides sheet in strict mode. Breaks nothing.
+
 ## 0.2.17
 
 Adds what an editor's step strip asks of the core (SPEC §10.7, §12.4,

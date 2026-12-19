@@ -1,0 +1,91 @@
+// The shapes `folio-node`'s `Project.graphic`, `Project.graphicLabel` and
+// `Editor.graphicEdit` answer and take (API 0.2.18, SPEC §9.6, #156).
+// Offsets are bytes of the source's UTF-8 text; places on a page are in
+// points from its top-left corner; a drawing's coordinates are in its
+// units, `y` growing upwards.
+
+/** Bytes of a source. */
+export interface ByteRange { start: number; end: number }
+
+/** A place on a page, in points. */
+export interface PagePoint { x: number; y: number }
+
+/** A box on a page, in points. */
+export interface PageRect { x: number; y: number; width: number; height: number }
+
+/** A point a primitive's call writes. */
+export interface GraphicPoint {
+  /** Its coordinates in the drawing's units. */
+  at: [number, number];
+  /** Where it stands on the page. */
+  page: PagePoint;
+  /** Its bytes in the source. */
+  range: ByteRange;
+  /** Whether a drag can write it: two numbers, in a call that makes this primitive alone. */
+  draggable: boolean;
+}
+
+/** The rule of the project's stylesheets that styles a part. */
+export interface PartRule {
+  selector: string;
+  path: string | null;
+  range: ByteRange | null;
+  properties: string[];
+}
+
+/** A primitive of a drawing. */
+export interface GraphicPart {
+  element: string;
+  classes: string[];
+  label: string | null;
+  /** The bytes of its call, where it is written in the drawing's file. */
+  call: ByteRange | null;
+  /** For a shape, `rect`, `circle`, `ellipse`, `polygon` or `polyline`. */
+  geometry: string | null;
+  /** Its line, or its shape's boundary, on the page. */
+  outline: PagePoint[];
+  closed: boolean;
+  labelBox: PageRect | null;
+  points: GraphicPoint[];
+  /** Whether it can be dragged whole. */
+  movable: boolean;
+  /** The rules of the project's stylesheets that style it, highest priority first. */
+  rules: PartRule[];
+}
+
+/** A drawing as an editor edits it (`Project.graphic`). */
+export interface Graphic {
+  path: string;
+  /** The bytes of its `#draw` call. */
+  call: ByteRange;
+  page: number;
+  frame: PageRect;
+  /** Where its point `(0, 0)` stands on the page. */
+  origin: PagePoint;
+  /** The length of its units in points, along `x` and `y`. */
+  unit: [number, number];
+  /** The grid drags snap to, in its units. */
+  grid: [number, number];
+  parts: GraphicPart[];
+}
+
+/** One drag (`Editor.graphicEdit`). */
+export type GraphicOp =
+  | { op: "setPoint"; point: ByteRange; x: number; y: number }
+  | { op: "move"; call: ByteRange; dx: number; dy: number };
+
+/** One replacement of an edit, in the text before it. */
+export interface Replacement { start: number; end: number; text: string }
+
+/** What a call that changed a buffer did (`folio-node`'s `EditEvent`). */
+export interface EditEvent {
+  path: string;
+  changes: Replacement[][];
+  state: { revision: number; modified: boolean; undoLabel: string | null; redoLabel: string | null };
+}
+
+/** A style change: a replacement per file, to make as source edits (`Project.graphicLabel`). */
+export interface StyleChange {
+  files: { path: string; range: ByteRange; text: string }[];
+  label: string | null;
+}
