@@ -17,9 +17,10 @@ import { Connection } from "@folio/client";
 import { byteLength, type CaretData, type EditorCore, EditorSession, type Layout, type Op } from "@folio/editor";
 import { defineFolioEditor, type FolioEditorElement } from "@folio/editor/element";
 import {
-  type Build, type Completion, type DeckManifest, type Diagnostic, type DocxOutline, DocxOutlineView,
+  type Build, type Completion, type DeckManifest, type Definition, type Diagnostic, type DocxOutline, DocxOutlineView,
   type ElementStyle, type Hover, type Insertable, type InspectorForm, type Inspection, MasterEditor, type Masters,
-  type MasterTarget, type MenuEntry, Panels, type PanelsCore, type PromoteTo, type RuleRef, type SheetRule,
+  type MasterTarget, type MenuEntry, Panels, type PanelsCore, type PromoteTo, type Renaming, type RuleRef,
+  type SheetRule, type SourceAt,
   type StyleChange, type StyleCore, StyleEditor, type Styles, type TargetCore,
 } from "@folio/panels";
 import { definePanels, type FolioSourcePaneElement } from "@folio/panels/element";
@@ -108,6 +109,12 @@ export class StudioClient implements EditorCore, PanelsCore, SpellingCore, Style
     return this.call<InspectorForm | null>("inspectorForm", build, path, byte, end, lang);
   }
   insertMenu(lang?: string) { return this.call<MenuEntry[]>("insertMenu", lang); }
+  // The source pane's and *Edit source*'s questions (#157).
+  definition(path: string, byte: number) { return this.call<Definition[]>("definition", path, byte); }
+  rename(path: string, byte: number, to: string) { return this.call<Renaming>("rename", path, byte, to); }
+  sourceAt(build: Build, page: number, x: number, y: number) {
+    return this.call<SourceAt | null>("sourceAt", build, page, x, y);
+  }
   check(build: Build) { return this.call<Diagnostic[]>("check", build); }
   deckManifest(build: Build) { return this.call<DeckManifest | null>("deckManifest", build); }
 
@@ -174,6 +181,10 @@ export class StudioWindow {
   masterEditor: MasterEditor | null = null;
   outline: DocxOutlineView | null = null;
   compare: ComparePane | null = null;
+  // Where the last *Edit source* went, for `state`.
+  private edited: SourceAt["jump"] | null = null;
+  // The point of a page the page menu was opened at.
+  private menuAt: { page: number; x: number; y: number } | null = null;
   // Counts the comparisons begun and ended, so that one whose port opens late is dropped.
   private compareToken = 0;
   view: View = "pages";
@@ -201,6 +212,18 @@ export class StudioWindow {
     this.compareEditor = element<FolioEditorElement>("compare-editor");
     this.editor = element<FolioEditorElement>("editor");
     this.source = element<FolioSourcePaneElement>("source");
+    // The pages' own menu: *Edit source* at the point right-clicked.
+    this.editor.addEventListener("contextmenu", (e) => this.pageMenu(e));
+    element("edit-source").addEventListener("click", () => {
+      const at = this.menuAt;
+      this.closePageMenu();
+      if (at) void this.editSource(at.page, at.x, at.y);
+    });
+    document.addEventListener("pointerdown", (e) => {
+      if (!element("page-menu").contains(e.target as Node)) this.closePageMenu();
+    });
+    document.addEventListener("keydown", (e) => { if (e.key === "Escape") this.closePageMenu(); });
+    element("schema-close").addEventListener("click", () => element<HTMLDialogElement>("schema").close());
     // Each page's paints are counted from its first, for `state`.
     const watch = (node: Node) => {
       const pages = node instanceof Element
@@ -319,7 +342,8 @@ export class StudioWindow {
       if (event.kind === "page") this.editor.revealPage(event.index);
       else if (event.kind === "reveal" && event.path !== this.source.path) {
         void this.openSource(event.path).then(() => panels.emit(event));
-      } else if (event.kind === "error") this.status(String(event.error));
+      } else if (event.kind === "schema") this.showSchema(event.name, event.text);
+      else if (event.kind === "error") this.status(String(event.error));
     }));
 
     this.editor.session = session;
@@ -448,6 +472,49 @@ export class StudioWindow {
     this.compare?.close();
     this.compare = null;
     document.body.classList.remove("comparing");
+  }
+
+  /**
+   * *Edit source* (SPEC §12.4): opens the source pane where what page
+   * `page` shows at `x`, `y` (points) is written, or the call, loop or
+   * definition that made it. Resolves with whether there was a source.
+   */
+  async editSource(page: number, x: number, y: number): Promise<boolean> {
+    const panels = this.panels;
+    if (!panels) return false;
+    const found = await panels.editSource(page, x, y);
+    this.edited = found?.jump ?? null;
+    if (!found) this.status("Nothing written in a source is drawn there.");
+    return found !== null;
+  }
+
+  /** Offers *Edit source* for the point of a page that was right-clicked. */
+  private pageMenu(e: MouseEvent): void {
+    const pages = [...this.editor.shadowRoot?.querySelectorAll("folio-page") ?? []] as FolioPageElement[];
+    const path = e.composedPath();
+    const page = pages.findIndex((p) => path.includes(p));
+    const at = page < 0 ? null : pages[page]!.pointAt(e.clientX, e.clientY);
+    if (!at || !this.panels) return;
+    e.preventDefault();
+    const menu = element("page-menu");
+    menu.style.left = `${e.clientX}px`;
+    menu.style.top = `${e.clientY}px`;
+    menu.hidden = false;
+    this.menuAt = { page, x: at.x, y: at.y };
+    element<HTMLButtonElement>("edit-source").focus();
+  }
+
+  private closePageMenu(): void {
+    element("page-menu").hidden = true;
+    this.menuAt = null;
+  }
+
+  /** Shows an element's schema page, where go-to-definition found no file that declares it. */
+  private showSchema(name: string, text: string | null): void {
+    element("schema-name").textContent = name;
+    element("schema-text").textContent = text ?? "No schema page is written for this element.";
+    const dialog = element<HTMLDialogElement>("schema");
+    if (!dialog.open) dialog.showModal();
   }
 
   /** Shows a file in the source pane. */
@@ -592,6 +659,7 @@ export class StudioWindow {
     inspector: string;
     styled: { name: string; formatting: string; rules: number } | null; masters: number;
     squiggles: number; overlaid: number; misspellings: string[]; suggestions: string[] | null;
+    edited: SourceAt["jump"] | null;
     view: View; outline: { paragraphs: number; styles: string[] } | null;
     compare: { variant: string | null; laidOut: boolean; pages: number; text: string | null } | null;
   } {
@@ -613,6 +681,7 @@ export class StudioWindow {
       styled: this.styleEditor?.element ? { name: this.styleEditor.element.name,
         formatting: this.styleEditor.element.formatting.kind, rules: this.styleEditor.element.rules.length } : null,
       masters: (this.masterEditor?.masters?.pages.length ?? 0) + (this.masterEditor?.masters?.slides.length ?? 0),
+      edited: this.edited,
       view: this.view,
       outline: this.outline?.outline ? { paragraphs: this.outline.outline.paragraphs.length,
         styles: this.outline.outline.styles.map((s) => s.name) } : null,

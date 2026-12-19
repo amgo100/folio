@@ -22,7 +22,9 @@
 //   left as it was, and the master editor lists the page masters;
 // - variants and targets (#153): the mark scheme beside the exam, an edit
 //   in either view reaching the other, and the Word outline of the exam
-//   with its paragraphs' Word styles.
+//   with its paragraphs' Word styles;
+// - Edit source (#157): a right-click on the caret's text opens the pages'
+//   menu, whose entry shows in the source pane where it is written.
 //
 // It prints a JSON report on standard output and exits with 1 when a check
 // fails. Without a display, run it under `xvfb-run`.
@@ -84,6 +86,7 @@ type State = {
   epoch: number; revision: number; laidOut: boolean; pages: number; modified: string[];
   text: string | null; source: string | null; diagnostics: number; status: string; inspector: string;
   pageOne: { exact: boolean; dark: number; width: number; paints: number } | null;
+  edited: { path: string; range: { start: number; end: number } } | null;
   squiggles: number; overlaid: number; misspellings: string[]; suggestions: string[] | null;
   styled: { name: string; formatting: string; rules: number } | null; masters: number;
   view: string; outline: { paragraphs: number; styles: string[] } | null;
@@ -392,6 +395,36 @@ async function run(): Promise<void> {
   }, 30_000), "the Word outline lists the exam's paragraphs with their Word styles");
   report.outline = (await state(window))!.outline;
   await page(window, 'window.folioStudio.setView("pages")');
+
+  // ---- Edit source (#157) ----
+  // A right-click on the caret's text opens the pages' menu; its entry
+  // opens the source pane where that text is written.
+  const menuOpened = await page<boolean>(window, `(() => {
+    const studio = window.folioStudio;
+    const view = studio.session.view();
+    const caret = view.caret;
+    if (!caret) return false;
+    const pages = studio.editor.shadowRoot.querySelectorAll("folio-page");
+    const box = pages[caret.page].getBoundingClientRect();
+    const list = view.lists[caret.page];
+    const x = box.left + (caret.x + 1) * box.width / list.width;
+    const y = box.top + (caret.y + caret.height / 2) * box.height / list.height;
+    pages[caret.page].dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, composed: true, cancelable: true,
+      clientX: x, clientY: y, button: 2 }));
+    return !document.getElementById("page-menu").hidden;
+  })()`);
+  check(menuOpened, "a right-click on the pages opens their menu");
+  await page(window, 'document.getElementById("edit-source").click()');
+  check(await until("Edit source opens the source pane at the text", async () => {
+    const s = (await state(window))!;
+    if (!s.edited) return false;
+    const { path, range } = s.edited;
+    const written = Buffer.from(s.text ?? "").subarray(range.start, range.end).toString();
+    const pane = await page<number>(window, 'document.getElementById("source").editor.state.selection.main.from');
+    report.editSource = { path, written };
+    return path === "main.fol" && written.length > 0 && content.includes(written)
+      && pane === Buffer.from(s.text ?? "").subarray(0, range.start).toString().length;
+  }, 10_000), "Edit source shows where the right-clicked text is written");
 }
 // Not top-level await: Electron emits `ready` only once the main module has
 // been evaluated.

@@ -72,6 +72,11 @@ export interface AddonProject {
   inspectorForm?(target: string, variant: string | null, path: string, byte: number, end: number | null,
     lang: string | null): unknown;
   insertMenu?(lang: string | null): unknown;
+  /** What the source pane asks (definitions, renames) and *Edit source*, from API 0.2.14. */
+  definition?(path: string, byte: number): unknown;
+  rename?(path: string, byte: number, to: string): unknown;
+  sourceAt?(target: string, variant: string | null, version: string | null, page: number, x: number,
+    y: number): unknown;
   /** The DOCX outline of a variant, from API 0.2.15. */
   docxOutline?(variant: string | null, version: string | null): unknown;
 }
@@ -566,6 +571,18 @@ export function windowApi(core: StudioCore, window: number): object {
       return project.inspectorForm(build(b).target, build(b).variant, path, byte, end ?? null, lang ?? null);
     },
     insertMenu: (lang?: string) => core.panels.insertMenu?.(lang ?? null) ?? [],
+    // The source pane (#157): an addon before API 0.2.14 finds no
+    // definitions, renames nothing and finds no source on the pages.
+    definition: (path: string, byte: number) => core.panels.definition?.(path, byte) ?? [],
+    rename: (path: string, byte: number, to: string) => {
+      const project = core.panels;
+      if (!project.rename) throw new Error("this addon cannot rename labels: it needs folio-node 0.2.14 or later");
+      return project.rename(path, byte, to);
+    },
+    sourceAt: (b: Build, page: number, x: number, y: number) => {
+      const { target, variant, version } = build(b);
+      return core.panels.sourceAt?.(target, variant, version, page, x, y) ?? null;
+    },
     // The target views (#153): what a variant's Word document holds.
     docxOutline: (variant: string | null, version: string | null) => {
       const project = core.panels;
