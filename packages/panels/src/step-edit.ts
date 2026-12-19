@@ -161,6 +161,7 @@ export class StepEditor extends Model {
   readonly core: StepCore;
   private readonly latest = new Latest();
   private readonly stops: (() => void)[] = [];
+  private readonly pending = new Set<Promise<boolean>>();
 
   constructor(panels: Panels, core: StepCore) {
     super();
@@ -312,7 +313,19 @@ export class StepEditor extends Model {
     this.changed();
   }
 
-  private async make(label: string, ask: () => Maybe<StyleChange>): Promise<boolean> {
+  /** Waits for the edits asked for so far, such as a badge's drop, to be made and read back. */
+  async settled(): Promise<void> {
+    while (this.pending.size > 0) await Promise.allSettled([...this.pending]);
+  }
+
+  private make(label: string, ask: () => Maybe<StyleChange>): Promise<boolean> {
+    const made = this.edit(label, ask);
+    this.pending.add(made);
+    void made.finally(() => this.pending.delete(made));
+    return made;
+  }
+
+  private async edit(label: string, ask: () => Maybe<StyleChange>): Promise<boolean> {
     this.error = null;
     try {
       await this.panels.session.drained();

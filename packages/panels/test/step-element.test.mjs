@@ -74,6 +74,8 @@ const page = `<!doctype html>
   window.settled = async () => {
     await session.settled();
     await panels.settled();
+    // The edits a drop, a key or a field asked for, made before reading.
+    await editor.settled();
     await panels.steps.refresh();
     await editor.refresh();
     await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
