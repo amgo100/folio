@@ -446,6 +446,17 @@ impl World {
         self.project.lockfile(&self.db)
     }
 
+    /// The text of `folio.toml` that the manifest was read from.
+    pub fn manifest_text(&self) -> &str {
+        self.manifest_text.text()
+    }
+
+    /// The text of `folio.lock` that the lockfile was read from, or `None`
+    /// for a project without one.
+    pub fn lockfile_text(&self) -> Option<&str> {
+        self.lockfile_text.as_ref().map(Lines::text)
+    }
+
     /// Replaces the manifest with the text of `folio.toml`. Fails with every
     /// error in it and keeps the old manifest. A manifest equal to the
     /// current one changes nothing.

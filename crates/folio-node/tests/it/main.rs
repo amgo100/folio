@@ -7,6 +7,7 @@ mod host;
 mod jobs;
 mod node;
 mod paint;
+mod portable;
 mod present;
 mod store;
 

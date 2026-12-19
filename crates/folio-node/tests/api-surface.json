@@ -1,5 +1,5 @@
 {
-  "api": "0.2.0",
+  "api": "0.2.1",
   "exports": {
     "Deck": [
       "advanceTo",
@@ -81,6 +81,7 @@
       "deck",
       "deckAsync",
       "deckManifest",
+      "exportPortable",
       "load",
       "lockComponents",
       "pin",
@@ -100,6 +101,8 @@
       "updateReport"
     ],
     "compatible": "function",
+    "importPortable": "function",
+    "importPortableFiles": "function",
     "version": "function"
   }
 }

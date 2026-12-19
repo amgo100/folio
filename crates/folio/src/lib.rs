@@ -46,6 +46,7 @@ pub mod live;
 pub mod loader;
 mod office_shapes;
 mod pipeline;
+pub mod portable;
 mod pptx;
 mod pptx_template;
 pub mod promote;
