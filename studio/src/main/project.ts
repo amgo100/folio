@@ -6,7 +6,7 @@
 // too large to be sources.
 
 import { type FSWatcher, watch } from "node:fs";
-import { lstat, mkdir, readdir, readFile, realpath, rename, rm, rmdir, stat, writeFile } from "node:fs/promises";
+import { link, lstat, mkdir, readdir, readFile, realpath, rename, rm, rmdir, stat, writeFile } from "node:fs/promises";
 import { basename, dirname, join, relative, sep } from "node:path";
 
 import type { ProjectFile } from "../shared/messages.js";
@@ -150,9 +150,9 @@ export class ProjectWatcher {
           for (const inner of await readProject(file)) {
             files.push({ path: `${path}/${inner.path}`, bytes: inner.bytes });
           }
-        } else if (!(await readdir(dirname(file))).includes(basename(file))) {
-          // Found under another case or form of its name, on a file system
-          // that folds them: by this name it is gone (a rename of case).
+        } else if (!(await readdir(dirname(file))).some((n) => n.normalize("NFC") === basename(file).normalize("NFC"))) {
+          // Found under another case of its name, on a file system that
+          // folds case: by this name it is gone (a rename of case).
           files.push({ path, bytes: null });
         } else if (info.isFile() && info.size <= MAX_FILE) {
           files.push({ path, bytes: new Uint8Array(await readFile(file)) });
@@ -208,13 +208,29 @@ export async function renameProjectFile(root: string, from: string, to: string):
   const source = diskPath(root, from);
   const target = diskPath(root, to);
   if (!source || !target) throw new Error(`not a path in the project: ${source ? to : from}`);
+  const refused = () => new Error(`${to} is there already: ${from} was not renamed`);
   const there = await lstat(target).catch(() => null);
   if (there) {
+    // Only the file itself, by another case or form of its name.
     const self = await lstat(source);
-    if (there.ino !== self.ino || there.dev !== self.dev) throw new Error(`${to} is there already: ${from} was not renamed`);
+    if (there.ino !== self.ino || there.dev !== self.dev) throw refused();
+    await rename(source, target);
+    return;
   }
   await mkdir(dirname(target), { recursive: true });
-  await rename(source, target);
+  // A link fails where a file came in the meantime, which a rename would
+  // replace; then the old name goes. Where the file system has no links,
+  // a rename.
+  try {
+    await link(source, target);
+  } catch (e) {
+    const code = (e as NodeJS.ErrnoException).code;
+    if (code === "EEXIST") throw refused();
+    if (code !== "EPERM" && code !== "ENOTSUP" && code !== "ENOSYS" && code !== "EXDEV") throw e;
+    await rename(source, target);
+    return;
+  }
+  await rm(source);
 }
 
 /** Removes a file of the project. */

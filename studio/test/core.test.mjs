@@ -848,14 +848,16 @@ test("a file the disk refuses to make or move is not taken (#1568)", async () =>
   assert.deepEqual(core.filePaths(), ["folio.toml", "other.fol", "paper.fol"]);
 });
 
-test("a file saved while it is renamed keeps its name, its moved copy removed (#1568)", async () => {
-  const sent = [];
+test("while a file is renamed, it is not saved and the watcher's word on it waits (#1568)", async () => {
   let core = null;
+  let during = null;
   core = new StudioCore(addon, (m) => {
-    sent.push(m);
     if (m.type === "rename") {
-      // The save lands while the disk moves the file.
-      core.store.files.set("other.fol", bytes("saved"));
+      during = {
+        save: (() => { try { core.save("other.fol"); return null; } catch (e) { return e.message; } })(),
+      };
+      // The watcher sees the old name go before the main process answers.
+      core.changed([{ path: "other.fol", bytes: null }, { path: "moved.fol", bytes: bytes("x") }]);
       queueMicrotask(() => core.done(m.id, null));
     }
   });
@@ -864,7 +866,7 @@ test("a file saved while it is renamed keeps its name, its moved copy removed (#
     { path: "paper.fol", bytes: bytes("") },
     { path: "other.fol", bytes: bytes("x") },
   ]), null);
-  await assert.rejects(windowApi(core, 1).renameFile("other.fol", "moved.fol"), /saved while it was renamed/);
-  assert.deepEqual(sent.filter((m) => m.type === "remove").map((m) => m.path), ["moved.fol"]);
-  assert.deepEqual(core.filePaths(), ["folio.toml", "other.fol", "paper.fol"]);
+  assert.equal(await windowApi(core, 1).renameFile("other.fol", "moved.fol"), "moved.fol");
+  assert.match(during.save, /being renamed/);
+  assert.deepEqual(core.filePaths(), ["folio.toml", "moved.fol", "paper.fol"]);
 });

@@ -302,6 +302,8 @@ export class StudioCore {
    * the folder), case-folded: a new or renamed file must not replace one.
    */
   private held = new Set<string>();
+  /** The paths of a rename on disk not yet done: not saved, and not read from the watcher. */
+  private readonly renaming = new Set<string>();
   private editor: AddonEditor | null = null;
   private name = "";
   private openError: string | null = null;
@@ -375,6 +377,7 @@ export class StudioCore {
   changed(files: { path: string; bytes: Uint8Array | null }[]): void {
     const changed: string[] = [];
     for (const { path, bytes } of files) {
+      if (this.renaming.has(path)) continue;
       const before = this.store.files.get(path);
       if (bytes === null) {
         // A path that is gone may have been a directory: its files go too.
@@ -471,26 +474,25 @@ export class StudioCore {
     if (extension(checked) !== extension(from)) {
       throw new Error(`${from} keeps its extension (${extension(from) || "none"}): a rename does not change what a file is`);
     }
+    // Until it settles, saves of either name wait and the watcher's word
+    // on them is not taken: the move is this core's own.
     const epoch = this.epoch;
-    await this.onDisk({ type: "rename", from, to: checked });
-    if (this.epoch !== epoch) throw new Error("another project opened");
-    // The watcher may have seen the old name go already; a save or an edit
-    // meanwhile leaves it changed.
-    const now = this.store.files.get(from);
-    if (now !== undefined && now !== bytes) {
-      // Saved while the disk moved it: the save made the old name again
-      // with the newer text, so the moved copy goes.
-      this.send({ type: "remove", path: checked });
-      throw new Error(`${from} was saved while it was renamed: it keeps its name`);
-    }
-    if (this.modified.get(from)) {
-      // Edited while the disk moved it: moved back, so the edit stays with
-      // its file.
-      await this.onDisk({ type: "rename", from: checked, to: from });
-      throw new Error(`${from} changed while it was renamed: it keeps its name`);
+    this.renaming.add(from).add(checked);
+    try {
+      await this.onDisk({ type: "rename", from, to: checked });
+      if (this.epoch !== epoch) throw new Error("another project opened");
+      if (this.modified.get(from)) {
+        // Edited while the disk moved it: moved back, so the edit stays
+        // with its file.
+        await this.onDisk({ type: "rename", from: checked, to: from });
+        throw new Error(`${from} changed while it was renamed: it keeps its name`);
+      }
+    } finally {
+      this.renaming.delete(from);
+      this.renaming.delete(checked);
     }
     this.store.files.delete(from);
-    this.store.files.set(checked, this.store.files.get(checked) ?? bytes);
+    this.store.files.set(checked, bytes);
     this.modified.delete(from);
     this.took([from, checked]);
     return checked;
@@ -703,6 +705,7 @@ export class StudioCore {
 
   /** Saves a buffer through the store: the main process writes the file. Its state. */
   save(path: string): BufferState {
+    if (this.renaming.has(path)) throw new Error(`${path} is being renamed: save it again in a moment`);
     this.openIfClosed(path);
     const state = this.editor!.save(this.need(), this.store, path) as BufferState;
     this.modified.set(path, state.modified);
