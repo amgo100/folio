@@ -1268,6 +1268,16 @@ fn a_mapping_function_that_fails_is_an_error_in_the_package() {
         "{:?}",
         failed.iter().map(|d| &d.message).collect::<Vec<_>>()
     );
+    // A part the element does not have.
+    let (failed, _) = word(&with_mappings("((part: \"bdy\"),)"));
+    assert!(
+        failed.iter().any(|d| d.message.starts_with(
+            "package `@school/house`: the docx mapping of `house.callout`: `bdy` is no part of \
+             the element, whose parts are `title`, `body`"
+        )),
+        "{:?}",
+        failed.iter().map(|d| &d.message).collect::<Vec<_>>()
+    );
     // A mapping of a name the package does not declare.
     let package = format!("{PACKAGE}\n[mappings.sidebar]\ntargets = [\"pptx\"]\n");
     let world = world_with("", &[("house/folio-package.toml", &package)]);

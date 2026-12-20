@@ -56,7 +56,8 @@ pub(super) fn declarations(
 /// The output of an instance of `element`, of the package with namespace
 /// `namespace`, on `target`, which the package maps the element to (SPEC
 /// §3.4, #1562): the function its mapping names, of the package's entry
-/// file, is called with the instance as the dictionary a lint receives
+/// file, is called with the instance as a dictionary of its fields and
+/// whether each part is empty,
 /// and the target's name, and returns blocks, or `none` to be written as
 /// its generic mapping would be. `None` where the mapping names no
 /// function or it gives none; what it cannot evaluate, or a value that is
@@ -102,7 +103,7 @@ pub fn export(
     if let Value::None = value {
         return None;
     }
-    match blocks(&value, 0) {
+    match blocks(&value, instance, 0) {
         Ok(blocks) => Some(blocks),
         Err(why) => {
             diag::report(
@@ -123,18 +124,26 @@ pub fn export(
 }
 
 /// Blocks: an array of blocks, or one block.
-fn blocks(value: &Value, depth: usize) -> Result<EcoVec<ExportBlock>, EcoString> {
+fn blocks(
+    value: &Value,
+    instance: &Instance,
+    depth: usize,
+) -> Result<EcoVec<ExportBlock>, EcoString> {
     if depth > MAX_DEPTH {
         return Err("its blocks nest too deeply".into());
     }
     match value {
-        Value::Array(items) => items.as_slice().iter().map(|v| block(v, depth)).collect(),
-        other => Ok(EcoVec::from([block(other, depth)?])),
+        Value::Array(items) => items
+            .as_slice()
+            .iter()
+            .map(|v| block(v, instance, depth))
+            .collect(),
+        other => Ok(EcoVec::from([block(other, instance, depth)?])),
     }
 }
 
 /// One block.
-fn block(value: &Value, depth: usize) -> Result<ExportBlock, EcoString> {
+fn block(value: &Value, instance: &Instance, depth: usize) -> Result<ExportBlock, EcoString> {
     match value {
         Value::Str(_) => Ok(ExportBlock::Paragraph(inlines(value, depth)?)),
         Value::Dict(dict) => {
@@ -153,8 +162,25 @@ fn block(value: &Value, depth: usize) -> Result<ExportBlock, EcoString> {
                 let Value::Str(part) = part else {
                     return Err("a `part` is named by a string".into());
                 };
-                let name = Name::new(part.as_str())
-                    .ok_or_else(|| eco_format!("`{part}` is not a part's name"))?;
+                // A part the element does not have would leave nothing in
+                // the file, without a word.
+                let Some(name) = Name::new(part.as_str())
+                    .filter(|name| instance.parts.iter().any(|p| &p.name == name))
+                else {
+                    let parts: Vec<String> = instance
+                        .parts
+                        .iter()
+                        .map(|p| format!("`{}`", p.name))
+                        .collect();
+                    return Err(if parts.is_empty() {
+                        eco_format!("`{part}` is no part of the element, which has none")
+                    } else {
+                        eco_format!(
+                            "`{part}` is no part of the element, whose parts are {}",
+                            parts.join(", ")
+                        )
+                    });
+                };
                 Ok(ExportBlock::Part(name))
             } else if let Some(items) = dict.get("list") {
                 only(&["list", "numbered"])?;
@@ -174,7 +200,7 @@ fn block(value: &Value, depth: usize) -> Result<ExportBlock, EcoString> {
                 let items = items
                     .as_slice()
                     .iter()
-                    .map(|item| blocks(item, depth + 1))
+                    .map(|item| blocks(item, instance, depth + 1))
                     .collect::<Result<_, _>>()?;
                 Ok(ExportBlock::List { numbered, items })
             } else if let Some(rows) = dict.get("table") {
@@ -195,7 +221,7 @@ fn block(value: &Value, depth: usize) -> Result<ExportBlock, EcoString> {
                         Value::Array(cells) => cells
                             .as_slice()
                             .iter()
-                            .map(|cell| blocks(cell, depth + 1))
+                            .map(|cell| blocks(cell, instance, depth + 1))
                             .collect::<Result<EcoVec<_>, _>>(),
                         _ => Err(EcoString::from("a table's row is an array of cells")),
                     })
