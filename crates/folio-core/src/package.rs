@@ -433,7 +433,7 @@ fn carried_root(db: &dyn Db, project: Project, name: &ComponentName) -> Option<P
 pub struct UndeclaredNames {
     /// The component.
     pub name: ComponentName,
-    /// Its elements.
+    /// Its elements, those of its aggregates included (D-72-1).
     pub elements: EcoVec<Name>,
     /// Its stylesheet properties.
     pub properties: EcoVec<Name>,
@@ -449,13 +449,22 @@ impl UndeclaredNames {
         let declarations = &registered.declarations;
         Self {
             name: registered.name().clone(),
-            elements: declarations.elements.iter().map(|e| e.name.clone()).collect(),
-            properties: declarations.properties.iter().map(|p| p.name.clone()).collect(),
+            elements: registered.elements().map(|e| e.name.clone()).collect(),
+            properties: declarations
+                .properties
+                .iter()
+                .map(|p| p.name.clone())
+                .collect(),
             math_functions: declarations
                 .math_functions
                 .iter()
-                .map(|m| m.name.clone()).collect(),
-            furniture: declarations.furniture.iter().map(|f| f.name.clone()).collect(),
+                .map(|m| m.name.clone())
+                .collect(),
+            furniture: declarations
+                .furniture
+                .iter()
+                .map(|f| f.name.clone())
+                .collect(),
         }
     }
 
@@ -493,18 +502,28 @@ pub fn undeclared_bundled(db: &dyn Db, project: Project) -> EcoVec<UndeclaredNam
         else {
             continue;
         };
-        let elements = match join(manifest.entry.v.as_str()) {
+        let mut elements = match join(manifest.entry.v.as_str()) {
             Some(entry) => {
                 crate::eval::declared_names(db, project, entry, |dep| is_under(&dep.path, &root))
             }
             None => EcoVec::new(),
         };
+        // An aggregate is an element too (D-72-1): `#total-marks()`.
+        elements.extend(manifest.aggregates.iter().map(|a| a.name.v.clone()));
         out.push(UndeclaredNames {
             name: name.clone(),
             elements,
-            properties: manifest.properties.iter().map(|p| p.name.v.clone()).collect(),
+            properties: manifest
+                .properties
+                .iter()
+                .map(|p| p.name.v.clone())
+                .collect(),
             math_functions: EcoVec::new(),
-            furniture: manifest.furniture.iter().map(|f| f.name.v.clone()).collect(),
+            furniture: manifest
+                .furniture
+                .iter()
+                .map(|f| f.name.v.clone())
+                .collect(),
         });
     }
     out

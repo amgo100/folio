@@ -115,7 +115,8 @@ const BROKEN: BundledPackage = BundledPackage {
             b"[package]\nname = \"exam\"\nversion = \"0.0.0\"\nfolio-component = \"1\"\n\
               edition = \"2027\"\nstyle = \"missing.fsty\"\n\n\
               [properties.marks-colour]\ntype = \"color\"\ninitial = \"#000000\"\n\n\
-              [furniture.turn-over]\nfunction = \"turn-over\"\n",
+              [furniture.turn-over]\nfunction = \"turn-over\"\n\n\
+              [aggregates.total-marks]\nfunction = \"total-marks\"\n",
         ),
         ("lib.fol", LIB.as_bytes()),
     ],
@@ -137,7 +138,9 @@ fn an_undeclared_bundled_package_gives_its_names_without_being_read() {
             None,
         )
         .unwrap();
-    world.set_source("main.fol", MAIN).unwrap();
+    world
+        .set_source("main.fol", &format!("{MAIN}\nTotal: #total-marks()\n"))
+        .unwrap();
     world
         .set_source(
             "main.fsty",
@@ -156,7 +159,12 @@ fn an_undeclared_bundled_package_gives_its_names_without_being_read() {
         .filter(|d| d.code.as_deref() == Some("component-undeclared"))
         .map(|d| d.message.as_str())
         .collect();
-    for name in ["`question`", "`marks-colour`", "`turn-over()`"] {
+    for name in [
+        "`question`",
+        "`total-marks`",
+        "`marks-colour`",
+        "`turn-over()`",
+    ] {
         assert!(
             undeclared
                 .iter()

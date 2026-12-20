@@ -19,8 +19,8 @@ use folio_syntax::ast::{self, AstNode, StyleItem};
 use folio_syntax::{DiagSpan, DiagSpanKind, Source, Span};
 
 use crate::diag::{Diagnostic, Fix};
-use crate::project::{Bindings, ComponentSource, Components, Insertion, is_first_party};
 use crate::package::UndeclaredNames;
+use crate::project::{Bindings, ComponentSource, Components, Insertion, is_first_party};
 
 /// Errors for the components a project declares in `[components]` that the
 /// compiler cannot host, at each one's key: a component declared by
