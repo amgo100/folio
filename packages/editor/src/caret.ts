@@ -66,7 +66,8 @@ export class CaretMap {
   readonly lines: readonly CaretLine[];
   readonly stops: readonly CaretStop[];
   readonly segments: readonly CaretSegment[];
-  private readonly cells: readonly { page: number; box: [number, number, number, number] }[];
+  /** The boxes of table cells that hold text, by page. */
+  readonly cells: readonly { page: number; box: [number, number, number, number] }[];
   /** Each line's stops in reading order. */
   private readonly lineStops: number[][];
   private readonly fileOf = new Map<string, number>();
