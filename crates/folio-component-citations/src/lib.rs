@@ -1,12 +1,37 @@
-//! Citations and bibliographies set by hayagriva (the feature
-//! `citations`).
+//! The citations component of Folio (SPEC §13.7, D-1586-1): `#cite(<key>)`
+//! cites an entry of the bibliography files that
+//! `#bibliography("refs.bib")` names, and the bibliography lists the
+//! entries the variant cites.
+//!
+//! Hayagriva sets both in a style of its bundled archive, which the
+//! inherited property `citation-style` names on `doc` (D-61-3), in the
+//! language of the document. Files are BibTeX (`.bib`) or CSL-JSON
+//! (`.json`); a document reads one format, because hayagriva sets entries
+//! of one type at a time. Folio never reads a user's CSL file (D-61-1).
+//!
+//! The core collects the citations and bibliographies in document order,
+//! on the variant's selected tree, so a citation the variant hides is not
+//! in its bibliography, and hands them to the component through the
+//! reference-text extension point (SPEC §3.2). The text is plain: the
+//! style's italics and bold are not kept. Scripts read a file's entries
+//! with `read("refs.bib", format: "bib")` or, for CSL-JSON,
+//! `format: "csl-json"` (D-61-4).
+//!
+//! The component depends only on `folio-component` (SPEC §2.2), and is
+//! versioned with the compiler.
+
+#![forbid(unsafe_code)]
 
 use std::collections::HashMap;
+use std::ops::Range;
 use std::sync::{Arc, LazyLock, Mutex};
 
 use ecow::{EcoString, EcoVec, eco_format};
-use folio_syntax::DiagSpan;
-use folio_text::Lang;
+use folio_component::{
+    Body, Component, ComponentManifest, ComponentName, Declarations, ElementKind, ElementSchema,
+    FieldDecl, FieldType, ImportError, ImporterDecl, LintDiagnostic, Location, Name, PropertyDecl,
+    PropertyType, ReferenceDecl, ReferenceInput, ReferenceSet, Target, Value,
+};
 use hayagriva::archive::ArchivedStyle;
 use hayagriva::citationberg::json::Item;
 use hayagriva::citationberg::{IndependentStyle, Locale, LocaleCode, Style};
@@ -14,17 +39,189 @@ use hayagriva::{
     BibliographyDriver, BibliographyRequest, CitationItem, CitationRequest, Entry, Rendered,
 };
 
-use super::{
-    BibEntry, Bibliography, Citation, DEFAULT_STYLE, LibraryError, PendingBib, PendingCite, Summary,
-};
-use crate::db::{Build, Db, data_file};
-use crate::diag::{self, Diagnostic};
-use crate::project::ProjectPath;
-use crate::resolve::UNRESOLVED;
+/// The component's name, which is also its namespace.
+pub const NAME: &str = "citations";
+
+/// The citation style where `citation-style` names none (D-61-3).
+pub const DEFAULT_STYLE: &str = "ieee";
+
+/// What an inline instance shows where nothing sets it, as an unresolved
+/// reference does.
+const UNRESOLVED: &str = "??";
+
+/// The citations component.
+#[derive(Debug, Default, Copy, Clone)]
+pub struct Citations;
+
+impl Citations {
+    /// The citations component.
+    pub fn new() -> Self {
+        Self
+    }
+}
+
+fn name(text: &str) -> Name {
+    Name::new(text).expect("the component's names are valid")
+}
+
+impl Component for Citations {
+    fn manifest(&self) -> ComponentManifest {
+        let version = semver::Version::parse(env!("CARGO_PKG_VERSION"))
+            .expect("the crate's version is semver");
+        ComponentManifest::new(
+            ComponentName::new(NAME).expect("`citations` is a component name"),
+            version,
+            // Citations and bibliographies are text, which every target
+            // writes.
+            [Target::Pdf, Target::Pptx, Target::Docx],
+        )
+    }
+
+    fn declarations(&self) -> Declarations {
+        let mut declarations = Declarations::new();
+        declarations.elements = schemas();
+        // SPEC §4.5, D-61-3: the CSL style of citations and bibliographies,
+        // by the name of a style hayagriva bundles ("ieee", "apa",
+        // "chicago-author-date"), read on `doc`.
+        declarations.properties = EcoVec::from([PropertyDecl::new(
+            name("citation-style"),
+            PropertyType::Str,
+            Value::Str(DEFAULT_STYLE.into()),
+        )
+        .with_inherited(true)]);
+        declarations.importers = EcoVec::from([
+            ImporterDecl::new(name("bib")).with_extensions(["bib".into()]),
+            ImporterDecl::new(name("csl-json")),
+        ]);
+        declarations.references = EcoVec::from([ReferenceDecl::new(
+            name("citations"),
+            [name("cite"), name("bibliography")],
+        )
+        .reading([name("citation-style")])]);
+        declarations
+    }
+
+    fn import(&self, format: &str, bytes: &[u8]) -> Option<Result<Value, ImportError>> {
+        let format = match format {
+            "bib" => Format::Bib,
+            "csl-json" => Format::Json,
+            _ => return None,
+        };
+        Some(
+            Library::parse(format, bytes)
+                .map(|library| summaries(&library))
+                .map_err(|err| {
+                    let error = ImportError::new(err.message);
+                    match err.range {
+                        Some(range) => error.at(range),
+                        None => error,
+                    }
+                }),
+        )
+    }
+
+    fn references(&self, name: &str, input: &ReferenceInput) -> Option<ReferenceSet> {
+        (name == "citations").then(|| resolve(input))
+    }
+}
+
+/// The schemas of the component's elements (SPEC §4.5, D-61-2): `cite`,
+/// inline, with the key it cites, and `bibliography`, a block, with the
+/// files it reads, resolved against the file the call is written in.
+pub fn schemas() -> EcoVec<ElementSchema> {
+    let mut cite = ElementSchema::new(name("cite"), ElementKind::Inline);
+    cite.fields = EcoVec::from([FieldDecl::required(name("key"), FieldType::Ref)]);
+    cite.positional = EcoVec::from([name("key")]);
+    cite.body = Body::None;
+    let mut bibliography = ElementSchema::new(name("bibliography"), ElementKind::Block);
+    bibliography.fields = EcoVec::from([FieldDecl::required(name("sources"), FieldType::Files)]);
+    bibliography.positional = EcoVec::from([name("sources")]);
+    bibliography.body = Body::None;
+    EcoVec::from([cite, bibliography])
+}
+
+/// The format of a bibliography file.
+#[derive(Debug, Copy, Clone, Eq, PartialEq)]
+enum Format {
+    /// BibTeX or BibLaTeX.
+    Bib,
+    /// CSL-JSON.
+    Json,
+}
+
+impl Format {
+    /// The format of a file by its extension: `.bib` is BibTeX, `.json`
+    /// CSL-JSON.
+    fn of(path: &str) -> Option<Self> {
+        let ext = path
+            .rsplit_once('.')
+            .map(|(_, ext)| ext.to_ascii_lowercase());
+        match ext.as_deref() {
+            Some("bib") => Some(Self::Bib),
+            Some("json") => Some(Self::Json),
+            _ => None,
+        }
+    }
+}
+
+/// Why a bibliography file could not be read.
+#[derive(Debug, Clone)]
+struct LibraryError {
+    /// What is wrong.
+    message: EcoString,
+    /// The bytes of the file it is about, if it knows.
+    range: Option<Range<usize>>,
+}
+
+impl LibraryError {
+    fn new(message: impl Into<EcoString>) -> Self {
+        Self {
+            message: message.into(),
+            range: None,
+        }
+    }
+}
+
+/// What a script sees of an entry (D-61-4).
+#[derive(Debug, Clone)]
+struct Summary {
+    key: EcoString,
+    /// The entry type: `article`, `book`, …
+    kind: EcoString,
+    title: Option<EcoString>,
+    /// The authors, each given name first.
+    authors: Vec<EcoString>,
+    year: Option<i64>,
+}
+
+/// The entries of a file as a script sees them: an array of dictionaries
+/// of `key`, `type`, `title`, `authors` (given name first) and `year`,
+/// with `none` for what an entry does not give (D-61-4).
+fn summaries(library: &Library) -> Value {
+    let text = |t: Option<EcoString>| t.map_or(Value::None, Value::Str);
+    Value::Array(
+        library
+            .summaries()
+            .into_iter()
+            .map(|entry| {
+                Value::Dict(EcoVec::from([
+                    (name("key"), Value::Str(entry.key)),
+                    (name("type"), Value::Str(entry.kind)),
+                    (name("title"), text(entry.title)),
+                    (
+                        name("authors"),
+                        Value::Array(entry.authors.into_iter().map(Value::Str).collect()),
+                    ),
+                    (name("year"), entry.year.map_or(Value::None, Value::Int)),
+                ]))
+            })
+            .collect(),
+    )
+}
 
 /// The entries of a bibliography file, or of all a document's files.
 #[derive(Debug, Clone)]
-pub(crate) enum Library {
+enum Library {
     /// BibTeX or BibLaTeX entries.
     Bib(Vec<Entry>),
     /// CSL-JSON items.
@@ -32,22 +229,11 @@ pub(crate) enum Library {
 }
 
 impl Library {
-    /// Reads a bibliography file by its extension: `.bib` is BibTeX,
-    /// `.json` CSL-JSON. A leading UTF-8 byte order mark is not part of
-    /// the data; the ranges of errors count in the text after it, as those
-    /// of sources do (the mark is the file's `Files::text_start`, #623).
-    pub(crate) fn parse(path: &str, bytes: &[u8]) -> Result<Self, LibraryError> {
-        const BOM: &[u8] = b"\xEF\xBB\xBF";
-        Self::parse_text(path, bytes.strip_prefix(BOM).unwrap_or(bytes))
-    }
-
-    /// Reads a bibliography file's bytes after any byte order mark.
-    fn parse_text(path: &str, bytes: &[u8]) -> Result<Self, LibraryError> {
-        let ext = path
-            .rsplit_once('.')
-            .map(|(_, ext)| ext.to_ascii_lowercase());
-        match ext.as_deref() {
-            Some("bib") => {
+    /// Reads a bibliography file's bytes, after any byte order mark, in a
+    /// format.
+    fn parse(format: Format, bytes: &[u8]) -> Result<Self, LibraryError> {
+        match format {
+            Format::Bib => {
                 let text = std::str::from_utf8(bytes)
                     .map_err(|_| LibraryError::new("the file is not valid UTF-8 text"))?;
                 let library = hayagriva::io::from_biblatex_str(text).map_err(|errors| {
@@ -71,7 +257,7 @@ impl Library {
                 })?;
                 Ok(Self::Bib(library.iter().cloned().collect()))
             }
-            Some("json") => {
+            Format::Json => {
                 let items: Vec<Item> = serde_json::from_slice(bytes)
                     .map_err(|err| LibraryError::new(eco_format!("invalid CSL-JSON: {err}")))?;
                 if let Some(i) = items.iter().position(|item| item.id().is_none()) {
@@ -82,9 +268,6 @@ impl Library {
                 }
                 Ok(Self::Json(items))
             }
-            _ => Err(LibraryError::new(
-                "a bibliography file must be BibTeX (`.bib`) or CSL-JSON (`.json`)",
-            )),
         }
     }
 
@@ -132,7 +315,7 @@ impl Library {
     }
 
     /// What scripts see of the entries (D-61-4).
-    pub(crate) fn summaries(&self) -> Vec<Summary> {
+    fn summaries(&self) -> Vec<Summary> {
         match self {
             Self::Bib(entries) => entries
                 .iter()
@@ -227,7 +410,7 @@ fn style_names() -> Vec<&'static str> {
 
 /// What a driver run gives: each citation's text, in the order asked, and
 /// the bibliography's entries.
-type Run = (Vec<EcoString>, Vec<BibEntry>);
+type Run = (Vec<EcoString>, Vec<EcoString>);
 
 /// Sets citations, each a list of indices into the entries, and the
 /// bibliography of what they cite. A macro, because hayagriva's entry
@@ -271,10 +454,7 @@ fn texts(rendered: Rendered) -> Run {
                         .first_field
                         .map(|f| format!("{f:#} "))
                         .unwrap_or_default();
-                    BibEntry {
-                        key: item.key.into(),
-                        text: plain(&format!("{first}{:#}", item.content)),
-                    }
+                    plain(&format!("{first}{:#}", item.content))
                 })
                 .collect()
         })
@@ -296,19 +476,73 @@ fn plain(text: &str) -> EcoString {
     out
 }
 
+/// A `cite` instance.
+struct PendingCite {
+    location: Location,
+    key: EcoString,
+    /// Whether it is in content a space only measures (SPEC §6.3): it
+    /// shows the text of a citation of its key elsewhere, and reports
+    /// nothing.
+    quiet: bool,
+}
+
+/// A `bibliography` instance.
+struct PendingBib {
+    location: Location,
+    /// The project paths of its files.
+    sources: Vec<EcoString>,
+    quiet: bool,
+}
+
+/// A diagnostic of the component, with its code.
+fn warning(code: &str, at: Location, message: impl Into<EcoString>) -> LintDiagnostic {
+    LintDiagnostic::warning(name(code), at, message)
+}
+
+fn error(code: &str, at: Location, message: impl Into<EcoString>) -> LintDiagnostic {
+    LintDiagnostic::error(name(code), at, message)
+}
+
 /// Sets a build's citations and bibliographies.
-pub(in crate::resolve) fn resolve(
-    db: &dyn Db,
-    build: Build<'_>,
-    style: Option<&str>,
-    lang: &Lang,
-    cites: &[PendingCite],
-    bibs: &[PendingBib],
-) -> (EcoVec<Citation>, EcoVec<Bibliography>) {
-    if cites.is_empty() && bibs.is_empty() {
-        return Default::default();
+fn resolve(input: &ReferenceInput) -> ReferenceSet {
+    let mut cites = Vec::new();
+    let mut bibs = Vec::new();
+    for item in &input.instances {
+        let instance = &item.instance;
+        match instance.name.name.as_str() {
+            "cite" => {
+                if let Some(Value::Str(key)) = instance.field("key") {
+                    cites.push(PendingCite {
+                        location: instance.location,
+                        key: key.clone(),
+                        quiet: item.measured,
+                    });
+                }
+            }
+            "bibliography" => {
+                let sources = match instance.field("sources") {
+                    Some(Value::Array(items)) => items
+                        .iter()
+                        .filter_map(|item| match item {
+                            Value::Str(path) => Some(path.clone()),
+                            _ => None,
+                        })
+                        .collect(),
+                    _ => Vec::new(),
+                };
+                bibs.push(PendingBib {
+                    location: instance.location,
+                    sources,
+                    quiet: item.measured,
+                });
+            }
+            _ => {}
+        }
     }
-    let project = build.project(db);
+    let mut out = ReferenceSet::new();
+    if cites.is_empty() && bibs.is_empty() {
+        return out;
+    }
     // Bibliographies only measured (SPEC §6.3) report their files when no
     // other is shown: then nothing else would.
     let shown_bib = bibs.iter().any(|b| !b.quiet);
@@ -318,33 +552,35 @@ pub(in crate::resolve) fn resolve(
     let mut library: Option<Library> = None;
     let mut keys: HashMap<EcoString, usize> = HashMap::new();
     let mut read: Vec<&str> = Vec::new();
-    for bib in bibs {
+    for bib in &bibs {
         for source in &bib.sources {
             if read.contains(&source.as_str()) {
                 continue;
             }
             read.push(source);
-            let Some(path) = ProjectPath::new(source) else {
+            // The core checked that it exists and reported a read.
+            let Some(file) = input.file(source) else {
                 continue;
             };
-            // Evaluation checked that it exists and reported a read.
-            let Some(file) = data_file(db, project, path) else {
-                continue;
-            };
-            let parsed = match Library::parse(source, file.bytes(db)) {
+            let parsed = match Format::of(source)
+                .ok_or_else(|| {
+                    LibraryError::new(
+                        "a bibliography file must be BibTeX (`.bib`) or CSL-JSON (`.json`)",
+                    )
+                })
+                .and_then(|format| Library::parse(format, &file.bytes))
+            {
                 Ok(parsed) => parsed,
                 Err(err) => {
                     if reports(bib) {
-                        let mut diagnostic = Diagnostic::error(
-                            bib.span,
-                            eco_format!("cannot read `{source}`: {}", err.message),
-                        )
-                        .with_code("bibliography-file");
-                        if let (Some(id), Some(range)) = (file.id(db), err.range) {
-                            diagnostic = diagnostic
-                                .with_related(DiagSpan::from_range(id, range), "here in the file");
-                        }
-                        diag::report(db, diagnostic);
+                        out.diagnostics.push(
+                            error(
+                                "bibliography-file",
+                                bib.location,
+                                eco_format!("cannot read `{source}`: {}", err.message),
+                            )
+                            .with_file(source.clone(), err.range),
+                        );
                     }
                     continue;
                 }
@@ -360,17 +596,16 @@ pub(in crate::resolve) fn resolve(
                 }
                 Some(first) if first.format() != parsed.format() => {
                     if reports(bib) {
-                        diag::report(
-                            db,
-                            Diagnostic::error(
-                                bib.span,
+                        out.diagnostics.push(
+                            error(
+                                "bibliography-file",
+                                bib.location,
                                 eco_format!(
                                     "`{source}` is {}, but the document's bibliography is {}",
                                     parsed.format(),
                                     first.format()
                                 ),
                             )
-                            .with_code("bibliography-file")
                             .with_hint(
                                 "write all of a document's bibliography files in one format",
                             ),
@@ -383,44 +618,46 @@ pub(in crate::resolve) fn resolve(
     }
 
     // The style, from the archive.
-    let name = style.unwrap_or(DEFAULT_STYLE);
+    let name = match input.property("citation-style") {
+        Some(Value::Str(name)) => name.as_str(),
+        _ => DEFAULT_STYLE,
+    };
     let style = archived(name).unwrap_or_else(|| {
-        let span = bibs
+        let at = bibs
             .iter()
             .find(|b| reports(b))
-            .map(|b| b.span)
-            .or_else(|| cites.iter().find(|c| !c.quiet).map(|c| c.span));
-        if let Some(span) = span {
+            .map(|b| b.location)
+            .or_else(|| cites.iter().find(|c| !c.quiet).map(|c| c.location));
+        if let Some(at) = at {
             let names = style_names();
-            let diagnostic = Diagnostic::warning(
-                span,
+            let diagnostic = warning(
+                "citation-style",
+                at,
                 eco_format!("unknown citation style `{name}`, so `{DEFAULT_STYLE}` is used"),
-            )
-            .with_code("citation-style");
-            let diagnostic = match crate::project::suggest(name, &names) {
+            );
+            let diagnostic = match suggest(name, &names) {
                 Some(close) => diagnostic.with_hint(eco_format!("did you mean `{close}`?")),
                 None => diagnostic.with_hint(
                     "`citation-style` names a style of the bundled archive, such as `ieee`, \
                      `apa` or `chicago-author-date`",
                 ),
             };
-            diag::report(db, diagnostic);
+            out.diagnostics.push(diagnostic);
         }
         archived(DEFAULT_STYLE).expect("the archive has the default style")
     });
-    let locale = LocaleCode(lang.as_str().into());
+    let locale = LocaleCode(input.lang.as_str().into());
 
     // Unknown keys. With no file read, the file's error says enough.
     let main: Vec<&PendingCite> = cites.iter().filter(|c| !c.quiet).collect();
     if !shown_bib {
         if let Some(first) = main.first() {
-            diag::report(
-                db,
-                Diagnostic::warning(
-                    first.span,
+            out.diagnostics.push(
+                warning(
+                    "citation-unknown",
+                    first.location,
                     "the document cites, but has no bibliography to cite from",
                 )
-                .with_code("citation-unknown")
                 .with_hint("name the files with `#bibliography(\"refs.bib\")`"),
             );
         }
@@ -431,16 +668,16 @@ pub(in crate::resolve) fn resolve(
         known.sort_by_key(|&(_, i)| i);
         let known: Vec<&str> = known.into_iter().map(|(k, _)| k).collect();
         for cite in main.iter().filter(|c| !keys.contains_key(&c.key)) {
-            let diagnostic = Diagnostic::warning(
-                cite.span,
+            let diagnostic = warning(
+                "citation-unknown",
+                cite.location,
                 eco_format!("no bibliography entry has the key `{}`", cite.key),
-            )
-            .with_code("citation-unknown");
-            let diagnostic = match crate::project::suggest(&cite.key, &known) {
+            );
+            let diagnostic = match suggest(&cite.key, &known) {
                 Some(close) => diagnostic.with_hint(eco_format!("did you mean `<{close}>`?")),
                 None => diagnostic.with_hint("add the entry to a bibliography file"),
             };
-            diag::report(db, diagnostic);
+            out.diagnostics.push(diagnostic);
         }
     }
 
@@ -499,34 +736,59 @@ pub(in crate::resolve) fn resolve(
         measured_texts.get(at).cloned()
     };
     let mut shown = shown.into_iter();
-    let citations = cites
-        .iter()
-        .map(|cite| {
-            let text = if cite.quiet {
-                by_key
-                    .get(cite.key.as_str())
-                    .cloned()
-                    .or_else(|| measured_text(&cite.key))
-            } else {
-                shown.next()
-            };
-            Citation {
-                location: cite.location,
-                key: cite.key.clone(),
-                text: text.unwrap_or_else(|| UNRESOLVED.into()),
-            }
-        })
-        .collect();
+    for cite in &cites {
+        let text = if cite.quiet {
+            by_key
+                .get(cite.key.as_str())
+                .cloned()
+                .or_else(|| measured_text(&cite.key))
+        } else {
+            shown.next()
+        };
+        out.texts
+            .push((cite.location, text.unwrap_or_else(|| UNRESOLVED.into())));
+    }
 
-    let entries: EcoVec<BibEntry> = entries.into_iter().collect();
-    let bibliographies = bibs
+    let entries: EcoVec<EcoString> = entries.into_iter().collect();
+    for bib in &bibs {
+        out.lists.push((bib.location, entries.clone()));
+    }
+    out
+}
+
+/// The candidate closest to a word, if one is close enough: within a third
+/// of its length in edits, case-insensitive, with `_` and `-` equal.
+fn suggest<'c>(word: &str, candidates: &[&'c str]) -> Option<&'c str> {
+    let limit = word.chars().count().div_ceil(3).max(1);
+    candidates
         .iter()
-        .map(|bib| Bibliography {
-            location: bib.location,
-            entries: entries.clone(),
-        })
-        .collect();
-    (citations, bibliographies)
+        .map(|c| (distance(word, c), *c))
+        .filter(|(d, _)| *d <= limit)
+        .min_by_key(|(d, _)| *d)
+        .map(|(_, c)| c)
+}
+
+/// Levenshtein distance, case-insensitive, with `_` and `-` equal.
+fn distance(a: &str, b: &str) -> usize {
+    let norm = |c: char| {
+        if c == '_' {
+            '-'
+        } else {
+            c.to_ascii_lowercase()
+        }
+    };
+    let a: Vec<char> = a.chars().map(norm).collect();
+    let b: Vec<char> = b.chars().map(norm).collect();
+    let mut prev: Vec<usize> = (0..=b.len()).collect();
+    for (i, ca) in a.iter().enumerate() {
+        let mut row = vec![i + 1];
+        for (j, cb) in b.iter().enumerate() {
+            let cost = usize::from(ca != cb);
+            row.push((prev[j] + cost).min(prev[j + 1] + 1).min(row[j] + 1));
+        }
+        prev = row;
+    }
+    prev[b.len()]
 }
 
 #[cfg(test)]
@@ -539,5 +801,11 @@ mod tests {
             plain("  pp.\u{a0}891–921,\n  1905 "),
             "pp.\u{a0}891–921, 1905"
         );
+    }
+
+    #[test]
+    fn suggestions_are_close_names() {
+        assert_eq!(suggest("iee", &["apa", "ieee"]), Some("ieee"));
+        assert_eq!(suggest("harvard", &["apa", "ieee"]), None);
     }
 }

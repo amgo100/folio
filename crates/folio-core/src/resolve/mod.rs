@@ -72,10 +72,10 @@
 //! the group's common tree ([`crate::variants::common`]), counted by the
 //! same walk without reporting anything ([`count_common`]).
 
-pub mod cite;
 mod numbering;
 pub mod page_refs;
 pub mod query;
+mod reference;
 
 use std::collections::{HashMap, HashSet};
 use std::hash::{Hash, Hasher};
@@ -88,7 +88,6 @@ use folio_component::{
 use folio_syntax::Span;
 use folio_text::Lang;
 
-pub use self::cite::{BibEntry, Bibliography, Citation};
 pub use self::numbering::Pattern;
 pub use self::page_refs::PageNumbers;
 pub use self::query::{Entry, Query, QueryResult, TitlePiece};
@@ -244,10 +243,17 @@ pub struct Resolution {
     /// a reference's supplement; and the other notes and floats in a
     /// supplement (D-495-1). They have no number, marker or note.
     pub left_out: EcoVec<Location>,
-    /// The citations (SPEC §4.5), in document order.
-    pub citations: EcoVec<Citation>,
-    /// The bibliographies, in document order.
-    pub bibliographies: EcoVec<Bibliography>,
+    /// The text of each instance of a component's inline reference-text
+    /// element (SPEC §3.2, D-1586-1), such as a citation, in document
+    /// order.
+    pub reference_texts: EcoVec<(Location, EcoString)>,
+    /// The entries of each instance of a component's block reference-text
+    /// element, such as a bibliography, in document order.
+    pub reference_lists: EcoVec<(Location, EcoVec<EcoString>)>,
+    /// The inline and the block reference-text elements of the components
+    /// in use, each sorted: their instances show what the lists above
+    /// give them, or `??` and no entries.
+    reference_elements: (EcoVec<QualifiedName>, EcoVec<QualifiedName>),
     /// The references whose supplements hold references, whose text is
     /// written again as those change ([`Resolution::set_pages`], #495).
     nested: EcoVec<Nested>,
@@ -293,8 +299,8 @@ struct Index {
     references: HashMap<Location, usize>,
     queries: HashMap<Location, usize>,
     left_out: HashSet<Location>,
-    citations: HashMap<Location, usize>,
-    bibliographies: HashMap<Location, usize>,
+    reference_texts: HashMap<Location, usize>,
+    reference_lists: HashMap<Location, usize>,
 }
 
 impl PartialEq for Resolution {
@@ -310,8 +316,9 @@ impl PartialEq for Resolution {
             && self.footnotes_in_floats == other.footnotes_in_floats
             && self.queries == other.queries
             && self.left_out == other.left_out
-            && self.citations == other.citations
-            && self.bibliographies == other.bibliographies
+            && self.reference_texts == other.reference_texts
+            && self.reference_lists == other.reference_lists
+            && self.reference_elements == other.reference_elements
             && self.nested == other.nested
     }
 }
@@ -330,8 +337,9 @@ impl Hash for Resolution {
         self.footnotes_in_floats.hash(state);
         self.queries.hash(state);
         self.left_out.hash(state);
-        self.citations.hash(state);
-        self.bibliographies.hash(state);
+        self.reference_texts.hash(state);
+        self.reference_lists.hash(state);
+        self.reference_elements.hash(state);
         self.nested.hash(state);
     }
 }
@@ -370,14 +378,35 @@ impl Resolution {
         Some(&self.queries[*self.index.queries.get(&location)?])
     }
 
-    /// The citation that a `cite` element instance is.
-    pub fn citation(&self, location: Location) -> Option<&Citation> {
-        Some(&self.citations[*self.index.citations.get(&location)?])
+    /// The text an instance of a component's inline reference-text
+    /// element shows (SPEC §3.2, D-1586-1), such as a citation's `[1]`:
+    /// what the component set, or [`UNRESOLVED`]. `None` for an element of
+    /// another kind.
+    pub fn reference_text(&self, element: &Element) -> Option<&str> {
+        if !self.reference_elements.0.contains(&element.name) {
+            return None;
+        }
+        Some(
+            self.index
+                .reference_texts
+                .get(&element.location)
+                .map_or(UNRESOLVED, |&i| self.reference_texts[i].1.as_str()),
+        )
     }
 
-    /// The bibliography that a `bibliography` element instance is.
-    pub fn bibliography(&self, location: Location) -> Option<&Bibliography> {
-        Some(&self.bibliographies[*self.index.bibliographies.get(&location)?])
+    /// The entries an instance of a component's block reference-text
+    /// element shows, a paragraph each, such as a bibliography's: what the
+    /// component set, or none. `None` for an element of another kind.
+    pub fn reference_list(&self, element: &Element) -> Option<&[EcoString]> {
+        if !self.reference_elements.1.contains(&element.name) {
+            return None;
+        }
+        Some(
+            self.index
+                .reference_lists
+                .get(&element.location)
+                .map_or(&[][..], |&i| self.reference_lists[i].1.as_slice()),
+        )
     }
 
     /// The reference that a `ref` element instance is.
@@ -603,9 +632,9 @@ impl Resolution {
                 .iter()
                 .all(|q| self.index.queries.contains_key(&q.location))
             && other
-                .citations
+                .reference_texts
                 .iter()
-                .all(|c| self.index.citations.contains_key(&c.location))
+                .all(|(at, _)| self.index.reference_texts.contains_key(at))
             && other
                 .footnotes
                 .iter()
@@ -631,11 +660,11 @@ impl Resolution {
             index.queries.entry(q.location).or_insert(i);
         }
         index.left_out = self.left_out.iter().copied().collect();
-        for (i, c) in self.citations.iter().enumerate() {
-            index.citations.entry(c.location).or_insert(i);
+        for (i, (at, _)) in self.reference_texts.iter().enumerate() {
+            index.reference_texts.entry(*at).or_insert(i);
         }
-        for (i, b) in self.bibliographies.iter().enumerate() {
-            index.bibliographies.entry(b.location).or_insert(i);
+        for (i, (at, _)) in self.reference_lists.iter().enumerate() {
+            index.reference_lists.entry(*at).or_insert(i);
         }
         self.index = index;
     }
@@ -732,8 +761,8 @@ fn resolve_with(
         walk.out.footnotes_in_floats = false;
     }
     // Numbers and labels are looked up as references resolve.
-    // Citations first: a supplement shows a citation's text (#495).
-    walk.citations(&styled.root.style);
+    // Reference text first: a supplement shows a citation's text (#495).
+    walk.references_text(&styled.root.style);
     walk.out.reindex();
     walk.references();
     // Titles show the references' and citations' text.
@@ -1042,9 +1071,10 @@ struct Walk<'a> {
     reported: HashSet<EcoString>,
     out: Resolution,
     refs: Vec<PendingRef>,
-    /// The citations and bibliographies, set once the tree is walked.
-    cites: Vec<cite::PendingCite>,
-    bibs: Vec<cite::PendingBib>,
+    /// The components' reference-text elements (D-1586-1).
+    reference_elements: reference::Elements,
+    /// Their instances, set once the tree is walked.
+    pending_references: Vec<reference::Pending>,
     /// The style of each target, for its `ref-format`.
     styles: HashMap<Location, ComputedStyle>,
     /// The pattern each labelled element instance was numbered with, where
@@ -1192,8 +1222,8 @@ impl<'a> Walk<'a> {
             reported: HashSet::new(),
             out: Resolution::default(),
             refs: Vec::new(),
-            cites: Vec::new(),
-            bibs: Vec::new(),
+            reference_elements: reference::Elements::of(db, build),
+            pending_references: Vec::new(),
             styles: HashMap::new(),
             patterns: HashMap::new(),
             shared: None,
@@ -1376,13 +1406,12 @@ impl Walk<'_> {
         let counters = self.counters.clone();
         let lists = self.lists.clone();
         let seen = self.seen.clone();
-        let (labels, footnotes, refs, queries, cites, bibs) = (
+        let (labels, footnotes, refs, queries, references) = (
             self.out.labels.len(),
             self.out.footnotes.len(),
             self.refs.len(),
             self.pending_queries.len(),
-            self.cites.len(),
-            self.bibs.len(),
+            self.pending_references.len(),
         );
         let measuring = std::mem::replace(&mut self.measuring, true);
         // The space's own element was counted where it stands; only what
@@ -1425,11 +1454,8 @@ impl Walk<'_> {
         for r in &mut self.refs[refs..] {
             r.quiet = true;
         }
-        for c in &mut self.cites[cites..] {
-            c.quiet = true;
-        }
-        for b in &mut self.bibs[bibs..] {
-            b.quiet = true;
+        for p in &mut self.pending_references[references..] {
+            p.measured = true;
         }
         self.counters = counters;
         self.lists = lists;
@@ -1593,7 +1619,7 @@ impl Walk<'_> {
 
         self.query(element, style);
 
-        self.cite(element);
+        self.take_reference_text(element);
 
         if is_builtin(&element.name, "ref")
             && let Some(Value::Label(label)) = element.field("target")
@@ -1752,12 +1778,8 @@ impl Walk<'_> {
                     // A reference or citation in a title shows the text
                     // Resolve gave it.
                     let text = |element: &Element| {
-                        if is_builtin(&element.name, "cite") {
-                            return Some(
-                                resolution
-                                    .citation(element.location)
-                                    .map_or(UNRESOLVED.into(), |c| c.text.clone()),
-                            );
+                        if let Some(text) = resolution.reference_text(element) {
+                            return Some(text.into());
                         }
                         is_builtin(&element.name, "ref").then(|| {
                             resolution
@@ -2541,59 +2563,43 @@ impl Walk<'_> {
         }
     }
 
-    /// Takes a `cite` or `bibliography` element, to set once the whole
-    /// tree is walked.
-    fn cite(&mut self, element: &Element) {
+    /// Takes an instance of a component's reference-text element, such as
+    /// a citation or a bibliography, to set once the whole tree is walked
+    /// (D-1586-1).
+    fn take_reference_text(&mut self, element: &Element) {
         if self.quiet {
             return;
         }
-        if is_builtin(&element.name, "cite")
-            && let Some(Value::Label(key)) = element.field("key")
-        {
-            self.cites.push(cite::PendingCite {
-                location: element.location,
-                key: key.clone(),
-                span: element.span,
-                quiet: self.measuring,
-            });
-        } else if is_builtin(&element.name, "bibliography") {
-            let sources = match element.field("sources") {
-                Some(Value::Array(items)) => items
-                    .iter()
-                    .filter_map(|item| match item {
-                        Value::Str(path) => Some(path.clone()),
-                        _ => None,
-                    })
-                    .collect(),
-                _ => Vec::new(),
-            };
-            self.bibs.push(cite::PendingBib {
-                location: element.location,
-                sources,
-                span: element.span,
-                quiet: self.measuring,
-            });
-        }
+        let Some((decl, _)) = self.reference_elements.get(&element.name) else {
+            return;
+        };
+        self.pending_references.push(reference::Pending {
+            decl,
+            instance: crate::eval::instance_view(element),
+            span: element.span,
+            measured: self.measuring,
+        });
     }
 
-    /// Sets the citations and bibliographies, in the style and language of
-    /// the document.
-    fn citations(&mut self, root: &ComputedStyle) {
-        let style = match root.value(self.props, self.props.builtin("citation-style")) {
-            Some(StyleValue::Str(name)) => Some(name.clone()),
-            _ => None,
-        };
+    /// Sets the text of the components' reference-text elements, in the
+    /// language and with the property values of the document's root.
+    fn references_text(&mut self, root: &ComputedStyle) {
+        self.out.reference_elements = self.reference_elements.names();
+        if self.reference_elements.is_empty() {
+            return;
+        }
         let lang = self.lang(root);
-        let (citations, bibliographies) = cite::resolve(
+        let (texts, lists) = reference::resolve(
             self.db,
             self.build,
-            style.as_deref(),
-            &lang,
-            &self.cites,
-            &self.bibs,
+            &self.reference_elements,
+            &self.pending_references,
+            root,
+            self.props,
+            lang.as_str(),
         );
-        self.out.citations = citations;
-        self.out.bibliographies = bibliographies;
+        self.out.reference_texts = texts;
+        self.out.reference_lists = lists;
     }
 
     /// What the walk needs of an element's schema.
@@ -2681,15 +2687,11 @@ fn supplement_text(
     content: &Content,
     format: folio_math::NumberFormat,
     texts: &HashMap<Location, EcoString>,
-    citations: &Resolution,
+    resolution: &Resolution,
 ) -> (EcoString, Vec<Span>) {
     let shown = |element: &Element| {
-        if is_builtin(&element.name, "cite") {
-            return Some(
-                citations
-                    .citation(element.location)
-                    .map_or(UNRESOLVED.into(), |c| c.text.clone()),
-            );
+        if let Some(text) = resolution.reference_text(element) {
+            return Some(text.into());
         }
         is_builtin(&element.name, "ref").then(|| {
             texts

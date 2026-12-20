@@ -1,9 +1,12 @@
 //! Lint diagnostics: what a component's lints report about its element
 //! instances (SPEC §3.2).
 
+use std::ops::Range;
+
 use ecow::{EcoString, EcoVec};
 
 use crate::names::Name;
+use crate::reference::FilePlace;
 use crate::text::Location;
 
 /// A problem a component's lint finds in its element instances.
@@ -29,6 +32,9 @@ pub struct LintDiagnostic {
     pub related: EcoVec<Related>,
     /// Suggestions for a fix.
     pub hints: EcoVec<EcoString>,
+    /// The place in a data file it concerns, if one: a reference
+    /// text's file that does not read (D-1586-1). Lints leave it out.
+    pub file: Option<FilePlace>,
 }
 
 impl LintDiagnostic {
@@ -51,6 +57,7 @@ impl LintDiagnostic {
             field: None,
             related: EcoVec::new(),
             hints: EcoVec::new(),
+            file: None,
         }
     }
 
@@ -65,6 +72,16 @@ impl LintDiagnostic {
         self.related.push(Related {
             at,
             message: message.into(),
+        });
+        self
+    }
+
+    /// The diagnostic, about a place in a data file: the file's project
+    /// path and the bytes it concerns, if it knows them.
+    pub fn with_file(mut self, path: impl Into<EcoString>, range: Option<Range<usize>>) -> Self {
+        self.file = Some(FilePlace {
+            path: path.into(),
+            range,
         });
         self
     }
