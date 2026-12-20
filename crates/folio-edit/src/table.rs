@@ -169,13 +169,9 @@ impl Transaction<'_> {
                     edits.insert(r.range().end, eco_format!("{space}|{cell}|"));
                 }
                 (None, Some(after)) => edits.delete(pipes[index].range().end..after.range().end),
-                (None, None) => {
-                    let pipe = pipes[index].offset();
-                    let start =
-                        pipe - (text[..pipe].len() - text[..pipe].trim_end_matches(' ').len());
-                    // A comment after the row is not the row's: it stays.
-                    edits.delete(start..r.range().end);
-                }
+                // The row is closed with the pipe before the cell, which
+                // keeps a blank cell before it one (`| a || b` to `| a ||`).
+                (None, None) => edits.delete(pipes[index].range().end..r.range().end),
             }
         }
         if let Some(tracks) = named("column-tracks") {

@@ -310,7 +310,7 @@ fn rows_without_a_closing_pipe_count_their_last_cell() {
     let at = OPEN.find('c').unwrap();
     check(
         OPEN,
-        "#grid[\n  | a | b\n  |---|---\n  | d | e\n]\n",
+        "#grid[\n  | a | b |\n  |---|---|\n  | d | e |\n]\n",
         |tx| tx.delete_column(at),
     );
     let at = OPEN.find('b').unwrap();
@@ -338,7 +338,7 @@ fn rows_without_a_closing_pipe_count_their_last_cell() {
     // Rows written either way in one grid.
     let mixed = "#grid[\n  | a | b | c |\n  | d | e | f\n]\n";
     let at = mixed.find('f').unwrap();
-    check(mixed, "#grid[\n  | a | b |\n  | d | e\n]\n", |tx| {
+    check(mixed, "#grid[\n  | a | b |\n  | d | e |\n]\n", |tx| {
         tx.delete_column(at)
     });
     check(
@@ -372,7 +372,7 @@ fn rows_without_a_closing_pipe_count_their_last_cell() {
     let at = commented.find('c').unwrap();
     check(
         commented,
-        "#grid[\n  | a | b // note\n  | d | e\n]\n",
+        "#grid[\n  | a | b | // note\n  | d | e |\n]\n",
         |tx| tx.delete_column(at),
     );
     check(
@@ -386,6 +386,11 @@ fn rows_without_a_closing_pipe_count_their_last_cell() {
         refused(labelled, |tx| tx.insert_column(at, true)),
         EditError::TableSpans(_)
     ));
+    let blank = "#grid[\n  | a || b\n  | c | d | e\n]\n";
+    let at = blank.find('b').unwrap();
+    check(blank, "#grid[\n  | a |   |\n  | c | d |\n]\n", |tx| {
+        tx.delete_column(at)
+    });
     // An open grid of one column is still a grid of one column.
     let single = "#grid[\n  | a\n  | b\n]\n";
     let at = single.find('a').unwrap();
