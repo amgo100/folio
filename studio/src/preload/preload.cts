@@ -40,7 +40,8 @@ contextBridge.exposeInMainWorld("studio", Object.freeze({
   /** The project folder open, and what went wrong outside the window. */
   status: (): Promise<{ root: string | null; problem: string | null }> => ipcRenderer.invoke("studio:status"),
   /** Presents a variant's slides in presentation mode (#154). */
-  present: (variant: string | null) => ipcRenderer.send("studio:present", variant),
+  present: (variant: string | null, start?: { slide: number; step: number } | null) =>
+    ipcRenderer.send("studio:present", variant, start ?? null),
   /** Ends the presentation, from one of its windows. */
   endPresentation: () => ipcRenderer.send("studio:present-end"),
   /** Menu commands: zoom, save, undo and redo, and the Format menu's. */
