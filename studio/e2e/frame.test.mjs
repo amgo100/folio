@@ -52,6 +52,20 @@ test("Ctrl+` closes and opens the dock, the keyboard going to its source", { ski
     || document.getElementById("source").shadowRoot?.activeElement !== null);
 });
 
+test("the view switch and the dock's Word outline tab agree", { skip }, async () => {
+  const { window } = studio;
+  const views = window.getByRole("radiogroup", { name: "View" });
+  const dock = window.getByRole("tablist", { name: "Dock panels" });
+  // The view chosen in the title bar opens the dock's tab.
+  await views.getByRole("radio", { name: "Word outline" }).click();
+  assert.equal(await dock.getByRole("tab", { name: "Word outline" }).getAttribute("aria-selected"), "true");
+  // Leaving the tab in the dock gives the pages back in the switch.
+  await dock.getByRole("tab", { name: "Source" }).click();
+  await window.waitForFunction(() =>
+    document.querySelector("#view [data-view=pages]")?.getAttribute("aria-checked") === "true");
+  assert.equal(await views.getByRole("radio", { name: "Word outline" }).getAttribute("aria-checked"), "false");
+});
+
 test("the status bar's problems open the dock's Problems tab", { skip }, async () => {
   const { window } = studio;
   await window.locator("#problems").click();

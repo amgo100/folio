@@ -508,6 +508,7 @@ export class StudioWindow {
     this.view = "pages";
     this.session = null;
     this.panels = null;
+    this.showProblems();
     this.editor.session = null;
     this.source.panels = null;
     for (const id of ["builds", "inspector", "styles", "style-editor", "local-formatting", "masters", "step-editor", "diagnostics", "steps", "outline",
@@ -738,7 +739,7 @@ export class StudioWindow {
     this.view = view;
     // The Word outline is the dock's tab; the pages stay beside it.
     if (view === "outline") this.frame.select("dock", "outline");
-    else if (this.frame.selected("dock") === "outline") this.frame.select("dock", "source");
+    else if (this.frame.showing("dock", "outline")) this.frame.select("dock", "source");
     if (this.outline) this.outline.shown = view === "outline";
     // Only a build the variant declares is laid out.
     const targets = panels.builds.targets(panels.build.variant);
@@ -1492,9 +1493,11 @@ export class StudioWindow {
     if (change.region === "dock") {
       const shown = !change.collapsed && change.tab === "outline";
       if (this.outline && this.outline.shown !== shown) this.outline.shown = shown;
+      // The view follows the dock's outline through setView, so the build
+      // follows it too; setView's own select comes back here agreeing.
       if (shown !== (this.view === "outline")) {
-        this.view = shown ? "outline" : "pages";
-        if (this.panels) this.showViews();
+        if (this.panels) void this.setView(shown ? "outline" : "pages");
+        else this.view = shown ? "outline" : "pages";
       }
       const toggle = element("dock-toggle");
       toggle.setAttribute("aria-expanded", String(!change.collapsed));
