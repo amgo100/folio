@@ -291,22 +291,27 @@ impl Row {
 
     /// The nodes, with each [`Node::Script`], [`Node::Call`] and
     /// [`Node::CallArg`] among them replaced by the nodes of its body, as
-    /// layout and the reading set them: a number a script placed, or what a
+    /// the reading and Office Math read them: a number a script placed, or what a
     /// maths function answered, is set as if written in its place.
     pub fn flat_nodes(&self) -> std::borrow::Cow<'_, [Node]> {
         flat_nodes(&self.nodes)
     }
 
-    /// The one node the row is, looking through each [`Node::Script`],
-    /// [`Node::Call`] and [`Node::CallArg`] that is all of a row to the one
-    /// node of its body, as they are set: `None` for a row of no node or of
-    /// several.
+    /// The nodes, with each [`Node::Call`] and [`Node::CallArg`] among
+    /// them replaced by the nodes of its body, as layout sets them; a
+    /// [`Node::Script`] stays, as layout sets it apart.
+    pub fn call_nodes(&self) -> std::borrow::Cow<'_, [Node]> {
+        call_nodes(&self.nodes)
+    }
+
+    /// The one node the row is, looking through each [`Node::Call`] and
+    /// [`Node::CallArg`] that is all of a row to the one node of its body,
+    /// as they are set: `None` for a row of no node or of several.
     pub fn single(&self) -> Option<&Node> {
         match self.nodes.as_slice() {
-            [node] => match node.flat_body() {
-                Some(body) => body.single(),
-                None => Some(node),
-            },
+            [Node::Call(call)] => call.body.single(),
+            [Node::CallArg(arg)] => arg.body.single(),
+            [node] => Some(node),
             _ => None,
         }
     }
@@ -1579,6 +1584,24 @@ pub fn flat_nodes(nodes: &[Node]) -> std::borrow::Cow<'_, [Node]> {
         match node.flat_body() {
             Some(body) => out.extend(body.flat_nodes().iter().cloned()),
             None => out.push(node.clone()),
+        }
+    }
+    std::borrow::Cow::Owned(out)
+}
+
+/// Nodes with each [`Node::Call`] and [`Node::CallArg`] among them
+/// replaced by the nodes of its body, as [`Row::call_nodes`] gives a row's.
+pub fn call_nodes(nodes: &[Node]) -> std::borrow::Cow<'_, [Node]> {
+    let is_call = |node: &Node| matches!(node, Node::Call(_) | Node::CallArg(_));
+    if !nodes.iter().any(is_call) {
+        return std::borrow::Cow::Borrowed(nodes);
+    }
+    let mut out = Vec::with_capacity(nodes.len());
+    for node in nodes {
+        match node {
+            Node::Call(call) => out.extend(call.body.call_nodes().iter().cloned()),
+            Node::CallArg(arg) => out.extend(arg.body.call_nodes().iter().cloned()),
+            _ => out.push(node.clone()),
         }
     }
     std::borrow::Cow::Owned(out)

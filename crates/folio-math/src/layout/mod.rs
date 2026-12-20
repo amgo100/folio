@@ -189,9 +189,32 @@ pub struct DisplayMath {
 /// and part of a number in another, and neither is a place to break.
 pub fn inline_chunks(formula: &Formula) -> usize {
     match inline_row(formula) {
-        Some(row) => 1 + breaks(&prepare(&row.flat_nodes(), MathSize::Text, false)).len(),
+        Some(row) => {
+            let (nodes, whole) = inline_nodes(row);
+            1 + breaks(&prepare(&nodes, MathSize::Text, false), &whole).len()
+        }
         None => 1,
     }
+}
+
+/// The nodes of an inline formula's row as layout sets them
+/// ([`Row::call_nodes`]), and for each whether a line may not break after
+/// it: every node of a call's body but its last.
+fn inline_nodes(row: &Row) -> (std::borrow::Cow<'_, [Node]>, Vec<bool>) {
+    let flat = row.call_nodes();
+    let mut whole = Vec::with_capacity(flat.len());
+    for node in row.nodes() {
+        let n = match node {
+            Node::Call(call) => call.body.call_nodes().len(),
+            Node::CallArg(arg) => arg.body.call_nodes().len(),
+            _ => {
+                whole.push(false);
+                continue;
+            }
+        };
+        whole.extend((0..n).map(|i| i + 1 < n));
+    }
+    (flat, whole)
 }
 
 /// The row of a formula that may break across lines.
@@ -218,10 +241,10 @@ pub fn layout_inline(
     let style = Style::new(MathSize::Text);
     let chunks: Vec<(Frame, Option<(i32, f64)>)> = match inline_row(formula) {
         Some(row) => {
-            let flat = row.flat_nodes();
+            let (flat, whole) = inline_nodes(row);
             let nodes = format_numbers(&flat, &ctx.number);
             let prepared = prepare(&nodes, MathSize::Text, false);
-            let breaks = breaks(&prepared);
+            let breaks = breaks(&prepared, &whole);
             let laid = ctx.layout_prepared(&nodes, &prepared, style);
             let mut chunks = Vec::new();
             let mut current: Vec<MathFragment> = Vec::new();
@@ -523,7 +546,7 @@ impl Ctx {
         style: Style,
         closing: bool,
     ) -> Vec<MathFragment> {
-        let flat = crate::flat_nodes(nodes);
+        let flat = crate::call_nodes(nodes);
         let nodes = format_numbers(&flat, &self.number);
         let prepared = prepare(&nodes, style.size, closing);
         self.layout_prepared(&nodes, &prepared, style)
@@ -700,12 +723,11 @@ impl Ctx {
                 out.extend(self.layout_fragments(&nodes, style, false));
             }
             // A row sets a call of a maths function and the arguments it
-            // placed as their bodies' nodes (`Row::flat_nodes`); one met
+            // placed as their bodies' nodes (`Row::call_nodes`); one met
             // alone is set as those nodes too.
             Node::Call(_) | Node::CallArg(_) => {
                 let body = node.flat_body().expect("a call has a body");
-                let nodes = body.flat_nodes();
-                out.extend(self.layout_fragments(&nodes, style, false));
+                out.extend(self.layout_fragments(body.nodes(), style, false));
             }
             Node::Decoration(decoration) => accent::layout_decoration(self, decoration, style, out),
             Node::Styled(styled) => {
@@ -755,7 +777,7 @@ impl Ctx {
         style: Style,
     ) -> Vec<Vec<MathFragment>> {
         let mut cells: Vec<Vec<Node>> = vec![Vec::new()];
-        for node in crate::flat_nodes(nodes).iter() {
+        for node in crate::call_nodes(nodes).iter() {
             match node {
                 Node::AlignPoint(_) => cells.push(Vec::new()),
                 other => cells.last_mut().expect("a cell").push(other.clone()),
@@ -942,10 +964,8 @@ fn classes(node: &Node) -> (MathClass, MathClass, MathClass) {
         },
         Node::Styled(styled) => row_classes(&styled.body),
         // Set as their bodies, as if these stood in their place.
-        Node::Script(_) | Node::Call(_) | Node::CallArg(_) => match node.flat_body() {
-            Some(body) => row_classes(body),
-            None => same(MathClass::Normal),
-        },
+        Node::Call(call) => row_classes(&call.body),
+        Node::CallArg(arg) => row_classes(&arg.body),
         Node::AlignPoint(_) => same(MathClass::Space),
         Node::Middle(_) => same(MathClass::Fence),
         _ => same(MathClass::Normal),
@@ -955,7 +975,7 @@ fn classes(node: &Node) -> (MathClass, MathClass, MathClass) {
 /// The classes of a row set as one node: those of its one node, or its
 /// first node's left side and its last node's right side.
 fn row_classes(row: &Row) -> (MathClass, MathClass, MathClass) {
-    match &*row.flat_nodes() {
+    match &*row.call_nodes() {
         [] => (MathClass::Normal, MathClass::Normal, MathClass::Normal),
         [one] => classes(one),
         [first, .., last] => (MathClass::Normal, classes(first).1, classes(last).2),
@@ -1089,11 +1109,16 @@ const WORD_SPACE: f64 = 1.0 / 3.0;
 /// relation that no relation or closing delimiter follows, and after a
 /// binary operator that no closing delimiter follows, each with its cost.
 /// A place is the index of the node a break follows.
-fn breaks(prepared: &[Prepared]) -> Vec<(usize, i32)> {
+fn breaks(prepared: &[Prepared], whole: &[bool]) -> Vec<(usize, i32)> {
     prepared
         .windows(2)
         .filter_map(|pair| {
             let (here, next) = (&pair[0], &pair[1]);
+            // Not inside what a call of a maths function answered, which
+            // stays whole, as a quantity does.
+            if whole.get(here.index).copied().unwrap_or(false) {
+                return None;
+            }
             let penalty = match here.rclass {
                 MathClass::Relation
                     if !matches!(next.lclass, MathClass::Relation | MathClass::Closing) =>
