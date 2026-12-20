@@ -7,6 +7,6 @@ styles = ["styles/notes.fsty"]
 
 # A school's house style as a package component (SPEC §3.4, D-1148-1): its
 # elements, a property, its default stylesheet with a render template, its
-# words and a lint, used by unqualified and qualified names.
+# words, a lint and an aggregate, used by unqualified and qualified names.
 [components]
 "@school/house" = { path = "house-style" }

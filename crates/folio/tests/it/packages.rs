@@ -1,7 +1,7 @@
 //! Package components (SPEC §3.4, §3.6, decision D-1148-1): a directory
 //! with `folio-package.toml`, declared in `[components]` by its path, whose
-//! elements, properties, default stylesheet, words and lints a project
-//! uses by unqualified and qualified names.
+//! elements, properties, default stylesheet, words, lints and aggregates a
+//! project uses by unqualified and qualified names.
 
 use std::fs;
 use std::path::Path;
@@ -296,6 +296,144 @@ fn lints_are_functions_of_the_package() {
             (Severity::Error, "tone info".to_string()),
             (Severity::Warning, "body holds 2".to_string()),
         ]
+    );
+}
+
+/// The package `@school/house` with the aggregates `callout-count`,
+/// which reads every field, and `warnings`, which reads `tone`.
+fn aggregates_world(lib_extra: &str, main: &str) -> World {
+    let package = format!(
+        "{PACKAGE}\n[aggregates.callout-count]\nfunction = \"count\"\n\n\
+         [aggregates.warnings]\nreads = [\"tone\"]\nfunction = \"warnings\"\n"
+    );
+    let lib = format!(
+        "{LIB}\n// Every callout, nested ones too.\n\
+         #let count(all) = all.map(it => {{\n\
+         let inner = it.at(\"body\", default: none)\n\
+         int(it.element == \"callout\") + if inner == none {{ 0 }} else {{ count(inner) }}\n\
+         }}).sum(default: 0)\n\
+         #let warnings(all) = all.filter(it => it.element == \"callout\" and it.tone == \"warning\").len()\n{lib_extra}"
+    );
+    world_with(
+        "",
+        &[
+            ("house/folio-package.toml", &package),
+            ("house/lib.fol", &lib),
+            ("main.fol", main),
+        ],
+    )
+}
+
+/// A package's aggregates are functions of the package, called with its
+/// instances, and content shows their values (SPEC §3.4, #1562).
+#[test]
+fn aggregates_are_functions_of_the_package() {
+    let main = "\
+#callout(title: [A])[One.]
+
+#callout(title: [B], tone: \"warning\")[Two, holding #callout(title: [C])[three.]]
+
+There are #house.callout-count() callouts, #house.warnings() a warning, #keyword[one] keyword.
+";
+    let world = aggregates_world("", main);
+    assert_eq!(diagnostics(&world), Vec::<String>::new());
+    let value = |name: &str| folio::aggregate(&world, Target::Pdf, None, name).unwrap();
+    assert_eq!(value("house.callout-count"), Some(Value::Int(3)));
+    assert_eq!(value("house.warnings"), Some(Value::Int(1)));
+    let text = folio::text(&world, Target::Pdf, None).unwrap().unwrap();
+    let all: String = text
+        .paragraphs
+        .iter()
+        .map(|p| p.shaped.text().to_string())
+        .collect::<Vec<_>>()
+        .join("\n");
+    assert!(
+        all.contains("There are 3 callouts, 1 a warning, one keyword."),
+        "{all}"
+    );
+
+    // An aggregate sees only the fields it reads (and every part).
+    let lib = "#let titled(all) = all.filter(it => \"tone\" in it).len()\n";
+    let package_extra = "\n[aggregates.titled]\nreads = [\"title\"]\nfunction = \"titled\"\n";
+    let mut world = aggregates_world(lib, "#callout(title: [A])[One.]\n\n#house.titled()\n");
+    let package = format!(
+        "{PACKAGE}\n[aggregates.callout-count]\nfunction = \"count\"\n\n\
+         [aggregates.warnings]\nreads = [\"tone\"]\nfunction = \"warnings\"\n{package_extra}"
+    );
+    world
+        .set_file("house/folio-package.toml", package.into_bytes())
+        .unwrap();
+    assert_eq!(diagnostics(&world), Vec::<String>::new());
+    assert_eq!(
+        folio::aggregate(&world, Target::Pdf, None, "house.titled").unwrap(),
+        Some(Value::Int(0))
+    );
+}
+
+/// An aggregate function that fails, or gives what text cannot show, is an
+/// error in the package; one that reads a field no element has is an
+/// error in its manifest.
+#[test]
+fn an_aggregate_that_fails_is_an_error_in_the_package() {
+    let world = aggregates_world(
+        "#let warnings(all) = [content]\n",
+        "#callout(title: [A])[One.]\n\n#house.warnings()\n",
+    );
+    let found = located(&world);
+    assert!(
+        found
+            .iter()
+            .any(|(file, message)| file == "house/folio-package.toml"
+                && message
+                    == "package `@school/house`: aggregate `house.warnings`: \
+                    a content is not plain data"),
+        "{found:?}"
+    );
+
+    let lib = LIB.replace("#let check-callout", "#let other");
+    let package = format!("{PACKAGE}\n[aggregates.missing]\nfunction = \"nothing\"\n");
+    let world = world_with(
+        "",
+        &[
+            ("house/lib.fol", &lib),
+            ("house/folio-package.toml", &package),
+            (
+                "main.fol",
+                "#callout(title: [A])[One.]\n\n#house.missing()\n",
+            ),
+        ],
+    );
+    assert!(
+        diagnostics(&world).iter().any(|d| d.starts_with(
+            "package `@school/house`: aggregate `house.missing`: \
+             `house/lib.fol` defines no function `nothing`"
+        )),
+        "{:?}",
+        diagnostics(&world)
+    );
+
+    // No element of a package may have a field named `element`.
+    let lib = LIB.replace("tone: choice", "element: str = \"x\",\n  tone: choice");
+    let world = world_with("", &[("house/lib.fol", &lib)]);
+    assert!(
+        diagnostics(&world).iter().any(
+            |d| d.starts_with("package `@school/house`: `callout` has a field named `element`")
+        ),
+        "{:?}",
+        diagnostics(&world)
+    );
+
+    let package = format!(
+        "{PACKAGE}\n[aggregates.wrong]\nreads = [\"colour\"]\nfunction = \"check-callout\"\n"
+    );
+    let world = world_with("", &[("house/folio-package.toml", &package)]);
+    assert!(
+        diagnostics(&world).iter().any(|d| d.starts_with(
+            "package `@school/house`: aggregate `wrong` reads `colour`, \
+             which no element of the package has"
+        )),
+        "{:?}",
+        diagnostics(&world)
     );
 }
 

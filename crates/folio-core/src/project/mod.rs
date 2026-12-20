@@ -31,7 +31,8 @@ pub use self::manifest::{
     Manifest, NumberingGroup, Output, OutputPattern, Project, Variant,
 };
 pub use self::package::{
-    DEFAULT_ENTRY, PACKAGE_MANIFEST, PackageLint, PackageManifest, PackageProperty, PackageWords,
+    DEFAULT_ENTRY, PACKAGE_MANIFEST, PackageAggregate, PackageLint, PackageManifest,
+    PackageProperty, PackageWords,
 };
 pub use self::package_editor::PackageInsert;
 pub use self::values::{
