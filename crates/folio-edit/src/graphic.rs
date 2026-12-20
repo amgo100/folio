@@ -391,7 +391,7 @@ fn escape(text: &str) -> EcoString {
     for (i, c) in text.char_indices() {
         // `1.` at the start reads as a numbered item.
         let numbered = c == '.' && i > 0 && text[..i].bytes().all(|b| b.is_ascii_digit());
-        if numbered || "\\[]#*_$@<>`~/=-+'\"".contains(c) {
+        if numbered || "\\[]#*_$@<>`~/=-+'\"|".contains(c) {
             out.push('\\');
         }
         out.push(c);
@@ -401,10 +401,15 @@ fn escape(text: &str) -> EcoString {
 
 /// The innermost `#draw` call that holds `range`, or that starts after the
 /// `#` the range starts at.
-fn draw_call<'a>(root: &LinkedNode<'a>, range: &Range<usize>) -> Option<LinkedNode<'a>> {
+fn draw_call<'a>(
+    root: &LinkedNode<'a>,
+    text: &str,
+    range: &Range<usize>,
+) -> Option<LinkedNode<'a>> {
     fn inner<'a>(node: &LinkedNode<'a>, range: &Range<usize>) -> Option<LinkedNode<'a>> {
         let r = node.range();
-        if !(r.start <= range.start && range.end <= r.end) {
+        // A node that ends where the range starts does not hold it.
+        if !(r.start <= range.start && range.end <= r.end && range.start < r.end) {
             return None;
         }
         node.children()
@@ -414,10 +419,24 @@ fn draw_call<'a>(root: &LinkedNode<'a>, range: &Range<usize>) -> Option<LinkedNo
                     .then(|| node.clone())
             })
     }
-    inner(root, range).or_else(|| {
+    // At the `#` of a call, the call after it, never a drawing around it.
+    if text.as_bytes().get(range.start) == Some(&b'#') {
         let after = range.start + 1..range.end.max(range.start + 1);
-        inner(root, &after)
-    })
+        return inner(root, &after);
+    }
+    inner(root, range)
+}
+
+/// The content block at exactly `range` under `node`.
+fn body_node<'a>(node: &LinkedNode<'a>, range: &Range<usize>) -> Option<LinkedNode<'a>> {
+    let r = node.range();
+    if r == *range && node.kind() == SyntaxKind::ContentBlock {
+        return Some(node.clone());
+    }
+    if r.start > range.start || r.end < range.end {
+        return None;
+    }
+    node.children().find_map(|c| body_node(&c, range))
 }
 
 /// Whether the code at `range` may make more than one element: it is
@@ -486,7 +505,7 @@ impl Transaction<'_> {
         let (open, close, own_indent) = {
             let root = LinkedNode::new(self.source().root());
             // By its start: a host's range may run past the call (a label after it).
-            let node = draw_call(&root, &(draw.start..draw.start))
+            let node = draw_call(&root, text, &(draw.start..draw.start))
                 .ok_or(EditError::NotADrawing(draw.start))?;
             let body = node
                 .children()
@@ -580,7 +599,7 @@ impl Transaction<'_> {
         // The body of the drawing it is in, which keeps a part at least.
         let body = {
             let root = LinkedNode::new(self.source().root());
-            draw_call(&root, &(range.start..range.start))
+            draw_call(&root, text, &(range.start..range.start))
                 .and_then(|draw| {
                     draw.children()
                         .find(|c| c.kind() == SyntaxKind::Args)
@@ -616,9 +635,24 @@ impl Transaction<'_> {
         {
             range.end += gap + end + 2;
         }
-        if text[body.start + 1..range.start].trim().is_empty()
-            && text[range.end..body.end - 1].trim().is_empty()
-        {
+        // Another call in the body may draw a part; text, comments and
+        // rules draw none.
+        fn calls_outside(node: &LinkedNode<'_>, skip: &Range<usize>) -> bool {
+            let r = node.range();
+            if r.end <= skip.start || r.start >= skip.end {
+                if node.kind() == SyntaxKind::FuncCall {
+                    return true;
+                }
+            } else if skip.start <= r.start && r.end <= skip.end {
+                return false;
+            }
+            node.children().any(|c| calls_outside(&c, skip))
+        }
+        let others = {
+            let root = LinkedNode::new(self.source().root());
+            body_node(&root, &body).is_some_and(|b| calls_outside(&b, &range))
+        };
+        if !others {
             return Err(EditError::InvalidValue {
                 field: "body".into(),
                 message: "a drawing keeps one part at least: delete the drawing instead".into(),

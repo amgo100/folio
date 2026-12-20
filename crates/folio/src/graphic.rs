@@ -745,6 +745,12 @@ pub fn graphic_versioned(
             rules,
         });
     }
+    // A drawing keeps one part at least, as `graphic_delete` requires.
+    if graphic.parts.len() < 2 {
+        for part in &mut graphic.parts {
+            part.deletable = false;
+        }
+    }
     Ok(Some(graphic))
 }
 

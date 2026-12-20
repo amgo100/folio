@@ -407,4 +407,38 @@ mod new_primitives {
             })
             .unwrap();
     }
+
+    #[test]
+    fn the_last_part_is_kept_past_comments_and_pipes_read_as_typed() {
+        let text = "#draw[\n  // frame\n  #shape(rect((0, 0), (8, 5)))\n]\n";
+        let mut buffer = open(text);
+        let at = text.find("shape").unwrap();
+        let refused = buffer
+            .transact(&schemas(), "delete", |tx| tx.graphic_delete(at..at))
+            .unwrap_err();
+        assert!(
+            matches!(refused, EditError::InvalidValue { .. }),
+            "{refused:?}"
+        );
+        // A label's text with pipes, and a drawing found by its `#` beside
+        // another that ends there.
+        let text = "#draw[#arrow((0, 0), (1, 0))]#draw[#arrow((0, 0), (1, 0))]\n";
+        let mut buffer = open(text);
+        let second = text.rfind("#draw").unwrap();
+        let label = NewPrimitive::Label {
+            at: [0.0, 0.0],
+            text: "|v| = 3".into(),
+        };
+        buffer
+            .transact(&schemas(), "add", |tx| {
+                tx.graphic_add(second..second + 5, &label).map(drop)
+            })
+            .unwrap();
+        let written = buffer.text();
+        assert!(
+            written.starts_with("#draw[#arrow((0, 0), (1, 0))]#draw["),
+            "{written}"
+        );
+        assert!(written.contains("#label((0, 0))[\\|v\\| \\= 3]"), "{written}");
+    }
 }
