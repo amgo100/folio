@@ -171,11 +171,15 @@ pub struct Project {
     pub comments: bool,
     /// The first-party components the compiler carries as packages (SPEC
     /// §3.4, D-1588-1), whose files the host puts in the world under their
-    /// roots ([`crate::package::served_root`]: `@exam`) and keeps there.
-    /// Empty, the default, in a world without them. [`Durability::HIGH`].
+    /// roots ([`crate::package::served_root`]: `@exam`) and keeps there,
+    /// each with the names of the elements its content files declare,
+    /// which a project that does not declare it is told to declare it by
+    /// without its files being parsed ([`crate::package::undeclared_bundled`],
+    /// #1623). Empty, the default, in a world without them.
+    /// [`Durability::HIGH`].
     #[default]
     #[returns(ref)]
-    pub bundled: std::collections::BTreeSet<crate::project::ComponentName>,
+    pub bundled: BTreeMap<crate::project::ComponentName, EcoVec<Name>>,
 }
 
 /// A content (`.fol`) or stylesheet (`.fsty`) file.

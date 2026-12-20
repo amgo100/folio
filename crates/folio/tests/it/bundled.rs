@@ -31,6 +31,7 @@ const SHEET: &str = "question { numbering: \"1\"; }\n";
 /// components, so that nothing stands for it.
 const EXAM: BundledPackage = BundledPackage {
     name: "exam",
+    elements: &["question"],
     files: &[
         ("folio-package.toml", PACKAGE.as_bytes()),
         ("lib.fol", LIB.as_bytes()),
@@ -109,6 +110,7 @@ fn an_undeclared_bundled_package_says_to_declare_it() {
 /// stylesheet it lacks.
 const BROKEN: BundledPackage = BundledPackage {
     name: "exam",
+    elements: &["question"],
     files: &[
         (
             "folio-package.toml",

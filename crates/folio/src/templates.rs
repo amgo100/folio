@@ -845,6 +845,7 @@ mod tests {
         static FILES: &[(&str, &[u8])] = &[("folio-package.toml", MANIFEST)];
         let bundled = [BundledPackage {
             name: "exam",
+            elements: &[],
             files: FILES,
         }];
         // The registry's own exam comes first; the package of its name is
@@ -1038,6 +1039,7 @@ mod tests {
         );
         let package = BundledPackage {
             name: "house",
+            elements: &[],
             files,
         };
         let all = templates_with(
@@ -1111,6 +1113,7 @@ mod tests {
         ]));
         let package = BundledPackage {
             name: "house",
+            elements: &[],
             files,
         };
         // The well-formed one is still listed.

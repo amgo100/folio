@@ -165,7 +165,6 @@ pub use self::decl::{
 };
 pub(crate) use self::decl::{
     call_package_function, call_package_function_with, check_declared, declared_from,
-    declared_names,
 };
 pub(crate) use self::element::canonical_fields;
 pub use self::error::{EvalError, Tracepoint};
