@@ -13,7 +13,7 @@
 // `spinner`, `elements` and `classes`.
 
 import { el, PanelElement } from "./element.ts";
-import type { Toolbar } from "./toolbar.ts";
+import { EDITABLE, type Toolbar } from "./toolbar.ts";
 
 const STYLE = `
 .body { display: flex; flex-wrap: wrap; gap: var(--folio-panel-gap, 6px); align-items: center; }
@@ -75,11 +75,10 @@ export class FolioToolbarElement extends PanelElement<Toolbar> {
       );
       if (host.ask) text.append(button("link", "Link", "Link to an address", () => model.link()));
       if (host.reference) text.append(button("reference", "Reference", "Insert a cross-reference", () => model.reference()));
-      if (host.formula) text.append(button("formula", "Formula", "Make a formula", () => model.formula()));
     } else if (model.context === "object") {
       const name = model.object?.name.split(".").pop() ?? "object";
       const object = group("object", `The ${name}`);
-      if (host.editObject && model.object?.name !== "figure") {
+      if (host.editObject && EDITABLE.includes(model.object?.name ?? "")) {
         object.append(button("edit", "Edit", `Edit the ${name}`, () => model.editObject()));
       }
       if (model.width && host.ask) {
@@ -109,6 +108,8 @@ export class FolioToolbarElement extends PanelElement<Toolbar> {
         button("strong", "B", "Strong", () => model.toggle("strong"), undefined, "strong"),
         button("emph", "I", "Emphasis", () => model.toggle("emph"), undefined, "emph"),
       );
+      if (host.reference) text.append(button("reference", "Reference", "Insert a cross-reference", () => model.reference()));
+      if (host.formula) text.append(button("formula", "Formula", "Insert a formula at the caret", () => model.formula()));
     }
     const spinner = model.spinner;
     if (spinner && model.context !== "text") {

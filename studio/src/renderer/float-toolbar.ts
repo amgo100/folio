@@ -60,6 +60,8 @@ export class FloatingToolbar {
     const resized = new ResizeObserver(schedule);
     resized.observe(area);
     resized.observe(box);
+    // The pages zoomed, which moves the caret's line without a scroll.
+    for (const page of area.children) resized.observe(page);
     this.stops.push(() => area.removeEventListener("scroll", schedule), () => window.removeEventListener("resize", schedule),
       () => resized.disconnect());
   }

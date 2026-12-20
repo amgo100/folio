@@ -27,6 +27,8 @@ export type ToolbarContext = "text" | "block" | "object";
 
 /** The elements that are objects: edited, resized and described rather than typed in. */
 export const OBJECTS = ["figure", "image", "draw", "math", "marginfigure", "plot.plot"];
+/** The objects a host can open in an editor on the page: formulas and drawings. */
+export const EDITABLE = ["math", "draw"];
 
 /**
  * A component's element around the caret with a number spinner, such as a
@@ -159,20 +161,36 @@ export class Toolbar extends Model {
    */
   async link(): Promise<boolean> {
     const session = this.panels.session;
+    if (!this.host.ask) return false;
+    // What is selected once the edits typed before have landed, and again
+    // after the dialog: an edit while it is open leaves the link unmade.
+    await session.drained();
+    const before = this.selected();
+    if (typeof before === "string") return this.done(false, before);
+    const address = (await this.host.ask("Link to (an address)", "https://"))?.trim();
+    if (!address || address === "https://") return false;
+    await session.drained();
+    const after = this.selected();
+    if (typeof after === "string" || after.path !== before.path || after.start !== before.start || after.end !== before.end
+      || after.text !== before.text) {
+      return this.done(false, "The selection changed while the address was asked for: select the text again.");
+    }
+    const source = `#link(${JSON.stringify(address)})[${after.text}]`;
+    const event = await session.edit(after.path, "Link", [{ op: "insertCall", range: { start: after.start, end: after.end }, source }]);
+    return this.done(event !== null && event.changes.length > 0, "That text cannot become a link here.");
+  }
+
+  /** The selection within one line of one file and its text, or why there is none. */
+  private selected(): { path: string; start: number; end: number; text: string } | string {
+    const session = this.panels.session;
     const focus = session.focus;
     const anchor = session.anchor;
-    if (!this.host.ask || !focus || !anchor || focus.path !== anchor.path || focus.offset === anchor.offset) {
-      return this.done(false, "Select the text to link first.");
-    }
+    if (!focus || !anchor || focus.path !== anchor.path || focus.offset === anchor.offset) return "Select the text to link first.";
     const start = Math.min(focus.offset, anchor.offset);
     const end = Math.max(focus.offset, anchor.offset);
     const text = new TextDecoder().decode(new TextEncoder().encode(session.text(focus.path) ?? "").subarray(start, end));
-    if (text.includes("\n")) return this.done(false, "A link is text within one line.");
-    const address = (await this.host.ask("Link to (an address)", "https://"))?.trim();
-    if (!address || address === "https://") return false;
-    const source = `#link(${JSON.stringify(address)})[${text}]`;
-    const event = await session.edit(focus.path, "Link", [{ op: "insertCall", range: { start, end }, source }]);
-    return this.done(event !== null && event.changes.length > 0, "That text cannot become a link here.");
+    if (text.includes("\n")) return "A link is text within one line.";
+    return { path: focus.path, start, end, text };
   }
 
   /** Inserts a cross-reference, through the host's dialog. */
