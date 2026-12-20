@@ -303,16 +303,23 @@ export class OutlineView {
     const target = dropTarget(outline.entries, dragged, at);
     const title = outline.entries[dragged]?.title ?? "";
     if (target === null) return;
+    let changed = false;
     const event = await this.session.editFrom("Move block", async () => {
       // The outline of the pages laid out now, whose elements the drop
       // names: the same entries where the sources have not changed.
       const fresh = await this.calls.outline();
-      if (!fresh || !sameEntries(fresh.entries, outline.entries)) return null;
-      const made = await this.calls.outlineDrop(fresh.token, fresh.entries[dragged]!.element,
-        dropTarget(fresh.entries, dragged, at)!);
+      const now = fresh && sameEntries(fresh.entries, outline.entries) ? dropTarget(fresh.entries, dragged, at) : null;
+      if (!fresh || now === null) {
+        changed = true;
+        return null;
+      }
+      const made = await this.calls.outlineDrop(fresh.token, fresh.entries[dragged]!.element, now);
       return made as { path: string; ops: never[] } | null;
     });
-    if (!event) this.onError(new Error(`"${title}" cannot move there: it is not written next to it in source.`));
+    if (event) return;
+    this.onError(new Error(changed
+      ? `"${title}" was not moved: the document changed. Try again.`
+      : `"${title}" cannot move there: it is not written next to it in source.`));
   }
 
   /** Where a pointer over the list would drop: before or after the entry under it. */
@@ -338,7 +345,8 @@ export class OutlineView {
 function sameEntries(a: readonly OutlineEntry[], b: readonly OutlineEntry[]): boolean {
   return a.length === b.length && a.every((e, i) => {
     const o = b[i]!;
-    return e.name === o.name && e.depth === o.depth && e.title === o.title && e.number === o.number;
+    return e.element === o.element && e.parent === o.parent && e.next === o.next
+      && e.name === o.name && e.depth === o.depth && e.title === o.title && e.number === o.number;
   });
 }
 

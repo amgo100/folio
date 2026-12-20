@@ -783,12 +783,11 @@ test("a window makes, renames and deletes files, never the project's own (#1568)
   assert.throws(() => a.newFile("main.fol", ""), /taken/);
   assert.equal(a.renameFile("notes.fol", "parts/notes.fol"), "parts/notes.fol");
   assert.deepEqual(core.filePaths(), ["folio.toml", "main.fol", "paper.fol", "parts/notes.fol"]);
-  // A change of case alone goes through a third name, so no write removes it.
+  // A rename is one step on disk, a change of case alone too.
   sent.length = 0;
   assert.equal(a.renameFile("parts/notes.fol", "parts/Notes.fol"), "parts/Notes.fol");
-  assert.deepEqual(sent.filter((m) => m.type === "write" || m.type === "remove").map((m) => [m.type, m.path]),
-    [["write", "parts/notes.fol.renaming"], ["remove", "parts/notes.fol"], ["write", "parts/Notes.fol"],
-      ["remove", "parts/notes.fol.renaming"]]);
+  assert.deepEqual(sent.filter((m) => m.type === "write" || m.type === "remove" || m.type === "rename"),
+    [{ type: "rename", from: "parts/notes.fol", to: "parts/Notes.fol" }]);
   assert.equal(a.renameFile("parts/Notes.fol", "parts/Notes.fol"), "parts/Notes.fol");
   assert.ok(core.filePaths().includes("parts/Notes.fol"), "renaming to itself keeps the file");
   assert.throws(() => a.renameFile("parts/Notes.fol", "folio.lock"), /project's own/);
@@ -810,4 +809,15 @@ test("a new or renamed file never replaces one the project's read left out (#156
   const a = windowApi(core, 1);
   assert.throws(() => a.newFile("Huge.fol", ""), /taken/);
   assert.throws(() => a.renameFile("other.fol", "huge.fol"), /taken/);
+});
+
+test("a rename never takes a name another file has in another case (#1568)", () => {
+  const core = new StudioCore(addon, () => {});
+  assert.equal(core.open("paper", [
+    { path: "folio.toml", bytes: bytes('[project]\nentry = "paper.fol"\n') },
+    { path: "paper.fol", bytes: bytes("") },
+    { path: "A.fol", bytes: bytes("") },
+    { path: "a.fol", bytes: bytes("") },
+  ]), null);
+  assert.throws(() => windowApi(core, 1).renameFile("A.fol", "a.fol"), /taken/);
 });

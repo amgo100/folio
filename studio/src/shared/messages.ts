@@ -55,6 +55,8 @@ export type CoreMessage =
   | { type: "write"; path: string; bytes: Uint8Array }
   /** A file to remove from the project's folder. */
   | { type: "remove"; path: string }
+  /** A file of the project's folder to move to another path (#1568), as one step. */
+  | { type: "rename"; from: string; to: string }
   /** A presentation ended in the core (another project opened, or its session failed): its windows close. */
   | { type: "presentation-ended"; id: number };
 

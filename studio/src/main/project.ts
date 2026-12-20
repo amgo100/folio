@@ -177,6 +177,25 @@ export async function writeProjectFile(root: string, path: string, bytes: Uint8A
   await rename(temporary, file);
 }
 
+/**
+ * Moves a file of the project to another path (#1568) in one step, its
+ * folders made. Never replaces another file: a file at `to` is refused
+ * unless it is `from` itself, as a change of case alone names it on a file
+ * system that folds case.
+ */
+export async function renameProjectFile(root: string, from: string, to: string): Promise<void> {
+  const source = diskPath(root, from);
+  const target = diskPath(root, to);
+  if (!source || !target) throw new Error(`not a path in the project: ${source ? to : from}`);
+  const there = await lstat(target).catch(() => null);
+  if (there) {
+    const self = await lstat(source);
+    if (there.ino !== self.ino || there.dev !== self.dev) throw new Error(`${to} is there already: ${from} was not renamed`);
+  }
+  await mkdir(dirname(target), { recursive: true });
+  await rename(source, target);
+}
+
 /** Removes a file of the project. */
 export async function removeProjectFile(root: string, path: string): Promise<void> {
   const file = diskPath(root, path);

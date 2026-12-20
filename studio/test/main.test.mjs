@@ -10,7 +10,7 @@ import {
   CSP, isAllowedRequest, isAppUrl, isExternalUrl, ORIGIN, resolvePath, webPreferences,
 } from "../dist/main/security.js";
 import {
-  diskPath, ProjectWatcher, projectPath, readProject, skipped, writeProjectFile, writeTemplate,
+  diskPath, ProjectWatcher, projectPath, readProject, renameProjectFile, skipped, writeProjectFile, writeTemplate,
 } from "../dist/main/project.js";
 
 test("windows are isolated, sandboxed and without Node", () => {
@@ -155,5 +155,24 @@ test("a template is written as folio new writes one, or not at all (#160)", asyn
     assert.match(await writeTemplate(project, files), /already holds folio\.toml, main\.fol, styles\/exam\.fsty/u);
   } finally {
     await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test("a file is renamed in one step, never over another (#1568)", async () => {
+  const root = await mkdtemp(join(tmpdir(), "studio-rename-"));
+  try {
+    await writeFile(join(root, "notes.fol"), "Notes.\n");
+    await writeFile(join(root, "other.fol"), "Other.\n");
+    await renameProjectFile(root, "notes.fol", "parts/Notes.fol");
+    assert.equal(await readFile(join(root, "parts", "Notes.fol"), "utf8"), "Notes.\n");
+    await assert.rejects(readFile(join(root, "notes.fol")));
+    // A change of case alone keeps the file, whether the file system folds case or not.
+    await renameProjectFile(root, "parts/Notes.fol", "parts/notes.fol");
+    assert.equal(await readFile(join(root, "parts", "notes.fol"), "utf8"), "Notes.\n");
+    await assert.rejects(renameProjectFile(root, "parts/notes.fol", "other.fol"), /there already/);
+    assert.equal(await readFile(join(root, "other.fol"), "utf8"), "Other.\n");
+    assert.equal(await readFile(join(root, "parts", "notes.fol"), "utf8"), "Notes.\n");
+  } finally {
+    await rm(root, { recursive: true, force: true });
   }
 });

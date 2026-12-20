@@ -287,6 +287,18 @@ export class FileStore implements Store {
     if (had) this.send({ type: "remove", path });
     return had;
   }
+  /**
+   * Moves a file to another path (#1568), on disk as one step: a change
+   * of case alone included, which a write and a remove would lose on a
+   * file system that folds case.
+   */
+  rename(from: string, to: string): void {
+    const bytes = this.files.get(from);
+    if (!bytes) return;
+    this.files.delete(from);
+    this.files.set(to, bytes);
+    this.send({ type: "rename", from, to });
+  }
 }
 
 /** A change kept for windows, with the window that made it (0 for none). */
@@ -325,6 +337,7 @@ export class StudioCore {
   /** Opens a project from its files; the error, or null. */
   open(name: string, files: ProjectFile[], held: string[] = []): string | null {
     this.held = new Set(held.map((p) => p.normalize("NFC").toLowerCase()));
+    this.modified.clear();
     this.store.files.clear();
     for (const file of files) this.store.files.set(file.path, file.bytes);
     this.name = name;
@@ -379,6 +392,8 @@ export class StudioCore {
       const kind = ({ reloaded: "reload", conflict: "conflict", removed: "removed" } as const)[
         buffer.change as "reloaded" | "conflict" | "removed"];
       if (kind) this.record(0, { revision: this.revision, kind, path: buffer.path, event: buffer.event });
+      // A buffer that took the disk's text, or closed, has nothing unsaved.
+      if (buffer.change === "reloaded" || buffer.change === "removed") this.modified.delete(buffer.path);
     }
   }
 
@@ -423,10 +438,11 @@ export class StudioCore {
    */
   renameFile(from: string, to: string): string {
     this.need();
-    const bytes = this.movable(from);
+    this.movable(from);
     const folded = (p: string) => p.normalize("NFC").toLowerCase();
-    const taken = this.takenPaths();
-    taken.delete(folded(from));
+    // Every other file is taken, by its folded name: on a file system that
+    // folds case, `a.fol` beside `A.fol` is the same file.
+    const taken = this.takenPaths(from);
     const checked = projectFilePath(to, taken);
     if (checked === from) return from;
     if (folded(checked) === "folio.toml" || folded(checked) === "folio.lock") {
@@ -436,21 +452,7 @@ export class StudioCore {
     if (extension(checked) !== extension(from)) {
       throw new Error(`${from} keeps its extension (${extension(from) || "none"}): a rename does not change what a file is`);
     }
-    if (folded(checked) === folded(from)) {
-      // The same name to a file system that folds case or normalisation:
-      // writing the new name and then removing the old would remove both.
-      // The bytes go under a third name first, so a failed write loses
-      // nothing.
-      let aside = `${from}.renaming`;
-      for (let n = 2; this.takenPaths().has(folded(aside)); n++) aside = `${from}.renaming-${n}`;
-      this.store.write(aside, bytes);
-      this.store.remove(from);
-      this.store.write(checked, bytes);
-      this.store.remove(aside);
-    } else {
-      this.store.write(checked, bytes);
-      this.store.remove(from);
-    }
+    this.store.rename(from, checked);
     this.modified.delete(from);
     this.took([from, checked]);
     return checked;
@@ -475,10 +477,11 @@ export class StudioCore {
     return bytes;
   }
 
-  /** The project's paths, case-folded. */
-  private takenPaths(): Set<string> {
+  /** The project's paths and their folders, case-folded, but `except`. */
+  private takenPaths(except?: string): Set<string> {
     const taken = new Set<string>();
     for (const path of [...this.store.files.keys(), ...this.held]) {
+      if (path === except) continue;
       const folded = path.normalize("NFC").toLowerCase();
       taken.add(folded);
       // Its folders too, ending in `/`: a file cannot take a folder's name.

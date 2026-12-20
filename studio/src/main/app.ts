@@ -14,7 +14,7 @@ import {
 
 import type { CoreMessage, MainMessage, Template } from "../shared/messages.js";
 import {
-  MAX_FILE, ProjectWatcher, readProject, removeProjectFile, writeProjectFile, writeTemplate,
+  MAX_FILE, ProjectWatcher, readProject, removeProjectFile, renameProjectFile, writeProjectFile, writeTemplate,
 } from "./project.js";
 import { registerScheme, serveApp } from "./protocol.js";
 import { guardContents, hardenSession, ORIGIN, webPreferences } from "./security.js";
@@ -350,6 +350,9 @@ export class Studio {
       case "remove":
         if (root) this.queue(message.path, () => removeProjectFile(root, message.path));
         break;
+      case "rename":
+        if (root) this.queueBoth(message.from, message.to, () => renameProjectFile(root, message.from, message.to));
+        break;
       case "presentation-ended":
         this.presenting.ended(message.id);
         break;
@@ -364,6 +367,18 @@ export class Studio {
     void next.then(() => {
       if (this.writes.get(path) === next) this.writes.delete(path);
     });
+  }
+
+  /** Runs a step on two files after the writes of both before, and before what follows on either. */
+  private queueBoth(a: string, b: string, step: () => Promise<void>): void {
+    const before = Promise.all([this.writes.get(a), this.writes.get(b)]);
+    const next = before.then(step).catch((e: unknown) => this.report(e));
+    for (const path of [a, b]) {
+      this.writes.set(path, next);
+      void next.then(() => {
+        if (this.writes.get(path) === next) this.writes.delete(path);
+      });
+    }
   }
 
   private report(e: unknown): void {
