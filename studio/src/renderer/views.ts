@@ -117,6 +117,12 @@ export class Views {
   private stopCompare: (() => void) | null = null;
   /** The slides drawn in the sorter, so that a change of layout alone redraws only the thumbnails. */
   private drawn = "";
+  /**
+   * The manifest page last chosen in the sorter or the step cards, the slide
+   * in view until the person scrolls or the caret moves, since choosing only
+   * scrolls the pages and leaves the caret where it was.
+   */
+  private chosen: number | null = null;
   private thumbs: FolioPageElement[] = [];
   /** The display list each thumbnail shows, so an unchanged one is not drawn again. */
   private thumbLists: unknown[] = [];
@@ -141,6 +147,12 @@ export class Views {
     this.pages.addEventListener("scroll", () => this.scrolled(), { passive: true });
     this.editor.addEventListener("scroll", () => this.scrolled(), { passive: true });
     this.compareEditor.addEventListener("scroll", () => this.showHeads(), { passive: true });
+    // A scroll by the person, not by a choice, gives the slide in view back to the pages.
+    for (const kind of ["wheel", "touchstart", "pointerdown", "keydown"]) {
+      this.pages.addEventListener(kind, () => {
+        this.chosen = null;
+      }, { passive: true, capture: true });
+    }
     byId("compare-close").addEventListener("click", () => this.host.stopComparing());
     const together = byId<HTMLInputElement>("compare-scroll");
     together.addEventListener("change", () => this.scrollTogether(together.checked));
@@ -269,9 +281,7 @@ export class Views {
     if (!panels || !manifest || slides.length === 0) {
       this.sorter.replaceChildren();
       this.stepCards.replaceChildren();
-      this.drawn = "";
-      this.thumbs = [];
-      this.thumbLists = [];
+      this.forget();
       return;
     }
     const lists = panels.session.view().lists;
@@ -351,7 +361,7 @@ export class Views {
         b.type = "button";
         b.className = "step-card";
         b.dataset.step = String(p.step);
-        b.addEventListener("click", () => panels.steps.choose(p.index));
+        b.addEventListener("click", () => this.choosePage(p.index));
         return b;
       }));
     }
@@ -375,6 +385,8 @@ export class Views {
     if (!panels || !manifest) return null;
     const shown = shownPages(manifest, panels.session.view().lists.length);
     if (!shown) return null;
+    const chosen = this.chosen === null ? undefined : manifest.pages.find((p) => p.index === this.chosen);
+    if (chosen && shown.includes(chosen)) return chosen;
     const scroller = this.together ? this.pages : this.editor;
     const caret = panels.session.view().caret?.page ?? null;
     const page = caret !== null && (pagesSeen(this.editor, scroller)[caret] ?? 0) > 0 ? caret
@@ -387,7 +399,21 @@ export class Views {
     const panels = this.host.panels();
     const manifest = panels?.steps.manifest;
     const first = manifest?.pages.find((p) => p.slide === slide && p.kind === "step");
-    if (panels && first) panels.steps.choose(first.index);
+    if (first) this.choosePage(first.index);
+  }
+
+  /** Scrolls to a manifest page, which stays the slide in view until the person moves on. */
+  private choosePage(index: number): void {
+    const panels = this.host.panels();
+    if (!panels) return;
+    this.chosen = index;
+    panels.steps.choose(index);
+    this.showSlides();
+  }
+
+  /** Called when the caret moves: the slide in view follows it again. */
+  caretMoved(): void {
+    this.chosen = null;
   }
 
   private sorterKey(e: KeyboardEvent): void {
@@ -429,6 +455,18 @@ export class Views {
   dispose(): void {
     this.stopCompare?.();
     this.stopCompare = null;
+    // What was drawn for the old session's deck is made again for the next.
+    this.forget();
+  }
+
+  private forget(): void {
+    this.sorter.replaceChildren();
+    this.stepCards.replaceChildren();
+    this.drawn = "";
+    this.cardsFor = "";
+    this.thumbs = [];
+    this.thumbLists = [];
+    this.chosen = null;
   }
 }
 

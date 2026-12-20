@@ -28,7 +28,7 @@ body.comparing #compare-head { grid-column: 2; }
 body.comparing #editor { grid-row: 2; grid-column: 1; }
 body.comparing #compare-editor { grid-row: 2; grid-column: 2; }
 /* Scroll apart: each pane in its own scroller. */
-body.comparing.compare-apart #pages { overflow: hidden; grid-template-rows: auto minmax(0, 1fr); height: 100%;
+body.comparing.compare-apart #pages { overflow-x: auto; overflow-y: hidden; grid-template-rows: auto minmax(0, 1fr); height: 100%;
   box-sizing: border-box; padding-bottom: 0; }
 body.comparing.compare-apart #editor, body.comparing.compare-apart #compare-editor { overflow: auto; height: 100%;
   padding-bottom: 64px; box-sizing: border-box; }
