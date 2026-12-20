@@ -24,6 +24,27 @@ Prebuilt binaries for hosts, and how a host bundles them, are in
 
 Each version lists what it adds and, before 1.0, what it breaks.
 
+## 0.2.34
+
+Adds the Definitions panel's calls (SPEC §12.4, #160).
+`Project.definitions(variant?, version?)` lists the top-level `#let` bindings of the
+project's content files, the entry file's first, each in source order, as
+`[{ path, name, params, expr, start, end, exprStart, exprEnd, value, uses
+}]`: `params` a function's parameters as written between its parentheses
+(`null` for a value), `expr` the expression or body as written, `value`
+what a value evaluates to in the build of `variant` and `version` (as `repr` writes it,
+`null` for a function or where evaluation bound nothing), and `uses` how
+many identifiers in the content files read the name. Bindings that
+destructure, those inside code blocks, functions and loops, and the files
+of packages are not listed. `Project.definitionEdit(change)` answers the change, `{ files:
+[{ path, range, text }], label }` as style edits answer, that makes `{
+kind: "set", path, start, params?, expr }`, `{ kind: "add", path, name,
+params?, expr }` or `{ kind: "remove", path, start }`; a host makes it as
+an `editSource` operation. A change that the file would not read back as
+written, a name that is no identifier, one the file binds already or one the
+project's content reads (whatever binds it), and a package's file are
+refused. Breaks nothing.
+
 ## 0.2.33
 
 Adds labels for references (SPEC §4.5, §12.4, #160).

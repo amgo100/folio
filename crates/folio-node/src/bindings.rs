@@ -589,6 +589,7 @@ mod check;
 mod choose;
 mod comments;
 mod deck;
+mod definitions;
 mod docx_outline;
 mod drag;
 mod float;
