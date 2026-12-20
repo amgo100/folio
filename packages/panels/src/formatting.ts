@@ -6,7 +6,7 @@
 // It is hidden in strict mode, where formatting goes through stylesheets.
 // Each edit is the style editor's (`StyleEditor.format`), one undo step.
 
-import type { StyleDeclaration, StyleProperty } from "./core.ts";
+import type { StyleDeclaration, StyleProperty, Styles } from "./core.ts";
 import { Model, type Panels } from "./models.ts";
 import type { StyleEditor } from "./style.ts";
 
@@ -57,6 +57,8 @@ export class LocalFormatting extends Model {
   private readonly panels: Panels;
   private readonly editor: StyleEditor;
   private readonly stops: (() => void)[] = [];
+  /** The last computed style both answers agreed on. */
+  private agreed: Styles | null = null;
   /** The last edit asked for, which the next waits for. */
   private queue: Promise<unknown> = Promise.resolve();
 
@@ -84,7 +86,7 @@ export class LocalFormatting extends Model {
    * call, which can carry overrides. Hidden in strict mode (SPEC §12.4).
    */
   get shown(): boolean {
-    return this.editor.localFormatting && this.current() !== null;
+    return this.editor.localFormatting;
   }
 
   /** The element's name, or null. */
@@ -216,7 +218,7 @@ export class LocalFormatting extends Model {
    * each asked again, a few times at most.
    */
   private async fresh(): Promise<void> {
-    for (let i = 0; i < 3 && this.editor.element && !this.current(); i++) {
+    for (let i = 0; i < 3 && this.editor.element && !this.agree(); i++) {
       await Promise.all([this.panels.styles.refresh(), this.editor.refresh()]);
     }
   }
@@ -259,6 +261,16 @@ export class LocalFormatting extends Model {
     return this.enqueue(() => this.editor.promote({ kind: "id" }));
   }
 
+  /** Whether the style panel and the style editor answer about the same element, as it is now. */
+  private agree(): boolean {
+    const styles = this.panels.styles.styles;
+    const element = this.editor.element;
+    if (!styles || !element) return false;
+    const a = styles.element.range;
+    const b = element.range;
+    return styles.element.name === element.name && Math.abs(a.start - b.start) <= 1 && a.end === b.end;
+  }
+
   /** The computed style of the style editor's element, where the style panel has it. */
   private current(): { element: { path: string | null; range: { start: number; end: number } }; properties: StyleProperty[] } | null {
     const styles = this.panels.styles.styles;
@@ -266,10 +278,16 @@ export class LocalFormatting extends Model {
     if (!styles || !element) return null;
     // The two follow the same inspector; until both answer, they may
     // differ. One may count a call from its `#`, the other from its name.
-    const a = styles.element.range;
+    if (this.agree()) {
+      this.agreed = styles;
+      return styles;
+    }
     const b = element.range;
-    if (styles.element.name !== element.name || a.end !== b.end || Math.abs(a.start - b.start) > 1) return null;
-    return styles;
+    // Between an edit and the second answer, the last agreed style of the
+    // same element, so that the panel does not blink.
+    const kept = this.agreed;
+    if (kept && kept.element.name === element.name && Math.abs(kept.element.range.start - b.start) <= 1) return kept;
+    return null;
   }
 
   /**
