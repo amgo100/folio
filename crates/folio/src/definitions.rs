@@ -54,7 +54,7 @@ pub struct Definition {
     /// The bytes of the expression or body.
     pub expr_range: Range<usize>,
     /// What a value evaluates to, as a script's `repr` writes it (cut to
-    /// [`VALUE_CHARS`] characters, with `…`), where evaluation bound it;
+    /// 120 characters, with `…`), where evaluation bound it;
     /// `None` for a function, and for a binding of a name the file binds
     /// again later.
     pub value: Option<EcoString>,
