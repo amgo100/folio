@@ -139,10 +139,10 @@ export abstract class PanelElement<M extends Model> extends HTMLElement {
     const focusKey = active instanceof HTMLElement && typed === null ? active.dataset.key : undefined;
     // An input typed in but not yet written (`data-pending`, one of a
     // control's several, as a function's parameters are) keeps its text.
-    const pending = new Map<string, string>();
+    const pending = new Map<string, { value: string; written: string | undefined }>();
     for (const input of this.body.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>(
       "input[data-pending][data-key], textarea[data-pending][data-key]")) {
-      if (input !== typed) pending.set(input.dataset.key ?? "", input.value);
+      if (input !== typed) pending.set(input.dataset.key ?? "", { value: input.value, written: input.dataset.written });
     }
     // Removing a focused input fires its focusout, which is no leaving.
     redrawing++;
@@ -152,10 +152,11 @@ export abstract class PanelElement<M extends Model> extends HTMLElement {
     } finally {
       redrawing--;
     }
-    for (const [pendingKey, value] of pending) {
+    for (const [pendingKey, { value, written }] of pending) {
       const again = this.body.querySelector<HTMLInputElement | HTMLTextAreaElement>(
         `input[data-key="${CSS.escape(pendingKey)}"], textarea[data-key="${CSS.escape(pendingKey)}"]`);
-      if (again === null) continue;
+      // Not over a value written since (another view's edit, a reload).
+      if (again === null || again.dataset.written !== written) continue;
       again.value = value;
       again.dataset.pending = "";
     }
@@ -398,20 +399,29 @@ function functionControl(model: Inspector, f: FormField, w: { params: string | n
   }
   let made: string | null = null;
   const inputs = body ? [params, body] : [params];
-  for (const input of inputs) input.addEventListener("input", () => { input.dataset.pending = ""; });
+  for (const input of inputs) {
+    input.dataset.written = f.written?.text ?? "";
+    input.addEventListener("input", () => { input.dataset.pending = ""; });
+  }
+  const restore = () => {
+    params.value = w.params ?? "";
+    if (body) body.value = w.body ?? "";
+    for (const each of inputs) delete each.dataset.pending;
+  };
   const commit = () => {
     if (!params.isConnected || w.content) return;
-    for (const input of inputs) delete input.dataset.pending;
+    // What was typed stays pending until the core takes it.
+    const settled = () => { for (const input of inputs) delete input.dataset.pending; };
     if (f.written !== null && params.value.trim() === "" && body !== null && body.value.trim() === "") {
       // A value given by position, or one the call needs, is edited, not
       // removed: the inputs show it again.
       if (f.written.positional || f.required) {
-        params.value = w.params ?? "";
-        body.value = w.body ?? "";
+        restore();
         return;
       }
       if (made === "") return;
       made = "";
+      settled();
       void model.removeField(f.name);
       return;
     }
@@ -419,10 +429,24 @@ function functionControl(model: Inspector, f: FormField, w: { params: string | n
     const given = params.value.trim() === "" && f.written === null ? "x"
       : params.value === (w.params ?? "") ? params.value : typedParams(params.value);
     const value = functionSource(given, body ? body.value : (w.body ?? ""));
+    // A body emptied alone is no value: the inputs show the field again.
+    if (value === null) {
+      if (f.written !== null) restore();
+      return;
+    }
     const was = w.params !== null && w.body !== null ? functionSource(w.params, w.body) : null;
-    if (value === null || value === was || value === made) return;
+    if (value === was) {
+      settled();
+      return;
+    }
+    if (value === made) return;
     made = value;
-    void model.setField(f.name, value);
+    void model.setField(f.name, value).then((done) => {
+      // Refused (the model keeps why): the typed text stays pending, to
+      // be fixed, and may be written again.
+      if (done) settled();
+      else made = null;
+    });
   };
   for (const input of inputs) {
     input.addEventListener("keydown", (event) => {
@@ -431,9 +455,7 @@ function functionControl(model: Inspector, f: FormField, w: { params: string | n
         e.preventDefault();
         commit();
       } else if (e.key === "Escape") {
-        params.value = w.params ?? "";
-        if (body) body.value = w.body ?? "";
-        for (const each of inputs) delete each.dataset.pending;
+        restore();
       }
     });
   }
