@@ -24,6 +24,17 @@ Prebuilt binaries for hosts, and how a host bundles them, are in
 
 Each version lists what it adds and, before 1.0, what it breaks.
 
+## 0.2.36
+
+Adds the `function` widget to inspector forms (SPEC §12.4, #160).
+`Project.inspectorForm` answers a field of type `function` with `{ kind:
+"function", params, body, content }`: where the call writes the field as
+a closure, `params` its parameters (a lone name, or what stands between
+the parentheses) and `body` its body as written, `content` whether the
+body is a content block, which the page edits; both `null` where the call
+writes another value (a function's name) or none. Hosts that drew
+`source` for such fields keep working with the field's written text.
+
 ## 0.2.35
 
 Adds `wraps` to each entry of `Project.insertMenu` (SPEC §12.4, #160):

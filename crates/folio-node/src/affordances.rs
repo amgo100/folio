@@ -32,6 +32,16 @@ fn widget(widget: &FormWidget) -> Value {
         FormWidget::Text { multiline } | FormWidget::Content { multiline } => {
             json!({ "kind": kind, "multiline": multiline })
         }
+        FormWidget::Function {
+            params,
+            body,
+            content,
+        } => json!({
+            "kind": kind,
+            "params": params.as_deref(),
+            "body": body.as_deref(),
+            "content": content,
+        }),
         _ => json!({ "kind": kind }),
     }
 }
