@@ -809,7 +809,11 @@ mod tests {
             names,
             [("notes", None), ("slides", None), ("exam", Some("exam"))]
         );
-        assert!(templates_with(&Registry::new(), &[]).iter().all(|t| t.name != "exam"));
+        assert!(
+            templates_with(&Registry::new(), &[])
+                .iter()
+                .all(|t| t.name != "exam")
+        );
     }
 
     /// The first-party components a new project can declare, described by
