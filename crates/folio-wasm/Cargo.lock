@@ -464,6 +464,7 @@ dependencies = [
  "folio-component-exam",
  "folio-component-inputs",
  "folio-component-multicol",
+ "folio-component-physics",
  "folio-component-plot",
  "folio-component-timer",
  "folio-core",
@@ -524,6 +525,14 @@ name = "folio-component-multicol"
 version = "0.0.0"
 dependencies = [
  "ecow",
+ "folio-component",
+ "semver",
+]
+
+[[package]]
+name = "folio-component-physics"
+version = "0.0.0"
+dependencies = [
  "folio-component",
  "semver",
 ]
