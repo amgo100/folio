@@ -615,6 +615,8 @@ fn insert_call() {
         ("A #foobar(1) b", 6..6),
         ("See @fig here", 7..7),
         ("$x + y$", 3..3),
+        ("\n= Forces\n", 1..1),
+        ("- item", 0..0),
     ] {
         let error = refused(text, |tx, _| tx.insert_call(range.clone(), q));
         assert!(

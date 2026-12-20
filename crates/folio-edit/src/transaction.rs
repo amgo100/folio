@@ -212,6 +212,23 @@ impl<'a> Transaction<'a> {
         if range.is_empty() && !markup_place(self.buffer.source.root(), range.start) {
             return Err(EditError::NotInMarkup(range.start));
         }
+        // Nor before a heading's or an item's marker, which would read as
+        // text after it.
+        let marker = LinkedNode::new(self.buffer.source.root())
+            .leaf_at(range.end, Side::After)
+            .is_some_and(|leaf| {
+                leaf.range().start == range.end
+                    && matches!(
+                        leaf.kind(),
+                        SyntaxKind::HeadingMarker
+                            | SyntaxKind::ListMarker
+                            | SyntaxKind::EnumMarker
+                            | SyntaxKind::TermMarker
+                    )
+            });
+        if marker {
+            return Err(EditError::NotInMarkup(range.end));
+        }
         let at = range.start;
         let end = at + source.len();
         let mut edits = Edits::new();
