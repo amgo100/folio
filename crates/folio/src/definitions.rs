@@ -118,7 +118,9 @@ pub enum DefinitionError {
     NoDefinition(usize),
     /// The name is not one a binding can have: the name.
     BadName(EcoString),
-    /// The file defines the name already at its top level.
+    /// The file binds the name already at its top level, or the project's
+    /// content reads it, so that a new definition would change what it
+    /// means.
     Taken(EcoString),
     /// The expression or parameters would not read as written: what was
     /// written.
@@ -133,7 +135,10 @@ impl std::fmt::Display for DefinitionError {
             Self::NoFile(path) => write!(f, "the project has no content file `{path}`"),
             Self::NoDefinition(at) => write!(f, "no definition starts at byte {at}"),
             Self::BadName(name) => write!(f, "`{name}` cannot be a definition's name"),
-            Self::Taken(name) => write!(f, "`{name}` is defined in this file already"),
+            Self::Taken(name) => write!(
+                f,
+                "`{name}` is bound in this file or read in the project already"
+            ),
             Self::BadExpression(text) => {
                 write!(f, "`{text}` does not read as one expression here")
             }
@@ -430,22 +435,15 @@ fn rebinds(item: &SyntaxNode, name: &str, wildcard: bool) -> bool {
     }
 }
 
-/// Whether a module the file imports all of binds `name`: the file's
-/// scope holds it, though the file binds it by no `#let` or named import.
-fn wildcard_holds(world: &World, source: &Source, path: &str, name: &str) -> bool {
-    let wildcard = source.root().children().any(|item| {
-        item.cast::<ast::ModuleImport<'_>>()
-            .is_some_and(|i| matches!(i.imports(), Some(ast::Imports::Wildcard)))
-    });
-    let Some(project_path) = ProjectPath::new(path).filter(|_| wildcard) else {
-        return false;
-    };
-    crate::stage(world, || {
-        folio_core::eval::file_bindings(world.db(), world.project(), project_path, None, None)
-    })
-    .ok()
-    .flatten()
-    .is_some_and(|scope| scope.get(name).is_some())
+/// Whether the project's content files read `name` as a variable: a
+/// definition of that name would change what those reads see, whether
+/// they read a module's name imported by `*`, a library function or a
+/// component's element.
+fn read_anywhere(world: &World, name: &str) -> bool {
+    content_files(world)
+        .iter()
+        .filter_map(|path| world.source(path))
+        .any(|source| reads_in(source.root()).variables.contains_key(name))
 }
 
 /// `text` cut to [`VALUE_CHARS`] with an ellipsis, which also ends a text
@@ -522,7 +520,7 @@ pub fn edit(world: &World, change: &Change) -> Result<StyleChange, DefinitionErr
                 .root()
                 .children()
                 .any(|item| rebinds(item, name, false))
-                || wildcard_holds(world, &source, path, name)
+                || read_anywhere(world, name)
             {
                 return Err(DefinitionError::Taken(name.clone()));
             }

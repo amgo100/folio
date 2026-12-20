@@ -376,6 +376,9 @@ fn a_definition_can_be_added_beside_a_wildcard_import() {
     world
         .set_source("main.fol", "#import \"consts.fol\": *\nText #c.\n")
         .unwrap();
+    world
+        .set_source("other.fol", "#image(\"a.png\")\n")
+        .unwrap();
     let change = definitions::edit(
         &world,
         &Change::Add {
@@ -386,17 +389,20 @@ fn a_definition_can_be_added_beside_a_wildcard_import() {
         },
     )
     .unwrap();
-    // A name the module it imports binds is taken.
-    let taken = Change::Add {
-        path: "main.fol".into(),
-        name: "c".into(),
-        params: None,
-        expr: "12".into(),
-    };
-    assert!(matches!(
-        definitions::edit(&world, &taken),
-        Err(DefinitionError::Taken(_))
-    ));
+    // A name the module it imports binds, or a library function another
+    // file calls, is taken.
+    for name in ["c", "image"] {
+        let taken = Change::Add {
+            path: "main.fol".into(),
+            name: name.into(),
+            params: None,
+            expr: "12".into(),
+        };
+        assert!(matches!(
+            definitions::edit(&world, &taken),
+            Err(DefinitionError::Taken(_))
+        ));
+    }
     assert_eq!(
         apply(&mut world, &change),
         "#import \"consts.fol\": *\n#let speed = 12\nText #c.\n"
