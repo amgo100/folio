@@ -43,6 +43,9 @@
 //! type = "int"
 //! function = "count-words"
 //!
+//! [furniture.turn-over]        # see `package_furniture`
+//! function = "turn-over"
+//!
 //! [templates.house-notes]      # see `package_templates`
 //! what = "notes in the school's style"
 //! dir = "templates/house-notes"
@@ -113,6 +116,9 @@ pub struct PackageManifest {
     /// `[computed.<element>.<field>]`: the fields it computes for its
     /// elements' instances (SPEC §3.2, #1562).
     pub computed: Vec<super::PackageComputed>,
+    /// `[furniture.<name>]`: the functions headers and footers call in
+    /// `content` (SPEC §3.2, §7.8, #1562).
+    pub furniture: Vec<super::PackageFurniture>,
 }
 
 /// A stylesheet property a package adds: `[properties.<name>]`.
@@ -189,6 +195,7 @@ impl PackageManifest {
                 "insert",
                 "templates",
                 "computed",
+                "furniture",
             ],
         );
         let package = match root.get("package") {
@@ -255,6 +262,11 @@ impl PackageManifest {
             .and_then(|v| v.table(&mut cx, "`[computed]`".into()))
             .map(|table| super::package_computed::read_computed(&mut cx, &table))
             .unwrap_or_default();
+        let furniture = root
+            .get("furniture")
+            .and_then(|v| v.table(&mut cx, "`[furniture]`".into()))
+            .map(|table| super::package_furniture::read_furniture(&mut cx, &table))
+            .unwrap_or_default();
         let manifest = package.map(|mut manifest| {
             manifest.properties = properties;
             manifest.words = words;
@@ -267,6 +279,7 @@ impl PackageManifest {
             manifest.insert = insert;
             manifest.templates = templates;
             manifest.computed = computed;
+            manifest.furniture = furniture;
             manifest
         });
         cx.finish(manifest)
@@ -343,6 +356,7 @@ fn read_package(cx: &mut Cx, table: &Table<'_>) -> Option<PackageManifest> {
         insert: Vec::new(),
         templates: Vec::new(),
         computed: Vec::new(),
+        furniture: Vec::new(),
     })
 }
 

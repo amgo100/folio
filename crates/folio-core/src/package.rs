@@ -27,9 +27,11 @@
 //! aggregate calls one with all the package's instances ([`aggregate`]).
 
 mod computed;
+mod furniture;
 mod insert;
 
 pub use self::computed::compute;
+pub use self::furniture::furniture;
 
 use std::borrow::Cow;
 
@@ -1024,6 +1026,12 @@ fn read_package(
     if !aggregates_ok {
         return None;
     }
+    // Its page-furniture functions (#1562).
+    declarations.furniture = manifest
+        .furniture
+        .iter()
+        .map(|f| folio_component::FurnitureDecl::new(f.name.v.clone()))
+        .collect();
     // Its computed fields (#1562).
     declarations.computed_fields =
         computed::declarations(db, name, &manifest, &declarations.elements)?;
