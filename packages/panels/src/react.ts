@@ -3,6 +3,8 @@
 
 import type { Extension } from "@codemirror/state";
 import { definePanels, type FolioSourcePaneElement } from "./element.ts";
+import { defineLocalFormatting } from "./formatting-element.ts";
+import type { LocalFormatting } from "./formatting.ts";
 import { defineToolbar } from "./toolbar-element.ts";
 import type { Toolbar } from "./toolbar.ts";
 import type { Model, Panels } from "./models.ts";
@@ -42,6 +44,8 @@ export interface PanelComponents {
   StepStrip: (props: PanelProps<Panels["steps"]>) => unknown;
   /** The semantic toolbar (`<folio-toolbar>`), over a `Toolbar` the host makes. */
   Toolbar: (props: PanelProps<Toolbar>) => unknown;
+  /** The local formatting panel (`<folio-local-formatting>`), over a `LocalFormatting` the host makes. */
+  LocalFormatting: (props: PanelProps<LocalFormatting>) => unknown;
   SourcePane: (props: SourcePaneProps) => unknown;
 }
 
@@ -49,6 +53,7 @@ export interface PanelComponents {
 export function createPanels(React: ReactLike): PanelComponents {
   definePanels();
   defineToolbar();
+  defineLocalFormatting();
   const panel = <M extends Model>(tag: string) => function Panel(props: PanelProps<M>) {
     const ref = React.useRef<(HTMLElement & { model: M | null }) | null>(null);
     React.useEffect(() => {
@@ -82,6 +87,7 @@ export function createPanels(React: ReactLike): PanelComponents {
     InsertMenu: panel("folio-insert-menu"),
     StepStrip: panel("folio-step-strip"),
     Toolbar: panel<Toolbar>("folio-toolbar"),
+    LocalFormatting: panel<LocalFormatting>("folio-local-formatting"),
     SourcePane,
   };
 }

@@ -1647,7 +1647,7 @@ Folio Studio is a desktop editor, built with Electron, in which users edit direc
 **Principles**
 
 - **One model, two projections.** The source buffer is the truth; the page view and the source pane are both views of it.
-- **Semantic editing first.** The toolbar offers elements and classes (Question, Answer, Example, Figure, Margin note), not fonts and colours. Changing a look means editing a stylesheet rule through the style panel. In local mode a separate local formatting panel applies tracked overrides; in strict mode it is hidden.
+- **Semantic editing first.** The toolbar offers elements and classes (Question, Answer, Example, Figure, Margin note), not fonts and colours. Changing a look means editing a stylesheet rule through the style panel. In local mode a separate local formatting panel applies tracked overrides; in strict mode it is hidden. It acts on the element at the caret when that element is written as a call: bold and italic toggles, colour, size and alignment, each written on the call as `folio::style_edit` formats one element, and the element's own overrides listed, each removable, with promotion into an id rule (`@folio/panels`' `LocalFormatting`, #150).
 - **Clean source.** Visual edits produce minimal text changes, keep comments and formatting, and add no editor metadata to source files.
 
 **Editable model**

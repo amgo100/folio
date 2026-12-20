@@ -23,12 +23,13 @@ import {
   type ElementStyle, type Hover, type Insertable, type InspectorForm, type Inspection, MasterEditor, type Masters,
   type MasterTarget, type MenuEntry, type MirrorNode, PageMirror, Panels, type PanelsCore, type PromoteTo, type Renaming, type RuleRef,
   type LiveSamples, type Sample, type SheetRule, type SlideSteps, type SourceAt, type StepChange, StepEditor,
-  type StyleChange, type StyleCore, StyleEditor, type Styles, type TargetCore, Toolbar,
+  LocalFormatting, type StyleChange, type StyleCore, StyleEditor, type Styles, type TargetCore, Toolbar,
 } from "@folio/panels";
 import { definePanels, type FolioSourcePaneElement } from "@folio/panels/element";
 import { onUserEdit } from "@folio/panels/source";
 import { defineStyleEditors } from "@folio/panels/style-element";
 import { defineToolbar } from "@folio/panels/toolbar-element";
+import { defineLocalFormatting } from "@folio/panels/formatting-element";
 import { defineStepEditor } from "@folio/panels/step-element";
 import { definePageMirror } from "@folio/panels/mirror-element";
 import { defineTargetViews } from "@folio/panels/targets-element";
@@ -482,7 +483,7 @@ export class StudioWindow {
     this.panels = null;
     this.editor.session = null;
     this.source.panels = null;
-    for (const id of ["builds", "inspector", "styles", "style-editor", "masters", "step-editor", "diagnostics", "steps", "outline",
+    for (const id of ["builds", "inspector", "styles", "style-editor", "local-formatting", "masters", "step-editor", "diagnostics", "steps", "outline",
       "mirror"]) {
       (element(id) as HTMLElement & { model: unknown }).model = null;
     }
@@ -578,6 +579,11 @@ export class StudioWindow {
     this.stops.push(styleEditor.subscribe(failed(styleEditor)), masterEditor.subscribe(failed(masterEditor)));
     model("style-editor", styleEditor);
     model("masters", masterEditor);
+    // The local formatting panel (#150): tracked overrides on the element at
+    // the caret in local mode; it hides itself in strict mode.
+    const local = new LocalFormatting(panels, styleEditor);
+    this.stops.push(local.subscribe(failed(local)), () => local.dispose());
+    model("local-formatting", local);
     // The semantic toolbar (#150): block kinds, elements and classes, not fonts.
     const toolbar = new Toolbar(panels, this.client);
     this.stops.push(toolbar.subscribe(failed(toolbar)), () => toolbar.dispose());
@@ -1392,6 +1398,7 @@ async function main(): Promise<void> {
   definePanels();
   defineStyleEditors();
   defineToolbar();
+  defineLocalFormatting();
   defineStepEditor();
   defineTargetViews();
   definePageMirror();
