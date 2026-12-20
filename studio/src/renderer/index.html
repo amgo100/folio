@@ -59,6 +59,18 @@
   <pre id="schema-text"></pre>
   <button type="button" id="schema-close">Close</button>
 </dialog>
+<dialog id="insert-image" class="insert-image" aria-labelledby="insert-image-title">
+  <form method="dialog">
+    <h2 id="insert-image-title">Insert image <span class="image-name"></span></h2>
+    <label>Description, read to those who cannot see it
+      <textarea name="alt" rows="3" required></textarea></label>
+    <label>Caption (optional) <input type="text" name="caption"></label>
+    <menu>
+      <button type="submit" value="cancel" formnovalidate>Cancel</button>
+      <button type="submit" value="insert">Insert</button>
+    </menu>
+  </form>
+</dialog>
 <dialog id="settings" class="settings" aria-labelledby="settings-title">
   <h2 id="settings-title">Project settings</h2>
   <div class="settings-body"></div>

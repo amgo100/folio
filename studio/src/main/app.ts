@@ -3,6 +3,7 @@
 // MessagePort between each window's renderer and it.
 
 import { existsSync } from "node:fs";
+import { readdir, readFile, stat } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -13,7 +14,7 @@ import {
 
 import type { CoreMessage, MainMessage, Template } from "../shared/messages.js";
 import {
-  ProjectWatcher, readProject, removeProjectFile, writeProjectFile, writeTemplate,
+  MAX_FILE, ProjectWatcher, readProject, removeProjectFile, writeProjectFile, writeTemplate,
 } from "./project.js";
 import { registerScheme, serveApp } from "./protocol.js";
 import { guardContents, hardenSession, ORIGIN, webPreferences } from "./security.js";
@@ -33,7 +34,7 @@ export interface StudioOptions {
 }
 
 /** Commands the menus send to a renderer. */
-export type Command = "new-project" | "settings" | "zoom-in" | "formula" | "present" | "zoom-out" | "zoom-reset" | "save" | "export-all" | "palette" | "undo" | "redo"
+export type Command = "new-project" | "settings" | "insert-image" | "import-data" | "zoom-in" | "formula" | "present" | "zoom-out" | "zoom-reset" | "save" | "export-all" | "palette" | "undo" | "redo"
   | "strong" | "emph" | "paragraph" | "heading-1" | "heading-2" | "heading-3" | "list" | "enum" | "indent" | "outdent"
   | "row-above" | "row-below" | "row-delete" | "column-left" | "column-right" | "column-delete"
   | "cells-merge" | "cell-split" | "define-value" | "define-function";
@@ -129,6 +130,10 @@ export class Studio {
     ipcMain.handle("studio:new-project", async (event, name: unknown) => {
       const owner = BrowserWindow.fromWebContents(event.sender) ?? undefined;
       return this.newProject(String(name), owner);
+    });
+    ipcMain.handle("studio:choose-file", async (event, kind: unknown) => {
+      const owner = BrowserWindow.fromWebContents(event.sender) ?? undefined;
+      return this.chooseFile(kind === "image" ? "image" : "data", owner);
     });
     ipcMain.on("studio:connect", (event) => this.connect(event.sender));
     ipcMain.handle("studio:status", () => ({ root: this.root, problem: this.problem }));
@@ -257,6 +262,40 @@ export class Studio {
     return problem ?? this.open(folder);
   }
 
+  /**
+   * Asks for a file to bring into the project (#160): an image, or a data
+   * file a script reads. Answers its name and bytes, which the window hands
+   * the core to write into the project; null where none was chosen.
+   */
+  async chooseFile(kind: "image" | "data", owner?: BrowserWindow):
+    Promise<{ name: string; bytes: Uint8Array; taken: string[] } | { error: string } | null> {
+    const root = this.root;
+    if (!root) return { error: "No project is open." };
+    // What `assets/` holds on disk, so that no file there is replaced.
+    let taken: string[] = [];
+    try {
+      const info = await stat(join(root, "assets"));
+      if (!info.isDirectory()) return { error: `${join(root, "assets")} is not a folder: files are brought into assets/.` };
+      taken = (await readdir(join(root, "assets"))).map((n) => `assets/${n}`);
+    } catch {
+      // No `assets/` yet.
+    }
+    const filters = kind === "image"
+      ? [{ name: "Images", extensions: ["png", "jpg", "jpeg", "webp", "gif", "svg", "pdf"] }]
+      : [{ name: "Data files", extensions: ["csv", "json", "yaml", "yml", "toml", "bib", "txt"] }];
+    const options = {
+      title: kind === "image" ? "Insert an image" : "Import a data file",
+      properties: ["openFile" as const],
+      filters: [...filters, { name: "All files", extensions: ["*"] }],
+    };
+    const chosen = owner ? await dialog.showOpenDialog(owner, options) : await dialog.showOpenDialog(options);
+    const file = chosen.filePaths[0];
+    if (chosen.canceled || !file) return null;
+    const size = (await stat(file)).size;
+    if (size > MAX_FILE) return { error: `${basename(file)} is larger than ${MAX_FILE / 1024 / 1024} MB` };
+    return { name: basename(file), bytes: new Uint8Array(await readFile(file)), taken };
+  }
+
   private startCore(): void {
     const addon = findAddon();
     if (!addon) {
@@ -382,6 +421,13 @@ export class Studio {
         // Semantic formatting on the page (SPEC §12.4): the editor binds
         // the keys itself, so they stay the source pane's there; the menu
         // shows them and acts on the page's caret.
+        label: "&Insert",
+        submenu: [
+          { label: "&Image…", click: () => this.command("insert-image") },
+          { label: "&Data File…", click: () => this.command("import-data") },
+        ],
+      },
+      {
         label: "F&ormat",
         submenu: [
           { label: "&Strong", accelerator: "CmdOrCtrl+B", registerAccelerator: false, click: () => this.command("strong") },

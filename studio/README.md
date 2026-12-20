@@ -62,6 +62,13 @@ change is written to the folder at once, not as an undo step, and every
 window reads its builds again; a change the manifest's rules refuse is
 shown in the dialog and nothing is written.
 
+*Insert > Image…* asks for an image, its description (alt text, required)
+and an optional caption, writes the file under `assets/` (its name made
+safe for a path, numbered where it is taken) and inserts
+`#figure(caption: [..])[#image("assets/..", alt: "..")]` after the caret's
+block. *Insert > Data File…* writes a CSV, JSON, YAML or TOML file there
+too, for plots and scripts to read.
+
 Three processes:
 
 - **Main** (`src/main/`): windows and menus, the project folder (read once,

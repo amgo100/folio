@@ -48,6 +48,7 @@ import { MathEditing } from "./math.ts";
 import { Comments, type CommentsCalls, type ShownComment } from "./comments.ts";
 import { Spelling, type SpellingAnswer, type SpellingCore } from "./spelling.ts";
 import { NewProjectDialog } from "./new-project.ts";
+import { ImageDialog, markupText, stringLiteral } from "./assets.ts";
 import { SettingsDialog, type Settings, type SettingsChange, type SettingsCore } from "./settings.ts";
 
 /** What the preload script exposes (`preload.cts`). */
@@ -63,6 +64,8 @@ interface Bridge {
   onProblem(listener: (problem: string) => void): void;
   /** Presents a variant's slides (#154). */
   present(variant: string | null): void;
+  /** Asks for an image or a data file to bring into the project (#160). */
+  chooseFile(kind: "image" | "data"): Promise<{ name: string; bytes: Uint8Array; taken: string[] } | { error: string } | null>;
 }
 
 declare global {
@@ -125,6 +128,15 @@ export class StudioClient implements SettingsCore, CommentsCalls, EditorCore, Pa
   redo(path: string) { return this.call<EditEvent>("redo", path); }
   layout() { return this.call<Layout>("layout", { ...this.build, ghosts: this.ghosts }); }
   canShowHidden() { return this.call<boolean>("canShowHidden"); }
+  /** Writes a file into the project under `assets/` (#160): its path. */
+  addFile(name: string, bytes: Uint8Array, taken: string[]) {
+    // A view on a buffer one byte longer, so that the call copies the bytes
+    // rather than transferring their buffer, which the core process's port
+    // (a `MessagePortMain`) does not carry.
+    const copy = new Uint8Array(new ArrayBuffer(bytes.byteLength + 1), 0, bytes.byteLength);
+    copy.set(bytes);
+    return this.call<string>("addFile", name, copy, taken);
+  }
   // Project settings (#160).
   settings() { return this.call<Settings>("settings"); }
   editSettings(change: SettingsChange) { return this.call<Settings>("editSettings", change); }
@@ -285,6 +297,8 @@ export class StudioWindow {
   readonly palette: Palette;
   /** Project settings (#160). */
   readonly settings: SettingsDialog;
+  /** The description and caption of an image inserted (#160). */
+  readonly imageDialog: ImageDialog;
   compare: ComparePane | null = null;
   // Where the last *Edit source* went, for `state`.
   private edited: SourceAt["jump"] | null = null;
@@ -340,6 +354,7 @@ export class StudioWindow {
     // Leaving the pane ends a run of typing there.
     this.source.addEventListener("focusout", () => this.touches.pause());
     this.touches.subscribe(() => this.showTouches());
+    this.imageDialog = new ImageDialog(element<HTMLDialogElement>("insert-image"));
     this.settings = new SettingsDialog(element<HTMLDialogElement>("settings"), this.client);
     this.palette = new Palette(element<HTMLDialogElement>("palette"),
       (e) => this.status(e instanceof Error ? e.message : String(e)));
@@ -829,6 +844,8 @@ export class StudioWindow {
     const inEditor = document.activeElement === this.editor;
     if (command === "new-project") void newProject?.open();
     else if (command === "settings") void this.openSettings();
+    else if (command === "insert-image") void this.insertImage().catch((e) => this.status(e instanceof Error ? e.message : String(e)));
+    else if (command === "import-data") void this.importData().catch((e) => this.status(e instanceof Error ? e.message : String(e)));
     else if (command === "zoom-in") this.stepZoom(1);
     else if (command === "zoom-out") this.stepZoom(-1);
     else if (command === "zoom-reset") this.setZoom(1);
@@ -943,6 +960,48 @@ export class StudioWindow {
   }
 
   /** Opens the command palette on the window's commands as they stand. */
+  /**
+   * Inserts an image (#160): a file chosen, its description and caption
+   * asked for, the file written under `assets/` and a figure of it
+   * inserted after the caret's block.
+   */
+  async insertImage(): Promise<void> {
+    const panels = this.panels;
+    if (!panels) return;
+    const chosen = await window.studio.chooseFile("image");
+    if (!chosen) return;
+    if ("error" in chosen) {
+      this.status(chosen.error);
+      return;
+    }
+    const answer = await this.imageDialog.ask(chosen.name);
+    if (!answer) return;
+    const path = await this.client.addFile(chosen.name, chosen.bytes, chosen.taken);
+    // A path is read from the calling file's folder, or from the project's
+    // with a leading `/`: a file in a folder names it so.
+    const from = panels.session.focus?.path ?? "";
+    const named = from.includes("/") ? `/${path}` : path;
+    const fields: [string, string][] = answer.caption ? [["caption", `[${markupText(answer.caption)}]`]] : [];
+    const made = await panels.insert.insert({
+      name: "figure", label: "Image", detail: "built in", kind: "float", required: [], body: "blocks",
+      entry: null, fields, text: `#image(${stringLiteral(named)}, alt: ${stringLiteral(answer.alt)})`,
+    });
+    this.status(made ? `Inserted ${path}.` : `${path} is in the project, but no figure could be inserted here.`);
+  }
+
+  /** Brings a data file into the project (#160), for scripts and plots to read. */
+  async importData(): Promise<void> {
+    if (!this.session) return;
+    const chosen = await window.studio.chooseFile("data");
+    if (!chosen) return;
+    if ("error" in chosen) {
+      this.status(chosen.error);
+      return;
+    }
+    const path = await this.client.addFile(chosen.name, chosen.bytes, chosen.taken);
+    this.status(`Imported ${path}: plots and scripts read it by that path.`);
+  }
+
   /** Shows the project's settings (#160). */
   async openSettings(): Promise<void> {
     if (!this.session) return;
@@ -969,6 +1028,8 @@ export class StudioWindow {
       { id: "open", title: "File: Open Project…", shortcut: key("Ctrl+O"),
         run: async () => { const problem = await window.studio.openProject(); if (problem) this.status(problem); } },
       { id: "settings", title: "File: Project Settings…", disabled: closed, run: () => this.openSettings() },
+      { id: "insert-image", title: "Insert: Image…", disabled: closed, run: () => this.insertImage() },
+      { id: "import-data", title: "Insert: Data File…", disabled: closed, run: () => this.importData() },
       { id: "save", title: "File: Save", shortcut: key("Ctrl+S"), disabled: closed, run: () => this.save() },
       { id: "export-all", title: "File: Export All Builds", shortcut: key("Ctrl+E"), disabled: closed,
         run: () => this.exportBuilds(null) },

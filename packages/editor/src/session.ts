@@ -467,7 +467,12 @@ export class EditorSession {
       segments.push({ ...g, line: newLine[g.line]!, file: fileOf(data.paths[g.file]!) });
     }
     segments.sort((a, b) => a.line - b.line);
-    this.map = new CaretMap({ paths, lines, stops, segments });
+    // The boxes of cells that hold text: the other pages' as they were,
+    // the page's own from the fast path.
+    const cells = old.cells
+      .filter((c) => c.page !== index)
+      .concat((data.cells ?? []).map((c) => ({ ...c, page: index })));
+    this.map = new CaretMap({ paths, lines, stops, segments, cells });
     this.mapSeq = this.edits.length + this.editsDropped;
     this.hint = null;
   }
