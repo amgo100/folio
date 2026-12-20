@@ -38,6 +38,10 @@
 //! [insert.callout]
 //! label = "insert-callout"
 //! call = "#callout(level: 1)[Text.]"
+//!
+//! [templates.house-notes]      # see `package_templates`
+//! what = "notes in the school's style"
+//! dir = "templates/house-notes"
 //! ```
 
 use ecow::{EcoString, EcoVec, eco_format};
@@ -99,6 +103,9 @@ pub struct PackageManifest {
     pub affordances: Vec<Spanned<folio_component::AffordanceDecl>>,
     /// `[insert.<name>]`: its entries in an editor's insert menu.
     pub insert: Vec<super::PackageInsert>,
+    /// `[templates.<name>]`: the projects it offers to start from (SPEC
+    /// §12.1, #1562).
+    pub templates: Vec<super::PackageTemplate>,
     /// `[studio]`: what it adds to an editor's window (SPEC §3.2, §12.4,
     /// D-1563-1), each word a key of `[words]`, checked as a native
     /// component's are when the package is registered.
@@ -177,6 +184,7 @@ impl PackageManifest {
                 "aggregates",
                 "affordances",
                 "insert",
+                "templates",
                 "studio",
             ],
         );
@@ -234,6 +242,11 @@ impl PackageManifest {
             .and_then(|v| v.table(&mut cx, "`[insert]`".into()))
             .map(|table| super::package_editor::read_insert(&mut cx, &table))
             .unwrap_or_default();
+        let templates = root
+            .get("templates")
+            .and_then(|v| v.table(&mut cx, "`[templates]`".into()))
+            .map(|table| super::package_templates::read_templates(&mut cx, &table))
+            .unwrap_or_default();
         let studio = root
             .get("studio")
             .and_then(|v| v.table(&mut cx, "`[studio]`".into()))
@@ -249,6 +262,7 @@ impl PackageManifest {
             manifest.constants = constants;
             manifest.affordances = affordances;
             manifest.insert = insert;
+            manifest.templates = templates;
             manifest.studio = studio;
             manifest
         });
@@ -324,6 +338,7 @@ fn read_package(cx: &mut Cx, table: &Table<'_>) -> Option<PackageManifest> {
         constants: Vec::new(),
         affordances: Vec::new(),
         insert: Vec::new(),
+        templates: Vec::new(),
         studio: folio_component::StudioContributions::new(),
     })
 }

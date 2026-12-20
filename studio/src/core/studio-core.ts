@@ -203,7 +203,7 @@ export interface AddonProject {
   inspectorForm?(target: string, variant: string | null, path: string, byte: number, end: number | null,
     lang: string | null): unknown;
   insertMenu?(lang: string | null): unknown;
-  /** What the project's components add to the window for a build (#1563), from API 0.2.44. */
+  /** What the project's components add to the window for a build (#1563), from API 0.2.45. */
   contributions?(target: string, variant: string | null, version: string | null, lang: string | null): unknown;
   /** What the source pane asks (definitions, renames) and *Edit source*, from API 0.2.14. */
   definition?(path: string, byte: number): unknown;
@@ -1268,7 +1268,7 @@ export function windowApi(core: StudioCore, window: number): object {
     },
     insertMenu: (lang?: string) => core.panels.insertMenu?.(lang ?? null) ?? [],
     // What the project's components add to the window (#1563): none from
-    // an addon before API 0.2.44.
+    // an addon before API 0.2.45.
     contributions: (b: Build, lang?: string) =>
       core.panels.contributions?.(build(b).target, build(b).variant, build(b).version, lang ?? null) ?? null,
     // The source pane (#157): an addon before API 0.2.14 finds no

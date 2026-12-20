@@ -129,6 +129,94 @@ fn new_refuses_what_it_cannot_make() {
     assert!(!dir.path().join("styles/exam.fsty").exists());
 }
 
+/// A package with a template (#1562): its manifest, its element and the
+/// template's files.
+fn house_package(root: &Path) {
+    let write = |path: &str, text: &str| {
+        let file = root.join(path);
+        fs::create_dir_all(file.parent().unwrap()).unwrap();
+        fs::write(file, text).unwrap();
+    };
+    write(
+        "folio-package.toml",
+        "[package]\nname = \"@school/house\"\nversion = \"1.0.0\"\n\
+         folio-component = \"1\"\nedition = \"2027\"\n\n\
+         [templates.house-notes]\nwhat = \"notes in the school's style\"\n\
+         dir = \"templates/notes\"\n",
+    );
+    write(
+        "lib.fol",
+        "#element callout() {\n  kind: block\n  body: blocks\n}\n",
+    );
+    write(
+        "templates/notes/folio.toml",
+        "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"{compiler}\"\n\
+         lang = \"en\"\n\n[components]\n\"@school/house\" = { path = \"{package}\" }\n\n\
+         [variants.notes]\ntargets = [\"pdf\"]\n",
+    );
+    write(
+        "templates/notes/main.fol",
+        "= Waves\n\n#callout[A wave carries energy.]\n",
+    );
+}
+
+#[test]
+fn new_offers_a_package_s_templates() {
+    let dir = tempfile::tempdir().unwrap();
+    house_package(&dir.path().join("packages/house"));
+    let output = folio(
+        dir.path(),
+        &[
+            "new",
+            "--package",
+            "packages/house",
+            "house-notes",
+            "lessons/waves",
+        ],
+    );
+    assert!(output.status.success(), "{}", stderr(&output));
+    assert!(
+        stderr(&output).contains("folio components update --root lessons/waves"),
+        "{}",
+        stderr(&output)
+    );
+    let project = dir.path().join("lessons/waves");
+    let manifest = fs::read_to_string(project.join("folio.toml")).unwrap();
+    assert!(
+        manifest.contains("\"@school/house\" = { path = \"../../packages/house\" }")
+            && manifest.contains(&format!("compiler = \"{}\"", folio::VERSION)),
+        "{manifest}"
+    );
+    let output = folio(&project, &["components", "update"]);
+    assert!(output.status.success(), "{}", stderr(&output));
+    let output = folio(&project, &["build"]);
+    assert!(output.status.success(), "{}", stderr(&output));
+    assert!(project.join("out/main-notes.pdf").is_file());
+
+    // Without `--package` the template is not offered, and a hint says how.
+    let output = folio(dir.path(), &["new", "house-notes"]);
+    assert_eq!(output.status.code(), Some(2));
+    assert!(stderr(&output).contains("--package"), "{}", stderr(&output));
+    // A package whose template cannot be made writes nothing.
+    fs::write(
+        dir.path().join("packages/house/templates/notes/folio.toml"),
+        "[project]\nentry = \"main.fol\"\n",
+    )
+    .unwrap();
+    let output = folio(
+        dir.path(),
+        &["new", "--package", "packages/house", "house-notes", "other"],
+    );
+    assert_eq!(output.status.code(), Some(1));
+    assert!(
+        stderr(&output).contains("does not pin the compiler")
+            && stderr(&output).contains("does not declare the package"),
+        "{}",
+        stderr(&output)
+    );
+    assert!(!dir.path().join("other").exists());
+}
+
 #[test]
 fn queries_questions_with_their_fields_and_numbers() {
     let dir = tempfile::tempdir().unwrap();
