@@ -41,7 +41,7 @@ import type { MathCaret, MathFormula, MathOp } from "@folio/math-editor";
 import type { BufferChange, Changes, EditEvent, ProjectInfo } from "../shared/messages.ts";
 import type { Exported, ExportPlan } from "../core/studio-core.ts";
 import { ExportDialog } from "./export.ts";
-import { Views } from "./views.ts";
+import { pageInView, Views } from "./views.ts";
 import { ComparePane, receive } from "./compare.ts";
 import { Frame, type FrameChange } from "./frame.ts";
 import { type Command, Palette } from "./palette.ts";
@@ -417,6 +417,7 @@ export class StudioWindow {
     });
     // The mirror follows the page in view.
     element("pages").addEventListener("scroll", () => this.followPage(), { passive: true });
+    this.editor.addEventListener("scroll", () => this.followPage(), { passive: true });
     // The pages' own menu: *Edit source* at the point right-clicked.
     this.editor.addEventListener("contextmenu", (e) => this.pageMenu(e));
     // An input or a live region chosen on the page: the inspector, and so
@@ -1068,18 +1069,9 @@ export class StudioWindow {
   /** Mirrors the page that takes most of the view, as the view scrolls or the pages change. */
   private followPage(): void {
     const mirror = this.mirror;
-    const view = element("pages").getBoundingClientRect();
     const pages = [...this.editor.shadowRoot?.querySelectorAll("folio-page") ?? []];
-    let best = 0;
-    let most = -1;
-    pages.forEach((page, index) => {
-      const box = page.getBoundingClientRect();
-      const seen = Math.min(box.bottom, view.bottom) - Math.max(box.top, view.top);
-      if (seen > most) {
-        most = seen;
-        best = index;
-      }
-    });
+    // The pages' scroller, or the editor's own where the compared panes scroll apart.
+    const best = Math.max(0, pageInView(this.editor, this.views.together ? element("pages") : this.editor));
     element("page-place").textContent = pages.length > 0 ? `Page ${best + 1} of ${pages.length}` : "";
     if (!mirror) return;
     mirror.page = best;
