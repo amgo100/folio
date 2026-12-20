@@ -188,7 +188,8 @@ A project can declare notes of its own, such as hints:
 ```
 
 `#hint[...]` then stands in the margin column as a sidenote does, and your
-stylesheet gives it its look (`hint { .. }`).
+stylesheet gives it its look (`hint { .. }`). Like a sidenote, it needs a
+page with a margin column.
 
 ## Maths
 
