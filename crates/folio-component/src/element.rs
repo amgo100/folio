@@ -70,6 +70,23 @@ impl ElementSchema {
             .map(Name::as_str)
             .chain(body_last.then_some(BODY))
     }
+
+    /// The field each positional argument of a call binds to, as
+    /// evaluation binds them: in [`positional_order`](Self::positional_order),
+    /// except that a content argument passes over a field the call gives
+    /// by name, so that `#only(on: "2-")[..]` gives its block to the body.
+    /// `named` are the fields the call names, and `content[i]` says whether
+    /// its `i`th positional argument is content. None for an argument past
+    /// the last position.
+    pub fn bind_positional(&self, named: &[&str], content: &[bool]) -> Vec<Option<&str>> {
+        let mut order = self.positional_order();
+        content
+            .iter()
+            .map(|&is_content| {
+                order.find(|field| *field == BODY || !is_content || !named.contains(field))
+            })
+            .collect()
+    }
 }
 
 /// The name under which an element's body is stored and given by name:
@@ -275,4 +292,36 @@ pub struct LocaleString {
     pub key: Name,
     /// The text.
     pub text: EcoString,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn only() -> ElementSchema {
+        let mut schema = ElementSchema::new(Name::new("only").unwrap(), ElementKind::Inline);
+        schema.positional = EcoVec::from([Name::new("on").unwrap(), Name::new(BODY).unwrap()]);
+        schema.body = Body::Content(ContentKind::Inline);
+        schema
+    }
+
+    #[test]
+    fn content_after_named_fields_is_the_body() {
+        let schema = only();
+        // `#only("2")[x]`: by position.
+        assert_eq!(
+            schema.bind_positional(&[], &[false, true]),
+            [Some("on"), Some(BODY)]
+        );
+        // `#only(on: "2")[x]`: the block is the body.
+        assert_eq!(schema.bind_positional(&["on"], &[true]), [Some(BODY)]);
+        // `#only(on: "2", "3")`: a value that is not content still takes
+        // the field, which evaluation reports as given twice.
+        assert_eq!(schema.bind_positional(&["on"], &[false]), [Some("on")]);
+        // Past the last position.
+        assert_eq!(
+            schema.bind_positional(&[], &[false, true, true]),
+            [Some("on"), Some(BODY), None]
+        );
+    }
 }

@@ -368,3 +368,50 @@ fn questions_examples_and_figures_are_inserted_and_edited_without_source() {
     while editor.undo(&mut world, "main.fol").unwrap().is_some() {}
     assert_eq!(text(&world), before);
 }
+
+/// The menu's step controls give steps that evaluate, from the next step;
+/// a deck section is placed as a slide is; a countdown's and the inputs'
+/// entries give a name and a range, and never wrap the selection, since
+/// their component makes their body (#160).
+#[test]
+fn the_menu_offers_steps_sections_and_inputs() {
+    let world = acceptance();
+    let menu = affordance::insert_menu(&world, "en");
+    let element = |name: &str| {
+        menu.iter()
+            .find(|e| e.entry.is_none() && e.element == name)
+            .unwrap_or_else(|| panic!("{name} is offered"))
+    };
+    for (name, steps) in [
+        ("only", "\"+-\""),
+        ("uncover", "\"+-\""),
+        ("alert", "\"+\""),
+    ] {
+        assert_eq!(element(name).fields, [("on".into(), steps.into())]);
+        assert!(element(name).wraps);
+    }
+    assert!(!element("pause").wraps);
+    assert!(!element("live").wraps);
+    let section = menu
+        .iter()
+        .find(|e| e.entry.as_deref() == Some("deck-section"))
+        .unwrap();
+    assert_eq!(
+        (section.label.as_str(), section.element.as_str()),
+        ("Deck section", "heading")
+    );
+    assert_eq!(section.kind, folio_component::ElementKind::Slide);
+    let entry = |id: &str| {
+        menu.iter()
+            .find(|e| e.entry.as_deref() == Some(id))
+            .unwrap()
+    };
+    let slider = entry("slider");
+    assert_eq!(slider.label, "Slider");
+    assert!(slider.fields.iter().any(|(f, v)| f == "max" && v == "10"));
+    assert!(!slider.wraps && !entry("countdown").wraps);
+    assert!(!element("countdown").wraps);
+    let polish = affordance::insert_menu(&world, "pl");
+    assert!(polish.iter().any(|e| e.label == "Odliczanie"));
+    assert!(polish.iter().any(|e| e.label == "Sekcja prezentacji"));
+}

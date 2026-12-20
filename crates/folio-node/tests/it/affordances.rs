@@ -76,6 +76,20 @@ fn the_menu_makes_insert_operations() {
 /// forms, without writing source, every build then clean (#151).
 #[test]
 fn the_panels_insert_and_edit_without_source() {
+    panels_script("test/inspector-addon.mjs", "acceptance");
+}
+
+/// `packages/panels/test/insert-addon.mjs` on the addon built beside the
+/// tests: on the acceptance lesson, step controls, a pause, speaker notes,
+/// a live region, a deck section, a countdown and the inputs inserted from
+/// the insert menu, each where it belongs and evaluating (#160).
+#[test]
+fn the_insert_menu_inserts_steps_notes_and_inputs() {
+    panels_script("test/insert-addon.mjs", "lesson");
+}
+
+/// Runs a script of `packages/panels` on the addon and a corpus project.
+fn panels_script(script: &str, corpus: &str) {
     use std::path::Path;
     use std::process::Command;
     if Command::new("node").arg("--version").output().is_err() {
@@ -100,12 +114,14 @@ fn the_panels_insert_and_edit_without_source() {
     let dir = tempfile::tempdir().expect("a temporary directory");
     let copy = dir.path().join("folio.node");
     std::fs::copy(&addon, &copy).expect("the addon copies");
-    let exam = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/corpus/acceptance");
+    let project = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../tests/corpus")
+        .join(corpus);
     let output = Command::new("node")
         .arg("--disable-warning=ExperimentalWarning")
-        .arg("test/inspector-addon.mjs")
+        .arg(script)
         .arg(&copy)
-        .arg(&exam)
+        .arg(&project)
         .current_dir(&package)
         .output()
         .expect("node runs");

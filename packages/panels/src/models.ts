@@ -17,7 +17,9 @@ import type {
   InspectorForm, PanelsCore, SourceAt, StyleDeclaration, StyleProperty, Styles,
 } from "./core.ts";
 import { formOfFields, sourceOf, stepped } from "./inspector.ts";
-import { callOf, caretIn, headOf, type InsertItem, itemOfEntry, itemOfInsertable } from "./insert.ts";
+import {
+  blockEnd, callOf, caretIn, headOf, type InsertItem, itemOfEntry, itemOfInsertable, uniqueNames,
+} from "./insert.ts";
 
 /** Something a panel shows, with listeners. */
 export class Model {
@@ -442,23 +444,27 @@ export class InsertMenu extends Model {
    * Inserts the call of `item` and puts the caret in its body, selecting
    * the body's placeholder text where an entry writes some: an inline
    * element or a note at the caret, around the selection where it has an
-   * empty body; a block, float or slide after the caret's block, a blank
+   * empty body; a block or float after the caret's block, in the body that
+   * holds it (`blockEnd`), and a slide after the top-level block, a blank
    * line on each side, its body's lines at the block's indentation. Its
    * required fields are written with placeholders. Whether the core made
    * the edit.
    */
   async insert(item: InsertItem | Insertable): Promise<boolean> {
-    const it: InsertItem = "entry" in item ? item : itemOfInsertable(item);
+    const given: InsertItem = "entry" in item ? item : itemOfInsertable(item);
     const session = this.panels.session;
     await session.drained();
     const focus = session.focus;
     const text = focus ? session.text(focus.path) : null;
     if (!focus || text === null) return false;
+    // An input's name, which its scope gives once; checked in this file.
+    const input = given.detail === "component `inputs`";
+    const it: InsertItem = input ? { ...given, fields: uniqueNames(text, given.fields) } : given;
     const path = focus.path;
     const label = `Insert ${it.entry === null ? it.name : it.label}`;
     const inline = it.kind === "inline" || it.kind === "note";
     const range = session.range();
-    if (inline && it.text === "" && range && range.path === path) {
+    if (inline && it.text === "" && it.wraps && range && range.path === path) {
       // Around the selection; with fields, the call written around it.
       const op: Op = it.fields.length === 0
         ? { op: "wrapIn", range: { start: range.start, end: range.end }, callee: it.name }
@@ -475,18 +481,30 @@ export class InsertMenu extends Model {
     let before = "";
     let after = "";
     let indent = "";
+    if (inline && range && range.path === path && range.end > range.start) {
+      // Beside the selection it does not wrap, apart from the word before.
+      const prev = text.slice(0, utf16At(text, at)).slice(-1);
+      if (/[\p{L}\p{N}]/u.test(prev)) before = " ";
+    }
     if (!inline) {
-      // The end of the caret's block: the next blank line, or the end; with
-      // the file's own line breaks.
-      const blank = /\r?\n[ \t]*\r?\n/g;
-      blank.lastIndex = utf16At(text, at);
-      const found = blank.exec(text);
-      // The indentation of the block's own line.
-      const lineStart = text.lastIndexOf("\n", utf16At(text, at) - 1) + 1;
-      indent = /^[ \t]*/.exec(text.slice(lineStart))?.[0] ?? "";
-      if (found) {
-        at = byteAt(text, found.index);
+      // The end of the caret's block, in the body it is in (a slide after
+      // the top-level block it is in): the next blank line, the line before
+      // the body's `]`, or the end; with the file's own line breaks.
+      const top = it.kind === "slide";
+      // Never inside a call of the same element: a question after the
+      // question the caret is in; a slide after the slide the caret is in,
+      // in the body around it (`#in-variant(..)[..]`), else at the top level.
+      const end = blockEnd(text, utf16At(text, at), top, top ? "slide" : it.name);
+      // The indentation of the block's own line, or of the last body's `]`
+      // it passed.
+      const from = end.passed ?? utf16At(text, at);
+      const lineStart = text.lastIndexOf("\n", from - 1) + 1;
+      indent = top && end.passed === null ? "" : /^[ \t]*/.exec(text.slice(lineStart))?.[0] ?? "";
+      if (end.at < text.length) {
+        at = byteAt(text, end.at);
         before = nl + nl + indent;
+        // Before a `]` on the body's last line: the `]` on a line of its own.
+        if (end.own) after = nl;
       } else {
         at = byteLength(text);
         const ends = text.endsWith(nl + nl) || text === "" ? "" : text.endsWith(nl) ? nl : nl + nl;

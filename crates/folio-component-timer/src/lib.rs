@@ -20,9 +20,10 @@ use std::time::Duration;
 use ecow::{EcoString, EcoVec, eco_format};
 use folio_component::{
     Body, Component, ComponentManifest, ComponentName, ContentKind, Control, Declarations,
-    ElementKind, ElementSchema, Event, FallbackPiece, FieldDecl, FieldType, Instance, Name,
-    PointerKind, PublishedValue, RuntimeBehaviour, RuntimeDecl, RuntimeSignature, SessionTime,
-    StateBlob, StateDecl, StaticFallback, Target, Trigger, Value, ValueKind, View, published_value,
+    ElementKind, ElementSchema, Event, FallbackPiece, FieldDecl, FieldType, InsertCall,
+    InsertEntry, Instance, LocaleString, Name, PointerKind, PublishedValue, RuntimeBehaviour,
+    RuntimeDecl, RuntimeSignature, SessionTime, StateBlob, StateDecl, StaticFallback, Target,
+    Trigger, Value, ValueKind, View, published_value,
 };
 
 /// The component's name, which is also its namespace.
@@ -77,6 +78,19 @@ impl Component for Timer {
             name(COUNTDOWN),
             STATES.iter().map(|state| name(state)),
         )]);
+        // A minute's countdown in the insert menu, which the inspector
+        // then changes.
+        declarations.insert_entries = EcoVec::from([InsertEntry::new(
+            name(COUNTDOWN),
+            name("insert-countdown"),
+            InsertCall::new(name(COUNTDOWN))
+                .field(name("duration"), "1min")
+                .empty_body(),
+        )]);
+        declarations.locale_strings.extend([
+            LocaleString::new("en", name("insert-countdown"), "Countdown"),
+            LocaleString::new("pl", name("insert-countdown"), "Odliczanie"),
+        ]);
         declarations
     }
 

@@ -91,6 +91,7 @@ impl Component for Inputs {
         declarations.input_scopes = EcoVec::from([name(INPUTS)]);
         // How an editor's inspector shows the controls' fields (#154).
         declarations.affordances = affordances::declarations();
+        declarations.insert_entries = affordances::insert_entries();
         declarations
             .locale_strings
             .extend(affordances::locale_strings());

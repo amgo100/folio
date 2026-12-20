@@ -4,11 +4,14 @@
 //! come first, then its range and step, its default and unit; a switch
 //! sets a toggle's default and whether a control is disabled.
 //!
-//! The inputs offer no entries in the insert menu: a control stands only in
-//! a `#slide` (SPEC §10.6), and the menu offers each element by its schema.
+//! The insert menu offers each control ready to use: a name, a caption and,
+//! for a number, a range, which the inspector then changes. A control
+//! stands only in a `#slide` (SPEC §10.6).
 
 use ecow::EcoVec;
-use folio_component::{AffordanceDecl, FieldAffordance, LocaleString, Widget};
+use folio_component::{
+    AffordanceDecl, FieldAffordance, InsertCall, InsertEntry, LocaleString, Widget,
+};
 
 use crate::{BUTTON, CHOICE, SLIDER, STEPPER, TOGGLE, name};
 
@@ -64,14 +67,69 @@ pub fn declarations() -> EcoVec<AffordanceDecl> {
     ])
 }
 
-/// The words of the inputs' forms, in English and Polish.
+/// The insert menu's words, by entry: key, English and Polish.
+const ENTRIES: [(&str, &str, &str); 5] = [
+    ("insert-slider", "Slider", "Suwak"),
+    ("insert-stepper", "Stepper", "Licznik"),
+    ("insert-toggle", "Toggle", "Przełącznik"),
+    ("insert-choice", "Choice", "Wybór"),
+    ("insert-button", "Button", "Przycisk"),
+];
+
+/// The inputs' entries in the insert menu: each control with a name, a
+/// caption and, for a number, a range from 0 to 10.
+pub fn insert_entries() -> EcoVec<InsertEntry> {
+    let control = |element: &str, input: &str, caption: &str| {
+        InsertCall::new(name(element))
+            .field(name("name"), format!("\"{input}\""))
+            .field(name("label"), format!("[{caption}]"))
+            // The body is the static caption the core writes (SPEC §10.5).
+            .empty_body()
+    };
+    let number = |element: &str, input: &str, caption: &str| {
+        control(element, input, caption)
+            .field(name("min"), "0")
+            .field(name("max"), "10")
+    };
+    EcoVec::from([
+        InsertEntry::new(
+            name(SLIDER),
+            name("insert-slider"),
+            number(SLIDER, "value", "Value"),
+        ),
+        InsertEntry::new(
+            name(STEPPER),
+            name("insert-stepper"),
+            number(STEPPER, "count", "Count"),
+        ),
+        InsertEntry::new(
+            name(TOGGLE),
+            name("insert-toggle"),
+            control(TOGGLE, "on", "On"),
+        ),
+        InsertEntry::new(
+            name(CHOICE),
+            name("insert-choice"),
+            control(CHOICE, "answer", "Answer").field(name("options"), "(\"A\", \"B\")"),
+        ),
+        InsertEntry::new(
+            name(BUTTON),
+            name("insert-button"),
+            control(BUTTON, "done", "Done"),
+        ),
+    ])
+}
+
+/// The words of the inputs' forms and insert menu, in English and Polish.
 pub fn locale_strings() -> EcoVec<LocaleString> {
     WORDS
         .iter()
-        .flat_map(|(_, key, en, pl)| {
+        .map(|(_, key, en, pl)| (*key, *en, *pl))
+        .chain(ENTRIES)
+        .flat_map(|(key, en, pl)| {
             [
-                LocaleString::new("en", name(key), *en),
-                LocaleString::new("pl", name(key), *pl),
+                LocaleString::new("en", name(key), en),
+                LocaleString::new("pl", name(key), pl),
             ]
         })
         .collect()

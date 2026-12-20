@@ -166,8 +166,10 @@ install; and never overwrites a `.sig`. `verify` checks the signatures against
    their `.sig` files, `channel.toml` and `channel.toml.sig`,
    `SHA256SUMS`, `LICENSE`, `NOTICE` and the `THIRD-PARTY-LICENCES-*.txt`
    files.
-   Add Folio Studio's installers and `latest*.yml` files, built from the
-   same commit (`docs/studio-packaging.md`, "How a release feeds it").
+   Add Folio Studio's installers, each with the `.sig` that
+   `folio-release sign` writes for it, and the `latest*.yml` files, built
+   from the same commit (`docs/studio-packaging.md`, "How a release feeds
+   it"); an installed Studio refuses an update without its signature.
 3. Publish it as the **latest release**, not as a pre-release or a draft:
    `folio toolchain install` reads `channel.toml` from
    `releases/latest/download/`, which skips both.

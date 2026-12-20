@@ -449,3 +449,43 @@ fn a_step_rule_counts_the_siblings_the_cascade_counts() {
         "#slide[\nA table. #pause\n\n#grid[\n| a | b |\n| c | d |\n]\n]\n",
     );
 }
+
+/// A step control's steps given by name, its body a content block after
+/// them (`#uncover(on: "2-")[..]`, as SPEC §10.1 writes it and the insert
+/// menu inserts it), are the same controls as given by position.
+#[test]
+fn steps_given_by_name_with_a_body() {
+    let named = world(
+        "",
+        "#slide[\n\
+         #uncover(on: \"+-\")[First.]\n\n\
+         #only(on: \"2\")[Second.]\n\n\
+         #alert(on: \".\")[Again.]\n\
+         ]\n",
+    );
+    let positional = world(
+        "",
+        "#slide[\n\
+         #uncover(\"+-\")[First.]\n\n\
+         #only(\"2\")[Second.]\n\n\
+         #alert(\".\")[Again.]\n\
+         ]\n",
+    );
+    let dumped = dump(&named);
+    assert!(!dumped.contains("error"), "{dumped}");
+    // The same steps, at the same places of their lines.
+    let lines = |d: &str| -> Vec<String> { d.lines().map(|l| l.replace("on: ", "")).collect() };
+    assert_eq!(lines(&dumped), lines(&dump(&positional)));
+}
+
+#[test]
+fn a_scoped_field_leaves_its_field_to_a_position() {
+    // A scoped field gives no field of that name: content after it still
+    // binds by position from the first field.
+    let scoped = world(
+        "",
+        "#figure(keep-with-next@pptx: true)[Body][The long caption]\n",
+    );
+    let dumped = dump(&scoped);
+    assert!(!dumped.contains("error"), "{dumped}");
+}
