@@ -239,8 +239,9 @@ export function importedSource(project: string,
 /**
  * Whether a formula typed in a box stays one value where it is written:
  * one line, brackets balanced, strings, maths and raw text closed, no
- * comment, no spread, and no comma or colon outside brackets, which would
- * add an item or an argument (#160). What else it is the core checks.
+ * comment, content or code block (which the form could show only as
+ * source), no spread, and no comma or colon outside brackets, which would
+ * add an item or an argument (#160). That it parses the core checks.
  */
 export function oneFormula(text: string): boolean {
   const t = text.trim();
@@ -257,10 +258,10 @@ export function oneFormula(text: string): boolean {
     }
     if (c === '"' || c === "$" || c === "`") quoted = c;
     else if (c === "/" && (t[i + 1] === "/" || t[i + 1] === "*")) return false;
-    else if (c === "(" || c === "[" || c === "{") open.push(c);
+    else if (c === "[" || c === "{") return false;
+    else if (c === "(") open.push(c);
     else if (c === ")" || c === "]" || c === "}") {
-      const want = c === ")" ? "(" : c === "]" ? "[" : "{";
-      if (open.pop() !== want) return false;
+      if (open.pop() !== "(") return false;
     } else if ((c === "," || c === ":") && open.length === 0) return false;
   }
   return quoted === null && open.length === 0;
@@ -349,3 +350,7 @@ export function dragged(handle: FormHandle, oldValue: number, oldExtent: number,
   else if (oldExtent > 0) value = oldValue * newExtent / oldExtent;
   return snapNumber(value, handle);
 }
+
+/** What a formula box says of a value {@link oneFormula} refuses. */
+export const ONE_FORMULA_HINT =
+  "One value on one line: no comma or colon outside brackets, no comment, block or spread";

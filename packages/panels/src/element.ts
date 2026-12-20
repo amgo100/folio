@@ -33,7 +33,7 @@ import { EditorView } from "@codemirror/view";
 import type { Extension } from "@codemirror/state";
 import type { Diagnostic, StyleDeclaration } from "./core.ts";
 import type { FormField } from "./core.ts";
-import { controlKind, dataFileSource, oneFormula, functionSource, itemsSource, pathFrom, readerFor, resolvedPath, shownValue, typedParams } from "./inspector.ts";
+import { controlKind, dataFileSource, ONE_FORMULA_HINT, oneFormula, functionSource, itemsSource, pathFrom, readerFor, resolvedPath, shownValue, typedParams } from "./inspector.ts";
 import type {
   BuildSwitcher, DiagnosticsPanel, InsertMenu, Inspector, Model, Panels, StepStrip, StylePanel,
 } from "./models.ts";
@@ -326,10 +326,12 @@ function fieldControl(model: Inspector, f: FormField, id: string, key: string): 
     if (!input.isConnected) return;
     const value = input.value;
     if (value === shown || value === made) return;
-    // A formula box holds one value: anything more is refused (#160).
-    if (kind === "expression" && value.trim() !== "" && !oneFormula(value)) {
-      input.value = shown;
-      return;
+    // A formula box holds one value: anything more is refused, and the
+    // text stays to be fixed (#160).
+    if (kind === "expression") {
+      const ok = value.trim() === "" || oneFormula(value);
+      flagFormula(input, ok);
+      if (!ok) return;
     }
     made = value;
     // A value written as source: hosts count it as a touch of source (#160).
@@ -352,6 +354,7 @@ function fieldControl(model: Inspector, f: FormField, id: string, key: string): 
       commit();
     } else if (key === "Escape") {
       input.value = shown;
+      flagFormula(input, true);
     } else if (kind === "number" && (key === "ArrowUp" || key === "ArrowDown")) {
       e.preventDefault();
       void model.step(f.name, key === "ArrowUp" ? 1 : -1);
@@ -399,12 +402,29 @@ function itemsControl(model: Inspector, f: FormField,
     return input;
   });
   const restore = () => {
-    inputs.forEach((input, i) => { input.value = w.items[i]?.text ?? ""; delete input.dataset.pending; });
+    inputs.forEach((input, i) => {
+      input.value = w.items[i]?.text ?? "";
+      delete input.dataset.pending;
+      flagFormula(input, true);
+    });
   };
   const was = itemsSource(w.items, w.dict);
   let made: string | null = null;
   const commit = () => {
     if (!inputs[0]?.isConnected) return;
+    // An emptied item gives the items back; one that is not one value
+    // stays, flagged, to be fixed (#160).
+    if (inputs.some((input) => input.value.trim() === "")) {
+      restore();
+      return;
+    }
+    let ok = true;
+    for (const input of inputs) {
+      const one = oneFormula(input.value);
+      flagFormula(input, one);
+      ok &&= one;
+    }
+    if (!ok) return;
     const value = itemsSource(w.items.map((item, i) => ({ name: item.name, text: inputs[i]?.value ?? "" })), w.dict);
     if (value === null) {
       restore();
@@ -955,4 +975,15 @@ export function definePanels(): void {
   define("folio-insert-menu", FolioInsertMenuElement);
   define("folio-step-strip", FolioStepStripElement);
   define("folio-source-pane", FolioSourcePaneElement);
+}
+
+/** Marks a formula box as holding one value or not, with why (#160). */
+function flagFormula(input: HTMLInputElement | HTMLTextAreaElement, ok: boolean): void {
+  if (ok) {
+    input.removeAttribute("aria-invalid");
+    if (input.title === ONE_FORMULA_HINT) input.title = "";
+  } else {
+    input.setAttribute("aria-invalid", "true");
+    input.title = ONE_FORMULA_HINT;
+  }
 }
