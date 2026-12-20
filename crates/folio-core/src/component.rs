@@ -120,6 +120,23 @@ impl ComponentHost {
         })
     }
 
+    /// Records the first-party components the compiler carries as
+    /// packages (SPEC §3.4, D-1588-1) that the project does not declare,
+    /// so that a use of one of their names says to declare the component,
+    /// as for a native first-party component (D-1557-1).
+    pub fn with_undeclared_packages(
+        &mut self,
+        packages: &[crate::package::Package],
+        components: &Components,
+    ) {
+        self.undeclared.extend(
+            packages
+                .iter()
+                .filter(|p| p.bundled && !components.is_enabled(p.registered.name().as_str()))
+                .map(|p| p.registered.clone()),
+        );
+    }
+
     /// Hosts the packages a project declares by path (SPEC §3.4, §3.6,
     /// D-1148-1) after the registered components, in declaration order,
     /// with their default stylesheets, whose `render` blocks are their

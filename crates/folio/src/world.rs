@@ -82,6 +82,10 @@ pub struct World {
     /// under it: the files there are the host's, not a store's or a
     /// folder's (#1466).
     served_roots: Arc<BTreeSet<String>>,
+    /// The roots of the first-party components the compiler carries as
+    /// packages ([`WorldBuilder::bundled_packages`]), whose files nothing
+    /// changes.
+    bundled_roots: Arc<BTreeSet<String>>,
 }
 
 /// What a long-lived world keeps of each build ([`WorldBuilder::long_lived`]),
@@ -218,6 +222,7 @@ pub struct WorldBuilder {
     hook: Option<Hook>,
     long_lived: bool,
     font_settings: Option<FontSettings>,
+    bundled: Vec<crate::bundled::BundledPackage>,
 }
 
 /// The first-party components ([`WorldBuilder::first_party`]), the bundled
@@ -233,6 +238,7 @@ impl Default for WorldBuilder {
             hook: None,
             long_lived: false,
             font_settings: None,
+            bundled: crate::bundled::PACKAGES.to_vec(),
         }
     }
 }
@@ -283,6 +289,21 @@ impl WorldBuilder {
         );
         add(&mut registry, but, folio_component_units::Units::new());
         registry
+    }
+
+    /// The first-party components the compiler carries as packages (SPEC
+    /// §3.4, D-1588-1), in place of those it comes with
+    /// ([`crate::bundled::PACKAGES`]). The world keeps each one's files under
+    /// its root (`@exam`), where nothing else can change them, and a
+    /// project that declares one without a source (`exam = {}`) uses it.
+    /// A native component of the same name in [`Self::components`] stands
+    /// for it.
+    pub fn bundled_packages(
+        mut self,
+        packages: impl IntoIterator<Item = crate::bundled::BundledPackage>,
+    ) -> Self {
+        self.bundled = packages.into_iter().collect();
+        self
     }
 
     /// The components the compiler hosts, in place of the first-party
@@ -413,7 +434,7 @@ impl WorldBuilder {
         .today_durability(Durability::MEDIUM)
         .limits_durability(Durability::HIGH)
         .new(&db);
-        Ok(World {
+        let mut world = World {
             db,
             project,
             ids: Arc::default(),
@@ -425,7 +446,10 @@ impl WorldBuilder {
             strict_a11y: false,
             font_settings: self.font_settings.unwrap_or_default(),
             served_roots: Arc::default(),
-        })
+            bundled_roots: Arc::default(),
+        };
+        world.bundle(&self.bundled);
+        Ok(world)
     }
 }
 
@@ -439,6 +463,7 @@ impl Debug for WorldBuilder {
             .field("hook", &self.hook.is_some())
             .field("long_lived", &self.long_lived)
             .field("font_settings", &self.font_settings)
+            .field("bundled", &self.bundled)
             .finish()
     }
 }
@@ -492,6 +517,59 @@ impl World {
     /// Whether the host serves the files under `root`.
     pub(crate) fn is_served_root(&self, root: &str) -> bool {
         self.served_roots.contains(root)
+    }
+
+    /// Puts the files of the first-party components the compiler carries
+    /// as packages in the world, each under its root (D-1588-1), and keeps
+    /// them there: from then on nothing sets or removes a file under those
+    /// roots ([`Self::is_bundled`]). A package whose name is no first-party
+    /// component's, or whose files the world cannot take, is a bug in the
+    /// compiler.
+    fn bundle(&mut self, packages: &[crate::bundled::BundledPackage]) {
+        let mut names = BTreeSet::new();
+        for package in packages {
+            let name = folio_core::project::ComponentName::new(package.name)
+                .filter(folio_core::project::is_first_party)
+                .unwrap_or_else(|| panic!("`{}` is no first-party component", package.name));
+            let root = folio_core::package::served_root(&name)
+                .expect("a component's name gives a root")
+                .as_str()
+                .to_owned();
+            for (path, bytes) in package.files {
+                let path = format!("{root}/{path}");
+                let set = match crate::loader::is_source(&path) {
+                    true => std::str::from_utf8(bytes)
+                        .map_err(|_| WorldError::InvalidPath(path.as_str().into()))
+                        .and_then(|text| self.set_source(&path, text).map(|_| ())),
+                    false => self.set_file(&path, bytes.to_vec()),
+                };
+                set.unwrap_or_else(|e| panic!("cannot bundle `{path}`: {e}"));
+            }
+            Arc::make_mut(&mut self.bundled_roots).insert(root);
+            names.insert(name);
+        }
+        self.project
+            .set_bundled(&mut self.db)
+            .with_durability(Durability::HIGH)
+            .to(names);
+    }
+
+    /// Whether a path is under the root of a first-party component the
+    /// compiler carries as a package (D-1588-1), where the world keeps that
+    /// package's files and takes no other.
+    pub fn is_bundled(&self, path: &str) -> bool {
+        self.bundled_roots.iter().any(|root| {
+            path.strip_prefix(root.as_str())
+                .is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))
+        })
+    }
+
+    /// Refuses to change a file under a bundled package's root.
+    fn check_not_bundled(&self, path: &ProjectPath) -> Result<(), WorldError> {
+        match self.is_bundled(path.as_str()) {
+            true => Err(WorldError::Bundled(path.clone())),
+            false => Ok(()),
+        }
     }
 
     /// The text of `folio.toml` that the manifest was read from.
@@ -705,6 +783,7 @@ impl World {
     /// until the loader reads the file again.
     pub fn set_source(&mut self, path: &str, text: &str) -> Result<FileId, WorldError> {
         let path = project_path(path)?;
+        self.check_not_bundled(&path)?;
         let stylesheet = match path.extension() {
             Some("fol") => false,
             Some("fsty") => true,
@@ -754,6 +833,9 @@ impl World {
         let Some(path) = ProjectPath::new(path) else {
             return false;
         };
+        if self.is_bundled(path.as_str()) {
+            return false;
+        }
         if self.project.unreadable(&self.db).get(&path) == why.as_ref() {
             return false;
         }
@@ -778,6 +860,7 @@ impl World {
         with: &str,
     ) -> Result<Range<usize>, WorldError> {
         let path = project_path(path)?;
+        self.check_not_bundled(&path)?;
         let file = self
             .project
             .sources(&self.db)
@@ -816,6 +899,7 @@ impl World {
         new: Source,
     ) -> Result<bool, WorldError> {
         let path = project_path(path)?;
+        self.check_not_bundled(&path)?;
         let file = self
             .project
             .sources(&self.db)
@@ -840,6 +924,9 @@ impl World {
         let Some(path) = ProjectPath::new(path) else {
             return false;
         };
+        if self.is_bundled(path.as_str()) {
+            return false;
+        }
         if !self.project.sources(&self.db).contains_key(&path) {
             return false;
         }
@@ -968,6 +1055,7 @@ impl World {
     /// Sources (`.fol` and `.fsty`) go through [`Self::set_source`].
     pub fn set_file(&mut self, path: &str, bytes: impl Into<Bytes>) -> Result<(), WorldError> {
         let path = file_path(path)?;
+        self.check_not_bundled(&path)?;
         let bytes = bytes.into();
         if let Some(file) = self.project.files(&self.db).get(&path).copied()
             && file.content(&self.db).loaded() == Some(Ok(&bytes))
@@ -989,6 +1077,7 @@ impl World {
         disk: impl Into<PathBuf>,
     ) -> Result<(), WorldError> {
         let path = file_path(path)?;
+        self.check_not_bundled(&path)?;
         self.set_contents([(path, FileContent::on_disk(disk))]);
         Ok(())
     }
@@ -1002,6 +1091,9 @@ impl World {
     ) {
         let mut new = Vec::new();
         for (path, content) in contents {
+            if self.is_bundled(path.as_str()) {
+                continue;
+            }
             match self.project.files(&self.db).get(&path).copied() {
                 Some(file) => {
                     file.set_content(&mut self.db)
@@ -1032,6 +1124,9 @@ impl World {
         let Some(path) = ProjectPath::new(path) else {
             return false;
         };
+        if self.is_bundled(path.as_str()) {
+            return false;
+        }
         if !self.project.files(&self.db).contains_key(&path) {
             return false;
         }
@@ -1186,6 +1281,8 @@ impl World {
         .live_scope_durability(Durability::MEDIUM)
         .comments(*project.comments(old))
         .comments_durability(Durability::LOW)
+        .bundled(project.bundled(old).clone())
+        .bundled_durability(Durability::HIGH)
         .new(&db);
         World {
             db,
@@ -1199,6 +1296,7 @@ impl World {
             strict_a11y: self.strict_a11y,
             font_settings: self.font_settings.clone(),
             served_roots: self.served_roots.clone(),
+            bundled_roots: self.bundled_roots.clone(),
         }
     }
 
@@ -1576,6 +1674,9 @@ pub enum WorldError {
     InvalidRange(Range<usize>),
     /// Every file id has been given out.
     TooManyFiles,
+    /// The path is under the root of a first-party component the compiler
+    /// carries as a package, whose files nothing changes (D-1588-1).
+    Bundled(ProjectPath),
 }
 
 impl Display for WorldError {
@@ -1589,6 +1690,10 @@ impl Display for WorldError {
                 )
             }
             Self::NotFound(path) => write!(f, "there is no source `{path}`"),
+            Self::Bundled(path) => write!(
+                f,
+                "`{path}` is a file of a first-party component, which comes with the compiler"
+            ),
             Self::IsSource(path) => {
                 write!(f, "`{path}` is a source: set it with `set_source`")
             }

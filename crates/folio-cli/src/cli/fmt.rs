@@ -142,7 +142,7 @@ fn run(args: &FmtArgs, report: &mut Report) -> bool {
     // Each file once, however many links in the project lead to it.
     let unread: HashSet<_> = world
         .source_paths()
-        .filter(|p| !read.contains(p.as_str()))
+        .filter(|p| !read.contains(p.as_str()) && !world.is_bundled(p.as_str()))
         .map(|p| {
             root.join(p.as_str())
                 .canonicalize()
@@ -194,6 +194,9 @@ fn run(args: &FmtArgs, report: &mut Report) -> bool {
         .source_paths()
         .map(|p| p.as_str().to_owned())
         .filter(|p| read_by_builds(p))
+        // A first-party component's files come with the compiler
+        // (D-1588-1).
+        .filter(|p| !world.is_bundled(p))
         .collect();
     paths.sort();
     let mut formatted = Vec::new();

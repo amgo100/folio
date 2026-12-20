@@ -38,7 +38,7 @@ import type { FolioPageElement } from "@folio/viewer/element";
 import type { Graphic, GraphicOp, StyleChange as GraphicChange } from "@folio/graphic-editor";
 import type { MathCaret, MathFormula, MathOp } from "@folio/math-editor";
 
-import type { BufferChange, Changes, EditEvent, ProjectInfo } from "../shared/messages.ts";
+import type { BufferChange, Changes, DeclarableComponent, EditEvent, ProjectInfo } from "../shared/messages.ts";
 import type { Exported, ExportPlan } from "../core/studio-core.ts";
 import { ExportDialog } from "./export.ts";
 import { pageInView, Views } from "./views.ts";
@@ -70,10 +70,12 @@ interface ImportTarget { field: string; file: string; reader: string | null; res
 interface Bridge {
   connect(): void;
   openProject(): Promise<string | null>;
-  /** The project templates (#160). */
-  templates(): Promise<{ name: string; what: string }[]>;
-  /** Starts a project from a template: resolves with an error message, or null. */
-  newProject(name: string): Promise<string | null>;
+  /** The project templates (#160), with the components each declares. */
+  templates(): Promise<{ name: string; what: string; declares: string[] }[]>;
+  /** The first-party components a new project can declare (D-1602-1). */
+  components(): Promise<DeclarableComponent[]>;
+  /** Starts a project from a template, declaring `components` too: resolves with an error message, or null. */
+  newProject(name: string, components?: string[]): Promise<string | null>;
   status(): Promise<{ root: string | null; problem: string | null }>;
   onCommand(listener: (command: string) => void): void;
   onProblem(listener: (problem: string) => void): void;

@@ -161,8 +161,9 @@ pub struct PackageWords {
 pub struct PackageLint {
     /// Its name: the code is the package's namespace, a dot, and the name.
     pub name: Spanned<Name>,
-    /// `element`: the package's element whose instances it checks.
-    pub element: Spanned<Name>,
+    /// `element`: the package's elements whose instances it checks, one
+    /// name or a list of them (D-1588-2).
+    pub elements: Vec<Spanned<Name>>,
     /// `reads`: the fields it reads; every field when `None`.
     pub reads: Option<Vec<Spanned<Name>>>,
     /// `function`: the function of the package's entry file that it calls
@@ -699,19 +700,30 @@ fn read_lints(cx: &mut Cx, table: &Table<'_>) -> Vec<PackageLint> {
             continue;
         };
         entry.check_keys(cx, &["element", "reads", "function"]);
-        let element = entry
-            .require(cx, "element")
-            .and_then(|v| v.parse(cx, parse_name));
+        // One element, or several that the same check applies to
+        // (D-1588-2).
+        let elements = entry.require(cx, "element").map(|v| match v.is_array() {
+            true => v.parse_list(cx, parse_name),
+            false => v.parse(cx, parse_name).into_iter().collect(),
+        });
         let reads = entry.get("reads").map(|v| v.parse_list(cx, parse_name));
         let function = entry
             .require(cx, "function")
             .and_then(|v| v.parse(cx, parse_name));
-        let (Some(element), Some(function)) = (element, function) else {
+        let (Some(elements), Some(function)) = (elements, function) else {
             continue;
         };
+        if elements.is_empty() {
+            cx.error(
+                key.span.clone(),
+                eco_format!("lint `{}` checks no element", name.v),
+            )
+            .hint("name the element it checks, or a list of them, in `element`");
+            continue;
+        }
         out.push(PackageLint {
             name,
-            element,
+            elements,
             reads,
             function,
         });

@@ -412,16 +412,20 @@ fn an_aggregate_that_fails_is_an_error_in_the_package() {
         diagnostics(&world)
     );
 
-    // No element of a package may have a field named `element`.
-    let lib = LIB.replace("tone: choice", "element: str = \"x\",\n  tone: choice");
-    let world = world_with("", &[("house/lib.fol", &lib)]);
-    assert!(
-        diagnostics(&world).iter().any(
-            |d| d.starts_with("package `@school/house`: `callout` has a field named `element`")
-        ),
-        "{:?}",
-        diagnostics(&world)
-    );
+    // No element of a package may have a field named `element` or `index`.
+    for key in ["element", "index"] {
+        let lib = LIB.replace(
+            "tone: choice",
+            &format!("{key}: str = \"x\",\n  tone: choice"),
+        );
+        let world = world_with("", &[("house/lib.fol", &lib)]);
+        let prefix = format!("package `@school/house`: `callout` has a field named `{key}`");
+        assert!(
+            diagnostics(&world).iter().any(|d| d.starts_with(&prefix)),
+            "{:?}",
+            diagnostics(&world)
+        );
+    }
 
     let package = format!(
         "{PACKAGE}\n[aggregates.wrong]\nreads = [\"colour\"]\nfunction = \"check-callout\"\n"
@@ -1331,5 +1335,98 @@ fn a_package_maps_its_elements_to_powerpoint() {
     assert!(
         text.contains("On a slide: info") && text.contains("Force is measured in newtons."),
         "{text}"
+    );
+}
+
+/// A lint over several elements, with a hint and related places (#1588,
+/// D-1588-2).
+#[test]
+fn a_lint_checks_several_elements_with_hints_and_related_places() {
+    let package = PACKAGE.replace(
+        "element = \"callout\"\nreads = [\"title\"]",
+        "element = [\"callout\", \"keyword\"]",
+    );
+    let lib = LIB.replace(
+        "#let check-callout(it) = if it.title == none {\n  (message: \"a callout has no title\", field: \"title\")\n}",
+        "#let check-callout(it) = if it.element == \"callout\" {\n  (\n    message: \"a callout\",\n    hint: \"a hint\",\n    related: it.body.map(k => (at: k, message: \"a keyword in it\")),\n  )\n} else { \"a keyword\" }",
+    );
+    let main = "#callout(title: [T])[#keyword[a] and #keyword[b]]\n";
+    let world = world_with(
+        "",
+        &[
+            ("house/lib.fol", &lib),
+            ("house/folio-package.toml", &package),
+            ("main.fol", main),
+        ],
+    );
+    let found = compile(&world, Target::Pdf);
+    let lints: Vec<&Diagnostic> = found
+        .iter()
+        .filter(|d| d.code.as_deref() == Some("house.callout-title"))
+        .collect();
+    assert_eq!(lints.len(), 3, "{found:?}");
+    let callout = lints.iter().find(|d| d.message == "a callout").unwrap();
+    assert_eq!(callout.hints.len(), 1);
+    assert_eq!(callout.hints[0], "a hint");
+    assert_eq!(callout.related.len(), 2);
+    assert!(
+        callout
+            .related
+            .iter()
+            .all(|r| r.message == "a keyword in it")
+    );
+    assert_eq!(lints.iter().filter(|d| d.message == "a keyword").count(), 2);
+
+    // A related place that is no instance inside the one checked.
+    let lib = lib.replace("(at: k,", "(at: (element: \"keyword\"),");
+    let world = world_with(
+        "",
+        &[
+            ("house/lib.fol", &lib),
+            ("house/folio-package.toml", &package),
+            ("main.fol", main),
+        ],
+    );
+    assert!(
+        diagnostics(&world)
+            .iter()
+            .any(|d| d.contains("is not an instance inside the one checked")),
+        "{:?}",
+        diagnostics(&world)
+    );
+
+    // An element the package does not declare.
+    let unknown = package.replace("\"keyword\"]", "\"nothing\"]");
+    let world = world_with("", &[("house/folio-package.toml", &unknown)]);
+    assert!(
+        diagnostics(&world)
+            .iter()
+            .any(|d| d.contains("declares no element `nothing`")),
+        "{:?}",
+        diagnostics(&world)
+    );
+}
+
+/// `positional:` in an element declaration (#1588, D-1588-2).
+#[test]
+fn an_element_takes_fields_by_position() {
+    let lib = format!(
+        "{LIB}\n#element tag(code: str, level: int = 1) {{\n  kind: inline\n  body: none\n  positional: (code, level)\n}}\n"
+    );
+    let main = "#tag(\"A1\", 2) #house.tag(\"B2\")\n";
+    let world = world_with("", &[("house/lib.fol", &lib), ("main.fol", main)]);
+    assert_eq!(diagnostics(&world), Vec::<String>::new());
+    let styled = styled(&world);
+    let tags = all(&styled, "house", "tag");
+    assert_eq!(tags.len(), 2);
+
+    let wrong = lib.replace("positional: (code, level)", "positional: (code, missing)");
+    let world = world_with("", &[("house/lib.fol", &wrong), ("main.fol", "")]);
+    assert!(
+        diagnostics(&world)
+            .iter()
+            .any(|d| d.contains("`missing` is not a field of the element")),
+        "{:?}",
+        diagnostics(&world)
     );
 }
