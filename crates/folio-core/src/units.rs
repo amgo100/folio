@@ -90,6 +90,13 @@ fn taken(registry: &UnitRegistry, spelling: &str) -> bool {
 }
 
 fn add_prefix(registry: &UnitRegistry, decl: &PrefixDecl) -> Result<PrefixDef, EcoString> {
+    if let Some(name) = decl.names.iter().find(|n| n.chars().count() < 2) {
+        // A spelling of one letter would be read before any symbol it
+        // starts: `b` would make `bar` a prefixed `ar`.
+        return Err(eco_format!(
+            "is left out: its name `{name}` is one letter, and a prefix's names have several"
+        ));
+    }
     for spelling in std::iter::once(&decl.symbol).chain(&decl.names) {
         if taken(registry, spelling) {
             return Err(eco_format!(
@@ -107,6 +114,14 @@ fn add_prefix(registry: &UnitRegistry, decl: &PrefixDecl) -> Result<PrefixDef, E
 fn add_unit(registry: &UnitRegistry, decl: &UnitDecl) -> Result<UnitDef, EcoString> {
     if registry.unit(&decl.symbol).is_some() {
         return Err("is left out: the registry already has that unit".into());
+    }
+    // A unit's name or a prefix's spelling is read before any symbol, so a
+    // symbol spelt as one could never be written.
+    if taken(registry, &decl.symbol) {
+        return Err(eco_format!(
+            "is left out: `{}` is already a unit's name or a prefix",
+            decl.symbol
+        ));
     }
     for name in &decl.names {
         if taken(registry, name) {

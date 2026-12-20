@@ -510,9 +510,13 @@ fn check_units(cx: &mut Checker, decls: &Declarations) {
                 prefix.symbol
             ));
         }
-        if prefix.names.iter().any(|name| !letters(name)) {
+        if prefix
+            .names
+            .iter()
+            .any(|name| !letters(name) || name.chars().count() < 2)
+        {
             cx.error(eco_format!(
-                "prefix `{}`: a prefix's names are letters",
+                "prefix `{}`: a prefix's names are letters, at least two",
                 prefix.symbol
             ));
         }

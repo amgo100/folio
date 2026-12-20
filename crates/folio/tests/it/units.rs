@@ -234,3 +234,19 @@ fn a_constant_the_manifest_cannot_read_is_an_error() {
     let messages = diagnostics(&world_with(&package, "en-GB", "Text.\n"));
     assert_eq!(messages.len(), 1, "{messages:?}");
 }
+
+#[test]
+fn a_component_s_errors_are_reported_without_a_quantity() {
+    let package = format!("{PACKAGE}\n[units.ohm]\nen = \"other ohm\"\n");
+    let messages = diagnostics(&world_with(&package, "en-GB", "Text.\n"));
+    assert_eq!(messages.len(), 1, "{messages:?}");
+    assert!(
+        messages[0].contains("`ohm` is already a unit's name"),
+        "{messages:?}"
+    );
+    // A prefix's name of one letter is refused when the package registers.
+    let package = format!("{PACKAGE}\n[prefixes.Ki]\nnames = [\"b\"]\n");
+    let messages = diagnostics(&world_with(&package, "en-GB", "Text.\n"));
+    assert_eq!(messages.len(), 1, "{messages:?}");
+    assert!(messages[0].contains("at least two"), "{messages:?}");
+}
