@@ -306,6 +306,30 @@ impl<'a> Value<'a> {
         }
     }
 
+    /// A finite number, written as an integer or a float.
+    pub(super) fn number(&self, cx: &mut Cx) -> Option<f64> {
+        let value = match self.value {
+            DeValue::Integer(i) => i64::from_str_radix(i.as_str(), i.radix())
+                .ok()
+                .map(|v| v as f64),
+            DeValue::Float(f) => f.as_str().replace('_', "").parse::<f64>().ok(),
+            _ => {
+                self.mismatch(cx, "a number");
+                return None;
+            }
+        };
+        match value {
+            Some(v) if v.is_finite() => Some(v),
+            _ => {
+                cx.error(
+                    self.span.clone(),
+                    eco_format!("{} must be a finite number", self.name),
+                );
+                None
+            }
+        }
+    }
+
     /// A local date such as `2026-11-24`, without time or offset.
     pub(super) fn date(&self, cx: &mut Cx) -> Option<(u16, u8, u8)> {
         match self.value {
@@ -322,6 +346,11 @@ impl<'a> Value<'a> {
                 None
             }
         }
+    }
+
+    /// Whether the value is an array.
+    pub(super) fn is_array(&self) -> bool {
+        matches!(self.value, DeValue::Array(_))
     }
 
     /// Whether the value is an empty array.

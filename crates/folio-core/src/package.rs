@@ -25,6 +25,8 @@
 //! the package's entry file with each instance of its element, as a
 //! dictionary of the instance's fields ([`lint`]).
 
+mod insert;
+
 use std::borrow::Cow;
 
 use ecow::{EcoString, EcoVec, eco_format};
@@ -863,6 +865,10 @@ fn read_package(
     declarations.units = manifest.units.iter().cloned().collect();
     declarations.prefixes = manifest.prefixes.iter().cloned().collect();
     declarations.constants = manifest.constants.iter().cloned().collect();
+
+    // How an editor shows and inserts its elements (#1562).
+    declarations.affordances = manifest.affordances.iter().map(|a| a.v.clone()).collect();
+    declarations.insert_entries = insert::entries(db, name, &manifest, &declarations.elements)?;
 
     // The default stylesheet, with its render templates.
     if let Some(style) = &manifest.style {

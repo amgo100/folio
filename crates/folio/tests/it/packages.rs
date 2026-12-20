@@ -767,3 +767,138 @@ fn a_package_outside_the_project_is_in_the_store() {
     );
     assert!(!root.join("@school").exists());
 }
+
+/// The package's manifest with editor affordances and insert entries
+/// (#1562), and a `level` field on its callout.
+fn with_affordances(extra: &str) -> World {
+    let package = format!(
+        "{PACKAGE}\n[words.form-level]\nen = \"Level\"\npl = \"Poziom\"\n\n\
+         [words.insert-callout]\nen = \"Callout with a keyword\"\n\n\
+         [affordances.callout]\ngrid = \"5mm\"\n\n\
+         [affordances.callout.fields.level]\nwidget = \"spinner\"\nmin = 1\nmax = 3\n\
+         label = \"form-level\"\n\n\
+         [affordances.callout.fields.title]\nwidget = \"multiline\"\n\n\
+         [[affordances.callout.handles]]\nfield = \"level\"\nedge = \"bottom\"\nmin = 1\n\n\
+         [insert.callout-keyword]\nlabel = \"insert-callout\"\n\
+         call = \"#callout(level: 2, title: [Note])[Some text. #keyword[word]]\"\n{extra}"
+    );
+    let lib = LIB.replace("  tone:", "  level: int = 1,\n  tone:");
+    world_with(
+        "",
+        &[
+            ("house/folio-package.toml", &package),
+            ("house/lib.fol", &lib),
+        ],
+    )
+}
+
+#[test]
+fn a_package_declares_forms_and_insert_entries() {
+    use folio::affordance::{self, FormWidget};
+    let world = with_affordances("");
+    assert_eq!(diagnostics(&world), Vec::<String>::new());
+
+    // The callout's form: its declared fields first, as declared.
+    let text = world.source("main.fol").unwrap().text().to_owned();
+    let at = text.find("Force").unwrap();
+    let found = folio::inspect::inspect(&world, Target::Pdf, None, "main.fol", at..at)
+        .unwrap()
+        .expect("the callout");
+    let found = if found.element.name.name.as_str() == "callout" {
+        found
+    } else {
+        let callout = found
+            .ancestors
+            .iter()
+            .rev()
+            .find(|a| a.name.name.as_str() == "callout")
+            .expect("a callout around")
+            .range
+            .clone();
+        folio::inspect::inspect(&world, Target::Pdf, None, "main.fol", callout)
+            .unwrap()
+            .unwrap()
+    };
+    let form = affordance::form(&world, &found, "pl");
+    let fields: Vec<_> = form
+        .fields
+        .iter()
+        .map(|f| (f.name.as_str(), f.label.as_str(), f.widget.kind()))
+        .collect();
+    assert_eq!(
+        &fields[..3],
+        [
+            ("level", "Poziom", "number"),
+            ("title", "title", "content"),
+            ("tone", "tone", "choice")
+        ],
+        "{fields:?}"
+    );
+    assert!(
+        matches!(
+            form.fields[0].widget,
+            FormWidget::Number {
+                spinner: true,
+                min: Some(1.0),
+                max: Some(3.0),
+                step: Some(1.0),
+            }
+        ),
+        "{:?}",
+        form.fields[0].widget
+    );
+    assert_eq!(form.handles.len(), 1);
+    assert_eq!(form.handles[0].field, "level");
+    let grid = form.grid.expect("a grid");
+    assert!((grid.0 - 5.0 * 72.0 / 25.4).abs() < 1e-6, "{grid:?}");
+
+    // Its entry in the insert menu, before its elements.
+    let menu = affordance::insert_menu(&world, "en");
+    let entry = menu
+        .iter()
+        .find(|e| e.entry.as_deref() == Some("callout-keyword"))
+        .expect("the package's entry");
+    assert_eq!(entry.label, "Callout with a keyword");
+    assert_eq!(entry.element, "callout");
+    assert_eq!(
+        entry.fields,
+        [
+            ("level".into(), "2".into()),
+            ("title".into(), "[Note]".into())
+        ]
+    );
+    assert_eq!(
+        entry.body.as_deref(),
+        Some("\n  Some text.\n  #keyword[word]\n")
+    );
+}
+
+#[test]
+fn a_package_s_affordances_are_checked() {
+    // An entry whose call is not one of the package's elements, pointed
+    // at in the manifest.
+    let world =
+        with_affordances("\n[insert.other]\nlabel = \"insert-callout\"\ncall = \"#figure[x]\"\n");
+    let found = located(&world);
+    assert!(
+        found.contains(&(
+            "house/folio-package.toml".into(),
+            "package `@school/house`: the insert entry `other` calls `figure`, which is not an \
+             element of the package"
+                .into()
+        )),
+        "{found:?}"
+    );
+    // What the registry checks: a field the element does not have, and a
+    // word the package does not declare.
+    let world = with_affordances(
+        "\n[affordances.keyword.fields.size]\nwidget = \"text\"\nlabel = \"form-size\"\n",
+    );
+    let found = diagnostics(&world);
+    assert!(
+        found.iter().any(|d| d
+            == "package `@school/house`: the affordances of `keyword` show `size`, which is not \
+                a field of it"),
+        "{found:?}"
+    );
+}
