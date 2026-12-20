@@ -117,8 +117,14 @@ pub fn outline(
             variant.cloned(),
             version.cloned(),
         );
+        // What the build shows: the locations of the tree after Select.
+        let mut shown = HashMap::new();
+        if let Some(root) = folio_core::pipeline::selected_root(db, build) {
+            collect_locations(root, &mut shown);
+        }
         let mut walk = Walk {
             handles,
+            shown: &shown,
             numbers: &numbers,
             reading: &|content| folio_core::model::reading(db, build, content).to_string(),
             starts_slide: &|element| {
@@ -145,6 +151,8 @@ enum Context<'a> {
 
 struct Walk<'a> {
     handles: &'a Handles,
+    /// The elements of the tree after Select, by location.
+    shown: &'a HashMap<Location, &'a Element>,
     numbers: &'a HashMap<Location, String>,
     reading: &'a dyn Fn(&folio_core::eval::Content) -> String,
     starts_slide: &'a dyn Fn(&Element) -> bool,
@@ -172,15 +180,11 @@ impl<'a> Walk<'a> {
         let (depth, context) = match entry {
             Some((kind, inner)) => {
                 if let Some(index) = self.handles.of_location(element.location) {
-                    // Titles come only from what the pages draw: the
+                    // Titles come only from what the build shows: the
                     // tree is the evaluated one, before Select leaves out
-                    // what the build does not show.
-                    let handles = self.handles;
-                    let shown = |e: &Element| {
-                        handles
-                            .of_location(e.location)
-                            .is_some_and(|i| handles.boxes(i).next().is_some())
-                    };
+                    // what a variant does not show.
+                    let visible = self.shown;
+                    let shown = |e: &Element| visible.contains_key(&e.location);
                     let named = |name: &'static str| {
                         move |e: &Element| e.name.to_string() == name && shown(e)
                     };
@@ -202,7 +206,11 @@ impl<'a> Walk<'a> {
                         name,
                         depth,
                         number: number.cloned(),
-                        title: titled.map(|e| self.title(e)).unwrap_or_default(),
+                        // Read as Select left it, without what it leaves out inline.
+                        title: titled
+                            .and_then(|e| self.shown.get(&e.location))
+                            .map(|e| self.title(e))
+                            .unwrap_or_default(),
                         parent: self.handles.parent(index),
                         next: self.handles.parent(index).and_then(|parent| {
                             let siblings = self.handles.children(parent);
@@ -249,6 +257,14 @@ impl<'a> Walk<'a> {
 }
 
 /// The elements an element's content fields hold directly.
+/// An element and everything inside it, by location.
+fn collect_locations<'e>(element: &'e Element, out: &mut HashMap<Location, &'e Element>) {
+    out.insert(element.location, element);
+    for child in children(element) {
+        collect_locations(child, out);
+    }
+}
+
 fn children(element: &Element) -> impl Iterator<Item = &Element> {
     element.fields.iter().flat_map(|(_, value)| match value {
         Value::Content(content) => content

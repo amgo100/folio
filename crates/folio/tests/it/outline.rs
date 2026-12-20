@@ -184,3 +184,23 @@ fn a_version_of_a_shuffled_paper_has_its_own_order_and_numbers() {
         );
     }
 }
+
+#[test]
+fn a_title_never_shows_what_the_build_leaves_out() {
+    let manifest = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\n\
+                    [variants.exam]\ntargets = [\"pdf\"]\n\n[variants.markscheme]\ntargets = [\"pdf\"]\n";
+    let mut world = World::builder().build(manifest, None).unwrap();
+    world
+        .set_source(
+            "main.fol",
+            "= #in-variant(\"markscheme\")[Marking notes] Forces\n\nText.\n",
+        )
+        .unwrap();
+    let exam = Name::new("exam").unwrap();
+    let (out, _) = entries(&world, Target::Pdf, Some(&exam));
+    assert_eq!(brief(&out).len(), 1, "{out:#?}");
+    assert!(!out[0].title.contains("Marking"), "{:?}", out[0].title);
+    let markscheme = Name::new("markscheme").unwrap();
+    let (out, _) = entries(&world, Target::Pdf, Some(&markscheme));
+    assert!(out[0].title.contains("Marking notes"), "{:?}", out[0].title);
+}
