@@ -304,13 +304,13 @@ test("a window reaches only its calls", () => {
   assert.deepEqual(Object.keys(a).sort(), [
     "addNote", "blockAt", "builds", "canShowHidden", "changes", "check", "commentAreas", "commentEdits", "comments", "complete",
     "deckManifest", "deckSteps", "definition", "docxOutline",
-    "dropBlock", "elementStyle", "exportBuilds", "floatTargets", "formatElement", "formatFloat", "formulaSpeech", "glyphs",
+    "dropBlock", "editSettings", "elementStyle", "exportBuilds", "floatTargets", "formatElement", "formatFloat", "formulaSpeech", "glyphs",
     "graphic",
     "graphicEdit", "graphicLabel", "handles", "hover", "info", "insertMenu", "insertable", "inspect", "inspectorForm",
     "layout", "liveSamples", "marginColumn", "masters", "mathEdit", "mathFormula", "mathText", "moveNote", "moveStep",
     "noteAnchor", "open", "pageMirror",
     "promote", "redo", "rename", "resizeColumn", "resizeObject", "save", "selectableAt", "setDeclaration", "setMasterProperty", "setSamples",
-    "setSteps", "sourceAt", "spelling", "squiggles", "styleRules", "styles", "stylesheets", "suggest", "tableColumns", "transact",
+    "setSteps", "settings", "sourceAt", "spelling", "squiggles", "styleRules", "styles", "stylesheets", "suggest", "tableColumns", "transact",
     "typedCaret", "undo",
   ]);
 });

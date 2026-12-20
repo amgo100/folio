@@ -1,5 +1,5 @@
 {
-  "api": "0.2.32",
+  "api": "0.2.33",
   "exports": {
     "Deck": [
       "advanceTo",
@@ -114,6 +114,7 @@
       "definition",
       "docxOutline",
       "dropBlock",
+      "editSettings",
       "elementStyle",
       "exportComments",
       "exportPortable",
@@ -162,6 +163,7 @@
       "setSamples",
       "setSource",
       "setSteps",
+      "settings",
       "sourceAt",
       "sources",
       "spelling",
