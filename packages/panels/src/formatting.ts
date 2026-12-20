@@ -125,18 +125,26 @@ export class LocalFormatting extends Model {
   }
 
   /**
-   * Bold on or off: its own override of `font-weight` taken away where it
-   * has one, else one that turns its computed weight over.
+   * Bold on or off: the element's own override of `font-weight` taken away
+   * where the declaration under it gives the other look, else one written
+   * that turns the computed weight over.
    */
   toggleBold(): Promise<boolean> {
-    if (this.hasOverride("font-weight")) return this.set("font-weight", null);
-    return this.set("font-weight", this.bold ? "400" : "700");
+    const want = !this.bold;
+    if (this.hasOverride("font-weight") && this.underneath("font-weight", isBold) === want) {
+      return this.set("font-weight", null);
+    }
+    return this.set("font-weight", want ? "700" : "400");
   }
 
   /** Italic on or off, as `toggleBold` turns bold. */
   toggleItalic(): Promise<boolean> {
-    if (this.hasOverride("font-style")) return this.set("font-style", null);
-    return this.set("font-style", this.italic ? "normal" : "italic");
+    const want = !this.italic;
+    const italic = (v: string) => v === "italic" || v === "oblique";
+    if (this.hasOverride("font-style") && this.underneath("font-style", italic) === want) {
+      return this.set("font-style", null);
+    }
+    return this.set("font-style", want ? "italic" : "normal");
   }
 
   /** Sets its text colour (`#d62728`, `$accent`), or takes its override away with null. */
@@ -192,6 +200,19 @@ export class LocalFormatting extends Model {
     const b = element.range;
     if (styles.element.name !== element.name || a.end <= b.start || b.end <= a.start) return null;
     return styles;
+  }
+
+  /**
+   * What `test` says of the value the next declaration under the element's
+   * own override sets, read from its text; null where none does (the value
+   * would be inherited or initial, which the panel cannot tell).
+   */
+  private underneath(property: string, test: (value: string) => boolean): boolean | null {
+    const p = this.current()?.properties.find((x) => x.name === property);
+    const text = p?.overridden[0]?.text;
+    if (!text) return null;
+    const value = text.slice(text.indexOf(":") + 1).replace(/[;!].*$/su, "").trim();
+    return test(value);
   }
 
   private value(property: string): string | null {

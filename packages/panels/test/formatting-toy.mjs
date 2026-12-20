@@ -30,8 +30,11 @@ export function readOverrides(core, editing) {
     const at = answer.element.range.start + 1;
     for (const [property, value] of written(main)) {
       const declaration = { path: "main.fol", range: { start: at, end: at + 1 }, text: `${property}: ${value}`, selector: null, origin: "local", specificity: null, override: true, fits: true };
+      // The toy's own value, where it has one, as the declaration under it.
+      const under = answer.properties.find((p) => p.name === property);
+      const overridden = under ? [{ ...declaration, path: "main.fsty", text: `${property}: ${under.value}`, origin: "project", override: false }] : [];
       answer.properties = answer.properties.filter((p) => p.name !== property);
-      answer.properties.push({ name: property, group: "font", value, source: "declared", declaration, overridden: [] });
+      answer.properties.push({ name: property, group: "font", value, source: "declared", declaration, overridden });
     }
     return answer;
   };
