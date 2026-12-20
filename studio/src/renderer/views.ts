@@ -256,12 +256,12 @@ export class Views {
         // Only a selection the person makes there: not one a relayout or an undo moves.
         if (change.kind !== "selection" || !this.compareEditor.matches(":focus-within, :focus")
           || performance.now() - this.touchedBeside > 2000) return;
-        const range = compared.session.range();
+        // The selection, or the caret alone, as its anchor and focus.
+        const { anchor, focus } = compared.session;
         const session = panels?.session;
-        if (!range || !session) return;
-        const now = session.range();
-        if (now && now.path === range.path && now.start === range.start && now.end === range.end) return;
-        void session.select(range.path, range.start, range.end).catch(() => {});
+        if (!anchor || !focus || anchor.path !== focus.path || !session) return;
+        if (selectionKey(session) === selectionKey(compared.session)) return;
+        void session.select(focus.path, anchor.offset, focus.offset).catch(() => {});
       });
     }
     this.showHeads();
@@ -448,12 +448,12 @@ export class Views {
   }
 
   /**
-   * Called on a selection change, with the range: where the caret moved,
+   * Called on a selection change, with the session: where the caret moved,
    * the slide in view follows it again; a change that leaves it, as a
    * relayout does, keeps the slide chosen.
    */
-  caretMoved(range: { path: string; start: number; end: number } | null): void {
-    const key = range ? `${range.path}:${range.start}:${range.end}` : "";
+  caretMoved(session: EditorSession): void {
+    const key = selectionKey(session);
     if (key === this.caretAt) return;
     this.caretAt = key;
     this.chosen = null;
@@ -514,6 +514,12 @@ export class Views {
     this.chosen = null;
     this.chosenIn = null;
   }
+}
+
+/** A session's selection as a key: the caret alone where anchor and focus agree. */
+function selectionKey(session: EditorSession): string {
+  const { anchor, focus } = session;
+  return `${anchor?.path ?? ""}:${anchor?.offset ?? ""}:${focus?.path ?? ""}:${focus?.offset ?? ""}`;
 }
 
 function byId<T extends HTMLElement = HTMLElement>(id: string): T {
