@@ -189,3 +189,19 @@ fn insert_entries_are_checked() {
     );
     assert_eq!(found.len(), 9, "{found:?}");
 }
+
+#[test]
+fn a_data_file_picker_is_only_for_any_value() {
+    let mut d = declarations();
+    d.affordances.push(
+        AffordanceDecl::new(name("hint"))
+            .with_field(FieldAffordance::new(name("text"), Widget::DataFile)),
+    );
+    let found = errors(d);
+    assert!(
+        found
+            .iter()
+            .any(|e| e.contains("a widget that does not fit")),
+        "{found:?}"
+    );
+}

@@ -24,6 +24,21 @@ Prebuilt binaries for hosts, and how a host bundles them, are in
 
 Each version lists what it adds and, before 1.0, what it breaks.
 
+## 0.2.38
+
+Adds the `data-file` widget to inspector forms (SPEC §12.4, #160).
+`Project.inspectorForm` answers a field that a component shows with a
+data-file picker (a plot series' `data`), or a field of plain data
+written as a call of a reader whose first argument is a path written as a
+string, with `{ kind: "data-file", path, reader, rest, other
+}`: the path and reader of that call, what the call writes after the path
+(`, format: "x"`), `other` where the field is written otherwise, which
+a host edits as source, and `fixed` where no component declared the
+picker (a field of type `any`, an array or a dictionary written as a call
+of `csv`, `json`, `toml` or `yaml`): the host then lists only the files
+that reader takes. A host writes the field as the call of the reader the
+chosen file's extension takes. Breaks nothing.
+
 ## 0.2.37
 
 Adds new drawings and quantities (SPEC §8.1, §9.6, §12.4, #160).

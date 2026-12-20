@@ -197,6 +197,17 @@ export class Inspector extends Model {
   path: string | null = null;
   /** An element around the caret chosen in the breadcrumb, until the caret leaves it. */
   pinned: InspectedElement | null = null;
+  private files: string[] = [];
+  /** The project's data files a data-file field picks from (#160), which the host keeps. */
+  get dataFiles(): readonly string[] {
+    return this.files;
+  }
+  set dataFiles(files: readonly string[]) {
+    const sorted = [...files].sort();
+    if (sorted.length === this.files.length && sorted.every((f, i) => f === this.files[i])) return;
+    this.files = sorted;
+    this.changed();
+  }
   private readonly latest = new Latest();
   private readonly panels: Panels;
   constructor(panels: Panels) {

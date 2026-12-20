@@ -502,3 +502,31 @@ fn function_fields_are_parameters_and_a_body() {
         .unwrap();
     assert!(text(&world).contains("#series(fn: x => height(x, u: 15, angle: 30), domain:"));
 }
+
+/// A series' `data:` is a picker of the project's data files, written as
+/// the reader's call its extension takes (#160).
+#[test]
+fn data_fields_pick_a_data_file() {
+    let world = lesson();
+    let slides = Name::new("slides").unwrap();
+    let main = text(&world);
+    let at = main.find("#series(data: csv(").unwrap() + 2;
+    let found = inspect::inspect(&world, Target::Pdf, Some(&slides), "main.fol", at..at)
+        .unwrap()
+        .expect("an element there");
+    let form = affordance::form(&world, &found, "en");
+    let data = form.fields.iter().find(|f| f.name == "data").unwrap();
+    assert_eq!(
+        data.widget,
+        FormWidget::DataFile {
+            path: Some("assets/ranges.csv".into()),
+            reader: Some("csv".into()),
+            rest: "".into(),
+            other: false,
+            fixed: false,
+        }
+    );
+    assert_eq!(affordance::reader_for("assets/RANGES.CSV"), "csv");
+    assert_eq!(affordance::reader_for("a/b.yml"), "yaml");
+    assert_eq!(affordance::reader_for("notes.txt"), "read");
+}

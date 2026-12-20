@@ -96,6 +96,8 @@ export function showable(field: FormField): boolean {
     case "label": return /^<.*>$/.test(source.trim());
     // A value that is no closure, such as a function's name, is source.
     case "function": return field.widget.params !== null;
+    // A value that is no reader's call of a literal path is source.
+    case "data-file": return !field.widget.other;
     default: return true;
   }
 }
@@ -157,6 +159,76 @@ function topLevelComma(text: string): boolean {
     }
   }
   return false;
+}
+
+/** The extensions of the data files a picker lists, and the reader each takes. */
+const READERS: Record<string, string> = { csv: "csv", json: "json", toml: "toml", yaml: "yaml", yml: "yaml" };
+
+/** Whether a project file is a data file a picker lists (#160). */
+export function isDataFile(path: string): boolean {
+  // Not the project's manifest and lockfile, which are no one's data.
+  if (path === "folio.toml" || path === "folio.lock") return false;
+  // Only files a reader gives rows or a dictionary from.
+  return readerFor(path) !== "read";
+}
+
+/**
+ * The reader a data file's extension takes, as `folio::affordance`
+ * chooses it: `csv` for `.csv`, `yaml` for `.yaml` and `.yml`, and so on,
+ * and `read`, which gives the text, for any other.
+ */
+export function readerFor(path: string): string {
+  const dot = path.lastIndexOf(".");
+  return READERS[dot < 0 ? "" : path.slice(dot + 1).toLowerCase()] ?? "read";
+}
+
+/**
+ * The project path a call in `file` reads by the path `written`: from the
+ * project's root where it starts with `/`, else from `file`'s folder.
+ */
+export function resolvedPath(file: string, written: string): string {
+  const parts = written.startsWith("/") ? [] : file.split("/").slice(0, -1);
+  for (const part of written.split("/")) {
+    if (part === "" || part === ".") continue;
+    if (part === "..") parts.pop();
+    else parts.push(part);
+  }
+  return parts.join("/");
+}
+
+/**
+ * The path a call in `file` reads the project file `project` by: as it is
+ * in a file at the project's root, else from the root, `/assets/a.csv`.
+ */
+export function pathFrom(file: string, project: string): string {
+  return file.includes("/") ? `/${project}` : project;
+}
+
+/**
+ * The call that reads `path`, as a data-file field writes it: the reader
+ * its extension takes, and what the call wrote after the path (`rest`)
+ * where the reader stays the same.
+ */
+export function dataFileSource(path: string, was: { reader: string | null; rest: string } | null = null): string {
+  const reader = readerFor(path);
+  const literal = `"${path.replace(/\\/gu, "\\\\").replace(/"/gu, "\\\"")}"`;
+  let rest = was !== null && was.reader === reader ? was.rest : "";
+  // A line comment would take the call's closing parenthesis.
+  if (rest.includes("//")) rest = `${rest}\n`;
+  return `${reader}(${literal}${rest})`;
+}
+
+/**
+ * What a data-file field is written as once `project` is imported into
+ * it, or why it is not: a file no reader of rows or a dictionary takes,
+ * or, on a field whose reader is fixed, one that reader does not take.
+ */
+export function importedSource(project: string,
+  field: { file: string; reader: string | null; rest: string; fixed: boolean }): { source: string } | { error: string } {
+  const reader = readerFor(project);
+  if (reader === "read") return { error: `${project} is no file of rows or a dictionary (CSV, JSON, TOML or YAML)` };
+  if (field.fixed && reader !== field.reader) return { error: `this field reads ${field.reader} files, and ${project} is not one` };
+  return { source: dataFileSource(pathFrom(field.file, project), field) };
 }
 
 /** A number kept within a widget's range and on its steps. */

@@ -42,9 +42,9 @@ pub use self::draw::draw;
 
 use ecow::{EcoString, EcoVec};
 use folio_component::{
-    Body, Component, ComponentManifest, ComponentName, ContentKind, Declarations, ElementKind,
-    ElementSchema, FieldDecl, FieldType, GeneratorDecl, Graphic, GraphicCx, Instance, Name,
-    PropertyDecl, PropertyType, QualifiedName, Target, Value,
+    AffordanceDecl, Body, Component, ComponentManifest, ComponentName, ContentKind, Declarations,
+    ElementKind, ElementSchema, FieldAffordance, FieldDecl, FieldType, GeneratorDecl, Graphic,
+    GraphicCx, Instance, Name, PropertyDecl, PropertyType, QualifiedName, Target, Value, Widget,
 };
 
 /// The component's name, which is also its namespace.
@@ -128,6 +128,9 @@ impl Component for Plot {
             [SHOW_EQUATION, AXIS_STYLE, AXIS_TITLE_FORM]
                 .map(|p| QualifiedName::new(p).expect("a property name")),
         )]);
+        // A series' rows are picked from the project's data files (#160).
+        declarations.affordances = EcoVec::from([AffordanceDecl::new(name(SERIES))
+            .with_field(FieldAffordance::new(name("data"), Widget::DataFile))]);
         declarations
     }
 

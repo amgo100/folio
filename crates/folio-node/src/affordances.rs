@@ -42,6 +42,20 @@ fn widget(widget: &FormWidget) -> Value {
             "body": body.as_deref(),
             "content": content,
         }),
+        FormWidget::DataFile {
+            path,
+            reader,
+            rest,
+            other,
+            fixed,
+        } => json!({
+            "kind": kind,
+            "path": path.as_deref(),
+            "reader": reader.as_deref(),
+            "rest": rest.as_str(),
+            "other": other,
+            "fixed": fixed,
+        }),
         _ => json!({ "kind": kind }),
     }
 }

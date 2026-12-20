@@ -391,6 +391,12 @@ export class StudioCore {
     return path;
   }
 
+  /** The paths of the project's files (#160), for pickers of its data files. */
+  filePaths(): string[] {
+    this.need();
+    return [...this.store.files.keys()].sort();
+  }
+
   /** What a window shows of `folio.toml` (#160), from API 0.2.32. */
   settings(): unknown {
     const project = this.need();
@@ -750,6 +756,7 @@ export function windowApi(core: StudioCore, window: number): object {
   return Object.assign(Object.create(null) as object, {
     info: () => core.info(),
     addFile: (name: string, bytes: Uint8Array, taken: string[]) => core.addFile(name, bytes, taken),
+    filePaths: () => core.filePaths(),
     // Project settings (#160).
     settings: () => core.settings(),
     editSettings: (change: unknown) => core.editSettings(change),

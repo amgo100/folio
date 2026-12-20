@@ -709,6 +709,8 @@ fn check_affordances(cx: &mut Checker, decls: &Declarations) {
                     (matches!(ty, FieldType::Str | FieldType::Content), None)
                 }
                 Widget::Label => (*ty == FieldType::Ref, None),
+                // Rows or a dictionary, by the file chosen: any value.
+                Widget::DataFile => (*ty == FieldType::Any, None),
                 _ => (true, None),
             };
             if !fits {
