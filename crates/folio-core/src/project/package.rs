@@ -38,6 +38,10 @@
 //! [insert.callout]
 //! label = "insert-callout"
 //! call = "#callout(level: 1)[Text.]"
+//!
+//! [templates.house-notes]      # see `package_templates`
+//! what = "notes in the school's style"
+//! dir = "templates/house-notes"
 //! ```
 
 use ecow::{EcoString, EcoVec, eco_format};
@@ -99,6 +103,9 @@ pub struct PackageManifest {
     pub affordances: Vec<Spanned<folio_component::AffordanceDecl>>,
     /// `[insert.<name>]`: its entries in an editor's insert menu.
     pub insert: Vec<super::PackageInsert>,
+    /// `[templates.<name>]`: the projects it offers to start from (SPEC
+    /// §12.1, #1562).
+    pub templates: Vec<super::PackageTemplate>,
 }
 
 /// A stylesheet property a package adds: `[properties.<name>]`.
@@ -173,6 +180,7 @@ impl PackageManifest {
                 "aggregates",
                 "affordances",
                 "insert",
+                "templates",
             ],
         );
         let package = match root.get("package") {
@@ -229,6 +237,11 @@ impl PackageManifest {
             .and_then(|v| v.table(&mut cx, "`[insert]`".into()))
             .map(|table| super::package_editor::read_insert(&mut cx, &table))
             .unwrap_or_default();
+        let templates = root
+            .get("templates")
+            .and_then(|v| v.table(&mut cx, "`[templates]`".into()))
+            .map(|table| super::package_templates::read_templates(&mut cx, &table))
+            .unwrap_or_default();
         let manifest = package.map(|mut manifest| {
             manifest.properties = properties;
             manifest.words = words;
@@ -239,6 +252,7 @@ impl PackageManifest {
             manifest.constants = constants;
             manifest.affordances = affordances;
             manifest.insert = insert;
+            manifest.templates = templates;
             manifest
         });
         cx.finish(manifest)
@@ -313,6 +327,7 @@ fn read_package(cx: &mut Cx, table: &Table<'_>) -> Option<PackageManifest> {
         constants: Vec::new(),
         affordances: Vec::new(),
         insert: Vec::new(),
+        templates: Vec::new(),
     })
 }
 
