@@ -380,6 +380,7 @@ export class StudioWindow {
       panels: () => this.panels,
       compared: () => (this.compare ? { variant: this.compare.variant, session: this.compare.session } : null),
       stopComparing: () => void this.compareWith(null),
+      fit: () => this.fit(),
     });
     this.overlays = new OverlayLayers(this.editor, () => this.session?.view().lists ?? []);
     this.source = element<FolioSourcePaneElement>("source");
@@ -1065,10 +1066,13 @@ export class StudioWindow {
   /** Sizes the editor to the widest page at the zoom. */
   private fit(): void {
     const lists = this.session?.view().lists ?? [];
+    // Panes that scroll apart are wider by their own scroll bar, so it hides no page.
+    const gutter = (e: HTMLElement) => (this.views.together ? 0 : e.offsetWidth - e.clientWidth);
     const widest = Math.max(595, ...lists.map((l) => l.width));
-    this.editor.style.width = `${Math.round(widest * PX_PER_PT * this.zoom)}px`;
+    this.editor.style.width = `${Math.round(widest * PX_PER_PT * this.zoom) + gutter(this.editor)}px`;
     const other = this.compare?.session.view().lists ?? [];
-    this.compareEditor.style.width = `${Math.round(Math.max(595, ...other.map((l) => l.width)) * PX_PER_PT * this.zoom)}px`;
+    this.compareEditor.style.width =
+      `${Math.round(Math.max(595, ...other.map((l) => l.width)) * PX_PER_PT * this.zoom) + gutter(this.compareEditor)}px`;
     this.followPage();
   }
 

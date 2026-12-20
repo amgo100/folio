@@ -31,6 +31,12 @@ test("the exam is compared with its mark scheme, and its Word outline shown in t
   await window.locator("#compare-editor").evaluate((e) => { e.scrollTop = e.scrollHeight; });
   s = await until("the pane beside shows a later page", (s) => !s.views.heads[1].startsWith("Markscheme · page 1 "));
   assert.equal(s.views.heads[0], "Exam · page 1", "the exam stays where it was");
+  // Each pane's scroll bar hides none of its page.
+  for (const id of ["editor", "compare-editor"]) {
+    const [inside, page] = await window.locator(`#${id}`).evaluate((e) =>
+      [e.clientWidth, e.shadowRoot.querySelector("folio-page").getBoundingClientRect().width]);
+    assert.ok(inside >= Math.floor(page), `#${id}: ${inside}px inside for a ${page}px page`);
+  }
   await window.getByRole("checkbox", { name: "Scroll together" }).check();
   await until("the panes scroll together", (s) => s.views.together);
   // A selection made beside: the source follows it.

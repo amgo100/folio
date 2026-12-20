@@ -100,6 +100,8 @@ export interface ViewsHost {
   compared(): { variant: string | null; session: EditorSession } | null;
   /** Ends the comparison, as the chip's close button asks. */
   stopComparing(): void;
+  /** Sizes the panes to their pages again, as a pane's scroll bar comes or goes. */
+  fit(): void;
 }
 
 /** The compare chip, the panes' headers and the slide views, kept in step with the window. */
@@ -204,6 +206,7 @@ export class Views {
   endCompare(): void {
     document.body.classList.remove("compare-apart");
     byId<HTMLInputElement>("compare-scroll").checked = true;
+    this.host.fit();
   }
 
   /** The panes scroll together, in the pages' one scroller, or apart, each in its own. */
@@ -211,6 +214,7 @@ export class Views {
     const page = pageInView(this.editor, this.together ? this.pages : this.editor);
     document.body.classList.toggle("compare-apart", !on);
     byId<HTMLInputElement>("compare-scroll").checked = on;
+    this.host.fit();
     // The page in view stays in view.
     const target = this.editor.shadowRoot?.querySelectorAll("folio-page")[Math.max(0, page)];
     target?.scrollIntoView({ block: "start" });
