@@ -1,5 +1,5 @@
 //! Spell checking of a build's text (SPEC §12.4, #148), with the
-//! dictionaries of [`folio_spell`].
+//! dictionaries of `folio_spell`.
 //!
 //! A build's paragraphs, as the text stage collects them before shaping,
 //! give each run of text its language from `lang` and each range of text
@@ -13,12 +13,16 @@
 //!
 //! Checking reads no layout and runs apart from a compile: an editor asks
 //! for it after the pages of an edit are shown, so it never holds up
-//! typing, and a [`folio_spell::Checker`] kept across edits checks only
+//! typing, and a `folio_spell::Checker` kept across edits checks only
 //! the words it has not seen. [`marks`] places a squiggle under each
 //! misspelling a page shows, and [`correct`] makes a suggestion the edit
 //! of a transaction.
 //!
+//! [`misspellings`] needs the Cargo feature `spell` (on by default); the
+//! rest serves hosts that check spelling elsewhere too (D-1565-1).
+//!
 //! ```
+//! # #[cfg(feature = "spell")] {
 //! use folio::{Target, World};
 //!
 //! let mut world = World::new(
@@ -31,6 +35,7 @@
 //! let words: Vec<_> = found.iter().map(|m| m.word.as_str()).collect();
 //! // The word in `raw` is not checked.
 //! assert_eq!(words, ["recieved"]);
+//! # }
 //! ```
 
 use std::ops::Range;
@@ -38,7 +43,10 @@ use std::ops::Range;
 use ecow::EcoString;
 use folio_syntax::{LinkedNode, Side, Source, SyntaxKind};
 
-use crate::span_map::{Found, Index, text_range};
+#[cfg(feature = "spell")]
+use crate::span_map::text_range;
+use crate::span_map::{Found, Index};
+#[cfg(feature = "spell")]
 use crate::{Failed, Name, Target, World};
 
 /// A word that the dictionary of its language does not have.
@@ -56,7 +64,8 @@ pub struct Misspelling {
 
 /// The misspellings of a build's text, in the order of its paragraphs, each
 /// place once; empty where the document cannot be styled. Fails as the
-/// stages do.
+/// stages do. Needs the Cargo feature `spell`.
+#[cfg(feature = "spell")]
 pub fn misspellings(
     world: &World,
     checker: &folio_spell::Checker,
@@ -137,6 +146,7 @@ pub fn misspellings(
 
 /// Where in its file a word of a paragraph is written: in a text node of
 /// markup or a string, as it is shown.
+#[cfg(feature = "spell")]
 fn written(
     world: &World,
     source: &folio_core::text::TextSource,
