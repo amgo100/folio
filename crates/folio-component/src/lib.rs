@@ -77,6 +77,7 @@ mod instance;
 mod lint;
 mod mapping;
 mod names;
+mod project_template;
 mod property;
 mod registry;
 mod runtime;
@@ -123,6 +124,9 @@ pub use self::mapping::{
     ExportClass, Fallback, MAPPED_TARGETS, Mapping, MappingDecl, MappingFacts, resolve_mapping,
 };
 pub use self::names::{ComponentName, Name, QualifiedName, Target, is_ident};
+pub use self::project_template::{
+    COMPILER_PLACEHOLDER, ProjectTemplateDecl, RESERVED_TEMPLATES, TEMPLATE_MANIFEST,
+};
 pub use self::property::{Effect, PropertyDecl};
 pub use self::registry::{Registered, Registry, RegistryError};
 pub use self::runtime::{

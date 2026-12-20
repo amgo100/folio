@@ -157,3 +157,43 @@ fn a_project_without_contributing_components_gets_none() {
     .unwrap();
     assert_eq!(found, contributions::Contributions::default());
 }
+
+/// A small exam project in a temporary folder, its entry file `main`
+/// written as given.
+fn exam_project(main: &str) -> (tempfile::TempDir, World) {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(
+        dir.path().join("folio.toml"),
+        "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\n\
+         [components]\nexam = {}\n\n[variants.exam]\ntargets = [\"pdf\"]\n",
+    )
+    .unwrap();
+    std::fs::write(dir.path().join("main.fol"), main).unwrap();
+    let mut loader = Loader::new(dir.path()).unwrap();
+    let mut world = loader.world(World::builder()).unwrap();
+    let mut warnings = Vec::new();
+    loader.load(&mut world, &mut warnings).unwrap();
+    (dir, world)
+}
+
+#[test]
+fn questions_a_loop_makes_stand_level() {
+    let (_dir, world) = exam_project("#for m in (2, 3, 4) [\n  #question(marks: m)[Q]\n]\n");
+    let found = contributions::contributions(&world, &build("exam"), "en").unwrap();
+    let rows = found.panels[0].rows.as_ref().unwrap();
+    let depths: Vec<usize> = rows.iter().map(|r| r.depth).collect();
+    assert_eq!(depths, [0, 0, 0]);
+    let marks: Vec<&str> = rows.iter().map(|r| r.cells[2].as_str()).collect();
+    assert_eq!(marks, ["2", "3", "4"]);
+}
+
+#[test]
+fn rows_count_bytes_in_the_text_past_a_byte_order_mark() {
+    let text = "#question(marks: 1)[\n  #part(marks: 1)[Why?]\n]\n";
+    let (_dir, world) = exam_project(&format!("\u{FEFF}{text}"));
+    let found = contributions::contributions(&world, &build("exam"), "en").unwrap();
+    let rows = found.panels[0].rows.as_ref().unwrap();
+    let part = &rows[1];
+    let at = part.location.as_ref().unwrap().bytes.start;
+    assert!(text[at..].starts_with("part(marks: 1)"), "{}", &text[at..]);
+}

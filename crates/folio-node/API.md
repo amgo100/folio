@@ -24,7 +24,7 @@ Prebuilt binaries for hosts, and how a host bundles them, are in
 
 Each version lists what it adds and, before 1.0, what it breaks.
 
-## 0.2.43
+## 0.2.44
 
 Adds `Project.contributions(target, variant, version, lang)`: what the
 components a project uses add to an editor's window for a build (SPEC
@@ -35,6 +35,13 @@ field of the element at the caret, and the words and colours of variant
 names, every word in `lang`. The exam contributes its total marks, its
 outline of questions and parts, two commands and the roles of `exam`
 (*Paper*) and `markscheme` (*Mark scheme*). Breaks nothing.
+
+## 0.2.42
+
+Adds `component` to each entry of `templates()`: the component that offers
+the template, or nothing for the core's own `notes` and `slides` (#1564,
+D-1564-1). The exam component offers `exam`, which now lists after the
+core's. Breaks nothing.
 
 ## 0.2.41
 

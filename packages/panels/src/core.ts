@@ -366,7 +366,7 @@ export interface PanelsCore {
   rename?(path: string, byte: number, to: string): Maybe<Renaming>;
   /** What page `page` of a build shows at `x`, `y` (points), with where *Edit source* jumps (API 0.2.14). */
   sourceAt?(build: Build, page: number, x: number, y: number): Maybe<SourceAt | null>;
-  /** What the project's components add to an editor's window for a build, in `lang` (API 0.2.43). */
+  /** What the project's components add to an editor's window for a build, in `lang` (API 0.2.44). */
   contributions?(build: Build, lang?: string): Maybe<Contributions | null>;
 }
 
@@ -390,7 +390,7 @@ export interface AddonPanelsProject {
   rename?(path: string, byte: number, to: string): unknown;
   /** API 0.2.14. */
   sourceAt?(target: string, variant: string | null, version: string | null, page: number, x: number, y: number): unknown;
-  /** API 0.2.43. */
+  /** API 0.2.44. */
   contributions?(target: string, variant: string | null, version: string | null, lang: string | null): unknown;
 }
 

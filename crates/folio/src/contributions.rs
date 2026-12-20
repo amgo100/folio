@@ -10,7 +10,7 @@ use folio_component::{
 };
 use serde::Serialize;
 
-use crate::diag::Location;
+use crate::diag::{Files, Location};
 use crate::query::{Match, Query};
 use crate::{BuildKey, Failed, World};
 
@@ -185,7 +185,7 @@ pub fn contributions(world: &World, build: &BuildKey, lang: &str) -> Result<Cont
             let rows = match Query::new(world, &selector) {
                 Ok(query) => crate::query::run(world, build, &query)?
                     .matches
-                    .map(|matches| rows(&matches, &panel.columns)),
+                    .map(|matches| rows(world, &matches, &panel.columns)),
                 Err(_) => None,
             };
             out.panels.push(SummaryPanel {
@@ -292,8 +292,15 @@ fn excerpt(text: &str) -> EcoString {
 }
 
 /// The rows of a panel: each match with its cells and its depth, a match
-/// written inside an earlier one's bytes a level deeper.
-fn rows(matches: &[Match], columns: &[folio_component::SummaryColumn]) -> Vec<SummaryRow> {
+/// written strictly inside an earlier one's bytes a level deeper (the
+/// instances one call makes in a loop share its bytes and stand level),
+/// each location's bytes in the source's text, as an editor counts them,
+/// rather than in the file on disk, past a byte order mark.
+fn rows(
+    world: &World,
+    matches: &[Match],
+    columns: &[folio_component::SummaryColumn],
+) -> Vec<SummaryRow> {
     let mut open: Vec<&Location> = Vec::new();
     matches
         .iter()
@@ -304,6 +311,7 @@ fn rows(matches: &[Match], columns: &[folio_component::SummaryColumn]) -> Vec<Su
                         o.id != at.id
                             || at.bytes.start < o.bytes.start
                             || at.bytes.end > o.bytes.end
+                            || at.bytes == o.bytes
                     }) {
                         open.pop();
                     }
@@ -330,7 +338,12 @@ fn rows(matches: &[Match], columns: &[folio_component::SummaryColumn]) -> Vec<Su
                 element: m.element.as_str().into(),
                 depth,
                 cells,
-                location: m.location.clone(),
+                location: m.location.clone().map(|mut at| {
+                    let start = world.text_start(at.id);
+                    at.bytes =
+                        at.bytes.start.saturating_sub(start)..at.bytes.end.saturating_sub(start);
+                    at
+                }),
             }
         })
         .collect()

@@ -36,7 +36,8 @@ async function create(window, template) {
 test("a new project is made from a template and opened", { skip }, async () => {
   const { app, window, root, until, state } = studio;
   const radios = await window.evaluate(async () => (await window.studio.templates()).map((t) => t.name));
-  assert.deepEqual(radios, ["exam", "notes", "slides"]);
+  // The core's templates, then the exam component's (#1564).
+  assert.deepEqual(radios, ["notes", "slides", "exam"]);
 
   const folder = join(root, "..", "fresh");
   mkdirSync(folder);
@@ -44,7 +45,7 @@ test("a new project is made from a template and opened", { skip }, async () => {
   await chooseFolder(app, folder);
   const { epoch } = await state();
   await create(window, "exam");
-  const main = readFileSync(join(repository, "crates/folio/templates/exam/main.fol"), "utf8");
+  const main = readFileSync(join(repository, "crates/folio-component-exam/templates/exam/main.fol"), "utf8");
   const s = await until("the new project is laid out",
     (s) => s.epoch > epoch && s.laidOut && s.pages > 0 && s.text === main, 90_000);
   assert.equal(s.diagnostics, 0, "the template builds without diagnostics");
