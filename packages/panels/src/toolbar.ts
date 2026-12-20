@@ -367,7 +367,8 @@ export class Toolbar extends Model {
       }
     }
     if (reading !== this.reading) return;
-    const same = found?.element.range.start === this.spinner?.element.range.start
+    const same = found?.path === this.spinner?.path && found?.element.node === this.spinner?.element.node
+      && found?.element.range.start === this.spinner?.element.range.start
       && found?.field.name === this.spinner?.field.name && found?.field.written?.text === this.spinner?.field.written?.text;
     if (same && (found === null) === (this.spinner === null)) return;
     this.spinner = found;
