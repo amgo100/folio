@@ -21,12 +21,14 @@ shows is what Folio does today.
    the leak check.
 4. [The exam component](exam.md): questions, parts, marks, answer lines,
    the mark scheme, its table and the paper's total.
-5. [Stylesheets](stylesheets.md): how a document looks: fonts, pages,
+5. [The physics component](physics.md): constants by name, such as `h`
+   and `N_A`, and units beyond SI, such as light-years and parsecs.
+6. [Stylesheets](stylesheets.md): how a document looks: fonts, pages,
    spacing, numbering and the look of each variant.
-6. [Slides](slides.md): a lesson's slides, as PDF step pages and a
+7. [Slides](slides.md): a lesson's slides, as PDF step pages and a
    PowerPoint deck: masters and layouts, steps, speaker notes, timers and
    controls, live regions and the handout.
-7. [The command line](cli.md): every `folio` command and its options.
+8. [The command line](cli.md): every `folio` command and its options.
 
 ## Words this guide uses
 

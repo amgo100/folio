@@ -243,10 +243,11 @@ impl WorldBuilder {
     /// their default stylesheets apply: those that exist so far, the exam
     /// (`folio-component-exam`), the plot (`folio-component-plot`), the
     /// timer (`folio-component-timer`), the inputs
-    /// (`folio-component-inputs`) and multicol (`folio-component-multicol`).
-    /// A project uses each of them unless its
-    /// `[components]` disables it (SPEC §3.6). Their default stylesheets,
-    /// compiled ahead of time, are handed to the core (#438, #1558).
+    /// (`folio-component-inputs`), multicol (`folio-component-multicol`)
+    /// and physics (`folio-component-physics`). A project uses each of
+    /// them only where its `[components]` declares it (`physics = {}`,
+    /// SPEC §3.6). Their default stylesheets, compiled ahead of time, are
+    /// handed to the core (#438, #1558).
     pub fn first_party() -> Registry {
         folio_core::style::register_precompiled(crate::first_party_sheets::SHEETS);
         let mut registry = Registry::new();
@@ -264,6 +265,9 @@ impl WorldBuilder {
             .expect("the first-party components register cleanly");
         registry
             .register(folio_component_multicol::Multicol::new())
+            .expect("the first-party components register cleanly");
+        registry
+            .register(folio_component_physics::Physics::new())
             .expect("the first-party components register cleanly");
         registry
     }
