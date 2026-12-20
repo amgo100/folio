@@ -62,6 +62,10 @@ pub struct Graphic {
     pub grid: [f64; 2],
     /// Its primitives, in document order.
     pub parts: Vec<Part>,
+    /// Whether it takes new parts: its call is written once, not in a
+    /// function, loop or `#let` (`folio_edit::graphic::repeats`), whose
+    /// every drawing would take them.
+    pub extendable: bool,
 }
 
 impl Graphic {
@@ -130,6 +134,10 @@ pub struct Part {
     /// Whether every point is a literal, so that it can be dragged whole,
     /// and no other instance shares its call (a loop's).
     pub movable: bool,
+    /// Whether it can be deleted: `Transaction::graphic_delete` would take
+    /// it away (`folio_edit::graphic::deleted_range`): its call is written
+    /// once in the drawing's own body, and another part is written there.
+    pub deletable: bool,
     /// The rules of the project's stylesheets that style it, as the
     /// cascade ranks them, highest first: the rule an inspector shows.
     pub rules: Vec<PartRule>,
@@ -656,6 +664,7 @@ pub fn graphic_versioned(
         Some((x, y)) => [x / unit[0], y / unit[1]],
         None => [DEFAULT_GRID, DEFAULT_GRID],
     };
+    let extendable = !folio_edit::graphic::repeats(source.root(), call.clone());
     let mut graphic = Graphic {
         location,
         path: path.into(),
@@ -666,6 +675,7 @@ pub fn graphic_versioned(
         unit,
         grid,
         parts: Vec::new(),
+        extendable,
     };
     let elements = primitives(found.element);
     // A call that makes more than one element (in a loop, or a function
@@ -678,6 +688,9 @@ pub fn graphic_versioned(
             .nth(1)
             .is_some()
     };
+    // Nor does a drawing whose call makes another drawing too (a file
+    // included twice): a new part would show in both.
+    graphic.extendable &= !shared(found.element.span);
     for item in &resolved.items {
         if item.hidden {
             continue;
@@ -726,9 +739,22 @@ pub fn graphic_versioned(
             closed,
             label_box,
             movable: alone && written.as_ref().is_some_and(PrimitiveSource::movable),
+            deletable: alone
+                && written.as_ref().is_some_and(|w| {
+                    folio_edit::graphic::deleted_range(source.root(), source.text(), w.call.clone())
+                        .is_ok()
+                }),
             points,
             rules,
         });
+    }
+    // The core's rule for the last part reads the source (a call or a
+    // variable shown in the body); a drawing that draws one part only,
+    // whatever its source shows, offers no deletion either.
+    if graphic.parts.len() < 2 {
+        for part in &mut graphic.parts {
+            part.deletable = false;
+        }
     }
     Ok(Some(graphic))
 }

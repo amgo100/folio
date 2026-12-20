@@ -589,3 +589,41 @@ fn may_be_content_follows_evaluation() {
     assert!(!arg("$v$"));
     assert!(!arg("(1, 2)"));
 }
+
+#[test]
+fn insert_call() {
+    let q = "#qty(40, \"m\")";
+    check("At 40 here", "At #qty(40, \"m\") here", |tx, _| {
+        tx.insert_call(3..5, q)
+    });
+    check("At ", "At #qty(40, \"m\")", |tx, _| tx.insert_call(3..3, q));
+    check("*At b*", "*At #qty(40, \"m\")b*", |tx, _| {
+        tx.insert_call(4..4, q)
+    });
+    check("*b*", "*#qty(40, \"m\")b*", |tx, _| tx.insert_call(1..1, q));
+    check("#mark[3]", "#mark[3#qty(40, \"m\")]", |tx, _| {
+        tx.insert_call(7..7, q)
+    });
+    check("= T", "= #qty(40, \"m\")T", |tx, _| tx.insert_call(2..2, q));
+    // Never inside a string, code or maths, nor over a call's syntax.
+    for (text, range) in [
+        ("#figure(caption: \"Speed 40\")[x]", 24..26),
+        ("#figure(caption: \"Speed \")[x]", 24..24),
+        ("#let g = 40\n", 9..11),
+        ("$40$", 1..3),
+        ("*a* b", 0..3),
+        ("A #foobar(1) b", 6..6),
+        ("See @fig here", 7..7),
+        ("$x + y$", 3..3),
+        ("\n= Forces\n", 1..1),
+        ("- item", 0..0),
+    ] {
+        let error = refused(text, |tx, _| tx.insert_call(range.clone(), q));
+        assert!(
+            matches!(error, EditError::NotInMarkup(_) | EditError::Unbalanced),
+            "{text}: {error:?}"
+        );
+    }
+    let bad = refused("x", |tx, _| tx.insert_call(0..0, "qty(1)"));
+    assert!(matches!(bad, EditError::InvalidValue { .. }));
+}

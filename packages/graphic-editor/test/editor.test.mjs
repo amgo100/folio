@@ -176,3 +176,116 @@ test("the drawing's place follows edits made elsewhere", async () => {
   assert.equal(mapOffset(5, [[{ start: 2, end: 8, text: "x" }]]), 2, "inside a replaced range: its start");
   assert.equal(mapOffset(9, [[{ start: 2, end: 8, text: "x" }], [{ start: 0, end: 1, text: "" }]]), 3);
 });
+
+test("tools draw new primitives, snapped, and Delete takes one away", async () => {
+  const core = scripted();
+  const editor = new GraphicEditor(core, "main.fol");
+  await editor.open(3);
+  const at = (x, y) => toPage(graphic, [x, y]);
+  const adds = () => core.calls.filter((c) => c.op.op === "add").map((c) => c.op.primitive);
+
+  // A rectangle dragged from corner to corner, its draft shown meanwhile.
+  editor.setTool("rect");
+  assert.equal(editor.pointerDown(0, at(0.04, 0.02)).kind, "create");
+  await editor.pointerMove(at(2.96, 1.48));
+  assert.deepEqual(editor.state.draft, { kind: "rect", points: [[0, 0], [3, 1.5]] });
+  await editor.pointerUp();
+  assert.deepEqual(adds().at(-1), { kind: "rect", from: [0, 0], to: [3, 1.5] });
+  const { draw } = core.calls.at(-1).op;
+  assert.ok(draw.start === draw.end && draw.start >= graphic.call.start - 1 && draw.start < graphic.call.end, "the drawing's place, as edits move it");
+  assert.equal(editor.state.tool, "select", "back to selecting");
+  assert.equal(editor.state.draft, null);
+
+  // A click makes one of a set size.
+  for (const [tool, made] of [
+    ["circle", { kind: "circle", centre: [1, 1], radius: 1 }],
+    ["arrow", { kind: "arrow", from: [1, 1], to: [3, 1] }],
+    ["label", { kind: "label", at: [1, 1], text: "Label" }],
+  ]) {
+    editor.setTool(tool);
+    editor.pointerDown(0, at(1, 1));
+    await editor.pointerUp();
+    assert.deepEqual(adds().at(-1), made, tool);
+  }
+
+  // A path clicked point by point, a repeated click left out, then finished.
+  editor.setTool("path");
+  for (const [x, y] of [[0, 0], [1, 1], [1, 1], [2, 0]]) {
+    editor.pointerDown(0, at(x, y));
+    await editor.pointerUp();
+  }
+  editor.hover(at(3, 3));
+  assert.deepEqual(editor.state.draft.points, [[0, 0], [1, 1], [2, 0], [3, 3]]);
+  assert.equal(adds().length, 4, "nothing added before it is finished");
+  assert.ok(await editor.finish());
+  assert.deepEqual(adds().at(-1), { kind: "path", points: [[0, 0], [1, 1], [2, 0]] });
+
+  // Escape drops a draft; a path of one point is not added.
+  editor.setTool("path");
+  editor.pointerDown(0, at(0, 0));
+  await editor.pointerUp();
+  assert.ok(editor.cancel());
+  assert.equal(editor.state.draft, null);
+  editor.setTool("path");
+  editor.pointerDown(0, at(0, 0));
+  await editor.pointerUp();
+  assert.equal(await editor.finish(), false);
+  assert.equal(adds().length, 5);
+
+  // Delete takes the selected part away, in a group of its own.
+  editor.setTool("select");
+  editor.select(2);
+  assert.ok(await editor.remove());
+  assert.deepEqual(core.calls.at(-1).op, { op: "delete", call: weight.call });
+  assert.equal(editor.state.selected, null);
+});
+
+test("a double click draws once; parts and drawings code makes are left alone", async () => {
+  const core = scripted();
+  // The core answers slowly, as a real one does.
+  let release;
+  const slow = { ...core, edit: async (...args) => { await new Promise((r) => (release = r)); return core.edit(...args); } };
+  const editor = new GraphicEditor(slow, "main.fol");
+  await editor.open(3);
+  const at = (x, y) => toPage(graphic, [x, y]);
+  const adds = () => core.calls.filter((c) => c.op.op === "add");
+  editor.setTool("rect");
+  editor.pointerDown(0, at(1, 1));
+  const first = editor.pointerUp();
+  assert.equal(editor.state.tool, "select", "the tool goes back at once");
+  // The second click of a double click, before the core has answered.
+  assert.equal(editor.pointerDown(0, at(1, 1)), null);
+  const second = editor.pointerUp();
+  while (!release) await new Promise((r) => setTimeout(r, 0));
+  release();
+  await first;
+  await second;
+  assert.equal(adds().length, 1, "one rectangle");
+
+  // A part a function makes is not deleted; a drawing one makes takes none.
+  const made = { ...graphic, extendable: false, parts: graphic.parts.map((p) => ({ ...p, deletable: false })) };
+  const fixed = new GraphicEditor({ ...core, graphic: () => made }, "main.fol");
+  await fixed.open(3);
+  fixed.select(2);
+  assert.equal(await fixed.remove(), false);
+  fixed.setTool("arrow");
+  assert.equal(fixed.state.tool, "select", "no tool draws on it");
+
+  // A shape ends where the button is released; Delete does nothing while a
+  // part is being drawn, and drawing leaves no part selected.
+  const plain = new GraphicEditor(core, "main.fol");
+  await plain.open(3);
+  plain.select(2);
+  plain.setTool("rect");
+  assert.equal(plain.state.selected, null);
+  plain.pointerDown(0, at(0, 0));
+  await plain.pointerUp(at(2, 1));
+  assert.deepEqual(adds().at(-1).op.primitive, { kind: "rect", from: [0, 0], to: [2, 1] });
+  plain.select(2);
+  plain.setTool("path");
+  plain.select(2);
+  plain.pointerDown(0, at(0, 0));
+  await plain.pointerUp();
+  assert.equal(await plain.remove(), false);
+  assert.equal(core.calls.filter((c) => c.op.op === "delete").length, 0);
+});

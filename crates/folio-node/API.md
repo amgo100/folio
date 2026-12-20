@@ -39,6 +39,36 @@ of `csv`, `json`, `toml` or `yaml`): the host then lists only the files
 that reader takes. A host writes the field as the call of the reader the
 chosen file's extension takes. Breaks nothing.
 
+## 0.2.37
+
+Adds new drawings and quantities (SPEC §8.1, §9.6, §12.4, #160).
+`Editor.graphicEdit` takes `{ op: "add", draw, primitive }`, which writes
+a new primitive on a line of its own at the end of the body of the
+`#draw` call at `draw` (`primitive` one of `{ kind: "rect", from, to }`,
+`{ kind: "circle", centre, radius }`, `{ kind: "path", points }`,
+`{ kind: "arrow", from, to }` and `{ kind: "label", at, text }`, in the
+drawing's units), and `{ op: "delete", call }`, which takes a
+primitive's call away with a label after it, its line, and a call
+around it that would show nothing else. Each entry of `Project.insertMenu` has `source`: for
+the *Quantity* entry, `#qty({value}, "m")`, which a host writes at the
+caret, a selected number as its value; null for the others. A host that
+does not read `source` has the entry refused as an unknown element
+(`qty` is a function), so nothing is written. A drawing's last part is
+not deleted, as the source shows parts: the core refuses deleting the
+last call, variable or field access shown in the body's markup. It also
+refuses adding to a drawing written in a function, loop or `#let`, and
+deleting a part written there or outside the drawing's own body.
+`Project.graphic` says ahead what a host may offer, as the drawing's
+`extendable` and each part's `deletable`, which also leave out a
+drawing whose call makes another (a file included twice) and the part
+of a drawing that draws one only: hosts check them first. `Editor.transact`
+takes `{ op: "insertCall", range, source }`, which replaces markup text
+(a selection, or none at the caret) with a call written as source
+(`#qty(40, "m")`), refused inside a string, code or maths and before a
+heading's or an item's marker; hosts write a
+*Quantity* through it. The built-in `draw` entry's body is a frame to
+draw in. Breaks nothing.
+
 ## 0.2.36
 
 Adds the `function` widget to inspector forms (SPEC §12.4, #160).

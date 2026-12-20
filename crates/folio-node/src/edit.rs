@@ -67,6 +67,15 @@ pub enum Op {
         /// The bytes deleted.
         range: Range<usize>,
     },
+    /// Replaces a range of markup text with a call written as source
+    /// (`#qty(9.81, "m")`), checked to read as one call in markup (API
+    /// 0.2.37).
+    InsertCall {
+        /// The bytes replaced: a selection, or none at the caret.
+        range: Range<usize>,
+        /// The call, starting with `#`.
+        source: String,
+    },
     /// Inserts a call of an element.
     InsertElement {
         /// The offset.
@@ -271,6 +280,7 @@ impl Op {
             Self::SplitBlock { at } => tx.split_block(*at),
             Self::JoinBlocks { at } => tx.join_blocks(*at),
             Self::DeleteRange { range } => tx.delete_range(range.clone()),
+            Self::InsertCall { range, source } => tx.insert_call(range.clone(), source),
             Self::InsertElement {
                 at,
                 callee,

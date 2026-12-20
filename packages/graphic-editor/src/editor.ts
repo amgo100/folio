@@ -4,25 +4,45 @@
 // end as new coordinates, a primitive dragged whole as all its points
 // moved, a label dragged along its line as a `label-position` override
 // (an id rule of the overrides sheet in strict mode), each drag one undo
-// step, snapped to the drawing's grid. A front end draws the parts'
-// outlines, points and the selection from `state` and feeds pointer
-// events in page points.
+// step, snapped to the drawing's grid. A tool other than `select` draws
+// a new primitive: a rectangle, circle or arrow dragged from corner to
+// corner, centre to edge or tail to head (a click makes one of a set
+// size), a path clicked point by point and finished by `finish`, a label
+// placed by a click; the selected part is taken away by `remove`. A
+// front end draws the parts' outlines, points, the selection and the
+// draft from `state` and feeds pointer events in page points.
 
 import type { GraphicCore } from "./core.ts";
 import { fromPage, holds, partAt, pointAt, snap } from "./geometry.ts";
-import type { EditEvent, Graphic, PagePoint, Replacement } from "./types.ts";
+import type { EditEvent, Graphic, NewPrimitive, PagePoint, Replacement } from "./types.ts";
+
+/** What a press does: select and drag, or draw a new primitive. */
+export type Tool = "select" | "rect" | "circle" | "path" | "arrow" | "label";
+
+/** A primitive being drawn, its points in the drawing's units: the last follows the pointer. */
+export interface Draft {
+  kind: Exclude<Tool, "select">;
+  points: [number, number][];
+}
 
 /** What a drag holds. */
 export type Drag =
   | { kind: "point"; part: number; point: number; at: [number, number] }
   | { kind: "move"; part: number; from: [number, number]; moved: [number, number] }
-  | { kind: "label"; part: number; from: PagePoint; to: PagePoint };
+  | { kind: "label"; part: number; from: PagePoint; to: PagePoint }
+  | { kind: "create" };
 
 /** What the editor shows. */
 export interface GraphicEditorState {
   graphic: Graphic | null;
   selected: number | null;
   drag: Drag | null;
+  /** What a press does. */
+  tool: Tool;
+  /** The primitive being drawn, or null. */
+  draft: Draft | null;
+  /** Whether a part drawn is still being written, while presses do nothing. */
+  adding: boolean;
 }
 
 /** Options of the editor. */
@@ -41,6 +61,10 @@ export class GraphicEditor {
   #graphic: Graphic | null = null;
   #selected: number | null = null;
   #drag: Drag | null = null;
+  #tool: Tool = "select";
+  #draft: Draft | null = null;
+  /** Primitives released but not yet written. */
+  #adding = 0;
   /** The drawing as the drag found it: its mapping to the page holds while the drag lasts, as layout may move the drawing on the page as it grows. */
   #frozen: Graphic | null = null;
   /** The undo group of the drag going on; the base is random, as the core's undo groups are shared by every editor of a buffer. */
@@ -65,7 +89,7 @@ export class GraphicEditor {
   }
 
   get state(): GraphicEditorState {
-    return { graphic: this.#graphic, selected: this.#selected, drag: this.#drag };
+    return { graphic: this.#graphic, selected: this.#selected, drag: this.#drag, tool: this.#tool, draft: this.#draft, adding: this.#adding > 0 };
   }
 
   /** Calls `listener` with the state after each change; answers a function that stops it. */
@@ -86,6 +110,7 @@ export class GraphicEditor {
     if (this.#graphic) this.#at = this.#graphic.call.start + 1;
     this.#selected = null;
     this.#drag = null;
+    this.#draft = null;
     this.#emit();
     return this.#graphic !== null;
   }
@@ -126,6 +151,26 @@ export class GraphicEditor {
   pointerDown(page: number, point: PagePoint): Drag | null {
     const g = this.#graphic;
     if (!g || page !== g.page) return null;
+    // A press while a new part is still being written (the second click of
+    // a double click) does nothing: the drawing is about to change.
+    if (this.#adding > 0) return null;
+    if (this.#tool !== "select") {
+      // A drawing a function, loop or `#let` makes takes no new part.
+      if (g.extendable === false) return null;
+      const at = snap(g, fromPage(g, point));
+      if (this.#tool === "path" && this.#draft) {
+        // A path's next point, and a new one to follow the pointer.
+        const points = this.#draft.points;
+        const last = points[points.length - 2];
+        if (!last || last[0] !== at[0] || last[1] !== at[1]) points.splice(points.length - 1, 1, at, at);
+      } else {
+        this.#draft = { kind: this.#tool, points: this.#tool === "label" ? [at] : [at, at] };
+      }
+      this.#frozen = g;
+      this.#drag = { kind: "create" };
+      this.#emit();
+      return this.#drag;
+    }
     const order = [...(this.#selected !== null ? [this.#selected] : []), ...g.parts.keys()];
     for (const index of order) {
       const p = pointAt(g.parts[index]!, point, this.#radius);
@@ -172,6 +217,10 @@ export class GraphicEditor {
     const drag = this.#drag;
     if (!g || !frozen || !drag) return;
     const at = snap(frozen, fromPage(frozen, point));
+    if (drag.kind === "create") {
+      this.#follow(at);
+      return;
+    }
     if (drag.kind === "label") {
       this.#drag = { ...drag, to: point };
       this.#emit();
@@ -197,13 +246,52 @@ export class GraphicEditor {
     await this.refresh();
   }
 
-  /** The pointer was released: a label drag writes its `label-position`. Runs after the moves before it. */
+  /**
+   * The pointer moved with no button pressed: a path's last point follows
+   * it, so that the segment it would add shows.
+   */
+  hover(point: PagePoint): void {
+    const g = this.#graphic;
+    if (!g || this.#draft?.kind !== "path" || this.#drag) return;
+    this.#follow(snap(g, fromPage(g, point)));
+  }
+
+  #follow(at: [number, number]) {
+    const draft = this.#draft;
+    if (!draft || draft.kind === "label") return;
+    const last = draft.points[draft.points.length - 1]!;
+    if (last[0] === at[0] && last[1] === at[1]) return;
+    draft.points[draft.points.length - 1] = at;
+    this.#emit();
+  }
+
+  /** The pointer was released: a label drag writes its `label-position`; a rectangle, circle, arrow or label being drawn is added. Runs after the moves before it. */
   pointerUp(point?: PagePoint): Promise<void> {
+    // A primitive drawn is written once: the tool goes back to `select` at
+    // once, so a second press before the core answers (a double click)
+    // draws nothing more.
+    const adds = this.#drag?.kind === "create" && this.#draft !== null && this.#draft.kind !== "path";
+    if (adds) {
+      this.#tool = "select";
+      this.#adding += 1;
+    }
     return this.#run(async () => {
       const drag = this.#drag;
       const g = this.#graphic;
+      const frozen = this.#frozen ?? g;
       this.#drag = null;
       this.#frozen = null;
+      if (drag?.kind === "create") {
+        // The shape ends where the button is released, whatever moves
+        // the pointer reported before.
+        if (point && frozen && this.#draft && this.#draft.kind !== "path") this.#follow(snap(frozen, fromPage(frozen, point)));
+        const draft = this.#draft;
+        if (draft && draft.kind !== "path") {
+          this.#draft = null;
+          await this.#add(primitiveOf(draft));
+        } else this.#emit();
+        return;
+      }
       if (drag?.kind === "label" && g) {
         const to = point ?? drag.to;
         // A press on a label that did not move it only selects its part.
@@ -225,7 +313,97 @@ export class GraphicEditor {
         }
       }
       this.#emit();
+    }).finally(() => {
+      if (adds) this.#adding -= 1;
     });
+  }
+
+  /** Chooses what a press does; a primitive being drawn is dropped. */
+  setTool(tool: Tool) {
+    // A drawing a function, loop or `#let` makes takes no new part.
+    if (tool !== "select" && this.#graphic?.extendable === false) return;
+    this.#tool = tool;
+    this.#draft = null;
+    // Delete takes the part selected, which drawing leaves none.
+    if (tool !== "select") this.#selected = null;
+    this.#emit();
+  }
+
+  /** Drops the primitive being drawn, as Escape does. Whether there was one. */
+  cancel(): boolean {
+    const had = this.#draft !== null;
+    this.#draft = null;
+    this.#drag = null;
+    this.#frozen = null;
+    if (had) this.#emit();
+    return had;
+  }
+
+  /**
+   * Adds the path being drawn, through the points clicked (the one that
+   * follows the pointer left out), as a double click or Enter does.
+   * Whether it was added: a path needs two points.
+   */
+  finish(): Promise<boolean> {
+    let added = false;
+    const adds = this.#draft?.kind === "path";
+    if (adds) {
+      this.#tool = "select";
+      this.#adding += 1;
+    }
+    return this.#run(async () => {
+      const draft = this.#draft;
+      if (draft?.kind !== "path") return;
+      const points = draft.points.slice(0, -1).filter((p, i, all) => i === 0 || p[0] !== all[i - 1]![0] || p[1] !== all[i - 1]![1]);
+      this.#draft = null;
+      if (points.length < 2) {
+        // Nothing was drawn: the path tool stays.
+        if (adds && this.#tool === "select") this.#tool = "path";
+        this.#emit();
+        return;
+      }
+      await this.#add({ kind: "path", points });
+      added = true;
+    }).finally(() => {
+      if (adds) this.#adding -= 1;
+    }).then(() => added);
+  }
+
+  /** Takes the selected part away, as Delete does. Whether it was. */
+  remove(): Promise<boolean> {
+    let removed = false;
+    return this.#run(async () => {
+      const g = this.#graphic;
+      const part = this.#selected !== null ? g?.parts[this.#selected] : undefined;
+      // Not while a part is being drawn.
+      if (this.#draft || !part?.call || part.deletable === false) return;
+      this.#group += 1;
+      await this.#edit("Delete " + part.element, { op: "delete", call: part.call });
+      this.#selected = null;
+      await this.refresh();
+      removed = true;
+    }).then(() => removed);
+  }
+
+  /** Writes a new primitive and selects it; the tool goes back to `select`. */
+  async #add(primitive: NewPrimitive) {
+    const g = this.#graphic;
+    if (!g) return;
+    this.#group += 1;
+    const event = await this.#core.edit(this.#path, "Add " + (primitive.kind === "rect" || primitive.kind === "circle" ? "shape" : primitive.kind),
+      // Where the drawing is now: its place follows edits made elsewhere,
+      // while its call's bytes are those of the last refresh.
+      { op: "add", draw: { start: this.#at, end: this.#at }, primitive }, this.#group);
+    this.#record(event);
+    this.#tool = "select";
+    await this.refresh();
+    // The part whose call the edit wrote.
+    const written = event.changes.flat()[0];
+    if (written && this.#graphic) {
+      const end = written.start + bytes(written.text);
+      const index = this.#graphic.parts.findIndex((p) => p.call !== null && p.call.start >= written.start && p.call.end <= end);
+      this.select(index >= 0 ? index : null);
+    }
   }
 
   /** Moves the selected part one grid step per unit of `dx` and `dy`, as arrow keys do. Whether it moved. */
@@ -260,6 +438,24 @@ export class GraphicEditor {
 }
 
 const round = (v: number) => Math.round(v * 10_000) / 10_000 + 0;
+
+/** The primitive a draft makes: dragged from one point to another, or, where the two are the same, of a set size. */
+export function primitiveOf(draft: Draft): NewPrimitive {
+  const [a, b = a] = draft.points as [[number, number], [number, number]?];
+  const same = a[0] === b[0] && a[1] === b[1];
+  switch (draft.kind) {
+    case "rect":
+      return { kind: "rect", from: a, to: same ? [round(a[0] + 2), round(a[1] + 1)] : b };
+    case "circle":
+      return { kind: "circle", centre: a, radius: same ? 1 : round(Math.hypot(b[0] - a[0], b[1] - a[1])) || 1 };
+    case "arrow":
+      return { kind: "arrow", from: a, to: same ? [round(a[0] + 2), a[1]] : b };
+    case "label":
+      return { kind: "label", at: a, text: "Label" };
+    case "path":
+      return { kind: "path", points: draft.points };
+  }
+}
 
 const encoder = new TextEncoder();
 const bytes = (text: string) => encoder.encode(text).length;

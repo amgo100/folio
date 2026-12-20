@@ -18,6 +18,32 @@ export interface InsertItem extends Insertable {
   text: string | null;
   /** Whether an insertion may wrap the selection in its body. */
   wraps: boolean;
+  /** For an entry that writes no element (a quantity), the source written at the caret; see `sourceText`. */
+  source: string | null;
+}
+
+/**
+ * The text an entry's `source` writes with `selected` the selected text,
+ * and the range the caret selects in it, in UTF-16 units: a selected
+ * number becomes `{value}` (a decimal comma written as a point; `1,000`,
+ * which may group thousands, stays text), and the
+ * caret selects the text in the quotes after it (the unit); else `{value}`
+ * is `1`, which the caret selects. `replaces` says whether the selection
+ * goes.
+ */
+export function sourceText(source: string, selected: string): { text: string; caret: [number, number]; replaces: boolean } {
+  // A comma before three digits may group thousands (`1,000`): such a
+  // number is left as text, not read as a decimal comma.
+  const number = /^\s*[+-]?(\d+([.,]\d*)?|[.,]\d+)([eE][+-]?\d+)?\s*$/.test(selected)
+    && !/\d,\d{3}(?!\d)/.test(selected);
+  const value = number ? selected.trim().replace(",", ".") : "1";
+  const at = source.indexOf("{value}");
+  const text = source.replace("{value}", value);
+  if (at < 0) return { text, caret: [text.length, text.length], replaces: false };
+  if (!number) return { text, caret: [at, at + value.length], replaces: false };
+  const open = text.indexOf('"', at + value.length);
+  const close = open < 0 ? -1 : text.indexOf('"', open + 1);
+  return { text, caret: close < 0 ? [text.length, text.length] : [open + 1, close], replaces: true };
 }
 
 /** A value a field may be written with, as source text, for a type as the inspector names it. */
@@ -46,6 +72,7 @@ export function itemOfInsertable(i: Insertable): InsertItem {
     fields: i.required.map((f) => [f.name, placeholder(f.type)]),
     text: i.body === "none" ? null : "",
     wraps: i.body !== "none",
+    source: null,
   };
 }
 
@@ -62,6 +89,7 @@ export function itemOfEntry(e: MenuEntry): InsertItem {
     fields: e.fields,
     text: e.body,
     wraps: e.wraps ?? true,
+    source: e.source ?? null,
   };
 }
 
