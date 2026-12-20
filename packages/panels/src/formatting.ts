@@ -223,25 +223,34 @@ export class LocalFormatting extends Model {
 
   /** Takes away one of its own overrides. */
   remove(property: string): Promise<boolean> {
-    return this.set(property, null);
+    return this.enqueue(async () => {
+      const made = await this.editor.format(property, null);
+      if (made) this.forget(property);
+      return made;
+    });
   }
 
   /**
-   * Takes away all its own overrides, one undo step each, reading them
-   * again after each, as each edit moves the others; stops at a refusal.
+   * Takes away all its own overrides, one undo step each, as one queued
+   * job: edits asked for meanwhile wait for it, and it stops where the
+   * caret leaves the element or the core refuses.
    */
-  async clear(): Promise<boolean> {
-    // What the edits asked for before it leave.
-    await this.queue;
-    let made = false;
-    const tried = new Set<string>();
-    for (;;) {
-      const next = this.overrides.find((o) => !tried.has(o.property));
-      if (!next) return made;
-      tried.add(next.property);
-      if (!(await this.remove(next.property))) return made;
-      made = true;
-    }
+  clear(): Promise<boolean> {
+    return this.enqueue(async () => {
+      const start = this.editor.element?.range.start;
+      let made = false;
+      const tried = new Set<string>();
+      for (;;) {
+        await this.fresh();
+        if (this.editor.element?.range.start !== start) return made;
+        const next = this.overrides.find((o) => !tried.has(o.property));
+        if (!next) return made;
+        tried.add(next.property);
+        if (!(await this.editor.format(next.property, null))) return made;
+        this.forget(next.property);
+        made = true;
+      }
+    });
   }
 
   /** Moves its overrides into an id rule of the overrides sheet, checked to change no output. */
@@ -277,7 +286,8 @@ export class LocalFormatting extends Model {
       // under it gives the wanted look, or where the panel wrote it over
       // that look itself; else written with the wanted value.
       const key = this.writtenKey(property);
-      if (this.hasOverride(property)) {
+      const had = this.hasOverride(property);
+      if (had) {
         const under = this.underneath(property, test);
         const before = key ? this.before.get(key) : undefined;
         if (under === want || (under === null && before === want)) {
@@ -287,9 +297,19 @@ export class LocalFormatting extends Model {
         }
       }
       const made = await this.editor.format(property, want ? yes : no);
-      if (made && key && !this.before.has(key)) this.before.set(key, !want);
+      // The look without any override, known only where there was none.
+      if (made && key && !had) this.before.set(key, !want);
+      if (made && on() !== want) {
+        this.refuse(`A stronger declaration sets ${property}, so the override changes nothing; undo it and change the style rules.`);
+      }
       return made;
     });
+  }
+
+  /** Forgets the look under an override that is gone. */
+  private forget(property: string): void {
+    const key = this.writtenKey(property);
+    if (key) this.before.delete(key);
   }
 
   /** The key of what the panel wrote on the element for a property. */
