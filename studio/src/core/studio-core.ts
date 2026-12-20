@@ -302,6 +302,7 @@ export class StudioCore {
    * the folder), case-folded: a new or renamed file must not replace one.
    */
   private held = new Set<string>();
+  private heldPaths: string[] = [];
   /** The paths of a rename on disk not yet done: not saved, and not read from the watcher. */
   private readonly renaming = new Set<string>();
   private editor: AddonEditor | null = null;
@@ -349,6 +350,7 @@ export class StudioCore {
   /** Opens a project from its files; the error, or null. */
   open(name: string, files: ProjectFile[], held: string[] = []): string | null {
     this.held = new Set(held.map((p) => p.normalize("NFC").toLowerCase()));
+    this.heldPaths = held;
     this.modified.clear();
     // Steps on disk still waiting were the other project's.
     for (const answer of this.asked.values()) answer("another project opened");
@@ -439,7 +441,7 @@ export class StudioCore {
    */
   async newFile(path: string, text: string): Promise<string> {
     this.need();
-    const checked = projectFilePath(path, this.takenPaths());
+    const checked = this.folderCase(projectFilePath(path, this.takenPaths()));
     if (!/\.(fol|fsty)$/u.test(checked)) throw new Error("a new file is a source (.fol) or a stylesheet (.fsty)");
     const bytes = new TextEncoder().encode(text);
     // Made on disk first, where no file of that name may be, read or not.
@@ -465,7 +467,7 @@ export class StudioCore {
     const folded = (p: string) => p.normalize("NFC").toLowerCase();
     // Every other file is taken, by its folded name: on a file system that
     // folds case, `a.fol` beside `A.fol` is the same file.
-    const checked = projectFilePath(to, this.takenPaths(from));
+    const checked = this.folderCase(projectFilePath(to, this.takenPaths(from)));
     if (this.renaming.has(checked)) throw new Error(`${checked} is taken`);
     if (checked === from) return from;
     if (folded(checked) === "folio.toml" || folded(checked) === "folio.lock") {
@@ -484,9 +486,11 @@ export class StudioCore {
       if (this.epoch !== epoch) throw new Error("another project opened");
       if (this.modified.get(from)) {
         // Edited while the disk moved it: moved back, so the edit stays
-        // with its file. Where that fails, the file has its new name.
+        // with its file, and kept in its buffer where that fails.
         const back = await this.onDisk({ type: "rename", from: checked, to: from }).then(() => true, () => false);
-        if (back) throw new Error(`${from} changed while it was renamed: it keeps its name`);
+        throw new Error(back
+          ? `${from} changed while it was renamed: it keeps its name`
+          : `${from} changed while it was renamed and could not be moved back: on disk it is ${checked} now; save ${from} to keep your edits`);
       }
     } finally {
       this.renaming.delete(from);
@@ -517,6 +521,22 @@ export class StudioCore {
     if (path === this.entryFile()) throw new Error(`${path} is the entry file: change the entry in Project Settings first`);
     if (this.modified.get(path)) throw new Error(`${path} has changes not saved: save it first`);
     return bytes;
+  }
+
+  /**
+   * A path with its folders in the case of the project's folders of that
+   * name, as a file system that folds case puts it: `Chapters/one.fol`
+   * goes into `chapters/` where that is there.
+   */
+  private folderCase(path: string): string {
+    const parts = path.split("/");
+    const known = [...this.store.files.keys(), ...this.heldPaths];
+    for (let i = 0; i < parts.length - 1; i++) {
+      const prefix = parts.slice(0, i + 1).join("/").toLowerCase();
+      const match = known.find((p) => p.split("/").length > i + 1 && p.split("/").slice(0, i + 1).join("/").normalize("NFC").toLowerCase() === prefix);
+      if (match) parts[i] = match.split("/")[i]!.normalize("NFC");
+    }
+    return parts.join("/");
   }
 
   /** The project's paths and their folders, case-folded, but `except`. */

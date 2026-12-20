@@ -182,6 +182,20 @@ export async function writeProjectFile(root: string, path: string, bytes: Uint8A
 }
 
 /**
+ * Where a new file goes: its folder made, and refused where a link on the
+ * way leads out of the project's folder, as reads refuse it.
+ */
+async function folderInside(root: string, file: string): Promise<void> {
+  const real = await realpath(root);
+  // The nearest folder on the way that is there, through its links.
+  let at = dirname(file);
+  while (at !== root && !(await lstat(at).then(() => true, () => false))) at = dirname(at);
+  const reached = await realpath(at);
+  if (reached !== real && !reached.startsWith(real + sep)) throw new Error(`${relative(root, file)} would be outside the project`);
+  await mkdir(dirname(file), { recursive: true });
+}
+
+/**
  * Makes a new file of the project (#1568), never replacing one there:
  * created only where nothing has its name (case folded too, where the
  * file system folds it).
@@ -189,7 +203,7 @@ export async function writeProjectFile(root: string, path: string, bytes: Uint8A
 export async function createProjectFile(root: string, path: string, bytes: Uint8Array): Promise<void> {
   const file = diskPath(root, path);
   if (!file) throw new Error(`not a path in the project: ${path}`);
-  await mkdir(dirname(file), { recursive: true });
+  await folderInside(root, file);
   try {
     await writeFile(file, bytes, { flag: "wx" });
   } catch (e) {
@@ -210,17 +224,23 @@ export async function renameProjectFile(root: string, from: string, to: string):
   if (!source || !target) throw new Error(`not a path in the project: ${source ? to : from}`);
   const refused = () => new Error(`${to} is there already: ${from} was not renamed`);
   const there = await lstat(target).catch(() => null);
+  const self = await lstat(source);
   if (there) {
-    // Only the file itself, by another case or form of its name.
-    const self = await lstat(source);
-    if (there.ino !== self.ino || there.dev !== self.dev) throw refused();
+    // Only the file itself, by another case of its name: not another hard
+    // link to it, which a rename would leave.
+    const sameName = from.normalize("NFC").toLowerCase() === to.normalize("NFC").toLowerCase();
+    if (!sameName || there.ino !== self.ino || there.dev !== self.dev) throw refused();
     await rename(source, target);
     return;
   }
-  await mkdir(dirname(target), { recursive: true });
+  await folderInside(root, target);
   // A link fails where a file came in the meantime, which a rename would
   // replace; then the old name goes. Where the file system has no links,
-  // a rename.
+  // and for a link (which `link` may follow), a rename.
+  if (self.isSymbolicLink()) {
+    await rename(source, target);
+    return;
+  }
   try {
     await link(source, target);
   } catch (e) {

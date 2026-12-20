@@ -873,3 +873,15 @@ test("while a file is renamed, it is not saved and the watcher's word on it wait
   assert.match(during.remove, /being renamed/);
   assert.deepEqual(core.filePaths(), ["folio.toml", "moved.fol", "paper.fol"]);
 });
+
+test("a new file goes into the project's folder of that name, whatever its case (#1568)", async () => {
+  const core = answering([]);
+  assert.equal(core.open("paper", [
+    { path: "folio.toml", bytes: bytes('[project]\nentry = "paper.fol"\n') },
+    { path: "paper.fol", bytes: bytes("") },
+    { path: "chapters/two.fol", bytes: bytes("") },
+  ]), null);
+  const a = windowApi(core, 1);
+  assert.equal(await a.newFile("Chapters/one.fol", ""), "chapters/one.fol");
+  assert.equal(await a.renameFile("chapters/two.fol", "CHAPTERS/two.fol"), "chapters/two.fol", "nothing to move");
+});

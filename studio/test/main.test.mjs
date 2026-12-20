@@ -1,7 +1,7 @@
 // The main process's pure parts: the security settings and the app's
 // scheme (`security.ts`), and the project folder (`project.ts`).
 import assert from "node:assert/strict";
-import { mkdtemp, mkdir, readFile, rm, symlink, writeFile } from "node:fs/promises";
+import { link, mkdtemp, mkdir, readdir, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -177,6 +177,16 @@ test("a file is renamed in one step, never over another (#1568)", async () => {
     assert.equal(await readFile(join(root, "styles", "new.fsty"), "utf8"), "p {}\n");
     await assert.rejects(createProjectFile(root, "other.fol", new Uint8Array()), /there already/);
     assert.equal(await readFile(join(root, "other.fol"), "utf8"), "Other.\n");
+    // Two hard links to one file are two files: neither replaces the other.
+    await link(join(root, "other.fol"), join(root, "same.fol"));
+    await assert.rejects(renameProjectFile(root, "other.fol", "same.fol"), /there already/);
+    // Nothing is made or moved through a link out of the folder.
+    const outside = await mkdtemp(join(tmpdir(), "studio-outside-"));
+    await symlink(outside, join(root, "out"));
+    await assert.rejects(createProjectFile(root, "out/x.fsty", new Uint8Array()), /outside the project/);
+    await assert.rejects(renameProjectFile(root, "other.fol", "out/other.fol"), /outside the project/);
+    assert.deepEqual(await readdir(outside), []);
+    await rm(outside, { recursive: true, force: true });
   } finally {
     await rm(root, { recursive: true, force: true });
   }
