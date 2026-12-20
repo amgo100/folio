@@ -35,7 +35,7 @@ test("an item stays one value", () => {
     assert.equal(oneFormula(bad), false, bad);
     assert.equal(itemsSource([item("0"), item(bad)], false), null, bad);
   }
-  for (const good of ["16", '"a, b: // c"', "f(1, 2)", "(a: 1)", "((1, 2), 3)", "on-step(1)", '"a \\" b"', "$a, b: c$", "`a, \"b`"]) {
+  for (const good of ["16", '"a, b: // c"', "f(1, 2)", "(a: 1)", "((1, 2), 3)", "<sec:intro>", "a < b", "on-step(1)", '"a \\" b"', "$a, b: c$", "`a, \"b`"]) {
     assert.equal(oneFormula(good), true, good);
   }
 });

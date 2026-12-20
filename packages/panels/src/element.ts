@@ -326,16 +326,10 @@ function fieldControl(model: Inspector, f: FormField, id: string, key: string): 
     if (!input.isConnected) return;
     const value = input.value;
     if (value === shown || value === made) return;
-    // A formula box holds one value: anything more is refused, and the
-    // text stays to be fixed (#160).
-    if (kind === "expression") {
-      const ok = value.trim() === "" || oneFormula(value);
-      flagFormula(input, ok);
-      if (!ok) return;
-    }
     made = value;
-    // A value written as source: hosts count it as a touch of source (#160).
-    if (kind === "source") {
+    // A value written as source, or more than one formula in a formula
+    // box: hosts count it as a touch of source (#160).
+    if (kind === "source" || (kind === "expression" && value.trim() !== "" && !oneFormula(value))) {
       wrap.dispatchEvent(new CustomEvent("folio-source-field", { bubbles: true, composed: true,
         detail: { field: f.name, value: value.trim() } }));
     }
@@ -354,7 +348,6 @@ function fieldControl(model: Inspector, f: FormField, id: string, key: string): 
       commit();
     } else if (key === "Escape") {
       input.value = shown;
-      flagFormula(input, true);
     } else if (kind === "number" && (key === "ArrowUp" || key === "ArrowDown")) {
       e.preventDefault();
       void model.step(f.name, key === "ArrowUp" ? 1 : -1);

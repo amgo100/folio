@@ -256,7 +256,10 @@ export function oneFormula(text: string): boolean {
       else if (c === quoted) quoted = null;
       continue;
     }
-    if (c === '"' || c === "$" || c === "`") quoted = c;
+    // A label, `<sec:intro>`, is one value whatever it holds.
+    const label = c === "<" ? /^<[\p{L}\p{N}_.:-]+>/u.exec(t.slice(i)) : null;
+    if (label) i += label[0].length - 1;
+    else if (c === '"' || c === "$" || c === "`") quoted = c;
     else if (c === "/" && (t[i + 1] === "/" || t[i + 1] === "*")) return false;
     else if (c === "[" || c === "{") return false;
     else if (c === "(") open.push(c);
