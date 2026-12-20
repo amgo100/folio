@@ -1035,18 +1035,15 @@ export class StudioWindow {
       this.status("No table can be inserted here.");
       return;
     }
-    // The caret in the first cell: after the first `|` the call writes.
+    // The caret in the first cell: `insert` selects the body's first line,
+    // the first row, whose first pipe it starts at.
     await session.drained();
+    const range = session.range();
     const focus = session.focus;
     const source = focus ? session.text(focus.path) : null;
-    if (!focus || source === null) return;
-    const bytes = new TextEncoder().encode(source);
-    const from = new TextDecoder().decode(bytes.subarray(0, focus.offset)).length;
-    const cell = source.lastIndexOf("#grid(", from);
-    const pipe = cell < 0 ? -1 : source.indexOf("|", cell);
-    if (pipe >= 0) {
-      const at = new TextEncoder().encode(source.slice(0, pipe + 2)).length;
-      await session.select(focus.path, at, at);
+    if (range && source !== null) {
+      const row = new TextDecoder().decode(new TextEncoder().encode(source).subarray(range.start, range.end));
+      if (/^\|/u.test(row)) await session.select(range.path, range.start + 2, range.start + 2);
     }
     this.status(`Inserted a table of ${shape.rows} × ${shape.columns}: Format > Table adds rows and columns.`);
   }

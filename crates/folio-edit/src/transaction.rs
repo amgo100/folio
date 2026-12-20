@@ -874,10 +874,13 @@ fn signature(root: &SyntaxNode, gap: Range<usize>) -> Vec<(SyntaxKind, usize, us
             };
             let range = node.range();
             let (start, end) = (at(range.start), at(range.end));
-            // Markup that holds nothing but the gap is left out, as an
-            // empty cell's is: before the text it stands at the cell's
-            // pipe, after it around the text typed past the cell's space.
-            if !(node.kind() == SyntaxKind::Markup && start == end) {
+            // A cell's markup that holds nothing but the gap is left out:
+            // empty, it stands at the cell's pipe; with text typed past
+            // the cell's space, around that text.
+            let empty_cell = node.kind() == SyntaxKind::Markup
+                && start == end
+                && node.parent_kind() == Some(SyntaxKind::TableRow);
+            if !empty_cell {
                 out.push((node.kind(), start, end));
             }
             // A row's cells counted, empty ones too: text typed after a

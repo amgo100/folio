@@ -941,14 +941,17 @@ export class EditorSession {
     this.focus = { path: range.path, offset: range.end };
     this.anchor = { ...this.focus };
     try {
-      await this.transact(label, [{ op: "insertText", at: range.end, text }], group);
+      // One transaction: the text, then the selection before it deleted.
+      await this.transact(label, [
+        { op: "insertText", at: range.end, text },
+        { op: "editSource", range: { start: range.start, end: range.end }, text: "" },
+      ], group);
     } catch {
       // Not text where it ends: the selection as it was, for the usual way.
       this.focus = { path: range.path, offset: range.end };
       this.anchor = { path: range.path, offset: range.start };
       return false;
     }
-    await this.transact(label, [{ op: "editSource", range: { start: range.start, end: range.end }, text: "" }], group);
     this.anchor = { ...this.focus! };
     return true;
   }
