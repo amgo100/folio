@@ -163,3 +163,11 @@ call = "#mark(code: \"M1\")"
 [insert.markscheme-note]
 label = "insert-markscheme-note"
 call = "#markscheme-note[Note for the marker.]"
+
+# The project `folio new exam` writes, as the native component's (#1588).
+# A bundled package's template declares it as a first-party component,
+# `exam = {}`, not by `path = "{package}"`: it is read from the bundle,
+# never through `folio new --package`.
+[templates.exam]
+what = "a question paper and its mark scheme"
+dir = "template"

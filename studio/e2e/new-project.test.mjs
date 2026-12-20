@@ -1,7 +1,8 @@
 // New Project (#160, SPEC §15), end to end: the dialog offers `folio new`'s
 // templates; Create asks for a folder (the dialog stands in for the
 // system's), writes the template there and opens it; a folder that holds a
-// project is refused, and nothing in it is replaced.
+// project is refused, and nothing in it is replaced. Components ticked in
+// the dialog are declared in the new manifest (D-1602-1).
 
 import { after, before, test } from "node:test";
 import assert from "node:assert/strict";
@@ -65,4 +66,34 @@ test("a new project is made from a template and opened", { skip }, async () => {
   assert.match(refused.status, /folio\.toml, main\.fol/u);
   assert.equal(readFileSync(join(folder, "main.fol"), "utf8"), "kept");
   assert.ok(!existsSync(join(folder, "styles/notes.fsty")));
+});
+
+test("components ticked in the dialog are declared in the new project", { skip }, async () => {
+  const { app, window, root, until, state } = studio;
+  await window.locator("#new-project-button").click();
+  const dialog = window.locator("#new-project");
+  await dialog.waitFor({ state: "visible" });
+  const components = dialog.getByRole("group", { name: "Components" });
+  // The exam template declares the exam component itself.
+  await dialog.getByRole("radio", { name: /exam/iu }).check();
+  const exam = components.getByRole("checkbox", { name: /^exam\b/u });
+  assert.ok(await exam.isChecked() && await exam.isDisabled());
+  // Ticked before another template is chosen, and kept; the exam's lock goes with its template.
+  await components.getByRole("checkbox", { name: /^plot\b/u }).check();
+  await dialog.getByRole("radio", { name: /notes/iu }).check();
+  assert.ok(!await exam.isChecked() && !await exam.isDisabled());
+  assert.ok(await components.getByRole("checkbox", { name: /^plot\b/u }).isChecked());
+  await components.getByRole("checkbox", { name: /^physics\b/u }).check();
+
+  const folder = join(root, "..", "with-components");
+  mkdirSync(folder);
+  await chooseFolder(app, folder);
+  const { epoch } = await state();
+  await dialog.getByRole("button", { name: "Create…" }).click();
+  const s = await until("the new project is laid out",
+    (s) => s.epoch > epoch && s.laidOut && s.pages > 0, 90_000);
+  assert.equal(s.diagnostics, 0, "the project builds without diagnostics");
+  const manifest = readFileSync(join(folder, "folio.toml"), "utf8");
+  assert.match(manifest, /\n\[components\]\nplot = \{\}\nphysics = \{\}\n$/u);
+  assert.equal(await window.title(), "with-components — Folio Studio");
 });
