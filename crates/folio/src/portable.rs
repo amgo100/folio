@@ -562,7 +562,9 @@ pub fn export(world: &World) -> Export {
     let outputs = loader::output_builds(world);
     let mut files = BTreeMap::new();
     for path in world.paths_under("") {
-        if outputs.contains_key(&path) {
+        // A first-party component's files come with the compiler that
+        // imports the copy (D-1588-1).
+        if outputs.contains_key(&path) || world.is_bundled(&path) {
             continue;
         }
         if let Some(source) = world.source(&path) {

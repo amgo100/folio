@@ -169,6 +169,13 @@ pub struct Project {
     /// writes none. No other target reads it. [`Durability::LOW`].
     #[default]
     pub comments: bool,
+    /// The first-party components the compiler carries as packages (SPEC
+    /// §3.4, D-1588-1), whose files the host puts in the world under their
+    /// roots ([`crate::package::served_root`]: `@exam`) and keeps there.
+    /// Empty, the default, in a world without them. [`Durability::HIGH`].
+    #[default]
+    #[returns(ref)]
+    pub bundled: std::collections::BTreeSet<crate::project::ComponentName>,
 }
 
 /// A content (`.fol`) or stylesheet (`.fsty`) file.
@@ -1041,8 +1048,7 @@ pub fn build_files(db: &dyn Db, build: Build<'_>) -> EcoVec<SourceFile> {
         for dep in dependencies(db, file) {
             // A package's files are its own (SPEC §3.4, D-1148-1): the
             // project reaches its elements by name, not by path.
-            let packages = crate::package::packages(db, project);
-            if let Some(package) = crate::package::package_of(packages, &dep.path)
+            if let Some(package) = crate::package::package_or_bundled_of(db, project, &dep.path)
                 && !package.contains(&path)
             {
                 diag::report(
@@ -1110,6 +1116,11 @@ pub fn component_host(db: &dyn Db, project: Project) -> Option<ComponentHost> {
             for error in host.with_packages(crate::package::packages(db, project)) {
                 diag::report(db, error);
             }
+            // The first-party packages it does not declare (D-1588-1).
+            host.with_undeclared_packages(
+                crate::package::bundled(db, project),
+                &project.manifest(db).components,
+            );
             // The elements the project declares (SPEC §4.3).
             let elements = crate::eval::project_component(db, project);
             if let Some(error) = host.with_project(elements.as_ref()) {

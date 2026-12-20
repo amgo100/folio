@@ -30,6 +30,7 @@
 #![forbid(unsafe_code)]
 
 pub mod affordance;
+pub mod bundled;
 pub mod caret;
 pub mod choose;
 pub mod comments;

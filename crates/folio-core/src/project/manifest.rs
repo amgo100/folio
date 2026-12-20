@@ -797,6 +797,25 @@ fn read_components(cx: &mut Cx, table: &Table<'_>) -> Components {
                 continue;
             }
         };
+        // The world keeps the files of a first-party component carried as
+        // a package under `@<name>` (D-1588-1), so no package's scope may
+        // be one's name.
+        if let Some(scope) = name
+            .as_str()
+            .strip_prefix('@')
+            .and_then(|scoped| scoped.split_once('/'))
+            .map(|(scope, _)| scope)
+            .filter(|scope| FIRST_PARTY_COMPONENTS.contains(scope))
+        {
+            cx.error(
+                key.span.clone(),
+                eco_format!(
+                    "the scope `@{scope}` is reserved: `{scope}` is a first-party component"
+                ),
+            )
+            .hint("give the package another scope, such as `@school/..`");
+            continue;
+        }
         if is_first_party(&name) {
             let Some(entry) = value.table(cx, eco_format!("component `{name}`")) else {
                 cx.hint(eco_format!(
