@@ -129,7 +129,7 @@ wrote out/main-markscheme.pdf
 ## Where the PDFs go
 
 Outputs go to the `out` folder of the project. A file is named after the
-content file, then the variant, then the version of a shuffled paper:
+content file, then the variant, then the version where the project shuffles its content:
 
 | Project | Files |
 | --- | --- |

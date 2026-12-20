@@ -1040,7 +1040,7 @@ fn preview_round_trip(prefix: &str, at: usize, line: u32, character: u32) {
     client.shut_down();
 }
 
-/// Every version of a shuffled paper is checked (SPEC §6.4): an error that
+/// Every shuffled version is checked (SPEC §6.4): an error that
 /// only one version gives reaches the editor.
 #[test]
 fn every_version_is_checked() {

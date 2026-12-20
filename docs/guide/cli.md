@@ -63,7 +63,7 @@ A build is one variant for one target, such as the mark scheme as a PDF. `folio 
 | Option | Meaning |
 | --- | --- |
 | `--variant <VARIANT>` | Only this variant; repeat for several |
-| `--versions <VERSION>` | Only this version of a shuffled paper; repeat for several |
+| `--versions <VERSION>` | Only this shuffled version; repeat for several |
 | `--target <TARGET>` | Only this target (`pdf`, `docx`, `pptx`, `live`); repeat for several |
 | `--today <DATE>` | The date that scripts see as `today`, such as `2026-11-24`; it replaces `project.today` |
 | `--root <DIR>` | The project folder [default: the current folder or the nearest one above it that holds `folio.toml`] |
@@ -71,7 +71,7 @@ A build is one variant for one target, such as the mark scheme as a PDF. `folio 
 
 ```sh
 folio build --variant answers
-folio build --root docs/guide/examples/cli/shuffled --versions B --variant exam
+folio build --root docs/guide/examples/cli/shuffled --versions B --variant quiz
 ```
 
 ## `folio build`
@@ -180,7 +180,7 @@ wrote out/main-answers.pdf
 | Option | Meaning |
 | --- | --- |
 | `--variant <VARIANT>` | The variant to preview [default: the first the manifest builds for PDF] |
-| `--versions <VERSION>` | The version of a shuffled paper to preview [default: the first]; the diagnostics shown are those of every version |
+| `--versions <VERSION>` | The shuffled version to preview [default: the first]; the diagnostics shown are those of every version |
 | `--root <DIR>` | The project folder |
 | `--port <PORT>` | The port to serve the preview on, on 127.0.0.1 [default: any free one] |
 | `--today <DATE>` | The date that scripts see as `today` |
@@ -427,7 +427,7 @@ Paths are relative to the folder of `folio.toml`, use `/`, and stay inside the p
 | `lang` | The document language, such as `"en-GB"` or `"pl"`: words such as *Figure*, quotation marks, hyphenation, the decimal marker | `"en"` |
 | `styles` | Stylesheets every build reads, in order | None |
 | `today` | The date that scripts see as `today`, written as a TOML date: `2026-11-24` | `--today` gives it |
-| `versions` | The versions of a shuffled paper, such as `["A", "B"]`: every variant is built once for each | One build per variant |
+| `versions` | The shuffled versions, such as `["A", "B"]`: every variant is built once for each | One build per variant |
 
 ### `[variants.<name>]`
 

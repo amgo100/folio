@@ -90,7 +90,7 @@ pub struct Host {
 pub struct BuildInfo {
     /// The variant, or `None` for a project without variants.
     pub variant: Option<String>,
-    /// The version of a shuffled paper, or `None`.
+    /// The shuffled version, or `None`.
     pub version: Option<String>,
     /// The target: `pdf`, `docx`, `pptx` or `live`.
     pub target: &'static str,

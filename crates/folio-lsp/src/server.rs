@@ -1880,7 +1880,7 @@ impl Server<'_> {
         };
         let handle = world.clone();
         let snapshot = world.snapshot();
-        // Every build, in each version of a shuffled paper, as `folio
+        // Every build, in each shuffled version, as `folio
         // check` checks them: a diagnostic one version gives reaches the
         // editor too.
         let builds = world.versioned_builds();

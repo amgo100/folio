@@ -84,7 +84,7 @@ pub(crate) struct ProjectArgs {
     #[arg(long = "variant", value_name = "VARIANT")]
     pub(crate) variants: Vec<String>,
 
-    /// Only this version of a shuffled paper; repeat for several
+    /// Only this shuffled version; repeat for several
     #[arg(long = "versions", value_name = "VERSION")]
     pub(crate) versions: Vec<String>,
 

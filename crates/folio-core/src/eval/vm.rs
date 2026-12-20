@@ -1883,7 +1883,7 @@ impl<'a> Vm<'a> {
         }
     }
 
-    /// The value of `version`: the version of a shuffled paper being built,
+    /// The value of `version`: the shuffled version being built,
     /// or `none` for a project without versions (SPEC §6.4). Like
     /// `variant`, it stops evaluation for all variants and versions at once.
     fn version(&self) -> EvalResult<Value> {

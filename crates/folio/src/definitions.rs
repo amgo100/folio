@@ -325,7 +325,7 @@ fn reads(ident: &LinkedNode<'_>) -> bool {
 
 /// The project's top-level definitions, the entry file's first, then each
 /// other content file's by path, each in source order. Values are as the
-/// build of `variant` and `version` (a shuffled paper's, else `None`)
+/// build of `variant` and `version` (a shuffled version, else `None`)
 /// evaluates each file. Fails when an edit to the world cancels it, or a
 /// query panics in a long-lived world.
 pub fn definitions(

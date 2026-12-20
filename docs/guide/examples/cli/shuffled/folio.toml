@@ -5,14 +5,14 @@ compiler = "0.0.0"
 lang = "en-GB"
 versions = ["A", "B"]
 
-[variants.exam]
+[variants.quiz]
 targets = ["pdf"]
 
-[variants.markscheme]
+[variants.answers]
 targets = ["pdf"]
 
-[numbering-groups.paper]
-variants = ["exam", "markscheme"]
+[numbering-groups.quiz]
+variants = ["quiz", "answers"]
 shared-counters = ["heading"]
 
 [output]

@@ -52,7 +52,7 @@ pub struct Project {
     /// The date that scripts see as `today`, since there is no clock
     /// (SPEC §4.4). The command line can also supply one.
     pub today: Option<Spanned<Date>>,
-    /// The versions of a shuffled paper, in declaration order (SPEC §6.4):
+    /// The shuffled versions, in declaration order (SPEC §6.4):
     /// every variant is built once for each. Empty when not given.
     pub versions: Vec<Spanned<Name>>,
 }
@@ -645,8 +645,8 @@ impl Manifest {
         self.versioned_output_path(variant, None, target)
     }
 
-    /// [`Manifest::output_path`] of a build of one version of a shuffled
-    /// paper (SPEC §6.4); `version` is `None` for a project without
+    /// [`Manifest::output_path`] of a build of one shuffled version (SPEC
+    /// §6.4); `version` is `None` for a project without
     /// versions.
     pub fn versioned_output_path(
         &self,

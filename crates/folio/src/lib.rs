@@ -1209,7 +1209,7 @@ pub fn pages_through(
     })
 }
 
-/// [`pages_through`] for a version of a shuffled paper (SPEC §6.4): the
+/// [`pages_through`] for a shuffled version (SPEC §6.4): the
 /// first pages that [`pages_versioned`] gives. Without a version it is
 /// [`pages_through`].
 pub fn pages_through_versioned(
@@ -1233,7 +1233,7 @@ pub fn pages_through_versioned(
 }
 
 /// Compiles every build the manifest declares, each variant and target in
-/// each version of a shuffled paper ([`World::versioned_builds`]), in
+/// each shuffled version ([`World::versioned_builds`]), in
 /// parallel, each on its own handle of the world. Queries that do not read
 /// the variant, version or target run once and are shared.
 pub fn compile_all(world: &World) -> Vec<Output> {
@@ -1300,7 +1300,7 @@ fn run_builds<T: Send>(
 pub struct Output<T = Compiled> {
     /// The variant, or `None` for a project without variants.
     pub variant: Option<Name>,
-    /// The version of a shuffled paper: `None` for a project without
+    /// The shuffled version: `None` for a project without
     /// versions, and for every build of [`compile_builds`] and
     /// [`check_builds`], which keep the source order.
     pub version: Option<Name>,
@@ -1362,10 +1362,10 @@ impl Display for Failed {
 
 impl std::error::Error for Failed {}
 
-// ---- Versions of a shuffled paper (SPEC §6.4) ----
+// ---- shuffled versions (SPEC §6.4) ----
 
 /// One build of a project: a variant (`None` only for a project without
-/// variants), a version of a shuffled paper (`None` for a project without
+/// variants), a shuffled version (`None` for a project without
 /// versions, or a build that keeps the source order) and a target.
 #[derive(Debug, Clone, Eq, PartialEq, Hash)]
 pub struct BuildKey {
@@ -1675,7 +1675,7 @@ pub fn pages_versioned(
     })
 }
 
-/// [`text`] for a version of a shuffled paper (SPEC §6.4): the paragraphs
+/// [`text`] for a shuffled version (SPEC §6.4): the paragraphs
 /// of a variant of the world's document for a target, as the version sets
 /// them; `version` is `None` for a project without versions, as in
 /// [`World::versioned_builds`]. Fails as [`text`] does.

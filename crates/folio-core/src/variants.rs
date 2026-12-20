@@ -84,7 +84,7 @@ pub fn check_pairing(db: &dyn Db, project: Project, variant: Option<Name>) -> Ec
     check_version_pairing(db, project, variant, None).clone()
 }
 
-/// [`check_pairing`] for one version of a shuffled paper: each version's
+/// [`check_pairing`] for one shuffled version: each version's
 /// variants pair with each other, as each version and its mark scheme form
 /// their own numbering group (SPEC §6.4).
 #[salsa::tracked(returns(ref))]

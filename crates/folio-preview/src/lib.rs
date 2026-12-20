@@ -82,7 +82,7 @@
 //!    "lists": [..], "spans": [..], "banner": text | null, "diagnostics":
 //!    [..], "overlays": [..], "grids": [..], "fonts": g, "figures": f,
 //!    "partial": p}`:
-//!    `variant` and `version` name the build previewed (the version of a shuffled paper,
+//!    `variant` and `version` name the build previewed (the shuffled version,
 //!    null for a project without versions), `pages` is how many pages the
 //!    document has now (pages the
 //!    client had beyond it are gone), `lists` the indices of the pages
@@ -236,7 +236,7 @@ pub struct Options {
     /// The variant to preview. By default the first that the manifest
     /// declares for PDF.
     pub variant: Option<String>,
-    /// The version of a shuffled paper to preview (SPEC §6.4). By default
+    /// The shuffled version to preview (SPEC §6.4). By default
     /// the first that the manifest declares; the diagnostics are those of
     /// every version of the variant.
     pub version: Option<String>,
@@ -376,8 +376,8 @@ pub type OutputsHook = Arc<dyn Fn(&Outputs) + Send + Sync>;
 pub struct Outputs {
     /// The revision they were compiled from.
     pub revision: u64,
-    /// Each build the manifest declares, in each version of a shuffled
-    /// paper ([`folio::compile_all`]), in its order, with the project path
+    /// Each build the manifest declares, in each shuffled version
+    /// ([`folio::compile_all`]), in its order, with the project path
     /// the manifest writes its output to, if any. When an edit
     /// cancels any of them, none is handed over: the next revision is
     /// compiled once the project is quiet again.

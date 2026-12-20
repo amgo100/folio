@@ -846,7 +846,7 @@ fn edit_images() -> &'static [(String, Vec<u8>)] {
 pub type ManifestEdit = (&'static str, fn(&str, u8) -> Option<String>);
 
 /// The edits of [`differential`] to the manifest (SPEC §4.1, §6.1): the
-/// document's language, the versions of a shuffled paper, variants, their
+/// document's language, the shuffled versions, variants, their
 /// targets and numbering groups.
 pub const MANIFEST_EDITS: &[ManifestEdit] = &[
     ("lang", |text, choice| {

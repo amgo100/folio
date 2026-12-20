@@ -151,8 +151,8 @@ impl Project {
         }
     }
 
-    /// [`Project::build_name`] of a build of one version of a shuffled
-    /// paper (SPEC §6.4): `{project}-{variant}-{version}`, each part left
+    /// [`Project::build_name`] of a build of one shuffled version (SPEC §6.4):
+    /// `{project}-{variant}-{version}`, each part left
     /// out when the project has none.
     pub fn versioned_build_name(&self, variant: Option<&Name>, version: Option<&Name>) -> String {
         let mut name = self.build_name(variant);

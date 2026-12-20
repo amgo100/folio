@@ -57,11 +57,6 @@ Rules inside `@variant markscheme { … }` apply only to that variant.
 | `placeholder("text")` | The text in place of the content |
 | `block`, `inline` | The content |
 
-`space` was called `answer-space` before, and its properties
-`answer-height`, `answer-scale` and `answer-breakable`. The old names
-still work until the first edition, with a warning that offers to write
-the new ones: `space-height`, `space-scale` and `space-breakable`.
-
 The [stylesheets](stylesheets.md) page explains rules and selectors.
 
 ### 2. By condition, in the content
@@ -130,43 +125,44 @@ shows still takes its number in the exam, and the next figure is
 
 ## Shuffled versions
 
-A paper can come in several versions, each with the questions in its own
-order. List the versions in `[project]`:
+A document can come in several versions, each with its items in an order
+of its own: a quiz whose questions are dealt differently to each table, a
+worksheet in two orders, a set of cards. List the versions in
+`[project]`:
 
 ```toml
 versions = ["A", "B"]
 ```
 
-Every variant is then built once for each version: `folio build` writes
-`main-exam-A.pdf`, `main-markscheme-A.pdf`, `main-exam-B.pdf` and
-`main-markscheme-B.pdf`. Scripts read the version's name as `version`.
+Every variant is then built once for each version: with the variants
+`cards` and `answers`, `folio build` writes `main-cards-A.pdf`,
+`main-answers-A.pdf`, `main-cards-B.pdf` and `main-answers-B.pdf`.
+Scripts read the version's name as `version`.
 
 `#shuffle(seed: version)[...]` puts the blocks inside it in an order that
-the seed fixes. Each version's mark scheme takes its own version's order,
-and questions are numbered in the order they are printed:
+the seed fixes. Each version's variants take that version's order, and
+numbers follow the order things are printed in:
 
 ```fol
 #shuffle(seed: version)[
-  #question(marks: 2)[
-    A stone falls from rest for 3.0 s. Find its speed.
-    …
-  ]
-  #question(marks: 1)[
-    Give the unit of momentum in base units.
-    …
+  #section[
+    = Card
+    Translate _le chat_.
+    #in-variant("answers")[The cat.]
   ]
   …
 ]
 ```
 
 `shuffle(array, seed: version)` shuffles an array instead, such as a bank
-of questions:
+of words:
 
 ```fol
-#for q in shuffle(bank, seed: version) [
-  #question(marks: 1)[
-    #q.text
-    #answer(lines: 2)[#q.answer #mark("B1")]
+#for w in shuffle(bank, seed: version) [
+  #section[
+    = Card
+    Translate #w.word.
+    #in-variant("answers")[#w.meaning]
   ]
 ]
 ```
@@ -176,8 +172,8 @@ language edition, so a later release of Folio prints a version in the same
 order. A seed is a string or a number.
 
 - `folio build --versions B` builds version B only.
-- `#in-variant` content inside a `#shuffle` moves with the question before
-  it, so a mark-scheme note stays with its question.
+- `#in-variant` content inside a `#shuffle` moves with the item before
+  it, so a note for one variant stays with what it is about.
 - Write content for some variants inside a `#shuffle` with `#in-variant`,
   not `#if variant == ..`: a question that only the mark scheme has would
   change how many questions it shuffles, and so their order. Folio warns

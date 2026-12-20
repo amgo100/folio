@@ -76,7 +76,6 @@ pub use self::props::{ColumnProps, GroupId, PropId, Properties, Property};
 pub use self::rules::{
     BASE_STYLESHEET, Block, Cascade, Decl, DeclValue, Origin, Priority, Rule, SheetRules,
     StateRule, StepRule, Steps, base_from_source, cascade, component_sheets_from_source,
-    renamed_property,
 };
 pub use self::selector::{
     Attr, AttrOp, AttrTest, Combinator, Compound, NameNeeds, Need, Needs, NodeName, NodeView,
