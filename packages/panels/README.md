@@ -115,6 +115,17 @@ Seven layers:
   step each; never fonts or colours. `./toolbar-element` draws it as
   `<folio-toolbar>` (`defineToolbar()`), an ARIA toolbar with one tab stop
   and the arrow keys, a button that is on pressed.
+- The local formatting panel (`formatting.ts`, #150; SPEC §12.4, §5.5).
+  `LocalFormatting(panels, styleEditor)` is shown in local mode for an
+  element written as a call, and hidden in strict mode: bold and italic
+  toggles (the element's own override taken away where it has one, else
+  one that turns its computed value over), colour, size and alignment,
+  the element's own tracked overrides (declarations of origin `local`
+  written inside its call, from the style panel's computed style), each
+  removable, `clear` and `promote` into an id rule. Each edit is
+  `StyleEditor.format`, one undo step. `./formatting-element` draws it as
+  `<folio-local-formatting>` (`defineLocalFormatting()`), which hides
+  itself where the panel is not shown.
 - Web components (`./element`): `<folio-build-switcher>`,
   `<folio-diagnostics>`, `<folio-inspector>`, `<folio-style-panel>`,
   `<folio-insert-menu>`, `<folio-step-strip>` (each given its model) and
@@ -122,7 +133,8 @@ Seven layers:
   properties (`--folio-panel-accent`, `--folio-panel-border` and the
   others in `element.ts`, `--folio-source-*` for the pane), with `part`
   names. `./react`: `createPanels(React)`, a thin wrapper that takes React
-  as an argument, with the toolbar as `Toolbar`.
+  as an argument, with the toolbar as `Toolbar` and the local formatting
+  panel as `LocalFormatting`.
 
 Plain TypeScript with erasable syntax only, so Node runs it directly.
 `tsc -p tsconfig.json` type-checks it; `node --test test/*.test.mjs` runs
