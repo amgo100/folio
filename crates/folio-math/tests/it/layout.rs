@@ -125,6 +125,7 @@ fn quantity_runs(value: &str, unit: &str, alphabet: Option<folio_math::MathVaria
         value: Some(Number::parse(value).unwrap()),
         pm: None,
         unit: Some(Unit::parse(unit).unwrap()),
+        constant: None,
         span: Span::detached(),
     };
     let mut node = Node::Quantity(Arc::new(quantity));

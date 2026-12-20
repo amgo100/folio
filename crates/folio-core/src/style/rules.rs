@@ -733,8 +733,8 @@ pub fn base_from_source(db: &dyn Db, project: Project) -> EcoVec<Rule> {
 /// The `@variant` or `@target` block a rule is in: its kind and names.
 pub type Block = (EcoString, Vec<EcoString>);
 
-/// A component's default stylesheet compiled from its text: what
-/// `component_rules.rs` is written from.
+/// A component's default stylesheet compiled from its text: what its
+/// precompiled rules are written from.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SheetRules {
     /// The component's name.
@@ -750,8 +750,8 @@ pub struct SheetRules {
 }
 
 /// The default stylesheets of a project's components as compiling their
-/// text gives them, in every block whatever the build: what
-/// `component_rules.rs` is written from
+/// text gives them, in every block whatever the build: what their
+/// precompiled rules are written from
 /// ([`super::base::rust_of_component_sheets`]). Its diagnostics are
 /// reported, and so is what cannot be compiled ahead of time (tokens,
 /// `render` blocks, step rules, Office properties), so a test can check

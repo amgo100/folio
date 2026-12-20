@@ -637,6 +637,7 @@ impl Vm<'_> {
         let mut mass: Option<(ast::Expr<'_>, Span)> = None;
         let mut atomic: Option<(ast::Expr<'_>, Span)> = None;
         let numeric = matches!(func, MathFunc::Quantity | MathFunc::Num);
+        let mut show: Option<ast::Expr<'_>> = None;
         for item in args.arg_items() {
             match item.arg {
                 ast::Arg::Pos(expr) => pos.push((expr, item.ends_in_semicolon)),
@@ -648,8 +649,16 @@ impl Vm<'_> {
                 ast::Arg::Named(named) if numeric && named.name().get() == "pm" => {
                     pm = Some(named.expr());
                 }
-                ast::Arg::Named(named) if numeric && named.name().get() == "digits" => {
+                ast::Arg::Named(named)
+                    if (numeric || func == MathFunc::Constant)
+                        && named.name().get() == "digits" =>
+                {
                     digits = Some(named.expr());
+                }
+                ast::Arg::Named(named)
+                    if func == MathFunc::Constant && named.name().get() == "show" =>
+                {
+                    show = Some(named.expr());
                 }
                 ast::Arg::Named(named)
                     if let Some(&flag) = flag_names.iter().find(|&&n| n == named.name().get()) =>
@@ -736,7 +745,38 @@ impl Vm<'_> {
                     },
                     None => None,
                 };
-                math::Node::Quantity(Arc::new(quantity(value, pm, unit, digits, span)?))
+                let registry = crate::units::registry(self.db, self.project);
+                math::Node::Quantity(Arc::new(quantity(value, pm, unit, digits, registry, span)?))
+            }
+            MathFunc::Constant => {
+                let &[name_expr] = exprs.as_slice() else {
+                    return Err(arity(name, span, "the constant's name").into());
+                };
+                let Some(value) = self.value_in_math(name_expr)? else {
+                    bail!(name_expr.span(), "expected a constant's name");
+                };
+                let show = match show {
+                    Some(expr) => match self.value_in_math(expr)? {
+                        Some(value) => ConstantShow::read(&value, expr.span())?,
+                        None => bail!(expr.span(), "expected \"value\", \"symbol\" or \"both\""),
+                    },
+                    None => ConstantShow::Value,
+                };
+                let digits = match digits {
+                    Some(expr) => match self.value_in_math(expr)? {
+                        Some(value) => Some((value, expr.span())),
+                        None => bail!(expr.span(), "expected an integer"),
+                    },
+                    None => None,
+                };
+                let registry = crate::units::registry(self.db, self.project);
+                math::Node::Quantity(Arc::new(constant(
+                    Spanned::of(value, name_expr),
+                    show,
+                    digits,
+                    registry,
+                    span,
+                )?))
             }
             MathFunc::Nuclide => {
                 let (symbol, mass_pos, atomic_pos) = match exprs.as_slice() {
@@ -1549,6 +1589,7 @@ pub(super) fn quantity(
     pm: Option<(Number, Span)>,
     unit: Option<Spanned>,
     digits: Option<(Value, Span)>,
+    registry: &folio_math::UnitRegistry,
     span: Span,
 ) -> EvalResult<math::Quantity> {
     if let Some((pm, at)) = &pm
@@ -1562,7 +1603,7 @@ pub(super) fn quantity(
             value: Value::Str(text),
             span: at,
             literal,
-        }) => Some(Unit::parse(&text).map_err(|error| {
+        }) => Some(Unit::parse_in(&text, registry).map_err(|error| {
             let mut eval_error = EvalError::new(at, error.message);
             if literal {
                 eval_error = eval_error
@@ -1629,8 +1670,109 @@ pub(super) fn quantity(
         value,
         pm,
         unit,
+        constant: None,
         span,
     })
+}
+
+/// What `constant(..)` shows of a named constant.
+#[derive(Debug, Copy, Clone, Eq, PartialEq)]
+pub(super) enum ConstantShow {
+    /// Its value and unit: `9.81 m s⁻²`.
+    Value,
+    /// Its symbol: `g`.
+    Symbol,
+    /// Its symbol, then its value and unit: `g = 9.81 m s⁻²`.
+    Both,
+}
+
+impl ConstantShow {
+    /// Reads `show:`, an error at `at` for any other value.
+    pub(super) fn read(value: &Value, at: Span) -> EvalResult<Self> {
+        match value {
+            Value::Str(text) if text == "value" => Ok(Self::Value),
+            Value::Str(text) if text == "symbol" => Ok(Self::Symbol),
+            Value::Str(text) if text == "both" => Ok(Self::Both),
+            _ => Err(EvalError::new(at, "`show` is \"value\", \"symbol\" or \"both\"").into()),
+        }
+    }
+}
+
+/// A named constant of the unit registry as a quantity (D-1560-2):
+/// `constant("g")`, its value and unit, its symbol, or both, the value
+/// rounded to `digits` significant figures.
+pub(super) fn constant(
+    name: Spanned,
+    show: ConstantShow,
+    digits: Option<(Value, Span)>,
+    registry: &folio_math::UnitRegistry,
+    span: Span,
+) -> EvalResult<math::Quantity> {
+    let Value::Str(text) = &name.value else {
+        return Err(EvalError::new(
+            name.span,
+            eco_format!(
+                "expected a constant's name, found {}",
+                a_type(name.value.type_name())
+            ),
+        )
+        .with_hint("a constant's name is written in quotes: `constant(\"g\")`")
+        .into());
+    };
+    let Some(def) = registry.constant(text) else {
+        let names: Vec<&str> = registry.constants.iter().map(|c| c.name.as_str()).collect();
+        let error = EvalError::new(name.span, eco_format!("there is no constant `{text}`"));
+        let error = match crate::project::suggest(text, &names) {
+            Some(close) => error.with_hint(eco_format!("did you mean `{close}`?")),
+            None if names.is_empty() => error.with_hint(
+                "constants come from components: add one that declares them, such as \
+                 `physics`, to `[components]` in `folio.toml`",
+            ),
+            None => error.with_hint(eco_format!(
+                "the constants of this project are {}",
+                names
+                    .iter()
+                    .map(|n| eco_format!("`{n}`"))
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            )),
+        };
+        return Err(error.into());
+    };
+    let mut quantity = if show == ConstantShow::Symbol {
+        if let Some((_, at)) = digits {
+            bail!(
+                at,
+                "`digits` rounds a value, which `show: \"symbol\"` does not show"
+            );
+        }
+        math::Quantity {
+            value: None,
+            pm: None,
+            unit: None,
+            constant: None,
+            span,
+        }
+    } else {
+        quantity(
+            Some((def.value.clone(), name.span)),
+            None,
+            None,
+            digits,
+            registry,
+            span,
+        )?
+    };
+    if show != ConstantShow::Symbol {
+        quantity.unit = def.unit.clone();
+    }
+    quantity.constant = Some(Arc::new(math::Constant {
+        symbol: def.symbol.clone(),
+        subscript: def.subscript.clone(),
+        words: def.words.clone(),
+        shown: show != ConstantShow::Value,
+    }));
+    Ok(quantity)
 }
 
 /// Whether an expression in an equation is math, rather than a string or

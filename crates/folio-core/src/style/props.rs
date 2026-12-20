@@ -102,6 +102,27 @@ pub struct Properties {
     /// Built-in and office properties by unqualified name, component
     /// properties by qualified name, sorted.
     by_name: Vec<(QualifiedName, PropId)>,
+    /// The Office column mappings of the components' layout containers,
+    /// in the order the components are hosted (#1558).
+    office_columns: Vec<ColumnProps>,
+}
+
+/// A layout container's Office column mapping (`folio_component::
+/// OfficeColumns`), its properties resolved (SPEC §3.2, §11): what the Word
+/// and PowerPoint writers read to set an element's content as columns,
+/// whichever component's container it is (#1558).
+#[derive(Debug, Clone, Eq, PartialEq, Hash)]
+pub struct ColumnProps {
+    /// The number of columns.
+    pub count: PropId,
+    /// The space between columns.
+    pub gap: Option<PropId>,
+    /// A rule between columns, unless `none`.
+    pub rule: Option<PropId>,
+    /// `all` spans the columns.
+    pub span: Option<PropId>,
+    /// A property and its keyword the writers cannot express.
+    pub unexpressed: Vec<(PropId, Name)>,
 }
 
 impl Debug for Properties {
@@ -122,6 +143,7 @@ impl Properties {
             groups: GROUP_NAMES.iter().map(|&n| n.into()).collect(),
             members: vec![Vec::new(); GroupId::BUILTIN as usize],
             by_name: Vec::new(),
+            office_columns: Vec::new(),
         };
         for builtin in BUILTINS.iter() {
             this.push(builtin.clone());
@@ -190,7 +212,40 @@ impl Properties {
             }
         }
         this.by_name.sort_by(|a, b| a.0.cmp(&b.0));
+        let mut office_columns = Vec::new();
+        for component in host.into_iter().flat_map(ComponentHost::components) {
+            let namespace = component.manifest.namespace();
+            let find =
+                |name: &Name| this.find(&QualifiedName::qualified(namespace.clone(), name.clone()));
+            for container in &component.declarations.containers {
+                let Some(columns) = &container.office_columns else {
+                    continue;
+                };
+                // The registry checked that each is the component's own.
+                let Some(count) = find(&columns.count) else {
+                    continue;
+                };
+                let mapped = ColumnProps {
+                    count,
+                    gap: columns.gap.as_ref().and_then(find),
+                    rule: columns.rule.as_ref().and_then(find),
+                    span: columns.span.as_ref().and_then(find),
+                    unexpressed: columns
+                        .unexpressed
+                        .iter()
+                        .filter_map(|(property, keyword)| Some((find(property)?, keyword.clone())))
+                        .collect(),
+                };
+                office_columns.push(mapped);
+            }
+        }
+        this.office_columns = office_columns;
         this
+    }
+
+    /// The Office column mappings of the layout containers in use (#1558).
+    pub fn office_columns(&self) -> &[ColumnProps] {
+        &self.office_columns
     }
 
     fn push(&mut self, mut prop: Property) {

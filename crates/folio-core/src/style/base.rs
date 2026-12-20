@@ -1,22 +1,26 @@
 //! Stylesheets compiled ahead of time (SPEC §5.1, #438): the core's base
-//! stylesheet, and the default stylesheets of the first-party components.
+//! stylesheet, and the default stylesheets of components that the crate
+//! registering them hands over.
 //!
 //! Every build's cascade starts with the base stylesheet's rules, and with
-//! those of the first-party components' default sheets. Parsing and
-//! compiling them in every process and world cost several percent of a
-//! cold compile, so their rules are kept as Rust code instead:
-//! `base_rules.rs`, which [`rust_of_rules`] writes from the rules that
-//! compiling `base.fsty` gives ([`super::rules::base_from_source`]), and
-//! `component_rules.rs`, which [`rust_of_component_sheets`] writes from
-//! the default sheets of the components a test hosts
-//! ([`super::rules::component_sheets_from_source`]). A component's sheet
-//! is taken from there only when its text is the one compiled, byte for
-//! byte; any other sheet is parsed and compiled as before. The tests
-//! `base_rules` and `component_rules` in `folio-core` check that the files
-//! agree with the sheets and that the sheets compile without diagnostics;
-//! `FOLIO_BLESS=1` on them writes the files again.
+//! those of the components' default sheets. Parsing and compiling them in
+//! every process and world cost several percent of a cold compile, so
+//! their rules are kept as Rust code instead: `base_rules.rs`, which
+//! [`rust_of_rules`] writes from the rules that compiling `base.fsty` gives
+//! ([`super::rules::base_from_source`]), and, outside the core, code that
+//! [`rust_of_component_sheets`] writes from components' default sheets
+//! ([`super::rules::component_sheets_from_source`]), which the crate that
+//! registers the components hands to the core with
+//! [`register_precompiled`]: `folio` does so for the first-party ones
+//! (`first_party_sheets.rs`), so the core names no component (#1558). A
+//! component's sheet is taken from there only when its text is the one
+//! compiled, byte for byte; any other sheet is parsed and compiled as
+//! before. The tests `base_rules` and `component_rules` in `folio-core`
+//! check that the files agree with the sheets and that the sheets compile
+//! without diagnostics; `FOLIO_BLESS=1` on them writes the files again.
 
 use std::fmt::{self, Write as _};
+use std::sync::RwLock;
 
 use ecow::EcoString;
 use folio_component::{Abs, Em, Name, QualifiedName, Scalar, Target};
@@ -33,9 +37,6 @@ use crate::eval::{self, Fraction, Length};
 
 #[path = "base_rules.rs"]
 mod generated;
-
-#[path = "component_rules.rs"]
-mod components;
 
 /// The number of rules written in `base.fsty`, each with its selector
 /// list: the source order the rules after them continue from.
@@ -61,17 +62,21 @@ pub(super) fn rules(db: &dyn Db, props: &Properties, host: Option<&ComponentHost
     builder.out
 }
 
-/// A component's default stylesheet compiled ahead of time.
-pub(crate) struct Precompiled {
+/// A component's default stylesheet compiled ahead of time, as code that
+/// [`rust_of_component_sheets`] writes: the crate that registers the
+/// component hands it to the core with [`register_precompiled`], so the
+/// core holds no component's rules (#1558).
+#[doc(hidden)]
+pub struct Precompiled {
     /// The name of the component whose sheet it is: its rules name that
     /// component's elements and properties.
-    pub(crate) component: &'static str,
+    pub component: &'static str,
     /// The sheet's text, as the component gives it.
-    pub(crate) text: &'static str,
+    pub text: &'static str,
     /// The number of its items that take a place in source order.
-    pub(crate) items: u32,
+    pub items: u32,
     /// Builds its rules.
-    rules: fn(&mut Builder<'_>),
+    pub rules: fn(&mut Builder<'_>),
 }
 
 impl fmt::Debug for Precompiled {
@@ -82,11 +87,31 @@ impl fmt::Debug for Precompiled {
     }
 }
 
+/// The precompiled default sheets handed to the core, in the order they
+/// were handed.
+static REGISTERED: RwLock<Vec<&'static [Precompiled]>> = RwLock::new(Vec::new());
+
+/// Hands the core default stylesheets compiled ahead of time (#438, #1558):
+/// a component whose sheet's text is one of them, byte for byte, takes its
+/// rules from there instead of parsing and compiling the sheet. The rules
+/// are the ones compiling the text gives, so whether they are handed
+/// changes nothing but the time a cold compile takes. Handing the same
+/// sheets again does nothing.
+#[doc(hidden)]
+pub fn register_precompiled(sheets: &'static [Precompiled]) {
+    let mut registered = REGISTERED.write().unwrap_or_else(|e| e.into_inner());
+    if !registered.iter().any(|s| std::ptr::eq(*s, sheets)) {
+        registered.push(sheets);
+    }
+}
+
 /// The default stylesheet of the component named `component` compiled
 /// ahead of time, if its text is `text`.
 pub(crate) fn precompiled(component: &str, text: &str) -> Option<&'static Precompiled> {
-    components::SHEETS
+    let registered = REGISTERED.read().unwrap_or_else(|e| e.into_inner());
+    registered
         .iter()
+        .flat_map(|sheets| sheets.iter())
         .find(|sheet| sheet.component == component && sheet.text == text)
 }
 
@@ -133,7 +158,8 @@ pub(super) fn component_rules(
 }
 
 /// What the generated code builds rules with.
-pub(super) struct Builder<'a> {
+#[doc(hidden)]
+pub struct Builder<'a> {
     db: &'a dyn Db,
     props: &'a Properties,
     /// The components in use, which the base sheet's part names resolve
@@ -150,16 +176,25 @@ pub(super) struct Builder<'a> {
     out: Vec<Rule>,
 }
 
+impl fmt::Debug for Builder<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Builder")
+            .field("origin", &self.origin)
+            .field("offset", &self.offset)
+            .finish_non_exhaustive()
+    }
+}
+
 impl Builder<'_> {
     /// A rule of source order `order`, with its declarations as property
     /// names and values.
-    pub(super) fn rule(&mut self, order: u32, selector: Selector, decls: Vec<(&str, Declared)>) {
+    pub fn rule(&mut self, order: u32, selector: Selector, decls: Vec<(&str, Declared)>) {
         self.rule_in(&[], order, selector, decls);
     }
 
     /// A rule in `@variant` and `@target` blocks, as their kinds and
     /// names, outermost first: kept when every block applies to the build.
-    pub(super) fn rule_in(
+    pub fn rule_in(
         &mut self,
         blocks: &[(&str, &[&str])],
         order: u32,
@@ -206,7 +241,7 @@ impl Builder<'_> {
     /// A rule in blocks, as [`Builder::rule_in`] makes it, that also
     /// declares render templates, such as a `trailer`: each the text of
     /// its declaration, parsed again.
-    pub(super) fn rule_with_templates(
+    pub fn rule_with_templates(
         &mut self,
         blocks: &[(&str, &[&str])],
         order: u32,
@@ -303,28 +338,33 @@ impl Builder<'_> {
 // The pieces the generated code is written with. Some serve values the
 // base sheet does not hold today, so a change to it needs no new piece.
 
-pub(super) fn sel(steps: Vec<(Option<Combinator>, Compound)>) -> Selector {
+#[doc(hidden)]
+pub fn sel(steps: Vec<(Option<Combinator>, Compound)>) -> Selector {
     Selector {
         steps: steps.into_iter().collect(),
     }
 }
 
-pub(super) fn el(name: &str) -> Option<NodeName> {
+#[doc(hidden)]
+pub fn el(name: &str) -> Option<NodeName> {
     Some(NodeName::Element(QualifiedName::unqualified(name_of(name))))
 }
 
-pub(super) fn qel(namespace: &str, name: &str) -> Option<NodeName> {
+#[doc(hidden)]
+pub fn qel(namespace: &str, name: &str) -> Option<NodeName> {
     Some(NodeName::Element(QualifiedName::qualified(
         name_of(namespace),
         name_of(name),
     )))
 }
 
-pub(super) fn part(name: &str) -> Option<NodeName> {
+#[doc(hidden)]
+pub fn part(name: &str) -> Option<NodeName> {
     Some(NodeName::Part(name_of(name)))
 }
 
-pub(super) fn compound(
+#[doc(hidden)]
+pub fn compound(
     name: Option<NodeName>,
     classes: &[&str],
     label: Option<&str>,
@@ -340,53 +380,63 @@ pub(super) fn compound(
     }
 }
 
-pub(super) fn attr(field: &str, test: Option<(AttrOp, eval::Value)>) -> AttrTest {
+#[doc(hidden)]
+pub fn attr(field: &str, test: Option<(AttrOp, eval::Value)>) -> AttrTest {
     AttrTest {
         field: field.into(),
         test,
     }
 }
 
-pub(super) fn kw(word: &str) -> Declared {
+#[doc(hidden)]
+pub fn kw(word: &str) -> Declared {
     Declared::Keyword(name_of(word))
 }
 
-pub(super) fn val(value: eval::Value) -> Declared {
+#[doc(hidden)]
+pub fn val(value: eval::Value) -> Declared {
     Declared::Value(value)
 }
 
-pub(super) fn list(items: Vec<Declared>) -> Declared {
+#[doc(hidden)]
+pub fn list(items: Vec<Declared>) -> Declared {
     Declared::List(items.into_iter().collect())
 }
 
 #[allow(dead_code, reason = "for values base.fsty may hold")]
-pub(super) fn call(name: &str, args: Vec<Declared>) -> Declared {
+#[doc(hidden)]
+pub fn call(name: &str, args: Vec<Declared>) -> Declared {
     Declared::Call(name_of(name), args.into_iter().collect())
 }
 
-pub(super) fn len(pt: f64, em: f64) -> eval::Value {
+#[doc(hidden)]
+pub fn len(pt: f64, em: f64) -> eval::Value {
     eval::Value::Length(Length {
         abs: Abs::pt(pt),
         em: Em::new(em),
     })
 }
 
-pub(super) fn str(text: &str) -> eval::Value {
+#[doc(hidden)]
+pub fn str(text: &str) -> eval::Value {
     eval::Value::Str(text.into())
 }
 
 #[allow(dead_code, reason = "for values base.fsty may hold")]
-pub(super) fn float(value: f64) -> eval::Value {
+#[doc(hidden)]
+pub fn float(value: f64) -> eval::Value {
     eval::Value::Float(Scalar::new(value))
 }
 
 #[allow(dead_code, reason = "for values base.fsty may hold")]
-pub(super) fn rgba(r: u8, g: u8, b: u8, a: u8) -> eval::Value {
+#[doc(hidden)]
+pub fn rgba(r: u8, g: u8, b: u8, a: u8) -> eval::Value {
     eval::Value::Color(folio_component::Color::rgba(r, g, b, a))
 }
 
 #[allow(dead_code, reason = "for values base.fsty may hold")]
-pub(super) fn fr(value: f64) -> eval::Value {
+#[doc(hidden)]
+pub fn fr(value: f64) -> eval::Value {
     eval::Value::Fraction(Fraction(Scalar::new(value)))
 }
 
@@ -419,19 +469,21 @@ pub fn rust_of_rules(rules: &[Rule], props: &Properties) -> String {
     out
 }
 
-/// The Rust code of `component_rules.rs` for the default sheets of
-/// components, compiled: where `precompiled` finds them.
+/// The Rust code of components' default sheets, compiled, which the crate
+/// that registers them hands to [`register_precompiled`]: `folio`'s
+/// `first_party_sheets.rs`.
 pub fn rust_of_component_sheets(sheets: &[SheetRules], props: &Properties) -> String {
     let mut out = String::new();
     out.push_str(
         "// The default stylesheets of the first-party components, compiled:\n\
-         // written by the test `component_rules` of `folio-core` (see `base.rs`),\n\
-         // not by hand. `FOLIO_BLESS=1 cargo test -p folio-core --test it\n\
-         // component_rules::` writes it again.\n\n\
+         // written by the test `component_rules` of `folio-core` (see its\n\
+         // `style/base.rs`), not by hand, and handed to the core when the\n\
+         // components are registered. `FOLIO_BLESS=1 cargo test -p folio-core\n\
+         // --test it component_rules::` writes it again.\n\n\
          #![allow(clippy::all)]\n\n\
-         use super::*;\n\n",
+         use folio_core::style::precompiled::*;\n\n",
     );
-    out.push_str("#[rustfmt::skip]\npub(super) const SHEETS: &[Precompiled] = &[\n");
+    out.push_str("#[rustfmt::skip]\npub(crate) const SHEETS: &[Precompiled] = &[\n");
     for (i, sheet) in sheets.iter().enumerate() {
         let _ = writeln!(
             out,

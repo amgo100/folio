@@ -1,12 +1,13 @@
 //! The default stylesheets of the first-party components compiled ahead of
-//! time (#438): `component_rules.rs` is what compiling their text gives,
+//! time (#438): `folio`'s `first_party_sheets.rs`, which `folio` hands to
+//! the core when it registers them (#1558), is what compiling their text gives,
 //! the sheets compile without diagnostics and hold nothing that cannot be
 //! compiled so, and a build's cascade holds their rules at the components'
 //! origin, in the blocks that apply to it. The list of components here is
 //! the first-party one (`folio::WorldBuilder::first_party`); the test
 //! `first_party_sheets_are_precompiled` of `folio` checks that they agree.
 //! `FOLIO_BLESS=1 cargo test -p folio-core --test it component_rules::` writes
-//! `component_rules.rs` again after a sheet changes.
+//! `first_party_sheets.rs` again after a sheet changes.
 
 use crate::support;
 
@@ -70,7 +71,7 @@ fn component_rules_are_compiled_from_the_sheets() {
     let host = folio_core::db::component_host(&db, project).as_ref();
     let props = Properties::new(host, std::iter::empty());
     let code = rust_of_component_sheets(sheets, &props);
-    let file = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/style/component_rules.rs");
+    let file = Path::new(env!("CARGO_MANIFEST_DIR")).join("../folio/src/first_party_sheets.rs");
     if std::env::var_os("FOLIO_BLESS").is_some() {
         // Code that does not compile would stop this test from building.
         assert!(
@@ -85,7 +86,7 @@ fn component_rules_are_compiled_from_the_sheets() {
     assert_eq!(
         std::fs::read_to_string(&file).unwrap(),
         code,
-        "component_rules.rs is out of date: run \
+        "folio's first_party_sheets.rs is out of date: run \
          `FOLIO_BLESS=1 cargo test -p folio-core --test it component_rules::`"
     );
 

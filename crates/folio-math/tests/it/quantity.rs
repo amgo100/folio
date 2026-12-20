@@ -12,6 +12,7 @@ fn quantity(value: Option<&str>, pm: Option<&str>, unit: Option<&str>) -> Quanti
         value: value.map(|v| Number::parse(v).unwrap()),
         pm: pm.map(|v| Number::parse(v).unwrap()),
         unit: unit.map(|u| Unit::parse(u).unwrap()),
+        constant: None,
         span: Span::detached(),
     }
 }
@@ -201,4 +202,45 @@ fn numbers_in_formulas_read_in_their_format() {
     );
     assert_eq!(power.reading(&NumberFormat::COMMA), "x^(9,81)");
     assert_eq!(power.reading(&NumberFormat::POINT), "x^(9, 81)");
+}
+
+#[test]
+fn a_constant_shows_its_symbol_before_its_value() {
+    use folio_math::Constant;
+    use std::sync::Arc;
+    let mut g = quantity(Some("9.81"), None, Some("m s^-2"));
+    g.constant = Some(Arc::new(Constant {
+        symbol: "g".into(),
+        subscript: None,
+        words: None,
+        shown: true,
+    }));
+    assert!(g.shows_symbol());
+    assert_eq!(
+        en(&g),
+        "[g, rel(=), num(9.81), space(_), sym(m), space(_), \
+         attach([sym(s)], sup: [vary(−), num(2)])]"
+    );
+    assert_eq!(
+        g.plain_text(&NumberFormat::POINT),
+        "g\u{a0}=\u{a0}9.81\u{202f}m\u{202f}s⁻²"
+    );
+    let mut n = quantity(None, None, None);
+    n.constant = Some(Arc::new(Constant {
+        symbol: "N".into(),
+        subscript: Some("A".into()),
+        words: None,
+        shown: true,
+    }));
+    assert_eq!(en(&n), "[attach([N], sub: [text(\"A\")])]");
+    // Not shown, a constant is its value alone.
+    let mut value = quantity(Some("9.81"), None, None);
+    value.constant = Some(Arc::new(Constant {
+        symbol: "g".into(),
+        subscript: None,
+        words: None,
+        shown: false,
+    }));
+    assert!(!value.shows_symbol());
+    assert_eq!(en(&value), "[num(9.81)]");
 }

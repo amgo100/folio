@@ -888,6 +888,10 @@ fn read_package(
                 .with_effect(p.effect)
         })
         .collect();
+    // Its units, prefixes and named constants (D-1560-1).
+    declarations.units = manifest.units.iter().cloned().collect();
+    declarations.prefixes = manifest.prefixes.iter().cloned().collect();
+    declarations.constants = manifest.constants.iter().cloned().collect();
 
     // The default stylesheet, with its render templates.
     if let Some(style) = &manifest.style {

@@ -37,4 +37,5 @@ pub mod runtime;
 pub mod span_map;
 pub mod style;
 pub mod text;
+pub mod units;
 pub mod variants;
