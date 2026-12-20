@@ -1340,6 +1340,11 @@ fn structure_of(block: &TextBlock, s: &Structure<'_>, in_note: bool) -> Tag {
     if role == Role::Section && s.untitled.contains(&block.location) {
         role = Role::Group;
     }
+    // A note a component or the project declares is a note, as a sidenote
+    // is (#1334).
+    if block.margin && block.element.namespace.is_some() {
+        role = Role::Note;
+    }
     // The node of its span, as its boxes name it, with its instance.
     let mut tag = Tag::new(role, located(block.span, block.location));
     // A float may be drawn out of reading order (SPEC §7.5, #791); its
