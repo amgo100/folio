@@ -820,4 +820,3 @@ fn a_first_declaration_keeps_crlf_line_breaks() {
     apply(&mut world, &change);
     assert_eq!(sheet(&world), "heading {\n  font-size: 14pt;\n}\n");
 }
-

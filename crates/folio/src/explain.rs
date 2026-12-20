@@ -109,7 +109,7 @@ pub fn explain(
     explain_versioned(world, target, variant, None, location)
 }
 
-/// [`explain`] in a version of a shuffled paper (SPEC §6.4), whose
+/// [`explain`] in a shuffled version (SPEC §6.4), whose
 /// element instances its own loop iterations made. Without a version it
 /// is [`explain`].
 pub fn explain_versioned(

@@ -98,8 +98,7 @@ pub(crate) struct Kept {
     panicked: Condvar,
 }
 
-/// The build [`Kept`] keeps what it gave: its variant, its version of a
-/// shuffled paper and its target.
+/// The build [`Kept`] keeps what it gave: its variant, its shuffled version and its target.
 pub(crate) type KeptBuild = (Option<Name>, Option<Name>, Target);
 
 /// What the last compilation or check of a build that did not panic gave.

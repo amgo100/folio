@@ -3416,4 +3416,3 @@ fn is_keyword_value(decl: ast::Declaration<'_>) -> bool {
         (Some(ast::Expr::None(_) | ast::Expr::Auto(_)), None)
     )
 }
-

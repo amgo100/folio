@@ -258,7 +258,7 @@ pub(crate) enum Mode {
     /// `version` stops evaluation.
     Shared,
     /// For one variant, or for the only build of a project without variants
-    /// (`None`), and one version of a shuffled paper, or none for a project
+    /// (`None`), and one shuffled version, or none for a project
     /// without versions (SPEC §6.4).
     Variant(Option<Name>, Option<Name>),
 }

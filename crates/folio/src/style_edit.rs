@@ -527,11 +527,7 @@ fn declaration_edits(
             }
         }
         (Some(rule), None) => {
-            for decl in rule
-                .declarations
-                .iter()
-                .filter(|d| &d.property == property)
-            {
+            for decl in rule.declarations.iter().filter(|d| &d.property == property) {
                 edits.delete(declaration_extent(&text, decl));
             }
         }
@@ -1895,4 +1891,3 @@ pub fn set_master_property(
 fn quoted(name: &str) -> EcoString {
     eco_format!("\"{}\"", name.replace('\\', "\\\\").replace('"', "\\\""))
 }
-

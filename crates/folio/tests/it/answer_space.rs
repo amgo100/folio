@@ -1097,7 +1097,9 @@ fn the_old_names_are_not_read() {
         .map(|d| d.message.to_string())
         .collect();
     assert!(
-        messages.iter().any(|m| m.contains("unknown property `answer-height`")),
+        messages
+            .iter()
+            .any(|m| m.contains("unknown property `answer-height`")),
         "{messages:?}"
     );
     assert!(

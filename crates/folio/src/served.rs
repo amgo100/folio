@@ -11,7 +11,7 @@
 //! checks it against `folio.lock` by version and the hash of its files, as
 //! today. [`serve`] sets a package's files; [`update_report`] tells, before
 //! a project moves to another version, which pages, slides or documents of
-//! which builds change, in every version of a shuffled paper; and
+//! which builds change, in every shuffled version; and
 //! [`crate::loader::lock_components`] locks a served package in
 //! `folio.lock` as it locks one by path.
 
@@ -124,7 +124,7 @@ pub enum Unit {
 pub struct PageChanges {
     /// The variant, or `None` for a project without variants.
     pub variant: Option<Name>,
-    /// The version of a shuffled paper, or `None` for a project without
+    /// The shuffled version, or `None` for a project without
     /// versions.
     pub version: Option<Name>,
     /// The target whose pages these are.
@@ -272,7 +272,7 @@ fn reached(parts: &BTreeMap<String, Vec<u8>>, part: &str) -> BTreeSet<String> {
 
 /// Which pages of which builds change if the host serves `files` for the
 /// package `name` in place of what it serves now: every build the
-/// manifest declares, in every version of a shuffled paper
+/// manifest declares, in every shuffled version
 /// ([`World::versioned_builds`]), laid out or built before and after. PDF
 /// builds compare their pages' content hashes ([`Pages::changed`]); a
 /// PowerPoint build lists the slides whose parts, or any part they reach

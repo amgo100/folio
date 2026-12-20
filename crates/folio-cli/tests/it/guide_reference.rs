@@ -172,10 +172,10 @@ fn shuffled_versions_build_one_at_a_time() {
     let dir = copy_of("cli/shuffled");
     let output = folio(
         dir.path(),
-        &["build", "--versions", "B", "--variant", "exam"],
+        &["build", "--versions", "B", "--variant", "quiz"],
     );
     assert!(output.status.success(), "{}", stderr(&output));
-    assert_eq!(stderr(&output), "wrote out/B/main-exam.pdf\n");
+    assert_eq!(stderr(&output), "wrote out/B/main-quiz.pdf\n");
 }
 
 #[test]

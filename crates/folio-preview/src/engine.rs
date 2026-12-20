@@ -137,7 +137,7 @@ pub(crate) struct Published {
     pub(crate) revision: u64,
     /// The previewed variant.
     pub(crate) variant: Option<String>,
-    /// The previewed version of a shuffled paper.
+    /// The previewed shuffled version.
     pub(crate) version: Option<String>,
     /// The previewed target.
     pub(crate) target: &'static str,
@@ -1654,7 +1654,7 @@ impl Engine {
         let _ = thread::Builder::new()
             .name("folio-preview-write".into())
             .spawn(move || {
-                // Every build, each version of a shuffled paper among them,
+                // Every build, each shuffled version among them,
                 // as `folio build` writes them (SPEC §6.4).
                 let manifest = handle.manifest().clone();
                 let outputs = folio::compile_all(&handle);
@@ -1716,7 +1716,7 @@ fn unshown(outputs: &[(folio::Output, Option<String>)], shown: &[Diagnostic]) ->
     unshown
 }
 
-/// A build the preview shows: a variant, a version of a shuffled paper
+/// A build the preview shows: a variant, a shuffled version
 /// and a target.
 type Previewed = (Option<Name>, Option<Name>, Target);
 

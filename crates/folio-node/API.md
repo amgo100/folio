@@ -216,7 +216,7 @@ shares of its width (`(25%, 75%,)`), as `{ files, label }` like
 
 ## 0.2.29
 
-Reads drawings in versions of shuffled papers (SPEC §6.4, §9.6, #156).
+Reads drawings in shuffled versions (SPEC §6.4, §9.6, #156).
 `Project.graphic` and `Project.graphicLabel` take an optional last
 argument, `version`: the drawing is read on that version's pages, where
 shuffling moved it. Breaks nothing.

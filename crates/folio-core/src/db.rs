@@ -315,7 +315,7 @@ impl Debug for FileContent {
 }
 
 /// One output of a project: its target, its variant, or none when the
-/// manifest declares no variants, and its version of a shuffled paper, or
+/// manifest declares no variants, and its shuffled version, or
 /// none when the manifest declares no versions (SPEC §6.4).
 ///
 /// A build may also be a layout pass of the page-number fixpoint (SPEC
@@ -335,7 +335,7 @@ pub struct Build<'db> {
     pub target: Target,
     #[returns(ref)]
     pub variant: Option<Name>,
-    /// The version of a shuffled paper; `None` for a project without
+    /// The shuffled version; `None` for a project without
     /// versions.
     #[returns(ref)]
     pub version: Option<Name>,
@@ -487,7 +487,7 @@ impl<'db> Build<'db> {
         )
     }
 
-    /// The build of one version of a shuffled paper (SPEC §6.4): a
+    /// The build of one shuffled version (SPEC §6.4): a
     /// project's output for a target, a variant and a version.
     pub fn versioned(
         db: &'db dyn Db,

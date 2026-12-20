@@ -312,8 +312,8 @@ pub fn rename_label(world: &World, from: &str, to: &str) -> Result<Rename, Renam
     })
 }
 
-/// The labels the elements of every build's document have, in each
-/// version of a shuffled paper, and the lines of their formulas, however
+/// The labels the elements of every build's document have, in each shuffled
+/// version, and the lines of their formulas, however
 /// they were given; and the sources the builds read. A document that
 /// cannot be evaluated, or holds a construct that failed to (an `error`
 /// marker), refuses the rename: the labels its scripts give are not known.
@@ -664,7 +664,7 @@ mod tests {
             Err(RenameError::InUse("q1".into(), None))
         );
         assert!(rename(&scripted, "main.fol", at, "q2").is_ok());
-        // A label a script gives in one version of a shuffled paper only.
+        // A label a script gives in one shuffled version only.
         let manifest = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\n\
                         compiler = \"0.0.0\"\nversions = [\"A\", \"B\"]\n";
         let mut versioned = World::builder().build(manifest, None).unwrap();
