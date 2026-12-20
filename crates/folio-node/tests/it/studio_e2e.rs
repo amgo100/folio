@@ -58,6 +58,9 @@ fn studio_passes_its_end_to_end_tests() {
         ])
         .args(&tests)
         .env("FOLIO_NODE_ADDON", &copy)
+        // The copy has no dictionaries beside it: the repository's
+        // (D-1587-1).
+        .env("FOLIO_DICTIONARIES", root.join("dictionaries"))
         .env_remove("NODE_OPTIONS")
         .output()
         .expect("node runs");

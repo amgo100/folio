@@ -486,6 +486,40 @@ impl Project {
         }))
     }
 
+    /// The misspelled words of a build's text, as the addon's
+    /// `Project.spelling` answers: `[{ path, start, end, word, lang }]`,
+    /// checked with the dictionaries `loadDictionary` loaded (D-1587-1).
+    pub fn spelling(
+        &self,
+        target: &str,
+        variant: Option<String>,
+        version: Option<String>,
+    ) -> Result<JsValue, JsError> {
+        let found = self
+            .host
+            .spelling(target, variant.as_deref(), version.as_deref())
+            .map_err(js)?;
+        let found: Vec<_> = found
+            .into_iter()
+            .map(|m| {
+                serde_json::json!({
+                    "path": m.path,
+                    "start": m.bytes.start,
+                    "end": m.bytes.end,
+                    "word": m.word,
+                    "lang": m.lang,
+                })
+            })
+            .collect();
+        json(&found)
+    }
+
+    /// The suggestions for a word in a language, best first, as the
+    /// addon's `Project.suggest` answers.
+    pub fn suggest(&self, lang: &str, word: &str) -> Vec<String> {
+        folio_node::spelling::suggest(lang, word)
+    }
+
     /// The deck of a variant for the live target, or `null` when nothing
     /// in it starts a slide.
     pub fn deck(&mut self, variant: Option<String>) -> Result<Option<Deck>, JsError> {
@@ -687,4 +721,20 @@ impl Deck {
             .map(|f| bytes(f).into())
             .collect())
     }
+}
+
+/// Loads the dictionary of a language (a BCP 47 tag such as `en-GB`) for
+/// every project of the module, from its affix file and its word list,
+/// plain or compressed with zlib, as the addon's `loadDictionary` does
+/// (D-1587-1): the module carries no dictionaries, and a host fetches those
+/// it wants.
+#[wasm_bindgen(js_name = loadDictionary)]
+pub fn load_dictionary(name: &str, aff: &[u8], dic: &[u8]) -> Result<(), JsError> {
+    folio_node::spelling::load_dictionary(name, aff, dic).map_err(js)
+}
+
+/// The names of the dictionaries loaded, in order.
+#[wasm_bindgen]
+pub fn dictionaries() -> Vec<String> {
+    folio_node::spelling::dictionaries()
 }

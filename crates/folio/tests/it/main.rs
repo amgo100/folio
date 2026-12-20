@@ -135,7 +135,6 @@ mod slides;
 mod sources_read;
 mod span_map;
 mod speaker;
-#[cfg(feature = "spell")]
 mod spell;
 mod stages;
 mod states;

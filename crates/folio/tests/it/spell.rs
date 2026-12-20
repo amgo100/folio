@@ -22,8 +22,19 @@ fn world(text: &str) -> World {
     world
 }
 
+/// A checker with the repository's dictionaries loaded, as a host loads
+/// them (D-1587-1).
+fn checker() -> Checker {
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../dictionaries");
+    let checker = Checker::new();
+    for name in ["en-GB", "en-US", "pl"] {
+        checker.load_files(&dir, name).unwrap();
+    }
+    checker
+}
+
 fn found(world: &World) -> Vec<Misspelling> {
-    spell::misspellings(world, &Checker::new(), Target::Pdf, None, None).unwrap()
+    spell::misspellings(world, &checker(), Target::Pdf, None, None).unwrap()
 }
 
 fn words(found: &[Misspelling]) -> Vec<(&str, &str)> {
@@ -56,6 +67,21 @@ fn misspellings_in_mixed_english_and_polish() {
     }
     let last = found.last().unwrap();
     assert_eq!(last.bytes.start, text.rfind("colour").unwrap());
+}
+
+#[test]
+fn only_the_languages_loaded_are_checked() {
+    let world = world("Light of a wavelenght. #emph(class: \"pl\")[Prędkość śwatła jest stała.]\n");
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../dictionaries");
+    let checker = Checker::new();
+    assert!(
+        spell::misspellings(&world, &checker, Target::Pdf, None, None)
+            .unwrap()
+            .is_empty()
+    );
+    checker.load_files(&dir, "pl").unwrap();
+    let found = spell::misspellings(&world, &checker, Target::Pdf, None, None).unwrap();
+    assert_eq!(words(&found), [("śwatła", "pl")]);
 }
 
 #[test]
@@ -99,7 +125,7 @@ fn squiggles_under_what_a_page_shows() {
 #[test]
 fn a_suggestion_is_a_transaction() {
     let mut world = world("A wave of recieved energy.\n");
-    let checker = Checker::new();
+    let checker = checker();
     let found = spell::misspellings(&world, &checker, Target::Pdf, None, None).unwrap();
     let suggestion = checker
         .suggest(&found[0].lang, &found[0].word)
@@ -134,7 +160,7 @@ fn a_suggestion_is_a_transaction() {
 #[test]
 fn a_word_in_a_string_is_corrected_in_the_string() {
     let mut world = world("#strong(\"recieved\") and recieved.\n");
-    let checker = Checker::new();
+    let checker = checker();
     let found = spell::misspellings(&world, &checker, Target::Pdf, None, None).unwrap();
     assert_eq!(found.len(), 2, "{found:?}");
     let mut editor = Editor::new();

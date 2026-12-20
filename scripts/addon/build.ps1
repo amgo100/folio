@@ -82,7 +82,7 @@ if (Test-Path $manifest) {
         description = "Folio as a Node.js native addon for host applications (prebuilt; docs/addon.md)."
         license = "Apache-2.0"
         main = "index.js"
-        files = @("index.js", "*.node", "build/", "LICENSE", "NOTICE", "THIRD-PARTY-LICENCES-*.txt")
+        files = @("index.js", "*.node", "build/", "dictionaries/", "LICENSE", "NOTICE", "THIRD-PARTY-LICENCES-*.txt")
         folio = [ordered]@{ commit = $commit; compiler = $compiler; api = $api }
     }
     # UTF-8 without a byte order mark, which npm reads.
@@ -90,6 +90,8 @@ if (Test-Path $manifest) {
     foreach ($f in @("scripts\addon\index.js", "LICENSE", "NOTICE")) {
         Copy-Item (Join-Path $root $f) $pkg
     }
+    # Spell checking's dictionaries, which the host loads (D-1587-1).
+    Copy-Item (Join-Path $root "dictionaries") $pkg -Recurse
 }
 
 # The paths into the checkout and into Cargo's home, remapped as build.sh
