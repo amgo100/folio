@@ -51,6 +51,9 @@ test("Alt+Down moves a question past the next, and undo puts it back", { skip },
   // The outline is read again from the new pages.
   await window.waitForFunction(() =>
     document.querySelector("#doc-outline [role=treeitem]")?.textContent?.includes("A ball is kicked"));
+  // The focus followed the moved question to its new place.
+  await window.waitForFunction(() => document.activeElement?.closest("#doc-outline")
+    && document.activeElement.textContent?.includes("A cyclist rides"));
   await window.locator("#editor").focus();
   await window.keyboard.press("Control+z");
   await until("undo puts it back", (s) => s.text === before);

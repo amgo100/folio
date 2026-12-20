@@ -75,6 +75,9 @@ export class OutlineView {
   private focused = 0;
   private timer: ReturnType<typeof setTimeout> | null = null;
   private dragged: number | null = null;
+  /** The entries rendered last, and the entry a move moved, which the focus follows. */
+  private shown: readonly OutlineEntry[] = [];
+  private moved: OutlineEntry | null = null;
   private disposed = false;
   private readonly stops: (() => void)[] = [];
   private readonly container: HTMLElement;
@@ -185,7 +188,15 @@ export class OutlineView {
   private render(): void {
     const entries = this.entries;
     this.empty.hidden = entries.length > 0;
+    // The focus stays on its entry, wherever a move or an edit put it: the
+    // entry moved last, else the one focused, found by what it is.
+    const hadFocus = this.list.contains(document.activeElement);
+    const was = this.moved ?? this.shown[this.focused];
+    this.moved = null;
+    const same = was ? entries.findIndex((e) => e.name === was.name && e.depth === was.depth && e.title === was.title) : -1;
+    if (same >= 0) this.focused = same;
     this.focused = Math.min(this.focused, Math.max(0, entries.length - 1));
+    this.shown = entries;
     this.list.replaceChildren(...entries.map((entry, index) => {
       const item = document.createElement("li");
       item.setAttribute("role", "treeitem");
@@ -209,6 +220,7 @@ export class OutlineView {
       item.title = [entry.number, entry.title || kindName(entry)].filter(Boolean).join(" ");
       return item;
     }));
+    if (hadFocus) this.items()[this.focused]?.focus();
     this.showCurrent();
   }
 
@@ -316,7 +328,10 @@ export class OutlineView {
       const made = await this.calls.outlineDrop(fresh.token, fresh.entries[dragged]!.element, now);
       return made as { path: string; ops: never[] } | null;
     });
-    if (event) return;
+    if (event) {
+      this.moved = outline.entries[dragged] ?? null;
+      return;
+    }
     this.onError(new Error(changed
       ? `"${title}" was not moved: the document changed. Try again.`
       : `"${title}" cannot move there: it is not written next to it in source.`));

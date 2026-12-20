@@ -467,6 +467,12 @@ export class StudioCore {
       throw new Error(`${from} keeps its extension (${extension(from) || "none"}): a rename does not change what a file is`);
     }
     await this.onDisk({ type: "rename", from, to: checked });
+    if (this.modified.get(from) || this.store.files.get(from) !== bytes) {
+      // Edited or saved while the disk moved it: moved back, so the edit
+      // stays with its file.
+      await this.onDisk({ type: "rename", from: checked, to: from });
+      throw new Error(`${from} changed while it was renamed: it keeps its name`);
+    }
     this.store.files.delete(from);
     this.store.files.set(checked, this.store.files.get(checked) ?? bytes);
     this.modified.delete(from);
@@ -488,7 +494,7 @@ export class StudioCore {
     const bytes = this.store.files.get(path);
     if (!bytes) throw new Error(`${path} is not a file of the project`);
     if (path === "folio.toml" || path === "folio.lock") throw new Error(`${path} is the project's own: it is not renamed or deleted here`);
-    if (path === this.entry()) throw new Error(`${path} is the entry file: change the entry in Project Settings first`);
+    if (this.entries().has(path)) throw new Error(`${path} is an entry file: change the entry in Project Settings first`);
     if (this.modified.get(path)) throw new Error(`${path} has changes not saved: save it first`);
     return bytes;
   }
@@ -823,6 +829,18 @@ export class StudioCore {
   }
 
   /** The manifest's `entry`, else the first source. */
+  /** Every entry file `folio.toml` names, the project's and its variants'. */
+  private entries(): Set<string> {
+    const named = new Set<string>();
+    const entry = this.entry();
+    if (entry) named.add(entry);
+    const manifest = this.store.files.get("folio.toml");
+    if (manifest) {
+      for (const found of new TextDecoder().decode(manifest).matchAll(/(?:^|[\s{,])entry\s*=\s*"([^"]+)"/gmu)) named.add(found[1]!);
+    }
+    return named;
+  }
+
   private entry(): string | null {
     if (!this.project) return null;
     const manifest = this.store.files.get("folio.toml");

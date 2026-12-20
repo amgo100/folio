@@ -172,11 +172,23 @@ impl<'a> Walk<'a> {
         let (depth, context) = match entry {
             Some((kind, inner)) => {
                 if let Some(index) = self.handles.of_location(element.location) {
+                    // Titles come only from what the pages draw: the
+                    // tree is the evaluated one, before Select leaves out
+                    // what the build does not show.
+                    let handles = self.handles;
+                    let shown = |e: &Element| {
+                        handles
+                            .of_location(e.location)
+                            .is_some_and(|i| handles.boxes(i).next().is_some())
+                    };
+                    let named = |name: &'static str| {
+                        move |e: &Element| e.name.to_string() == name && shown(e)
+                    };
                     let titled = match kind {
-                        EntryKind::Section => heading(element),
-                        EntryKind::Slide => first(element, &|e| e.name.to_string() == "heading")
-                            .or_else(|| first(element, &|e| e.name.to_string() == "paragraph")),
-                        EntryKind::Item => first(element, &|e| e.name.to_string() == "paragraph"),
+                        EntryKind::Section => heading(element).filter(|h| shown(h)),
+                        EntryKind::Slide => first(element, &named("heading"))
+                            .or_else(|| first(element, &named("paragraph"))),
+                        EntryKind::Item => first(element, &named("paragraph")),
                     };
                     let number = match kind {
                         EntryKind::Section => heading(element)

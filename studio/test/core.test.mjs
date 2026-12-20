@@ -809,6 +809,8 @@ test("a window makes, renames and deletes files, never the project's own (#1568)
   assert.deepEqual(core.filePaths(), ["folio.toml", "main.fol", "paper.fol"]);
   assert.throws(() => a.deleteFile("folio.toml"), /project's own/);
   await assert.rejects(a.renameFile("paper.fol", "x.fol"), /entry file/);
+  assert.equal(await a.newFile("other.fol", ""), "other.fol");
+  assert.throws(() => a.deleteFile("other.fol"), /an entry file/, "a variant's entry too");
   assert.throws(() => a.deleteFile("gone.fol"), /not a file of the project/);
 });
 
