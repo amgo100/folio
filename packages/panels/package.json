@@ -15,6 +15,7 @@
     "./mirror-element": "./src/mirror-element.ts",
     "./definitions-element": "./src/definitions-element.ts",
     "./toolbar-element": "./src/toolbar-element.ts",
+    "./formatting-element": "./src/formatting-element.ts",
     "./react": "./src/react.ts"
   },
   "scripts": {
