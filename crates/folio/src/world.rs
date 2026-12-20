@@ -1753,8 +1753,10 @@ mod tests {
     /// that apply to it, their order following the base sheet's.
     #[test]
     fn handed_sheets_are_the_compiled_ones() {
+        // Every first-party component, each a sheet of its own.
         let manifest = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\n\
-                        compiler = \"0.0.0\"\n";
+                        compiler = \"0.0.0\"\n\n[components]\nexam = {}\ninputs = {}\n\
+                        multicol = {}\nplot = {}\ntimer = {}\n";
         let mut world = World::new(manifest).unwrap();
         world.set_source("main.fol", "Text.\n").unwrap();
         let (db, project) = (world.db(), world.project());
