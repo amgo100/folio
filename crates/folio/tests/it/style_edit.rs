@@ -820,3 +820,91 @@ fn a_first_declaration_keeps_crlf_line_breaks() {
     apply(&mut world, &change);
     assert_eq!(sheet(&world), "heading {\n  font-size: 14pt;\n}\n");
 }
+
+/// A property written by the name it had before it was renamed is the
+/// property the panel shows: set, it is written by its new name, and
+/// removed, it goes (#1559).
+#[test]
+fn a_renamed_property_is_edited_by_its_new_name() {
+    let mut world = world();
+    let text = sheet(&world).replace(
+        "figure { space-before: 6pt; }",
+        "figure { space-before: 6pt; answer-height: 20mm; }",
+    );
+    world.set_source("styles/main.fsty", &text).unwrap();
+    let figure = |world: &World| {
+        let rules = style_edit::rules(world, "styles/main.fsty").unwrap();
+        RuleRef::At {
+            path: "styles/main.fsty".into(),
+            start: rules[1].range.start,
+        }
+    };
+    let change =
+        style_edit::set_declaration(&world, &figure(&world), "space-height", Some("30mm")).unwrap();
+    apply(&mut world, &change);
+    assert!(
+        sheet(&world).contains("figure { space-before: 6pt; space-height: 30mm; }"),
+        "{}",
+        sheet(&world)
+    );
+    let text = sheet(&world).replace("space-height: 30mm", "answer-height: 30mm");
+    world.set_source("styles/main.fsty", &text).unwrap();
+    let change =
+        style_edit::set_declaration(&world, &figure(&world), "space-height", None).unwrap();
+    apply(&mut world, &change);
+    assert!(
+        !sheet(&world).contains("answer-height"),
+        "{}",
+        sheet(&world)
+    );
+    // Set by its old name, as the panel lists it, too.
+    let text = sheet(&world).replace("space-before: 6pt;", "space-before: 6pt; answer-scale: 2;");
+    world.set_source("styles/main.fsty", &text).unwrap();
+    let change =
+        style_edit::set_declaration(&world, &figure(&world), "answer-scale", Some("3")).unwrap();
+    apply(&mut world, &change);
+    assert!(
+        sheet(&world).contains("space-scale: 3;"),
+        "{}",
+        sheet(&world)
+    );
+
+    // An override of one element, under its old name.
+    let text = MAIN.replace(
+        "override: (space-after: 20pt, padding: 2pt)",
+        "override: (answer-height: 20mm)",
+    );
+    world.set_source("main.fol", &text).unwrap();
+    let at = text.find("#figure(class").unwrap() + 2;
+    let change = style_edit::format_element(
+        &world,
+        Target::Pdf,
+        None,
+        "main.fol",
+        at..at,
+        "space-height",
+        Some("30mm"),
+    )
+    .unwrap();
+    apply(&mut world, &change);
+    let text = world.source("main.fol").unwrap().text().to_owned();
+    assert!(text.contains("override: (space-height: 30mm)"), "{text}");
+    let text = text.replace(
+        "(space-height: 30mm)",
+        "(answer-height: 30mm, padding: 2pt)",
+    );
+    world.set_source("main.fol", &text).unwrap();
+    let change = style_edit::format_element(
+        &world,
+        Target::Pdf,
+        None,
+        "main.fol",
+        at..at,
+        "space-height",
+        None,
+    )
+    .unwrap();
+    apply(&mut world, &change);
+    let text = world.source("main.fol").unwrap().text().to_owned();
+    assert!(text.contains("override: (padding: 2pt)"), "{text}");
+}

@@ -3,7 +3,7 @@
 //!
 //! The pages are those of the build that keeps what the variant leaves
 //! out ([`Build::with_ghosts`]): an element that `display: none` leaves
-//! out, whose content `display: hidden` or `display: answer-space` leaves
+//! out, whose content `display: hidden` or `display: space` leaves
 //! out, or that a variant condition does not show, is laid out where it
 //! stands with its content (an answer in place of its answer space), and
 //! everything it draws is painted at [`GHOST_OPACITY`] per cent of its

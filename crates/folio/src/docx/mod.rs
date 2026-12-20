@@ -554,7 +554,7 @@ struct Cx<'a> {
     /// of its own are written: their fallback ([`templates::fallbacks`]).
     fallbacks: HashMap<Location, folio_component::Mapping>,
     headings: HashMap<Location, u8>,
-    /// The spaces of `hidden` and `answer-space`, by instance and part.
+    /// The spaces of `hidden` and `space`, by instance and part.
     spaces: HashMap<(Location, Option<folio_component::Name>), &'a folio_core::text::TextSpace>,
     /// The blocks being written, outermost first.
     enclosing: Vec<&'a TextBlock>,

@@ -1,7 +1,7 @@
 // What the variant hides, shown faded on its pages (SPEC §12.4, #153,
 // D-153-1): with "Show hidden" ticked, the window's pages are laid out by
 // the core's `ghostPages`, which keeps what `display: none`, `display:
-// hidden`, `display: answer-space` and variant conditions leave out where
+// hidden`, `display: space` and variant conditions leave out where
 // it stands (an answer in place of its answer space), painted faded and
 // counted nowhere. The pages edit as any others do, so hidden content
 // can be changed where it stands; no output is made from them.

@@ -329,9 +329,9 @@ impl Cond {
 
 /// The fields of an element as a template reads them. A part that the
 /// build's variant removes (`display: none`, left out by the element's
-/// `show-only`, or shown as `hidden` or `answer-space` where the element
+/// `show-only`, or shown as `hidden` or `space` where the element
 /// keeps no block for it) is unset. A part shown as `hidden` or
-/// `answer-space` that keeps its block is placed by `slot` and `field`, so
+/// `space` that keeps its block is placed by `slot` and `field`, so
 /// that its space stands where the template puts it, but conditions read
 /// it as unset, so that a template shows nothing of what a variant hides
 /// (SPEC §6.3, §6.4).

@@ -627,9 +627,8 @@ fn content_placed_twice_is_shown_once_and_empty_rows_vanish() {
 
 #[test]
 fn a_slot_shown_as_answer_space_keeps_its_space_where_the_template_places_it() {
-    let style = format!(
-        "{TEMPLATES}\n@variant exam {{ example > solution {{ display: answer-space; }} }}\n"
-    );
+    let style =
+        format!("{TEMPLATES}\n@variant exam {{ example > solution {{ display: space; }} }}\n");
     let world = world(&style, CONTENT);
     let text = text(&world);
     assert!(
@@ -755,7 +754,7 @@ fn a_part_shown_as_a_space_is_kept_but_conditions_read_it_unset() {
             .filter(|n| n.counter == "equation")
             .count()
     };
-    for display in ["hidden", "answer-space"] {
+    for display in ["hidden", "space"] {
         let overlay = format!("@variant exam {{ example > solution {{ display: {display}; }} }}\n");
         let templated = world(
             &format!(
@@ -820,7 +819,7 @@ fn a_field_in_a_line_shows_nothing_of_a_space() {
     let style = "render example {\n  \
                    header: strong(\"Answer: \" field(solution));\n  \
                    body: slot(statement) slot(solution);\n}\n\
-                 @variant exam { example > solution { display: answer-space; } }\n";
+                 @variant exam { example > solution { display: space; } }\n";
     let world = world(style, CONTENT);
     assert_eq!(
         example_outlines(&world)[0],
@@ -836,7 +835,7 @@ fn a_space_a_template_shows_only_in_a_line_keeps_its_space() {
     let style = "render example {\n  \
                    header: strong(\"Answer: \" field(solution));\n  \
                    body: slot(statement);\n}\n\
-                 @variant exam { example > solution { display: answer-space; } }\n";
+                 @variant exam { example > solution { display: space; } }\n";
     let world = world(style, CONTENT);
     assert_eq!(
         example_outlines(&world)[0],

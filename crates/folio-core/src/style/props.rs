@@ -673,14 +673,14 @@ static BUILTINS: LazyLock<Vec<Property>> = LazyLock::new(|| {
     prop("rule-spacing", Length, mm(8.0), Layout);
     prop("rule-stroke", Any, Value::Auto, Layout);
     prop("rule-breakable", Bool, Value::Bool(false), Layout);
-    // SPEC §6.3: the height of `display: answer-space` without
+    // SPEC §6.3: the height of `display: space` without
     // `rule-lines`: a length, or `auto` for the answer's own height, as a
-    // discarded layout measures it, times `answer-scale`.
-    prop("answer-height", any_of([Auto, Length]), Value::Auto, Layout);
-    prop("answer-scale", Number, Value::Number(1.0.into()), Layout);
+    // discarded layout measures it, times `space-scale`.
+    prop("space-height", any_of([Auto, Length]), Value::Auto, Layout);
+    prop("space-scale", Number, Value::Number(1.0.into()), Layout);
     // SPEC §6.3, D-340-2: answer space stays whole unless it fits on no
-    // page; `answer-breakable: true` lets a page break divide it.
-    prop("answer-breakable", Bool, Value::Bool(false), Layout);
+    // page; `space-breakable: true` lets a page break divide it.
+    prop("space-breakable", Bool, Value::Bool(false), Layout);
 
     group = GroupId::NUMBERING;
     let mut prop =
@@ -738,7 +738,7 @@ static BUILTINS: LazyLock<Vec<Property>> = LazyLock::new(|| {
             Auto,
             // `none` is the literal of the expression language.
             PropertyType::None,
-            kw(&["block", "inline", "hidden", "answer-space"]),
+            kw(&["block", "inline", "hidden", "space"]),
             // SPEC §6.3: `placeholder("Solution in the mark scheme")`.
             PropertyType::Call(EcoVec::from([n("placeholder")])),
         ]),

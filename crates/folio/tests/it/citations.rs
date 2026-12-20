@@ -403,7 +403,7 @@ Newton #cite(<newton>).
 ";
     let world = world_with(
         "en",
-        &format!("{STYLE}figure.answer {{ display: answer-space; }}\n"),
+        &format!("{STYLE}figure.answer {{ display: space; }}\n"),
         text,
     );
     assert_eq!(

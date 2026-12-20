@@ -64,7 +64,7 @@ pub struct Selected {
     /// out or replaced, or `None` when the variant shows all of the
     /// document tree ([`selected_root`]).
     pub root: Option<Element>,
-    /// The elements and parts whose content `hidden` or `answer-space`
+    /// The elements and parts whose content `hidden` or `space`
     /// replaced, which layout sizes
     /// ([`Selection::spaces`](crate::variants::select::Selection::spaces)).
     pub spaces: EcoVec<Space>,
@@ -184,7 +184,7 @@ pub fn select(db: &dyn Db, build: Build<'_>) -> Option<Selected> {
 /// The elements that the other variants of a build's project show, in the
 /// build's version and target, for a build that shows what its variant
 /// hides (D-153-1): each in their selected trees, less those whose content
-/// `hidden` or `answer-space` leaves out or a placeholder replaces there
+/// `hidden` or `space` leaves out or a placeholder replaces there
 /// too.
 fn shown_elsewhere(db: &dyn Db, build: Build<'_>) -> HashSet<folio_component::Location> {
     fn walk(node: &crate::style::StyledNode, out: &mut HashSet<folio_component::Location>) {

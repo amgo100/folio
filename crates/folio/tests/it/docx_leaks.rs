@@ -179,7 +179,7 @@ fn the_corpus_documents_do_not_leak() {
     }
 }
 
-/// A world whose exam keeps the space of its answers (`answer-space`)
+/// A world whose exam keeps the space of its answers (`space`)
 /// and of its hints (`hidden`), SPEC §6.3.
 fn spaced(main: &str) -> World {
     let mut world = world(main);
@@ -187,7 +187,7 @@ fn spaced(main: &str) -> World {
         .set_source(
             "paper.fsty",
             "figure { placement: here; }\n\
-             figure.answer { display: answer-space; }\n\
+             figure.answer { display: space; }\n\
              figure.hint { display: hidden; }\n\
              @variant markscheme { figure.answer, figure.hint { display: block; } }\n",
         )

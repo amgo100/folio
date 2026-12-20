@@ -172,7 +172,7 @@ fn a_handout_shows_no_speaker_notes_even_where_a_stylesheet_shows_them() {
 fn a_handout_that_keeps_the_space_of_speaker_notes_does_not_leak() {
     // Any display mode but `block` and `inline` leaves them out of a
     // handout, with nothing drawn for them.
-    for display in ["hidden", "answer-space", "placeholder(\"Notes\")"] {
+    for display in ["hidden", "space", "placeholder(\"Notes\")"] {
         let world = corpus(&format!("speaker {{ display: {display}; }}\n"));
         let found = folio::check_leaks(&world, Target::Pdf, Some(&name("handout")), None).unwrap();
         assert!(found.is_empty(), "{display}: {found:?}");

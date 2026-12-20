@@ -17,7 +17,7 @@
 //!   paragraphs of the build like any other, after the paragraph they are
 //!   anchored in.
 //! - **Spaces** (SPEC §6.3): the block of an element or part whose content
-//!   `hidden` or `answer-space` left out holds nothing. The content it
+//!   `hidden` or `space` left out holds nothing. The content it
 //!   measures, as Select kept it, is collected as a footnote's blocks are,
 //!   into a tree of its own in no block of the document
 //!   ([`Text::spaces`]): its paragraphs and formulas are the build's, so
@@ -115,14 +115,14 @@ pub struct Text {
     /// language of its first paragraph; `None` for a note without
     /// paragraphs. It is in no block either.
     pub continued: EcoVec<Option<usize>>,
-    /// The blocks whose content `hidden` or `answer-space` left out, each
+    /// The blocks whose content `hidden` or `space` left out, each
     /// with the content it measures (SPEC §6.3), in the order their blocks
     /// close: a space inside content that another measures, or a part's,
     /// comes before its element's.
     pub spaces: EcoVec<TextSpace>,
 }
 
-/// A block whose content `hidden` or `answer-space` left out (SPEC §6.3):
+/// A block whose content `hidden` or `space` left out (SPEC §6.3):
 /// an element's block, or a part's, which holds nothing, and which layout
 /// sizes. The content it measures is collected as the variant would show
 /// it, with paragraphs and formulas of the build's text, but it is in no

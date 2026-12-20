@@ -14,7 +14,7 @@ use super::{JsProject, index, js};
 impl JsProject {
     /// The pages of a build (`pdf`, or `live`) as `pages` lays them out,
     /// with what the variant hides faded in where it stands: what
-    /// `display: none`, `display: hidden`, `display: answer-space` (its
+    /// `display: none`, `display: hidden`, `display: space` (its
     /// answer in place of its space) and variant conditions leave out,
     /// counted nowhere. For an editor only: no output is made from
     /// them. Throws as `pages` does.

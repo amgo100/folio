@@ -1,7 +1,7 @@
 //! A build's pages with what its variant hides faded in, for an editor
 //! that shows it (SPEC §12.4, D-153-1; [`folio::ghosts`]): pages as
 //! [`Host::pages`] lays them out, from the build that keeps what
-//! `display: none`, `display: hidden`, `display: answer-space` and variant
+//! `display: none`, `display: hidden`, `display: space` and variant
 //! conditions leave out,
 //! painted faded and counted nowhere. They are never an output.
 

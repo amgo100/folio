@@ -40,7 +40,7 @@ use std::ops::Range;
 use ecow::{EcoString, eco_format};
 use folio_component::{LAYOUT_HINTS, QualifiedName, Target};
 use folio_core::project::FormattingMode;
-use folio_core::style::Origin;
+use folio_core::style::{Origin, renamed_property};
 use folio_syntax::ast::{self, AstNode};
 use folio_syntax::fmt::Edits;
 use folio_syntax::{LinkedNode, SyntaxKind};
@@ -482,6 +482,7 @@ fn declaration_edits(
     let path = match rule {
         RuleRef::At { path, .. } | RuleRef::New { path, .. } => path.clone(),
     };
+    let property = current_name(world, property);
     let source = sheet_source(world, &path)?;
     let text = source.text().to_owned();
     let all = rules(world, &path)?;
@@ -514,15 +515,24 @@ fn declaration_edits(
             let decls: Vec<&SheetDeclaration> = rule
                 .declarations
                 .iter()
-                .filter(|d| d.property == property)
+                .filter(|d| names(world, &d.property, property))
                 .collect();
             match decls.last() {
+                // Written by its new name where it had an old one (#1559).
+                Some(decl) if decl.property != property => edits.replace(
+                    decl.range.start..decl.value_range.end,
+                    eco_format!("{property}: {value}"),
+                ),
                 Some(decl) => edits.replace(decl.value_range.clone(), value),
                 None => insert_declaration(&mut edits, &text, rule, property, &value),
             }
         }
         (Some(rule), None) => {
-            for decl in rule.declarations.iter().filter(|d| d.property == property) {
+            for decl in rule
+                .declarations
+                .iter()
+                .filter(|d| names(world, &d.property, property))
+            {
                 edits.delete(declaration_extent(&text, decl));
             }
         }
@@ -1143,6 +1153,7 @@ fn format_with(
     value: Option<&str>,
     hint: bool,
 ) -> Result<StyleChange, StyleEditError> {
+    let property = current_name(world, property);
     let Some(element) = element_written(world, target, variant, path, range)? else {
         return Err(StyleEditError::NoElement);
     };
@@ -1375,7 +1386,7 @@ fn override_text(
             .any(|pair| {
                 pair.get()
                     .cast::<ast::Named<'_>>()
-                    .is_some_and(|n| n.name().get() == property)
+                    .is_some_and(|n| names(world, n.name().get(), property))
             })
     });
     // A hint asked for where the call sets the property in a way it cannot
@@ -1448,9 +1459,18 @@ fn override_text(
     let mine = pairs.iter().rposition(|p| {
         p.get()
             .cast::<ast::Named<'_>>()
-            .is_some_and(|n| n.name().get() == property)
+            .is_some_and(|n| names(world, n.name().get(), property))
     });
     match (mine, value) {
+        // Written by its new name where it had an old one (#1559).
+        (Some(i), Some(value))
+            if pairs[i]
+                .get()
+                .cast::<ast::Named<'_>>()
+                .is_some_and(|n| n.name().get() != property) =>
+        {
+            edits.replace(pairs[i].range(), eco_format!("{property}: {value}"));
+        }
         (Some(i), Some(value)) => {
             let pair = &pairs[i];
             let expr = pair
@@ -1876,4 +1896,25 @@ pub fn set_master_property(
 /// A name as a stylesheet string: `"Akademeia"`.
 fn quoted(name: &str) -> EcoString {
     eco_format!("\"{}\"", name.replace('\\', "\\\\").replace('"', "\\\""))
+}
+
+/// The name a property is written by now: a built-in property's new name
+/// for the name it had before it was renamed, where no property of any
+/// component is called that, which the compiler would read first (#1559).
+fn current_name<'a>(world: &World, property: &'a str) -> &'a str {
+    let Some(new) = renamed_property(property) else {
+        return property;
+    };
+    let registry = promote::registry(world);
+    let taken = registry
+        .iter()
+        .any(|(_, p)| p.name.name.as_str() == property);
+    if taken { property } else { new }
+}
+
+/// Whether a property written as `written`, in a sheet or an `override`,
+/// is `property`, by its name or by the name it had before it was renamed
+/// (#1559).
+fn names(world: &World, written: &str, property: &str) -> bool {
+    written == property || current_name(world, written) == property
 }

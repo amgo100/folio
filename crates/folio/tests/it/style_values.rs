@@ -130,16 +130,16 @@ fn values_that_would_draw_garbage_are_errors() {
         ),
         // SPEC §6.3, D-640-1.
         (
-            "paragraph { answer-scale: -2; }",
-            "`answer-scale` is above 0 and at most 100, not -2",
+            "paragraph { space-scale: -2; }",
+            "`space-scale` is above 0 and at most 100, not -2",
         ),
         (
-            "paragraph { answer-scale: 0; }",
-            "`answer-scale` is above 0 and at most 100, not 0",
+            "paragraph { space-scale: 0; }",
+            "`space-scale` is above 0 and at most 100, not 0",
         ),
         (
-            "paragraph { answer-scale: 500; }",
-            "`answer-scale` is above 0 and at most 100, not 500",
+            "paragraph { space-scale: 500; }",
+            "`space-scale` is above 0 and at most 100, not 500",
         ),
         (
             "image { width: 0; }",
@@ -191,7 +191,7 @@ fn values_readers_can_use_are_accepted() {
         "paragraph { min-height: 2em; rule-lines: 3; rule-spacing: 1.5em; }",
         "paragraph { lang: \"en-GB\"; features: \"smcp\", \"-liga\", \"ss01=2\"; }",
         "paragraph { features: none; lang: auto; }",
-        "paragraph { answer-scale: 0.5; } figure { answer-scale: 100; }",
+        "paragraph { space-scale: 0.5; } figure { space-scale: 100; }",
         "image { width: 0.5; } figure image { width: 50%; } .wide { width: 2; }",
         "image { width: auto; } .small { width: 3cm; }",
     ] {
