@@ -369,6 +369,20 @@ export class StudioCore {
 
   // ---- What a window calls, through `windowApi` ----
 
+  /**
+   * Brings a file into the project (#160): written under `assets/` by its
+   * name, made safe for a path and numbered where the name is taken, and
+   * given to the project at once, so that a call naming it builds. Answers
+   * its path in the project.
+   */
+  addFile(name: string, bytes: Uint8Array): string {
+    this.need();
+    const path = assetPath(name, new Set(this.store.files.keys()));
+    this.store.write(path, bytes);
+    this.took([path]);
+    return path;
+  }
+
   /** What a window shows of `folio.toml` (#160), from API 0.2.32. */
   settings(): unknown {
     const project = this.need();
@@ -727,6 +741,7 @@ export function windowApi(core: StudioCore, window: number): object {
   const build = (b: Partial<Build>) => ({ target: b.target ?? "pdf", variant: b.variant ?? null, version: b.version ?? null });
   return Object.assign(Object.create(null) as object, {
     info: () => core.info(),
+    addFile: (name: string, bytes: Uint8Array) => core.addFile(name, bytes),
     // Project settings (#160).
     settings: () => core.settings(),
     editSettings: (change: unknown) => core.editSettings(change),
@@ -1073,4 +1088,22 @@ function equal(a: Uint8Array, b: Uint8Array): boolean {
   if (a.length !== b.length) return false;
   for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false;
   return true;
+}
+
+/**
+ * Where a file brought into a project goes (#160): `assets/` and its name,
+ * letters, digits, `.`, `_` and `-` kept and the rest `-`, its extension
+ * in lower case, numbered (`photo-2.png`) where `taken` has the path.
+ */
+export function assetPath(name: string, taken: Set<string>): string {
+  const base = name.split(/[\\/]/u).pop() ?? "";
+  const dot = base.lastIndexOf(".");
+  const ext = dot > 0 ? base.slice(dot + 1).toLowerCase().replace(/[^a-z0-9]/gu, "") : "";
+  let stem = (dot > 0 ? base.slice(0, dot) : base).normalize("NFC")
+    .replace(/[^\p{L}\p{N}._-]+/gu, "-").replace(/^[-.]+|-+$/gu, "");
+  if (stem === "") stem = "file";
+  const named = (n: number) => `assets/${stem}${n > 1 ? `-${n}` : ""}${ext ? `.${ext}` : ""}`;
+  let n = 1;
+  while (taken.has(named(n))) n += 1;
+  return named(n);
 }
