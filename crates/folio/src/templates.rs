@@ -58,12 +58,17 @@ impl Template {
     pub fn files(&self) -> Vec<(EcoString, String)> {
         self.raw
             .iter()
-            .map(|(path, text)| {
-                (
-                    path.clone(),
+            .enumerate()
+            .map(|(i, (path, text))| {
+                // Only the manifest has placeholders; the other files are
+                // written as they are.
+                let text = if i == 0 {
                     text.replace(COMPILER_PLACEHOLDER, crate::VERSION)
-                        .to_string(),
-                )
+                        .to_string()
+                } else {
+                    text.to_string()
+                };
+                (path.clone(), text)
             })
             .collect()
     }
@@ -82,8 +87,8 @@ impl Template {
         let mut files = self.files();
         if let Some(package) = &self.package {
             let path = relative_path(project, package)?;
-            for (_, text) in &mut files {
-                *text = text.replace(PACKAGE_PLACEHOLDER, &path);
+            if let Some((_, manifest)) = files.first_mut() {
+                *manifest = manifest.replace(PACKAGE_PLACEHOLDER, &path);
             }
         }
         Ok(files)
@@ -202,7 +207,25 @@ pub fn package_templates(registry: &Registry, dir: &Path) -> Result<Vec<Template
             errors.push(at(eco_format!("a template is already named `{name}`")));
             continue;
         }
-        let root = package.join(decl.dir.v.as_str());
+        // The directory itself, through any link on the way, must be in
+        // the package.
+        let root = match std::fs::canonicalize(package.join(decl.dir.v.as_str())) {
+            Ok(root) if root.starts_with(&package) && root.is_dir() => root,
+            Ok(_) => {
+                errors.push(at(eco_format!(
+                    "`{}` is not a directory of the package",
+                    decl.dir.v.as_str()
+                )));
+                continue;
+            }
+            Err(error) => {
+                errors.push(at(eco_format!(
+                    "cannot read `{}`: {error}",
+                    decl.dir.v.as_str()
+                )));
+                continue;
+            }
+        };
         let mut files = Vec::new();
         let mut bytes = 0;
         if let Err(error) = read_dir(&root, &root, &mut files, &mut bytes) {
@@ -246,7 +269,9 @@ pub fn package_templates(registry: &Registry, dir: &Path) -> Result<Vec<Template
 }
 
 /// Reads the files under `dir`, each by its path from `root`, `/` between
-/// parts, sorted by path; links are not followed.
+/// parts, sorted by path; links are not followed. Hidden files and
+/// folders (their names start with `.`), `folio.lock` and the folder
+/// `out`, where builds of the template write by default, are left out.
 fn read_dir(
     root: &Path,
     dir: &Path,
@@ -259,6 +284,12 @@ fn read_dir(
         .map_err(|error| eco_format!("cannot read `{}`: {error}", dir.display()))?;
     entries.sort_by_key(|entry| entry.file_name());
     for entry in entries {
+        let name = entry.file_name();
+        let name = name.to_string_lossy();
+        let top = dir == root;
+        if name.starts_with('.') || (top && (name == "folio.lock" || name == "out")) {
+            continue;
+        }
         let path = entry.path();
         let kind = entry
             .file_type()
@@ -436,7 +467,10 @@ mod tests {
              folio-component = \"1\"\nedition = \"2027\"\n\n\
              [templates.house]\nwhat = \"house notes\"\ndir = \"t\"\n",
         );
-        write("t/main.fol", "Text.\n");
+        write("t/main.fol", "Text, not {package} or {compiler}.\n");
+        write("t/.DS_Store", "x");
+        write("t/out/main-notes.pdf", "x");
+        write("t/folio.lock", "x");
         write("t/styles/a.fsty", "");
         write(
             "t/folio.toml",
@@ -464,6 +498,7 @@ mod tests {
             "{}",
             files[0].1
         );
+        assert_eq!(files[1].1, "Text, not {package} or {compiler}.\n");
         // Not inside the package.
         assert!(template.files_at(&package.join("t/x")).is_err());
 
@@ -479,5 +514,31 @@ mod tests {
         assert_eq!(errors.len(), 2, "{errors:?}");
         assert!(errors[0].ends_with("template `exam`: a template is already named `exam`"));
         assert!(errors[1].ends_with("template `plain`: `t/styles` has no `folio.toml`"));
+    }
+
+    /// A template's directory that a link leads out of the package is
+    /// refused (#1562).
+    #[cfg(unix)]
+    #[test]
+    fn a_template_does_not_leave_its_package() {
+        let dir = tempfile::tempdir().unwrap();
+        let package = dir.path().join("house");
+        let outside = dir.path().join("secrets");
+        std::fs::create_dir_all(&package).unwrap();
+        std::fs::create_dir_all(&outside).unwrap();
+        std::fs::write(outside.join("folio.toml"), "key").unwrap();
+        std::os::unix::fs::symlink(&outside, package.join("t")).unwrap();
+        std::fs::write(
+            package.join("folio-package.toml"),
+            "[package]\nname = \"@school/house\"\nversion = \"1.0.0\"\n\
+             folio-component = \"1\"\nedition = \"2027\"\n\n\
+             [templates.house]\nwhat = \"x\"\ndir = \"t\"\n",
+        )
+        .unwrap();
+        let errors = package_templates(&crate::WorldBuilder::first_party(), &package).unwrap_err();
+        assert!(
+            errors[0].ends_with("`t` is not a directory of the package"),
+            "{errors:?}"
+        );
     }
 }
