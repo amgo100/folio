@@ -57,7 +57,7 @@ use folio_syntax::{DiagSpan, FileId, Source, Span, SyntaxKind, SyntaxNode};
 pub use salsa::Durability;
 
 use crate::component::ComponentHost;
-use crate::diag::{self, Diagnostic};
+use crate::diag::{self, Diagnostic, Fix};
 use crate::eval::Limits;
 use crate::project::{Date, Lockfile, Manifest, Name, ProjectPath, Spanned};
 pub use folio_fonts::{FontFile, SystemFont};
@@ -905,6 +905,10 @@ pub fn check_source(db: &dyn Db, file: SourceFile) {
     for diag in errors.into_iter().chain(warnings) {
         diag::report(db, diag.into());
     }
+    // In stylesheets `/*{` is an ordinary comment.
+    if path.extension() != Some("fsty") {
+        report_unclosed_passages(db, file.source(db));
+    }
     for_each_import(root, &mut |text, span| {
         if path.join(text).is_none() {
             diag::report(
@@ -914,6 +918,63 @@ pub fn check_source(db: &dyn Db, file: SourceFile) {
             );
         }
     });
+}
+
+/// Warns at each `/*{` of a source that starts a remark's passage nothing
+/// ends (SPEC §12.5, #1540). Since remarks (D-173-1), a block comment in
+/// markup whose text starts with `{` reads so: its text becomes markup and
+/// its `*/` an error. Where a `*/` follows in the same node with no `/*`
+/// before it, the warning offers the fix that makes it a block comment
+/// again, a space after `/*`. Not for stylesheets or code, where `/*{` is a
+/// comment.
+fn report_unclosed_passages(db: &dyn Db, source: &Source) {
+    let text = source.text();
+    if !text.contains("/*{") {
+        return;
+    }
+    let found = folio_syntax::remark::remarks(source.root(), text);
+    let root = folio_syntax::LinkedNode::new(source.root());
+    for stray in &found.stray {
+        if text.get(stray.clone()) != Some("/*{") {
+            continue;
+        }
+        // In code `/*{` opens a block comment, which only the end of the
+        // text leaves open, in a code block the parser reports unclosed:
+        // the parser's errors speak for a `/*{` there.
+        if stray.end == text.len() && !source.root().errors_and_warnings().0.is_empty() {
+            continue;
+        }
+        let Some(opener) = root.leaf_at(stray.start + 1, folio_syntax::Side::After) else {
+            continue;
+        };
+        let span = DiagSpan::from_range(source.id(), stray.clone());
+        let mut warning =
+            Diagnostic::warning(span, "`/*{` starts a remark's passage, and nothing ends it")
+                .with_code("unclosed-passage")
+                .with_hint(
+                    "a passage ends with `}?`, `}!` or `}✓` and its remark's text, \
+             or with `}<name>*/`; a block comment whose text starts with `{` \
+             needs a space after `/*`",
+                );
+        // Only where the next `*/` would close the comment the fix makes: a
+        // `/*` before it would nest and leave it open, and a `*/` in another
+        // node (past a formula's `$` or a block's `]`) would take its end.
+        let after = &text[stray.end..];
+        let closes = after.find("*/").is_some_and(|close| {
+            !after[..close].contains("/*")
+                && root
+                    .leaf_at(stray.end + close + 1, folio_syntax::Side::After)
+                    .is_some_and(|end| {
+                        end.range().start == stray.end + close
+                            && end.parent().map(|p| p.range()) == opener.parent().map(|p| p.range())
+                    })
+        });
+        if closes {
+            let at = DiagSpan::from_range(source.id(), stray.start + 2..stray.start + 2);
+            warning = warning.with_fix(Fix::replace("Make it a block comment: `/* {`", at, " "));
+        }
+        diag::report(db, warning);
+    }
 }
 
 /// Calls `f` with the text and span of every literal import path in a tree.
