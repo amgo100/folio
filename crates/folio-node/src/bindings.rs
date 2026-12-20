@@ -600,6 +600,7 @@ mod labels;
 mod math;
 mod mirror;
 mod notes;
+mod outline;
 mod portable;
 mod served;
 mod settings;

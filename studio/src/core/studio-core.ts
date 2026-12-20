@@ -168,6 +168,8 @@ export interface AddonProject {
   correction?(misspelling: Misspelling, suggestion: string): unknown[];
   /** A dragged block's drop on a snap target, from API 0.2.19 (#150). */
   dropBlock?(pages: AddonPages, dragged: number, target: number): { path: string; ops: unknown[] } | null;
+  /** The navigator's outline of the pages, from API 0.2.43 (#1568). */
+  outline?(pages: AddonPages): unknown[];
   /** A float's style change and resize (API 0.2.21, #150). */
   formatFloat?(pages: AddonPages, element: number, set: [string, string | null][]): unknown;
   resizeObject?(pages: AddonPages, element: number, page: number, width: number): unknown;
@@ -357,6 +359,16 @@ interface Logged { origin: number; change: BufferChange }
 /** The core process's project and editor. */
 export class StudioCore {
   private project: AddonProject | null = null;
+  /** Whether each buffer edited has changes not saved, as its last event said. */
+  private readonly modified = new Map<string, boolean>();
+  /**
+   * The files on disk the project's read left out (too large, links out of
+   * the folder), case-folded: a new or renamed file must not replace one.
+   */
+  private held = new Set<string>();
+  private heldPaths: string[] = [];
+  /** The paths of a rename on disk not yet done: not saved, and not read from the watcher. */
+  private readonly renaming = new Set<string>();
   private editor: AddonEditor | null = null;
   private name = "";
   private openError: string | null = null;
@@ -372,13 +384,41 @@ export class StudioCore {
   private floor = 0;
   private waiters: { since: number; resolve: () => void }[] = [];
 
+  /** Steps on disk sent to the main process, by id, waiting for its answer. */
+  private readonly asked = new Map<number, (error: string | null) => void>();
+  private asks = 0;
+  private readonly send: (message: CoreMessage) => void;
+
   constructor(addon: Addon, send: (message: CoreMessage) => void) {
     this.addon = addon;
+    this.send = send;
     this.store = new FileStore(send);
   }
 
+  /** The main process's answer to a step on disk: its error, or null. */
+  done(id: number, error: string | null): void {
+    const answer = this.asked.get(id);
+    this.asked.delete(id);
+    answer?.(error);
+  }
+
+  /** Sends a step on disk to the main process, settled when it is done there. */
+  private onDisk(step: { type: "create"; path: string; bytes: Uint8Array } | { type: "rename"; from: string; to: string }): Promise<void> {
+    const id = ++this.asks;
+    return new Promise((resolve, reject) => {
+      this.asked.set(id, (error) => (error === null ? resolve() : reject(new Error(error))));
+      this.send({ ...step, id });
+    });
+  }
+
   /** Opens a project from its files; the error, or null. */
-  open(name: string, files: ProjectFile[]): string | null {
+  open(name: string, files: ProjectFile[], held: string[] = []): string | null {
+    this.held = new Set(held.map((p) => p.normalize("NFC").toLowerCase()));
+    this.heldPaths = held;
+    this.modified.clear();
+    // Steps on disk still waiting were the other project's.
+    for (const answer of this.asked.values()) answer("another project opened");
+    this.asked.clear();
     this.store.files.clear();
     for (const file of files) this.store.files.set(file.path, file.bytes);
     this.name = name;
@@ -403,6 +443,7 @@ export class StudioCore {
   changed(files: { path: string; bytes: Uint8Array | null }[]): void {
     const changed: string[] = [];
     for (const { path, bytes } of files) {
+      if (this.renaming.has(path)) continue;
       const before = this.store.files.get(path);
       if (bytes === null) {
         // A path that is gone may have been a directory: its files go too.
@@ -433,6 +474,8 @@ export class StudioCore {
       const kind = ({ reloaded: "reload", conflict: "conflict", removed: "removed" } as const)[
         buffer.change as "reloaded" | "conflict" | "removed"];
       if (kind) this.record(0, { revision: this.revision, kind, path: buffer.path, event: buffer.event });
+      // A buffer that took the disk's text, or closed, has nothing unsaved.
+      if (buffer.change === "reloaded" || buffer.change === "removed") this.modified.delete(buffer.path);
     }
   }
 
@@ -453,6 +496,124 @@ export class StudioCore {
     this.store.write(path, bytes);
     this.took([path]);
     return path;
+  }
+
+  /**
+   * Makes a new source or stylesheet (#1568): `path` checked as a project
+   * path ([`projectFilePath`]) and not taken, its text written and given to
+   * the project at once. Answers its path.
+   */
+  async newFile(path: string, text: string): Promise<string> {
+    this.need();
+    const checked = this.folderCase(projectFilePath(path, this.takenPaths()));
+    if (!/\.(fol|fsty)$/u.test(checked)) throw new Error("a new file is a source (.fol) or a stylesheet (.fsty)");
+    const bytes = new TextEncoder().encode(text);
+    // Made on disk first, where no file of that name may be, read or not.
+    const epoch = this.epoch;
+    await this.onDisk({ type: "create", path: checked, bytes });
+    if (this.epoch !== epoch) throw new Error("another project opened");
+    this.store.files.set(checked, bytes);
+    this.took([checked]);
+    return checked;
+  }
+
+  /**
+   * Renames a file of the project (#1568), refusing the manifest, the
+   * lockfile, the entry file and a source with changes not saved. What
+   * names the file (an import, `styles`, an image's path) is not changed.
+   * Moved on disk first, in one step that never replaces another file;
+   * the project takes the new name once that is done. Answers the new
+   * path.
+   */
+  async renameFile(from: string, to: string): Promise<string> {
+    this.need();
+    const bytes = this.movable(from);
+    const folded = (p: string) => p.normalize("NFC").toLowerCase();
+    // Every other file is taken, by its folded name: on a file system that
+    // folds case, `a.fol` beside `A.fol` is the same file.
+    const checked = this.folderCase(projectFilePath(to, this.takenPaths(from)));
+    if (this.renaming.has(checked)) throw new Error(`${checked} is taken`);
+    if (checked === from) return from;
+    if (folded(checked) === "folio.toml" || folded(checked) === "folio.lock") {
+      throw new Error(`${checked} is the project's own: a file is not renamed to it`);
+    }
+    const extension = (p: string) => /\.[^./]*$/u.exec(p)?.[0].toLowerCase() ?? "";
+    if (extension(checked) !== extension(from)) {
+      throw new Error(`${from} keeps its extension (${extension(from) || "none"}): a rename does not change what a file is`);
+    }
+    // Until it settles, saves of either name wait and the watcher's word
+    // on them is not taken: the move is this core's own.
+    const epoch = this.epoch;
+    this.renaming.add(from).add(checked);
+    try {
+      await this.onDisk({ type: "rename", from, to: checked });
+      if (this.epoch !== epoch) throw new Error("another project opened");
+      if (this.modified.get(from)) {
+        // Edited while the disk moved it: moved back, so the edit stays
+        // with its file, and kept in its buffer where that fails.
+        const back = await this.onDisk({ type: "rename", from: checked, to: from }).then(() => true, () => false);
+        throw new Error(back
+          ? `${from} changed while it was renamed: it keeps its name`
+          : `${from} changed while it was renamed and could not be moved back: on disk it is ${checked} now; save ${from} to keep your edits`);
+      }
+    } finally {
+      this.renaming.delete(from);
+      this.renaming.delete(checked);
+    }
+    this.store.files.delete(from);
+    this.store.files.set(checked, bytes);
+    this.modified.delete(from);
+    this.took([from, checked]);
+    return checked;
+  }
+
+  /** Deletes a file of the project (#1568), refusing what `renameFile` refuses. */
+  deleteFile(path: string): void {
+    this.need();
+    this.movable(path);
+    this.store.remove(path);
+    this.modified.delete(path);
+    this.took([path]);
+  }
+
+  /** A file's bytes, where it may be renamed or deleted. */
+  private movable(path: string): Uint8Array {
+    const bytes = this.store.files.get(path);
+    if (!bytes) throw new Error(`${path} is not a file of the project`);
+    if (this.renaming.has(path)) throw new Error(`${path} is being renamed`);
+    if (path === "folio.toml" || path === "folio.lock") throw new Error(`${path} is the project's own: it is not renamed or deleted here`);
+    if (path === this.entryFile()) throw new Error(`${path} is the entry file: change the entry in Project Settings first`);
+    if (this.modified.get(path)) throw new Error(`${path} has changes not saved: save it first`);
+    return bytes;
+  }
+
+  /**
+   * A path with its folders in the case of the project's folders of that
+   * name, as a file system that folds case puts it: `Chapters/one.fol`
+   * goes into `chapters/` where that is there.
+   */
+  private folderCase(path: string): string {
+    const parts = path.split("/");
+    const known = [...this.store.files.keys(), ...this.heldPaths];
+    for (let i = 0; i < parts.length - 1; i++) {
+      const prefix = parts.slice(0, i + 1).join("/").toLowerCase();
+      const match = known.find((p) => p.split("/").length > i + 1 && p.split("/").slice(0, i + 1).join("/").normalize("NFC").toLowerCase() === prefix);
+      if (match) parts[i] = match.split("/")[i]!.normalize("NFC");
+    }
+    return parts.join("/");
+  }
+
+  /** The project's paths and their folders, case-folded, but `except`. */
+  private takenPaths(except?: string): Set<string> {
+    const taken = new Set<string>();
+    for (const path of [...this.store.files.keys(), ...this.held]) {
+      if (path === except) continue;
+      const folded = path.normalize("NFC").toLowerCase();
+      taken.add(folded);
+      // Its folders too, ending in `/`: a file cannot take a folder's name.
+      for (let at = folded.indexOf("/"); at > 0; at = folded.indexOf("/", at + 1)) taken.add(folded.slice(0, at + 1));
+    }
+    return taken;
   }
 
   /** The paths of the project's files (#160), for pickers of its data files. */
@@ -630,8 +791,10 @@ export class StudioCore {
 
   /** Saves a buffer through the store: the main process writes the file. Its state. */
   save(path: string): BufferState {
+    if (this.renaming.has(path)) throw new Error(`${path} is being renamed: save it again in a moment`);
     this.openIfClosed(path);
     const state = this.editor!.save(this.need(), this.store, path) as BufferState;
+    this.modified.set(path, state.modified);
     this.bump();
     // Every window hears that it was saved, the one that saved it too.
     this.record(-1, { revision: this.revision, kind: "saved", path, event: { path, changes: [], state } });
@@ -788,6 +951,7 @@ export class StudioCore {
   }
 
   private edited(origin: number, event: EditEvent): EditEvent {
+    this.modified.set(event.path, event.state.modified);
     this.sources += 1;
     this.bump();
     this.record(origin, { revision: this.revision, kind: "edit", path: event.path, event });
@@ -812,6 +976,20 @@ export class StudioCore {
   }
 
   /** The manifest's `entry`, else the first source. */
+  /**
+   * The entry file as the compiler reads the manifest (#1568), where the
+   * addon reads settings; else as `entry` reads it.
+   */
+  private entryFile(): string | null {
+    try {
+      const read = this.project?.settings?.() as { entry?: unknown } | undefined;
+      if (typeof read?.entry === "string") return read.entry;
+    } catch {
+      // A manifest the compiler does not read: as `entry` reads it.
+    }
+    return this.entry();
+  }
+
   private entry(): string | null {
     if (!this.project) return null;
     const manifest = this.store.files.get("folio.toml");
@@ -863,6 +1041,10 @@ export function windowApi(core: StudioCore, window: number): object {
     info: () => core.info(),
     addFile: (name: string, bytes: Uint8Array, taken: string[]) => core.addFile(name, bytes, taken),
     filePaths: () => core.filePaths(),
+    // The navigator's Files tab (#1568).
+    newFile: (path: string, text: string) => core.newFile(path, text),
+    renameFile: (from: string, to: string) => core.renameFile(from, to),
+    deleteFile: (path: string) => core.deleteFile(path),
     // Project settings (#160).
     settings: () => core.settings(),
     editSettings: (change: unknown) => core.editSettings(change),
@@ -947,6 +1129,23 @@ export function windowApi(core: StudioCore, window: number): object {
       const block = shown.elementOf(`${dragged.source}:${dragged.instance}`);
       const index = shown.elementOf(`${target.source}:${target.instance}`);
       return block === null || index === null ? null : project.dropBlock(shown, block, index);
+    },
+    // The navigator's outline (#1568) of the pages the window laid out
+    // last, named by their layout's token; null where the addon has none,
+    // the pages show what the variant hides, or the sources have changed
+    // since (the next layout reads it again).
+    outline: () => {
+      const shown = pages;
+      const project = core.panels;
+      if (!shown || ghosted || !project.outline || laidAt !== core.sourcesRevision) return null;
+      return { token, entries: project.outline(shown) };
+    },
+    // An outline entry dragged onto another: a drop as the page's handles make it.
+    outlineDrop: (of: number, dragged: number, target: number) => {
+      const shown = pages;
+      const project = core.panels;
+      if (of !== token || !shown || !project.dropBlock) return null;
+      return project.dropBlock(shown, dragged, target);
     },
     // Floats (#150): their placements and widths, as style changes.
     floatTargets: (page: number, ref: { source: bigint; instance: bigint }) => {
@@ -1245,6 +1444,29 @@ function equal(a: Uint8Array, b: Uint8Array): boolean {
   if (a.length !== b.length) return false;
   for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false;
   return true;
+}
+
+/**
+ * A path in the project as a person typed it (#1568), checked: relative,
+ * with `/` between folders, no empty or hidden part (`.`, `..`, `.git`:
+ * the project leaves hidden files out), no characters a
+ * file system refuses, and not one of `taken` (case-folded, since macOS
+ * and Windows fold case; a folder ends in `/`), nor in a folder that is
+ * one of its files.
+ */
+export function projectFilePath(path: string, taken: Set<string>): string {
+  const trimmed = path.trim().normalize("NFC");
+  const parts = trimmed.split("/");
+  if (trimmed === "" || trimmed.startsWith("/") || /[\\:*?"<>|\u0000-\u001f]/u.test(trimmed)
+    || parts.some((p) => p === "" || p.startsWith(".") || p !== p.trim() || p.endsWith("."))) {
+    throw new Error(`"${path}" is not a path in the project: folders and a name, separated by /`);
+  }
+  const folded = trimmed.toLowerCase();
+  if (taken.has(folded) || taken.has(`${folded}/`)) throw new Error(`${trimmed} is taken`);
+  for (let at = folded.indexOf("/"); at > 0; at = folded.indexOf("/", at + 1)) {
+    if (taken.has(folded.slice(0, at))) throw new Error(`${trimmed.slice(0, at)} is a file, not a folder`);
+  }
+  return trimmed;
 }
 
 /**

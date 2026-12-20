@@ -14,7 +14,7 @@ import {
 
 import { type CoreMessage, type MainMessage, slideStep, type Template } from "../shared/messages.js";
 import {
-  MAX_FILE, ProjectWatcher, readProject, removeProjectFile, writeProjectFile, writeTemplate,
+  MAX_FILE, ProjectWatcher, readProject, createProjectFile, removeProjectFile, renameProjectFile, writeProjectFile, writeTemplate,
 } from "./project.js";
 import { registerScheme, serveApp } from "./protocol.js";
 import { guardContents, hardenSession, ORIGIN, webPreferences } from "./security.js";
@@ -207,9 +207,10 @@ export class Studio {
     let error: string | null;
     try {
       await this.ready;
-      const files = await readProject(root);
+      const held: string[] = [];
+      const files = await readProject(root, held);
       const opened = new Promise<Extract<CoreMessage, { type: "opened" }>>((done) => { this.opened = done; });
-      this.send({ type: "open", name, files });
+      this.send({ type: "open", name, files, held });
       error = (await opened).error;
     } catch (e) {
       error = e instanceof Error ? e.message : String(e);
@@ -349,6 +350,22 @@ export class Studio {
       case "remove":
         if (root) this.queue(message.path, () => removeProjectFile(root, message.path));
         break;
+      case "create":
+      case "rename": {
+        // Answered either way, so that the core knows whether to take it.
+        const { id } = message;
+        const answer = (error: string | null) => this.send({ type: "done", id, error });
+        if (!root) {
+          answer("no project is open");
+        } else if (message.type === "create") {
+          const { path, bytes } = message;
+          this.queue(path, () => createProjectFile(root, path, bytes).then(() => answer(null), (e: unknown) => answer(String(e instanceof Error ? e.message : e))));
+        } else {
+          const { from, to } = message;
+          this.queueBoth(from, to, () => renameProjectFile(root, from, to).then(() => answer(null), (e: unknown) => answer(String(e instanceof Error ? e.message : e))));
+        }
+        break;
+      }
       case "presentation-ended":
         this.presenting.ended(message.id);
         break;
@@ -363,6 +380,18 @@ export class Studio {
     void next.then(() => {
       if (this.writes.get(path) === next) this.writes.delete(path);
     });
+  }
+
+  /** Runs a step on two files after the writes of both before, and before what follows on either. */
+  private queueBoth(a: string, b: string, step: () => Promise<void>): void {
+    const before = Promise.all([this.writes.get(a), this.writes.get(b)]);
+    const next = before.then(step).catch((e: unknown) => this.report(e));
+    for (const path of [a, b]) {
+      this.writes.set(path, next);
+      void next.then(() => {
+        if (this.writes.get(path) === next) this.writes.delete(path);
+      });
+    }
   }
 
   private report(e: unknown): void {

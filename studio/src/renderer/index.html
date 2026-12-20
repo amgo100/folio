@@ -42,6 +42,12 @@
       <button type="button" class="region-toggle" aria-controls="navigator-body"></button>
     </div>
     <div class="region-body" id="navigator-body">
+      <section data-tab="outline" data-title="Outline">
+        <div id="doc-outline" class="doc-outline"></div>
+      </section>
+      <section data-tab="files" data-title="Files">
+        <div id="files" class="files"></div>
+      </section>
       <section data-tab="slides" data-title="Slides" class="deck-only">
         <folio-step-strip id="steps" aria-label="Slides and steps"></folio-step-strip>
       </section>
@@ -136,6 +142,16 @@
   <h2 id="schema-name"></h2>
   <pre id="schema-text"></pre>
   <button type="button" id="schema-close">Close</button>
+</dialog>
+<dialog id="ask" class="ask" aria-labelledby="ask-title">
+  <form method="dialog">
+    <h2 id="ask-title"></h2>
+    <input type="text" name="value" aria-labelledby="ask-title" spellcheck="false">
+    <menu>
+      <button type="submit" value="ok">OK</button>
+      <button type="submit" value="cancel" formnovalidate>Cancel</button>
+    </menu>
+  </form>
 </dialog>
 <dialog id="insert-table" class="insert-table" aria-labelledby="insert-table-title">
   <form method="dialog">

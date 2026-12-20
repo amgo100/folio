@@ -178,8 +178,18 @@ fn lines(root: &LinkedNode<'_>, text: &str, at: usize) -> Result<Lines, EditErro
         // A paragraph that opens with it starts at its `#`.
         from = first;
         let start = line_start(first);
-        let end = node.range().end;
+        let mut end = node.range().end;
         let line_end = text[end..].find('\n').map_or(text.len(), |i| end + i);
+        // A label written after the call on its line is the call's, and
+        // moves with it (`] <q:ball>`).
+        let rest = &text[end..line_end];
+        let spaces = rest.len() - rest.trim_start_matches([' ', '\t']).len();
+        if let Some(label) = root
+            .leaf_at(end + spaces, Side::After)
+            .filter(|leaf| leaf.kind() == SyntaxKind::Label && leaf.offset() == end + spaces)
+        {
+            end = label.range().end;
+        }
         if !only_spaces(start..first) {
             return Err(EditError::NotABlock(at));
         }

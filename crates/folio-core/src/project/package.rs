@@ -31,6 +31,13 @@
 //! [aggregates.callout-count]
 //! reads = ["tone"]             # optional; every field when left out
 //! function = "count-callouts"
+//!
+//! [affordances.callout.fields.level]   # see `package_editor`
+//! widget = "spinner"
+//!
+//! [insert.callout]
+//! label = "insert-callout"
+//! call = "#callout(level: 1)[Text.]"
 //! ```
 
 use ecow::{EcoString, EcoVec, eco_format};
@@ -87,6 +94,11 @@ pub struct PackageManifest {
     /// `[constants.<name>]`: the named constants it adds, their values and
     /// units checked as they are read.
     pub constants: Vec<folio_component::ConstantDecl>,
+    /// `[affordances.<element>]`: how an editor shows and edits its
+    /// elements (SPEC §3.2, #1562).
+    pub affordances: Vec<Spanned<folio_component::AffordanceDecl>>,
+    /// `[insert.<name>]`: its entries in an editor's insert menu.
+    pub insert: Vec<super::PackageInsert>,
     /// `[studio]`: what it adds to an editor's window (SPEC §3.2, §12.4,
     /// D-1563-1), each word a key of `[words]`, checked as a native
     /// component's are when the package is registered.
@@ -163,6 +175,8 @@ impl PackageManifest {
                 "prefixes",
                 "constants",
                 "aggregates",
+                "affordances",
+                "insert",
                 "studio",
             ],
         );
@@ -210,6 +224,16 @@ impl PackageManifest {
             .and_then(|v| v.table(&mut cx, "`[constants]`".into()))
             .map(|table| read_constants(&mut cx, &table))
             .unwrap_or_default();
+        let affordances = root
+            .get("affordances")
+            .and_then(|v| v.table(&mut cx, "`[affordances]`".into()))
+            .map(|table| super::package_editor::read_affordances(&mut cx, &table))
+            .unwrap_or_default();
+        let insert = root
+            .get("insert")
+            .and_then(|v| v.table(&mut cx, "`[insert]`".into()))
+            .map(|table| super::package_editor::read_insert(&mut cx, &table))
+            .unwrap_or_default();
         let studio = root
             .get("studio")
             .and_then(|v| v.table(&mut cx, "`[studio]`".into()))
@@ -223,6 +247,8 @@ impl PackageManifest {
             manifest.units = units;
             manifest.prefixes = prefixes;
             manifest.constants = constants;
+            manifest.affordances = affordances;
+            manifest.insert = insert;
             manifest.studio = studio;
             manifest
         });
@@ -296,6 +322,8 @@ fn read_package(cx: &mut Cx, table: &Table<'_>) -> Option<PackageManifest> {
         units: Vec::new(),
         prefixes: Vec::new(),
         constants: Vec::new(),
+        affordances: Vec::new(),
+        insert: Vec::new(),
         studio: folio_component::StudioContributions::new(),
     })
 }
@@ -887,6 +915,10 @@ fn read_constants(cx: &mut Cx, table: &Table<'_>) -> Vec<folio_component::Consta
 /// label = "quick"
 /// set-field = { element = "task", field = "minutes", value = "5" }
 ///
+/// [studio.commands.add-task]
+/// label = "add-task"
+/// insert = "task"            # one of its `[insert.<name>]` entries
+///
 /// [studio.roles.teacher]
 /// label = "teacher"
 /// colour = "#b4540a"
@@ -1014,20 +1046,9 @@ fn read_studio(cx: &mut Cx, table: &Table<'_>) -> folio_component::StudioContrib
             entry.check_keys(cx, &["label", "insert", "set-field"]);
             let label = word(cx, &entry, "label");
             let action = match (entry.get("insert"), entry.get("set-field")) {
-                (Some(insert), None) => {
-                    // A package declares no insert entries yet (#1562), so
-                    // the command could name none.
-                    cx.error(
-                        insert.span.clone(),
-                        eco_format!(
-                            "the command `{}` inserts an insert-menu entry, which a package \
-                             cannot declare yet",
-                            name.v
-                        ),
-                    )
-                    .hint("set a field with `set-field = { element, field, value }` instead");
-                    None::<CommandAction>
-                }
+                (Some(insert), None) => insert
+                    .parse(cx, parse_name)
+                    .map(|n| CommandAction::Insert(n.v)),
                 (None, Some(set)) => set
                     .table(cx, eco_format!("`set-field` of the command `{}`", name.v))
                     .and_then(|set| {

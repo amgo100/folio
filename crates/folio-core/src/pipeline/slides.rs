@@ -903,7 +903,7 @@ pub(crate) fn auto_deck<'db>(db: &'db dyn Db, build: Build<'db>) -> bool {
 
 /// Whether a component declares the element of a name a slide (SPEC §3.2,
 /// D-1314-1).
-fn starts_slide(db: &dyn Db, project: Project, name: &folio_component::QualifiedName) -> bool {
+pub fn starts_slide(db: &dyn Db, project: Project, name: &folio_component::QualifiedName) -> bool {
     let Some(namespace) = &name.namespace else {
         return false;
     };

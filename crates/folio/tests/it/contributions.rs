@@ -254,6 +254,14 @@ columns = [
 label = \"quick\"
 set-field = { element = \"task\", field = \"minutes\", value = \"5\" }
 
+[insert.task]
+label = \"quick\"
+call = \"#task(minutes: 5)[Task.]\"
+
+[studio.commands.add-task]
+label = \"quick\"
+insert = \"task\"
+
 [studio.roles.teacher]
 label = \"teacher\"
 colour = \"#2a7f3c\"
@@ -318,7 +326,13 @@ fn a_package_declares_its_contributions_in_its_manifest() {
             vec!["Plot the graph.", ""]
         ]
     );
-    assert_eq!(found.commands.len(), 1);
+    assert_eq!(found.commands.len(), 2);
+    assert_eq!(
+        found.commands[1].action,
+        Action::Insert {
+            entry: "task".into()
+        }
+    );
     assert_eq!(found.commands[0].label, "Make it quick");
     match &found.commands[0].action {
         Action::SetField { field, value, .. } => {
@@ -366,10 +380,11 @@ fn a_package_s_contributions_are_checked() {
         "{messages:?}"
     );
 
-    // An insert entry, which a package cannot declare yet.
+    // An insert entry the package does not declare: an error of the
+    // registry.
     let inserting = PACKAGE.replace(
         "set-field = { element = \"task\", field = \"minutes\", value = \"5\" }",
-        "insert = \"task\"",
+        "insert = \"nothing\"",
     );
     let world = package_world(&inserting);
     let messages: Vec<String> = folio::compile(&world, Target::Pdf, None)
@@ -379,9 +394,8 @@ fn a_package_s_contributions_are_checked() {
         .map(|d| d.message.to_string())
         .collect();
     assert!(
-        messages
-            .iter()
-            .any(|m| m.contains("which a package cannot declare yet")),
+        messages.iter().any(|m| m
+            .contains("inserts `nothing`, which is not one of this component's insert entries")),
         "{messages:?}"
     );
 
