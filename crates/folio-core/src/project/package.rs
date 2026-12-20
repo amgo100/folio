@@ -640,7 +640,8 @@ edition = "2027"
              [properties.accent-bar]\ntype = \"color\"\ninitial = \"#1f5fa8\"\naffects = \"paint\"\n\n\
              [properties.bar-side]\ntype = \"left | right | none\"\ninitial = \"left\"\ninherited = true\n\n\
              [words.worked-example]\nen = \"Worked example\"\npl = \"Przykład\"\n\n\
-             [lints.callout-title]\nelement = \"callout\"\nreads = [\"title\"]\nfunction = \"check-callout\"\n"
+             [lints.callout-title]\nelement = \"callout\"\nreads = [\"title\"]\nfunction = \"check-callout\"\n\n\
+             [aggregates.callout-count]\nfunction = \"count\"\n"
         );
         let manifest = parse(&text).unwrap();
         assert_eq!(manifest.style.unwrap().v.as_str(), "house.fsty");
@@ -657,6 +658,18 @@ edition = "2027"
         assert!(matches!(side.ty.v, PropertyType::AnyOf(_)));
         assert_eq!(manifest.words[0].words.len(), 2);
         assert_eq!(manifest.lints[0].function.v.as_str(), "check-callout");
+        let [count] = &manifest.aggregates[..] else {
+            panic!("one aggregate");
+        };
+        assert_eq!(count.name.v.as_str(), "callout-count");
+        assert_eq!(count.reads, None);
+        assert_eq!(count.function.v.as_str(), "count");
+        // An aggregate names its function.
+        let errors = parse(&format!("{MINIMAL}\n[aggregates.x]\nreads = []\n")).unwrap_err();
+        assert!(
+            errors.iter().any(|e| e.message.contains("function")),
+            "{errors:?}"
+        );
     }
 
     #[test]
