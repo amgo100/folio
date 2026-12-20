@@ -95,16 +95,27 @@ export class SettingsDialog {
 
   /** Reads the settings again where the dialog is open: `folio.toml` changed elsewhere. */
   async reload(): Promise<void> {
-    if (this.dialog.open) this.draw(await this.core.settings());
+    if (this.dialog.open) this.draw(await this.core.settings(), true);
   }
 
-  private draw(settings: Settings): void {
+  /** Draws `settings`; with `keepTyped`, text typed in a field and not committed stays. */
+  private draw(settings: Settings, keepTyped = false): void {
     this.shown = settings;
     const focused = (document.activeElement as HTMLElement | null)?.dataset.key ?? null;
+    // Text typed and not yet committed stays: a reload while a new
+    // variant's name is typed must not take it away.
+    const typed = new Map<string, string>();
+    for (const i of this.body.querySelectorAll<HTMLInputElement>("input[type=text][data-key]")) {
+      if (keepTyped && i.value !== i.dataset.drawn) typed.set(i.dataset.key!, i.value);
+    }
     const sections: HTMLElement[] = [
       this.general(settings), this.variants(settings), this.groups(settings), this.output(settings),
     ];
     this.body.replaceChildren(...sections);
+    for (const [key, value] of typed) {
+      const i = this.body.querySelector<HTMLInputElement>(`input[type=text][data-key="${CSS.escape(key)}"]`);
+      if (i) i.value = value;
+    }
     if (focused) this.body.querySelector<HTMLElement>(`[data-key="${CSS.escape(focused)}"]`)?.focus();
   }
 
@@ -245,6 +256,7 @@ function input(value: string, key: string, label: string): HTMLInputElement {
   i.type = "text";
   i.value = value;
   i.dataset.key = key;
+  i.dataset.drawn = value;
   i.setAttribute("aria-label", label);
   i.spellcheck = false;
   return i;
