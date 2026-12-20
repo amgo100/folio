@@ -19,6 +19,8 @@ export interface OutlineEntry {
   title: string;
   /** The element that holds it among the pages' elements. */
   parent: number | null;
+  /** The element after it among its parent's children, which a drop after it names. */
+  next: number | null;
   /** Its first box's top left, in points. */
   at: { page: number; x: number; y: number } | null;
 }
@@ -50,20 +52,19 @@ export function entryAt(entries: readonly OutlineEntry[], page: number, y: numbe
 
 /**
  * The element a drop of `dragged` names, as `dropBlock` takes it: the entry
- * it goes before, or, after the last of its siblings, their parent. `null`
- * where the two are not siblings, or the drop leaves it where it is.
+ * it goes before, or, after an entry, the element that follows that one on
+ * the pages (which need not be an entry), else their parent. `null` where
+ * the two are not siblings, or the drop leaves it where it is.
  */
 export function dropTarget(entries: readonly OutlineEntry[], dragged: number, at: DropAt): number | null {
   const moved = entries[dragged];
   const onto = entries[at.index];
   if (!moved || !onto || moved.parent !== onto.parent || dragged === at.index) return null;
-  const siblings = entries.map((e, i) => [e, i] as const).filter(([e]) => e.parent === moved.parent).map(([, i]) => i);
-  const position = siblings.indexOf(at.index);
-  if (!at.after) return siblings[position - 1] === dragged ? null : onto.element;
-  const next = siblings[position + 1];
-  if (next === dragged) return null;
-  if (next !== undefined) return entries[next]!.element;
-  return moved.parent;
+  if (!at.after) {
+    return moved.next === onto.element ? null : onto.element;
+  }
+  if (onto.next === moved.element) return null;
+  return onto.next ?? moved.parent;
 }
 
 export class OutlineView {

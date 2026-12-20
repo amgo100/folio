@@ -297,6 +297,11 @@ export class StudioCore {
   private project: AddonProject | null = null;
   /** Whether each buffer edited has changes not saved, as its last event said. */
   private readonly modified = new Map<string, boolean>();
+  /**
+   * The files on disk the project's read left out (too large, links out of
+   * the folder), case-folded: a new or renamed file must not replace one.
+   */
+  private held = new Set<string>();
   private editor: AddonEditor | null = null;
   private name = "";
   private openError: string | null = null;
@@ -318,7 +323,8 @@ export class StudioCore {
   }
 
   /** Opens a project from its files; the error, or null. */
-  open(name: string, files: ProjectFile[]): string | null {
+  open(name: string, files: ProjectFile[], held: string[] = []): string | null {
+    this.held = new Set(held.map((p) => p.normalize("NFC").toLowerCase()));
     this.store.files.clear();
     for (const file of files) this.store.files.set(file.path, file.bytes);
     this.name = name;
@@ -471,7 +477,14 @@ export class StudioCore {
 
   /** The project's paths, case-folded. */
   private takenPaths(): Set<string> {
-    return new Set([...this.store.files.keys()].map((p) => p.normalize("NFC").toLowerCase()));
+    const taken = new Set<string>();
+    for (const path of [...this.store.files.keys(), ...this.held]) {
+      const folded = path.normalize("NFC").toLowerCase();
+      taken.add(folded);
+      // Its folders too, ending in `/`: a file cannot take a folder's name.
+      for (let at = folded.indexOf("/"); at > 0; at = folded.indexOf("/", at + 1)) taken.add(folded.slice(0, at + 1));
+    }
+    return taken;
   }
 
   /** The paths of the project's files (#160), for pickers of its data files. */
@@ -1233,18 +1246,24 @@ function equal(a: Uint8Array, b: Uint8Array): boolean {
 
 /**
  * A path in the project as a person typed it (#1568), checked: relative,
- * with `/` between folders, no empty, `.` or `..` part, no characters a
+ * with `/` between folders, no empty or hidden part (`.`, `..`, `.git`:
+ * the project leaves hidden files out), no characters a
  * file system refuses, and not one of `taken` (case-folded, since macOS
- * and Windows fold case).
+ * and Windows fold case; a folder ends in `/`), nor in a folder that is
+ * one of its files.
  */
 export function projectFilePath(path: string, taken: Set<string>): string {
   const trimmed = path.trim().normalize("NFC");
   const parts = trimmed.split("/");
   if (trimmed === "" || trimmed.startsWith("/") || /[\\:*?"<>|\u0000-\u001f]/u.test(trimmed)
-    || parts.some((p) => p === "" || p === "." || p === ".." || p !== p.trim() || p.endsWith("."))) {
+    || parts.some((p) => p === "" || p.startsWith(".") || p !== p.trim() || p.endsWith("."))) {
     throw new Error(`"${path}" is not a path in the project: folders and a name, separated by /`);
   }
-  if (taken.has(trimmed.toLowerCase())) throw new Error(`${trimmed} is taken`);
+  const folded = trimmed.toLowerCase();
+  if (taken.has(folded) || taken.has(`${folded}/`)) throw new Error(`${trimmed} is taken`);
+  for (let at = folded.indexOf("/"); at > 0; at = folded.indexOf("/", at + 1)) {
+    if (taken.has(folded.slice(0, at))) throw new Error(`${trimmed.slice(0, at)} is a file, not a folder`);
+  }
   return trimmed;
 }
 

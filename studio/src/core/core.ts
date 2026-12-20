@@ -79,7 +79,7 @@ function presenting(id: number, variant: string | null): Presentation {
 parent.on("message", ({ data, ports }) => {
   switch (data.type) {
     case "open":
-      send({ type: "opened", name: data.name, error: core.open(data.name, data.files) });
+      send({ type: "opened", name: data.name, error: core.open(data.name, data.files, data.held ?? []) });
       break;
     case "changed":
       core.changed(data.files);

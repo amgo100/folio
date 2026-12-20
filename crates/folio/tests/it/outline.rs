@@ -26,7 +26,7 @@ fn entries(world: &World, target: Target, variant: Option<&Name>) -> (Vec<Outlin
     let pages = folio::pages(world, target, variant).unwrap().unwrap();
     let fragments: Vec<_> = pages.pages.iter().map(|p| &p.fragment).collect();
     let handles = Handles::new(&document, &fragments);
-    let out = outline(world, target, variant, true, &document, &handles).unwrap();
+    let out = outline(world, target, variant, None, &document, &handles).unwrap();
     (out, handles)
 }
 
@@ -147,4 +147,40 @@ fn headings_nest_by_level_with_their_numbers() {
             "Section section 2 | Energy",
         ]
     );
+}
+
+#[test]
+fn a_version_of_a_shuffled_paper_has_its_own_order_and_numbers() {
+    let world = corpus("versions");
+    let exam = Name::new("exam").unwrap();
+    let titles = |version: &str| {
+        let version = Name::new(version).unwrap();
+        let document = folio::document_versioned(&world, Some(&exam), Some(&version))
+            .unwrap()
+            .unwrap();
+        let pages = folio::pages_versioned(&world, Target::Pdf, Some(&exam), Some(&version))
+            .unwrap()
+            .unwrap();
+        let fragments: Vec<_> = pages.pages.iter().map(|p| &p.fragment).collect();
+        let handles = Handles::new(&document, &fragments);
+        let out = outline(
+            &world,
+            Target::Pdf,
+            Some(&exam),
+            Some(&version),
+            &document,
+            &handles,
+        )
+        .unwrap();
+        brief(&out)
+    };
+    let (a, b) = (titles("A"), titles("B"));
+    assert_ne!(a, b, "each version has its own order");
+    for out in [&a, &b] {
+        assert!(out.len() >= 4, "{out:#?}");
+        assert!(
+            out.iter().all(|line| !line.contains(" - |")),
+            "every heading numbered: {out:#?}"
+        );
+    }
 }

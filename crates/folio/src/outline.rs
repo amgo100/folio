@@ -51,6 +51,11 @@ pub struct OutlineEntry {
     /// The element that holds it among the pages' elements, which a drop
     /// after the last of its children names.
     pub parent: Option<usize>,
+    /// The element that follows it among its parent's children on the
+    /// pages, which a drop just after it names; `None` where it is the
+    /// last, and a drop after it names the parent. It need not be an
+    /// entry: a paragraph after a question's last part is not one.
+    pub next: Option<usize>,
     /// Where its first box is drawn; `None` where the pages draw no box
     /// of it.
     pub at: Option<At>,
@@ -71,18 +76,28 @@ pub struct At {
 const TITLE: usize = 80;
 
 /// The outline of a build whose elements and pages `handles` holds, made
-/// from `document`, the tree it was laid out from. Numbers come from the
-/// build's resolution, for a build without a version.
+/// from `document`, the tree it was laid out from, of `version` where the
+/// build is one of a shuffled paper. Numbers come from the build's
+/// resolution.
 pub fn outline(
     world: &World,
     target: Target,
     variant: Option<&Name>,
-    numbered: bool,
+    version: Option<&Name>,
     document: &Document,
     handles: &Handles,
 ) -> Result<Vec<OutlineEntry>, Failed> {
-    let numbers: HashMap<Location, String> = if numbered {
-        crate::resolve(world, target, variant)?
+    let numbers: HashMap<Location, String> = stage(world, || {
+        let db = world.db();
+        let build = folio_core::db::Build::versioned(
+            db,
+            world.project(),
+            target,
+            variant.cloned(),
+            version.cloned(),
+        );
+        folio_core::pipeline::resolution(db, build)
+            .as_ref()
             .map(|resolution| {
                 resolution
                     .numbers
@@ -92,12 +107,16 @@ pub fn outline(
                     .collect()
             })
             .unwrap_or_default()
-    } else {
-        HashMap::new()
-    };
+    })?;
     stage(world, || {
         let db = world.db();
-        let build = folio_core::db::Build::new(db, world.project(), target, variant.cloned());
+        let build = folio_core::db::Build::versioned(
+            db,
+            world.project(),
+            target,
+            variant.cloned(),
+            version.cloned(),
+        );
         let mut walk = Walk {
             handles,
             numbers: &numbers,
@@ -173,6 +192,11 @@ impl<'a> Walk<'a> {
                         number: number.cloned(),
                         title: titled.map(|e| self.title(e)).unwrap_or_default(),
                         parent: self.handles.parent(index),
+                        next: self.handles.parent(index).and_then(|parent| {
+                            let siblings = self.handles.children(parent);
+                            let at = siblings.iter().position(|&s| s == index)?;
+                            siblings.get(at + 1).copied()
+                        }),
                         at: first_box(self.handles, index),
                     });
                     (depth + 1, inner)

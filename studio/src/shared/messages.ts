@@ -29,7 +29,8 @@ export interface Template {
 /** What the main process tells the core process. */
 export type MainMessage =
   /** Opens the project of a folder, from all of its files. */
-  | { type: "open"; name: string; files: ProjectFile[] }
+  /** `held`: files on disk the read left out (too large, links out), which a new or renamed file must not replace. */
+  | { type: "open"; name: string; files: ProjectFile[]; held?: string[] }
   /** Files that changed on disk: `bytes` null for a file that is gone. */
   | { type: "changed"; files: { path: string; bytes: Uint8Array | null }[] }
   /** A window's renderer: the message carries its port. */

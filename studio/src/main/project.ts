@@ -40,9 +40,11 @@ export function diskPath(root: string, path: string): string | null {
 /**
  * Every file of a project folder, by project path, in a stable order.
  * Links are followed where they stay inside the folder, as Folio's loader
- * follows them, except a link to a directory the walk is inside of.
+ * follows them, except a link to a directory the walk is inside of. The
+ * paths of what is left out but there (a file over `MAX_FILE`, a link out
+ * of the folder) go into `held`, where one is given.
  */
-export async function readProject(root: string): Promise<ProjectFile[]> {
+export async function readProject(root: string, held?: string[]): Promise<ProjectFile[]> {
   const out: ProjectFile[] = [];
   const real = await realpath(root);
   const inside = (target: string) => target === real || target.startsWith(real + sep);
@@ -62,7 +64,10 @@ export async function readProject(root: string): Promise<ProjectFile[]> {
       let plain = entry.isFile();
       if (entry.isSymbolicLink()) {
         try {
-          if (!inside(await realpath(file))) continue;
+          if (!inside(await realpath(file))) {
+            held?.push(path);
+            continue;
+          }
           const info = await stat(file);
           directory = info.isDirectory();
           plain = info.isFile();
@@ -73,6 +78,8 @@ export async function readProject(root: string): Promise<ProjectFile[]> {
       if (directory) await walk(file);
       else if (plain && (await stat(file)).size <= MAX_FILE) {
         out.push({ path, bytes: new Uint8Array(await readFile(file)) });
+      } else if (plain) {
+        held?.push(path);
       }
     }
     walking.delete(target);

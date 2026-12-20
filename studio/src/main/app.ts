@@ -207,9 +207,10 @@ export class Studio {
     let error: string | null;
     try {
       await this.ready;
-      const files = await readProject(root);
+      const held: string[] = [];
+      const files = await readProject(root, held);
       const opened = new Promise<Extract<CoreMessage, { type: "opened" }>>((done) => { this.opened = done; });
-      this.send({ type: "open", name, files });
+      this.send({ type: "open", name, files, held });
       error = (await opened).error;
     } catch (e) {
       error = e instanceof Error ? e.message : String(e);

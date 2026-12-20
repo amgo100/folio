@@ -92,9 +92,11 @@ test("a folder is read, written and watched", async () => {
     const outside = await mkdtemp(join(tmpdir(), "studio-outside-"));
     await writeFile(join(outside, "secret.fol"), "x");
     await symlink(join(outside, "secret.fol"), join(root, "secret.fol"));
-    const files = await readProject(root);
+    const held = [];
+    const files = await readProject(root, held);
     await rm(outside, { recursive: true, force: true });
     assert.deepEqual(files.map((f) => f.path), ["folio.toml", "linked/a.fsty", "styles/a.fsty"]);
+    assert.deepEqual(held, ["secret.fol"], "the link out is there, so no new file takes its name");
 
     const reports = [];
     const changed = new Promise((resolve) => {

@@ -771,6 +771,9 @@ test("a path typed for a project file is checked (#1568)", () => {
     assert.throws(() => projectFilePath(bad, new Set()), /not a path in the project/, bad);
   }
   assert.throws(() => projectFilePath("Main.fol", new Set(["main.fol"])), /taken/);
+  assert.throws(() => projectFilePath(".git/config.fol", new Set()), /not a path in the project/);
+  assert.throws(() => projectFilePath("assets", new Set(["assets/"])), /taken/);
+  assert.throws(() => projectFilePath("main.fol/x.fol", new Set(["main.fol"])), /a file, not a folder/);
 });
 
 test("a window makes, renames and deletes files, never the project's own (#1568)", () => {
@@ -795,4 +798,16 @@ test("a window makes, renames and deletes files, never the project's own (#1568)
   assert.throws(() => a.deleteFile("folio.toml"), /project's own/);
   assert.throws(() => a.renameFile("paper.fol", "x.fol"), /entry file/);
   assert.throws(() => a.deleteFile("gone.fol"), /not a file of the project/);
+});
+
+test("a new or renamed file never replaces one the project's read left out (#1568)", () => {
+  const core = new StudioCore(addon, () => {});
+  assert.equal(core.open("paper", [
+    { path: "folio.toml", bytes: bytes('[project]\nentry = "paper.fol"\n') },
+    { path: "paper.fol", bytes: bytes("") },
+    { path: "other.fol", bytes: bytes("") },
+  ], ["huge.fol"]), null);
+  const a = windowApi(core, 1);
+  assert.throws(() => a.newFile("Huge.fol", ""), /taken/);
+  assert.throws(() => a.renameFile("other.fol", "huge.fol"), /taken/);
 });

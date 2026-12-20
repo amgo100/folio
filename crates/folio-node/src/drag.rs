@@ -87,7 +87,7 @@ impl Host {
             world,
             key.target,
             key.variant.as_ref(),
-            key.version.is_none(),
+            key.version.as_ref(),
             &document,
             pages.handles(),
         )
