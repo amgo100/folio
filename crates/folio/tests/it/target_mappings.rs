@@ -20,6 +20,8 @@ compiler = \"0.0.0\"
 targets = [\"pdf\", \"docx\", \"pptx\"]
 
 [components]
+exam = {}
+plot = {}
 widgets = { version = \"0.0.0\" }
 ";
 

@@ -519,7 +519,9 @@ impl Server<'_> {
         ));
     }
 
-    /// Answers `textDocument/codeAction`: at a local override, the action
+    /// Answers `textDocument/codeAction`: the quick fixes of the
+    /// diagnostics in the request's context, from their `data`; and at a
+    /// local override, the action
     /// that moves it into an id rule of the overrides sheet, as `folio
     /// promote` does (SPEC §5.4); a quick fix of strict mode's error there
     /// (SPEC §5.5). Like `folio promote`, it makes the move only when the
@@ -539,14 +541,22 @@ impl Server<'_> {
                 return Response::new_err(id, ErrorCode::InvalidParams as i32, e.to_string());
             }
         };
-        let none = || Response::new_ok(id.clone(), Vec::<lsp::CodeActionOrCommand>::new());
+        // The fixes of the diagnostics the client hands back, which the
+        // server put in their `data`: declaring a component, for one.
+        let mut actions: Vec<lsp::CodeActionOrCommand> = params
+            .context
+            .diagnostics
+            .iter()
+            .flat_map(convert::quick_fixes)
+            .map(lsp::CodeActionOrCommand::CodeAction)
+            .collect();
         let uri = &params.text_document.uri;
         let Some(promotion) = self.promotion_at(uri, params.range.start) else {
-            return none();
+            return Response::new_ok(id, actions);
         };
         // The files it edits are known before it is checked.
         if self.workspace_edit(&promotion.files).is_none() {
-            return none();
+            return Response::new_ok(id, actions);
         }
         let title = "Move to an id rule in the overrides sheet";
         let place = serde_json::json!({
@@ -577,7 +587,8 @@ impl Server<'_> {
             data: self.resolves_edits.then_some(place),
             ..lsp::CodeAction::default()
         };
-        Response::new_ok(id, vec![lsp::CodeActionOrCommand::CodeAction(action)])
+        actions.push(lsp::CodeActionOrCommand::CodeAction(action));
+        Response::new_ok(id, actions)
     }
 
     /// Answers `codeAction/resolve` for the action of [`Self::code_action`]:
@@ -592,7 +603,11 @@ impl Server<'_> {
                     return Response::new_err(id, ErrorCode::InvalidParams as i32, e.to_string());
                 }
             };
-        action.edit = self.checked_edit(action.data.take().as_ref());
+        // A quick fix comes with its edit and nothing to resolve; only
+        // the promotion carries the place it moves in `data`.
+        if let Some(place) = action.data.take() {
+            action.edit = self.checked_edit(Some(&place));
+        }
         Response::new_ok(id, action)
     }
 

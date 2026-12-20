@@ -5,6 +5,9 @@ compiler = "0.0.0"
 lang = "en-GB"
 styles = ["styles/paper.fsty"]
 
+[components]
+exam = {}
+
 # SPEC §6.1, §13.1: the question paper and its mark scheme from one
 # source, written with the exam component, numbered alike and with the
 # same total.

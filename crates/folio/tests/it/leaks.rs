@@ -8,7 +8,7 @@
 use folio::leaks::{LEAK, LEAK_TEXT};
 use folio::{Diagnostic, Name, Target, World};
 
-const MANIFEST: &str = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\n\
+const MANIFEST: &str = "[components]\nexam = {}\n\n[project]\nentry = \"main.fol\"\nedition = \"2027\"\n\
                         compiler = \"0.0.0\"\nlang = \"en\"\n\
                         styles = [\"paper.fsty\"]\n\n\
                         [variants.exam]\ntargets = [\"pdf\"]\n\n\

@@ -25,7 +25,7 @@ use super::value::{
 use super::{
     Calls, Cost, Limits, MAX_NESTING, Memo, Mode, eval_file_for, globals, reachable, today,
 };
-use crate::component::Reason;
+use crate::component::{Kind, Reason};
 use crate::db::{Db, Project, component_host, missing_source, source_file};
 use crate::locate::{Frame, Origin, item_key};
 use crate::project::{Date, ProjectPath};
@@ -1815,6 +1815,26 @@ impl<'a> Vm<'a> {
         // likewise (SPEC §10.3).
         if let Some(value) = super::runtime::start_condition(name) {
             return Ok(value);
+        }
+        // An element or namespace of a first-party component the project
+        // does not declare, after every other meaning of its name
+        // (D-1557-1).
+        if let Some(host) = component_host(self.db, self.project)
+            && let Some(plain) = Name::new(name)
+        {
+            let at = || crate::db::component_insertion(self.db, self.project).as_ref();
+            if let Some(undeclared) =
+                host.undeclared(Kind::Element, &QualifiedName::unqualified(plain))
+            {
+                let undeclared = undeclared.at(at());
+                let message = undeclared.message(Some(Kind::Element), name);
+                return Err(EvalError::undeclared(ident.span(), &undeclared, message).into());
+            }
+            if let Some(undeclared) = host.undeclared_namespace(name) {
+                let undeclared = undeclared.at(at());
+                let message = undeclared.message(None, name);
+                return Err(EvalError::undeclared(ident.span(), &undeclared, message).into());
+            }
         }
         Err(self.unknown_variable(name, ident.span()).into())
     }

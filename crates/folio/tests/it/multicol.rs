@@ -8,7 +8,7 @@
 use folio::{Diagnostic, Page, Pages, World};
 use folio_component::{Abs, Fragment, Point, Target};
 
-const MANIFEST: &str = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\n\
+const MANIFEST: &str = "[components]\nmulticol = {}\n\n[project]\nentry = \"main.fol\"\nedition = \"2027\"\n\
                         compiler = \"0.0.0\"\nlang = \"en\"\nstyles = [\"main.fsty\"]\n";
 
 /// A5 with 15mm margins: a body of 118mm by 180mm, and sets of two

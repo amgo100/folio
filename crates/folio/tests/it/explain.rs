@@ -9,7 +9,8 @@ use folio::{Name, Target, World};
 const MANIFEST: &str = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\n\
                         compiler = \"0.0.0\"\nlang = \"en-GB\"\nstyles = [\"styles/main.fsty\"]\n\n\
                         [formatting]\noverrides-sheet = \"styles/overrides.fsty\"\n\n\
-                        [variants.exam]\ntargets = [\"pdf\", \"docx\"]\n";
+                        [variants.exam]\ntargets = [\"pdf\", \"docx\"]\n\n\
+                        [components]\nplot = {}\n";
 
 const SHEET: &str = "figure { space-before: 6pt; space-after: 2pt; }\n\
                      .wide { space-before: 9pt; }\n\

@@ -6,7 +6,7 @@
 use folio::edit::{EditError, Editor, EditorError};
 use folio::{Target, World};
 
-const MANIFEST: &str = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\n\
+const MANIFEST: &str = "[components]\nexam = {}\n\n[project]\nentry = \"main.fol\"\nedition = \"2027\"\n\
                         compiler = \"0.0.0\"\nlang = \"en-GB\"\n";
 
 fn pdf_text(world: &World) -> String {

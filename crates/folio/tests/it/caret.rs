@@ -7,7 +7,7 @@ use folio::caret::CaretMap;
 use folio::{Abs, Point, Target, World};
 use proptest::prelude::*;
 
-const MANIFEST: &str = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\n\
+const MANIFEST: &str = "[components]\nmulticol = {}\n\n[project]\nentry = \"main.fol\"\nedition = \"2027\"\n\
                         compiler = \"0.0.0\"\nlang = \"en\"\nstyles = [\"main.fsty\"]\n";
 
 /// Narrow pages, so that a paragraph takes several lines, in a font with
