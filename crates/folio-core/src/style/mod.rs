@@ -55,7 +55,7 @@ pub use self::export::{COLOR_SLOTS, ExportTheme, FONT_SLOTS};
 pub use self::grid::{Grow, Place, Track, parse_tracks, place};
 pub use self::overrides::{OVERRIDE_LITERAL, Override, OverrideForm, STYLED, local_overrides};
 pub(crate) use self::overrides::{is_style_field, is_styled};
-pub use self::props::{GroupId, PropId, Properties, Property};
+pub use self::props::{ColumnProps, GroupId, PropId, Properties, Property};
 pub use self::rules::{
     BASE_STYLESHEET, Block, Cascade, Decl, DeclValue, Origin, Priority, Rule, SheetRules,
     StateRule, StepRule, Steps, base_from_source, cascade, component_sheets_from_source,

@@ -96,7 +96,7 @@ pub use self::component::{
 };
 pub use self::container::{
     BlockPeek, ChildFlow, ContainerDecl, ContainerResult, ContainerState, FloatArea, FloatEdge,
-    FlowPiece, FlowPosition, IntrinsicSizes, LayoutContainer, LayoutCx, Regions,
+    FlowPiece, FlowPosition, IntrinsicSizes, LayoutContainer, LayoutCx, OfficeColumns, Regions,
 };
 pub use self::draw::{
     Color, Dash, FillRule, LineCap, LineJoin, Paint, Path, PathItem, Shape, Stroke,
