@@ -4,7 +4,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
-import { dataFileSource, isDataFile, readerFor, showable } from "../src/index.ts";
+import { dataFileSource, importedSource, isDataFile, pathFrom, readerFor, resolvedPath, showable } from "../src/index.ts";
 
 test("a data file is read by the reader its extension takes", () => {
   assert.equal(readerFor("assets/ranges.csv"), "csv");
@@ -31,4 +31,22 @@ test("a field written otherwise than as a reader's call is source", () => {
   });
   assert.equal(showable(field(true)), false);
   assert.equal(showable(field(false)), true);
+});
+
+test("paths are the project's, written from the file that reads them", () => {
+  assert.equal(resolvedPath("main.fol", "assets/a.csv"), "assets/a.csv");
+  assert.equal(resolvedPath("chapters/forces.fol", "../assets/a.csv"), "assets/a.csv");
+  assert.equal(resolvedPath("chapters/forces.fol", "/assets/a.csv"), "assets/a.csv");
+  assert.equal(resolvedPath("chapters/forces.fol", "data.json"), "chapters/data.json");
+  assert.equal(pathFrom("main.fol", "assets/b.csv"), "assets/b.csv");
+  assert.equal(pathFrom("chapters/forces.fol", "assets/b.csv"), "/assets/b.csv");
+});
+
+test("an import is read where the field's reader takes it", () => {
+  const field = { file: "main.fol", reader: "json", rest: "", fixed: false };
+  assert.deepEqual(importedSource("assets/b.csv", field), { source: 'csv("assets/b.csv")' });
+  assert.ok("error" in importedSource("assets/notes.txt", field));
+  assert.ok("error" in importedSource("assets/b.csv", { ...field, fixed: true }));
+  assert.deepEqual(importedSource("assets/c.json", { ...field, fixed: true, rest: " // x" }),
+    { source: 'json("assets/c.json" // x\n)' });
 });

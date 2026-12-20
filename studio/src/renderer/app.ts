@@ -23,7 +23,7 @@ import {
   type ElementStyle, type Hover, type Insertable, type LetDefinition, type InspectorForm, type Inspection, MasterEditor, type Masters,
   type MasterTarget, type MenuEntry, type MirrorNode, PageMirror, Panels, type PanelsCore, type PromoteTo, type Renaming, type RuleRef,
   type LiveSamples, type Sample, type SheetRule, type SlideSteps, type SourceAt, type StepChange, StepEditor,
-  LocalFormatting, dataFileSource, isDataFile, type StyleChange, type StyleCore, StyleEditor, type Styles, type TargetCore, Toolbar,
+  LocalFormatting, importedSource, isDataFile, type StyleChange, type StyleCore, StyleEditor, type Styles, type TargetCore, Toolbar,
 } from "@folio/panels";
 import { definePanels, type FolioSourcePaneElement } from "@folio/panels/element";
 import { onUserEdit } from "@folio/panels/source";
@@ -56,6 +56,9 @@ import { describe, LabelDialog, type LabelEntry, ReferenceDialog, referenceMarku
 import { SettingsDialog, type Settings, type SettingsChange, type SettingsCore } from "./settings.ts";
 
 /** What the preload script exposes (`preload.cts`). */
+/** The data-file field an *Import…* reads the file into (#160). */
+interface ImportTarget { field: string; file: string; reader: string | null; rest: string; fixed: boolean }
+
 interface Bridge {
   connect(): void;
   openProject(): Promise<string | null>;
@@ -362,8 +365,8 @@ export class StudioWindow {
       detail: null }));
     // A data-file field's *Import…* (#160): the file brought in, then read there.
     element("inspector").addEventListener("folio-import-data", (e) => {
-      const { field } = (e as CustomEvent<{ field: string }>).detail;
-      void this.importData(field).catch((err) => this.status(err instanceof Error ? err.message : String(err)));
+      const target = (e as CustomEvent<ImportTarget>).detail;
+      void this.importData(target).catch((err) => this.status(err instanceof Error ? err.message : String(err)));
     });
     element("inspector").addEventListener("folio-source-field", (e) => {
       const detail = (e as CustomEvent<{ field: string; value: string }>).detail;
@@ -1213,9 +1216,10 @@ export class StudioWindow {
 
   /**
    * Brings a data file into the project (#160), for scripts and plots to
-   * read; with `field`, the inspected element's field set to read it.
+   * read; with `target`, a data-file field of the inspected element set to
+   * read it, where its reader takes it.
    */
-  async importData(field: string | null = null): Promise<void> {
+  async importData(target: ImportTarget | null = null): Promise<void> {
     if (!this.session) return;
     const inspector = this.panels?.inspector ?? null;
     // The element inspected when the import was asked for.
@@ -1228,26 +1232,38 @@ export class StudioWindow {
     }
     const path = await this.client.addFile(chosen.name, chosen.bytes, chosen.taken);
     this.refreshDataFiles();
-    if (field === null || inspector === null || inspector.inspection?.element.node !== node) {
+    if (target === null || inspector === null || inspector.inspection?.element.node !== node) {
       this.status(`Imported ${path}: plots and scripts read it by that path.`);
       return;
     }
-    const made = await inspector.setField(field, dataFileSource(path));
-    this.status(made ? `Imported ${path} and read it in ${field}.` : `Imported ${path}.`);
+    const written = importedSource(path, target);
+    if ("error" in written) {
+      this.status(`Imported ${path}, but ${written.error}.`);
+      return;
+    }
+    const made = await inspector.setField(target.field, written.source);
+    this.status(made ? `Imported ${path} and read it in ${target.field}.` : `Imported ${path}.`);
   }
 
-  private dataFilesAsked = false;
+  /** Whether the inspector's data files are being asked for, and whether to ask again then. */
+  private dataFiles: "idle" | "asking" | "again" = "idle";
 
   /** Gives the inspector the project's data files to pick from, once for edits that come together. */
   private refreshDataFiles(): void {
-    if (this.dataFilesAsked) return;
-    this.dataFilesAsked = true;
-    queueMicrotask(() => {
-      void this.client.filePaths().then((paths) => {
-        this.dataFilesAsked = false;
-        if (this.panels) this.panels.inspector.dataFiles = paths.filter(isDataFile);
-      }, () => { this.dataFilesAsked = false; });
-    });
+    if (this.dataFiles !== "idle") {
+      this.dataFiles = "again";
+      return;
+    }
+    this.dataFiles = "asking";
+    const done = () => {
+      const again = this.dataFiles === "again";
+      this.dataFiles = "idle";
+      if (again) this.refreshDataFiles();
+    };
+    void this.client.filePaths().then((paths) => {
+      if (this.panels) this.panels.inspector.dataFiles = paths.filter(isDataFile);
+      done();
+    }, done);
   }
 
   /** Shows the project's settings (#160). */
