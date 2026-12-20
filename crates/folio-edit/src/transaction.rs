@@ -698,8 +698,8 @@ impl Arg {
 /// Whether a positional argument may be content, as evaluation binds a
 /// content argument past fields given by name
 /// (`ElementSchema::bind_positional`): anything but a literal of another
-/// type or a label, so that a variable or a call is taken as the content
-/// it most often is; a sum is content where one of its terms may be
+/// type, a formula (`$v$`, which evaluates to maths) or a label, so that a
+/// variable or a call is taken as the content it most often is; a sum is content where one of its terms may be
 /// (`[a] + [b]`), and a parenthesised expression where what it holds is.
 pub fn may_be_content(node: &SyntaxNode) -> bool {
     let operands = || {
@@ -720,6 +720,7 @@ pub fn may_be_content(node: &SyntaxNode) -> bool {
         | SyntaxKind::Dict
         | SyntaxKind::Closure
         | SyntaxKind::Unary
+        | SyntaxKind::Equation
         | SyntaxKind::Label => false,
         SyntaxKind::Binary => {
             operands().any(|c| c.kind() == SyntaxKind::Plus)

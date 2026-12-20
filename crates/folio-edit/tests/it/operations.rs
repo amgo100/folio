@@ -586,5 +586,6 @@ fn may_be_content_follows_evaluation() {
     assert!(!arg("\"2-\""));
     assert!(!arg("1 + 2"));
     assert!(!arg("<intro>"));
+    assert!(!arg("$v$"));
     assert!(!arg("(1, 2)"));
 }

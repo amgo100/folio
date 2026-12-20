@@ -140,7 +140,8 @@ export interface BlockEnd {
  * `outside` is around `at`, after which it goes, in the body that holds
  * that call (a slide in `#in-variant("slides")[..]` stays in it).
  * Brackets in escapes, raw text, maths, comments and strings of code close
- * nothing; parentheses count only in code.
+ * nothing; parentheses count only in code, and a blank line in code (a
+ * call's arguments) ends no block.
  */
 export function blockEnd(
   text: string,
@@ -150,8 +151,15 @@ export function blockEnd(
 ): BlockEnd {
   // The bodies open at each point: whether each holds blocks (its `[`
   // ends its line), its callee, and the parentheses open around it.
-  const open: { blocks: boolean; callee: string | null; parens: number; outer: string | null }[] = [];
+  const open: {
+    blocks: boolean; callee: string | null; parens: number; braces: number; line: boolean; outer: string | null;
+  }[] = [];
+  // Code around each point: a call's parentheses, `#{ .. }` blocks, and a
+  // `#let`, `#set`, `#show`, `#import` or `#include` to the end of its line.
   let parens = 0;
+  let braces = 0;
+  let line = false;
+  const code = () => parens > 0 || braces > 0 || line;
   let level = -1;
   let passed: number | null = null;
   // The element the last `#name` called, while its arguments are written.
@@ -173,45 +181,63 @@ export function blockEnd(
       level = top ? 0 : around >= 0 ? around : open.length;
     }
     const c = text[i]!;
+    if (c === "\n" && line && parens === 0 && braces === 0) line = false;
     if (i >= at) {
-      if (c === "\n" && open.length <= level && /^\n[ \t]*\r?\n/.test(text.slice(i))) {
+      if (c === "\n" && !code() && open.length <= level && /^\n[ \t]*\r?\n/.test(text.slice(i))) {
         return { at: text[i - 1] === "\r" ? i - 1 : i, closes: false, own: false, passed };
       }
     }
     if (c === "\\") {
-      i++;
+      // An escape, but not a line break's: the line still ends.
+      if (text[i + 1] !== "\n" && text[i + 1] !== "\r") i++;
     } else if (c === "`") {
       i = skipTo(i + 1, /`/g);
     } else if (c === "$") {
       i = skipTo(i + 1, /(?<!\\)\$/g);
-    } else if (c === '"' && parens > 0) {
+    } else if (c === '"' && code()) {
       i = skipTo(i + 1, /(?<!\\)(?:\\\\)*"/g);
     } else if (c === "/" && text[i + 1] === "/" && text[i - 1] !== ":") {
       i = skipTo(i, /\n/g) - 1;
     } else if (c === "/" && text[i + 1] === "*") {
       i = skipTo(i + 2, /\*\//g);
-    } else if (c === "#" && parens === 0) {
+    } else if (c === "#" && !code()) {
       const name = /^#([A-Za-z_][\w.-]*)/.exec(text.slice(i, i + 80));
       call = name ? name[1]!.replace(/[.-]+$/, "") : null;
-      if (name) i += name[0].length - 1;
-    } else if (c === "(" && (parens > 0 || (call !== null && /[\w)\]]$/.test(text.slice(Math.max(0, i - 1), i))))) {
+      if (name && /^(let|set|show|import|include)$/.test(call!)) {
+        line = true;
+        call = null;
+      }
+      if (text[i + 1] === "{") {
+        braces++;
+        i++;
+      } else if (name) i += name[0].length - 1;
+    } else if (c === "{" && code()) {
+      braces++;
+    } else if (c === "}" && braces > 0) {
+      braces--;
+    } else if (c === "(" && (code() || (call !== null && /[\w)\]]$/.test(text.slice(Math.max(0, i - 1), i))))) {
       parens++;
     } else if (c === ")" && parens > 0) {
       parens--;
     } else if (c === "[") {
       // A body after a call's name, arguments or other body is the call's.
       const callee = call !== null && /[\w)\]]$/.test(text.slice(Math.max(0, i - 1), i)) ? call : null;
-      open.push({ blocks: /^[ \t]*\r?\n/.test(text.slice(i + 1)), callee, parens, outer: call });
+      open.push({ blocks: /^[ \t]*\r?\n/.test(text.slice(i + 1)), callee, parens, braces, line, outer: call });
       parens = 0;
+      braces = 0;
+      line = false;
       call = null;
     } else if (c === "]") {
       const body = open.pop();
       parens = body?.parens ?? 0;
+      braces = body?.braces ?? 0;
+      line = body?.line ?? false;
       // A body after this one is the same call's; after a body in a
       // call's arguments, the call goes on.
       call = body ? (body.callee ?? body.outer) : null;
       if (i >= at && open.length < level) {
-        if (body?.blocks && !top) {
+        // A slide's body holds blocks however it is written.
+        if ((body?.blocks || body?.callee?.split(".").pop() === "slide") && !top) {
           const own = !/^[ \t]*$/.test(text.slice(lineStart(i), i));
           if (own) return { at: i, closes: true, own: true, passed };
           const start = lineStart(i) - 1;
