@@ -149,12 +149,26 @@ impl Transaction<'_> {
                 .filter(|c| c.kind() == SyntaxKind::TablePipe)
                 .collect();
             let cell = if is_separator(r, text) { "---" } else { "  " };
-            match insert {
-                Some(right) => {
-                    let after = &pipes[if right { index + 1 } else { index }];
+            // A row written without a closing pipe has no pipe after its
+            // last cell: the row's end stands for one.
+            match (insert, pipes.get(index + 1)) {
+                (Some(false), _) => {
+                    edits.insert(pipes[index].range().end, eco_format!("{cell}|"));
+                }
+                (Some(true), Some(after)) => {
                     edits.insert(after.range().end, eco_format!("{cell}|"));
                 }
-                None => edits.delete(pipes[index].range().end..pipes[index + 1].range().end),
+                (Some(true), None) => {
+                    let space = if is_separator(r, text) { "" } else { " " };
+                    edits.insert(r.range().end, eco_format!("{space}|{cell}|"));
+                }
+                (None, Some(after)) => edits.delete(pipes[index].range().end..after.range().end),
+                (None, None) => {
+                    let pipe = pipes[index].offset();
+                    let start =
+                        pipe - (text[..pipe].len() - text[..pipe].trim_end_matches(' ').len());
+                    edits.delete(start..r.range().end);
+                }
             }
         }
         if let Some(tracks) = named("column-tracks") {
@@ -322,11 +336,17 @@ fn stray_cells(grid: &LinkedNode<'_>) -> bool {
 }
 
 /// How many columns a pipe row has: its cells, each one column, or an
-/// error where one spans columns or rows (`#cell(colspan: 2)[..]`).
+/// error where one spans columns or rows (`#cell(colspan: 2)[..]`). A
+/// cell is the markup between two pipes or, as the parser reads it, after
+/// the last one in a row written without a closing pipe.
 fn columns(row: &LinkedNode<'_>) -> Result<usize, EditError> {
     let pipes = row
         .children()
         .filter(|c| c.kind() == SyntaxKind::TablePipe)
+        .count();
+    let cells = row
+        .children()
+        .filter(|c| c.kind() == SyntaxKind::Markup)
         .count();
     let spans = row.children().any(|cell| {
         cell.kind() == SyntaxKind::Markup
@@ -344,21 +364,24 @@ fn columns(row: &LinkedNode<'_>) -> Result<usize, EditError> {
                         })
             })
     });
-    if spans || pipes < 2 {
+    if spans || pipes < 2 || cells == 0 {
         return Err(EditError::TableSpans(row.offset()));
     }
-    Ok(pipes - 1)
+    Ok(cells)
 }
 
 /// The column of the cell of a row that holds byte `at`: the number of
-/// pipes before it, less the first.
+/// pipes before it, less the first, within the row's cells.
 fn cell_index(row: &LinkedNode<'_>, at: usize) -> usize {
-    let pipes: Vec<_> = row
+    let before = row
         .children()
-        .filter(|c| c.kind() == SyntaxKind::TablePipe)
-        .collect();
-    let before = pipes.iter().filter(|p| p.range().end <= at).count();
-    before.clamp(1, pipes.len().max(2) - 1) - 1
+        .filter(|c| c.kind() == SyntaxKind::TablePipe && c.range().end <= at)
+        .count();
+    let cells = row
+        .children()
+        .filter(|c| c.kind() == SyntaxKind::Markup)
+        .count();
+    before.clamp(1, cells.max(1)) - 1
 }
 
 /// Whether a row is a grid's `|---|` line.
