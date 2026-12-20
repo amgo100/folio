@@ -50,6 +50,12 @@ export class LocalFormatting extends Model {
   private readonly panels: Panels;
   private readonly editor: StyleEditor;
   private readonly stops: (() => void)[] = [];
+  /**
+   * The look (on or off) an element had before the panel wrote its own
+   * override of a property, by element and property, so that a second
+   * toggle takes that override away rather than write its opposite.
+   */
+  private readonly before = new Map<string, boolean>();
   /** The last edit asked for, which the next waits for. */
   private queue: Promise<unknown> = Promise.resolve();
 
@@ -182,7 +188,8 @@ export class LocalFormatting extends Model {
    */
   private enqueue(job: () => Promise<boolean>): Promise<boolean> {
     const asked = this.shown ? this.editor.element : null;
-    const run = this.queue.then(() => {
+    const run = this.queue.then(async () => {
+      await this.fresh();
       const now = this.editor.element;
       if (!asked || !this.shown) {
         return this.refuse("Local formatting is for an element written as a call, in local mode.");
@@ -195,6 +202,17 @@ export class LocalFormatting extends Model {
     });
     this.queue = run.catch(() => false);
     return run;
+  }
+
+  /**
+   * Waits until the style panel and the style editor answer about the same
+   * element, as a caret moved during an edit can leave one a step behind:
+   * each asked again, a few times at most.
+   */
+  private async fresh(): Promise<void> {
+    for (let i = 0; i < 3 && this.editor.element && !this.current(); i++) {
+      await Promise.all([this.panels.styles.refresh(), this.editor.refresh()]);
+    }
   }
 
   private refuse(why: string): boolean {
@@ -255,17 +273,29 @@ export class LocalFormatting extends Model {
       if (this.beaten(property)) {
         return this.refuse(`A stronger declaration sets ${property}; change it in the style rules.`);
       }
+      // One edit, one undo step: the own override taken away where what is
+      // under it gives the wanted look, or where the panel wrote it over
+      // that look itself; else written with the wanted value.
+      const key = this.writtenKey(property);
       if (this.hasOverride(property)) {
         const under = this.underneath(property, test);
-        if (under === want || (under === null && !want)) {
-          if (!(await this.editor.format(property, null))) return false;
-          // Still the old look (a parent's, say): written, a second step.
-          if (on() !== want) return this.editor.format(property, want ? yes : no);
-          return true;
+        const before = key ? this.before.get(key) : undefined;
+        if (under === want || (under === null && before === want)) {
+          const made = await this.editor.format(property, null);
+          if (made && key) this.before.delete(key);
+          return made;
         }
       }
-      return this.editor.format(property, want ? yes : no);
+      const made = await this.editor.format(property, want ? yes : no);
+      if (made && key && !this.before.has(key)) this.before.set(key, !want);
+      return made;
     });
+  }
+
+  /** The key of what the panel wrote on the element for a property. */
+  private writtenKey(property: string): string | null {
+    const element = this.editor.element;
+    return element ? `${this.panels.inspector.place()?.path ?? ""}:${element.range.start}:${property}` : null;
   }
 
   /** Whether the element's own override of a property is beaten by a stronger declaration. */
