@@ -69,6 +69,9 @@ test("settings change folio.toml through a form", { skip }, async () => {
 
   // A refused change: a variant's name must be a name.
   await dialog.getByLabel("New variant's name").fill("not a name");
+  // A reload, as the language's change brings one, keeps the name typed.
+  await window.evaluate(() => window.folioStudio.settings.reload());
+  assert.equal(await dialog.getByLabel("New variant's name").inputValue(), "not a name");
   await dialog.getByRole("button", { name: "Add the variant, built as PDF" }).click();
   s = await until("the refusal is shown", (s) => s.settings?.error !== "");
   assert.match(s.settings.error, /not a name/u);
