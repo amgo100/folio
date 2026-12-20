@@ -258,9 +258,6 @@ impl WorldBuilder {
         folio_core::style::register_precompiled(crate::first_party_sheets::SHEETS);
         let mut registry = Registry::new();
         registry
-            .register(folio_component_exam::Exam::new())
-            .expect("the first-party components register cleanly");
-        registry
             .register(folio_component_plot::Plot::new())
             .expect("the first-party components register cleanly");
         registry
@@ -945,14 +942,22 @@ impl World {
         }
     }
 
-    /// The paths of the world's sources, in path order.
+    /// The paths of the project's sources, in path order: not a bundled
+    /// package's, which are the compiler's (D-1588-4).
     pub fn source_paths(&self) -> impl Iterator<Item = &ProjectPath> {
-        self.project.sources(&self.db).keys()
+        self.project
+            .sources(&self.db)
+            .keys()
+            .filter(|path| !self.is_bundled(path.as_str()))
     }
 
-    /// The paths of the world's image and data files, in path order.
+    /// The paths of the project's image and data files, in path order: not
+    /// a bundled package's (D-1588-4).
     pub fn file_paths(&self) -> impl Iterator<Item = &ProjectPath> {
-        self.project.files(&self.db).keys()
+        self.project
+            .files(&self.db)
+            .keys()
+            .filter(|path| !self.is_bundled(path.as_str()))
     }
 
     /// The paths of the world's sources, image and data files and
@@ -1874,7 +1879,10 @@ mod tests {
         let (db, project) = (world.db(), world.project());
         let sheets = component_sheets_from_source(db, project);
         assert!(!sheets.is_empty());
-        for sheet in sheets {
+        // A bundled package's sheet is compiled from its text, as any
+        // package's is.
+        let bundled = |name: &str| crate::bundled::PACKAGES.iter().any(|p| p.name == name);
+        for sheet in sheets.iter().filter(|s| !bundled(s.component.as_str())) {
             assert!(
                 folio_core::style::is_precompiled(&sheet.component, &sheet.text),
                 "{}",

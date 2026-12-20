@@ -206,7 +206,7 @@ fn components_are_listed() {
     let text = String::from_utf8_lossy(&output.stdout).into_owned();
     assert!(
         text.contains(
-            "exam 0.0.0: first-party; interface 1; namespace exam; targets pdf, docx, pptx; strict\n"
+            "exam 0.0.0: first-party; interface 1; namespace exam; targets pdf, docx, pptx, live; strict\n"
         ),
         "{text}"
     );
