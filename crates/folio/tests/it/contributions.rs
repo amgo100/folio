@@ -234,6 +234,14 @@ en = \"Make it quick\"
 en = \"Teacher's copy\"
 pl = \"Wersja nauczyciela\"
 
+[aggregates.total-minutes]
+reads = [\"minutes\"]
+function = \"total\"
+
+[studio.status.time]
+label = \"minutes\"
+aggregate = \"total-minutes\"
+
 [studio.panels.tasks]
 title = \"outline\"
 elements = [\"task\"]
@@ -262,7 +270,10 @@ fn package_world(package: &str) -> World {
     world
         .set_source(
             "lab/lib.fol",
-            "#element task(minutes: int = none) {\n  kind: block\n}\n",
+            "#element task(minutes: int = none) {\n  kind: block\n}\n\n\
+             #let total(all) = all.map(it => {\n  \
+             let m = it.at(\"minutes\", default: none)\n  \
+             if m == none { 0 } else { m }\n}).sum(default: 0)\n",
         )
         .unwrap();
     world
@@ -283,7 +294,14 @@ fn a_package_declares_its_contributions_in_its_manifest() {
         target: Target::Pdf,
     };
     let found = contributions::contributions(&world, &pdf, "pl").unwrap();
-    assert!(found.status.is_empty());
+    assert_eq!(found.status.len(), 1);
+    assert_eq!(
+        (
+            found.status[0].label.as_str(),
+            found.status[0].value.as_deref()
+        ),
+        ("Minutes", Some("10"))
+    );
     assert_eq!(found.panels.len(), 1);
     let panel = &found.panels[0];
     assert_eq!(panel.title, "Zadania");

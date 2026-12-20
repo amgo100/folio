@@ -19,3 +19,8 @@ pl = "Uwaga"
 element = "callout"
 reads = ["title"]
 function = "check-callout"
+
+# `#house.callout-count()`: the callouts of the document (#1562).
+[aggregates.callout-count]
+reads = ["tone"]
+function = "count-callouts"

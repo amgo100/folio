@@ -19,3 +19,9 @@
 #let check-callout(it) = if it.title == none {
   (message: "a callout has no title", field: "title")
 }
+
+// The aggregate `house.callout-count`: every callout, nested ones too.
+#let count-callouts(all) = all.map(it => {
+  let inner = it.at("body", default: none)
+  int(it.element == "callout") + if inner == none { 0 } else { count-callouts(inner) }
+}).sum(default: 0)

@@ -3,12 +3,13 @@ version = 1
 [[component]]
 name = "@school/house"
 version = "1.0.0"
-hash = "sha256:f101019626f63d11f1636175fae41d015344f6ffab0cbc9fed40aaaa0f83c116"
+hash = "sha256:d28fb26aaedd82026a1ab99e9ea163c8c8910efbefe08b0df3c5cee09aaab635"
 
 [bindings.elements]
 "answer" = "exam"
 "button" = "inputs"
 "callout" = "@school/house"
+"callout-count" = "@school/house"
 "choice" = "inputs"
 "countdown" = "timer"
 "gridline" = "plot"

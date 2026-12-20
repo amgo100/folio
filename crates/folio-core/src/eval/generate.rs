@@ -851,7 +851,7 @@ pub(super) fn is_plain(value: &Value) -> bool {
 }
 
 /// A value as plain data, if it has a plain form.
-fn plain(value: &Value) -> Option<Plain> {
+pub(crate) fn plain(value: &Value) -> Option<Plain> {
     Some(match value {
         Value::None => Plain::None,
         Value::Auto => Plain::Auto,

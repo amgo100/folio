@@ -112,7 +112,7 @@ mod error;
 mod generate;
 pub(crate) use self::generate::{
     DRAWN_FROM, DrawInputs, DrawKey, Drawn, Shown, drawing, drawing_at_once, drawn_from,
-    instance_children, is_wrapper,
+    instance_children, is_wrapper, plain,
 };
 mod graphic;
 mod grid;
