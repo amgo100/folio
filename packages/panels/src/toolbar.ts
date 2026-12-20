@@ -96,6 +96,8 @@ export class Toolbar extends Model {
   readonly host: ToolbarHost;
   private readonly panels: Panels;
   private reading = 0;
+  /** The spinner field of each element around the caret read since the text last changed, by build, file, node and range. */
+  private readonly forms = new Map<string, FormField | null>();
   /** The steps of the spinner asked for, made one after another. */
   private stepping: Promise<unknown> = Promise.resolve();
   private readonly style: Pick<StyleCore, "stylesheets" | "styleRules"> | null;
@@ -122,6 +124,8 @@ export class Toolbar extends Model {
           if (path === "folio.toml") this.sheets = null;
           void this.readClasses();
         }
+        // The forms read for spinners describe the text as it was.
+        if (change.kind === "text") this.forms.clear();
         if (change.kind === "selection" || change.kind === "text") {
           this.readBlock();
           this.readContext();
@@ -349,6 +353,12 @@ export class Toolbar extends Model {
     let width: { written: string | null } | null = null;
     if (focus && anchor && (anchor.path !== focus.path || anchor.offset !== focus.offset)) {
       context = "text";
+    } else if (focus && !this.panels.inspector.current()) {
+      // The inspector answers for where the caret was: what it was stays
+      // until the inspector catches up, a selection's actions giving way
+      // to the block's.
+      if (this.context !== "text") return;
+      context = "block";
     } else if (focus) {
       context = "block";
       const element = inspection?.element;
@@ -409,14 +419,19 @@ export class Toolbar extends Model {
       const around = inspection.ancestors.filter((a) => a.node !== null).reverse().slice(0, 3);
       for (const element of found ? [] : around) {
         if (!core.inspectorForm) break;
-        try {
-          const form = await core.inspectorForm(build, path, element.range.start, element.range.end, lang);
-          const field = spun(form?.fields);
-          if (field) {
-            found = { element, path, field };
+        const key = `${JSON.stringify(build)}:${path}:${element.node}:${element.range.start}:${element.range.end}`;
+        let field = this.forms.get(key);
+        if (field === undefined) {
+          try {
+            field = spun((await core.inspectorForm(build, path, element.range.start, element.range.end, lang))?.fields);
+          } catch (error) {
+            this.panels.emit({ kind: "error", error });
             break;
           }
-        } catch {
+          this.forms.set(key, field);
+        }
+        if (field) {
+          found = { element, path, field };
           break;
         }
       }

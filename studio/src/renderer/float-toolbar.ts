@@ -92,9 +92,10 @@ export class FloatingToolbar {
     this.box.hidden = false;
     const width = this.box.offsetWidth;
     const height = this.box.offsetHeight;
-    const at = place(width, height, rect, this.area.getBoundingClientRect());
-    // A drawing's tools stay at the top while the drawing is edited.
+    // A drawing's tools stay at the top while the drawing is edited, off
+    // the drawing, which the caret's line does not tell.
     const drawing = this.box.querySelector(".drawing-tools") !== null;
+    const at = drawing ? null : place(width, height, rect, this.area.getBoundingClientRect());
     if (!at && !drawing) {
       // The keyboard, where it was in the toolbar, back to the page.
       if (this.box.contains(document.activeElement)) this.onHidden?.();

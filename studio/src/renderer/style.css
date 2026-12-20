@@ -178,7 +178,7 @@ svg.fill { fill: currentColor; stroke: none; }
 
 .centre { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .centre-view { flex: 1; min-height: 0; position: relative; display: flex; background: var(--studio-canvas); }
-#pages { flex: 1; min-width: 0; overflow: auto; padding: 40px var(--studio-page-gap) 64px; display: flex;
+#pages { flex: 1; min-width: 0; overflow: auto; padding: 56px var(--studio-page-gap) 64px; display: flex;
   justify-content: safe center; align-items: flex-start; gap: 28px; }
 #editor, #compare-editor { flex: none; width: 794px; outline: none; }
 #compare-editor { display: none; }
