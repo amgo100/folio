@@ -250,3 +250,20 @@ fn a_component_s_errors_are_reported_without_a_quantity() {
     assert_eq!(messages.len(), 1, "{messages:?}");
     assert!(messages[0].contains("at least two"), "{messages:?}");
 }
+
+#[test]
+fn a_name_the_registry_already_reads_is_refused() {
+    // `km` is a prefixed metre; a unit named so would change it. A unit's
+    // symbol may be a prefix's (`d`, a day), which is read as letters.
+    let package = format!("{PACKAGE}\n[units.X]\nnames = [\"km\"]\n\n[units.d]\nen = \"day\"\n");
+    let text = "$qty(5, \"km\")$ $qty(3, \"d\")$\n";
+    let world = world_with(&package, "en-GB", text);
+    let messages = diagnostics(&world);
+    assert_eq!(messages.len(), 1, "{messages:?}");
+    assert!(
+        messages[0].contains("`km` is already read otherwise"),
+        "{messages:?}"
+    );
+    assert_eq!(spoken_in(&world, text, "5"), "5 kilometres");
+    assert_eq!(spoken_in(&world, text, "3"), "3 days");
+}

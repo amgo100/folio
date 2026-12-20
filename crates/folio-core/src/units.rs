@@ -89,6 +89,40 @@ fn taken(registry: &UnitRegistry, spelling: &str) -> bool {
             .any(|p| p.symbol == spelling || p.names.iter().any(|n| n == spelling))
 }
 
+/// Whether a spelling is a unit's or a prefix's name, which a source's
+/// symbol is read as before anything else.
+fn named(registry: &UnitRegistry, spelling: &str) -> bool {
+    registry
+        .units
+        .iter()
+        .any(|u| u.names.iter().any(|n| n == spelling))
+        || registry
+            .prefixes
+            .iter()
+            .any(|p| p.names.iter().any(|n| n == spelling))
+}
+
+/// What the registry so far reads a spelling as, where that is not its
+/// own letters: `km` is a kilometre, `kohm` a prefixed ohm. A name
+/// taking it over would change what a quantity means.
+fn read_otherwise(registry: &UnitRegistry, spelling: &str) -> Option<EcoString> {
+    // A prefixed symbol is letters to the parser, but means its unit.
+    for unit in &registry.units {
+        if let Some(prefix) = spelling.strip_suffix(unit.symbol.as_str())
+            && registry.prefixes.iter().any(|p| p.symbol == prefix)
+        {
+            return Some(eco_format!("{prefix}{}", unit.symbol));
+        }
+    }
+    match Unit::parse_in(spelling, registry) {
+        Ok(unit) => match unit.factors.as_slice() {
+            [factor] if factor.symbol == spelling && factor.power == 1 => None,
+            _ => Some(unit.to_string().into()),
+        },
+        Err(error) => Some(error.message),
+    }
+}
+
 fn add_prefix(registry: &UnitRegistry, decl: &PrefixDecl) -> Result<PrefixDef, EcoString> {
     if let Some(name) = decl.names.iter().find(|n| n.chars().count() < 2) {
         // A spelling of one letter would be read before any symbol it
@@ -117,7 +151,7 @@ fn add_unit(registry: &UnitRegistry, decl: &UnitDecl) -> Result<UnitDef, EcoStri
     }
     // A unit's name or a prefix's spelling is read before any symbol, so a
     // symbol spelt as one could never be written.
-    if taken(registry, &decl.symbol) {
+    if named(registry, &decl.symbol) {
         return Err(eco_format!(
             "is left out: `{}` is already a unit's name or a prefix",
             decl.symbol
@@ -127,6 +161,11 @@ fn add_unit(registry: &UnitRegistry, decl: &UnitDecl) -> Result<UnitDef, EcoStri
         if taken(registry, name) {
             return Err(eco_format!(
                 "is left out: `{name}` is already a unit or a prefix"
+            ));
+        }
+        if let Some(read) = read_otherwise(registry, name) {
+            return Err(eco_format!(
+                "is left out: `{name}` is already read otherwise ({read})"
             ));
         }
     }
