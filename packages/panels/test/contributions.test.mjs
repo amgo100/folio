@@ -119,12 +119,22 @@ test("a row read before an edit leads to where its instance stands after it", as
   assert.equal(now.location.bytes.start, before.location.bytes.start + 20);
   assert.ok(await model.reveal(before));
   assert.deepEqual(events.at(-1).range, now.location.bytes);
-  // Read again: the row itself, and a row of the reading before none.
+  // Read again: the row itself, and the row of the reading before still
+  // moved; a row of an older reading, or none read, leads nowhere.
   await model.refresh();
   const fresh = model.current.panels[0].rows[1];
   assert.equal(await model.locate(fresh), fresh);
   assert.deepEqual(fresh.location.bytes, now.location.bytes);
+  assert.deepEqual((await model.locate(before)).location.bytes, now.location.bytes);
+  assert.equal(await model.locate(now), null);
+  await session.edit("main.fol", "Typing", [{ op: "editSource", range: { start: 0, end: 0 }, text: "x" }]);
+  await model.refresh();
   assert.equal(await model.locate(before), null);
+  // Typing just before the instance moves its start past the new text.
+  const row = model.current.panels[0].rows[1];
+  const at = row.location.bytes.start;
+  await session.edit("main.fol", "Typing", [{ op: "editSource", range: { start: at, end: at }, text: "ab" }]);
+  assert.deepEqual((await model.locate(row)).location.bytes, { start: at + 2, end: row.location.bytes.end + 2 });
   model.dispose();
 });
 

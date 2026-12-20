@@ -10,8 +10,11 @@
 // component.
 
 import type { Contributions, ContributedCommand, SummaryRow, VariantRole } from "./core.ts";
-import { mapOffset, type Replacement } from "@folio/editor";
+import { mapOffset, type EditEvent, type Replacement } from "@folio/editor";
 import { Model, type Panels } from "./models.ts";
+
+/** The most edits a row is followed through before its panel is read again. */
+const LOG_LIMIT = 10_000;
 
 const NONE: Contributions = { status: [], panels: [], commands: [], roles: [] };
 
@@ -30,14 +33,16 @@ export class ContributionsModel extends Model {
   private readonly stops: (() => void)[] = [];
   /**
    * The session's text edits so far, each a file's replacements, or `null`
-   * for a change of text that names none; and how many the current reading
-   * saw. The log keeps only those after it.
+   * for a change of text that names none, from edit `logStart` on: those
+   * since the reading before the current one, at most `LOG_LIMIT`.
    */
   private edits = 0;
-  private readEdits = 0;
+  private logStart = 0;
   private log: ({ path: string; changes: Replacement[][] } | null)[] = [];
-  /** The rows of the current reading. */
-  private rows = new WeakSet<SummaryRow>();
+  /** How many edits the current reading saw. */
+  private readEdits = 0;
+  /** Each row read, with how many edits its reading saw. */
+  private readonly rows = new WeakMap<SummaryRow, number>();
   /** Called with each failure of a command. */
   onError: (error: unknown) => void = (error) => console.error(error);
 
@@ -51,11 +56,7 @@ export class ContributionsModel extends Model {
     this.delay = options.delay ?? 300;
     this.stops.push(
       panels.session.subscribe((change) => {
-        if (change.kind === "text") {
-          this.edits++;
-          const event = change.event;
-          this.log.push(event ? { path: event.path, changes: event.changes } : null);
-        }
+        if (change.kind === "text") this.logged(change.event);
         if (change.kind === "text" || change.kind === "layout") this.later();
       }),
       // Another build edited: its values and rows.
@@ -85,21 +86,22 @@ export class ContributionsModel extends Model {
   /**
    * The row as it stands in the text now: its place moved through the
    * edits made since the reading that gave it, which the core has not read
-   * yet. `null` for a row of an earlier reading, or where an edit since
-   * named no replacements.
+   * yet. `null` for a row of a reading older than the one before the
+   * current, or where an edit since named no replacements.
    */
   async locate(row: SummaryRow): Promise<SummaryRow | null> {
     await this.panels.session.drained();
-    if (!this.rows.has(row)) return null;
+    const read = this.rows.get(row);
+    if (read === undefined || read < this.logStart) return null;
     const location = row.location;
-    if (!location || this.edits === this.readEdits) return row;
+    if (!location || read === this.edits) return row;
     let { start, end } = location.bytes;
-    for (const entry of this.log) {
+    for (const entry of this.log.slice(read - this.logStart)) {
       if (entry === null) return null;
       if (entry.path !== location.path) continue;
       for (const change of entry.changes) {
-        start = mapOffset(start, change, "before");
-        end = Math.max(start, mapOffset(end, change, "after"));
+        start = mapOffset(start, change, "after");
+        end = Math.max(start, mapOffset(end, change, "before"));
       }
     }
     return { ...row, location: { path: location.path, bytes: { start, end } } };
@@ -157,6 +159,24 @@ export class ContributionsModel extends Model {
     this.pending = null;
   }
 
+  /** Logs a text edit, for rows read before it. */
+  private logged(event: EditEvent | undefined): void {
+    this.edits++;
+    if (!this.supported) {
+      this.trim(this.edits);
+      return;
+    }
+    this.log.push(event ? { path: event.path, changes: event.changes } : null);
+    if (this.log.length > LOG_LIMIT) this.trim(this.edits - LOG_LIMIT);
+  }
+
+  /** Forgets the edits before edit `from`. */
+  private trim(from: number): void {
+    if (from <= this.logStart) return;
+    this.log.splice(0, from - this.logStart);
+    this.logStart = from;
+  }
+
   /** Reads them again once edits pause, once for edits that come together. */
   private later(delay = this.delay): void {
     if (this.pending !== null) clearTimeout(this.pending);
@@ -183,9 +203,12 @@ export class ContributionsModel extends Model {
     }
     if (ask !== this.asked) return;
     this.current = found ?? NONE;
-    this.log.splice(0, edits - this.readEdits);
+    // Keep the edits since the reading before this one, whose rows a view
+    // may still show.
+    const before = this.readEdits;
     this.readEdits = edits;
-    this.rows = new WeakSet(this.current.panels.flatMap((p) => p.rows ?? []));
+    this.trim(before);
+    for (const panel of this.current.panels) for (const row of panel.rows ?? []) this.rows.set(row, edits);
     this.error = null;
     this.changed();
   }
