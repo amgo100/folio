@@ -788,7 +788,10 @@ mod tests {
     /// The compiler's own bundled packages declare their templates well.
     #[test]
     fn the_bundled_packages_templates_are_well_formed() {
-        for package in crate::bundled::PACKAGES {
+        for package in crate::bundled::PACKAGES
+            .iter()
+            .chain([&crate::bundled::EXAM])
+        {
             if let Err(errors) = bundled_templates(package) {
                 panic!("{}: {errors:?}", package.name);
             }
