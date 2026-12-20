@@ -130,7 +130,7 @@ pub fn package_or_bundled_of(
             root: package.root.clone(),
         });
     }
-    project.bundled(db).iter().find_map(|name| {
+    project.bundled(db).keys().find_map(|name| {
         let root = carried_root(db, project, name)?;
         is_under(path, &root).then(|| PackageFiles {
             name: name.clone(),
@@ -380,7 +380,7 @@ fn served_package(
 pub fn bundled(db: &dyn Db, project: Project) -> EcoVec<Package> {
     project
         .bundled(db)
-        .iter()
+        .keys()
         .filter_map(|name| bundled_package(db, project, name.clone()).clone())
         .collect()
 }
@@ -417,7 +417,7 @@ pub fn bundled_package(db: &dyn Db, project: Project, name: ComponentName) -> Op
 /// under `name` ([`served_root`]), unless a native component has the name
 /// or the world lacks its manifest.
 fn carried_root(db: &dyn Db, project: Project, name: &ComponentName) -> Option<ProjectPath> {
-    if !project.bundled(db).contains(name)
+    if !project.bundled(db).contains_key(name)
         || project.components(db).get(name.as_str()).is_some()
         || !is_served(db, project, name)
     {
@@ -484,7 +484,7 @@ impl UndeclaredNames {
 pub fn undeclared_bundled(db: &dyn Db, project: Project) -> EcoVec<UndeclaredNames> {
     let components = &project.manifest(db).components;
     let mut out = EcoVec::new();
-    for name in project.bundled(db) {
+    for (name, declared) in project.bundled(db) {
         if components.is_enabled(name.as_str()) {
             continue;
         }
@@ -502,12 +502,9 @@ pub fn undeclared_bundled(db: &dyn Db, project: Project) -> EcoVec<UndeclaredNam
         else {
             continue;
         };
-        let mut elements = match join(manifest.entry.v.as_str()) {
-            Some(entry) => {
-                crate::eval::declared_names(db, project, entry, |dep| is_under(&dep.path, &root))
-            }
-            None => EcoVec::new(),
-        };
+        // The elements from the list the host gives with the package, not
+        // its content files, which are then never parsed (#1623).
+        let mut elements = declared.clone();
         // An aggregate is an element too (D-72-1): `#total-marks()`.
         elements.extend(manifest.aggregates.iter().map(|a| a.name.v.clone()));
         out.push(UndeclaredNames {
