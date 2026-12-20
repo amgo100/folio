@@ -19,7 +19,8 @@ export class AskDialog {
 
   /**
    * Asks for a line of text, `value` filled in: the text, or null where the
-   * person cancels; an `optional` answer may be left empty.
+   * person cancels; an `optional` answer may be left empty, and is
+   * chosen whole, ready to type over.
    */
   ask(question: string, value: string, optional = false): Promise<string | null> {
     return this.open(question, value, "OK", optional).then((ok) => (ok ? this.input.value : null));
@@ -39,7 +40,9 @@ export class AskDialog {
     this.ok.classList.toggle("danger", value === null);
     this.dialog.returnValue = "";
     this.dialog.showModal();
-    if (value !== null) {
+    // An optional answer (an object's alt text or width) chosen whole.
+    if (value !== null && optional) this.input.select();
+    else if (value !== null) {
       // The name before its extension chosen, ready to type over.
       const dot = value.lastIndexOf(".");
       const slash = value.lastIndexOf("/");
