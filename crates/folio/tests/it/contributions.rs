@@ -209,3 +209,158 @@ fn rows_nest_by_the_document_not_by_their_bytes() {
     let depths: Vec<usize> = rows.iter().map(|r| r.depth).collect();
     assert_eq!(depths, [0, 1, 1]);
 }
+
+const PACKAGE: &str = "\
+[package]
+name = \"@school/lab\"
+version = \"1.0.0\"
+folio-component = \"1\"
+edition = \"2027\"
+
+[words.outline]
+en = \"Tasks\"
+pl = \"Zadania\"
+
+[words.minutes]
+en = \"Minutes\"
+
+[words.text]
+en = \"Text\"
+
+[words.quick]
+en = \"Make it quick\"
+
+[words.teacher]
+en = \"Teacher's copy\"
+pl = \"Wersja nauczyciela\"
+
+[studio.panels.tasks]
+title = \"outline\"
+elements = [\"task\"]
+columns = [
+    { label = \"text\", show = \"text\" },
+    { label = \"minutes\", fields = [\"minutes\"] },
+]
+
+[studio.commands.quick]
+label = \"quick\"
+set-field = { element = \"task\", field = \"minutes\", value = \"5\" }
+
+[studio.roles.teacher]
+label = \"teacher\"
+colour = \"#2a7f3c\"
+";
+
+fn package_world(package: &str) -> World {
+    let manifest = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
+         lang = \"pl\"\nstyles = []\n\n\
+         [components]\n\"@school/lab\" = { path = \"lab\" }\n";
+    let mut world = World::builder().build(manifest, None).unwrap();
+    world
+        .set_file("lab/folio-package.toml", package.as_bytes().to_vec())
+        .unwrap();
+    world
+        .set_source(
+            "lab/lib.fol",
+            "#element task(minutes: int = none) {\n  kind: block\n}\n",
+        )
+        .unwrap();
+    world
+        .set_source(
+            "main.fol",
+            "#task(minutes: 10)[Measure the period.]\n\n#task[Plot the graph.]\n",
+        )
+        .unwrap();
+    world
+}
+
+#[test]
+fn a_package_declares_its_contributions_in_its_manifest() {
+    let world = package_world(PACKAGE);
+    let pdf = BuildKey {
+        variant: None,
+        version: None,
+        target: Target::Pdf,
+    };
+    let found = contributions::contributions(&world, &pdf, "pl").unwrap();
+    assert!(found.status.is_empty());
+    assert_eq!(found.panels.len(), 1);
+    let panel = &found.panels[0];
+    assert_eq!(panel.title, "Zadania");
+    assert_eq!(panel.columns, ["Text", "Minutes"]);
+    let rows = panel.rows.as_ref().unwrap();
+    let cells: Vec<Vec<&str>> = rows
+        .iter()
+        .map(|r| r.cells.iter().map(|c| c.as_str()).collect())
+        .collect();
+    assert_eq!(
+        cells,
+        [
+            vec!["Measure the period.", "10"],
+            vec!["Plot the graph.", ""]
+        ]
+    );
+    assert_eq!(found.commands.len(), 1);
+    assert_eq!(found.commands[0].label, "Make it quick");
+    match &found.commands[0].action {
+        Action::SetField { field, value, .. } => {
+            assert_eq!((field.as_str(), value.as_str()), ("minutes", "5"));
+        }
+        other => panic!("{other:?}"),
+    }
+    assert_eq!(found.roles.len(), 1);
+    let role = &found.roles[0];
+    assert_eq!(
+        (
+            role.variant.as_str(),
+            role.label.as_str(),
+            role.colour.as_str()
+        ),
+        ("teacher", "Wersja nauczyciela", "#2a7f3c")
+    );
+}
+
+#[test]
+fn a_package_s_contributions_are_checked() {
+    // A colour that is not one, a column that shows two things: errors of
+    // the manifest.
+    let bad = PACKAGE.replace("#2a7f3c", "green").replace(
+        "show = \"text\" }",
+        "show = \"text\", fields = [\"minutes\"] }",
+    );
+    let world = package_world(&bad);
+    let messages: Vec<String> = folio::compile(&world, Target::Pdf, None)
+        .unwrap()
+        .diagnostics
+        .iter()
+        .map(|d| d.message.to_string())
+        .collect();
+    assert!(
+        messages
+            .iter()
+            .any(|m| m.contains("`green` is not a colour")),
+        "{messages:?}"
+    );
+    assert!(
+        messages
+            .iter()
+            .any(|m| m.contains("a column gives either `show` or `fields`")),
+        "{messages:?}"
+    );
+
+    // A word the package does not declare: an error of the registry.
+    let unworded = PACKAGE.replace("label = \"quick\"", "label = \"hurry\"");
+    let world = package_world(&unworded);
+    let messages: Vec<String> = folio::compile(&world, Target::Pdf, None)
+        .unwrap()
+        .diagnostics
+        .iter()
+        .map(|d| d.message.to_string())
+        .collect();
+    assert!(
+        messages
+            .iter()
+            .any(|m| m.contains("the locale string `hurry`")),
+        "{messages:?}"
+    );
+}

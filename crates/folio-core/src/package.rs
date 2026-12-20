@@ -863,6 +863,9 @@ fn read_package(
     declarations.units = manifest.units.iter().cloned().collect();
     declarations.prefixes = manifest.prefixes.iter().cloned().collect();
     declarations.constants = manifest.constants.iter().cloned().collect();
+    // Its Studio contributions, checked with the rest at registration
+    // (D-1563-1).
+    declarations.studio = manifest.studio.clone();
 
     // The default stylesheet, with its render templates.
     if let Some(style) = &manifest.style {
