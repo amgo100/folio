@@ -1,0 +1,47 @@
+// The floating toolbar's placement (#1569): above the caret's line where
+// there is room, below it otherwise, at an edge of the pages' area where
+// neither side has its gap, never over the line, and hidden where nothing
+// fits or the line is out of view.
+import assert from "node:assert/strict";
+import { test } from "node:test";
+
+import { GAP, MARGIN, place } from "../dist/renderer/float-toolbar.js";
+
+const area = { left: 0, top: 0, right: 800, bottom: 600 };
+const box = (left, top, right, bottom) => ({ left, top, right, bottom });
+const overlaps = (at, w, h, avoid) =>
+  at.left < avoid.right && at.left + w > avoid.left && at.top < avoid.bottom && at.top + h > avoid.top;
+
+test("the toolbar goes above the line, centred on it", () => {
+  const line = box(300, 200, 500, 220);
+  const at = place(200, 40, line, area);
+  assert.deepEqual(at, { left: 300, top: 200 - GAP - 40 });
+});
+
+test("the toolbar goes below a line at the top of the view", () => {
+  const line = box(300, 10, 500, 30);
+  const at = place(200, 40, line, area);
+  assert.deepEqual(at, { left: 300, top: 30 + GAP });
+});
+
+test("the toolbar is kept inside the area's sides", () => {
+  assert.equal(place(200, 40, box(0, 200, 20, 220), area).left, MARGIN);
+  assert.equal(place(200, 40, box(780, 200, 800, 220), area).left, 800 - MARGIN - 200);
+});
+
+test("the toolbar never covers the line or the selection, and hides where it cannot fit", () => {
+  // A selection filling the view but for a strip too small for the gap.
+  const tall = box(100, 46, 700, 590);
+  const at = place(200, 40, tall, area);
+  assert.ok(at);
+  assert.equal(at.top, MARGIN);
+  assert.ok(!overlaps(at, 200, 40, tall));
+  // A selection filling it all.
+  assert.equal(place(200, 40, box(100, 20, 700, 580), area), null);
+  // A line out of view, or none.
+  assert.equal(place(200, 40, box(100, 700, 300, 720), area), null);
+  assert.equal(place(200, 40, null, area), null);
+  // Or scrolled out of view sideways.
+  assert.equal(place(200, 40, box(-300, 200, -100, 220), area), null);
+  assert.equal(place(200, 40, box(900, 200, 1000, 220), area), null);
+});

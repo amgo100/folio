@@ -47,13 +47,14 @@ import { Frame, type FrameChange } from "./frame.ts";
 import { type Outline, OutlineView } from "./outline.ts";
 import { FilesView } from "./files.ts";
 import { AskDialog } from "./ask.ts";
+import { FloatingToolbar } from "./float-toolbar.ts";
 import { type Command, Palette } from "./palette.ts";
 import { TouchLog } from "./touches.ts";
 import { DrawingEditing, OverlayLayers } from "./drawing.ts";
 import { ContributionsView } from "./contributions.ts";
 import { ShowHidden } from "./hidden.ts";
 import { MathEditing } from "./math.ts";
-import { Comments, type CommentsCalls, type ShownComment } from "./comments.ts";
+import { type CommentArea, Comments, type CommentsCalls, type ShownComment } from "./comments.ts";
 import { Spelling, type SpellingAnswer, type SpellingCore } from "./spelling.ts";
 import { NewProjectDialog } from "./new-project.ts";
 import { ImageDialog, markupText, stringLiteral } from "./assets.ts";
@@ -196,6 +197,9 @@ export class StudioClient implements SettingsCore, CommentsCalls, EditorCore, Pa
   comments(path: string) { return this.call<DocComment[]>("comments", path); }
   commentEdits(path: string, change: CommentChange) { return this.call<CommentEdit[]>("commentEdits", path, change); }
   commentAreas(token: number, path: string) { return this.call<ShownComment[] | null>("commentAreas", token, path); }
+  sourceAreas(token: number, path: string, start: number, end: number) {
+    return this.call<CommentArea[] | null>("sourceAreas", token, path, start, end);
+  }
 
   // @folio/panels' core.
   builds() { return this.call<Build[]>("builds"); }
@@ -713,9 +717,67 @@ export class StudioWindow {
     const local = new LocalFormatting(panels, styleEditor);
     this.stops.push(local.subscribe(failed(local)), () => local.dispose());
     model("local-formatting", local);
-    // The semantic toolbar (#150): block kinds, elements and classes, not fonts.
-    const toolbar = new Toolbar(panels, this.client);
-    this.stops.push(toolbar.subscribe(failed(toolbar)), () => toolbar.dispose());
+    // The semantic toolbar (#150), floating at the selection (#1569): the
+    // actions that fit what is selected; editing, references, formulas and
+    // the insert menu are the window's own.
+    const errors = (e: unknown) => this.status(e instanceof Error ? e.message : String(e));
+    const toolbar = new Toolbar(panels, this.client, {
+      ask: (question, value, optional) => this.askDialog.ask(question, value, optional),
+      reference: () => this.insertReference().catch(errors),
+      formula: async () => this.math?.insertAtCaret().catch(errors),
+      editObject: async (object) => {
+        const path = panels.inspector.path;
+        if (!path) return;
+        const opened = object.name === "math"
+          ? this.math?.openElement(path, object.range.start)
+          : this.drawing?.openElement(path, object.range.start);
+        await opened?.then((made) => { if (!made) this.status(`This ${object.name} cannot be edited on the page.`); }, errors);
+      },
+      insert: async () => this.openPalette("Insert: "),
+    });
+    // Beside the caret's line and, for an object selected, beside where the
+    // last layout shows its source (its glyphs, or its box where it has none).
+    const editor = this.editor;
+    let object: { key: string; areas: CommentArea[] } | null = null;
+    const objectKey = () => {
+      const o = toolbar.context === "object" ? toolbar.object : null;
+      const path = panels.inspector.path;
+      const token = session.token;
+      return o && path !== null && token !== undefined
+        ? { key: `${token}:${path}:${o.range.start}:${o.range.end}`, token, path, range: o.range } : null;
+    };
+    const objectRect = (): DOMRect | null => {
+      const at = objectKey();
+      const areas = at && object?.key === at.key ? object.areas : [];
+      const page = areas[0]?.page;
+      const rects = areas.filter((a) => a.page === page).map((a) => editor.pageRect(a.page, a)).filter((r) => r !== null);
+      if (rects.length === 0) return null;
+      const left = Math.min(...rects.map((r) => r.left));
+      const top = Math.min(...rects.map((r) => r.top));
+      return new DOMRect(left, top, Math.max(...rects.map((r) => r.right)) - left, Math.max(...rects.map((r) => r.bottom)) - top);
+    };
+    const union = (a: DOMRect | null, b: DOMRect | null): DOMRect | null => {
+      if (!a || !b) return a ?? b;
+      const left = Math.min(a.left, b.left);
+      const top = Math.min(a.top, b.top);
+      return new DOMRect(left, top, Math.max(a.right, b.right) - left, Math.max(a.bottom, b.bottom) - top);
+    };
+    const floating = new FloatingToolbar(element("semantic").parentElement as HTMLElement,
+      { selectionRect: () => union(editor.selectionRect(), objectRect()) }, element("pages"), () => editor.focus());
+    const readObject = async () => {
+      const at = objectKey();
+      if (!at || object?.key === at.key) return;
+      const areas = await this.client.sourceAreas(at.token, at.path, at.range.start, at.range.end).catch(() => null);
+      if (objectKey()?.key !== at.key || areas === null) return;
+      object = { key: at.key, areas };
+      floating.schedule();
+    };
+    const placed = () => {
+      floating.schedule();
+      void readObject();
+    };
+    this.stops.push(toolbar.subscribe(failed(toolbar)), toolbar.subscribe(placed), session.subscribe(placed),
+      () => toolbar.dispose(), () => floating.dispose());
     model("semantic", toolbar);
     void toolbar.refresh();
     // What the project's components add to the window (#1563): status
@@ -1467,7 +1529,17 @@ export class StudioWindow {
     await this.settings.open().catch((e) => this.status(e instanceof Error ? e.message : String(e)));
   }
 
-  openPalette(query = ""): void {
+  /** Moves the keyboard into the floating toolbar, where it is shown (#1569). */
+  focusToolbar(): void {
+    const box = element("semantic").parentElement;
+    if (!this.session || !box || box.hidden) {
+      this.status("The toolbar shows beside the caret on the page.");
+      return;
+    }
+    (element("semantic") as HTMLElement & { focusToolbar(): void }).focusToolbar();
+  }
+
+    openPalette(query = ""): void {
     this.palette.show(this.commands(), query);
   }
 
@@ -1493,6 +1565,14 @@ export class StudioWindow {
       { id: "insert-table", title: "Insert: Table…", disabled: closed, run: () => this.insertTable() },
       { id: "insert-reference", title: "Insert: Cross-Reference…", disabled: closed, run: () => this.insertReference() },
       { id: "set-label", title: "Insert: Label for This Element…", disabled: closed, run: () => this.setLabel() },
+      // The elements the insert menu offers at the caret, which the floating toolbar's Insert… lists (#1569).
+      ...(panels?.insert.items ?? []).filter((item) => item.kind !== "inline" && item.name !== "grid" && item.name !== "figure")
+        .map((item, i): Command => ({ id: `insert-element-${i}`, title: `Insert: ${item.label}`,
+          run: async () => {
+            if (panels && !(await panels.insert.insert(item))) this.status(`${item.label} cannot be inserted here.`);
+          } })),
+      { id: "focus-toolbar", title: "View: Focus the Toolbar", shortcut: "Alt+F10", disabled: closed,
+        run: () => this.focusToolbar() },
       { id: "save", title: "File: Save", shortcut: key("Ctrl+S"), disabled: closed, run: () => this.save() },
       { id: "export", title: "File: Export…", shortcut: key("Ctrl+E"), disabled: closed, run: () => this.exporter.open() },
       { id: "export-all", title: "File: Export All Builds", disabled: closed, run: () => this.exportBuilds(null) },
@@ -1807,8 +1887,10 @@ async function main(): Promise<void> {
   defineTargetViews();
   definePageMirror();
   defineDefinitionsPanel();
-  // A toolbar button used gives the page the keyboard back, for typing on.
+  // A toolbar button used gives the page the keyboard back, for typing on,
+  // as Escape does; Alt+F10 moves the keyboard into the toolbar (#1569).
   element("semantic").addEventListener("click", () => element("editor").focus());
+  element("semantic").addEventListener("folio-toolbar-escape", () => element("editor").focus());
   const show = (text: string) => { element("status").textContent = text; };
   // Opening and problems work before the core answers, and without one:
   // a missing core is a problem the main process reports.
@@ -1822,6 +1904,11 @@ async function main(): Promise<void> {
   const { problem } = await window.studio.status();
   if (problem) show(problem);
   const studio = new StudioWindow(new StudioClient(await corePort()), corePort);
+  document.addEventListener("keydown", (e) => {
+    if (e.key !== "F10" || !e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+    e.preventDefault();
+    studio.focusToolbar();
+  }, true);
   window.folioStudio = studio;
   element("save").addEventListener("click", () => void studio.save());
   element("zoom-in").addEventListener("click", () => studio.stepZoom(1));

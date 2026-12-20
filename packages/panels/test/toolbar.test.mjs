@@ -6,7 +6,7 @@ import { afterEach, test } from "node:test";
 import assert from "node:assert/strict";
 
 import { EditorSession } from "@folio/editor";
-import { blockOfLine, classesOf, lineAt, Panels, Toolbar } from "../src/index.ts";
+import { blockOfLine, classesOf, inContent, lineAt, Panels, Toolbar } from "../src/index.ts";
 import { toyPanels } from "./toy.mjs";
 
 const MAIN = "#question(marks: 3)[\n#part[Find the force.]\n]\n\n= A heading\n\n- an item\n";
@@ -77,4 +77,72 @@ test("the toolbar offers the project's elements and the classes of the element a
   await panels.settled();
   assert.ok(session.text("main.fol").startsWith("#question(marks: 3)["));
   toolbar.dispose();
+});
+
+test("the toolbar offers what fits the selection, and steps a part's marks (#1569)", async () => {
+  const { editing, panels: core } = toyPanels({ "main.fol": MAIN });
+  // The core's form: marks as a spinner, as the exam's affordance asks.
+  core.inspectorForm = async (build, path, byte, end) => {
+    const found = await core.inspect(build, path, byte, end);
+    if (!found) return null;
+    return {
+      fields: found.fields.map((f) => ({
+        name: f.name, label: f.name, help: null, type: f.type, default: f.default, required: f.required, written: f.written,
+        widget: f.name === "marks" ? { kind: "number", spinner: true, min: 0, max: null, step: 1 } : { kind: "text", multiline: false },
+      })),
+      handles: [], grid: null,
+    };
+  };
+  const session = new EditorSession(editing);
+  session.onError = (e) => errors.push(e);
+  const panels = new Panels(session, core, { variant: "paper" }, { checkDelay: 0, caretDelay: 0 });
+  panels.subscribe((e) => { if (e.kind === "error") errors.push(e.error); });
+  const asked = [];
+  const toolbar = new Toolbar(panels, undefined, { ask: async (q, v) => { asked.push(q); return v; } });
+  await session.open("main.fol");
+  await panels.refreshAll();
+  await panels.settled();
+
+  // The caret in the part's text: a block, with the part's marks to step,
+  // the nearest call that has a spinner.
+  const find = offset(MAIN, "Find");
+  await session.select("main.fol", find, find);
+  await panels.settled();
+  await toolbar.refresh();
+  assert.equal(toolbar.context, "block");
+  assert.equal(toolbar.spinner?.element.name, "part");
+  assert.equal(toolbar.spinner?.field.written, null);
+  assert.equal(await toolbar.step(1), true);
+  await panels.settled();
+  assert.equal(await toolbar.step(1), true);
+  await panels.settled();
+  assert.ok(session.text("main.fol").includes("#part(marks: 1)[Find"), session.text("main.fol"));
+  assert.equal(toolbar.spinner?.field.written?.text, "1");
+  // Two quick clicks make two steps, each from the value the one before wrote.
+  assert.deepEqual(await Promise.all([toolbar.step(1), toolbar.step(1)]), [true, true]);
+  await panels.settled();
+  assert.ok(session.text("main.fol").includes("#part(marks: 3)[Find"), session.text("main.fol"));
+
+  // Selected text: the text's actions.
+  const found = offset(session.text("main.fol"), "Find");
+  await session.select("main.fol", found, found + 4);
+  await panels.settled();
+  assert.equal(toolbar.context, "text");
+
+  // A list item can be indented.
+  const item = offset(session.text("main.fol"), "an item");
+  await session.select("main.fol", item, item);
+  await panels.settled();
+  assert.equal(toolbar.context, "block");
+  assert.deepEqual(toolbar.block, { kind: "list", level: 1 });
+  toolbar.dispose();
+});
+
+test("a caret in an object's content block is not on the object (#1569)", () => {
+  const text = '#figure(alt: "a [b", image("x.png"))[See #link("a]")[here] more]';
+  const at = (needle) => offset(text, needle);
+  assert.equal(inContent(text, 0, at("image")), false, "in the call's arguments");
+  assert.equal(inContent(text, 0, at("See")), true, "in its body");
+  assert.equal(inContent(text, 0, at(" more")), true, "after a string with a bracket in the body");
+  assert.equal(inContent(text, 0, at("[b")), false, "a bracket in a string");
 });
