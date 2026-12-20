@@ -1,6 +1,6 @@
 // New Project (#160): the templates `folio new` writes, offered in a
 // dialog, with the first-party components a project can declare beside
-// those its template declares (D-1562-6). The chosen template and
+// those its template declares (D-1602-1). The chosen template and
 // components go to the main process, which asks for a folder, writes the
 // template there as `folio new` does, the components declared in its
 // manifest, and opens it. It works before the core answers, as opening

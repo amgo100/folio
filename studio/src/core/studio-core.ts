@@ -296,11 +296,11 @@ export interface Addon {
   version(): { api: string; compiler: string };
   /** The project templates `folio new` writes, from API 0.2.31 (#160). */
   templates?(): import("../shared/messages.ts").Template[];
-  /** The first-party components a new project can declare, from API 0.2.47 (D-1562-6). */
+  /** The first-party components a new project can declare, from API 0.2.47 (D-1602-1). */
   components?(): import("../shared/messages.ts").DeclarableComponent[];
   /**
    * A template's files for a project in `project`, from API 0.2.44 (#1562);
-   * `components` declared too from API 0.2.47 (D-1562-6). Throws why not.
+   * `components` declared too from API 0.2.47 (D-1602-1). Throws why not.
    */
   templateFiles?(name: string, project: string, packageDir?: string | null, components?: string[]): { path: string; text: string }[];
   Project: { open(store: Store): AddonProject };

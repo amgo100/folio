@@ -72,7 +72,7 @@ interface Bridge {
   openProject(): Promise<string | null>;
   /** The project templates (#160), with the components each declares. */
   templates(): Promise<{ name: string; what: string; declares: string[] }[]>;
-  /** The first-party components a new project can declare (D-1562-6). */
+  /** The first-party components a new project can declare (D-1602-1). */
   components(): Promise<DeclarableComponent[]>;
   /** Starts a project from a template, declaring `components` too: resolves with an error message, or null. */
   newProject(name: string, components?: string[]): Promise<string | null>;

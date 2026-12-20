@@ -71,7 +71,7 @@ export class Studio {
   problem: string | null = null;
   /** The project templates, as the core gave them when it was ready (#160). */
   templates: Template[] = [];
-  /** The first-party components a new project can declare, as the core gave them (D-1562-6). */
+  /** The first-party components a new project can declare, as the core gave them (D-1602-1). */
   components: DeclarableComponent[] = [];
   /** The template files asked of the core, by id, each waiting for its answer. */
   private templateFiles = new Map<number, (answer: { files: { path: string; text: string }[] | null; error: string | null }) => void>();
@@ -255,7 +255,7 @@ export class Studio {
   /**
    * Starts a project from a template (#160): asks for a folder, writes the
    * template's files there as `folio new` does, its manifest declaring the
-   * first-party `components` too (D-1562-6), and opens it. Answers why it
+   * first-party `components` too (D-1602-1), and opens it. Answers why it
    * did not, or null; a cancelled choice answers null and opens nothing.
    */
   async newProject(name: string, owner?: BrowserWindow, components: string[] = []): Promise<string | null> {
@@ -283,7 +283,7 @@ export class Studio {
     return problem ?? this.open(folder);
   }
 
-  /** Asks the core for a template's files declaring `components` (D-1562-6). */
+  /** Asks the core for a template's files declaring `components` (D-1602-1). */
   private askTemplateFiles(name: string, project: string, components: string[]):
     Promise<{ files: { path: string; text: string }[] | null; error: string | null }> {
     if (!this.core) return Promise.resolve({ files: null, error: this.problem ?? "the Folio core is not running" });

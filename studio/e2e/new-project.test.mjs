@@ -2,7 +2,7 @@
 // templates; Create asks for a folder (the dialog stands in for the
 // system's), writes the template there and opens it; a folder that holds a
 // project is refused, and nothing in it is replaced. Components ticked in
-// the dialog are declared in the new manifest (D-1562-6).
+// the dialog are declared in the new manifest (D-1602-1).
 
 import { after, before, test } from "node:test";
 import assert from "node:assert/strict";

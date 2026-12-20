@@ -24,13 +24,13 @@ export interface Template {
   name: string;
   what: string;
   files: { path: string; text: string }[];
-  /** The components its manifest declares (API 0.2.47, D-1562-6); none from an older addon. */
+  /** The components its manifest declares (API 0.2.47, D-1602-1); none from an older addon. */
   declares?: string[];
 }
 
 /**
  * A first-party component a new project can declare beside its template's
- * (API 0.2.47, D-1562-6), with what it offers, by which the New Project
+ * (API 0.2.47, D-1602-1), with what it offers, by which the New Project
  * dialog describes it.
  */
 export interface DeclarableComponent {
@@ -63,7 +63,7 @@ export type MainMessage =
   | { type: "done"; id: number; error: string | null }
   /**
    * The files of template `name` for a new project in the folder
-   * `project`, declaring the first-party `components` too (D-1562-6):
+   * `project`, declaring the first-party `components` too (D-1602-1):
    * answered by `template-files` with the same id.
    */
   | { type: "template-files"; id: number; name: string; project: string; components: string[] };

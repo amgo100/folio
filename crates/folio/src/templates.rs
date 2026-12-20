@@ -96,7 +96,7 @@ impl Template {
 
     /// Its files as [`Template::files_at`] gives them, the manifest
     /// declaring the first-party components `components` too, as
-    /// [`declare`] writes them (D-1562-6).
+    /// [`declare`] writes them (D-1602-1).
     pub fn files_declaring(
         &self,
         registry: &Registry,
@@ -112,7 +112,7 @@ impl Template {
 }
 
 /// A component a new project can declare beside those its template
-/// declares (SPEC §12.4, D-1562-6): a first-party component, written
+/// declares (SPEC §12.4, D-1602-1): a first-party component, written
 /// `name = {}` under `[components]` (D-1557-1). What it offers, its
 /// elements, properties and named constants, is how a list describes it.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -617,7 +617,7 @@ mod tests {
     }
 
     /// The first-party components a new project can declare, described by
-    /// what they offer (D-1562-6).
+    /// what they offer (D-1602-1).
     #[test]
     fn declarable_components_are_the_first_party_ones() {
         let registry = crate::WorldBuilder::first_party();
@@ -635,7 +635,7 @@ mod tests {
     }
 
     /// The components a template declares, and more declared after them
-    /// (D-1562-6).
+    /// (D-1602-1).
     #[test]
     fn a_new_project_declares_chosen_components() {
         let registry = crate::WorldBuilder::first_party();

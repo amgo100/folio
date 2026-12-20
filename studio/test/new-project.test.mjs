@@ -1,5 +1,5 @@
 // The New Project dialog's description of a component it offers to
-// declare (D-1562-6), without a window.
+// declare (D-1602-1), without a window.
 
 import assert from "node:assert/strict";
 import { test } from "node:test";

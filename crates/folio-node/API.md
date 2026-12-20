@@ -26,7 +26,7 @@ Each version lists what it adds and, before 1.0, what it breaks.
 
 ## 0.2.47
 
-Adds the components a new project can declare (D-1562-6). `components()`
+Adds the components a new project can declare (D-1602-1). `components()`
 lists the first-party components, each with its name, version, elements,
 stylesheet properties and how many named constants it adds; each entry
 of `templates()` gains `declares`, the components its manifest declares;
