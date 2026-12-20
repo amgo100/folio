@@ -527,13 +527,13 @@ fn answers_world(css: &str) -> World {
 
 /// #1034: the faces of a Word or PowerPoint file and the families its
 /// report lists cover only the text the file holds, not the content that
-/// `hidden` or `answer-space` keeps the space of.
+/// `hidden` or `space` keeps the space of.
 #[test]
 fn hidden_and_answer_space_content_reaches_no_font() {
     for target in [Target::Docx, Target::Pptx] {
         for (css, shown) in [
             ("", true),
-            ("figure.answer { display: answer-space; }\n", false),
+            ("figure.answer { display: space; }\n", false),
             ("figure.answer { display: hidden; }\n", false),
         ] {
             let world = answers_world(css);
@@ -580,7 +580,7 @@ fn restricted_fonts_of_answer_space_are_not_refused() {
         .set_source(
             "main.fsty",
             "doc { font: \"STIX Two Text\"; }\n\
-             figure.answer { font: \"XTIX Two Text\"; display: answer-space; }\n",
+             figure.answer { font: \"XTIX Two Text\"; display: space; }\n",
         )
         .unwrap();
     world

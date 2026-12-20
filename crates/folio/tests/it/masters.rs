@@ -258,7 +258,7 @@ fn min_height_is_bounded_by_the_body_of_its_page_master() {
 
 #[test]
 fn answer_space_measures_the_answer_in_the_body_of_its_page_master() {
-    let style = "figure.answer { display: answer-space; }\n";
+    let style = "figure.answer { display: space; }\n";
     let text = format!(
         "Question.\n\n#figure(class: \"answer\")[{}]\n\nAfter.\n",
         prose(40)

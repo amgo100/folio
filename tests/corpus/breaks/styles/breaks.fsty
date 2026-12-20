@@ -6,7 +6,7 @@ paragraph { space-before: 0pt; space-after: 3pt; }
 // A block whose first output is a display formula.
 unit.law { break-before: page; space-before: 6pt; space-after: 6pt; }
 // Ruled lines for an answer, on a page of their own.
-unit.answer { display: answer-space; rule-lines: 4; rule-spacing: 9mm; break-before: page; }
+unit.answer { display: space; rule-lines: 4; rule-spacing: 9mm; break-before: page; }
 // A grid starts a page: the break goes before its table.
 grid.results { break-before: page; }
 // Two blocks of one named master in a row share their pages (SPEC §7.1,

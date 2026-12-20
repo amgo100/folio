@@ -24,6 +24,16 @@ Prebuilt binaries for hosts, and how a host bundles them, are in
 
 Each version lists what it adds and, before 1.0, what it breaks.
 
+## 0.2.40
+
+Adds `features` to `version()`: the optional parts of the compiler the
+addon was built with, `citations` and `spell` (#1565, D-1565-1). A host
+building the addon without the Cargo feature `spell` gets no
+misspellings from `Project.spelling` and no suggestions from
+`Project.suggest`, and can hide its spelling commands where `features`
+lacks it; without `citations`, a build that cites reports
+`citations-unavailable`. Breaks nothing.
+
 ## 0.2.39
 
 Adds formulas to inspector forms (SPEC §12.4, #160). `Project.inspectorForm`

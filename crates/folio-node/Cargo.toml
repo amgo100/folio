@@ -14,8 +14,10 @@ publish.workspace = true
 crate-type = ["cdylib", "rlib"]
 
 [dependencies]
-folio.workspace = true
-folio-spell.workspace = true
+# By path, not from the workspace, so that the features below choose what
+# of `folio` a host's build carries (D-1565-1).
+folio = { path = "../folio", default-features = false }
+folio-spell = { workspace = true, optional = true }
 folio-component.workspace = true
 folio-fonts.workspace = true
 folio-render.workspace = true
@@ -31,8 +33,15 @@ serde_json.workspace = true
 # (`host` and the modules it uses), which builds for
 # `wasm32-unknown-unknown`: `crates/folio-wasm` serves the same project
 # shape from WebAssembly (#1390).
-default = ["napi"]
+default = ["napi", "citations", "spell"]
 napi = ["dep:napi", "dep:napi-derive"]
+# Citations and bibliographies (`folio/citations`); without them a build
+# that cites reports `citations-unavailable` (D-1565-1).
+citations = ["folio/citations"]
+# Spell checking with the built-in dictionaries (`folio/spell`); without it
+# `Project.spelling` finds nothing and `Project.suggest` suggests nothing,
+# and `features()` does not list it (D-1565-1).
+spell = ["folio/spell", "dep:folio-spell"]
 
 [dev-dependencies]
 tempfile.workspace = true

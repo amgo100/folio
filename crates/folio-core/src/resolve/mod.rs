@@ -59,7 +59,7 @@
 //!   (D-1447-1). Neither waits for layout.
 //!
 //! - **Measured content** (SPEC §6.3): the content that a `hidden` or
-//!   `answer-space` block measures, which Select keeps out of the tree, is
+//!   `space` block measures, which Select keeps out of the tree, is
 //!   resolved where the block stands, as where it is shown, so that its
 //!   markers and references have their text when layout measures it. The
 //!   rest of the build does not count it, its labels are seen only by
@@ -177,7 +177,7 @@ pub struct Labelled {
     /// section, the section, which holds the label.
     pub span: Span,
     /// Whether the variant replaces the element's content, showing it as
-    /// `hidden`, `answer-space` or a placeholder (SPEC §6.3): a reference
+    /// `hidden`, `space` or a placeholder (SPEC §6.3): a reference
     /// to it shows its text, but the label's name reaches no output, so
     /// the element has no named destination and the reference no link
     /// (§6.4, D-606-1).
@@ -1058,7 +1058,7 @@ struct Walk<'a> {
     quiet: bool,
     /// The queries waiting for the whole tree.
     pending_queries: Vec<query::Pending>,
-    /// The spaces of `hidden` and `answer-space` whose content layout
+    /// The spaces of `hidden` and `space` whose content layout
     /// measures, by element instance and part (SPEC §6.3).
     spaces: HashMap<(Location, Option<Name>), &'a Space>,
     /// Whether the walk is in content that a space only measures, which
@@ -1730,7 +1730,7 @@ impl Walk<'_> {
                 }
             }
             collect(styled, &mut shown);
-            // What `hidden` and `answer-space` keep is a block without its
+            // What `hidden` and `space` keep is a block without its
             // content, which the variant does not show either (SPEC §6.4),
             // and an element whose caption they keep so has no title to
             // list, nor the marker the caption shows.
@@ -2654,11 +2654,11 @@ fn shows_nothing(content: &Content) -> bool {
 
 /// Whether the variant replaces the content of the element of a styled
 /// node, or of one of its parts, as Select does (SPEC §6.3): `hidden`,
-/// `answer-space` and a placeholder of a text. Its label's name then
+/// `space` and a placeholder of a text. Its label's name then
 /// reaches no output (D-606-1). `display` is the property's id.
 pub fn replaces(node: &StyledNode, props: &Properties, display: PropId) -> bool {
     let own = match node.style.value(props, display) {
-        Some(StyleValue::Keyword(mode)) => matches!(mode.as_str(), "hidden" | "answer-space"),
+        Some(StyleValue::Keyword(mode)) => matches!(mode.as_str(), "hidden" | "space"),
         Some(StyleValue::Call(name, args)) => {
             name.as_str() == "placeholder" && matches!(&args[..], [StyleValue::Str(_)])
         }

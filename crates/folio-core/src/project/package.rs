@@ -73,6 +73,14 @@ pub struct PackageManifest {
     pub words: Vec<PackageWords>,
     /// `[lints.<name>]`, in the order written.
     pub lints: Vec<PackageLint>,
+    /// `[units.<symbol>]`: the units it adds to the unit registry (SPEC
+    /// §8.1, D-1560-1).
+    pub units: Vec<folio_component::UnitDecl>,
+    /// `[prefixes.<symbol>]`: the prefixes it adds.
+    pub prefixes: Vec<folio_component::PrefixDecl>,
+    /// `[constants.<name>]`: the named constants it adds, their values and
+    /// units checked as they are read.
+    pub constants: Vec<folio_component::ConstantDecl>,
 }
 
 /// A stylesheet property a package adds: `[properties.<name>]`.
@@ -120,7 +128,18 @@ impl PackageManifest {
         let mut cx = Cx::new(file);
         let doc = cx.parse(text);
         let root = Table::root(&doc);
-        root.check_keys(&mut cx, &["package", "properties", "words", "lints"]);
+        root.check_keys(
+            &mut cx,
+            &[
+                "package",
+                "properties",
+                "words",
+                "lints",
+                "units",
+                "prefixes",
+                "constants",
+            ],
+        );
         let package = match root.get("package") {
             Some(v) => v.table(&mut cx, "`[package]`".into()),
             None => {
@@ -145,10 +164,28 @@ impl PackageManifest {
             .and_then(|v| v.table(&mut cx, "`[lints]`".into()))
             .map(|table| read_lints(&mut cx, &table))
             .unwrap_or_default();
+        let units = root
+            .get("units")
+            .and_then(|v| v.table(&mut cx, "`[units]`".into()))
+            .map(|table| read_units(&mut cx, &table))
+            .unwrap_or_default();
+        let prefixes = root
+            .get("prefixes")
+            .and_then(|v| v.table(&mut cx, "`[prefixes]`".into()))
+            .map(|table| read_prefixes(&mut cx, &table))
+            .unwrap_or_default();
+        let constants = root
+            .get("constants")
+            .and_then(|v| v.table(&mut cx, "`[constants]`".into()))
+            .map(|table| read_constants(&mut cx, &table))
+            .unwrap_or_default();
         let manifest = package.map(|mut manifest| {
             manifest.properties = properties;
             manifest.words = words;
             manifest.lints = lints;
+            manifest.units = units;
+            manifest.prefixes = prefixes;
+            manifest.constants = constants;
             manifest
         });
         cx.finish(manifest)
@@ -217,6 +254,9 @@ fn read_package(cx: &mut Cx, table: &Table<'_>) -> Option<PackageManifest> {
         properties: Vec::new(),
         words: Vec::new(),
         lints: Vec::new(),
+        units: Vec::new(),
+        prefixes: Vec::new(),
+        constants: Vec::new(),
     })
 }
 
@@ -547,6 +587,215 @@ fn read_lints(cx: &mut Cx, table: &Table<'_>) -> Vec<PackageLint> {
             reads,
             function,
         });
+    }
+    out
+}
+
+/// Letters, as a unit's or a prefix's names are.
+fn letters(text: &str) -> Result<EcoString, Invalid> {
+    if !text.is_empty() && text.chars().all(char::is_alphabetic) {
+        Ok(text.into())
+    } else {
+        Err(Invalid::new(eco_format!("`{text}` is not letters"))
+            .with_hint("a name a source writes for a unit or a prefix is letters, such as `ohm`"))
+    }
+}
+
+/// `en` and `pl` of a prefix or a constant.
+/// Reports words in another language, or a plural, given without `en`,
+/// which they are read with.
+fn words_need_english(cx: &mut Cx, entry: &Table<'_>) {
+    if entry.get("en").is_some() {
+        return;
+    }
+    for key in ["en-plural", "pl"] {
+        if let Some(value) = entry.get(key) {
+            cx.error(value.span.clone(), eco_format!("`{key}` needs `en`"))
+                .hint("give the English words too: `en = \"parsec\"`");
+        }
+    }
+}
+
+fn read_phrase(cx: &mut Cx, entry: &Table<'_>) -> Option<folio_component::PhraseDecl> {
+    words_need_english(cx, entry);
+    let english = entry.get("en").and_then(|v| v.str(cx))?;
+    let mut phrase = folio_component::PhraseDecl::new(english);
+    if let Some(polish) = entry.get("pl").and_then(|v| v.str(cx)) {
+        phrase = phrase.with_polish(polish);
+    }
+    Some(phrase)
+}
+
+fn read_units(cx: &mut Cx, table: &Table<'_>) -> Vec<folio_component::UnitDecl> {
+    let mut out: Vec<folio_component::UnitDecl> = Vec::new();
+    for (key, value) in table.entries() {
+        let symbol = key.name;
+        let Some(entry) = value.table(cx, eco_format!("unit `{symbol}`")) else {
+            continue;
+        };
+        entry.check_keys(cx, &["names", "prefixed-names", "en", "en-plural", "pl"]);
+        if symbol.chars().any(char::is_whitespace) {
+            cx.error(
+                key.span.clone(),
+                eco_format!("the unit `{symbol}` has a space"),
+            )
+            .hint("a unit's symbol has no spaces: `ly`, `eV`");
+            continue;
+        }
+        let mut unit = folio_component::UnitDecl::new(symbol);
+        for name in entry
+            .get("names")
+            .map(|v| v.parse_list(cx, letters))
+            .unwrap_or_default()
+        {
+            unit = unit.with_name(name.v);
+        }
+        if entry
+            .get("prefixed-names")
+            .and_then(|v| v.bool(cx))
+            .unwrap_or(false)
+        {
+            unit = unit.with_prefixed_names();
+        }
+        words_need_english(cx, &entry);
+        if let Some(english) = entry.get("en").and_then(|v| v.str(cx)) {
+            let mut words = folio_component::UnitWordsDecl::new(english);
+            if let Some(plural) = entry.get("en-plural").and_then(|v| v.str(cx)) {
+                words = words.with_plural(plural);
+            }
+            if let Some(pl) = entry.get("pl") {
+                let forms: Vec<&str> = pl
+                    .array(cx)
+                    .unwrap_or_default()
+                    .iter()
+                    .filter_map(|v| v.str(cx))
+                    .collect();
+                match <[&str; 5]>::try_from(forms) {
+                    Ok(forms) => words = words.with_polish(forms),
+                    Err(_) => {
+                        cx.error(
+                            pl.span.clone(),
+                            eco_format!("`pl` of unit `{symbol}` must hold five forms"),
+                        )
+                        .hint(
+                            "write the nominative and genitive singular, the nominative and \
+                             genitive plural and the accusative singular: \
+                             `[\"metr\", \"metra\", \"metry\", \"metrów\", \"metr\"]`",
+                        );
+                    }
+                }
+            }
+            unit = unit.with_words(words);
+        }
+        if out.iter().any(|u| u.symbol == symbol) {
+            cx.error(
+                key.span.clone(),
+                eco_format!("unit `{symbol}` is declared twice"),
+            );
+            continue;
+        }
+        out.push(unit);
+    }
+    out
+}
+
+fn read_prefixes(cx: &mut Cx, table: &Table<'_>) -> Vec<folio_component::PrefixDecl> {
+    let mut out = Vec::new();
+    for (key, value) in table.entries() {
+        let symbol = key.name;
+        let Some(entry) = value.table(cx, eco_format!("prefix `{symbol}`")) else {
+            continue;
+        };
+        entry.check_keys(cx, &["names", "en", "pl"]);
+        if letters(symbol).is_err() {
+            cx.error(
+                key.span.clone(),
+                eco_format!("the prefix `{symbol}` is not letters"),
+            )
+            .hint("a prefix's symbol is letters: `Ki`");
+            continue;
+        }
+        let mut prefix = folio_component::PrefixDecl::new(symbol);
+        for name in entry
+            .get("names")
+            .map(|v| v.parse_list(cx, letters))
+            .unwrap_or_default()
+        {
+            prefix = prefix.with_name(name.v);
+        }
+        if let Some(words) = read_phrase(cx, &entry) {
+            prefix = prefix.with_words(words);
+        }
+        out.push(prefix);
+    }
+    out
+}
+
+fn read_constants(cx: &mut Cx, table: &Table<'_>) -> Vec<folio_component::ConstantDecl> {
+    let mut out = Vec::new();
+    for (key, value) in table.entries() {
+        let name = key.name;
+        let Some(entry) = value.table(cx, eco_format!("constant `{name}`")) else {
+            continue;
+        };
+        entry.check_keys(cx, &["symbol", "subscript", "value", "unit", "en", "pl"]);
+        let named = name.starts_with(char::is_alphabetic)
+            && name.chars().all(|c| c.is_alphanumeric() || c == '_');
+        if !named {
+            cx.error(
+                key.span.clone(),
+                eco_format!("`{name}` is not a constant's name"),
+            )
+            .hint("a constant's name is letters, digits and `_`, starting with a letter: `N_A`");
+            continue;
+        }
+        let value = entry.require(cx, "value").and_then(|v| {
+            v.parse(cx, |s| {
+                folio_math::Number::parse(s)
+                    .map(|_| EcoString::from(s))
+                    .map_err(|message| {
+                        Invalid::new(message).with_hint(
+                            "write the value as a decimal literal: `\"9.81\"`, `\"6.022e23\"`",
+                        )
+                    })
+            })
+        });
+        let unit = entry.get("unit").map(|v| {
+            // Read in the project's unit registry, which may hold the
+            // package's own units (`folio_core::units`).
+            v.parse(cx, |s| {
+                if s.trim().is_empty() {
+                    Err(Invalid::new("a constant's unit is not empty")
+                        .with_hint("leave `unit` out for a constant without one"))
+                } else {
+                    Ok(EcoString::from(s))
+                }
+            })
+        });
+        let Some(value) = value else {
+            continue;
+        };
+        let mut constant = folio_component::ConstantDecl::new(name, value.v);
+        let symbol = entry.get("symbol").and_then(|v| v.str(cx));
+        let subscript = entry.get("subscript").and_then(|v| v.str(cx));
+        if symbol.is_some() || subscript.is_some() {
+            // Without a symbol, the name's part before its subscript:
+            // `N` of `N_A`.
+            let symbol = symbol.unwrap_or_else(|| match subscript {
+                Some(_) => name.split_once('_').map_or(name, |(base, _)| base),
+                None => name,
+            });
+            constant = constant.with_symbol(symbol, subscript);
+        }
+        match unit {
+            Some(Some(unit)) => constant = constant.with_unit(unit.v),
+            Some(None) => continue,
+            None => {}
+        }
+        if let Some(words) = read_phrase(cx, &entry) {
+            constant = constant.with_words(words);
+        }
+        out.push(constant);
     }
     out
 }

@@ -28,13 +28,22 @@ salsa.workspace = true
 semver.workspace = true
 saphyr-parser.workspace = true
 serde_json.workspace = true
-hayagriva.workspace = true
+# Citations and bibliographies (`resolve::cite`), behind `citations`.
+hayagriva = { workspace = true, optional = true }
 stacker.workspace = true
 png.workspace = true
 roxmltree.workspace = true
 toml.workspace = true
 usvg.workspace = true
 zune-jpeg.workspace = true
+
+[features]
+# Citations and bibliographies set by hayagriva in its bundled CSL styles
+# (SPEC §4.5). Without it, `#cite`, `#bibliography` and `bib()` are errors
+# that say so (`citations-unavailable`, D-1565-1), and the build carries
+# neither hayagriva nor its styles. `folio` turns it on by default.
+default = ["citations"]
+citations = ["dep:hayagriva"]
 
 [dev-dependencies]
 ecow.workspace = true

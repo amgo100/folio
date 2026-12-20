@@ -15,7 +15,8 @@ import type { Toolbar } from "./toolbar.ts";
 
 const STYLE = `
 .body { display: flex; flex-wrap: wrap; gap: var(--folio-panel-gap, 6px); align-items: center; }
-.group { display: flex; gap: 2px; align-items: center; }
+.group { display: flex; flex-wrap: wrap; gap: 2px; align-items: center; }
+button { white-space: nowrap; }
 .group + .group { border-left: 1px solid var(--folio-panel-border, rgba(0,0,0,0.15)); padding-left: var(--folio-panel-gap, 6px); }
 button[aria-pressed="true"] { color: var(--folio-panel-accent, #0969da); box-shadow: inset 0 -2px 0 currentColor; }
 .strong { font-weight: 700; }

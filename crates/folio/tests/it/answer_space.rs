@@ -1,6 +1,6 @@
-//! Answer space and hidden content (SPEC §6.3): `display: answer-space`
-//! as ruled lines, a box of `answer-height`, or the answer's own height
-//! times `answer-scale`; `display: hidden` keeping the height of what it
+//! Answer space and hidden content (SPEC §6.3): `display: space`
+//! as ruled lines, a box of `space-height`, or the answer's own height
+//! times `space-scale`; `display: hidden` keeping the height of what it
 //! hides, so that a paper and its mark scheme break pages alike; the
 //! heights layout gives them, for the Office writers; and nothing of what
 //! they leave out reaching the output (SPEC §6.4).
@@ -146,7 +146,7 @@ const SHOWN: &str = "figure.answer { display: block; }\n";
 #[test]
 fn ruled_lines_take_the_place_of_the_answer() {
     let world = world(
-        "figure.answer { display: answer-space; rule-lines: 4; rule-spacing: 10mm; }\n",
+        "figure.answer { display: space; rule-lines: 4; rule-spacing: 10mm; }\n",
         SHOWN,
         "Question one.\n\n#figure(class: \"answer\")[SECRET answer.]\n\nAfter.\n",
     );
@@ -169,7 +169,7 @@ fn ruled_lines_take_the_place_of_the_answer() {
 
 #[test]
 fn a_fixed_height_is_a_box_of_that_height() {
-    let style = "figure.answer { display: answer-space; answer-height: 30mm; }\n";
+    let style = "figure.answer { display: space; space-height: 30mm; }\n";
     let answer = world(
         style,
         SHOWN,
@@ -200,22 +200,22 @@ fn auto_answer_space_is_as_tall_as_the_answer_shown() {
         prose(25)
     );
     let shown_world = world(
-        "figure.answer { display: answer-space; border: 0.5pt; padding: 2mm; }\n",
+        "figure.answer { display: space; border: 0.5pt; padding: 2mm; }\n",
         SHOWN,
         &text,
     );
     let exam = pages(&shown_world, "exam");
     let markscheme = pages(&shown_world, "markscheme");
     assert!(!shown(&exam).contains("SECRET"));
-    // With `answer-scale: 1` the box is as tall as the answer set in it,
+    // With `space-scale: 1` the box is as tall as the answer set in it,
     // so what follows starts where it does in the mark scheme.
     assert_same(find(&exam, "After"), find(&markscheme, "After"), "After");
     assert!(exam.spaces[0].height > Abs::mm(20.0));
 
-    // `answer-scale` multiplies the content's height, not the box's.
+    // `space-scale` multiplies the content's height, not the box's.
     let scaled = world(
-        "figure.answer { display: answer-space; border: 0.5pt; padding: 2mm; \
-         answer-scale: 1.5; }\n",
+        "figure.answer { display: space; border: 0.5pt; padding: 2mm; \
+         space-scale: 1.5; }\n",
         SHOWN,
         &text,
     );
@@ -224,14 +224,14 @@ fn auto_answer_space_is_as_tall_as_the_answer_shown() {
     assert!((ratio - 1.5).abs() < 1e-6, "{ratio}");
 }
 
-/// An integer `answer-scale` scales as the same number written as a float
+/// An integer `space-scale` scales as the same number written as a float
 /// does (#569).
 #[test]
 fn an_integer_answer_scale_scales() {
     let text = "Before.\n\n#figure(class: \"s\")[One\n\nTwo\n\nThree]\n\nAfter.\n";
     let height = |scale: &str| {
         let world = world(
-            &format!("figure.s {{ display: answer-space; answer-scale: {scale}; }}\n"),
+            &format!("figure.s {{ display: space; space-scale: {scale}; }}\n"),
             SHOWN,
             text,
         );
@@ -313,7 +313,7 @@ fn nested_answer_space_is_measured_as_space() {
         "#figure(class: \"q\")[Stem.\n\n#figure(class: \"answer\")[SECRET {}]]\n\nAfter.\n",
         prose(80)
     );
-    let style = "figure.answer { display: answer-space; rule-lines: 2; }\n\
+    let style = "figure.answer { display: space; rule-lines: 2; }\n\
                  figure.q { display: hidden; }\n";
     let hidden = world(style, "figure.q { display: block; }\n", &text);
     let exam = pages(&hidden, "exam");
@@ -348,7 +348,7 @@ fn a_part_keeps_its_space() {
 #[test]
 fn inline_content_is_left_out_with_a_warning() {
     let world = world(
-        "strong.mark { display: hidden; }\nemph.mark { display: answer-space; }\n",
+        "strong.mark { display: hidden; }\nemph.mark { display: space; }\n",
         "",
         "One #strong(class: \"mark\")[SECRET] two #emph(class: \"mark\")[OTHER] three.\n",
     );
@@ -362,10 +362,7 @@ fn inline_content_is_left_out_with_a_warning() {
         1,
         "{found:?}"
     );
-    assert_eq!(
-        count("`display: answer-space` makes answer space of blocks only"),
-        1
-    );
+    assert_eq!(count("`display: space` makes space of blocks only"), 1);
 }
 
 #[test]
@@ -389,7 +386,7 @@ fn nothing_hidden_reaches_the_pdf() {
     // SPEC §6.4: no text, tag, bookmark or alt text of what a space
     // replaced, though layout measured it.
     let world = world(
-        "figure.answer { display: answer-space; border: 0.5pt; }\n\
+        "figure.answer { display: space; border: 0.5pt; }\n\
          figure.note { display: hidden; }\n",
         "figure.answer, figure.note { display: block; }\n",
         "#doc(title: [Paper])\n\n= Questions\n\nQuestion one.\n\n\
@@ -734,7 +731,7 @@ fn hidden_content_chooses_masters_as_shown_content_does() {
 #[test]
 fn answer_scale_leaves_min_height_unscaled() {
     let world = world(
-        "figure.answer { display: answer-space; answer-scale: 1.5; min-height: 30mm; }\n",
+        "figure.answer { display: space; space-scale: 1.5; min-height: 30mm; }\n",
         SHOWN,
         "#figure(class: \"answer\")[Short.]\n\nAfter.\n",
     );
@@ -811,17 +808,17 @@ fn a_hidden_caption_is_measured_with_its_marker() {
 #[test]
 fn answer_space_breaks_across_pages_only_when_asked() {
     // A 120mm box after about 85mm of text on a 180mm body: whole, it moves to
-    // the next page; with `answer-breakable: true` it starts on this one.
+    // the next page; with `space-breakable: true` it starts on this one.
     let text = format!(
         "{}\n\n#figure(class: \"answer\")[Answer.]\n\nAfter.\n",
         (0..4).map(|_| prose(25)).collect::<Vec<_>>().join("\n\n")
     );
-    let style = "figure.answer { display: answer-space; answer-height: 120mm; \
+    let style = "figure.answer { display: space; space-height: 120mm; \
                  border: 0.5pt; space-before: 0pt; }\n";
     let whole = pages(&world(style, SHOWN, &text), "exam");
     let broken = pages(
         &world(
-            &format!("{style}figure.answer {{ answer-breakable: true; }}\n"),
+            &format!("{style}figure.answer {{ space-breakable: true; }}\n"),
             SHOWN,
             &text,
         ),
@@ -918,8 +915,8 @@ fn hidden_content_is_measured_with_its_numbers_and_references() {
 fn breakable_answer_space_has_no_slice_taller_than_the_body() {
     // 300mm slices on a 180mm body are cut to the body's height.
     let world = world(
-        "figure.answer { display: answer-space; answer-breakable: true; \
-         rule-spacing: 300mm; answer-height: 400mm; space-before: 0pt; }\n",
+        "figure.answer { display: space; space-breakable: true; \
+         rule-spacing: 300mm; space-height: 400mm; space-before: 0pt; }\n",
         SHOWN,
         "#figure(class: \"answer\")[Answer.]\n\nAfter.\n",
     );
@@ -974,7 +971,7 @@ fn shared_numbers_do_not_count_measured_content_twice() {
 fn a_formula_left_out_keeps_its_height() {
     // #564: answer space on a display formula is blank space as tall as
     // the formula, which the mark scheme shows.
-    for display in ["answer-space", "hidden"] {
+    for display in ["space", "hidden"] {
         let world = world(
             &format!("math {{ display: {display}; }}\n"),
             "math { display: auto; }\n",
@@ -1043,7 +1040,7 @@ fn answer_space_keeps_the_width_of_its_column() {
         let text = format!(
             "Before.\n\n#grid(column-tracks: ({track}, 1fr))[\n#cell[{cell}] #cell[Mark]\n]\n\nAfter.\n"
         );
-        for display in ["answer-space", "hidden"] {
+        for display in ["space", "hidden"] {
             let case = format!("{selector} with `{display}` in a `{track}` column");
             let world = world(
                 &format!("{selector} {{ display: {display}; }}\n"),
@@ -1081,4 +1078,78 @@ fn answer_space_keeps_the_width_of_its_column() {
             );
         }
     }
+}
+
+/// The names `display: space` and its properties had before, `answer-space`,
+/// `answer-height`, `answer-scale` and `answer-breakable`, still work, as
+/// the new ones do, each with a warning whose fix writes the new name
+/// (#1559, D-1559-1).
+#[test]
+fn the_old_names_still_work_with_a_warning() {
+    let text = format!(
+        "Question one.\n\n#figure(class: \"answer\")[SECRET {}]\n\n\
+         #figure(class: \"fixed\")[SECRET too.]\n\nAfter.\n",
+        prose(40)
+    );
+    let new = world(
+        "figure.answer { display: space; space-scale: 1.5; space-breakable: true; }\n\
+         figure.fixed { display: space; space-height: 20mm; }\n",
+        SHOWN,
+        &text,
+    );
+    let old = world(
+        "figure.answer { display: answer-space; answer-scale: 1.5; answer-breakable: true; }\n\
+         figure.fixed { display: answer-space; answer-height: 20mm; }\n",
+        SHOWN,
+        &text,
+    );
+    assert!(
+        diagnostics(&new, "exam").is_empty(),
+        "{:?}",
+        diagnostics(&new, "exam")
+    );
+    let (new_pages, old_pages) = (pages(&new, "exam"), pages(&old, "exam"));
+    assert!(!shown(&old_pages).contains("SECRET"));
+    assert_eq!(runs(&old_pages), runs(&new_pages));
+    assert_eq!(old_pages.spaces.len(), new_pages.spaces.len());
+    for (a, b) in old_pages.spaces.iter().zip(&new_pages.spaces) {
+        assert!(close(a.height, b.height));
+    }
+
+    let mut warnings: Vec<(String, Vec<String>)> = compile(&old, "exam")
+        .diagnostics
+        .iter()
+        .filter(|d| d.code.as_deref() == Some("renamed"))
+        .map(|d| {
+            let fixes = d
+                .fixes
+                .iter()
+                .flat_map(|f| f.edits.iter())
+                .map(|e| e.replacement.to_string());
+            (d.message.to_string(), fixes.collect())
+        })
+        .collect();
+    warnings.sort();
+    warnings.dedup();
+    assert_eq!(
+        warnings,
+        [
+            (
+                "the property `answer-breakable` is now `space-breakable`".into(),
+                vec!["space-breakable".into()]
+            ),
+            (
+                "the property `answer-height` is now `space-height`".into(),
+                vec!["space-height".into()]
+            ),
+            (
+                "the property `answer-scale` is now `space-scale`".into(),
+                vec!["space-scale".into()]
+            ),
+            (
+                "the value `answer-space` is now `space`".into(),
+                vec!["space".into()]
+            ),
+        ]
+    );
 }

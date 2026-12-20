@@ -469,14 +469,12 @@ fn chain_to(instance: &StyledNode, location: Location) -> Option<Vec<&StyledNode
 }
 
 /// Whether a node's `display` shows its content: not `none`, nor a space
-/// or a placeholder in its place (`hidden`, `answer-space`,
+/// or a placeholder in its place (`hidden`, `space`,
 /// `placeholder(..)`, SPEC §6.3), as Select reads it.
 pub(super) fn displayed(props: &Properties, node: &StyledNode) -> bool {
     match node.style.value(props, builtin_id!("display")) {
         Some(folio_component::Value::None) => false,
-        Some(folio_component::Value::Keyword(mode)) => {
-            !matches!(mode.as_str(), "hidden" | "answer-space")
-        }
+        Some(folio_component::Value::Keyword(mode)) => !matches!(mode.as_str(), "hidden" | "space"),
         Some(folio_component::Value::Call(name, _)) => name.as_str() != "placeholder",
         _ => true,
     }

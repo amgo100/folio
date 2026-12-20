@@ -332,7 +332,7 @@ pub(super) fn anchor(
                 .get(range.start)
                 .is_some_and(|d| matches!(d.items.as_slice(), [Item::Table(_)]));
         // A draft a slice can be anchored at: a paragraph of text, not a
-        // table's mark nor a space `hidden` or `answer-space` keeps.
+        // table's mark nor a space `hidden` or `space` keeps.
         let anchorable = |d: &Draft| {
             !d.items
                 .iter()

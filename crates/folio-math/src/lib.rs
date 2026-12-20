@@ -47,6 +47,7 @@ pub mod reading;
 pub mod speech;
 mod symbols;
 pub mod tex;
+pub mod units;
 
 use std::cell::RefCell;
 use std::collections::HashSet;
@@ -57,8 +58,9 @@ use std::sync::Arc;
 use ecow::{EcoString, EcoVec};
 use folio_syntax::Span;
 
-pub use self::quantity::{Number, NumberFormat, PlainPiece, Quantity, Unit, UnitFactor};
+pub use self::quantity::{Constant, Number, NumberFormat, PlainPiece, Quantity, Unit, UnitFactor};
 pub use self::symbols::{is_symbol_base, operator, symbol};
+pub use self::units::UnitRegistry;
 pub use unicode_math_class::MathClass;
 
 /// A formula: what one equation holds.

@@ -60,8 +60,14 @@ test("settings change folio.toml through a form", { skip }, async () => {
   await until("the target is added", (s) => s.settings?.variants.includes("notes: pdf docx"));
 
   // The language.
+  // The target's change redraws the form, which may land while "pl" is
+  // typed and leave it after the old value: type it again until it stands.
   const lang = dialog.getByLabel("Language");
-  await lang.fill("pl");
+  const typed = Date.now() + 10_000;
+  do {
+    await lang.fill("pl");
+    await sleep(100);
+  } while ((await lang.inputValue()) !== "pl" && Date.now() < typed);
   await lang.press("Enter");
   await until("the language is set", (s) => s.settings?.lang === "pl");
   text = await manifest(root, (t) => t.includes('lang = "pl"'));

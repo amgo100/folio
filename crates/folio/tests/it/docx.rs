@@ -160,7 +160,7 @@ fn later_parts_fall_back_with_a_warning() {
 #[test]
 fn answer_space_keeps_its_ruled_lines() {
     let world = world(
-        "figure.answer { display: answer-space; rule-lines: 3; rule-spacing: 10mm; }\n",
+        "figure.answer { display: space; rule-lines: 3; rule-spacing: 10mm; }\n",
         "Explain.\n\n#figure(class: \"answer\")[Because.]\n",
     );
     let (parts, _) = compile(&world);

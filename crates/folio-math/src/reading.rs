@@ -513,6 +513,7 @@ mod tests {
             value: Some(crate::Number::parse("12345.5").unwrap()),
             pm: None,
             unit: Some(crate::Unit::parse("m s^-2").unwrap()),
+            constant: None,
             span: Span::detached(),
         };
         let formula = Formula::row(

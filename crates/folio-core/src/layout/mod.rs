@@ -55,11 +55,11 @@
 //!   costs, not rules: the least-bad page wins, and the constraints it
 //!   relaxes are warnings (§7.2).
 //! - **Spaces** (SPEC §6.3): a block whose content `hidden` or
-//!   `answer-space` left out is sized from the content it measures, whose
+//!   `space` left out is sized from the content it measures, whose
 //!   flow is built at the block's width and discarded: hidden content
 //!   keeps that height with nothing drawn; answer space keeps its box and
-//!   takes its ruled lines, its `answer-height`, or the content's height
-//!   times `answer-scale`, whole, or, with `answer-breakable: true`, in
+//!   takes its ruled lines, its `space-height`, or the content's height
+//!   times `space-scale`, whole, or, with `space-breakable: true`, in
 //!   slices a page break may fall between. [`Pages::spaces`] holds the
 //!   heights, which the Office writers will take.
 //! - **Fragments**: each page a [`Fragment`](folio_component::Fragment)

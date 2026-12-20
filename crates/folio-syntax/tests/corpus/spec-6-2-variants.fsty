@@ -1,6 +1,6 @@
 // exam.fsty
 answer {
-  display: answer-space;
+  display: space;
 }
 
 mark {
@@ -24,7 +24,7 @@ mark {
 @variant exam, markscheme {
   $accent: #000;
   answer:has(mark) {
-    answer-scale: 1.5;
+    space-scale: 1.5;
     display: placeholder("Solution in the mark scheme");
   }
 }

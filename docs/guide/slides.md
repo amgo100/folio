@@ -401,7 +401,7 @@ doc {
 }
 
 figure.answer {
-  display: answer-space;
+  display: space;
   rule-lines: 2;
 }
 ```
@@ -413,7 +413,7 @@ figure.answer {
   heading and opening text stand where they are written.
 - The speaker notes are left out, and the leak check fails a handout that
   shows them.
-- `display: answer-space` keeps the answers' space as ruled lines, as an
+- `display: space` keeps the answers' space as ruled lines, as an
   exam's answer space does (see [Variants](variants.md)), and the leak
   check keeps the answers out of the handout.
 

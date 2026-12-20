@@ -81,7 +81,7 @@ fn exact_empty<'a>(paragraphs: &[&'a str]) -> Vec<&'a str> {
 #[test]
 fn ruled_lines_each_have_their_rule_and_stay_together() {
     let world = world(
-        "figure.space { display: answer-space; rule-lines: 3; rule-spacing: 10mm; }\n\
+        "figure.space { display: space; rule-lines: 3; rule-spacing: 10mm; }\n\
          figure.loose { rule-lines: 2; rule-breakable: true; }",
         "Find the speed.\n\n\
          #figure(class: \"space\")[It is 4 m/s.]\n\n\
@@ -116,7 +116,7 @@ fn ruled_lines_each_have_their_rule_and_stay_together() {
 #[test]
 fn answer_space_is_a_framed_space_as_tall_as_layout_makes_it() {
     let world = world(
-        "figure.box { display: answer-space; answer-height: 25mm; \
+        "figure.box { display: space; space-height: 25mm; \
          border: 0.5pt solid #808080; padding: 4pt; }",
         "Sketch the graph.\n\n#figure(class: \"box\")[A straight line.]\n",
     );
@@ -144,7 +144,7 @@ fn a_filled_answer_space_without_borders_keeps_its_padding() {
     // a filled box without a border is a hairline of its fill, its space
     // the padding less the hairline's quarter point (#1085).
     let world = world(
-        "figure.box { display: answer-space; answer-height: 25mm; \
+        "figure.box { display: space; space-height: 25mm; \
          background: #eeeeee; padding: 6pt; }",
         "Sketch the graph.\n\n#figure(class: \"box\")[A straight line.]\n",
     );
@@ -303,9 +303,9 @@ fn without_a_grid_nothing_is_padded() {
 #[test]
 fn answer_breakable_lets_an_answer_s_ruled_lines_break() {
     // As layout lets them (SPEC §6.3): an answer space's lines break with
-    // `answer-breakable` as with `rule-breakable`.
+    // `space-breakable` as with `rule-breakable`.
     let world = world(
-        "figure.space { display: answer-space; rule-lines: 3; answer-breakable: true; }",
+        "figure.space { display: space; rule-lines: 3; space-breakable: true; }",
         "Find the speed.\n\n#figure(class: \"space\")[It is 4 m/s.]\n",
     );
     let (document, messages) = compile(&world);
@@ -332,7 +332,7 @@ fn paragraph_with<'a>(document: &'a str, text: &str) -> &'a str {
 #[test]
 fn the_text_before_an_answer_space_keeps_with_it() {
     let world = world(
-        "figure.box { display: answer-space; rule-lines: 2; }\n\
+        "figure.box { display: space; rule-lines: 2; }\n\
          figure.hint { display: hidden; }",
         "Before.\n\n\
          Calculate the speed.\n\n\
@@ -365,7 +365,7 @@ fn the_text_before_an_answer_space_keeps_with_it() {
 #[test]
 fn answer_space_in_a_cell_keeps_only_within_its_cell() {
     let world = world(
-        "figure.box { display: answer-space; rule-lines: 1; }",
+        "figure.box { display: space; rule-lines: 1; }",
         "Before the table.\n\n\
          #grid(column-tracks: (1fr, 1fr))[\n| b | #figure(class: \"box\")[Nine.] |\n\
          | Calculate the speed. #figure(class: \"box\")[Nine.] | c |\n]\n",

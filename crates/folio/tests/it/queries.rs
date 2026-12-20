@@ -506,7 +506,7 @@ fn a_long_first_block_is_cut() {
     );
 }
 
-/// #572, SPEC §6.4: a heading shown as `hidden` or `answer-space` keeps
+/// #572, SPEC §6.4: a heading shown as `hidden` or `space` keeps
 /// its place on the page but has no entry, as it has no bookmark.
 #[test]
 fn hidden_and_answer_space_elements_have_no_entry() {
@@ -515,7 +515,7 @@ fn hidden_and_answer_space_elements_have_no_entry() {
         .set_source(
             "styles/main.fsty",
             &format!(
-                "{STYLE}.keep {{ display: hidden; }}\n.space {{ display: answer-space; rule-lines: 2; }}\n\
+                "{STYLE}.keep {{ display: hidden; }}\n.space {{ display: space; rule-lines: 2; }}\n\
                  @variant markscheme {{ .keep {{ display: block; }} .space {{ display: block; }} }}\n"
             ),
         )

@@ -39,7 +39,7 @@ example marks its worked answers with `class: "answer"`:
 and its stylesheet shows them as answer space, except in the mark scheme:
 
 ```fsty
-figure.answer { display: answer-space; rule-lines: 3; }
+figure.answer { display: space; rule-lines: 3; }
 
 @variant markscheme {
   figure.answer { display: block; border: 0.5pt solid; padding: 4pt; }
@@ -53,9 +53,14 @@ Rules inside `@variant markscheme { … }` apply only to that variant.
 | --- | --- |
 | `none` | Nothing, and no space |
 | `hidden` | Empty space as tall as the content would be |
-| `answer-space` | Ruled lines (`rule-lines: n`) or an empty box as tall as the content |
+| `space` | Ruled lines (`rule-lines: n`) or an empty box as tall as the content |
 | `placeholder("text")` | The text in place of the content |
 | `block`, `inline` | The content |
+
+`space` was called `answer-space` before, and its properties
+`answer-height`, `answer-scale` and `answer-breakable`. The old names
+still work until the first edition, with a warning that offers to write
+the new ones: `space-height`, `space-scale` and `space-breakable`.
 
 The [stylesheets](stylesheets.md) page explains rules and selectors.
 

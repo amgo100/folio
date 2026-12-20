@@ -358,7 +358,7 @@ fn a_full_page_box_with_padding_and_a_border_fits_the_body() {
             "#figure(class: \"w\")[]\n",
         ),
         (
-            "figure.w { display: answer-space; answer-height: 250mm; \
+            "figure.w { display: space; space-height: 250mm; \
              border: 1pt solid #000000; padding: 6pt; }\n",
             "#figure(class: \"w\")[Answer.]\n",
         ),
@@ -368,7 +368,7 @@ fn a_full_page_box_with_padding_and_a_border_fits_the_body() {
             "#figure(class: \"o\")[#figure(class: \"w\")[]]\n",
         ),
         (
-            "figure.w { display: answer-space; answer-height: 250mm; \
+            "figure.w { display: space; space-height: 250mm; \
              border: 1pt solid #000000; padding: 6pt; }\n\
              figure.o { border: 2pt solid #000000; padding: 5pt; }\n",
             "#figure(class: \"o\")[#figure(class: \"w\")[Answer.]]\n",

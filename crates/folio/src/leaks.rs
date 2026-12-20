@@ -642,7 +642,7 @@ fn docx_leaks(db: &dyn Db, build: Build<'_>) -> Option<EcoVec<Diagnostic>> {
 }
 
 /// What the text stage collects that no writer writes: the content a
-/// space of `hidden` or `answer-space` measures (`TextSpace::measure`),
+/// space of `hidden` or `space` measures (`TextSpace::measure`),
 /// whose height layout needs but whose text no output holds (#1012,
 /// #1034). The leak check and the fonts of Office files both leave it
 /// out.
@@ -700,7 +700,7 @@ impl Measured {
 
 /// The text the DOCX writer is given, piece by piece: each paragraph of
 /// the text stage but those of the content a space of `hidden` or
-/// `answer-space` only measures, and of the footnotes anchored in it
+/// `space` only measures, and of the footnotes anchored in it
 /// (#1012), cut where its sources change, each piece with its node
 /// and the innermost instance it is in, a paragraph ending with an empty
 /// piece; an inline formula, in its place, as the writer writes it, a
@@ -711,14 +711,14 @@ impl Measured {
 /// Office Math is a picture, checked as a box ([`exported_boxes`]).
 fn docx_pieces(collected: &folio_core::text::Collected) -> Vec<crate::pptx::Piece> {
     use crate::pptx::Piece;
-    // The content a space of `hidden` or `answer-space` measures, which
+    // The content a space of `hidden` or `space` measures, which
     // the writer does not write (#1012).
     let Measured {
         paragraphs: measured,
         notes: measured_notes,
     } = Measured::of(collected);
     // The blocks the writer writes: of the document and of the notes it
-    // writes, but not those whose space `hidden` or `answer-space` keeps
+    // writes, but not those whose space `hidden` or `space` keeps
     // without their content.
     let kept: HashSet<(Location, Option<&folio_component::Name>)> = collected
         .spaces
@@ -900,7 +900,8 @@ fn formula_text(math: &folio_core::text::TextMath, display: bool) -> String {
 fn lone_quantity(formula: &folio_math::Formula) -> Option<&folio_math::Quantity> {
     match formula.lines() {
         [line] if line.label.is_none() => match line.row.nodes() {
-            [folio_math::Node::Quantity(quantity)] => Some(quantity),
+            // One that shows a constant's symbol is a formula (D-1560-2).
+            [folio_math::Node::Quantity(quantity)] if !quantity.shows_symbol() => Some(quantity),
             _ => None,
         },
         _ => None,
@@ -1206,7 +1207,7 @@ pub(crate) struct Hidden {
     sources: HashSet<SourceRef>,
     /// The instances the variant shows whose fields shown other than as
     /// content (a formula's tree, a code block's text, an image) a
-    /// placeholder, `hidden` or `answer-space` left out
+    /// placeholder, `hidden` or `space` left out
     /// ([`replaced_field_names`]): their element is kept, as a space or a
     /// placeholder, but nothing drawn from those fields may reach the
     /// output (#564). A code block's glyphs name its own node, as a
@@ -1229,7 +1230,7 @@ pub(crate) struct Hidden {
     /// and components' aggregates. What they draw is not counted as shown.
     common: HashSet<SourceRef>,
     /// The instances the variant keeps but whose content it replaces,
-    /// shown as `hidden`, `answer-space` or a placeholder (SPEC §6.3):
+    /// shown as `hidden`, `space` or a placeholder (SPEC §6.3):
     /// their label's name, which may tell what they held, reaches no
     /// output, so no named destination may stand at one (D-606-1).
     replaced: HashSet<Location>,
@@ -1564,7 +1565,7 @@ impl Hidden {
             }
             return;
         }
-        // Fields that a placeholder, `hidden` or `answer-space` left out of
+        // Fields that a placeholder, `hidden` or `space` left out of
         // a shown element, such as a formula's.
         let dropped = |field: &'static str| {
             element.field(field).is_some() && !kept.fields.contains(&(element.location, field))
@@ -3676,7 +3677,7 @@ mod tests {
         world
             .set_source(
                 "paper.fsty",
-                "figure.answer { display: answer-space; }\n\
+                "figure.answer { display: space; }\n\
                  @variant markscheme { figure.answer { display: block; } }\n",
             )
             .unwrap();
@@ -4001,7 +4002,7 @@ mod tests {
             world
                 .set_source(
                     "paper.fsty",
-                    "math { display: answer-space; }\n\
+                    "math { display: space; }\n\
                      @variant markscheme { math { display: auto; } }\n",
                 )
                 .unwrap();
@@ -4098,7 +4099,7 @@ mod tests {
         world
             .set_source(
                 "paper.fsty",
-                "math { display: answer-space; }\n\
+                "math { display: space; }\n\
                  @variant markscheme { math { display: auto; } }\n",
             )
             .unwrap();

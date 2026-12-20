@@ -25,7 +25,8 @@ export const CSP = [
   "style-src 'self' 'unsafe-inline'",
   "img-src 'self' blob:",
   "connect-src 'none'",
-  "font-src 'none'",
+  // The interface's own fonts (`renderer/fonts`, #1567).
+  "font-src 'self'",
   "object-src 'none'",
   "media-src 'none'",
   "frame-src 'none'",

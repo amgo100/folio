@@ -152,17 +152,20 @@ pub fn page_mirror(
         let mut read = Reader::default();
         // Formulas are spoken in words, not read as their notation (#164),
         // each in the language of its text. Only a formula the variant
-        // shows: one `hidden` or `answer-space` measures is left out, and so
+        // shows: one `hidden` or `space` measures is left out, and so
         // is a location two formulas share, which names neither for sure.
         if let Some(text) = folio_core::text::text(db, build).as_ref() {
             let spaces: HashSet<Location> = text.spaces.iter().map(|s| s.location).collect();
+            let registry = folio_core::units::registry(db, world.project());
             let mut spoken: HashMap<Location, Option<String>> = HashMap::new();
             for math in &text.maths {
                 if math.location == Location::DETACHED || spaces.contains(&math.location) {
                     continue;
                 }
                 let lang = SpeechLang::from_tag(&math.settings.lang);
-                let speech = math.formula.speech(&math.settings.number, lang);
+                let speech = math
+                    .formula
+                    .speech_in(&math.settings.number, lang, registry);
                 spoken
                     .entry(math.location)
                     .and_modify(|s| {
@@ -209,7 +212,7 @@ pub fn page_mirror(
 /// the formula a maths editor has open, in the words of
 /// [`folio_math::speech`] and the language of its text. The innermost
 /// formula whose source holds `at`; `None` where the build shows none
-/// there (content `hidden` or `answer-space` only measures included), where a formula's two instances (content inserted twice, or a
+/// there (content `hidden` or `space` only measures included), where a formula's two instances (content inserted twice, or a
 /// loop) read differently, or where stages before the text stage failed.
 /// It reads the text stage only, so any target's build answers.
 pub fn formula_speech(
@@ -230,7 +233,7 @@ pub fn formula_speech(
         let text = folio_core::text::text(db, build).as_ref()?;
         let spaces: HashSet<Location> = text.spaces.iter().map(|s| s.location).collect();
         // Only what the variant shows: content that `hidden` and
-        // `answer-space` measure is collected too, but is in no selected
+        // `space` measure is collected too, but is in no selected
         // tree.
         let selected = folio_core::pipeline::select(db, build).as_ref()?;
         let mut shown = HashSet::new();
@@ -242,6 +245,7 @@ pub fn formula_speech(
         // The innermost formula's range and its speech; `None` once two
         // instances of it read differently.
         let mut best: Option<(Range<usize>, Option<String>)> = None;
+        let registry = folio_core::units::registry(db, world.project());
         for math in &text.maths {
             if math.location == Location::DETACHED
                 || spaces.contains(&math.location)
@@ -256,7 +260,9 @@ pub fn formula_speech(
                 continue;
             }
             let lang = SpeechLang::from_tag(&math.settings.lang);
-            let speech = math.formula.speech(&math.settings.number, lang);
+            let speech = math
+                .formula
+                .speech_in(&math.settings.number, lang, registry);
             match &mut best {
                 Some((r, said)) if *r == range => {
                     if said.as_deref() != Some(speech.as_str()) {

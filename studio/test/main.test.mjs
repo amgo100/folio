@@ -29,6 +29,8 @@ test("the policy allows the app's own scripts and nothing remote", () => {
   assert.match(CSP, /default-src 'none'/);
   assert.match(CSP, /script-src 'self'(;|$)/);
   assert.match(CSP, /connect-src 'none'/);
+  // Fonts only from the app's own files (#1567).
+  assert.match(CSP, /font-src 'self'(;|$)/);
   assert.doesNotMatch(CSP, /unsafe-eval|https?:/);
   // Only styles may be inline, for the shared modules' shadow roots.
   assert.deepEqual(CSP.split("; ").filter((d) => d.includes("unsafe-inline")), ["style-src 'self' 'unsafe-inline'"]);

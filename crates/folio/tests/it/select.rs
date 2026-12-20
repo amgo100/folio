@@ -352,13 +352,13 @@ fn show_only_condenses_an_element() {
     assert!(markscheme.iter().any(|p| p.contains("Answer two.")));
 }
 
-/// `hidden` and `answer-space` keep the block of an element and leave its
+/// `hidden` and `space` keep the block of an element and leave its
 /// content out of the document the variant shows; layout sizes the block
 /// (`answer_space.rs`). Neither warns of a block.
 #[test]
 fn spaces_leave_the_content_out() {
     let world = world(
-        "figure.a { display: answer-space; }\nfigure.h { display: hidden; }\n",
+        "figure.a { display: space; }\nfigure.h { display: hidden; }\n",
         "",
         "#figure(class: \"a\")[ANSWER one.]\n\n#figure(class: \"a\")[ANSWER two.]\n\n\
          #figure(class: \"h\")[HIDDEN.]\n\nText.\n",

@@ -387,7 +387,7 @@ fn hidden_content_may_override_with_a_token_of_another_variant() {
 #[test]
 fn unknown_tokens_in_shown_content_are_reported() {
     let figure = "#figure(override: (space-before: tok.ms-gap))[A ball.]";
-    for sheet in ["", "figure { display: answer-space; }\n"] {
+    for sheet in ["", "figure { display: space; }\n"] {
         let world = variant_world(&format!("= Forces\n\n{figure}\n"), sheet, "$ms-gap: 7pt;\n");
         let exam = messages(&world, "exam");
         assert!(

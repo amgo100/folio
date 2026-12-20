@@ -348,10 +348,10 @@ const PLACES: &[&str] = &[
 
 #[test]
 fn a_formula_left_out_is_not_drawn() {
-    // SPEC §6.3, §6.4: `hidden` and `answer-space` on the formula itself
+    // SPEC §6.3, §6.4: `hidden` and `space` on the formula itself
     // leave it out of the paper, its glyphs and its alternate description,
     // wherever it stands; an inline formula is left out with a warning.
-    for display in ["answer-space", "hidden"] {
+    for display in ["space", "hidden"] {
         for main in PLACES.iter().copied().chain([
             // Inline.
             "Before $a = \"ZTOP\" + 42$ after.\n",
@@ -746,7 +746,7 @@ fn the_label_of_an_answer_shown_as_answer_space_is_not_written() {
         .set_source(
             "paper.fsty",
             "figure { numbering: \"1\"; }\n\
-             figure.answer { display: answer-space; }\n\
+             figure.answer { display: space; }\n\
              @variant markscheme { figure.answer { display: block; } }\n",
         )
         .unwrap();
@@ -779,7 +779,7 @@ fn the_label_of_an_answer_shown_as_answer_space_is_not_written() {
         .set_source(
             "paper.fsty",
             "figure { numbering: \"1\"; }\n\
-             figure.answer > caption { display: answer-space; }\n\
+             figure.answer > caption { display: space; }\n\
              @variant markscheme { figure.answer > caption { display: block; } }\n",
         )
         .unwrap();

@@ -12,7 +12,7 @@
 //!   Folio's layout.
 //! - Any other block (`grid-snap: block`, `none` or a ratio, display
 //!   formulas, pictures, ruled lines and the space `hidden` and
-//!   `answer-space` keep) is padded to a whole number of grid lines, the
+//!   `space` keep) is padded to a whole number of grid lines, the
 //!   excess placed before or after it as `grid-snap-align` says. Its lines
 //!   are of exact spacing too, as tall as Folio's layout sets them (a
 //!   ratio's on its finer grid), so that Word's block is as tall as

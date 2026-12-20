@@ -79,7 +79,7 @@ pub struct ResolvedItem {
     /// Where it comes from, for the leak check (§6.4) and the names of
     /// Office shapes.
     pub provenance: Provenance,
-    /// Whether a variant hides it (`hidden`, `answer-space`): it keeps its
+    /// Whether a variant hides it (`hidden`, `space`): it keeps its
     /// place in the drawing's size and draws nothing, label included
     /// (§6.3).
     pub hidden: bool,

@@ -64,7 +64,7 @@ pub(super) enum Item {
         alt: String,
         provenance: ProvenanceId,
     },
-    /// The space `hidden` or `answer-space` keeps without ruled lines:
+    /// The space `hidden` or `space` keeps without ruled lines:
     /// the height layout gives it.
     Space {
         location: Location,
@@ -190,7 +190,7 @@ impl<'a> Cx<'a> {
             let draft = self.drafts.len();
             self.render.floats.clearing.push((draft, block.location));
         }
-        // The space `hidden` and `answer-space` keep (SPEC §6.3).
+        // The space `hidden` and `space` keep (SPEC §6.3).
         if let Some(space) = self
             .spaces
             .get(&(block.location, block.part.clone()))
@@ -341,11 +341,11 @@ impl<'a> Cx<'a> {
     /// The space a block keeps (SPEC §6.3): an answer space's ruled lines
     /// as paragraphs of their height with a rule below; else a space as
     /// tall as layout makes it, framed as an answer space's box is, and
-    /// kept on one page unless `answer-breakable` lets it break. A
+    /// kept on one page unless `space-breakable` lets it break. A
     /// `hidden` block draws nothing.
     fn space(&mut self, block: &TextBlock, kind: SpaceKind) {
         match kind {
-            SpaceKind::Answer => {
+            SpaceKind::Sized => {
                 let at = self.drafts.len();
                 let floor = self.render.cells.last().copied().unwrap_or(0);
                 let provenance = self.id(block.span, block.location);
@@ -357,17 +357,17 @@ impl<'a> Cx<'a> {
             _ => {}
         }
         let provenance = self.id(block.span, block.location);
-        if kind == SpaceKind::Answer && self.ruled_lines(block, true) {
+        if kind == SpaceKind::Sized && self.ruled_lines(block, true) {
             return;
         }
         let props = self.props;
         let (borders, shading, frame) = match kind {
-            SpaceKind::Answer => self.frame(block),
+            SpaceKind::Sized => self.frame(block),
             _ => (None, None, 0),
         };
-        let breakable = kind != SpaceKind::Answer
+        let breakable = kind != SpaceKind::Sized
             || matches!(
-                block.style.value(props, props.builtin("answer-breakable")),
+                block.style.value(props, props.builtin("space-breakable")),
                 Some(Value::Bool(true))
             );
         let flow = self.body_flow();
@@ -395,7 +395,7 @@ impl<'a> Cx<'a> {
             }],
         });
         self.report_direct(
-            "answer-height",
+            "space-height",
             block,
             DirectReason::NoStyleEquivalent,
             provenance,
@@ -407,7 +407,7 @@ impl<'a> Cx<'a> {
     /// below, kept on one page unless `rule-breakable` lets a page break
     /// fall between them. Returns whether the block has any.
     /// An answer space's lines (`answer`) may also break with
-    /// `answer-breakable`, as layout lets them.
+    /// `space-breakable`, as layout lets them.
     fn ruled_lines(&mut self, block: &TextBlock, answer: bool) -> bool {
         let Some(rules) = block_box(self.props, block).rules else {
             return false;
@@ -426,7 +426,7 @@ impl<'a> Cx<'a> {
         let breakable = rules.breakable
             || (answer
                 && matches!(
-                    block.style.value(props, props.builtin("answer-breakable")),
+                    block.style.value(props, props.builtin("space-breakable")),
                     Some(Value::Bool(true))
                 ));
         let line = twips(rules.spacing).clamp(20, MAX_LINE);
@@ -1707,7 +1707,8 @@ fn omml(
 fn lone_quantity(formula: &folio_math::Formula) -> Option<&folio_math::Quantity> {
     match formula.lines() {
         [line] if line.label.is_none() => match line.row.nodes() {
-            [folio_math::Node::Quantity(quantity)] => Some(quantity),
+            // One that shows a constant's symbol is a formula (D-1560-2).
+            [folio_math::Node::Quantity(quantity)] if !quantity.shows_symbol() => Some(quantity),
             _ => None,
         },
         _ => None,
