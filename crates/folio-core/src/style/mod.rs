@@ -47,7 +47,24 @@ mod tree;
 mod value;
 
 pub(crate) use self::base::{Precompiled, precompiled};
-pub use self::base::{base_items, is_precompiled, rust_of_component_sheets, rust_of_rules};
+
+/// What the code [`rust_of_component_sheets`] writes is built with: the
+/// crate that registers components compiles their default sheets ahead of
+/// time with it and hands them to the core with [`register_precompiled`]
+/// (#438, #1558).
+#[doc(hidden)]
+pub mod precompiled {
+    pub use super::base::{
+        Builder, Precompiled, attr, call, compound, el, float, fr, kw, len, list, part, qel, rgba,
+        sel, str, val,
+    };
+    pub use super::selector::{AttrOp, Combinator, Pseudo};
+    pub use super::value::Declared;
+    pub use crate::eval;
+}
+pub use self::base::{
+    base_items, is_precompiled, register_precompiled, rust_of_component_sheets, rust_of_rules,
+};
 pub(crate) use self::builtin::{builtin, builtin_id, id_of as builtin_id_of};
 pub use self::computed::{Computed, ComputedStyle, PropertyGroup, StyleInterner};
 pub use self::explain::{Declaration, Explained, Explanation, PropertySource, explain};
