@@ -303,7 +303,7 @@ impl Value {
             Self::Str(s) => {
                 let bytes = s.as_bytes().as_ptr() as usize;
                 let value = std::ptr::from_ref(self) as usize;
-                if (value..value + std::mem::size_of::<Self>()).contains(&bytes) {
+                if (value..value + size_of::<Self>()).contains(&bytes) {
                     return None;
                 }
                 at(s.as_bytes())
