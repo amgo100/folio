@@ -37,7 +37,7 @@ export interface StudioOptions {
 export type Command = "new-project" | "settings" | "insert-image" | "import-data" | "insert-reference" | "set-label" | "zoom-in" | "formula" | "present" | "zoom-out" | "zoom-reset" | "save" | "export-all" | "palette" | "undo" | "redo"
   | "strong" | "emph" | "paragraph" | "heading-1" | "heading-2" | "heading-3" | "list" | "enum" | "indent" | "outdent"
   | "row-above" | "row-below" | "row-delete" | "column-left" | "column-right" | "column-delete"
-  | "cells-merge" | "cell-split";
+  | "cells-merge" | "cell-split" | "define-value" | "define-function";
 
 /**
  * Finds the addon: `FOLIO_NODE_ADDON`, else the prebuilt `@folio/node`
@@ -444,6 +444,8 @@ export class Studio {
           { label: "&Numbered List", accelerator: "CmdOrCtrl+Shift+7", registerAccelerator: false, click: () => this.command("enum") },
           { type: "separator" },
           { label: "&Formula", accelerator: "Alt+=", click: () => this.command("formula") },
+          { label: "New &Definition", click: () => this.command("define-value") },
+          { label: "New F&unction", click: () => this.command("define-function") },
           { type: "separator" },
           { label: "&Indent Item", accelerator: "Tab", registerAccelerator: false, click: () => this.command("indent") },
           { label: "&Outdent Item", accelerator: "Shift+Tab", registerAccelerator: false, click: () => this.command("outdent") },

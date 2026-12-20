@@ -8,6 +8,11 @@
       - /placeholder: Comment on the selected text
     - button "Comment"
     - paragraph: No comments.
+  - heading "Definitions" [level=2]
+  - text: main.fol
+  - button "Define a value in main.fol": + Value
+  - button "Define a function in main.fol": + Function
+  - text: No definitions yet.
   - heading "Element" [level=2]
   - navigation "Elements around the caret":
     - button "exam.question"
