@@ -602,7 +602,22 @@ fn letters(text: &str) -> Result<EcoString, Invalid> {
 }
 
 /// `en` and `pl` of a prefix or a constant.
+/// Reports words in another language, or a plural, given without `en`,
+/// which they are read with.
+fn words_need_english(cx: &mut Cx, entry: &Table<'_>) {
+    if entry.get("en").is_some() {
+        return;
+    }
+    for key in ["en-plural", "pl"] {
+        if let Some(value) = entry.get(key) {
+            cx.error(value.span.clone(), eco_format!("`{key}` needs `en`"))
+                .hint("give the English words too: `en = \"parsec\"`");
+        }
+    }
+}
+
 fn read_phrase(cx: &mut Cx, entry: &Table<'_>) -> Option<folio_component::PhraseDecl> {
+    words_need_english(cx, entry);
     let english = entry.get("en").and_then(|v| v.str(cx))?;
     let mut phrase = folio_component::PhraseDecl::new(english);
     if let Some(polish) = entry.get("pl").and_then(|v| v.str(cx)) {
@@ -642,6 +657,7 @@ fn read_units(cx: &mut Cx, table: &Table<'_>) -> Vec<folio_component::UnitDecl> 
         {
             unit = unit.with_prefixed_names();
         }
+        words_need_english(cx, &entry);
         if let Some(english) = entry.get("en").and_then(|v| v.str(cx)) {
             let mut words = folio_component::UnitWordsDecl::new(english);
             if let Some(plural) = entry.get("en-plural").and_then(|v| v.str(cx)) {
@@ -763,7 +779,13 @@ fn read_constants(cx: &mut Cx, table: &Table<'_>) -> Vec<folio_component::Consta
         let symbol = entry.get("symbol").and_then(|v| v.str(cx));
         let subscript = entry.get("subscript").and_then(|v| v.str(cx));
         if symbol.is_some() || subscript.is_some() {
-            constant = constant.with_symbol(symbol.unwrap_or(name), subscript);
+            // Without a symbol, the name's part before its subscript:
+            // `N` of `N_A`.
+            let symbol = symbol.unwrap_or_else(|| match subscript {
+                Some(_) => name.split_once('_').map_or(name, |(base, _)| base),
+                None => name,
+            });
+            constant = constant.with_symbol(symbol, subscript);
         }
         match unit {
             Some(Some(unit)) => constant = constant.with_unit(unit.v),

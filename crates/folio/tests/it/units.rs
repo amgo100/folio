@@ -34,7 +34,6 @@ en = \"acceleration of free fall\"
 pl = \"przyspieszenie ziemskie\"
 
 [constants.N_A]
-symbol = \"N\"
 subscript = \"A\"
 value = \"6.02214076e23\"
 unit = \"mol^-1\"
@@ -230,6 +229,10 @@ fn a_constant_the_manifest_cannot_read_is_an_error() {
     let package = format!("{PACKAGE}\n[constants.h]\nsymbol = \"h\"\nvalue = \"six\"\n");
     let messages = diagnostics(&world_with(&package, "en-GB", "Text.\n"));
     assert_eq!(messages.len(), 1, "{messages:?}");
+    let package = format!("{PACKAGE}\n[units.Z]\npl = [\"a\", \"b\", \"c\", \"d\", \"e\"]\n");
+    let messages = diagnostics(&world_with(&package, "en-GB", "Text.\n"));
+    assert_eq!(messages.len(), 1, "{messages:?}");
+    assert!(messages[0].contains("`pl` needs `en`"), "{messages:?}");
     let package = format!("{PACKAGE}\n[units.\"two words\"]\nen = \"x\"\n");
     let messages = diagnostics(&world_with(&package, "en-GB", "Text.\n"));
     assert_eq!(messages.len(), 1, "{messages:?}");
@@ -277,6 +280,7 @@ fn names_that_would_change_or_hide_a_unit_are_refused() {
         "[prefixes.Y]\nnames = [\"in\"]\n",
         "[prefixes.Y]\nnames = [\"kg\"]\n",
         "[units.micron]\nen = \"micron\"\n",
+        "[units.nm]\nen = \"nautical mile\"\n",
     ];
     for case in cases {
         let package = format!("{PACKAGE}\n{case}");

@@ -186,14 +186,16 @@ fn add_unit(registry: &UnitRegistry, decl: &UnitDecl) -> Result<UnitDef, EcoStri
     }
     // A unit's name or a prefix's spelling is read before any symbol, so a
     // symbol spelt as one, or read as something else, could never be
-    // written. A prefix's symbol is no such spelling: `d` stays letters.
+    // written, and one that is a prefixed unit (`nm`) would change what
+    // that means. A prefix's symbol alone is no such spelling: `d` stays
+    // letters.
     if named(registry, &decl.symbol) {
         return Err(eco_format!(
             "is left out: `{}` is already a unit's name or a prefix",
             decl.symbol
         ));
     }
-    if let Some(read) = parsed_otherwise(registry, &decl.symbol) {
+    if let Some(read) = read_otherwise(registry, &decl.symbol) {
         return Err(eco_format!(
             "is left out: `{}` is already read otherwise ({read})",
             decl.symbol
