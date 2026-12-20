@@ -46,7 +46,7 @@ pub enum GraphicOp {
     },
     /// `{"op": "add", "draw": {start, end}, "primitive": {"kind": "rect",
     /// "from": [0, 0], "to": [2, 1]}}`: a new primitive at the end of the
-    /// body of the `#draw` call at `draw` (API 0.2.34).
+    /// body of the `#draw` call at `draw` (API 0.2.36).
     Add {
         /// The `#draw` call's bytes, as the graphic's `call` gives them.
         draw: Range<usize>,
@@ -54,7 +54,7 @@ pub enum GraphicOp {
         primitive: NewPrimitiveJson,
     },
     /// `{"op": "delete", "call": {start, end}}`: the primitive whose call
-    /// is at `call` taken away (API 0.2.34).
+    /// is at `call` taken away (API 0.2.36).
     Delete {
         /// The call's bytes.
         call: Range<usize>,

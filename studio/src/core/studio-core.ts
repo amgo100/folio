@@ -149,9 +149,14 @@ export interface AddonProject {
   /** Comments in the sources (SPEC §12.5, #173), from API 0.2.23. */
   comments?(path: string): unknown;
   commentEdits?(path: string, change: unknown): unknown;
+  /** The top-level `#let` definitions and the changes that edit them (#160), from API 0.2.34. */
+  definitions?(variant: string | null, version: string | null): unknown;
+  definitionEdit?(change: unknown): unknown;
   /** The DOCX outline of a variant, from API 0.2.15. */
   docxOutline?(variant: string | null, version: string | null): unknown;
   /** The accessible mirror of a page and the file a build writes, from API 0.2.20. */
+  /** The labels a build can refer to (#160), from API 0.2.33. */
+  labels?(target: string, variant: string | null): unknown;
   /** Project settings (#160), from API 0.2.32. */
   settings?(): unknown;
   editSettings?(change: unknown, text?: string): { text: string; label: string };
@@ -368,6 +373,23 @@ export class StudioCore {
   }
 
   // ---- What a window calls, through `windowApi` ----
+
+  /**
+   * Brings a file into the project (#160): written under `assets/` by its
+   * name, made safe for a path and numbered where the name is taken in the
+   * store or in `taken`, and
+   * given to the project at once, so that a call naming it builds. Answers
+   * its path in the project.
+   */
+  addFile(name: string, bytes: Uint8Array, taken: string[] = []): string {
+    this.need();
+    // `taken`: what the folder holds under `assets/`, files the project
+    // does not read (too large, or links out of it) among them.
+    const path = assetPath(name, new Set([...this.store.files.keys(), ...taken]));
+    this.store.write(path, bytes);
+    this.took([path]);
+    return path;
+  }
 
   /** What a window shows of `folio.toml` (#160), from API 0.2.32. */
   settings(): unknown {
@@ -727,6 +749,7 @@ export function windowApi(core: StudioCore, window: number): object {
   const build = (b: Partial<Build>) => ({ target: b.target ?? "pdf", variant: b.variant ?? null, version: b.version ?? null });
   return Object.assign(Object.create(null) as object, {
     info: () => core.info(),
+    addFile: (name: string, bytes: Uint8Array, taken: string[]) => core.addFile(name, bytes, taken),
     // Project settings (#160).
     settings: () => core.settings(),
     editSettings: (change: unknown) => core.editSettings(change),
@@ -935,6 +958,13 @@ export function windowApi(core: StudioCore, window: number): object {
     // The source pane (#157): an addon before API 0.2.14 finds no
     // definitions, renames nothing and finds no source on the pages.
     definition: (path: string, byte: number) => core.panels.definition?.(path, byte) ?? [],
+    // The labels a reference can name (#160).
+    labels: (b: Build) => {
+      const project = core.panels;
+      if (!project.labels) throw new Error("this addon lists no labels: it needs folio-node 0.2.33 or later");
+      const { target, variant } = build(b);
+      return project.labels(target, variant);
+    },
     rename: (path: string, byte: number, to: string) => {
       const project = core.panels;
       if (!project.rename) throw new Error("this addon cannot rename labels: it needs folio-node 0.2.14 or later");
@@ -964,6 +994,19 @@ export function windowApi(core: StudioCore, window: number): object {
       const project = core.panels;
       if (!project.commentEdits) throw new Error("this addon reads no comments: it needs folio-node 0.2.23 or later");
       return project.commentEdits(path, change);
+    },
+    // Definitions (#160): the project's top-level `#let` constants and
+    // functions, and the changes that edit them, which the window makes
+    // through its session.
+    definitions: (variant: string | null, version: string | null) => {
+      const project = core.panels;
+      if (!project.definitions) throw new Error("this addon lists no definitions: it needs folio-node 0.2.34 or later");
+      return project.definitions(variant, version);
+    },
+    definitionEdit: (change: unknown) => {
+      const project = core.panels;
+      if (!project.definitionEdit) throw new Error("this addon lists no definitions: it needs folio-node 0.2.34 or later");
+      return project.definitionEdit(change);
     },
     // Where the pages of the layout `of` names show each comment of a
     // source, read while the sources are as they were laid out, so that
@@ -1073,4 +1116,24 @@ function equal(a: Uint8Array, b: Uint8Array): boolean {
   if (a.length !== b.length) return false;
   for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false;
   return true;
+}
+
+/**
+ * Where a file brought into a project goes (#160): `assets/` and its name,
+ * letters, digits, `.`, `_` and `-` kept and the rest `-`, its extension
+ * in lower case, numbered (`photo-2.png`) where `taken` has the path.
+ */
+export function assetPath(name: string, taken: Set<string>): string {
+  const base = name.split(/[\\/]/u).pop() ?? "";
+  const dot = base.lastIndexOf(".");
+  const ext = dot > 0 ? base.slice(dot + 1).toLowerCase().replace(/[^a-z0-9]/gu, "") : "";
+  let stem = (dot > 0 ? base.slice(0, dot) : base).normalize("NFC")
+    .replace(/[^\p{L}\p{N}._-]+/gu, "-").replace(/^[-.]+|-+$/gu, "");
+  if (stem === "") stem = "file";
+  const named = (n: number) => `assets/${stem}${n > 1 ? `-${n}` : ""}${ext ? `.${ext}` : ""}`;
+  // Case-folded, since macOS and Windows file systems fold case.
+  const folded = new Set([...taken].map((t) => t.toLowerCase()));
+  let n = 1;
+  while (folded.has(named(n).toLowerCase())) n += 1;
+  return named(n);
 }

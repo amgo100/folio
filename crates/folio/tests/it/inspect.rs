@@ -113,6 +113,9 @@ fn the_insert_menu_lists_elements_with_their_schemas() {
     let question = items.iter().find(|i| i.name == "exam.question").unwrap();
     assert!(question.detail.contains("exam"));
     assert_eq!(question.body, BodyShape::Blocks);
+    // A component's aggregate is called as a bodiless inline element.
+    let total = items.iter().find(|i| i.name == "exam.total-marks").unwrap();
+    assert_eq!(total.body, BodyShape::None);
 }
 
 #[test]

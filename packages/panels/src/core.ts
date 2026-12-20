@@ -176,7 +176,7 @@ export interface MenuEntry {
   required: { name: string; type: string }[];
   shape: BodyShape;
   /**
-   * Whether an insertion may wrap the selection in the body (API 0.2.33):
+   * Whether an insertion may wrap the selection in the body (API 0.2.35):
    * false where its component or function makes the body, as for a
    * countdown or an input. Taken as true where a core does not say.
    */
@@ -184,7 +184,7 @@ export interface MenuEntry {
   /**
    * For an entry that writes no element (a quantity), the source it
    * writes at the caret, `{value}` standing for the number selected, or
-   * `1` (API 0.2.34).
+   * `1` (API 0.2.36).
    */
   source?: string | null;
 }

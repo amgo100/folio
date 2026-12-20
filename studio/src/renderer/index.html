@@ -33,8 +33,10 @@
   <aside class="panels" aria-label="Panels">
     <section id="spelling" class="spelling" aria-live="polite" hidden></section>
     <section><h2 id="comments-title">Comments</h2><div id="comments" class="comments" role="region" aria-labelledby="comments-title"></div></section>
+    <section><h2 id="definitions-title">Definitions</h2><folio-definitions id="definitions" aria-labelledby="definitions-title"></folio-definitions></section>
     <section><h2>Element</h2><folio-inspector id="inspector"></folio-inspector></section>
     <section><h2>Style</h2><folio-style-panel id="styles"></folio-style-panel></section>
+    <section class="local-formatting"><folio-local-formatting id="local-formatting" aria-label="Local formatting"></folio-local-formatting></section>
     <section><h2>Style rules</h2><folio-style-editor id="style-editor"></folio-style-editor></section>
     <section><h2>Masters</h2><folio-master-editor id="masters"></folio-master-editor></section>
     <section class="deck-only"><h2>Steps</h2><folio-step-editor id="step-editor"></folio-step-editor></section>
@@ -57,6 +59,55 @@
   <h2 id="schema-name"></h2>
   <pre id="schema-text"></pre>
   <button type="button" id="schema-close">Close</button>
+</dialog>
+<dialog id="document-properties" class="document-properties" aria-labelledby="document-properties-title">
+  <form method="dialog">
+    <h2 id="document-properties-title">Document properties</h2>
+    <label>Title <input type="text" name="title"></label>
+    <label>Subject <input type="text" name="subject" placeholder="What the document is about, for its file's properties"></label>
+    <menu>
+      <button type="submit" value="save">Save</button>
+      <button type="submit" value="cancel">Cancel</button>
+    </menu>
+  </form>
+</dialog>
+<dialog id="insert-reference" class="insert-reference" aria-labelledby="insert-reference-title">
+  <form method="dialog">
+    <h2 id="insert-reference-title">Insert cross-reference</h2>
+    <input type="search" aria-label="Find a label" placeholder="Find a figure, question, heading…">
+    <select size="10" aria-label="Labels"></select>
+    <fieldset><legend>The reference shows</legend>
+      <label><input type="radio" name="form" value="number" checked> its number</label>
+      <label><input type="radio" name="form" value="page"> its page</label>
+    </fieldset>
+    <menu>
+      <button type="submit" value="cancel">Cancel</button>
+      <button type="submit" value="insert">Insert</button>
+    </menu>
+  </form>
+</dialog>
+<dialog id="set-label" class="set-label" aria-labelledby="set-label-title">
+  <form method="dialog">
+    <h2 id="set-label-title">Label the <span class="label-element"></span></h2>
+    <label>Label <input type="text" name="label" spellcheck="false" placeholder="fig:wave"></label>
+    <menu>
+      <button type="submit" value="remove">Remove</button>
+      <button type="submit" value="cancel">Cancel</button>
+      <button type="submit" value="set">Set</button>
+    </menu>
+  </form>
+</dialog>
+<dialog id="insert-image" class="insert-image" aria-labelledby="insert-image-title">
+  <form method="dialog">
+    <h2 id="insert-image-title">Insert image <span class="image-name"></span></h2>
+    <label>Description, read to those who cannot see it
+      <textarea name="alt" rows="3" required></textarea></label>
+    <label>Caption (optional) <input type="text" name="caption"></label>
+    <menu>
+      <button type="submit" value="cancel" formnovalidate>Cancel</button>
+      <button type="submit" value="insert">Insert</button>
+    </menu>
+  </form>
 </dialog>
 <dialog id="settings" class="settings" aria-labelledby="settings-title">
   <h2 id="settings-title">Project settings</h2>

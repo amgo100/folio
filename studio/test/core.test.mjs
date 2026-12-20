@@ -6,7 +6,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { FileStore, StudioCore, windowApi } from "../dist/core/studio-core.js";
+import { assetPath, FileStore, StudioCore, windowApi } from "../dist/core/studio-core.js";
 
 const bytes = (text) => new TextEncoder().encode(text);
 const decode = (b) => new TextDecoder().decode(b);
@@ -302,11 +302,11 @@ test("a window reaches only its calls", () => {
   assert.equal(a.constructor, undefined);
   assert.equal(a.toString, undefined);
   assert.deepEqual(Object.keys(a).sort(), [
-    "addNote", "blockAt", "builds", "canShowHidden", "changes", "check", "commentAreas", "commentEdits", "comments", "complete",
-    "deckManifest", "deckSteps", "definition", "docxOutline",
+    "addFile", "addNote", "blockAt", "builds", "canShowHidden", "changes", "check", "commentAreas", "commentEdits", "comments", "complete",
+    "deckManifest", "deckSteps", "definition", "definitionEdit", "definitions", "docxOutline",
     "dropBlock", "editSettings", "elementStyle", "exportBuilds", "floatTargets", "formatElement", "formatFloat", "formulaSpeech", "glyphs",
     "graphic",
-    "graphicEdit", "graphicLabel", "handles", "hover", "info", "insertMenu", "insertable", "inspect", "inspectorForm",
+    "graphicEdit", "graphicLabel", "handles", "hover", "info", "insertMenu", "insertable", "inspect", "inspectorForm", "labels",
     "layout", "liveSamples", "marginColumn", "masters", "mathEdit", "mathFormula", "mathText", "moveNote", "moveStep",
     "noteAnchor", "open", "pageMirror",
     "promote", "redo", "rename", "resizeColumn", "resizeObject", "save", "selectableAt", "setDeclaration", "setMasterProperty", "setSamples",
@@ -751,4 +751,16 @@ test("a window reads formulas and edits them, its edits shared with other window
   assert.equal(made.event.path, "main.fol");
   const seen = await b.changes(0, 1);
   assert.ok(seen.changes.some((c) => c.kind === "edit" && c.event.path === "main.fol"), "the other window is told");
+});
+
+test("a file brought in goes under assets/, by a safe name not taken (#160)", () => {
+  const taken = new Set(["assets/wave.png", "assets/wave-2.png"]);
+  assert.equal(assetPath("wave.PNG", new Set()), "assets/wave.png");
+  assert.equal(assetPath("wave.png", taken), "assets/wave-3.png");
+  // A file system that folds case would replace `photo.PNG`.
+  assert.equal(assetPath("photo.PNG", new Set(["assets/photo.PNG"])), "assets/photo-2.png");
+  assert.equal(assetPath("My photo (1).jpg", new Set()), "assets/My-photo-1.jpg");
+  assert.equal(assetPath("C:\\Users\\a\\Wykres siły.csv", new Set()), "assets/Wykres-siły.csv");
+  assert.equal(assetPath("..", new Set()), "assets/file");
+  assert.equal(assetPath(".hidden", new Set()), "assets/hidden");
 });

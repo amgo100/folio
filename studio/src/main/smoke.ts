@@ -106,6 +106,7 @@ type State = {
   touches: { kind: string; path: string | null; detail: string | null }[];
   squiggles: number; overlaid: number; misspellings: string[]; suggestions: string[] | null;
   comments: { text: string; resolved: boolean }[]; highlights: number;
+  definitions: { name: string; params: string | null; expr: string; value: string | null }[];
   styled: { name: string; formatting: string; rules: number } | null; masters: number;
   stepEditor: { slides: number; error: string | null } | null;
   view: string; outline: { paragraphs: number; styles: string[] } | null;
@@ -146,7 +147,7 @@ async function run(): Promise<void> {
     "[typeof require, typeof process, typeof module, typeof Buffer, typeof global]");
   check(globals.every((g) => g === "undefined"), `no Node globals in the page (${globals.join(", ")})`);
   const bridge = await page<string>(window, "Object.keys(window.studio).sort().join()");
-  check(bridge === "connect,endPresentation,newProject,onCommand,onProblem,openProject,present,status,templates", `the preload exposes only its calls (${bridge})`);
+  check(bridge === "chooseFile,connect,endPresentation,newProject,onCommand,onProblem,openProject,present,status,templates", `the preload exposes only its calls (${bridge})`);
   const answer = await session.defaultSession.fetch(`${ORIGIN}/index.html`);
   check(answer.headers.get("content-security-policy") === CSP, "the app's scheme answers with the policy");
   check((await session.defaultSession.fetch(`${ORIGIN}/../main/app.js`)).status === 404,
@@ -376,6 +377,56 @@ async function run(): Promise<void> {
     const s = (await state(window))!;
     return s.text === uncommented && s.laidOut && s.comments.length === 0 && s.highlights === 0;
   }, 20_000), "undo takes the comment and its highlight away");
+
+  // ---- Definitions (#160) ----
+  // A constant is defined from the Definitions panel, typed into its
+  // fields, set again as an expression whose value the panel shows, and
+  // undone, without the source pane.
+  const undefined_ = (await state(window))!.text!;
+  await page(window, "window.folioStudio.command('define-value')");
+  const defined = await page<boolean>(window, `(() => {
+    const panel = document.getElementById("definitions").shadowRoot;
+    const name = panel.querySelector('input[data-key^="new-name:"]');
+    const value = panel.querySelector('textarea[data-key^="expr:new:"]');
+    if (!name || !value) return false;
+    name.value = "speed";
+    name.dispatchEvent(new Event("input"));
+    value.value = "12";
+    value.dispatchEvent(new Event("input"));
+    panel.querySelector('button[data-key^="save:new:"]').click();
+    return true;
+  })()`);
+  check(defined, "Format > New Definition opens the Definitions panel's fields");
+  check(await until("the definition is written and listed", async () => {
+    const s = (await state(window))!;
+    return s.text !== null && s.text.includes("#let speed = 12\n") && s.laidOut
+      && s.definitions.some((d) => d.name === "speed" && d.value === "12");
+  }, 20_000), "a definition typed into the panel is written in the source and listed with its value");
+  const reset = await page<boolean>(window, `(() => {
+    const panel = document.getElementById("definitions").shadowRoot;
+    const row = [...panel.querySelectorAll('button[part="definition"]')].find((b) => b.textContent.startsWith("speed = 12"));
+    if (!row) return false;
+    row.click();
+    document.getElementById("definitions").draw();
+    const value = panel.querySelector('textarea[data-key^="expr:"]');
+    value.value = "6 * 2.5";
+    value.dispatchEvent(new Event("input"));
+    value.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter" }));
+    return true;
+  })()`);
+  check(reset, "a definition's row opens its fields");
+  check(await until("the definition is set as an expression", async () => {
+    const s = (await state(window))!;
+    return s.text !== null && s.text.includes("#let speed = 6 * 2.5\n")
+      && s.definitions.some((d) => d.name === "speed" && /^15(\.0)?$/u.test(d.value ?? ""));
+  }, 20_000), "setting a definition to an expression shows what it evaluates to");
+  report.definitions = (await state(window))!.definitions;
+  await page(window, "window.folioStudio.command('undo')");
+  await page(window, "window.folioStudio.command('undo')");
+  check(await until("undo takes the definition away", async () => {
+    const s = (await state(window))!;
+    return s.text === undefined_ && s.laidOut && !s.definitions.some((d) => d.name === "speed");
+  }, 20_000), "undo takes both definition edits back");
 
   // ---- Styling ----
   // The caret in a heading: the style editor shows its rules, and setting

@@ -41,6 +41,7 @@
 mod blocks;
 mod buffer;
 pub mod graphic;
+mod labels;
 mod markup;
 pub mod math;
 mod patch;
@@ -57,6 +58,7 @@ use folio_syntax::NodeId;
 
 pub use self::blocks::block_span;
 pub use self::buffer::{AUTOSAVE_IDLE, Buffer, DiskChange, FileKind};
+pub use self::labels::is_label;
 pub use self::markup::{BlockKind, Emphasis};
 pub use self::patch::Patch;
 pub use self::schema::Schemas;

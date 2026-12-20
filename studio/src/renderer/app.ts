@@ -19,19 +19,21 @@ import {
 } from "@folio/editor";
 import { CHOOSE_EVENT, defineFolioEditor, type FolioEditorElement } from "@folio/editor/element";
 import {
-  type Build, type CommentChange, type CommentEdit, type Completion, type DeckManifest, type DocComment, type Definition, type Diagnostic, type DocxOutline, DocxOutlineView,
-  type ElementStyle, type Hover, type Insertable, type InspectorForm, type Inspection, MasterEditor, type Masters,
+  type Build, type CommentChange, type CommentEdit, type Completion, type DeckManifest, type DocComment, type Definition, type DefinitionChange, DefinitionsPanel, type Diagnostic, type DocxOutline, DocxOutlineView,
+  type ElementStyle, type Hover, type Insertable, type LetDefinition, type InspectorForm, type Inspection, MasterEditor, type Masters,
   type MasterTarget, type MenuEntry, type MirrorNode, PageMirror, Panels, type PanelsCore, type PromoteTo, type Renaming, type RuleRef,
   type LiveSamples, type Sample, type SheetRule, type SlideSteps, type SourceAt, type StepChange, StepEditor,
-  type StyleChange, type StyleCore, StyleEditor, type Styles, type TargetCore, Toolbar,
+  LocalFormatting, type StyleChange, type StyleCore, StyleEditor, type Styles, type TargetCore, Toolbar,
 } from "@folio/panels";
 import { definePanels, type FolioSourcePaneElement } from "@folio/panels/element";
 import { onUserEdit } from "@folio/panels/source";
 import { defineStyleEditors } from "@folio/panels/style-element";
 import { defineToolbar } from "@folio/panels/toolbar-element";
+import { defineLocalFormatting } from "@folio/panels/formatting-element";
 import { defineStepEditor } from "@folio/panels/step-element";
 import { definePageMirror } from "@folio/panels/mirror-element";
 import { defineTargetViews } from "@folio/panels/targets-element";
+import { defineDefinitionsPanel } from "@folio/panels/definitions-element";
 import type { FolioPageElement } from "@folio/viewer/element";
 import type { Graphic, GraphicOp, StyleChange as GraphicChange } from "@folio/graphic-editor";
 import type { MathCaret, MathFormula, MathOp } from "@folio/math-editor";
@@ -47,6 +49,9 @@ import { MathEditing } from "./math.ts";
 import { Comments, type CommentsCalls, type ShownComment } from "./comments.ts";
 import { Spelling, type SpellingAnswer, type SpellingCore } from "./spelling.ts";
 import { NewProjectDialog } from "./new-project.ts";
+import { ImageDialog, markupText, stringLiteral } from "./assets.ts";
+import { docCall, docCallsAt, docChanges, DocumentDialog, subjectText, titleText } from "./document.ts";
+import { describe, LabelDialog, type LabelEntry, ReferenceDialog, referenceMarkup } from "./references.ts";
 import { SettingsDialog, type Settings, type SettingsChange, type SettingsCore } from "./settings.ts";
 
 /** What the preload script exposes (`preload.cts`). */
@@ -62,6 +67,8 @@ interface Bridge {
   onProblem(listener: (problem: string) => void): void;
   /** Presents a variant's slides (#154). */
   present(variant: string | null): void;
+  /** Asks for an image or a data file to bring into the project (#160). */
+  chooseFile(kind: "image" | "data"): Promise<{ name: string; bytes: Uint8Array; taken: string[] } | { error: string } | null>;
 }
 
 declare global {
@@ -124,6 +131,17 @@ export class StudioClient implements SettingsCore, CommentsCalls, EditorCore, Pa
   redo(path: string) { return this.call<EditEvent>("redo", path); }
   layout() { return this.call<Layout>("layout", { ...this.build, ghosts: this.ghosts }); }
   canShowHidden() { return this.call<boolean>("canShowHidden"); }
+  /** The labels a reference can name in the build edited (#160). */
+  labels() { return this.call<LabelEntry[]>("labels", this.build); }
+  /** Writes a file into the project under `assets/` (#160): its path. */
+  addFile(name: string, bytes: Uint8Array, taken: string[]) {
+    // A view on a buffer one byte longer, so that the call copies the bytes
+    // rather than transferring their buffer, which the core process's port
+    // (a `MessagePortMain`) does not carry.
+    const copy = new Uint8Array(new ArrayBuffer(bytes.byteLength + 1), 0, bytes.byteLength);
+    copy.set(bytes);
+    return this.call<string>("addFile", name, copy, taken);
+  }
   // Project settings (#160).
   settings() { return this.call<Settings>("settings"); }
   editSettings(change: SettingsChange) { return this.call<Settings>("editSettings", change); }
@@ -182,6 +200,12 @@ export class StudioClient implements SettingsCore, CommentsCalls, EditorCore, Pa
     return this.call<SourceAt | null>("sourceAt", build, page, x, y);
   }
   check(build: Build) { return this.call<Diagnostic[]>("check", build); }
+
+  // The Definitions panel's core (#160): the changes the window makes through its session.
+  definitions(variant: string | null, version: string | null) {
+    return this.call<LetDefinition[]>("definitions", variant, version);
+  }
+  definitionEdit(change: DefinitionChange) { return this.call<StyleChange>("definitionEdit", change); }
   deckManifest(build: Build) { return this.call<DeckManifest | null>("deckManifest", build); }
 
   // The style editors' core: the changes the window makes through its session.
@@ -266,6 +290,8 @@ export class StudioWindow {
   spelling: Spelling | null = null;
   /** The comments panel and the comments drawn over the pages (#173). */
   comments: Comments | null = null;
+  /** The Definitions panel (#160). */
+  definitions: DefinitionsPanel | null = null;
   styleEditor: StyleEditor | null = null;
   masterEditor: MasterEditor | null = null;
   stepEditor: StepEditor | null = null;
@@ -276,6 +302,13 @@ export class StudioWindow {
   readonly palette: Palette;
   /** Project settings (#160). */
   readonly settings: SettingsDialog;
+  /** The description and caption of an image inserted (#160). */
+  readonly imageDialog: ImageDialog;
+  /** Cross-references and labels (#160). */
+  readonly referenceDialog: ReferenceDialog;
+  readonly labelDialog: LabelDialog;
+  /** The document's title and subject (#160). */
+  readonly documentDialog: DocumentDialog;
   compare: ComparePane | null = null;
   // Where the last *Edit source* went, for `state`.
   private edited: SourceAt["jump"] | null = null;
@@ -331,6 +364,10 @@ export class StudioWindow {
     // Leaving the pane ends a run of typing there.
     this.source.addEventListener("focusout", () => this.touches.pause());
     this.touches.subscribe(() => this.showTouches());
+    this.imageDialog = new ImageDialog(element<HTMLDialogElement>("insert-image"));
+    this.referenceDialog = new ReferenceDialog(element<HTMLDialogElement>("insert-reference"));
+    this.labelDialog = new LabelDialog(element<HTMLDialogElement>("set-label"));
+    this.documentDialog = new DocumentDialog(element<HTMLDialogElement>("document-properties"));
     this.settings = new SettingsDialog(element<HTMLDialogElement>("settings"), this.client);
     this.palette = new Palette(element<HTMLDialogElement>("palette"),
       (e) => this.status(e instanceof Error ? e.message : String(e)));
@@ -455,7 +492,7 @@ export class StudioWindow {
     this.panels = null;
     this.editor.session = null;
     this.source.panels = null;
-    for (const id of ["builds", "inspector", "styles", "style-editor", "masters", "step-editor", "diagnostics", "steps", "outline",
+    for (const id of ["builds", "inspector", "styles", "style-editor", "local-formatting", "masters", "step-editor", "diagnostics", "steps", "outline",
       "mirror"]) {
       (element(id) as HTMLElement & { model: unknown }).model = null;
     }
@@ -549,8 +586,27 @@ export class StudioWindow {
       };
     };
     this.stops.push(styleEditor.subscribe(failed(styleEditor)), masterEditor.subscribe(failed(masterEditor)));
+    // The project's `#let` constants, formulas and functions, edited
+    // without opening the source (#160), valued as the variant shown.
+    const client = this.client;
+    const definitions = new DefinitionsPanel(session, {
+      definitions: (variant, version) => client.definitions(variant, version),
+      edit: (change) => client.definitionEdit(change),
+    }, { variant: panels.build.variant, version: panels.build.version, entry });
+    this.definitions = definitions;
+    this.stops.push(panels.builds.subscribe(() => definitions.show(panels.build.variant, panels.build.version)),
+      definitions.subscribe(failed(definitions)), () => {
+        definitions.dispose();
+        if (this.definitions === definitions) this.definitions = null;
+      });
+    model("definitions", definitions);
     model("style-editor", styleEditor);
     model("masters", masterEditor);
+    // The local formatting panel (#150): tracked overrides on the element at
+    // the caret in local mode; it hides itself in strict mode.
+    const local = new LocalFormatting(panels, styleEditor);
+    this.stops.push(local.subscribe(failed(local)), () => local.dispose());
+    model("local-formatting", local);
     // The semantic toolbar (#150): block kinds, elements and classes, not fonts.
     const toolbar = new Toolbar(panels, this.client);
     this.stops.push(toolbar.subscribe(failed(toolbar)), () => toolbar.dispose());
@@ -584,7 +640,7 @@ export class StudioWindow {
     // An addon without style editing (before API 0.2.11) leaves the two editors empty.
     const unstyled = (e: unknown) => this.status(e instanceof Error ? e.message : String(e));
     await Promise.all([panels.refreshAll(), styleEditor.refresh().catch(unstyled), masterEditor.refresh().catch(unstyled),
-      stepEditor.refresh().catch(unstyled)]);
+      stepEditor.refresh().catch(unstyled), definitions.refresh()]);
     this.showViews();
     document.title = `${info.name} — Folio Studio`;
     this.showState();
@@ -806,6 +862,11 @@ export class StudioWindow {
     const inEditor = document.activeElement === this.editor;
     if (command === "new-project") void newProject?.open();
     else if (command === "settings") void this.openSettings();
+    else if (command === "insert-image") void this.insertImage().catch((e) => this.status(e instanceof Error ? e.message : String(e)));
+    else if (command === "insert-reference") void this.insertReference().catch((e) => this.status(e instanceof Error ? e.message : String(e)));
+    else if (command === "set-label") void this.setLabel().catch((e) => this.status(e instanceof Error ? e.message : String(e)));
+    else if (command === "document-properties") void this.documentProperties().catch((e) => this.status(e instanceof Error ? e.message : String(e)));
+    else if (command === "import-data") void this.importData().catch((e) => this.status(e instanceof Error ? e.message : String(e)));
     else if (command === "zoom-in") this.stepZoom(1);
     else if (command === "zoom-out") this.stepZoom(-1);
     else if (command === "zoom-reset") this.setZoom(1);
@@ -816,6 +877,7 @@ export class StudioWindow {
     else if (command === "select-all" && inEditor) void session?.selectAll();
     else if (command === "select-all" && document.activeElement === this.compareEditor) void this.compare?.session.selectAll();
     else if (command === "present") this.present();
+    else if (command === "define-value" || command === "define-function") this.define(command === "define-function");
     else if (command === "formula") void this.math?.insertAtCaret().catch((e) => this.status(e instanceof Error ? e.message : String(e)));
     else if (session) void this.format(session, command);
   }
@@ -919,6 +981,200 @@ export class StudioWindow {
   }
 
   /** Opens the command palette on the window's commands as they stand. */
+  /**
+   * Inserts an image (#160): a file chosen, its description and caption
+   * asked for, the file written under `assets/` and a figure of it
+   * inserted after the caret's block.
+   */
+  async insertImage(): Promise<void> {
+    const panels = this.panels;
+    if (!panels) return;
+    const chosen = await window.studio.chooseFile("image");
+    if (!chosen) return;
+    if ("error" in chosen) {
+      this.status(chosen.error);
+      return;
+    }
+    const answer = await this.imageDialog.ask(chosen.name);
+    if (!answer) return;
+    const path = await this.client.addFile(chosen.name, chosen.bytes, chosen.taken);
+    // A path is read from the calling file's folder, or from the project's
+    // with a leading `/`: a file in a folder names it so.
+    const from = panels.session.focus?.path ?? "";
+    const named = from.includes("/") ? `/${path}` : path;
+    const fields: [string, string][] = answer.caption ? [["caption", `[${markupText(answer.caption)}]`]] : [];
+    const made = await panels.insert.insert({
+      name: "figure", label: "Image", detail: "built in", kind: "float", required: [], body: "blocks",
+      entry: null, fields, text: `#image(${stringLiteral(named)}, alt: ${stringLiteral(answer.alt)})`,
+    });
+    this.status(made ? `Inserted ${path}.` : `${path} is in the project, but no figure could be inserted here.`);
+  }
+
+  /**
+   * Inserts a cross-reference at the caret (#160): a label chosen from
+   * those the build shows, written `@label` where markup reads it as one.
+   */
+  async insertReference(): Promise<void> {
+    const panels = this.panels;
+    const session = this.session;
+    if (!panels || !session) return;
+    const chosen = await this.referenceDialog.ask(await this.client.labels());
+    if (!chosen) return;
+    await session.drained();
+    const focus = session.focus;
+    const text = focus ? session.text(focus.path) : null;
+    if (!focus || text === null) return;
+    const range = session.range();
+    const [start, end] = range && range.path === focus.path ? [range.start, range.end] : [focus.offset, focus.offset];
+    const bytes = new TextEncoder().encode(text);
+    const decode = (b: Uint8Array) => new TextDecoder().decode(b);
+    // Enough before the place to count the backslashes that end it.
+    const before = decode(bytes.subarray(Math.max(0, start - 16), start)).replace(/^\uFFFD+/u, "");
+    const after = [...decode(bytes.subarray(end, end + 4))][0] ?? "";
+    const markup = referenceMarkup(chosen.label, chosen.form, before, after);
+    await session.edit(focus.path, "Insert Reference", [{ op: "editSource", range: { start, end }, text: markup }]);
+    await session.select(focus.path, start + new TextEncoder().encode(markup).length,
+      start + new TextEncoder().encode(markup).length);
+  }
+
+  /**
+   * Names the label of the element at the caret, renames it or removes it
+   * (#160): the innermost block, float or other element around the caret
+   * that is not a plain paragraph. A label another element has is refused,
+   * a rename changes every reference to it, and a label that references
+   * name is not removed.
+   */
+  async setLabel(): Promise<void> {
+    const panels = this.panels;
+    const session = this.session;
+    if (!panels || !session) return;
+    await panels.settled();
+    const inspection = panels.inspector.inspection;
+    const path = panels.inspector.path;
+    const build = this.client.build;
+    const element = inspection
+      && [inspection.element, ...[...inspection.ancestors].reverse()]
+        .find((e) => e.kind !== "inline" && e.name !== "paragraph");
+    if (!inspection || !path || !element) {
+      this.status("Put the caret in a heading, figure, question or other element to label it.");
+      return;
+    }
+    // The element's own label, as the inspector reads it at its bytes.
+    const own = element === inspection.element ? inspection
+      : await this.client.inspect(build, path, element.range.start, element.range.end);
+    const current = own && own.element.name === element.name ? own.label : null;
+    const labels = await this.client.labels();
+    const label = await this.labelDialog.ask(element.name, current);
+    if (label === null || label === (current ?? "")) return;
+    const written = current ? labels.find((e) => e.label === current) : undefined;
+    if (current && (!written?.path || written.byte === null)) {
+      this.status(`<${current}> is written more than once or made by a script: change it in the source.`);
+      return;
+    }
+    if (label) {
+      const taken = labels.find((e) => e.label === label);
+      if (taken) {
+        const what = taken.shown ? describe(taken).split(" · ")[0] : "an element another build shows";
+        this.status(`<${label}> already names ${what}: choose another label.`);
+        return;
+      }
+    }
+    if (current && label && written?.path && written.byte !== null) {
+      // A rename, which changes the references to it too.
+      const renamed = await panels.rename(written.path, written.byte, label);
+      if ("error" in renamed) this.status(renamed.error);
+      else this.status(`Renamed <${current}> to <${label}>.`);
+      return;
+    }
+    if (current && !label && written && written.references > 0) {
+      const n = written.references;
+      this.status(`${n} reference${n === 1 ? "" : "s"} name <${current}>: remove ${n === 1 ? "it" : "them"} first.`);
+      return;
+    }
+    // Made once the calls before are made, at the element's bytes then,
+    // which must still be the element's.
+    const event = await session.editFrom(label ? "Set Label" : "Remove Label", async () => {
+      const now = await this.client.inspect(build, path, element.range.start, element.range.end);
+      if (!now || now.element.name !== element.name || now.element.range.start !== element.range.start
+        || now.element.range.end !== element.range.end) {
+        this.status("The element changed while its label was chosen: try again.");
+        return null;
+      }
+      return { path, ops: [{ op: "setLabel", range: element.range, label: label || undefined } as never] };
+    });
+    if (event && label) this.status(`Labelled the ${element.name} <${label}>.`);
+    else if (event) this.status(`Removed the label <${current}>.`);
+    await panels.refreshAround();
+  }
+
+  /**
+   * Shows the document's title and subject (#160), the fields of the entry
+   * file's `#doc(..)` call, and writes those changed: the call's fields,
+   * or a call at the top of the file where there is none.
+   */
+  async documentProperties(): Promise<void> {
+    const session = this.session;
+    if (!session) return;
+    const { entry } = await this.client.settings();
+    await session.load(entry);
+    const build = this.client.build;
+    // The call written now, as the inspector reads it at its `#`: none,
+    // found, or a `#doc(` that is no call the inspector reads.
+    type Read = { kind: "none" } | { kind: "unread" } | { kind: "found"; node: number; fields: { title: string | null; subject: string | null } };
+    const read = async (): Promise<Read> => {
+      const starts = docCallsAt(session.text(entry) ?? "");
+      for (const at of starts) {
+        const inspection = await this.client.inspect(build, entry, at + 1);
+        if (!inspection || inspection.element.name !== "doc" || !inspection.call || inspection.element.node === null) continue;
+        const written = (name: string) => inspection.fields.find((f) => f.name === name)?.written?.text ?? null;
+        return { kind: "found", node: inspection.element.node, fields: { title: written("title"), subject: written("subject") } };
+      }
+      return starts.length ? { kind: "unread" } : { kind: "none" };
+    };
+    const before = await read();
+    if (before.kind === "unread") {
+      this.status("The document's #doc call could not be read: change it in the source.");
+      return;
+    }
+    const fields = before.kind === "found" ? before.fields : { title: null, subject: null };
+    const answer = await this.documentDialog.ask({ title: titleText(fields.title), subject: subjectText(fields.subject) }, fields);
+    if (!answer) return;
+    const event = await session.editFrom("Document Properties", async () => {
+      const now = await read();
+      if (now.kind !== before.kind) {
+        this.status("The document's #doc call changed while the dialog was open: try again.");
+        return null;
+      }
+      if (now.kind === "none") {
+        const call = docCall(answer);
+        return call === null ? null : { path: entry, ops: [{ op: "editSource", range: { start: 0, end: 0 }, text: call }] };
+      }
+      const changes = docChanges(now.fields, answer);
+      const ops = (["title", "subject"] as const).flatMap((field) => {
+        const value = changes[field];
+        if (value === undefined) return [];
+        return [value === null
+          ? { op: "removeField", node: now.node, field }
+          : { op: "setField", node: now.node, field, value }];
+      });
+      return ops.length ? { path: entry, ops: ops as never[] } : null;
+    });
+    if (event) this.status("Saved the document's properties.");
+  }
+
+  /** Brings a data file into the project (#160), for scripts and plots to read. */
+  async importData(): Promise<void> {
+    if (!this.session) return;
+    const chosen = await window.studio.chooseFile("data");
+    if (!chosen) return;
+    if ("error" in chosen) {
+      this.status(chosen.error);
+      return;
+    }
+    const path = await this.client.addFile(chosen.name, chosen.bytes, chosen.taken);
+    this.status(`Imported ${path}: plots and scripts read it by that path.`);
+  }
+
   /** Shows the project's settings (#160). */
   async openSettings(): Promise<void> {
     if (!this.session) return;
@@ -945,6 +1201,11 @@ export class StudioWindow {
       { id: "open", title: "File: Open Project…", shortcut: key("Ctrl+O"),
         run: async () => { const problem = await window.studio.openProject(); if (problem) this.status(problem); } },
       { id: "settings", title: "File: Project Settings…", disabled: closed, run: () => this.openSettings() },
+      { id: "document-properties", title: "File: Document Properties…", disabled: closed, run: () => this.documentProperties() },
+      { id: "insert-image", title: "Insert: Image…", disabled: closed, run: () => this.insertImage() },
+      { id: "import-data", title: "Insert: Data File…", disabled: closed, run: () => this.importData() },
+      { id: "insert-reference", title: "Insert: Cross-Reference…", disabled: closed, run: () => this.insertReference() },
+      { id: "set-label", title: "Insert: Label for This Element…", disabled: closed, run: () => this.setLabel() },
       { id: "save", title: "File: Save", shortcut: key("Ctrl+S"), disabled: closed, run: () => this.save() },
       { id: "export-all", title: "File: Export All Builds", shortcut: key("Ctrl+E"), disabled: closed,
         run: () => this.exportBuilds(null) },
@@ -975,6 +1236,8 @@ export class StudioWindow {
         ["column-left", "Insert Column Left"], ["column-right", "Insert Column Right"], ["column-delete", "Delete Column"],
         ["cells-merge", "Merge Cells"], ["cell-split", "Split Cell"]] as const)
         .map(([id, title]): Command => ({ id, title: `Table: ${title}`, disabled: closed, run: () => session && this.format(session, id) })),
+      { id: "define-value", title: "Format: New Definition", disabled: closed, run: () => this.define(false) },
+      { id: "define-function", title: "Format: New Function", disabled: closed, run: () => this.define(true) },
       { id: "edit-source", title: "Go: Edit Source at the Caret", disabled: closed, run: () => this.editSourceAtCaret() },
       { id: "touches-clear", title: "View: Clear the Source-Touch Log", disabled: this.touches.touches.length === 0 ? "No source was touched." : undefined,
         run: () => this.touches.clear() },
@@ -1054,6 +1317,17 @@ export class StudioWindow {
   }
 
   /** *Edit source* at the page caret, as a right-click there does; whether it found a place. */
+  /** Starts a new definition, a value or a function, in the entry file's Definitions (#160). */
+  define(func: boolean): void {
+    const entry = this.info?.entry;
+    if (!this.definitions || !entry) return;
+    this.definitions.startAdd(entry, func);
+    const panel = element("definitions") as HTMLElement & { draw(): void };
+    panel.draw();
+    panel.scrollIntoView({ block: "nearest" });
+    panel.shadowRoot?.querySelector<HTMLInputElement>("input[data-key^='new-name:']")?.focus();
+  }
+
   async editSourceAtCaret(): Promise<boolean> {
     const caret = this.session?.view().caret;
     if (!caret) {
@@ -1087,6 +1361,7 @@ export class StudioWindow {
     stepEditor: { slides: number; error: string | null } | null;
     squiggles: number; overlaid: number; misspellings: string[]; suggestions: string[] | null;
     comments: { text: string; resolved: boolean }[]; highlights: number;
+    definitions: { name: string; params: string | null; expr: string; value: string | null }[];
     edited: SourceAt["jump"] | null;
     mirror: { page: number; text: string; html: string } | null;
     palette: string[] | null;
@@ -1133,6 +1408,8 @@ export class StudioWindow {
       misspellings: this.spelling?.misspellings.map((m) => m.word) ?? [],
       suggestions: this.spelling?.offered?.suggestions ?? null,
       comments: this.comments?.panel.comments.map((c) => ({ text: c.text, resolved: c.resolved })) ?? [],
+      definitions: this.definitions?.definitions.map((d) => ({ name: d.name, params: d.params, expr: d.expr,
+        value: d.value })) ?? [],
       highlights: this.comments?.highlights ?? 0,
     };
   }
@@ -1161,9 +1438,11 @@ async function main(): Promise<void> {
   definePanels();
   defineStyleEditors();
   defineToolbar();
+  defineLocalFormatting();
   defineStepEditor();
   defineTargetViews();
   definePageMirror();
+  defineDefinitionsPanel();
   // A toolbar button used gives the page the keyboard back, for typing on.
   element("semantic").addEventListener("click", () => element("editor").focus());
   const show = (text: string) => { element("status").textContent = text; };

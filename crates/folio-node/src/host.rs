@@ -60,7 +60,7 @@ fn name(text: &str, what: &str) -> HostResult<Name> {
     Name::new(text).ok_or_else(|| error(format!("`{text}` is not a valid {what} name")))
 }
 
-fn optional_name(text: Option<&str>, what: &str) -> HostResult<Option<Name>> {
+pub(crate) fn optional_name(text: Option<&str>, what: &str) -> HostResult<Option<Name>> {
     text.map(|text| name(text, what)).transpose()
 }
 

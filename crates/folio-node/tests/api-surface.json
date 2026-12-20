@@ -1,5 +1,5 @@
 {
-  "api": "0.2.34",
+  "api": "0.2.36",
   "exports": {
     "Deck": [
       "advanceTo",
@@ -112,6 +112,8 @@
       "deckManifest",
       "deckSteps",
       "definition",
+      "definitionEdit",
+      "definitions",
       "docxOutline",
       "dropBlock",
       "editSettings",
@@ -131,6 +133,7 @@
       "insertable",
       "inspect",
       "inspectorForm",
+      "labels",
       "liveSamples",
       "load",
       "lockComponents",
