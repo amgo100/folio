@@ -32,13 +32,23 @@ pub fn root(name: &str) -> Option<String> {
 /// Sets the files of the package `name` that the host serves, by their
 /// paths in the package (`folio-package.toml`, `lib.fol`, `style.fsty`),
 /// in place of those it served before: files the new set lacks are
-/// removed. Returns the world paths whose contents changed.
+/// removed. Returns the world paths whose contents changed. Fails for a
+/// first-party component the compiler carries as a package
+/// ([`crate::bundled`]), whose files are its own.
 pub fn serve(
     world: &mut World,
     name: &str,
     files: impl IntoIterator<Item = (String, Vec<u8>)>,
 ) -> Result<BTreeSet<String>, WorldError> {
     let root = root(name).ok_or_else(|| WorldError::InvalidPath(name.into()))?;
+    // A first-party component the compiler carries as a package keeps its
+    // own files (D-1588-1).
+    if world.is_bundled(&root) {
+        return Err(WorldError::Bundled(
+            crate::ProjectPath::new(&root)
+                .ok_or_else(|| WorldError::InvalidPath(root.as_str().into()))?,
+        ));
+    }
     // Every file is checked before the world changes, so a set that
     // cannot be served leaves the world as it was.
     let mut checked = Vec::new();
