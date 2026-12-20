@@ -297,7 +297,17 @@ impl Value {
             Some((a.as_ptr() as usize, a.len()))
         }
         match self {
-            Self::Str(s) => at(s.as_bytes()),
+            // A short string keeps its bytes inside the value, where no
+            // other value can share them, and where another value may be
+            // put later: it has no storage of its own.
+            Self::Str(s) => {
+                let bytes = s.as_bytes().as_ptr() as usize;
+                let value = std::ptr::from_ref(self) as usize;
+                if (value..value + std::mem::size_of::<Self>()).contains(&bytes) {
+                    return None;
+                }
+                at(s.as_bytes())
+            }
             Self::Array(a) => at(a.as_slice()),
             Self::Content(c) => at(c.nodes()),
             Self::Dict(d) => Some((d.storage_address(), d.len())),

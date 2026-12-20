@@ -1686,6 +1686,19 @@ fn extending_a_shared_variable_counts_the_copy() {
         limited(SMALL_MEMORY, &[("main.fol", main)]).text(None),
         "4001"
     );
+    // So does passing it to a library function that answers something
+    // else; one that answers it, or wraps it, keeps it.
+    let main = "#let t = \"abcd\" * 25\n#let s = \"\"\n\
+                #for i in range(5000) { if type(s) == type(t) { s += t } }\n\
+                #str(s.len())\n";
+    assert_eq!(
+        limited(SMALL_MEMORY, &[("main.fol", main)]).text(None),
+        "500000"
+    );
+    let main = "#let s = \"\"\n#(s += \"ab\" * 1000)\n#let keep = ()\n\
+                #for i in range(3000) { keep.push(str(s)); s += \"x\" }\n";
+    let errors = limited(SMALL_MEMORY, &[("main.fol", main)]).errors();
+    assert!(errors.contains("memory limit"), "{errors}");
     // A value read without keeping it is still held while the other
     // operand, the method's arguments or the loop's body run: extending
     // the variable meanwhile copies it and counts the copy.

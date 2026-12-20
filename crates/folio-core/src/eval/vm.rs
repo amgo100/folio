@@ -162,6 +162,9 @@ pub(crate) struct Vm<'a> {
     /// Whether the call whose arguments are evaluated next is one of the
     /// built-in `grid`, whose content block is its body.
     grid_call: bool,
+    /// Whether the arguments [`Vm::args`] evaluates next are a library
+    /// function's, whose variables it reads without keeping them.
+    peek_args: bool,
     /// Whether the markup evaluated next is a file's top level, whose items
     /// that read none of the file's variables are evaluated by a query of
     /// their own ([`super::eval_item`]). [`Vm::markup_labelled`] takes it,
@@ -371,6 +374,7 @@ impl<'a> Vm<'a> {
             item_label_taken: FirstLabel::Unreached,
             header_line: None,
             grid_call: false,
+            peek_args: false,
             top_items: false,
         }
     }
@@ -2479,8 +2483,57 @@ impl<'a> Vm<'a> {
             return result;
         }
         let callee = self.expr(call.callee())?;
+        // A function passed to it could keep what the call reads.
+        let plain = |arg: ast::Arg<'_>| {
+            let expr = match arg {
+                ast::Arg::Pos(expr) => expr,
+                ast::Arg::Named(named) => named.expr(),
+                ast::Arg::Spread(_) => return false,
+            };
+            plain_arg(arg)
+                && !matches!(expr, ast::Expr::Ident(ident)
+                    if matches!(self.scopes.get(ident.get()), Some(Value::Func(_))))
+        };
+        if matches!(callee, Value::Func(Func::Native(_))) && call.args().items().all(plain) {
+            return self.native_call(callee, call, span);
+        }
         let args = self.call_args(Some(&callee), call.args(), span)?;
         self.call_value(callee, args, span)
+    }
+
+    /// Calls a function of the standard library whose arguments are
+    /// variables and literals: the variables are read without keeping
+    /// them, unless what the call answers may keep them (D-677-1). No
+    /// other code runs between the reads and the call, and a library
+    /// function changes no variable, so nothing needs holding.
+    fn native_call(
+        &mut self,
+        callee: Value,
+        call: ast::FuncCall<'_>,
+        span: Span,
+    ) -> EvalResult<Value> {
+        self.peek_args = true;
+        let args = self.call_args(Some(&callee), call.args(), span)?;
+        let read: Vec<_> = call
+            .args()
+            .items()
+            .filter_map(|arg| match arg {
+                ast::Arg::Pos(ast::Expr::Ident(ident)) => self
+                    .scopes
+                    .get(ident.get())
+                    .map(|value| (ident, Storage::of(value))),
+                _ => None,
+            })
+            .collect();
+        let result = self.call_value(callee, args, span);
+        if let Ok(result) = &result {
+            for (ident, storage) in read {
+                if storage.kept_by(result) {
+                    self.scopes.disown(ident.get());
+                }
+            }
+        }
+        result
     }
 
     /// Calls a method, a function of a module or a dictionary's function,
@@ -2599,6 +2652,8 @@ impl<'a> Vm<'a> {
         // The content block of a grid call is its body, where pipe rows make
         // cells; the calls nested in its arguments are not grid calls.
         let grid = std::mem::replace(&mut self.grid_call, false);
+        // Variables passed by name to a library function ([`Vm::native_call`]).
+        let peek = std::mem::replace(&mut self.peek_args, false);
         let mut header = None;
         let mut items = EcoVec::new();
         for arg in args.items() {
@@ -2619,7 +2674,11 @@ impl<'a> Vm<'a> {
                     span: expr.span(),
                     name: None,
                     scope: None,
-                    value: self.expr(expr)?,
+                    value: if peek {
+                        self.operand(expr)?
+                    } else {
+                        self.expr(expr)?
+                    },
                     spelling: float_spelling(expr),
                 }),
                 ast::Arg::Named(named) => {
@@ -4158,8 +4217,10 @@ impl Storage {
     }
 
     /// Whether `result` may share the storage: it is the value read from,
-    /// or holds it as an item. Content may hold it deeper, so anything but
-    /// a plain value read from content may keep it.
+    /// or holds it as an item. Content, a function or arguments may hold it
+    /// deeper, so anything but a plain value, a string, an array or a
+    /// dictionary may keep it, and anything but a plain value read from
+    /// content.
     fn kept_by(&self, result: &Value) -> bool {
         let Some(at) = self.at else {
             return false;
@@ -4169,10 +4230,34 @@ impl Storage {
         }
         let shares = |value: &Value| value.storage() == Some(at);
         match result {
+            Value::Str(_) => shares(result),
             Value::Array(items) => shares(result) || items.iter().any(shares),
             Value::Dict(dict) => shares(result) || dict.iter().any(|(_, value)| shares(value)),
-            _ => shares(result),
+            _ => !result.is_plain(),
         }
+    }
+}
+
+/// Whether a call's argument is a variable or a literal, whose evaluation
+/// runs no other code ([`Vm::native_call`]).
+fn plain_arg(arg: ast::Arg<'_>) -> bool {
+    let plain = |expr: ast::Expr<'_>| {
+        matches!(
+            expr,
+            ast::Expr::Ident(_)
+                | ast::Expr::None(_)
+                | ast::Expr::Auto(_)
+                | ast::Expr::Bool(_)
+                | ast::Expr::Int(_)
+                | ast::Expr::Float(_)
+                | ast::Expr::Numeric(_)
+                | ast::Expr::Str(_)
+        )
+    };
+    match arg {
+        ast::Arg::Pos(expr) => plain(expr),
+        ast::Arg::Named(named) => plain(named.expr()),
+        ast::Arg::Spread(_) => false,
     }
 }
 
