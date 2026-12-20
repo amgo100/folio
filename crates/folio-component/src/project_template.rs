@@ -8,7 +8,7 @@ use crate::names::Name;
 
 /// The names of the core's own project templates: a component may not
 /// declare a template of one of these names.
-pub const RESERVED_TEMPLATES: [&str; 2] = ["notes", "slides"];
+pub const RESERVED_TEMPLATES: &[&str] = &["notes", "slides"];
 
 /// What stands in a template's files for the version of the compiler that
 /// writes it, which a manifest pins as `compiler = "{compiler}"`.
