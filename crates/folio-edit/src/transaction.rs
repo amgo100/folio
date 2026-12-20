@@ -207,6 +207,11 @@ impl<'a> Transaction<'a> {
         if !range.is_empty() && !plain_text(self.buffer.source.root(), range.clone()) {
             return Err(EditError::NotInMarkup(range.start));
         }
+        // A caret between markup's nodes or in its text, never inside a
+        // call, a reference or other syntax that it would split.
+        if range.is_empty() && !markup_place(self.buffer.source.root(), range.start) {
+            return Err(EditError::NotInMarkup(range.start));
+        }
         let at = range.start;
         let end = at + source.len();
         let mut edits = Edits::new();
@@ -937,6 +942,27 @@ fn plain_text(root: &SyntaxNode, range: Range<usize>) -> bool {
         node.children().all(|c| walk(&c, range))
     }
     walk(&LinkedNode::new(root), &range)
+}
+
+/// Whether a caret at `at` stands in markup: between the children of a
+/// markup node, or inside a text or space of one.
+fn markup_place(root: &SyntaxNode, at: usize) -> bool {
+    let mut node = LinkedNode::new(root);
+    loop {
+        let inside = node.children().find(|c| {
+            let r = c.range();
+            r.start < at && at < r.end
+        });
+        match inside {
+            Some(child) => node = child,
+            None => break,
+        }
+    }
+    match node.kind() {
+        SyntaxKind::Markup => true,
+        SyntaxKind::Text | SyntaxKind::Space => node.parent_kind() == Some(SyntaxKind::Markup),
+        _ => false,
+    }
 }
 
 /// The number of syntax errors in a tree.

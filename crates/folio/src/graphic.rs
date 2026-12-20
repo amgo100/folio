@@ -688,6 +688,9 @@ pub fn graphic_versioned(
             .nth(1)
             .is_some()
     };
+    // Nor does a drawing whose call makes another drawing too (a file
+    // included twice): a new part would show in both.
+    graphic.extendable &= !shared(found.element.span);
     for item in &resolved.items {
         if item.hidden {
             continue;

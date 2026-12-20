@@ -391,7 +391,9 @@ fn escape(text: &str) -> EcoString {
     for (i, c) in text.char_indices() {
         // `1.` at the start reads as a numbered item.
         let numbered = c == '.' && i > 0 && text[..i].bytes().all(|b| b.is_ascii_digit());
-        if numbered || "\\[]#*_$@<>`~/=-+'\"|".contains(c) {
+        // `...` reads as an ellipsis.
+        let ellipsis = text[i..].starts_with("...");
+        if numbered || ellipsis || "\\[]#*_$@<>`~/=-+'\"|".contains(c) {
             out.push('\\');
         }
         out.push(c);
@@ -664,6 +666,10 @@ impl Transaction<'_> {
                         .rfind(|c| c.kind() == SyntaxKind::ContentBlock)
                 })
                 .ok_or(EditError::NotADrawing(draw.start))?;
+            // A body whose `]` is missing (being typed) takes nothing.
+            if body.children().last().map(|c| c.kind()) != Some(SyntaxKind::RightBracket) {
+                return Err(EditError::NotADrawing(draw.start));
+            }
             let range = body.range();
             (
                 range.start,

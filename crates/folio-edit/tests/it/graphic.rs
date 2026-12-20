@@ -455,6 +455,22 @@ mod new_primitives {
         let range =
             folio_edit::graphic::deleted_range(open(text).source().root(), text, at..at).unwrap();
         assert_eq!(&text[range], "#arrow((0, 0), (1, 0))");
+        // A body whose `]` is being typed takes nothing.
+        let text = "#draw[\n  #arrow((0, 0), (1, 0))\n  é";
+        let mut buffer = open(text);
+        let refused = buffer
+            .transact(&schemas(), "add", |tx| {
+                tx.graphic_add(
+                    1..1,
+                    &NewPrimitive::Label {
+                        at: [0.0, 0.0],
+                        text: "a".into(),
+                    },
+                )
+                .map(drop)
+            })
+            .unwrap_err();
+        assert!(matches!(refused, EditError::NotADrawing(_)), "{refused:?}");
         // A label's text with pipes, and a drawing found by its `#` beside
         // another that ends there.
         let text = "#draw[#arrow((0, 0), (1, 0))]#draw[#arrow((0, 0), (1, 0))]\n";
@@ -462,7 +478,7 @@ mod new_primitives {
         let second = text.rfind("#draw").unwrap();
         let label = NewPrimitive::Label {
             at: [0.0, 0.0],
-            text: "|v| = 3".into(),
+            text: "|v| = 3...".into(),
         };
         buffer
             .transact(&schemas(), "add", |tx| {
@@ -475,7 +491,7 @@ mod new_primitives {
             "{written}"
         );
         assert!(
-            written.contains("#label((0, 0))[\\|v\\| \\= 3]"),
+            written.contains("#label((0, 0))[\\|v\\| \\= 3\\...]"),
             "{written}"
         );
     }

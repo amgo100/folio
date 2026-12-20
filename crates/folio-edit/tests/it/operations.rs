@@ -597,6 +597,9 @@ fn insert_call() {
         tx.insert_call(3..5, q)
     });
     check("At ", "At #qty(40, \"m\")", |tx, _| tx.insert_call(3..3, q));
+    check("*At b*", "*At #qty(40, \"m\")b*", |tx, _| {
+        tx.insert_call(4..4, q)
+    });
     // Never inside a string, code or maths, nor over a call's syntax.
     for (text, range) in [
         ("#figure(caption: \"Speed 40\")[x]", 24..26),
@@ -604,6 +607,9 @@ fn insert_call() {
         ("#let g = 40\n", 9..11),
         ("$40$", 1..3),
         ("*a* b", 0..3),
+        ("A #foobar(1) b", 6..6),
+        ("See @fig here", 7..7),
+        ("$x + y$", 3..3),
     ] {
         let error = refused(text, |tx, _| tx.insert_call(range.clone(), q));
         assert!(
