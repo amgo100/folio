@@ -74,7 +74,6 @@ export class FolioToolbarElement extends PanelElement<Toolbar> {
         button("emph", "I", "Emphasis", () => model.toggle("emph"), undefined, "emph"),
       );
       if (host.ask) text.append(button("link", "Link", "Link to an address", () => model.link()));
-      if (host.reference) text.append(button("reference", "Reference", "Insert a cross-reference", () => model.reference()));
     } else if (model.context === "object") {
       const name = model.object?.name.split(".").pop() ?? "object";
       const object = group("object", `The ${name}`);
@@ -117,7 +116,9 @@ export class FolioToolbarElement extends PanelElement<Toolbar> {
       const label = spinner.field.label;
       const value = spinner.field.written?.text.trim() ?? spinner.field.default ?? "–";
       const marks = group("spinner", `${label} of the ${owner}`);
-      const shown = el("span", "value", `${label}: ${value}`);
+      // Whose they are, since they may be those of an element around the caret.
+      const whose = owner.charAt(0).toUpperCase() + owner.slice(1);
+      const shown = el("span", "value", `${whose} ${label}: ${value}`);
       shown.setAttribute("aria-live", "polite");
       marks.append(
         button("spin-down", "−", `Fewer ${label} for the ${owner}`, () => model.step(-1)),

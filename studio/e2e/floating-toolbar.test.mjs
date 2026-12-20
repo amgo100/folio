@@ -72,7 +72,7 @@ test("a selection is offered text actions, not block kinds", { skip }, async () 
     await studio.session.settled();
   }, at);
   await key("link").waitFor();
-  await key("reference").waitFor();
+  await key("strong").waitFor();
   assert.equal(await key("paragraph").count(), 0);
   const { toolbar, line } = await boxes();
   assert.ok(!overlap(toolbar, line), "the toolbar leaves the selection clear");

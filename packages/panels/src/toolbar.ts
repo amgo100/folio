@@ -356,7 +356,7 @@ export class Toolbar extends Model {
       // A caret in the object's content (a figure's caption) is in a block.
       if (element && OBJECTS.includes(element.name) && text !== null && this.panels.inspector.path === focus.path
         && element.range.start <= focus.offset && focus.offset <= element.range.end
-        && !inContent(text, element.range.start, focus.offset)) {
+        && !(callAt(text, element.range.start) && inContent(text, element.range.start, focus.offset))) {
         context = "object";
         object = element;
         const field = this.panels.inspector.field("alt");
@@ -471,6 +471,11 @@ export class Toolbar extends Model {
 }
 
 /** A string literal's text, or the source as it is. */
+/** Whether a call (`#name(..)`) starts at byte `start` of `text`, not a formula or markup. */
+function callAt(text: string, start: number): boolean {
+  return new TextEncoder().encode(text)[start] === 0x23;
+}
+
 /**
  * Whether byte `at` of `text` stands past the start of a content block
  * (`[..]`) of the call that starts at byte `start`: the call's code read

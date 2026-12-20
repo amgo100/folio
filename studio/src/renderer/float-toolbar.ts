@@ -49,8 +49,14 @@ export class FloatingToolbar {
   private readonly source: FloatSource;
   private readonly area: HTMLElement;
 
-  /** `box` is positioned in its offset parent; `area` is the pages' scroller. */
-  constructor(box: HTMLElement, source: FloatSource, area: HTMLElement) {
+  private readonly onHidden?: () => void;
+
+  /**
+   * `box` is positioned in its offset parent; `area` is the pages'
+   * scroller; `onHidden` takes the keyboard where the box hides with it.
+   */
+  constructor(box: HTMLElement, source: FloatSource, area: HTMLElement, onHidden?: () => void) {
+    this.onHidden = onHidden;
     this.box = box;
     this.source = source;
     this.area = area;
@@ -90,6 +96,8 @@ export class FloatingToolbar {
     // A drawing's tools stay at the top while the drawing is edited.
     const drawing = this.box.querySelector(".drawing-tools") !== null;
     if (!at && !drawing) {
+      // The keyboard, where it was in the toolbar, back to the page.
+      if (this.box.contains(document.activeElement)) this.onHidden?.();
       this.box.hidden = true;
       return;
     }

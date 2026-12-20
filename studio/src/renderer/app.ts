@@ -740,7 +740,7 @@ export class StudioWindow {
       return new DOMRect(left, top, Math.max(a.right, b.right) - left, Math.max(a.bottom, b.bottom) - top);
     };
     const floating = new FloatingToolbar(element("semantic").parentElement as HTMLElement,
-      { selectionRect: () => union(editor.selectionRect(), objectRect()) }, element("pages"));
+      { selectionRect: () => union(editor.selectionRect(), objectRect()) }, element("pages"), () => editor.focus());
     const readObject = async () => {
       const at = objectKey();
       if (!at || object?.key === at.key) return;
