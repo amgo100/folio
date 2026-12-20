@@ -31,7 +31,7 @@
 use crate::quantity::{Number, Unit};
 use crate::reading::MAX_LEN;
 use crate::units::{UnitRegistry, UnitWords};
-use crate::{Formula, MathClass, Node, NumberFormat, Quantity, Row};
+use crate::{CallSpeech, Formula, MathCall, MathClass, Node, NumberFormat, Quantity, Row};
 
 /// The language a formula is spoken in.
 #[derive(Debug, Copy, Clone, Eq, PartialEq, Hash, Default)]
@@ -417,6 +417,37 @@ impl Speaker<'_> {
             Node::Phantom(_) | Node::AlignPoint(_) => {}
             Node::Quantity(quantity) => self.quantity(quantity),
             Node::Script(script) => self.row(&script.body),
+            Node::Call(call) => self.call(call),
+            Node::CallArg(arg) => self.row(&arg.body),
+        }
+    }
+
+    /// A call of a maths function: what its function gave it to say, or
+    /// its nodes where it gave nothing (SPEC §8.4).
+    fn call(&mut self, call: &MathCall) {
+        let Some(pieces) = &call.speech else {
+            self.row(&call.body);
+            return;
+        };
+        for piece in pieces {
+            match piece {
+                CallSpeech::Words { english, polish } => {
+                    let said = match (self.lang, polish) {
+                        (SpeechLang::Polish, Some(pl)) => pl.to_string(),
+                        _ => english.to_string(),
+                    };
+                    self.say(&said);
+                }
+                CallSpeech::Number(literal) => match Number::parse(literal) {
+                    Ok(number) => self.number(&number),
+                    Err(_) => self.say(literal),
+                },
+                CallSpeech::Arg(name) => {
+                    if let Some(arg) = call.arg(name) {
+                        self.row(&arg.body);
+                    }
+                }
+            }
         }
     }
 
@@ -908,6 +939,8 @@ fn is_simple(row: &Row) -> bool {
             Node::Styled(styled) => is_simple(&styled.body),
             Node::Boxed(boxed) => is_simple(&boxed.body),
             Node::Script(script) => is_simple(&script.body),
+            Node::Call(call) => call.speech.is_none() && is_simple(&call.body),
+            Node::CallArg(arg) => is_simple(&arg.body),
             Node::Limits(limits) => is_simple(&limits.body),
             Node::Delimited(delimited) => {
                 delimited.open == Some('(')

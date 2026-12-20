@@ -28,6 +28,11 @@ pub struct Transaction<'a> {
 }
 
 impl<'a> Transaction<'a> {
+    /// The schemas the transaction is checked against.
+    pub(crate) fn schemas(&self) -> &'a dyn Schemas {
+        self.schemas
+    }
+
     pub(crate) fn new(buffer: &'a mut Buffer, schemas: &'a dyn Schemas) -> Self {
         Self {
             buffer,

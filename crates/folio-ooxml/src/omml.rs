@@ -807,6 +807,10 @@ impl Writer<'_, '_> {
                 self.row(row.nodes(), false);
             }
             Node::Script(script) => self.row(script.body.nodes(), align),
+            // A maths function's call writes the nodes it answered (SPEC
+            // §8.4), as if they stood in its place.
+            Node::Call(call) => self.row(call.body.nodes(), align),
+            Node::CallArg(arg) => self.row(arg.body.nodes(), align),
         }
     }
 
@@ -1166,13 +1170,14 @@ fn script(scr: &'static str) -> Style {
     }
 }
 
-/// The nodes with each number a script placed as the nodes it is.
+/// The nodes with each number a script placed, each call of a maths
+/// function and each argument it placed as the nodes it is.
 fn flat(nodes: &[Node]) -> Vec<Node> {
     let mut out = Vec::with_capacity(nodes.len());
     for node in nodes {
-        match node {
-            Node::Script(script) => out.extend(flat(script.body.nodes())),
-            node => out.push(node.clone()),
+        match node.flat_body() {
+            Some(body) => out.extend(flat(body.nodes())),
+            None => out.push(node.clone()),
         }
     }
     out

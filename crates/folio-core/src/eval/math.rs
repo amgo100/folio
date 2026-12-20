@@ -33,6 +33,8 @@ use super::ops::{a_type, short_repr};
 use super::value::{Arg, Args, Value};
 use super::vm::{Vm, nesting_exceeded};
 
+mod function;
+
 /// The bytes a node of the math tree counts against the memory limit: at
 /// least what a node and its share of the row that holds it take.
 const NODE: u64 = 64;
@@ -495,6 +497,7 @@ impl Vm<'_> {
                 }
                 self.call_as_group(call.args(), out)
             }
+            None if self.component_math_call(&name, call, out)? => Ok(()),
             None => match callee {
                 ast::MathAccess::MathIdent(_) => Err(unknown_name(&name, callee.span()).into()),
                 ast::MathAccess::MathFieldAccess(_) => {

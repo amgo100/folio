@@ -157,6 +157,23 @@ pub trait Component: Send + Sync {
         let _ = (format, bytes);
         None
     }
+
+    /// The answer of one of the component's maths functions (SPEC §3.2,
+    /// §8.4), named as [`Declarations::math_functions`] declares it, to a
+    /// call's arguments, read by the kinds of its parameters: the nodes the
+    /// formula holds in the call's place and what speech says for them, or
+    /// why it refuses the call. Like every call of a component it is pure
+    /// (SPEC §3.5): the arguments are all it reads. `None` for a function
+    /// it does not declare; a component without maths functions keeps the
+    /// default.
+    fn math(
+        &self,
+        name: &str,
+        args: &crate::MathArgs,
+    ) -> Option<Result<crate::MathOutput, crate::MathError>> {
+        let _ = (name, args);
+        None
+    }
 }
 
 /// What identifies a component and what it supports.
@@ -301,6 +318,9 @@ pub struct Declarations {
     /// The named constants it adds to the unit registry, which
     /// `constant(name)` shows.
     pub constants: EcoVec<crate::ConstantDecl>,
+    /// The maths functions it declares (SPEC §3.2, §8.4), which formulas
+    /// call.
+    pub math_functions: EcoVec<crate::MathFunctionDecl>,
     /// The project templates it offers (SPEC §3.2, §12.1), which `folio
     /// new` and an editor's New Project dialog list beside the core's.
     pub project_templates: EcoVec<crate::ProjectTemplateDecl>,

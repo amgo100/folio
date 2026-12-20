@@ -28,6 +28,7 @@
 //! | [`Node::Operator`] | `m:func` with an upright `m:fName` |
 //! | [`Node::Quantity`] | the nodes [`Quantity::lower`] makes, in the [`NumberFormat`] of its text |
 //! | [`Node::Script`] | the nodes of its body, as if they stood in its place |
+//! | [`Node::Call`], [`Node::CallArg`] | the nodes of their bodies, as if they stood in their place |
 //! | atoms and text | `m:r` runs; `m:nor` for text; numbers in the [`NumberFormat`] of their text ([`quantity::format_numbers`]) |
 //! | lines with alignment points | `m:eqArr` with `&` in its runs |
 //!
@@ -288,25 +289,12 @@ impl Row {
         self.has_script
     }
 
-    /// The nodes, with each [`Node::Script`] among them replaced by the
-    /// nodes of its body, as layout and the reading set them: a number a
-    /// script placed is set as if written in its place.
+    /// The nodes, with each [`Node::Script`], [`Node::Call`] and
+    /// [`Node::CallArg`] among them replaced by the nodes of its body, as
+    /// layout and the reading set them: a number a script placed, or what a
+    /// maths function answered, is set as if written in its place.
     pub fn flat_nodes(&self) -> std::borrow::Cow<'_, [Node]> {
-        if !self
-            .nodes
-            .iter()
-            .any(|node| matches!(node, Node::Script(_)))
-        {
-            return std::borrow::Cow::Borrowed(&self.nodes);
-        }
-        let mut out = Vec::with_capacity(self.nodes.len());
-        for node in self.nodes.iter() {
-            match node {
-                Node::Script(script) => out.extend(script.body.flat_nodes().iter().cloned()),
-                node => out.push(node.clone()),
-            }
-        }
-        std::borrow::Cow::Owned(out)
+        flat_nodes(&self.nodes)
     }
 
     /// The numbers scripts placed in the row, in order ([`Formula::scripts`]).
@@ -544,6 +532,16 @@ pub enum Node {
     /// nodes [`Quantity::lower`] makes in the [`NumberFormat`] of the
     /// formula's computed style (SPEC §8.1).
     Quantity(Arc<Quantity>),
+    /// A call of a component's maths function: `units.qty(9.81, "m s^-2")`
+    /// (SPEC §8.4). Its body is the nodes the function answered, with each
+    /// maths argument it placed as a [`Node::CallArg`]; layout, the Office
+    /// writers and the reading set them as if they stood in its place
+    /// ([`Row::flat_nodes`]), and speech says what the function gave it to
+    /// say.
+    Call(Arc<MathCall>),
+    /// A maths argument of a [`Node::Call`], where its function placed it.
+    /// Set as its body, as if it stood in its place.
+    CallArg(Arc<CallArg>),
     /// A number a script placed in the formula: `$s = #v t$` (SPEC §4.4,
     /// D-660-1). Its body is the number as it is set, which layout and the
     /// reading set as if it stood in the row itself
@@ -582,6 +580,8 @@ impl Node {
             Self::Limits(limits) => limits.span,
             Self::Quantity(quantity) => quantity.span,
             Self::Script(script) => script.span,
+            Self::Call(call) => call.span,
+            Self::CallArg(arg) => arg.span,
         }
     }
 
@@ -628,6 +628,8 @@ impl Node {
             Self::Phantom(phantom) => vec![&phantom.body],
             Self::Limits(limits) => vec![&limits.body],
             Self::Script(script) => vec![&script.body],
+            Self::Call(call) => vec![&call.body],
+            Self::CallArg(arg) => vec![&arg.body],
         }
     }
 
@@ -746,6 +748,14 @@ impl Node {
             Self::Script(script) => Self::Script(Arc::new(ScriptNumber {
                 body: next(),
                 ..ScriptNumber::clone(script)
+            })),
+            Self::Call(call) => Self::Call(Arc::new(MathCall {
+                body: next(),
+                ..MathCall::clone(call)
+            })),
+            Self::CallArg(arg) => Self::CallArg(Arc::new(CallArg {
+                body: next(),
+                ..CallArg::clone(arg)
             })),
         }
     }
@@ -891,13 +901,25 @@ impl Node {
         )
     }
 
+    /// The body of a node that is set as if its body's nodes stood in its
+    /// place: a number a script placed, a call of a maths function and an
+    /// argument it placed.
+    pub fn flat_body(&self) -> Option<&Row> {
+        match self {
+            Self::Script(script) => Some(&script.body),
+            Self::Call(call) => Some(&call.body),
+            Self::CallArg(arg) => Some(&arg.body),
+            _ => None,
+        }
+    }
+
     /// How deeply the node nests: as deeply as its deepest row, or `0` for
     /// a node without rows.
     pub fn depth(&self) -> u32 {
         // A number a script placed is set as if its nodes stood in its
         // place, so it nests no deeper than they do.
-        if let Self::Script(script) = self {
-            return script.body.depth().saturating_sub(1);
+        if let Some(body) = self.flat_body() {
+            return body.depth().saturating_sub(1);
         }
         self.rows().into_iter().map(Row::depth).max().unwrap_or(0)
     }
@@ -905,8 +927,8 @@ impl Node {
     /// The number of nodes in the node's rows (saturating). A number a
     /// script placed counts its nodes, as if they stood in its place.
     fn size(&self) -> u64 {
-        if let Self::Script(script) = self {
-            return script.body.size().saturating_sub(1);
+        if let Some(body) = self.flat_body() {
+            return body.size().saturating_sub(1);
         }
         self.rows()
             .into_iter()
@@ -1079,6 +1101,16 @@ impl Node {
             Self::Script(script) => {
                 out.push_str("script(");
                 row(out, &script.body);
+                out.push(')');
+            }
+            Self::Call(call) => {
+                write!(out, "{}(", call.function).unwrap();
+                row(out, &call.body);
+                out.push(')');
+            }
+            Self::CallArg(arg) => {
+                write!(out, "arg {}(", arg.name).unwrap();
+                row(out, &arg.body);
                 out.push(')');
             }
         }
@@ -1517,6 +1549,94 @@ pub struct Phantom {
     pub height: bool,
     /// Where it was written.
     pub span: Span,
+}
+
+/// Nodes with each [`Node::Script`], [`Node::Call`] and [`Node::CallArg`]
+/// among them replaced by the nodes of its body, as [`Row::flat_nodes`]
+/// gives a row's.
+pub fn flat_nodes(nodes: &[Node]) -> std::borrow::Cow<'_, [Node]> {
+    if !nodes.iter().any(|node| node.flat_body().is_some()) {
+        return std::borrow::Cow::Borrowed(nodes);
+    }
+    let mut out = Vec::with_capacity(nodes.len());
+    for node in nodes {
+        match node.flat_body() {
+            Some(body) => out.extend(body.flat_nodes().iter().cloned()),
+            None => out.push(node.clone()),
+        }
+    }
+    std::borrow::Cow::Owned(out)
+}
+
+/// A call of a component's maths function ([`Node::Call`], SPEC §8.4).
+#[derive(Debug, Clone, Eq, PartialEq, Hash)]
+pub struct MathCall {
+    /// The function, qualified by its component's namespace:
+    /// `units.qty`.
+    pub function: EcoString,
+    /// The nodes the function answered, with each maths argument it
+    /// placed as a [`Node::CallArg`].
+    pub body: Row,
+    /// What speech says for the call; its body is said where `None`.
+    pub speech: Option<EcoVec<CallSpeech>>,
+    /// Where it was written.
+    pub span: Span,
+}
+
+/// A piece of what speech says for a [`MathCall`].
+#[derive(Debug, Clone, Eq, PartialEq, Hash)]
+pub enum CallSpeech {
+    /// Words in English, and in Polish where they differ.
+    Words {
+        /// The English words.
+        english: EcoString,
+        /// The Polish words.
+        polish: Option<EcoString>,
+    },
+    /// A number literal, said in the formula's number format.
+    Number(EcoString),
+    /// A maths argument, by its parameter's name: the first
+    /// [`Node::CallArg`] of that name in the body, said as its row.
+    Arg(EcoString),
+}
+
+/// A maths argument of a call, where its function placed it
+/// ([`Node::CallArg`]).
+#[derive(Debug, Clone, Eq, PartialEq, Hash)]
+pub struct CallArg {
+    /// The parameter's name: `species`.
+    pub name: EcoString,
+    /// The argument's row, as written.
+    pub body: Row,
+    /// Where the argument was written.
+    pub span: Span,
+}
+
+impl MathCall {
+    /// The first argument named `name` that the body places, looking in
+    /// the body's rows in order.
+    pub fn arg(&self, name: &str) -> Option<&CallArg> {
+        fn find<'a>(row: &'a Row, name: &str) -> Option<&'a CallArg> {
+            for node in row.nodes() {
+                if let Node::CallArg(arg) = node
+                    && arg.name == name
+                {
+                    return Some(arg);
+                }
+                // An argument of a call inside this one is not this call's.
+                if matches!(node, Node::Call(_)) {
+                    continue;
+                }
+                for row in node.rows() {
+                    if let Some(arg) = find(row, name) {
+                        return Some(arg);
+                    }
+                }
+            }
+            None
+        }
+        find(&self.body, name)
+    }
 }
 
 /// A number a script placed in a formula ([`Node::Script`]).

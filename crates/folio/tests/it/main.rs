@@ -90,6 +90,7 @@ mod marks;
 mod masters;
 mod math;
 mod math_caret;
+mod math_functions;
 mod maths;
 mod mirror;
 mod model;

@@ -189,7 +189,7 @@ pub struct DisplayMath {
 /// and part of a number in another, and neither is a place to break.
 pub fn inline_chunks(formula: &Formula) -> usize {
     match inline_row(formula) {
-        Some(row) => 1 + breaks(&prepare(row.nodes(), MathSize::Text, false)).len(),
+        Some(row) => 1 + breaks(&prepare(&row.flat_nodes(), MathSize::Text, false)).len(),
         None => 1,
     }
 }
@@ -218,7 +218,8 @@ pub fn layout_inline(
     let style = Style::new(MathSize::Text);
     let chunks: Vec<(Frame, Option<(i32, f64)>)> = match inline_row(formula) {
         Some(row) => {
-            let nodes = format_numbers(row.nodes(), &ctx.number);
+            let flat = row.flat_nodes();
+            let nodes = format_numbers(&flat, &ctx.number);
             let prepared = prepare(&nodes, MathSize::Text, false);
             let breaks = breaks(&prepared);
             let laid = ctx.layout_prepared(&nodes, &prepared, style);
@@ -522,7 +523,8 @@ impl Ctx {
         style: Style,
         closing: bool,
     ) -> Vec<MathFragment> {
-        let nodes = format_numbers(nodes, &self.number);
+        let flat = crate::flat_nodes(nodes);
+        let nodes = format_numbers(&flat, &self.number);
         let prepared = prepare(&nodes, style.size, closing);
         self.layout_prepared(&nodes, &prepared, style)
             .into_iter()
@@ -697,6 +699,14 @@ impl Ctx {
                 let nodes = script.body.flat_nodes();
                 out.extend(self.layout_fragments(&nodes, style, false));
             }
+            // A row sets a call of a maths function and the arguments it
+            // placed as their bodies' nodes (`Row::flat_nodes`); one met
+            // alone is set as those nodes too.
+            Node::Call(_) | Node::CallArg(_) => {
+                let body = node.flat_body().expect("a call has a body");
+                let nodes = body.flat_nodes();
+                out.extend(self.layout_fragments(&nodes, style, false));
+            }
             Node::Decoration(decoration) => accent::layout_decoration(self, decoration, style, out),
             Node::Styled(styled) => {
                 let inner = Style {
@@ -745,7 +755,7 @@ impl Ctx {
         style: Style,
     ) -> Vec<Vec<MathFragment>> {
         let mut cells: Vec<Vec<Node>> = vec![Vec::new()];
-        for node in nodes {
+        for node in crate::flat_nodes(nodes).iter() {
             match node {
                 Node::AlignPoint(_) => cells.push(Vec::new()),
                 other => cells.last_mut().expect("a cell").push(other.clone()),

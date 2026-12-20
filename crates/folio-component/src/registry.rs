@@ -130,6 +130,7 @@ impl Registry {
         check_mappings(&mut cx, decls);
         check_runtime(&mut cx, decls);
         check_importers(&mut cx, decls);
+        check_math_functions(&mut cx, decls);
         check_units(&mut cx, decls);
         check_states(&mut cx, decls);
         check_slides(&mut cx, decls);
@@ -374,6 +375,24 @@ impl Registered {
     /// read.
     pub fn import(&self, format: &str, bytes: &[u8]) -> Option<Result<Value, crate::ImportError>> {
         self.component.import(format, bytes)
+    }
+
+    /// The answer of one of the component's maths functions to a call
+    /// ([`Component::math`]); `None` for a function it does not declare.
+    pub fn math(
+        &self,
+        name: &str,
+        args: &crate::MathArgs,
+    ) -> Option<Result<crate::MathOutput, crate::MathError>> {
+        self.component.math(name, args)
+    }
+
+    /// The maths function the component declares as `name`, if any.
+    pub fn math_function(&self, name: &str) -> Option<&crate::MathFunctionDecl> {
+        self.declarations
+            .math_functions
+            .iter()
+            .find(|f| f.name.as_str() == name)
     }
 
     /// The importer the component declares for format `name`, if any.
@@ -678,6 +697,48 @@ fn check_importers(cx: &mut Checker, decls: &Declarations) {
                     decl.name
                 ));
             }
+        }
+    }
+}
+
+/// Checks the maths functions: each declared once, its parameters each
+/// named once, the positional ones first, and the positional ones a call
+/// must give before those it may leave out.
+fn check_math_functions(cx: &mut Checker, decls: &Declarations) {
+    let names: Vec<&Name> = decls.math_functions.iter().map(|f| &f.name).collect();
+    check_unique(cx, &names, |name| {
+        eco_format!("maths function `{name}` is declared twice")
+    });
+    for decl in &decls.math_functions {
+        let params: Vec<&Name> = decl.params.iter().map(|p| &p.name).collect();
+        check_unique(cx, &params, |param| {
+            eco_format!(
+                "maths function `{}` declares the parameter `{param}` twice",
+                decl.name
+            )
+        });
+        let mut named = false;
+        let mut optional = false;
+        for param in &decl.params {
+            if !param.positional {
+                named = true;
+                continue;
+            }
+            if named {
+                cx.error(eco_format!(
+                    "maths function `{}` declares the positional parameter `{}` after a named one",
+                    decl.name,
+                    param.name
+                ));
+            }
+            if param.required && optional {
+                cx.error(eco_format!(
+                    "maths function `{}` requires the parameter `{}` after one a call may leave out",
+                    decl.name,
+                    param.name
+                ));
+            }
+            optional |= !param.required;
         }
     }
 }

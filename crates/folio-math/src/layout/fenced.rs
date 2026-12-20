@@ -24,7 +24,8 @@ pub(crate) fn layout_delimited(
     // The body is laid out node by node, so that the middle delimiters at
     // its top level can grow to the outer ones' height once it is known.
     let closing = delimited.close.is_some();
-    let nodes = format_numbers(delimited.body.nodes(), &ctx.number);
+    let flat = delimited.body.flat_nodes();
+    let nodes = format_numbers(&flat, &ctx.number);
     let prepared = prepare(&nodes, style.size, closing);
     let mut laid = ctx.layout_prepared(&nodes, &prepared, style);
     let target = laid

@@ -357,6 +357,9 @@ impl Reader<'_> {
             Node::Quantity(quantity) => self.row(&quantity.lower(self.format)),
             // A number a script placed reads as its nodes.
             Node::Script(script) => self.row(&script.body),
+            // A maths function's call reads as the nodes it answered.
+            Node::Call(call) => self.row(&call.body),
+            Node::CallArg(arg) => self.row(&arg.body),
         }
     }
 
@@ -403,6 +406,8 @@ fn is_simple(row: &Row) -> bool {
             | Node::Phantom(_) => true,
             Node::Boxed(boxed) => is_simple(&boxed.body),
             Node::Script(script) => is_simple(&script.body),
+            Node::Call(call) => is_simple(&call.body),
+            Node::CallArg(arg) => is_simple(&arg.body),
             Node::Limits(limits) => is_simple(&limits.body),
             Node::Delimited(delimited) => delimited.open.is_some() && delimited.close.is_some(),
             Node::Frac(_)
