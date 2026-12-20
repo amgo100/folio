@@ -41,8 +41,12 @@ import type { MathCaret, MathFormula, MathOp } from "@folio/math-editor";
 import type { BufferChange, Changes, EditEvent, ProjectInfo } from "../shared/messages.ts";
 import type { Exported, ExportPlan } from "../core/studio-core.ts";
 import { ExportDialog } from "./export.ts";
+import { pageInView, Views } from "./views.ts";
 import { ComparePane, receive } from "./compare.ts";
 import { Frame, type FrameChange } from "./frame.ts";
+import { type Outline, OutlineView } from "./outline.ts";
+import { FilesView } from "./files.ts";
+import { AskDialog } from "./ask.ts";
 import { type Command, Palette } from "./palette.ts";
 import { TouchLog } from "./touches.ts";
 import { DrawingEditing, OverlayLayers } from "./drawing.ts";
@@ -139,6 +143,15 @@ export class StudioClient implements SettingsCore, CommentsCalls, EditorCore, Pa
   canShowHidden() { return this.call<boolean>("canShowHidden"); }
   /** The labels a reference can name in the build edited (#160). */
   labels() { return this.call<LabelEntry[]>("labels", this.build); }
+  // The navigator's Files tab (#1568).
+  newFile(path: string, text: string) { return this.call<string>("newFile", path, text); }
+  renameFile(from: string, to: string) { return this.call<string>("renameFile", from, to); }
+  deleteFile(path: string) { return this.call<void>("deleteFile", path); }
+  // The navigator's outline (#1568).
+  outline() { return this.call<Outline | null>("outline"); }
+  outlineDrop(token: number, dragged: number, target: number) {
+    return this.call<{ path: string; ops: unknown[] } | null>("outlineDrop", token, dragged, target);
+  }
   /** Writes a file into the project under `assets/` (#160): its path. */
   addFile(name: string, bytes: Uint8Array, taken: string[]) {
     // A view on a buffer one byte longer, so that the call copies the bytes
@@ -325,6 +338,8 @@ export class StudioWindow {
   readonly frame: Frame;
   /** The export dialog (#1571). */
   readonly exporter: ExportDialog;
+  /** The compare chip, the panes' heads, the slide sorter and the outline in the centre (#1570). */
+  readonly views: Views;
   // Where the last *Edit source* went, for `state`.
   private edited: SourceAt["jump"] | null = null;
   // What the last export wrote, for `state`.
@@ -348,6 +363,13 @@ export class StudioWindow {
   /** The overlays of the pages, by layer: spelling's squiggles and the drawing editor's marks. */
   private readonly overlays: OverlayLayers;
   private drawing: DrawingEditing | null = null;
+  /** The navigator's outline of the document (#1568), while a project is open. */
+  docOutline: OutlineView | null = null;
+  /** Files this window is renaming or deleting, whose removal it reports itself. */
+  private readonly moving = new Set<string>();
+  /** The navigator's Files tab (#1568). */
+  readonly files: FilesView;
+  private readonly askDialog: AskDialog;
   private math: MathEditing | null = null;
   /** The "Show hidden" box's controller (#153), while a project is open. */
   hidden: ShowHidden | null = null;
@@ -373,6 +395,12 @@ export class StudioWindow {
     }, this.frame);
     this.compareEditor = element<FolioEditorElement>("compare-editor");
     this.editor = element<FolioEditorElement>("editor");
+    this.views = new Views({
+      panels: () => this.panels,
+      compared: () => (this.compare ? { variant: this.compare.variant, session: this.compare.session } : null),
+      stopComparing: () => void this.compareWith(null),
+      fit: () => this.fit(),
+    });
     this.overlays = new OverlayLayers(this.editor, () => this.session?.view().lists ?? []);
     this.source = element<FolioSourcePaneElement>("source");
     // What a person types in the source pane is a touch of source.
@@ -397,6 +425,30 @@ export class StudioWindow {
     this.labelDialog = new LabelDialog(element<HTMLDialogElement>("set-label"));
     this.documentDialog = new DocumentDialog(element<HTMLDialogElement>("document-properties"));
     this.tableDialog = new TableDialog(element<HTMLDialogElement>("insert-table"));
+    this.askDialog = new AskDialog(element<HTMLDialogElement>("ask"));
+    this.files = new FilesView(element("files"), this.client, {
+      open: async (path) => {
+        this.frame.select("dock", "source");
+        await this.openSource(path);
+      },
+      importFile: (kind) => this.importFile(kind),
+      ask: (question, value) => this.askDialog.ask(question, value),
+      confirm: (question) => this.askDialog.confirm(question),
+      status: (text) => this.status(text),
+      onError: (e) => this.status(e instanceof Error ? e.message : String(e)),
+      moving: (path, on) => {
+        if (on) this.moving.add(path);
+        else this.moving.delete(path);
+      },
+      moved: async (from, to) => {
+        this.paths.delete(from);
+        // The source pane follows a file it shows: to its new name, or to
+        // the entry file once it is deleted.
+        if (element("source-path").textContent !== from) return;
+        const next = to ?? this.info?.entry ?? null;
+        if (next) await this.openSource(next);
+      },
+    });
     this.settings = new SettingsDialog(element<HTMLDialogElement>("settings"), this.client);
     this.palette = new Palette(element<HTMLDialogElement>("palette"),
       (e) => this.status(e instanceof Error ? e.message : String(e)));
@@ -409,6 +461,7 @@ export class StudioWindow {
     });
     // The mirror follows the page in view.
     element("pages").addEventListener("scroll", () => this.followPage(), { passive: true });
+    this.editor.addEventListener("scroll", () => this.followPage(), { passive: true });
     // The pages' own menu: *Edit source* at the point right-clicked.
     this.editor.addEventListener("contextmenu", (e) => this.pageMenu(e));
     // An input or a live region chosen on the page: the inspector, and so
@@ -488,6 +541,7 @@ export class StudioWindow {
   /** Shows a project: the entry file in the page editor and the source pane. */
   private async load(info: ProjectInfo): Promise<void> {
     for (const stop of this.stops.splice(0)) stop();
+    this.views.dispose();
     this.info = info;
     this.epoch = info.epoch;
     this.revision = info.revision;
@@ -512,14 +566,19 @@ export class StudioWindow {
     this.stepEditor = null;
     this.outline?.dispose();
     this.outline = null;
+    this.docOutline?.dispose();
+    this.docOutline = null;
     this.mirror?.dispose();
     this.mirror = null;
     this.palette.close();
     this.closeCompare();
     this.view = "pages";
+    this.views.outlineInCentre(false);
+    document.body.classList.remove("view-slides");
     this.session = null;
     this.panels = null;
     this.showProblems();
+    this.files.show([], null);
     this.editor.session = null;
     this.source.panels = null;
     for (const id of ["builds", "inspector", "styles", "style-editor", "local-formatting", "masters", "step-editor", "diagnostics", "steps", "outline",
@@ -557,7 +616,11 @@ export class StudioWindow {
       if (change.kind === "layout") {
         this.fit();
         this.refreshDataFiles();
+        requestAnimationFrame(() => this.views.showHeads());
       }
+      // The slide sorter's thumbnails and the slide in view (#1570).
+      if (change.kind === "selection") this.views.caretMoved(session);
+      if (this.view === "slides" && (change.kind === "layout" || change.kind === "selection")) this.views.showSlides();
     }));
     this.refreshDataFiles();
     this.stops.push(panels.subscribe((event) => {
@@ -653,6 +716,10 @@ export class StudioWindow {
     const outline = new DocxOutlineView(panels, this.client, { shown: this.frame.showing("dock", "outline") });
     this.outline = outline;
     model("outline", outline);
+    // The navigator's outline (#1568): sections, slides, questions and parts.
+    const docOutline = new OutlineView(element("doc-outline"), session, this.client,
+      (page, x, y) => this.goTo(page, x, y), (e) => this.status(e instanceof Error ? e.message : String(e)));
+    this.docOutline = docOutline;
     // What the page in view shows, for screen readers.
     const mirror = new PageMirror(panels, this.client);
     this.mirror = mirror;
@@ -676,6 +743,8 @@ export class StudioWindow {
       document.body.classList.toggle("no-deck", !isDeck);
       this.frame.setAvailable("navigator", "slides", isDeck);
       this.frame.setAvailable("context", "steps", isDeck);
+      // The sorter is drawn only while it shows; entering Slides draws it.
+      if (this.view === "slides") this.views.showSlides();
     };
     this.stops.push(panels.steps.subscribe(deck));
     deck();
@@ -726,7 +795,7 @@ export class StudioWindow {
       radio.disabled = views.length === 1;
       return radio;
     }));
-    this.frame.setAvailable("dock", "outline", targets.includes("docx"));
+    this.frame.setAvailable("dock", "outline", targets.includes("docx") && this.view !== "outline");
     // Another variant with pages: the pane beside lays out its PDF build.
     const others = panels.builds.variants.filter((v): v is string => v !== null && v !== variant
       && panels.builds.targets(v).includes("pdf"));
@@ -737,6 +806,7 @@ export class StudioWindow {
     // A view the variant has not, or a comparison with itself, ends.
     if (!views.some(([v]) => v === this.view)) void this.setView("pages");
     if (this.compare && !others.includes(this.compare.variant ?? "")) this.closeCompare();
+    this.views.showCompare();
   }
 
   /**
@@ -748,23 +818,33 @@ export class StudioWindow {
     const panels = this.panels;
     if (!panels) return;
     this.view = view;
-    // The Word outline is the dock's tab; the pages stay beside it.
-    if (view === "outline") this.frame.select("dock", "outline");
-    else if (this.frame.showing("dock", "outline")) this.frame.select("dock", "source");
-    if (this.outline) this.outline.shown = view === "outline";
+    // The Word outline in the centre, in place of the pages (#1570); its
+    // dock tab is offered again in the other views.
+    if (view === "outline" && this.frame.showing("dock", "outline")) this.frame.select("dock", "source");
+    this.views.outlineInCentre(view === "outline");
+    if (this.outline) this.outline.shown = view === "outline" || this.frame.showing("dock", "outline");
+    // Slides: the navigator's slide sorter and the step cards under the slide.
+    document.body.classList.toggle("view-slides", view === "slides");
+    if (view === "slides") this.frame.select("navigator", "slides");
     // Only a build the variant declares is laid out.
     const targets = panels.builds.targets(panels.build.variant);
     const target = view === "slides" && targets.includes("live") ? "live"
       : targets.includes("pdf") ? "pdf" : null;
     if (target !== null && panels.build.target !== target) await panels.builds.choose({ target });
     this.showViews();
+    this.views.showSlides();
   }
 
   /** Shows another variant's pages beside the first, editable too; null ends it. */
   async compareWith(variant: string | null): Promise<void> {
-    this.closeCompare();
+    // A pane opened again keeps how the panes scroll and the menu's choice.
+    this.closeCompare(variant === null);
     const entry = this.info?.entry;
-    if (variant === null || !entry || !this.session) return;
+    if (variant === null) return;
+    if (!entry || !this.session) {
+      this.closeCompare();
+      return;
+    }
     // A later choice, or another project, while the port opens wins.
     const token = this.compareToken;
     const client = new StudioClient(await this.connect());
@@ -782,11 +862,17 @@ export class StudioWindow {
     this.showViews();
   }
 
-  private closeCompare(): void {
+  private closeCompare(ended = true): void {
     this.compareToken += 1;
     this.compare?.close();
     this.compare = null;
     document.body.classList.remove("comparing");
+    if (ended) {
+      this.views.endCompare();
+      // The menu offers the variant again, so choosing it compares anew.
+      element<HTMLSelectElement>("compare").value = "";
+    }
+    this.views.showCompare();
   }
 
   /**
@@ -862,7 +948,8 @@ export class StudioWindow {
     } else if (change.kind === "conflict") {
       this.status(`${change.path} changed on disk; your unsaved edits are kept. Save to overwrite it.`);
     } else if (change.kind === "removed") {
-      this.status(`${change.path} was removed from disk.`);
+      // A file this window renamed or deleted is not news.
+      if (!this.moving.delete(change.path)) this.status(`${change.path} was removed from disk.`);
     }
     this.showState();
   }
@@ -961,11 +1048,12 @@ export class StudioWindow {
     this.status("Presenting: Escape in a presentation window ends it.");
   }
 
-  /** The slide and step the page caret is on, in a deck build; null elsewhere, which starts at the first. */
+  /** The slide and step in view (the caret's, where it is in view), in a deck build; null elsewhere, which starts at the first. */
   presentFrom(): { slide: number; step: number } | null {
+    // The slide in view, else the caret's (#1570).
     const steps = this.panels?.steps;
     const at = steps?.current ?? null;
-    const page = at === null ? null : steps?.manifest?.pages[at] ?? null;
+    const page = this.views.placeInView() ?? (at === null ? null : steps?.manifest?.pages[at] ?? null);
     return page ? { slide: page.slide, step: Math.max(1, page.step) } : null;
   }
 
@@ -1033,28 +1121,22 @@ export class StudioWindow {
   /** Sizes the editor to the widest page at the zoom. */
   private fit(): void {
     const lists = this.session?.view().lists ?? [];
+    // Panes that scroll apart are wider by their own scroll bar, so it hides no page.
+    const gutter = (e: HTMLElement) => (this.views.together ? 0 : e.offsetWidth - e.clientWidth);
     const widest = Math.max(595, ...lists.map((l) => l.width));
-    this.editor.style.width = `${Math.round(widest * PX_PER_PT * this.zoom)}px`;
+    this.editor.style.width = `${Math.round(widest * PX_PER_PT * this.zoom) + gutter(this.editor)}px`;
     const other = this.compare?.session.view().lists ?? [];
-    this.compareEditor.style.width = `${Math.round(Math.max(595, ...other.map((l) => l.width)) * PX_PER_PT * this.zoom)}px`;
+    this.compareEditor.style.width =
+      `${Math.round(Math.max(595, ...other.map((l) => l.width)) * PX_PER_PT * this.zoom) + gutter(this.compareEditor)}px`;
     this.followPage();
   }
 
   /** Mirrors the page that takes most of the view, as the view scrolls or the pages change. */
   private followPage(): void {
     const mirror = this.mirror;
-    const view = element("pages").getBoundingClientRect();
     const pages = [...this.editor.shadowRoot?.querySelectorAll("folio-page") ?? []];
-    let best = 0;
-    let most = -1;
-    pages.forEach((page, index) => {
-      const box = page.getBoundingClientRect();
-      const seen = Math.min(box.bottom, view.bottom) - Math.max(box.top, view.top);
-      if (seen > most) {
-        most = seen;
-        best = index;
-      }
-    });
+    // The pages' scroller, or the editor's own where the compared panes scroll apart.
+    const best = Math.max(0, pageInView(this.editor, this.views.together ? element("pages") : this.editor));
     element("page-place").textContent = pages.length > 0 ? `Page ${best + 1} of ${pages.length}` : "";
     if (!mirror) return;
     mirror.page = best;
@@ -1324,8 +1406,41 @@ export class StudioWindow {
     };
     void this.client.filePaths().then((paths) => {
       if (this.panels) this.panels.inspector.dataFiles = paths.filter(isDataFile);
+      this.files?.show(paths, this.info?.entry ?? null);
       done();
     }, done);
+  }
+
+  /**
+   * Puts the caret at a point of a page (an outline entry's start, in
+   * points) and brings it into view, the editor focused.
+   */
+  async goTo(page: number, x: number, y: number): Promise<void> {
+    const session = this.session;
+    if (!session) return;
+    await session.click(page, x + 1, y + 1);
+    this.editor.revealPage(page);
+    const caret = this.editor.caretRect();
+    const view = element("pages");
+    if (caret) {
+      const box = view.getBoundingClientRect();
+      view.scrollTop += caret.top - box.top - box.height / 3;
+    }
+    this.editor.focus();
+  }
+
+  /** Brings an image or a data file into the project, without inserting it (#1568). */
+  async importFile(kind: "image" | "data"): Promise<void> {
+    if (!this.session) return;
+    const chosen = await window.studio.chooseFile(kind);
+    if (!chosen) return;
+    if ("error" in chosen) {
+      this.status(chosen.error);
+      return;
+    }
+    const path = await this.client.addFile(chosen.name, chosen.bytes, chosen.taken);
+    this.refreshDataFiles();
+    this.status(`Imported ${path}.`);
   }
 
   /** Shows the project's settings (#160). */
@@ -1515,14 +1630,10 @@ export class StudioWindow {
   /** What the frame shows changed: the Word outline is read while it is in view. */
   private framed(change: FrameChange): void {
     if (change.region === "dock") {
-      const shown = !change.collapsed && change.tab === "outline";
+      // The outline is read while it shows: in the dock's tab, or in the
+      // centre in the outline view (#1570).
+      const shown = (!change.collapsed && change.tab === "outline") || this.view === "outline";
       if (this.outline && this.outline.shown !== shown) this.outline.shown = shown;
-      // The view follows the dock's outline through setView, so the build
-      // follows it too; setView's own select comes back here agreeing.
-      if (shown !== (this.view === "outline")) {
-        if (this.panels) void this.setView(shown ? "outline" : "pages");
-        else this.view = shown ? "outline" : "pages";
-      }
       const toggle = element("dock-toggle");
       toggle.setAttribute("aria-expanded", String(!change.collapsed));
     }
@@ -1578,6 +1689,7 @@ export class StudioWindow {
     touches: { kind: string; path: string | null; detail: string | null }[];
     exported: Exported | null;
     exportDialog: ReturnType<ExportDialog["state"]>;
+    views: ReturnType<Views["state"]>;
     view: View; outline: { paragraphs: number; styles: string[] } | null;
     compare: { variant: string | null; laidOut: boolean; pages: number; text: string | null } | null;
   } {
@@ -1608,6 +1720,7 @@ export class StudioWindow {
       touches: this.touches.touches.map((t) => ({ ...t })),
       exported: this.exported,
       exportDialog: this.exporter.state(),
+      views: this.views.state(),
       view: this.view,
       outline: this.outline?.outline ? { paragraphs: this.outline.outline.paragraphs.length,
         styles: this.outline.outline.styles.map((s) => s.name) } : null,

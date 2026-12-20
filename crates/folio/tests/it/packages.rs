@@ -1,7 +1,7 @@
 //! Package components (SPEC §3.4, §3.6, decision D-1148-1): a directory
 //! with `folio-package.toml`, declared in `[components]` by its path, whose
-//! elements, properties, default stylesheet, words and lints a project
-//! uses by unqualified and qualified names.
+//! elements, properties, default stylesheet, words, lints and aggregates a
+//! project uses by unqualified and qualified names.
 
 use std::fs;
 use std::path::Path;
@@ -296,6 +296,144 @@ fn lints_are_functions_of_the_package() {
             (Severity::Error, "tone info".to_string()),
             (Severity::Warning, "body holds 2".to_string()),
         ]
+    );
+}
+
+/// The package `@school/house` with the aggregates `callout-count`,
+/// which reads every field, and `warnings`, which reads `tone`.
+fn aggregates_world(lib_extra: &str, main: &str) -> World {
+    let package = format!(
+        "{PACKAGE}\n[aggregates.callout-count]\nfunction = \"count\"\n\n\
+         [aggregates.warnings]\nreads = [\"tone\"]\nfunction = \"warnings\"\n"
+    );
+    let lib = format!(
+        "{LIB}\n// Every callout, nested ones too.\n\
+         #let count(all) = all.map(it => {{\n\
+         let inner = it.at(\"body\", default: none)\n\
+         int(it.element == \"callout\") + if inner == none {{ 0 }} else {{ count(inner) }}\n\
+         }}).sum(default: 0)\n\
+         #let warnings(all) = all.filter(it => it.element == \"callout\" and it.tone == \"warning\").len()\n{lib_extra}"
+    );
+    world_with(
+        "",
+        &[
+            ("house/folio-package.toml", &package),
+            ("house/lib.fol", &lib),
+            ("main.fol", main),
+        ],
+    )
+}
+
+/// A package's aggregates are functions of the package, called with its
+/// instances, and content shows their values (SPEC §3.4, #1562).
+#[test]
+fn aggregates_are_functions_of_the_package() {
+    let main = "\
+#callout(title: [A])[One.]
+
+#callout(title: [B], tone: \"warning\")[Two, holding #callout(title: [C])[three.]]
+
+There are #house.callout-count() callouts, #house.warnings() a warning, #keyword[one] keyword.
+";
+    let world = aggregates_world("", main);
+    assert_eq!(diagnostics(&world), Vec::<String>::new());
+    let value = |name: &str| folio::aggregate(&world, Target::Pdf, None, name).unwrap();
+    assert_eq!(value("house.callout-count"), Some(Value::Int(3)));
+    assert_eq!(value("house.warnings"), Some(Value::Int(1)));
+    let text = folio::text(&world, Target::Pdf, None).unwrap().unwrap();
+    let all: String = text
+        .paragraphs
+        .iter()
+        .map(|p| p.shaped.text().to_string())
+        .collect::<Vec<_>>()
+        .join("\n");
+    assert!(
+        all.contains("There are 3 callouts, 1 a warning, one keyword."),
+        "{all}"
+    );
+
+    // An aggregate sees only the fields it reads (and every part).
+    let lib = "#let titled(all) = all.filter(it => \"tone\" in it).len()\n";
+    let package_extra = "\n[aggregates.titled]\nreads = [\"title\"]\nfunction = \"titled\"\n";
+    let mut world = aggregates_world(lib, "#callout(title: [A])[One.]\n\n#house.titled()\n");
+    let package = format!(
+        "{PACKAGE}\n[aggregates.callout-count]\nfunction = \"count\"\n\n\
+         [aggregates.warnings]\nreads = [\"tone\"]\nfunction = \"warnings\"\n{package_extra}"
+    );
+    world
+        .set_file("house/folio-package.toml", package.into_bytes())
+        .unwrap();
+    assert_eq!(diagnostics(&world), Vec::<String>::new());
+    assert_eq!(
+        folio::aggregate(&world, Target::Pdf, None, "house.titled").unwrap(),
+        Some(Value::Int(0))
+    );
+}
+
+/// An aggregate function that fails, or gives what text cannot show, is an
+/// error in the package; one that reads a field no element has is an
+/// error in its manifest.
+#[test]
+fn an_aggregate_that_fails_is_an_error_in_the_package() {
+    let world = aggregates_world(
+        "#let warnings(all) = [content]\n",
+        "#callout(title: [A])[One.]\n\n#house.warnings()\n",
+    );
+    let found = located(&world);
+    assert!(
+        found
+            .iter()
+            .any(|(file, message)| file == "house/folio-package.toml"
+                && message
+                    == "package `@school/house`: aggregate `house.warnings`: \
+                    a content is not plain data"),
+        "{found:?}"
+    );
+
+    let lib = LIB.replace("#let check-callout", "#let other");
+    let package = format!("{PACKAGE}\n[aggregates.missing]\nfunction = \"nothing\"\n");
+    let world = world_with(
+        "",
+        &[
+            ("house/lib.fol", &lib),
+            ("house/folio-package.toml", &package),
+            (
+                "main.fol",
+                "#callout(title: [A])[One.]\n\n#house.missing()\n",
+            ),
+        ],
+    );
+    assert!(
+        diagnostics(&world).iter().any(|d| d.starts_with(
+            "package `@school/house`: aggregate `house.missing`: \
+             `house/lib.fol` defines no function `nothing`"
+        )),
+        "{:?}",
+        diagnostics(&world)
+    );
+
+    // No element of a package may have a field named `element`.
+    let lib = LIB.replace("tone: choice", "element: str = \"x\",\n  tone: choice");
+    let world = world_with("", &[("house/lib.fol", &lib)]);
+    assert!(
+        diagnostics(&world).iter().any(
+            |d| d.starts_with("package `@school/house`: `callout` has a field named `element`")
+        ),
+        "{:?}",
+        diagnostics(&world)
+    );
+
+    let package = format!(
+        "{PACKAGE}\n[aggregates.wrong]\nreads = [\"colour\"]\nfunction = \"check-callout\"\n"
+    );
+    let world = world_with("", &[("house/folio-package.toml", &package)]);
+    assert!(
+        diagnostics(&world).iter().any(|d| d.starts_with(
+            "package `@school/house`: aggregate `wrong` reads `colour`, \
+             which no element of the package has"
+        )),
+        "{:?}",
+        diagnostics(&world)
     );
 }
 
@@ -766,4 +904,142 @@ fn a_package_outside_the_project_is_in_the_store() {
         "callout { space-before: 9pt; }\n"
     );
     assert!(!root.join("@school").exists());
+}
+
+/// The package's manifest with editor affordances and insert entries
+/// (#1562), and a `level` field on its callout.
+fn with_affordances(extra: &str) -> World {
+    let package = format!(
+        "{PACKAGE}\n[words.form-level]\nen = \"Level\"\npl = \"Poziom\"\n\n\
+         [words.insert-callout]\nen = \"Callout with a keyword\"\n\n\
+         [affordances.callout]\ngrid = \"5mm\"\n\n\
+         [affordances.callout.fields.level]\nwidget = \"spinner\"\nmin = 1\nmax = 3\n\
+         label = \"form-level\"\n\n\
+         [affordances.callout.fields.title]\nwidget = \"multiline\"\n\n\
+         [[affordances.callout.handles]]\nfield = \"level\"\nedge = \"bottom\"\nmin = 1\n\n\
+         [insert.callout-keyword]\nlabel = \"insert-callout\"\n\
+         call = \"#callout(level: 2, title: [Note])[Some text. #keyword[word]]\"\n{extra}"
+    );
+    let lib = LIB.replace("  tone:", "  level: int = 1,\n  tone:");
+    world_with(
+        "",
+        &[
+            ("house/folio-package.toml", &package),
+            ("house/lib.fol", &lib),
+        ],
+    )
+}
+
+#[test]
+fn a_package_declares_forms_and_insert_entries() {
+    use folio::affordance::{self, FormWidget};
+    let world = with_affordances("");
+    assert_eq!(diagnostics(&world), Vec::<String>::new());
+
+    // The callout's form: its declared fields first, as declared.
+    let text = world.source("main.fol").unwrap().text().to_owned();
+    let at = text.find("Force").unwrap();
+    let found = folio::inspect::inspect(&world, Target::Pdf, None, "main.fol", at..at)
+        .unwrap()
+        .expect("the callout");
+    let found = if found.element.name.name.as_str() == "callout" {
+        found
+    } else {
+        let callout = found
+            .ancestors
+            .iter()
+            .rev()
+            .find(|a| a.name.name.as_str() == "callout")
+            .expect("a callout around")
+            .range
+            .clone();
+        folio::inspect::inspect(&world, Target::Pdf, None, "main.fol", callout)
+            .unwrap()
+            .unwrap()
+    };
+    let form = affordance::form(&world, &found, "pl");
+    let fields: Vec<_> = form
+        .fields
+        .iter()
+        .map(|f| (f.name.as_str(), f.label.as_str(), f.widget.kind()))
+        .collect();
+    assert_eq!(
+        &fields[..3],
+        [
+            ("level", "Poziom", "number"),
+            ("title", "title", "content"),
+            ("tone", "tone", "choice")
+        ],
+        "{fields:?}"
+    );
+    assert!(
+        matches!(
+            form.fields[0].widget,
+            FormWidget::Number {
+                spinner: true,
+                min: Some(1.0),
+                max: Some(3.0),
+                step: Some(1.0),
+            }
+        ),
+        "{:?}",
+        form.fields[0].widget
+    );
+    assert_eq!(form.handles.len(), 1);
+    assert_eq!(form.handles[0].field, "level");
+    let grid = form.grid.expect("a grid");
+    assert!((grid.0 - 5.0 * 72.0 / 25.4).abs() < 1e-6, "{grid:?}");
+
+    // Its entry in the insert menu, before its elements.
+    let menu = affordance::insert_menu(&world, "en");
+    let entry = menu
+        .iter()
+        .find(|e| e.entry.as_deref() == Some("callout-keyword"))
+        .expect("the package's entry");
+    assert_eq!(entry.label, "Callout with a keyword");
+    assert_eq!(entry.element, "callout");
+    assert_eq!(
+        entry.fields,
+        [
+            ("level".into(), "2".into()),
+            ("title".into(), "[Note]".into())
+        ]
+    );
+    assert_eq!(
+        entry.body.as_deref(),
+        Some("\n  Some text.\n  #keyword[word]\n")
+    );
+}
+
+#[test]
+fn a_package_s_affordances_are_checked() {
+    // An entry whose call is not one of the package's elements, pointed
+    // at in the manifest.
+    let world =
+        with_affordances("\n[insert.other]\nlabel = \"insert-callout\"\ncall = \"#figure[x]\"\n");
+    let found = located(&world);
+    assert!(
+        found.contains(&(
+            "house/folio-package.toml".into(),
+            "package `@school/house`: the insert entry `other` calls `figure`, which is not an \
+             element of the package"
+                .into()
+        )),
+        "{found:?}"
+    );
+    // What the registry checks: a field the element does not have, and a
+    // word the package does not declare.
+    let world = with_affordances(
+        "\n[affordances.keyword.fields.size]\nwidget = \"text\"\nlabel = \"form-size\"\n",
+    );
+    let found = located(&world);
+    assert!(
+        found.contains(&(
+            "house/folio-package.toml".into(),
+            "package `@school/house`: the affordances of `keyword` show `size`, which is not a \
+             field of it"
+                .into()
+        )),
+        "{found:?}"
+    );
 }

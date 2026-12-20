@@ -147,3 +147,25 @@ fn a_paragraph_opening_with_a_call_moves_by_its_name() {
         tx.move_blocks(1, 1, at(text, "Last"), true)
     });
 }
+
+#[test]
+fn a_call_moves_with_the_label_after_it() {
+    let text = "#question[\n  One.\n] <q:one>\n\n#question[Two.] <q:two>\n\nThree.\n";
+    check(
+        text,
+        "#question[Two.] <q:two>\n\n#question[\n  One.\n] <q:one>\n\nThree.\n",
+        |tx| {
+            tx.move_blocks(
+                at(text, "#question[Two"),
+                at(text, "#question[Two"),
+                0,
+                false,
+            )
+        },
+    );
+    check(
+        text,
+        "Three.\n\n#question[\n  One.\n] <q:one>\n\n#question[Two.] <q:two>\n",
+        |tx| tx.move_blocks(0, at(text, "#question[Two"), at(text, "Three"), true),
+    );
+}

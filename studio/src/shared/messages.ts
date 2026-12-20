@@ -29,7 +29,8 @@ export interface Template {
 /** What the main process tells the core process. */
 export type MainMessage =
   /** Opens the project of a folder, from all of its files. */
-  | { type: "open"; name: string; files: ProjectFile[] }
+  /** `held`: files on disk the read left out (too large, links out), which a new or renamed file must not replace. */
+  | { type: "open"; name: string; files: ProjectFile[]; held?: string[] }
   /** Files that changed on disk: `bytes` null for a file that is gone. */
   | { type: "changed"; files: { path: string; bytes: Uint8Array | null }[] }
   /** A window's renderer: the message carries its port. */
@@ -42,7 +43,9 @@ export type MainMessage =
    */
   | { type: "present"; id: number; role: "audience" | "presenter"; variant: string | null; start?: SlideStep | null }
   /** Presentation `id` ended: its windows closed. */
-  | { type: "present-end"; id: number };
+  | { type: "present-end"; id: number }
+  /** A step on disk the core asked for (`create`, `rename`) is done: its error, or null. */
+  | { type: "done"; id: number; error: string | null };
 
 /** What the core process tells the main process. */
 export type CoreMessage =
@@ -54,6 +57,13 @@ export type CoreMessage =
   | { type: "write"; path: string; bytes: Uint8Array }
   /** A file to remove from the project's folder. */
   | { type: "remove"; path: string }
+  /**
+   * Steps on disk the core waits for (#1568), answered by `done` with the
+   * same id: a new file, which must not replace one, and a file moved to
+   * another path in one step.
+   */
+  | { type: "create"; id: number; path: string; bytes: Uint8Array }
+  | { type: "rename"; id: number; from: string; to: string }
   /** A presentation ended in the core (another project opened, or its session failed): its windows close. */
   | { type: "presentation-ended"; id: number };
 

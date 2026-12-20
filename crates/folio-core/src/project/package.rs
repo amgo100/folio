@@ -1,6 +1,6 @@
 //! The package manifest (`folio-package.toml`, SPEC §3.4, decision
 //! D-1148-1): what a package component is, the properties it adds, the
-//! words it generates and its lints, read into a typed model with errors on
+//! words it generates, its lints and its aggregates, read into a typed model with errors on
 //! keys and values, as [`super::Manifest`] reads `folio.toml`.
 //!
 //! ```toml
@@ -27,6 +27,17 @@
 //! element = "callout"
 //! reads = ["title"]            # optional; every field when left out
 //! function = "check-callout"
+//!
+//! [aggregates.callout-count]
+//! reads = ["tone"]             # optional; every field when left out
+//! function = "count-callouts"
+//!
+//! [affordances.callout.fields.level]   # see `package_editor`
+//! widget = "spinner"
+//!
+//! [insert.callout]
+//! label = "insert-callout"
+//! call = "#callout(level: 1)[Text.]"
 //! ```
 
 use ecow::{EcoString, EcoVec, eco_format};
@@ -73,6 +84,8 @@ pub struct PackageManifest {
     pub words: Vec<PackageWords>,
     /// `[lints.<name>]`, in the order written.
     pub lints: Vec<PackageLint>,
+    /// `[aggregates.<name>]`, in the order written.
+    pub aggregates: Vec<PackageAggregate>,
     /// `[units.<symbol>]`: the units it adds to the unit registry (SPEC
     /// §8.1, D-1560-1).
     pub units: Vec<folio_component::UnitDecl>,
@@ -81,6 +94,11 @@ pub struct PackageManifest {
     /// `[constants.<name>]`: the named constants it adds, their values and
     /// units checked as they are read.
     pub constants: Vec<folio_component::ConstantDecl>,
+    /// `[affordances.<element>]`: how an editor shows and edits its
+    /// elements (SPEC §3.2, #1562).
+    pub affordances: Vec<Spanned<folio_component::AffordanceDecl>>,
+    /// `[insert.<name>]`: its entries in an editor's insert menu.
+    pub insert: Vec<super::PackageInsert>,
 }
 
 /// A stylesheet property a package adds: `[properties.<name>]`.
@@ -121,6 +139,20 @@ pub struct PackageLint {
     pub function: Spanned<Name>,
 }
 
+/// An aggregate of a package: `[aggregates.<name>]` (SPEC §3.4, #1562).
+#[derive(Debug, Clone, Eq, PartialEq, Hash)]
+pub struct PackageAggregate {
+    /// Its name, which content calls in the package's namespace:
+    /// `#house.callout-count()`.
+    pub name: Spanned<Name>,
+    /// `reads`: the fields of the package's elements it reads; every field
+    /// when `None`.
+    pub reads: Option<Vec<Spanned<Name>>>,
+    /// `function`: the function of the package's entry file that it calls
+    /// with the package's instances.
+    pub function: Spanned<Name>,
+}
+
 impl PackageManifest {
     /// Parses a package manifest, whose spans point into the file `file`.
     /// Returns every error found.
@@ -138,6 +170,9 @@ impl PackageManifest {
                 "units",
                 "prefixes",
                 "constants",
+                "aggregates",
+                "affordances",
+                "insert",
             ],
         );
         let package = match root.get("package") {
@@ -164,6 +199,11 @@ impl PackageManifest {
             .and_then(|v| v.table(&mut cx, "`[lints]`".into()))
             .map(|table| read_lints(&mut cx, &table))
             .unwrap_or_default();
+        let aggregates = root
+            .get("aggregates")
+            .and_then(|v| v.table(&mut cx, "`[aggregates]`".into()))
+            .map(|table| read_aggregates(&mut cx, &table))
+            .unwrap_or_default();
         let units = root
             .get("units")
             .and_then(|v| v.table(&mut cx, "`[units]`".into()))
@@ -179,13 +219,26 @@ impl PackageManifest {
             .and_then(|v| v.table(&mut cx, "`[constants]`".into()))
             .map(|table| read_constants(&mut cx, &table))
             .unwrap_or_default();
+        let affordances = root
+            .get("affordances")
+            .and_then(|v| v.table(&mut cx, "`[affordances]`".into()))
+            .map(|table| super::package_editor::read_affordances(&mut cx, &table))
+            .unwrap_or_default();
+        let insert = root
+            .get("insert")
+            .and_then(|v| v.table(&mut cx, "`[insert]`".into()))
+            .map(|table| super::package_editor::read_insert(&mut cx, &table))
+            .unwrap_or_default();
         let manifest = package.map(|mut manifest| {
             manifest.properties = properties;
             manifest.words = words;
             manifest.lints = lints;
+            manifest.aggregates = aggregates;
             manifest.units = units;
             manifest.prefixes = prefixes;
             manifest.constants = constants;
+            manifest.affordances = affordances;
+            manifest.insert = insert;
             manifest
         });
         cx.finish(manifest)
@@ -254,9 +307,12 @@ fn read_package(cx: &mut Cx, table: &Table<'_>) -> Option<PackageManifest> {
         properties: Vec::new(),
         words: Vec::new(),
         lints: Vec::new(),
+        aggregates: Vec::new(),
         units: Vec::new(),
         prefixes: Vec::new(),
         constants: Vec::new(),
+        affordances: Vec::new(),
+        insert: Vec::new(),
     })
 }
 
@@ -299,7 +355,8 @@ fn package_file(text: &str, ext: &str, what: &str) -> Result<ProjectPath, Invali
     Ok(path)
 }
 
-/// The name of an entry of `[properties]`, `[words]` or `[lints]`.
+/// The name of an entry of `[properties]`, `[words]`, `[lints]` or
+/// `[aggregates]`.
 fn entry_name(cx: &mut Cx, key: &super::de::Key<'_>) -> Option<Spanned<Name>> {
     match parse_name(key.name) {
         Ok(name) => Some(cx.spanned(name, key.span.clone())),
@@ -591,6 +648,32 @@ fn read_lints(cx: &mut Cx, table: &Table<'_>) -> Vec<PackageLint> {
     out
 }
 
+fn read_aggregates(cx: &mut Cx, table: &Table<'_>) -> Vec<PackageAggregate> {
+    let mut out = Vec::new();
+    for (key, value) in table.entries() {
+        let Some(name) = entry_name(cx, key) else {
+            continue;
+        };
+        let Some(entry) = value.table(cx, eco_format!("aggregate `{}`", name.v)) else {
+            continue;
+        };
+        entry.check_keys(cx, &["reads", "function"]);
+        let reads = entry.get("reads").map(|v| v.parse_list(cx, parse_name));
+        let function = entry
+            .require(cx, "function")
+            .and_then(|v| v.parse(cx, parse_name));
+        let Some(function) = function else {
+            continue;
+        };
+        out.push(PackageAggregate {
+            name,
+            reads,
+            function,
+        });
+    }
+    out
+}
+
 /// Letters, as a unit's or a prefix's names are.
 fn letters(text: &str) -> Result<EcoString, Invalid> {
     if !text.is_empty() && text.chars().all(char::is_alphabetic) {
@@ -832,7 +915,8 @@ edition = "2027"
              [properties.accent-bar]\ntype = \"color\"\ninitial = \"#1f5fa8\"\naffects = \"paint\"\n\n\
              [properties.bar-side]\ntype = \"left | right | none\"\ninitial = \"left\"\ninherited = true\n\n\
              [words.worked-example]\nen = \"Worked example\"\npl = \"Przykład\"\n\n\
-             [lints.callout-title]\nelement = \"callout\"\nreads = [\"title\"]\nfunction = \"check-callout\"\n"
+             [lints.callout-title]\nelement = \"callout\"\nreads = [\"title\"]\nfunction = \"check-callout\"\n\n\
+             [aggregates.callout-count]\nfunction = \"count\"\n"
         );
         let manifest = parse(&text).unwrap();
         assert_eq!(manifest.style.unwrap().v.as_str(), "house.fsty");
@@ -849,6 +933,18 @@ edition = "2027"
         assert!(matches!(side.ty.v, PropertyType::AnyOf(_)));
         assert_eq!(manifest.words[0].words.len(), 2);
         assert_eq!(manifest.lints[0].function.v.as_str(), "check-callout");
+        let [count] = &manifest.aggregates[..] else {
+            panic!("one aggregate");
+        };
+        assert_eq!(count.name.v.as_str(), "callout-count");
+        assert_eq!(count.reads, None);
+        assert_eq!(count.function.v.as_str(), "count");
+        // An aggregate names its function.
+        let errors = parse(&format!("{MINIMAL}\n[aggregates.x]\nreads = []\n")).unwrap_err();
+        assert!(
+            errors.iter().any(|e| e.message.contains("function")),
+            "{errors:?}"
+        );
     }
 
     #[test]

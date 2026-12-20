@@ -24,12 +24,20 @@ Prebuilt binaries for hosts, and how a host bundles them, are in
 
 Each version lists what it adds and, before 1.0, what it breaks.
 
-## 0.2.43
+## 0.2.44
 
 `version().features` no longer lists `citations`: citations and
 bibliographies are the first-party component `citations`, which a
 project declares in `[components]` and every addon has (#1586,
 D-1586-1). Breaks a host that looked for `citations` in `features`.
+
+## 0.2.43
+
+Adds `Project.outline(pages)` (SPEC §12.4, #1568): the navigator's
+outline of a build's pages, its sections, slides, and the elements a
+component declares slides (an exam's questions) with their numbered parts,
+each `{ kind, element, name, depth, number, title, parent, next, at }`,
+`element` naming it among the pages' elements as `dropBlock` takes it. Breaks nothing.
 
 ## 0.2.42
 
