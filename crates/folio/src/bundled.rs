@@ -42,5 +42,17 @@ pub const EXAM: BundledPackage = BundledPackage {
         ),
         ("lib.fol", include_bytes!("../packages/exam/lib.fol")),
         ("exam.fsty", include_bytes!("../packages/exam/exam.fsty")),
+        (
+            "template/folio.toml",
+            include_bytes!("../packages/exam/template/folio.toml"),
+        ),
+        (
+            "template/main.fol",
+            include_bytes!("../packages/exam/template/main.fol"),
+        ),
+        (
+            "template/styles/exam.fsty",
+            include_bytes!("../packages/exam/template/styles/exam.fsty"),
+        ),
     ],
 };
