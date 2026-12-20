@@ -8,10 +8,11 @@
   - combobox "target":
     - option "pdf" [selected]
     - option "docx"
-  - text: Compare
-  - combobox "Variant beside it":
-    - option "—" [selected]
-    - option "markscheme"
+  - group "Compare variants":
+    - text: Compare
+    - combobox "Variant beside it":
+      - option "—" [selected]
+      - option "markscheme"
   - checkbox "Show hidden"
   - text: Show hidden
   - radiogroup "View":
