@@ -709,6 +709,13 @@ fn check_affordances(cx: &mut Checker, decls: &Declarations) {
                     (matches!(ty, FieldType::Str | FieldType::Content), None)
                 }
                 Widget::Label => (*ty == FieldType::Ref, None),
+                Widget::DataFile => (
+                    matches!(
+                        ty,
+                        FieldType::Any | FieldType::Array(_) | FieldType::Dict(_)
+                    ),
+                    None,
+                ),
                 _ => (true, None),
             };
             if !fits {

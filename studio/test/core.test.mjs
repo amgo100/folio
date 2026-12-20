@@ -304,7 +304,7 @@ test("a window reaches only its calls", () => {
   assert.deepEqual(Object.keys(a).sort(), [
     "addFile", "addNote", "blockAt", "builds", "canShowHidden", "changes", "check", "commentAreas", "commentEdits", "comments", "complete",
     "deckManifest", "deckSteps", "definition", "definitionEdit", "definitions", "docxOutline",
-    "dropBlock", "editSettings", "elementStyle", "exportBuilds", "floatTargets", "formatElement", "formatFloat", "formulaSpeech", "glyphs",
+    "dropBlock", "editSettings", "elementStyle", "exportBuilds", "filePaths", "floatTargets", "formatElement", "formatFloat", "formulaSpeech", "glyphs",
     "graphic",
     "graphicEdit", "graphicLabel", "handles", "hover", "info", "insertMenu", "insertable", "inspect", "inspectorForm", "labels",
     "layout", "liveSamples", "marginColumn", "masters", "mathEdit", "mathFormula", "mathText", "moveNote", "moveStep",

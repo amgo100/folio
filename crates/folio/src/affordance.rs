@@ -24,6 +24,7 @@ use folio_component::{
 };
 
 use crate::World;
+use folio_syntax::ast::{self, AstNode};
 use folio_syntax::{LinkedNode, SyntaxKind};
 
 use crate::inspect::{BodyShape, Inspection, Written};
@@ -103,6 +104,23 @@ pub enum FormWidget {
         /// content is edited on the page.
         content: bool,
     },
+    /// A picker of the project's data files (#160): the field written as
+    /// the call that reads one, `csv("assets/ranges.csv")`.
+    DataFile {
+        /// The file the call reads, where the field is written as such a
+        /// call; `None` where it is not written, or written otherwise
+        /// (then edited as source).
+        path: Option<EcoString>,
+        /// The reader the call names: `csv`, `json`, `toml`, `yaml` or
+        /// `read`.
+        reader: Option<EcoString>,
+        /// What the call writes after the path, as written: `, format:
+        /// "x"`; empty where nothing.
+        rest: EcoString,
+        /// Whether the field is written otherwise than as a reader's call:
+        /// the host shows its source.
+        other: bool,
+    },
     /// A box for any other value, as script source.
     Source,
     /// Not shown.
@@ -111,8 +129,8 @@ pub enum FormWidget {
 
 impl FormWidget {
     /// Its kind's name, as hosts read it: `number`, `slider`, `toggle`,
-    /// `choice`, `text`, `content`, `label`, `function`, `source` or
-    /// `hidden`.
+    /// `choice`, `text`, `content`, `label`, `function`, `data-file`,
+    /// `source` or `hidden`.
     pub fn kind(&self) -> &'static str {
         match self {
             Self::Number { .. } => "number",
@@ -123,6 +141,7 @@ impl FormWidget {
             Self::Content { .. } => "content",
             Self::Label => "label",
             Self::Function { .. } => "function",
+            Self::DataFile { .. } => "data-file",
             Self::Source => "source",
             Self::Hidden => "hidden",
         }
@@ -219,6 +238,66 @@ fn widget_of_type(ty: &str) -> FormWidget {
             None => FormWidget::Source,
         },
     }
+}
+
+/// The readers of data files a picker writes (SPEC §4.4).
+const READERS: [&str; 5] = ["csv", "json", "toml", "yaml", "read"];
+
+/// The reader a data file's extension takes: `csv` for `.csv`, `yaml` for
+/// `.yaml` and `.yml`, and so on; `read`, which gives the text, for any
+/// other.
+pub fn reader_for(path: &str) -> &'static str {
+    let extension = path
+        .rsplit_once('.')
+        .map(|(_, e)| e.to_ascii_lowercase())
+        .unwrap_or_default();
+    match extension.as_str() {
+        "csv" => "csv",
+        "json" => "json",
+        "toml" => "toml",
+        "yaml" | "yml" => "yaml",
+        _ => "read",
+    }
+}
+
+/// A data-file widget for the value a call writes where it is one call of
+/// a reader with a string literal first (`csv("assets/ranges.csv")`), else
+/// none.
+fn data_file_widget(written: Option<&Written>) -> Option<FormWidget> {
+    let written = written?;
+    let root = folio_syntax::parse_code(&written.text);
+    if !root.errors_and_warnings().0.is_empty() {
+        return None;
+    }
+    let root = LinkedNode::new(&root);
+    let mut items = root.children().filter(|c| !c.kind().is_trivia());
+    let (Some(call), None) = (items.next(), items.next()) else {
+        return None;
+    };
+    let ast::Expr::Ident(reader) = call.cast::<ast::FuncCall<'_>>()?.callee() else {
+        return None;
+    };
+    let reader = READERS.into_iter().find(|r| *r == reader.get().as_str())?;
+    let args = call.children().find(|c| c.kind() == SyntaxKind::Args)?;
+    let mut inside = args.children().filter(|c| !c.kind().is_trivia());
+    // `(`, the path as a string literal, and what follows it up to `)`;
+    // not a trailing content block (`csv("a")[..]`).
+    inside
+        .next()
+        .filter(|c| c.kind() == SyntaxKind::LeftParen)?;
+    let path_node = inside.next()?;
+    let path = path_node.cast::<ast::Str<'_>>()?.get();
+    let close = args
+        .children()
+        .last()
+        .filter(|c| c.kind() == SyntaxKind::RightParen)?;
+    let rest = written.text[path_node.range().end..close.range().start].trim_end();
+    Some(FormWidget::DataFile {
+        path: Some(path),
+        reader: Some(reader.into()),
+        rest: rest.into(),
+        other: false,
+    })
 }
 
 /// A function widget for the value a call writes: its parameters and body
@@ -321,6 +400,12 @@ fn widget(ty: &str, declared: Option<&Widget>) -> FormWidget {
         }
         Some(Widget::Label) => FormWidget::Label,
         Some(Widget::Hidden) => FormWidget::Hidden,
+        Some(Widget::DataFile) => FormWidget::DataFile {
+            path: None,
+            reader: None,
+            rest: EcoString::new(),
+            other: false,
+        },
         _ => of_type,
     }
 }
@@ -366,6 +451,18 @@ pub fn form(world: &World, inspection: &Inspection, lang: &str) -> Form {
                 .cloned();
             let widget = match widget(&field.ty, affordance.map(|a| &a.widget)) {
                 FormWidget::Function { .. } => closure_widget(field.written.as_ref()),
+                FormWidget::DataFile { .. } => {
+                    data_file_widget(field.written.as_ref()).unwrap_or(FormWidget::DataFile {
+                        path: None,
+                        reader: None,
+                        rest: EcoString::new(),
+                        other: field.written.is_some(),
+                    })
+                }
+                // Any field written as a reader's call of a file picks it.
+                FormWidget::Source => {
+                    data_file_widget(field.written.as_ref()).unwrap_or(FormWidget::Source)
+                }
                 other => other,
             };
             FormField {
@@ -659,7 +756,9 @@ fn entries(
 
 #[cfg(test)]
 mod tests {
-    use super::{FormWidget, choices, closure_widget, placeholder, widget_of_type};
+    use super::{
+        FormWidget, choices, closure_widget, data_file_widget, placeholder, widget_of_type,
+    };
     use crate::inspect::Written;
 
     fn closure(text: &str) -> FormWidget {
@@ -704,6 +803,46 @@ mod tests {
             assert_eq!(closure(text), function(None, None, false), "{text}");
         }
         assert_eq!(closure_widget(None), function(None, None, false));
+    }
+
+    #[test]
+    fn reader_calls_are_data_files() {
+        let read = |text: &str| {
+            data_file_widget(Some(&Written {
+                text: text.into(),
+                range: 0..text.len(),
+                positional: false,
+            }))
+        };
+        assert_eq!(
+            read("csv(\"assets/a.csv\")"),
+            Some(FormWidget::DataFile {
+                path: Some("assets/a.csv".into()),
+                reader: Some("csv".into()),
+                rest: "".into(),
+                other: false,
+            })
+        );
+        assert_eq!(
+            read("read(\"a.dat\", format: \"dat\")"),
+            Some(FormWidget::DataFile {
+                path: Some("a.dat".into()),
+                reader: Some("read".into()),
+                rest: ", format: \"dat\"".into(),
+                other: false,
+            })
+        );
+        // Another call, a path that is no literal, two items or a call with
+        // a content block after it is none.
+        for text in [
+            "image(\"a.png\")",
+            "csv(path)",
+            "csv(\"a\") + 1",
+            "(1, 2)",
+            "csv(\"a\")[x]",
+        ] {
+            assert_eq!(read(text), None, "{text}");
+        }
     }
 
     #[test]

@@ -150,6 +150,11 @@ pub enum Widget {
     Label,
     /// Not shown: the field is edited on the page or in source.
     Hidden,
+    /// A picker of the project's data files, the field written as the
+    /// call that reads the file chosen (`csv("assets/ranges.csv")`), the
+    /// reader chosen from its extension. For a field that takes data:
+    /// `any`, an array or a dictionary (#160).
+    DataFile,
 }
 
 /// The range and step of a number a widget or a handle sets.

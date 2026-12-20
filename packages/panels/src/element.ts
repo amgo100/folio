@@ -33,7 +33,7 @@ import { EditorView } from "@codemirror/view";
 import type { Extension } from "@codemirror/state";
 import type { Diagnostic, StyleDeclaration } from "./core.ts";
 import type { FormField } from "./core.ts";
-import { functionSource, showable, shownValue, typedParams } from "./inspector.ts";
+import { dataFileSource, functionSource, showable, shownValue, typedParams } from "./inspector.ts";
 import type {
   BuildSwitcher, DiagnosticsPanel, InsertMenu, Inspector, Model, Panels, StepStrip, StylePanel,
 } from "./models.ts";
@@ -300,6 +300,7 @@ function fieldControl(model: Inspector, f: FormField, id: string, key: string): 
     return wrap;
   }
   if (kind === "function" && f.widget.kind === "function") return functionControl(model, f, f.widget, wrap, id, key);
+  if (kind === "data-file" && f.widget.kind === "data-file") return dataFileControl(model, f, f.widget, wrap, id, key);
   const multiline = (kind === "text" || kind === "content") && "multiline" in f.widget && f.widget.multiline;
   const input = multiline ? el("textarea") : el("input");
   input.id = id;
@@ -356,6 +357,53 @@ function fieldControl(model: Inspector, f: FormField, id: string, key: string): 
       wrap.append(b);
     }
   }
+  return wrap;
+}
+
+/**
+ * A data-file field (#160): a menu of the project's data files, which the
+ * host keeps in `dataFiles`, the field written as the call that reads the
+ * file chosen, by the reader its extension takes; and *Import…*, which asks
+ * the host (`folio-import-data`, with the field's name in `detail`) to
+ * bring a file into the project and set the field to it
+ * (`Inspector.setField`).
+ */
+function dataFileControl(model: Inspector, f: FormField,
+  w: { path: string | null; reader: string | null; rest: string }, wrap: HTMLElement, id: string, key: string): HTMLElement {
+  wrap.classList.add("data-file");
+  const select = el("select");
+  select.id = id;
+  select.dataset.key = key;
+  const none = el("option", undefined, w.path === null ? "(none)" : "");
+  none.value = "";
+  select.append(none);
+  const files = new Set(model.dataFiles);
+  // The file written, though the project does not hold it, stays listed.
+  if (w.path !== null) files.add(w.path);
+  for (const file of [...files].sort()) {
+    const option = el("option", undefined, file);
+    option.value = file;
+    select.append(option);
+  }
+  select.value = w.path ?? "";
+  select.addEventListener("change", () => {
+    if (select.value === (w.path ?? "")) return;
+    if (select.value === "") {
+      if (f.written !== null && !f.written.positional && !f.required) void model.removeField(f.name);
+      else select.value = w.path ?? "";
+      return;
+    }
+    void model.setField(f.name, dataFileSource(select.value, w));
+  });
+  const choose = el("button", undefined, "Import…");
+  choose.type = "button";
+  choose.dataset.key = `${key}:import`;
+  choose.title = "Bring a data file into the project and read it here";
+  choose.addEventListener("click", () => {
+    wrap.dispatchEvent(new CustomEvent("folio-import-data", { bubbles: true, composed: true,
+      detail: { field: f.name } }));
+  });
+  wrap.append(select, choose);
   return wrap;
 }
 

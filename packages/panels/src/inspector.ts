@@ -96,6 +96,8 @@ export function showable(field: FormField): boolean {
     case "label": return /^<.*>$/.test(source.trim());
     // A value that is no closure, such as a function's name, is source.
     case "function": return field.widget.params !== null;
+    // A value that is no reader's call of a literal path is source.
+    case "data-file": return !field.widget.other;
     default: return true;
   }
 }
@@ -157,6 +159,38 @@ function topLevelComma(text: string): boolean {
     }
   }
   return false;
+}
+
+/** The extensions of the data files a picker lists, and the reader each takes. */
+const READERS: Record<string, string> = { csv: "csv", json: "json", toml: "toml", yaml: "yaml", yml: "yaml" };
+
+/** Whether a project file is a data file a picker lists (#160). */
+export function isDataFile(path: string): boolean {
+  // Not the project's manifest and lockfile, which are no one's data.
+  if (path === "folio.toml" || path === "folio.lock") return false;
+  return /\.(csv|json|toml|ya?ml|txt|tsv|dat)$/iu.test(path);
+}
+
+/**
+ * The reader a data file's extension takes, as `folio::affordance`
+ * chooses it: `csv` for `.csv`, `yaml` for `.yaml` and `.yml`, and so on,
+ * and `read`, which gives the text, for any other.
+ */
+export function readerFor(path: string): string {
+  const dot = path.lastIndexOf(".");
+  return READERS[dot < 0 ? "" : path.slice(dot + 1).toLowerCase()] ?? "read";
+}
+
+/**
+ * The call that reads `path`, as a data-file field writes it: the reader
+ * its extension takes, and what the call wrote after the path (`rest`)
+ * where the reader stays the same.
+ */
+export function dataFileSource(path: string, was: { reader: string | null; rest: string } | null = null): string {
+  const reader = readerFor(path);
+  const literal = `"${path.replace(/\\/gu, "\\\\").replace(/"/gu, "\\\"")}"`;
+  const rest = was !== null && was.reader === reader ? was.rest : "";
+  return `${reader}(${literal}${rest})`;
 }
 
 /** A number kept within a widget's range and on its steps. */

@@ -130,6 +130,12 @@ export type FormWidget =
    * content block, which the page edits.
    */
   | { kind: "function"; params: string | null; body: string | null; content: boolean }
+  /**
+   * A data file (API 0.2.38): the file and reader of the call that reads
+   * it, `csv("assets/ranges.csv")`, what the call writes after the path,
+   * and whether the field is written otherwise (edited as source).
+   */
+  | { kind: "data-file"; path: string | null; reader: string | null; rest: string; other: boolean }
   | { kind: "toggle" | "label" | "source" | "hidden" };
 
 /** A field of an inspector's form. */

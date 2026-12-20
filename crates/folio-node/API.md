@@ -24,6 +24,18 @@ Prebuilt binaries for hosts, and how a host bundles them, are in
 
 Each version lists what it adds and, before 1.0, what it breaks.
 
+## 0.2.38
+
+Adds the `data-file` widget to inspector forms (SPEC §12.4, #160).
+`Project.inspectorForm` answers a field that a component shows with a
+data-file picker (a plot series' `data`), or any field written as a call
+of `csv`, `json`, `toml`, `yaml` or `read` whose first argument is a path
+written as a string, with `{ kind: "data-file", path, reader, rest, other
+}`: the path and reader of that call, what the call writes after the path
+(`, format: "x"`), and `other` where the field is written otherwise, which
+a host edits as source. A host writes the field as the call of the reader
+the chosen file's extension takes. Breaks nothing.
+
 ## 0.2.36
 
 Adds the `function` widget to inspector forms (SPEC §12.4, #160).
