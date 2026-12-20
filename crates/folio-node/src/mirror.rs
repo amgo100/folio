@@ -83,6 +83,17 @@ impl Host {
     }
 }
 
+impl Host {
+    /// Whether every build of the project runs the leak check when it is
+    /// compiled (SPEC §6.4, [`folio::checks_leaks_by_default`]): `[leaks]
+    /// check`, a numbering group of two or more variants, strict mode or a
+    /// CI build. Where it does, a build that leaks has `leak` errors and
+    /// writes nothing; where it does not, a compiled build was not checked.
+    pub fn checks_leaks(&self) -> bool {
+        folio::checks_leaks_by_default(self.world())
+    }
+}
+
 fn node(node: &MirrorNode) -> Value {
     let level = match node.role {
         MirrorRole::Heading(level) => Some(level),

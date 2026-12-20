@@ -100,7 +100,7 @@ fn new_refuses_what_it_cannot_make() {
     assert_eq!(output.status.code(), Some(2));
     assert!(
         stderr(&output).contains("no template `poster`")
-            && stderr(&output).contains("`exam`, `notes` and `slides`"),
+            && stderr(&output).contains("`notes`, `slides` and `exam`"),
         "{}",
         stderr(&output)
     );

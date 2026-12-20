@@ -1,0 +1,169 @@
+# Folio layout golden file (lengths in points): scripts/bless.sh rewrites it.
+master 595.28 × 841.89, 1 page(s)
+page 1 595.28 × 841.89, 14 line(s)
+  box (56.69, 56.69) 481.89 × 728.50 main.fol:1:2 baselines 20.82..429.09
+    box (0.00, 0.00) 481.89 × 432.60 main.fol:1:2 baselines 20.82..429.09
+      box (0.00, 0.00) 481.89 × 29.86 main.fol:1:2 baselines 20.82..20.82 keep penalty 10000
+        text (0.00, 20.82) SourceSerif4-Bold 16.80 w 152.54 20 glyph(s) "Light from the stars"
+      box (0.00, 46.66) 481.89 × 115.95 main.fol:7:1 baselines 18.64..109.02
+        box (0.00, 0.00) 481.89 × 26.98 main.fol:7:1 baselines 18.64..18.64 keep penalty 10000
+          text (0.00, 18.64) SourceSerif4-Bold 14.70 w 55.37 7 glyph(s) "Photons"
+        box (0.00, 32.23) 481.89 × 21.22 main.fol:9:1 baselines 14.29..14.29
+          text (0.00, 14.29) SourceSerif4-Regular 10.50 w 158.77 34 glyph(s) "Light travels through a vacuum at "
+          box (158.77, 5.58) 72.72 × 8.94 main.fol:9:36
+            text (0.00, 8.71) NewCMMath-Regular 10.50 w 18.67 4 glyph(s) "3.00"
+            text (21.00, 8.71) NewCMMath-Regular 10.50 w 8.17 1 glyph(s) "×"
+            text (31.50, 8.71) NewCMMath-Regular 10.50 w 10.50 2 glyph(s) "10"
+            text (42.00, 4.90) NewCMMath-Regular 7.35 w 3.67 1 glyph(s) "8"
+            text (48.02, 8.71) NewCMMath-Regular 10.50 w 8.83 1 glyph(s) "m"
+            text (58.60, 8.71) NewCMMath-Regular 10.50 w 4.14 1 glyph(s) "s"
+            text (62.74, 4.90) NewCMMath-Regular 7.35 w 5.72 1 glyph(s) "−"
+            text (68.45, 4.90) NewCMMath-Regular 7.35 w 3.67 1 glyph(s) "1"
+          text (231.49, 14.29) SourceSerif4-Regular 10.50 w 112.85 24 glyph(s) ". A photon of frequency "
+          box (344.34, 6.89) 6.09 × 9.55 main.fol:10:11
+            text (0.00, 7.40) NewCMMath-Regular 10.50 w 6.09 1 glyph(s) "𝑓"
+          text (350.43, 14.29) SourceSerif4-Regular 10.50 w 87.09 19 glyph(s) " carries the energy"
+        box (0.00, 58.70) 481.89 × 9.56 main.fol:12:1 baselines 7.40..7.40
+          text (223.72, 7.40) NewCMMath-Regular 10.50 w 8.32 1 glyph(s) "𝐸"
+          text (234.95, 7.40) NewCMMath-Regular 10.50 w 8.17 1 glyph(s) "="
+          text (246.04, 7.40) NewCMMath-Regular 10.50 w 6.05 1 glyph(s) "ℎ"
+          text (252.08, 7.40) NewCMMath-Regular 10.50 w 6.09 1 glyph(s) "𝑓"
+        box (0.00, 73.50) 481.89 × 42.44 main.fol:14:1 baselines 14.29..35.51
+          text (0.00, 14.29) SourceSerif4-Regular 10.50 w 31.98 6 glyph(s) "where "
+          box (31.98, 5.50) 88.75 × 9.02 main.fol:14:8
+            text (0.00, 8.79) NewCMMath-Regular 10.50 w 6.05 1 glyph(s) "ℎ"
+            text (8.96, 8.79) NewCMMath-Regular 10.50 w 8.17 1 glyph(s) "="
+            text (20.05, 8.79) NewCMMath-Regular 10.50 w 18.67 4 glyph(s) "6.63"
+            text (41.05, 8.79) NewCMMath-Regular 10.50 w 8.17 1 glyph(s) "×"
+            text (51.56, 8.79) NewCMMath-Regular 10.50 w 10.50 2 glyph(s) "10"
+            text (62.06, 4.98) NewCMMath-Regular 7.35 w 5.72 1 glyph(s) "−"
+            text (67.77, 4.98) NewCMMath-Regular 7.35 w 7.35 2 glyph(s) "34"
+            text (77.46, 8.79) NewCMMath-Regular 10.50 w 5.40 1 glyph(s) "J"
+            text (84.61, 8.79) NewCMMath-Regular 10.50 w 4.14 1 glyph(s) "s"
+          text (120.73, 14.29) SourceSerif4-Regular 10.50 w 266.24 57 glyph(s) " is the Planck constant. An electron accelerated through "
+          box (386.97, 7.12) 14.96 × 7.40 main.fol:15:30
+            text (0.00, 7.17) NewCMMath-Regular 10.50 w 5.25 1 glyph(s) "1"
+            text (7.00, 7.17) NewCMMath-Regular 10.50 w 7.96 1 glyph(s) "V"
+          text (401.93, 14.29) SourceSerif4-Regular 10.50 w 30.24 7 glyph(s) " gains "
+          box (432.17, 7.12) 19.62 × 7.40 main.fol:15:50
+            text (0.00, 7.17) NewCMMath-Regular 10.50 w 5.25 1 glyph(s) "1"
+            text (7.00, 7.17) NewCMMath-Regular 10.50 w 12.62 2 glyph(s) "eV"
+          text (451.79, 14.29) SourceSerif4-Regular 10.50 w 26.82 6 glyph(s) " of en"
+          text (478.61, 14.29) SourceSerif4-Regular 10.50 w 3.28 1 glyph(s) "-"
+          text (0.00, 35.51) SourceSerif4-Regular 10.50 w 76.78 18 glyph(s) "ergy: its charge, "
+          box (76.78, 26.80) 70.24 × 8.94 main.fol:16:14
+            text (0.00, 8.71) NewCMMath-Regular 10.50 w 23.92 5 glyph(s) "1.602"
+            text (26.25, 8.71) NewCMMath-Regular 10.50 w 8.17 1 glyph(s) "×"
+            text (36.75, 8.71) NewCMMath-Regular 10.50 w 10.50 2 glyph(s) "10"
+            text (47.25, 4.90) NewCMMath-Regular 7.35 w 5.72 1 glyph(s) "−"
+            text (52.97, 4.90) NewCMMath-Regular 7.35 w 7.35 2 glyph(s) "19"
+            text (62.66, 8.71) NewCMMath-Regular 10.50 w 7.58 1 glyph(s) "C"
+          text (147.02, 35.51) SourceSerif4-Regular 10.50 w 74.33 17 glyph(s) ", times one volt."
+      box (0.00, 172.60) 481.89 × 74.67 main.fol:18:1 baselines 18.64..67.74
+        box (0.00, 0.00) 481.89 × 26.98 main.fol:18:1 baselines 18.64..18.64 keep penalty 10000
+          text (0.00, 18.64) SourceSerif4-Bold 14.70 w 65.61 9 glyph(s) "Distances"
+        box (0.00, 32.23) 481.89 × 42.44 main.fol:20:1 baselines 14.29..35.51
+          text (0.00, 14.29) SourceSerif4-Regular 10.50 w 58.75 13 glyph(s) "The Earth is "
+          box (58.75, 6.77) 22.75 × 7.75 main.fol:20:14
+            text (0.00, 7.52) NewCMMath-Regular 10.50 w 5.25 1 glyph(s) "1"
+            text (7.00, 7.52) NewCMMath-Regular 10.50 w 15.75 2 glyph(s) "AU"
+          text (81.50, 14.29) SourceSerif4-Regular 10.50 w 243.38 54 glyph(s) " from the Sun. Proxima Centauri, the nearest star, is "
+          box (324.89, 7.00) 28.97 × 9.44 main.fol:21:10
+            text (0.00, 7.29) NewCMMath-Regular 10.50 w 18.67 4 glyph(s) "4.24"
+            text (20.42, 7.29) NewCMMath-Regular 10.50 w 8.55 2 glyph(s) "ly"
+          text (353.85, 14.29) SourceSerif4-Regular 10.50 w 43.08 10 glyph(s) " away, or "
+          box (396.93, 7.30) 30.92 × 9.03 main.fol:21:37
+            text (0.00, 6.99) NewCMMath-Regular 10.50 w 18.67 4 glyph(s) "1.30"
+            text (20.42, 6.99) NewCMMath-Regular 10.50 w 10.50 2 glyph(s) "pc"
+          text (427.85, 14.29) SourceSerif4-Regular 10.50 w 54.04 13 glyph(s) ": a parsec is"
+          text (0.00, 35.51) SourceSerif4-Regular 10.50 w 29.04 6 glyph(s) "about "
+          box (29.04, 28.22) 28.97 × 9.44 main.fol:22:1
+            text (0.00, 7.29) NewCMMath-Regular 10.50 w 18.67 4 glyph(s) "3.26"
+            text (20.42, 7.29) NewCMMath-Regular 10.50 w 8.55 2 glyph(s) "ly"
+          text (58.01, 35.51) SourceSerif4-Regular 10.50 w 3.15 1 glyph(s) "."
+      box (0.00, 257.27) 481.89 × 94.07 main.fol:24:1 baselines 18.64..87.14
+        box (0.00, 0.00) 481.89 × 26.98 main.fol:24:1 baselines 18.64..18.64 keep penalty 10000
+          text (0.00, 18.64) SourceSerif4-Bold 14.70 w 86.16 12 glyph(s) "Black bodies"
+        box (0.00, 32.23) 481.89 × 21.22 main.fol:26:1 baselines 14.29..14.29
+          text (0.00, 14.29) SourceSerif4-Regular 10.50 w 73.37 17 glyph(s) "A star of radius "
+          box (73.37, 9.65) 4.87 × 4.76 main.fol:26:18
+            text (0.00, 4.64) NewCMMath-Regular 10.50 w 4.87 1 glyph(s) "𝑟"
+          text (78.25, 14.29) SourceSerif4-Regular 10.50 w 120.50 25 glyph(s) " and surface temperature "
+          box (198.74, 7.18) 7.69 × 7.11 main.fol:26:46
+            text (0.00, 7.11) NewCMMath-Regular 10.50 w 7.69 1 glyph(s) "𝑇"
+          text (206.43, 14.29) SourceSerif4-Regular 10.50 w 89.33 19 glyph(s) " radiates the power"
+        box (0.00, 58.70) 481.89 × 8.90 main.fol:28:1 baselines 8.79..8.79
+          text (210.42, 8.79) NewCMMath-Regular 10.50 w 8.21 1 glyph(s) "𝑃"
+          text (221.55, 8.79) NewCMMath-Regular 10.50 w 8.17 1 glyph(s) "="
+          text (232.64, 8.79) NewCMMath-Regular 10.50 w 5.25 1 glyph(s) "4"
+          text (237.89, 8.79) NewCMMath-Regular 10.50 w 6.25 1 glyph(s) "𝜋"
+          text (244.13, 8.79) NewCMMath-Regular 10.50 w 4.87 1 glyph(s) "𝑟"
+          text (249.01, 4.98) NewCMMath-Regular 7.35 w 3.67 1 glyph(s) "2"
+          text (253.27, 8.79) NewCMMath-Regular 10.50 w 6.25 1 glyph(s) "𝜎"
+          text (259.52, 8.79) NewCMMath-Regular 10.50 w 7.69 1 glyph(s) "𝑇"
+          text (267.20, 4.98) NewCMMath-Regular 7.35 w 3.67 1 glyph(s) "4"
+        box (0.00, 72.85) 481.89 × 21.22 main.fol:30:1 baselines 14.29..14.29
+          text (0.00, 14.29) SourceSerif4-Regular 10.50 w 23.32 5 glyph(s) "with "
+          box (23.32, 5.50) 125.47 × 9.02 main.fol:30:6
+            text (0.00, 8.79) NewCMMath-Regular 10.50 w 6.25 1 glyph(s) "𝜎"
+            text (9.16, 8.79) NewCMMath-Regular 10.50 w 8.17 1 glyph(s) "="
+            text (20.25, 8.79) NewCMMath-Regular 10.50 w 18.81 4 glyph(s) "5.67"
+            text (41.39, 8.79) NewCMMath-Regular 10.50 w 8.17 1 glyph(s) "×"
+            text (51.89, 8.79) NewCMMath-Regular 10.50 w 10.50 2 glyph(s) "10"
+            text (62.39, 4.98) NewCMMath-Regular 7.35 w 5.72 1 glyph(s) "−"
+            text (68.11, 4.98) NewCMMath-Regular 7.35 w 3.67 1 glyph(s) "8"
+            text (74.12, 8.79) NewCMMath-Regular 10.50 w 10.89 1 glyph(s) "W"
+            text (86.76, 8.79) NewCMMath-Regular 10.50 w 8.83 1 glyph(s) "m"
+            text (95.59, 4.98) NewCMMath-Regular 7.35 w 5.72 1 glyph(s) "−"
+            text (101.31, 4.98) NewCMMath-Regular 7.35 w 3.67 1 glyph(s) "2"
+            text (107.32, 8.79) NewCMMath-Regular 10.50 w 8.17 1 glyph(s) "K"
+            text (115.49, 4.98) NewCMMath-Regular 7.35 w 5.72 1 glyph(s) "−"
+            text (121.21, 4.98) NewCMMath-Regular 7.35 w 3.67 1 glyph(s) "4"
+          text (148.79, 14.29) SourceSerif4-Regular 10.50 w 3.15 1 glyph(s) "."
+      box (0.00, 361.35) 481.89 × 71.26 main.fol:32:1 baselines 18.64..67.74
+        box (0.00, 0.00) 481.89 × 26.98 main.fol:32:1 baselines 18.64..18.64 keep penalty 10000
+          text (0.00, 18.64) SourceSerif4-Bold 14.70 w 38.66 5 glyph(s) "Gases"
+        box (0.00, 32.23) 481.89 × 39.03 main.fol:34:1 baselines 14.29..35.51
+          text (0.00, 14.29) SourceSerif4-Regular 10.50 w 74.49 15 glyph(s) "One mole holds "
+          box (74.49, 5.58) 112.01 × 11.30 main.fol:34:17
+            text (0.00, 8.71) NewCMMath-Regular 10.50 w 9.54 1 glyph(s) "𝑁"
+            text (8.01, 11.30) NewCMMath-Regular 7.35 w 5.51 1 glyph(s) "A"
+            text (17.03, 8.71) NewCMMath-Regular 10.50 w 8.17 1 glyph(s) "="
+            text (28.11, 8.71) NewCMMath-Regular 10.50 w 23.92 5 glyph(s) "6.022"
+            text (54.37, 8.71) NewCMMath-Regular 10.50 w 8.17 1 glyph(s) "×"
+            text (64.87, 8.71) NewCMMath-Regular 10.50 w 10.50 2 glyph(s) "10"
+            text (75.37, 4.90) NewCMMath-Regular 7.35 w 7.35 2 glyph(s) "23"
+            text (85.06, 8.71) NewCMMath-Regular 10.50 w 16.97 3 glyph(s) "mol"
+            text (102.03, 4.90) NewCMMath-Regular 7.35 w 5.72 1 glyph(s) "−"
+            text (107.74, 4.90) NewCMMath-Regular 7.35 w 3.67 1 glyph(s) "1"
+          text (186.49, 14.29) SourceSerif4-Regular 10.50 w 67.32 16 glyph(s) " particles, and "
+          box (253.82, 7.12) 27.81 × 9.21 main.fol:35:1
+            text (0.00, 7.17) NewCMMath-Regular 10.50 w 5.44 1 glyph(s) "𝑝"
+            text (5.44, 7.17) NewCMMath-Regular 10.50 w 8.37 1 glyph(s) "𝑉"
+            text (16.72, 7.17) NewCMMath-Regular 10.50 w 8.17 1 glyph(s) "="
+          box (281.63, 7.12) 22.21 × 7.40 main.fol:35:1
+            text (0.00, 7.17) NewCMMath-Regular 10.50 w 6.30 1 glyph(s) "𝑛"
+            text (6.30, 7.17) NewCMMath-Regular 10.50 w 8.22 1 glyph(s) "𝑅"
+            text (14.52, 7.17) NewCMMath-Regular 10.50 w 7.69 1 glyph(s) "𝑇"
+          text (303.83, 14.29) SourceSerif4-Regular 10.50 w 24.96 6 glyph(s) " with "
+          box (328.79, 5.58) 96.64 × 8.94 main.fol:36:1
+            text (0.00, 8.71) NewCMMath-Regular 10.50 w 8.22 1 glyph(s) "𝑅"
+            text (11.14, 8.71) NewCMMath-Regular 10.50 w 8.17 1 glyph(s) "="
+            text (22.22, 8.71) NewCMMath-Regular 10.50 w 18.67 4 glyph(s) "8.31"
+            text (42.64, 8.71) NewCMMath-Regular 10.50 w 5.40 1 glyph(s) "J"
+            text (49.79, 8.71) NewCMMath-Regular 10.50 w 16.97 3 glyph(s) "mol"
+            text (66.76, 4.90) NewCMMath-Regular 7.35 w 5.72 1 glyph(s) "−"
+            text (72.48, 4.90) NewCMMath-Regular 7.35 w 3.67 1 glyph(s) "1"
+            text (78.49, 8.71) NewCMMath-Regular 10.50 w 8.17 1 glyph(s) "K"
+            text (86.66, 4.90) NewCMMath-Regular 7.35 w 5.72 1 glyph(s) "−"
+            text (92.38, 4.90) NewCMMath-Regular 7.35 w 3.67 1 glyph(s) "1"
+          text (425.43, 14.29) SourceSerif4-Regular 10.50 w 56.46 14 glyph(s) ". At sea level"
+          text (0.00, 35.51) SourceSerif4-Regular 10.50 w 81.38 19 glyph(s) "the air presses at "
+          box (81.38, 28.52) 25.16 × 7.11 main.fol:37:1
+            text (0.00, 6.99) NewCMMath-Regular 10.50 w 5.25 1 glyph(s) "1"
+            text (7.00, 6.99) NewCMMath-Regular 10.50 w 18.16 3 glyph(s) "atm"
+          text (106.54, 35.51) SourceSerif4-Regular 10.50 w 34.64 8 glyph(s) ", about "
+          box (141.18, 28.22) 35.62 × 7.52 main.fol:37:24
+            text (0.00, 7.29) NewCMMath-Regular 10.50 w 18.67 4 glyph(s) "1.01"
+            text (20.42, 7.29) NewCMMath-Regular 10.50 w 15.20 3 glyph(s) "bar"
+          text (176.80, 35.51) SourceSerif4-Regular 10.50 w 3.15 1 glyph(s) "."

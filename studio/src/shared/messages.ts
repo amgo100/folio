@@ -40,7 +40,7 @@ export type MainMessage =
    * the main process starts has an id of its own; a new id ends the
    * presentation running.
    */
-  | { type: "present"; id: number; role: "audience" | "presenter"; variant: string | null }
+  | { type: "present"; id: number; role: "audience" | "presenter"; variant: string | null; start?: SlideStep | null }
   /** Presentation `id` ended: its windows closed. */
   | { type: "present-end"; id: number };
 
@@ -113,4 +113,19 @@ export interface Changes {
   changes: BufferChange[];
   /** Whether changes were dropped before the window asked: it opens its buffers again. */
   lost: boolean;
+}
+
+/** Where a presentation starts (#1571): a slide counted from 0 and its step counted from 1. */
+export interface SlideStep { slide: number; step: number }
+
+/**
+ * Where a window asks a presentation to start, as the main process takes
+ * it from the window: a slide counted from 0 and its step from 1, or null
+ * for the first slide (#1571).
+ */
+export function slideStep(start: unknown): SlideStep | null {
+  if (typeof start !== "object" || start === null) return null;
+  const { slide, step } = start as { slide?: unknown; step?: unknown };
+  const whole = (n: unknown): n is number => typeof n === "number" && Number.isSafeInteger(n) && n >= 0;
+  return whole(slide) && whole(step) && step >= 1 ? { slide, step } : null;
 }

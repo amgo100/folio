@@ -8,7 +8,7 @@
 
 import { BrowserWindow, MessageChannelMain, screen, type MessagePortMain } from "electron";
 
-import type { MainMessage } from "../shared/messages.ts";
+import type { MainMessage, SlideStep } from "../shared/messages.ts";
 import { ORIGIN, webPreferences } from "./security.js";
 
 type Role = "audience" | "presenter";
@@ -39,15 +39,15 @@ export class PresentWindows {
   }
 
   /** Presents `variant`, ending a presentation that runs. */
-  start(variant: string | null): void {
+  start(variant: string | null, start: SlideStep | null = null): void {
     this.end();
     this.id += 1;
     const displays = screen.getAllDisplays();
     const primary = screen.getPrimaryDisplay();
     const other = displays.find((d) => d.id !== primary.id);
     // The presenter first, so that on one display the audience is in front.
-    this.open("presenter", variant, primary.workArea, false);
-    this.open("audience", variant, (other ?? primary).bounds, true);
+    this.open("presenter", variant, start, primary.workArea, false);
+    this.open("audience", variant, start, (other ?? primary).bounds, true);
   }
 
   /** The core ended presentation `id`: its windows close, where it is the one running. */
@@ -68,7 +68,8 @@ export class PresentWindows {
     return [...this.windows.values()].some((w) => !w.isDestroyed() && w.webContents === contents);
   }
 
-  private open(role: Role, variant: string | null, area: Electron.Rectangle, fullScreen: boolean): void {
+  private open(role: Role, variant: string | null, start: SlideStep | null, area: Electron.Rectangle,
+    fullScreen: boolean): void {
     const window = new BrowserWindow({
       x: area.x,
       y: area.y,
@@ -91,9 +92,10 @@ export class PresentWindows {
       if (window.isDestroyed()) return;
       const control = new MessageChannelMain();
       const calls = new MessageChannelMain();
-      this.toCore({ type: "present", id: this.id, role, variant }, [control.port1, calls.port1]);
+      this.toCore({ type: "present", id: this.id, role, variant, start }, [control.port1, calls.port1]);
       window.webContents.postMessage("studio:present-ports", role, [control.port2, calls.port2]);
     });
     void window.loadURL(`${ORIGIN}/present.html?role=${role}`);
   }
 }
+

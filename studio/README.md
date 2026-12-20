@@ -19,15 +19,21 @@ where no file declares it (#157).
 Every action is in the command palette (*Ctrl+Shift+P*, or *View → Command
 Palette…*), with its shortcut where it has one: the menus' commands, the
 views, each build to edit or export and each variant to show beside.
-*File → Export All Builds* (*Ctrl+E*) writes every build but the live one
-where `[output] path` puts it, built with Studio's compiler; where the
-project pins another compiler version, a notice in the toolbar says so.
+*File → Export…* (*Ctrl+E*, or *Export* in the title bar) opens the export
+dialog (#1571): every build but the live one as a checklist of variants'
+targets and versions, kept for the project, each with where `[output]
+path` writes it and its last state. The files ticked are built one at a
+time in the core with Studio's compiler, and the dialog then shows the
+leak check's answer and each Word and PowerPoint file's export report;
+the status bar keeps the last leak check. *File → Export All Builds*
+writes every build at once. Where the project pins another compiler
+version, a notice in the toolbar and the dialog says so.
 Screen readers read the page in view through its accessible mirror, a
 document of the page's headings, paragraphs, lists, tables, figures and
 formulas in reading order, built from the semantic tree (#158).
 
 *View → Present* (*F5*) presents the slides of the variant the window
-shows (#154): a presenter window with the current and next step, the
+shows (#154), from the slide at the page caret (#1571): a presenter window with the current and next step, the
 speaker notes, the clock, the blank screen and the pointer, and an
 audience window, full screen on a second display where there is one. The
 core process runs one `folio-node` `PresentSession` driven by

@@ -60,21 +60,81 @@ export interface AddonBuilt {
   output: Uint8Array | null;
   hasErrors: boolean;
   diagnostics: string;
+  /** The export report of a DOCX or PPTX build that wrote its file, as JSON (API 0.2.0). */
+  report?: string | null;
+}
+
+/**
+ * A diagnostic of an exported build, as far as the export dialog shows it:
+ * where it is as "path, line N", and its hints.
+ */
+export interface ExportDiagnostic { severity: string; code: string | null; message: string; at: string | null; hints: string[] }
+
+/** A diagnostic as folio-node's JSON writes it (`docs/diagnostics-json.md`), the fields the dialog reads. */
+interface DiagnosticJson {
+  severity: string;
+  code?: string | null;
+  message: string;
+  location?: { path: string; start?: { line: number } } | null;
+  hints?: string[];
+}
+
+/** A diagnostic's message with where it is, as a line of the dialog. */
+export function placed(d: ExportDiagnostic): string {
+  return d.at ? `${d.message} (${d.at})` : d.message;
+}
+
+/** One item of a DOCX or PPTX build's export report (`docs/diagnostics-json.md`). */
+export type ExportReportItem = { kind: string } & Record<string, unknown>;
+
+/**
+ * What the leak check said of a build (SPEC §6.4): `passed` where the
+ * project checks every build and this one wrote its file and leaked
+ * nothing, `leaked` where it found something, `incomplete` where it could
+ * not search all of the file's text, `unchecked` where the project does
+ * not check builds.
+ */
+export type LeakState = "passed" | "leaked" | "incomplete" | "unchecked";
+
+/** One build of an export: what it wrote and what its checks said. */
+export interface ExportedFile {
+  build: Build;
+  /** The file written, relative to the project; null where none was. */
+  path: string | null;
+  errors: number;
+  warnings: number;
+  /** Why nothing was written, where nothing was. */
+  problem: string | null;
+  /** The leak check's answer; null where the build was not compiled. */
+  leaks: LeakState | null;
+  /** The leak check's findings, where it found any, or what it could not search. */
+  leakMessages: string[];
+  /** The warnings and errors, in the order the build reports them. */
+  diagnostics: ExportDiagnostic[];
+  /** The export report of a DOCX or PPTX build that wrote its file. */
+  report: ExportReportItem[] | null;
+  /** How long the build took, in ms. */
+  ms: number;
 }
 
 /** What an export wrote, build by build, and the compiler that built it. */
 export interface Exported {
   pin: Pin | null;
-  files: {
-    build: Build;
-    /** The file written, relative to the project; null where none was. */
-    path: string | null;
-    errors: number;
-    warnings: number;
-    /** Why nothing was written, where nothing was. */
-    problem: string | null;
-  }[];
+  files: ExportedFile[];
 }
+
+/** The builds an export can write, with where each writes, before any is built (#1571). */
+export interface ExportPlan {
+  pin: Pin | null;
+  /** Whether every build runs the leak check (API 0.2.41); null where the addon cannot say. */
+  checksLeaks: boolean | null;
+  builds: { build: Build; path: string | null }[];
+}
+
+/** The leak check's codes of a leak found (`folio::leaks`). */
+const LEAK_CODES = new Set(["leak", "leak-text"]);
+/** Its code of a file whose text it could not search, all or part. */
+const UNSEARCHED = "leak-unsearched";
 
 /** Bytes of a project file. */
 export interface Place { path: string; start: number; end: number }
@@ -162,6 +222,8 @@ export interface AddonProject {
   editSettings?(change: unknown, text?: string): { text: string; label: string };
   pageMirror?(target: string, variant: string | null, version: string | null, page: number): unknown;
   outputPath?(target: string, variant: string | null, version: string | null): string | null;
+  /** Whether every build runs the leak check, from API 0.2.41 (#1571). */
+  checksLeaks?(): boolean;
   /** What a screen reader says of a formula a maths editor has open, from API 0.2.26 (#155). */
   formulaSpeech?(target: string, variant: string | null, version: string | null, path: string, at: number): string | null;
   /** The compiler version the project pins and the addon's (API 0.1.0). */
@@ -606,37 +668,79 @@ export class StudioCore {
       throw new Error("this addon cannot export: it needs folio-node 0.2.20 or later");
     }
     const outputPath = project.outputPath.bind(project);
+    const checks = project.checksLeaks?.() ?? null;
     const chosen = builds ?? project.builds().filter((b) => b.target !== "live");
-    const files: Exported["files"] = [];
+    const files: ExportedFile[] = [];
     const problem = (e: unknown) => (e instanceof Error ? e.message : String(e));
+    const nothing = { leaks: null, leakMessages: [], diagnostics: [], report: null, ms: 0 };
     for (const build of chosen) {
       const { target, variant, version } = build;
       // Each build on its own: one that fails, or that an edit cancels,
       // is reported, and the others are still exported.
+      const started = performance.now();
       try {
         const path = outputPath(target, variant, version);
         if (path === null) {
-          files.push({ build, path: null, errors: 0, warnings: 0, problem: "this build writes no file" });
+          files.push({ build, path: null, errors: 0, warnings: 0, problem: "this build writes no file", ...nothing });
           continue;
         }
         const built = project.compileAsync
           ? await project.compileAsync(target, variant, version)
           : project.compile!(target, variant, version);
-        const diagnostics = JSON.parse(built.diagnostics) as { severity: string }[];
+        const diagnostics: ExportDiagnostic[] = (JSON.parse(built.diagnostics) as DiagnosticJson[])
+          .map(({ severity, code, message, location, hints }) => ({ severity, code: code ?? null, message,
+            at: location ? `${location.path}${location.start ? `, line ${location.start.line}` : ""}` : null,
+            hints: hints ?? [] }));
         const errors = diagnostics.filter((d) => d.severity === "error").length;
         const warnings = diagnostics.filter((d) => d.severity === "warning").length;
+        const found = diagnostics.filter((d) => d.code !== null && LEAK_CODES.has(d.code)).map(placed);
+        const unsearched = diagnostics.filter((d) => d.code === UNSEARCHED).map(placed);
+        // A leak found is a leak whether or not every build is checked.
+        // None found is a pass only where the check ran over a file that
+        // was written and searched whole; a build that failed for another
+        // reason was not checked.
+        const wrote = !built.hasErrors && built.output !== null;
+        const leaks: LeakState | null = found.length > 0 ? "leaked"
+          : !wrote ? null
+          : checks !== true ? "unchecked"
+          : unsearched.length > 0 ? "incomplete"
+          : "passed";
+        const leakMessages = found.length > 0 ? found : leaks === "incomplete" ? unsearched : [];
+        const report = built.report ? (JSON.parse(built.report) as { items?: ExportReportItem[] }).items ?? [] : null;
+        const ms = Math.round(performance.now() - started);
         if (built.hasErrors || !built.output) {
           files.push({ build, path: null, errors, warnings,
-            problem: built.hasErrors ? `${errors} error${errors === 1 ? "" : "s"}` : "nothing was made" });
+            problem: built.hasErrors ? `${errors} error${errors === 1 ? "" : "s"}` : "nothing was made",
+            leaks, leakMessages, diagnostics, report, ms });
           continue;
         }
         this.store.output(path, built.output);
-        files.push({ build, path, errors, warnings, problem: null });
+        files.push({ build, path, errors, warnings, problem: null, leaks, leakMessages, diagnostics, report, ms });
       } catch (e) {
-        files.push({ build, path: null, errors: 0, warnings: 0, problem: problem(e) });
+        files.push({ build, path: null, errors: 0, warnings: 0, problem: problem(e), ...nothing,
+          ms: Math.round(performance.now() - started) });
       }
     }
     return { pin: project.pin?.() ?? null, files };
+  }
+
+  /**
+   * The builds an export can write and where each writes (#1571): every
+   * declared build, in every version, but the live one, with the path
+   * `[output] path` gives it, and whether every build runs the leak check.
+   */
+  exportPlan(): ExportPlan {
+    const project = this.need();
+    const builds = project.builds().filter((b) => b.target !== "live").map((build) => {
+      let path: string | null = null;
+      try {
+        path = project.outputPath?.(build.target, build.variant, build.version) ?? null;
+      } catch {
+        path = null;
+      }
+      return { build, path };
+    });
+    return { pin: project.pin?.() ?? null, checksLeaks: project.checksLeaks?.() ?? null, builds };
   }
 
   /** The panels' calls on the project (@folio/panels' `PanelsCore`). */
@@ -1028,6 +1132,8 @@ export function windowApi(core: StudioCore, window: number): object {
     },
     // Export (#158): the builds written where the manifest puts them.
     exportBuilds: (builds: Build[] | null) => core.exportBuilds(builds),
+    // The export dialog's list (#1571).
+    exportPlan: () => core.exportPlan(),
     // The target views (#153): what a variant's Word document holds.
     docxOutline: (variant: string | null, version: string | null) => {
       const project = core.panels;
