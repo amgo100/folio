@@ -1,0 +1,15 @@
+// The exam in Word and PowerPoint (SPEC §13.1, §3.4, D-1562-6): the output
+// of its mappings.
+//
+// On PowerPoint a question, a part, an answer and a note for the marker
+// are their own text on a slide: the core writes each one's body as the
+// paragraphs of the slide's body, a question's number and total as the
+// slide's title (its `slide` template) and a part's marks after its text,
+// as the default stylesheet's `@target pptx` rules set them (D-103-2). A
+// mark code is inline: its `code` template's bold text stands in the line
+// it marks, so it gives none. In Word, questions and parts are items of
+// one numbered list through the stylesheet's `@target docx` rules, and
+// every element is written as its generic mapping writes it.
+#let office(it, target) = if target == "pptx" and it.element != "mark" {
+  ((part: "body"),)
+}
