@@ -4,11 +4,13 @@
 
 The document is the whole of standard output. Some failures end before it is written, with a plain message on standard error and no document: a project that cannot be found or read, and a `folio.toml` or `folio.lock` with errors (status 1). The warnings of reading the project's files and the problems found hosting its components (a declared component the compiler cannot host, a package with errors, a namespace two components share) are in the document's `diagnostics` and not on standard error. The exit status is 0 when none of them is an error, and 1 when one is; a component that cannot be hosted is then not listed.
 
-## Version 1
+## Version 2
+
+Version 2 replaced `disabled` with `declared` when first-party components became opt-in (D-1557-1).
 
 ```json
 {
-  "version": 1,
+  "version": 2,
   "diagnostics": [],
   "components": [
     {
@@ -18,7 +20,7 @@ The document is the whole of standard output. Some failures end before it is wri
       "version": "0.0.0",
       "interface": 1,
       "targets": ["pdf", "docx", "pptx"],
-      "disabled": false,
+      "declared": true,
       "formatting": "strict",
       "path": null,
       "locked": null,
@@ -32,7 +34,7 @@ The document is the whole of standard output. Some failures end before it is wri
       "version": "1.0.0",
       "interface": 1,
       "targets": ["pdf", "docx", "pptx", "live"],
-      "disabled": false,
+      "declared": true,
       "formatting": "local",
       "path": "house-style",
       "locked": {
@@ -51,7 +53,7 @@ The document is the whole of standard output. Some failures end before it is wri
 
 | Field | Type | Meaning |
 | --- | --- | --- |
-| `version` | number | The version of this shape: `1`. A later version may add fields; one that changes or removes a field raises it. |
+| `version` | number | The version of this shape: `2`. A later version may add fields; one that changes or removes a field raises it. |
 | `diagnostics` | array | The warnings of reading the project's files and the problems found hosting its components, each as `docs/diagnostics-json.md` describes a diagnostic, with its location in the file on disk. Diagnostics about package pins (`package-pin`) are not among them: `locked` says whether a package is locked and whether the lock is current. |
 | `components` | array | The components, in the order they are hosted: first-party and other hosted components in registration order, then the packages in the order `[components]` declares them. |
 
@@ -65,7 +67,7 @@ The document is the whole of standard output. Some failures end before it is wri
 | `version` | string | Its own version: the compiler's for a first-party component, the manifest's for a package. |
 | `interface` | number | The interface version it targets (SPEC §3.5). |
 | `targets` | array of strings | The targets it maps its elements to (SPEC §3.2), from `"pdf"`, `"docx"`, `"pptx"` and `"live"` in that order: those of its manifest and those its elements' mappings name. On another target its elements take the fallback chain of SPEC §3.5. |
-| `disabled` | boolean | Whether `[components] disable` switches it off. Only a first-party component can be. |
+| `declared` | boolean | Whether `[components]` declares it. A first-party component the project does not declare is listed, but the project does not use it (SPEC §3.6). |
 | `formatting` | string | `"strict"` or `"local"`: whether it relies on local overrides (SPEC §5.5). |
 | `path` | string or `null` | For a package, the path `[components]` gives, as written there. |
 | `locked` | object or `null` | The `version` and `hash` (`sha256:` and 64 hex digits) `folio.lock` locks it at, and `current`: whether the package still has that version and the hash of its files, so that a build accepts it; `null` when `folio.lock` does not lock it (SPEC §4.1). |

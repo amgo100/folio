@@ -21,7 +21,7 @@ use super::selector::{
 };
 use super::template::{Compile, TEMPLATE_PARTS, Template};
 use super::value::{Declared, TokenDef, Tokens, Values, ValuesCx, check_property, coerce, compute};
-use crate::component::{ComponentHost, ComponentText, Reason};
+use crate::component::{ComponentHost, ComponentText, Kind, Reason, Undeclared};
 use crate::db::{Build, Db, Project, component_host, source_file};
 use crate::diag::{self, Diagnostic};
 use crate::eval;
@@ -2443,11 +2443,32 @@ impl<'a> Compiler<'a> {
                 let full = QualifiedName::qualified(resolved.component.manifest.namespace(), plain);
                 self.properties.find(&full)
             }
-            Some(Err(error)) if error.reason != Reason::Unknown => {
+            // A namespace no component in use has falls through when an
+            // undeclared component has it (D-1557-1).
+            Some(Err(error))
+                if !matches!(error.reason, Reason::Unknown | Reason::UnknownNamespace)
+                    || error.reason == Reason::UnknownNamespace
+                        && self
+                            .host
+                            .and_then(|h| h.undeclared(Kind::Property, &qualified))
+                            .is_none() =>
+            {
                 self.report(Diagnostic::error(span(), error.to_string()));
                 None
             }
-            _ => unknown(confusable(name)),
+            _ => match self
+                .host
+                .and_then(|h| h.undeclared(Kind::Property, &qualified))
+            {
+                // A property of a first-party component the project does
+                // not declare (D-1557-1).
+                Some(undeclared) => {
+                    let undeclared = undeclared.at(self.insertion());
+                    self.report(undeclared.diagnostic(span(), Some(Kind::Property), &written));
+                    None
+                }
+                None => unknown(confusable(name)),
+            },
         }
     }
 
@@ -2539,6 +2560,28 @@ impl<'a> Compiler<'a> {
                         namespace: Name::new(ident.get()),
                         name: Name::new(class.get())?,
                     })
+                }
+                // `exam.question` where the project does not declare the
+                // exam component (D-1557-1).
+                Some(SimpleSelector::Class(class)) => {
+                    let written = eco_format!("{}.{}", ident.get(), class.name().get());
+                    let undeclared =
+                        self.host
+                            .zip(Name::new(class.name().get()))
+                            .and_then(|(h, name)| {
+                                h.undeclared(
+                                    Kind::Element,
+                                    &QualifiedName {
+                                        namespace: Name::new(ident.get()),
+                                        name,
+                                    },
+                                )
+                            });
+                    if let Some(undeclared) = undeclared {
+                        self.warn_undeclared(ident.span(), &undeclared, &written);
+                        return None;
+                    }
+                    None
                 }
                 _ => None,
             };
@@ -2830,10 +2873,15 @@ impl<'a> Compiler<'a> {
             _ => {}
         }
         if !self.parts.contains(&name) {
-            self.warn(
-                span,
-                eco_format!("unknown element `{name}`; the rule matches nothing"),
-            );
+            let message = eco_format!("unknown element `{name}`; the rule matches nothing");
+            // An element of a first-party component the project does not
+            // declare (D-1557-1).
+            match self.host.and_then(|h| {
+                h.undeclared(Kind::Element, &QualifiedName::unqualified(name.clone()))
+            }) {
+                Some(undeclared) => self.warn_undeclared(span, &undeclared, name.as_str()),
+                None => self.warn(span, message),
+            }
         }
         Some(NodeName::Part(name))
     }
@@ -3028,6 +3076,32 @@ impl<'a> Compiler<'a> {
             _ => None,
         };
         Some(AttrTest { field, test })
+    }
+
+    /// Warns that a selector names, as `written`, an element of a
+    /// first-party component the project does not declare (D-1557-1),
+    /// with the hint and fix that declare it.
+    fn warn_undeclared(&self, span: Span, undeclared: &Undeclared<'_>, written: &str) {
+        let undeclared = undeclared.at(self.insertion());
+        let mut warning = Diagnostic::warning(
+            span,
+            eco_format!(
+                "{}; the rule matches nothing",
+                undeclared.message(Some(Kind::Element), written)
+            ),
+        )
+        .with_code(Undeclared::CODE)
+        .with_hint(undeclared.hint());
+        if let Some(fix) = undeclared.fix() {
+            warning = warning.with_fix(fix);
+        }
+        self.report(warning);
+    }
+
+    /// Where `folio.toml` takes a component's declaration, for the fix of
+    /// a `component-undeclared` diagnostic (D-1557-1).
+    fn insertion(&self) -> Option<&'a crate::project::Insertion> {
+        crate::db::component_insertion(self.db, self.values.project).as_ref()
     }
 
     /// Reports a diagnostic, naming the component and the place in its

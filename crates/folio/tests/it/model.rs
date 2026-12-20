@@ -12,6 +12,9 @@ use folio_component::{
 };
 
 const MANIFEST: &str = "\
+[components]
+exam = {}
+
 [project]
 entry = \"main.fol\"
 edition = \"2027\"

@@ -12,7 +12,7 @@ use folio::style_edit::{
 };
 use folio::{Name, Target, World};
 
-const MANIFEST: &str = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\n\
+const MANIFEST: &str = "[components]\nexam = {}\nmulticol = {}\n\n[project]\nentry = \"main.fol\"\nedition = \"2027\"\n\
                         compiler = \"0.0.0\"\nlang = \"en-GB\"\nstyles = [\"styles/main.fsty\"]\n\n\
                         [formatting]\noverrides-sheet = \"styles/overrides.fsty\"\n\n\
                         [variants.exam]\ntargets = [\"pdf\"]\n";

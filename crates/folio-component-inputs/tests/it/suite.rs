@@ -14,6 +14,9 @@ use folio_component_inputs::Inputs;
 use host::FolioHost;
 
 pub(super) const MANIFEST: &str = r#"
+[components]
+inputs = {}
+
 [project]
 entry = "main.fol"
 edition = "2027"

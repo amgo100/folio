@@ -9,6 +9,10 @@ use folio_component::{
 };
 
 const MANIFEST: &str = r#"
+[components]
+exam = {}
+plot = {}
+
 [project]
 entry = "main.fol"
 edition = "2027"

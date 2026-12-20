@@ -432,8 +432,19 @@ at the slide's size, with nothing between the slides.
 
 ## Timers and controls
 
-The timer and inputs components come with Folio. A countdown starts on a
-step, on a button, on a click, or by hand:
+The timer and inputs components come with Folio. A project that uses them
+declares them in `folio.toml`:
+
+```toml
+[components]
+inputs = {}
+plot = {}
+timer = {}
+```
+
+The graph below needs `plot` too.
+
+A countdown starts on a step, on a button, on a click, or by hand:
 
 ```fol
 #countdown(3min, start: on-step(1), warn-at: 30s, class: "starter")

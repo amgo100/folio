@@ -5,7 +5,7 @@
 use folio::{Diagnostic, FormattingMode, Fragment, FragmentItem, Point, Severity, Target, World};
 
 fn world(style: &str, text: &str) -> World {
-    let manifest = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
+    let manifest = "[components]\nplot = {}\n\n[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
                     lang = \"en\"\nstyles = [\"styles/main.fsty\"]\n";
     let mut world = World::new(manifest).unwrap();
     world

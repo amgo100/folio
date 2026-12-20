@@ -319,6 +319,16 @@ fn component_properties_are_documented() {
         let mut world = loader.world(folio::World::builder()).unwrap();
         let mut warnings = Vec::new();
         loader.load(&mut world, &mut warnings).unwrap();
+        // The stylesheet and command-line examples declare no components:
+        // declare every first-party one, so that their properties register.
+        let manifest = fs::read_to_string(root.join("folio.toml")).unwrap();
+        assert!(!manifest.contains("[components]"), "{project}");
+        world
+            .set_manifest(&format!(
+                "[components]\nexam = {{}}\ninputs = {{}}\nmulticol = {{}}\nplot = {{}}\n\
+                 timer = {{}}\n\n{manifest}"
+            ))
+            .unwrap();
         let variant = world.manifest().variants.first().map(|v| v.name.v.clone());
         let styled = folio::styles(&world, folio::Target::Pdf, variant.as_ref())
             .unwrap()

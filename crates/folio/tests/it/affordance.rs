@@ -372,10 +372,18 @@ fn questions_examples_and_figures_are_inserted_and_edited_without_source() {
 /// The menu's step controls give steps that evaluate, from the next step;
 /// a deck section is placed as a slide is; a countdown's and the inputs'
 /// entries give a name and a range, and never wrap the selection, since
-/// their component makes their body (#160).
+/// their component makes their body (#160). The lesson declares the
+/// timer and inputs components; the menu offers only what a project
+/// declares (D-1557-1).
 #[test]
 fn the_menu_offers_steps_sections_and_inputs() {
-    let world = acceptance();
+    let undeclared = affordance::insert_menu(&acceptance(), "en");
+    assert!(
+        !undeclared
+            .iter()
+            .any(|e| e.element == "countdown" || e.element == "slider")
+    );
+    let world = lesson();
     let menu = affordance::insert_menu(&world, "en");
     let element = |name: &str| {
         menu.iter()

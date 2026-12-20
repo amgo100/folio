@@ -6,7 +6,7 @@ use folio::{Diagnostic, Severity, Target, World};
 
 fn manifest(lang: &str) -> String {
     format!(
-        "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
+        "[components]\ninputs = {{}}\ntimer = {{}}\n\n[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
          lang = \"{lang}\"\nstyles = [\"styles/main.fsty\"]\n"
     )
 }

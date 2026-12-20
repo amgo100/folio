@@ -74,7 +74,15 @@ pub(crate) fn project(script: &str, limits: Limits) -> (impl Db, Project) {
 #[allow(dead_code, reason = "not every test here needs one")]
 pub(crate) fn project_with(script: &str, limits: Limits, registry: Registry) -> (impl Db, Project) {
     let db = Database::default();
-    let manifest = Manifest::parse(MANIFEST, FileId::from_raw(NonZeroU16::MIN)).unwrap();
+    // The project declares the first-party components registered (D-1557-1).
+    let declared: String = registry
+        .components()
+        .map(|c| c.name().as_str())
+        .filter(|name| folio_core::project::FIRST_PARTY_COMPONENTS.contains(name))
+        .map(|name| format!("{name} = {{}}\n"))
+        .collect();
+    let text = format!("{MANIFEST}\n[components]\n{declared}");
+    let manifest = Manifest::parse(&text, FileId::from_raw(NonZeroU16::MIN)).unwrap();
     let path = ProjectPath::new("main.fol").unwrap();
     let id = FileId::from_raw(NonZeroU16::new(2).unwrap());
     let file = SourceFile::new(&db, path.clone(), Source::new(id, script.into()));

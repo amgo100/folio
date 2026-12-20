@@ -5,6 +5,11 @@ compiler = "0.0.0"
 lang = "en-GB"
 styles = ["styles/deck.fsty"]
 
+[components]
+inputs = {}
+plot = {}
+timer = {}
+
 # SPEC §15: the acceptance lesson, the exit check of M4 (#104). A Year 12
 # lesson on projectile motion in twenty slides, built up step by step,
 # with a countdown, a slider-driven graph, drawings, plots and an

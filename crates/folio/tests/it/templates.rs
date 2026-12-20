@@ -13,6 +13,11 @@ use folio_component::{
 };
 
 const MANIFEST: &str = r#"
+[components]
+inputs = {}
+multicol = {}
+timer = {}
+
 [project]
 entry = "main.fol"
 edition = "2027"

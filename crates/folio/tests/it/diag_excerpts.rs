@@ -4,8 +4,7 @@
 
 use folio::{Target, World, diag};
 
-const MANIFEST: &str =
-    "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n";
+const MANIFEST: &str = "[components]\nexam = {}\n\n[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n";
 
 fn rendered(main: &str) -> String {
     let mut world = World::new(MANIFEST).unwrap();

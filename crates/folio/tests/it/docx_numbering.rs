@@ -11,7 +11,7 @@ use std::io::{Cursor, Read};
 
 use folio::{Name, Target, World};
 
-const MANIFEST: &str = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
+const MANIFEST: &str = "[components]\nexam = {}\n\n[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
                         lang = \"en-GB\"\nstyles = [\"styles/main.fsty\"]\n\n\
                         [variants.exam]\ntargets = [\"docx\"]\n\n\
                         [variants.markscheme]\ntargets = [\"docx\"]\n\n\

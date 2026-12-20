@@ -20,7 +20,7 @@ fn manifest(group: bool) -> String {
         ""
     };
     format!(
-        "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
+        "[components]\nexam = {{}}\n\n[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
          styles = [\"styles/main.fsty\"]\n\n\
          [variants.exam]\ntargets = [\"pdf\"]\n\n\
          [variants.markscheme]\ntargets = [\"pdf\"]\n{group}"
