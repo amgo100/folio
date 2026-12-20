@@ -682,7 +682,6 @@ dependencies = [
  "ed25519-dalek",
  "folio-component",
  "folio-component-citations",
- "folio-component-exam",
  "folio-component-inputs",
  "folio-component-multicol",
  "folio-component-physics",
@@ -755,17 +754,6 @@ dependencies = [
  "hayagriva",
  "semver",
  "serde_json",
-]
-
-[[package]]
-name = "folio-component-exam"
-version = "0.0.0"
-dependencies = [
- "ecow",
- "folio",
- "folio-component",
- "folio-testkit",
- "semver",
 ]
 
 [[package]]
@@ -844,7 +832,6 @@ dependencies = [
  "ecow",
  "foldhash",
  "folio-component",
- "folio-component-exam",
  "folio-component-inputs",
  "folio-component-multicol",
  "folio-component-plot",

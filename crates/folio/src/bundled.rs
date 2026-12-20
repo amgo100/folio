@@ -28,7 +28,7 @@ pub struct BundledPackage {
 /// every world has unless its builder sets others
 /// ([`crate::WorldBuilder::bundled_packages`]). None yet: the exam becomes
 /// one (#1588).
-pub const PACKAGES: &[BundledPackage] = &[];
+pub const PACKAGES: &[BundledPackage] = &[EXAM];
 
 /// The exam written as a package (SPEC §13.1, #1588), beside the native
 /// component it is to replace: a world that leaves the native `exam` out

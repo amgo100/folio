@@ -196,3 +196,59 @@ targets = ["pptx", "docx"]
 [templates.exam]
 what = "a question paper and its mark scheme"
 dir = "template"
+
+# What the exam adds to Studio's window (D-1563-1): the paper's marks in the
+# status bar, a panel of its questions and parts, two insert commands, and
+# the roles of its two variants.
+[words.studio-marks]
+en = "Marks"
+pl = "Punkty"
+
+[words.studio-questions]
+en = "Questions"
+pl = "Zadania"
+
+[words.studio-number]
+en = "No."
+pl = "Nr"
+
+[words.studio-text]
+en = "Text"
+pl = "Treść"
+
+[words.studio-paper]
+en = "Paper"
+pl = "Arkusz"
+
+[words.studio-markscheme]
+en = "Mark scheme"
+pl = "Klucz odpowiedzi"
+
+[studio.status.total-marks]
+label = "studio-marks"
+aggregate = "total-marks"
+
+[studio.panels.questions]
+title = "studio-questions"
+elements = ["question", "part"]
+columns = [
+    { label = "studio-number", show = "number" },
+    { label = "studio-text", show = "text" },
+    { label = "studio-marks", fields = ["total", "marks"] },
+]
+
+[studio.commands.insert-question]
+label = "insert-question"
+insert = "question"
+
+[studio.commands.insert-question-with-parts]
+label = "insert-question-with-parts"
+insert = "question-with-parts"
+
+[studio.roles.exam]
+label = "studio-paper"
+colour = "#2f5bd3"
+
+[studio.roles.markscheme]
+label = "studio-markscheme"
+colour = "#b4540a"

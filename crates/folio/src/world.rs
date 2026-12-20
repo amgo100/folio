@@ -244,9 +244,9 @@ impl Default for WorldBuilder {
 }
 
 impl WorldBuilder {
-    /// The first-party components (SPEC §13), registered in the order
-    /// their default stylesheets apply: those that exist so far, the exam
-    /// (`folio-component-exam`), the plot (`folio-component-plot`), the
+    /// The native first-party components (SPEC §13), registered in the
+    /// order their default stylesheets apply: the plot
+    /// (`folio-component-plot`), the
     /// timer (`folio-component-timer`), the inputs
     /// (`folio-component-inputs`), multicol (`folio-component-multicol`),
     /// physics (`folio-component-physics`), citations
@@ -254,7 +254,8 @@ impl WorldBuilder {
     /// A project uses each of them only where its `[components]` declares
     /// it (`units = {}`,
     /// SPEC §3.6). Their default stylesheets, compiled ahead of time, are
-    /// handed to the core (#438, #1558).
+    /// handed to the core (#438, #1558). The exam is not among them: the
+    /// compiler carries it as a package ([`crate::bundled`], #1588).
     pub fn first_party() -> Registry {
         Self::first_party_but(None)
     }
@@ -272,7 +273,6 @@ impl WorldBuilder {
         }
         folio_core::style::register_precompiled(crate::first_party_sheets::SHEETS);
         let mut registry = Registry::new();
-        add(&mut registry, but, folio_component_exam::Exam::new());
         add(&mut registry, but, folio_component_plot::Plot::new());
         add(&mut registry, but, folio_component_timer::Timer::new());
         add(&mut registry, but, folio_component_inputs::Inputs::new());
@@ -540,7 +540,7 @@ impl World {
                 let set = match crate::loader::is_source(&path) {
                     true => std::str::from_utf8(bytes)
                         .map_err(|_| WorldError::InvalidPath(path.as_str().into()))
-                        .and_then(|text| self.set_source(&path, text).map(|_| ())),
+                        .and_then(|text| self.bundle_source(&path, text)),
                     false => self.set_file(&path, bytes.to_vec()),
                 };
                 set.unwrap_or_else(|e| panic!("cannot bundle `{path}`: {e}"));
@@ -552,6 +552,24 @@ impl World {
             .set_bundled(&mut self.db)
             .with_durability(Durability::HIGH)
             .to(names);
+    }
+
+    /// Adds a bundled package's source file. Its nodes get no identities
+    /// ([`Self::node_id`]): nothing edits the file, so they need none to
+    /// last across edits, and a world is built without giving every node
+    /// of the package's files one.
+    fn bundle_source(&mut self, path: &str, text: &str) -> Result<(), WorldError> {
+        let path = project_path(path)?;
+        let id = self.assign_id(&path)?;
+        let source = match path.extension() {
+            Some("fsty") => Source::stylesheet(id, text.to_owned()),
+            _ => Source::new(id, text.to_owned()),
+        };
+        let file = SourceFile::builder(path.clone(), source)
+            .durability(Durability::HIGH)
+            .new(&self.db);
+        self.edit_sources(|sources| sources.insert(path, file));
+        Ok(())
     }
 
     /// Whether a path is under the root of a first-party component the
@@ -955,14 +973,22 @@ impl World {
         }
     }
 
-    /// The paths of the world's sources, in path order.
+    /// The paths of the project's sources, in path order: not a bundled
+    /// package's, which are the compiler's (D-1588-4).
     pub fn source_paths(&self) -> impl Iterator<Item = &ProjectPath> {
-        self.project.sources(&self.db).keys()
+        self.project
+            .sources(&self.db)
+            .keys()
+            .filter(|path| !self.is_bundled(path.as_str()))
     }
 
-    /// The paths of the world's image and data files, in path order.
+    /// The paths of the project's image and data files, in path order: not
+    /// a bundled package's (D-1588-4).
     pub fn file_paths(&self) -> impl Iterator<Item = &ProjectPath> {
-        self.project.files(&self.db).keys()
+        self.project
+            .files(&self.db)
+            .keys()
+            .filter(|path| !self.is_bundled(path.as_str()))
     }
 
     /// The paths of the world's sources, image and data files and
@@ -1161,7 +1187,9 @@ impl World {
     /// [`span_map::span`](crate::span_map::span) of its reference.
     ///
     /// Node ids depend on the order of edits. They serve selections, the
-    /// inspector and runtime state, never undo or anything saved.
+    /// inspector and runtime state, never undo or anything saved. The nodes
+    /// of a bundled package's files, which nothing edits, have none
+    /// ([`Self::is_bundled`]).
     pub fn node_id(&self, span: Span) -> Option<NodeId> {
         self.nodes.id(span)
     }
@@ -1875,9 +1903,11 @@ mod tests {
     /// that apply to it, their order following the base sheet's.
     #[test]
     fn handed_sheets_are_the_compiled_ones() {
-        // Every first-party component, each a sheet of its own.
+        // Every native first-party component, each a sheet of its own; a
+        // bundled package's sheet is compiled from its text, as any
+        // package's is.
         let manifest = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\n\
-                        compiler = \"0.0.0\"\n\n[components]\nexam = {}\ninputs = {}\n\
+                        compiler = \"0.0.0\"\n\n[components]\ninputs = {}\n\
                         multicol = {}\nplot = {}\ntimer = {}\n";
         let mut world = World::new(manifest).unwrap();
         world.set_source("main.fol", "Text.\n").unwrap();
