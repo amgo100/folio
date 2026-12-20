@@ -466,6 +466,7 @@ export class StudioCore {
     // Every other file is taken, by its folded name: on a file system that
     // folds case, `a.fol` beside `A.fol` is the same file.
     const checked = projectFilePath(to, this.takenPaths(from));
+    if (this.renaming.has(checked)) throw new Error(`${checked} is taken`);
     if (checked === from) return from;
     if (folded(checked) === "folio.toml" || folded(checked) === "folio.lock") {
       throw new Error(`${checked} is the project's own: a file is not renamed to it`);
@@ -483,9 +484,9 @@ export class StudioCore {
       if (this.epoch !== epoch) throw new Error("another project opened");
       if (this.modified.get(from)) {
         // Edited while the disk moved it: moved back, so the edit stays
-        // with its file.
-        await this.onDisk({ type: "rename", from: checked, to: from });
-        throw new Error(`${from} changed while it was renamed: it keeps its name`);
+        // with its file. Where that fails, the file has its new name.
+        const back = await this.onDisk({ type: "rename", from: checked, to: from }).then(() => true, () => false);
+        if (back) throw new Error(`${from} changed while it was renamed: it keeps its name`);
       }
     } finally {
       this.renaming.delete(from);
@@ -511,6 +512,7 @@ export class StudioCore {
   private movable(path: string): Uint8Array {
     const bytes = this.store.files.get(path);
     if (!bytes) throw new Error(`${path} is not a file of the project`);
+    if (this.renaming.has(path)) throw new Error(`${path} is being renamed`);
     if (path === "folio.toml" || path === "folio.lock") throw new Error(`${path} is the project's own: it is not renamed or deleted here`);
     if (path === this.entryFile()) throw new Error(`${path} is the entry file: change the entry in Project Settings first`);
     if (this.modified.get(path)) throw new Error(`${path} has changes not saved: save it first`);

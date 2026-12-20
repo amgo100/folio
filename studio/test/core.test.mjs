@@ -853,8 +853,10 @@ test("while a file is renamed, it is not saved and the watcher's word on it wait
   let during = null;
   core = new StudioCore(addon, (m) => {
     if (m.type === "rename") {
+      const refused = (f) => { try { f(); return null; } catch (e) { return e.message; } };
       during = {
-        save: (() => { try { core.save("other.fol"); return null; } catch (e) { return e.message; } })(),
+        save: refused(() => core.save("other.fol")),
+        remove: refused(() => core.deleteFile("other.fol")),
       };
       // The watcher sees the old name go before the main process answers.
       core.changed([{ path: "other.fol", bytes: null }, { path: "moved.fol", bytes: bytes("x") }]);
@@ -868,5 +870,6 @@ test("while a file is renamed, it is not saved and the watcher's word on it wait
   ]), null);
   assert.equal(await windowApi(core, 1).renameFile("other.fol", "moved.fol"), "moved.fol");
   assert.match(during.save, /being renamed/);
+  assert.match(during.remove, /being renamed/);
   assert.deepEqual(core.filePaths(), ["folio.toml", "moved.fol", "paper.fol"]);
 });
