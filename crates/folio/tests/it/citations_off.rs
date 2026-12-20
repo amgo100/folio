@@ -62,5 +62,6 @@ fn bib_fails() {
         .filter(|(severity, ..)| *severity == Severity::Error)
         .collect();
     assert_eq!(errors.len(), 1, "{errors:?}");
+    assert_eq!(errors[0].1.as_deref(), Some("citations-unavailable"));
     assert!(errors[0].2.contains("cannot set citations"), "{errors:?}");
 }

@@ -2,37 +2,30 @@
 //! `citations` (D-1565-1): each `cite` and `bibliography` the variant shows
 //! is an error that says this build cannot set it, a citation shows
 //! [`UNRESOLVED`] and a bibliography lists nothing. `bib()` fails with the
-//! same words.
+//! same error ([`unavailable`]).
 
 use ecow::EcoVec;
+use folio_syntax::Span;
 use folio_text::Lang;
 
-use super::{Bibliography, Citation, LibraryError, PendingBib, PendingCite, Summary};
+use super::{Bibliography, Citation, PendingBib, PendingCite};
 use crate::db::{Build, Db};
 use crate::diag::{self, Diagnostic};
+use crate::eval::EvalError;
 use crate::resolve::UNRESOLVED;
 
 /// What the errors say.
-pub(crate) const UNAVAILABLE: &str = "this build of Folio cannot set citations and bibliographies";
+const UNAVAILABLE: &str = "this build of Folio cannot set citations and bibliographies";
 
 /// The hint beside them.
 const HINT: &str = "it was built without the Cargo feature `citations`; \
      use a build of Folio that has it, such as the `folio` command";
 
-/// No bibliography file can be read.
-#[derive(Debug, Clone)]
-pub(crate) enum Library {}
-
-impl Library {
-    /// Fails: this build reads no bibliography files.
-    pub(crate) fn parse(_path: &str, _bytes: &[u8]) -> Result<Self, LibraryError> {
-        Err(LibraryError::new(UNAVAILABLE))
-    }
-
-    /// Never called: no library exists.
-    pub(crate) fn summaries(&self) -> Vec<Summary> {
-        match *self {}
-    }
+/// The error of `bib()` at `span`.
+pub(crate) fn unavailable(span: Span) -> EvalError {
+    EvalError::new(span, UNAVAILABLE)
+        .with_code("citations-unavailable")
+        .with_hint(HINT)
 }
 
 /// Reports each shown citation and bibliography as unavailable.

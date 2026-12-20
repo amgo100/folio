@@ -17,6 +17,7 @@
 //! `citations`; without it, `off` reports each citation and bibliography
 //! as unavailable (D-1565-1).
 
+#[cfg(feature = "citations")]
 use std::ops::Range;
 
 use ecow::{EcoString, EcoVec};
@@ -33,9 +34,9 @@ pub(super) use set::resolve;
 #[cfg(not(feature = "citations"))]
 mod off;
 #[cfg(not(feature = "citations"))]
-pub(crate) use off::Library;
-#[cfg(not(feature = "citations"))]
 pub(super) use off::resolve;
+#[cfg(not(feature = "citations"))]
+pub(crate) use off::unavailable;
 
 /// The citation style where `citation-style` names none (D-61-3).
 pub const DEFAULT_STYLE: &str = "ieee";
@@ -93,6 +94,7 @@ pub(super) struct PendingBib {
 }
 
 /// Why a bibliography file could not be read.
+#[cfg(feature = "citations")]
 #[derive(Debug, Clone)]
 pub(crate) struct LibraryError {
     /// What is wrong.
@@ -101,6 +103,7 @@ pub(crate) struct LibraryError {
     pub range: Option<Range<usize>>,
 }
 
+#[cfg(feature = "citations")]
 impl LibraryError {
     fn new(message: impl Into<EcoString>) -> Self {
         Self {
@@ -111,6 +114,7 @@ impl LibraryError {
 }
 
 /// What a script sees of an entry: `bib("refs.bib")` (D-61-4).
+#[cfg(feature = "citations")]
 #[derive(Debug, Clone)]
 pub(crate) struct Summary {
     pub key: EcoString,
