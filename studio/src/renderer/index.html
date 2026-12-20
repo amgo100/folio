@@ -58,6 +58,32 @@
   <pre id="schema-text"></pre>
   <button type="button" id="schema-close">Close</button>
 </dialog>
+<dialog id="insert-reference" class="insert-reference" aria-labelledby="insert-reference-title">
+  <form method="dialog">
+    <h2 id="insert-reference-title">Insert cross-reference</h2>
+    <input type="search" aria-label="Find a label" placeholder="Find a figure, question, heading…">
+    <select size="10" aria-label="Labels"></select>
+    <fieldset><legend>The reference shows</legend>
+      <label><input type="radio" name="form" value="number" checked> its number</label>
+      <label><input type="radio" name="form" value="page"> its page</label>
+    </fieldset>
+    <menu>
+      <button type="submit" value="cancel">Cancel</button>
+      <button type="submit" value="insert">Insert</button>
+    </menu>
+  </form>
+</dialog>
+<dialog id="set-label" class="set-label" aria-labelledby="set-label-title">
+  <form method="dialog">
+    <h2 id="set-label-title">Label the <span class="label-element"></span></h2>
+    <label>Label <input type="text" name="label" spellcheck="false" placeholder="fig:wave"></label>
+    <menu>
+      <button type="submit" value="remove">Remove</button>
+      <button type="submit" value="cancel">Cancel</button>
+      <button type="submit" value="set">Set</button>
+    </menu>
+  </form>
+</dialog>
 <dialog id="insert-image" class="insert-image" aria-labelledby="insert-image-title">
   <form method="dialog">
     <h2 id="insert-image-title">Insert image <span class="image-name"></span></h2>

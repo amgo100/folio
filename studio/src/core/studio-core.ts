@@ -152,6 +152,8 @@ export interface AddonProject {
   /** The DOCX outline of a variant, from API 0.2.15. */
   docxOutline?(variant: string | null, version: string | null): unknown;
   /** The accessible mirror of a page and the file a build writes, from API 0.2.20. */
+  /** The labels a build can refer to (#160), from API 0.2.33. */
+  labels?(target: string, variant: string | null): unknown;
   /** Project settings (#160), from API 0.2.32. */
   settings?(): unknown;
   editSettings?(change: unknown, text?: string): { text: string; label: string };
@@ -953,6 +955,13 @@ export function windowApi(core: StudioCore, window: number): object {
     // The source pane (#157): an addon before API 0.2.14 finds no
     // definitions, renames nothing and finds no source on the pages.
     definition: (path: string, byte: number) => core.panels.definition?.(path, byte) ?? [],
+    // The labels a reference can name (#160).
+    labels: (b: Build) => {
+      const project = core.panels;
+      if (!project.labels) throw new Error("this addon lists no labels: it needs folio-node 0.2.33 or later");
+      const { target, variant } = build(b);
+      return project.labels(target, variant);
+    },
     rename: (path: string, byte: number, to: string) => {
       const project = core.panels;
       if (!project.rename) throw new Error("this addon cannot rename labels: it needs folio-node 0.2.14 or later");
@@ -1106,7 +1115,9 @@ export function assetPath(name: string, taken: Set<string>): string {
     .replace(/[^\p{L}\p{N}._-]+/gu, "-").replace(/^[-.]+|-+$/gu, "");
   if (stem === "") stem = "file";
   const named = (n: number) => `assets/${stem}${n > 1 ? `-${n}` : ""}${ext ? `.${ext}` : ""}`;
+  // Case-folded, since macOS and Windows file systems fold case.
+  const folded = new Set([...taken].map((t) => t.toLowerCase()));
   let n = 1;
-  while (taken.has(named(n))) n += 1;
+  while (folded.has(named(n).toLowerCase())) n += 1;
   return named(n);
 }

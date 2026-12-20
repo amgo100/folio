@@ -69,6 +69,15 @@ safe for a path, numbered where it is taken) and inserts
 block. *Insert > Data File…* writes a CSV, JSON, YAML or TOML file there
 too, for plots and scripts to read.
 
+*Insert > Label for This Element…* names, renames or removes the label of
+the element at the caret (the element that holds it, where the caret is in
+a plain paragraph): after a call, at the end of a heading's line or of a
+list item's first line. *Insert > Cross-Reference…* lists the labels the
+build resolves with their numbers (`Project.labels`), filtered as you type,
+and writes a reference to the one chosen at the caret: `@label` where
+markup reads it so, else `#ref(<label>)`, or its page with
+`#ref(<label>, form: "page")`.
+
 Three processes:
 
 - **Main** (`src/main/`): windows and menus, the project folder (read once,

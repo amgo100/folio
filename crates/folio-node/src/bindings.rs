@@ -594,6 +594,7 @@ mod drag;
 mod float;
 mod ghosts;
 mod graphic;
+mod labels;
 mod math;
 mod mirror;
 mod notes;

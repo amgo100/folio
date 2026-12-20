@@ -306,7 +306,7 @@ test("a window reaches only its calls", () => {
     "deckManifest", "deckSteps", "definition", "docxOutline",
     "dropBlock", "editSettings", "elementStyle", "exportBuilds", "floatTargets", "formatElement", "formatFloat", "formulaSpeech", "glyphs",
     "graphic",
-    "graphicEdit", "graphicLabel", "handles", "hover", "info", "insertMenu", "insertable", "inspect", "inspectorForm",
+    "graphicEdit", "graphicLabel", "handles", "hover", "info", "insertMenu", "insertable", "inspect", "inspectorForm", "labels",
     "layout", "liveSamples", "marginColumn", "masters", "mathEdit", "mathFormula", "mathText", "moveNote", "moveStep",
     "noteAnchor", "open", "pageMirror",
     "promote", "redo", "rename", "resizeColumn", "resizeObject", "save", "selectableAt", "setDeclaration", "setMasterProperty", "setSamples",
@@ -757,6 +757,8 @@ test("a file brought in goes under assets/, by a safe name not taken (#160)", ()
   const taken = new Set(["assets/wave.png", "assets/wave-2.png"]);
   assert.equal(assetPath("wave.PNG", new Set()), "assets/wave.png");
   assert.equal(assetPath("wave.png", taken), "assets/wave-3.png");
+  // A file system that folds case would replace `photo.PNG`.
+  assert.equal(assetPath("photo.PNG", new Set(["assets/photo.PNG"])), "assets/photo-2.png");
   assert.equal(assetPath("My photo (1).jpg", new Set()), "assets/My-photo-1.jpg");
   assert.equal(assetPath("C:\\Users\\a\\Wykres siły.csv", new Set()), "assets/Wykres-siły.csv");
   assert.equal(assetPath("..", new Set()), "assets/file");
