@@ -317,6 +317,24 @@ mod new_primitives {
     }
 
     #[test]
+    fn delete_takes_a_label_and_keeps_the_last_part() {
+        delete(
+            "#draw[\n  #arrow((0, 0), (1, 0)) <arrow:1>\n  #label((0, 0))[a]\n]\n",
+            "arrow(",
+            "#draw[\n  #label((0, 0))[a]\n]\n",
+        );
+        let mut buffer = open("#draw[\n  #only(\"2\")[#arrow((0, 0), (1, 0))]\n]\n");
+        let at = buffer.text().find("arrow").unwrap();
+        let refused = buffer
+            .transact(&schemas(), "delete", |tx| tx.graphic_delete(at..at))
+            .unwrap_err();
+        assert!(
+            matches!(refused, EditError::InvalidValue { .. }),
+            "{refused:?}"
+        );
+    }
+
+    #[test]
     fn delete_takes_its_line_and_an_empty_call_around_it() {
         let text = "#draw[\n  #arrow((0, 0), (1, 0))\n  #only(\"2-\")[#arrow((0, 0), (0, 1))]\n  #label((0, 0))[a] #label((1, 1))[b]\n]\n";
         delete(

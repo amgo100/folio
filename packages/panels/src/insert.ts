@@ -25,13 +25,17 @@ export interface InsertItem extends Insertable {
 /**
  * The text an entry's `source` writes with `selected` the selected text,
  * and the range the caret selects in it, in UTF-16 units: a selected
- * number becomes `{value}` (a decimal comma written as a point), and the
+ * number becomes `{value}` (a decimal comma written as a point; `1,000`,
+ * which may group thousands, stays text), and the
  * caret selects the text in the quotes after it (the unit); else `{value}`
  * is `1`, which the caret selects. `replaces` says whether the selection
  * goes.
  */
 export function sourceText(source: string, selected: string): { text: string; caret: [number, number]; replaces: boolean } {
-  const number = /^\s*[+-]?(\d+([.,]\d*)?|[.,]\d+)([eE][+-]?\d+)?\s*$/.test(selected);
+  // A comma before three digits may group thousands (`1,000`): such a
+  // number is left as text, not read as a decimal comma.
+  const number = /^\s*[+-]?(\d+([.,]\d*)?|[.,]\d+)([eE][+-]?\d+)?\s*$/.test(selected)
+    && !/\d,\d{3}(?!\d)/.test(selected);
   const value = number ? selected.trim().replace(",", ".") : "1";
   const at = source.indexOf("{value}");
   const text = source.replace("{value}", value);

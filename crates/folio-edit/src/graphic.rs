@@ -493,9 +493,11 @@ impl Transaction<'_> {
     }
 
     /// Takes away the primitive whose call is at or around `call`, with its
-    /// `#`; with its line where nothing else stands on it, and with each
-    /// call around it inside the drawing whose body then shows nothing
-    /// (`#only("2-")[#arrow(..)]`).
+    /// `#` and a label after it; with its line where nothing else stands on
+    /// it, and with each call around it inside the drawing whose body then
+    /// shows nothing (`#only("2-")[#arrow(..)]`). A drawing's last part is
+    /// refused ([`EditError::InvalidValue`]), as a drawing with no part has
+    /// no box to edit on the page.
     pub fn graphic_delete(&mut self, call: Range<usize>) -> Result<(), EditError> {
         let primitive = self.primitive_at(&call)?;
         let text = self.text();
@@ -536,8 +538,45 @@ impl Transaction<'_> {
             }
             node.range()
         };
+        // The body of the drawing it is in, which keeps a part at least.
+        let body = {
+            let root = LinkedNode::new(self.source().root());
+            draw_call(&root, &(range.start..range.start))
+                .and_then(|draw| {
+                    draw.children()
+                        .find(|c| c.kind() == SyntaxKind::Args)
+                        .and_then(|args| {
+                            args.children()
+                                .filter(|c| c.kind() == SyntaxKind::ContentBlock)
+                                .last()
+                        })
+                        .map(|b| b.range())
+                })
+                .filter(|b| b.start < range.start && range.end < b.end)
+        };
         if range.start > 0 && text.as_bytes()[range.start - 1] == b'#' {
             range.start -= 1;
+        }
+        // A label after it, `<arrow:1>`, goes with it.
+        let after = &text[range.end..];
+        let gap = after.len() - after.trim_start_matches([' ', '\t']).len();
+        if let Some(rest) = after[gap..].strip_prefix('<')
+            && let Some(end) = rest.find('>')
+            && rest[..end]
+                .chars()
+                .all(|c| c.is_alphanumeric() || "_-.:".contains(c))
+            && end > 0
+        {
+            range.end += gap + end + 2;
+        }
+        if let Some(body) = &body
+            && text[body.start + 1..range.start].trim().is_empty()
+            && text[range.end..body.end - 1].trim().is_empty()
+        {
+            return Err(EditError::InvalidValue {
+                field: "body".into(),
+                message: "a drawing keeps one part at least: delete the drawing instead".into(),
+            });
         }
         // Its line, where nothing else stands on it.
         let line_start = text[..range.start].rfind('\n').map_or(0, |i| i + 1);

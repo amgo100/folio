@@ -521,5 +521,6 @@ test("a quantity's source takes a selected number as its value", () => {
   assert.deepEqual(sourceText(source, ""), { text: '#qty(1, "m")', caret: [5, 6], replaces: false });
   assert.deepEqual(sourceText(source, "speed"), { text: '#qty(1, "m")', caret: [5, 6], replaces: false });
   assert.deepEqual(sourceText(source, " 9,81 "), { text: '#qty(9.81, "m")', caret: [12, 13], replaces: true });
+  assert.deepEqual(sourceText(source, "1,000"), { text: '#qty(1, "m")', caret: [5, 6], replaces: false });
   assert.deepEqual(sourceText(source, "-1.5e3"), { text: '#qty(-1.5e3, "m")', caret: [14, 15], replaces: true });
 });

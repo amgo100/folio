@@ -33,11 +33,14 @@ a new primitive on a line of its own at the end of the body of the
 `{ kind: "circle", centre, radius }`, `{ kind: "path", points }`,
 `{ kind: "arrow", from, to }` and `{ kind: "label", at, text }`, in the
 drawing's units), and `{ op: "delete", call }`, which takes a
-primitive's call away with its line, and a call around it that would
-show nothing else. Each entry of `Project.insertMenu` has `source`: for
+primitive's call away with a label after it, its line, and a call
+around it that would show nothing else. Each entry of `Project.insertMenu` has `source`: for
 the *Quantity* entry, `#qty({value}, "m")`, which a host writes at the
-caret, a selected number as its value; null for the others. The built-in
-`draw` entry's body is a frame to draw in. Breaks nothing.
+caret, a selected number as its value; null for the others. A host that
+does not read `source` has the entry refused as an unknown element
+(`qty` is a function), so nothing is written. A drawing's last part is
+not deleted. The built-in `draw` entry's body is a frame to draw in.
+Breaks nothing.
 
 ## 0.2.33
 
