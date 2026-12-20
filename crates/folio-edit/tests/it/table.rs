@@ -296,4 +296,7 @@ fn text_is_typed_into_an_empty_cell() {
     check(text, &text.replacen("| a |   |", "| a | \\#  |", 1), |tx| {
         tx.insert_text(text.find("a |").unwrap() + 4, "#")
     });
+    // Text after a row's last pipe would be a cell of its own: refused.
+    let end = text.find("|   |\n").unwrap() + 5;
+    refused(text, |tx| tx.insert_text(end, "x"));
 }

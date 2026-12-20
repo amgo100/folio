@@ -828,6 +828,15 @@ fn signature(root: &SyntaxNode, gap: Range<usize>) -> Vec<(SyntaxKind, usize, us
             if !(node.kind() == SyntaxKind::Markup && start == end) {
                 out.push((node.kind(), start, end));
             }
+            // A row's cells counted, empty ones too: text typed after a
+            // row's last pipe makes a cell of its own.
+            if node.kind() == SyntaxKind::TableRow {
+                let cells = node
+                    .children()
+                    .filter(|c| c.kind() == SyntaxKind::Markup)
+                    .count();
+                out.push((SyntaxKind::Markup, cells, usize::MAX));
+            }
         }
         for child in node.children() {
             walk(&child, gap, out);
