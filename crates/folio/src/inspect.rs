@@ -458,11 +458,7 @@ pub fn insertable(world: &World) -> Vec<Insertable> {
             component: &'a folio_component::Registered,
             name: &str,
         ) -> Option<&'a ElementSchema> {
-            component
-                .declarations
-                .elements
-                .iter()
-                .find(|s| s.name.as_str() == name)
+            component.element(name)
         }
         if detail == "this project" {
             let project = host?

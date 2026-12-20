@@ -60,6 +60,17 @@
   <pre id="schema-text"></pre>
   <button type="button" id="schema-close">Close</button>
 </dialog>
+<dialog id="document-properties" class="document-properties" aria-labelledby="document-properties-title">
+  <form method="dialog">
+    <h2 id="document-properties-title">Document properties</h2>
+    <label>Title <input type="text" name="title"></label>
+    <label>Subject <input type="text" name="subject" placeholder="What the document is about, for its file's properties"></label>
+    <menu>
+      <button type="submit" value="save">Save</button>
+      <button type="submit" value="cancel">Cancel</button>
+    </menu>
+  </form>
+</dialog>
 <dialog id="insert-reference" class="insert-reference" aria-labelledby="insert-reference-title">
   <form method="dialog">
     <h2 id="insert-reference-title">Insert cross-reference</h2>

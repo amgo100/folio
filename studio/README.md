@@ -69,6 +69,11 @@ safe for a path, numbered where it is taken) and inserts
 block. *Insert > Data File…* writes a CSV, JSON, YAML or TOML file there
 too, for plots and scripts to read.
 
+*File > Document Properties…* shows the document's title and subject,
+the fields of the entry file's `#doc(..)` call, and writes those changed,
+or the call at the top of the file where there is none. The insert menu
+offers components' aggregates too, such as `#exam.total-marks()`.
+
 *Insert > Label for This Element…* names, renames or removes the label of
 the element at the caret (the element that holds it, where the caret is in
 a plain paragraph): after a call, at the end of a heading's line or of a
