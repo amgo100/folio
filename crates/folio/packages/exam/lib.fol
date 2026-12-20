@@ -1,0 +1,220 @@
+// The exam (SPEC §13.1): its elements, and the functions of its lints, its
+// aggregate, its computed field and its page furniture.
+
+// A question: `#question(marks: 3)[..]`. It counts through the paper, and
+// starts a slide when its paper is built as a deck (D-1314-1).
+#element question(marks: number = none) {
+  kind: block
+  body: blocks
+  counter: auto
+  ref-key: "question"
+  words: (en: "Question", pl: "zad.")
+  slide: true
+}
+
+// A part of a question or of another part: `#part(marks: 2)[..]`. Parts
+// are counted within their question or part, so they nest: (a), (i).
+#element part(marks: number = none) {
+  kind: block
+  body: blocks
+  counter: scoped(question, part)
+  ref-key: "part"
+  words: (en: "Part", pl: "cz.")
+}
+
+// An answer, which the paper shows as answer space and the mark scheme
+// shows: `#answer(lines: 4)[..]`.
+#element answer(lines: int = none) {
+  kind: block
+  body: blocks
+}
+
+// A mark code in an answer: `#mark("M1")`.
+#element mark(code: str) {
+  kind: inline
+  body: none
+  positional: (code,)
+}
+
+// A note for the marker, which only the mark scheme shows.
+#element markscheme-note() {
+  kind: block
+  body: blocks
+}
+
+// The most lines `#answer(lines: n)` sets: more than an A4 page holds.
+#let max-lines = 40
+
+// Whether an instance is a question or a part.
+#let scored(it) = it.element == "question" or it.element == "part"
+
+// The instances inside an instance's body.
+#let inner(it) = {
+  let body = it.at("body", default: none)
+  if body == none { () } else { body }
+}
+
+// The questions and parts among `items`, or the nearest inside the others:
+// marks inside an answer still count.
+#let scorable(items) = {
+  let out = ()
+  for it in items {
+    if scored(it) { out.push(it) } else { out = out + scorable(inner(it)) }
+  }
+  out
+}
+
+// An instance's own marks, if it gives a finite number.
+#let own(it) = {
+  let given = it.at("marks", default: none)
+  if type(given) == "int" { given }
+  else if type(given) == "float" and given - given == 0.0 { given }
+  else { none }
+}
+
+// The largest and smallest integers.
+#let int-max = 9223372036854775807
+#let int-min = -9223372036854775807 - 1
+
+// The largest float.
+#let float-max = 1.7976931348623157e308
+
+// Floats added, kept at the largest float where the sum would be infinite.
+#let add-floats(a, b) = if a > 0.0 and b > 0.0 and a > float-max - b {
+  float-max
+} else if a < 0.0 and b < 0.0 and a < -float-max - b {
+  -float-max
+} else { a + b }
+
+// Marks added: `none` for no marks. Integers whose sum would overflow are
+// added as floats.
+#let add(a, b) = if a == none { b } else if b == none { a } else if (
+  type(a) == "int" and type(b) == "int"
+) {
+  if (b > 0 and a > int-max - b) or (b < 0 and a < int-min - b) {
+    add-floats(float(a), float(b))
+  } else { a + b }
+} else { add-floats(float(a), float(b)) }
+
+// An instance's marks: its own, or else its parts'.
+#let marks(it) = {
+  let given = own(it)
+  if given != none {
+    given
+  } else {
+    scorable(inner(it)).fold(none, (sum, part) => add(sum, marks(part)))
+  }
+}
+
+// The marks of an instance's parts, if any has marks.
+#let of-parts(it) = scorable(inner(it)).fold(none, (sum, part) => add(sum, marks(part)))
+
+// Marks as a value: an integer where they are whole, else rounded to
+// millionths, so that 0.1 + 0.2 shows as 0.3.
+#let value(m) = if type(m) == "float" {
+  let rounded = if calc.abs(m) < 1e9 { calc.round(m * 1e6) / 1e6 } else { m }
+  if calc.abs(rounded) < 9e15 and calc.floor(rounded) == rounded { int(rounded) } else { rounded }
+} else { m }
+
+// Whether two numbers of marks are the same, allowing for the rounding of
+// fractions such as 0.1 + 0.2.
+#let same(a, b) = if type(a) == "int" and type(b) == "int" {
+  a == b
+} else {
+  let (x, y) = (float(a), float(b))
+  // Numbers of opposite signs this large differ by more than any float.
+  if (x < 0.0) != (y < 0.0) and (calc.abs(x) > float-max / 2.0 or calc.abs(y) > float-max / 2.0) {
+    false
+  } else {
+    calc.abs(x - y) <= 1e-9 * calc.max(calc.abs(x), 1.0)
+  }
+}
+
+#let plural(m) = if same(m, 1) { "mark" } else { "marks" }
+
+#let count(m) = str(value(m)) + " " + plural(m)
+
+// `exam.marks-sum`: a question's or part's own marks must be the sum of its
+// parts', where any of its parts has marks.
+#let check-marks(it) = {
+  let given = own(it)
+  let sum = of-parts(it)
+  if given == none or sum == none or same(given, sum) {
+    none
+  } else {
+    (
+      message: "the " + it.element + " has " + count(given) + ", but its parts have "
+        + count(sum),
+      field: "marks",
+      hint: "set `marks: " + str(value(sum))
+        + "`, or leave `marks` out to count the parts' marks",
+      related: scorable(inner(it)).map(part => {
+        let m = marks(part)
+        (
+          at: part,
+          message: if m == none { "this " + part.element + " has no marks" } else {
+            "this " + part.element + " has " + count(m)
+          },
+        )
+      }),
+    )
+  }
+}
+
+// `exam.answer-lines`: an answer has 1 to `max-lines` ruled lines.
+#let check-lines(it) = {
+  let n = it.at("lines", default: none)
+  if type(n) != "int" or (n >= 1 and n <= max-lines) {
+    none
+  } else {
+    (
+      message: if n < 1 {
+        "an answer cannot have " + str(n) + " lines, so it has none"
+      } else {
+        "an answer has at most " + str(max-lines) + " lines, so this one has none"
+      },
+      field: "lines",
+      hint: "give fewer lines, or set the answer space's height in a stylesheet with "
+        + "`space-height`",
+    )
+  }
+}
+
+// `#exam.total-marks()`: the marks of the paper, each question's and
+// part's counted once.
+#let total-marks(items) = value(scorable(items).fold(0, (sum, it) => add(sum, marks(it))))
+
+// A question's total: its own marks, or else its parts'.
+#let question-total(it) = {
+  let m = marks(it)
+  if m == none { none } else { value(m) }
+}
+
+// Whether a page is in Polish; else its furniture is in English.
+#let polish(page) = page.lang.split("-").first().upper() == "PL"
+
+// `turn-over()`: *Turn over* on every right-hand page but the last.
+#let turn-over(page) = if not page.left and not page.last {
+  if polish(page) { "Proszę odwrócić kartkę" } else { "Turn over" }
+} else { none }
+
+// `continuation-note()`: *Question N continues on the next page* on a page
+// that a question breaks.
+#let continuation-note(page) = {
+  let questions = page.marks.filter(m => m.element == "exam.question")
+  if questions.len() == 0 {
+    none
+  } else {
+    let question = questions.rev().first()
+    if not question.continues or question.number == none {
+      none
+    } else {
+      let words = if polish(page) {
+        "Ciąg dalszy zadania {n} na następnej stronie"
+      } else {
+        "Question {n} continues on the next page"
+      }
+      words.replace("{n}", question.number)
+    }
+  }
+}
