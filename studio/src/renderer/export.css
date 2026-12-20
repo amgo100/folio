@@ -51,4 +51,5 @@
 /* The status bar's leak check. */
 .export-leaks[data-state=passed] { color: #1f6b3e; }
 .export-leaks[data-state=leaked] { color: var(--studio-error); }
+.export-leaks[data-state=incomplete] { color: var(--studio-warning); }
 .export-leaks[hidden] { display: none; }

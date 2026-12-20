@@ -72,10 +72,12 @@ export type ExportReportItem = { kind: string } & Record<string, unknown>;
 
 /**
  * What the leak check said of a build (SPEC §6.4): `passed` where the
- * project checks every build and this one leaked nothing, `leaked` where
- * it found something, `unchecked` where the project does not check builds.
+ * project checks every build and this one wrote its file and leaked
+ * nothing, `leaked` where it found something, `incomplete` where it could
+ * not search all of the file's text, `unchecked` where the project does
+ * not check builds.
  */
-export type LeakState = "passed" | "leaked" | "unchecked";
+export type LeakState = "passed" | "leaked" | "incomplete" | "unchecked";
 
 /** One build of an export: what it wrote and what its checks said. */
 export interface ExportedFile {
@@ -88,7 +90,7 @@ export interface ExportedFile {
   problem: string | null;
   /** The leak check's answer; null where the build was not compiled. */
   leaks: LeakState | null;
-  /** The leak check's findings, where it found any. */
+  /** The leak check's findings, where it found any, or what it could not search. */
   leakMessages: string[];
   /** The warnings and errors, in the order the build reports them. */
   diagnostics: ExportDiagnostic[];
@@ -112,8 +114,10 @@ export interface ExportPlan {
   builds: { build: Build; path: string | null }[];
 }
 
-/** The leak check's codes (`folio::leaks`). */
-const LEAK_CODES = new Set(["leak", "leak-text", "leak-unsearched"]);
+/** The leak check's codes of a leak found (`folio::leaks`). */
+const LEAK_CODES = new Set(["leak", "leak-text"]);
+/** Its code of a file whose text it could not search, all or part. */
+const UNSEARCHED = "leak-unsearched";
 
 /** Bytes of a project file. */
 export interface Place { path: string; start: number; end: number }
@@ -670,10 +674,18 @@ export class StudioCore {
           .map(({ severity, code, message }) => ({ severity, code: code ?? null, message }));
         const errors = diagnostics.filter((d) => d.severity === "error").length;
         const warnings = diagnostics.filter((d) => d.severity === "warning").length;
-        const leakMessages = diagnostics.filter((d) => d.code !== null && LEAK_CODES.has(d.code)).map((d) => d.message);
-        // A leak found is a leak whether or not every build is checked;
-        // none found means passed only where the check ran.
-        const leaks: LeakState = leakMessages.length > 0 ? "leaked" : checks === true ? "passed" : "unchecked";
+        const found = diagnostics.filter((d) => d.code !== null && LEAK_CODES.has(d.code)).map((d) => d.message);
+        const unsearched = diagnostics.filter((d) => d.code === UNSEARCHED).map((d) => d.message);
+        // A leak found is a leak whether or not every build is checked.
+        // None found is a pass only where the check ran over a file that
+        // was written and searched whole; a build that failed for another
+        // reason was not checked.
+        const wrote = !built.hasErrors && built.output !== null;
+        const leaks: LeakState | null = found.length > 0 ? "leaked"
+          : checks !== true ? (wrote ? "unchecked" : null)
+          : unsearched.length > 0 ? "incomplete"
+          : wrote ? "passed" : null;
+        const leakMessages = found.length > 0 ? found : leaks === "incomplete" ? unsearched : [];
         const report = built.report ? (JSON.parse(built.report) as { items?: ExportReportItem[] }).items ?? [] : null;
         const ms = Math.round(performance.now() - started);
         if (built.hasErrors || !built.output) {

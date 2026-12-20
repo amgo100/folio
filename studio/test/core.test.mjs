@@ -84,7 +84,9 @@ class FakeProject {
     const leak = text.includes("leak");
     const diagnostics = leak
       ? [{ severity: "error", code: "leak", message: "the answer reaches the paper" }]
-      : [{ severity: bad ? "error" : "warning", code: null, message: bad ? "broken" : "careful" }];
+      : text.includes("unread")
+        ? [{ severity: "warning", code: "leak-unsearched", message: "its text was not read" }]
+        : [{ severity: bad ? "error" : "warning", code: null, message: bad ? "broken" : "careful" }];
     const report = target === "pptx" && !bad && !leak
       ? JSON.stringify({ variant, version: null, target, items: [{ kind: "font", family: "Inter", embedded: false }] })
       : null;
@@ -712,6 +714,12 @@ test("a build that leaks is written nowhere and says what leaked", async () => {
   assert.equal(exported.files[0].leaks, "leaked");
   assert.deepEqual(exported.files[0].leakMessages, ["the answer reaches the paper"]);
   assert.equal(sent.filter((m) => m.type === "write" && m.path.startsWith("out/")).length, 0);
+  // A file whose text the check could not search is written, and not passed.
+  a.transact("main.fol", "Type", [{ op: "editSource", range: { start: 0, end: 5 }, text: "unread " }], null);
+  const unread = await a.exportBuilds([{ target: "pdf", variant: "exam", version: null }]);
+  assert.equal(unread.files[0].path, "out/main-exam.pdf");
+  assert.equal(unread.files[0].leaks, "incomplete");
+  assert.deepEqual(unread.files[0].leakMessages, ["its text was not read"]);
 });
 
 test("a build with errors exports nothing", async () => {
@@ -720,6 +728,8 @@ test("a build with errors exports nothing", async () => {
   const exported = await a.exportBuilds([{ target: "pdf", variant: "exam", version: null }]);
   assert.equal(exported.files[0].path, null);
   assert.equal(exported.files[0].errors, 1);
+  // Not checked for leaks: it failed before its file was written.
+  assert.equal(exported.files[0].leaks, null);
   assert.equal(sent.filter((m) => m.type === "write" && m.path.startsWith("out/")).length, 0);
 });
 

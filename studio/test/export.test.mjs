@@ -62,6 +62,9 @@ test("the leak check's answers are summed over the files", () => {
   assert.equal(leakSummary([file(pdf, { leaks: "unchecked" })]).state, "unchecked");
   const leaked = leakSummary([file(pdf), file(pptx, { path: null, leaks: "leaked", leakMessages: ["an answer"] })]);
   assert.deepEqual(leaked, { state: "leaked", found: ["Markscheme · PowerPoint: an answer"], passed: 1 });
+  // A file the check could not search whole is no pass, and no leak.
+  assert.deepEqual(leakSummary([file(pdf), file(pptx, { leaks: "incomplete", leakMessages: ["unreadable"] })]),
+    { state: "incomplete", found: ["Markscheme · PowerPoint: unreadable"], passed: 1 });
 });
 
 test("a build's state and the export's summary say what was written", () => {

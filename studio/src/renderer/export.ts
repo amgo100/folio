@@ -102,8 +102,8 @@ export function reportLines(items: readonly ExportReportItem[]): string[] {
 
 /** What the leak check said of the builds exported, for the banner and the status bar. */
 export interface LeakSummary {
-  state: "passed" | "leaked" | "unchecked" | "none";
-  /** The leaks found, each with its build. */
+  state: "passed" | "leaked" | "incomplete" | "unchecked" | "none";
+  /** The leaks found, or the files not searched whole, each with its build. */
   found: string[];
   /** How many files the check passed. */
   passed: number;
@@ -111,11 +111,15 @@ export interface LeakSummary {
 
 /** Sums the leak check's answers of `files`; `none` where no build was compiled. */
 export function leakSummary(files: readonly ExportedFile[]): LeakSummary {
-  const found = files.flatMap((f) => f.leakMessages.map((m) => `${buildName(f.build)}: ${m}`));
+  const of = (state: string) => files.filter((f) => f.leaks === state)
+    .flatMap((f) => f.leakMessages.map((m) => `${buildName(f.build)}: ${m}`));
   const passed = files.filter((f) => f.leaks === "passed").length;
-  if (found.length > 0) return { state: "leaked", found, passed };
-  if (files.some((f) => f.leaks === "unchecked")) return { state: "unchecked", found, passed };
-  return { state: passed > 0 ? "passed" : "none", found, passed };
+  const leaked = of("leaked");
+  if (leaked.length > 0) return { state: "leaked", found: leaked, passed };
+  const incomplete = of("incomplete");
+  if (incomplete.length > 0) return { state: "incomplete", found: incomplete, passed };
+  if (files.some((f) => f.leaks === "unchecked")) return { state: "unchecked", found: [], passed };
+  return { state: passed > 0 ? "passed" : "none", found: [], passed };
 }
 
 /** The checklist's rows: each variant with its targets, and the versions. */
@@ -152,6 +156,8 @@ export class ExportDialog {
   private last: ExportedFile[] = [];
   private running = false;
   private stopping = false;
+  /** Goes up with each project reset, so that an export of the project before drops its results. */
+  private generation = 0;
   /** The reports opened, by build key. */
   private readonly opened = new Set<string>();
   private readonly subtitle: HTMLElement;
@@ -253,6 +259,11 @@ export class ExportDialog {
 
   /** Forgets the project's builds and states, as when another project opens. */
   reset(): void {
+    // An export running belongs to the project before: it stops, and what
+    // it still answers is dropped.
+    this.generation += 1;
+    this.running = false;
+    this.stopping = false;
     this.plan = null;
     this.states.clear();
     this.last = [];
@@ -307,6 +318,8 @@ export class ExportDialog {
     if (this.running) return null;
     const builds = this.chosen();
     if (builds.length === 0) return null;
+    const generation = this.generation;
+    const current = () => this.generation === generation;
     this.running = true;
     this.stopping = false;
     for (const b of builds) this.states.set(buildKey(b), { state: "waiting" });
@@ -318,7 +331,7 @@ export class ExportDialog {
       // What is typed is exported as the buffers hold it.
       await this.host.drained();
       for (const [i, b] of builds.entries()) {
-        if (this.stopping) break;
+        if (!current() || this.stopping) break;
         this.states.set(buildKey(b), { state: "building" });
         this.progress(`Building ${i + 1} of ${builds.length}: ${buildName(b)}…`);
         this.draw();
@@ -330,6 +343,7 @@ export class ExportDialog {
           exported = { pin, files: [{ build: b, path: null, errors: 0, warnings: 0, problem, leaks: null, leakMessages: [],
             diagnostics: [], report: null, ms: 0 }] };
         }
+        if (!current()) break;
         pin = exported.pin;
         for (const file of exported.files) {
           this.states.set(buildKey(file.build), { state: "done", file, at: Date.now() });
@@ -338,10 +352,13 @@ export class ExportDialog {
         this.last = files;
       }
     } finally {
-      for (const b of builds) if (this.stateOf(b).state !== "done") this.states.set(buildKey(b), { state: "idle" });
-      this.running = false;
-      this.stopping = false;
+      if (current()) {
+        for (const b of builds) if (this.stateOf(b).state !== "done") this.states.set(buildKey(b), { state: "idle" });
+        this.running = false;
+        this.stopping = false;
+      }
     }
+    if (!current()) return null;
     const done: Exported = { pin, files };
     this.host.status(summary(done, builds.length));
     this.draw();
@@ -482,6 +499,9 @@ export class ExportDialog {
     const leaks = leakSummary(this.last);
     if (leaks.state === "leaked") {
       notes.push(note("error", `The leak check found what a variant hides in another's file, so it was not written: ${leaks.found.join("; ")}.`));
+    } else if (leaks.state === "incomplete") {
+      notes.push(note("warning", `The leak check could not search all of a file's text, so it cannot say that nothing leaked: `
+        + `${leaks.found.join("; ")}.`));
     } else if (leaks.state === "passed") {
       notes.push(note("ok", `Leak check passed: nothing a variant hides reaches another's file, in ${leaks.passed} file${leaks.passed === 1 ? "" : "s"}.`));
     } else if (leaks.state === "unchecked" || (this.last.length === 0 && this.plan?.checksLeaks === false)) {
@@ -510,8 +530,8 @@ export class ExportDialog {
     item.hidden = leaks.state === "none";
     item.dataset.state = leaks.state;
     item.textContent = leaks.state === "passed" ? "Leak check passed" : leaks.state === "leaked" ? "Leak found"
-      : "Leak check off";
-    item.title = leaks.state === "leaked" ? leaks.found.join("\n") : "The last export's leak check: open the export dialog";
+      : leaks.state === "incomplete" ? "Leak check incomplete" : "Leak check off";
+    item.title = leaks.found.length > 0 ? leaks.found.join("\n") : "The last export's leak check: open the export dialog";
   }
 
   private storageKey(): string | null {
