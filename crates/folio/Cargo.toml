@@ -12,7 +12,8 @@ publish.workspace = true
 folio-component.workspace = true
 folio-draw.workspace = true
 folio-edit.workspace = true
-folio-spell.workspace = true
+# Spell checking (`spell::misspellings`), behind `spell`.
+folio-spell = { workspace = true, optional = true }
 folio-component-exam.workspace = true
 folio-component-plot.workspace = true
 folio-component-timer.workspace = true
@@ -48,6 +49,16 @@ unicode-bidi.workspace = true
 # build writes; `tests/it/pptx.rs` reads the presentations PPTX builds
 # write.
 zip.workspace = true
+
+[features]
+# What an embedder may leave out (D-1565-1). `citations`: citations and
+# bibliographies, with hayagriva and its CSL styles; without it `#cite`,
+# `#bibliography` and `bib()` are `citations-unavailable` errors.
+# `spell`: spell checking for editors, with 2 MB of dictionaries; without
+# it `spell::misspellings` is not built and hosts find nothing misspelt.
+default = ["citations", "spell"]
+citations = ["folio-core/citations"]
+spell = ["dep:folio-spell"]
 
 [dev-dependencies]
 proptest.workspace = true

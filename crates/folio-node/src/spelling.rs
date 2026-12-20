@@ -8,17 +8,26 @@
 //! after it has shown an edit's pages and typing never waits for it. One
 //! checker serves every project of the process and keeps what it found for
 //! each word, so checking again after an edit looks up only new words.
+//!
+//! Built without the Cargo feature `spell` (D-1565-1), the addon carries no
+//! dictionaries: a check finds nothing, a word has no suggestions, and
+//! `version().features` does not list `spell`.
 
+#[cfg(feature = "spell")]
 use std::sync::LazyLock;
 
 use folio::spell::Misspelling;
 use folio::{Name, Target, World};
+#[cfg(feature = "spell")]
 use folio_spell::Checker;
 
-use crate::host::{Host, HostError, HostResult, failed};
+#[cfg(feature = "spell")]
+use crate::host::failed;
+use crate::host::{Host, HostError, HostResult};
 use crate::jobs::{Cancel, Waiting};
 
 /// The checker every project shares.
+#[cfg(feature = "spell")]
 static CHECKER: LazyLock<Checker> = LazyLock::new(Checker::new);
 
 /// The build's key from its names; every target's text is checked.
@@ -31,6 +40,7 @@ fn names(
     Ok((key.target, key.variant, key.version))
 }
 
+#[cfg(feature = "spell")]
 fn check(
     world: &World,
     target: Target,
@@ -40,10 +50,28 @@ fn check(
     folio::spell::misspellings(world, &CHECKER, target, variant, version).map_err(failed)
 }
 
+/// Without dictionaries, nothing is misspelt.
+#[cfg(not(feature = "spell"))]
+fn check(
+    _world: &World,
+    _target: Target,
+    _variant: Option<&Name>,
+    _version: Option<&Name>,
+) -> HostResult<Vec<Misspelling>> {
+    Ok(Vec::new())
+}
+
 /// The suggestions for `word` in language `lang`, best first; none for a
-/// language without a dictionary.
+/// language without a dictionary, and none in an addon built without
+/// `spell`.
 pub fn suggest(lang: &str, word: &str) -> Vec<String> {
-    CHECKER.suggest(lang, word)
+    #[cfg(feature = "spell")]
+    return CHECKER.suggest(lang, word);
+    #[cfg(not(feature = "spell"))]
+    {
+        let _ = (lang, word);
+        Vec::new()
+    }
 }
 
 /// The operations of a transaction that replaces a misspelling's bytes

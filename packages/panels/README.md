@@ -130,8 +130,9 @@ Seven layers:
   `<folio-diagnostics>`, `<folio-inspector>`, `<folio-style-panel>`,
   `<folio-insert-menu>`, `<folio-step-strip>` (each given its model) and
   `<folio-source-pane>` (given `panels` and a `path`), themed by CSS custom
-  properties (`--folio-panel-accent`, `--folio-panel-border` and the
-  others in `element.ts`, `--folio-source-*` for the pane), with `part`
+  properties (`--folio-panel-accent`, `--folio-panel-border`, the
+  controls' `--folio-panel-radius`, `--folio-panel-button-padding` and
+  `--folio-panel-field-padding`, and the others in `element.ts`, `--folio-source-*` for the pane), with `part`
   names. `./react`: `createPanels(React)`, a thin wrapper that takes React
   as an argument, with the toolbar as `Toolbar` and the local formatting
   panel as `LocalFormatting`.

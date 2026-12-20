@@ -1013,6 +1013,7 @@ impl DataError {
 /// bibliography file (SPEC §4.5, D-61-4), each a dictionary of its `key`,
 /// `type`, `title`, `authors` (given name first) and `year`, with `none`
 /// for what the entry does not give.
+#[cfg(feature = "citations")]
 fn bib(vm: &mut Vm<'_>, args: &mut Args) -> EvalResult<Value> {
     // `bib` reads `.bib` and `.json` files, which are never sources, so a
     // mark the parser leaves out is the file's `text_start`.
@@ -1045,6 +1046,14 @@ fn bib(vm: &mut Vm<'_>, args: &mut Args) -> EvalResult<Value> {
             })
             .collect(),
     ))
+}
+
+/// `bib(path)` in a build without citations: an error that says so
+/// (D-1565-1).
+#[cfg(not(feature = "citations"))]
+fn bib(vm: &mut Vm<'_>, args: &mut Args) -> EvalResult<Value> {
+    let (_, span, ..) = load_named(vm, args)?;
+    Err(crate::resolve::cite::unavailable(span).into())
 }
 
 /// `read(path)`: a file's text; `read(path, format: "name")` the data a
