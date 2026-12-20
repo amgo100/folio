@@ -1620,6 +1620,72 @@ fn a_variable_reassigned_its_own_sum_grows_in_place() {
     assert!(repr.contains("\"ab\""), "{repr}");
 }
 
+/// [`SMALL`] memory with steps enough for loops of thousands.
+const SMALL_MEMORY: Limits = Limits {
+    steps: 1_000_000,
+    memory: 1024 * 1024,
+    depth: 20,
+};
+
+#[test]
+fn extending_a_shared_variable_counts_the_copy() {
+    // `s += t` copies `s` where another value shares it, here the items
+    // of `keep`, and counts the copy (#677, D-677-1).
+    for grow in ["s += \"x\"", "s = s + \"x\"", "s += (\"x\")"] {
+        let main = format!(
+            "#let s = \"ab\" * 1000\n#let keep = ()\n\
+             #for i in range(3000) {{ keep.push(s); {grow} }}\n"
+        );
+        let errors = limited(SMALL_MEMORY, &[("main.fol", &main)]).errors();
+        assert!(
+            errors.starts_with("error: evaluation exceeded the memory limit of 1 MiB"),
+            "{grow}: {errors}"
+        );
+    }
+    // Arrays, content and a value a closure captures too.
+    for (start, keep, grow) in [
+        ("range(1000)", "keep.push(a)", "a += (1,)"),
+        ("[x] * 1000", "keep.push(a)", "a += [y]"),
+        (
+            "range(1000)",
+            "let f() = a.len()\n keep.push(f)",
+            "a += (1,)",
+        ),
+        ("range(1000)", "let b = a\n keep.push(b)", "a = a + (1,)"),
+    ] {
+        let main = format!(
+            "#let a = {start}\n#let keep = ()\n\
+             #for i in range(3000) {{ {keep}\n {grow} }}\n"
+        );
+        let errors = limited(SMALL_MEMORY, &[("main.fol", &main)]).errors();
+        assert!(errors.contains("memory limit"), "{keep}: {errors}");
+    }
+    // A variable that holds its value alone grows in place and counts
+    // only what it adds, though it is compared, measured and searched on
+    // the way: 500 KB built from 5,000 pieces stays within 1 MiB.
+    let main = "#let t = \"abcd\" * 25\n#let s = \"\"\n\
+                #for i in range(5000) { if s.len() > 0 and s != t and not (\"q\" in s) { s += t } else { s += t } }\n\
+                #str(s.len())\n";
+    assert_eq!(
+        limited(SMALL_MEMORY, &[("main.fol", main)]).text(None),
+        "500000"
+    );
+    let main = "#let a = ()\n#for i in range(5000) { a = a + (i,); if a.len() == 0 { } }\n\
+                #str(a.len())\n";
+    assert_eq!(
+        limited(SMALL_MEMORY, &[("main.fol", main)]).text(None),
+        "5000"
+    );
+    // Once the copy is made, the variable holds it alone again: one copy,
+    // counted once, after the last read.
+    let main = "#let s = \"ab\" * 100000\n#let keep = (s,)\n\
+                #for i in range(5000) { s += \"x\" }\n#str(s.len())\n";
+    assert_eq!(
+        limited(SMALL_MEMORY, &[("main.fol", main)]).text(None),
+        "205000"
+    );
+}
+
 #[test]
 fn a_sum_that_copies_a_shared_operand_counts_the_copy() {
     // `a + ()` copies `a`, which the variable still holds, so keeping the

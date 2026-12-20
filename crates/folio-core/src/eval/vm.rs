@@ -1,5 +1,6 @@
 //! The interpreter: evaluates markup, expressions and patterns in a scope.
 
+use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
 use std::ops::Deref;
 use std::sync::Arc;
@@ -197,6 +198,16 @@ fn is_marker(element: &super::content::Element) -> bool {
 struct Scopes {
     captured: Scope,
     layers: Vec<BTreeMap<EcoString, Value>>,
+    /// The variables, by layer and name, whose value the evaluator knows
+    /// that no other value it can reach shares (D-677-1): those that an
+    /// in-place sum (`x += y`) last changed and that nothing has read
+    /// since. Extending one in place copies nothing, so a sum counts only
+    /// what it adds; extending any other variable may copy its value, and
+    /// the sum counts the copy too. Reference counts would say more, but
+    /// the memo tables hold values too, differently in a fresh and an
+    /// incremental compile, so they cannot decide what a script may do.
+    /// A cell, so that a read through a shared borrow can record it.
+    owned: RefCell<BTreeSet<(usize, EcoString)>>,
 }
 
 impl Scopes {
@@ -221,10 +232,61 @@ impl Scopes {
     }
 
     fn define(&mut self, name: EcoString, value: Value) {
+        let layer = self.layers.len().saturating_sub(1);
+        self.owned.get_mut().remove(&(layer, name.clone()));
         self.layers
             .last_mut()
             .expect("there is always a scope")
             .insert(name, value);
+    }
+
+    fn push_layer(&mut self) {
+        self.layers.push(BTreeMap::new());
+    }
+
+    fn pop_layer(&mut self) -> Option<BTreeMap<EcoString, Value>> {
+        let layer = self.layers.pop();
+        let len = self.layers.len();
+        self.owned.get_mut().retain(|(at, _)| *at < len);
+        layer
+    }
+
+    /// The innermost layer that binds `name`.
+    fn layer_of(&self, name: &str) -> Option<usize> {
+        self.layers
+            .iter()
+            .rposition(|layer| layer.contains_key(name))
+    }
+
+    /// Whether the variable `name` is known to be the only holder of its
+    /// value ([`Scopes::owned`]).
+    fn owns(&self, name: &str) -> bool {
+        self.layer_of(name).is_some_and(|layer| {
+            self.owned
+                .borrow()
+                .contains(&(layer, EcoString::from(name)))
+        })
+    }
+
+    /// Records that the variable `name` is the only holder of its value.
+    fn own(&mut self, name: &str) {
+        if let Some(layer) = self.layer_of(name) {
+            self.owned.get_mut().insert((layer, EcoString::from(name)));
+        }
+    }
+
+    /// Records that the variable `name` may share its value: something
+    /// read it, or it was assigned a value from elsewhere.
+    fn disown(&self, name: &str) {
+        // Most scripts extend no variable in place: reads stay cheap.
+        if self.owned.borrow().is_empty() {
+            return;
+        }
+        if let Some(layer) = self.layer_of(name) {
+            self.owned
+                .borrow_mut()
+                .remove(&(layer, EcoString::from(name)));
+        }
     }
 }
 
@@ -251,6 +313,7 @@ impl<'a> Vm<'a> {
             scopes: Scopes {
                 captured,
                 layers: vec![BTreeMap::new()],
+                owned: RefCell::default(),
             },
             limits: *project.limits(db),
             cost: Cost::default(),
@@ -827,11 +890,11 @@ impl<'a> Vm<'a> {
     }
 
     pub(super) fn enter(&mut self) {
-        self.scopes.layers.push(BTreeMap::new());
+        self.scopes.push_layer();
     }
 
     pub(super) fn exit(&mut self) {
-        self.scopes.layers.pop();
+        self.scopes.pop_layer();
     }
 
     /// Evaluates a file's markup into a module.
@@ -844,7 +907,7 @@ impl<'a> Vm<'a> {
         if let Some(flow) = self.flow.take() {
             return Err(flow.stray().into());
         }
-        let scope = self.scopes.layers.pop().unwrap_or_default();
+        let scope = self.scopes.pop_layer().unwrap_or_default();
         let failed = std::mem::take(&mut self.poisoned);
         Ok(Module::partial(name, scope.into(), content, failed))
     }
@@ -1736,6 +1799,8 @@ impl<'a> Vm<'a> {
     /// binding poisoned it.
     pub(super) fn math_binding(&self, name: &str) -> EvalResult<Option<Value>> {
         if let Some(value) = self.scopes.get(name) {
+            // The formula may keep it.
+            self.scopes.disown(name);
             return Ok(Some(value.clone()));
         }
         if self.poisoned.contains(name) {
@@ -1746,9 +1811,27 @@ impl<'a> Vm<'a> {
 
     fn lookup(&mut self, ident: ast::Ident<'_>) -> EvalResult<Value> {
         let name = ident.get();
-        if let Some(value) = self.scopes.get(name) {
+        if let Some(value) = self.scopes.get(name).cloned() {
+            // What reads it may keep it: the variable shares its value now.
+            self.scopes.disown(name);
+            return Ok(value);
+        }
+        self.lookup_other(ident)
+    }
+
+    /// The value of a name that the caller reads without keeping it, such
+    /// as a comparison's operand: a variable stays the only holder of its
+    /// value, once the read value is dropped (D-677-1).
+    fn peek(&mut self, ident: ast::Ident<'_>) -> EvalResult<Value> {
+        if let Some(value) = self.scopes.get(ident.get()) {
             return Ok(value.clone());
         }
+        self.lookup_other(ident)
+    }
+
+    /// The value of a name that no variable of the script binds.
+    fn lookup_other(&mut self, ident: ast::Ident<'_>) -> EvalResult<Value> {
+        let name = ident.get();
         // A failed binding shadows what the name would otherwise mean.
         if self.poisoned.contains(name) {
             return Err(Stop::Reported);
@@ -2003,8 +2086,9 @@ impl<'a> Vm<'a> {
                 Ok(Value::None)
             }
             Eq | Neq | Lt | Leq | Gt | Geq | In | NotIn => {
-                let lhs = self.expr(binary.lhs())?;
-                let rhs = self.expr(binary.rhs())?;
+                // A comparison keeps neither operand.
+                let lhs = self.operand(binary.lhs())?;
+                let rhs = self.operand(binary.rhs())?;
                 // A token reference has no value yet (SPEC §5.4).
                 if let Eq | Neq = op
                     && let Some(message) =
@@ -2047,7 +2131,9 @@ impl<'a> Vm<'a> {
         let sum_span = sum.span();
         // The step that evaluating the sum as an expression counts.
         self.step(sum_span)?;
-        let held = self.expr(sum.lhs())?;
+        // Read without keeping it: `held` is dropped before the variable
+        // grows, unless the right operand changed the variable.
+        let held = self.operand(sum.lhs())?;
         let rhs = self.expr(sum.rhs())?;
         let unchanged = self
             .scopes
@@ -2082,9 +2168,16 @@ impl<'a> Vm<'a> {
         let lhs = self.mutate(place, false, incoming, span, |place| {
             Ok(std::mem::take(place))
         })?;
+        // A variable's value grows in place, and copies nothing, where the
+        // variable is known to be its only holder; otherwise the sum may
+        // copy it, and counts the copy (D-677-1). A part of a variable,
+        // such as a dictionary's field, is counted as before.
+        let variable = variable_of(place);
+        let copies_lhs = variable.is_some_and(|name| !self.scopes.owns(name.get()));
+        let rhs_storage = rhs.storage();
         // If the operation fails, the place gets its value back: with
         // error recovery, later uses still see it.
-        let value = match self.apply_keeping(op, lhs, rhs, span) {
+        let value = match self.apply_keeping(op, lhs, rhs, copies_lhs, span) {
             Ok(value) => value,
             Err((stop, lhs)) => {
                 // The operation's error is the one to report, even if
@@ -2093,7 +2186,16 @@ impl<'a> Vm<'a> {
                 return Err(stop);
             }
         };
-        self.assign(place, false, value, span)
+        // The result is the variable's alone unless it is the right
+        // operand's storage, as a sum onto empty content is.
+        let alone = value.storage().is_none_or(|at| Some(at) != rhs_storage);
+        self.assign(place, false, value, span)?;
+        if let Some(name) = variable
+            && alone
+        {
+            self.scopes.own(name.get());
+        }
+        Ok(())
     }
 
     /// Applies an arithmetic operator, counting what a concatenation or
@@ -2123,7 +2225,7 @@ impl<'a> Vm<'a> {
         rhs: Value,
         span: Span,
     ) -> EvalResult<Value> {
-        self.apply_keeping(op, acc, rhs, span)
+        self.apply_keeping(op, acc, rhs, false, span)
             .map_err(|(stop, _)| stop)
     }
 
@@ -2132,15 +2234,17 @@ impl<'a> Vm<'a> {
     /// operand in place, which cannot fail once charged, consumes it
     /// without a copy and counts only what it adds; any other operation
     /// works on a clone, which is cheap for the values it applies to or
-    /// which it replaces anyway.
+    /// which it replaces anyway. `copies_lhs`: whether the left operand
+    /// may be shared, so that extending it copies it, which is counted.
     fn apply_keeping(
         &mut self,
         op: ast::BinOp,
         lhs: Value,
         rhs: Value,
+        copies_lhs: bool,
         span: Span,
     ) -> Result<Value, (Stop, Value)> {
-        if let Err(stop) = self.charge_op(op, &lhs, &rhs, false, span) {
+        if let Err(stop) = self.charge_op(op, &lhs, &rhs, copies_lhs, span) {
             return Err((stop, lhs));
         }
         // `s += s`: the right operand shares the string, which extending
@@ -2225,7 +2329,12 @@ impl<'a> Vm<'a> {
         self.mutate(expr, insert, depth, span, |place| {
             *place = value;
             Ok(())
-        })
+        })?;
+        // The value may come from anywhere.
+        if let Some(name) = variable_of(expr) {
+            self.scopes.disown(name.get());
+        }
+        Ok(())
     }
 
     /// Changes the place an assignment or a mutating method changes: a
@@ -2301,59 +2410,92 @@ impl<'a> Vm<'a> {
     fn func_call(&mut self, call: ast::FuncCall<'_>) -> EvalResult<Value> {
         let span = call.span();
         if let ast::Expr::FieldAccess(access) = call.callee() {
-            let name = access.field().get();
-            let target = self.expr(access.target())?;
-            // `push`, `pop`, `insert` and `remove` change an array or
-            // dictionary in place, unless the dictionary holds a function of
-            // that name. The target is evaluated again, as a place.
-            let mutates = match &target {
-                Value::Array(_) => true,
-                Value::Dict(dict) => !matches!(dict.get(name), Some(Value::Func(_))),
-                _ => false,
-            };
-            if mutates && library::is_mutating_method(name) {
-                // The copy of the target would share the array's or the
-                // dictionary's storage, and changing it in place would then
-                // copy all of it.
-                drop(target);
-                let args = self.args(call.args(), span, false)?;
-                self.alloc(NODE, span)?;
-                // What the method adds is at most as deep as its arguments.
-                let incoming = args.depth();
-                return self.mutate(access.target(), false, incoming, span, |target| {
-                    library::call_mutating(target, name, args, span)
-                });
+            // A method's target is read without keeping it; what the call
+            // answers may keep it, unless it is a plain value (D-677-1).
+            let receiver = variable_of(access.target());
+            let target = self.operand(access.target())?;
+            let result = self.method_call(call, access, target, span);
+            if let Some(receiver) = receiver
+                && !result.as_ref().is_ok_and(Value::is_plain)
+            {
+                self.scopes.disown(receiver.get());
             }
-            let func = match &target {
-                Value::Module(module) => match module.scope().get(name) {
-                    Some(func) => Some(func.clone()),
-                    None if module.failed(name) => return Err(Stop::Reported),
-                    None => bail!(
-                        access.field().span(),
-                        "module `{}` does not contain `{name}`",
-                        module.name()
-                    ),
-                },
-                Value::Dict(dict) => match dict.get(name) {
-                    Some(func @ Value::Func(_)) => Some(func.clone()),
-                    _ => None,
-                },
-                _ => None,
-            };
-            // `element.with(..)` takes an element's arguments.
-            let callee = match (&func, &target) {
-                (None, Value::Func(_)) if name == "with" => Some(&target),
-                _ => func.as_ref(),
-            };
-            let args = self.call_args(callee, call.args(), span)?;
-            return match func {
-                Some(func) => self.call_value(func, args, span),
-                None => library::call_method(self, target, name, args, span),
-            };
+            return result;
         }
         let callee = self.expr(call.callee())?;
         let args = self.call_args(Some(&callee), call.args(), span)?;
         self.call_value(callee, args, span)
+    }
+
+    /// Calls a method, a function of a module or a dictionary's function,
+    /// `target.name(..)`, the target evaluated.
+    fn method_call(
+        &mut self,
+        call: ast::FuncCall<'_>,
+        access: ast::FieldAccess<'_>,
+        target: Value,
+        span: Span,
+    ) -> EvalResult<Value> {
+        let name = access.field().get();
+        // `push`, `pop`, `insert` and `remove` change an array or
+        // dictionary in place, unless the dictionary holds a function of
+        // that name. The target is evaluated again, as a place.
+        let mutates = match &target {
+            Value::Array(_) => true,
+            Value::Dict(dict) => !matches!(dict.get(name), Some(Value::Func(_))),
+            _ => false,
+        };
+        if mutates && library::is_mutating_method(name) {
+            // The copy of the target would share the array's or the
+            // dictionary's storage, and changing it in place would then
+            // copy all of it.
+            drop(target);
+            let args = self.args(call.args(), span, false)?;
+            self.alloc(NODE, span)?;
+            // What the method adds is at most as deep as its arguments.
+            let incoming = args.depth();
+            return self.mutate(access.target(), false, incoming, span, |target| {
+                library::call_mutating(target, name, args, span)
+            });
+        }
+        let func = match &target {
+            Value::Module(module) => match module.scope().get(name) {
+                Some(func) => Some(func.clone()),
+                None if module.failed(name) => return Err(Stop::Reported),
+                None => bail!(
+                    access.field().span(),
+                    "module `{}` does not contain `{name}`",
+                    module.name()
+                ),
+            },
+            Value::Dict(dict) => match dict.get(name) {
+                Some(func @ Value::Func(_)) => Some(func.clone()),
+                _ => None,
+            },
+            _ => None,
+        };
+        // `element.with(..)` takes an element's arguments.
+        let callee = match (&func, &target) {
+            (None, Value::Func(_)) if name == "with" => Some(&target),
+            _ => func.as_ref(),
+        };
+        let args = self.call_args(callee, call.args(), span)?;
+        match func {
+            Some(func) => self.call_value(func, args, span),
+            None => library::call_method(self, target, name, args, span),
+        }
+    }
+
+    /// Evaluates an operand that the caller reads without keeping it: a
+    /// variable stays the only holder of its value (D-677-1).
+    fn operand(&mut self, expr: ast::Expr<'_>) -> EvalResult<Value> {
+        match expr {
+            ast::Expr::Ident(ident) => {
+                self.step(ident.span())?;
+                self.peek(ident)
+            }
+            _ => self.expr(expr),
+        }
     }
 
     /// Evaluates the arguments of a call. For a call of an element, or of
@@ -2652,7 +2794,12 @@ impl<'a> Vm<'a> {
         if poisoned {
             return Err(Stop::Reported);
         }
-        let captured = captures(free, |name| self.scopes.get(name).cloned());
+        let captured = captures(free, |name| {
+            // The closure keeps what it captures.
+            let value = self.scopes.get(name).cloned();
+            self.scopes.disown(name);
+            value
+        });
         let closure = Closure::new(
             closure.to_untyped().clone(),
             self.file.clone(),
@@ -3906,4 +4053,14 @@ impl Vm<'_> {
 /// Locks a mutex, whose map stays whole if a thread panicked holding it.
 fn lock<T>(mutex: &std::sync::Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// The variable a place is, where it is a whole variable rather than a part
+/// of one: `x` or `(x)`.
+fn variable_of(place: ast::Expr<'_>) -> Option<ast::Ident<'_>> {
+    match place {
+        ast::Expr::Ident(ident) => Some(ident),
+        ast::Expr::Parenthesized(p) => variable_of(p.expr()),
+        _ => None,
+    }
 }

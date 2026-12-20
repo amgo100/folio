@@ -289,6 +289,43 @@ impl Value {
         }
     }
 
+    /// Where the value's storage is, for a string, array, content or
+    /// dictionary: its address and length, which tell whether two values
+    /// share it without holding either ([`Value::same_storage`]).
+    pub(crate) fn storage(&self) -> Option<(usize, usize)> {
+        fn at<T>(a: &[T]) -> Option<(usize, usize)> {
+            Some((a.as_ptr() as usize, a.len()))
+        }
+        match self {
+            Self::Str(s) => at(s.as_bytes()),
+            Self::Array(a) => at(a.as_slice()),
+            Self::Content(c) => at(c.nodes()),
+            Self::Dict(d) => Some((d.storage_address(), d.len())),
+            _ => None,
+        }
+    }
+
+    /// Whether the value holds no storage that another value could share:
+    /// a number, a length, a colour or another plain value, which a call
+    /// can answer without keeping its arguments.
+    pub(crate) fn is_plain(&self) -> bool {
+        matches!(
+            self,
+            Self::None
+                | Self::Auto
+                | Self::Bool(_)
+                | Self::Int(_)
+                | Self::Float(_)
+                | Self::Length(_)
+                | Self::Angle(_)
+                | Self::Ratio(_)
+                | Self::Fraction(_)
+                | Self::Duration(_)
+                | Self::Color(_)
+                | Self::Date(_)
+        )
+    }
+
     /// Whether two strings, arrays, dictionaries or content share their
     /// storage, so that they are the same value: shared storage is never
     /// changed in place. Two empty arrays or empty content always do, as
@@ -930,6 +967,11 @@ impl Dict {
     /// Whether two dictionaries share their storage.
     pub(crate) fn same_storage(&self, other: &Self) -> bool {
         Arc::ptr_eq(&self.map, &other.map)
+    }
+
+    /// The address of the pairs' storage ([`Value::storage`]).
+    pub(crate) fn storage_address(&self) -> usize {
+        Arc::as_ptr(&self.map) as *const u8 as usize
     }
 
     /// Whether there are no pairs.

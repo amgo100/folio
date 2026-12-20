@@ -76,6 +76,11 @@ const SCRIPTS: &[&str] = &[
     // A sum that copies a shared array (#373).
     "#let a = range(200000)\n#let b = ()\n#let i = 0\n\
      #while i < 3000 { b.push(a + ()); i += 1 }\n",
+    // Extending a variable that another value shares copies it (#677).
+    "#let s = \"ab\" * 1000000\n#let keep = ()\n\
+     #for i in range(3000) { keep.push(s); s += \"x\" }\n",
+    "#let a = range(200000)\n#let keep = ()\n\
+     #for i in range(3000) { keep.push(a); a = a + (1,) }\n",
     // Library functions that copy an array.
     "#let a = range(200000)\n#let b = ()\n#let i = 0\n\
      #while i < 3000 { b.push(a.rev()); i += 1 }\n",
