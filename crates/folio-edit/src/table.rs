@@ -173,6 +173,7 @@ impl Transaction<'_> {
                     let pipe = pipes[index].offset();
                     let start =
                         pipe - (text[..pipe].len() - text[..pipe].trim_end_matches(' ').len());
+                    // A comment after the row is not the row's: it stays.
                     edits.delete(start..r.range().end);
                 }
             }
@@ -386,9 +387,15 @@ fn cells<'a>(row: &LinkedNode<'a>) -> Vec<LinkedNode<'a>> {
         && cells.len() > 1
         && let Some(last) = cells.last()
         && last.children().any(|c| c.kind() == SyntaxKind::Label)
-        && last
-            .children()
-            .all(|c| matches!(c.kind(), SyntaxKind::Label | SyntaxKind::Space))
+        && last.children().all(|c| {
+            matches!(
+                c.kind(),
+                SyntaxKind::Label
+                    | SyntaxKind::Space
+                    | SyntaxKind::LineComment
+                    | SyntaxKind::BlockComment
+            )
+        })
     {
         cells.pop();
     }

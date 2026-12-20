@@ -367,6 +367,25 @@ fn rows_without_a_closing_pipe_count_their_last_cell() {
     check(labelled, "#grid[\n  | b |\n  | 5 | <t>\n]\n", |tx| {
         tx.delete_column(at)
     });
+    // A comment that ends an open row stays where it is written.
+    let commented = "#grid[\n  | a | b | c // note\n  | d | e | f\n]\n";
+    let at = commented.find('c').unwrap();
+    check(
+        commented,
+        "#grid[\n  | a | b // note\n  | d | e\n]\n",
+        |tx| tx.delete_column(at),
+    );
+    check(
+        commented,
+        "#grid[\n  | a | b | c || // note\n  | d | e | f ||\n]\n",
+        |tx| tx.insert_column(at, true),
+    );
+    let labelled = "#grid[\n  | a | b |\n  | Total | 5 | <t> // sum\n]\n";
+    let at = labelled.find('5').unwrap();
+    assert!(matches!(
+        refused(labelled, |tx| tx.insert_column(at, true)),
+        EditError::TableSpans(_)
+    ));
     // An open grid of one column is still a grid of one column.
     let single = "#grid[\n  | a\n  | b\n]\n";
     let at = single.find('a').unwrap();
