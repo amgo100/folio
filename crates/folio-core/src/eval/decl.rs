@@ -1121,7 +1121,7 @@ pub(crate) fn call_package_function(
     let stopped = |stop: &Stop, what: &str| match stop {
         Stop::Error(error) => (**error).clone().into(),
         Stop::NeedsVariant => detached(eco_format!(
-            "{what} reads `variant` or `version`, which a package's lint cannot"
+            "{what} reads `variant` or `version`, which a package's lints and aggregates cannot"
         )),
         Stop::Reported => detached(eco_format!("{what} cannot be evaluated")),
     };
@@ -1144,7 +1144,7 @@ pub(crate) fn call_package_function(
                 entry.as_str(),
                 other.type_name()
             ))
-            .with_hint("bind the lint's function with `#let`, such as `#let check(it) = ..`"));
+            .with_hint("bind the function with `#let`, such as `#let check(it) = ..`"));
         }
         None => {
             return Err(detached(eco_format!(

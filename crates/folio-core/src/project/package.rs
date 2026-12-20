@@ -1,6 +1,6 @@
 //! The package manifest (`folio-package.toml`, SPEC §3.4, decision
 //! D-1148-1): what a package component is, the properties it adds, the
-//! words it generates and its lints, read into a typed model with errors on
+//! words it generates, its lints and its aggregates, read into a typed model with errors on
 //! keys and values, as [`super::Manifest`] reads `folio.toml`.
 //!
 //! ```toml
@@ -27,6 +27,10 @@
 //! element = "callout"
 //! reads = ["title"]            # optional; every field when left out
 //! function = "check-callout"
+//!
+//! [aggregates.callout-count]
+//! reads = ["tone"]             # optional; every field when left out
+//! function = "count-callouts"
 //! ```
 
 use ecow::{EcoString, EcoVec, eco_format};
@@ -73,6 +77,8 @@ pub struct PackageManifest {
     pub words: Vec<PackageWords>,
     /// `[lints.<name>]`, in the order written.
     pub lints: Vec<PackageLint>,
+    /// `[aggregates.<name>]`, in the order written.
+    pub aggregates: Vec<PackageAggregate>,
 }
 
 /// A stylesheet property a package adds: `[properties.<name>]`.
@@ -113,6 +119,20 @@ pub struct PackageLint {
     pub function: Spanned<Name>,
 }
 
+/// An aggregate of a package: `[aggregates.<name>]` (SPEC §3.4, #1562).
+#[derive(Debug, Clone, Eq, PartialEq, Hash)]
+pub struct PackageAggregate {
+    /// Its name, which content calls in the package's namespace:
+    /// `#house.callout-count()`.
+    pub name: Spanned<Name>,
+    /// `reads`: the fields of the package's elements it reads; every field
+    /// when `None`.
+    pub reads: Option<Vec<Spanned<Name>>>,
+    /// `function`: the function of the package's entry file that it calls
+    /// with the package's instances.
+    pub function: Spanned<Name>,
+}
+
 impl PackageManifest {
     /// Parses a package manifest, whose spans point into the file `file`.
     /// Returns every error found.
@@ -120,7 +140,10 @@ impl PackageManifest {
         let mut cx = Cx::new(file);
         let doc = cx.parse(text);
         let root = Table::root(&doc);
-        root.check_keys(&mut cx, &["package", "properties", "words", "lints"]);
+        root.check_keys(
+            &mut cx,
+            &["package", "properties", "words", "lints", "aggregates"],
+        );
         let package = match root.get("package") {
             Some(v) => v.table(&mut cx, "`[package]`".into()),
             None => {
@@ -145,10 +168,16 @@ impl PackageManifest {
             .and_then(|v| v.table(&mut cx, "`[lints]`".into()))
             .map(|table| read_lints(&mut cx, &table))
             .unwrap_or_default();
+        let aggregates = root
+            .get("aggregates")
+            .and_then(|v| v.table(&mut cx, "`[aggregates]`".into()))
+            .map(|table| read_aggregates(&mut cx, &table))
+            .unwrap_or_default();
         let manifest = package.map(|mut manifest| {
             manifest.properties = properties;
             manifest.words = words;
             manifest.lints = lints;
+            manifest.aggregates = aggregates;
             manifest
         });
         cx.finish(manifest)
@@ -217,6 +246,7 @@ fn read_package(cx: &mut Cx, table: &Table<'_>) -> Option<PackageManifest> {
         properties: Vec::new(),
         words: Vec::new(),
         lints: Vec::new(),
+        aggregates: Vec::new(),
     })
 }
 
@@ -259,7 +289,8 @@ fn package_file(text: &str, ext: &str, what: &str) -> Result<ProjectPath, Invali
     Ok(path)
 }
 
-/// The name of an entry of `[properties]`, `[words]` or `[lints]`.
+/// The name of an entry of `[properties]`, `[words]`, `[lints]` or
+/// `[aggregates]`.
 fn entry_name(cx: &mut Cx, key: &super::de::Key<'_>) -> Option<Spanned<Name>> {
     match parse_name(key.name) {
         Ok(name) => Some(cx.spanned(name, key.span.clone())),
@@ -544,6 +575,32 @@ fn read_lints(cx: &mut Cx, table: &Table<'_>) -> Vec<PackageLint> {
         out.push(PackageLint {
             name,
             element,
+            reads,
+            function,
+        });
+    }
+    out
+}
+
+fn read_aggregates(cx: &mut Cx, table: &Table<'_>) -> Vec<PackageAggregate> {
+    let mut out = Vec::new();
+    for (key, value) in table.entries() {
+        let Some(name) = entry_name(cx, key) else {
+            continue;
+        };
+        let Some(entry) = value.table(cx, eco_format!("aggregate `{}`", name.v)) else {
+            continue;
+        };
+        entry.check_keys(cx, &["reads", "function"]);
+        let reads = entry.get("reads").map(|v| v.parse_list(cx, parse_name));
+        let function = entry
+            .require(cx, "function")
+            .and_then(|v| v.parse(cx, parse_name));
+        let Some(function) = function else {
+            continue;
+        };
+        out.push(PackageAggregate {
+            name,
             reads,
             function,
         });
