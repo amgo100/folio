@@ -48,7 +48,7 @@ pub struct Citation {
     pub location: Location,
     /// The key it cites.
     pub key: EcoString,
-    /// The text it shows: `[1]`, `(Newton, 1687)`, or [`UNRESOLVED`]
+    /// The text it shows: `[1]`, `(Newton, 1687)`, or [`UNRESOLVED`](crate::resolve::UNRESOLVED)
     /// where no entry has the key.
     pub text: EcoString,
 }
