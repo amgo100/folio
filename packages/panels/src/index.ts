@@ -7,10 +7,12 @@
 // target views (`targets.ts`; `@folio/panels/targets-element`), and the
 // semantic toolbar (`toolbar.ts`; `@folio/panels/toolbar-element`), and the
 // local formatting panel (`formatting.ts`;
-// `@folio/panels/formatting-element`).
+// `@folio/panels/formatting-element`), and the Definitions panel
+// (`definitions.ts`; `@folio/panels/definitions-element`).
 
 export * from "./comments.ts";
 export * from "./core.ts";
+export * from "./definitions.ts";
 export * from "./inspector.ts";
 export * from "./insert.ts";
 export * from "./models.ts";

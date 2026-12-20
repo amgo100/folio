@@ -36,6 +36,7 @@ pub mod comments;
 pub mod complete;
 pub mod deck_manifest;
 pub mod definition;
+pub mod definitions;
 pub mod diag;
 mod docx;
 pub mod docx_outline;

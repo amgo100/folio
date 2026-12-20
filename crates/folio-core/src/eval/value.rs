@@ -138,6 +138,15 @@ impl Value {
         Ok(out)
     }
 
+    /// The value as [`Value::repr`] writes it, up to about `limit` bytes,
+    /// and whether that is all of it. The work is bounded by the limit:
+    /// every part writes at least one byte.
+    pub fn repr_up_to(&self, limit: usize) -> (EcoString, bool) {
+        let mut out = EcoString::new();
+        let whole = self.write_repr(&mut out, limit).is_ok();
+        (out, whole)
+    }
+
     pub(crate) fn write_repr(&self, out: &mut EcoString, limit: usize) -> Result<(), TooLong> {
         self.write_repr_checked(out, limit, &mut || {})
     }
