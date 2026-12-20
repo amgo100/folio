@@ -10,6 +10,7 @@
 // component.
 
 import type { Contributions, ContributedCommand, SummaryRow, VariantRole } from "./core.ts";
+import { mapOffset, type Replacement } from "@folio/editor";
 import { Model, type Panels } from "./models.ts";
 
 const NONE: Contributions = { status: [], panels: [], commands: [], roles: [] };
@@ -27,11 +28,16 @@ export class ContributionsModel extends Model {
   /** Which reading is the last asked for: an older answer is dropped. */
   private asked = 0;
   private readonly stops: (() => void)[] = [];
-  /** Text edits of the session so far, and how many the current reading saw. */
+  /**
+   * The session's text edits so far, each a file's replacements, or `null`
+   * for a change of text that names none; and how many the current reading
+   * saw. The log keeps only those after it.
+   */
   private edits = 0;
   private readEdits = 0;
-  /** Each row read: the edits its reading saw and its place in it. */
-  private readonly rows = new WeakMap<SummaryRow, { edits: number; panel: number; index: number }>();
+  private log: ({ path: string; changes: Replacement[][] } | null)[] = [];
+  /** The rows of the current reading. */
+  private rows = new WeakSet<SummaryRow>();
   /** Called with each failure of a command. */
   onError: (error: unknown) => void = (error) => console.error(error);
 
@@ -45,7 +51,11 @@ export class ContributionsModel extends Model {
     this.delay = options.delay ?? 300;
     this.stops.push(
       panels.session.subscribe((change) => {
-        if (change.kind === "text") this.edits++;
+        if (change.kind === "text") {
+          this.edits++;
+          const event = change.event;
+          this.log.push(event ? { path: event.path, changes: event.changes } : null);
+        }
         if (change.kind === "text" || change.kind === "layout") this.later();
       }),
       // Another build edited: its values and rows.
@@ -73,22 +83,26 @@ export class ContributionsModel extends Model {
   }
 
   /**
-   * The row as it stands in the text now: the row itself where no edit
-   * came after the reading that gave it, else the row at its place in a
-   * reading made now, since an edit may have moved its bytes; `null`
-   * where that reading has no such row.
+   * The row as it stands in the text now: its place moved through the
+   * edits made since the reading that gave it, which the core has not read
+   * yet. `null` for a row of an earlier reading, or where an edit since
+   * named no replacements.
    */
   async locate(row: SummaryRow): Promise<SummaryRow | null> {
     await this.panels.session.drained();
-    const read = this.rows.get(row);
-    if (!read || read.edits === this.edits) return row;
-    if (this.readEdits !== this.edits) {
-      if (this.pending !== null) clearTimeout(this.pending);
-      this.pending = null;
-      await this.refresh();
-      if (this.readEdits !== this.edits) return null;
+    if (!this.rows.has(row)) return null;
+    const location = row.location;
+    if (!location || this.edits === this.readEdits) return row;
+    let { start, end } = location.bytes;
+    for (const entry of this.log) {
+      if (entry === null) return null;
+      if (entry.path !== location.path) continue;
+      for (const change of entry.changes) {
+        start = mapOffset(start, change, "before");
+        end = Math.max(start, mapOffset(end, change, "after"));
+      }
     }
-    return this.current.panels[read.panel]?.rows?.[read.index] ?? null;
+    return { ...row, location: { path: location.path, bytes: { start, end } } };
   }
 
   /** Leads the views to where a summary row's instance is written now; whether it is written anywhere. */
@@ -169,10 +183,9 @@ export class ContributionsModel extends Model {
     }
     if (ask !== this.asked) return;
     this.current = found ?? NONE;
+    this.log.splice(0, edits - this.readEdits);
     this.readEdits = edits;
-    for (const [panel, { rows }] of this.current.panels.entries()) {
-      for (const [index, row] of (rows ?? []).entries()) this.rows.set(row, { edits, panel, index });
-    }
+    this.rows = new WeakSet(this.current.panels.flatMap((p) => p.rows ?? []));
     this.error = null;
     this.changed();
   }

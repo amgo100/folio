@@ -119,8 +119,12 @@ test("a row read before an edit leads to where its instance stands after it", as
   assert.equal(now.location.bytes.start, before.location.bytes.start + 20);
   assert.ok(await model.reveal(before));
   assert.deepEqual(events.at(-1).range, now.location.bytes);
-  // No edit since: the row itself.
-  assert.equal(await model.locate(now), now);
+  // Read again: the row itself, and a row of the reading before none.
+  await model.refresh();
+  const fresh = model.current.panels[0].rows[1];
+  assert.equal(await model.locate(fresh), fresh);
+  assert.deepEqual(fresh.location.bytes, now.location.bytes);
+  assert.equal(await model.locate(before), null);
   model.dispose();
 });
 
