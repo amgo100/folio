@@ -355,7 +355,8 @@ export class Toolbar extends Model {
       const text = session.text(focus.path);
       // A caret in the object's content (a figure's caption) is in a block.
       if (element && OBJECTS.includes(element.name) && text !== null && this.panels.inspector.path === focus.path
-        && element.range.start < focus.offset && focus.offset < element.range.end
+        && (element.range.start < focus.offset || (element.range.start === focus.offset && callAt(text, element.range.start)))
+        && focus.offset < element.range.end
         && !(callAt(text, element.range.start) && inContent(text, element.range.start, focus.offset))) {
         context = "object";
         object = element;
@@ -472,9 +473,13 @@ export class Toolbar extends Model {
 }
 
 /** A string literal's text, or the source as it is. */
-/** Whether a call (`#name(..)`) starts at byte `start` of `text`, not a formula or markup. */
+/**
+ * Whether a call (`#name(..)`) starts at byte `start` of `text`, its `#`
+ * there or just before it, not a formula or markup.
+ */
 function callAt(text: string, start: number): boolean {
-  return new TextEncoder().encode(text)[start] === 0x23;
+  const bytes = new TextEncoder().encode(text);
+  return bytes[start] === 0x23 || (start > 0 && bytes[start - 1] === 0x23);
 }
 
 /**
