@@ -6,7 +6,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { assetPath, FileStore, StudioCore, windowApi } from "../dist/core/studio-core.js";
+import { assetPath, FileStore, projectFilePath, StudioCore, windowApi } from "../dist/core/studio-core.js";
 
 const bytes = (text) => new TextEncoder().encode(text);
 const decode = (b) => new TextDecoder().decode(b);
@@ -303,13 +303,13 @@ test("a window reaches only its calls", () => {
   assert.equal(a.toString, undefined);
   assert.deepEqual(Object.keys(a).sort(), [
     "addFile", "addNote", "blockAt", "builds", "canShowHidden", "changes", "check", "commentAreas", "commentEdits", "comments", "complete",
-    "deckManifest", "deckSteps", "definition", "definitionEdit", "definitions", "docxOutline",
+    "deckManifest", "deckSteps", "definition", "definitionEdit", "definitions", "deleteFile", "docxOutline",
     "dropBlock", "editSettings", "elementStyle", "exportBuilds", "filePaths", "floatTargets", "formatElement", "formatFloat", "formulaSpeech", "glyphs",
     "graphic",
     "graphicEdit", "graphicLabel", "handles", "hover", "info", "insertMenu", "insertable", "inspect", "inspectorForm", "labels",
     "layout", "liveSamples", "marginColumn", "masters", "mathEdit", "mathFormula", "mathText", "moveNote", "moveStep",
-    "noteAnchor", "open", "pageMirror",
-    "promote", "redo", "rename", "resizeColumn", "resizeObject", "save", "selectableAt", "setDeclaration", "setMasterProperty", "setSamples",
+    "newFile", "noteAnchor", "open", "outline", "outlineDrop", "pageMirror",
+    "promote", "redo", "rename", "renameFile", "resizeColumn", "resizeObject", "save", "selectableAt", "setDeclaration", "setMasterProperty", "setSamples",
     "setSteps", "settings", "sourceAt", "spelling", "squiggles", "styleRules", "styles", "stylesheets", "suggest", "tableColumns", "transact",
     "typedCaret", "undo",
   ]);
@@ -763,4 +763,33 @@ test("a file brought in goes under assets/, by a safe name not taken (#160)", ()
   assert.equal(assetPath("C:\\Users\\a\\Wykres siły.csv", new Set()), "assets/Wykres-siły.csv");
   assert.equal(assetPath("..", new Set()), "assets/file");
   assert.equal(assetPath(".hidden", new Set()), "assets/hidden");
+});
+
+test("a path typed for a project file is checked (#1568)", () => {
+  assert.equal(projectFilePath(" styles/extra.fsty ", new Set()), "styles/extra.fsty");
+  for (const bad of ["", "/abs.fol", "a//b.fol", "../out.fol", "./a.fol", "a\\b.fol", "c:x.fol", "dot.", "a /b.fol"]) {
+    assert.throws(() => projectFilePath(bad, new Set()), /not a path in the project/, bad);
+  }
+  assert.throws(() => projectFilePath("Main.fol", new Set(["main.fol"])), /taken/);
+});
+
+test("a window makes, renames and deletes files, never the project's own (#1568)", () => {
+  const { a, core, sent } = opened();
+  assert.equal(a.newFile("notes.fol", "= Notes\n"), "notes.fol");
+  assert.throws(() => a.newFile("data.csv", ""), /source \(.fol\) or a stylesheet/);
+  assert.throws(() => a.newFile("main.fol", ""), /taken/);
+  assert.equal(a.renameFile("notes.fol", "parts/notes.fol"), "parts/notes.fol");
+  assert.deepEqual(core.filePaths(), ["folio.toml", "main.fol", "paper.fol", "parts/notes.fol"]);
+  // A change of case alone removes the old name before writing the new.
+  sent.length = 0;
+  assert.equal(a.renameFile("parts/notes.fol", "parts/Notes.fol"), "parts/Notes.fol");
+  assert.deepEqual(sent.filter((m) => m.type === "write" || m.type === "remove").map((m) => [m.type, m.path]),
+    [["remove", "parts/notes.fol"], ["write", "parts/Notes.fol"]]);
+  assert.equal(a.renameFile("parts/Notes.fol", "parts/Notes.fol"), "parts/Notes.fol");
+  assert.ok(core.filePaths().includes("parts/Notes.fol"), "renaming to itself keeps the file");
+  a.deleteFile("parts/Notes.fol");
+  assert.deepEqual(core.filePaths(), ["folio.toml", "main.fol", "paper.fol"]);
+  assert.throws(() => a.deleteFile("folio.toml"), /project's own/);
+  assert.throws(() => a.renameFile("paper.fol", "x.fol"), /entry file/);
+  assert.throws(() => a.deleteFile("gone.fol"), /not a file of the project/);
 });

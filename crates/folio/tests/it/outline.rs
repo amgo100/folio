@@ -1,0 +1,150 @@
+//! The outline of a build for the navigator (SPEC §12.4, #1568): sections,
+//! slides, questions and their parts, with numbers, titles and where each
+//! starts on the pages.
+
+use std::path::{Path, PathBuf};
+
+use folio::handles::Handles;
+use folio::loader::Loader;
+use folio::outline::{EntryKind, OutlineEntry, outline};
+use folio::{Name, Target, World};
+
+fn corpus(name: &str) -> World {
+    let dir: PathBuf = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../tests/corpus")
+        .join(name);
+    let mut loader = Loader::new(&dir).unwrap();
+    let mut world = loader.world(World::builder()).unwrap();
+    let mut warnings = Vec::new();
+    loader.load(&mut world, &mut warnings).unwrap();
+    world.load_fonts(&dir, None).unwrap();
+    world
+}
+
+fn entries(world: &World, target: Target, variant: Option<&Name>) -> (Vec<OutlineEntry>, Handles) {
+    let document = folio::document(world, variant).unwrap().unwrap();
+    let pages = folio::pages(world, target, variant).unwrap().unwrap();
+    let fragments: Vec<_> = pages.pages.iter().map(|p| &p.fragment).collect();
+    let handles = Handles::new(&document, &fragments);
+    let out = outline(world, target, variant, true, &document, &handles).unwrap();
+    (out, handles)
+}
+
+fn brief(entries: &[OutlineEntry]) -> Vec<String> {
+    entries
+        .iter()
+        .map(|e| {
+            format!(
+                "{}{:?} {} {} | {}",
+                "  ".repeat(e.depth),
+                e.kind,
+                e.name,
+                e.number.as_deref().unwrap_or("-"),
+                e.title
+            )
+        })
+        .collect()
+}
+
+#[test]
+fn a_paper_lists_its_questions_and_their_parts() {
+    let world = corpus("acceptance");
+    let exam = Name::new("exam").unwrap();
+    let (entries, handles) = entries(&world, Target::Pdf, Some(&exam));
+    let lines = brief(&entries);
+    assert_eq!(
+        lines
+            .iter()
+            .filter(|l| l.starts_with("Item exam.question"))
+            .count(),
+        7
+    );
+    assert_eq!(
+        &lines[..6],
+        [
+            "Item exam.question 1 | A cyclist rides along a straight, level road. She passes a marker post at 4.0 m…",
+            "  Item exam.part (a) | Calculate her speed at the end of the acceleration.",
+            "  Item exam.part (b) | Show that she travels about 38 m while she accelerates.",
+            "  Item exam.part (c) | The combined mass of the cyclist and her bicycle is 85 kg. Newton’s second law…",
+            "    Item exam.part (i) | Explain why the law is written in terms of vectors.",
+            "    Item exam.part (ii) | Calculate the resultant force on the cyclist while she accelerates.",
+        ]
+    );
+    assert_eq!(
+        lines.last().unwrap(),
+        "Section section - | Data and formulae"
+    );
+    // Each entry names its element among the pages' handles, and where it
+    // starts, in document order.
+    let mut last = (0, f64::MIN);
+    for entry in &entries {
+        assert_eq!(handles.name(entry.element), entry.name);
+        assert_eq!(handles.parent(entry.element), entry.parent);
+        let at = entry.at.expect("every entry is on a page");
+        assert!(
+            at.page > last.0 || at.page == last.0 && at.y >= last.1,
+            "{entry:?}"
+        );
+        last = (at.page, at.y);
+    }
+    // A part's parent is its question's element.
+    assert_eq!(entries[1].parent, Some(entries[0].element));
+}
+
+#[test]
+fn a_deck_lists_its_sections_and_slides() {
+    let world = corpus("lesson");
+    let slides = Name::new("slides").unwrap();
+    let (entries, _) = entries(&world, Target::Pdf, Some(&slides));
+    let lines = brief(&entries);
+    assert_eq!(
+        &lines[..5],
+        [
+            "Slide slide - | Projectile motion",
+            "Section section - | Getting started",
+            "  Slide slide - | Starter",
+            "  Slide slide - | Learning objectives",
+            "Section section - | The theory",
+        ]
+    );
+    assert_eq!(
+        entries
+            .iter()
+            .filter(|e| e.kind == EntryKind::Slide)
+            .count(),
+        20
+    );
+    assert_eq!(
+        entries
+            .iter()
+            .filter(|e| e.kind == EntryKind::Section)
+            .count(),
+        4
+    );
+}
+
+#[test]
+fn headings_nest_by_level_with_their_numbers() {
+    let mut world = World::new(
+        "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\nstyles = [\"s.fsty\"]\n",
+    )
+    .unwrap();
+    world
+        .set_source("s.fsty", "heading { numbering: \"1.1\"; }\n")
+        .unwrap();
+    world
+        .set_source(
+            "main.fol",
+            "= Forces\n\nText.\n\n== Weight\n\nMore.\n\n= Energy\n\nEnd.\n",
+        )
+        .unwrap();
+    let (entries, _) = entries(&world, Target::Pdf, None);
+    assert_eq!(
+        brief(&entries),
+        [
+            "Section section 1 | Forces",
+            "  Section section 1.1 | Weight",
+            "Section section 2 | Energy",
+        ]
+    );
+}

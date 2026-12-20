@@ -60,6 +60,7 @@ pub mod manifest_edit;
 pub mod margin_note;
 pub mod mirror;
 mod office_shapes;
+pub mod outline;
 mod pipeline;
 pub mod portable;
 mod pptx;

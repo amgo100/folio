@@ -1,5 +1,5 @@
 {
-  "api": "0.2.39",
+  "api": "0.2.40",
   "exports": {
     "Deck": [
       "advanceTo",
@@ -141,6 +141,7 @@
       "moveNote",
       "moveStep",
       "noteAnchor",
+      "outline",
       "outputPath",
       "pageMirror",
       "pages",

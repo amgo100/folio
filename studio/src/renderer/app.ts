@@ -42,6 +42,9 @@ import type { BufferChange, Changes, EditEvent, ProjectInfo } from "../shared/me
 import type { Exported } from "../core/studio-core.ts";
 import { ComparePane, receive } from "./compare.ts";
 import { Frame, type FrameChange } from "./frame.ts";
+import { type Outline, OutlineView } from "./outline.ts";
+import { FilesView } from "./files.ts";
+import { AskDialog } from "./ask.ts";
 import { type Command, Palette } from "./palette.ts";
 import { TouchLog } from "./touches.ts";
 import { DrawingEditing, OverlayLayers } from "./drawing.ts";
@@ -138,6 +141,15 @@ export class StudioClient implements SettingsCore, CommentsCalls, EditorCore, Pa
   canShowHidden() { return this.call<boolean>("canShowHidden"); }
   /** The labels a reference can name in the build edited (#160). */
   labels() { return this.call<LabelEntry[]>("labels", this.build); }
+  // The navigator's Files tab (#1568).
+  newFile(path: string, text: string) { return this.call<string>("newFile", path, text); }
+  renameFile(from: string, to: string) { return this.call<string>("renameFile", from, to); }
+  deleteFile(path: string) { return this.call<void>("deleteFile", path); }
+  // The navigator's outline (#1568).
+  outline() { return this.call<Outline | null>("outline"); }
+  outlineDrop(token: number, dragged: number, target: number) {
+    return this.call<{ path: string; ops: unknown[] } | null>("outlineDrop", token, dragged, target);
+  }
   /** Writes a file into the project under `assets/` (#160): its path. */
   addFile(name: string, bytes: Uint8Array, taken: string[]) {
     // A view on a buffer one byte longer, so that the call copies the bytes
@@ -344,6 +356,11 @@ export class StudioWindow {
   /** The overlays of the pages, by layer: spelling's squiggles and the drawing editor's marks. */
   private readonly overlays: OverlayLayers;
   private drawing: DrawingEditing | null = null;
+  /** The navigator's outline of the document (#1568), while a project is open. */
+  docOutline: OutlineView | null = null;
+  /** The navigator's Files tab (#1568). */
+  readonly files: FilesView;
+  private readonly askDialog: AskDialog;
   private math: MathEditing | null = null;
   /** The "Show hidden" box's controller (#153), while a project is open. */
   hidden: ShowHidden | null = null;
@@ -387,6 +404,18 @@ export class StudioWindow {
     this.labelDialog = new LabelDialog(element<HTMLDialogElement>("set-label"));
     this.documentDialog = new DocumentDialog(element<HTMLDialogElement>("document-properties"));
     this.tableDialog = new TableDialog(element<HTMLDialogElement>("insert-table"));
+    this.askDialog = new AskDialog(element<HTMLDialogElement>("ask"));
+    this.files = new FilesView(element("files"), this.client, {
+      open: async (path) => {
+        this.frame.select("dock", "source");
+        await this.openSource(path);
+      },
+      importFile: (kind) => this.importFile(kind),
+      ask: (question, value) => this.askDialog.ask(question, value),
+      confirm: (question) => this.askDialog.confirm(question),
+      status: (text) => this.status(text),
+      onError: (e) => this.status(e instanceof Error ? e.message : String(e)),
+    });
     this.settings = new SettingsDialog(element<HTMLDialogElement>("settings"), this.client);
     this.palette = new Palette(element<HTMLDialogElement>("palette"),
       (e) => this.status(e instanceof Error ? e.message : String(e)));
@@ -501,6 +530,8 @@ export class StudioWindow {
     this.stepEditor = null;
     this.outline?.dispose();
     this.outline = null;
+    this.docOutline?.dispose();
+    this.docOutline = null;
     this.mirror?.dispose();
     this.mirror = null;
     this.palette.close();
@@ -509,6 +540,7 @@ export class StudioWindow {
     this.session = null;
     this.panels = null;
     this.showProblems();
+    this.files.show([], null);
     this.editor.session = null;
     this.source.panels = null;
     for (const id of ["builds", "inspector", "styles", "style-editor", "local-formatting", "masters", "step-editor", "diagnostics", "steps", "outline",
@@ -642,6 +674,10 @@ export class StudioWindow {
     const outline = new DocxOutlineView(panels, this.client, { shown: this.frame.showing("dock", "outline") });
     this.outline = outline;
     model("outline", outline);
+    // The navigator's outline (#1568): sections, slides, questions and parts.
+    const docOutline = new OutlineView(element("doc-outline"), session, this.client,
+      (page, x, y) => this.goTo(page, x, y), (e) => this.status(e instanceof Error ? e.message : String(e)));
+    this.docOutline = docOutline;
     // What the page in view shows, for screen readers.
     const mirror = new PageMirror(panels, this.client);
     this.mirror = mirror;
@@ -1301,8 +1337,41 @@ export class StudioWindow {
     };
     void this.client.filePaths().then((paths) => {
       if (this.panels) this.panels.inspector.dataFiles = paths.filter(isDataFile);
+      this.files?.show(paths, this.info?.entry ?? null);
       done();
     }, done);
+  }
+
+  /**
+   * Puts the caret at a point of a page (an outline entry's start, in
+   * points) and brings it into view, the editor focused.
+   */
+  async goTo(page: number, x: number, y: number): Promise<void> {
+    const session = this.session;
+    if (!session) return;
+    await session.click(page, x + 1, y + 1);
+    this.editor.revealPage(page);
+    const caret = this.editor.caretRect();
+    const view = element("pages");
+    if (caret) {
+      const box = view.getBoundingClientRect();
+      view.scrollTop += caret.top - box.top - box.height / 3;
+    }
+    this.editor.focus();
+  }
+
+  /** Brings an image or a data file into the project, without inserting it (#1568). */
+  async importFile(kind: "image" | "data"): Promise<void> {
+    if (!this.session) return;
+    const chosen = await window.studio.chooseFile(kind);
+    if (!chosen) return;
+    if ("error" in chosen) {
+      this.status(chosen.error);
+      return;
+    }
+    const path = await this.client.addFile(chosen.name, chosen.bytes, chosen.taken);
+    this.refreshDataFiles();
+    this.status(`Imported ${path}.`);
   }
 
   /** Shows the project's settings (#160). */

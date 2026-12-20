@@ -108,6 +108,8 @@ export interface AddonProject {
   correction?(misspelling: Misspelling, suggestion: string): unknown[];
   /** A dragged block's drop on a snap target, from API 0.2.19 (#150). */
   dropBlock?(pages: AddonPages, dragged: number, target: number): { path: string; ops: unknown[] } | null;
+  /** The navigator's outline of the pages, from API 0.2.40 (#1568). */
+  outline?(pages: AddonPages): unknown[];
   /** A float's style change and resize (API 0.2.21, #150). */
   formatFloat?(pages: AddonPages, element: number, set: [string, string | null][]): unknown;
   resizeObject?(pages: AddonPages, element: number, page: number, width: number): unknown;
@@ -293,6 +295,8 @@ interface Logged { origin: number; change: BufferChange }
 /** The core process's project and editor. */
 export class StudioCore {
   private project: AddonProject | null = null;
+  /** Whether each buffer edited has changes not saved, as its last event said. */
+  private readonly modified = new Map<string, boolean>();
   private editor: AddonEditor | null = null;
   private name = "";
   private openError: string | null = null;
@@ -389,6 +393,71 @@ export class StudioCore {
     this.store.write(path, bytes);
     this.took([path]);
     return path;
+  }
+
+  /**
+   * Makes a new source or stylesheet (#1568): `path` checked as a project
+   * path ([`projectFilePath`]) and not taken, its text written and given to
+   * the project at once. Answers its path.
+   */
+  newFile(path: string, text: string): string {
+    this.need();
+    const checked = projectFilePath(path, this.takenPaths());
+    if (!/\.(fol|fsty)$/u.test(checked)) throw new Error("a new file is a source (.fol) or a stylesheet (.fsty)");
+    this.store.write(checked, new TextEncoder().encode(text));
+    this.took([checked]);
+    return checked;
+  }
+
+  /**
+   * Renames a file of the project (#1568), refusing the manifest, the
+   * lockfile, the entry file and a source with changes not saved. What
+   * names the file (an import, `styles`, an image's path) is not changed.
+   * Answers the new path.
+   */
+  renameFile(from: string, to: string): string {
+    this.need();
+    const bytes = this.movable(from);
+    const taken = this.takenPaths();
+    taken.delete(from.toLowerCase());
+    const checked = projectFilePath(to, taken);
+    if (checked === from) return from;
+    if (checked.toLowerCase() === from.toLowerCase()) {
+      // A change of case alone: on a file system that folds case, writing
+      // the new name first and removing the old one would remove both.
+      this.store.remove(from);
+      this.store.write(checked, bytes);
+    } else {
+      this.store.write(checked, bytes);
+      this.store.remove(from);
+    }
+    this.modified.delete(from);
+    this.took([from, checked]);
+    return checked;
+  }
+
+  /** Deletes a file of the project (#1568), refusing what `renameFile` refuses. */
+  deleteFile(path: string): void {
+    this.need();
+    this.movable(path);
+    this.store.remove(path);
+    this.modified.delete(path);
+    this.took([path]);
+  }
+
+  /** A file's bytes, where it may be renamed or deleted. */
+  private movable(path: string): Uint8Array {
+    const bytes = this.store.files.get(path);
+    if (!bytes) throw new Error(`${path} is not a file of the project`);
+    if (path === "folio.toml" || path === "folio.lock") throw new Error(`${path} is the project's own: it is not renamed or deleted here`);
+    if (path === this.entry()) throw new Error(`${path} is the entry file: change the entry in Project Settings first`);
+    if (this.modified.get(path)) throw new Error(`${path} has changes not saved: save it first`);
+    return bytes;
+  }
+
+  /** The project's paths, case-folded. */
+  private takenPaths(): Set<string> {
+    return new Set([...this.store.files.keys()].map((p) => p.toLowerCase()));
   }
 
   /** The paths of the project's files (#160), for pickers of its data files. */
@@ -568,6 +637,7 @@ export class StudioCore {
   save(path: string): BufferState {
     this.openIfClosed(path);
     const state = this.editor!.save(this.need(), this.store, path) as BufferState;
+    this.modified.set(path, state.modified);
     this.bump();
     // Every window hears that it was saved, the one that saved it too.
     this.record(-1, { revision: this.revision, kind: "saved", path, event: { path, changes: [], state } });
@@ -682,6 +752,7 @@ export class StudioCore {
   }
 
   private edited(origin: number, event: EditEvent): EditEvent {
+    this.modified.set(event.path, event.state.modified);
     this.sources += 1;
     this.bump();
     this.record(origin, { revision: this.revision, kind: "edit", path: event.path, event });
@@ -757,6 +828,10 @@ export function windowApi(core: StudioCore, window: number): object {
     info: () => core.info(),
     addFile: (name: string, bytes: Uint8Array, taken: string[]) => core.addFile(name, bytes, taken),
     filePaths: () => core.filePaths(),
+    // The navigator's Files tab (#1568).
+    newFile: (path: string, text: string) => core.newFile(path, text),
+    renameFile: (from: string, to: string) => core.renameFile(from, to),
+    deleteFile: (path: string) => core.deleteFile(path),
     // Project settings (#160).
     settings: () => core.settings(),
     editSettings: (change: unknown) => core.editSettings(change),
@@ -841,6 +916,23 @@ export function windowApi(core: StudioCore, window: number): object {
       const block = shown.elementOf(`${dragged.source}:${dragged.instance}`);
       const index = shown.elementOf(`${target.source}:${target.instance}`);
       return block === null || index === null ? null : project.dropBlock(shown, block, index);
+    },
+    // The navigator's outline (#1568) of the pages the window laid out
+    // last, named by their layout's token; null where the addon has none,
+    // the pages show what the variant hides, or the sources have changed
+    // since (the next layout reads it again).
+    outline: () => {
+      const shown = pages;
+      const project = core.panels;
+      if (!shown || ghosted || !project.outline || laidAt !== core.sourcesRevision) return null;
+      return { token, entries: project.outline(shown) };
+    },
+    // An outline entry dragged onto another: a drop as the page's handles make it.
+    outlineDrop: (of: number, dragged: number, target: number) => {
+      const shown = pages;
+      const project = core.panels;
+      if (of !== token || !shown || !project.dropBlock) return null;
+      return project.dropBlock(shown, dragged, target);
     },
     // Floats (#150): their placements and widths, as style changes.
     floatTargets: (page: number, ref: { source: bigint; instance: bigint }) => {
@@ -1123,6 +1215,23 @@ function equal(a: Uint8Array, b: Uint8Array): boolean {
   if (a.length !== b.length) return false;
   for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false;
   return true;
+}
+
+/**
+ * A path in the project as a person typed it (#1568), checked: relative,
+ * with `/` between folders, no empty, `.` or `..` part, no characters a
+ * file system refuses, and not one of `taken` (case-folded, since macOS
+ * and Windows fold case).
+ */
+export function projectFilePath(path: string, taken: Set<string>): string {
+  const trimmed = path.trim().normalize("NFC");
+  const parts = trimmed.split("/");
+  if (trimmed === "" || trimmed.startsWith("/") || /[\\:*?"<>|\u0000-\u001f]/u.test(trimmed)
+    || parts.some((p) => p === "" || p === "." || p === ".." || p !== p.trim() || p.endsWith("."))) {
+    throw new Error(`"${path}" is not a path in the project: folders and a name, separated by /`);
+  }
+  if (taken.has(trimmed.toLowerCase())) throw new Error(`${trimmed} is taken`);
+  return trimmed;
 }
 
 /**
