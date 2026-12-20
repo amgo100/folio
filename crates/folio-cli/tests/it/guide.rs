@@ -11,7 +11,14 @@ use std::process::{Command, Output};
 
 /// The pages this test covers, each with the folder of its examples under
 /// `docs/guide/examples` (named after the page).
-const PAGES: &[&str] = &["getting-started", "markup", "variants", "exam", "slides"];
+const PAGES: &[&str] = &[
+    "getting-started",
+    "markup",
+    "variants",
+    "exam",
+    "physics",
+    "slides",
+];
 
 /// The pages the index links to besides [`PAGES`].
 const OTHER_PAGES: &[&str] = &["stylesheets", "cli"];

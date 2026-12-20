@@ -249,10 +249,11 @@ folio new slides lesson
 
 | Argument | Meaning |
 | --- | --- |
-| `<TEMPLATE>` | `exam` (a question paper and its mark scheme), `notes` or `slides` (a lesson's slides, as PDF and PowerPoint, and its handout) |
+| `<TEMPLATE>` | `notes`, `slides` (a lesson's slides, as PDF and PowerPoint, and its handout), or one a component offers, such as `exam` (a question paper and its mark scheme) |
 | `[DIR]` | The folder to create the project in [default: one named after the template, in the current folder] |
 
 - The project uses only bundled fonts and components that come with Folio, so it builds at once, without a network.
+- `notes` and `slides` are Folio's own templates; `exam` comes with the exam component, and other components that come with Folio may add theirs. `folio new` with an unknown name lists every template.
 - The folder may already hold other files, but `folio new` refuses, writing nothing, if it holds a `folio.toml` or a file it would write (exit code 1).
 - `slides` writes `out/main-slides.pdf` and `out/main-slides.pptx`, and the handout `out/main-handout.pdf` and `out/main-handout.docx` (see [Slides](slides.md)). Any other template name is an error (exit code 2).
 
@@ -445,7 +446,7 @@ Without any variant, the document is built once, for PDF. See [the variants guid
 
 | Key | Meaning |
 | --- | --- |
-| `<name> = {}` | A first-party component the project uses: `exam`, `multicol`, `plot`, `timer` or `inputs`. It comes with Folio, so it has no path or version. A project uses only the components it declares: `#question` in a project that does not declare `exam` is an error that names the line to add |
+| `<name> = {}` | A first-party component the project uses: `exam`, `multicol`, `plot`, `timer`, `inputs` or `physics`. It comes with Folio, so it has no path or version. A project uses only the components it declares: `#question` in a project that does not declare `exam` is an error that names the line to add |
 | `"<name>" = { path = ".." }` | A package: a folder with a `folio-package.toml`, its content files and its stylesheets, such as a school's house style. Its elements and properties are used like a component's, by name (`callout`) or by namespace (`house.callout` for `@school/house`). The path is relative to the project and may lead out of it. Lock it with [`folio components update`](#folio-components-update) |
 | `"<name>" = { version = ".." }` | A component from a registry. Accepted, but there is no registry yet: the build fails with "component `<name>` cannot be loaded" |
 

@@ -1,0 +1,13 @@
+#doc(title: [Photons])
+
+= The energy of a photon
+
+A photon of frequency $f$ carries the energy $E = constant("h", show: "symbol") f$,
+where #constant("h", show: "both", digits: 3).
+
+Light travels at #constant("c", digits: 3), so a photon of wavelength
+$qty(500, "nm")$ has the frequency $f = c / lambda = qty(6.00e14, "Hz")$.
+
+= Distances
+
+The nearest star is $qty(4.24, "ly")$ away, or $qty(1.30, "pc")$.

@@ -17,6 +17,7 @@ folio-spell = { workspace = true, optional = true }
 folio-component-exam.workspace = true
 folio-component-plot.workspace = true
 folio-component-timer.workspace = true
+folio-component-physics.workspace = true
 folio-component-inputs.workspace = true
 folio-component-multicol.workspace = true
 folio-core.workspace = true

@@ -65,6 +65,11 @@ pub fn run_aggregate(
     let component = host
         .components()
         .find(|c| c.manifest.namespace() == namespace)?;
+    // A package's aggregates are functions of the package, which the
+    // evaluator runs (#1562).
+    if crate::package::is_package(db, project, component) {
+        return crate::package::aggregate(db, project, &namespace, &name, &view);
+    }
     component.aggregate(name.as_str(), &view)
 }
 

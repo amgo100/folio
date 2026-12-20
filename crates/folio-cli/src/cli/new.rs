@@ -1,10 +1,11 @@
 //! `folio new` (SPEC §12.1): creates a project from a template: its
 //! manifest, its content and its stylesheet, pinned to this compiler.
 //!
-//! The templates are `exam`, a question paper with its mark scheme written
-//! with the exam component, `notes` (decision recorded: D-74-2 = A), and
-//! `slides`, a lesson's slides as step pages and a PowerPoint deck, with
-//! its handout as a PDF and a Word document.
+//! The templates are the core's, `notes` (decision recorded: D-74-2 = A)
+//! and `slides`, a lesson's slides as step pages and a PowerPoint deck,
+//! with its handout as a PDF and a Word document, and those the
+//! first-party components offer (D-1564-1): the exam component's `exam`, a
+//! question paper with its mark scheme (`folio::templates`).
 //! They use only bundled fonts and first-party components, so they need no
 //! `folio.lock`, and build without a network. `folio new <template> [dir]`
 //! writes into `dir`, by default a directory named after the template. The
@@ -24,9 +25,9 @@ use super::{FAILURE, USAGE};
 /// The arguments of `folio new`.
 #[derive(Debug, Args)]
 pub(crate) struct NewArgs {
-    /// The template: `exam` (a question paper and its mark scheme), `notes`
-    /// or `slides` (a lesson's slides, as PDF and PowerPoint, and its
-    /// handout)
+    /// The template: `notes`, `slides` (a lesson's slides, as PDF and
+    /// PowerPoint, and its handout), or one a component offers, such as
+    /// `exam` (a question paper and its mark scheme)
     #[arg(value_name = "TEMPLATE")]
     pub(crate) template: String,
 
@@ -36,11 +37,19 @@ pub(crate) struct NewArgs {
     pub(crate) dir: Option<PathBuf>,
 }
 
-use folio::templates::{TEMPLATES, Template};
+use folio::templates::Template;
+
+/// Every template: the core's and the first-party components'.
+fn templates() -> Vec<Template> {
+    folio::templates::templates(&folio::WorldBuilder::first_party())
+}
 
 /// The names of the templates, for messages.
 fn names() -> String {
-    let names: Vec<_> = TEMPLATES.iter().map(|t| format!("`{}`", t.name)).collect();
+    let names: Vec<_> = templates()
+        .iter()
+        .map(|t| format!("`{}`", t.name))
+        .collect();
     match names.split_last() {
         Some((last, [])) => last.clone(),
         Some((last, rest)) => format!("{} and {last}", rest.join(", ")),
@@ -50,7 +59,7 @@ fn names() -> String {
 
 /// Runs `folio new`.
 pub(crate) fn new(args: &NewArgs) -> ExitCode {
-    let Some(template) = folio::templates::template(&args.template) else {
+    let Some(template) = templates().into_iter().find(|t| t.name == args.template) else {
         errln!("error: there is no template `{}`", args.template);
         errln!("  = hint: the templates are {}", names());
         return ExitCode::from(USAGE);
@@ -58,8 +67,8 @@ pub(crate) fn new(args: &NewArgs) -> ExitCode {
     let dir = args
         .dir
         .clone()
-        .unwrap_or_else(|| PathBuf::from(template.name));
-    match create(template, &dir) {
+        .unwrap_or_else(|| PathBuf::from(template.name.as_str()));
+    match create(&template, &dir) {
         Ok(()) => {
             errln!(
                 "created {} in {}: build it with `folio build --root {}`",
@@ -104,7 +113,11 @@ fn create(template: &Template, dir: &Path) -> Result<(), String> {
         _ => {}
     }
     // Every template writes a `folio.toml`.
-    let files = template.files();
+    let owned = template.files();
+    let files: Vec<(&str, String)> = owned
+        .iter()
+        .map(|(path, text)| (path.as_str(), text.clone()))
+        .collect();
     let taken: Vec<&str> = files
         .iter()
         .map(|(path, _)| *path)
@@ -207,6 +220,10 @@ fn write_all(
 mod tests {
     use super::*;
 
+    fn named(name: &str) -> Template {
+        templates().into_iter().find(|t| t.name == name).unwrap()
+    }
+
     #[test]
     fn quotes_paths_for_the_shell() {
         assert_eq!(shell_word("exam"), "exam");
@@ -219,7 +236,7 @@ mod tests {
     fn writes_nothing_past_a_file_on_the_way() {
         let dir = tempfile::tempdir().unwrap();
         fs::write(dir.path().join("styles"), "a file").unwrap();
-        let error = create(&TEMPLATES[0], dir.path()).unwrap_err();
+        let error = create(&named("exam"), dir.path()).unwrap_err();
         assert!(error.contains("is not a directory"), "{error}");
         assert!(!dir.path().join("folio.toml").exists());
     }
@@ -261,12 +278,12 @@ mod tests {
     fn refuses_a_directory_that_holds_a_project() {
         let dir = tempfile::tempdir().unwrap();
         fs::write(dir.path().join("notes.txt"), "mine").unwrap();
-        create(&TEMPLATES[0], dir.path()).unwrap();
+        create(&named("exam"), dir.path()).unwrap();
         assert_eq!(
             fs::read_to_string(dir.path().join("notes.txt")).unwrap(),
             "mine"
         );
-        let error = create(&TEMPLATES[1], dir.path()).unwrap_err();
+        let error = create(&named("notes"), dir.path()).unwrap_err();
         assert!(error.contains("`folio.toml`"), "{error}");
         assert!(!dir.path().join("styles/notes.fsty").exists());
     }

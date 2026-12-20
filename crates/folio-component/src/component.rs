@@ -301,6 +301,9 @@ pub struct Declarations {
     /// The named constants it adds to the unit registry, which
     /// `constant(name)` shows.
     pub constants: EcoVec<crate::ConstantDecl>,
+    /// The project templates it offers (SPEC §3.2, §12.1), which `folio
+    /// new` and an editor's New Project dialog list beside the core's.
+    pub project_templates: EcoVec<crate::ProjectTemplateDecl>,
 }
 
 impl Declarations {

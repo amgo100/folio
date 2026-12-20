@@ -20,17 +20,19 @@
 //! (`folio::loader` reads them there). A diagnostic in a package's file
 //! therefore names the package and the file (`@school/house/lib.fol`).
 //!
-//! A package runs nothing but its lint functions, which the evaluator runs
-//! in its sandbox, with its limits (SPEC §14.3): a lint calls a function of
-//! the package's entry file with each instance of its element, as a
-//! dictionary of the instance's fields ([`lint`]).
+//! A package runs nothing but its lint and aggregate functions, which the
+//! evaluator runs in its sandbox, with its limits (SPEC §14.3): a lint
+//! calls a function of the package's entry file with each instance of its
+//! element, as a dictionary of the instance's fields ([`lint`]), and an
+//! aggregate calls one with all the package's instances ([`aggregate`]).
 
 use std::borrow::Cow;
 
 use ecow::{EcoString, EcoVec, eco_format};
 use folio_component::{
-    Component, ComponentManifest, Declarations, Formatting, Instance, InstanceTree, LintDiagnostic,
-    LintReads, LocaleString, Name, PropertyDecl, Registered, Registry, Target, Value as Plain,
+    AggregateDecl, Component, ComponentManifest, Declarations, Formatting, Instance, InstanceTree,
+    LintDiagnostic, LintReads, LocaleString, Name, PropertyDecl, Registered, Registry, Target,
+    Value as Plain,
 };
 use folio_syntax::{DiagSpan, FileId};
 
@@ -815,6 +817,33 @@ fn read_package(
         |_| None,
         "a counter names built-in elements or elements the package declares",
     );
+    // Lint and aggregate functions read `element` as the element's name
+    // (#1562), so no field may take it.
+    if let Some(element) = elements
+        .declarations
+        .elements
+        .iter()
+        .find(|e| e.field("element").is_some())
+    {
+        diag::report(
+            db,
+            prefixed(
+                name,
+                Diagnostic::error(
+                    manifest.entry.span,
+                    eco_format!(
+                        "`{}` has a field named `element`, which a package's elements may not have",
+                        element.name
+                    ),
+                )
+                .with_hint(
+                    "lint and aggregate functions read `element` as the element's name; \
+                     rename the field",
+                ),
+            ),
+        );
+        return None;
+    }
     let mut declarations = Declarations::new();
     declarations.elements = elements.declarations.elements.clone();
     declarations.slides = elements.declarations.slides.clone();
@@ -934,6 +963,58 @@ fn read_package(
     if !lints_ok {
         return None;
     }
+
+    // The aggregates: each reads fields the package's elements have, or
+    // every field of them.
+    let every_field: EcoVec<Name> = {
+        let mut fields: EcoVec<Name> = EcoVec::new();
+        for field in declarations.elements.iter().flat_map(|e| e.fields.iter()) {
+            if !fields.contains(&field.name) {
+                fields.push(field.name.clone());
+            }
+        }
+        fields
+    };
+    let mut aggregates_ok = true;
+    for aggregate in &manifest.aggregates {
+        let fields = match &aggregate.reads {
+            None => every_field.clone(),
+            Some(fields) => {
+                let mut out = EcoVec::new();
+                for field in fields {
+                    if !every_field.contains(&field.v)
+                        && !folio_component::UNIVERSAL_FIELDS.contains(&field.v.as_str())
+                    {
+                        diag::report(
+                            db,
+                            prefixed(
+                                name,
+                                Diagnostic::error(
+                                    field.span,
+                                    eco_format!(
+                                        "aggregate `{}` reads `{}`, which no element of the \
+                                         package has",
+                                        aggregate.name.v,
+                                        field.v
+                                    ),
+                                ),
+                            ),
+                        );
+                        aggregates_ok = false;
+                    } else if !out.contains(&field.v) {
+                        out.push(field.v.clone());
+                    }
+                }
+                out
+            }
+        };
+        declarations
+            .aggregates
+            .push(AggregateDecl::new(aggregate.name.v.clone()).reading(fields));
+    }
+    if !aggregates_ok {
+        return None;
+    }
     declarations.lint_reads = match reads {
         Some(fields) if !manifest.lints.is_empty() => LintReads::Fields(fields),
         _ => LintReads::All,
@@ -979,9 +1060,10 @@ fn prefixed(name: &ComponentName, mut diagnostic: Diagnostic) -> Diagnostic {
     diagnostic
 }
 
-/// The component that hosts a package: its declarations. Its lints are
-/// functions of the package that the core calls with the database
-/// ([`lint`]), so the component's own call returns none.
+/// The component that hosts a package: its declarations. Its lints and
+/// aggregates are functions of the package that the core calls with the
+/// database ([`lint`], [`aggregate`]), so the component's own calls return
+/// none.
 struct PackageComponent {
     manifest: ComponentManifest,
     declarations: Declarations,
@@ -1008,7 +1090,8 @@ pub fn is_package(db: &dyn Db, project: Project, component: &Registered) -> bool
 /// its instances (SPEC §3.2, D-1148-1): for each lint, the function it
 /// names, of the package's entry file, is called with each instance of its
 /// element, in document order, as a dictionary: the instance's fields by
-/// name, `label` (its label, or `none`), and each of its parts (its body,
+/// name, `element` (its element's name, unqualified), `label` (its label,
+/// or `none`), and each of its parts (its body,
 /// slots and content fields) as `none` when it holds no content and as an
 /// array of the package's instances inside it otherwise, each such a
 /// dictionary too. The function returns `none`, a message, or an array of
@@ -1083,6 +1166,77 @@ pub fn lint(
         }
     }
     out
+}
+
+/// The value of aggregate `name` of the package with namespace `namespace`
+/// over a view of its instances (SPEC §3.4, #1562): the function the
+/// aggregate names, of the package's entry file, is called with an array of
+/// the package's instances that no other of its instances holds, in
+/// document order, each the dictionary a lint receives ([`lint`]), the
+/// instances inside its parts within it. The function returns the value
+/// as plain data: a number or a string shows where content calls the
+/// aggregate (`#house.callout-count()`), and `none` is no value. What it cannot
+/// evaluate, or a value without a plain form, such as content or a
+/// function, is an error in the package.
+pub fn aggregate(
+    db: &dyn Db,
+    project: Project,
+    namespace: &Name,
+    name: &Name,
+    view: &InstanceTree,
+) -> Option<Plain> {
+    let packages = packages(db, project);
+    let package = packages.iter().find(|p| &p.namespace() == namespace)?;
+    let decl = package
+        .manifest
+        .aggregates
+        .iter()
+        .find(|a| &a.name.v == name)?;
+    let package_name = &package.manifest.name.v;
+    let arg = Value::Array(view.roots.iter().map(instance_value).collect::<Array>());
+    let report = |message: EcoString| {
+        diag::report(
+            db,
+            prefixed(
+                package_name,
+                Diagnostic::error(
+                    decl.function.span,
+                    eco_format!("aggregate `{namespace}.{name}`: {message}"),
+                )
+                .with_hint(
+                    "an aggregate function returns a number, a string or other plain data, \
+                     or `none` for no value",
+                ),
+            ),
+        );
+    };
+    let value = match crate::eval::call_package_function(
+        db,
+        project,
+        &package.entry,
+        decl.function.v.as_str(),
+        arg,
+    ) {
+        Ok(value) => value,
+        Err(mut error) => {
+            error.message = eco_format!("aggregate `{namespace}.{name}`: {}", error.message);
+            if error.span.is_detached() {
+                error.span = decl.function.span;
+            }
+            diag::report(db, prefixed(package_name, error));
+            return None;
+        }
+    };
+    match value {
+        Value::None => None,
+        value => match crate::eval::plain(&value) {
+            Some(plain) => Some(plain),
+            None => {
+                report(eco_format!("a {} is not plain data", value.type_name()));
+                None
+            }
+        },
+    }
 }
 
 /// The lint diagnostics a lint function's result gives for an instance.
@@ -1182,6 +1336,13 @@ fn instance_value(instance: &Instance) -> Value {
         };
         dict.insert(part.name.as_str().into(), value);
     }
+    // The element's name, unqualified: an aggregate's instances are of
+    // several elements. No field of a package's element is named
+    // `element` ([`read_package`]).
+    dict.insert(
+        "element".into(),
+        Value::Str(instance.name.name.as_str().into()),
+    );
     if dict.get("label").is_none() {
         let label = match &instance.label {
             Some(label) => Value::Label(label.clone()),

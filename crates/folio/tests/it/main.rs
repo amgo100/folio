@@ -100,6 +100,7 @@ mod nesting;
 mod numbering_groups;
 mod office_fonts;
 mod origins;
+mod outline;
 mod overfull;
 mod overrides;
 mod package_pins;

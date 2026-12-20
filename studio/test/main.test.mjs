@@ -1,7 +1,7 @@
 // The main process's pure parts: the security settings and the app's
 // scheme (`security.ts`), and the project folder (`project.ts`).
 import assert from "node:assert/strict";
-import { mkdtemp, mkdir, readFile, rm, symlink, writeFile } from "node:fs/promises";
+import { link, mkdtemp, mkdir, readdir, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -10,7 +10,7 @@ import {
   CSP, isAllowedRequest, isAppUrl, isExternalUrl, ORIGIN, resolvePath, webPreferences,
 } from "../dist/main/security.js";
 import {
-  diskPath, ProjectWatcher, projectPath, readProject, skipped, writeProjectFile, writeTemplate,
+  createProjectFile, diskPath, ProjectWatcher, projectPath, readProject, renameProjectFile, skipped, writeProjectFile, writeTemplate,
 } from "../dist/main/project.js";
 
 test("windows are isolated, sandboxed and without Node", () => {
@@ -92,9 +92,11 @@ test("a folder is read, written and watched", async () => {
     const outside = await mkdtemp(join(tmpdir(), "studio-outside-"));
     await writeFile(join(outside, "secret.fol"), "x");
     await symlink(join(outside, "secret.fol"), join(root, "secret.fol"));
-    const files = await readProject(root);
+    const held = [];
+    const files = await readProject(root, held);
     await rm(outside, { recursive: true, force: true });
     assert.deepEqual(files.map((f) => f.path), ["folio.toml", "linked/a.fsty", "styles/a.fsty"]);
+    assert.deepEqual(held, ["secret.fol"], "the link out is there, so no new file takes its name");
 
     const reports = [];
     const changed = new Promise((resolve) => {
@@ -153,5 +155,39 @@ test("a template is written as folio new writes one, or not at all (#160)", asyn
     assert.match(await writeTemplate(project, files), /already holds folio\.toml, main\.fol, styles\/exam\.fsty/u);
   } finally {
     await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test("a file is renamed in one step, never over another (#1568)", async () => {
+  const root = await mkdtemp(join(tmpdir(), "studio-rename-"));
+  try {
+    await writeFile(join(root, "notes.fol"), "Notes.\n");
+    await writeFile(join(root, "other.fol"), "Other.\n");
+    await renameProjectFile(root, "notes.fol", "parts/Notes.fol");
+    assert.equal(await readFile(join(root, "parts", "Notes.fol"), "utf8"), "Notes.\n");
+    await assert.rejects(readFile(join(root, "notes.fol")));
+    // A change of case alone keeps the file, whether the file system folds case or not.
+    await renameProjectFile(root, "parts/Notes.fol", "parts/notes.fol");
+    assert.equal(await readFile(join(root, "parts", "notes.fol"), "utf8"), "Notes.\n");
+    await assert.rejects(renameProjectFile(root, "parts/notes.fol", "other.fol"), /there already/);
+    assert.equal(await readFile(join(root, "other.fol"), "utf8"), "Other.\n");
+    assert.equal(await readFile(join(root, "parts", "notes.fol"), "utf8"), "Notes.\n");
+    // A new file is made only where none is.
+    await createProjectFile(root, "styles/new.fsty", new TextEncoder().encode("p {}\n"));
+    assert.equal(await readFile(join(root, "styles", "new.fsty"), "utf8"), "p {}\n");
+    await assert.rejects(createProjectFile(root, "other.fol", new Uint8Array()), /there already/);
+    assert.equal(await readFile(join(root, "other.fol"), "utf8"), "Other.\n");
+    // Two hard links to one file are two files: neither replaces the other.
+    await link(join(root, "other.fol"), join(root, "same.fol"));
+    await assert.rejects(renameProjectFile(root, "other.fol", "same.fol"), /there already/);
+    // Nothing is made or moved through a link out of the folder.
+    const outside = await mkdtemp(join(tmpdir(), "studio-outside-"));
+    await symlink(outside, join(root, "out"));
+    await assert.rejects(createProjectFile(root, "out/x.fsty", new Uint8Array()), /outside the project/);
+    await assert.rejects(renameProjectFile(root, "other.fol", "out/other.fol"), /outside the project/);
+    assert.deepEqual(await readdir(outside), []);
+    await rm(outside, { recursive: true, force: true });
+  } finally {
+    await rm(root, { recursive: true, force: true });
   }
 });
