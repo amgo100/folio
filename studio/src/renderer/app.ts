@@ -48,6 +48,7 @@ import { Comments, type CommentsCalls, type ShownComment } from "./comments.ts";
 import { Spelling, type SpellingAnswer, type SpellingCore } from "./spelling.ts";
 import { NewProjectDialog } from "./new-project.ts";
 import { ImageDialog, markupText, stringLiteral } from "./assets.ts";
+import { docCall, docCallAt, docChanges, DocumentDialog, subjectText, titleText } from "./document.ts";
 import { describe, LabelDialog, type LabelEntry, ReferenceDialog, referenceMarkup } from "./references.ts";
 import { SettingsDialog, type Settings, type SettingsChange, type SettingsCore } from "./settings.ts";
 
@@ -296,6 +297,8 @@ export class StudioWindow {
   /** Cross-references and labels (#160). */
   readonly referenceDialog: ReferenceDialog;
   readonly labelDialog: LabelDialog;
+  /** The document's title and subject (#160). */
+  readonly documentDialog: DocumentDialog;
   compare: ComparePane | null = null;
   // Where the last *Edit source* went, for `state`.
   private edited: SourceAt["jump"] | null = null;
@@ -354,6 +357,7 @@ export class StudioWindow {
     this.imageDialog = new ImageDialog(element<HTMLDialogElement>("insert-image"));
     this.referenceDialog = new ReferenceDialog(element<HTMLDialogElement>("insert-reference"));
     this.labelDialog = new LabelDialog(element<HTMLDialogElement>("set-label"));
+    this.documentDialog = new DocumentDialog(element<HTMLDialogElement>("document-properties"));
     this.settings = new SettingsDialog(element<HTMLDialogElement>("settings"), this.client);
     this.palette = new Palette(element<HTMLDialogElement>("palette"),
       (e) => this.status(e instanceof Error ? e.message : String(e)));
@@ -832,6 +836,7 @@ export class StudioWindow {
     else if (command === "insert-image") void this.insertImage().catch((e) => this.status(e instanceof Error ? e.message : String(e)));
     else if (command === "insert-reference") void this.insertReference().catch((e) => this.status(e instanceof Error ? e.message : String(e)));
     else if (command === "set-label") void this.setLabel().catch((e) => this.status(e instanceof Error ? e.message : String(e)));
+    else if (command === "document-properties") void this.documentProperties().catch((e) => this.status(e instanceof Error ? e.message : String(e)));
     else if (command === "import-data") void this.importData().catch((e) => this.status(e instanceof Error ? e.message : String(e)));
     else if (command === "zoom-in") this.stepZoom(1);
     else if (command === "zoom-out") this.stepZoom(-1);
@@ -1072,6 +1077,51 @@ export class StudioWindow {
     await panels.refreshAround();
   }
 
+  /**
+   * Shows the document's title and subject (#160), the fields of the entry
+   * file's `#doc(..)` call, and writes those changed: the call's fields,
+   * or a call at the top of the file where there is none.
+   */
+  async documentProperties(): Promise<void> {
+    const session = this.session;
+    if (!session) return;
+    const { entry } = await this.client.settings();
+    await session.load(entry);
+    const build = this.client.build;
+    // The call written now, as the inspector reads it at its `#`.
+    const read = async () => {
+      const text = session.text(entry) ?? "";
+      const at = docCallAt(text);
+      const inspection = at === null ? null : await this.client.inspect(build, entry, at + 1);
+      if (!inspection || inspection.element.name !== "doc" || !inspection.call || inspection.element.node === null) return null;
+      const written = (name: string) => inspection.fields.find((f) => f.name === name)?.written?.text ?? null;
+      return { node: inspection.element.node, fields: { title: written("title"), subject: written("subject") } };
+    };
+    const before = await read();
+    const answer = await this.documentDialog.ask({
+      title: titleText(before?.fields.title ?? null),
+      subject: subjectText(before?.fields.subject ?? null),
+    });
+    if (!answer) return;
+    const event = await session.editFrom("Document Properties", async () => {
+      const now = await read();
+      if (!now) {
+        const call = docCall(answer);
+        return call === null ? null : { path: entry, ops: [{ op: "editSource", range: { start: 0, end: 0 }, text: call }] };
+      }
+      const changes = docChanges(now.fields, answer);
+      const ops = (["title", "subject"] as const).flatMap((field) => {
+        const value = changes[field];
+        if (value === undefined) return [];
+        return [value === null
+          ? { op: "removeField", node: now.node, field }
+          : { op: "setField", node: now.node, field, value }];
+      });
+      return ops.length ? { path: entry, ops: ops as never[] } : null;
+    });
+    if (event) this.status("Saved the document's properties.");
+  }
+
   /** Brings a data file into the project (#160), for scripts and plots to read. */
   async importData(): Promise<void> {
     if (!this.session) return;
@@ -1111,6 +1161,7 @@ export class StudioWindow {
       { id: "open", title: "File: Open Project…", shortcut: key("Ctrl+O"),
         run: async () => { const problem = await window.studio.openProject(); if (problem) this.status(problem); } },
       { id: "settings", title: "File: Project Settings…", disabled: closed, run: () => this.openSettings() },
+      { id: "document-properties", title: "File: Document Properties…", disabled: closed, run: () => this.documentProperties() },
       { id: "insert-image", title: "Insert: Image…", disabled: closed, run: () => this.insertImage() },
       { id: "import-data", title: "Insert: Data File…", disabled: closed, run: () => this.importData() },
       { id: "insert-reference", title: "Insert: Cross-Reference…", disabled: closed, run: () => this.insertReference() },

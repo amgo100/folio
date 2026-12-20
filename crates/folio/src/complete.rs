@@ -469,7 +469,9 @@ pub(crate) fn elements(world: &World, typed: &str, calls: bool) -> Vec<Item> {
     for component in host.components() {
         let namespace = component.manifest.namespace();
         let own = component.name().as_str() == folio_core::eval::PROJECT;
-        for schema in &component.declarations.elements {
+        // With the elements of its aggregates, which content calls too
+        // (`#exam.total-marks()`, D-72-1).
+        for schema in component.elements() {
             let name = schema.name.as_str();
             let detail: EcoString = if own {
                 "this project".into()
