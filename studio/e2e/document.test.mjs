@@ -31,6 +31,12 @@ test("the document's title and subject are set in a dialog", { skip }, async () 
   const s = await until("the call is changed and laid out",
     (s) => s.text.startsWith("#doc(title: [Physics: Paper 2 \\[mechanics\\]])") && s.laidOut, 60_000);
   assert.equal(s.diagnostics, 0);
+  // Shown again as the reader sees it, and cancelled with nothing written.
+  void window.evaluate(() => window.folioStudio.command("document-properties"));
+  await dialog.waitFor({ state: "visible" });
+  assert.equal(await dialog.getByLabel("Title").inputValue(), "Physics: Paper 2 [mechanics]");
+  await dialog.getByRole("button", { name: "Cancel" }).click();
+  assert.ok((await state()).text.startsWith("#doc(title: [Physics: Paper 2 \\[mechanics\\]])\n"));
   assert.deepEqual((await state()).touches, [], "no source was touched");
 });
 

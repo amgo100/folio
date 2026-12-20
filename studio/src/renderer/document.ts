@@ -12,33 +12,80 @@ export interface DocFields { title: string | null; subject: string | null }
 /** The properties as the dialog shows and answers them. */
 export interface DocProperties { title: string; subject: string }
 
-/** The text a title's source shows in the dialog: a content block's markup, else the source. */
-export function titleText(source: string | null): string {
+/** Whitespace as markup and the dialog's one-line fields read it: runs of it one space. */
+const oneLine = (text: string) => text.replace(/\s+/gu, " ").trim();
+
+/**
+ * The text a title's source shows in the dialog: a content block of plain
+ * text, its escapes read, on one line; null where it is formatted or an
+ * expression, which the dialog shows but does not change.
+ */
+export function titleText(source: string | null): string | null {
   if (source === null) return "";
   const m = /^\[([\s\S]*)\]$/u.exec(source.trim());
-  return m ? m[1]! : source;
+  if (!m) return null;
+  let out = "";
+  const inner = m[1]!;
+  for (let i = 0; i < inner.length; i += 1) {
+    const c = inner[i]!;
+    if (c === "\\") {
+      const next = inner[i + 1];
+      if (next === undefined || !/[\\*_#[\]$@<>`~/\-+=.)]/u.test(next)) return null;
+      out += next;
+      i += 1;
+    } else if (/[*_#[\]$@<>`~\\]/u.test(c) || (c === "/" && /[/*]/u.test(inner[i + 1] ?? ""))) {
+      return null;
+    } else {
+      out += c;
+    }
+  }
+  // A marker at its start would make it a list item or a heading.
+  if (/^\s*([-+=]|\d+[.)])/u.test(inner)) return null;
+  return oneLine(out);
 }
 
-/** The text a subject's source shows: a plain string literal's value, else the source. */
-export function subjectText(source: string | null): string {
+/**
+ * The text a subject's source shows: a string literal's value on one
+ * line; null where it is an expression, which the dialog does not change.
+ */
+export function subjectText(source: string | null): string | null {
   if (source === null) return "";
   const s = source.trim();
-  if (/^"(?:[^"\\]|\\["\\n])*"$/u.test(s)) {
-    return s.slice(1, -1).replace(/\\(["\\n])/gu, (_, c: string) => (c === "n" ? "\n" : c));
+  if (!/^"(?:[^"\\]|\\.)*"$/u.test(s)) return null;
+  let out = "";
+  const inner = s.slice(1, -1);
+  for (let i = 0; i < inner.length; i += 1) {
+    const c = inner[i]!;
+    if (c !== "\\") {
+      out += c;
+      continue;
+    }
+    const next = inner[i + 1];
+    i += 1;
+    if (next === "n" || next === "t" || next === "r") out += " ";
+    else if (next === "\\" || next === '"') out += next;
+    else if (next === "u") {
+      const u = /^\{([0-9a-fA-F]{1,6})\}/u.exec(inner.slice(i + 1));
+      if (!u) return null;
+      out += String.fromCodePoint(parseInt(u[1]!, 16));
+      i += u[0].length;
+    } else return null;
   }
-  return source;
+  return oneLine(out);
 }
 
 /** A field's change: its new source text, null to remove it, or undefined to leave it. */
 export type FieldChange = string | null | undefined;
 
-/** What the answer changes of the fields written now: each as `FieldChange`. */
+/** What the answer changes of the fields written now: each as `FieldChange`; a field the dialog cannot show is left. */
 export function docChanges(now: DocFields, answer: DocProperties): { title: FieldChange; subject: FieldChange } {
-  const title = answer.title.trim();
-  const subject = answer.subject.trim();
+  const title = oneLine(answer.title);
+  const subject = oneLine(answer.subject);
+  const shownTitle = titleText(now.title);
+  const shownSubject = subjectText(now.subject);
   return {
-    title: title === titleText(now.title).trim() ? undefined : title === "" ? null : `[${markupText(title)}]`,
-    subject: subject === subjectText(now.subject).trim() ? undefined : subject === "" ? null : stringLiteral(subject),
+    title: shownTitle === null || title === shownTitle ? undefined : title === "" ? null : `[${markupText(title)}]`,
+    subject: shownSubject === null || subject === shownSubject ? undefined : subject === "" ? null : stringLiteral(subject),
   };
 }
 
@@ -50,12 +97,14 @@ export function docCall(answer: DocProperties): string | null {
   return fields.length ? `#doc(${fields.join(", ")})\n\n` : null;
 }
 
-/** The byte where the entry file's `#doc` call starts (at its `#`), or null. */
-export function docCallAt(text: string): number | null {
-  const m = /(^|\n)[ \t]*#doc\(/u.exec(text);
-  if (!m) return null;
-  const at = m.index + m[0].length - "#doc(".length;
-  return new TextEncoder().encode(text.slice(0, at)).length;
+/** The bytes where a `#doc(` starts a line of the entry file (at its `#`), first to last; a comment's or raw text's among them. */
+export function docCallsAt(text: string): number[] {
+  const out: number[] = [];
+  for (const m of text.matchAll(/(^|\n)[ \t]*#doc\(/gu)) {
+    const at = m.index + m[0].length - "#doc(".length;
+    out.push(new TextEncoder().encode(text.slice(0, at)).length);
+  }
+  return out;
 }
 
 /** The dialog of the document's properties. */
@@ -83,11 +132,18 @@ export class DocumentDialog {
     });
   }
 
-  /** Shows the properties written now; answers those to write, or null where cancelled. */
-  ask(now: DocProperties): Promise<DocProperties | null> {
+  /**
+   * Shows the properties written now, a field null where the dialog cannot
+   * change it (shown as its source, read-only); answers those to write, or
+   * null where cancelled.
+   */
+  ask(now: { title: string | null; subject: string | null }, source: DocFields): Promise<DocProperties | null> {
     this.finish(null);
-    this.title.value = now.title;
-    this.subject.value = now.subject;
+    for (const [field, shown, written] of [[this.title, now.title, source.title], [this.subject, now.subject, source.subject]] as const) {
+      field.value = shown ?? written ?? "";
+      field.readOnly = shown === null;
+      field.title = shown === null ? "Written as formatted text or an expression: change it in the source." : "";
+    }
     if (!this.dialog.open) this.dialog.showModal();
     this.title.select();
     return new Promise((resolve) => { this.answer = resolve; });

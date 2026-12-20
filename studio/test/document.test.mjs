@@ -3,20 +3,30 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { docCall, docCallAt, docChanges, subjectText, titleText } from "../dist/renderer/document.js";
+import { docCall, docCallsAt, docChanges, subjectText, titleText } from "../dist/renderer/document.js";
 
 test("the fields written are shown as text", () => {
   assert.equal(titleText("[Physics: Paper 1]"), "Physics: Paper 1");
-  assert.equal(titleText("title-of(x)"), "title-of(x)");
+  // Its escapes read, and a title written again as it was.
+  assert.equal(titleText("[Physics: Paper 2 \\[mechanics\\]]"), "Physics: Paper 2 [mechanics]");
+  assert.equal(titleText("[Physics:\n  Paper 1]"), "Physics: Paper 1");
+  // Formatted, or an expression: not changed by the dialog.
+  assert.equal(titleText("[Physics: *Paper* 1]"), null);
+  assert.equal(titleText("title-of(x)"), null);
   assert.equal(titleText(null), "");
-  assert.equal(subjectText('"Waves \\"and\\" sound"'), 'Waves "and" sound');
-  assert.equal(subjectText("subject"), "subject");
+  assert.equal(subjectText('"Waves \\"and\\" sound\\tand \\u{e9}"'), 'Waves "and" sound and é');
+  assert.equal(subjectText("meta.subject"), null);
 });
 
 test("only what changed is written", () => {
   const now = { title: "[Physics: Paper 1]", subject: '"Waves"' };
   assert.deepEqual(docChanges(now, { title: "Physics: Paper 1", subject: "Waves" }), { title: undefined, subject: undefined });
   assert.deepEqual(docChanges(now, { title: "Paper *2*", subject: "" }), { title: "[Paper \\*2\\*]", subject: null });
+  // What the dialog cannot show is left, and line breaks are no change.
+  assert.deepEqual(docChanges({ title: "[*Bold*]", subject: '"A\\nB"' }, { title: "x", subject: "A B" }),
+    { title: undefined, subject: undefined });
+  assert.deepEqual(docChanges({ title: "[A \\[b\\]]", subject: null }, { title: "A [c]", subject: "" }),
+    { title: "[A \\[c\\]]", subject: undefined });
   assert.deepEqual(docChanges({ title: null, subject: null }, { title: "", subject: "Sound" }),
     { title: undefined, subject: '"Sound"' });
 });
@@ -24,6 +34,6 @@ test("only what changed is written", () => {
 test("a file without the call starts with one", () => {
   assert.equal(docCall({ title: "Notes", subject: "" }), "#doc(title: [Notes])\n\n");
   assert.equal(docCall({ title: "", subject: "" }), null);
-  assert.equal(docCallAt("// x\n#doc(title: [é])"), 5);
-  assert.equal(docCallAt("é #doc()"), null);
+  assert.deepEqual(docCallsAt("/*\n#doc(\n*/\n#doc(title: [é])"), [3, 12]);
+  assert.deepEqual(docCallsAt("é #doc()"), []);
 });

@@ -48,7 +48,7 @@ import { Comments, type CommentsCalls, type ShownComment } from "./comments.ts";
 import { Spelling, type SpellingAnswer, type SpellingCore } from "./spelling.ts";
 import { NewProjectDialog } from "./new-project.ts";
 import { ImageDialog, markupText, stringLiteral } from "./assets.ts";
-import { docCall, docCallAt, docChanges, DocumentDialog, subjectText, titleText } from "./document.ts";
+import { docCall, docCallsAt, docChanges, DocumentDialog, subjectText, titleText } from "./document.ts";
 import { describe, LabelDialog, type LabelEntry, ReferenceDialog, referenceMarkup } from "./references.ts";
 import { SettingsDialog, type Settings, type SettingsChange, type SettingsCore } from "./settings.ts";
 
@@ -1088,24 +1088,34 @@ export class StudioWindow {
     const { entry } = await this.client.settings();
     await session.load(entry);
     const build = this.client.build;
-    // The call written now, as the inspector reads it at its `#`.
-    const read = async () => {
-      const text = session.text(entry) ?? "";
-      const at = docCallAt(text);
-      const inspection = at === null ? null : await this.client.inspect(build, entry, at + 1);
-      if (!inspection || inspection.element.name !== "doc" || !inspection.call || inspection.element.node === null) return null;
-      const written = (name: string) => inspection.fields.find((f) => f.name === name)?.written?.text ?? null;
-      return { node: inspection.element.node, fields: { title: written("title"), subject: written("subject") } };
+    // The call written now, as the inspector reads it at its `#`: none,
+    // found, or a `#doc(` that is no call the inspector reads.
+    type Read = { kind: "none" } | { kind: "unread" } | { kind: "found"; node: number; fields: { title: string | null; subject: string | null } };
+    const read = async (): Promise<Read> => {
+      const starts = docCallsAt(session.text(entry) ?? "");
+      for (const at of starts) {
+        const inspection = await this.client.inspect(build, entry, at + 1);
+        if (!inspection || inspection.element.name !== "doc" || !inspection.call || inspection.element.node === null) continue;
+        const written = (name: string) => inspection.fields.find((f) => f.name === name)?.written?.text ?? null;
+        return { kind: "found", node: inspection.element.node, fields: { title: written("title"), subject: written("subject") } };
+      }
+      return starts.length ? { kind: "unread" } : { kind: "none" };
     };
     const before = await read();
-    const answer = await this.documentDialog.ask({
-      title: titleText(before?.fields.title ?? null),
-      subject: subjectText(before?.fields.subject ?? null),
-    });
+    if (before.kind === "unread") {
+      this.status("The document's #doc call could not be read: change it in the source.");
+      return;
+    }
+    const fields = before.kind === "found" ? before.fields : { title: null, subject: null };
+    const answer = await this.documentDialog.ask({ title: titleText(fields.title), subject: subjectText(fields.subject) }, fields);
     if (!answer) return;
     const event = await session.editFrom("Document Properties", async () => {
       const now = await read();
-      if (!now) {
+      if (now.kind !== before.kind) {
+        this.status("The document's #doc call changed while the dialog was open: try again.");
+        return null;
+      }
+      if (now.kind === "none") {
         const call = docCall(answer);
         return call === null ? null : { path: entry, ops: [{ op: "editSource", range: { start: 0, end: 0 }, text: call }] };
       }
