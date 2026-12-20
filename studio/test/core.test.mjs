@@ -780,13 +780,16 @@ test("a window makes, renames and deletes files, never the project's own (#1568)
   assert.throws(() => a.newFile("main.fol", ""), /taken/);
   assert.equal(a.renameFile("notes.fol", "parts/notes.fol"), "parts/notes.fol");
   assert.deepEqual(core.filePaths(), ["folio.toml", "main.fol", "paper.fol", "parts/notes.fol"]);
-  // A change of case alone removes the old name before writing the new.
+  // A change of case alone goes through a third name, so no write removes it.
   sent.length = 0;
   assert.equal(a.renameFile("parts/notes.fol", "parts/Notes.fol"), "parts/Notes.fol");
   assert.deepEqual(sent.filter((m) => m.type === "write" || m.type === "remove").map((m) => [m.type, m.path]),
-    [["remove", "parts/notes.fol"], ["write", "parts/Notes.fol"]]);
+    [["write", "parts/notes.fol.renaming"], ["remove", "parts/notes.fol"], ["write", "parts/Notes.fol"],
+      ["remove", "parts/notes.fol.renaming"]]);
   assert.equal(a.renameFile("parts/Notes.fol", "parts/Notes.fol"), "parts/Notes.fol");
   assert.ok(core.filePaths().includes("parts/Notes.fol"), "renaming to itself keeps the file");
+  assert.throws(() => a.renameFile("parts/Notes.fol", "folio.lock"), /project's own/);
+  assert.throws(() => a.renameFile("parts/Notes.fol", "parts/notes.csv"), /keeps its extension/);
   a.deleteFile("parts/Notes.fol");
   assert.deepEqual(core.filePaths(), ["folio.toml", "main.fol", "paper.fol"]);
   assert.throws(() => a.deleteFile("folio.toml"), /project's own/);

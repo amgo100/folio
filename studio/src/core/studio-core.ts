@@ -418,15 +418,29 @@ export class StudioCore {
   renameFile(from: string, to: string): string {
     this.need();
     const bytes = this.movable(from);
+    const folded = (p: string) => p.normalize("NFC").toLowerCase();
     const taken = this.takenPaths();
-    taken.delete(from.toLowerCase());
+    taken.delete(folded(from));
     const checked = projectFilePath(to, taken);
     if (checked === from) return from;
-    if (checked.toLowerCase() === from.toLowerCase()) {
-      // A change of case alone: on a file system that folds case, writing
-      // the new name first and removing the old one would remove both.
+    if (folded(checked) === "folio.toml" || folded(checked) === "folio.lock") {
+      throw new Error(`${checked} is the project's own: a file is not renamed to it`);
+    }
+    const extension = (p: string) => /\.[^./]*$/u.exec(p)?.[0].toLowerCase() ?? "";
+    if (extension(checked) !== extension(from)) {
+      throw new Error(`${from} keeps its extension (${extension(from) || "none"}): a rename does not change what a file is`);
+    }
+    if (folded(checked) === folded(from)) {
+      // The same name to a file system that folds case or normalisation:
+      // writing the new name and then removing the old would remove both.
+      // The bytes go under a third name first, so a failed write loses
+      // nothing.
+      let aside = `${from}.renaming`;
+      for (let n = 2; this.takenPaths().has(folded(aside)); n++) aside = `${from}.renaming-${n}`;
+      this.store.write(aside, bytes);
       this.store.remove(from);
       this.store.write(checked, bytes);
+      this.store.remove(aside);
     } else {
       this.store.write(checked, bytes);
       this.store.remove(from);
@@ -457,7 +471,7 @@ export class StudioCore {
 
   /** The project's paths, case-folded. */
   private takenPaths(): Set<string> {
-    return new Set([...this.store.files.keys()].map((p) => p.toLowerCase()));
+    return new Set([...this.store.files.keys()].map((p) => p.normalize("NFC").toLowerCase()));
   }
 
   /** The paths of the project's files (#160), for pickers of its data files. */
