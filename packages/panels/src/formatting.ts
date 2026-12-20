@@ -126,25 +126,19 @@ export class LocalFormatting extends Model {
 
   /**
    * Bold on or off: the element's own override of `font-weight` taken away
-   * where the declaration under it gives the other look, else one written
-   * that turns the computed weight over.
+   * where that gives the other look, else one written that turns the
+   * computed weight over. With no declaration under its override, the
+   * element is taken to be plain without it (the initial look, or its
+   * parent's), checked once the override is gone.
    */
   toggleBold(): Promise<boolean> {
-    const want = !this.bold;
-    if (this.hasOverride("font-weight") && this.underneath("font-weight", isBold) === want) {
-      return this.set("font-weight", null);
-    }
-    return this.set("font-weight", want ? "700" : "400");
+    return this.toggle("font-weight", isBold, () => this.bold, "700", "400");
   }
 
   /** Italic on or off, as `toggleBold` turns bold. */
   toggleItalic(): Promise<boolean> {
-    const want = !this.italic;
     const italic = (v: string) => v === "italic" || v === "oblique";
-    if (this.hasOverride("font-style") && this.underneath("font-style", italic) === want) {
-      return this.set("font-style", null);
-    }
-    return this.set("font-style", want ? "italic" : "normal");
+    return this.toggle("font-style", italic, () => this.italic, "italic", "normal");
   }
 
   /** Sets its text colour (`#d62728`, `$accent`), or takes its override away with null. */
@@ -211,6 +205,21 @@ export class LocalFormatting extends Model {
     return styles;
   }
 
+  private async toggle(property: string, test: (value: string) => boolean, on: () => boolean,
+    yes: string, no: string): Promise<boolean> {
+    const want = !on();
+    if (this.hasOverride(property)) {
+      const under = this.underneath(property, test);
+      if (under === want || (under === null && !want)) {
+        if (!(await this.set(property, null))) return false;
+        // Still the old look (a parent's, say): written, a second step.
+        if (on() !== want) return this.set(property, want ? yes : no);
+        return true;
+      }
+    }
+    return this.set(property, want ? yes : no);
+  }
+
   /**
    * What `test` says of the value the next declaration under the element's
    * own override sets, read from its text; null where none does (the value
@@ -222,7 +231,8 @@ export class LocalFormatting extends Model {
     const under = p?.overridden.find((d) => d.fits);
     const text = under?.text;
     if (!text) return null;
-    const value = text.slice(text.indexOf(":") + 1).replace(/[;!].*$/su, "").trim();
+    // A keyword as a stylesheet or as content writes it (`italic`, `"italic"`).
+    const value = text.slice(text.indexOf(":") + 1).replace(/[;!].*$/su, "").trim().replace(/^"(.*)"$/su, "$1");
     if (!/^(?:\d+|[a-z]+)$/u.test(value)) return null;
     return test(value);
   }

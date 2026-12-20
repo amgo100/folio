@@ -71,10 +71,10 @@ test("local mode formats the element at the caret with tracked overrides", async
   assert.equal(formatting.align, "center");
   assert.deepEqual(formatting.overrides.map((o) => o.property).sort(), ["align", "color", "font-style", "font-weight"]);
 
-  // Italic again, with no declaration under its override to fall back
-  // to, writes the other look; again, italic.
+  // Italic again, with no declaration under its override, takes the
+  // override away, the source clean; again, italic.
   assert.equal(await formatting.toggleItalic(), true);
-  assert.match(editing.files.get("main.fol"), /font-style: normal/u);
+  assert.doesNotMatch(editing.files.get("main.fol"), /font-style/u);
   assert.equal(formatting.italic, false);
   assert.equal(await formatting.toggleItalic(), true);
   assert.equal(formatting.italic, true);
