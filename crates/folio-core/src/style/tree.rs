@@ -2152,7 +2152,6 @@ impl<'a> Walker<'a> {
         let prop = self.compiler.property_named(name, at)?;
         let property = self.cascade.properties.get(prop);
         let declared = self.resolve_tokens(value, span, at, applies)?;
-        let declared = self.compiler.renamed_value(property, declared, at(), None);
         if holds_colour(value) {
             diag::report(
                 self.db,

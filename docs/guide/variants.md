@@ -57,11 +57,6 @@ Rules inside `@variant markscheme { … }` apply only to that variant.
 | `placeholder("text")` | The text in place of the content |
 | `block`, `inline` | The content |
 
-`space` was called `answer-space` before, and its properties
-`answer-height`, `answer-scale` and `answer-breakable`. The old names
-still work until the first edition, with a warning that offers to write
-the new ones: `space-height`, `space-scale` and `space-breakable`.
-
 The [stylesheets](stylesheets.md) page explains rules and selectors.
 
 ### 2. By condition, in the content
