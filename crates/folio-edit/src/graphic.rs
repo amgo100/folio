@@ -667,7 +667,7 @@ impl Transaction<'_> {
                 })
                 .ok_or(EditError::NotADrawing(draw.start))?;
             // A body whose `]` is missing (being typed) takes nothing.
-            if body.children().last().map(|c| c.kind()) != Some(SyntaxKind::RightBracket) {
+            if body.children().next_back().map(|c| c.kind()) != Some(SyntaxKind::RightBracket) {
                 return Err(EditError::NotADrawing(draw.start));
             }
             let range = body.range();
