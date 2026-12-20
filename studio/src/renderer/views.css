@@ -1,0 +1,68 @@
+/* Compare and view modes (#1570): the design canvas's comparison and lesson artboards. */
+
+/* The compare chip: "Comparing ● Exam with ● [Markscheme ▾] ✕". */
+.compare-on { display: none !important; }
+body.comparing .compare-on { display: inline-flex !important; }
+body.comparing .compare-off { display: none !important; }
+body.comparing #compare-bar { gap: 6px; padding: 2px 4px 2px 10px; border: 1px solid var(--studio-accent); border-radius: 8px;
+  background: #f3f6fe; }
+.compare-word { color: var(--studio-text-2); }
+body.comparing .compare-word:first-of-type { color: var(--studio-accent-strong); font-weight: 500; }
+.variant-pill, body.comparing #compare { display: inline-flex; align-items: center; gap: 6px; height: 26px; padding: 0 10px;
+  border-radius: 6px; background: var(--studio-surface); box-shadow: 0 1px 2px rgb(0 0 0 / 0.1); color: var(--studio-text); }
+.variant-pill::before { content: ""; width: 8px; height: 8px; border-radius: 4px; background: var(--pill-colour, transparent); }
+body.comparing #compare { border: 0; border-left: 8px solid var(--pill-colour, transparent); padding-left: 8px; }
+.compare-close { width: 26px; height: 26px; border: 0; border-radius: var(--studio-radius); background: transparent;
+  color: var(--studio-muted); cursor: pointer; align-items: center; justify-content: center; }
+.compare-close:hover { background: var(--studio-hover); }
+
+/* The panes' heads: each variant in its colour and the page in view. */
+.pane-head { display: none; }
+body.comparing #pages { display: grid; grid-template-columns: max-content max-content; grid-template-rows: auto auto;
+  justify-content: safe center; align-items: start; column-gap: 28px; row-gap: 8px; }
+body.comparing .pane-head { display: flex; align-items: center; gap: 6px; grid-row: 1; position: sticky; top: -84px; z-index: 1;
+  font-size: 12px; font-weight: 600; color: var(--studio-text); }
+body.comparing .pane-head::before { content: ""; width: 8px; height: 8px; border-radius: 4px; background: var(--pill-colour, transparent); }
+body.comparing #pane-head { grid-column: 1; }
+body.comparing #compare-head { grid-column: 2; }
+body.comparing #editor { grid-row: 2; grid-column: 1; }
+body.comparing #compare-editor { grid-row: 2; grid-column: 2; }
+/* Scroll apart: each pane in its own scroller. */
+body.comparing.compare-apart #pages { overflow: hidden; grid-template-rows: auto minmax(0, 1fr); height: 100%;
+  box-sizing: border-box; padding-bottom: 0; }
+body.comparing.compare-apart #editor, body.comparing.compare-apart #compare-editor { overflow: auto; height: 100%;
+  padding-bottom: 64px; box-sizing: border-box; }
+body.comparing.compare-apart .pane-head { position: static; }
+
+/* The Word outline in the centre. */
+.centre-outline { display: none; }
+body.view-outline .centre-outline { display: block; flex: 1; min-width: 0; overflow: auto; padding: 24px 32px;
+  background: var(--studio-surface); }
+body.view-outline #pages, body.view-outline .page-nav { display: none; }
+body.view-outline .centre-outline #outline { max-width: 900px; margin: 0 auto; }
+
+/* Slides: the sorter in the navigator and the step cards under the slide. */
+.slide-sorter { display: none; }
+body.view-slides .slide-sorter { display: flex; flex-direction: column; gap: 10px; padding: 4px 0 12px; }
+body.view-slides #steps { display: none; }
+.sorter-slide { display: flex; gap: 6px; align-items: flex-start; border-radius: 6px; padding: 2px; cursor: pointer; }
+.sorter-slide:focus-visible { outline: 2px solid var(--studio-focus); outline-offset: 2px; }
+.sorter-number { width: 18px; flex: none; text-align: right; font-size: 11px; color: var(--studio-muted); }
+.sorter-slide[aria-selected=true] .sorter-number { color: var(--studio-accent-strong); font-weight: 600; }
+.sorter-card { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.sorter-thumb { width: 100%; max-width: 200px; border-radius: 4px; overflow: hidden; background: #fff;
+  box-shadow: 0 1px 2px rgb(0 0 0 / 0.15); }
+.sorter-slide[aria-selected=true] .sorter-thumb { outline: 2px solid var(--studio-accent); outline-offset: 2px; }
+.sorter-title { font-size: 12px; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sorter-steps { font-size: 11px; color: var(--studio-muted); }
+.step-cards { display: none; }
+body.view-slides:not(.no-deck) .step-cards { display: flex; flex-wrap: wrap; align-items: center; gap: 8px;
+  position: absolute; left: 50%; bottom: 52px; transform: translateX(-50%); max-width: calc(100% - 48px); z-index: 2;
+  padding: 8px 12px; background: var(--studio-surface); border: 1px solid var(--studio-border-strong); border-radius: 10px;
+  box-shadow: 0 4px 16px rgb(20 30 50 / 0.12); }
+.step-cards-head { font-size: 13px; font-weight: 600; margin-right: 4px; max-width: 280px; overflow: hidden;
+  text-overflow: ellipsis; white-space: nowrap; }
+.step-card { height: 30px; padding: 0 12px; border: 1px solid var(--studio-border); border-radius: 8px; background: var(--studio-surface);
+  font: inherit; font-size: 12px; color: var(--studio-text-2); cursor: pointer; }
+.step-card[aria-current=step] { border: 2px solid var(--studio-accent); background: #f3f6fe; color: var(--studio-accent-strong);
+  font-weight: 500; }
