@@ -179,10 +179,31 @@ export class OutlineView {
       void e;
       return;
     }
-    if (this.disposed || !outline) return;
+    if (this.disposed) return;
+    if (!outline) {
+      this.stale(null);
+      return;
+    }
     this.outline = outline;
+    this.list.classList.remove("stale");
     this.render();
     this.follow();
+  }
+
+  /**
+   * The list is not of the pages shown (being laid out again, or with
+   * hidden content shown): dimmed until an outline of them comes, or
+   * shown at once where one has.
+   */
+  private stale(fresh: Outline | null): void {
+    if (fresh) {
+      this.outline = fresh;
+      this.list.classList.remove("stale");
+      this.render();
+      this.follow();
+    } else {
+      this.list.classList.add("stale");
+    }
   }
 
   private render(): void {
@@ -258,10 +279,22 @@ export class OutlineView {
 
   /** Goes to an entry: the caret at its start, its page in view. */
   private async choose(index: number): Promise<void> {
-    const at = this.entries[index]?.at;
     this.setFocus(index, false);
-    if (!at) return;
+    const shown = this.outline;
+    if (!shown) return;
     try {
+      // Where the pages laid out now draw it: the entries the list shows
+      // may be of pages laid out before an edit, or without what Show
+      // hidden adds.
+      const fresh = await this.calls.outline();
+      if (!fresh || !sameEntries(fresh.entries, shown.entries)) {
+        this.stale(fresh);
+        throw new Error(fresh
+          ? "The outline changed: choose the entry again."
+          : "The outline is of other pages: it follows once they are laid out again, and not while Show hidden is on.");
+      }
+      const at = fresh.entries[index]?.at;
+      if (!at) return;
       await this.go(at.page, at.x, at.y);
     } catch (e) {
       this.onError(e);
