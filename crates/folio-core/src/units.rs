@@ -153,12 +153,23 @@ fn add_prefix(registry: &UnitRegistry, decl: &PrefixDecl) -> Result<PrefixDef, E
             ));
         }
     }
-    // A prefix's name is read before the rest of a symbol it starts, so
-    // one that starts a unit would change it: `mi` would make `min` `Xn`.
     for name in &decl.names {
-        if let Some(unit) = unit_spellings(registry).find(|u| u.starts_with(name.as_str())) {
+        // A prefix's name is read before the rest of a symbol it starts,
+        // so one that starts a unit would change it: `mi` would make `min`
+        // `Xn`. A symbol that ends in one after other letters is an error,
+        // so one that ends a unit would break it: `ol` would break `mol`.
+        if let Some(unit) = unit_spellings(registry)
+            .find(|u| u.starts_with(name.as_str()) || u.ends_with(name.as_str()))
+        {
             return Err(eco_format!(
-                "is left out: its name `{name}` starts the unit `{unit}`"
+                "is left out: its name `{name}` starts or ends the unit `{unit}`"
+            ));
+        }
+        // A name spelt alone is read as its prefix: `kg` would stop being
+        // a kilogram.
+        if let Some(read) = read_otherwise(registry, name) {
+            return Err(eco_format!(
+                "is left out: `{name}` is already read otherwise ({read})"
             ));
         }
     }

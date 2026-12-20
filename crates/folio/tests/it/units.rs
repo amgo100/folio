@@ -274,6 +274,8 @@ fn names_that_would_change_or_hide_a_unit_are_refused() {
         "[units.inch]\nnames = [\"in\"]\n",
         "[units.Z]\nnames = [\"z\"]\n",
         "[prefixes.Y]\nnames = [\"mi\"]\n",
+        "[prefixes.Y]\nnames = [\"in\"]\n",
+        "[prefixes.Y]\nnames = [\"kg\"]\n",
         "[units.micron]\nen = \"micron\"\n",
     ];
     for case in cases {
