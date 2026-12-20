@@ -204,7 +204,7 @@ mod tests {
             refused
                 .unwrap_err()
                 .0
-                .contains("defined in this file already")
+                .contains("bound in this file or read in the project already")
         );
         assert!(
             serde_json::from_value::<HostDefinitionChange>(json!({
