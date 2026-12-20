@@ -134,8 +134,9 @@ pub struct Part {
     /// Whether every point is a literal, so that it can be dragged whole,
     /// and no other instance shares its call (a loop's).
     pub movable: bool,
-    /// Whether it can be deleted: its call is written once in the
-    /// drawing's own body, as `Transaction::graphic_delete` requires.
+    /// Whether it can be deleted: `Transaction::graphic_delete` would take
+    /// it away (`folio_edit::graphic::deleted_range`): its call is written
+    /// once in the drawing's own body, and another part is written there.
     pub deletable: bool,
     /// The rules of the project's stylesheets that style it, as the
     /// cascade ranks them, highest first: the rule an inspector shows.
@@ -737,19 +738,12 @@ pub fn graphic_versioned(
             movable: alone && written.as_ref().is_some_and(PrimitiveSource::movable),
             deletable: alone
                 && written.as_ref().is_some_and(|w| {
-                    graphic.call.start < w.call.start
-                        && w.call.end < graphic.call.end
-                        && !folio_edit::graphic::repeats(source.root(), w.call.clone())
+                    folio_edit::graphic::deleted_range(source.root(), source.text(), w.call.clone())
+                        .is_ok()
                 }),
             points,
             rules,
         });
-    }
-    // A drawing keeps one part at least, as `graphic_delete` requires.
-    if graphic.parts.len() < 2 {
-        for part in &mut graphic.parts {
-            part.deletable = false;
-        }
     }
     Ok(Some(graphic))
 }

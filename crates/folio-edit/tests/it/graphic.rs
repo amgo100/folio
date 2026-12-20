@@ -420,6 +420,21 @@ mod new_primitives {
             matches!(refused, EditError::InvalidValue { .. }),
             "{refused:?}"
         );
+        // Nor do a `#let` and the calls in its value, while a variable shown
+        // in the body is a part.
+        let text = "#draw[\n  #let c = rgb(\"000\")\n  #arrow((0, 0), (1, 0))\n]\n";
+        let mut buffer = open(text);
+        let at = text.find("arrow").unwrap();
+        assert!(
+            buffer
+                .transact(&schemas(), "delete", |tx| tx.graphic_delete(at..at))
+                .is_err()
+        );
+        let text = "#let extra = arrow((0, 0), (1, 0))\n#draw[#path((0, 0), (1, 1)) #extra]\n";
+        let at = text.find("path(").unwrap();
+        assert!(
+            folio_edit::graphic::deleted_range(open(text).source().root(), text, at..at).is_ok()
+        );
         // A label's text with pipes, and a drawing found by its `#` beside
         // another that ends there.
         let text = "#draw[#arrow((0, 0), (1, 0))]#draw[#arrow((0, 0), (1, 0))]\n";
@@ -439,6 +454,9 @@ mod new_primitives {
             written.starts_with("#draw[#arrow((0, 0), (1, 0))]#draw["),
             "{written}"
         );
-        assert!(written.contains("#label((0, 0))[\\|v\\| \\= 3]"), "{written}");
+        assert!(
+            written.contains("#label((0, 0))[\\|v\\| \\= 3]"),
+            "{written}"
+        );
     }
 }

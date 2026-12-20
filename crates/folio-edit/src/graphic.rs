@@ -427,6 +427,142 @@ fn draw_call<'a>(
     inner(root, range)
 }
 
+/// The bytes [`Transaction::graphic_delete`] takes away for the primitive
+/// whose call is at or around `call`, or why it refuses: an editor asks
+/// before it offers the deletion (`folio::graphic`'s `Part::deletable`).
+pub fn deleted_range(
+    root: &SyntaxNode,
+    text: &str,
+    call: Range<usize>,
+) -> Result<Range<usize>, EditError> {
+    check_range(text, &call)?;
+    let primitive = primitive(root, call.clone()).ok_or(EditError::NotAPrimitive(call.start))?;
+    single(root, primitive.call.start)?;
+    let mut range = {
+        let root = LinkedNode::new(root);
+        let mut node =
+            innermost_call(&root, &primitive.call).ok_or(EditError::NotAPrimitive(call.start))?;
+        // A body that holds only this call goes with its own call.
+        while let Some(markup) = node
+            .parent()
+            .filter(|p| p.kind() == SyntaxKind::Markup)
+            .cloned()
+        {
+            let alone = markup.children().all(|c| {
+                c.range() == node.range()
+                    || (c.kind() == SyntaxKind::Hash && c.range().end == node.range().start)
+                    || c.kind().is_trivia()
+                    || c.kind() == SyntaxKind::Space
+                    || (c.kind() == SyntaxKind::Text && c.leaf_text().trim().is_empty())
+            });
+            let Some(outer) = markup
+                .parent()
+                .filter(|b| b.kind() == SyntaxKind::ContentBlock)
+                .and_then(|block| block.parent())
+                .and_then(|args| args.parent())
+                .filter(|c| c.kind() == SyntaxKind::FuncCall)
+                .cloned()
+            else {
+                break;
+            };
+            if !alone || callee(&outer).as_deref() == Some("draw") {
+                break;
+            }
+            node = outer;
+        }
+        node.range()
+    };
+    // The body of the drawing it is in, which keeps a part at least.
+    let body = {
+        let root = LinkedNode::new(root);
+        draw_call(&root, text, &(range.start..range.start))
+            .and_then(|draw| {
+                draw.children()
+                    .find(|c| c.kind() == SyntaxKind::Args)
+                    .and_then(|args| {
+                        args.children()
+                            .rfind(|c| c.kind() == SyntaxKind::ContentBlock)
+                    })
+                    .map(|b| b.range())
+            })
+            .filter(|b| b.start < range.start && range.end < b.end)
+    };
+    // Only a part written in a drawing's own body: one a function
+    // elsewhere makes is that function's.
+    let Some(body) = body else {
+        return Err(EditError::InvalidValue {
+            field: "call".into(),
+            message: "this part is not written in the drawing's body: edit the source instead"
+                .into(),
+        });
+    };
+    if range.start > 0 && text.as_bytes()[range.start - 1] == b'#' {
+        range.start -= 1;
+    }
+    // A label after it, `<arrow:1>`, goes with it.
+    let after = &text[range.end..];
+    let gap = after.len() - after.trim_start_matches([' ', '\t']).len();
+    if let Some(rest) = after[gap..].strip_prefix('<')
+        && let Some(end) = rest.find('>')
+        && rest[..end]
+            .chars()
+            .all(|c| c.is_alphanumeric() || "_-.:".contains(c))
+        && end > 0
+    {
+        range.end += gap + end + 2;
+    }
+    // Another part written in the body (a call or a variable shown in
+    // its markup, or in the markup of a call around it); text,
+    // comments, rules and `#let` draw none.
+    fn parts_outside(node: &LinkedNode<'_>, skip: &Range<usize>) -> bool {
+        let r = node.range();
+        if skip.start <= r.start && r.end <= skip.end || draws_nothing(node.kind()) {
+            return false;
+        }
+        if node.kind() == SyntaxKind::Markup {
+            let mut embedded = false;
+            for c in node.children() {
+                let cr = c.range();
+                if embedded
+                    && (cr.end <= skip.start || cr.start >= skip.end)
+                    && !draws_nothing(c.kind())
+                {
+                    return true;
+                }
+                embedded = c.kind() == SyntaxKind::Hash;
+            }
+        }
+        node.children().any(|c| parts_outside(&c, skip))
+    }
+    fn draws_nothing(kind: SyntaxKind) -> bool {
+        matches!(
+            kind,
+            SyntaxKind::LetBinding | SyntaxKind::ScopedRule | SyntaxKind::ModuleImport
+        )
+    }
+    let others = {
+        let root = LinkedNode::new(root);
+        body_node(&root, &body).is_some_and(|b| parts_outside(&b, &range))
+    };
+    if !others {
+        return Err(EditError::InvalidValue {
+            field: "body".into(),
+            message: "a drawing keeps one part at least: delete the drawing instead".into(),
+        });
+    }
+    // Its line, where nothing else stands on it.
+    let line_start = text[..range.start].rfind('\n').map_or(0, |i| i + 1);
+    let line_end = text[range.end..]
+        .find('\n')
+        .map_or(text.len(), |i| range.end + i + 1);
+    if text[line_start..range.start].trim().is_empty()
+        && text[range.end..line_end].trim().is_empty()
+    {
+        range = line_start..line_end;
+    }
+    Ok(range)
+}
+
 /// The content block at exactly `range` under `node`.
 fn body_node<'a>(node: &LinkedNode<'a>, range: &Range<usize>) -> Option<LinkedNode<'a>> {
     let r = node.range();
@@ -559,115 +695,7 @@ impl Transaction<'_> {
     /// refused ([`EditError::InvalidValue`]), as a drawing with no part has
     /// no box to edit on the page.
     pub fn graphic_delete(&mut self, call: Range<usize>) -> Result<(), EditError> {
-        let primitive = self.primitive_at(&call)?;
-        single(self.source().root(), primitive.call.start)?;
-        let text = self.text();
-        let mut range = {
-            let root = LinkedNode::new(self.source().root());
-            let mut node = innermost_call(&root, &primitive.call)
-                .ok_or(EditError::NotAPrimitive(call.start))?;
-            // A body that holds only this call goes with its own call.
-            while let Some(markup) = node
-                .parent()
-                .filter(|p| p.kind() == SyntaxKind::Markup)
-                .cloned()
-            {
-                let alone = markup.children().all(|c| {
-                    c.range() == node.range()
-                        || (c.kind() == SyntaxKind::Hash && c.range().end == node.range().start)
-                        || c.kind().is_trivia()
-                        || c.kind() == SyntaxKind::Space
-                        || (c.kind() == SyntaxKind::Text && c.leaf_text().trim().is_empty())
-                });
-                let Some(outer) = markup
-                    .parent()
-                    .filter(|b| b.kind() == SyntaxKind::ContentBlock)
-                    .and_then(|block| block.parent())
-                    .and_then(|args| args.parent())
-                    .filter(|c| c.kind() == SyntaxKind::FuncCall)
-                    .cloned()
-                else {
-                    break;
-                };
-                if !alone || callee(&outer).as_deref() == Some("draw") {
-                    break;
-                }
-                node = outer;
-            }
-            node.range()
-        };
-        // The body of the drawing it is in, which keeps a part at least.
-        let body = {
-            let root = LinkedNode::new(self.source().root());
-            draw_call(&root, text, &(range.start..range.start))
-                .and_then(|draw| {
-                    draw.children()
-                        .find(|c| c.kind() == SyntaxKind::Args)
-                        .and_then(|args| {
-                            args.children()
-                                .rfind(|c| c.kind() == SyntaxKind::ContentBlock)
-                        })
-                        .map(|b| b.range())
-                })
-                .filter(|b| b.start < range.start && range.end < b.end)
-        };
-        // Only a part written in a drawing's own body: one a function
-        // elsewhere makes is that function's.
-        let Some(body) = body else {
-            return Err(EditError::InvalidValue {
-                field: "call".into(),
-                message: "this part is not written in the drawing's body: edit the source instead"
-                    .into(),
-            });
-        };
-        if range.start > 0 && text.as_bytes()[range.start - 1] == b'#' {
-            range.start -= 1;
-        }
-        // A label after it, `<arrow:1>`, goes with it.
-        let after = &text[range.end..];
-        let gap = after.len() - after.trim_start_matches([' ', '\t']).len();
-        if let Some(rest) = after[gap..].strip_prefix('<')
-            && let Some(end) = rest.find('>')
-            && rest[..end]
-                .chars()
-                .all(|c| c.is_alphanumeric() || "_-.:".contains(c))
-            && end > 0
-        {
-            range.end += gap + end + 2;
-        }
-        // Another call in the body may draw a part; text, comments and
-        // rules draw none.
-        fn calls_outside(node: &LinkedNode<'_>, skip: &Range<usize>) -> bool {
-            let r = node.range();
-            if r.end <= skip.start || r.start >= skip.end {
-                if node.kind() == SyntaxKind::FuncCall {
-                    return true;
-                }
-            } else if skip.start <= r.start && r.end <= skip.end {
-                return false;
-            }
-            node.children().any(|c| calls_outside(&c, skip))
-        }
-        let others = {
-            let root = LinkedNode::new(self.source().root());
-            body_node(&root, &body).is_some_and(|b| calls_outside(&b, &range))
-        };
-        if !others {
-            return Err(EditError::InvalidValue {
-                field: "body".into(),
-                message: "a drawing keeps one part at least: delete the drawing instead".into(),
-            });
-        }
-        // Its line, where nothing else stands on it.
-        let line_start = text[..range.start].rfind('\n').map_or(0, |i| i + 1);
-        let line_end = text[range.end..]
-            .find('\n')
-            .map_or(text.len(), |i| range.end + i + 1);
-        if text[line_start..range.start].trim().is_empty()
-            && text[range.end..line_end].trim().is_empty()
-        {
-            range = line_start..line_end;
-        }
+        let range = deleted_range(self.source().root(), self.text(), call)?;
         let mut edits = Edits::new();
         edits.delete(range);
         self.edit_checked(edits)
