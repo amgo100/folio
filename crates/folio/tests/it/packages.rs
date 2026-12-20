@@ -1043,3 +1043,75 @@ fn a_package_s_affordances_are_checked() {
         "{found:?}"
     );
 }
+
+/// The package with a computed field of its callout, `tag`, that its
+/// template shows (#1562), and `function` as the field's function.
+fn with_computed(function: &str, ty: &str) -> World {
+    let package = format!(
+        "{PACKAGE}\n[computed.callout.tag]\ntype = \"{ty}\"\nreads = [\"tone\"]\n\
+         function = \"tag\"\n"
+    );
+    let lib = format!("{LIB}\n#let tag(it) = {function}\n");
+    let sheet = format!("{SHEET}render callout {{ header: strong(field(tag)); body: slot(); }}\n");
+    world_with(
+        "",
+        &[
+            ("house/folio-package.toml", &package),
+            ("house/lib.fol", &lib),
+            ("house/house.fsty", &sheet),
+        ],
+    )
+}
+
+fn all_text(world: &World) -> String {
+    let text = folio::text(world, Target::Pdf, None).unwrap().unwrap();
+    text.paragraphs
+        .iter()
+        .map(|p| p.shaped.text().to_string())
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+#[test]
+fn a_package_computes_fields_that_templates_show() {
+    let world = with_computed("\"Tone: \" + it.tone", "str");
+    // The template leaves the title out, so the package's lint finds none.
+    assert!(
+        diagnostics(&world)
+            .iter()
+            .all(|d| d.starts_with("a callout has no title")),
+        "{:?}",
+        diagnostics(&world)
+    );
+    let all = all_text(&world);
+    assert!(
+        all.contains("Tone: info") && all.contains("Tone: warning"),
+        "{all}"
+    );
+    // A value of another type leaves the field unset.
+    let world = with_computed("\"Tone: \" + it.tone", "int");
+    assert!(!all_text(&world).contains("Tone:"));
+}
+
+#[test]
+fn a_computed_field_that_fails_is_an_error_in_the_package() {
+    let world = with_computed("it.missing", "str");
+    let found = located(&world);
+    assert!(
+        found.iter().any(|(file, m)| file == "house/lib.fol"
+            && m.starts_with("package `@school/house`: computed field `tag` of `house.callout`:")),
+        "{found:?}"
+    );
+    // Content is not plain data.
+    let world = with_computed("[x]", "str");
+    let found = located(&world);
+    assert!(
+        found.contains(&(
+            "house/folio-package.toml".into(),
+            "package `@school/house`: computed field `tag` of `house.callout`: a content is \
+             not plain data"
+                .into()
+        )),
+        "{found:?}"
+    );
+}

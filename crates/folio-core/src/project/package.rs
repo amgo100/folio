@@ -39,6 +39,10 @@
 //! label = "insert-callout"
 //! call = "#callout(level: 1)[Text.]"
 //!
+//! [computed.callout.words]    # see `package_computed`
+//! type = "int"
+//! function = "count-words"
+//!
 //! [templates.house-notes]      # see `package_templates`
 //! what = "notes in the school's style"
 //! dir = "templates/house-notes"
@@ -106,6 +110,9 @@ pub struct PackageManifest {
     /// `[templates.<name>]`: the projects it offers to start from (SPEC
     /// §12.1, #1562).
     pub templates: Vec<super::PackageTemplate>,
+    /// `[computed.<element>.<field>]`: the fields it computes for its
+    /// elements' instances (SPEC §3.2, #1562).
+    pub computed: Vec<super::PackageComputed>,
 }
 
 /// A stylesheet property a package adds: `[properties.<name>]`.
@@ -181,6 +188,7 @@ impl PackageManifest {
                 "affordances",
                 "insert",
                 "templates",
+                "computed",
             ],
         );
         let package = match root.get("package") {
@@ -242,6 +250,11 @@ impl PackageManifest {
             .and_then(|v| v.table(&mut cx, "`[templates]`".into()))
             .map(|table| super::package_templates::read_templates(&mut cx, &table))
             .unwrap_or_default();
+        let computed = root
+            .get("computed")
+            .and_then(|v| v.table(&mut cx, "`[computed]`".into()))
+            .map(|table| super::package_computed::read_computed(&mut cx, &table))
+            .unwrap_or_default();
         let manifest = package.map(|mut manifest| {
             manifest.properties = properties;
             manifest.words = words;
@@ -253,6 +266,7 @@ impl PackageManifest {
             manifest.affordances = affordances;
             manifest.insert = insert;
             manifest.templates = templates;
+            manifest.computed = computed;
             manifest
         });
         cx.finish(manifest)
@@ -328,6 +342,7 @@ fn read_package(cx: &mut Cx, table: &Table<'_>) -> Option<PackageManifest> {
         affordances: Vec::new(),
         insert: Vec::new(),
         templates: Vec::new(),
+        computed: Vec::new(),
     })
 }
 

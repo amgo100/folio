@@ -371,6 +371,11 @@ pub fn run_computed(
     let component = host
         .components()
         .find(|c| c.manifest.namespace() == namespace)?;
+    // A package's computed fields are functions of the package, which the
+    // evaluator runs (#1562).
+    if crate::package::is_package(db, project, component) {
+        return crate::package::compute(db, project, &namespace, &element, &field, &instance);
+    }
     component.compute(element.as_str(), field.as_str(), &instance)
 }
 
