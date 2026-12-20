@@ -386,6 +386,8 @@ fn no_fix_where_the_comment_it_makes_would_not_close() {
     for main in [
         "A ball /*{ is dropped\n\nLater /*? Kim: why? */ text.\n",
         "a /*{ x /*{ y */ z\n",
+        "$x /*{ y$ and z */ more\n",
+        "#box[a /*{ b] c */\n",
     ] {
         let w = world(main);
         let checked = folio::check(&w, Target::Pdf, Some(&exam)).unwrap();
@@ -409,4 +411,32 @@ fn no_fix_where_the_comment_it_makes_would_not_close() {
             .unwrap();
         assert!(first.fixes.is_empty(), "{main:?}: no fix");
     }
+}
+
+#[test]
+fn a_passage_start_at_the_end_of_the_text_is_warned_of() {
+    let exam = Name::new("exam").unwrap();
+    let w = world("A ball is dropped /*{");
+    let checked = folio::check(&w, Target::Pdf, Some(&exam)).unwrap();
+    let warning = checked
+        .diagnostics
+        .iter()
+        .find(|d| d.code.as_deref() == Some("unclosed-passage"))
+        .expect("warned of");
+    assert!(warning.fixes.is_empty());
+}
+
+#[test]
+fn a_block_comment_left_open_in_code_is_not_a_passage() {
+    let exam = Name::new("exam").unwrap();
+    let w = world("Text #{ 1 /*{");
+    let checked = folio::check(&w, Target::Pdf, Some(&exam)).unwrap();
+    assert!(
+        checked
+            .diagnostics
+            .iter()
+            .all(|d| d.code.as_deref() != Some("unclosed-passage")),
+        "{:?}",
+        checked.diagnostics
+    );
 }

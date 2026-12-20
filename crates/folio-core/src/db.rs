@@ -923,18 +923,27 @@ pub fn check_source(db: &dyn Db, file: SourceFile) {
 /// Warns at each `/*{` of a source that starts a remark's passage nothing
 /// ends (SPEC §12.5, #1540). Since remarks (D-173-1), a block comment in
 /// markup whose text starts with `{` reads so: its text becomes markup and
-/// its `*/` an error. Where a `*/` follows with no `/*` before it, the
-/// warning offers the fix that makes it a block comment again, a space
-/// after `/*`. Not for stylesheets, where `/*{` is a comment.
+/// its `*/` an error. Where a `*/` follows in the same node with no `/*`
+/// before it, the warning offers the fix that makes it a block comment
+/// again, a space after `/*`. Not for stylesheets or code, where `/*{` is a
+/// comment.
 fn report_unclosed_passages(db: &dyn Db, source: &Source) {
     let text = source.text();
     if !text.contains("/*{") {
         return;
     }
     let found = folio_syntax::remark::remarks(source.root(), text);
+    let root = folio_syntax::LinkedNode::new(source.root());
     for stray in &found.stray {
-        // An unterminated comment at the end of the text is the parser's.
-        if text.get(stray.clone()) != Some("/*{") || stray.end == text.len() {
+        if text.get(stray.clone()) != Some("/*{") {
+            continue;
+        }
+        // In markup and formulas `/*{` is a passage's start; in code it
+        // opens a block comment, one left open at the end of the text.
+        let Some(opener) = root.leaf_at(stray.start + 1, folio_syntax::Side::After) else {
+            continue;
+        };
+        if mode_before(&opener) == folio_syntax::SyntaxMode::Code {
             continue;
         }
         let span = DiagSpan::from_range(source.id(), stray.clone());
@@ -946,17 +955,38 @@ fn report_unclosed_passages(db: &dyn Db, source: &Source) {
              or with `}<name>*/`; a block comment whose text starts with `{` \
              needs a space after `/*`",
                 );
-        // Only where the next `*/` would close the comment the fix makes:
-        // a `/*` before it would nest and leave it open.
+        // Only where the next `*/` would close the comment the fix makes: a
+        // `/*` before it would nest and leave it open, and a `*/` in another
+        // node (past a formula's `$` or a block's `]`) would take its end.
         let after = &text[stray.end..];
-        if let Some(close) = after.find("*/")
-            && !after[..close].contains("/*")
-        {
+        let closes = after.find("*/").is_some_and(|close| {
+            !after[..close].contains("/*")
+                && root
+                    .leaf_at(stray.end + close + 1, folio_syntax::Side::After)
+                    .is_some_and(|end| {
+                        end.range().start == stray.end + close
+                            && end.parent().map(|p| p.range()) == opener.parent().map(|p| p.range())
+                    })
+        });
+        if closes {
             let at = DiagSpan::from_range(source.id(), stray.start + 2..stray.start + 2);
             warning = warning.with_fix(Fix::replace("Make it a block comment: `/* {`", at, " "));
         }
         diag::report(db, warning);
     }
+}
+
+/// The syntax mode a leaf was read in: the mode after the last leaf before
+/// it that has one, markup at the start of the text.
+fn mode_before(leaf: &folio_syntax::LinkedNode<'_>) -> folio_syntax::SyntaxMode {
+    let mut prev = leaf.prev_leaf();
+    while let Some(node) = prev {
+        if let Some(mode) = node.mode_after() {
+            return mode;
+        }
+        prev = node.prev_leaf();
+    }
+    folio_syntax::SyntaxMode::Markup
 }
 
 /// Calls `f` with the text and span of every literal import path in a tree.
