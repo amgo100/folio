@@ -112,7 +112,8 @@ impl Template {
 }
 
 /// A component a new project can declare beside those its template
-/// declares (SPEC §12.4, D-1602-1): a first-party component, written
+/// declares (SPEC §12.4, D-1602-1): a first-party component, native or
+/// carried as a package (D-1588-1), written
 /// `name = {}` under `[components]` (D-1557-1). What it offers, its
 /// elements, properties and named constants, is how a list describes it.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -130,9 +131,22 @@ pub struct Declarable {
 }
 
 /// The components a new project can declare: `registry`'s first-party
-/// components, in the order the registry holds them.
+/// components, in the order the registry holds them, then the first-party
+/// components the compiler carries as packages ([`crate::bundled`],
+/// D-1588-1) that the registry does not hold.
 pub fn declarable(registry: &Registry) -> Vec<Declarable> {
-    registry
+    declarable_with(registry, crate::bundled::PACKAGES)
+}
+
+/// [`declarable`] with `bundled` as the packages the compiler carries. A
+/// bundled package is described by its manifest: its version, properties
+/// and named constants; its elements, which its sources declare, are not
+/// read, and one whose manifest does not read is left out.
+pub fn declarable_with(
+    registry: &Registry,
+    bundled: &[crate::bundled::BundledPackage],
+) -> Vec<Declarable> {
+    let mut out: Vec<Declarable> = registry
         .components()
         .filter(|c| folio_core::project::FIRST_PARTY_COMPONENTS.contains(&c.manifest.name.as_str()))
         .map(|c| Declarable {
@@ -146,7 +160,29 @@ pub fn declarable(registry: &Registry) -> Vec<Declarable> {
                 .collect(),
             constants: c.declarations.constants.len(),
         })
-        .collect()
+        .collect();
+    for package in bundled {
+        if out.iter().any(|c| c.name.as_str() == package.name) {
+            continue;
+        }
+        let manifest = (package.files.iter())
+            .find(|(path, _)| *path == PACKAGE_MANIFEST)
+            .and_then(|(_, bytes)| std::str::from_utf8(bytes).ok())
+            .and_then(|text| PackageManifest::parse(text, folio_syntax::FileId::DETACHED).ok());
+        let Some(manifest) = manifest else {
+            continue;
+        };
+        out.push(Declarable {
+            name: manifest.name.v.clone(),
+            version: manifest.version.v.clone(),
+            elements: Vec::new(),
+            properties: (manifest.properties.iter())
+                .map(|p| p.name.v.as_str().into())
+                .collect(),
+            constants: manifest.constants.len(),
+        });
+    }
+    out
 }
 
 /// The components a template's manifest declares, first-party or not, in
@@ -637,6 +673,34 @@ mod tests {
         assert!(multicol.properties.iter().any(|p| p == "columns"));
         let physics = all.iter().find(|c| c.name.as_str() == "physics").unwrap();
         assert!(physics.constants > 0);
+    }
+
+    /// A first-party component the compiler carries as a package is listed
+    /// after the registry's, described by its manifest (D-1588-1).
+    #[test]
+    fn bundled_packages_are_declarable() {
+        let registry = crate::WorldBuilder::first_party();
+        const MANIFEST: &[u8] = b"[package]\nname = \"exam\"\nversion = \"9.0.0\"\n\
+              folio-component = \"1\"\nedition = \"2027\"\n\n\
+              [properties.paper-size]\ntype = \"length\"\ninitial = \"1pt\"\n";
+        static FILES: &[(&str, &[u8])] = &[("folio-package.toml", MANIFEST)];
+        let bundled = [crate::bundled::BundledPackage {
+            name: "exam",
+            files: FILES,
+        }];
+        // The registry's own exam comes first; the package of its name is
+        // not listed again.
+        let all = declarable_with(&registry, &bundled);
+        assert_eq!(all.iter().filter(|c| c.name.as_str() == "exam").count(), 1);
+        // Without the native exam, the package stands in its place.
+        let all = declarable_with(&Registry::new(), &bundled);
+        let [exam] = &all[..] else {
+            panic!("the package alone: {all:?}");
+        };
+        assert_eq!(exam.name.as_str(), "exam");
+        assert_eq!(exam.version.to_string(), "9.0.0");
+        assert_eq!(exam.properties, ["paper-size"]);
+        assert!(exam.elements.is_empty());
     }
 
     /// The components a template declares, and more declared after them
