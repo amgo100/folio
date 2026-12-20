@@ -147,10 +147,7 @@ pub fn declarable(registry: &Registry) -> Vec<Declarable> {
 /// bundled package is described by its manifest: its version, properties
 /// and named constants; its elements, which its sources declare, are not
 /// read, and one whose manifest does not read is left out.
-pub fn declarable_with(
-    registry: &Registry,
-    bundled: &[crate::bundled::BundledPackage],
-) -> Vec<Declarable> {
+pub fn declarable_with(registry: &Registry, bundled: &[BundledPackage]) -> Vec<Declarable> {
     let mut out: Vec<Declarable> = registry
         .components()
         .filter(|c| folio_core::project::FIRST_PARTY_COMPONENTS.contains(&c.manifest.name.as_str()))
@@ -819,7 +816,7 @@ mod tests {
               folio-component = \"1\"\nedition = \"2027\"\n\n\
               [properties.paper-size]\ntype = \"length\"\ninitial = \"1pt\"\n";
         static FILES: &[(&str, &[u8])] = &[("folio-package.toml", MANIFEST)];
-        let bundled = [crate::bundled::BundledPackage {
+        let bundled = [BundledPackage {
             name: "exam",
             files: FILES,
         }];
