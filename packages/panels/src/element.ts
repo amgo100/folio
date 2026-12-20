@@ -33,7 +33,7 @@ import { EditorView } from "@codemirror/view";
 import type { Extension } from "@codemirror/state";
 import type { Diagnostic, StyleDeclaration } from "./core.ts";
 import type { FormField } from "./core.ts";
-import { dataFileSource, functionSource, pathFrom, readerFor, resolvedPath, showable, shownValue, typedParams } from "./inspector.ts";
+import { controlKind, dataFileSource, ONE_FORMULA_HINT, oneFormula, functionSource, itemsSource, pathFrom, readerFor, resolvedPath, shownValue, typedParams } from "./inspector.ts";
 import type {
   BuildSwitcher, DiagnosticsPanel, InsertMenu, Inspector, Model, Panels, StepStrip, StylePanel,
 } from "./models.ts";
@@ -270,8 +270,9 @@ export class FolioDiagnosticsElement extends PanelElement<DiagnosticsPanel> {
 function fieldControl(model: Inspector, f: FormField, id: string, key: string): HTMLElement {
   const wrap = el("div", "control");
   wrap.setAttribute("part", `field field-${f.widget.kind}`);
-  const kind = showable(f) ? f.widget.kind : "source";
-  const shown = kind === "source" ? (f.written?.text ?? "") : shownValue(f);
+  const kind = controlKind(f);
+  const asWritten = kind === "source" || kind === "expression";
+  const shown = asWritten ? (f.written?.text ?? "") : shownValue(f);
   if (kind === "toggle") {
     const box = el("input");
     box.type = "checkbox";
@@ -301,6 +302,7 @@ function fieldControl(model: Inspector, f: FormField, id: string, key: string): 
   }
   if (kind === "function" && f.widget.kind === "function") return functionControl(model, f, f.widget, wrap, id, key);
   if (kind === "data-file" && f.widget.kind === "data-file") return dataFileControl(model, f, f.widget, wrap, id, key);
+  if (kind === "items" && f.widget.kind === "items") return itemsControl(model, f, f.widget, wrap, id, key);
   const multiline = (kind === "text" || kind === "content") && "multiline" in f.widget && f.widget.multiline;
   const input = multiline ? el("textarea") : el("input");
   input.id = id;
@@ -325,14 +327,19 @@ function fieldControl(model: Inspector, f: FormField, id: string, key: string): 
     const value = input.value;
     if (value === shown || value === made) return;
     made = value;
-    // A value written as source: hosts count it as a touch of source (#160).
-    if (kind === "source") {
+    // A value written as source, or more than one formula in a formula
+    // box: hosts count it as a touch of source (#160).
+    if (kind === "source" || (kind === "expression" && value.trim() !== "" && !oneFormula(value))) {
       wrap.dispatchEvent(new CustomEvent("folio-source-field", { bubbles: true, composed: true,
         detail: { field: f.name, value: value.trim() } }));
     }
-    void (kind === "source"
+    void (asWritten
       ? (value.trim() === "" ? model.removeField(f.name) : model.setField(f.name, value.trim()))
-      : model.setInput(f.name, value));
+      : model.setInput(f.name, value)).then((done) => {
+      // Refused (the model keeps why): the text stays, to be fixed and
+      // written again.
+      if (!done) made = null;
+    });
   };
   input.addEventListener("keydown", (e) => {
     const key = (e as KeyboardEvent).key;
@@ -357,6 +364,92 @@ function fieldControl(model: Inspector, f: FormField, id: string, key: string): 
       wrap.append(b);
     }
   }
+  return wrap;
+}
+
+/**
+ * A tuple or a dictionary (#160): a formula box for each item, a
+ * dictionary's labelled by its name, written together once focus leaves
+ * them all, or on Enter; Escape takes the typing back. An item left empty
+ * shows the field again.
+ */
+function itemsControl(model: Inspector, f: FormField,
+  w: { dict: boolean; items: { name: string | null; text: string }[] }, wrap: HTMLElement, id: string,
+  key: string): HTMLElement {
+  wrap.classList.add("items");
+  const inputs = w.items.map((item, i) => {
+    const input = el("input", "item");
+    if (i === 0) input.id = id;
+    input.dataset.key = `${key}:item:${i}`;
+    input.dataset.written = f.written?.text ?? "";
+    input.value = item.text;
+    input.spellcheck = false;
+    input.setAttribute("aria-label", item.name === null ? `${f.label} ${i + 1}` : `${f.label}: ${item.name}`);
+    input.addEventListener("input", () => { input.dataset.pending = ""; });
+    if (item.name !== null) {
+      const name = el("span", "muted", `${item.name}:`);
+      name.setAttribute("aria-hidden", "true");
+      wrap.append(name);
+    }
+    wrap.append(input);
+    return input;
+  });
+  const restore = () => {
+    inputs.forEach((input, i) => {
+      input.value = w.items[i]?.text ?? "";
+      delete input.dataset.pending;
+      flagFormula(input, true);
+    });
+  };
+  const was = itemsSource(w.items, w.dict);
+  let made: string | null = null;
+  const commit = () => {
+    if (!inputs[0]?.isConnected) return;
+    // An emptied item gives the items back; one that is not one value
+    // stays, flagged, to be fixed (#160).
+    if (inputs.some((input) => input.value.trim() === "")) {
+      restore();
+      return;
+    }
+    let ok = true;
+    for (const input of inputs) {
+      const one = oneFormula(input.value);
+      flagFormula(input, one);
+      ok &&= one;
+    }
+    if (!ok) return;
+    const value = itemsSource(w.items.map((item, i) => ({ name: item.name, text: inputs[i]?.value ?? "" })), w.dict);
+    if (value === null) {
+      restore();
+      return;
+    }
+    const settled = () => { for (const input of inputs) delete input.dataset.pending; };
+    if (value === was) {
+      settled();
+      return;
+    }
+    if (value === made) return;
+    made = value;
+    void model.setField(f.name, value).then((done) => {
+      if (done) settled();
+      else made = null;
+    });
+  };
+  for (const input of inputs) {
+    input.addEventListener("keydown", (event) => {
+      const e = event as KeyboardEvent;
+      if (e.key === "Enter") {
+        e.preventDefault();
+        commit();
+      } else if (e.key === "Escape") {
+        restore();
+      }
+    });
+  }
+  wrap.addEventListener("focusout", (event) => {
+    const next = (event as FocusEvent).relatedTarget;
+    if (redrawing === 0 && !(next instanceof Node && wrap.contains(next))) commit();
+  });
   return wrap;
 }
 
@@ -875,4 +968,15 @@ export function definePanels(): void {
   define("folio-insert-menu", FolioInsertMenuElement);
   define("folio-step-strip", FolioStepStripElement);
   define("folio-source-pane", FolioSourcePaneElement);
+}
+
+/** Marks a formula box as holding one value or not, with why (#160). */
+function flagFormula(input: HTMLInputElement | HTMLTextAreaElement, ok: boolean): void {
+  if (ok) {
+    input.removeAttribute("aria-invalid");
+    if (input.title === ONE_FORMULA_HINT) input.title = "";
+  } else {
+    input.setAttribute("aria-invalid", "true");
+    input.title = ONE_FORMULA_HINT;
+  }
 }

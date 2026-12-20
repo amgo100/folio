@@ -530,3 +530,30 @@ fn data_fields_pick_a_data_file() {
     assert_eq!(affordance::reader_for("a/b.yml"), "yaml");
     assert_eq!(affordance::reader_for("notes.txt"), "read");
 }
+
+/// A plot's axis is a formula box per item and an animation's time a
+/// formula box of its own (#160).
+#[test]
+fn tuples_and_times_are_formulas() {
+    let world = lesson();
+    let slides = Name::new("slides").unwrap();
+    let main = text(&world);
+    let form_at = |needle: &str| {
+        let at = main.find(needle).unwrap() + 1;
+        let found = inspect::inspect(&world, Target::Pdf, Some(&slides), "main.fol", at..at)
+            .unwrap()
+            .expect("an element there");
+        affordance::form(&world, &found, "en")
+    };
+    let plot = form_at("#plot(x: (0, 16, \"x\", \"m\")");
+    let x = plot.fields.iter().find(|f| f.name == "x").unwrap();
+    let FormWidget::Items { items, dict } = &x.widget else {
+        panic!("the axis is items: {:?}", x.widget);
+    };
+    assert!(!dict);
+    let texts: Vec<&str> = items.iter().map(|i| i.text.as_str()).collect();
+    assert_eq!(texts, ["0", "16", "\"x\"", "\"m\""]);
+    let animate = form_at("#animate(from: 0s, to: 1.87s");
+    let to = animate.fields.iter().find(|f| f.name == "to").unwrap();
+    assert!(to.expression, "a time is one expression");
+}

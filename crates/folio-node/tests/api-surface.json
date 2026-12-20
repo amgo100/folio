@@ -1,5 +1,5 @@
 {
-  "api": "0.2.38",
+  "api": "0.2.39",
   "exports": {
     "Deck": [
       "advanceTo",

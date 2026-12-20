@@ -25,7 +25,7 @@ use folio_component::{
 
 use crate::World;
 use folio_syntax::ast;
-use folio_syntax::{LinkedNode, SyntaxKind};
+use folio_syntax::{LinkedNode, SyntaxKind, SyntaxNode};
 
 use crate::inspect::{BodyShape, Inspection, Written};
 
@@ -49,6 +49,19 @@ pub struct FormField {
     pub required: bool,
     /// The value the call writes, if it writes one.
     pub written: Option<Written>,
+    /// Whether the value written is one expression on one line, without
+    /// blocks or comments, which a formula box holds where the widget
+    /// cannot show it (#160).
+    pub expression: bool,
+}
+
+/// An item of a tuple or a dictionary a call writes (#160).
+#[derive(Debug, Clone, PartialEq)]
+pub struct FormItem {
+    /// Its name, in a dictionary.
+    pub name: Option<EcoString>,
+    /// Its value as written: one expression on one line.
+    pub text: EcoString,
 }
 
 /// A widget of an inspector's form.
@@ -126,6 +139,14 @@ pub enum FormWidget {
         /// its kind.
         fixed: bool,
     },
+    /// The items of a tuple or a dictionary the call writes (`(0, 16,
+    /// "x", "m")`, `(angle: 30)`), each a formula (#160).
+    Items {
+        /// Its items, in order.
+        items: Vec<FormItem>,
+        /// Whether it is a dictionary, whose items are named.
+        dict: bool,
+    },
     /// A box for any other value, as script source.
     Source,
     /// Not shown.
@@ -135,7 +156,7 @@ pub enum FormWidget {
 impl FormWidget {
     /// Its kind's name, as hosts read it: `number`, `slider`, `toggle`,
     /// `choice`, `text`, `content`, `label`, `function`, `data-file`,
-    /// `source` or `hidden`.
+    /// `items`, `source` or `hidden`.
     pub fn kind(&self) -> &'static str {
         match self {
             Self::Number { .. } => "number",
@@ -147,6 +168,7 @@ impl FormWidget {
             Self::Label => "label",
             Self::Function { .. } => "function",
             Self::DataFile { .. } => "data-file",
+            Self::Items { .. } => "items",
             Self::Source => "source",
             Self::Hidden => "hidden",
         }
@@ -243,6 +265,92 @@ fn widget_of_type(ty: &str) -> FormWidget {
             None => FormWidget::Source,
         },
     }
+}
+
+/// Whether `text` is one expression on one line, without content or code
+/// blocks or comments: a formula a box holds (#160).
+pub fn one_line_expression(text: &str) -> bool {
+    fn blocks(node: &SyntaxNode) -> bool {
+        matches!(
+            node.kind(),
+            SyntaxKind::ContentBlock
+                | SyntaxKind::CodeBlock
+                | SyntaxKind::LineComment
+                | SyntaxKind::BlockComment
+        ) || node.children().any(blocks)
+    }
+    if text.trim().is_empty() || text.contains('\n') {
+        return false;
+    }
+    let root = folio_syntax::parse_code(text);
+    if !root.errors_and_warnings().0.is_empty() || blocks(&root) {
+        return false;
+    }
+    root.children().filter(|c| !c.kind().is_trivia()).count() == 1
+}
+
+/// An items widget for the value a call writes where it is a tuple or a
+/// dictionary of formulas (`(0, 16, "x", "m")`, `(angle: 30)`), else none:
+/// not a spread, a computed key, an empty one or one over several lines.
+fn items_widget(written: Option<&Written>) -> Option<FormWidget> {
+    let written = written?;
+    if written.text.contains('\n') {
+        return None;
+    }
+    let root = folio_syntax::parse_code(&written.text);
+    if !root.errors_and_warnings().0.is_empty() {
+        return None;
+    }
+    let root = LinkedNode::new(&root);
+    let mut top = root.children().filter(|c| !c.kind().is_trivia());
+    let (Some(value), None) = (top.next(), top.next()) else {
+        return None;
+    };
+    let dict = match value.kind() {
+        SyntaxKind::Array => false,
+        SyntaxKind::Dict => true,
+        _ => return None,
+    };
+    let text_of = |node: &LinkedNode<'_>| -> Option<EcoString> {
+        let text = written.text[node.range()].trim();
+        one_line_expression(text).then(|| text.into())
+    };
+    let mut items = Vec::new();
+    for child in value.children() {
+        match child.kind() {
+            SyntaxKind::LeftParen
+            | SyntaxKind::RightParen
+            | SyntaxKind::Comma
+            | SyntaxKind::Colon => {}
+            // Written again item by item, a comment would be lost.
+            SyntaxKind::LineComment | SyntaxKind::BlockComment => return None,
+            kind if kind.is_trivia() => {}
+            SyntaxKind::Named if dict => {
+                // `name: value`: the name first, the value last; a
+                // comment around the colon would be lost too.
+                if child
+                    .children()
+                    .any(|c| matches!(c.kind(), SyntaxKind::LineComment | SyntaxKind::BlockComment))
+                {
+                    return None;
+                }
+                let mut parts = child.children().filter(|c| !c.kind().is_trivia());
+                let name = parts.next().filter(|n| n.kind() == SyntaxKind::Ident)?;
+                let value = parts.next_back()?;
+                items.push(FormItem {
+                    name: Some(name.get().leaf_text().clone()),
+                    text: text_of(&value)?,
+                });
+            }
+            _ if dict => return None,
+            SyntaxKind::Spread | SyntaxKind::Named | SyntaxKind::Keyed => return None,
+            _ => items.push(FormItem {
+                name: None,
+                text: text_of(&child)?,
+            }),
+        }
+    }
+    (!items.is_empty()).then_some(FormWidget::Items { items, dict })
 }
 
 /// Whether a field of type `ty`, as an inspection writes it, takes data a
@@ -490,8 +598,12 @@ pub fn form(world: &World, inspection: &Inspection, lang: &str) -> Form {
                             other,
                             fixed: true,
                         },
-                        _ => FormWidget::Source,
+                        _ => items_widget(field.written.as_ref()).unwrap_or(FormWidget::Source),
                     }
+                }
+                // A tuple or dictionary written item by item.
+                FormWidget::Source => {
+                    items_widget(field.written.as_ref()).unwrap_or(FormWidget::Source)
                 }
                 other => other,
             };
@@ -504,6 +616,10 @@ pub fn form(world: &World, inspection: &Inspection, lang: &str) -> Form {
                 default: field.default.clone(),
                 required: field.required,
                 written: field.written.clone(),
+                expression: field
+                    .written
+                    .as_ref()
+                    .is_some_and(|w| one_line_expression(&w.text)),
             }
         })
         .collect();
@@ -839,8 +955,8 @@ fn entries(
 #[cfg(test)]
 mod tests {
     use super::{
-        FormWidget, choices, closure_widget, data_file_widget, placeholder, takes_data,
-        widget_of_type,
+        FormItem, FormWidget, choices, closure_widget, data_file_widget, items_widget,
+        one_line_expression, placeholder, takes_data, widget_of_type,
     };
     use crate::inspect::Written;
 
@@ -928,6 +1044,62 @@ mod tests {
         ] {
             assert_eq!(read(text), None, "{text}");
         }
+    }
+
+    #[test]
+    fn tuples_and_dictionaries_are_items() {
+        let items = |text: &str| {
+            items_widget(Some(&Written {
+                text: text.into(),
+                range: 0..text.len(),
+                positional: false,
+            }))
+        };
+        let item = |name: Option<&str>, text: &str| FormItem {
+            name: name.map(Into::into),
+            text: text.into(),
+        };
+        assert_eq!(
+            items("(0, range-of(12, 30))"),
+            Some(FormWidget::Items {
+                items: vec![item(None, "0"), item(None, "range-of(12, 30)")],
+                dict: false,
+            })
+        );
+        assert_eq!(
+            items("(angle: 30, speed: 12)"),
+            Some(FormWidget::Items {
+                items: vec![item(Some("angle"), "30"), item(Some("speed"), "12")],
+                dict: true,
+            })
+        );
+        assert_eq!(
+            items("((angle: 30), (angle: 60))"),
+            Some(FormWidget::Items {
+                items: vec![item(None, "(angle: 30)"), item(None, "(angle: 60)")],
+                dict: false,
+            })
+        );
+        // A spread, a computed key, an empty one, content, a comment or
+        // several lines are none.
+        for text in [
+            "(..xs, 1)",
+            "(\"a\": 1)",
+            "()",
+            "(:)",
+            "([a], 1)",
+            "(1, /* m */ 2)",
+            "(angle: /* launch */ 30, speed: 12)",
+            "(1,\n 2)",
+            "f(1, 2)",
+        ] {
+            assert_eq!(items(text), None, "{text}");
+        }
+        assert!(one_line_expression("on-step(1)"));
+        assert!(one_line_expression("\"a \" + str(angle)"));
+        assert!(!one_line_expression("[a]"));
+        assert!(!one_line_expression("1 // m"));
+        assert!(!one_line_expression("1 2"));
     }
 
     #[test]

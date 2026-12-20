@@ -231,6 +231,66 @@ export function importedSource(project: string,
   return { source: dataFileSource(pathFrom(field.file, project), field) };
 }
 
+/**
+ * A tuple or a dictionary written from its items' formulas: `(0, 16)`,
+ * `(a,)` for one positional item, `(angle: 30)`; null where an item is
+ * empty.
+ */
+/**
+ * Whether a formula typed in a box stays one value where it is written:
+ * one line, brackets balanced, strings, maths and raw text closed, no
+ * comment, content or code block (which the form could show only as
+ * source), no spread, and no comma or colon outside brackets, which would
+ * add an item or an argument (#160). That it parses the core checks.
+ */
+export function oneFormula(text: string): boolean {
+  const t = text.trim();
+  if (t === "" || /[\r\n]/.test(t) || t.startsWith("..")) return false;
+  const open: string[] = [];
+  // The delimiter of the string, maths or raw text the scan is in.
+  let quoted: string | null = null;
+  for (let i = 0; i < t.length; i++) {
+    const c = t[i];
+    if (quoted !== null) {
+      if (c === "\\" && quoted !== "`") i++;
+      else if (c === quoted) quoted = null;
+      continue;
+    }
+    // A label, `<sec:intro>`, is one value whatever it holds.
+    const label = c === "<" ? /^<[\p{L}\p{N}_.:-]+>/u.exec(t.slice(i)) : null;
+    if (label) i += label[0].length - 1;
+    else if (c === '"' || c === "$" || c === "`") quoted = c;
+    else if (c === "/" && (t[i + 1] === "/" || t[i + 1] === "*")) return false;
+    else if (c === "[" || c === "{") return false;
+    else if (c === "(") open.push(c);
+    else if (c === ")" || c === "]" || c === "}") {
+      if (open.pop() !== "(") return false;
+    } else if ((c === "," || c === ":") && open.length === 0) return false;
+  }
+  return quoted === null && open.length === 0;
+}
+
+export function itemsSource(items: { name: string | null; text: string }[], dict: boolean): string | null {
+  const parts: string[] = [];
+  for (const item of items) {
+    const text = item.text.trim();
+    if (!oneFormula(text) || (dict && item.name === null)) return null;
+    parts.push(dict ? `${item.name}: ${text}` : text);
+  }
+  if (parts.length === 0) return dict ? "(:)" : "()";
+  return parts.length === 1 && !dict ? `(${parts[0]},)` : `(${parts.join(", ")})`;
+}
+
+/**
+ * How a field is edited: its widget's kind where the widget shows what is
+ * written; else `expression`, a formula box, where the value is one
+ * expression on one line or none is written; else `source` (#160).
+ */
+export function controlKind(field: FormField): string {
+  if (showable(field) && field.widget.kind !== "source") return field.widget.kind;
+  return field.written === null || field.expression === true ? "expression" : "source";
+}
+
 /** A number kept within a widget's range and on its steps. */
 export function snapNumber(value: number, range: { min: number | null; max: number | null; step: number | null }): number {
   let v = value;
@@ -293,3 +353,7 @@ export function dragged(handle: FormHandle, oldValue: number, oldExtent: number,
   else if (oldExtent > 0) value = oldValue * newExtent / oldExtent;
   return snapNumber(value, handle);
 }
+
+/** What a formula box says of a value {@link oneFormula} refuses. */
+export const ONE_FORMULA_HINT =
+  "One value on one line: no comma or colon outside brackets, no comment, block or spread";
