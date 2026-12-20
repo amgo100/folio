@@ -16,7 +16,8 @@ export function stringLiteral(text: string): string {
 export function markupText(text: string): string {
   return text.replace(/\s+/gu, " ").trim()
     .replace(/[\\*_#[\]$@<>`~/]/gu, (c) => `\\${c}`)
-    .replace(/^[-+=]/u, (c) => `\\${c}`);
+    .replace(/^[-+=]/u, (c) => `\\${c}`)
+    .replace(/^(\d+)([.)])/u, (_, n: string, c: string) => `${n}\\${c}`);
 }
 
 /** What the image dialog answers: the description and the caption, which may be empty. */
@@ -29,6 +30,10 @@ export class ImageDialog {
   private readonly caption: HTMLInputElement;
   private readonly name: HTMLElement;
   private answer: ((value: ImageAnswer | null) => void) | null = null;
+  // The closes `finish` made whose `close` events have not come yet: the
+  // event comes in a later task, after another request may have opened the
+  // dialog again, and must not end that one. Escape's close ends a request.
+  private closes = 0;
 
   constructor(dialog: HTMLDialogElement) {
     this.dialog = dialog;
@@ -47,7 +52,10 @@ export class ImageDialog {
       this.finish(ok ? { alt: this.alt.value.trim(), caption: this.caption.value.trim() } : null);
     });
     this.alt.addEventListener("input", () => this.alt.setCustomValidity(""));
-    dialog.addEventListener("close", () => this.finish(null));
+    dialog.addEventListener("close", () => {
+      if (this.closes > 0) this.closes -= 1;
+      else this.finish(null);
+    });
   }
 
   /** Asks about the image `name`; null where the dialog is cancelled. */
@@ -64,7 +72,10 @@ export class ImageDialog {
   private finish(value: ImageAnswer | null): void {
     const answer = this.answer;
     this.answer = null;
-    if (this.dialog.open) this.dialog.close();
+    if (this.dialog.open) {
+      this.closes += 1;
+      this.dialog.close();
+    }
     answer?.(value);
   }
 }

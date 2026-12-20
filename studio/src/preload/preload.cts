@@ -35,7 +35,7 @@ contextBridge.exposeInMainWorld("studio", Object.freeze({
    */
   newProject: (name: string): Promise<string | null> => ipcRenderer.invoke("studio:new-project", name),
   /** Asks for an image or a data file to bring into the project (#160): its name and bytes. */
-  chooseFile: (kind: "image" | "data"): Promise<{ name: string; bytes: Uint8Array } | { error: string } | null> =>
+  chooseFile: (kind: "image" | "data"): Promise<{ name: string; bytes: Uint8Array; taken: string[] } | { error: string } | null> =>
     ipcRenderer.invoke("studio:choose-file", kind),
   /** The project folder open, and what went wrong outside the window. */
   status: (): Promise<{ root: string | null; problem: string | null }> => ipcRenderer.invoke("studio:status"),

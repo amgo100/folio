@@ -371,13 +371,16 @@ export class StudioCore {
 
   /**
    * Brings a file into the project (#160): written under `assets/` by its
-   * name, made safe for a path and numbered where the name is taken, and
+   * name, made safe for a path and numbered where the name is taken in the
+   * store or in `taken`, and
    * given to the project at once, so that a call naming it builds. Answers
    * its path in the project.
    */
-  addFile(name: string, bytes: Uint8Array): string {
+  addFile(name: string, bytes: Uint8Array, taken: string[] = []): string {
     this.need();
-    const path = assetPath(name, new Set(this.store.files.keys()));
+    // `taken`: what the folder holds under `assets/`, files the project
+    // does not read (too large, or links out of it) among them.
+    const path = assetPath(name, new Set([...this.store.files.keys(), ...taken]));
     this.store.write(path, bytes);
     this.took([path]);
     return path;
@@ -741,7 +744,7 @@ export function windowApi(core: StudioCore, window: number): object {
   const build = (b: Partial<Build>) => ({ target: b.target ?? "pdf", variant: b.variant ?? null, version: b.version ?? null });
   return Object.assign(Object.create(null) as object, {
     info: () => core.info(),
-    addFile: (name: string, bytes: Uint8Array) => core.addFile(name, bytes),
+    addFile: (name: string, bytes: Uint8Array, taken: string[]) => core.addFile(name, bytes, taken),
     // Project settings (#160).
     settings: () => core.settings(),
     editSettings: (change: unknown) => core.editSettings(change),

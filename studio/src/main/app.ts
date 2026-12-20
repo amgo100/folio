@@ -3,7 +3,7 @@
 // MessagePort between each window's renderer and it.
 
 import { existsSync } from "node:fs";
-import { readFile, stat } from "node:fs/promises";
+import { readdir, readFile, stat } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -268,7 +268,18 @@ export class Studio {
    * the core to write into the project; null where none was chosen.
    */
   async chooseFile(kind: "image" | "data", owner?: BrowserWindow):
-    Promise<{ name: string; bytes: Uint8Array } | { error: string } | null> {
+    Promise<{ name: string; bytes: Uint8Array; taken: string[] } | { error: string } | null> {
+    const root = this.root;
+    if (!root) return { error: "No project is open." };
+    // What `assets/` holds on disk, so that no file there is replaced.
+    let taken: string[] = [];
+    try {
+      const info = await stat(join(root, "assets"));
+      if (!info.isDirectory()) return { error: `${join(root, "assets")} is not a folder: files are brought into assets/.` };
+      taken = (await readdir(join(root, "assets"))).map((n) => `assets/${n}`);
+    } catch {
+      // No `assets/` yet.
+    }
     const filters = kind === "image"
       ? [{ name: "Images", extensions: ["png", "jpg", "jpeg", "webp", "gif", "svg", "pdf"] }]
       : [{ name: "Data files", extensions: ["csv", "json", "yaml", "yml", "toml", "bib", "txt"] }];
@@ -282,7 +293,7 @@ export class Studio {
     if (chosen.canceled || !file) return null;
     const size = (await stat(file)).size;
     if (size > MAX_FILE) return { error: `${basename(file)} is larger than ${MAX_FILE / 1024 / 1024} MB` };
-    return { name: basename(file), bytes: new Uint8Array(await readFile(file)) };
+    return { name: basename(file), bytes: new Uint8Array(await readFile(file)), taken };
   }
 
   private startCore(): void {

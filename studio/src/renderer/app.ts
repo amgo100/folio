@@ -64,7 +64,7 @@ interface Bridge {
   /** Presents a variant's slides (#154). */
   present(variant: string | null): void;
   /** Asks for an image or a data file to bring into the project (#160). */
-  chooseFile(kind: "image" | "data"): Promise<{ name: string; bytes: Uint8Array } | { error: string } | null>;
+  chooseFile(kind: "image" | "data"): Promise<{ name: string; bytes: Uint8Array; taken: string[] } | { error: string } | null>;
 }
 
 declare global {
@@ -128,13 +128,13 @@ export class StudioClient implements SettingsCore, CommentsCalls, EditorCore, Pa
   layout() { return this.call<Layout>("layout", { ...this.build, ghosts: this.ghosts }); }
   canShowHidden() { return this.call<boolean>("canShowHidden"); }
   /** Writes a file into the project under `assets/` (#160): its path. */
-  addFile(name: string, bytes: Uint8Array) {
+  addFile(name: string, bytes: Uint8Array, taken: string[]) {
     // A view on a buffer one byte longer, so that the call copies the bytes
     // rather than transferring their buffer, which the core process's port
     // (a `MessagePortMain`) does not carry.
     const copy = new Uint8Array(new ArrayBuffer(bytes.byteLength + 1), 0, bytes.byteLength);
     copy.set(bytes);
-    return this.call<string>("addFile", name, copy);
+    return this.call<string>("addFile", name, copy, taken);
   }
   // Project settings (#160).
   settings() { return this.call<Settings>("settings"); }
@@ -952,11 +952,15 @@ export class StudioWindow {
     }
     const answer = await this.imageDialog.ask(chosen.name);
     if (!answer) return;
-    const path = await this.client.addFile(chosen.name, chosen.bytes);
+    const path = await this.client.addFile(chosen.name, chosen.bytes, chosen.taken);
+    // A path is read from the calling file's folder, or from the project's
+    // with a leading `/`: a file in a folder names it so.
+    const from = panels.session.focus?.path ?? "";
+    const named = from.includes("/") ? `/${path}` : path;
     const fields: [string, string][] = answer.caption ? [["caption", `[${markupText(answer.caption)}]`]] : [];
     const made = await panels.insert.insert({
       name: "figure", label: "Image", detail: "built in", kind: "float", required: [], body: "blocks",
-      entry: null, fields, text: `#image(${stringLiteral(path)}, alt: ${stringLiteral(answer.alt)})`,
+      entry: null, fields, text: `#image(${stringLiteral(named)}, alt: ${stringLiteral(answer.alt)})`,
     });
     this.status(made ? `Inserted ${path}.` : `${path} is in the project, but no figure could be inserted here.`);
   }
@@ -970,7 +974,7 @@ export class StudioWindow {
       this.status(chosen.error);
       return;
     }
-    const path = await this.client.addFile(chosen.name, chosen.bytes);
+    const path = await this.client.addFile(chosen.name, chosen.bytes, chosen.taken);
     this.status(`Imported ${path}: plots and scripts read it by that path.`);
   }
 
