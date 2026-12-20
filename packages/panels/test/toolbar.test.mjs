@@ -118,6 +118,10 @@ test("the toolbar offers what fits the selection, and steps a part's marks (#156
   await panels.settled();
   assert.ok(session.text("main.fol").includes("#part(marks: 1)[Find"), session.text("main.fol"));
   assert.equal(toolbar.spinner?.field.written?.text, "1");
+  // Two quick clicks make two steps, each from the value the one before wrote.
+  assert.deepEqual(await Promise.all([toolbar.step(1), toolbar.step(1)]), [true, true]);
+  await panels.settled();
+  assert.ok(session.text("main.fol").includes("#part(marks: 3)[Find"), session.text("main.fol"));
 
   // Selected text: the text's actions.
   const found = offset(session.text("main.fol"), "Find");

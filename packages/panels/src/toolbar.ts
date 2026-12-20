@@ -96,6 +96,8 @@ export class Toolbar extends Model {
   readonly host: ToolbarHost;
   private readonly panels: Panels;
   private reading = 0;
+  /** The steps of the spinner asked for, made one after another. */
+  private stepping: Promise<unknown> = Promise.resolve();
   private readonly style: Pick<StyleCore, "stylesheets" | "styleRules"> | null;
   /** Each stylesheet's rules, read again once it changes. */
   private readonly rules = new Map<string, SheetRule[]>();
@@ -223,6 +225,8 @@ export class Toolbar extends Model {
     const answer = await this.host.ask("Width: a share of the line (60%) or a length (8cm)", this.width.written ?? "", true);
     if (answer === null) return false;
     const value = answer.trim().replace(/\s+/gu, "");
+    // Nothing to change: the width as written, or none left none.
+    if (value === (this.width.written ?? "").replace(/\s+/gu, "")) return false;
     if (value === "") return this.done(await this.panels.inspector.removeField("width"), "The width cannot be removed here.");
     if (!/^\d+(\.\d+)?(%|pt|mm|cm|in|em)$/u.test(value)) {
       return this.done(false, `"${answer.trim()}" is not a width: write a share of the line (60%) or a length (8cm).`);
@@ -241,12 +245,21 @@ export class Toolbar extends Model {
   async setAlt(): Promise<boolean> {
     if (!this.alt || !this.host.ask) return false;
     const text = await this.host.ask("Alt text: what the object shows, for readers who cannot see it", this.alt.written ?? "", true);
-    if (text === null) return false;
+    if (text === null || text.trim() === (this.alt.written ?? "").trim()) return false;
     return this.done(await this.panels.inspector.setInput("alt", text.trim()), "The alt text cannot be written here.");
   }
 
-  /** Steps the spinner (a question's marks) up or down by one step. */
-  async step(direction: 1 | -1): Promise<boolean> {
+  /**
+   * Steps the spinner (a question's marks) up or down by one step, after
+   * the steps asked for before it, each from the value the last wrote.
+   */
+  step(direction: 1 | -1): Promise<boolean> {
+    const next = this.stepping.then(() => this.stepOnce(direction));
+    this.stepping = next.catch(() => false);
+    return next;
+  }
+
+  private async stepOnce(direction: 1 | -1): Promise<boolean> {
     const spinner = this.spinner;
     const node = spinner?.element.node;
     const value = spinner && stepped(spinner.field, direction);
@@ -256,6 +269,8 @@ export class Toolbar extends Model {
     const event = await this.panels.session.edit(spinner.path, `Set ${spinner.field.name}`,
       [{ op: "setField", node, field: spinner.field.name, value }]);
     await this.panels.refreshAround();
+    // The value written read back, which the next step starts from.
+    await this.readSpinner();
     return this.done(event !== null && event.changes.length > 0, `The ${spinner.field.label} cannot be set here.`);
   }
 
