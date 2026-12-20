@@ -514,7 +514,7 @@ fn declaration_edits(
             let decls: Vec<&SheetDeclaration> = rule
                 .declarations
                 .iter()
-                .filter(|d| &d.property == property)
+                .filter(|d| d.property == property)
                 .collect();
             match decls.last() {
                 // Written by its new name where it had an old one (#1559).
@@ -527,7 +527,7 @@ fn declaration_edits(
             }
         }
         (Some(rule), None) => {
-            for decl in rule.declarations.iter().filter(|d| &d.property == property) {
+            for decl in rule.declarations.iter().filter(|d| d.property == property) {
                 edits.delete(declaration_extent(&text, decl));
             }
         }
