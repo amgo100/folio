@@ -69,7 +69,7 @@ pub enum Op {
     },
     /// Replaces a range of markup text with a call written as source
     /// (`#qty(9.81, "m")`), checked to read as one call in markup (API
-    /// 0.2.36).
+    /// 0.2.37).
     InsertCall {
         /// The bytes replaced: a selection, or none at the caret.
         range: Range<usize>,

@@ -427,3 +427,78 @@ fn the_menu_offers_steps_sections_and_inputs() {
     assert!(polish.iter().any(|e| e.label == "Odliczanie"));
     assert!(polish.iter().any(|e| e.label == "Sekcja prezentacji"));
 }
+
+/// The acceptance lesson, read as `folio build` reads it.
+fn lesson() -> World {
+    let dir: PathBuf = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/corpus/lesson");
+    let mut loader = Loader::new(&dir).unwrap();
+    let mut world = loader.world(World::builder()).unwrap();
+    let mut warnings = Vec::new();
+    loader.load(&mut world, &mut warnings).unwrap();
+    world.load_fonts(&dir, None).unwrap();
+    world
+}
+
+/// The lesson's functions (#160): a plot's `fn:` is a function's
+/// parameters and body, an animation's and a live region's closures are
+/// their parameters with content the page edits, and setting a body writes
+/// the closure back.
+#[test]
+fn function_fields_are_parameters_and_a_body() {
+    let mut world = lesson();
+    let slides = Name::new("slides").unwrap();
+    let form_at = |world: &World, needle: &str| {
+        let main = text(world);
+        let at = main.find(needle).unwrap() + 2;
+        let found = inspect::inspect(world, Target::Pdf, Some(&slides), "main.fol", at..at)
+            .unwrap()
+            .expect("an element there");
+        affordance::form(world, &found, "en")
+    };
+    let widget = |form: &affordance::Form, name: &str| {
+        form.fields
+            .iter()
+            .find(|f| f.name == name)
+            .unwrap()
+            .widget
+            .clone()
+    };
+    let series = form_at(&world, "#series(fn: x => height(x, u: 12, angle: 30)");
+    assert_eq!(
+        widget(&series, "fn"),
+        FormWidget::Function {
+            params: Some("x".into()),
+            body: Some("height(x, u: 12, angle: 30)".into()),
+            content: false,
+        }
+    );
+    let live = form_at(&world, "#live(reserve");
+    let FormWidget::Function {
+        params, content, ..
+    } = widget(&live, "func")
+    else {
+        panic!("a live region's closure is a function");
+    };
+    assert_eq!((params.as_deref(), content), (Some("angle, speed"), true));
+
+    // The body set as the form writes it, through `set_field`.
+    let main = text(&world);
+    let at = main
+        .find("#series(fn: x => height(x, u: 12, angle: 30)")
+        .unwrap()
+        + 2;
+    let found = inspect::inspect(&world, Target::Pdf, Some(&slides), "main.fol", at..at)
+        .unwrap()
+        .unwrap();
+    let mut editor = Editor::new();
+    editor.open(&world, "main.fol").unwrap();
+    let id = editor
+        .buffer_node(&world, "main.fol", found.element.node.unwrap())
+        .unwrap();
+    editor
+        .transact(&mut world, "main.fol", "Set fn", None, |tx| {
+            tx.set_field(id, "fn", "x => height(x, u: 15, angle: 30)")
+        })
+        .unwrap();
+    assert!(text(&world).contains("#series(fn: x => height(x, u: 15, angle: 30), domain:"));
+}

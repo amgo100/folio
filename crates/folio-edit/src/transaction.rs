@@ -918,7 +918,25 @@ fn signature(root: &SyntaxNode, gap: Range<usize>) -> Vec<(SyntaxKind, usize, us
                 }
             };
             let range = node.range();
-            out.push((node.kind(), at(range.start), at(range.end)));
+            let (start, end) = (at(range.start), at(range.end));
+            // A cell's markup that holds nothing but the gap is left out:
+            // empty, it stands at the cell's pipe; with text typed past
+            // the cell's space, around that text.
+            let empty_cell = node.kind() == SyntaxKind::Markup
+                && start == end
+                && node.parent_kind() == Some(SyntaxKind::TableRow);
+            if !empty_cell {
+                out.push((node.kind(), start, end));
+            }
+            // A row's cells counted, empty ones too: text typed after a
+            // row's last pipe makes a cell of its own.
+            if node.kind() == SyntaxKind::TableRow {
+                let cells = node
+                    .children()
+                    .filter(|c| c.kind() == SyntaxKind::Markup)
+                    .count();
+                out.push((SyntaxKind::Markup, cells, usize::MAX));
+            }
         }
         for child in node.children() {
             walk(&child, gap, out);

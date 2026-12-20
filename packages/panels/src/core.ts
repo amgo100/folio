@@ -124,6 +124,12 @@ export type FormWidget =
   | { kind: "slider"; min: number | null; max: number | null; step: number }
   | { kind: "choice"; choices: string[] }
   | { kind: "text" | "content"; multiline: boolean }
+  /**
+   * A function (API 0.2.36): its parameters and body as written, where the
+   * call writes a closure (null otherwise), and whether the body is a
+   * content block, which the page edits.
+   */
+  | { kind: "function"; params: string | null; body: string | null; content: boolean }
   | { kind: "toggle" | "label" | "source" | "hidden" };
 
 /** A field of an inspector's form. */
@@ -184,7 +190,7 @@ export interface MenuEntry {
   /**
    * For an entry that writes no element (a quantity), the source it
    * writes at the caret, `{value}` standing for the number selected, or
-   * `1` (API 0.2.36).
+   * `1` (API 0.2.37).
    */
   source?: string | null;
 }

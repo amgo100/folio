@@ -51,7 +51,7 @@ export interface GraphicPart {
   movable: boolean;
   /**
    * Whether it can be deleted: written once in the drawing's own body, not
-   * by a function, loop or `#let` (API 0.2.36; taken as true where a core
+   * by a function, loop or `#let` (API 0.2.37; taken as true where a core
    * does not say, which then refuses the edit itself).
    */
   deletable?: boolean;
@@ -75,13 +75,13 @@ export interface Graphic {
   parts: GraphicPart[];
   /**
    * Whether it takes new parts: its call is written once, not in a
-   * function, loop or `#let` that may make it more than once (API 0.2.36;
+   * function, loop or `#let` that may make it more than once (API 0.2.37;
    * taken as true where a core does not say).
    */
   extendable?: boolean;
 }
 
-/** A primitive a drawing gains, in its units (API 0.2.36). */
+/** A primitive a drawing gains, in its units (API 0.2.37). */
 export type NewPrimitive =
   | { kind: "rect"; from: [number, number]; to: [number, number] }
   | { kind: "circle"; centre: [number, number]; radius: number }
@@ -89,7 +89,7 @@ export type NewPrimitive =
   | { kind: "arrow"; from: [number, number]; to: [number, number] }
   | { kind: "label"; at: [number, number]; text: string };
 
-/** One drag, or a primitive added or taken away (`Editor.graphicEdit`; `add` and `delete` from API 0.2.36). */
+/** One drag, or a primitive added or taken away (`Editor.graphicEdit`; `add` and `delete` from API 0.2.37). */
 export type GraphicOp =
   | { op: "setPoint"; point: ByteRange; x: number; y: number }
   | { op: "move"; call: ByteRange; dx: number; dy: number }

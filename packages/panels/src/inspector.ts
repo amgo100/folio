@@ -94,8 +94,69 @@ export function showable(field: FormField): boolean {
     case "choice": return stringOf(source) !== null;
     case "content": return contentOf(source) !== null;
     case "label": return /^<.*>$/.test(source.trim());
+    // A value that is no closure, such as a function's name, is source.
+    case "function": return field.widget.params !== null;
     default: return true;
   }
+}
+
+/**
+ * The closure a function widget writes from its parameters and body: `x
+ * => body` for one name, else `(a, b) => body`; null where the body is
+ * empty.
+ */
+export function functionSource(params: string, body: string): string | null {
+  const p = params.trim();
+  let b = body.trim();
+  if (b === "") return null;
+  // A line comment would take what follows the field on its line: the
+  // body then ends its own line.
+  if (b.includes("//")) b = `${b}\n`;
+  // A comma outside brackets would end the argument: such a body is kept
+  // in parentheses, so that it stays the field's value alone.
+  const kept = topLevelComma(b) ? `(${b})` : b;
+  return /^[\p{L}_][\p{L}\p{N}_-]*$/u.test(p) ? `${p} => ${kept}` : `(${p}) => ${kept}`;
+}
+
+/**
+ * Parameters typed with their parentheses, without them: `(x, k)` is
+ * `x, k`. An inspection gives parameters without them, and leaves a
+ * destructured parameter, `((a, b)) => ..`, to the source.
+ */
+export function typedParams(text: string): string {
+  const params = text.trim();
+  if (!params.startsWith("(") || !params.endsWith(")")) return params;
+  let depth = 0;
+  for (let i = 0; i < params.length; i++) {
+    if (params[i] === "(") depth++;
+    else if (params[i] === ")") depth--;
+    // The first parenthesis closes before the end: `(a), (b)`.
+    if (depth === 0 && i < params.length - 1) return params;
+  }
+  return params.slice(1, -1).trim();
+}
+
+/** Whether `text` holds a comma outside brackets, strings and comments. */
+function topLevelComma(text: string): boolean {
+  let depth = 0;
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (c === "\"") {
+      for (i++; i < text.length && text[i] !== "\""; i++) if (text[i] === "\\") i++;
+    } else if (c === "/" && text[i + 1] === "/") {
+      while (i < text.length && text[i] !== "\n") i++;
+    } else if (c === "/" && text[i + 1] === "*") {
+      const end = text.indexOf("*/", i + 2);
+      i = end < 0 ? text.length : end + 1;
+    } else if (c === "(" || c === "[" || c === "{") {
+      depth++;
+    } else if (c === ")" || c === "]" || c === "}") {
+      depth--;
+    } else if (c === "," && depth <= 0) {
+      return true;
+    }
+  }
+  return false;
 }
 
 /** A number kept within a widget's range and on its steps. */
