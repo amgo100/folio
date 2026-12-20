@@ -279,3 +279,21 @@ fn a_spanning_cell_keeps_its_other_fields() {
     let out = split(text, "x");
     assert!(squeeze(&out).contains("| #cell(fill: red)[x] | |"), "{out}");
 }
+
+#[test]
+fn text_is_typed_into_an_empty_cell() {
+    // One space in, where the empty cell's caret stop stands (#160).
+    let text = "#grid(column-tracks: (auto, auto))[\n  | a |   |\n  |   |   |\n]\n";
+    let at = text.find("a |").unwrap() + 4;
+    check(text, &text.replacen("| a |   |", "| a | Q  |", 1), |tx| {
+        tx.insert_text(at, "Q")
+    });
+    let at = text.find("\n  |   |").unwrap() + 5;
+    check(text, &text.replacen("\n  |   |", "\n  | b  |", 1), |tx| {
+        tx.insert_text(at, "b")
+    });
+    // Markup's syntax is still escaped there.
+    check(text, &text.replacen("| a |   |", "| a | \\#  |", 1), |tx| {
+        tx.insert_text(text.find("a |").unwrap() + 4, "#")
+    });
+}

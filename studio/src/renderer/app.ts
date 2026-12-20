@@ -50,6 +50,7 @@ import { Comments, type CommentsCalls, type ShownComment } from "./comments.ts";
 import { Spelling, type SpellingAnswer, type SpellingCore } from "./spelling.ts";
 import { NewProjectDialog } from "./new-project.ts";
 import { ImageDialog, markupText, stringLiteral } from "./assets.ts";
+import { TableDialog, tableItem } from "./table.ts";
 import { docCall, docCallsAt, docChanges, DocumentDialog, subjectText, titleText } from "./document.ts";
 import { describe, LabelDialog, type LabelEntry, ReferenceDialog, referenceMarkup } from "./references.ts";
 import { SettingsDialog, type Settings, type SettingsChange, type SettingsCore } from "./settings.ts";
@@ -309,6 +310,8 @@ export class StudioWindow {
   readonly labelDialog: LabelDialog;
   /** The document's title and subject (#160). */
   readonly documentDialog: DocumentDialog;
+  /** A table's size (#160). */
+  readonly tableDialog: TableDialog;
   compare: ComparePane | null = null;
   // Where the last *Edit source* went, for `state`.
   private edited: SourceAt["jump"] | null = null;
@@ -368,6 +371,7 @@ export class StudioWindow {
     this.referenceDialog = new ReferenceDialog(element<HTMLDialogElement>("insert-reference"));
     this.labelDialog = new LabelDialog(element<HTMLDialogElement>("set-label"));
     this.documentDialog = new DocumentDialog(element<HTMLDialogElement>("document-properties"));
+    this.tableDialog = new TableDialog(element<HTMLDialogElement>("insert-table"));
     this.settings = new SettingsDialog(element<HTMLDialogElement>("settings"), this.client);
     this.palette = new Palette(element<HTMLDialogElement>("palette"),
       (e) => this.status(e instanceof Error ? e.message : String(e)));
@@ -865,6 +869,7 @@ export class StudioWindow {
     else if (command === "insert-image") void this.insertImage().catch((e) => this.status(e instanceof Error ? e.message : String(e)));
     else if (command === "insert-reference") void this.insertReference().catch((e) => this.status(e instanceof Error ? e.message : String(e)));
     else if (command === "set-label") void this.setLabel().catch((e) => this.status(e instanceof Error ? e.message : String(e)));
+    else if (command === "insert-table") void this.insertTable().catch((e) => this.status(e instanceof Error ? e.message : String(e)));
     else if (command === "document-properties") void this.documentProperties().catch((e) => this.status(e instanceof Error ? e.message : String(e)));
     else if (command === "import-data") void this.importData().catch((e) => this.status(e instanceof Error ? e.message : String(e)));
     else if (command === "zoom-in") this.stepZoom(1);
@@ -1008,6 +1013,42 @@ export class StudioWindow {
       entry: null, fields, text: `#image(${stringLiteral(named)}, alt: ${stringLiteral(answer.alt)})`,
     });
     this.status(made ? `Inserted ${path}.` : `${path} is in the project, but no figure could be inserted here.`);
+  }
+
+  /**
+   * Inserts a table after the caret's block (#160): a grid of empty pipe
+   * rows, the caret in its first cell, which the table operations then
+   * grow and shrink.
+   */
+  async insertTable(): Promise<void> {
+    const panels = this.panels;
+    const session = this.session;
+    if (!panels || !session) return;
+    const shape = await this.tableDialog.ask();
+    if (!shape) return;
+    const { fields, text } = tableItem(shape);
+    const made = await panels.insert.insert({
+      name: "grid", label: "Table", detail: "built in", kind: "block", required: [], body: "blocks",
+      entry: null, fields, text,
+    });
+    if (!made) {
+      this.status("No table can be inserted here.");
+      return;
+    }
+    // The caret in the first cell: after the first `|` the call writes.
+    await session.drained();
+    const focus = session.focus;
+    const source = focus ? session.text(focus.path) : null;
+    if (!focus || source === null) return;
+    const bytes = new TextEncoder().encode(source);
+    const from = new TextDecoder().decode(bytes.subarray(0, focus.offset)).length;
+    const cell = source.lastIndexOf("#grid(", from);
+    const pipe = cell < 0 ? -1 : source.indexOf("|", cell);
+    if (pipe >= 0) {
+      const at = new TextEncoder().encode(source.slice(0, pipe + 2)).length;
+      await session.select(focus.path, at, at);
+    }
+    this.status(`Inserted a table of ${shape.rows} × ${shape.columns}: Format > Table adds rows and columns.`);
   }
 
   /**
@@ -1204,6 +1245,7 @@ export class StudioWindow {
       { id: "document-properties", title: "File: Document Properties…", disabled: closed, run: () => this.documentProperties() },
       { id: "insert-image", title: "Insert: Image…", disabled: closed, run: () => this.insertImage() },
       { id: "import-data", title: "Insert: Data File…", disabled: closed, run: () => this.importData() },
+      { id: "insert-table", title: "Insert: Table…", disabled: closed, run: () => this.insertTable() },
       { id: "insert-reference", title: "Insert: Cross-Reference…", disabled: closed, run: () => this.insertReference() },
       { id: "set-label", title: "Insert: Label for This Element…", disabled: closed, run: () => this.setLabel() },
       { id: "save", title: "File: Save", shortcut: key("Ctrl+S"), disabled: closed, run: () => this.save() },

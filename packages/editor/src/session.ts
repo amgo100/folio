@@ -915,6 +915,32 @@ export class EditorSession {
     return this.run(() => this.typeText(text, label)).then(() => undefined);
   }
 
+  /**
+   * Types `text` in place of the selection: at its end, then the selection
+   * deleted, the caret after the text. Whether it was made; nothing is
+   * made where there is no selection, it holds markup, or the core takes
+   * no text at its end.
+   */
+  private async typeOver(text: string, group: number, label: string): Promise<boolean> {
+    if (text === "" || !this.range()) return false;
+    await this.fresh();
+    const range = this.range();
+    if (!range || !this.deletable(range.path, range.start, range.end)) return false;
+    this.focus = { path: range.path, offset: range.end };
+    this.anchor = { ...this.focus };
+    try {
+      await this.transact(label, [{ op: "insertText", at: range.end, text }], group);
+    } catch {
+      // Not text where it ends: the selection as it was, for the usual way.
+      this.focus = { path: range.path, offset: range.end };
+      this.anchor = { path: range.path, offset: range.start };
+      return false;
+    }
+    await this.transact(label, [{ op: "editSource", range: { start: range.start, end: range.end }, text: "" }], group);
+    this.anchor = { ...this.focus! };
+    return true;
+  }
+
   /** `insertText`, run in the queue. */
   private async typeText(text: string, label: string): Promise<void> {
     if (!this.focus || text === "") return;
@@ -926,13 +952,25 @@ export class EditorSession {
     } else {
       group = this.nextGroup();
     }
+    const parts = text.split(/\r\n|\r|\n/u);
+    // Text typed over a selection goes in at its end first, then the
+    // selection is deleted: deleted first, a selection that starts a line
+    // (an inserted call's placeholder text) would leave the caret in the
+    // line's indentation, where the core takes no text.
+    if (await this.typeOver(parts[0]!, group, label)) {
+      parts.shift();
+      if (parts.length === 0) {
+        this.typing = label === LABELS.type ? { group, lastSpace: /\s$/u.test(text) } : null;
+        return;
+      }
+      parts.unshift("");
+    }
     // A selection that holds markup is not deleted: the text goes in at the caret.
     const range = this.range();
     const removed = range ? sliceBytes(this.texts.get(range.path) ?? "", range.start, range.end) : "";
     const deleted = await this.deleteSelection(group, label);
     const at = this.focus.offset;
     if (deleted === "refused") this.anchor = { ...this.focus };
-    const parts = text.split(/\r\n|\r|\n/u);
     try {
       for (let i = 0; i < parts.length; i++) {
         if (i > 0) await this.transact(LABELS.split, [{ op: "splitBlock", at: this.focus.offset }], group);

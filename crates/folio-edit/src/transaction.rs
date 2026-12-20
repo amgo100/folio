@@ -821,7 +821,13 @@ fn signature(root: &SyntaxNode, gap: Range<usize>) -> Vec<(SyntaxKind, usize, us
                 }
             };
             let range = node.range();
-            out.push((node.kind(), at(range.start), at(range.end)));
+            let (start, end) = (at(range.start), at(range.end));
+            // Markup that holds nothing but the gap is left out, as an
+            // empty cell's is: before the text it stands at the cell's
+            // pipe, after it around the text typed past the cell's space.
+            if !(node.kind() == SyntaxKind::Markup && start == end) {
+                out.push((node.kind(), start, end));
+            }
         }
         for child in node.children() {
             walk(&child, gap, out);
