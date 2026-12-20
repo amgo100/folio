@@ -899,6 +899,9 @@ fn read_package(
     declarations.units = manifest.units.iter().cloned().collect();
     declarations.prefixes = manifest.prefixes.iter().cloned().collect();
     declarations.constants = manifest.constants.iter().cloned().collect();
+    // Its Studio contributions, checked with the rest at registration
+    // (D-1563-1).
+    declarations.studio = manifest.studio.clone();
 
     // How an editor shows and inserts its elements (#1562).
     declarations.affordances = manifest.affordances.iter().map(|a| a.v.clone()).collect();
