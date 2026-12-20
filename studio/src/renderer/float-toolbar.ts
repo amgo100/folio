@@ -62,7 +62,10 @@ export class FloatingToolbar {
     resized.observe(box);
     // The pages zoomed, which moves the caret's line without a scroll.
     for (const page of area.children) resized.observe(page);
-    this.stops.push(() => area.removeEventListener("scroll", schedule), () => window.removeEventListener("resize", schedule),
+    // Tools added to it or taken away (a drawing's, which keep it shown).
+    const added = new MutationObserver(schedule);
+    added.observe(box, { childList: true });
+    this.stops.push(() => added.disconnect(), () => area.removeEventListener("scroll", schedule), () => window.removeEventListener("resize", schedule),
       () => resized.disconnect());
   }
 

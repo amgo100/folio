@@ -221,13 +221,14 @@ export class Toolbar extends Model {
    * (`8cm`), and writes it; left empty, the width is removed.
    */
   async resize(): Promise<boolean> {
-    if (!this.width || !this.host.ask) return false;
+    const width = this.width;
+    if (!width || !this.host.ask) return false;
     const asked = this.objectNow();
-    const answer = await this.host.ask("Width: a share of the line (60%) or a length (8cm)", this.width.written ?? "", true);
+    const answer = await this.host.ask("Width: a share of the line (60%) or a length (8cm)", width.written ?? "", true);
     if (answer === null) return false;
     const value = answer.trim().replace(/\s+/gu, "");
     // Nothing to change: the width as written, or none left none.
-    if (value === (this.width.written ?? "").replace(/\s+/gu, "")) return false;
+    if (value === (width.written ?? "").replace(/\s+/gu, "")) return false;
     if (!this.sameObject(asked)) return this.done(false, "The caret left the object while its width was asked for.");
     if (value === "") return this.done(await this.panels.inspector.removeField("width"), "The width cannot be removed here.");
     if (!/^\d+(\.\d+)?(%|pt|mm|cm|in|em)$/u.test(value)) {
@@ -257,10 +258,11 @@ export class Toolbar extends Model {
 
   /** Asks for the object's alt text and writes it, or removes it where it is left empty. */
   async setAlt(): Promise<boolean> {
-    if (!this.alt || !this.host.ask) return false;
+    const alt = this.alt;
+    if (!alt || !this.host.ask) return false;
     const asked = this.objectNow();
-    const text = await this.host.ask("Alt text: what the object shows, for readers who cannot see it", this.alt.written ?? "", true);
-    if (text === null || text.trim() === (this.alt.written ?? "").trim()) return false;
+    const text = await this.host.ask("Alt text: what the object shows, for readers who cannot see it", alt.written ?? "", true);
+    if (text === null || text.trim() === (alt.written ?? "").trim()) return false;
     if (!this.sameObject(asked)) return this.done(false, "The caret left the object while its alt text was asked for.");
     return this.done(await this.panels.inspector.setInput("alt", text.trim()), "The alt text cannot be written here.");
   }
@@ -470,25 +472,23 @@ export class Toolbar extends Model {
 
 /** A string literal's text, or the source as it is. */
 /**
- * Whether byte `at` of `text` stands in a content block (`[..]`) of the
- * call that starts at byte `start`: a bracket opened after the call's
- * start and not closed before `at`, outside strings.
+ * Whether byte `at` of `text` stands past the start of a content block
+ * (`[..]`) of the call that starts at byte `start`: the call's code read
+ * from its start, outside strings, reaches a `[` before `at`. A caret in
+ * a later argument after a content block counts as in it.
  */
 export function inContent(text: string, start: number, at: number): boolean {
   const bytes = new TextEncoder().encode(text);
-  let depth = 0;
   let quoted = false;
   for (let i = start; i < at && i < bytes.length; i++) {
     const b = bytes[i];
     if (quoted) {
       if (b === 0x5c) i++;
       else if (b === 0x22) quoted = false;
-    } else if (b === 0x22 && depth === 0) quoted = true;
-    else if (b === 0x5c) i++;
-    else if (b === 0x5b) depth++;
-    else if (b === 0x5d && depth > 0) depth--;
+    } else if (b === 0x22) quoted = true;
+    else if (b === 0x5b) return true;
   }
-  return depth > 0;
+  return false;
 }
 
 function unquoted(source: string): string {

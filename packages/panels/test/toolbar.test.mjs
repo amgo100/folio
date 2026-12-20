@@ -139,10 +139,10 @@ test("the toolbar offers what fits the selection, and steps a part's marks (#156
 });
 
 test("a caret in an object's content block is not on the object (#1569)", () => {
-  const text = '#figure(alt: "a [b", image("x.png"))[The caption [with] a]';
+  const text = '#figure(alt: "a [b", image("x.png"))[See #link("a]")[here] more]';
   const at = (needle) => offset(text, needle);
   assert.equal(inContent(text, 0, at("image")), false, "in the call's arguments");
-  assert.equal(inContent(text, 0, at("caption")), true, "in its body");
-  assert.equal(inContent(text, 0, at(" a]")), true, "after a nested block");
+  assert.equal(inContent(text, 0, at("See")), true, "in its body");
+  assert.equal(inContent(text, 0, at(" more")), true, "after a string with a bracket in the body");
   assert.equal(inContent(text, 0, at("[b")), false, "a bracket in a string");
 });
