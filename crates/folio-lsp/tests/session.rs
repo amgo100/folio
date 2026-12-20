@@ -1321,7 +1321,7 @@ fn definitions_are_found() {
             &mut client,
             &main_uri,
             &main,
-            "#house.callout",
+            "#house.callout(",
             8
         )),
         callout
@@ -1523,7 +1523,11 @@ fn completion_offers_what_fits_each_place() {
     let labels = offered(&mut client, &main_uri, &main, "\n#cal");
     assert!(labels.contains(&"callout".into()), "{labels:?}");
     let labels = offered(&mut client, &main_uri, &main, "\n#house.");
-    assert_eq!(labels, ["house.callout", "house.keyword"]);
+    // The package's elements, then its aggregate (#1562).
+    assert_eq!(
+        labels,
+        ["house.callout", "house.keyword", "house.callout-count"]
+    );
     let labels = offered(&mut client, &main_uri, &main, "\n#callout(tone: \"info\", ");
     assert!(labels.contains(&"title".into()), "{labels:?}");
     assert!(!labels.contains(&"tone".into()), "{labels:?}");
