@@ -18,6 +18,18 @@ use crate::text::Location;
 /// component's furniture function may not take.
 pub const RESERVED_FURNITURE: [&str; 3] = ["page-number", "first-mark", "last-mark"];
 
+/// The name of the core's `content` function that prints how many pages a
+/// document has (D-1330-1), which a component's furniture function may not
+/// take either. It is kept apart from [`RESERVED_FURNITURE`] so that the
+/// type of that list stays as interface version 1 published it.
+pub const PAGE_COUNT_FURNITURE: &str = "page-count";
+
+/// Whether `name` is the name of one of the core's own `content`
+/// functions ([`RESERVED_FURNITURE`] and [`PAGE_COUNT_FURNITURE`]).
+pub fn is_reserved_furniture(name: &str) -> bool {
+    RESERVED_FURNITURE.contains(&name) || name == PAGE_COUNT_FURNITURE
+}
+
 /// A declaration of a page-furniture function (SPEC §3.2): the name a
 /// stylesheet calls it by in `content`.
 #[derive(Debug, Clone, Eq, PartialEq, Hash)]
