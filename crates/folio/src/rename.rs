@@ -27,7 +27,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::{self, Display, Formatter};
 use std::ops::Range;
 
-use ecow::EcoString;
+use ecow::{EcoString, eco_format};
 use folio_syntax::ast;
 use folio_syntax::{LinkedNode, Side, Span, SyntaxKind, is_valid_label_literal_id};
 
@@ -71,6 +71,7 @@ pub struct Occurrence {
 /// cursor stands on its name or the punctuation around it, or just after
 /// it. `None` where no label is written.
 pub fn label_at(world: &World, path: &str, byte: usize) -> Option<(EcoString, Range<usize>)> {
+    let keys = Keys::of(world);
     // A hidden file is no part of the project, so nothing is renamed in it.
     if is_hidden(path) {
         return None;
@@ -93,7 +94,7 @@ pub fn label_at(world: &World, path: &str, byte: usize) -> Option<(EcoString, Ra
             };
             // LaTeX math may write several labels: the one at the cursor.
             let tex = leaf.kind() == SyntaxKind::TexText;
-            written(&leaf).into_iter().find(|(_, range, _)| {
+            written(&leaf, &keys).into_iter().find(|(_, range, _)| {
                 // `\label{` and `}` stand for the name.
                 !tex || (range.start.saturating_sub(7) <= byte && byte <= range.end + 1)
             })
@@ -104,6 +105,7 @@ pub fn label_at(world: &World, path: &str, byte: usize) -> Option<(EcoString, Ra
 /// Every place in the world's sources where `label` is written, by path
 /// and position.
 pub fn occurrences(world: &World, label: &str) -> Vec<Occurrence> {
+    let keys = Keys::of(world);
     let mut found = Vec::new();
     for path in world.source_paths() {
         // The loader leaves hidden files out of a project; an editor's
@@ -116,7 +118,7 @@ pub fn occurrences(world: &World, label: &str) -> Vec<Occurrence> {
         };
         let path = EcoString::from(path.as_str());
         visit(&LinkedNode::new(source.root()), &mut |node| {
-            for (name, range, kind) in written(node) {
+            for (name, range, kind) in written(node, &keys) {
                 if name != label {
                     continue;
                 }
@@ -136,6 +138,7 @@ pub fn occurrences(world: &World, label: &str) -> Vec<Occurrence> {
 /// `\label{..}`), by path and position. Labels a script computes are not
 /// written, so not listed.
 pub fn labels(world: &World) -> Vec<(EcoString, Occurrence)> {
+    let keys = Keys::of(world);
     let mut found = Vec::new();
     for path in world.source_paths() {
         if is_hidden(path.as_str()) {
@@ -146,7 +149,7 @@ pub fn labels(world: &World) -> Vec<(EcoString, Occurrence)> {
         };
         let path = EcoString::from(path.as_str());
         visit(&LinkedNode::new(source.root()), &mut |node| {
-            for (name, range, kind) in written(node) {
+            for (name, range, kind) in written(node, &keys) {
                 if matches!(kind, OccurrenceKind::Label | OccurrenceKind::Id) {
                     let occurrence = Occurrence {
                         path: path.clone(),
@@ -416,7 +419,7 @@ fn is_hidden(path: &str) -> bool {
 /// The labels a node writes, the bytes of each name and how each is
 /// written: a label, reference or label name leaf, the string of an `id`
 /// field, or the `\label{..}` commands of LaTeX math.
-fn written(node: &LinkedNode<'_>) -> Vec<(EcoString, Range<usize>, OccurrenceKind)> {
+fn written(node: &LinkedNode<'_>, keys: &Keys) -> Vec<(EcoString, Range<usize>, OccurrenceKind)> {
     if node.kind() == SyntaxKind::TexText {
         return tex_labels(node.leaf_text())
             .map(|(name, range)| {
@@ -429,7 +432,7 @@ fn written(node: &LinkedNode<'_>) -> Vec<(EcoString, Range<usize>, OccurrenceKin
             })
             .collect();
     }
-    written_once(node).into_iter().collect()
+    written_once(node, keys).into_iter().collect()
 }
 
 /// The names of the `\label{..}` commands of LaTeX math, with their bytes
@@ -462,10 +465,13 @@ fn tex_labels(text: &str) -> impl Iterator<Item = (&str, Range<usize>)> {
 }
 
 /// [`written`] for a node that writes one label at most.
-fn written_once(node: &LinkedNode<'_>) -> Option<(EcoString, Range<usize>, OccurrenceKind)> {
+fn written_once(
+    node: &LinkedNode<'_>,
+    keys: &Keys,
+) -> Option<(EcoString, Range<usize>, OccurrenceKind)> {
     let range = node.range();
     match node.kind() {
-        SyntaxKind::Label if !is_citation_key(node) => {
+        SyntaxKind::Label if !keys.is_key(node) => {
             let name = node.get().cast::<ast::Label<'_>>()?.get();
             let start = range.start + 1;
             let kind = if labels_its_own(node) {
@@ -539,25 +545,74 @@ fn labels_its_own(label: &LinkedNode<'_>) -> bool {
     }
 }
 
-/// Whether a label is the key of a citation, `#cite(<key>)` or
-/// `#cite(key: <key>)`, which names an entry of a bibliography.
-fn is_citation_key(label: &LinkedNode<'_>) -> bool {
-    let mut parent = label.parent();
-    if let Some(named) = parent.filter(|p| p.kind() == SyntaxKind::Named) {
-        let is_key = named
-            .cast::<ast::Named<'_>>()
-            .is_some_and(|n| n.name().get() == "key");
-        if !is_key {
+/// The calls whose labels name no element but keys of a component's
+/// data, such as `#cite(<key>)`'s entry of a bibliography: the elements of
+/// the components' reference text (D-1586-1), unqualified and qualified,
+/// each with its fields of type `ref`.
+#[derive(Debug, Default)]
+struct Keys(Vec<(EcoString, Vec<EcoString>)>);
+
+impl Keys {
+    /// The reference-text elements of the components a world uses.
+    fn of(world: &World) -> Self {
+        let mut out = Vec::new();
+        let host = folio_core::db::component_host(world.db(), world.project()).as_ref();
+        for component in host.into_iter().flat_map(|h| h.components()) {
+            let namespace = component.manifest.namespace();
+            for decl in &component.declarations.references {
+                for element in &decl.elements {
+                    let Some(schema) = component.element(element.as_str()) else {
+                        continue;
+                    };
+                    let fields: Vec<EcoString> = schema
+                        .fields
+                        .iter()
+                        .filter(|f| f.ty == folio_component::FieldType::Ref)
+                        .map(|f| f.name.as_str().into())
+                        .collect();
+                    if fields.is_empty() {
+                        continue;
+                    }
+                    out.push((element.as_str().into(), fields.clone()));
+                    out.push((eco_format!("{namespace}.{element}"), fields));
+                }
+            }
+        }
+        Self(out)
+    }
+
+    /// Whether a label is a key such a call is given, positionally or by
+    /// its field's name: `#cite(<key>)`, `#cite(key: <key>)`.
+    fn is_key(&self, label: &LinkedNode<'_>) -> bool {
+        if self.0.is_empty() {
             return false;
         }
-        parent = named.parent();
+        let mut parent = label.parent();
+        let mut field = None;
+        if let Some(named) = parent.filter(|p| p.kind() == SyntaxKind::Named) {
+            field = named
+                .cast::<ast::Named<'_>>()
+                .map(|n| EcoString::from(n.name().get().as_str()));
+            parent = named.parent();
+        }
+        let Some(args) = parent.filter(|p| p.kind() == SyntaxKind::Args) else {
+            return false;
+        };
+        let Some(call) = args.parent().and_then(|c| c.cast::<ast::FuncCall<'_>>()) else {
+            return false;
+        };
+        let callee = match call.callee() {
+            ast::Expr::Ident(i) => EcoString::from(i.get().as_str()),
+            ast::Expr::FieldAccess(access) => match access.target() {
+                ast::Expr::Ident(ns) => eco_format!("{}.{}", ns.get(), access.field().get()),
+                _ => return false,
+            },
+            _ => return false,
+        };
+        self.0.iter().any(|(name, fields)| {
+            *name == callee && field.as_ref().is_none_or(|f| fields.contains(f))
+        })
     }
-    let Some(args) = parent.filter(|p| p.kind() == SyntaxKind::Args) else {
-        return false;
-    };
-    args.parent()
-        .and_then(|call| call.cast::<ast::FuncCall<'_>>())
-        .is_some_and(|call| matches!(call.callee(), ast::Expr::Ident(i) if i.get() == "cite"))
 }
 
 #[cfg(test)]
@@ -565,8 +620,8 @@ mod tests {
     use super::*;
 
     fn world_of(sources: &[(&str, &str)]) -> World {
-        let manifest =
-            "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n";
+        let manifest = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\n\
+             [components]\ncitations = {}\n";
         let mut world = World::builder().build(manifest, None).unwrap();
         for (path, text) in sources {
             world.set_source(path, text).unwrap();

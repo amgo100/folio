@@ -397,6 +397,7 @@ targets = [\"pdf\"]
 
 # Every first-party component, so that inputs reach their names.
 [components]
+citations = {}
 exam = {}
 inputs = {}
 multicol = {}
@@ -504,6 +505,7 @@ compiler = \"0.0.0\"
 
 # Every first-party component, so that inputs reach their names.
 [components]
+citations = {}
 exam = {}
 inputs = {}
 multicol = {}
@@ -1394,6 +1396,7 @@ styles = [\"style.fsty\"]
 
 # Every first-party component, so that inputs reach their names.
 [components]
+citations = {}
 exam = {}
 inputs = {}
 multicol = {}

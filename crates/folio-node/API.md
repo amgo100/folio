@@ -24,6 +24,13 @@ Prebuilt binaries for hosts, and how a host bundles them, are in
 
 Each version lists what it adds and, before 1.0, what it breaks.
 
+## 0.2.43
+
+`version().features` no longer lists `citations`: citations and
+bibliographies are the first-party component `citations`, which a
+project declares in `[components]` and every addon has (#1586,
+D-1586-1). Breaks a host that looked for `citations` in `features`.
+
 ## 0.2.42
 
 Adds `component` to each entry of `templates()`: the component that offers

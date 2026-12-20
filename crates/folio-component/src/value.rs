@@ -118,6 +118,13 @@ pub enum FieldType {
     /// `(0, 4, "t", "s")` or the rows a series reads from a data file
     /// (SPEC §13.3). Not content or a function.
     Any,
+    /// Data files of the project (D-1586-1): a path or an array of paths,
+    /// each resolved against the file the call is written in, which must
+    /// exist in the project. The core tracks each as an input of the build
+    /// and hands its bytes to the component's reference text
+    /// ([`crate::ReferenceInput::files`]). An instance view holds the
+    /// project paths as an array of strings.
+    Files,
 }
 
 impl FieldType {
@@ -137,6 +144,7 @@ impl FieldType {
             (Self::Length, Value::Length(_) | Value::Em(_)) => true,
             (Self::Color, Value::Color(_)) => true,
             (Self::Any, _) => true,
+            (Self::Files, Value::Array(items)) => items.iter().all(|v| matches!(v, Value::Str(_))),
             _ => false,
         }
     }
@@ -179,6 +187,7 @@ impl Display for FieldType {
             Self::Function => f.write_str("function"),
             Self::Duration => f.write_str("duration"),
             Self::Any => f.write_str("any"),
+            Self::Files => f.write_str("files"),
         }
     }
 }

@@ -105,7 +105,6 @@ pub(super) fn native(name: &'static str, func: NativeFn) -> Value {
 
 const GLOBALS: &[(&str, NativeFn)] = &[
     ("assert", assert),
-    ("bib", bib),
     ("constant", constant_func),
     ("csv", csv),
     ("float", float),
@@ -1047,53 +1046,6 @@ impl DataError {
         }
         error.into()
     }
-}
-
-/// `bib(path)`: the entries of a BibTeX (`.bib`) or CSL-JSON (`.json`)
-/// bibliography file (SPEC §4.5, D-61-4), each a dictionary of its `key`,
-/// `type`, `title`, `authors` (given name first) and `year`, with `none`
-/// for what the entry does not give.
-#[cfg(feature = "citations")]
-fn bib(vm: &mut Vm<'_>, args: &mut Args) -> EvalResult<Value> {
-    // `bib` reads `.bib` and `.json` files, which are never sources, so a
-    // mark the parser leaves out is the file's `text_start`.
-    let (bytes, span, file, path) = load_named(vm, args)?;
-    let path = path.as_str();
-    let library = crate::resolve::cite::Library::parse(path, &bytes).map_err(|err| {
-        let mut error = EvalError::new(span, eco_format!("cannot read `{path}`: {}", err.message));
-        if let (Some(id), Some(range)) = (file.id, err.range) {
-            error = error.with_related(DiagSpan::from_range(id, range), "here in the file");
-        }
-        Stop::from(error)
-    })?;
-    let summaries = library.summaries();
-    vm.alloc((summaries.len() as u64).saturating_mul(6 * ITEM), span)?;
-    let text = |t: Option<EcoString>| t.map_or(Value::None, Value::Str);
-    Ok(Value::Array(
-        summaries
-            .into_iter()
-            .map(|entry| {
-                let mut dict = Dict::new();
-                dict.insert("key".into(), Value::Str(entry.key));
-                dict.insert("type".into(), Value::Str(entry.kind));
-                dict.insert("title".into(), text(entry.title));
-                dict.insert(
-                    "authors".into(),
-                    Value::Array(entry.authors.into_iter().map(Value::Str).collect()),
-                );
-                dict.insert("year".into(), entry.year.map_or(Value::None, Value::Int));
-                Value::Dict(dict)
-            })
-            .collect(),
-    ))
-}
-
-/// `bib(path)` in a build without citations: an error that says so
-/// (D-1565-1).
-#[cfg(not(feature = "citations"))]
-fn bib(vm: &mut Vm<'_>, args: &mut Args) -> EvalResult<Value> {
-    let (_, span, ..) = load_named(vm, args)?;
-    Err(crate::resolve::cite::unavailable(span).into())
 }
 
 /// `read(path)`: a file's text; `read(path, format: "name")` the data a

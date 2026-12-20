@@ -33,11 +33,8 @@ serde_json.workspace = true
 # (`host` and the modules it uses), which builds for
 # `wasm32-unknown-unknown`: `crates/folio-wasm` serves the same project
 # shape from WebAssembly (#1390).
-default = ["napi", "citations", "spell"]
+default = ["napi", "spell"]
 napi = ["dep:napi", "dep:napi-derive"]
-# Citations and bibliographies (`folio/citations`); without them a build
-# that cites reports `citations-unavailable` (D-1565-1).
-citations = ["folio/citations"]
 # Spell checking with the built-in dictionaries (`folio/spell`); without it
 # `Project.spelling` finds nothing and `Project.suggest` suggests nothing,
 # and `features()` does not list it (D-1565-1).

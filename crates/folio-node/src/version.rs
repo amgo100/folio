@@ -21,7 +21,7 @@ use folio::{Diagnostic, World};
 use serde::Serialize;
 
 /// The version of the host API, as `major.minor.patch`.
-pub const API_VERSION: &str = "0.2.42";
+pub const API_VERSION: &str = "0.2.43";
 
 /// A version as `major.minor.patch`, without pre-release or build parts.
 fn parse(text: &str) -> Option<(u64, u64, u64)> {
@@ -66,12 +66,9 @@ pub struct Versions {
 }
 
 /// The Cargo features an embedder may leave out (D-1565-1), each with
-/// whether this build has it: `citations` (citations and bibliographies)
-/// and `spell` (spell checking with the built-in dictionaries).
-pub const FEATURES: [(&str, bool); 2] = [
-    ("citations", cfg!(feature = "citations")),
-    ("spell", cfg!(feature = "spell")),
-];
+/// whether this build has it: `spell` (spell checking with the built-in
+/// dictionaries). Citations are a component (D-1586-1), not a feature.
+pub const FEATURES: [(&str, bool); 1] = [("spell", cfg!(feature = "spell"))];
 
 /// The versions of the addon.
 pub fn versions() -> Versions {

@@ -325,8 +325,8 @@ fn component_properties_are_documented() {
         assert!(!manifest.contains("[components]"), "{project}");
         world
             .set_manifest(&format!(
-                "[components]\nexam = {{}}\ninputs = {{}}\nmulticol = {{}}\nplot = {{}}\n\
-                 timer = {{}}\n\n{manifest}"
+                "[components]\ncitations = {{}}\nexam = {{}}\ninputs = {{}}\n\
+                 multicol = {{}}\nplot = {{}}\ntimer = {{}}\n\n{manifest}"
             ))
             .unwrap();
         let variant = world.manifest().variants.first().map(|v| v.name.v.clone());
