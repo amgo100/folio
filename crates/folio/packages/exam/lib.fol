@@ -42,6 +42,9 @@
   body: blocks
 }
 
+// The output of its Office mappings (D-1562-6).
+#import "office.fol": office
+
 // The most lines `#answer(lines: n)` sets: more than an A4 page holds.
 #let max-lines = 40
 

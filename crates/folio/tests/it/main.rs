@@ -52,6 +52,7 @@ mod editable;
 mod elements;
 mod eval;
 mod exam_package;
+mod exam_package_office;
 mod explain;
 mod export_report;
 mod extents;
