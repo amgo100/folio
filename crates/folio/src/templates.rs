@@ -153,10 +153,10 @@ pub fn templates(registry: &Registry) -> Vec<Template> {
 /// registry holds them, which checks that no two have a name (SPEC §3.2),
 /// then each bundled package's in the order of `bundled`
 /// ([`bundled_templates`]). A bundled package for which a native
-/// component of its name stands offers none (D-1588-1), and a bundled
-/// package's template named as one listed before it is left out, as is one its package does not declare
-/// well, which the compiler's tests rule out; the package's other
-/// templates are still listed.
+/// component of its name stands offers none (D-1588-1). A bundled
+/// package's template named as one listed before it is left out, as is
+/// one its package does not declare well, the package's others still
+/// listed; the compiler's tests rule both out for its own packages.
 pub fn templates_with(registry: &Registry, bundled: &[BundledPackage]) -> Vec<Template> {
     let core = CORE.iter().map(|(name, what, files)| Template {
         name: (*name).into(),
@@ -792,8 +792,27 @@ mod tests {
             .iter()
             .chain([&crate::bundled::EXAM])
         {
-            if let Err(errors) = bundled_templates(package) {
-                panic!("{}: {errors:?}", package.name);
+            let declared = match bundled_templates(package) {
+                Ok(templates) => templates,
+                Err(errors) => panic!("{}: {errors:?}", package.name),
+            };
+            // Each is listed, unless a native component of the package's
+            // name stands for it: none takes a name listed before it.
+            let registry = crate::WorldBuilder::first_party();
+            if registry
+                .components()
+                .any(|c| c.manifest.name.as_str() == package.name)
+            {
+                continue;
+            }
+            let listed = templates_with(&registry, &[*package]);
+            for template in declared {
+                assert!(
+                    listed.contains(&template),
+                    "{}: the template `{}` takes a name listed before it",
+                    package.name,
+                    template.name
+                );
             }
         }
     }
