@@ -386,7 +386,7 @@ pub fn definitions(
                 .children()
                 .skip_while(|child| !std::ptr::eq(*child, binding.node.get()))
                 .skip(1)
-                .any(|child| rebinds(child, &binding.name));
+                .any(|child| rebinds(child, &binding.name, true));
             let value = match (&binding.params, &scope) {
                 (None, Some(scope)) if last => scope.get(&binding.name).map(|v| {
                     let (text, whole) = v.repr_up_to(VALUE_CHARS * 4);
@@ -410,9 +410,10 @@ pub fn definitions(
 }
 
 /// Whether a top-level item binds `name`: a `#let` of any pattern, or an
-/// import that names it, imports a module by that name or imports all of a
-/// module's names.
-fn rebinds(item: &SyntaxNode, name: &str) -> bool {
+/// import that names it or imports a module by that name, and where
+/// `wildcard` is set, one that imports all of a module's names, which may
+/// hold it.
+fn rebinds(item: &SyntaxNode, name: &str, wildcard: bool) -> bool {
     if let Some(binding) = item.cast::<ast::LetBinding<'_>>() {
         return binding.kind().bindings().iter().any(|i| i.get() == name);
     }
@@ -420,7 +421,7 @@ fn rebinds(item: &SyntaxNode, name: &str) -> bool {
         return false;
     };
     match import.imports() {
-        Some(ast::Imports::Wildcard) => true,
+        Some(ast::Imports::Wildcard) => wildcard,
         Some(ast::Imports::Items(items)) => items.iter().any(|i| i.bound_name().get() == name),
         None => match import.new_name() {
             Some(renamed) => renamed.get() == name,
@@ -499,7 +500,11 @@ pub fn edit(world: &World, change: &Change) -> Result<StyleChange, DefinitionErr
             check_name(name)?;
             // A name the file binds already, by a `#let`, a destructuring
             // or an import, would be hidden or would hide.
-            if source.root().children().any(|item| rebinds(item, name)) {
+            if source
+                .root()
+                .children()
+                .any(|item| rebinds(item, name, false))
+            {
                 return Err(DefinitionError::Taken(name.clone()));
             }
             let line = eco_format!("#let {name}{}", tail(params.as_deref(), expr));

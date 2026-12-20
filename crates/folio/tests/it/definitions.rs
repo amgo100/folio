@@ -368,3 +368,26 @@ fn a_new_definition_follows_a_later_import_and_takes_no_imported_name() {
         "#let a = 1\n#import \"consts.fol\": c\n#let b = c * 2\nText #c.\n"
     );
 }
+
+#[test]
+fn a_definition_can_be_added_beside_a_wildcard_import() {
+    let mut world = World::new(MANIFEST).unwrap();
+    world.set_source("consts.fol", "#let c = 3\n").unwrap();
+    world
+        .set_source("main.fol", "#import \"consts.fol\": *\nText #c.\n")
+        .unwrap();
+    let change = definitions::edit(
+        &world,
+        &Change::Add {
+            path: "main.fol".into(),
+            name: "speed".into(),
+            params: None,
+            expr: "12".into(),
+        },
+    )
+    .unwrap();
+    assert_eq!(
+        apply(&mut world, &change),
+        "#import \"consts.fol\": *\n#let speed = 12\nText #c.\n"
+    );
+}
