@@ -19,7 +19,7 @@ export const MARGIN = 4;
  * covering `avoid`, or `avoid` is out of view.
  */
 export function place(width: number, height: number, avoid: Box | null, area: Box): { left: number; top: number } | null {
-  if (!avoid || avoid.bottom < area.top || avoid.top > area.bottom) return null;
+  if (!avoid || avoid.bottom < area.top || avoid.top > area.bottom || avoid.right < area.left || avoid.left > area.right) return null;
   let top: number | null = null;
   const above = avoid.top - GAP - height;
   const below = avoid.bottom + GAP;

@@ -355,7 +355,7 @@ export class Toolbar extends Model {
       const text = session.text(focus.path);
       // A caret in the object's content (a figure's caption) is in a block.
       if (element && OBJECTS.includes(element.name) && text !== null && this.panels.inspector.path === focus.path
-        && element.range.start <= focus.offset && focus.offset <= element.range.end
+        && element.range.start < focus.offset && focus.offset < element.range.end
         && !(callAt(text, element.range.start) && inContent(text, element.range.start, focus.offset))) {
         context = "object";
         object = element;
@@ -366,6 +366,7 @@ export class Toolbar extends Model {
       }
     }
     if (context === this.context && object?.range.start === this.object?.range.start
+      && object?.range.end === this.object?.range.end && object?.node === this.object?.node
       && object?.name === this.object?.name && alt?.written === this.alt?.written && (alt === null) === (this.alt === null)
       && width?.written === this.width?.written && (width === null) === (this.width === null)) return;
     this.context = context;

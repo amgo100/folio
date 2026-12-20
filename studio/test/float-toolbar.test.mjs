@@ -41,4 +41,7 @@ test("the toolbar never covers the line or the selection, and hides where it can
   // A line out of view, or none.
   assert.equal(place(200, 40, box(100, 700, 300, 720), area), null);
   assert.equal(place(200, 40, null, area), null);
+  // Or scrolled out of view sideways.
+  assert.equal(place(200, 40, box(-300, 200, -100, 220), area), null);
+  assert.equal(place(200, 40, box(900, 200, 1000, 220), area), null);
 });
