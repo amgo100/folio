@@ -45,7 +45,7 @@ fn misspellings(found: Vec<folio::spell::Misspelling>) -> Vec<JsMisspelling> {
 /// Loads the dictionary of a language (a BCP 47 tag such as `en-GB` or
 /// `pl`) for every project, from its affix file and its word list, plain
 /// or compressed with zlib (`.dic.zz`), as the package's `dictionaries`
-/// folder holds them (from API 0.2.46, D-1587-1). It replaces a dictionary
+/// folder holds them (from API 0.2.47, D-1587-1). It replaces a dictionary
 /// of the same name, case ignored, and is read the first time text in its
 /// language is checked. Throws where the name is not a language tag or a
 /// file is not text.
@@ -55,7 +55,7 @@ pub(crate) fn js_load_dictionary(name: String, aff: Buffer, dic: Buffer) -> Resu
     crate::spelling::load_dictionary(&name, &aff, &dic).map_err(js)
 }
 
-/// The names of the dictionaries loaded, in order (from API 0.2.46).
+/// The names of the dictionaries loaded, in order (from API 0.2.47).
 #[napi(js_name = "dictionaries")]
 #[cfg_attr(test, allow(dead_code))]
 pub(crate) fn js_dictionaries() -> Vec<String> {

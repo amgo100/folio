@@ -20,17 +20,18 @@ test("the exam is compared with its mark scheme, and its Word outline shown in t
   const { window, until } = studio;
   await window.locator("#compare").selectOption("markscheme");
   let s = await until("the mark scheme is laid out beside", (s) => s.compare?.laidOut && s.views.heads.length === 2
-    && s.views.heads[1].startsWith("Markscheme · page 1"), 90_000);
-  assert.equal(s.views.chip, "Exam with markscheme");
-  assert.equal(s.views.heads[0], "Exam · page 1");
-  assert.equal(s.views.heads[1], "Markscheme · page 1 · editable");
+    && s.views.heads[1].startsWith("Mark scheme · page 1"), 90_000);
+  // The variants by the words of the exam's roles (#1563).
+  assert.equal(s.views.chip, "Paper with markscheme");
+  assert.equal(s.views.heads[0], "Paper · page 1");
+  assert.equal(s.views.heads[1], "Mark scheme · page 1 · editable");
   assert.ok(await window.getByRole("button", { name: "Stop comparing" }).isVisible());
   // Apart, each pane scrolls on its own.
   await window.getByRole("checkbox", { name: "Scroll together" }).uncheck();
   s = await until("the panes scroll apart", (s) => !s.views.together);
   await window.locator("#compare-editor").evaluate((e) => { e.scrollTop = e.scrollHeight; });
-  s = await until("the pane beside shows a later page", (s) => !s.views.heads[1].startsWith("Markscheme · page 1 "));
-  assert.equal(s.views.heads[0], "Exam · page 1", "the exam stays where it was");
+  s = await until("the pane beside shows a later page", (s) => !s.views.heads[1].startsWith("Mark scheme · page 1 "));
+  assert.equal(s.views.heads[0], "Paper · page 1", "the exam stays where it was");
   // Each pane's scroll bar hides none of its page.
   for (const id of ["editor", "compare-editor"]) {
     const [inside, page] = await window.locator(`#${id}`).evaluate((e) =>

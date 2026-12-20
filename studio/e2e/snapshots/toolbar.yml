@@ -8,6 +8,7 @@
   - combobox "target":
     - option "pdf" [selected]
     - option "docx"
+  - text: Paper
   - group "Compare variants":
     - text: Compare
     - combobox "Variant beside it":

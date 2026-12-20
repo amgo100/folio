@@ -24,7 +24,7 @@ Prebuilt binaries for hosts, and how a host bundles them, are in
 
 Each version lists what it adds and, before 1.0, what it breaks.
 
-## 0.2.46
+## 0.2.47
 
 Spelling is a module the host opts into (SPEC §12.4, #1587, D-1587-1):
 the addon carries no dictionaries. `loadDictionary(name, aff, dic)` loads
@@ -36,6 +36,18 @@ same name, and `dictionaries()` lists those loaded. Until a host loads one,
 suggests nothing. `version().features` is gone, with the Cargo feature
 `spell` it listed. Breaks a host that relied on the built-in English and
 Polish dictionaries, or read `features`.
+
+## 0.2.46
+
+Adds `Project.contributions(target, variant, version, lang)`: what the
+components a project uses add to an editor's window for a build (SPEC
+§3.2, §12.4, #1563): status items with their aggregates' values, summary
+panels with a row per instance the build shows (its depth, its cells and
+where it is written), commands that insert an insert-menu entry or set a
+field of the element at the caret, and the words and colours of variant
+names, every word in `lang`. The exam contributes its total marks, its
+outline of questions and parts, two commands and the roles of `exam`
+(*Paper*) and `markscheme` (*Mark scheme*). Breaks nothing.
 
 ## 0.2.45
 

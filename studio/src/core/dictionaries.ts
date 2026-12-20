@@ -10,7 +10,7 @@
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 
-/** What the core calls of folio-node to load dictionaries (API 0.2.46). */
+/** What the core calls of folio-node to load dictionaries (API 0.2.47). */
 export interface DictionaryAddon {
   loadDictionary?(name: string, aff: Uint8Array, dic: Uint8Array): void;
 }

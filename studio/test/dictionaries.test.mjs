@@ -31,7 +31,7 @@ test("the dictionaries beside the addon or above it are loaded, each language on
   const loaded = loadDictionaries({ loadDictionary: (name, aff, dic) => calls.push([name, aff.length, dic.length]) }, folder);
   assert.deepEqual(loaded, ["en-GB", "pl"]);
   assert.deepEqual(calls, [["en-GB", 10, 2], ["pl", 10, 9]]);
-  // An addon older than API 0.2.46 loads nothing.
+  // An addon older than API 0.2.47 loads nothing.
   assert.deepEqual(loadDictionaries({}, folder), []);
   assert.deepEqual(loadDictionaries({ loadDictionary() {} }, null), []);
 });

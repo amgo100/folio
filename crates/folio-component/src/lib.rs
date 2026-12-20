@@ -88,6 +88,7 @@ mod registry;
 mod runtime;
 mod slide;
 mod state;
+mod studio;
 mod template;
 mod text;
 mod units;
@@ -143,6 +144,10 @@ pub use self::runtime::{
 };
 pub use self::slide::SlideDecl;
 pub use self::state::{RESERVED_STATES, StateDecl};
+pub use self::studio::{
+    ColumnValue, CommandAction, CommandDecl, StatusItemDecl, StudioContributions, SummaryColumn,
+    SummaryPanelDecl, VariantRoleDecl,
+};
 pub use self::template::TemplateDecl;
 pub use self::text::{FontId, Glyph, GlyphRun, Location, SourceRef};
 pub use self::units::{ConstantDecl, PhraseDecl, PrefixDecl, UnitDecl, UnitWordsDecl};

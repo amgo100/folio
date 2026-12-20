@@ -267,6 +267,20 @@ export class MathEditing {
     return at ? { page, x: at.x, y: at.y } : null;
   }
 
+  /**
+   * Opens the formula that starts at `offset` of `path` (the floating
+   * toolbar's Edit, #1569); whether there was one.
+   */
+  async openElement(path: string, offset: number): Promise<boolean> {
+    let math: MathEditor | null = null;
+    math = new MathEditor(this.mathCore((): boolean => this.math === math), path);
+    if (!(await math.open(offset))) return false;
+    this.adopt(math, path);
+    this.draw();
+    this.opened(math);
+    return true;
+  }
+
   /** Opens the formula double-clicked, where there is one, its caret at the click. */
   private async openAt(e: MouseEvent): Promise<void> {
     const at = this.at(e);

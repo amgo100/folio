@@ -17,9 +17,13 @@ export class AskDialog {
     this.ok = dialog.querySelector("button[value=ok]")!;
   }
 
-  /** Asks for a line of text, `value` filled in: the text, or null where the person cancels. */
-  ask(question: string, value: string): Promise<string | null> {
-    return this.open(question, value, "OK").then((ok) => (ok ? this.input.value : null));
+  /**
+   * Asks for a line of text, `value` filled in: the text, or null where the
+   * person cancels; an `optional` answer may be left empty, and is
+   * chosen whole, ready to type over.
+   */
+  ask(question: string, value: string, optional = false): Promise<string | null> {
+    return this.open(question, value, "OK", optional).then((ok) => (ok ? this.input.value : null));
   }
 
   /** Asks to confirm a step, named on its button. */
@@ -27,16 +31,18 @@ export class AskDialog {
     return this.open(question, null, action);
   }
 
-  private open(question: string, value: string | null, action: string): Promise<boolean> {
+  private open(question: string, value: string | null, action: string, optional = false): Promise<boolean> {
     this.title.textContent = question;
     this.input.hidden = value === null;
-    this.input.required = value !== null;
+    this.input.required = value !== null && !optional;
     this.input.value = value ?? "";
     this.ok.textContent = action;
     this.ok.classList.toggle("danger", value === null);
     this.dialog.returnValue = "";
     this.dialog.showModal();
-    if (value !== null) {
+    // An optional answer (an object's alt text or width) chosen whole.
+    if (value !== null && optional) this.input.select();
+    else if (value !== null) {
       // The name before its extension chosen, ready to type over.
       const dot = value.lastIndexOf(".");
       const slash = value.lastIndexOf("/");
