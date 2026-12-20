@@ -3453,10 +3453,7 @@ impl<'a> Cx<'a> {
             } else if columns.is_some()
                 // A float takes no `column-span` (D-1127-1 = C).
                 && !block.float
-                && matches!(
-                    crate::docx::multicol(self.props, &block.style, "column-span"),
-                    Some(Value::Keyword(k)) if k.as_str() == "all"
-                )
+                && crate::docx::spans_columns(self.props, &block.style)
             {
                 self.columns = None;
             }

@@ -537,8 +537,9 @@ fn base_part_names_resolve_through_components() {
 }
 
 /// Every first-party component's default stylesheet is compiled ahead of
-/// time (#438): `folio-core`'s test `component_rules` compiles the sheets
-/// of the same components, and has to be blessed when one changes or a
+/// time (#438) and handed to the core (#1558): `folio-core`'s test
+/// `component_rules` compiles the sheets of the same components into
+/// `first_party_sheets.rs`, and has to be blessed when one changes or a
 /// component is added to the first-party ones.
 #[test]
 fn first_party_sheets_are_precompiled() {
