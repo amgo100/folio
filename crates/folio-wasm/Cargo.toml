@@ -19,7 +19,7 @@ license = "Apache-2.0"
 crate-type = ["cdylib", "rlib"]
 
 [dependencies]
-folio = { path = "../folio" }
+folio = { path = "../folio", default-features = false }
 folio-node = { path = "../folio-node", default-features = false }
 serde = "1"
 serde_json = "1"
@@ -27,6 +27,14 @@ serde_json = "1"
 # (`tests/wasm/Cargo.toml` pins the same).
 wasm-bindgen = "=0.2.130"
 js-sys = "=0.3.107"
+
+[features]
+# What a host may leave out to make the module smaller (D-1565-1;
+# `folio-node`'s features of the same names). `build.sh` passes
+# `FOLIO_WASM_FEATURES` to Cargo, e.g. `--no-default-features`.
+default = ["citations", "spell"]
+citations = ["folio/citations", "folio-node/citations"]
+spell = ["folio/spell", "folio-node/spell"]
 
 [lints.rust]
 missing_docs = "warn"
