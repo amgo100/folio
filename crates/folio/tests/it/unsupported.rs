@@ -343,3 +343,31 @@ fn inline_drawings_are_sized_by_width_without_a_warning() {
         "{found:?}"
     );
 }
+
+/// What `:not(..)` cannot hold, and what it cannot test of a page
+/// (D-1342-1); `page:not(:first)` is a page that is not the first.
+#[test]
+fn what_a_negation_cannot_test() {
+    let world = world(
+        "page:not(:last) { margin-top: 1cm; }\n\
+         page:not(:first) { margin-top: 2cm; }\n\
+         heading:not(:step(2)) { color: #ff0000; }\n\
+         list:has(list-item:not(:first)) { color: #ff0000; }\n",
+        "Text.\n",
+    );
+    let messages: Vec<String> = compile(&world, Target::Pdf)
+        .diagnostics
+        .iter()
+        .map(|d| d.message.to_string())
+        .collect();
+    assert_eq!(
+        messages,
+        [
+            "`page:not(..)` tests a page as the first, by its side or by its master's name, \
+             so this rule is ignored",
+            "`:step(..)` belongs on the last compound of a selector, outside `:has(..)` and \
+             `:not(..)`",
+            "the child in `:has(..)` cannot have pseudo-classes, but for `:not(..)` without any",
+        ]
+    );
+}

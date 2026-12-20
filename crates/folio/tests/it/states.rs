@@ -290,7 +290,7 @@ fn misplaced_and_unknown_states() {
     );
     assert!(
         has(
-            "error: `:on`, a component state, belongs on the subject of a selector: its last compound, outside `:has(..)` @ 3:5"
+            "error: `:on`, a component state, belongs on the subject of a selector: its last compound, outside `:has(..)` and `:not(..)` @ 3:5"
         ),
         "{found}"
     );

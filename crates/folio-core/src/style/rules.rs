@@ -899,7 +899,8 @@ fn sheet_items<'a>(
     }
 }
 
-/// The qualified element names a compound names, in `:has()` too.
+/// The qualified element names a compound names, in `:has()` and `:not()`
+/// too.
 fn compound_names(compound: &Compound) -> Box<dyn Iterator<Item = &QualifiedName> + '_> {
     let own = match &compound.name {
         Some(NodeName::Element(q)) => Some(q),
@@ -908,7 +909,7 @@ fn compound_names(compound: &Compound) -> Box<dyn Iterator<Item = &QualifiedName
     Box::new(
         own.into_iter()
             .chain(compound.pseudos.iter().flat_map(|p| match p {
-                Pseudo::Has(inner) => compound_names(inner),
+                Pseudo::Has(inner) | Pseudo::Not(inner) => compound_names(inner),
                 _ => Box::new(std::iter::empty()),
             })),
     )
@@ -2682,20 +2683,55 @@ impl<'a> Compiler<'a> {
                                 return None;
                             };
                             let (inner, _) = self.compound(values, inner, false)?;
-                            if !inner.pseudos.is_empty() {
+                            // A child is seen without its position or
+                            // children, so only a `:not` of what it is
+                            // itself may test it (D-1342-1).
+                            let plain =
+                                |p: &Pseudo| matches!(p, Pseudo::Not(n) if n.pseudos.is_empty());
+                            if !inner.pseudos.iter().all(plain) {
                                 self.error(
                                     span,
-                                    "the child in `:has(..)` cannot have pseudo-classes",
+                                    "the child in `:has(..)` cannot have pseudo-classes, \
+                                     but for `:not(..)` without any",
                                 );
                                 return None;
                             }
                             out.pseudos.push(Pseudo::Has(Box::new(inner)));
                         }
+                        "not" => {
+                            let Some(inner) = pseudo.negated() else {
+                                self.error(
+                                    span,
+                                    "`:not(..)` names what to leave out, such as `:not(.hard)`",
+                                );
+                                return None;
+                            };
+                            let (inner, _) = self.compound(values, inner, false)?;
+                            // A page is told apart only as the first and by
+                            // its side, and has one master's name.
+                            if out.name == Some(NodeName::Page)
+                                && (inner.label.is_some()
+                                    || !inner.attrs.is_empty()
+                                    || inner.classes.len() > 1
+                                    || inner.pseudos.iter().any(|p| {
+                                        !matches!(p, Pseudo::First | Pseudo::Left | Pseudo::Right)
+                                    }))
+                            {
+                                self.warn_not_yet(
+                                    span,
+                                    "`page:not(..)` tests a page as the first, by its side or \
+                                     by its master's name, so this rule is ignored",
+                                );
+                                return None;
+                            }
+                            out.pseudos.push(Pseudo::Not(Box::new(inner)));
+                        }
                         "step" => {
                             if !subject {
                                 self.error(
                                     span,
-                                    "`:step(..)` belongs on the last compound of a selector",
+                                    "`:step(..)` belongs on the last compound of a selector, outside \
+                                     `:has(..)` and `:not(..)`",
                                 );
                                 return None;
                             }
@@ -2714,7 +2750,7 @@ impl<'a> Compiler<'a> {
                                         eco_format!(
                                             "`:{other}`, a component state, belongs on the \
                                              subject of a selector: its last compound, \
-                                             outside `:has(..)`"
+                                             outside `:has(..)` and `:not(..)`"
                                         ),
                                     );
                                     return None;
@@ -2745,7 +2781,7 @@ impl<'a> Compiler<'a> {
                                 return None;
                             }
                             self.report(Diagnostic::warning(span, eco_format!("unknown pseudo-class `:{other}`; the rule is ignored"))
-                                    .with_hint("the pseudo-classes are `:first`, `:last`, `:nth(n)`, `:nth-col(n)`, `:has(..)` and `:step(..)`, `:left` and `:right` for pages, and the states a component declares for its elements, such as `countdown:warning`"),
+                                    .with_hint("the pseudo-classes are `:first`, `:last`, `:nth(n)`, `:nth-col(n)`, `:has(..)`, `:not(..)` and `:step(..)`, `:left` and `:right` for pages, and the states a component declares for its elements, such as `countdown:warning`"),
                             );
                             return None;
                         }

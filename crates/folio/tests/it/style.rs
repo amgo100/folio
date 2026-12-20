@@ -336,6 +336,47 @@ fn selectors() {
     assert_eq!(get(&styled, first(&styled, "statement"), "indent"), pt(7.0));
 }
 
+/// `:not(..)` leaves out what its compound matches, with its compound's
+/// specificity (D-1342-1).
+#[test]
+fn negated_selectors() {
+    let world = world(
+        "One.\n\nTwo *b*.\n\nThree.\n\n\
+         #exam.question(marks: 3)[Q #exam.example[#statement[S] #solution[T]]] \
+         #exam.question(marks: 2)[R]\n",
+        &[(
+            "styles/main.fsty",
+            "paragraph { space-before: 0pt; space-after: 0pt; }\n\
+             paragraph:not(:first) { indent: 1pt; }\n\
+             paragraph:not(:has(strong)):not(:first) { tracking: 1pt; }\n\
+             question:not(:has(example)) { indent: 5pt; }\n\
+             question:not([marks>2]) { space-after: 2pt; }\n\
+             :not(paragraph):not(doc):not(section) { leading: 3pt; }\n\
+             // `:not(.x)` counts as a class: it wins over the plain name.\n\
+             paragraph:not(.x) { space-before: 4pt; }\n\
+             paragraph { space-before: 6pt; }\n",
+        )],
+    );
+    let styled = styled(&world, "exam", Target::Pdf);
+    let ps = all(&styled, "paragraph");
+    assert_eq!(get(&styled, ps[0], "indent"), pt(0.0));
+    assert_eq!(get(&styled, ps[1], "indent"), pt(1.0));
+    assert_eq!(get(&styled, ps[2], "indent"), pt(1.0));
+    assert_eq!(get(&styled, ps[1], "tracking"), pt(0.0));
+    assert_eq!(get(&styled, ps[2], "tracking"), pt(1.0));
+    assert_eq!(get(&styled, ps[0], "space-before"), pt(4.0));
+    let questions = all(&styled, "exam.question");
+    assert_eq!(get(&styled, questions[0], "indent"), pt(0.0));
+    assert_eq!(get(&styled, questions[1], "indent"), pt(5.0));
+    assert_eq!(get(&styled, questions[0], "space-after"), pt(0.0));
+    assert_eq!(get(&styled, questions[1], "space-after"), pt(2.0));
+    assert_eq!(get(&styled, questions[0], "leading"), pt(3.0));
+    assert_eq!(
+        get(&styled, ps[0], "leading"),
+        get(&styled, first(&styled, "doc"), "leading")
+    );
+}
+
 #[test]
 fn tokens_values_and_component_properties() {
     let world = world(

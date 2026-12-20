@@ -165,7 +165,7 @@ impl Query {
             columns: selectors.iter().any(|s| {
                 s.steps
                     .iter()
-                    .any(|(_, c)| c.pseudos.iter().any(|p| matches!(p, Pseudo::NthCol(_))))
+                    .any(|(_, c)| c.pseudos.iter().any(tests_column))
             }),
             selectors,
             prev,
@@ -329,12 +329,21 @@ impl Compiler<'_> {
                     QueryError::new("`:has(..)` names a child, such as `:has(answer)`")
                 })?;
                 let inner = self.compound(inner)?;
-                if !inner.pseudos.is_empty() {
+                // As the style stage allows (D-1342-1).
+                let plain = |p: &Pseudo| matches!(p, Pseudo::Not(n) if n.pseudos.is_empty());
+                if !inner.pseudos.iter().all(plain) {
                     return Err(QueryError::new(
-                        "the child in `:has(..)` cannot have pseudo-classes",
+                        "the child in `:has(..)` cannot have pseudo-classes, but for \
+                         `:not(..)` without any",
                     ));
                 }
                 Pseudo::Has(Box::new(inner))
+            }
+            "not" => {
+                let inner = pseudo.negated().ok_or_else(|| {
+                    QueryError::new("`:not(..)` names what to leave out, such as `:not(.hard)`")
+                })?;
+                Pseudo::Not(Box::new(self.compound(inner)?))
             }
             // A cell's column, as the style stage places it (#644).
             "nth-col" => Pseudo::NthCol(position()?),
@@ -346,7 +355,7 @@ impl Compiler<'_> {
             other => {
                 return Err(
                     QueryError::new(eco_format!("unknown pseudo-class `:{other}`"))
-                        .hint("a query takes `:first`, `:last`, `:nth(n)` and `:has(..)`"),
+                        .hint("a query takes `:first`, `:last`, `:nth(n)`, `:nth-col(n)`, `:has(..)` and `:not(..)`"),
                 );
             }
         })
@@ -354,6 +363,15 @@ impl Compiler<'_> {
 }
 
 /// The value of an attribute test: a literal (D-74-4).
+/// Whether a pseudo-class tests a cell's column, in a `:not` too.
+fn tests_column(pseudo: &Pseudo) -> bool {
+    match pseudo {
+        Pseudo::NthCol(_) => true,
+        Pseudo::Not(inner) => inner.pseudos.iter().any(tests_column),
+        _ => false,
+    }
+}
+
 fn literal(expr: ast::Expr<'_>) -> Result<eval::Value, QueryError> {
     let not_literal = || {
         QueryError::new(eco_format!(

@@ -115,6 +115,23 @@ fn numbers_parts_within_their_question() {
         ["1", "2"]
     );
     assert_eq!(numbers(&run(&world, "exam", "#{q:ball}")), ["1"]);
+    // `:not` leaves out what its compound matches (D-1342-1).
+    assert_eq!(
+        numbers(&run(&world, "exam", "question:not(:has(part))")),
+        ["3"]
+    );
+    assert_eq!(
+        numbers(&run(&world, "exam", "part:not([marks>=2])")),
+        ["(b)", "(i)", "(ii)"]
+    );
+    assert_eq!(
+        numbers(&run(&world, "exam", "question > part:not(:last)")),
+        ["(a)", "(a)"]
+    );
+    assert_eq!(
+        numbers(&run(&world, "exam", "question:has(part:not([marks>=2]))")),
+        ["2"]
+    );
     // A previous sibling is seen with its position and children.
     assert_eq!(
         numbers(&run(&world, "exam", "heading + question")),
