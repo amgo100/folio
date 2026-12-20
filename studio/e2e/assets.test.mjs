@@ -29,7 +29,9 @@ test("an image is inserted as a described figure, a data file imported", { skip 
   const { app, window, root, until, caretBefore, state } = studio;
   await caretBefore("Answer *all*");
   await chooseFile(app, join(repository, "tests/corpus/figures/assets/wave.png"));
-  void window.evaluate(() => window.folioStudio.command("insert-image"));
+  // As the menu's command does, the call kept so that the test can wait
+  // for the whole insertion: it writes its status last.
+  await window.evaluate(() => { window.inserting = window.folioStudio.insertImage(); });
   const dialog = window.locator("#insert-image");
   await dialog.waitFor({ state: "visible" });
   // Without a description the image is not inserted.
@@ -40,6 +42,9 @@ test("an image is inserted as a described figure, a data file imported", { skip 
   await dialog.getByRole("button", { name: "Insert" }).click();
   const call = '#figure(caption: [A wave \\[drawn\\] \\*by hand\\*])[#image("assets/wave.png", alt: "A sine wave over one and a half wavelengths")]';
   let s = await until("the figure is inserted and laid out", (s) => s.text.includes(call) && s.laidOut, 60_000);
+  // The insertion done, its status written: the import's comes after it,
+  // not written over by it.
+  await window.evaluate(() => window.inserting);
   assert.equal(s.diagnostics, 0, "the figure builds");
   assert.ok(existsSync(join(root, "assets/wave.png")));
 

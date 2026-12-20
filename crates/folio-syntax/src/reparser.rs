@@ -28,21 +28,25 @@ pub(crate) fn reparse(
     // old tree nor the new one has a syntax error, and the reparsed range is
     // not deeply nested. See `reusable`.
     // Whether a `}` ends a remark's passage depends on the text before it
-    // (SPEC §12.5), so a source with passages is parsed in full.
-    let failure =
-        if root.diagnosis().errors || (!style && (text.contains("/*{") || has_passage(root))) {
-            Failure::NotHere
-        } else {
-            let indentation = moves_indentation(root, text, &replaced, replacement_len);
-            let edit_end = replaced.start + replacement_len;
-            match try_reparse(text, replaced, replacement_len, None, root, 0, style) {
-                Ok(range) if reusable(root, text, &range, edit_end, indentation) => return range,
-                // The tree is whole and numbered: the full parse is spliced into
-                // it as into the old tree.
-                Ok(_) => Failure::NotHere,
-                Err(failure) => failure,
-            }
-        };
+    // (SPEC §12.5), so a source with passages is parsed in full: one the new
+    // text has, or one the edit took away. A start the edit did not touch
+    // is in the new text too, so only the leaves at the edit are looked at
+    // (#1548).
+    let failure = if root.diagnosis().errors
+        || (!style && (text.contains("/*{") || has_passage(root, 0, &replaced)))
+    {
+        Failure::NotHere
+    } else {
+        let indentation = moves_indentation(root, text, &replaced, replacement_len);
+        let edit_end = replaced.start + replacement_len;
+        match try_reparse(text, replaced, replacement_len, None, root, 0, style) {
+            Ok(range) if reusable(root, text, &range, edit_end, indentation) => return range,
+            // The tree is whole and numbered: the full parse is spliced into
+            // it as into the old tree.
+            Ok(_) => Failure::NotHere,
+            Err(failure) => failure,
+        }
+    };
     let mut new = if style {
         parse_stylesheet(text)
     } else {
@@ -160,13 +164,25 @@ fn has_newline(node: &SyntaxNode, offset: usize, range: &Range<usize>) -> bool {
     false
 }
 
-/// Whether the tree holds the start of a remark's passage, `/*{`.
-fn has_passage(node: &SyntaxNode) -> bool {
-    if node.is_inner() {
-        node.children().any(has_passage)
-    } else {
-        node.kind() == SyntaxKind::BlockComment && node.leaf_text() == "/*{"
+/// Whether a leaf that overlaps or touches `range` (with `node` starting at
+/// `offset`) is the start of a remark's passage, `/*{`. Visits only the
+/// nodes that overlap or touch the range.
+fn has_passage(node: &SyntaxNode, offset: usize, range: &Range<usize>) -> bool {
+    if !node.is_inner() {
+        return node.kind() == SyntaxKind::BlockComment && node.leaf_text() == "/*{";
     }
+    let mut start = offset;
+    for child in node.children() {
+        let end = start + child.len();
+        if start > range.end {
+            break;
+        }
+        if end >= range.start && has_passage(child, start, range) {
+            return true;
+        }
+        start = end;
+    }
+    false
 }
 
 /// Whether a node overlapping `range` (with `node` starting at `offset`) lies
@@ -1381,5 +1397,26 @@ mod tests {
         assert_eq!(range, 0..source.text().len(), "a full reparse");
         assert!(source.root().children().next().unwrap().is_same(&first));
         assert_spans_resolve(&source);
+    }
+
+    /// An edit that takes a passage's start away parses the file in full,
+    /// as one that leaves one does; an edit of a file without passages
+    /// stays incremental, wherever its comments are (#1548).
+    #[test]
+    fn test_reparse_passages() {
+        let text = "A /*{ ball }? Kim: why? */ is dropped.\n\nNext *one* here.\n";
+        // The new text still holds a passage.
+        test(text, Edit::Match("one"), "two", Reparse::All);
+        // The start deleted, its brace replaced, or a byte typed inside it.
+        test(text, Edit::Match("/*{"), "", Reparse::All);
+        test(text, Edit::Match("{"), "x", Reparse::All);
+        test(text, Edit::After("/*"), " ", Reparse::All);
+        let plain = "A /* note */ ball is dropped.\n\nNext *one* here.\n";
+        test(
+            plain,
+            Edit::Match("one"),
+            "two",
+            Reparse::Incr("Next *two* "),
+        );
     }
 }
