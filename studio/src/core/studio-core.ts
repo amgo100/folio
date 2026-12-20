@@ -477,9 +477,15 @@ export class StudioCore {
     // The watcher may have seen the old name go already; a save or an edit
     // meanwhile leaves it changed.
     const now = this.store.files.get(from);
-    if (this.modified.get(from) || (now !== undefined && now !== bytes)) {
-      // Edited or saved while the disk moved it: moved back, so the edit
-      // stays with its file.
+    if (now !== undefined && now !== bytes) {
+      // Saved while the disk moved it: the save made the old name again
+      // with the newer text, so the moved copy goes.
+      this.send({ type: "remove", path: checked });
+      throw new Error(`${from} was saved while it was renamed: it keeps its name`);
+    }
+    if (this.modified.get(from)) {
+      // Edited while the disk moved it: moved back, so the edit stays with
+      // its file.
       await this.onDisk({ type: "rename", from: checked, to: from });
       throw new Error(`${from} changed while it was renamed: it keeps its name`);
     }

@@ -847,3 +847,24 @@ test("a file the disk refuses to make or move is not taken (#1568)", async () =>
   await assert.rejects(a.renameFile("other.fol", "moved.fol"), /there already/);
   assert.deepEqual(core.filePaths(), ["folio.toml", "other.fol", "paper.fol"]);
 });
+
+test("a file saved while it is renamed keeps its name, its moved copy removed (#1568)", async () => {
+  const sent = [];
+  let core = null;
+  core = new StudioCore(addon, (m) => {
+    sent.push(m);
+    if (m.type === "rename") {
+      // The save lands while the disk moves the file.
+      core.store.files.set("other.fol", bytes("saved"));
+      queueMicrotask(() => core.done(m.id, null));
+    }
+  });
+  assert.equal(core.open("paper", [
+    { path: "folio.toml", bytes: bytes('[project]\nentry = "paper.fol"\n') },
+    { path: "paper.fol", bytes: bytes("") },
+    { path: "other.fol", bytes: bytes("x") },
+  ]), null);
+  await assert.rejects(windowApi(core, 1).renameFile("other.fol", "moved.fol"), /saved while it was renamed/);
+  assert.deepEqual(sent.filter((m) => m.type === "remove").map((m) => m.path), ["moved.fol"]);
+  assert.deepEqual(core.filePaths(), ["folio.toml", "other.fol", "paper.fol"]);
+});
