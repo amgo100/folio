@@ -1105,6 +1105,17 @@ pub(crate) fn call_package_function(
     function: &str,
     arg: Value,
 ) -> Result<Value, Diagnostic> {
+    call_package_function_with(db, project, entry, function, EcoVec::from([arg]))
+}
+
+/// [`call_package_function`] with the positional arguments `values`.
+pub(crate) fn call_package_function_with(
+    db: &dyn Db,
+    project: Project,
+    entry: &ProjectPath,
+    function: &str,
+    values: EcoVec<Value>,
+) -> Result<Value, Diagnostic> {
     use super::error::Stop;
     use super::{Arg, Args, Func, Mode};
 
@@ -1148,13 +1159,16 @@ pub(crate) fn call_package_function(
     let span = Span::detached();
     let args = Args::new(
         span,
-        EcoVec::from([Arg {
-            span,
-            name: None,
-            scope: None,
-            value: arg,
-            spelling: None,
-        }]),
+        values
+            .into_iter()
+            .map(|value| Arg {
+                span,
+                name: None,
+                scope: None,
+                value,
+                spelling: None,
+            })
+            .collect(),
     );
     let memo = super::call_closure(db, project, closure, args, 1, Mode::Shared);
     for error in &memo.recovered {
