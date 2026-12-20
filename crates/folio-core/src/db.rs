@@ -905,7 +905,10 @@ pub fn check_source(db: &dyn Db, file: SourceFile) {
     for diag in errors.into_iter().chain(warnings) {
         diag::report(db, diag.into());
     }
-    report_unclosed_passages(db, file.source(db));
+    // In stylesheets `/*{` is an ordinary comment.
+    if path.extension() != Some("fsty") {
+        report_unclosed_passages(db, file.source(db));
+    }
     for_each_import(root, &mut |text, span| {
         if path.join(text).is_none() {
             diag::report(
@@ -920,8 +923,9 @@ pub fn check_source(db: &dyn Db, file: SourceFile) {
 /// Warns at each `/*{` of a source that starts a remark's passage nothing
 /// ends (SPEC §12.5, #1540). Since remarks (D-173-1), a block comment in
 /// markup whose text starts with `{` reads so: its text becomes markup and
-/// its `*/` an error. Where a `*/` follows, the warning offers the fix that
-/// makes it a block comment again, a space after `/*`.
+/// its `*/` an error. Where a `*/` follows with no `/*` before it, the
+/// warning offers the fix that makes it a block comment again, a space
+/// after `/*`. Not for stylesheets, where `/*{` is a comment.
 fn report_unclosed_passages(db: &dyn Db, source: &Source) {
     let text = source.text();
     if !text.contains("/*{") {
@@ -929,7 +933,8 @@ fn report_unclosed_passages(db: &dyn Db, source: &Source) {
     }
     let found = folio_syntax::remark::remarks(source.root(), text);
     for stray in &found.stray {
-        if text.get(stray.clone()) != Some("/*{") {
+        // An unterminated comment at the end of the text is the parser's.
+        if text.get(stray.clone()) != Some("/*{") || stray.end == text.len() {
             continue;
         }
         let span = DiagSpan::from_range(source.id(), stray.clone());
@@ -937,11 +942,16 @@ fn report_unclosed_passages(db: &dyn Db, source: &Source) {
             Diagnostic::warning(span, "`/*{` starts a remark's passage, and nothing ends it")
                 .with_code("unclosed-passage")
                 .with_hint(
-                    "a passage ends with `}?` or `}!` and its remark's text, or with \
-             `}<name>*/`; a block comment whose text starts with `{` needs a \
-             space after `/*`",
+                    "a passage ends with `}?`, `}!` or `}✓` and its remark's text, \
+             or with `}<name>*/`; a block comment whose text starts with `{` \
+             needs a space after `/*`",
                 );
-        if text[stray.end..].contains("*/") {
+        // Only where the next `*/` would close the comment the fix makes:
+        // a `/*` before it would nest and leave it open.
+        let after = &text[stray.end..];
+        if let Some(close) = after.find("*/")
+            && !after[..close].contains("/*")
+        {
             let at = DiagSpan::from_range(source.id(), stray.start + 2..stray.start + 2);
             warning = warning.with_fix(Fix::replace("Make it a block comment: `/* {`", at, " "));
         }

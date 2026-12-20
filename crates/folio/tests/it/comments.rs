@@ -377,3 +377,36 @@ fn a_block_comment_starting_with_a_brace_is_warned_of_with_a_fix() {
             .all(|d| d.code.as_deref() != Some("unclosed-passage"))
     );
 }
+
+/// No fix where the next `*/` is another remark's, or where another
+/// `/*{` stands before it: a block comment there would not close.
+#[test]
+fn no_fix_where_the_comment_it_makes_would_not_close() {
+    let exam = Name::new("exam").unwrap();
+    for main in [
+        "A ball /*{ is dropped\n\nLater /*? Kim: why? */ text.\n",
+        "a /*{ x /*{ y */ z\n",
+    ] {
+        let w = world(main);
+        let checked = folio::check(&w, Target::Pdf, Some(&exam)).unwrap();
+        let warnings: Vec<_> = checked
+            .diagnostics
+            .iter()
+            .filter(|d| d.code.as_deref() == Some("unclosed-passage"))
+            .collect();
+        assert!(!warnings.is_empty(), "{main:?} is warned of");
+        // The first `/*{`: the `*/` after it is another's.
+        let at = main.find("/*{").unwrap();
+        let first = warnings
+            .iter()
+            .find(|d| {
+                folio::diag::locate(&w.snapshot(), d.span)
+                    .unwrap()
+                    .bytes
+                    .start
+                    == at
+            })
+            .unwrap();
+        assert!(first.fixes.is_empty(), "{main:?}: no fix");
+    }
+}
