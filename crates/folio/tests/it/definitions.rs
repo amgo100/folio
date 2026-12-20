@@ -280,3 +280,65 @@ fn a_removal_takes_the_statement_s_semicolon() {
         assert_eq!(apply(&mut world, &change).trim_start(), expected);
     }
 }
+
+#[test]
+fn a_name_an_import_or_a_destructuring_binds_again_has_no_value() {
+    let mut world = World::new(MANIFEST).unwrap();
+    world
+        .set_source("data.fol", "#let g = 10\n#let h = 3\n")
+        .unwrap();
+    world
+        .set_source(
+            "main.fol",
+            "#let g = 9.81\n#let h = 1\n#let k = 2\n#let m = 4\n\
+             #import \"data.fol\": g\n#let (h, x) = (5, 6)\n#import \"data.fol\" as k\n#g #h #k.h #m #x\n",
+        )
+        .unwrap();
+    let found = definitions::definitions(&world, None, None).unwrap();
+    let values: Vec<_> = found
+        .iter()
+        .filter(|d| d.path == "main.fol")
+        .map(|d| (d.name.as_str(), d.value.as_deref()))
+        .collect();
+    assert_eq!(
+        values,
+        [("g", None), ("h", None), ("k", None), ("m", Some("4"))]
+    );
+}
+
+#[test]
+fn a_long_value_is_cut() {
+    let mut world = World::new(MANIFEST).unwrap();
+    world
+        .set_source(
+            "main.fol",
+            "#let a = range(10)\n#let b = (a, a, a, a, a, a, a, a)\n#let c = (b, b, b, b, b, b, b, b)\n\
+             #let d = (c, c, c, c, c, c, c, c)\n#let e = (d, d, d, d, d, d, d, d)\n#let f = (e, e, e, e, e, e, e, e)\n",
+        )
+        .unwrap();
+    let found = definitions::definitions(&world, None, None).unwrap();
+    let f = found.iter().find(|d| d.name == "f").unwrap();
+    let value = f.value.as_deref().unwrap();
+    assert!(value.ends_with('…'), "{value}");
+    assert!(value.chars().count() <= 120);
+}
+
+#[test]
+fn a_package_s_file_is_not_edited() {
+    let manifest = format!("{MANIFEST}\n[components]\nhouse = {{ path = \"packages/house\" }}\n");
+    let mut world = World::new(&manifest).unwrap();
+    world.set_source("main.fol", "#let k = 1\n").unwrap();
+    world
+        .set_source("packages/house/lib.fol", "#let shared = 2\n")
+        .unwrap();
+    let change = Change::Add {
+        path: "packages/house/lib.fol".into(),
+        name: "more".into(),
+        params: None,
+        expr: "3".into(),
+    };
+    assert!(matches!(
+        definitions::edit(&world, &change),
+        Err(DefinitionError::NoFile(_))
+    ));
+}

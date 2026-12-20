@@ -119,7 +119,10 @@ export class DefinitionsPanel extends Model {
     this.delay = options.delay ?? 300;
     this.entry = options.entry ?? null;
     this.unsubscribe = session.subscribe((change) => {
-      if (change.kind === "text" && change.event?.path.endsWith(".fol")) this.textChanged();
+      // A value can read a data file or another file the session does not
+      // hold, and a reload or an external change lays the pages out again:
+      // any edit or new layout reads the definitions again.
+      if (change.kind === "text" || change.kind === "layout") this.textChanged();
     });
   }
 

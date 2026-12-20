@@ -351,7 +351,7 @@ pub fn definitions(
         };
         let text = source.text();
         let found = bindings(source.root());
-        for (n, binding) in found.iter().enumerate() {
+        for binding in &found {
             let range = binding.node.range();
             // Every read of the name, but those in the binding itself, and
             // for a file other files may import as a module, every field
@@ -379,9 +379,19 @@ pub fn definitions(
                 .sum();
             // The file's scope holds what its last binding of a name
             // binds: an earlier one's value is not known.
-            let last = !found[n + 1..].iter().any(|b| b.name == binding.name);
+            // A later import or destructuring that binds the name hides it
+            // as well.
+            let last = !source
+                .root()
+                .children()
+                .skip_while(|child| !std::ptr::eq(*child, binding.node.get()))
+                .skip(1)
+                .any(|child| rebinds(child, &binding.name));
             let value = match (&binding.params, &scope) {
-                (None, Some(scope)) if last => scope.get(&binding.name).map(|v| cut(&v.repr())),
+                (None, Some(scope)) if last => scope.get(&binding.name).map(|v| {
+                    let (text, whole) = v.repr_up_to(VALUE_CHARS * 4);
+                    cut(&text, whole)
+                }),
                 _ => None,
             };
             out.push(Definition {
@@ -399,8 +409,30 @@ pub fn definitions(
     Ok(out)
 }
 
-fn cut(text: &str) -> EcoString {
-    if text.chars().count() <= VALUE_CHARS {
+/// Whether a top-level item binds `name`: a `#let` of any pattern, or an
+/// import that names it, imports a module by that name or imports all of a
+/// module's names.
+fn rebinds(item: &SyntaxNode, name: &str) -> bool {
+    if let Some(binding) = item.cast::<ast::LetBinding<'_>>() {
+        return binding.kind().bindings().iter().any(|i| i.get() == name);
+    }
+    let Some(import) = item.cast::<ast::ModuleImport<'_>>() else {
+        return false;
+    };
+    match import.imports() {
+        Some(ast::Imports::Wildcard) => true,
+        Some(ast::Imports::Items(items)) => items.iter().any(|i| i.bound_name().get() == name),
+        None => match import.new_name() {
+            Some(renamed) => renamed.get() == name,
+            None => import.bare_name().is_ok_and(|bare| bare == name),
+        },
+    }
+}
+
+/// `text` cut to [`VALUE_CHARS`] with an ellipsis, which also ends a text
+/// that is not `whole`.
+fn cut(text: &str, whole: bool) -> EcoString {
+    if whole && text.chars().count() <= VALUE_CHARS {
         return text.into();
     }
     let mut out: EcoString = text.chars().take(VALUE_CHARS - 1).collect();
@@ -435,9 +467,10 @@ pub fn edit(world: &World, change: &Change) -> Result<StyleChange, DefinitionErr
     let path = match change {
         Change::Set { path, .. } | Change::Add { path, .. } | Change::Remove { path, .. } => path,
     };
-    let source = world
-        .source(path)
-        .filter(|_| path.ends_with(".fol"))
+    // Only the files the definitions are listed from: not a package's.
+    let source = Some(path)
+        .filter(|path| content_files(world).contains(path))
+        .and_then(|path| world.source(path))
         .ok_or_else(|| DefinitionError::NoFile(path.clone()))?;
     let text = source.text();
     let found = bindings(source.root());
