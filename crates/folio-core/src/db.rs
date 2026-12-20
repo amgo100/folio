@@ -57,7 +57,7 @@ use folio_syntax::{DiagSpan, FileId, Source, Span, SyntaxKind, SyntaxNode};
 pub use salsa::Durability;
 
 use crate::component::ComponentHost;
-use crate::diag::{self, Diagnostic};
+use crate::diag::{self, Diagnostic, Fix};
 use crate::eval::Limits;
 use crate::project::{Date, Lockfile, Manifest, Name, ProjectPath, Spanned};
 pub use folio_fonts::{FontFile, SystemFont};
@@ -905,6 +905,7 @@ pub fn check_source(db: &dyn Db, file: SourceFile) {
     for diag in errors.into_iter().chain(warnings) {
         diag::report(db, diag.into());
     }
+    report_unclosed_passages(db, file.source(db));
     for_each_import(root, &mut |text, span| {
         if path.join(text).is_none() {
             diag::report(
@@ -914,6 +915,38 @@ pub fn check_source(db: &dyn Db, file: SourceFile) {
             );
         }
     });
+}
+
+/// Warns at each `/*{` of a source that starts a remark's passage nothing
+/// ends (SPEC §12.5, #1540). Since remarks (D-173-1), a block comment in
+/// markup whose text starts with `{` reads so: its text becomes markup and
+/// its `*/` an error. Where a `*/` follows, the warning offers the fix that
+/// makes it a block comment again, a space after `/*`.
+fn report_unclosed_passages(db: &dyn Db, source: &Source) {
+    let text = source.text();
+    if !text.contains("/*{") {
+        return;
+    }
+    let found = folio_syntax::remark::remarks(source.root(), text);
+    for stray in &found.stray {
+        if text.get(stray.clone()) != Some("/*{") {
+            continue;
+        }
+        let span = DiagSpan::from_range(source.id(), stray.clone());
+        let mut warning =
+            Diagnostic::warning(span, "`/*{` starts a remark's passage, and nothing ends it")
+                .with_code("unclosed-passage")
+                .with_hint(
+                    "a passage ends with `}?` or `}!` and its remark's text, or with \
+             `}<name>*/`; a block comment whose text starts with `{` needs a \
+             space after `/*`",
+                );
+        if text[stray.end..].contains("*/") {
+            let at = DiagSpan::from_range(source.id(), stray.start + 2..stray.start + 2);
+            warning = warning.with_fix(Fix::replace("Make it a block comment: `/* {`", at, " "));
+        }
+        diag::report(db, warning);
+    }
 }
 
 /// Calls `f` with the text and span of every literal import path in a tree.

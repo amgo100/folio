@@ -339,3 +339,41 @@ fn a_range_does_not_reach_from_the_body_into_a_footnote() {
     assert!(!xml.contains("w:date"), "{xml}");
     assert!(xml.contains("w:author=\"Adam\""), "{xml}");
 }
+
+/// A block comment whose text starts with `{` reads as a remark's passage
+/// since remarks (#1540): a warning at its `/*{` with the fix that makes it
+/// a block comment again, which leaves the source without the warning.
+#[test]
+fn a_block_comment_starting_with_a_brace_is_warned_of_with_a_fix() {
+    let main = "= Question one\n\nA ball /*{ \"draft\": true }*/ is dropped from rest.\n";
+    let w = world(main);
+    let exam = Name::new("exam").unwrap();
+    let checked = folio::check(&w, Target::Pdf, Some(&exam)).unwrap();
+    let warning = checked
+        .diagnostics
+        .iter()
+        .find(|d| d.code.as_deref() == Some("unclosed-passage"))
+        .expect("the `/*{` is warned of");
+    let at = folio::diag::locate(&w.snapshot(), warning.span).unwrap();
+    assert_eq!(&main[at.bytes.clone()], "/*{");
+    let fix = warning.fixes.first().expect("a fix");
+    assert_eq!(fix.title, "Make it a block comment: `/* {`");
+    let edit = &fix.edits[0];
+    let place = folio::diag::locate(&w.snapshot(), edit.span).unwrap();
+    let mut fixed = main.to_owned();
+    fixed.replace_range(place.bytes.clone(), &edit.replacement);
+    assert_eq!(fixed, main.replace("/*{", "/* {"));
+
+    let checked = folio::check(&world(&fixed), Target::Pdf, Some(&exam)).unwrap();
+    assert!(checked.diagnostics.is_empty(), "{:?}", checked.diagnostics);
+
+    // A passage that a remark ends is no warning.
+    let remark = "A ball /*{is dropped}? Kim: from where? */ from rest.\n";
+    let checked = folio::check(&world(remark), Target::Pdf, Some(&exam)).unwrap();
+    assert!(
+        checked
+            .diagnostics
+            .iter()
+            .all(|d| d.code.as_deref() != Some("unclosed-passage"))
+    );
+}
