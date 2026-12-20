@@ -236,7 +236,11 @@ fn components_are_listed() {
     let exam = components.iter().find(|c| c["name"] == "exam").unwrap();
     assert_eq!(exam["kind"], "first-party");
     assert_eq!(exam["declared"], true);
-    assert_eq!(exam["targets"], serde_json::json!(["pdf", "docx", "pptx"]));
+    // A package, the exam maps to every target (D-1588-1).
+    assert_eq!(
+        exam["targets"],
+        serde_json::json!(["pdf", "docx", "pptx", "live"])
+    );
 
     // Locked, and with the exam no longer declared.
     folio(&root, &["components", "update"]);
