@@ -14,6 +14,7 @@ use folio_component::{
 const MANIFEST: &str = "\
 [components]
 exam = {}
+units = {}
 
 [project]
 entry = \"main.fol\"
@@ -111,6 +112,9 @@ impl Component for Exam {
 fn world(files: &[(&str, &str)]) -> World {
     let mut registry = Registry::new();
     registry.register(Exam).unwrap();
+    registry
+        .register(folio_component_units::Units::new())
+        .unwrap();
     let mut world = World::builder()
         .components(registry)
         .build(MANIFEST, None)
@@ -222,13 +226,13 @@ fn the_spec_example_evaluates_to_its_tree() {
         r#"doc(title: ["Mechanics: Test 3"], subject: "WPH11")
   section(level: 1)
     heading(level: 1, body: ["Kinematics"]) <sec:kin>
-    paragraph(body: ["A ball is thrown vertically upwards with speed", space, math(block: false, tree: formula([u, rel(=), qty(12, unit: "m s^-1")])), ".", space, "Air resistance is negligible.", sidenote(body: [paragraph(body: ["Take", space, math(block: false, tree: formula([g, rel(=), qty(9.81, unit: "m s^-2")])), "."])])])
+    paragraph(body: ["A ball is thrown vertically upwards with speed", space, math(block: false, tree: formula([u, rel(=), units.qty([num(12), space( ), sym(m), space( ), attach([sym(s)], sup: [vary(−), num(1)])])])), ".", space, "Air resistance is negligible.", sidenote(body: [paragraph(body: ["Take", space, math(block: false, tree: formula([g, rel(=), units.qty([num(9.81), space( ), sym(m), space( ), attach([sym(s)], sup: [vary(−), num(2)])])])), "."])])])
     figure(caption: ["Path of the ball."], placement: "wrap", side: "outer", width: 0.3333333333333333) <fig:ball>
       paragraph(body: [image(path: "assets/ball.svg")])
     exam.question(marks: 3)
       paragraph(body: ["Calculate the maximum height reached. See", space, ref(target: <fig:ball>), "."])
       exam.answer(lines: 4)
-        paragraph(body: [math(block: false, tree: formula([h, rel(=), frac([attach([u], sup: [num(2)])], [num(2), g]), rel(=), qty(7.3, unit: "m")])), space, exam.mark(code: "M1"), space, exam.mark(code: "A1")])
+        paragraph(body: [math(block: false, tree: formula([h, rel(=), frac([attach([u], sup: [num(2)])], [num(2), g]), rel(=), units.qty([num(7.3), space( ), sym(m)])])), space, exam.mark(code: "M1"), space, exam.mark(code: "A1")])
 "#
     );
 

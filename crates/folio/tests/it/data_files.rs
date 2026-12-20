@@ -12,6 +12,7 @@ compiler = \"0.0.0\"
 
 [components]
 citations = {}
+units = {}
 ";
 
 /// The UTF-8 byte order mark, as Excel's "CSV UTF-8" and some editors

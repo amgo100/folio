@@ -449,7 +449,7 @@ Without any variant, the document is built once, for PDF. See [the variants guid
 
 | Key | Meaning |
 | --- | --- |
-| `<name> = {}` | A first-party component the project uses: `exam`, `multicol`, `plot`, `timer`, `inputs` or `physics`. It comes with Folio, so it has no path or version. A project uses only the components it declares: `#question` in a project that does not declare `exam` is an error that names the line to add |
+| `<name> = {}` | A first-party component the project uses: `exam`, `multicol`, `plot`, `timer`, `inputs`, `physics`, `citations` or `units`. It comes with Folio, so it has no path or version. A project uses only the components it declares: `#question` in a project that does not declare `exam` is an error that names the line to add |
 | `"<name>" = { path = ".." }` | A package: a folder with a `folio-package.toml`, its content files and its stylesheets, such as a school's house style. Its elements and properties are used like a component's, by name (`callout`) or by namespace (`house.callout` for `@school/house`). The path is relative to the project and may lead out of it. Lock it with [`folio components update`](#folio-components-update) |
 | `"<name>" = { version = ".." }` | A component from a registry. Accepted, but there is no registry yet: the build fails with "component `<name>` cannot be loaded" |
 

@@ -21,11 +21,11 @@ use folio_math::{self as math, Atom, MathClass, Row};
 use folio_syntax::ast::{self, AstNode};
 use folio_syntax::{Span, SubRange};
 
+use super::super::content::Content;
+use super::super::error::bail;
 use super::super::error::{EvalError, EvalResult, Stop};
 use super::super::generate::plain;
-use super::super::content::Content;
 use super::super::library::spelled_number;
-use super::super::error::bail;
 use super::super::ops::a_type;
 use super::super::value::{Arg, Args, Value};
 use super::super::vm::Vm;
@@ -186,7 +186,17 @@ impl Vm<'_> {
         let mut read = ReadArgs::default();
         let mut positional = decl.positional();
         let mut given: HashMap<Name, Arg> = HashMap::new();
+        // Only element fields are limited to a variant or target; the first
+        // such argument is an error once the call is read, as `finish`
+        // makes it for a native function.
+        let mut scoped = Args::new(span, EcoVec::new());
         for arg in std::mem::take(&mut args.items) {
+            if arg.scope.is_some() {
+                if scoped.items.is_empty() {
+                    scoped.items.push(arg);
+                }
+                continue;
+            }
             let param = match &arg.name {
                 None => match positional.next() {
                     Some(param) => param,
@@ -221,11 +231,9 @@ impl Vm<'_> {
             .iter()
             .find(|p| p.required && !given.contains_key(&p.name))
         {
-            return Err(EvalError::new(
-                span,
-                eco_format!("missing argument: {}", missing.name),
-            )
-            .into());
+            return Err(
+                EvalError::new(span, eco_format!("missing argument: {}", missing.name)).into(),
+            );
         }
         for param in &decl.params {
             let Some(arg) = given.remove(&param.name) else {
@@ -277,6 +285,7 @@ impl Vm<'_> {
             read.args = read.args.with(param.name.clone(), value);
         }
         let node = self.answer_call(&resolved, read, span)?;
+        scoped.finish()?;
         let formula = math::Formula::row(Row::new([node]), span);
         Ok(Value::Content(self.math_content(formula, false, span)?))
     }
@@ -327,10 +336,7 @@ impl Vm<'_> {
         let decl = resolved.item;
         let function = eco_format!("{}.{}", resolved.component.name().namespace(), decl.name);
         let cx = crate::components_cx::components_cx(self.db, self.project);
-        let output = match resolved
-            .component
-            .math(decl.name.as_str(), &read.args, cx)
-        {
+        let output = match resolved.component.math(decl.name.as_str(), &read.args, cx) {
             Some(Ok(output)) => output,
             Some(Err(error)) => {
                 let at = error

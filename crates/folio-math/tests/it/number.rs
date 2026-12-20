@@ -43,4 +43,3 @@ fn numbers_in_formulas_read_in_their_format() {
     assert_eq!(power.reading(&NumberFormat::COMMA), "x^(9,81)");
     assert_eq!(power.reading(&NumberFormat::POINT), "x^(9, 81)");
 }
-

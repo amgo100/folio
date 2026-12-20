@@ -321,7 +321,7 @@ fn renamed_stix(fs_type: u16) -> Vec<u8> {
 
 fn restricted_world(embed: bool) -> World {
     let manifest = format!(
-        "[components]\nexam = {{}}\ninputs = {{}}\n\n[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
+        "[components]\nunits = {{}}\nexam = {{}}\ninputs = {{}}\n\n[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
          lang = \"en-GB\"\nstyles = [\"main.fsty\"]\n\n\
          [variants.handout]\ntargets = [\"docx\"]\n\n\
          [variants.slides]\ntargets = [\"pptx\"]\n\n\
@@ -408,7 +408,7 @@ fn preview_and_print_fonts_are_embedded() {
 /// Word's `Footer` style, in the document's font.
 #[test]
 fn docx_embeds_the_fonts_of_headers_and_footers() {
-    let manifest = "[components]\nexam = {}\ninputs = {}\n\n[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
+    let manifest = "[components]\nunits = {}\nexam = {}\ninputs = {}\n\n[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
                     lang = \"en-GB\"\nstyles = [\"main.fsty\"]\n\n\
                     [variants.handout]\ntargets = [\"docx\"]\n\n[output]\nembed-fonts = true\n";
     let mut world = World::new(manifest).unwrap();
@@ -499,7 +499,7 @@ fn font_messages(messages: Vec<String>) -> Vec<String> {
 /// shows or keeps as answer space: one with a letter nothing else uses
 /// (`Z`, `Ω`), one set in a family nothing else uses (STIX Two Math).
 fn answers_world(css: &str) -> World {
-    let manifest = "[components]\nexam = {}\ninputs = {}\n\n[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
+    let manifest = "[components]\nunits = {}\nexam = {}\ninputs = {}\n\n[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
                     lang = \"en-GB\"\nstyles = [\"main.fsty\"]\n\n\
                     [variants.handout]\ntargets = [\"docx\"]\n\n\
                     [variants.slides]\ntargets = [\"pptx\"]\n\n\
@@ -621,7 +621,7 @@ fn restricted_fonts_of_answer_space_are_not_refused() {
 /// the samples of its live regions (SPEC §10.6), which their builds set.
 #[test]
 fn pptx_embeds_the_letters_of_live_samples() {
-    let manifest = "[components]\nexam = {}\ninputs = {}\n\n[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
+    let manifest = "[components]\nunits = {}\nexam = {}\ninputs = {}\n\n[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
                     lang = \"en-GB\"\nstyles = [\"main.fsty\"]\n\n\
                     [variants.slides]\ntargets = [\"pptx\"]\n\n\
                     [output]\nembed-fonts = true\n";
@@ -689,7 +689,7 @@ fn restricted_fonts_of_footnotes_are_refused_only_where_written() {
 /// alert's `bold` emphasis sets text and a quantity in.
 #[test]
 fn pptx_embeds_the_fonts_its_steps_set() {
-    let manifest = "[components]\nexam = {}\ninputs = {}\n\n[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
+    let manifest = "[components]\nunits = {}\nexam = {}\ninputs = {}\n\n[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
                     lang = \"en-GB\"\nstyles = [\"main.fsty\"]\n\n\
                     [variants.slides]\ntargets = [\"pptx\"]\n\n\
                     [output]\nembed-fonts = true\n";
@@ -742,7 +742,7 @@ fn pptx_embeds_the_fonts_its_steps_set() {
 /// which no slide's text has, with or without a slide number.
 #[test]
 fn pptx_embeds_the_letters_of_the_footer() {
-    let manifest = "[components]\nexam = {}\ninputs = {}\n\n[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
+    let manifest = "[components]\nunits = {}\nexam = {}\ninputs = {}\n\n[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
                     lang = \"en-GB\"\nstyles = [\"main.fsty\"]\n\n\
                     [variants.slides]\ntargets = [\"pptx\"]\n\n\
                     [output]\nembed-fonts = true\n";

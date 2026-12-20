@@ -35,4 +35,3 @@ fn places_of_significant_figures() {
     assert_eq!(place("0.020", 2), -3);
     assert_eq!(place("0.00", 3), -2);
 }
-

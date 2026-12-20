@@ -11,6 +11,9 @@ use folio::style::{NodeName, Styled, StyledNode};
 use folio::{Lang, Severity, Target, World, diag};
 
 const MANIFEST: &str = "\
+[components]
+units = {}
+
 [project]
 entry = \"main.fol\"
 edition = \"2027\"
@@ -25,8 +28,39 @@ fn world(main: &str, sheet: &str) -> World {
     world
 }
 
-/// The formulas of the equations in `main`, in order, as
-/// `folio_math::Formula::repr` writes them.
+/// A formula as `folio_math::Formula::repr` writes it, but each maths
+/// call as its function and plain text, with plain spaces: `units.qty(9.81
+/// m s⁻²)`.
+fn compact(formula: &folio_math::Formula) -> String {
+    let format = folio_math::number::NumberFormat::POINT;
+    let mut lines = Vec::new();
+    for line in formula.lines() {
+        let nodes: Vec<String> = line
+            .row
+            .nodes()
+            .iter()
+            .map(|node| match node {
+                folio_math::Node::Call(call) => {
+                    let plain = call.plain_text(&format).unwrap_or_default();
+                    format!(
+                        "{}({})",
+                        call.function,
+                        plain.as_str().replace(['\u{202f}', '\u{a0}'], " ")
+                    )
+                }
+                node => {
+                    let repr = folio_math::Row::new([node.clone()]).repr();
+                    repr[1..repr.len() - 1].to_owned()
+                }
+            })
+            .collect();
+        lines.push(format!("[{}]", nodes.join(", ")));
+    }
+    lines.join(" \\ ")
+}
+
+/// The formulas of the equations in `main`, in order, as [`compact`]
+/// writes them.
 fn formulas(main: &str) -> Vec<String> {
     fn walk(content: &Content, out: &mut Vec<String>) {
         for node in content.nodes() {
@@ -36,7 +70,7 @@ fn formulas(main: &str) -> Vec<String> {
             if element.name.to_string() == "math"
                 && let Some(Value::Math(formula)) = element.field("tree")
             {
-                out.push(formula.repr());
+                out.push(compact(formula));
             }
             for (_, value) in element.fields.iter() {
                 if let Value::Content(inner) = value {
@@ -87,13 +121,13 @@ fn quantities_in_equations() {
              $unit(\"kg m^2 s^-1\")$ $qty(-1.60e-19, \"C\")$ $qty(9.80, \"N kg^-1\")$"
         ),
         [
-            "[g, rel(=), qty(9.81, unit: \"m s^-2\")]",
-            "[qty(2.31, pm: 0.02, unit: \"m\")]",
-            "[qty(6.02e23)]",
-            "[qty(unit: \"kg m^2 s^-1\")]",
+            "[g, rel(=), units.qty(9.81 m s⁻²)]",
+            "[units.qty((2.31 ± 0.02) m)]",
+            "[num(6.02×10²³)]",
+            "[units.unit(kg m² s⁻¹)]",
             // The digits are kept as written: `9.80` has three figures.
-            "[qty(-1.60e-19, unit: \"C\")]",
-            "[qty(9.80, unit: \"N kg^-1\")]",
+            "[units.qty(−1.60×10⁻¹⁹ C)]",
+            "[units.qty(9.80 N kg⁻¹)]",
         ]
     );
 }
@@ -108,17 +142,17 @@ fn values_from_scripts_and_rounding() {
              $qty(#(1/3), \"s\", digits: 2)$ $num(\"0.50\")$ $num(9.996, digits: 3)$"
         ),
         [
-            "[qty(14.7, unit: \"m\")]",
-            "[qty(14.7, unit: \"m\")]",
-            "[qty(0.33, unit: \"s\")]",
-            "[qty(0.50)]",
-            "[qty(10.0)]",
+            "[units.qty(14.7 m)]",
+            "[units.qty(14.7 m)]",
+            "[units.qty(0.33 s)]",
+            "[num(0.50)]",
+            "[num(10.0)]",
         ]
     );
     // A carry moves a power of ten along: never `10 × 10³`.
     assert_eq!(
         formulas("$num(9.99e3, digits: 2)$ $num(-0)$"),
-        ["[qty(1.0e4)]", "[qty(0)]"]
+        ["[num(1.0×10⁴)]", "[num(0)]"]
     );
 }
 
@@ -130,11 +164,11 @@ fn quantities_in_text() {
              #num(6.02e23) #unit(\"ohm\") #num(2/3, digits: 2)"
         ),
         [
-            "[qty(9.81, unit: \"m s^-2\")]",
-            "[qty(9.80, pm: 0.05, unit: \"m\")]",
-            "[qty(6.02e23)]",
-            "[qty(unit: \"Ω\")]",
-            "[qty(0.67)]",
+            "[units.qty(9.81 m s⁻²)]",
+            "[units.qty((9.80 ± 0.05) m)]",
+            "[num(6.02×10²³)]",
+            "[units.unit(Ω)]",
+            "[num(0.67)]",
         ]
     );
 }
@@ -152,13 +186,13 @@ fn floats_in_text_as_written() {
              #num(+1.5e3)"
         ),
         [
-            "[qty(3e8, unit: \"m s^-1\")]",
-            "[qty(3.00e8, unit: \"m s^-1\")]",
-            "[qty(300000000.0, unit: \"m s^-1\")]",
-            "[qty(2.0, unit: \"m\")]",
-            "[qty(-1.6e-19, unit: \"C\")]",
-            "[qty(1e8, pm: 1e6, unit: \"m\")]",
-            "[qty(1.5e3)]",
+            "[units.qty(3×10⁸ m s⁻¹)]",
+            "[units.qty(3.00×10⁸ m s⁻¹)]",
+            "[units.qty(300 000 000.0 m s⁻¹)]",
+            "[units.qty(2.0 m)]",
+            "[units.qty(−1.6×10⁻¹⁹ C)]",
+            "[units.qty((1×10⁸ ± 1×10⁶) m)]",
+            "[num(1.5×10³)]",
         ]
     );
     // A script's function hands the spelling on, in text and in an
@@ -170,16 +204,16 @@ fn floats_in_text_as_written() {
              #qty(2.31, \"m\", pm: 0.020)"
         ),
         [
-            "[qty(3.00e8, unit: \"m s^-1\")]",
-            "[c, rel(=), qty(3.00e8, unit: \"m s^-1\")]",
-            "[qty(3.00e8, unit: \"m\")]",
-            "[qty(2.31, pm: 0.020, unit: \"m\")]",
+            "[units.qty(3.00×10⁸ m s⁻¹)]",
+            "[c, rel(=), units.qty(3.00×10⁸ m s⁻¹)]",
+            "[units.qty(3.00×10⁸ m)]",
+            "[units.qty((2.31 ± 0.020) m)]",
         ]
     );
     // Text matches the same call in an equation.
     assert_eq!(
         formulas("$qty(3.00e8, \"m s^-1\")$ $qty(2.0, \"m\")$"),
-        ["[qty(3.00e8, unit: \"m s^-1\")]", "[qty(2.0, unit: \"m\")]",]
+        ["[units.qty(3.00×10⁸ m s⁻¹)]", "[units.qty(2.0 m)]",]
     );
     assert_eq!(
         formulas(
@@ -188,12 +222,12 @@ fn floats_in_text_as_written() {
              #qty(1.2e5 * 1.0, \"Pa\") #num(-(2.0)) $qty(#(0.25 * 0.004), \"m\")$"
         ),
         [
-            "[qty(3e8, unit: \"m s^-1\")]",
-            "[qty(3e8, unit: \"m\")]",
-            "[qty(1500, unit: \"J\")]",
-            "[qty(1.2e5, unit: \"Pa\")]",
-            "[qty(-2)]",
-            "[qty(1e-3, unit: \"m\")]",
+            "[units.qty(3×10⁸ m s⁻¹)]",
+            "[units.qty(3×10⁸ m)]",
+            "[units.qty(1500 J)]",
+            "[units.qty(1.2×10⁵ Pa)]",
+            "[num(−2)]",
+            "[units.qty(1×10⁻³ m)]",
         ]
     );
 }
@@ -207,10 +241,10 @@ fn prefixed_unit_names() {
             "#qty(4.7, \"kohm\") #qty(2.2, \"Mohm\") $qty(15, \"mohm\")$ #unit(\"microohm m\")"
         ),
         [
-            "[qty(4.7, unit: \"kΩ\")]",
-            "[qty(2.2, unit: \"MΩ\")]",
-            "[qty(15, unit: \"mΩ\")]",
-            "[qty(unit: \"µΩ m\")]",
+            "[units.qty(4.7 kΩ)]",
+            "[units.qty(2.2 MΩ)]",
+            "[units.qty(15 mΩ)]",
+            "[units.unit(µΩ m)]",
         ]
     );
     assert_eq!(
@@ -251,8 +285,8 @@ fn quantity_errors() {
     assert_eq!(
         errors("$qty(9.81)$ $unit()$ $num(1, 2)$"),
         [
-            error("`qty` takes a value and a unit", "qty(9.81)"),
-            error("`unit` takes a unit", "unit()"),
+            error("`qty` needs its argument `unit`", "qty(9.81)"),
+            error("`unit` needs its argument `unit`", "unit()"),
             error("`num` takes a value", "num(1, 2)"),
         ]
     );
@@ -272,7 +306,7 @@ fn quantity_errors() {
         [
             error("`/` cannot be part of a unit", "m/s"),
             error("the power of a unit is an integer", "m^x"),
-            error("expected a unit, found an int", "5"),
+            error("`unit` of `qty` takes text", "5"),
         ]
     );
     assert_eq!(
@@ -295,7 +329,7 @@ fn quantity_errors() {
         errors("#qty(\"x\", \"m\") #unit(3) #num(true)"),
         [
             error("`x` is not a number", "\"x\""),
-            error("expected a unit, found an int", "3"),
+            error("`unit` of `units.unit` takes text, found an int", "3"),
             error("expected a number, found a bool", "true"),
         ]
     );
@@ -438,23 +472,23 @@ fn digits_round_the_uncertainty_and_the_value_follows() {
              $num(2.71828, pm: 0.096, digits: 1)$ $num(5, pm: 0.02, digits: 2)$"
         ),
         [
-            "[qty(1.5, pm: 0.3, unit: \"m\")]",
-            "[qty(12.345, pm: 0.021, unit: \"m\")]",
-            "[qty(9.81, pm: 0.05, unit: \"m s^-2\")]",
-            "[qty(1230, pm: 60)]",
-            "[qty(3.0041e8, pm: 2.6e5, unit: \"m s^-1\")]",
-            "[qty(0, pm: 3)]",
+            "[units.qty((1.5 ± 0.3) m)]",
+            "[units.qty((12.345 ± 0.021) m)]",
+            "[units.qty((9.81 ± 0.05) m s⁻²)]",
+            "[num(1230 ± 60)]",
+            "[units.qty((3.0041×10⁸ ± 2.6×10⁵) m s⁻¹)]",
+            "[num(0 ± 3)]",
             // The carry makes `0.096` `0.1`: the value follows to tenths.
-            "[qty(2.7, pm: 0.1)]",
+            "[num(2.7 ± 0.1)]",
             // Padded to the uncertainty's place.
-            "[qty(5.000, pm: 0.020)]",
+            "[num(5.000 ± 0.020)]",
         ]
     );
     // A value that rounds to zero needs no power of ten.
     assert_eq!(
         formulas("$num(1.5e3, pm: 2e4, digits: 1)$ $num(9.96e3, pm: 0.5e3, digits: 1)$"),
-        ["[qty(0, pm: 2e4)]", "[qty(10.0e3, pm: 0.5e3)]"]
+        ["[num(0 ± 2×10⁴)]", "[num((10.0 ± 0.5)×10³)]"]
     );
     // Without an uncertainty, `digits` rounds the value as before.
-    assert_eq!(formulas("$num(1.25, digits: 1)$"), ["[qty(1)]"]);
+    assert_eq!(formulas("$num(1.25, digits: 1)$"), ["[num(1)]"]);
 }

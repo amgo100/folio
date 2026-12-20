@@ -173,4 +173,3 @@ fn unit_name(symbol: &str, form: Form, lang: Lang, registry: &UnitRegistry) -> S
     }
     symbol.to_owned()
 }
-

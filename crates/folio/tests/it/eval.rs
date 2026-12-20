@@ -2017,8 +2017,8 @@ fn top_level_items_keep_what_they_bind_and_the_hints_they_give() {
     );
     assert!(logged.text(None).contains("help"));
 
-    let inline = errors("#let range-of(a, b) = a * b\n\nRange: $qty(range-of(3, 4), m)$\n");
-    let item = errors("#let range-of(a, b) = a * b\n\n- Range: $qty(range-of(3, 4), m)$\n");
+    let inline = errors("#let range-of(a, b) = a * b\n\nRange: $num(range-of(3, 4))$\n");
+    let item = errors("#let range-of(a, b) = a * b\n\n- Range: $num(range-of(3, 4))$\n");
     assert!(inline.contains("write `#range-of"), "{inline}");
     assert!(item.contains("write `#range-of"), "{item}");
 

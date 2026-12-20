@@ -152,7 +152,10 @@ impl Component for Units {
 pub fn math_functions() -> Vec<MathFunctionDecl> {
     vec![
         MathFunctionDecl::new(name("qty"))
-            .with_param(MathParamDecl::positional(name("value"), MathParamKind::Number))
+            .with_param(MathParamDecl::positional(
+                name("value"),
+                MathParamKind::Number,
+            ))
             .with_param(MathParamDecl::positional(name("unit"), MathParamKind::Text))
             .with_param(MathParamDecl::named(name("pm"), MathParamKind::Number))
             .with_param(MathParamDecl::named(name("digits"), MathParamKind::Value))
@@ -171,7 +174,9 @@ pub fn math_functions() -> Vec<MathFunctionDecl> {
 /// A number argument, which the core gives as a literal.
 fn number(args: &MathArgs, param: &str) -> Result<Option<Decimal>, MathError> {
     args.number(param)
-        .map(|literal| Decimal::parse(literal).map_err(|message| MathError::new(message).at(name(param))))
+        .map(|literal| {
+            Decimal::parse(literal).map_err(|message| MathError::new(message).at(name(param)))
+        })
         .transpose()
 }
 
@@ -317,7 +322,7 @@ fn constant(args: &MathArgs, registry: &UnitRegistry) -> Result<MathOutput, Math
         Some(Value::Str(s)) if s == "both" => Show::Both,
         Some(_) => {
             return Err(
-                MathError::new("`show` is \"value\", \"symbol\" or \"both\"").at(name("show"))
+                MathError::new("`show` is \"value\", \"symbol\" or \"both\"").at(name("show")),
             );
         }
     };

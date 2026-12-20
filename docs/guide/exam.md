@@ -37,6 +37,7 @@ variants number questions and parts alike:
 ```toml
 [components]
 exam = {}
+units = {}
 
 [variants.exam]
 targets = ["pdf"]

@@ -735,14 +735,7 @@ pub(crate) fn renderings(
     let mut texts: Vec<EcoString> = Vec::new();
     for combination in &combinations {
         let pieces = behaviour.text(&view, combination)?;
-        let text = plain_pieces(
-            &pieces,
-            element,
-            lang,
-            format,
-            db,
-            project,
-        );
+        let text = plain_pieces(&pieces, element, lang, format, db, project);
         if !texts.contains(&text) {
             texts.push(text);
         }

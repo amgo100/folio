@@ -1161,7 +1161,10 @@ impl<'a> Cx<'a> {
         if let Some(quantity) = lone_quantity(&math.formula) {
             let set = styles::complete_run(&run, &self.defaults);
             let narrow = self.narrow_space(&set);
-            for piece in quantity.plain_pieces(&math.settings.number).unwrap_or_default() {
+            for piece in quantity
+                .plain_pieces(&math.settings.number)
+                .unwrap_or_default()
+            {
                 let text = match narrow {
                     true => piece.text.to_string(),
                     false => piece.text.replace("\u{202F}", "\u{a0}").to_string(),

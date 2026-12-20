@@ -10,6 +10,7 @@ styles = ["styles/multicol.fsty"]
 
 [components]
 multicol = {}
+units = {}
 
 # Word sets each column set as a continuous section in columns, and the
 # glossary's pages as a section of three (SPEC §13.2, #120).

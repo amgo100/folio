@@ -440,9 +440,10 @@ declares them in `folio.toml`:
 inputs = {}
 plot = {}
 timer = {}
+units = {}
 ```
 
-The graph below needs `plot` too.
+The graph below needs `plot` too, and its quantities `units`.
 
 A countdown starts on a step, on a button, on a click, or by hand:
 

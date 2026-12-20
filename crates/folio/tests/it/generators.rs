@@ -243,7 +243,7 @@ impl Component for Shapes {
 
 const MANIFEST: &str = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
                         styles = [\"main.fsty\"]\n\n\
-                        [components]\nshapes = { version = \"0.0.0\" }\n";
+                        [components]\nunits = {}\nshapes = { version = \"0.0.0\" }\n";
 
 const GROUPED: &str = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
                        styles = [\"main.fsty\"]\n\n\
@@ -251,7 +251,7 @@ const GROUPED: &str = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncomp
                        [variants.scheme]\ntargets = [\"pdf\"]\n\n\
                        [numbering-groups.group]\nvariants = [\"paper\", \"scheme\"]\n\
                        shared-counters = []\n\n\
-                       [components]\nshapes = { version = \"0.0.0\" }\n";
+                       [components]\nunits = {}\nshapes = { version = \"0.0.0\" }\n";
 
 const MAIN: &str = "#diagram[\n  #slab(height: 2)\n  #slab(height: 3, class: \"answer\")\n]\n";
 

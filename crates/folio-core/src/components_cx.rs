@@ -100,11 +100,18 @@ pub fn plain_quantity(
             return None;
         };
         let args = MathArgs::new()
-            .with((*value_param).clone(), MathArg::Number(number.to_string().into()))
+            .with(
+                (*value_param).clone(),
+                MathArg::Number(number.to_string().into()),
+            )
             .with((*unit_param).clone(), MathArg::Text(unit.into()));
         let output = resolved
             .component
-            .math(resolved.item.name.as_str(), &args, components_cx(db, project))?
+            .math(
+                resolved.item.name.as_str(),
+                &args,
+                components_cx(db, project),
+            )?
             .ok()?;
         output.plain
     });

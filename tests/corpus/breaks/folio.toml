@@ -5,6 +5,9 @@ compiler = "0.0.0"
 lang = "en-GB"
 styles = ["styles/breaks.fsty"]
 
+[components]
+units = {}
+
 # SPEC §11.2: every block that starts a page in the PDF starts one in
 # Word, whatever it writes first: a display formula, ruled lines or a
 # table (#997).

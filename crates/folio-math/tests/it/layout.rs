@@ -166,7 +166,13 @@ fn quantity_runs(value: &str, unit: &str, alphabet: Option<folio_math::MathVaria
                 None => power,
             };
             sup.push(Node::number(digits.into(), span));
-            nodes.push(Node::attach(Row::new([atom]), None, Some(Row::new(sup)), 0, span));
+            nodes.push(Node::attach(
+                Row::new([atom]),
+                None,
+                Some(Row::new(sup)),
+                0,
+                span,
+            ));
         }
     }
     let mut node = Node::Call(Arc::new(folio_math::MathCall {

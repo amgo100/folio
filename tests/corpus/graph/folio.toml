@@ -7,6 +7,7 @@ styles = ["styles/graph.fsty"]
 
 [components]
 plot = {}
+units = {}
 
 # SPEC §13.3: the plot example verbatim, as a question on a paper and its
 # mark scheme. The paper hides the answer line and the fit and shows graph

@@ -401,7 +401,6 @@ impl Decimal {
             exponent: Some(exponent),
         }
     }
-
 }
 
 impl Display for Decimal {
@@ -507,7 +506,9 @@ impl Measured {
     /// written once, after parentheses.
     fn shared(&self) -> Option<i32> {
         let pm = self.pm.as_ref()?;
-        self.value.exponent.filter(|_| self.value.exponent == pm.exponent)
+        self.value
+            .exponent
+            .filter(|_| self.value.exponent == pm.exponent)
     }
 
     /// The value and the uncertainty without the power of ten they share.

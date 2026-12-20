@@ -7,7 +7,7 @@ use folio::{BuildKey, Target, World};
 
 const PACKAGE: &str = "\
 [package]
-name = \"@school/units\"
+name = \"@school/measures\"
 version = \"1.0.0\"
 folio-component = \"1\"
 edition = \"2027\"
@@ -44,7 +44,7 @@ fn world_with(package: &str, lang: &str, text: &str) -> World {
     let manifest = format!(
         "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
          lang = \"{lang}\"\nstyles = [\"styles/main.fsty\"]\n\n\
-         [components]\n\"@school/units\" = {{ path = \"units\" }}\n"
+         [components]\nunits = {{}}\n\"@school/measures\" = {{ path = \"units\" }}\n"
     );
     let mut world = World::builder().build(&manifest, None).unwrap();
     world
@@ -143,7 +143,7 @@ fn a_name_no_unit_has_is_still_an_error() {
 
 #[test]
 fn without_a_component_there_are_no_constants() {
-    let empty = "[package]\nname = \"@school/units\"\nversion = \"1.0.0\"\n\
+    let empty = "[package]\nname = \"@school/measures\"\nversion = \"1.0.0\"\n\
                  folio-component = \"1\"\nedition = \"2027\"\n";
     let messages = diagnostics(&world_with(empty, "en-GB", "$constant(\"g\")$\n"));
     assert_eq!(messages.len(), 1, "{messages:?}");
@@ -199,7 +199,7 @@ fn a_clash_with_the_si_set_is_an_error_at_the_component() {
     let messages = diagnostics(&world_with(&package, "en-GB", "$qty(3, \"m\")$\n"));
     assert_eq!(messages.len(), 1, "{messages:?}");
     assert!(
-        messages[0].contains("unit `m` of `@school/units` is left out"),
+        messages[0].contains("unit `m` of `@school/measures` is left out"),
         "{messages:?}"
     );
     // The core's metre stands.

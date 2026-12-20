@@ -16,11 +16,12 @@
 //! other spellings a source may write, for a symbol that is hard to type:
 //! `ohm` for `Ω`, `degC` for `°C`.
 
-
 use std::sync::{Arc, OnceLock};
 
 use ecow::{EcoString, EcoVec, eco_format, eco_vec};
-use folio_component::{ComponentIssue, ComponentsCx, ConstantDecl, PhraseDecl, PrefixDecl, UnitDecl};
+use folio_component::{
+    ComponentIssue, ComponentsCx, ConstantDecl, PhraseDecl, PrefixDecl, UnitDecl,
+};
 
 use folio_component::Decimal;
 

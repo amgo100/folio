@@ -1037,6 +1037,7 @@ pub(super) fn no_units(span: Span, what: &str) -> EvalError {
         eco_format!("{what} is set as plain text: no component in use declares `qty` and `unit`"),
     )
     .with_hint("declare the `units` component in `[components]` of folio.toml: `units = {}`")
+    .with_code("no-units")
 }
 
 impl Vm<'_> {

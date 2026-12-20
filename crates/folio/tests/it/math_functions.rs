@@ -253,7 +253,6 @@ fn call_body(row: &Row) -> Row {
     }
 }
 
-
 #[test]
 fn a_maths_function_can_set_a_quantity_as_the_core_does() {
     for (value, unit) in [

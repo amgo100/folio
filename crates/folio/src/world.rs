@@ -11,7 +11,7 @@ use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::time::Duration;
 
 use ecow::{EcoString, EcoVec};
-use folio_component::{Name, Registry, Target};
+use folio_component::{Component, Name, Registry, Target};
 use folio_core::db::{
     BuildMode, Bytes, DataFile, Durability, FileContent, FileRead, Project, SourceFile, Unreadable,
 };
@@ -250,32 +250,38 @@ impl WorldBuilder {
     /// SPEC §3.6). Their default stylesheets, compiled ahead of time, are
     /// handed to the core (#438, #1558).
     pub fn first_party() -> Registry {
+        Self::first_party_but(None)
+    }
+
+    /// The first-party components but the one named `but`, for a host that
+    /// registers its own copy of that one beside the others, as the
+    /// conformance suite's does (SPEC §3.5).
+    pub fn first_party_but(but: Option<&str>) -> Registry {
+        fn add(registry: &mut Registry, but: Option<&str>, component: impl Component + 'static) {
+            if but != Some(component.manifest().name.as_str()) {
+                registry
+                    .register(component)
+                    .expect("the first-party components register cleanly");
+            }
+        }
         folio_core::style::register_precompiled(crate::first_party_sheets::SHEETS);
         let mut registry = Registry::new();
-        registry
-            .register(folio_component_exam::Exam::new())
-            .expect("the first-party components register cleanly");
-        registry
-            .register(folio_component_plot::Plot::new())
-            .expect("the first-party components register cleanly");
-        registry
-            .register(folio_component_timer::Timer::new())
-            .expect("the first-party components register cleanly");
-        registry
-            .register(folio_component_inputs::Inputs::new())
-            .expect("the first-party components register cleanly");
-        registry
-            .register(folio_component_multicol::Multicol::new())
-            .expect("the first-party components register cleanly");
-        registry
-            .register(folio_component_physics::Physics::new())
-            .expect("the first-party components register cleanly");
-        registry
-            .register(folio_component_citations::Citations::new())
-            .expect("the first-party components register cleanly");
-        registry
-            .register(folio_component_units::Units::new())
-            .expect("the first-party components register cleanly");
+        add(&mut registry, but, folio_component_exam::Exam::new());
+        add(&mut registry, but, folio_component_plot::Plot::new());
+        add(&mut registry, but, folio_component_timer::Timer::new());
+        add(&mut registry, but, folio_component_inputs::Inputs::new());
+        add(
+            &mut registry,
+            but,
+            folio_component_multicol::Multicol::new(),
+        );
+        add(&mut registry, but, folio_component_physics::Physics::new());
+        add(
+            &mut registry,
+            but,
+            folio_component_citations::Citations::new(),
+        );
+        add(&mut registry, but, folio_component_units::Units::new());
         registry
     }
 

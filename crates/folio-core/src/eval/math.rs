@@ -499,7 +499,10 @@ impl Vm<'_> {
             }
             None if self.component_math_call(&name, call, out)? => Ok(()),
             None => match callee {
-                ast::MathAccess::MathIdent(_) => Err(unknown_name(&name, callee.span()).into()),
+                ast::MathAccess::MathIdent(_) => Err(self
+                    .undeclared_math_function(&name, callee.span())
+                    .unwrap_or_else(|| unknown_name(&name, callee.span()))
+                    .into()),
                 ast::MathAccess::MathFieldAccess(_) => {
                     Err(unknown_symbol(&name, callee.span()).into())
                 }
@@ -651,8 +654,7 @@ impl Vm<'_> {
                 ast::Arg::Named(named) if numeric && named.name().get() == "pm" => {
                     pm = Some(named.expr());
                 }
-                ast::Arg::Named(named) if numeric && named.name().get() == "digits" =>
-                {
+                ast::Arg::Named(named) if numeric && named.name().get() == "digits" => {
                     digits = Some(named.expr());
                 }
                 ast::Arg::Named(named)
@@ -1382,7 +1384,6 @@ fn tex_sub_range(text: &str, range: std::ops::Range<usize>) -> Option<SubRange> 
     let before = text[..range.start].chars().next_back()?;
     SubRange::new(range.start - before.len_utf8(), range.start)
 }
-
 
 /// The text of a math expression that may be a decimal literal, without
 /// its spaces: `-9.81`, `6.02e23` (which math reads as a number and a

@@ -282,4 +282,3 @@ fn superscript_char(c: char) -> char {
         c => c,
     }
 }
-

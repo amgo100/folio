@@ -9,6 +9,7 @@ styles = ["styles/physics.fsty"]
 # declared, as every project that uses them declares them (D-1560-1).
 [components]
 physics = {}
+units = {}
 
 [variants.notes]
 targets = ["pdf", "docx"]

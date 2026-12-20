@@ -1831,12 +1831,8 @@ impl<'a> Vm<'a> {
                 return Err(EvalError::undeclared(ident.span(), &undeclared, message).into());
             }
             // A maths function, which text calls too (`#qty(..)`).
-            if let Some(undeclared) =
-                host.undeclared(Kind::MathFunction, &QualifiedName::unqualified(plain.clone()))
-            {
-                let undeclared = undeclared.at(at());
-                let message = undeclared.message(Some(Kind::MathFunction), name);
-                return Err(EvalError::undeclared(ident.span(), &undeclared, message).into());
+            if let Some(error) = self.undeclared_math_function(name, ident.span()) {
+                return Err(error.into());
             }
             if let Some(undeclared) = host.undeclared_namespace(name) {
                 let undeclared = undeclared.at(at());
@@ -1845,6 +1841,18 @@ impl<'a> Vm<'a> {
             }
         }
         Err(self.unknown_variable(name, ident.span()).into())
+    }
+
+    /// The error of a call of a maths function of a first-party component
+    /// that folio.toml does not declare (D-1557-1).
+    pub(super) fn undeclared_math_function(&self, name: &str, span: Span) -> Option<EvalError> {
+        let host = component_host(self.db, self.project).as_ref()?;
+        let plain = Name::new(name)?;
+        let undeclared = host.undeclared(Kind::MathFunction, &QualifiedName::unqualified(plain))?;
+        let undeclared =
+            undeclared.at(crate::db::component_insertion(self.db, self.project).as_ref());
+        let message = undeclared.message(Some(Kind::MathFunction), name);
+        Some(EvalError::undeclared(span, &undeclared, message))
     }
 
     /// The error of a name nothing binds, with the bound name closest to

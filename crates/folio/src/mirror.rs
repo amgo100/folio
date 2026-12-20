@@ -162,9 +162,7 @@ pub fn page_mirror(
                     continue;
                 }
                 let lang = SpeechLang::from_tag(&math.settings.lang);
-                let speech = math
-                    .formula
-                    .speech(&math.settings.number, lang);
+                let speech = math.formula.speech(&math.settings.number, lang);
                 spoken
                     .entry(math.location)
                     .and_modify(|s| {
@@ -258,9 +256,7 @@ pub fn formula_speech(
                 continue;
             }
             let lang = SpeechLang::from_tag(&math.settings.lang);
-            let speech = math
-                .formula
-                .speech(&math.settings.number, lang);
+            let speech = math.formula.speech(&math.settings.number, lang);
             match &mut best {
                 Some((r, said)) if *r == range => {
                     if said.as_deref() != Some(speech.as_str()) {
