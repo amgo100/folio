@@ -52,18 +52,21 @@ test("Ctrl+` closes and opens the dock, the keyboard going to its source", { ski
     || document.getElementById("source").shadowRoot?.activeElement !== null);
 });
 
-test("the view switch and the dock's Word outline tab agree", { skip }, async () => {
+test("the Word outline shows in the centre or in its dock tab", { skip }, async () => {
   const { window } = studio;
   const views = window.getByRole("radiogroup", { name: "View" });
   const dock = window.getByRole("tablist", { name: "Dock panels" });
-  // The view chosen in the title bar opens the dock's tab.
+  // The view chosen in the title bar shows the outline in the centre
+  // (#1570), and the dock does not offer it twice.
   await views.getByRole("radio", { name: "Word outline" }).click();
-  assert.equal(await dock.getByRole("tab", { name: "Word outline" }).getAttribute("aria-selected"), "true");
-  // Leaving the tab in the dock gives the pages back in the switch.
+  await window.waitForFunction(() => document.body.classList.contains("view-outline"));
+  assert.equal(await dock.getByRole("tab", { name: "Word outline" }).count(), 0);
+  // Back to the pages: the dock's tab shows it beside them.
+  await views.getByRole("radio", { name: "Pages" }).click();
+  await dock.getByRole("tab", { name: "Word outline" }).click();
+  await window.locator("#dock #outline").waitFor({ state: "visible", timeout: 30_000 });
+  assert.equal(await views.getByRole("radio", { name: "Pages" }).getAttribute("aria-checked"), "true");
   await dock.getByRole("tab", { name: "Source" }).click();
-  await window.waitForFunction(() =>
-    document.querySelector("#view [data-view=pages]")?.getAttribute("aria-checked") === "true");
-  assert.equal(await views.getByRole("radio", { name: "Word outline" }).getAttribute("aria-checked"), "false");
 });
 
 test("the status bar's problems open the dock's Problems tab", { skip }, async () => {

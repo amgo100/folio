@@ -11,7 +11,13 @@ window's session, so their edits are undone, saved and shared with other
 windows as typing is. A view switcher shows the build's pages, a deck's
 slides (its live build) or the variant's Word outline (#153), and a second
 page editor shows another variant beside the first, on its own port to the
-core, both editing the same buffers. A right-click on the pages offers
+core, both editing the same buffers. Compare (#1570) heads each pane with
+its variant, in the variant's colour, and the page in view, scrolls the
+panes together unless *Scroll together* is off, and selects in the first
+pane what is selected in the second, so the source follows it. The Slides
+view lists a deck's slides as thumbnails in the navigator with the step
+cards of the slide in view over the pages, and the Word outline view shows
+the outline in place of the pages (`src/renderer/views.ts`). A right-click on the pages offers
 *Edit source*, which opens the source pane where the text is written or
 the call that made it, and go-to-definition shows an element's schema page
 where no file declares it (#157).

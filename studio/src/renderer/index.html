@@ -6,6 +6,7 @@
 <title>Folio Studio</title>
 <link rel="stylesheet" href="style.css">
 <link rel="stylesheet" href="export.css">
+<link rel="stylesheet" href="views.css">
 <script type="module" src="app.js"></script>
 </head>
 <body class="no-project no-deck">
@@ -21,7 +22,16 @@
   <span class="sep" aria-hidden="true"></span>
   <folio-build-switcher id="builds"></folio-build-switcher>
   <span id="variant-role" class="variant-role" hidden></span>
-  <label class="compare" title="Compare with another variant"><svg viewBox="0 0 16 16" aria-hidden="true"><rect x="1.5" y="2.5" width="5.5" height="11" rx="1"/><rect x="9" y="2.5" width="5.5" height="11" rx="1"/></svg><span class="label">Compare</span> <select id="compare" aria-label="Variant beside it"></select></label>
+  <div id="compare-bar" class="compare" role="group" aria-label="Compare variants" title="Compare with another variant">
+    <svg viewBox="0 0 16 16" aria-hidden="true" class="compare-off"><rect x="1.5" y="2.5" width="5.5" height="11" rx="1"/><rect x="9" y="2.5" width="5.5" height="11" rx="1"/></svg>
+    <span class="label compare-off">Compare</span>
+    <span class="compare-on compare-word compare-lead">Comparing</span>
+    <span id="compare-this" class="variant-pill compare-on"></span>
+    <span class="compare-on compare-word">with</span>
+    <select id="compare" aria-label="Variant beside it"></select>
+    <button type="button" id="compare-close" class="compare-on compare-close" aria-label="Stop comparing">✕</button>
+  </div>
+  <label class="check compare-on" title="Scroll the two variants together"><input type="checkbox" id="compare-scroll" checked> <span class="label">Scroll together</span></label>
   <label class="check" title="Show what this variant hides"><input type="checkbox" id="ghosts" disabled> <span class="label">Show hidden</span></label>
   <span class="sep" aria-hidden="true"></span>
   <div id="view" class="segmented" role="radiogroup" aria-label="View"></div>
