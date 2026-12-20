@@ -245,15 +245,18 @@ Creates a project from a template:
 folio new exam physics-test
 folio new notes
 folio new slides lesson
+folio new --package ../house house-notes waves
 ```
 
-| Argument | Meaning |
+| Argument or option | Meaning |
 | --- | --- |
 | `<TEMPLATE>` | `notes`, `slides` (a lesson's slides, as PDF and PowerPoint, and its handout), or one a component offers, such as `exam` (a question paper and its mark scheme) |
 | `[DIR]` | The folder to create the project in [default: one named after the template, in the current folder] |
+| `--package <PACKAGE>` | A package's directory, whose templates are offered too; the project declares the package by its path |
 
 - The project uses only bundled fonts and components that come with Folio, so it builds at once, without a network.
 - `notes` and `slides` are Folio's own templates; `exam` comes with the exam component, and other components that come with Folio may add theirs. `folio new` with an unknown name lists every template.
+- A package offers templates in its `folio-package.toml` (`[templates.<name>]`). `--package` names the package's folder, and the project made from one of its templates declares the package by its path from the new project. Lock it with `folio components update` before the first build.
 - The folder may already hold other files, but `folio new` refuses, writing nothing, if it holds a `folio.toml` or a file it would write (exit code 1).
 - `slides` writes `out/main-slides.pdf` and `out/main-slides.pptx`, and the handout `out/main-handout.pdf` and `out/main-handout.docx` (see [Slides](slides.md)). Any other template name is an error (exit code 2).
 
