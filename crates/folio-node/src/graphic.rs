@@ -13,6 +13,7 @@ use std::ops::Range;
 
 use folio::Point;
 use folio::graphic::{Graphic, Part};
+use folio::edit::graphic::NewPrimitive;
 use serde::Deserialize;
 use serde_json::{Value, json};
 
@@ -43,6 +44,80 @@ pub enum GraphicOp {
         /// How far along `y`.
         dy: f64,
     },
+    /// `{"op": "add", "draw": {start, end}, "primitive": {"kind": "rect",
+    /// "from": [0, 0], "to": [2, 1]}}`: a new primitive at the end of the
+    /// body of the `#draw` call at `draw` (API 0.2.33).
+    Add {
+        /// The `#draw` call's bytes, as the graphic's `call` gives them.
+        draw: Range<usize>,
+        /// What it gains.
+        primitive: NewPrimitiveJson,
+    },
+    /// `{"op": "delete", "call": {start, end}}`: the primitive whose call
+    /// is at `call` taken away (API 0.2.33).
+    Delete {
+        /// The call's bytes.
+        call: Range<usize>,
+    },
+}
+
+/// A new primitive as JSON gives it, in the drawing's units.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum NewPrimitiveJson {
+    /// `{"kind": "rect", "from": [x, y], "to": [x, y]}`.
+    Rect {
+        /// One corner.
+        from: [f64; 2],
+        /// The opposite corner.
+        to: [f64; 2],
+    },
+    /// `{"kind": "circle", "centre": [x, y], "radius": r}`.
+    Circle {
+        /// Its centre.
+        centre: [f64; 2],
+        /// Its radius.
+        radius: f64,
+    },
+    /// `{"kind": "path", "points": [[x, y], ..]}`.
+    Path {
+        /// Its points.
+        points: Vec<[f64; 2]>,
+    },
+    /// `{"kind": "arrow", "from": [x, y], "to": [x, y]}`.
+    Arrow {
+        /// Where it starts.
+        from: [f64; 2],
+        /// Where its head is.
+        to: [f64; 2],
+    },
+    /// `{"kind": "label", "at": [x, y], "text": "v"}`.
+    Label {
+        /// Where it stands.
+        at: [f64; 2],
+        /// Its text.
+        text: String,
+    },
+}
+
+impl From<&NewPrimitiveJson> for NewPrimitive {
+    fn from(p: &NewPrimitiveJson) -> Self {
+        match p {
+            NewPrimitiveJson::Rect { from, to } => Self::Rect { from: *from, to: *to },
+            NewPrimitiveJson::Circle { centre, radius } => Self::Circle {
+                centre: *centre,
+                radius: *radius,
+            },
+            NewPrimitiveJson::Path { points } => Self::Path {
+                points: points.clone(),
+            },
+            NewPrimitiveJson::Arrow { from, to } => Self::Arrow { from: *from, to: *to },
+            NewPrimitiveJson::Label { at, text } => Self::Label {
+                at: *at,
+                text: text.as_str().into(),
+            },
+        }
+    }
 }
 
 fn range(r: &Range<usize>) -> Value {
@@ -242,6 +317,10 @@ impl Editing {
             .transact(host.world_mut(), path, label, group, |tx| match op {
                 GraphicOp::SetPoint { point, x, y } => tx.graphic_set_point(point.clone(), *x, *y),
                 GraphicOp::Move { call, dx, dy } => tx.graphic_move(call.clone(), *dx, *dy),
+                GraphicOp::Add { draw, primitive } => tx
+                    .graphic_add(draw.clone(), &NewPrimitive::from(primitive))
+                    .map(drop),
+                GraphicOp::Delete { call } => tx.graphic_delete(call.clone()),
             })
             .map_err(error)?;
         self.event(path, changes)

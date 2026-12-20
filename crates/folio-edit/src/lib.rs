@@ -107,6 +107,8 @@ pub enum EditError {
     /// The bytes at the offset are not a point a drag can write: a
     /// primitive's point written as a literal of two numbers.
     NotAPoint(usize),
+    /// No `#draw` call with a body is at or around the offset.
+    NotADrawing(usize),
     /// The operation would have broken the file's syntax.
     Unbalanced,
     /// A node cannot move to an offset inside itself.
@@ -205,6 +207,9 @@ impl Display for EditError {
                 f,
                 "the point at byte {at} is not written as two numbers, so it cannot be dragged"
             ),
+            Self::NotADrawing(at) => {
+                write!(f, "no drawing (`#draw[..]`) is at byte {at}")
+            }
         }
     }
 }

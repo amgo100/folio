@@ -11,6 +11,7 @@ export type {
   GraphicOp,
   GraphicPart,
   GraphicPoint,
+  NewPrimitive,
   PagePoint,
   PageRect,
   PartRule,
@@ -20,7 +21,7 @@ export type {
 export { addonGraphicCore } from "./core.ts";
 export type { AddonEditor, AddonProject, GraphicBuild, GraphicCore } from "./core.ts";
 export { distance, fromPage, hitsPart, holds, partAt, pointAt, snap, toPage } from "./geometry.ts";
-export { GraphicEditor, mapOffset } from "./editor.ts";
+export { GraphicEditor, mapOffset, primitiveOf } from "./editor.ts";
 export { describePart, graphicOverlay } from "./overlay.ts";
 export type { GraphicMark, GraphicOverlay, GraphicOverlayOptions } from "./overlay.ts";
-export type { Drag, GraphicEditorOptions, GraphicEditorState } from "./editor.ts";
+export type { Draft, Drag, GraphicEditorOptions, GraphicEditorState, Tool } from "./editor.ts";

@@ -15,6 +15,13 @@
 //! does. Coordinates are written as short decimals ([`coordinate`]): a
 //! drag snapped to a grid writes `(1.5, 3)`, not `(1.4999999, 3.0000001)`.
 //!
+//! [`Transaction::graphic_add`] gives a drawing a new primitive
+//! ([`NewPrimitive`]: a rectangle, a circle, a path, an arrow or a label),
+//! written on a line of its own at the end of the `#draw` call's body, and
+//! [`Transaction::graphic_delete`] takes a primitive's call away, with its
+//! line where it stands alone on it and with a call around it that shows
+//! nothing else (`#only("2-")[#arrow(..)]`).
+//!
 //! Which points a primitive gives:
 //!
 //! - `path`, `arrow`: each positional point, or the items of `points:`.
@@ -285,7 +292,233 @@ fn check(x: f64, y: f64) -> Result<(), EditError> {
     }
 }
 
+/// A primitive a drawing gains ([`Transaction::graphic_add`]), in the
+/// drawing's units, `y` growing upwards.
+#[derive(Debug, Clone, PartialEq)]
+pub enum NewPrimitive {
+    /// `#shape(rect((x, y), (x, y)))`: a rectangle between two corners.
+    Rect {
+        /// One corner.
+        from: [f64; 2],
+        /// The opposite corner.
+        to: [f64; 2],
+    },
+    /// `#shape(circle((x, y), r))`: a circle about its centre.
+    Circle {
+        /// Its centre.
+        centre: [f64; 2],
+        /// Its radius, more than zero.
+        radius: f64,
+    },
+    /// `#path((x, y), ..)`: a line through two points or more.
+    Path {
+        /// Its points, in order.
+        points: Vec<[f64; 2]>,
+    },
+    /// `#arrow((x, y), (x, y))`: an arrow from one point to another.
+    Arrow {
+        /// Where it starts.
+        from: [f64; 2],
+        /// Where its head is.
+        to: [f64; 2],
+    },
+    /// `#label((x, y))[text]`: text at a point.
+    Label {
+        /// Where it stands.
+        at: [f64; 2],
+        /// Its text, written as it reads: what markup would read otherwise
+        /// is escaped.
+        text: EcoString,
+    },
+}
+
+impl NewPrimitive {
+    /// The call that writes it, without its `#`: `shape(rect((0, 0), (2, 1)))`.
+    pub fn call(&self) -> Result<EcoString, EditError> {
+        let point = |[x, y]: [f64; 2]| -> Result<EcoString, EditError> {
+            check(x, y)?;
+            Ok(point_text(x, y))
+        };
+        Ok(match self {
+            Self::Rect { from, to } => eco_format!("shape(rect({}, {}))", point(*from)?, point(*to)?),
+            Self::Circle { centre, radius } => {
+                if !(radius.is_finite() && *radius > 0.0 && *radius <= MAX_COORDINATE) {
+                    return Err(EditError::InvalidValue {
+                        field: "radius".into(),
+                        message: "a radius is a number more than zero".into(),
+                    });
+                }
+                eco_format!("shape(circle({}, {}))", point(*centre)?, coordinate(*radius))
+            }
+            Self::Path { points } => {
+                if points.len() < 2 {
+                    return Err(EditError::InvalidValue {
+                        field: "points".into(),
+                        message: "a path goes through two points or more".into(),
+                    });
+                }
+                let points: Vec<EcoString> = points.iter().map(|p| point(*p)).collect::<Result<_, _>>()?;
+                eco_format!("path({})", points.join(", "))
+            }
+            Self::Arrow { from, to } => eco_format!("arrow({}, {})", point(*from)?, point(*to)?),
+            Self::Label { at, text } => {
+                if text.contains(['\n', '\r']) {
+                    return Err(EditError::LineBreakInText);
+                }
+                let text = if text.trim().is_empty() { "Label" } else { text.trim() };
+                eco_format!("label({})[{}]", point(*at)?, escape(text))
+            }
+        })
+    }
+}
+
+/// Text as markup reads it back: every ASCII punctuation character that
+/// markup could take for syntax escaped.
+fn escape(text: &str) -> EcoString {
+    let mut out = EcoString::new();
+    for c in text.chars() {
+        if "\\[]#*_$@<>`~/=-+'\"".contains(c) {
+            out.push('\\');
+        }
+        out.push(c);
+    }
+    out
+}
+
+/// The innermost `#draw` call that holds `range`, or that starts after the
+/// `#` the range starts at.
+fn draw_call<'a>(root: &LinkedNode<'a>, range: &Range<usize>) -> Option<LinkedNode<'a>> {
+    fn inner<'a>(node: &LinkedNode<'a>, range: &Range<usize>) -> Option<LinkedNode<'a>> {
+        let r = node.range();
+        if !(r.start <= range.start && range.end <= r.end) {
+            return None;
+        }
+        node.children()
+            .find_map(|child| inner(&child, range))
+            .or_else(|| {
+                (node.kind() == SyntaxKind::FuncCall && callee(node).as_deref() == Some("draw"))
+                    .then(|| node.clone())
+            })
+    }
+    inner(root, range).or_else(|| {
+        let after = range.start + 1..range.end.max(range.start + 1);
+        inner(root, &after)
+    })
+}
+
+/// The indentation of the line `at` is on.
+fn indent_at(text: &str, at: usize) -> &str {
+    let start = text[..at].rfind('\n').map_or(0, |i| i + 1);
+    let line = &text[start..];
+    &line[..line.len() - line.trim_start_matches([' ', '\t']).len()]
+}
+
 impl Transaction<'_> {
+    /// Writes a new primitive at the end of the body of the `#draw` call
+    /// at or around `draw`, on a line of its own at the indentation of the
+    /// body's lines. Answers the bytes of its call (without its `#`), as a
+    /// part's `call` gives them. Fails with [`EditError::NotADrawing`]
+    /// where no `#draw` call with a body is there.
+    pub fn graphic_add(
+        &mut self,
+        draw: Range<usize>,
+        primitive: &NewPrimitive,
+    ) -> Result<Range<usize>, EditError> {
+        check_range(self.text(), &draw)?;
+        let call = primitive.call()?;
+        let text = self.text();
+        let (open, close, own_indent) = {
+            let root = LinkedNode::new(self.source().root());
+            let node = draw_call(&root, &draw).ok_or(EditError::NotADrawing(draw.start))?;
+            let body = node
+                .children()
+                .find(|c| c.kind() == SyntaxKind::Args)
+                .and_then(|args| args.children().filter(|c| c.kind() == SyntaxKind::ContentBlock).last())
+                .ok_or(EditError::NotADrawing(draw.start))?;
+            let range = body.range();
+            (range.start, range.end - 1, indent_at(text, node.range().start).to_owned())
+        };
+        let inner = &text[open + 1..close];
+        // The body's lines' indentation: its first line's, else two spaces
+        // past the call's.
+        let indent: String = inner
+            .strip_prefix('\n')
+            .or_else(|| inner.strip_prefix("\r\n"))
+            .and_then(|rest| rest.lines().find(|l| !l.trim().is_empty()))
+            .map(|l| l[..l.len() - l.trim_start_matches([' ', '\t']).len()].to_owned())
+            .unwrap_or_else(|| format!("{own_indent}  "));
+        let nl = if text.contains("\r\n") { "\r\n" } else { "\n" };
+        let line_start = text[..close].rfind('\n').map_or(0, |i| i + 1);
+        let mut edits = Edits::new();
+        let at;
+        if inner.trim().is_empty() {
+            edits.replace(open + 1..close, eco_format!("{nl}{indent}#{call}{nl}{own_indent}"));
+            at = open + 1 + nl.len() + indent.len() + 1;
+        } else if line_start > open && text[line_start..close].trim().is_empty() {
+            edits.insert(line_start, eco_format!("{indent}#{call}{nl}"));
+            at = line_start + indent.len() + 1;
+        } else {
+            edits.insert(close, eco_format!("{nl}{indent}#{call}{nl}{own_indent}"));
+            at = close + nl.len() + indent.len() + 1;
+        }
+        self.edit_checked(edits)?;
+        Ok(at..at + call.len())
+    }
+
+    /// Takes away the primitive whose call is at or around `call`, with its
+    /// `#`; with its line where nothing else stands on it, and with each
+    /// call around it inside the drawing whose body then shows nothing
+    /// (`#only("2-")[#arrow(..)]`).
+    pub fn graphic_delete(&mut self, call: Range<usize>) -> Result<(), EditError> {
+        let primitive = self.primitive_at(&call)?;
+        let text = self.text();
+        let mut range = {
+            let root = LinkedNode::new(self.source().root());
+            let mut node =
+                innermost_call(&root, &primitive.call).ok_or(EditError::NotAPrimitive(call.start))?;
+            // A body that holds only this call goes with its own call.
+            loop {
+                let Some(markup) = node.parent().filter(|p| p.kind() == SyntaxKind::Markup).cloned() else {
+                    break;
+                };
+                let alone = markup.children().all(|c| {
+                    c.range() == node.range()
+                        || (c.kind() == SyntaxKind::Hash && c.range().end == node.range().start)
+                        || c.kind().is_trivia()
+                        || c.kind() == SyntaxKind::Space
+                        || (c.kind() == SyntaxKind::Text && c.leaf_text().trim().is_empty())
+                });
+                let Some(outer) = markup
+                    .parent()
+                    .filter(|b| b.kind() == SyntaxKind::ContentBlock)
+                    .and_then(|block| block.parent())
+                    .and_then(|args| args.parent())
+                    .filter(|c| c.kind() == SyntaxKind::FuncCall)
+                    .cloned()
+                else {
+                    break;
+                };
+                if !alone || callee(&outer).as_deref() == Some("draw") {
+                    break;
+                }
+                node = outer;
+            }
+            node.range()
+        };
+        if range.start > 0 && text.as_bytes()[range.start - 1] == b'#' {
+            range.start -= 1;
+        }
+        // Its line, where nothing else stands on it.
+        let line_start = text[..range.start].rfind('\n').map_or(0, |i| i + 1);
+        let line_end = text[range.end..].find('\n').map_or(text.len(), |i| range.end + i + 1);
+        if text[line_start..range.start].trim().is_empty() && text[range.end..line_end].trim().is_empty() {
+            range = line_start..line_end;
+        }
+        let mut edits = Edits::new();
+        edits.delete(range);
+        self.edit_checked(edits)
+    }
+
     /// The primitive whose call is at or around `range`.
     fn primitive_at(&self, range: &Range<usize>) -> Result<PrimitiveSource, EditError> {
         check_range(self.text(), range)?;

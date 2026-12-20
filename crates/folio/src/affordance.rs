@@ -402,6 +402,16 @@ fn builtin_value(element: &str, field: &str) -> Option<EcoString> {
     }
 }
 
+/// The body a built-in element is inserted with, where an empty one would
+/// not do: a drawing starts with a frame to draw in, as an empty drawing
+/// has no size to open on the page (#160).
+fn builtin_body(element: &str) -> Option<EcoString> {
+    match element {
+        "draw" => Some("\n  #shape(rect((0, 0), (8, 5)))\n".into()),
+        _ => None,
+    }
+}
+
 /// What the insert menu offers, its words in language `lang`: each
 /// component's entries before its elements, in the order of
 /// [`crate::inspect::insertable`], each element once, by the name a call
@@ -455,7 +465,12 @@ pub fn insert_menu(world: &World, lang: &str) -> Vec<MenuEntry> {
                     (name.clone(), value)
                 })
                 .collect(),
-            body: (!matches!(item.body, BodyShape::None)).then(EcoString::new),
+            body: (!matches!(item.body, BodyShape::None)).then(|| {
+                (item.detail == "built in")
+                    .then(|| builtin_body(&item.name))
+                    .flatten()
+                    .unwrap_or_default()
+            }),
             required: item.required.clone(),
             shape: item.body.clone(),
             wraps: wraps(item, host),

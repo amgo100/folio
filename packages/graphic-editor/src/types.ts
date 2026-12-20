@@ -69,10 +69,20 @@ export interface Graphic {
   parts: GraphicPart[];
 }
 
-/** One drag (`Editor.graphicEdit`). */
+/** A primitive a drawing gains, in its units (API 0.2.33). */
+export type NewPrimitive =
+  | { kind: "rect"; from: [number, number]; to: [number, number] }
+  | { kind: "circle"; centre: [number, number]; radius: number }
+  | { kind: "path"; points: [number, number][] }
+  | { kind: "arrow"; from: [number, number]; to: [number, number] }
+  | { kind: "label"; at: [number, number]; text: string };
+
+/** One drag, or a primitive added or taken away (`Editor.graphicEdit`; `add` and `delete` from API 0.2.33). */
 export type GraphicOp =
   | { op: "setPoint"; point: ByteRange; x: number; y: number }
-  | { op: "move"; call: ByteRange; dx: number; dy: number };
+  | { op: "move"; call: ByteRange; dx: number; dy: number }
+  | { op: "add"; draw: ByteRange; primitive: NewPrimitive }
+  | { op: "delete"; call: ByteRange };
 
 /** One replacement of an edit, in the text before it. */
 export interface Replacement { start: number; end: number; text: string }

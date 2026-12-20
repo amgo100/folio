@@ -176,3 +176,65 @@ test("the drawing's place follows edits made elsewhere", async () => {
   assert.equal(mapOffset(5, [[{ start: 2, end: 8, text: "x" }]]), 2, "inside a replaced range: its start");
   assert.equal(mapOffset(9, [[{ start: 2, end: 8, text: "x" }], [{ start: 0, end: 1, text: "" }]]), 3);
 });
+
+test("tools draw new primitives, snapped, and Delete takes one away", async () => {
+  const core = scripted();
+  const editor = new GraphicEditor(core, "main.fol");
+  await editor.open(3);
+  const at = (x, y) => toPage(graphic, [x, y]);
+  const adds = () => core.calls.filter((c) => c.op.op === "add").map((c) => c.op.primitive);
+
+  // A rectangle dragged from corner to corner, its draft shown meanwhile.
+  editor.setTool("rect");
+  assert.equal(editor.pointerDown(0, at(0.04, 0.02)).kind, "create");
+  await editor.pointerMove(at(2.96, 1.48));
+  assert.deepEqual(editor.state.draft, { kind: "rect", points: [[0, 0], [3, 1.5]] });
+  await editor.pointerUp();
+  assert.deepEqual(adds().at(-1), { kind: "rect", from: [0, 0], to: [3, 1.5] });
+  assert.equal(core.calls.at(-1).op.draw, graphic.call);
+  assert.equal(editor.state.tool, "select", "back to selecting");
+  assert.equal(editor.state.draft, null);
+
+  // A click makes one of a set size.
+  for (const [tool, made] of [
+    ["circle", { kind: "circle", centre: [1, 1], radius: 1 }],
+    ["arrow", { kind: "arrow", from: [1, 1], to: [3, 1] }],
+    ["label", { kind: "label", at: [1, 1], text: "Label" }],
+  ]) {
+    editor.setTool(tool);
+    editor.pointerDown(0, at(1, 1));
+    await editor.pointerUp();
+    assert.deepEqual(adds().at(-1), made, tool);
+  }
+
+  // A path clicked point by point, a repeated click left out, then finished.
+  editor.setTool("path");
+  for (const [x, y] of [[0, 0], [1, 1], [1, 1], [2, 0]]) {
+    editor.pointerDown(0, at(x, y));
+    await editor.pointerUp();
+  }
+  editor.hover(at(3, 3));
+  assert.deepEqual(editor.state.draft.points, [[0, 0], [1, 1], [2, 0], [3, 3]]);
+  assert.equal(adds().length, 4, "nothing added before it is finished");
+  assert.ok(await editor.finish());
+  assert.deepEqual(adds().at(-1), { kind: "path", points: [[0, 0], [1, 1], [2, 0]] });
+
+  // Escape drops a draft; a path of one point is not added.
+  editor.setTool("path");
+  editor.pointerDown(0, at(0, 0));
+  await editor.pointerUp();
+  assert.ok(editor.cancel());
+  assert.equal(editor.state.draft, null);
+  editor.setTool("path");
+  editor.pointerDown(0, at(0, 0));
+  await editor.pointerUp();
+  assert.equal(await editor.finish(), false);
+  assert.equal(adds().length, 5);
+
+  // Delete takes the selected part away, in a group of its own.
+  editor.setTool("select");
+  editor.select(2);
+  assert.ok(await editor.remove());
+  assert.deepEqual(core.calls.at(-1).op, { op: "delete", call: weight.call });
+  assert.equal(editor.state.selected, null);
+});

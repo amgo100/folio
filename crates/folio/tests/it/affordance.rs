@@ -382,6 +382,11 @@ fn the_menu_offers_steps_sections_and_inputs() {
             .find(|e| e.entry.is_none() && e.element == name)
             .unwrap_or_else(|| panic!("{name} is offered"))
     };
+    // A drawing starts with a frame to draw in.
+    assert_eq!(
+        element("draw").body.as_deref(),
+        Some("\n  #shape(rect((0, 0), (8, 5)))\n")
+    );
     for (name, steps) in [
         ("only", "\"+-\""),
         ("uncover", "\"+-\""),
