@@ -209,7 +209,7 @@ fn reads_in_patterns_count_and_imports_come_first() {
     assert_eq!(found.len(), 1);
     assert_eq!((found[0].path.as_str(), found[0].uses), ("consts.fol", 5));
     assert_eq!(found[0].value.as_deref(), Some("3"));
-    // A first definition goes after the imports it may read.
+    // A new definition goes after the bindings and imports it may read.
     let change = definitions::edit(
         &world,
         &Change::Add {
@@ -222,9 +222,7 @@ fn reads_in_patterns_count_and_imports_come_first() {
     .unwrap();
     let text = apply(&mut world, &change);
     assert!(
-        text.starts_with(
-            "// Lesson 3\n#import \"consts.fol\": c\n#import \"consts.fol\" as m\n#let speed = c * 2\n\n"
-        ),
+        text.contains("#let _ = c\n#let speed = c * 2\n#for"),
         "{text}"
     );
 }
@@ -341,4 +339,32 @@ fn a_package_s_file_is_not_edited() {
         definitions::edit(&world, &change),
         Err(DefinitionError::NoFile(_))
     ));
+}
+
+#[test]
+fn a_new_definition_follows_a_later_import_and_takes_no_imported_name() {
+    let mut world = World::new(MANIFEST).unwrap();
+    world.set_source("consts.fol", "#let c = 3\n").unwrap();
+    world
+        .set_source(
+            "main.fol",
+            "#let a = 1\n#import \"consts.fol\": c\nText #c.\n",
+        )
+        .unwrap();
+    let add = |name: &str| Change::Add {
+        path: "main.fol".into(),
+        name: name.into(),
+        params: None,
+        expr: "c * 2".into(),
+    };
+    assert!(matches!(
+        definitions::edit(&world, &add("c")),
+        Err(DefinitionError::Taken(_))
+    ));
+    let change = definitions::edit(&world, &add("b")).unwrap();
+    let text = apply(&mut world, &change);
+    assert_eq!(
+        text,
+        "#let a = 1\n#import \"consts.fol\": c\n#let b = c * 2\nText #c.\n"
+    );
 }

@@ -187,3 +187,15 @@ test("a reading that failed is cleared by the next that succeeds", async () => {
   assert.deepEqual(errors, []);
   panel.dispose();
 });
+
+test("a key finds its definition among twins after a reading it has not had", async () => {
+  const { panel } = await setup({ "main.fol": "#let g = 1\n#let g = 2\nText.\n" });
+  const key = panel.keyOf(panel.definitions[1]);
+  const row = (start, expr) => ({ path: "main.fol", name: "g", params: null, expr, start, end: start + 9, value: null, uses: 0 });
+  // The first `g` was taken out above it: the second is now the only one.
+  assert.equal(panel.find(key, [row(0, "2")]).expr, "2");
+  // A twin written as it is was typed above it: the one nearest stays.
+  assert.equal(panel.find(key, [row(0, "2"), row(11, "1"), row(22, "2")]).start, 22);
+  // Another `g` was typed above it: the one still written as `2`.
+  assert.equal(panel.find(key, [row(0, "5"), row(11, "1"), row(22, "2")]).start, 22);
+});

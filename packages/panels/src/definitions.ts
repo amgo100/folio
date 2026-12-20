@@ -72,8 +72,16 @@ export interface DefinitionDraft {
   expr: string;
 }
 
-/** The key of a definition that lasts across edits before it: its file, name and how many of that name come before it. */
-export interface DefinitionKey { path: string; name: string; nth: number }
+/**
+ * The key of a definition that lasts across edits before it: its file,
+ * name and how many of that name come before it, with what it was written
+ * as when the key was made (`start`, `params`, `expr`), which tell twins of
+ * one name apart after a reading the panel has not had yet.
+ */
+export interface DefinitionKey {
+  path: string; name: string; nth: number;
+  start?: number; params?: string | null; expr?: string;
+}
 
 /** The definitions of a project, by file, kept as its sources change. */
 export class DefinitionsPanel extends Model {
@@ -163,12 +171,22 @@ export class DefinitionsPanel extends Model {
   keyOf(definition: LetDefinition): DefinitionKey {
     const nth = this.definitions.filter((d) => d.path === definition.path && d.name === definition.name
       && d.start < definition.start).length;
-    return { path: definition.path, name: definition.name, nth };
+    return { path: definition.path, name: definition.name, nth,
+      start: definition.start, params: definition.params, expr: definition.expr };
   }
 
-  /** The definition a key names, as the panel lists them now. */
+  /**
+   * The definition a key names among `among`: the only one of its name,
+   * else of those still written as the key recorded the one nearest where
+   * it stood, else the `nth`.
+   */
   find(key: DefinitionKey, among: LetDefinition[] = this.definitions): LetDefinition | null {
-    return among.filter((d) => d.path === key.path && d.name === key.name)[key.nth] ?? null;
+    const same = among.filter((d) => d.path === key.path && d.name === key.name);
+    if (same.length <= 1 || key.expr === undefined) return same[same.length === 1 ? 0 : key.nth] ?? null;
+    const written = same.filter((d) => d.expr === key.expr && d.params === key.params);
+    if (written.length === 0) return same[key.nth] ?? null;
+    const at = key.start ?? 0;
+    return written.reduce((best, d) => Math.abs(d.start - at) < Math.abs(best.start - at) ? d : best);
   }
 
   /** Reads the definitions again. */

@@ -497,30 +497,19 @@ pub fn edit(world: &World, change: &Change) -> Result<StyleChange, DefinitionErr
             name, params, expr, ..
         } => {
             check_name(name)?;
-            if found.iter().any(|b| b.name == *name) {
+            // A name the file binds already, by a `#let`, a destructuring
+            // or an import, would be hidden or would hide.
+            if source.root().children().any(|item| rebinds(item, name)) {
                 return Err(DefinitionError::Taken(name.clone()));
             }
             let line = eco_format!("#let {name}{}", tail(params.as_deref(), expr));
-            // After the line the last binding ends on, or else the last
-            // import before the file's content, so that the expression
-            // may read what it imports.
-            let after = found.last().map(|b| b.node.range().end).or_else(|| {
-                LinkedNode::new(source.root())
-                    .children()
-                    .take_while(|c| {
-                        c.kind().is_trivia()
-                            || matches!(
-                                c.kind(),
-                                SyntaxKind::Hash
-                                    | SyntaxKind::ModuleImport
-                                    | SyntaxKind::Space
-                                    | SyntaxKind::Parbreak
-                            )
-                    })
-                    .filter(|c| c.kind() == SyntaxKind::ModuleImport)
-                    .last()
-                    .map(|c| c.range().end)
-            });
+            // After the line the last binding or import ends on, so that
+            // the expression may read what the file binds.
+            let after = LinkedNode::new(source.root())
+                .children()
+                .filter(|c| matches!(c.kind(), SyntaxKind::LetBinding | SyntaxKind::ModuleImport))
+                .map(|c| c.range().end)
+                .max();
             let (at, replacement) = match after {
                 Some(end) => {
                     let end = text[end..].find('\n').map_or(text.len(), |n| end + n);
