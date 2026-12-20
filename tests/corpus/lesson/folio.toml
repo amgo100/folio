@@ -9,6 +9,7 @@ styles = ["styles/deck.fsty"]
 inputs = {}
 plot = {}
 timer = {}
+units = {}
 
 # SPEC §15: the acceptance lesson, the exit check of M4 (#104). A Year 12
 # lesson on projectile motion in twenty slides, built up step by step,

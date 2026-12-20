@@ -1,14 +1,15 @@
 //! The unit registry (SPEC §8.1, D-1560-1): the units, prefixes and named
-//! constants that `qty`, `unit` and `num` read, with the symbols they are
-//! set as and the words a screen reader says for them.
+//! constants that `qty`, `unit` and `constant` read, with the symbols they
+//! are set as and the words a screen reader says for them.
 //!
 //! The SI units and prefixes, with the few units outside the SI that the
 //! brochure accepts beside it (litre, minute, hour, degree, electronvolt,
-//! dalton), are the core's set, [`UnitRegistry::si`]. Components and
-//! packages add to it (SPEC §3.2): a unit such as the light-year, a prefix,
-//! a named constant such as the standard acceleration of free fall. The
-//! core builds a build's registry from the set and what the components in
-//! use declare, and evaluation reads units in it.
+//! dalton), are the component's own set, [`UnitRegistry::si`]. Components
+//! and packages add to it (SPEC §3.2): a unit such as the light-year, a
+//! prefix, a named constant such as the standard acceleration of free
+//! fall. The component builds a project's registry from the set and what
+//! the components in use declare ([`UnitRegistry::of`]), and reads units
+//! in it.
 //!
 //! A unit's *symbol* is what it is set as, in every target: upright in a
 //! formula, an upright run (`m:sty` `p`) in Office Math. Its *names* are
@@ -17,10 +18,14 @@
 
 use std::sync::{Arc, OnceLock};
 
-use ecow::{EcoString, EcoVec, eco_vec};
+use ecow::{EcoString, EcoVec, eco_format, eco_vec};
+use folio_component::{
+    ComponentIssue, ComponentsCx, ConstantDecl, PhraseDecl, PrefixDecl, UnitDecl,
+};
 
-use crate::Number;
-use crate::quantity::Unit;
+use folio_component::Decimal;
+
+use crate::unit::Unit;
 
 /// The words a unit's name is said with: its English name in the singular
 /// and the plural, and, where given, its Polish forms.
@@ -180,7 +185,7 @@ pub struct ConstantDef {
     /// The symbol's subscript, set upright: `A` of `N_A`.
     pub subscript: Option<EcoString>,
     /// Its value, as written: `9.81`.
-    pub value: Number,
+    pub value: Decimal,
     /// Its unit, if any.
     pub unit: Option<Unit>,
     /// What it is called: `acceleration of free fall`.
@@ -474,4 +479,231 @@ impl UnitDef {
         self.words = self.words.map(f);
         self
     }
+}
+
+/// The code of the errors in what a component adds to the registry.
+pub const CODE: &str = "unit-registry";
+
+impl UnitRegistry {
+    /// The registry of the components in use: the component's own set,
+    /// then what each adds, in registration order, with the problems of
+    /// what it leaves out. A declaration that clashes with one before it,
+    /// or whose value or unit cannot be read, is left out.
+    pub fn of(cx: &ComponentsCx) -> (Self, Vec<ComponentIssue>) {
+        let mut registry = Self::si().as_ref().clone();
+        let mut issues = Vec::new();
+        for (name, decls) in cx.components() {
+            let mut error = |message: EcoString| {
+                issues.push(ComponentIssue::new(name.clone(), CODE, message));
+            };
+            for decl in &decls.prefixes {
+                match add_prefix(&registry, decl) {
+                    Ok(prefix) => registry.prefixes.push(prefix),
+                    Err(why) => error(eco_format!("prefix `{}` of `{name}` {why}", decl.symbol)),
+                }
+            }
+            for decl in &decls.units {
+                match add_unit(&registry, decl) {
+                    Ok(unit) => registry.units.push(unit),
+                    Err(why) => error(eco_format!("unit `{}` of `{name}` {why}", decl.symbol)),
+                }
+            }
+            for decl in &decls.constants {
+                match add_constant(&registry, decl) {
+                    Ok(constant) => registry.constants.push(constant),
+                    Err(why) => error(eco_format!("constant `{}` of `{name}` {why}", decl.name)),
+                }
+            }
+        }
+        (registry, issues)
+    }
+}
+
+fn phrase(decl: &PhraseDecl) -> Phrase {
+    Phrase {
+        english: decl.english.clone(),
+        polish: decl.polish.clone(),
+    }
+}
+
+/// Whether a spelling is taken: a unit's symbol or name, or a prefix's.
+fn taken(registry: &UnitRegistry, spelling: &str) -> bool {
+    registry
+        .units
+        .iter()
+        .any(|u| u.symbol == spelling || u.names.iter().any(|n| n == spelling))
+        || registry
+            .prefixes
+            .iter()
+            .any(|p| p.symbol == spelling || p.names.iter().any(|n| n == spelling))
+}
+
+/// Whether a spelling is a unit's or a prefix's name, which a source's
+/// symbol is read as before anything else.
+fn named(registry: &UnitRegistry, spelling: &str) -> bool {
+    registry
+        .units
+        .iter()
+        .any(|u| u.names.iter().any(|n| n == spelling))
+        || registry
+            .prefixes
+            .iter()
+            .any(|p| p.names.iter().any(|n| n == spelling))
+}
+
+/// The spellings of the registry's units: each symbol and name.
+fn unit_spellings(registry: &UnitRegistry) -> impl Iterator<Item = &EcoString> {
+    registry
+        .units
+        .iter()
+        .flat_map(|u| std::iter::once(&u.symbol).chain(&u.names))
+}
+
+/// What the registry so far reads a symbol as, where that is not its own
+/// letters: `micron` is `µ` before `n`. A unit of that symbol could never
+/// be written.
+fn parsed_otherwise(registry: &UnitRegistry, spelling: &str) -> Option<EcoString> {
+    match Unit::parse(spelling, registry) {
+        Ok(unit) => match unit.factors.as_slice() {
+            [factor] if factor.symbol == spelling && factor.power == 1 => None,
+            _ => Some(unit.to_string().into()),
+        },
+        Err(error) => Some(error.message),
+    }
+}
+
+/// What the registry so far reads a name as, where that is not its own
+/// letters: `km` is a kilometre, `kohm` a prefixed ohm. A name taking it
+/// over would change what a quantity means.
+fn read_otherwise(registry: &UnitRegistry, spelling: &str) -> Option<EcoString> {
+    // A prefixed symbol is letters to the parser, but means its unit.
+    for unit in &registry.units {
+        if let Some(prefix) = spelling.strip_suffix(unit.symbol.as_str())
+            && registry.prefixes.iter().any(|p| p.symbol == prefix)
+        {
+            return Some(eco_format!("{prefix}{}", unit.symbol));
+        }
+    }
+    parsed_otherwise(registry, spelling)
+}
+
+fn add_prefix(registry: &UnitRegistry, decl: &PrefixDecl) -> Result<PrefixDef, EcoString> {
+    if let Some(name) = decl.names.iter().find(|n| n.chars().count() < 2) {
+        // A spelling of one letter would be read before any symbol it
+        // starts: `b` would make `bar` a prefixed `ar`.
+        return Err(eco_format!(
+            "is left out: its name `{name}` is one letter, and a prefix's names have several"
+        ));
+    }
+    for spelling in std::iter::once(&decl.symbol).chain(&decl.names) {
+        if taken(registry, spelling) {
+            return Err(eco_format!(
+                "is left out: `{spelling}` is already a unit or a prefix"
+            ));
+        }
+    }
+    for name in &decl.names {
+        // A prefix's name is read before the rest of a symbol it starts,
+        // so one that starts a unit would change it: `mi` would make `min`
+        // `Xn`. A symbol that ends in one after other letters is an error,
+        // so one that ends a unit would break it: `ol` would break `mol`.
+        if let Some(unit) = unit_spellings(registry)
+            .find(|u| u.starts_with(name.as_str()) || u.ends_with(name.as_str()))
+        {
+            return Err(eco_format!(
+                "is left out: its name `{name}` starts or ends the unit `{unit}`"
+            ));
+        }
+        // A name spelt alone is read as its prefix: `kg` would stop being
+        // a kilogram.
+        if let Some(read) = read_otherwise(registry, name) {
+            return Err(eco_format!(
+                "is left out: `{name}` is already read otherwise ({read})"
+            ));
+        }
+    }
+    Ok(PrefixDef {
+        symbol: decl.symbol.clone(),
+        names: decl.names.clone(),
+        words: decl.words.as_ref().map(phrase),
+    })
+}
+
+fn add_unit(registry: &UnitRegistry, decl: &UnitDecl) -> Result<UnitDef, EcoString> {
+    if registry.unit(&decl.symbol).is_some() {
+        return Err("is left out: the registry already has that unit".into());
+    }
+    // A unit's name or a prefix's spelling is read before any symbol, so a
+    // symbol spelt as one, or read as something else, could never be
+    // written, and one that is a prefixed unit (`nm`) would change what
+    // that means. A prefix's symbol alone is no such spelling: `d` stays
+    // letters.
+    if named(registry, &decl.symbol) {
+        return Err(eco_format!(
+            "is left out: `{}` is already a unit's name or a prefix",
+            decl.symbol
+        ));
+    }
+    if let Some(read) = read_otherwise(registry, &decl.symbol) {
+        return Err(eco_format!(
+            "is left out: `{}` is already read otherwise ({read})",
+            decl.symbol
+        ));
+    }
+    for name in &decl.names {
+        if name.chars().count() < 2 {
+            return Err(eco_format!(
+                "is left out: its name `{name}` is one letter, and a unit's names have several"
+            ));
+        }
+        if taken(registry, name) {
+            return Err(eco_format!(
+                "is left out: `{name}` is already a unit or a prefix"
+            ));
+        }
+        if let Some(read) = read_otherwise(registry, name) {
+            return Err(eco_format!(
+                "is left out: `{name}` is already read otherwise ({read})"
+            ));
+        }
+        // A symbol that ends in a name after other letters is an error, so
+        // a name that ends a unit would break it: `in` would break `min`.
+        if let Some(unit) = unit_spellings(registry).find(|u| u.ends_with(name.as_str())) {
+            return Err(eco_format!(
+                "is left out: its name `{name}` ends the unit `{unit}`"
+            ));
+        }
+    }
+    Ok(UnitDef {
+        symbol: decl.symbol.clone(),
+        names: decl.names.clone(),
+        prefixed_names: decl.prefixed_names,
+        words: decl.words.as_ref().map(|w| UnitWords {
+            english: w.english.clone(),
+            english_plural: w.english_plural.clone(),
+            polish: w.polish.clone(),
+        }),
+    })
+}
+
+fn add_constant(registry: &UnitRegistry, decl: &ConstantDecl) -> Result<ConstantDef, EcoString> {
+    if registry.constant(&decl.name).is_some() {
+        return Err("is left out: the registry already has a constant of that name".into());
+    }
+    let value = Decimal::parse(&decl.value)
+        .map_err(|message| eco_format!("is left out: its value cannot be read: {message}"))?;
+    let unit = match &decl.unit {
+        None => None,
+        Some(text) => Some(Unit::parse(text, registry).map_err(|error| {
+            eco_format!("is left out: its unit cannot be read: {}", error.message)
+        })?),
+    };
+    Ok(ConstantDef {
+        name: decl.name.clone(),
+        symbol: decl.symbol.clone(),
+        subscript: decl.subscript.clone(),
+        value,
+        unit,
+        words: decl.words.as_ref().map(phrase),
+    })
 }

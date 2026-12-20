@@ -118,25 +118,78 @@ fn runs(items: &[(folio_component::Point, FragmentItem)]) -> Vec<Run> {
     out
 }
 
-/// The runs of a quantity set at 10pt, in an alphabet if one is given.
+/// The runs of a quantity set at 10pt, in an alphabet if one is given,
+/// written as the units component answers `qty(value, unit)`: the number,
+/// a thin space unless the unit is an angle's, and each factor as an
+/// upright symbol with its power, a thin space between factors.
 fn quantity_runs(value: &str, unit: &str, alphabet: Option<folio_math::MathVariant>) -> Vec<Run> {
-    use folio_math::{Formula, Node, Number, Quantity, Row, Styled, Unit};
-    let quantity = Quantity {
-        value: Some(Number::parse(value).unwrap()),
-        pm: None,
-        unit: Some(Unit::parse(unit).unwrap()),
-        constant: None,
-        span: Span::detached(),
+    use folio_math::number::{MINUS, THIN_SPACE};
+    use folio_math::{Atom, Formula, MathClass, Node, Row, Styled};
+    let span = Span::detached();
+    let thin = || {
+        Node::Symbol(Atom {
+            text: THIN_SPACE.into(),
+            class: MathClass::Space,
+            span,
+        })
     };
-    let mut node = Node::Quantity(Arc::new(quantity));
+    let mut nodes = vec![Node::number(value.into(), span)];
+    fn symbol(s: &str) -> &str {
+        match s {
+            "deg" => "°",
+            "arcmin" => "′",
+            "arcsec" => "″",
+            "degC" => "°C",
+            s => s,
+        }
+    }
+    let angle = ["deg", "arcmin", "arcsec"].contains(&unit);
+    for (i, factor) in unit.split(' ').enumerate() {
+        if i > 0 || !angle {
+            nodes.push(thin());
+        }
+        let (sym, power) = factor.split_once('^').unwrap_or((factor, "1"));
+        let atom = Node::Symbol(Atom {
+            text: symbol(sym).into(),
+            class: MathClass::Normal,
+            span,
+        });
+        if power == "1" {
+            nodes.push(atom);
+        } else {
+            let mut sup = Vec::new();
+            let digits = match power.strip_prefix('-') {
+                Some(d) => {
+                    sup.push(Node::symbol(MINUS, span));
+                    d
+                }
+                None => power,
+            };
+            sup.push(Node::number(digits.into(), span));
+            nodes.push(Node::attach(
+                Row::new([atom]),
+                None,
+                Some(Row::new(sup)),
+                0,
+                span,
+            ));
+        }
+    }
+    let mut node = Node::Call(Arc::new(folio_math::MathCall {
+        function: "units.qty".into(),
+        body: Row::new(nodes),
+        speech: None,
+        plain: None,
+        span,
+    }));
     if let Some(variant) = alphabet {
         node = Node::Styled(Arc::new(Styled {
             variant,
             body: Row::new([node]),
-            span: Span::detached(),
+            span,
         }));
     }
-    let formula = Formula::row(Row::new([node]), Span::detached());
+    let formula = Formula::row(Row::new([node]), span);
     let opts = options(font("NewCMMath-Regular.otf"));
     let laid = layout_display(&formula, &opts, &|_| folio_component::SourceRef::DETACHED);
     assert!(laid.missing.is_empty(), "{:?}", laid.missing);
@@ -299,6 +352,7 @@ fn with_call(body: &folio_math::Formula) -> folio_math::Formula {
         function: "units.qty".into(),
         body: body.lines()[0].row.clone(),
         speech: None,
+        plain: None,
         span,
     }));
     let mut nodes: Vec<Node> = formula("x =").lines()[0].row.nodes().to_vec();

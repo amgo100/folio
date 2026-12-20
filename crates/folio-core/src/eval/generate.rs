@@ -592,26 +592,8 @@ impl Vm<'_> {
                     }
                 }
                 LabelPiece::Quantity { value, unit } => {
-                    let mut items: EcoVec<Arg> = EcoVec::from([Arg {
-                        span,
-                        name: None,
-                        scope: None,
-                        value: Value::Float((*value).into()),
-                        spelling: None,
-                    }]);
-                    if let Some(unit) = unit {
-                        items.push(Arg {
-                            span,
-                            name: None,
-                            scope: None,
-                            value: Value::Str(unit.clone()),
-                            spelling: None,
-                        });
-                    }
-                    let mut args = Args::new(span, items);
-                    match super::library::qty_value(self, &mut args) {
-                        Ok(Value::Content(quantity)) => content.extend(quantity),
-                        Ok(_) => {}
+                    match self.quantity_content(*value, unit.as_deref(), false, span) {
+                        Ok(quantity) => content.extend(quantity),
                         Err(Stop::Error(error)) => self.warn(EvalError::warning(
                             span,
                             eco_format!("a label's quantity is left out: {}", error.message),
@@ -648,42 +630,39 @@ impl Vm<'_> {
         }]);
         let mut content = self.math_content(formula, false, span)?;
         if let Some(unit) = unit {
-            let mut args = Args::new(
-                span,
-                [Arg {
-                    span,
-                    name: None,
-                    scope: None,
-                    value: Value::Str(unit.into()),
-                    spelling: None,
-                }]
-                .into_iter()
-                .collect(),
-            );
             let text = |text: &str| {
                 Content::node(Node::Text {
                     text: text.into(),
                     span,
                 })
             };
-            match super::library::unit_value(self, &mut args) {
-                Ok(Value::Content(unit)) => {
-                    if form == AxisTitleForm::Parentheses {
-                        content.extend(text(" ("));
-                        content.extend(unit);
-                        content.extend(text(")"));
-                    } else {
-                        content.extend(text(" / "));
-                        content.extend(unit);
-                    }
+            // The unit as the maths function `unit` that a component in use
+            // declares sets it (D-1584-1), or as its text where none does.
+            let unit = match self.core_math_call("unit", vec![Value::Str(unit.into())], span) {
+                Ok(Some(unit)) => Some(unit),
+                Ok(None) => {
+                    self.warn(no_units(span, "an axis title's unit"));
+                    Some(text(unit))
                 }
-                Ok(_) => {}
                 // A unit the title cannot set is left out, with a warning.
-                Err(Stop::Error(error)) => self.warn(EvalError::warning(
-                    span,
-                    eco_format!("the axis title's unit is left out: {}", error.message),
-                )),
+                Err(Stop::Error(error)) => {
+                    self.warn(EvalError::warning(
+                        span,
+                        eco_format!("the axis title's unit is left out: {}", error.message),
+                    ));
+                    None
+                }
                 Err(stop) => return Err(stop),
+            };
+            if let Some(unit) = unit {
+                if form == AxisTitleForm::Parentheses {
+                    content.extend(text(" ("));
+                    content.extend(unit);
+                    content.extend(text(")"));
+                } else {
+                    content.extend(text(" / "));
+                    content.extend(unit);
+                }
             }
         }
         Ok(content)
@@ -1048,4 +1027,83 @@ fn measure(
         }
     }
     Some(Size::new(size * advance, size * height))
+}
+
+/// The warning where the core sets a quantity or a unit and no component
+/// in use declares the maths function that sets it (D-1584-1).
+pub(super) fn no_units(span: Span, what: &str) -> EvalError {
+    EvalError::warning(
+        span,
+        eco_format!("{what} is set as plain text: no component in use declares `qty` and `unit`"),
+    )
+    .with_hint("declare the `units` component in `[components]` of folio.toml: `units = {}`")
+    .with_code("no-units")
+}
+
+impl Vm<'_> {
+    /// A value with its unit, as the maths function `qty` that a component
+    /// in use declares sets it, or alone, as `num` does; as plain text,
+    /// with a warning, where no component declares `qty` (D-1584-1). A
+    /// whole value is an integer where `whole_as_int` asks, as a dynamic
+    /// element's fallback writes it (`300000000`), and otherwise a float,
+    /// in the shorter form of D-324-2 (`3 × 10⁸`), as a generator's label
+    /// writes it.
+    pub(super) fn quantity_content(
+        &mut self,
+        value: f64,
+        unit: Option<&str>,
+        whole_as_int: bool,
+        span: Span,
+    ) -> EvalResult<Content> {
+        let number = if whole_as_int && value.fract() == 0.0 && value.abs() < 1e15 {
+            Value::Int(value as i64)
+        } else {
+            Value::Float(value.into())
+        };
+        let Some(unit) = unit else {
+            let mut args = Args::new(
+                span,
+                [Arg {
+                    span,
+                    name: None,
+                    scope: None,
+                    value: number,
+                    spelling: None,
+                }]
+                .into_iter()
+                .collect(),
+            );
+            return Ok(match super::library::num_value(self, &mut args)? {
+                Value::Content(content) => content,
+                _ => Content::new(),
+            });
+        };
+        if let Some(content) =
+            self.core_math_call("qty", vec![number.clone(), Value::Str(unit.into())], span)?
+        {
+            return Ok(content);
+        }
+        self.warn(no_units(span, "a quantity"));
+        let mut content = Content::new();
+        let mut args = Args::new(
+            span,
+            [Arg {
+                span,
+                name: None,
+                scope: None,
+                value: number,
+                spelling: None,
+            }]
+            .into_iter()
+            .collect(),
+        );
+        if let Value::Content(num) = super::library::num_value(self, &mut args)? {
+            content.extend(num);
+        }
+        content.extend(Content::node(Node::Text {
+            text: eco_format!("\u{a0}{unit}"),
+            span,
+        }));
+        Ok(content)
+    }
 }

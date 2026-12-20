@@ -54,7 +54,7 @@ fn world(styles: &str, text: &str) -> World {
     let manifest = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
                     lang = \"en-GB\"\nstyles = [\"styles/main.fsty\"]\n\n\
                     [variants.slides]\ntargets = [\"pptx\"]\n\n\
-                    [components]\ninputs = {}\nmulticol = {}\ntimer = {}\n";
+                    [components]\nunits = {}\ninputs = {}\nmulticol = {}\ntimer = {}\n";
     let mut world = World::new(manifest).unwrap();
     world
         .set_source(
@@ -513,7 +513,7 @@ fn components_give_their_own_output() {
     let manifest = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
                     lang = \"en-GB\"\nstyles = [\"styles/main.fsty\"]\n\n\
                     [variants.slides]\ntargets = [\"pptx\"]\n\n\
-                    [components]\ncards = { version = \"0.0.0\" }\n";
+                    [components]\nunits = {}\ncards = { version = \"0.0.0\" }\n";
     let mut registry = folio::Registry::new();
     registry.register(Cards).unwrap();
     let mut world = World::builder()
@@ -1208,7 +1208,7 @@ fn exam_deck_of(variant: &str, text: &str) -> (Vec<(String, String)>, Vec<String
     let manifest = format!(
         "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
          lang = \"en-GB\"\nstyles = [\"styles/main.fsty\"]\n\n\
-         [variants.{variant}]\ntargets = [\"pptx\"]\n\n[components]\nexam = {{}}\n"
+         [variants.{variant}]\ntargets = [\"pptx\"]\n\n[components]\nunits = {{}}\nexam = {{}}\n"
     );
     let mut world = World::new(&manifest).unwrap();
     world.set_source("styles/main.fsty", MASTER).unwrap();
@@ -1401,7 +1401,7 @@ fn an_overflowing_live_region_fails_the_build() {
 fn master_warnings_are_for_pdf_slides_only() {
     // The master's footer is not shown on PDF slides yet, so a PDF build
     // warns of it; PowerPoint shows it, so its build does not (#902).
-    let manifest = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
+    let manifest = "[components]\nunits = {}\n\n[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
                     lang = \"en-GB\"\nstyles = [\"styles/main.fsty\"]\n\n\
                     [variants.slides]\ntargets = [\"pdf\", \"pptx\"]\n";
     let mut world = World::new(manifest).unwrap();

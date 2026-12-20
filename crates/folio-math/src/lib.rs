@@ -26,10 +26,9 @@
 //! | [`Node::Cancel`] | `m:borderBox` with every side hidden and `m:strikeBLTR`, `m:strikeTLBR` or both |
 //! | [`Node::Phantom`] | `m:phant` with `m:show` off, and `m:zeroWid` or `m:zeroAsc` and `m:zeroDesc` for a phantom of one dimension |
 //! | [`Node::Operator`] | `m:func` with an upright `m:fName` |
-//! | [`Node::Quantity`] | the nodes [`Quantity::lower`] makes, in the [`NumberFormat`] of its text |
 //! | [`Node::Script`] | the nodes of its body, as if they stood in its place |
 //! | [`Node::Call`], [`Node::CallArg`] | the nodes of their bodies, as if they stood in their place |
-//! | atoms and text | `m:r` runs; `m:nor` for text; numbers in the [`NumberFormat`] of their text ([`quantity::format_numbers`]) |
+//! | atoms and text | `m:r` runs; `m:nor` for text; numbers in the [`NumberFormat`] of their text ([`number::format_numbers`]) |
 //! | lines with alignment points | `m:eqArr` with `&` in its runs |
 //!
 //! A PDF `Formula` is described by [`Formula::reading`], a linear reading
@@ -43,12 +42,11 @@
 #![forbid(unsafe_code)]
 
 pub mod layout;
-pub mod quantity;
+pub mod number;
 pub mod reading;
 pub mod speech;
 mod symbols;
 pub mod tex;
-pub mod units;
 
 use std::cell::RefCell;
 use std::collections::HashSet;
@@ -59,9 +57,8 @@ use std::sync::Arc;
 use ecow::{EcoString, EcoVec};
 use folio_syntax::Span;
 
-pub use self::quantity::{Constant, Number, NumberFormat, PlainPiece, Quantity, Unit, UnitFactor};
+pub use self::number::{FormatNumber, Number, NumberFormat, PlainPiece};
 pub use self::symbols::{is_symbol_base, operator, symbol};
-pub use self::units::UnitRegistry;
 pub use unicode_math_class::MathClass;
 
 /// A formula: what one equation holds.
@@ -545,12 +542,6 @@ pub enum Node {
     /// cell of a matrix that LaTeX's `aligned` makes inside a line holds
     /// them.
     AlignPoint(Span),
-    /// A quantity, a unit or a number: `qty(9.81, "m s^-2")`,
-    /// `unit("kg")`, `num(6.02e23)`. Semantic, and a leaf: how its number
-    /// is written depends on the language of its text, so layout sets the
-    /// nodes [`Quantity::lower`] makes in the [`NumberFormat`] of the
-    /// formula's computed style (SPEC §8.1).
-    Quantity(Arc<Quantity>),
     /// A call of a component's maths function: `units.qty(9.81, "m s^-2")`
     /// (SPEC §8.4). Its body is the nodes the function answered, with each
     /// maths argument it placed as a [`Node::CallArg`]; layout, the Office
@@ -597,7 +588,6 @@ impl Node {
             Self::Cancel(cancel) => cancel.span,
             Self::Phantom(phantom) => phantom.span,
             Self::Limits(limits) => limits.span,
-            Self::Quantity(quantity) => quantity.span,
             Self::Script(script) => script.span,
             Self::Call(call) => call.span,
             Self::CallArg(arg) => arg.span,
@@ -617,8 +607,7 @@ impl Node {
             | Self::Middle(_)
             | Self::Operator(_)
             | Self::Differential(_)
-            | Self::AlignPoint(_)
-            | Self::Quantity(_) => vec![],
+            | Self::AlignPoint(_) => vec![],
             Self::Frac(frac) => vec![&frac.num, &frac.den],
             Self::Binom(binom) => vec![&binom.upper, &binom.lower],
             Self::Attach(attach) => opt(&attach.pre_sub)
@@ -666,8 +655,7 @@ impl Node {
             | Self::Middle(_)
             | Self::Operator(_)
             | Self::Differential(_)
-            | Self::AlignPoint(_)
-            | Self::Quantity(_) => self.clone(),
+            | Self::AlignPoint(_) => self.clone(),
             Self::Frac(frac) => Self::Frac(Arc::new(Frac {
                 num: next(),
                 den: next(),
@@ -1118,7 +1106,6 @@ impl Node {
             }
             Self::AlignPoint(_) => out.push('&'),
             Self::Middle(atom) => write!(out, "mid({})", atom.text).unwrap(),
-            Self::Quantity(quantity) => quantity.write_repr(out),
             Self::Script(script) => {
                 out.push_str("script(");
                 row(out, &script.body);
@@ -1618,6 +1605,10 @@ pub struct MathCall {
     pub body: Row,
     /// What speech says for the call; its body is said where `None`.
     pub speech: Option<EcoVec<CallSpeech>>,
+    /// The call as plain text, for an output that sets a formula of the
+    /// call alone as text ([`MathCall::plain_pieces`]); it stays a formula
+    /// where `None`.
+    pub plain: Option<EcoVec<CallPlain>>,
     /// Where it was written.
     pub span: Span,
 }
@@ -1637,6 +1628,17 @@ pub enum CallSpeech {
     /// A maths argument, by its parameter's name: the first
     /// [`Node::CallArg`] of that name in the body, said as its row.
     Arg(EcoString),
+}
+
+/// A piece of a [`MathCall`]'s plain text.
+#[derive(Debug, Clone, Eq, PartialEq, Hash)]
+pub enum CallPlain {
+    /// Text as it is.
+    Text(EcoString),
+    /// A number literal's digits, written in the text's number format.
+    Number(EcoString),
+    /// A power, raised: digits and minus signs.
+    Raised(EcoString),
 }
 
 /// A maths argument of a call, where its function placed it

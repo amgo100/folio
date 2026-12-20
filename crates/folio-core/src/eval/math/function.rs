@@ -15,15 +15,19 @@ use std::sync::Arc;
 use ecow::{EcoString, EcoVec, eco_format};
 use folio_component::{
     MathAlphabet, MathArg, MathArgs, MathFunctionDecl, MathNode, MathOutput, MathParamKind,
-    MathSpace, Name, QualifiedName, SpeechPiece, SymbolClass, check_math_output,
+    MathSpace, Name, QualifiedName, SpeechPiece, SymbolClass, TextPiece, check_math_output,
 };
 use folio_math::{self as math, Atom, MathClass, Row};
-use folio_syntax::Span;
 use folio_syntax::ast::{self, AstNode};
+use folio_syntax::{Span, SubRange};
 
+use super::super::content::Content;
+use super::super::error::bail;
 use super::super::error::{EvalError, EvalResult, Stop};
 use super::super::generate::plain;
-use super::super::value::Value;
+use super::super::library::spelled_number;
+use super::super::ops::a_type;
+use super::super::value::{Arg, Args, Value};
 use super::super::vm::Vm;
 use super::{Level, arguments};
 use crate::component::{Reason, Resolved};
@@ -34,7 +38,25 @@ use crate::db::component_host;
 const CODE: &str = "math-function";
 
 /// A maths argument as read: its row and where it was written.
-type MathRows = HashMap<Name, (Row, Span)>;
+pub(super) type MathRows = HashMap<Name, (Row, Span)>;
+
+/// A call's arguments as read: by the kinds of their parameters, the rows
+/// of its maths arguments, where each was written, and which text
+/// arguments are literals an error can point into.
+#[derive(Default)]
+struct ReadArgs {
+    args: MathArgs,
+    rows: MathRows,
+    spans: HashMap<Name, Span>,
+    literal: std::collections::HashSet<Name>,
+}
+
+/// The error of an argument that is not text where its parameter takes
+/// text.
+fn takes_text(span: Span, param: &Name, written: &str) -> EvalError {
+    arguments(span, eco_format!("`{param}` of `{written}` takes text"))
+        .with_hint("write it in quotes, as `\"m s^-2\"`")
+}
 
 impl Vm<'_> {
     /// The call of a component's maths function named `name`, as written,
@@ -79,34 +101,34 @@ impl Vm<'_> {
         let decl = resolved.item;
         let span = call.span();
         let given = self.bind_math_args(decl, written, call.args(), span)?;
-        let mut args = MathArgs::new();
-        let mut rows = MathRows::new();
-        let mut spans: HashMap<Name, Span> = HashMap::new();
+        let mut read = ReadArgs::default();
         // In the declaration's order, as `MathArgs` promises.
         for param in &decl.params {
             let Some(&expr) = given.get(&param.name) else {
                 continue;
             };
-            spans.insert(param.name.clone(), expr.span());
+            read.spans.insert(param.name.clone(), expr.span());
             let arg = match param.kind {
                 MathParamKind::Math => {
                     let row = self.math_row(expr, Level::Nested)?;
-                    rows.insert(param.name.clone(), (row, expr.span()));
+                    read.rows.insert(param.name.clone(), (row, expr.span()));
                     MathArg::Math
                 }
                 MathParamKind::Number => {
                     MathArg::Number(self.math_number(expr)?.to_string().into())
                 }
                 MathParamKind::Text => match self.value_in_math(expr)? {
-                    Some(Value::Str(text)) => MathArg::Text(text),
-                    _ => {
-                        return Err(arguments(
-                            expr.span(),
-                            eco_format!("`{}` of `{written}` takes text", param.name),
-                        )
-                        .with_hint("write it in quotes, as `\"m s^-2\"`")
-                        .into());
+                    Some(Value::Str(text)) => {
+                        // A literal without escapes, whose bytes an error
+                        // can point into.
+                        if matches!(expr, ast::Expr::Str(_))
+                            && expr.to_untyped().leaf_text().len() == text.len() + 2
+                        {
+                            read.literal.insert(param.name.clone());
+                        }
+                        MathArg::Text(text)
                     }
+                    _ => return Err(takes_text(expr.span(), &param.name, written).into()),
                 },
                 MathParamKind::Value => {
                     let value = self.value_in_math(expr)?;
@@ -138,19 +160,197 @@ impl Vm<'_> {
                     .into());
                 }
             };
-            args = args.with(param.name.clone(), arg);
+            read.args = read.args.with(param.name.clone(), arg);
         }
+        self.answer_call(resolved, read, span)
+    }
+
+    /// The call of a component's maths function in code (`#qty(9.81,
+    /// "m")` in text): its arguments read by the kinds of its parameters,
+    /// positional ones in order, and its answer as an inline formula of the
+    /// call (SPEC §8.4).
+    pub(in crate::eval) fn text_math_call(
+        &mut self,
+        name: &QualifiedName,
+        mut args: Args,
+        span: Span,
+    ) -> EvalResult<Value> {
+        let Some(host) = component_host(self.db, self.project) else {
+            bail!(span, "no component declares `{name}`");
+        };
+        let resolved = host
+            .math_function(name)
+            .map_err(|error| EvalError::new(span, error.to_string()).with_code(CODE))?;
+        let decl = resolved.item;
+        let written = eco_format!("{name}");
+        let mut read = ReadArgs::default();
+        let mut positional = decl.positional();
+        let mut given: HashMap<Name, Arg> = HashMap::new();
+        // Only element fields are limited to a variant or target; the first
+        // such argument is an error once the call is read, as `finish`
+        // makes it for a native function.
+        let mut scoped = Args::new(span, EcoVec::new());
+        for arg in std::mem::take(&mut args.items) {
+            if arg.scope.is_some() {
+                if scoped.items.is_empty() {
+                    scoped.items.push(arg);
+                }
+                continue;
+            }
+            let param = match &arg.name {
+                None => match positional.next() {
+                    Some(param) => param,
+                    None => {
+                        let count = decl.positional().count();
+                        return Err(arguments(
+                            arg.span,
+                            eco_format!(
+                                "`{written}` takes {count} positional argument{}",
+                                if count == 1 { "" } else { "s" }
+                            ),
+                        )
+                        .into());
+                    }
+                },
+                Some(key) => match decl.param(key).filter(|p| !p.positional) {
+                    Some(param) => param,
+                    None => {
+                        return Err(arguments(
+                            arg.span,
+                            eco_format!("`{written}` has no argument `{key}`"),
+                        )
+                        .into());
+                    }
+                },
+            };
+            // The last of a name wins, as in any call.
+            given.insert(param.name.clone(), arg);
+        }
+        if let Some(missing) = decl
+            .params
+            .iter()
+            .find(|p| p.required && !given.contains_key(&p.name))
+        {
+            return Err(
+                EvalError::new(span, eco_format!("missing argument: {}", missing.name)).into(),
+            );
+        }
+        for param in &decl.params {
+            let Some(arg) = given.remove(&param.name) else {
+                continue;
+            };
+            read.spans.insert(param.name.clone(), arg.span);
+            let value = match param.kind {
+                MathParamKind::Number => MathArg::Number(spelled_number(&arg)?.to_string().into()),
+                MathParamKind::Text => match arg.value {
+                    Value::Str(text) => MathArg::Text(text),
+                    other => {
+                        return Err(EvalError::new(
+                            arg.span,
+                            eco_format!(
+                                "`{}` of `{written}` takes text, found {}",
+                                param.name,
+                                a_type(other.type_name())
+                            ),
+                        )
+                        .with_hint("write it in quotes, as `\"m s^-2\"`")
+                        .into());
+                    }
+                },
+                MathParamKind::Value => match plain(&arg.value) {
+                    Some(value) => MathArg::Value(value),
+                    None => {
+                        return Err(arguments(
+                            arg.span,
+                            eco_format!(
+                                "`{}` of `{written}` takes a value, such as a number or a string",
+                                param.name
+                            ),
+                        )
+                        .into());
+                    }
+                },
+                _ => {
+                    return Err(arguments(
+                        arg.span,
+                        eco_format!(
+                            "`{}` of `{written}` takes maths, which only an equation can give: \
+                             `${written}(..)$`",
+                            param.name
+                        ),
+                    )
+                    .into());
+                }
+            };
+            read.args = read.args.with(param.name.clone(), value);
+        }
+        let node = self.answer_call(&resolved, read, span)?;
+        scoped.finish()?;
+        let formula = math::Formula::row(Row::new([node]), span);
+        Ok(Value::Content(self.math_content(formula, false, span)?))
+    }
+
+    /// A call by the core of the maths function that a component in use
+    /// declares as `name`, unqualified (`qty`, `unit`; D-1584-1), with
+    /// positional arguments, as an inline formula; `None` where no
+    /// component in use declares it.
+    pub(in crate::eval) fn core_math_call(
+        &mut self,
+        name: &str,
+        args: Vec<Value>,
+        span: Span,
+    ) -> EvalResult<Option<Content>> {
+        let Some(qualified) = Name::new(name).map(QualifiedName::unqualified) else {
+            return Ok(None);
+        };
+        let declared = component_host(self.db, self.project)
+            .as_ref()
+            .is_some_and(|host| host.math_function(&qualified).is_ok());
+        if !declared {
+            return Ok(None);
+        }
+        let items = args
+            .into_iter()
+            .map(|value| Arg {
+                span,
+                name: None,
+                scope: None,
+                value,
+                spelling: None,
+            })
+            .collect();
+        match self.text_math_call(&qualified, Args::new(span, items), span)? {
+            Value::Content(content) => Ok(Some(content)),
+            _ => Ok(None),
+        }
+    }
+
+    /// The answer of a component's maths function to arguments read, as
+    /// the call's node.
+    fn answer_call(
+        &mut self,
+        resolved: &Resolved<'_, MathFunctionDecl>,
+        read: ReadArgs,
+        span: Span,
+    ) -> EvalResult<math::Node> {
+        let decl = resolved.item;
         let function = eco_format!("{}.{}", resolved.component.name().namespace(), decl.name);
-        let output = match resolved.component.math(decl.name.as_str(), &args) {
+        let cx = crate::components_cx::components_cx(self.db, self.project);
+        let output = match resolved.component.math(decl.name.as_str(), &read.args, cx) {
             Some(Ok(output)) => output,
             Some(Err(error)) => {
                 let at = error
                     .param
                     .as_ref()
-                    .and_then(|p| spans.get(p))
+                    .and_then(|p| read.spans.get(p))
                     .copied()
                     .unwrap_or(span);
                 let mut e = EvalError::new(at, error.message).with_code(CODE);
+                if let (Some(range), Some(param)) = (&error.range, &error.param)
+                    && read.literal.contains(param)
+                {
+                    e = e.with_sub_range(SubRange::new(range.start + 1, range.end + 1));
+                }
                 if let Some(hint) = error.hint {
                     e = e.with_hint(hint);
                 }
@@ -181,7 +381,7 @@ impl Vm<'_> {
             .with_code(CODE)
             .into());
         }
-        self.lower_call(function, output, &rows, span)
+        self.lower_call(function, output, &read.rows, span)
     }
 
     /// The arguments of a call by their parameters' names: positional
@@ -270,7 +470,7 @@ impl Vm<'_> {
 
     /// The call's node: the answer's nodes with the maths arguments in
     /// place, and its speech.
-    fn lower_call(
+    pub(super) fn lower_call(
         &mut self,
         function: EcoString,
         output: MathOutput,
@@ -295,10 +495,22 @@ impl Vm<'_> {
                 })
                 .collect::<EcoVec<_>>()
         });
+        let plain = output.plain.map(|pieces| {
+            pieces
+                .iter()
+                .filter_map(|piece| match piece {
+                    TextPiece::Text(text) => Some(math::CallPlain::Text(text.clone())),
+                    TextPiece::Number(digits) => Some(math::CallPlain::Number(digits.clone())),
+                    TextPiece::Raised(text) => Some(math::CallPlain::Raised(text.clone())),
+                    _ => None,
+                })
+                .collect::<EcoVec<_>>()
+        });
         Ok(math::Node::Call(Arc::new(math::MathCall {
             function,
             body,
             speech,
+            plain,
             span,
         })))
     }
@@ -456,11 +668,11 @@ fn math_class(class: SymbolClass) -> MathClass {
 /// it: `thin`, `med`, `thick` and `quad`.
 fn space_char(space: MathSpace) -> char {
     match space {
-        MathSpace::Thin => math::quantity::THIN_SPACE,
+        MathSpace::Thin => math::number::THIN_SPACE,
         MathSpace::Medium => '\u{205F}',
         MathSpace::Thick => '\u{2004}',
         MathSpace::Quad => '\u{2003}',
-        _ => math::quantity::THIN_SPACE,
+        _ => math::number::THIN_SPACE,
     }
 }
 

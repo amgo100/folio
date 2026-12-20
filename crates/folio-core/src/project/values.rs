@@ -17,6 +17,7 @@ pub const FIRST_PARTY_COMPONENTS: &[&str] = &[
     "inputs",
     "physics",
     "citations",
+    "units",
 ];
 
 /// Parses a name of a variant, numbering group or element: an identifier

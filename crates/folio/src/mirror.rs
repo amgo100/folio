@@ -156,16 +156,13 @@ pub fn page_mirror(
         // is a location two formulas share, which names neither for sure.
         if let Some(text) = folio_core::text::text(db, build).as_ref() {
             let spaces: HashSet<Location> = text.spaces.iter().map(|s| s.location).collect();
-            let registry = folio_core::units::registry(db, world.project());
             let mut spoken: HashMap<Location, Option<String>> = HashMap::new();
             for math in &text.maths {
                 if math.location == Location::DETACHED || spaces.contains(&math.location) {
                     continue;
                 }
                 let lang = SpeechLang::from_tag(&math.settings.lang);
-                let speech = math
-                    .formula
-                    .speech_in(&math.settings.number, lang, registry);
+                let speech = math.formula.speech(&math.settings.number, lang);
                 spoken
                     .entry(math.location)
                     .and_modify(|s| {
@@ -245,7 +242,6 @@ pub fn formula_speech(
         // The innermost formula's range and its speech; `None` once two
         // instances of it read differently.
         let mut best: Option<(Range<usize>, Option<String>)> = None;
-        let registry = folio_core::units::registry(db, world.project());
         for math in &text.maths {
             if math.location == Location::DETACHED
                 || spaces.contains(&math.location)
@@ -260,9 +256,7 @@ pub fn formula_speech(
                 continue;
             }
             let lang = SpeechLang::from_tag(&math.settings.lang);
-            let speech = math
-                .formula
-                .speech_in(&math.settings.number, lang, registry);
+            let speech = math.formula.speech(&math.settings.number, lang);
             match &mut best {
                 Some((r, said)) if *r == range => {
                     if said.as_deref() != Some(speech.as_str()) {

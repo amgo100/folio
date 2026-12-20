@@ -10,7 +10,7 @@ use unicode_math_class::MathClass;
 use super::font::Constant;
 use super::fragment::{Axis, MathFragment, Stretch};
 use super::{Ctx, DELIM_SHORT_FALL, Style, prepare};
-use crate::quantity::format_numbers;
+use crate::number::format_numbers;
 use crate::{Delimited, Node};
 
 /// Lays out a body between delimiters, which grow to enclose it as far

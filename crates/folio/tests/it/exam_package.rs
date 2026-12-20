@@ -30,6 +30,9 @@ pub(crate) fn without_native_exam() -> Registry {
     registry
         .register(folio_component_citations::Citations::new())
         .unwrap();
+    registry
+        .register(folio_component_units::Units::new())
+        .unwrap();
     // The same components as the first-party ones, the exam aside.
     let names = |r: &Registry| -> Vec<String> {
         r.components()

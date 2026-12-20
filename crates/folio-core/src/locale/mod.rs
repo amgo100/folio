@@ -22,6 +22,7 @@ mod iso639;
 
 pub(crate) use self::iso639::unknown_language;
 use folio_component::{Registered, Value};
+use folio_math::FormatNumber as _;
 use folio_math::NumberFormat;
 use folio_text::Lang;
 

@@ -14,7 +14,8 @@
 //! refuses them rather than leave their versions unchecked.
 
 use ecow::EcoString;
-use folio::{Name, Registry, Severity, Target, World, WorldBuilder};
+use folio::{Name, Severity, Target, World, WorldBuilder};
+use folio_component::Component;
 use folio_component::conformance::{Built, Host, Observed, Reported, Sample};
 
 /// Builds samples with `folio`: each in a fresh world with the bundled
@@ -39,7 +40,10 @@ impl FolioHost {
 impl Host for FolioHost {
     fn load(&mut self, component: Observed, sample: &Sample) -> Result<(), String> {
         self.world = None;
-        let mut registry = Registry::new();
+        // The other first-party components beside it, so that a sample may
+        // declare one it builds on, as physics does `units` (D-1584-1).
+        let name = component.manifest().name;
+        let mut registry = WorldBuilder::first_party_but(Some(name.as_str()));
         registry.register(component).map_err(|errors| {
             let messages: Vec<String> = errors.iter().map(|e| e.to_string()).collect();
             messages.join("; ")

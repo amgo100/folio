@@ -451,10 +451,9 @@ fn texts(
     let defaults = View::defaults(&behaviour.signature(&site.fields));
     let old = behaviour.text(&site.fields, &defaults.values)?;
     let new = behaviour.text(&site.fields, &view.values)?;
-    let registry = crate::units::registry(db, project);
     Some((
-        plain_pieces(&old, element, &language, &format, registry),
-        plain_pieces(&new, element, &language, &format, registry),
+        plain_pieces(&old, element, &language, &format, db, project),
+        plain_pieces(&new, element, &language, &format, db, project),
     ))
 }
 

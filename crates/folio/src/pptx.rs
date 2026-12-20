@@ -2315,15 +2315,8 @@ fn merge(over: &TextStyle, base: &TextStyle) -> TextStyle {
 /// The quantity a formula is, when it is one quantity alone and nothing
 /// else: what `qty` and `num` make in text, and what a control's fallback
 /// shows (D-969-1).
-fn lone_quantity(formula: &folio_math::Formula) -> Option<&folio_math::Quantity> {
-    match formula.lines() {
-        [line] if line.label.is_none() => match line.row.nodes() {
-            // One that shows a constant's symbol is a formula (D-1560-2).
-            [folio_math::Node::Quantity(quantity)] if !quantity.shows_symbol() => Some(quantity),
-            _ => None,
-        },
-        _ => None,
-    }
+fn lone_quantity(formula: &folio_math::Formula) -> Option<&folio_math::MathCall> {
+    formula.lone_text_call()
 }
 
 /// What `style` says that `base` does not.
@@ -3365,7 +3358,7 @@ impl<'a> Cx<'a> {
     /// PowerPoint sets neither in another font.
     fn quantity_pieces(
         &self,
-        quantity: &folio_math::Quantity,
+        quantity: &folio_math::MathCall,
         number: &folio_math::NumberFormat,
         family: Option<&str>,
         style: &TextStyle,
@@ -3395,6 +3388,7 @@ impl<'a> Cx<'a> {
         });
         quantity
             .plain_pieces(number)
+            .unwrap_or_default()
             .into_iter()
             .map(|piece| {
                 let text = if narrow {

@@ -21,6 +21,7 @@ styles = ["styles/main.fsty"]
 
 [components]
 physics = {}
+units = {}
 
 [variants.notes]
 targets = ["pdf", "docx", "pptx", "live"]

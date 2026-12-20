@@ -159,7 +159,7 @@ impl Reader<'_> {
 
     /// The nodes of a row, in order.
     fn row(&mut self, row: &Row) {
-        for node in crate::quantity::format_numbers(row.nodes(), self.format).iter() {
+        for node in crate::number::format_numbers(row.nodes(), self.format).iter() {
             if self.full {
                 return;
             }
@@ -354,7 +354,6 @@ impl Reader<'_> {
             Node::Phantom(_) => {}
             Node::AlignPoint(_) => {}
             Node::Middle(atom) => self.operator(&atom.text),
-            Node::Quantity(quantity) => self.row(&quantity.lower(self.format)),
             // A number a script placed reads as its nodes.
             Node::Script(script) => self.row(&script.body),
             // A maths function's call reads as the nodes it answered.
@@ -414,8 +413,7 @@ fn is_simple(row: &Row) -> bool {
             | Node::Attach(_)
             | Node::Nary(_)
             | Node::AlignPoint(_)
-            | Node::Middle(_)
-            | Node::Quantity(_) => false,
+            | Node::Middle(_) => false,
         },
         _ => false,
     }
@@ -446,7 +444,7 @@ mod tests {
     use folio_syntax::Span;
 
     use super::*;
-    use crate::{Frac, Quantity, tex};
+    use crate::{Frac, tex};
 
     fn read(latex: &str) -> String {
         let formula = tex::parse(latex, Span::detached(), 256).unwrap();
@@ -510,22 +508,6 @@ mod tests {
         assert_eq!(read("\\boxed{E = m c^2}"), "E = m c^2");
         assert_eq!(read("a \\phantom{b} c"), "a c");
         assert_eq!(read("A \\xrightarrow{t} B"), "A →^t B");
-    }
-
-    #[test]
-    fn quantities_read_in_their_number_format() {
-        let quantity = Quantity {
-            value: Some(crate::Number::parse("12345.5").unwrap()),
-            pm: None,
-            unit: Some(crate::Unit::parse("m s^-2").unwrap()),
-            constant: None,
-            span: Span::detached(),
-        };
-        let formula = Formula::row(
-            Row::new([Node::Quantity(Arc::new(quantity))]),
-            Span::detached(),
-        );
-        assert_eq!(formula.reading(&NumberFormat::COMMA), "12345,5 m s^(−2)");
     }
 
     #[test]

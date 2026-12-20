@@ -812,12 +812,20 @@ pub fn insert_menu(world: &World, lang: &str) -> Vec<MenuEntry> {
             out.push(deck_section(item, lang));
         }
     }
-    // A quantity after the built-in elements.
-    let at = out
-        .iter()
-        .rposition(|e| e.detail == "built in")
-        .map_or(out.len(), |i| i + 1);
-    out.insert(at, quantity(lang));
+    // A quantity after the built-in elements, where a component in use
+    // declares `qty`, as the `units` component does (D-1584-1).
+    let qty = Name::new("qty").map(QualifiedName::unqualified);
+    if let Some(component) = host
+        .zip(qty)
+        .and_then(|(host, qty)| host.math_function(&qty).ok())
+        .map(|resolved| resolved.component.manifest.name.clone())
+    {
+        let at = out
+            .iter()
+            .rposition(|e| e.detail == "built in")
+            .map_or(out.len(), |i| i + 1);
+        out.insert(at, quantity(lang, eco_format!("component `{component}`")));
+    }
     out
 }
 
@@ -855,7 +863,7 @@ fn deck_section(heading: &crate::inspect::Insertable, lang: &str) -> MenuEntry {
 
 /// A quantity (SPEC §8.1): `#qty(1, "m")`, a function's call rather than
 /// an element's, written as source at the caret (#160).
-fn quantity(lang: &str) -> MenuEntry {
+fn quantity(lang: &str, detail: EcoString) -> MenuEntry {
     let polish = lang.split(['-', '_']).next() == Some("pl");
     MenuEntry {
         label: if polish {
@@ -864,7 +872,7 @@ fn quantity(lang: &str) -> MenuEntry {
             "Quantity"
         }
         .into(),
-        detail: "built in".into(),
+        detail,
         entry: Some("quantity".into()),
         element: "qty".into(),
         kind: ElementKind::Inline,

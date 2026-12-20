@@ -53,7 +53,7 @@ use unicode_math_class::MathClass;
 use self::alphabet::Alphabet;
 use self::font::{Constant, Features};
 use self::fragment::{Axis, Frame, FrameFragment, FrameItem, GlyphFragment, MathFragment, Stretch};
-use crate::quantity::format_numbers;
+use crate::number::format_numbers;
 use crate::{Formula, Node, NumberFormat, Row};
 
 pub use self::font::{FontBytes, MathFont};
@@ -706,14 +706,6 @@ impl Ctx {
                         out.push(fragment);
                     }
                 }
-            }
-            Node::Quantity(quantity) => {
-                // Written out in the format of its text's language. Its
-                // numbers are no literals any more where the format groups
-                // them or writes a comma, and are written as they are
-                // elsewhere, so laying them out leaves them as they are.
-                let row = quantity.lower(&self.number);
-                out.extend(self.layout_fragments(row.nodes(), style, false));
             }
             // Select sets a number a script placed as the nodes of its body
             // (`Row::flat_nodes`), so layout meets one only in a formula
