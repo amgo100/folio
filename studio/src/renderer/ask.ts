@@ -17,9 +17,12 @@ export class AskDialog {
     this.ok = dialog.querySelector("button[value=ok]")!;
   }
 
-  /** Asks for a line of text, `value` filled in: the text, or null where the person cancels. */
-  ask(question: string, value: string): Promise<string | null> {
-    return this.open(question, value, "OK").then((ok) => (ok ? this.input.value : null));
+  /**
+   * Asks for a line of text, `value` filled in: the text, or null where the
+   * person cancels; an `optional` answer may be left empty.
+   */
+  ask(question: string, value: string, optional = false): Promise<string | null> {
+    return this.open(question, value, "OK", optional).then((ok) => (ok ? this.input.value : null));
   }
 
   /** Asks to confirm a step, named on its button. */
@@ -27,10 +30,10 @@ export class AskDialog {
     return this.open(question, null, action);
   }
 
-  private open(question: string, value: string | null, action: string): Promise<boolean> {
+  private open(question: string, value: string | null, action: string, optional = false): Promise<boolean> {
     this.title.textContent = question;
     this.input.hidden = value === null;
-    this.input.required = value !== null;
+    this.input.required = value !== null && !optional;
     this.input.value = value ?? "";
     this.ok.textContent = action;
     this.ok.classList.toggle("danger", value === null);

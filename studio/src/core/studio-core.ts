@@ -1329,6 +1329,14 @@ export function windowApi(core: StudioCore, window: number): object {
       const comments = project.comments(path) as { start: number; end: number; resolved: boolean }[];
       return comments.map(({ start, end, resolved }) => ({ start, end, resolved, areas: shown.find!(path, start, end) }));
     },
+    // Where the pages of the layout `of` names show bytes `start`..`end` of
+    // a source: the object the floating toolbar stands beside (#1569); null
+    // once that layout is not the last.
+    sourceAreas: (of: number, path: string, start: number, end: number): CommentArea[] | null => {
+      const shown = pages;
+      if (!shown?.find || token !== of || laidAt !== core.sourcesRevision) return null;
+      return shown.find(path, start, end);
+    },
     // Export (#158): the builds written where the manifest puts them.
     exportBuilds: (builds: Build[] | null) => core.exportBuilds(builds),
     // The export dialog's list (#1571).

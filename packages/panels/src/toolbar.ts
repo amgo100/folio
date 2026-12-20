@@ -1,15 +1,60 @@
-// The semantic toolbar (SPEC §12.4, "Semantic editing first"; #150): what
-// the caret's text is (a paragraph, a heading, a list or enum item) and its
-// emphasis, the elements the project and its components offer to insert
-// (Question, Answer, Figure, Margin note), and the classes the project's
-// stylesheets give the element at the caret, never fonts or colours. Each
-// is one of the core's operations, one undo step, made through the session
-// and the panels' insert menu and inspector.
+// The semantic toolbar (SPEC §12.4, "Semantic editing first"; #150, #1569):
+// the actions that fit what is selected, never fonts or colours. Selected
+// text takes emphasis, strong, a link, a reference and a formula; the
+// caret's block its kind (a paragraph, a heading, a list or enum item), its
+// indent and the classes the project's stylesheets give the element at the
+// caret; a figure, image, drawing or formula is edited, resized and given
+// alt text; a component's element with a number spinner (a question's or a
+// part's marks) is stepped. The elements the project and its components
+// offer to insert (Question, Answer, Figure, Margin note) stay listed for a
+// host that shows them. Each action is one of the core's operations, one
+// undo step, made through the session and the panels' insert menu and
+// inspector, or a host's own dialog.
 
 import type { BlockKind, EmphasisStyle } from "@folio/editor";
+import type { FormField, InspectedElement } from "./core.ts";
+import { stepped } from "./inspector.ts";
 import { Model, type Panels } from "./models.ts";
 import type { InsertItem } from "./insert.ts";
 import type { SheetRule, StyleCore } from "./style.ts";
+
+/**
+ * What a selection is, which chooses the toolbar's actions: selected
+ * text; the caret in a block; or an object (a figure, an image, a drawing
+ * or a formula) at the caret.
+ */
+export type ToolbarContext = "text" | "block" | "object";
+
+/** The elements that are objects: edited, resized and described rather than typed in. */
+export const OBJECTS = ["figure", "image", "draw", "math", "marginfigure", "plot.plot"];
+
+/**
+ * A component's element around the caret with a number spinner, such as a
+ * question's or a part's marks: the toolbar steps it.
+ */
+export interface ToolbarSpinner {
+  element: InspectedElement;
+  /** Its file. */
+  path: string;
+  field: FormField;
+}
+
+/**
+ * What a host does for the toolbar where an action needs a dialog or a
+ * view of its own. An action the host leaves out is not offered.
+ */
+export interface ToolbarHost {
+  /** Asks for a line of text: a link's address, an object's alt text. Null where the person cancels. */
+  ask?(question: string, value: string, optional?: boolean): Promise<string | null>;
+  /** Inserts a cross-reference at the caret, as the host's dialog does. */
+  reference?(): Promise<unknown>;
+  /** Makes a formula at the caret, or of the selected text. */
+  formula?(): Promise<unknown>;
+  /** Opens the object at the caret in its editor (a formula's, a drawing's). */
+  editObject?(element: InspectedElement): Promise<unknown>;
+  /** Shows the elements to insert at the caret. */
+  insert?(): Promise<unknown>;
+}
 
 /** What the caret's line is, as `setBlockKind` writes it. */
 export interface BlockAtCaret { kind: BlockKind; level: number }
@@ -33,9 +78,22 @@ export class Toolbar extends Model {
   element: string | null = null;
   /** The classes its stylesheets give it, and whether it has each; none where it is not written as a call. */
   classes: ToolbarClass[] = [];
+  /** What the selection is, which chooses the actions; null without a caret. */
+  context: ToolbarContext | null = null;
+  /** The object at the caret, in the object context. */
+  object: InspectedElement | null = null;
+  /** Whether the object takes alt text, and what it has. */
+  alt: { written: string | null } | null = null;
+  /** Whether the object takes a width, and what it has. */
+  width: { written: string | null } | null = null;
+  /** The number spinner of a component's element around the caret (marks), or null. */
+  spinner: ToolbarSpinner | null = null;
   /** Why the last action did nothing, for a host to show. */
   error: string | null = null;
+  /** What the host does for dialogs and views; its actions are offered. */
+  readonly host: ToolbarHost;
   private readonly panels: Panels;
+  private reading = 0;
   private readonly style: Pick<StyleCore, "stylesheets" | "styleRules"> | null;
   /** Each stylesheet's rules, read again once it changes. */
   private readonly rules = new Map<string, SheetRule[]>();
@@ -46,10 +104,11 @@ export class Toolbar extends Model {
    * A toolbar over the panels' session. With a style core, the classes the
    * project's stylesheets define for the element at the caret are offered.
    */
-  constructor(panels: Panels, style?: Pick<StyleCore, "stylesheets" | "styleRules">) {
+  constructor(panels: Panels, style?: Pick<StyleCore, "stylesheets" | "styleRules">, host: ToolbarHost = {}) {
     super();
     this.panels = panels;
     this.style = style ?? null;
+    this.host = host;
     this.stops.push(
       panels.session.subscribe((change) => {
         const path = change.kind === "text" ? change.event?.path : undefined;
@@ -59,9 +118,16 @@ export class Toolbar extends Model {
           if (path === "folio.toml") this.sheets = null;
           void this.readClasses();
         }
-        if (change.kind === "selection" || change.kind === "text") this.readBlock();
+        if (change.kind === "selection" || change.kind === "text") {
+          this.readBlock();
+          this.readContext();
+        }
       }),
-      panels.inspector.subscribe(() => void this.readClasses()),
+      panels.inspector.subscribe(() => {
+        void this.readClasses();
+        this.readContext();
+        void this.readSpinner();
+      }),
       panels.insert.subscribe(() => this.readElements()),
     );
   }
@@ -76,7 +142,103 @@ export class Toolbar extends Model {
     if (this.panels.insert.items.length === 0) await this.panels.insert.refresh();
     this.readElements();
     this.readBlock();
-    await this.readClasses();
+    this.readContext();
+    await Promise.all([this.readClasses(), this.readSpinner()]);
+  }
+
+  /** Indents the caret's list item, or outdents it. */
+  async indent(outdent = false): Promise<boolean> {
+    return this.done(await this.panels.session.indentItem(outdent), outdent
+      ? "Only a list item that is indented can be outdented."
+      : "Only a list item after another can be indented.");
+  }
+
+  /**
+   * Makes the selected text a link to an address the host asks for:
+   * `#link("…")[text]`, one undo step.
+   */
+  async link(): Promise<boolean> {
+    const session = this.panels.session;
+    const focus = session.focus;
+    const anchor = session.anchor;
+    if (!this.host.ask || !focus || !anchor || focus.path !== anchor.path || focus.offset === anchor.offset) {
+      return this.done(false, "Select the text to link first.");
+    }
+    const start = Math.min(focus.offset, anchor.offset);
+    const end = Math.max(focus.offset, anchor.offset);
+    const text = new TextDecoder().decode(new TextEncoder().encode(session.text(focus.path) ?? "").subarray(start, end));
+    if (text.includes("\n")) return this.done(false, "A link is text within one line.");
+    const address = (await this.host.ask("Link to (an address)", "https://"))?.trim();
+    if (!address || address === "https://") return false;
+    const source = `#link(${JSON.stringify(address)})[${text}]`;
+    const event = await session.edit(focus.path, "Link", [{ op: "insertCall", range: { start, end }, source }]);
+    return this.done(event !== null && event.changes.length > 0, "That text cannot become a link here.");
+  }
+
+  /** Inserts a cross-reference, through the host's dialog. */
+  async reference(): Promise<boolean> {
+    if (!this.host.reference) return false;
+    await this.host.reference();
+    return true;
+  }
+
+  /** Makes a formula, through the host's formula editor. */
+  async formula(): Promise<boolean> {
+    if (!this.host.formula) return false;
+    await this.host.formula();
+    return true;
+  }
+
+  /** Opens the object at the caret in its editor. */
+  async editObject(): Promise<boolean> {
+    if (!this.object || !this.host.editObject) return false;
+    await this.host.editObject(this.object);
+    return true;
+  }
+
+  /**
+   * Asks for the object's width, a share of its line (`60%`) or a length
+   * (`8cm`), and writes it; left empty, the width is removed.
+   */
+  async resize(): Promise<boolean> {
+    if (!this.width || !this.host.ask) return false;
+    const answer = await this.host.ask("Width: a share of the line (60%) or a length (8cm)", this.width.written ?? "", true);
+    if (answer === null) return false;
+    const value = answer.trim().replace(/\s+/gu, "");
+    if (value === "") return this.done(await this.panels.inspector.removeField("width"), "The width cannot be removed here.");
+    if (!/^\d+(\.\d+)?(%|pt|mm|cm|in|em)$/u.test(value)) {
+      return this.done(false, `"${answer.trim()}" is not a width: write a share of the line (60%) or a length (8cm).`);
+    }
+    return this.done(await this.panels.inspector.setField("width", value), "The width cannot be written here.");
+  }
+
+  /** Shows the elements to insert, through the host. */
+  async insertMenu(): Promise<boolean> {
+    if (!this.host.insert) return false;
+    await this.host.insert();
+    return true;
+  }
+
+  /** Asks for the object's alt text and writes it, or removes it where it is left empty. */
+  async setAlt(): Promise<boolean> {
+    if (!this.alt || !this.host.ask) return false;
+    const text = await this.host.ask("Alt text: what the object shows, for readers who cannot see it", this.alt.written ?? "", true);
+    if (text === null) return false;
+    return this.done(await this.panels.inspector.setInput("alt", text.trim()), "The alt text cannot be written here.");
+  }
+
+  /** Steps the spinner (a question's marks) up or down by one step. */
+  async step(direction: 1 | -1): Promise<boolean> {
+    const spinner = this.spinner;
+    const node = spinner?.element.node;
+    const value = spinner && stepped(spinner.field, direction);
+    if (!spinner || node === null || node === undefined || !value || value === spinner.field.written?.text) {
+      return this.done(false, `The ${spinner?.field.label ?? "value"} cannot go further.`);
+    }
+    const event = await this.panels.session.edit(spinner.path, `Set ${spinner.field.name}`,
+      [{ op: "setField", node, field: spinner.field.name, value }]);
+    await this.panels.refreshAround();
+    return this.done(event !== null && event.changes.length > 0, `The ${spinner.field.label} cannot be set here.`);
   }
 
   /** Makes the caret's block a paragraph, a heading of `level`, or a list or enum item. */
@@ -117,6 +279,80 @@ export class Toolbar extends Model {
     const elements = [...own, ...core].slice(0, MAX_ELEMENTS);
     if (elements.length === this.elements.length && elements.every((e, i) => e === this.elements[i])) return;
     this.elements = elements;
+    this.changed();
+  }
+
+  /** What the selection is: text, an object, or the caret in a block. */
+  private readContext(): void {
+    const session = this.panels.session;
+    const focus = session.focus;
+    const anchor = session.anchor;
+    const inspection = this.panels.inspector.inspection;
+    let context: ToolbarContext | null = null;
+    let object: InspectedElement | null = null;
+    let alt: { written: string | null } | null = null;
+    let width: { written: string | null } | null = null;
+    if (focus && anchor && (anchor.path !== focus.path || anchor.offset !== focus.offset)) {
+      context = "text";
+    } else if (focus) {
+      context = "block";
+      const element = inspection?.element;
+      if (element && OBJECTS.includes(element.name)) {
+        context = "object";
+        object = element;
+        const field = this.panels.inspector.field("alt");
+        if (field && inspection.call) alt = { written: field.written ? unquoted(field.written.text) : null };
+        const sized = this.panels.inspector.field("width");
+        if (sized && inspection.call) width = { written: sized.written?.text.trim() ?? null };
+      }
+    }
+    if (context === this.context && object?.range.start === this.object?.range.start
+      && object?.name === this.object?.name && alt?.written === this.alt?.written && (alt === null) === (this.alt === null)
+      && width?.written === this.width?.written && (width === null) === (this.width === null)) return;
+    this.context = context;
+    this.object = object;
+    this.alt = alt;
+    this.width = width;
+    this.changed();
+  }
+
+  /**
+   * The number spinner of the element at the caret, or of the nearest
+   * component's element around it with one: a question's marks, a part's.
+   */
+  private async readSpinner(): Promise<void> {
+    const reading = ++this.reading;
+    const inspector = this.panels.inspector;
+    const inspection = inspector.inspection;
+    const path = inspector.path;
+    let found: ToolbarSpinner | null = null;
+    const spun = (fields: readonly FormField[] | undefined) =>
+      fields?.find((f) => f.widget.kind === "number" && f.widget.spinner) ?? null;
+    if (inspection && path) {
+      const own = inspection.call ? spun(inspector.form?.fields) : null;
+      if (own) found = { element: inspection.element, path, field: own };
+      const { core, build, lang } = this.panels;
+      // The calls around it, nearest first, a few at most.
+      const around = inspection.ancestors.filter((a) => a.node !== null).reverse().slice(0, 3);
+      for (const element of found ? [] : around) {
+        if (!core.inspectorForm) break;
+        try {
+          const form = await core.inspectorForm(build, path, element.range.start, element.range.end, lang);
+          const field = spun(form?.fields);
+          if (field) {
+            found = { element, path, field };
+            break;
+          }
+        } catch {
+          break;
+        }
+      }
+    }
+    if (reading !== this.reading) return;
+    const same = found?.element.range.start === this.spinner?.element.range.start
+      && found?.field.name === this.spinner?.field.name && found?.field.written?.text === this.spinner?.field.written?.text;
+    if (same && (found === null) === (this.spinner === null)) return;
+    this.spinner = found;
     this.changed();
   }
 
@@ -166,6 +402,19 @@ export class Toolbar extends Model {
       return [];
     }
   }
+}
+
+/** A string literal's text, or the source as it is. */
+function unquoted(source: string): string {
+  const t = source.trim();
+  if (t.startsWith("\"") && t.endsWith("\"") && t.length >= 2) {
+    try {
+      return JSON.parse(t) as string;
+    } catch {
+      return t.slice(1, -1);
+    }
+  }
+  return t;
 }
 
 /** The line of `text` that holds byte `offset`. */
