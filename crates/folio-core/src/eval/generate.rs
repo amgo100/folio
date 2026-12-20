@@ -592,7 +592,7 @@ impl Vm<'_> {
                     }
                 }
                 LabelPiece::Quantity { value, unit } => {
-                    match self.quantity_content(*value, unit.as_deref(), span) {
+                    match self.quantity_content(*value, unit.as_deref(), false, span) {
                         Ok(quantity) => content.extend(quantity),
                         Err(Stop::Error(error)) => self.warn(EvalError::warning(
                             span,
@@ -1043,14 +1043,19 @@ pub(super) fn no_units(span: Span, what: &str) -> EvalError {
 impl Vm<'_> {
     /// A value with its unit, as the maths function `qty` that a component
     /// in use declares sets it, or alone, as `num` does; as plain text,
-    /// with a warning, where no component declares `qty` (D-1584-1).
+    /// with a warning, where no component declares `qty` (D-1584-1). A
+    /// whole value is an integer where `whole_as_int` asks, as a dynamic
+    /// element's fallback writes it (`300000000`), and otherwise a float,
+    /// in the shorter form of D-324-2 (`3 × 10⁸`), as a generator's label
+    /// writes it.
     pub(super) fn quantity_content(
         &mut self,
         value: f64,
         unit: Option<&str>,
+        whole_as_int: bool,
         span: Span,
     ) -> EvalResult<Content> {
-        let number = if value.fract() == 0.0 && value.abs() < 1e15 {
+        let number = if whole_as_int && value.fract() == 0.0 && value.abs() < 1e15 {
             Value::Int(value as i64)
         } else {
             Value::Float(value.into())

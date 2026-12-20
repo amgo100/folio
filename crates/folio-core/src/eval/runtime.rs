@@ -169,7 +169,7 @@ impl Vm<'_> {
                     }
                 }
                 FallbackPiece::Quantity { value, unit } => {
-                    pieces.extend(self.quantity_content(*value, unit.as_deref(), span)?);
+                    pieces.extend(self.quantity_content(*value, unit.as_deref(), true, span)?);
                 }
                 FallbackPiece::Word(word) => {
                     let lang = self.project.manifest(self.db).project.lang.v.language();
