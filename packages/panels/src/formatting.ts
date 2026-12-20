@@ -1,0 +1,200 @@
+// The local formatting panel (SPEC §12.4, "Semantic editing first"; §5.5;
+// #150): in local mode, the look of the element at the caret changed for
+// that element alone, as tracked overrides on its call (§5.4): a few
+// common controls (bold, italic, colour, size, alignment), the element's
+// own overrides, each removable, and promotion of them into an id rule.
+// It is hidden in strict mode, where formatting goes through stylesheets.
+// Each edit is the style editor's (`StyleEditor.format`), one undo step.
+
+import type { StyleDeclaration, StyleProperty } from "./core.ts";
+import { Model, type Panels } from "./models.ts";
+import type { StyleEditor } from "./style.ts";
+
+/** A local override of the element's own: a property its call sets. */
+export interface LocalOverride {
+  property: string;
+  /** The computed value it gives. */
+  value: string;
+  /** As its call writes it, where the core says. */
+  text: string | null;
+}
+
+/** The text alignments the panel offers, as `align` writes them. */
+export const ALIGNMENTS = ["start", "center", "end"] as const;
+
+/** One of the panel's alignments. */
+export type Alignment = (typeof ALIGNMENTS)[number];
+
+/** Whether a computed `font-weight` is bold: 600 or more, or the keyword. */
+export function isBold(weight: string | null | undefined): boolean {
+  if (!weight) return false;
+  if (weight === "bold") return true;
+  const n = Number.parseInt(weight, 10);
+  return Number.isFinite(n) && n >= 600;
+}
+
+/**
+ * Whether a declaration is a local override written on the element itself
+ * (`path`, bytes `start` to `end`): its call's `override` or a hint it
+ * writes, not a `#styled` around it nor an id rule.
+ */
+export function ownOverride(d: StyleDeclaration | null, path: string | null, start: number, end: number): boolean {
+  if (!d || !d.override || d.origin !== "local" || d.path !== path || !d.range) return false;
+  return start <= d.range.start && d.range.end <= end;
+}
+
+/** The local formatting panel's state, over the style panel and the style editor. */
+export class LocalFormatting extends Model {
+  /** Why the last edit was refused, until the next one. */
+  error: string | null = null;
+  private readonly panels: Panels;
+  private readonly editor: StyleEditor;
+  private readonly stops: (() => void)[] = [];
+
+  /** A panel over the panels' computed styles and a style editor following the same inspector. */
+  constructor(panels: Panels, editor: StyleEditor) {
+    super();
+    this.panels = panels;
+    this.editor = editor;
+    this.stops.push(
+      panels.styles.subscribe(() => this.changed()),
+      editor.subscribe(() => {
+        this.error = editor.error;
+        this.changed();
+      }),
+    );
+  }
+
+  /** Stops following the panels. */
+  dispose(): void {
+    for (const stop of this.stops.splice(0)) stop();
+  }
+
+  /**
+   * Whether the panel is shown: in local mode, for an element written as a
+   * call, which can carry overrides. Hidden in strict mode (SPEC §12.4).
+   */
+  get shown(): boolean {
+    return this.editor.localFormatting && this.current() !== null;
+  }
+
+  /** The element's name, or null. */
+  get element(): string | null {
+    return this.editor.element?.name ?? null;
+  }
+
+  /** The element's own local overrides, in the registry's order. */
+  get overrides(): LocalOverride[] {
+    const styles = this.current();
+    if (!styles) return [];
+    const { path, range } = styles.element;
+    return styles.properties
+      .filter((p) => p.source === "declared" && ownOverride(p.declaration, path, range.start, range.end))
+      .map((p) => ({ property: p.name, value: p.value, text: p.declaration?.text ?? null }));
+  }
+
+  /** Whether the element's text is bold. */
+  get bold(): boolean {
+    return isBold(this.value("font-weight"));
+  }
+
+  /** Whether the element's text is italic. */
+  get italic(): boolean {
+    const style = this.value("font-style");
+    return style === "italic" || style === "oblique";
+  }
+
+  /** Its text colour, as the core computes it, or null. */
+  get colour(): string | null {
+    return this.value("color");
+  }
+
+  /** Its font size, as the core computes it, or null. */
+  get size(): string | null {
+    return this.value("font-size");
+  }
+
+  /** Its alignment, or null. */
+  get align(): string | null {
+    return this.value("align");
+  }
+
+  /** Whether the element's own override sets a property. */
+  hasOverride(property: string): boolean {
+    return this.overrides.some((o) => o.property === property);
+  }
+
+  /**
+   * Bold on or off: its own override of `font-weight` taken away where it
+   * has one, else one that turns its computed weight over.
+   */
+  toggleBold(): Promise<boolean> {
+    if (this.hasOverride("font-weight")) return this.set("font-weight", null);
+    return this.set("font-weight", this.bold ? "400" : "700");
+  }
+
+  /** Italic on or off, as `toggleBold` turns bold. */
+  toggleItalic(): Promise<boolean> {
+    if (this.hasOverride("font-style")) return this.set("font-style", null);
+    return this.set("font-style", this.italic ? "normal" : "italic");
+  }
+
+  /** Sets its text colour (`#d62728`, `$accent`), or takes its override away with null. */
+  setColour(colour: string | null): Promise<boolean> {
+    return this.set("color", colour);
+  }
+
+  /** Sets its font size (`12pt`), or takes its override away with null. */
+  setSize(size: string | null): Promise<boolean> {
+    return this.set("font-size", size);
+  }
+
+  /** Sets its alignment, or takes its override away with null. */
+  setAlign(align: Alignment | null): Promise<boolean> {
+    return this.set("align", align);
+  }
+
+  /** Sets any property as a local override, or takes it away with null. */
+  set(property: string, value: string | null): Promise<boolean> {
+    if (!this.shown) {
+      this.error = "Local formatting is for an element written as a call, in local mode.";
+      this.changed();
+      return Promise.resolve(false);
+    }
+    return this.editor.format(property, value);
+  }
+
+  /** Takes away one of its own overrides. */
+  remove(property: string): Promise<boolean> {
+    return this.set(property, null);
+  }
+
+  /** Takes away all its own overrides, one undo step each. */
+  async clear(): Promise<boolean> {
+    let made = false;
+    for (const o of this.overrides) made = (await this.remove(o.property)) || made;
+    return made;
+  }
+
+  /** Moves its overrides into an id rule of the overrides sheet, checked to change no output. */
+  promote(): Promise<boolean> {
+    return this.editor.promote({ kind: "id" });
+  }
+
+  /** The computed style of the style editor's element, where the style panel has it. */
+  private current(): { element: { path: string | null; range: { start: number; end: number } }; properties: StyleProperty[] } | null {
+    const styles = this.panels.styles.styles;
+    const element = this.editor.element;
+    if (!styles || !element) return null;
+    // The two follow the same inspector; until both answer, they may
+    // differ. One may count a call from its `#`, the other from its name.
+    const a = styles.element.range;
+    const b = element.range;
+    if (styles.element.name !== element.name || a.end <= b.start || b.end <= a.start) return null;
+    return styles;
+  }
+
+  private value(property: string): string | null {
+    return this.current()?.properties.find((p) => p.name === property)?.value ?? null;
+  }
+}
