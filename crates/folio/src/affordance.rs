@@ -336,7 +336,7 @@ fn items_widget(written: Option<&Written>) -> Option<FormWidget> {
                 }
                 let mut parts = child.children().filter(|c| !c.kind().is_trivia());
                 let name = parts.next().filter(|n| n.kind() == SyntaxKind::Ident)?;
-                let value = parts.last()?;
+                let value = parts.next_back()?;
                 items.push(FormItem {
                     name: Some(name.get().leaf_text().clone()),
                     text: text_of(&value)?,
