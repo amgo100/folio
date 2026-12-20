@@ -453,6 +453,24 @@ impl WorldBuilder {
     }
 }
 
+/// A bundled package's source file, parsed once per process for each id
+/// and kind it is given (#1623). Parsing is a function of the id, the kind
+/// and the text, so a shared source is the one each world would parse.
+fn parsed_bundle_source(id: FileId, stylesheet: bool, text: &'static str) -> Source {
+    type Parsed = HashMap<(FileId, bool, &'static str), Source>;
+    static PARSED: std::sync::LazyLock<Mutex<Parsed>> = std::sync::LazyLock::new(Default::default);
+    let key = (id, stylesheet, text);
+    // A poisoned lock still holds whole sources: each is inserted at once.
+    let mut parsed = PARSED.lock().unwrap_or_else(|e| e.into_inner());
+    parsed
+        .entry(key)
+        .or_insert_with(|| match stylesheet {
+            true => Source::stylesheet(id, text.to_owned()),
+            false => Source::new(id, text.to_owned()),
+        })
+        .clone()
+}
+
 impl Debug for WorldBuilder {
     fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
         f.debug_struct("WorldBuilder")
@@ -558,13 +576,16 @@ impl World {
     /// ([`Self::node_id`]): nothing edits the file, so they need none to
     /// last across edits, and a world is built without giving every node
     /// of the package's files one.
-    fn bundle_source(&mut self, path: &str, text: &str) -> Result<(), WorldError> {
+    ///
+    /// The file is parsed once per process and shared by every world that
+    /// gives it the same id (#1623): its text is the compiler's own, and a
+    /// world bundles its packages first, so every world built with the same
+    /// packages numbers their files alike.
+    fn bundle_source(&mut self, path: &str, text: &'static str) -> Result<(), WorldError> {
         let path = project_path(path)?;
         let id = self.assign_id(&path)?;
-        let source = match path.extension() {
-            Some("fsty") => Source::stylesheet(id, text.to_owned()),
-            _ => Source::new(id, text.to_owned()),
-        };
+        let stylesheet = path.extension() == Some("fsty");
+        let source = parsed_bundle_source(id, stylesheet, text);
         let file = SourceFile::builder(path.clone(), source)
             .durability(Durability::HIGH)
             .new(&self.db);
@@ -1885,6 +1906,7 @@ mod tests {
     use folio_component::{Name, Target};
     use folio_core::db::Build;
     use folio_core::style::{Origin, Rule, cascade, component_sheets_from_source};
+    use folio_syntax::Source;
 
     use super::World;
 
@@ -1955,5 +1977,32 @@ mod tests {
                 assert_eq!(got, expected, "{variant:?} {target:?}");
             }
         }
+    }
+
+    /// Two worlds share the bundled packages' parsed sources, parsed once
+    /// per process (#1623), each the source the world would parse.
+    #[test]
+    fn worlds_share_the_bundled_packages_parsed_sources() {
+        let manifest = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\n\
+                        compiler = \"0.0.0\"\n";
+        let (a, b) = (World::new(manifest).unwrap(), World::new(manifest).unwrap());
+        let mut shared = 0;
+        for package in crate::bundled::PACKAGES {
+            let root = format!("@{}", package.name);
+            for (path, _) in package.files {
+                let path = format!("{root}/{path}");
+                let (Some(x), Some(y)) = (a.source(&path), b.source(&path)) else {
+                    continue;
+                };
+                assert!(std::ptr::eq(x.text(), y.text()), "{path}");
+                let fresh = match path.ends_with(".fsty") {
+                    true => Source::stylesheet(x.id(), x.text().to_owned()),
+                    false => Source::new(x.id(), x.text().to_owned()),
+                };
+                assert_eq!(fresh.root(), x.root(), "{path}");
+                shared += 1;
+            }
+        }
+        assert!(shared > 0);
     }
 }
