@@ -15,7 +15,7 @@ use folio_component::{
     MathFunctionDecl, MathNode, MathOutput, MathParamDecl, MathParamKind, MathSpace, Name,
     SpeechPiece,
 };
-use folio_math::{NumberFormat, Row};
+use folio_math::Row;
 
 const MINUS: &str = "\u{2212}";
 
@@ -175,7 +175,7 @@ impl Component for Sci {
 
 const MANIFEST: &str = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
                         lang = \"en-GB\"\nstyles = [\"main.fsty\"]\n\n\
-                        [components]\nsci = { version = \"0.0.0\" }\n\n\
+                        [components]\nsci = { version = \"0.0.0\" }\nunits = {}\n\n\
                         [variants.notes]\ntargets = [\"pdf\", \"docx\"]\n";
 
 fn world(main: &str) -> World {
@@ -253,12 +253,6 @@ fn call_body(row: &Row) -> Row {
     }
 }
 
-fn lowered(row: &Row) -> Row {
-    match row.nodes() {
-        [folio_math::Node::Quantity(quantity)] => quantity.lower(&NumberFormat::POINT),
-        other => panic!("not one quantity: {other:?}"),
-    }
-}
 
 #[test]
 fn a_maths_function_can_set_a_quantity_as_the_core_does() {
@@ -269,14 +263,14 @@ fn a_maths_function_can_set_a_quantity_as_the_core_does() {
         ("3.00e8", "m s^-1"),
     ] {
         let world = world(&format!(
-            "$sci.qty({value}, \"{unit}\")$ and $qty({value}, \"{unit}\")$.\n"
+            "$sci.qty({value}, \"{unit}\")$ and $units.qty({value}, \"{unit}\")$.\n"
         ));
         assert_eq!(errors(&world), Vec::new());
         let rows = rows(&world);
         assert_eq!(rows.len(), 2);
         assert_eq!(
             call_body(&rows[0]).repr(),
-            lowered(&rows[1]).repr(),
+            call_body(&rows[1]).repr(),
             "{value} {unit}"
         );
     }
@@ -304,13 +298,13 @@ fn office_maths(world: &World) -> Vec<String> {
 #[test]
 fn a_calls_numbers_are_written_in_the_format_of_its_text() {
     let world = world(
-        "#section(class: \"pl\")[$a = sci.qty(12345.6, \"m s^-2\")$ i $a = qty(12345.6, \"m s^-2\")$.]\n",
+        "#section(class: \"pl\")[$a = sci.qty(12345.6, \"m s^-2\")$ i $a = units.qty(12345.6, \"m s^-2\")$.]\n",
     );
     assert_eq!(errors(&world), Vec::new());
     let maths = office_maths(&world);
     assert_eq!(maths.len(), 2, "{maths:?}");
     assert_eq!(maths[0], maths[1]);
-    let grouped = format!("12{}345,6", folio_math::quantity::GROUP_SEPARATOR);
+    let grouped = format!("12{}345,6", folio_math::number::GROUP_SEPARATOR);
     assert!(maths[0].contains(&grouped), "{}", maths[0]);
 }
 
@@ -415,12 +409,12 @@ fn a_calls_mistakes_are_errors_at_what_is_wrong() {
 
 #[test]
 fn the_cores_own_names_come_first() {
-    // `qty` is the core's; `ce` is the one component's that declares it.
-    let world = world("$qty(1, \"m\")$ $ce(O_2)$\n");
+    // `num` is the core's; `ce` is the one component's that declares it.
+    let world = world("$num(1)$ $ce(O_2)$\n");
     assert_eq!(errors(&world), Vec::new());
     let rows = rows(&world);
-    assert!(matches!(rows[0].nodes(), [folio_math::Node::Quantity(_)]));
-    assert!(matches!(rows[1].nodes(), [folio_math::Node::Call(_)]));
+    assert!(matches!(rows[0].nodes(), [folio_math::Node::Call(call)] if call.function == "num"));
+    assert!(matches!(rows[1].nodes(), [folio_math::Node::Call(call)] if call.function == "sci.ce"));
 }
 
 #[test]
