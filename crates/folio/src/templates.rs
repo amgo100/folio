@@ -175,7 +175,7 @@ pub fn template(registry: &Registry, name: &str) -> Option<Template> {
 /// template's files, the manifest first, then the rest by path. A
 /// template's directory holds a `folio.toml` that pins the compiler as
 /// `compiler = "{compiler}"` and declares the package by `path =
-/// "{package}"`, and only text files, at most [`MAX_FILES`] of them; its
+/// "{package}"`, and only text files, at most 256 of them; its
 /// name may not be one of `registry`'s templates. Every problem found is
 /// an error, which names the file it is in.
 pub fn package_templates(registry: &Registry, dir: &Path) -> Result<Vec<Template>, Vec<EcoString>> {
