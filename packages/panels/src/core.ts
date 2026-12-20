@@ -124,6 +124,12 @@ export type FormWidget =
   | { kind: "slider"; min: number | null; max: number | null; step: number }
   | { kind: "choice"; choices: string[] }
   | { kind: "text" | "content"; multiline: boolean }
+  /**
+   * A function (API 0.2.36): its parameters and body as written, where the
+   * call writes a closure (null otherwise), and whether the body is a
+   * content block, which the page edits.
+   */
+  | { kind: "function"; params: string | null; body: string | null; content: boolean }
   | { kind: "toggle" | "label" | "source" | "hidden" };
 
 /** A field of an inspector's form. */

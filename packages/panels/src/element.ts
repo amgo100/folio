@@ -33,7 +33,7 @@ import { EditorView } from "@codemirror/view";
 import type { Extension } from "@codemirror/state";
 import type { Diagnostic, StyleDeclaration } from "./core.ts";
 import type { FormField } from "./core.ts";
-import { showable, shownValue } from "./inspector.ts";
+import { functionSource, showable, shownValue, typedParams } from "./inspector.ts";
 import type {
   BuildSwitcher, DiagnosticsPanel, InsertMenu, Inspector, Model, Panels, StepStrip, StylePanel,
 } from "./models.ts";
@@ -65,6 +65,9 @@ export function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls?: string, 
   if (text !== undefined) e.textContent = text;
   return e;
 }
+
+/** How many panels are drawing now: their inputs' focusout is no leaving. */
+let redrawing = 0;
 
 /** A panel drawing a model in its shadow root. */
 export abstract class PanelElement<M extends Model> extends HTMLElement {
@@ -134,8 +137,28 @@ export abstract class PanelElement<M extends Model> extends HTMLElement {
     // Any other control with a key, such as a button, keeps focus, so
     // that keyboard use goes on where it was.
     const focusKey = active instanceof HTMLElement && typed === null ? active.dataset.key : undefined;
-    this.body.replaceChildren();
-    if (this.current) this.render(this.current, this.body);
+    // An input typed in but not yet written (`data-pending`, one of a
+    // control's several, as a function's parameters are) keeps its text.
+    const pending = new Map<string, string>();
+    for (const input of this.body.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>(
+      "input[data-pending][data-key], textarea[data-pending][data-key]")) {
+      if (input !== typed) pending.set(input.dataset.key ?? "", input.value);
+    }
+    // Removing a focused input fires its focusout, which is no leaving.
+    redrawing++;
+    try {
+      this.body.replaceChildren();
+      if (this.current) this.render(this.current, this.body);
+    } finally {
+      redrawing--;
+    }
+    for (const [pendingKey, value] of pending) {
+      const again = this.body.querySelector<HTMLInputElement | HTMLTextAreaElement>(
+        `input[data-key="${CSS.escape(pendingKey)}"], textarea[data-key="${CSS.escape(pendingKey)}"]`);
+      if (again === null) continue;
+      again.value = value;
+      again.dataset.pending = "";
+    }
     if (focusKey !== undefined) {
       this.body.querySelector<HTMLElement>(`[data-key="${CSS.escape(focusKey)}"]`)?.focus();
       return;
@@ -145,6 +168,7 @@ export abstract class PanelElement<M extends Model> extends HTMLElement {
       `input[data-key="${CSS.escape(key)}"], textarea[data-key="${CSS.escape(key)}"]`);
     if (!next) return;
     next.value = kept.value;
+    if (typed?.dataset.pending !== undefined) next.dataset.pending = "";
     next.focus();
     try {
       next.setSelectionRange(kept.start, kept.end);
@@ -274,6 +298,7 @@ function fieldControl(model: Inspector, f: FormField, id: string, key: string): 
     wrap.append(select);
     return wrap;
   }
+  if (kind === "function" && f.widget.kind === "function") return functionControl(model, f, f.widget, wrap, id, key);
   const multiline = (kind === "text" || kind === "content") && "multiline" in f.widget && f.widget.multiline;
   const input = multiline ? el("textarea") : el("input");
   input.id = id;
@@ -333,6 +358,94 @@ function fieldControl(model: Inspector, f: FormField, id: string, key: string): 
   return wrap;
 }
 
+/**
+ * A function field (#160): its parameters, and its body as an expression,
+ * so that a plot's `fn: x => …` is a formula typed in the form. A body
+ * that is a content block (`#animate`'s `t => [..]`, `#live`'s) is
+ * edited on the page, and its parameters are shown read-only: the form
+ * cannot see the body that reads them, nor the page's edits to it since
+ * the form was drawn. Emptying the parameters and the body removes the
+ * field, as an empty input does.
+ */
+function functionControl(model: Inspector, f: FormField, w: { params: string | null; body: string | null; content: boolean },
+  wrap: HTMLElement, id: string, key: string): HTMLElement {
+  wrap.classList.add("function");
+  const params = el("input", "params");
+  params.id = id;
+  params.dataset.key = `${key}:params`;
+  params.value = w.params ?? "";
+  params.placeholder = "x";
+  params.spellcheck = false;
+  params.setAttribute("aria-label", `${f.label}: parameters`);
+  const arrow = el("span", "muted", "↦");
+  arrow.setAttribute("aria-hidden", "true");
+  wrap.append(params, arrow);
+  let body: HTMLInputElement | HTMLTextAreaElement | null = null;
+  if (w.content) {
+    params.readOnly = true;
+    wrap.append(el("span", "muted", "its content is edited on the page"));
+  } else {
+    // A body of several lines keeps its line breaks.
+    const lines = (w.body ?? "").split("\n").length;
+    body = lines > 1 ? el("textarea", "body") : el("input", "body");
+    if (body instanceof HTMLTextAreaElement) body.rows = Math.min(6, lines);
+    body.dataset.key = `${key}:body`;
+    body.value = w.body ?? "";
+    body.placeholder = "x * x";
+    body.spellcheck = false;
+    body.setAttribute("aria-label", `${f.label}: result`);
+    wrap.append(body);
+  }
+  let made: string | null = null;
+  const inputs = body ? [params, body] : [params];
+  for (const input of inputs) input.addEventListener("input", () => { input.dataset.pending = ""; });
+  const commit = () => {
+    if (!params.isConnected || w.content) return;
+    for (const input of inputs) delete input.dataset.pending;
+    if (f.written !== null && params.value.trim() === "" && body !== null && body.value.trim() === "") {
+      // A value given by position, or one the call needs, is edited, not
+      // removed: the inputs show it again.
+      if (f.written.positional || f.required) {
+        params.value = w.params ?? "";
+        body.value = w.body ?? "";
+        return;
+      }
+      if (made === "") return;
+      made = "";
+      void model.removeField(f.name);
+      return;
+    }
+    // An unwritten field's parameters default to the `x` the box shows.
+    const given = params.value.trim() === "" && f.written === null ? "x"
+      : params.value === (w.params ?? "") ? params.value : typedParams(params.value);
+    const value = functionSource(given, body ? body.value : (w.body ?? ""));
+    const was = w.params !== null && w.body !== null ? functionSource(w.params, w.body) : null;
+    if (value === null || value === was || value === made) return;
+    made = value;
+    void model.setField(f.name, value);
+  };
+  for (const input of inputs) {
+    input.addEventListener("keydown", (event) => {
+      const e = event as KeyboardEvent;
+      if (e.key === "Enter" && !(input instanceof HTMLTextAreaElement && e.shiftKey)) {
+        e.preventDefault();
+        commit();
+      } else if (e.key === "Escape") {
+        params.value = w.params ?? "";
+        if (body) body.value = w.body ?? "";
+        for (const each of inputs) delete each.dataset.pending;
+      }
+    });
+  }
+  // The parameters and the body are one value: written once focus leaves
+  // them both, not as each input changes.
+  wrap.addEventListener("focusout", (event) => {
+    const next = (event as FocusEvent).relatedTarget;
+    if (redrawing === 0 && !(next instanceof Node && wrap.contains(next))) commit();
+  });
+  return wrap;
+}
+
 /** `<folio-inspector>`: the element at the caret, its fields and classes. */
 export class FolioInspectorElement extends PanelElement<Inspector> {
   constructor() {
@@ -343,6 +456,9 @@ export class FolioInspectorElement extends PanelElement<Inspector> {
 .fields { display: grid; grid-template-columns: max-content 1fr auto; gap: 2px var(--folio-panel-gap, 6px); align-items: center; }
 .fields label { white-space: nowrap; }
 .fields .help { grid-column: 2 / 4; font-size: 90%; }
+.control.function { display: flex; gap: 4px; align-items: center; }
+.control.function .params { width: 6em; flex: none; font-family: ui-monospace, monospace; }
+.control.function .body { flex: 1; font-family: ui-monospace, monospace; }
 .control { display: flex; gap: 2px; align-items: center; min-width: 0; }
 .control input:not([type=checkbox]), .control select, .control textarea { flex: 1; min-width: 0; }
 .control textarea { font: inherit; resize: vertical; }

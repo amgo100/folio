@@ -24,6 +24,8 @@ use folio_component::{
 };
 
 use crate::World;
+use folio_syntax::{LinkedNode, SyntaxKind};
+
 use crate::inspect::{BodyShape, Inspection, Written};
 
 /// A field of an inspector's form.
@@ -87,6 +89,20 @@ pub enum FormWidget {
     },
     /// A picker of the document's labels.
     Label,
+    /// A function: its parameters and its body, edited apart, the body as
+    /// an expression, or on the page where it is a content block (the
+    /// closure of `#animate`, `#live` and a plot's `fn:`; #160).
+    Function {
+        /// The parameters as the call writes them: a lone name, or what
+        /// stands between the parentheses; `None` where the call does not
+        /// write the field as a closure (`fn: height`) or not at all.
+        params: Option<EcoString>,
+        /// The body as written, where `params` is.
+        body: Option<EcoString>,
+        /// Whether the body is a content block (`t => [..]`), whose
+        /// content is edited on the page.
+        content: bool,
+    },
     /// A box for any other value, as script source.
     Source,
     /// Not shown.
@@ -95,7 +111,8 @@ pub enum FormWidget {
 
 impl FormWidget {
     /// Its kind's name, as hosts read it: `number`, `slider`, `toggle`,
-    /// `choice`, `text`, `content`, `label`, `source` or `hidden`.
+    /// `choice`, `text`, `content`, `label`, `function`, `source` or
+    /// `hidden`.
     pub fn kind(&self) -> &'static str {
         match self {
             Self::Number { .. } => "number",
@@ -105,6 +122,7 @@ impl FormWidget {
             Self::Text { .. } => "text",
             Self::Content { .. } => "content",
             Self::Label => "label",
+            Self::Function { .. } => "function",
             Self::Source => "source",
             Self::Hidden => "hidden",
         }
@@ -191,10 +209,73 @@ fn widget_of_type(ty: &str) -> FormWidget {
         "str" => FormWidget::Text { multiline: false },
         "content" => FormWidget::Content { multiline: false },
         "ref" => FormWidget::Label,
+        "function" => FormWidget::Function {
+            params: None,
+            body: None,
+            content: false,
+        },
         _ => match choices(ty) {
             Some(choices) => FormWidget::Choice(choices),
             None => FormWidget::Source,
         },
+    }
+}
+
+/// A function widget for the value a call writes: its parameters and body
+/// where it is one closure (`x => x * x`, `(a, b) => [..]`), else none.
+fn closure_widget(written: Option<&Written>) -> FormWidget {
+    let none = FormWidget::Function {
+        params: None,
+        body: None,
+        content: false,
+    };
+    let Some(written) = written else {
+        return none;
+    };
+    let root = folio_syntax::parse_code(&written.text);
+    if !root.errors_and_warnings().0.is_empty() {
+        return none;
+    }
+    let root = LinkedNode::new(&root);
+    let mut items = root.children().filter(|c| !c.kind().is_trivia());
+    let (Some(closure), None) = (items.next(), items.next()) else {
+        return none;
+    };
+    // A closure without a name: `let f(x) = ..` is no field's value.
+    if closure.kind() != SyntaxKind::Closure
+        || closure
+            .children()
+            .any(|c| c.kind() == SyntaxKind::Ident && c.index() == 0)
+    {
+        return none;
+    }
+    let text = &written.text;
+    let Some(params) = closure.children().find(|c| c.kind() == SyntaxKind::Params) else {
+        return none;
+    };
+    let Some(body) = closure.children().rfind(|c| !c.kind().is_trivia()) else {
+        return none;
+    };
+    let params = text[params.range()].trim();
+    let params = params
+        .strip_prefix('(')
+        .and_then(|p| p.strip_suffix(')'))
+        .unwrap_or(params);
+    // The form's one line cannot hold parameters over several lines or
+    // with a comment: those stay with the source.
+    // Nor can it tell a destructured parameter, `((a, b)) => ..`, from
+    // parameters typed in their parentheses.
+    if params.contains('\n')
+        || params.contains("//")
+        || params.contains("/*")
+        || params.trim_start().starts_with('(')
+    {
+        return none;
+    }
+    FormWidget::Function {
+        params: Some(params.trim().into()),
+        body: Some(text[body.range()].into()),
+        content: body.kind() == SyntaxKind::ContentBlock,
     }
 }
 
@@ -283,11 +364,15 @@ pub fn form(world: &World, inspection: &Inspection, lang: &str) -> Form {
                 .and_then(|a| a.help.as_ref())
                 .and_then(|key| word(strings, key, lang))
                 .cloned();
+            let widget = match widget(&field.ty, affordance.map(|a| &a.widget)) {
+                FormWidget::Function { .. } => closure_widget(field.written.as_ref()),
+                other => other,
+            };
             FormField {
                 name: field.name.clone(),
                 label,
                 help,
-                widget: widget(&field.ty, affordance.map(|a| &a.widget)),
+                widget,
                 ty: field.ty.clone(),
                 default: field.default.clone(),
                 required: field.required,
@@ -574,7 +659,52 @@ fn entries(
 
 #[cfg(test)]
 mod tests {
-    use super::{FormWidget, choices, placeholder, widget_of_type};
+    use super::{FormWidget, choices, closure_widget, placeholder, widget_of_type};
+    use crate::inspect::Written;
+
+    fn closure(text: &str) -> FormWidget {
+        closure_widget(Some(&Written {
+            text: text.into(),
+            range: 0..text.len(),
+            positional: false,
+        }))
+    }
+
+    fn function(params: Option<&str>, body: Option<&str>, content: bool) -> FormWidget {
+        FormWidget::Function {
+            params: params.map(Into::into),
+            body: body.map(Into::into),
+            content,
+        }
+    }
+
+    #[test]
+    fn closures_are_read_as_parameters_and_a_body() {
+        assert_eq!(
+            closure("x => height(x, u: 12, angle: 30)"),
+            function(Some("x"), Some("height(x, u: 12, angle: 30)"), false)
+        );
+        assert_eq!(
+            closure("(angle, speed) => [\n  Range: #speed\n]"),
+            function(Some("angle, speed"), Some("[\n  Range: #speed\n]"), true)
+        );
+        assert_eq!(closure("() => 1"), function(Some(""), Some("1"), false));
+        // A name, a call or two items is no closure the form can show.
+        // Parameters over several lines, with a comment or destructured
+        // stay with the source.
+        for text in [
+            "height",
+            "f(x)",
+            "x => x x",
+            "(x => x",
+            "(\n  x, // metres\n  k\n) => k * x",
+            "(x /* m */) => x",
+            "((x, k)) => k * x",
+        ] {
+            assert_eq!(closure(text), function(None, None, false), "{text}");
+        }
+        assert_eq!(closure_widget(None), function(None, None, false));
+    }
 
     #[test]
     fn types_get_widgets() {
@@ -584,6 +714,7 @@ mod tests {
             FormWidget::Choice(vec!["top".into(), "bottom".into()])
         );
         assert_eq!(widget_of_type("array(int)"), FormWidget::Source);
+        assert_eq!(widget_of_type("function").kind(), "function");
         assert_eq!(choices("int"), None);
     }
 
