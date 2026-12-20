@@ -709,3 +709,148 @@ fn an_escape_is_selected_with_the_text_around_it() {
     let area = map.selection("main.fol", 0..text.len() - 1);
     assert_eq!(area.len(), 1, "{area:?}");
 }
+
+#[test]
+fn empty_table_cells_take_a_caret_stop() {
+    let text = "#grid(column-tracks: 2)[\n  | a |  |\n  | b | c |\n]\n";
+    let world = world(SHEET, text);
+    let (map, _) = map(&world);
+    // The empty cell's Markup sits after the second pipe; its stop is one
+    // space in, where typed text goes.
+    let second_pipe = text.find("a |").unwrap() + 2;
+    let stop = map.at("main.fol", second_pipe + 2);
+    let stop = map
+        .caret(stop.expect("an empty cell has a caret stop"))
+        .unwrap();
+    let a = map
+        .caret(map.at("main.fol", text.find("| a").unwrap() + 2).unwrap())
+        .unwrap();
+    assert_eq!(stop.page, a.page);
+    assert!(
+        stop.pos.x > a.pos.x,
+        "the empty cell's caret stands right of the first cell"
+    );
+    assert!(
+        (stop.pos.y - a.pos.y).to_pt().abs() < 2.0,
+        "on the first row's line"
+    );
+}
+
+#[test]
+fn an_empty_cell_call_takes_a_caret_stop_inside_its_brackets() {
+    let text = "#grid(column-tracks: 2)[\n  | a | #cell[] |\n]\n";
+    let world = world(SHEET, text);
+    let (map, _) = map(&world);
+    let inside = text.find("[]").unwrap() + 1;
+    let stop = map
+        .at("main.fol", inside)
+        .expect("an empty #cell[] has a caret stop");
+    let stop = map.caret(stop).unwrap();
+    let a = map
+        .caret(map.at("main.fol", text.find("| a").unwrap() + 2).unwrap())
+        .unwrap();
+    assert!(stop.pos.x > a.pos.x);
+}
+
+#[test]
+fn an_empty_cell_takes_clicks_across_its_box_and_one_stop() {
+    let text = "#grid(column-tracks: (1fr, 1fr, 1fr))[\n  | a |  | b |\n]\n";
+    let world = world(SHEET, text);
+    let (map, _) = map(&world);
+    let empty = text.find("a |").unwrap() + 4;
+    let stops: Vec<_> = map
+        .stops()
+        .iter()
+        .filter(|s| map.path(s) == Some("main.fol") && s.offset == empty)
+        .collect();
+    assert_eq!(stops.len(), 1, "one stop for the empty cell");
+    let at = map.at("main.fol", empty).unwrap();
+    let a = map
+        .caret(map.at("main.fol", text.find("| a").unwrap() + 2).unwrap())
+        .unwrap();
+    let b = map
+        .caret(map.at("main.fol", text.find("| b").unwrap() + 2).unwrap())
+        .unwrap();
+    // A click just left of `b`'s cell, well inside the empty one.
+    let x = b.pos.x - Abs::pt(8.0);
+    let hit = map.hit(a.page, Point::new(x, a.pos.y + a.height / 2.0));
+    assert_eq!(hit, Some(at));
+    // A click in `a`'s cell, right of its text, stays in that cell.
+    let empty_x = map.caret(at).unwrap().pos.x;
+    let x = empty_x - Abs::pt(12.0);
+    let hit = map
+        .hit(a.page, Point::new(x, a.pos.y + a.height / 2.0))
+        .unwrap();
+    assert_eq!(map.stop(hit).unwrap().offset, text.find("| a").unwrap() + 3);
+}
+
+#[test]
+fn a_function_named_cell_outside_a_grid_takes_no_stop() {
+    let text = "#let cell(x) = box(width: 2em, x)\nSome #cell[] text.\n";
+    let world = world(SHEET, text);
+    let (map, _) = map(&world);
+    assert!(map.at("main.fol", text.find("[]").unwrap() + 1).is_none());
+}
+
+#[test]
+fn empty_cells_in_loops_and_variant_blocks_take_stops() {
+    let manifest = format!("{MANIFEST}\n[variants.exam]\ntargets = [\"pdf\"]\n");
+    let text = "#grid(column-tracks: (1fr, 1fr))[\n  #for i in range(3) [\n    | #i |  |\n  ]\n  #in-variant(\"exam\")[\n    | x | #cell[] |\n  ]\n]\n";
+    let mut world = World::new(&manifest).unwrap();
+    world.set_source("main.fsty", SHEET).unwrap();
+    world.set_source("main.fol", text).unwrap();
+    let pages = folio::pages(
+        &world,
+        Target::Pdf,
+        Some(&folio::Name::new("exam").unwrap()),
+    )
+    .unwrap()
+    .unwrap();
+    let fragments: Vec<_> = pages.pages.iter().map(|p| &p.fragment).collect();
+    let map = CaretMap::new(&world, &fragments);
+    let empty = text.find("#i |").unwrap() + 5;
+    let rows = map
+        .stops()
+        .iter()
+        .filter(|s| map.path(s) == Some("main.fol") && s.offset == empty)
+        .count();
+    assert_eq!(rows, 3, "a stop in each row the loop makes");
+    assert!(map.at("main.fol", text.find("[]").unwrap() + 1).is_some());
+}
+
+#[test]
+fn a_click_low_in_an_empty_cell_beside_a_tall_one_finds_it() {
+    let text = "#grid(column-tracks: (1fr, 1fr))[\n  | force mass wave field office force mass wave field office force mass wave |  |\n]\n";
+    let world = world(SHEET, text);
+    let (map, _) = map(&world);
+    let empty = text.find("wave |").unwrap() + 7;
+    let at = map.at("main.fol", empty).unwrap();
+    let caret = map.caret(at).unwrap();
+    let last = map
+        .caret(map.at("main.fol", text.find("wave |").unwrap()).unwrap())
+        .unwrap();
+    assert!(
+        last.pos.y > caret.pos.y + Abs::pt(10.0),
+        "the left cell wraps"
+    );
+    let hit = map.hit(
+        caret.page,
+        Point::new(caret.pos.x + Abs::pt(20.0), last.pos.y + last.height / 2.0),
+    );
+    assert_eq!(hit, Some(at));
+}
+
+#[test]
+fn a_click_beside_empty_cells_finds_the_nearest() {
+    let text = "= Table\n\n#grid(column-tracks: (1fr, 1fr))[\n  |  |  |\n]\n";
+    let world = world(SHEET, text);
+    let (map, _) = map(&world);
+    let row = text.find("|  |  |").unwrap();
+    let first = map.caret(map.at("main.fol", row + 2).unwrap()).unwrap();
+    let second = map.at("main.fol", row + 5).unwrap();
+    let caret = map.caret(second).unwrap();
+    // Below the table, under the second cell.
+    let below = Point::new(caret.pos.x + Abs::pt(10.0), caret.pos.y + Abs::pt(40.0));
+    assert_eq!(map.hit(caret.page, below), Some(second));
+    assert!(caret.pos.x > first.pos.x);
+}
