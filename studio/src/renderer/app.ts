@@ -786,7 +786,8 @@ export class StudioWindow {
 
   /** Shows another variant's pages beside the first, editable too; null ends it. */
   async compareWith(variant: string | null): Promise<void> {
-    this.closeCompare();
+    // A pane opened again keeps how the panes scroll and the menu's choice.
+    this.closeCompare(variant === null);
     const entry = this.info?.entry;
     if (variant === null || !entry || !this.session) return;
     // A later choice, or another project, while the port opens wins.
@@ -806,14 +807,16 @@ export class StudioWindow {
     this.showViews();
   }
 
-  private closeCompare(): void {
+  private closeCompare(ended = true): void {
     this.compareToken += 1;
     this.compare?.close();
     this.compare = null;
-    this.views.endCompare();
     document.body.classList.remove("comparing");
-    // The menu offers the variant again, so choosing it compares anew.
-    element<HTMLSelectElement>("compare").value = "";
+    if (ended) {
+      this.views.endCompare();
+      // The menu offers the variant again, so choosing it compares anew.
+      element<HTMLSelectElement>("compare").value = "";
+    }
     this.views.showCompare();
   }
 
