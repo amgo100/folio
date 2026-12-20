@@ -1,4 +1,5 @@
 - banner:
+  - button "New project…"
   - button "Open project…"
   - combobox "variant":
     - option "exam" [selected]

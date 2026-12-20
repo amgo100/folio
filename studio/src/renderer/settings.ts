@@ -1,0 +1,284 @@
+// Project settings (#160): `folio.toml` as a form, so that a project's
+// language, stylesheets, variants and their targets, numbering groups and
+// output are set without opening the file. Each change goes to the core,
+// which writes the manifest with its comments and layout kept
+// (`folio::manifest_edit`); a change the manifest's rules refuse is shown
+// in the dialog and nothing is written.
+
+/** What `Project.settings()` answers. */
+export interface Settings {
+  entry: string;
+  lang: string;
+  styles: string[];
+  variants: { name: string; targets: string[]; styles: string[] }[];
+  groups: { name: string; variants: string[]; counters: string[] }[];
+  output: string;
+  embedFonts: boolean;
+  targets: string[];
+}
+
+/** A change, as `Project.editSettings` takes it. */
+export type SettingsChange =
+  | { op: "setLang"; lang: string }
+  | { op: "setStyles"; variant: string | null; styles: string[] }
+  | { op: "addVariant"; name: string; targets: string[] }
+  | { op: "removeVariant"; name: string }
+  | { op: "setTargets"; variant: string; targets: string[] }
+  | { op: "setGroup"; name: string; variants: string[]; counters: string[] }
+  | { op: "removeGroup"; name: string }
+  | { op: "setOutput"; path: string }
+  | { op: "setEmbedFonts"; on: boolean };
+
+/** The core's calls the dialog makes. */
+export interface SettingsCore {
+  settings(): Promise<Settings>;
+  editSettings(change: SettingsChange): Promise<Settings>;
+}
+
+/** A comma-separated list as items, without empty ones. */
+const items = (text: string) => text.split(",").map((s) => s.trim()).filter((s) => s !== "");
+
+/** The settings dialog. */
+export class SettingsDialog {
+  private readonly dialog: HTMLDialogElement;
+  private readonly body: HTMLElement;
+  private readonly error: HTMLElement;
+  private readonly core: SettingsCore;
+  private shown: Settings | null = null;
+  /** How many changes have been made since the dialog opened. */
+  changes = 0;
+
+  constructor(dialog: HTMLDialogElement, core: SettingsCore) {
+    this.dialog = dialog;
+    this.core = core;
+    this.body = dialog.querySelector(".settings-body")!;
+    this.error = dialog.querySelector(".settings-error")!;
+    dialog.querySelector(".settings-close")!.addEventListener("click", () => dialog.close());
+  }
+
+  /** Shows the dialog with the project's settings. */
+  async open(): Promise<void> {
+    this.error.textContent = "";
+    this.changes = 0;
+    this.draw(await this.core.settings());
+    if (!this.dialog.open) this.dialog.showModal();
+    this.body.querySelector<HTMLElement>("input")?.focus();
+  }
+
+  /** What the dialog shows, for tests; null while it is closed. */
+  state(): { lang: string; variants: string[]; groups: string[]; error: string } | null {
+    const s = this.shown;
+    if (!this.dialog.open || !s) return null;
+    return {
+      lang: s.lang,
+      variants: s.variants.map((v) => `${v.name}: ${v.targets.join(" ")}`),
+      groups: s.groups.map((g) => `${g.name}: ${g.variants.join(" ")} / ${g.counters.join(" ")}`),
+      error: this.error.textContent ?? "",
+    };
+  }
+
+  /** Makes a change; shows why where the core refuses it. */
+  async change(change: SettingsChange): Promise<boolean> {
+    try {
+      const settings = await this.core.editSettings(change);
+      this.error.textContent = "";
+      this.changes += 1;
+      this.draw(settings);
+      return true;
+    } catch (e) {
+      // The controls go back to what the manifest holds.
+      if (this.shown) this.draw(this.shown);
+      this.error.textContent = e instanceof Error ? e.message.replace(/^Error: /u, "") : String(e);
+      return false;
+    }
+  }
+
+  /** Reads the settings again where the dialog is open: `folio.toml` changed elsewhere. */
+  async reload(): Promise<void> {
+    if (this.dialog.open) this.draw(await this.core.settings());
+  }
+
+  private draw(settings: Settings): void {
+    this.shown = settings;
+    const focused = (document.activeElement as HTMLElement | null)?.dataset.key ?? null;
+    const sections: HTMLElement[] = [
+      this.general(settings), this.variants(settings), this.groups(settings), this.output(settings),
+    ];
+    this.body.replaceChildren(...sections);
+    if (focused) this.body.querySelector<HTMLElement>(`[data-key="${CSS.escape(focused)}"]`)?.focus();
+  }
+
+  private general(s: Settings): HTMLElement {
+    const field = fieldset("Document");
+    field.append(
+      textField("Language", s.lang, "lang", "A language tag such as en-GB or pl",
+        (v) => this.change({ op: "setLang", lang: v })),
+      textField("Stylesheets", s.styles.join(", "), "styles", "Paths in the project, separated by commas",
+        (v) => this.change({ op: "setStyles", variant: null, styles: items(v) })),
+    );
+    return field;
+  }
+
+  private variants(s: Settings): HTMLElement {
+    const field = fieldset("Variants");
+    const table = document.createElement("table");
+    const head = table.createTHead().insertRow();
+    for (const name of ["Variant", ...s.targets.map((t) => t.toUpperCase()), "Stylesheets", ""]) {
+      const th = document.createElement("th");
+      th.textContent = name;
+      head.append(th);
+    }
+    const body = table.createTBody();
+    for (const v of s.variants) {
+      const row = body.insertRow();
+      const name = document.createElement("th");
+      name.scope = "row";
+      name.textContent = v.name;
+      row.append(name);
+      for (const target of s.targets) {
+        const box = document.createElement("input");
+        box.type = "checkbox";
+        box.checked = v.targets.includes(target);
+        box.dataset.key = `target:${v.name}:${target}`;
+        box.setAttribute("aria-label", `${v.name}: ${target}`);
+        box.addEventListener("change", () => {
+          const targets = s.targets.filter((t) => (t === target ? box.checked : v.targets.includes(t)));
+          void this.change({ op: "setTargets", variant: v.name, targets });
+        });
+        row.insertCell().append(box);
+      }
+      const styles = input(v.styles.join(", "), `styles:${v.name}`, `${v.name}: stylesheets`);
+      onCommit(styles, (value) => this.change({ op: "setStyles", variant: v.name, styles: items(value) }));
+      row.insertCell().append(styles);
+      row.insertCell().append(button(`Remove`, `Remove the variant ${v.name}`,
+        () => this.change({ op: "removeVariant", name: v.name })));
+    }
+    const add = document.createElement("div");
+    add.className = "settings-add";
+    const name = input("", "new-variant", "New variant's name");
+    name.placeholder = "New variant";
+    add.append(name, button("Add Variant", "Add the variant, built as PDF", () => {
+      const v = name.value.trim();
+      if (v) void this.change({ op: "addVariant", name: v, targets: ["pdf"] });
+    }));
+    field.append(table, add);
+    return field;
+  }
+
+  private groups(s: Settings): HTMLElement {
+    const field = fieldset("Numbering groups");
+    const note = document.createElement("p");
+    note.className = "settings-note";
+    note.textContent = "Variants in a group number their shared counters alike, and the leak check keeps what one hides out of the others.";
+    field.append(note);
+    for (const g of s.groups) {
+      const group = document.createElement("div");
+      group.className = "settings-group";
+      const title = document.createElement("strong");
+      title.textContent = g.name;
+      group.append(title);
+      for (const v of s.variants) {
+        const label = document.createElement("label");
+        const box = document.createElement("input");
+        box.type = "checkbox";
+        box.checked = g.variants.includes(v.name);
+        box.dataset.key = `group:${g.name}:${v.name}`;
+        box.addEventListener("change", () => {
+          const variants = s.variants.map((x) => x.name)
+            .filter((x) => (x === v.name ? box.checked : g.variants.includes(x)));
+          void this.change({ op: "setGroup", name: g.name, variants, counters: g.counters });
+        });
+        label.append(box, ` ${v.name}`);
+        group.append(label);
+      }
+      const counters = input(g.counters.join(", "), `counters:${g.name}`, `${g.name}: shared counters`);
+      onCommit(counters, (value) =>
+        this.change({ op: "setGroup", name: g.name, variants: g.variants, counters: items(value) }));
+      const label = document.createElement("label");
+      label.append("Shared counters ", counters);
+      group.append(label, button("Remove", `Remove the numbering group ${g.name}`,
+        () => this.change({ op: "removeGroup", name: g.name })));
+      field.append(group);
+    }
+    if (s.variants.length >= 2) {
+      const add = document.createElement("div");
+      add.className = "settings-add";
+      const name = input("", "new-group", "New numbering group's name");
+      name.placeholder = "New group";
+      add.append(name, button("Add Group", "Add a group of every variant, sharing no counters yet", () => {
+        const n = name.value.trim();
+        if (n) void this.change({ op: "setGroup", name: n, variants: s.variants.map((v) => v.name), counters: [] });
+      }));
+      field.append(add);
+    }
+    return field;
+  }
+
+  private output(s: Settings): HTMLElement {
+    const field = fieldset("Output");
+    const embed = document.createElement("label");
+    const box = document.createElement("input");
+    box.type = "checkbox";
+    box.checked = s.embedFonts;
+    box.dataset.key = "embed-fonts";
+    box.addEventListener("change", () => void this.change({ op: "setEmbedFonts", on: box.checked }));
+    embed.append(box, " Embed fonts in Word and PowerPoint files");
+    field.append(
+      textField("Output paths", s.output, "output", "{stem}, {variant}, {version} and {ext} stand for each output's",
+        (v) => this.change({ op: "setOutput", path: v })),
+      embed,
+    );
+    return field;
+  }
+}
+
+function fieldset(legend: string): HTMLFieldSetElement {
+  const field = document.createElement("fieldset");
+  const l = document.createElement("legend");
+  l.textContent = legend;
+  field.append(l);
+  return field;
+}
+
+function input(value: string, key: string, label: string): HTMLInputElement {
+  const i = document.createElement("input");
+  i.type = "text";
+  i.value = value;
+  i.dataset.key = key;
+  i.setAttribute("aria-label", label);
+  i.spellcheck = false;
+  return i;
+}
+
+/** Calls `commit` with a text field's value when it is changed and left, or on Enter. */
+function onCommit(field: HTMLInputElement, commit: (value: string) => unknown): void {
+  let last = field.value;
+  const done = () => {
+    if (field.value === last) return;
+    last = field.value;
+    void commit(field.value);
+  };
+  field.addEventListener("change", done);
+  field.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); done(); } });
+}
+
+function textField(label: string, value: string, key: string, hint: string,
+  commit: (value: string) => unknown): HTMLElement {
+  const wrap = document.createElement("label");
+  wrap.className = "settings-field";
+  const i = input(value, key, label);
+  i.removeAttribute("aria-label");
+  i.title = hint;
+  onCommit(i, commit);
+  wrap.append(`${label} `, i);
+  return wrap;
+}
+
+function button(text: string, label: string, click: () => unknown): HTMLButtonElement {
+  const b = document.createElement("button");
+  b.type = "button";
+  b.textContent = text;
+  b.setAttribute("aria-label", label);
+  b.addEventListener("click", () => void click());
+  return b;
+}

@@ -47,11 +47,17 @@ import { ShowHidden } from "./hidden.ts";
 import { MathEditing } from "./math.ts";
 import { Comments, type CommentsCalls, type ShownComment } from "./comments.ts";
 import { Spelling, type SpellingAnswer, type SpellingCore } from "./spelling.ts";
+import { NewProjectDialog } from "./new-project.ts";
+import { SettingsDialog, type Settings, type SettingsChange, type SettingsCore } from "./settings.ts";
 
 /** What the preload script exposes (`preload.cts`). */
 interface Bridge {
   connect(): void;
   openProject(): Promise<string | null>;
+  /** The project templates (#160). */
+  templates(): Promise<{ name: string; what: string }[]>;
+  /** Starts a project from a template: resolves with an error message, or null. */
+  newProject(name: string): Promise<string | null>;
   status(): Promise<{ root: string | null; problem: string | null }>;
   onCommand(listener: (command: string) => void): void;
   onProblem(listener: (problem: string) => void): void;
@@ -76,7 +82,7 @@ const ZOOMS = [0.25, 0.33, 0.5, 0.67, 0.75, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2, 2.5
  * port, and the window's own calls. `build` is the build the pages are
  * laid out for, the same object the panels' build switcher changes.
  */
-export class StudioClient implements CommentsCalls, EditorCore, PanelsCore, SpellingCore, StyleCore, TargetCore {
+export class StudioClient implements SettingsCore, CommentsCalls, EditorCore, PanelsCore, SpellingCore, StyleCore, TargetCore {
   readonly build: Build = { target: "pdf", variant: null, version: null };
   /** Whether layouts show what the variant hides, faded (`hidden.ts`). */
   ghosts = false;
@@ -119,6 +125,9 @@ export class StudioClient implements CommentsCalls, EditorCore, PanelsCore, Spel
   redo(path: string) { return this.call<EditEvent>("redo", path); }
   layout() { return this.call<Layout>("layout", { ...this.build, ghosts: this.ghosts }); }
   canShowHidden() { return this.call<boolean>("canShowHidden"); }
+  // Project settings (#160).
+  settings() { return this.call<Settings>("settings"); }
+  editSettings(change: SettingsChange) { return this.call<Settings>("editSettings", change); }
   glyphs(font: number, size: number, glyphs: string[], token?: number) {
     return this.call<Uint8Array | null>("glyphs", font, size, glyphs, token);
   }
@@ -274,6 +283,8 @@ export class StudioWindow {
   mirror: PageMirror | null = null;
   /** The command palette (#158). */
   readonly palette: Palette;
+  /** Project settings (#160). */
+  readonly settings: SettingsDialog;
   compare: ComparePane | null = null;
   // Where the last *Edit source* went, for `state`.
   private edited: SourceAt["jump"] | null = null;
@@ -329,6 +340,7 @@ export class StudioWindow {
     // Leaving the pane ends a run of typing there.
     this.source.addEventListener("focusout", () => this.touches.pause());
     this.touches.subscribe(() => this.showTouches());
+    this.settings = new SettingsDialog(element<HTMLDialogElement>("settings"), this.client);
     this.palette = new Palette(element<HTMLDialogElement>("palette"),
       (e) => this.status(e instanceof Error ? e.message : String(e)));
     // The palette's own keys, where the menu does not have them first.
@@ -748,12 +760,37 @@ export class StudioWindow {
         this.saved.set(change.path, change.event.state.revision);
         this.status(`${change.path} changed on disk and was reloaded.`);
       }
+    } else if (change.kind === "settings") {
+      await this.settingsChanged();
     } else if (change.kind === "conflict") {
       this.status(`${change.path} changed on disk; your unsaved edits are kept. Save to overwrite it.`);
     } else if (change.kind === "removed") {
       this.status(`${change.path} was removed from disk.`);
     }
     this.showState();
+  }
+
+  /**
+   * `folio.toml` changed (#160): builds may have come or gone, and every
+   * build may lay out differently. The builds are read again, the pages
+   * laid out again, and a build that is gone gives way to the first.
+   */
+  private async settingsChanged(): Promise<void> {
+    const panels = this.panels;
+    if (!panels) return;
+    // A dialog open here shows the file as it is now, so that its next
+    // change starts from it.
+    await this.settings.reload().catch(() => {});
+    await panels.builds.refresh();
+    const { target, variant } = panels.build;
+    const builds = panels.builds.builds;
+    if (builds.length > 0 && !builds.some((b) => b.target === target && b.variant === variant)) {
+      const first = builds.find((b) => b.variant === variant) ?? builds[0]!;
+      await panels.builds.choose({ target: first.target, variant: first.variant, version: null });
+    } else {
+      await panels.session.invalidate();
+      await panels.refreshAll();
+    }
   }
 
   /** The paths whose buffers differ from what was saved. */
@@ -790,7 +827,9 @@ export class StudioWindow {
   command(command: string): void {
     const session = this.session;
     const inEditor = document.activeElement === this.editor;
-    if (command === "zoom-in") this.stepZoom(1);
+    if (command === "new-project") void newProject?.open();
+    else if (command === "settings") void this.openSettings();
+    else if (command === "zoom-in") this.stepZoom(1);
     else if (command === "zoom-out") this.stepZoom(-1);
     else if (command === "zoom-reset") this.setZoom(1);
     else if (command === "save") void this.save();
@@ -904,6 +943,12 @@ export class StudioWindow {
   }
 
   /** Opens the command palette on the window's commands as they stand. */
+  /** Shows the project's settings (#160). */
+  async openSettings(): Promise<void> {
+    if (!this.session) return;
+    await this.settings.open().catch((e) => this.status(e instanceof Error ? e.message : String(e)));
+  }
+
   openPalette(query = ""): void {
     this.palette.show(this.commands(), query);
   }
@@ -919,8 +964,11 @@ export class StudioWindow {
     const key = (k: string) => (mac ? k.replace("Ctrl+", "⌘") : k);
     const closed = session === null ? "no project is open" : undefined;
     const out: Command[] = [
+      { id: "new-project", title: "File: New Project…", shortcut: key("Ctrl+N"),
+        run: () => newProject?.open() },
       { id: "open", title: "File: Open Project…", shortcut: key("Ctrl+O"),
         run: async () => { const problem = await window.studio.openProject(); if (problem) this.status(problem); } },
+      { id: "settings", title: "File: Project Settings…", disabled: closed, run: () => this.openSettings() },
       { id: "save", title: "File: Save", shortcut: key("Ctrl+S"), disabled: closed, run: () => this.save() },
       { id: "export-all", title: "File: Export All Builds", shortcut: key("Ctrl+E"), disabled: closed,
         run: () => this.exportBuilds(null) },
@@ -1080,6 +1128,7 @@ export class StudioWindow {
     edited: SourceAt["jump"] | null;
     mirror: { page: number; text: string; html: string } | null;
     palette: string[] | null;
+    settings: { lang: string; variants: string[]; groups: string[]; error: string } | null;
     touches: { kind: string; path: string | null; detail: string | null }[];
     exported: Exported | null;
     view: View; outline: { paragraphs: number; styles: string[] } | null;
@@ -1108,6 +1157,7 @@ export class StudioWindow {
       mirror: this.mirror?.nodes ? { page: this.mirror.page, text: this.mirror.text(),
         html: element("mirror").shadowRoot?.innerHTML ?? "" } : null,
       palette: this.palette.open ? this.palette.titles : null,
+      settings: this.settings.state(),
       touches: this.touches.touches.map((t) => ({ ...t })),
       exported: this.exported,
       view: this.view,
@@ -1143,6 +1193,9 @@ export class StudioWindow {
   }
 }
 
+/** The New Project dialog, which works before the core answers. */
+let newProject: NewProjectDialog | null = null;
+
 async function main(): Promise<void> {
   defineFolioEditor();
   definePanels();
@@ -1161,6 +1214,8 @@ async function main(): Promise<void> {
     const problem = await window.studio.openProject();
     if (problem) show(problem);
   });
+  newProject = new NewProjectDialog(element<HTMLDialogElement>("new-project"), window.studio, show);
+  element("new-project-button").addEventListener("click", () => void newProject?.open());
   window.studio.onProblem(show);
   const { problem } = await window.studio.status();
   if (problem) show(problem);

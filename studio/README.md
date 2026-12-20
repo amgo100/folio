@@ -48,6 +48,20 @@ its tooltip), and the palette clears the log; another project starts a
 log of its own. S2's exit check is that the acceptance exam and lesson
 are written with none.
 
+*New project…* (File menu, Ctrl+N, the toolbar or the palette) offers the
+templates of `folio new` (`folio::templates`, folio-node's `templates()`),
+asks for a folder, writes the template there as `folio new` does (nothing
+when the folder holds a `folio.toml` or a file the template writes) and
+opens it.
+
+*Project Settings…* (File menu, palette) shows `folio.toml` as a form: the
+language, stylesheets, variants with their targets, numbering groups and
+output (folio-node's `Project.settings()` and `editSettings`, through
+`folio::manifest_edit`, which keeps the file's comments and layout). Each
+change is written to the folder at once, not as an undo step, and every
+window reads its builds again; a change the manifest's rules refuse is
+shown in the dialog and nothing is written.
+
 Three processes:
 
 - **Main** (`src/main/`): windows and menus, the project folder (read once,

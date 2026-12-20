@@ -24,7 +24,7 @@ Prebuilt binaries for hosts, and how a host bundles them, are in
 
 Each version lists what it adds and, before 1.0, what it breaks.
 
-## 0.2.31
+## 0.2.33
 
 Adds the Definitions panel's calls (SPEC §12.4, #160).
 `Project.definitions(variant?, version?)` lists the top-level `#let` bindings of the
@@ -43,6 +43,28 @@ params?, expr }` or `{ kind: "remove", path, start }`; a host makes it as
 an `editSource` operation. A change that the file would not read back as
 written, a name that is no identifier or one the file defines already is
 refused.
+
+## 0.2.32
+
+Adds project settings (SPEC §4.1, §12.4, #160). `Project.settings()`
+answers what an editor shows of `folio.toml`: `{ entry, lang, styles,
+variants: [{ name, targets, styles }], groups: [{ name, variants,
+counters }], output, embedFonts, targets }`. `Project.editSettings(change)`
+answers the manifest's text after one change, `{ text, label }`, keeping
+its comments and layout: `setLang`, `setStyles`, `addVariant`,
+`removeVariant` (taking the variant out of its numbering groups, and a
+group left with one variant away), `setTargets`, `setGroup`,
+`removeGroup`, `setOutput` and `setEmbedFonts`. An optional second
+argument is the text to change, as the host's store holds the file, else
+the manifest the project last read. It throws why where the manifest
+would not read, and changes nothing: the host writes the text.
+
+## 0.2.31
+
+Adds the project templates (SPEC §12.1, §12.4, #160). `templates()`
+answers each template `folio new` writes, as `{ name, what, files }`, its
+files `{ path, text }` with the manifest first, pinned to the addon's
+compiler. Breaks nothing.
 
 ## 0.2.30
 

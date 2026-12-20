@@ -111,4 +111,5 @@ parent.on("message", ({ data, ports }) => {
 });
 
 const { api, compiler } = addon.version();
-send({ type: "ready", api, compiler });
+// Templates from API 0.2.31 (#160); an older addon offers none.
+send({ type: "ready", api, compiler, templates: addon.templates?.() ?? [] });
