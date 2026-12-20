@@ -213,6 +213,8 @@ export class LocalFormatting extends Model {
    * again after each, as each edit moves the others; stops at a refusal.
    */
   async clear(): Promise<boolean> {
+    // What the edits asked for before it leave.
+    await this.queue;
     let made = false;
     const tried = new Set<string>();
     for (;;) {
@@ -226,7 +228,7 @@ export class LocalFormatting extends Model {
 
   /** Moves its overrides into an id rule of the overrides sheet, checked to change no output. */
   promote(): Promise<boolean> {
-    return this.editor.promote({ kind: "id" });
+    return this.enqueue(() => this.editor.promote({ kind: "id" }));
   }
 
   /** The computed style of the style editor's element, where the style panel has it. */
@@ -250,6 +252,9 @@ export class LocalFormatting extends Model {
     yes: string, no: string): Promise<boolean> {
     return this.enqueue(async () => {
       const want = !on();
+      if (this.beaten(property)) {
+        return this.refuse(`A stronger declaration sets ${property}; change it in the style rules.`);
+      }
       if (this.hasOverride(property)) {
         const under = this.underneath(property, test);
         if (under === want || (under === null && !want)) {
@@ -261,6 +266,16 @@ export class LocalFormatting extends Model {
       }
       return this.editor.format(property, want ? yes : no);
     });
+  }
+
+  /** Whether the element's own override of a property is beaten by a stronger declaration. */
+  private beaten(property: string): boolean {
+    const styles = this.current();
+    const p = styles?.properties.find((x) => x.name === property);
+    if (!styles || !p || !p.declaration) return false;
+    const { path, range } = styles.element;
+    const own = (d: StyleDeclaration | null) => ownOverride(d, path, range.start, range.end);
+    return !own(p.declaration) && p.overridden.some((d) => own(d) && d.fits);
   }
 
   /**
