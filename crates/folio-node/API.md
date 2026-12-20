@@ -24,13 +24,20 @@ Prebuilt binaries for hosts, and how a host bundles them, are in
 
 Each version lists what it adds and, before 1.0, what it breaks.
 
-## 0.2.42
+## 0.2.43
 
 Adds `Project.outline(pages)` (SPEC §12.4, #1568): the navigator's
 outline of a build's pages, its sections, slides, and the elements a
 component declares slides (an exam's questions) with their numbered parts,
 each `{ kind, element, name, depth, number, title, parent, next, at }`,
 `element` naming it among the pages' elements as `dropBlock` takes it. Breaks nothing.
+
+## 0.2.42
+
+Adds `component` to each entry of `templates()`: the component that offers
+the template, or nothing for the core's own `notes` and `slides` (#1564,
+D-1564-1). The exam component offers `exam`, which now lists after the
+core's. Breaks nothing.
 
 ## 0.2.41
 

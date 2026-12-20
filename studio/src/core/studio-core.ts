@@ -168,7 +168,7 @@ export interface AddonProject {
   correction?(misspelling: Misspelling, suggestion: string): unknown[];
   /** A dragged block's drop on a snap target, from API 0.2.19 (#150). */
   dropBlock?(pages: AddonPages, dragged: number, target: number): { path: string; ops: unknown[] } | null;
-  /** The navigator's outline of the pages, from API 0.2.42 (#1568). */
+  /** The navigator's outline of the pages, from API 0.2.43 (#1568). */
   outline?(pages: AddonPages): unknown[];
   /** A float's style change and resize (API 0.2.21, #150). */
   formatFloat?(pages: AddonPages, element: number, set: [string, string | null][]): unknown;

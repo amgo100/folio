@@ -16,7 +16,7 @@ impl JsProject {
     /// and `parent` name it and what holds it among the pages' elements as
     /// `dropBlock` takes them, and `at` is `{ page, x, y }`, its first box's
     /// top left in points, or null. Throws where the pages are of an
-    /// earlier revision than the project's sources (API 0.2.42).
+    /// earlier revision than the project's sources (API 0.2.43).
     #[napi]
     pub fn outline(&self, pages: &JsPages) -> Result<serde_json::Value> {
         self.host.outline(pages.pages()).map_err(js)

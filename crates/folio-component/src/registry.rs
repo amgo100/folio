@@ -135,7 +135,85 @@ impl Registry {
         check_slides(&mut cx, decls);
         check_affordances(&mut cx, decls);
         check_insert_entries(&mut cx, decls);
+        self.check_project_templates(&mut cx, manifest, decls);
         cx.errors
+    }
+}
+
+impl Registry {
+    /// Checks the project templates: each named once among every
+    /// registered component's and none by a name of the core's own, each
+    /// with its manifest first, which pins the compiler and declares the
+    /// component, and paths a project can hold, each once.
+    fn check_project_templates(
+        &self,
+        cx: &mut Checker,
+        manifest: &ComponentManifest,
+        decls: &Declarations,
+    ) {
+        let names: Vec<&Name> = decls.project_templates.iter().map(|t| &t.name).collect();
+        check_unique(cx, &names, |name| {
+            eco_format!("project template `{name}` is declared twice")
+        });
+        for template in &decls.project_templates {
+            let name = &template.name;
+            if crate::RESERVED_TEMPLATES.contains(&name.as_str()) {
+                cx.error(eco_format!(
+                    "project template `{name}` has the name of one of the core's own"
+                ));
+            }
+            if let Some(other) = self.components().find(|c| {
+                c.declarations
+                    .project_templates
+                    .iter()
+                    .any(|t| &t.name == name)
+            }) {
+                cx.error(eco_format!(
+                    "project template `{name}` is already offered by component `{}`",
+                    other.manifest.name
+                ));
+            }
+            match template.files.first() {
+                Some((path, text)) if path == crate::TEMPLATE_MANIFEST => {
+                    let pin = eco_format!("compiler = \"{}\"", crate::COMPILER_PLACEHOLDER);
+                    if !text.contains(pin.as_str()) {
+                        cx.error(eco_format!(
+                            "project template `{name}`: its manifest does not pin the compiler \
+                             as `{pin}`"
+                        ));
+                    }
+                    let declares = text.lines().any(|line| {
+                        let code = line.split('#').next().unwrap_or("");
+                        code.split_whitespace().collect::<String>()
+                            == format!("{}={{}}", manifest.name)
+                    });
+                    if !declares {
+                        cx.error(eco_format!(
+                            "project template `{name}`: its manifest does not declare the \
+                             component as `{} = {{}}`",
+                            manifest.name
+                        ));
+                    }
+                }
+                _ => cx.error(eco_format!(
+                    "project template `{name}` does not start with its manifest, `{}`",
+                    crate::TEMPLATE_MANIFEST
+                )),
+            }
+            for (i, (path, _)) in template.files.iter().enumerate() {
+                if !crate::project_template::is_project_path(path) {
+                    cx.error(eco_format!(
+                        "project template `{name}` has the file `{path}`: a path is relative, \
+                         with `/` between parts that are not empty, `.` or `..`"
+                    ));
+                }
+                if template.files[..i].iter().any(|(p, _)| p == path) {
+                    cx.error(eco_format!(
+                        "project template `{name}` has the file `{path}` twice"
+                    ));
+                }
+            }
+        }
     }
 }
 
