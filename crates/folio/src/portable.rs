@@ -717,7 +717,7 @@ pub struct ImportedPackage {
 pub struct ImportedBuild {
     /// The variant, or `None` for a project without variants.
     pub variant: Option<Name>,
-    /// The version of a shuffled paper, or `None`.
+    /// The shuffled version, or `None`.
     pub version: Option<Name>,
     /// The target.
     pub target: Target,

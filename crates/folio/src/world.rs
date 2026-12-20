@@ -98,8 +98,7 @@ pub(crate) struct Kept {
     panicked: Condvar,
 }
 
-/// The build [`Kept`] keeps what it gave: its variant, its version of a
-/// shuffled paper and its target.
+/// The build [`Kept`] keeps what it gave: its variant, its shuffled version and its target.
 pub(crate) type KeptBuild = (Option<Name>, Option<Name>, Target);
 
 /// What the last compilation or check of a build that did not panic gave.
@@ -243,8 +242,9 @@ impl WorldBuilder {
     /// their default stylesheets apply: those that exist so far, the exam
     /// (`folio-component-exam`), the plot (`folio-component-plot`), the
     /// timer (`folio-component-timer`), the inputs
-    /// (`folio-component-inputs`), multicol (`folio-component-multicol`)
-    /// and physics (`folio-component-physics`). A project uses each of
+    /// (`folio-component-inputs`), multicol (`folio-component-multicol`),
+    /// physics (`folio-component-physics`) and citations
+    /// (`folio-component-citations`). A project uses each of
     /// them only where its `[components]` declares it (`physics = {}`,
     /// SPEC §3.6). Their default stylesheets, compiled ahead of time, are
     /// handed to the core (#438, #1558).
@@ -268,6 +268,9 @@ impl WorldBuilder {
             .expect("the first-party components register cleanly");
         registry
             .register(folio_component_physics::Physics::new())
+            .expect("the first-party components register cleanly");
+        registry
+            .register(folio_component_citations::Citations::new())
             .expect("the first-party components register cleanly");
         registry
     }
@@ -1315,7 +1318,7 @@ impl World {
         // The core's text formats, and those its components' importers
         // read by extension (SPEC §3.2), whose errors point into the file.
         let text = path.extension().is_some_and(|ext| {
-            ["csv", "tsv", "json", "toml", "yaml", "yml", "txt", "bib"]
+            ["csv", "tsv", "json", "toml", "yaml", "yml", "txt"]
                 .iter()
                 .any(|known| ext.eq_ignore_ascii_case(known))
                 || self.project.components(&self.db).components().any(|c| {

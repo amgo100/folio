@@ -77,7 +77,7 @@ const TITLE: usize = 80;
 
 /// The outline of a build whose elements and pages `handles` holds, made
 /// from `document`, the tree it was laid out from, of `version` where the
-/// build is one of a shuffled paper. Numbers come from the build's
+/// build is one of shuffled versions. Numbers come from the build's
 /// resolution.
 pub fn outline(
     world: &World,

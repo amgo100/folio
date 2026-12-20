@@ -397,6 +397,7 @@ targets = [\"pdf\"]
 
 # Every first-party component, so that inputs reach their names.
 [components]
+citations = {}
 exam = {}
 inputs = {}
 multicol = {}
@@ -504,6 +505,7 @@ compiler = \"0.0.0\"
 
 # Every first-party component, so that inputs reach their names.
 [components]
+citations = {}
 exam = {}
 inputs = {}
 multicol = {}
@@ -846,7 +848,7 @@ fn edit_images() -> &'static [(String, Vec<u8>)] {
 pub type ManifestEdit = (&'static str, fn(&str, u8) -> Option<String>);
 
 /// The edits of [`differential`] to the manifest (SPEC §4.1, §6.1): the
-/// document's language, the versions of a shuffled paper, variants, their
+/// document's language, the shuffled versions, variants, their
 /// targets and numbering groups.
 pub const MANIFEST_EDITS: &[ManifestEdit] = &[
     ("lang", |text, choice| {
@@ -1394,6 +1396,7 @@ styles = [\"style.fsty\"]
 
 # Every first-party component, so that inputs reach their names.
 [components]
+citations = {}
 exam = {}
 inputs = {}
 multicol = {}

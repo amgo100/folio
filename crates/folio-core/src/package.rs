@@ -26,7 +26,10 @@
 //! element, as a dictionary of the instance's fields ([`lint`]), and an
 //! aggregate calls one with all the package's instances ([`aggregate`]).
 
+mod computed;
 mod insert;
+
+pub use self::computed::compute;
 
 use std::borrow::Cow;
 
@@ -1024,6 +1027,9 @@ fn read_package(
     if !aggregates_ok {
         return None;
     }
+    // Its computed fields (#1562).
+    declarations.computed_fields =
+        computed::declarations(db, name, &manifest, &declarations.elements)?;
     declarations.lint_reads = match reads {
         Some(fields) if !manifest.lints.is_empty() => LintReads::Fields(fields),
         _ => LintReads::All,

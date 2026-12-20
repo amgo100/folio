@@ -157,7 +157,7 @@ fn lock(args: &LockArgs) -> ExitCode {
         // Builds that cannot be styled, once each with the versions that
         // cannot, in the manifest's order.
         let mut unstyled: Vec<(String, Vec<String>)> = Vec::new();
-        // Every version of a shuffled paper: a script that reads `version`
+        // Every shuffled version: a script that reads `version`
         // can set text in one version that the others do not (SPEC §6.4).
         for build in world.versioned_builds() {
             let (variant, target) = (&build.variant, build.target);

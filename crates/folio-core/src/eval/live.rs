@@ -640,7 +640,21 @@ impl Vm<'_> {
             Value::Content(content) => content,
             other => self.display(other, span)?,
         };
-        sealed(&content, span)?;
+        // A component's reference text, such as a citation, is set from
+        // every instance in the document (D-1586-1).
+        let host = component_host(self.db, self.project).as_ref();
+        let reference = |name: &QualifiedName| {
+            host.is_some_and(|host| {
+                host.components().any(|c| {
+                    name.namespace.as_ref() == Some(&c.manifest.namespace())
+                        && c.declarations
+                            .references
+                            .iter()
+                            .any(|r| r.elements.contains(&name.name))
+                })
+            })
+        };
+        sealed(&content, span, &reference)?;
         Ok(content)
     }
 
@@ -1237,9 +1251,14 @@ fn holds_blocks(content: &Content) -> bool {
 }
 
 /// Checks that a region's content is sealed (SPEC §10.6): it holds no
-/// float, note, label, heading, citation, step control or other live
+/// float, note, label, heading, reference text such as a citation
+/// (`reference` says which elements are), step control or other live
 /// region, which would reach outside it.
-fn sealed(content: &Content, span: Span) -> EvalResult<()> {
+fn sealed(
+    content: &Content,
+    span: Span,
+    reference: &dyn Fn(&QualifiedName) -> bool,
+) -> EvalResult<()> {
     for node in content.nodes() {
         let Node::Element(element) = node else {
             continue;
@@ -1250,10 +1269,11 @@ fn sealed(content: &Content, span: Span) -> EvalResult<()> {
             Some("a note")
         } else if element.label.is_some() {
             Some("a label")
+        } else if reference(&element.name) {
+            Some("a citation or other reference text")
         } else if element.name.namespace.is_none() {
             match element.name.name.as_str() {
                 "heading" => Some("a heading"),
-                "cite" | "bibliography" => Some("a citation"),
                 "pause" | "only" | "uncover" | "alert" => Some("a step control"),
                 "speaker" => Some("speaker notes"),
                 LIVE => Some("a live region"),
@@ -1279,7 +1299,7 @@ fn sealed(content: &Content, span: Span) -> EvalResult<()> {
         }
         for (_, value) in element.fields.iter() {
             for inner in contents(value) {
-                sealed(inner, span)?;
+                sealed(inner, span, reference)?;
             }
         }
     }

@@ -1657,21 +1657,14 @@ impl Collector<'_> {
                 self.entries(element, node);
                 return;
             }
-            // A bibliography (SPEC §4.5): a paragraph for each entry the
-            // variant cites, as Resolve set it.
-            if is_builtin(&element.name, "bibliography") {
-                if let Some(bibliography) = self.resolution.bibliography(element.location) {
-                    for entry in &bibliography.entries {
-                        let mut builder = self.builder();
-                        builder.push_part(
-                            &entry.text,
-                            &node.style,
-                            element.span,
-                            TextSource::WHOLE,
-                            false,
-                        );
-                        self.finish(builder, &node.style, element);
-                    }
+            // A component's block of reference text, such as a
+            // bibliography (SPEC §3.2, D-1586-1): a paragraph for each entry
+            // Resolve set.
+            if let Some(entries) = self.resolution.reference_list(element) {
+                for entry in entries {
+                    let mut builder = self.builder();
+                    builder.push_part(entry, &node.style, element.span, TextSource::WHOLE, false);
+                    self.finish(builder, &node.style, element);
                 }
                 return;
             }
@@ -2343,12 +2336,9 @@ impl Collector<'_> {
             out.push_part(text, style, element.span, TextSource::WHOLE, false);
             return;
         }
-        // A citation shows the text Resolve set (SPEC §4.5).
-        if is_builtin(&element.name, "cite") {
-            let text = self
-                .resolution
-                .citation(element.location)
-                .map_or(UNRESOLVED, |c| c.text.as_str());
+        // A component's inline reference text, such as a citation, shows
+        // the text Resolve set (SPEC §3.2, D-1586-1).
+        if let Some(text) = self.resolution.reference_text(element) {
             out.push_part(text, style, element.span, TextSource::WHOLE, false);
             return;
         }

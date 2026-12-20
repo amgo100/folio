@@ -13,8 +13,8 @@ impl JsProject {
     /// The drawing written around byte `at` of a content file, as a build
     /// lays it out: its frame on its page, origin, unit, snapping grid and
     /// parts, each with its outline, label box, points and the rule that
-    /// styles it; or `null`. With `version`, on the pages of that version
-    /// of a shuffled paper (API 0.2.29).
+    /// styles it; or `null`. With `version`, on the pages of that
+    /// shuffled version (API 0.2.29).
     #[napi]
     pub fn graphic(
         &self,
@@ -39,7 +39,7 @@ impl JsProject {
     /// drawing around byte `at` to where its label was dragged, `(x, y)`
     /// on the page: `{ files: [{ path, range, text }], label }`, to make
     /// as `editSource` operations. With `version`, for a drawing on the
-    /// pages of that version of a shuffled paper (API 0.2.29).
+    /// pages of that shuffled version (API 0.2.29).
     #[napi]
     #[allow(clippy::too_many_arguments)]
     pub fn graphic_label(

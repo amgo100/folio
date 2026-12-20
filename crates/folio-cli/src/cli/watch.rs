@@ -40,7 +40,7 @@ pub(crate) struct WatchArgs {
     #[arg(long, value_name = "VARIANT")]
     variant: Option<String>,
 
-    /// The version of a shuffled paper to preview [default: the first the
+    /// The shuffled version to preview [default: the first the
     /// manifest declares]; the diagnostics shown are those of every version.
     /// Spelled as for `folio build` and `folio check`
     #[arg(long = "versions", value_name = "VERSION")]

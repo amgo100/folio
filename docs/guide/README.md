@@ -38,7 +38,7 @@ shows is what Folio does today.
 | Element | A kind of thing in a document: a heading, a paragraph, a figure, a question |
 | Variant | A named output of one source, such as `exam` or `markscheme` |
 | Numbering group | Variants that number their questions, figures or equations alike |
-| Version | One order of a shuffled paper, such as A or B |
+| Version | One order of a shuffled document, such as A or B |
 | Label | A name given to an element, such as `<fig:ramp>`, that references use |
 
 The full rules are in the [specification](../SPEC.md). Each page links to

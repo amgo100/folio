@@ -595,7 +595,7 @@ pub fn graphic(
 }
 
 /// The drawing written around byte `byte` of `path`, as [`graphic`] reads
-/// it, in a version of a shuffled paper (SPEC §6.2): placed on that
+/// it, in a shuffled version (SPEC §6.2): placed on that
 /// version's pages, where shuffling may have moved it, its parts' rules
 /// read in that version's build. Without a version it is [`graphic`].
 pub fn graphic_versioned(

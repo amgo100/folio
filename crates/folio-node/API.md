@@ -24,7 +24,7 @@ Prebuilt binaries for hosts, and how a host bundles them, are in
 
 Each version lists what it adds and, before 1.0, what it breaks.
 
-## 0.2.45
+## 0.2.46
 
 Adds `Project.contributions(target, variant, version, lang)`: what the
 components a project uses add to an editor's window for a build (SPEC
@@ -35,6 +35,13 @@ field of the element at the caret, and the words and colours of variant
 names, every word in `lang`. The exam contributes its total marks, its
 outline of questions and parts, two commands and the roles of `exam`
 (*Paper*) and `markscheme` (*Mark scheme*). Breaks nothing.
+
+## 0.2.45
+
+`version().features` no longer lists `citations`: citations and
+bibliographies are the first-party component `citations`, which a
+project declares in `[components]` and every addon has (#1586,
+D-1586-1). Breaks a host that looked for `citations` in `features`.
 
 ## 0.2.44
 
@@ -239,7 +246,7 @@ shares of its width (`(25%, 75%,)`), as `{ files, label }` like
 
 ## 0.2.29
 
-Reads drawings in versions of shuffled papers (SPEC §6.4, §9.6, #156).
+Reads drawings in shuffled versions (SPEC §6.4, §9.6, #156).
 `Project.graphic` and `Project.graphicLabel` take an optional last
 argument, `version`: the drawing is read on that version's pages, where
 shuffling moved it. Breaks nothing.
@@ -296,7 +303,7 @@ build shows no formula there. Breaks nothing.
 Adds the page view of what a variant hides (SPEC §12.4, #153, D-153-1).
 `Project.ghostPages(target, variant, version)` and its promise
 `Project.ghostPagesAsync(…, signal)` answer `Pages` as `pages` does, laid
-out with what `display: none`, `display: hidden`, `display: answer-space`
+out with what `display: none`, `display: hidden`, `display: space`
 (the answer in place of its space) and variant conditions leave out kept
 where it stands and painted at 35% of its opacity, counted
 nowhere: numbers and references are the variant's own. They are an

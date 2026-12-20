@@ -1802,7 +1802,7 @@ fn raw_frames_revision(read: &[(u64, Vec<Vec<u8>>)]) -> u64 {
 
 #[test]
 fn every_version_is_written() {
-    // A shuffled paper writes each variant in each version (SPEC §6.4),
+    // A project with shuffled versions writes each variant in each version (SPEC §6.4),
     // never the paper in source order.
     let dir = project("versions");
     // Each output's path, and whether it compiled to a file.

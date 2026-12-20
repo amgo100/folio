@@ -311,7 +311,7 @@ impl Loader {
     }
 
     /// Leaves out the files that the builds of the world's manifest write,
-    /// each version of a shuffled paper among them
+    /// each shuffled version among them
     /// ([`World::versioned_builds`]). [`Self::world`] and [`Self::update`]
     /// do this for their worlds' manifests.
     pub fn set_outputs(&mut self, world: &World) {
@@ -1233,7 +1233,7 @@ fn same_file(a_path: &Path, b_path: &Path) -> bool {
 }
 
 /// The project paths of the files that the builds of the world's manifest
-/// write, each version of a shuffled paper among them
+/// write, each shuffled version among them
 /// ([`World::versioned_builds`]), with the build that writes each, as
 /// messages name it: `markscheme, pdf`.
 pub(crate) fn output_builds(world: &World) -> BTreeMap<String, ecow::EcoString> {

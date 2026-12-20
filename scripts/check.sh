@@ -139,10 +139,6 @@ fi
 if $full; then
     step "test (full)"
     FOLIO_TEST_FULL=1 cargo test --workspace --all-features --locked
-    # The compiler without the optional parts an embedder may leave out
-    # (SPEC §2.2, D-1565-1); the per-PR gate only builds it (wasm32 step).
-    step "test without citations and spell"
-    cargo test -p folio --no-default-features --locked --test it citations_off::
 else
     step "test"
     cargo test --workspace --all-features --locked
@@ -160,8 +156,8 @@ cargo build -p folio-render -p folio-runtime --target wasm32-unknown-unknown --l
 # the host passes in (#1390, SPEC §16.1; tests/wasm runs it).
 step "wasm32 check of folio"
 cargo check -p folio --target wasm32-unknown-unknown --locked
-# Without the optional parts an embedder may leave out (`citations`,
-# `spell`; SPEC §2.2, D-1565-1), which must still build without warnings.
+# Without the optional part an embedder may leave out (`spell`; SPEC
+# §2.2, D-1565-1), which must still build without warnings.
 cargo clippy -p folio -p folio-node --no-default-features --target wasm32-unknown-unknown \
     --locked -- -D warnings
 
