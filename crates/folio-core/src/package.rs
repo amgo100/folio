@@ -899,8 +899,13 @@ fn read_package(
         .declarations
         .elements
         .iter()
-        .find(|e| e.field("element").is_some())
+        .find(|e| RESERVED_KEYS.iter().any(|key| e.field(key).is_some()))
     {
+        let key = RESERVED_KEYS
+            .iter()
+            .find(|key| element.field(key).is_some())
+            .copied()
+            .unwrap_or("element");
         diag::report(
             db,
             prefixed(
@@ -908,13 +913,13 @@ fn read_package(
                 Diagnostic::error(
                     manifest.entry.span,
                     eco_format!(
-                        "`{}` has a field named `element`, which a package's elements may not have",
+                        "`{}` has a field named `{key}`, which a package's elements may not have",
                         element.name
                     ),
                 )
                 .with_hint(
-                    "lint and aggregate functions read `element` as the element's name; \
-                     rename the field",
+                    "lint and aggregate functions read `element` as the element's name and \
+                     `index` as the instance's place; rename the field",
                 ),
             ),
         );
@@ -1002,34 +1007,41 @@ fn read_package(
     let mut reads: Option<EcoVec<Name>> = Some(EcoVec::new());
     let mut lints_ok = true;
     for lint in &manifest.lints {
-        let Some(schema) = declarations
-            .elements
-            .iter()
-            .find(|e| e.name == lint.element.v)
-        else {
-            diag::report(
-                db,
-                Diagnostic::error(
-                    lint.element.span,
-                    eco_format!("package `{name}` declares no element `{}`", lint.element.v),
-                )
-                .with_hint("a lint checks the instances of one of the package's elements"),
-            );
-            lints_ok = false;
+        let mut schemas = Vec::new();
+        for element in &lint.elements {
+            match declarations.elements.iter().find(|e| e.name == element.v) {
+                Some(schema) => schemas.push(schema),
+                None => {
+                    diag::report(
+                        db,
+                        Diagnostic::error(
+                            element.span,
+                            eco_format!("package `{name}` declares no element `{}`", element.v),
+                        )
+                        .with_hint("a lint checks the instances of the package's elements"),
+                    );
+                    lints_ok = false;
+                }
+            }
+        }
+        if schemas.len() != lint.elements.len() {
             continue;
-        };
+        }
         match &lint.reads {
             None => reads = None,
             Some(fields) => {
                 for field in fields {
-                    if schema.field(field.v.as_str()).is_none()
-                        && !folio_component::UNIVERSAL_FIELDS.contains(&field.v.as_str())
-                    {
+                    // A field it reads is one of every element it checks.
+                    let lacks = schemas.iter().find(|schema| {
+                        schema.field(field.v.as_str()).is_none()
+                            && !folio_component::UNIVERSAL_FIELDS.contains(&field.v.as_str())
+                    });
+                    if let Some(schema) = lacks {
                         diag::report(
                             db,
                             Diagnostic::error(
                                 field.span,
-                                eco_format!("`{}` has no field `{}`", lint.element.v, field.v),
+                                eco_format!("`{}` has no field `{}`", schema.name, field.v),
                             ),
                         );
                         lints_ok = false;
@@ -1154,6 +1166,10 @@ fn read_package(
     })
 }
 
+/// The keys of an instance's dictionary ([`instance_value`]) that are not
+/// fields, so a package's elements may not have fields of these names.
+const RESERVED_KEYS: [&str; 2] = ["element", "index"];
+
 /// A diagnostic about a package's manifest, named after the package.
 fn prefixed(name: &ComponentName, mut diagnostic: Diagnostic) -> Diagnostic {
     diagnostic.message = eco_format!("package `{name}`: {}", diagnostic.message);
@@ -1196,9 +1212,11 @@ pub fn is_package(db: &dyn Db, project: Project, component: &Registered) -> bool
 /// array of the package's instances inside it otherwise, each such a
 /// dictionary too. The function returns `none`, a message, or an array of
 /// messages, where a message is a string (a warning) or a dictionary with
-/// `message` and optionally `severity` (`"warning"` or `"error"`) and
-/// `field` (a field of the element). What it cannot evaluate, or a value of
-/// another kind, is an error in the package.
+/// `message` and optionally `severity` (`"warning"` or `"error"`),
+/// `field` (a field of the element), `hint` (a string) and `related` (an
+/// array of `(at: instance, message: ..)`, `at` an instance inside the one
+/// checked, as its dictionary, D-1588-2). What it cannot evaluate, or a
+/// value of another kind, is an error in the package.
 pub fn lint(
     db: &dyn Db,
     project: Project,
@@ -1214,7 +1232,7 @@ pub fn lint(
     for lint in &package.manifest.lints {
         let instances: Vec<&Instance> = view
             .iter()
-            .filter(|i| i.name.name == lint.element.v)
+            .filter(|i| lint.elements.iter().any(|e| i.name.name == e.v))
             .collect();
         if instances.is_empty() {
             continue;
@@ -1241,7 +1259,7 @@ pub fn lint(
                     break;
                 }
             };
-            let schema = package.registered.element(lint.element.v.as_str());
+            let schema = package.registered.element(instance.name.name.as_str());
             match messages(lint, instance, &value, schema) {
                 Ok(found) => out.extend(found),
                 Err(message) => {
@@ -1256,7 +1274,7 @@ pub fn lint(
                             .with_hint(
                                 "a lint function returns `none`, a message, or an array of \
                                  messages: strings, or dictionaries with `message`, \
-                                 `severity` and `field`",
+                                 `severity`, `field`, `hint` and `related`",
                             ),
                         ),
                     );
@@ -1293,7 +1311,15 @@ pub fn aggregate(
         .iter()
         .find(|a| &a.name.v == name)?;
     let package_name = &package.manifest.name.v;
-    let arg = Value::Array(view.roots.iter().map(instance_value).collect::<Array>());
+    // The roots numbered in one sequence, so `index` tells every instance
+    // the function is given apart.
+    let mut index = 0;
+    let arg = Value::Array(
+        view.roots
+            .iter()
+            .map(|root| instance_numbered(root, &mut index))
+            .collect::<Array>(),
+    );
     let report = |message: EcoString| {
         diag::report(
             db,
@@ -1381,8 +1407,48 @@ fn messages(
                     }
                 };
                 for (key, _) in dict.iter() {
-                    if !["message", "severity", "field"].contains(&key.as_str()) {
+                    if !["message", "severity", "field", "hint", "related"].contains(&key.as_str())
+                    {
                         return Err(eco_format!("a message dictionary has no key `{key}`"));
+                    }
+                }
+                // A hint, and other places the message names (D-1588-2).
+                match dict.get("hint") {
+                    None | Some(Value::None) => {}
+                    Some(Value::Str(hint)) => found = found.with_hint(hint.clone()),
+                    Some(other) => {
+                        return Err(eco_format!("`hint` is a string, not {}", other.repr()));
+                    }
+                }
+                match dict.get("related") {
+                    None | Some(Value::None) => {}
+                    Some(Value::Array(items)) => {
+                        for item in items.as_slice() {
+                            let (at, message) = match item {
+                                Value::Dict(item) => (item.get("at"), item.get("message")),
+                                _ => (None, None),
+                            };
+                            let (Some(at), Some(Value::Str(message))) = (at, message) else {
+                                return Err(eco_format!(
+                                    "an item of `related` is a dictionary with `at`, an instance \
+                                     the lint was given, and a string `message`, not {}",
+                                    item.repr()
+                                ));
+                            };
+                            let Some(place) = instance_in(instance, at) else {
+                                return Err(
+                                    "`at` in `related` is not an instance inside the one checked"
+                                        .into(),
+                                );
+                            };
+                            found = found.with_related(place.location, message.clone());
+                        }
+                    }
+                    Some(other) => {
+                        return Err(eco_format!(
+                            "`related` is an array of places, not {}",
+                            other.repr()
+                        ));
                     }
                 }
                 match dict.get("field") {
@@ -1395,7 +1461,7 @@ fn messages(
                             _ => {
                                 return Err(eco_format!(
                                     "`{}` has no field `{field}`",
-                                    lint.element.v
+                                    instance.name.name
                                 ));
                             }
                         }
@@ -1422,8 +1488,46 @@ fn messages(
     }
 }
 
+/// The instance, `instance` or one inside it, whose dictionary `value`
+/// ([`instance_value`]) is, by its `index` and `element`: where a lint's
+/// related place is.
+fn instance_in<'a>(instance: &'a Instance, value: &Value) -> Option<&'a Instance> {
+    let mut index = 0;
+    instance_found(instance, value, &mut index)
+}
+
+/// [`instance_in`] from the instance numbered `index`.
+fn instance_found<'a>(
+    instance: &'a Instance,
+    value: &Value,
+    index: &mut i64,
+) -> Option<&'a Instance> {
+    let Value::Dict(dict) = value else {
+        return None;
+    };
+    let own = *index;
+    *index += 1;
+    // By its number and element alone: a whole dictionary need not equal
+    // itself (a NaN field).
+    if dict.get("index") == Some(&Value::Int(own))
+        && dict.get("element") == Some(&Value::Str(instance.name.name.as_str().into()))
+    {
+        return Some(instance);
+    }
+    instance
+        .children()
+        .find_map(|child| instance_found(child, value, index))
+}
+
 /// An instance as the dictionary a lint function receives.
 fn instance_value(instance: &Instance) -> Value {
+    instance_numbered(instance, &mut 0)
+}
+
+/// [`instance_value`], numbering the instances from `index` on.
+fn instance_numbered(instance: &Instance, index: &mut i64) -> Value {
+    let own = *index;
+    *index += 1;
     let mut dict = Dict::new();
     for (name, value) in &instance.fields {
         dict.insert(name.as_str().into(), from_plain(value));
@@ -1432,7 +1536,12 @@ fn instance_value(instance: &Instance) -> Value {
         let value = if part.empty {
             Value::None
         } else {
-            Value::Array(part.children.iter().map(instance_value).collect::<Array>())
+            Value::Array(
+                part.children
+                    .iter()
+                    .map(|child| instance_numbered(child, index))
+                    .collect::<Array>(),
+            )
         };
         dict.insert(part.name.as_str().into(), value);
     }
@@ -1443,6 +1552,9 @@ fn instance_value(instance: &Instance) -> Value {
         "element".into(),
         Value::Str(instance.name.name.as_str().into()),
     );
+    // Its number in document order within the instance the function was
+    // given, which is 0: what tells look-alike instances apart (D-1588-2).
+    dict.insert("index".into(), Value::Int(own));
     if dict.get("label").is_none() {
         let label = match &instance.label {
             Some(label) => Value::Label(label.clone()),

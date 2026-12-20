@@ -442,6 +442,7 @@ impl Checker {
         let mut ref_key = None;
         let mut words = None;
         let mut slide = None;
+        let mut positional: Option<(Vec<(Name, Span)>, Span)> = None;
         let mut names = EcoVec::new();
         for entry in decl.entries() {
             let key = entry.key();
@@ -469,11 +470,12 @@ impl Checker {
                 "ref-key" => ref_key = single(self).and_then(|v| self.ref_key(v)),
                 "words" => words = single(self).and_then(|v| self.words(v)),
                 "slide" => slide = single(self).and_then(|v| self.slide(v)),
+                "positional" => positional = single(self).and_then(|v| self.positional(v)),
                 other => self.error_hint(
                     key.span(),
                     eco_format!("unknown entry `{other}`"),
-                    "an element declaration has `kind`, `body`, `counter`, `ref-key`, `words` \
-                     and `slide`",
+                    "an element declaration has `kind`, `body`, `counter`, `ref-key`, `words`, \
+                     `slide` and `positional`",
                 ),
             }
         }
@@ -539,10 +541,29 @@ impl Checker {
             (None, None) => EcoVec::new(),
         };
 
+        // The fields a call gives by position, each a field or `body`
+        // (D-1588-2).
+        if let Some((list, _)) = &positional {
+            for (field, span) in list {
+                let known = fields.iter().any(|f| &f.name == field)
+                    || (field.as_str() == "body" && !matches!(body, Body::None));
+                if !known {
+                    self.error_hint(
+                        *span,
+                        eco_format!("`{field}` is not a field of the element"),
+                        "list the fields a call gives by position, and `body` to place the body",
+                    );
+                }
+            }
+        }
+
         if !self.errors.is_empty() {
             return None;
         }
         let mut schema = ElementSchema::new(name, kind);
+        schema.positional = positional
+            .map(|(list, _)| list.into_iter().map(|(name, _)| name).collect())
+            .unwrap_or_default();
         schema.fields = fields.into_iter().collect();
         schema.body = body;
         schema.counter = counter;
@@ -1003,6 +1024,46 @@ impl Checker {
             "a reference key is a string that is a name, such as `\"example\"`",
         );
         None
+    }
+
+    /// `positional: (code,)`: the fields a call gives by position, in
+    /// order, `body` among them to place the body.
+    fn positional(&mut self, expr: ast::Expr<'_>) -> Option<(Vec<(Name, Span)>, Span)> {
+        const HINT: &str = "write the fields in order: `positional: (code,)`";
+        let items: Vec<ast::Expr<'_>> = match expr {
+            ast::Expr::Array(array) => {
+                let mut items = Vec::new();
+                for item in array.items() {
+                    match item {
+                        ast::ArrayItem::Pos(item) => items.push(item),
+                        ast::ArrayItem::Spread(_) => {
+                            self.error_hint(expr.span(), "expected field names", HINT);
+                            return None;
+                        }
+                    }
+                }
+                items
+            }
+            ast::Expr::Ident(_) => vec![expr],
+            _ => {
+                self.error_hint(expr.span(), "expected field names", HINT);
+                return None;
+            }
+        };
+        let mut out: Vec<(Name, Span)> = Vec::new();
+        for item in items {
+            let ast::Expr::Ident(ident) = item else {
+                self.error_hint(item.span(), "expected a field's name", HINT);
+                return None;
+            };
+            let name = Name::new(ident.get())?;
+            if out.iter().any(|(n, _)| *n == name) {
+                self.error(item.span(), eco_format!("`{name}` is listed twice"));
+                return None;
+            }
+            out.push((name, item.span()));
+        }
+        Some((out, expr.span()))
     }
 
     /// `slide: true`.

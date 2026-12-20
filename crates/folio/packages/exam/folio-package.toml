@@ -1,0 +1,165 @@
+# The exam, a first-party component the compiler carries as a package
+# (SPEC §3.4, §13.1, D-1588-1): question papers and their mark schemes
+# from one source.
+
+[package]
+name = "exam"
+version = "0.0.0"
+folio-component = "1"
+edition = "2027"
+entry = "lib.fol"
+style = "exam.fsty"
+formatting = "strict"
+
+# The words of the question's trailer (D-479-1): *(Total for Question 2: 4
+# marks)*, *(Razem za zad. 2: 4 pkt)*. Polish writes `pkt`, which does not
+# inflect, for any number of marks.
+[words.total-for]
+en = "Total for"
+pl = "Razem za"
+
+[words.mark]
+en = "mark"
+pl = "pkt"
+
+[words.marks]
+en = "marks"
+pl = "pkt"
+
+# The words of the page furniture.
+[words.turn-over]
+en = "Turn over"
+pl = "Proszę odwrócić kartkę"
+
+[words.continues]
+en = "Question {n} continues on the next page"
+pl = "Ciąg dalszy zadania {n} na następnej stronie"
+
+# The words of the inspector's forms and the insert menu.
+[words.form-marks]
+en = "Marks"
+pl = "Punkty"
+
+[words.form-marks-help]
+en = "Leave empty on a question with parts: its total is theirs."
+pl = "Zostaw puste w zadaniu z częściami: jego suma to suma ich punktów."
+
+[words.form-lines]
+en = "Answer lines"
+pl = "Linie na odpowiedź"
+
+[words.form-code]
+en = "Mark code"
+pl = "Kod punktu"
+
+[words.insert-question]
+en = "Question"
+pl = "Zadanie"
+
+[words.insert-question-with-parts]
+en = "Question with parts"
+pl = "Zadanie z częściami"
+
+[words.insert-part]
+en = "Part"
+pl = "Część zadania"
+
+[words.insert-answer]
+en = "Answer space"
+pl = "Miejsce na odpowiedź"
+
+[words.insert-mark]
+en = "Mark code"
+pl = "Kod punktu"
+
+[words.insert-markscheme-note]
+en = "Note for the marker"
+pl = "Uwaga dla sprawdzającego"
+
+# A question's or part's marks must be the sum of its parts', where any of
+# its parts has marks.
+[lints.marks-sum]
+element = ["question", "part"]
+reads = ["marks"]
+function = "check-marks"
+
+# An answer has 1 to 40 ruled lines.
+[lints.answer-lines]
+element = "answer"
+reads = ["lines"]
+function = "check-lines"
+
+# The paper's marks, which content shows with `#exam.total-marks()`.
+[aggregates.total-marks]
+reads = ["marks"]
+function = "total-marks"
+
+# A question's total, from its own marks or its parts', which its trailer
+# shows (D-477-1).
+[computed.question.total]
+type = "number"
+reads = ["marks"]
+function = "question-total"
+
+# Page furniture a header or footer calls in `content`.
+[furniture.turn-over]
+function = "turn-over"
+
+[furniture.continuation-note]
+function = "continuation-note"
+
+# The inspector's forms, and the handle that drags an answer space's lines.
+[affordances.question.fields.marks]
+widget = "spinner"
+min = 0
+step = 1
+label = "form-marks"
+help = "form-marks-help"
+
+[affordances.part.fields.marks]
+widget = "spinner"
+min = 0
+step = 1
+label = "form-marks"
+help = "form-marks-help"
+
+[affordances.answer.fields.lines]
+widget = "spinner"
+min = 1
+step = 1
+label = "form-lines"
+
+[[affordances.answer.handles]]
+field = "lines"
+edge = "bottom"
+min = 1
+step = 1
+
+[affordances.mark.fields.code]
+widget = "text"
+label = "form-code"
+
+# The insert menu.
+[insert.question]
+label = "insert-question"
+call = "#question(marks: 1)[Question text. #answer(lines: 2)[]]"
+
+[insert.question-with-parts]
+label = "insert-question-with-parts"
+call = "#question[Question text. #part(marks: 1)[Part text. #answer(lines: 2)[]] #part(marks: 2)[Part text. #answer(lines: 3)[]]]"
+
+[insert.part]
+label = "insert-part"
+call = "#part(marks: 1)[Part text. #answer(lines: 2)[]]"
+
+[insert.answer]
+label = "insert-answer"
+call = "#answer(lines: 3)[]"
+
+[insert.mark]
+label = "insert-mark"
+call = "#mark(code: \"M1\")"
+
+[insert.markscheme-note]
+label = "insert-markscheme-note"
+call = "#markscheme-note[Note for the marker.]"
