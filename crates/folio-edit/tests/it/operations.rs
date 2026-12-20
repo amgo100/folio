@@ -600,6 +600,11 @@ fn insert_call() {
     check("*At b*", "*At #qty(40, \"m\")b*", |tx, _| {
         tx.insert_call(4..4, q)
     });
+    check("*b*", "*#qty(40, \"m\")b*", |tx, _| tx.insert_call(1..1, q));
+    check("#mark[3]", "#mark[3#qty(40, \"m\")]", |tx, _| {
+        tx.insert_call(7..7, q)
+    });
+    check("= T", "= #qty(40, \"m\")T", |tx, _| tx.insert_call(2..2, q));
     // Never inside a string, code or maths, nor over a call's syntax.
     for (text, range) in [
         ("#figure(caption: \"Speed 40\")[x]", 24..26),

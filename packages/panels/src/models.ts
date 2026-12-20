@@ -480,9 +480,13 @@ export class InsertMenu extends Model {
       // Source of its own at the caret: a selected number becomes its
       // value, other selected text stays, with the source after it.
       const mine = range && range.path === path ? range : null;
-      const out = sourceText(it.source, mine ? session.selectedText() : "");
-      const start = mine ? (out.replaces ? mine.start : mine.end) : focus.offset;
-      const end = mine && out.replaces ? mine.end : start;
+      const selected = mine ? session.selectedText() : "";
+      const out = sourceText(it.source, selected);
+      // A selected number's spaces stay where they are.
+      const lead = out.replaces ? byteLength(selected.slice(0, selected.length - selected.trimStart().length)) : 0;
+      const trail = out.replaces ? byteLength(selected.slice(selected.trimEnd().length)) : 0;
+      const start = mine ? (out.replaces ? mine.start + lead : mine.end) : focus.offset;
+      const end = mine && out.replaces ? mine.end - trail : start;
       const prev = text.slice(0, utf16At(text, start)).slice(-1);
       const before = !out.replaces && mine && mine.end > mine.start && /[\p{L}\p{N}]/u.test(prev) ? " " : "";
       // Checked by the core to read as one call in markup: never inside a

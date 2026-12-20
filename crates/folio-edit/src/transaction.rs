@@ -967,10 +967,20 @@ fn plain_text(root: &SyntaxNode, range: Range<usize>) -> bool {
 fn markup_place(root: &SyntaxNode, at: usize) -> bool {
     let mut node = LinkedNode::new(root);
     loop {
-        let inside = node.children().find(|c| {
-            let r = c.range();
-            r.start < at && at < r.end
-        });
+        // A child that holds the caret, or markup it stands at the edge
+        // of (the end of `#mark[3 marks]`, after `= ` or `*`).
+        let inside = node
+            .children()
+            .find(|c| {
+                let r = c.range();
+                r.start < at && at < r.end
+            })
+            .or_else(|| {
+                node.children().find(|c| {
+                    let r = c.range();
+                    c.kind() == SyntaxKind::Markup && r.start <= at && at <= r.end
+                })
+            });
         match inside {
             Some(child) => node = child,
             None => break,
