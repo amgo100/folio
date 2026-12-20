@@ -12,8 +12,8 @@
 // - Word outline: the outline in the centre in place of the pages, and
 //   back in the dock's tab when another view is chosen.
 //
-// Variants are coloured by their order in the manifest, the first two in
-// the canvas's blue and orange, until variant roles (#1563) give colours.
+// Variants are coloured by the roles components give them (#1563), else by
+// their order in the manifest, the first two in the canvas's blue and orange.
 
 import type { EditorSession } from "@folio/editor";
 import type { DeckManifest, DeckPage, Panels } from "@folio/panels";
@@ -26,6 +26,24 @@ export const VARIANT_COLOURS = ["#2F5BD3", "#B4540A", "#2E7D5B", "#7A3EB1", "#A3
 export function variantColour(variant: string | null, variants: readonly (string | null)[]): string {
   const at = variants.indexOf(variant);
   return at < 0 ? "#5B6470" : VARIANT_COLOURS[at % VARIANT_COLOURS.length]!;
+}
+
+/**
+ * A variant's colour where components give some variants roles (#1563): its
+ * role's colour, else by its place among the variants without one, from the
+ * colours no role takes, so that no two variants share one.
+ */
+export function roleColour(variant: string | null, variants: readonly (string | null)[],
+  role: (variant: string | null) => { colour: string } | null): string {
+  const own = role(variant);
+  if (own) return own.colour;
+  const taken = new Set(variants.map((v) => role(v)?.colour.toLowerCase()).filter((c) => c !== undefined));
+  const free = VARIANT_COLOURS.filter((c) => !taken.has(c.toLowerCase()));
+  const plain = variants.filter((v) => role(v) === null);
+  const at = plain.indexOf(variant);
+  if (at < 0) return "#5B6470";
+  const colours = free.length > 0 ? free : VARIANT_COLOURS;
+  return colours[at % colours.length]!;
 }
 
 /** A variant's name as the window shows it: capitalised, or "Document" for a project without variants. */
@@ -101,6 +119,8 @@ export interface ViewsHost {
   stopComparing(): void;
   /** Sizes the panes to their pages again, as a pane's scroll bar comes or goes. */
   fit(): void;
+  /** The word and colour a component gives a variant name (#1563), if any. */
+  role?(variant: string | null): { label: string; colour: string } | null;
 }
 
 /** The compare chip, the panes' headers and the slide views, kept in step with the window. */
@@ -239,13 +259,13 @@ export class Views {
     const compared = this.host.compared();
     const variants = panels?.builds.variants ?? [];
     const variant = panels?.build.variant ?? null;
-    const colour = variantColour(variant, variants);
+    const colour = this.colour(variant, variants);
     document.body.style.setProperty("--variant-colour", colour);
     const pill = byId("compare-this");
-    pill.textContent = variantLabel(variant);
+    pill.textContent = this.label(variant);
     pill.style.setProperty("--pill-colour", colour);
     const select = byId<HTMLSelectElement>("compare");
-    select.style.setProperty("--pill-colour", compared ? variantColour(compared.variant, variants) : "transparent");
+    select.style.setProperty("--pill-colour", compared ? this.colour(compared.variant, variants) : "transparent");
     this.stopCompare?.();
     this.stopCompare = null;
     if (compared) {
@@ -267,6 +287,17 @@ export class Views {
     this.showHeads();
   }
 
+  /** A variant's colour: its role's, else by its place among the project's variants. */
+  private colour(variant: string | null, variants: readonly (string | null)[]): string {
+    const role = this.host.role;
+    return role ? roleColour(variant, variants, (v) => role(v)) : variantColour(variant, variants);
+  }
+
+  /** A variant's name as the window shows it: its role's word, else its name capitalised. */
+  private label(variant: string | null): string {
+    return this.host.role?.(variant)?.label ?? variantLabel(variant);
+  }
+
   /** The panes' heads: each variant and the page in view. */
   showHeads(): void {
     const panels = this.host.panels();
@@ -275,8 +306,8 @@ export class Views {
     const scroller = (editor: HTMLElement) => (this.together ? this.pages : editor);
     const head = (h: HTMLElement, variant: string | null, editor: HTMLElement, beside: boolean) => {
       const page = pageInView(editor, scroller(editor));
-      h.style.setProperty("--pill-colour", variantColour(variant, variants));
-      h.textContent = [variantLabel(variant), page >= 0 ? `page ${page + 1}` : null, beside ? "editable" : null]
+      h.style.setProperty("--pill-colour", this.colour(variant, variants));
+      h.textContent = [this.label(variant), page >= 0 ? `page ${page + 1}` : null, beside ? "editable" : null]
         .filter(Boolean).join(" · ");
     };
     if (panels) head(this.heads[0], panels.build.variant, this.editor, false);

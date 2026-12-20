@@ -42,6 +42,7 @@ pub mod elements;
 pub mod furniture;
 pub mod marks;
 pub mod slides;
+pub mod studio;
 pub mod templates;
 pub mod word;
 
@@ -96,6 +97,7 @@ impl Component for Exam {
         declarations
             .locale_strings
             .extend(affordances::locale_strings());
+        declarations.locale_strings.extend(studio::locale_strings());
         declarations.furniture = furniture::declarations();
         declarations.templates = templates::templates();
         declarations.project_templates = EcoVec::from([project_template()]);
@@ -137,6 +139,9 @@ impl Component for Exam {
         // §3.2, §12.4).
         declarations.affordances = affordances::declarations();
         declarations.insert_entries = affordances::insert_entries();
+        // What it adds to an editor's window: the paper's marks, the
+        // outline of questions, commands and its variants' roles (#1563).
+        declarations.studio = studio::contributions();
         // The paper's total is its text on a slide and in Word (D-72-1).
         declarations.mappings.push(MappingDecl::new(
             name(marks::TOTAL_MARKS),

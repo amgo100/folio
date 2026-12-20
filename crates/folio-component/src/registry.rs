@@ -137,6 +137,7 @@ impl Registry {
         check_affordances(&mut cx, decls);
         check_insert_entries(&mut cx, decls);
         self.check_project_templates(&mut cx, manifest, decls);
+        check_studio(&mut cx, decls);
         cx.errors
     }
 }
@@ -353,6 +354,11 @@ impl Registered {
     /// The component's insert-menu entries (SPEC §3.2, §12.4).
     pub fn insert_entries(&self) -> &[crate::InsertEntry] {
         &self.declarations.insert_entries
+    }
+
+    /// What it adds to an editor's window (SPEC §3.2, §12.4).
+    pub fn studio(&self) -> &crate::StudioContributions {
+        &self.declarations.studio
     }
 
     /// Whether one of the component's elements is a scope of inputs
@@ -1056,6 +1062,145 @@ fn check_insert_entries(cx: &mut Checker, decls: &Declarations) {
                 ));
             }
         }
+    }
+}
+
+/// Checks the Studio contributions: each status item, panel and command
+/// named once and each variant given one role; every word a locale string
+/// the component declares; a status item's aggregate one of the
+/// component's; a panel's elements the component's, listed once, with a
+/// field column naming a field, or computed field, of one of them; a
+/// command inserting one of the component's insert entries, or setting a
+/// field of one of its elements to a value.
+fn check_studio(cx: &mut Checker, decls: &Declarations) {
+    use crate::{ColumnValue, CommandAction};
+    let studio = &decls.studio;
+    let has_string = |key: &Name| decls.locale_strings.iter().any(|s| s.key == *key);
+    let word = |cx: &mut Checker, what: EcoString, key: &Name| {
+        if !has_string(key) {
+            cx.error(eco_format!(
+                "{what} is shown as the locale string `{key}`, which the component does not \
+                 declare"
+            ));
+        }
+    };
+    let names: Vec<&Name> = studio.status_items.iter().map(|i| &i.name).collect();
+    check_unique(cx, &names, |name| {
+        eco_format!("the status item `{name}` is declared twice")
+    });
+    for item in &studio.status_items {
+        let name = &item.name;
+        word(cx, eco_format!("the status item `{name}`"), &item.label);
+        if !decls.aggregates.iter().any(|a| a.name == item.aggregate) {
+            cx.error(eco_format!(
+                "the status item `{name}` shows the aggregate `{}`, which is not one of this \
+                 component's",
+                item.aggregate
+            ));
+        }
+    }
+    let names: Vec<&Name> = studio.summary_panels.iter().map(|p| &p.name).collect();
+    check_unique(cx, &names, |name| {
+        eco_format!("the summary panel `{name}` is declared twice")
+    });
+    for panel in &studio.summary_panels {
+        let name = &panel.name;
+        word(cx, eco_format!("the summary panel `{name}`"), &panel.title);
+        if panel.elements.is_empty() {
+            cx.error(eco_format!("the summary panel `{name}` lists no elements"));
+        }
+        let elements: Vec<&Name> = panel.elements.iter().collect();
+        check_unique(cx, &elements, |element| {
+            eco_format!("the summary panel `{name}` lists `{element}` twice")
+        });
+        for element in &panel.elements {
+            if !decls.elements.iter().any(|e| e.name == *element) {
+                cx.error(eco_format!(
+                    "the summary panel `{name}` lists `{element}`, which is not an element of \
+                     this component"
+                ));
+            }
+        }
+        for column in &panel.columns {
+            word(
+                cx,
+                eco_format!("a column of the summary panel `{name}`"),
+                &column.label,
+            );
+            if let ColumnValue::Field(fields) = &column.value {
+                if fields.is_empty() {
+                    cx.error(eco_format!(
+                        "a column of the summary panel `{name}` shows a field but names none"
+                    ));
+                }
+                for field in fields {
+                    let found = panel.elements.iter().any(|element| {
+                        decls
+                            .elements
+                            .iter()
+                            .find(|e| e.name == *element)
+                            .is_some_and(|e| e.field(field.as_str()).is_some())
+                            || decls
+                                .computed_fields
+                                .iter()
+                                .any(|c| c.element == *element && c.name == *field)
+                    });
+                    if !found {
+                        cx.error(eco_format!(
+                            "a column of the summary panel `{name}` shows `{field}`, which is not \
+                             a field of any element it lists"
+                        ));
+                    }
+                }
+            }
+        }
+    }
+    let names: Vec<&Name> = studio.commands.iter().map(|c| &c.name).collect();
+    check_unique(cx, &names, |name| {
+        eco_format!("the command `{name}` is declared twice")
+    });
+    for command in &studio.commands {
+        let name = &command.name;
+        word(cx, eco_format!("the command `{name}`"), &command.label);
+        match &command.action {
+            CommandAction::Insert(entry) => {
+                if !decls.insert_entries.iter().any(|e| e.name == *entry) {
+                    cx.error(eco_format!(
+                        "the command `{name}` inserts `{entry}`, which is not one of this \
+                         component's insert entries"
+                    ));
+                }
+            }
+            CommandAction::SetField {
+                element,
+                field,
+                value,
+            } => match decls.elements.iter().find(|e| e.name == *element) {
+                None => cx.error(eco_format!(
+                    "the command `{name}` sets a field of `{element}`, which is not an element \
+                     of this component"
+                )),
+                Some(schema) if schema.field(field.as_str()).is_none() => cx.error(eco_format!(
+                    "the command `{name}` sets `{field}`, which is not a field of \
+                         `{element}`"
+                )),
+                Some(_) if value.trim().is_empty() => cx.error(eco_format!(
+                    "the command `{name}` sets `{element}`'s `{field}` to no value"
+                )),
+                Some(_) => {}
+            },
+        }
+    }
+    let variants: Vec<&Name> = studio.variant_roles.iter().map(|r| &r.variant).collect();
+    check_unique(cx, &variants, |variant| {
+        eco_format!("the variant `{variant}` is given a role twice")
+    });
+    for role in &studio.variant_roles {
+        word(
+            cx,
+            eco_format!("the role of the variant `{}`", role.variant),
+            &role.label,
+        );
     }
 }
 
