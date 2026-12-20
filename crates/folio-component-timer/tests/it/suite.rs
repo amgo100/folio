@@ -13,6 +13,9 @@ use folio_component_timer::Timer;
 use host::FolioHost;
 
 pub(super) const MANIFEST: &str = r#"
+[components]
+timer = {}
+
 [project]
 entry = "main.fol"
 edition = "2027"

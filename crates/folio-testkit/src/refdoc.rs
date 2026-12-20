@@ -190,6 +190,9 @@ pub const PAPER_QUESTIONS: usize = 15;
 
 /// The manifest of [`generate_paper`]'s project.
 const PAPER_MANIFEST: &str = "\
+[components]
+exam = {}
+
 [project]
 entry = \"main.fol\"
 edition = \"2027\"

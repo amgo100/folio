@@ -1083,21 +1083,12 @@ fn contains_content(ty: &FieldType) -> bool {
 
 /// The hint for a declared element whose name a component in use has
 /// already: another name, or, if the project does not use the component,
-/// turning it off: a first-party component, which a project uses unless it
-/// says not to, by adding it to `disable`, and a declared one by removing
-/// its declaration (SPEC §3.6, §13).
+/// removing its declaration from `[components]` (SPEC §3.6, D-1557-1).
 fn clash_hint(component: &ComponentName) -> EcoString {
-    if crate::project::is_first_party(component) {
-        eco_format!(
-            "give the element another name, or, if the project does not use the `{component}` \
-             component, add `\"{component}\"` to `disable` under `[components]` in folio.toml"
-        )
-    } else {
-        eco_format!(
-            "give the element another name, or, if the project does not use the `{component}` \
-             component, remove it from `[components]` in folio.toml"
-        )
-    }
+    eco_format!(
+        "give the element another name, or, if the project does not use the `{component}` \
+         component, remove it from `[components]` in folio.toml"
+    )
 }
 
 /// Calls the function `function` of a package's entry file at `entry` with

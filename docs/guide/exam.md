@@ -18,7 +18,8 @@ The exam shows the question, four ruled lines and *(Total for Question 2:
 3 marks)*. The mark scheme shows the answer in a box, with the mark codes,
 in place of the lines.
 
-The component comes with Folio and needs no setup. The examples on this
+The component comes with Folio; a project that uses it declares it in
+`folio.toml`, as `folio new exam` does. The examples on this
 page are in [`examples/exam`](examples/exam/):
 [`paper`](examples/exam/paper/) (a paper and its mark scheme) and
 [`table`](examples/exam/table/) (the same paper with its mark scheme as a
@@ -28,11 +29,15 @@ table). The full rules are in
 ## A project for an exam
 
 `folio new exam` makes a project ready for the component (see
-[getting started](getting-started.md)). What matters is a variant named
-`markscheme`, which the component's own stylesheet shows answers in, and a
-numbering group, so both variants number questions and parts alike:
+[getting started](getting-started.md)). What matters is the component's
+declaration under `[components]`, a variant named `markscheme`, which the
+component's own stylesheet shows answers in, and a numbering group, so both
+variants number questions and parts alike:
 
 ```toml
+[components]
+exam = {}
+
 [variants.exam]
 targets = ["pdf"]
 

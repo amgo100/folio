@@ -65,7 +65,7 @@ impl Component for Exam {
     }
 }
 
-const MANIFEST: &str = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\n\
+const MANIFEST: &str = "[components]\nexam = {}\n\n[project]\nentry = \"main.fol\"\nedition = \"2027\"\n\
                         compiler = \"0.0.0\"\nlang = \"en\"\nstyles = [\"styles/main.fsty\"]\n";
 
 /// Questions, parts and sub-parts numbered as an exam paper numbers them.
@@ -237,7 +237,7 @@ fn a_restart_within_an_element_inside_a_scope_outlasts_the_scope() {
 /// the shared counter.
 #[test]
 fn a_shared_footnote_counter_restarted_per_page_is_warned_about() {
-    let manifest = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
+    let manifest = "[components]\nexam = {}\n\n[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
                     lang = \"en\"\nstyles = [\"main.fsty\"]\n\n\
                     [variants.exam]\ntargets = [\"pdf\"]\n\n\
                     [variants.markscheme]\ntargets = [\"pdf\"]\n\n\

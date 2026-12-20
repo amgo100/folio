@@ -6,7 +6,7 @@
 use folio::inspect::{self, BodyShape};
 use folio::{Name, Target, World};
 
-const MANIFEST: &str = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\n\
+const MANIFEST: &str = "[components]\nexam = {}\n\n[project]\nentry = \"main.fol\"\nedition = \"2027\"\n\
                         compiler = \"0.0.0\"\nlang = \"en-GB\"\n\n\
                         [variants.paper]\ntargets = [\"pdf\"]\n";
 

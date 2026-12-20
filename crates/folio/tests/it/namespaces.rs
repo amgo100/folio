@@ -11,7 +11,7 @@ const PACKAGE: &str = "[package]\nname = \"@school/house\"\nversion = \"1.0.0\"\
 fn world(formatting: &str, package: &str, lib: &str, lockfile: Option<&str>) -> World {
     let manifest = format!(
         "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\n\
-         [components]\n\"@school/house\" = {{ path = \"house\" }}\n{formatting}"
+         [components]\nexam = {{}}\n\"@school/house\" = {{ path = \"house\" }}\n{formatting}"
     );
     let mut world = World::builder().build(&manifest, lockfile).unwrap();
     world

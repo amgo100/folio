@@ -571,7 +571,7 @@ fn a_package_reads_only_its_own_files() {
 #[test]
 fn a_package_with_a_component_s_namespace_is_not_hosted() {
     let manifest = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\n\
-                    [components]\n\"@school/exam\" = { path = \"house\" }\n";
+                    [components]\nexam = {}\n\"@school/exam\" = { path = \"house\" }\n";
     let mut world = World::builder().build(manifest, None).unwrap();
     let package = PACKAGE
         .replace("@school/house", "@school/exam")

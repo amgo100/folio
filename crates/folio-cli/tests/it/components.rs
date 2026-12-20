@@ -34,7 +34,7 @@ fn project() -> tempfile::TempDir {
         "folio.toml",
         &format!(
             "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"{}\"\n\n\
-             [components]\n\"@school/house\" = {{ path = \"../house\" }}\n",
+             [components]\nexam = {{}}\nplot = {{}}\n\"@school/house\" = {{ path = \"../house\" }}\n",
             folio::VERSION
         ),
     );
@@ -222,7 +222,7 @@ fn components_are_listed() {
     assert!(output.status.success(), "{}", stderr(&output));
     assert_eq!(stderr(&output), "");
     let document: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
-    assert_eq!(document["version"], 1);
+    assert_eq!(document["version"], 2);
     let components = document["components"].as_array().unwrap();
     let house = components
         .iter()
@@ -235,22 +235,18 @@ fn components_are_listed() {
     assert_eq!(house["elements"], 1);
     let exam = components.iter().find(|c| c["name"] == "exam").unwrap();
     assert_eq!(exam["kind"], "first-party");
-    assert_eq!(exam["disabled"], false);
+    assert_eq!(exam["declared"], true);
     assert_eq!(exam["targets"], serde_json::json!(["pdf", "docx", "pptx"]));
 
-    // Locked, and with the exam switched off.
+    // Locked, and with the exam no longer declared.
     folio(&root, &["components", "update"]);
     let manifest = fs::read_to_string(root.join("folio.toml")).unwrap();
-    fs::write(
-        root.join("folio.toml"),
-        manifest.replace("[components]\n", "[components]\ndisable = [\"exam\"]\n"),
-    )
-    .unwrap();
+    fs::write(root.join("folio.toml"), manifest.replace("exam = {}\n", "")).unwrap();
     let output = folio(&root, &["components", "--json"]);
     let document: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
     let components = document["components"].as_array().unwrap();
     let exam = components.iter().find(|c| c["name"] == "exam").unwrap();
-    assert_eq!(exam["disabled"], true);
+    assert_eq!(exam["declared"], false);
     let house = components
         .iter()
         .find(|c| c["name"] == "@school/house")

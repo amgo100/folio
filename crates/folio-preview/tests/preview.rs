@@ -2595,7 +2595,8 @@ fn controls_project() -> tempfile::TempDir {
     let dir = tempfile::tempdir().unwrap();
     std::fs::write(
         dir.path().join("folio.toml"),
-        "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
+        "[components]\ninputs = {}\ntimer = {}\n\n\
+         [project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
          lang = \"en-GB\"\n\n[variants.slides]\ntargets = [\"pdf\"]\n",
     )
     .unwrap();
@@ -2943,7 +2944,8 @@ fn a_presentation_clips_a_live_region_that_outgrows_its_box_and_warns() {
     let dir = tempfile::tempdir().unwrap();
     std::fs::write(
         dir.path().join("folio.toml"),
-        "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
+        "[components]\ninputs = {}\ntimer = {}\n\n\
+         [project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
          lang = \"en-GB\"\n\n[variants.slides]\ntargets = [\"pdf\"]\n",
     )
     .unwrap();

@@ -434,6 +434,54 @@ fn overrides_are_listed() {
     client.shut_down();
 }
 
+/// An element of a first-party component the project does not declare is
+/// an error with a quick fix that declares it in `folio.toml` (D-1557-1):
+/// the fix rides in the diagnostic's `data`, and the code action the client
+/// asks for with that diagnostic edits the manifest.
+#[test]
+fn a_quick_fix_declares_a_component() {
+    let dir = project(&manifest(folio::VERSION), "#question(marks: 2)[Why?]\n");
+    let main_uri = uri(&dir.path().join("main.fol"));
+    let manifest_uri = uri(&dir.path().join("folio.toml"));
+    let mut client = Client::start(dir.path(), |_| {});
+    client.settle();
+    let diagnostics = client.diagnostics(&main_uri).expect("diagnostics");
+    let error = diagnostics
+        .iter()
+        .find(|d| d["code"] == "component-undeclared")
+        .unwrap_or_else(|| panic!("{diagnostics:?}"))
+        .clone();
+    assert!(
+        error["message"]
+            .as_str()
+            .unwrap()
+            .starts_with("`question` is an element of the `exam` component"),
+        "{error}"
+    );
+    let response = client.request(
+        "textDocument/codeAction",
+        json!({
+            "textDocument": { "uri": main_uri },
+            "range": error["range"],
+            "context": { "diagnostics": [error] },
+        }),
+    );
+    let actions = response.response_result.expect("an answer");
+    assert_eq!(
+        actions[0]["title"],
+        "Declare the `exam` component in folio.toml"
+    );
+    assert_eq!(actions[0]["kind"], "quickfix");
+    assert_eq!(
+        actions[0]["edit"]["changes"][&manifest_uri],
+        json!([{
+            "range": { "start": { "line": 5, "character": 0 }, "end": { "line": 5, "character": 0 } },
+            "newText": "\n[components]\nexam = {}\n",
+        }])
+    );
+    client.shut_down();
+}
+
 /// At a local override, the server offers to move it into an id rule of
 /// the overrides sheet (SPEC §5.4). A client that does not resolve code
 /// actions gets the command `folio.promote`, which checks the move when it

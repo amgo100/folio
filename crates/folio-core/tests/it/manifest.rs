@@ -144,7 +144,7 @@ fn spec_4_1_project() {
 
 #[test]
 fn spec_3_6_components() {
-    let m = spec_manifest("disable = ");
+    let m = spec_manifest("exam = {}");
     let c = &m.components;
     assert_eq!(c.declared.len(), 2);
     let circuits = c
@@ -157,7 +157,7 @@ fn spec_3_6_components() {
     };
     assert!(req.v.matches(&semver::Version::new(0, 3, 2)));
     assert!(!req.v.matches(&semver::Version::new(0, 4, 0)));
-    assert_eq!(format!("{:?}", c.disabled), r#"["plot"]"#);
+    assert_eq!(format!("{:?}", c.first_party), r#"["exam"]"#);
     assert!(!c.is_enabled("plot"));
     assert!(c.is_enabled("exam"));
     assert!(c.is_enabled("circuits"));
@@ -232,7 +232,7 @@ fn defaults() {
     assert_eq!(m.project.lang.v.as_str(), "en");
     assert!(m.project.lang.span.is_detached());
     assert!(m.project.styles.is_empty());
-    assert!(m.components.declared.is_empty() && m.components.disabled.is_empty());
+    assert!(m.components.declared.is_empty() && m.components.first_party.is_empty());
     assert!(m.variants.is_empty() && m.numbering_groups.is_empty());
     assert_eq!(m.formatting.mode.v, FormattingMode::Local);
     assert!(m.formatting.allow_overrides_sheet.v);
@@ -423,7 +423,7 @@ fn review_edge_cases() {
     assert!(errors("styles = [\"C:/x.fsty\"]\n").contains("absolute path"));
     assert_eq!(
         errors("\n[components]\ndisabel = [\"plot\"]\n"),
-        "`disabel` must be a table, not an array @ [\"plot\"]\n  hint: did you mean `disable`?\n"
+        "`disabel` must be a table, not an array @ [\"plot\"]\n"
     );
     assert_eq!(
         errors("\n[formatting]\nmode = \"strcit\"\nstrict-paths = [\"q/**\"]\n"),
@@ -584,13 +584,19 @@ fn invalid_numbering_groups() {
 fn invalid_components() {
     assert_eq!(
         errors("\n[components]\nexam = { version = \"1\" }\n"),
-        "`exam` is a first-party component and needs no declaration @ exam\n  \
-         hint: first-party components are on by default; `disable` switches them off\n"
+        "`exam` is a first-party component, pinned with the compiler, so it has no `path` or \
+         `version` @ { version = \"1\" }\n  hint: declare it as `exam = {}`\n"
     );
     assert_eq!(
-        errors("\n[components]\ndisable = [\"circuits\"]\n"),
-        "`circuits` is not a first-party component @ \"circuits\"\n  hint: `disable` switches \
-         off first-party components: `exam`, `multicol`, `plot`, `timer` or `inputs`\n"
+        errors("\n[components]\nexam = true\n"),
+        "`exam` must be a table, not a boolean @ true\n  \
+         hint: a first-party component is declared without a source: `exam = {}`\n"
+    );
+    assert_eq!(
+        errors("\n[components]\ndisable = [\"plot\"]\n"),
+        "`disable` is not needed: a project uses only the components it declares @ disable\n  \
+         hint: remove `disable`, and declare each first-party component the project uses, such \
+         as `exam = {}`; they are `exam`, `multicol`, `plot`, `timer` or `inputs`\n"
     );
     assert_eq!(
         errors("\n[components]\nc = { path = \"../c\", version = \"1\" }\n"),

@@ -5,6 +5,9 @@ compiler = "0.0.0"
 lang = "en-GB"
 styles = ["styles/graph.fsty"]
 
+[components]
+plot = {}
+
 # SPEC §13.3: the plot example verbatim, as a question on a paper and its
 # mark scheme. The paper hides the answer line and the fit and shows graph
 # paper; the mark scheme shows them. The leak check keeps the answer out

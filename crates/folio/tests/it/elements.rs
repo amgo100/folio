@@ -468,9 +468,10 @@ impl folio_component::Component for Exam {
 fn a_component_element_keeps_its_name() {
     let mut registry = Registry::new();
     registry.register(Exam).unwrap();
+    let declared = format!("{MANIFEST}\n[components]\nexam = {{}}\n");
     let mut world = World::builder()
         .components(registry)
-        .build(MANIFEST, None)
+        .build(&declared, None)
         .unwrap();
     world
         .set_source("main.fol", "#element question() {}\n\n#question[A.]\n")
@@ -483,15 +484,13 @@ fn a_component_element_keeps_its_name() {
         found,
         [
             "component `exam` already has an element `question` | give the element another \
-             name, or, if the project does not use the `exam` component, add `\"exam\"` to \
-             `disable` under `[components]` in folio.toml"
+             name, or, if the project does not use the `exam` component, remove it from \
+             `[components]` in folio.toml"
         ]
     );
 
-    // As the hint says, a project that turns the component off declares
-    // its own `question`.
-    world
-        .set_manifest(&format!("{MANIFEST}\n[components]\ndisable = [\"exam\"]\n"))
-        .unwrap();
+    // As the hint says, a project that does not declare the component
+    // declares its own `question`.
+    world.set_manifest(MANIFEST).unwrap();
     assert_eq!(diagnostics(&world), Vec::<String>::new());
 }

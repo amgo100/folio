@@ -296,6 +296,13 @@ fn one_slide(body: &str) -> (folio::World, Name) {
         .find(|project| project.name == "motion")
         .expect("the motion corpus project");
     let mut world = project.world(BuildMode::Ci);
+    // The motion project declares no components, and these slides plot.
+    world
+        .set_manifest(&format!(
+            "[components]\nplot = {{}}\n\n{}",
+            project.manifest
+        ))
+        .unwrap();
     world
         .set_source(
             "main.fol",

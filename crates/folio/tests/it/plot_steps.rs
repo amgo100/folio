@@ -5,7 +5,7 @@
 use folio::{Diagnostic, Target, World};
 use folio_component::{Color, Fragment, FragmentItem, Paint};
 
-const MANIFEST: &str = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\n\
+const MANIFEST: &str = "[components]\nplot = {}\n\n[project]\nentry = \"main.fol\"\nedition = \"2027\"\n\
                         compiler = \"0.0.0\"\nlang = \"en\"\n";
 
 fn world(text: &str) -> World {

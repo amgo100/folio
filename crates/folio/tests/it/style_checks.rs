@@ -7,6 +7,9 @@
 use folio::{Severity, Target, World};
 
 const MANIFEST: &str = r#"
+[components]
+exam = {}
+
 [project]
 entry = "main.fol"
 edition = "2027"

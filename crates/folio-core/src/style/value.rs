@@ -1438,6 +1438,17 @@ impl<'a> Values<'a> {
             {
                 return Ok(None);
             }
+            // A first-party component the project does not declare
+            // (D-1557-1).
+            if let Some(undeclared) = host
+                .as_ref()
+                .and_then(|h| h.undeclared_namespace(namespace))
+            {
+                let undeclared =
+                    undeclared.at(crate::db::component_insertion(self.db, self.project).as_ref());
+                let message = undeclared.message(None, namespace);
+                return Err(EvalError::undeclared(target.span(), &undeclared, message).into());
+            }
             let names: Vec<String> = components
                 .iter()
                 .filter(|c| !c.declarations.furniture.is_empty())
@@ -1551,6 +1562,17 @@ impl<'a> Values<'a> {
                          furniture function by its namespace, such as `exam.turn-over()`"
                     ),
                 );
+            }
+            // A page-furniture function of a first-party component the
+            // project does not declare (D-1557-1).
+            if let Some(host) = crate::db::component_host(self.db, self.project)
+                && let Some(undeclared) = host.undeclared_furniture(name.as_str())
+            {
+                let undeclared =
+                    undeclared.at(crate::db::component_insertion(self.db, self.project).as_ref());
+                let message = undeclared
+                    .message_of(&eco_format!("`{name}()` is a page-furniture function of"));
+                return Err(EvalError::undeclared(ident.span(), &undeclared, message).into());
             }
             let mut args = EcoVec::new();
             for arg in call.args().items() {

@@ -5,6 +5,11 @@ compiler = "0.0.0"
 lang = "en-GB"
 styles = ["styles/deck.fsty"]
 
+[components]
+inputs = {}
+plot = {}
+timer = {}
+
 # The slides as step pages and a PowerPoint deck, and a handout.
 [variants.slides]
 targets = ["pdf", "pptx"]
