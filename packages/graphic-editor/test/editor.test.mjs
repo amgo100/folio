@@ -269,6 +269,23 @@ test("a double click draws once; parts and drawings code makes are left alone", 
   fixed.select(2);
   assert.equal(await fixed.remove(), false);
   fixed.setTool("arrow");
-  assert.equal(fixed.pointerDown(0, at(1, 1)), null);
+  assert.equal(fixed.state.tool, "select", "no tool draws on it");
+
+  // A shape ends where the button is released; Delete does nothing while a
+  // part is being drawn, and drawing leaves no part selected.
+  const plain = new GraphicEditor(core, "main.fol");
+  await plain.open(3);
+  plain.select(2);
+  plain.setTool("rect");
+  assert.equal(plain.state.selected, null);
+  plain.pointerDown(0, at(0, 0));
+  await plain.pointerUp(at(2, 1));
+  assert.deepEqual(adds().at(-1).op.primitive, { kind: "rect", from: [0, 0], to: [2, 1] });
+  plain.select(2);
+  plain.setTool("path");
+  plain.select(2);
+  plain.pointerDown(0, at(0, 0));
+  await plain.pointerUp();
+  assert.equal(await plain.remove(), false);
   assert.equal(core.calls.filter((c) => c.op.op === "delete").length, 0);
 });

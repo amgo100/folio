@@ -457,10 +457,18 @@ pub fn deleted_range(
                     // Its own label, which goes with it.
                     || (c.kind() == SyntaxKind::Label && c.range().start >= node.range().end)
             });
+            // Only a call whose one content argument this body is: another
+            // (`#alt[..][..]`) may hold other parts.
             let Some(outer) = markup
                 .parent()
                 .filter(|b| b.kind() == SyntaxKind::ContentBlock)
                 .and_then(|block| block.parent())
+                .filter(|args| {
+                    args.children()
+                        .filter(|c| c.kind() == SyntaxKind::ContentBlock)
+                        .count()
+                        == 1
+                })
                 .and_then(|args| args.parent())
                 .filter(|c| c.kind() == SyntaxKind::FuncCall)
                 .cloned()

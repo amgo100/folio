@@ -379,7 +379,8 @@ export class DrawingEditing {
     const state = graphic.state;
     // With a tool chosen, a press anywhere on the drawing's page draws (a
     // drawing grows to hold its parts); a path being drawn keeps its points.
-    const drawing = (state.tool !== "select" || state.draft !== null) && at?.page === state.graphic?.page;
+    const drawing = (state.tool !== "select" || state.draft !== null)
+      && state.graphic?.extendable !== false && at?.page === state.graphic?.page;
     if (!at || (!drawing && !this.inside(at))) {
       // A press elsewhere goes back to the text.
       this.close();
@@ -454,7 +455,7 @@ export class DrawingEditing {
       this.track(graphic.finish());
       return;
     }
-    if ((e.key === "Delete" || e.key === "Backspace") && graphic.state.selected !== null) {
+    if ((e.key === "Delete" || e.key === "Backspace") && graphic.state.selected !== null && graphic.state.draft === null) {
       e.stopImmediatePropagation();
       e.preventDefault();
       this.track(graphic.remove());

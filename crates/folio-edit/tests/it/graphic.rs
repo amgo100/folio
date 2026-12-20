@@ -449,6 +449,12 @@ mod new_primitives {
             &text[range],
             "  #only(\"2-\")[#arrow((0, 0), (1, 1)) <f>]\n"
         );
+        // A call with another content argument stays.
+        let text = "#draw[\n  #alt[#arrow((0, 0), (1, 0))][#shape(rect((0, 0), (2, 1)))]\n]\n";
+        let at = text.find("arrow").unwrap();
+        let range =
+            folio_edit::graphic::deleted_range(open(text).source().root(), text, at..at).unwrap();
+        assert_eq!(&text[range], "#arrow((0, 0), (1, 0))");
         // A label's text with pipes, and a drawing found by its `#` beside
         // another that ends there.
         let text = "#draw[#arrow((0, 0), (1, 0))]#draw[#arrow((0, 0), (1, 0))]\n";

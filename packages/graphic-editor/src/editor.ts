@@ -276,9 +276,13 @@ export class GraphicEditor {
     return this.#run(async () => {
       const drag = this.#drag;
       const g = this.#graphic;
+      const frozen = this.#frozen ?? g;
       this.#drag = null;
       this.#frozen = null;
       if (drag?.kind === "create") {
+        // The shape ends where the button is released, whatever moves
+        // the pointer reported before.
+        if (point && frozen && this.#draft && this.#draft.kind !== "path") this.#follow(snap(frozen, fromPage(frozen, point)));
         const draft = this.#draft;
         if (draft && draft.kind !== "path") {
           this.#draft = null;
@@ -314,8 +318,12 @@ export class GraphicEditor {
 
   /** Chooses what a press does; a primitive being drawn is dropped. */
   setTool(tool: Tool) {
+    // A drawing a function, loop or `#let` makes takes no new part.
+    if (tool !== "select" && this.#graphic?.extendable === false) return;
     this.#tool = tool;
     this.#draft = null;
+    // Delete takes the part selected, which drawing leaves none.
+    if (tool !== "select") this.#selected = null;
     this.#emit();
   }
 
@@ -365,7 +373,8 @@ export class GraphicEditor {
     return this.#run(async () => {
       const g = this.#graphic;
       const part = this.#selected !== null ? g?.parts[this.#selected] : undefined;
-      if (!part?.call || part.deletable === false) return;
+      // Not while a part is being drawn.
+      if (this.#draft || !part?.call || part.deletable === false) return;
       this.#group += 1;
       await this.#edit("Delete " + part.element, { op: "delete", call: part.call });
       this.#selected = null;
