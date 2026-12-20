@@ -9,7 +9,7 @@ use folio::{Abs, FragmentItem, Lines, Severity, Target, Text, World};
 const PAGE: &str = "page { page-size: (100mm, 150mm); margin-inner: 10mm; margin-outer: 10mm; }\n";
 
 fn world(style: &str, text: &str) -> World {
-    let manifest = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
+    let manifest = "[components]\nunits = {}\n\n[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
                     lang = \"en-GB\"\nstyles = [\"styles/main.fsty\"]\n";
     let mut world = World::new(manifest).unwrap();
     world

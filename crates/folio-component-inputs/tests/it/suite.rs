@@ -15,6 +15,7 @@ use host::FolioHost;
 
 pub(super) const MANIFEST: &str = r#"
 [components]
+units = {}
 inputs = {}
 
 [project]

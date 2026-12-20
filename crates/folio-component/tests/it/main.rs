@@ -5,6 +5,7 @@
 
 mod affordances;
 mod conformance;
+mod decimal;
 mod dependency_direction;
 mod maths;
 mod project_templates;

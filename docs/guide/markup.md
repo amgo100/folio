@@ -250,6 +250,14 @@ one. The full rules are in [SPEC §8.1](../SPEC.md#81-input).
 with the right spaces between them. `unit` writes a unit alone and `num` a
 number alone. In text, write them with `#`; in maths, without:
 
+Quantities are the `units` component, which a project that writes them
+declares in `folio.toml` (`num` needs nothing):
+
+```toml
+[components]
+units = {}
+```
+
 ```fol
 The acceleration of free fall is #qty(9.81, "m s^-2"). Light travels at
 #qty(3.00e8, "m s^-1"). A length of #qty(2.31, "m", pm: 0.02) has an

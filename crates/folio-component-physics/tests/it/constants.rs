@@ -7,9 +7,9 @@ use folio_component_physics::{constants, units};
 
 fn world(declared: bool, lang: &str, text: &str) -> World {
     let components = if declared {
-        "\n[components]\nphysics = {}\n"
+        "\n[components]\nphysics = {}\nunits = {}\n"
     } else {
-        ""
+        "\n[components]\nunits = {}\n"
     };
     let manifest = format!(
         "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\

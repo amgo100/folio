@@ -1248,6 +1248,19 @@ impl Component for Observed {
     ) -> Option<Result<crate::MathOutput, crate::MathError>> {
         self.inner.math(name, args)
     }
+
+    fn math_in(
+        &self,
+        name: &str,
+        args: &crate::MathArgs,
+        cx: &crate::ComponentsCx,
+    ) -> Option<Result<crate::MathOutput, crate::MathError>> {
+        self.inner.math_in(name, args, cx)
+    }
+
+    fn check_components(&self, cx: &crate::ComponentsCx) -> EcoVec<crate::ComponentIssue> {
+        self.inner.check_components(cx)
+    }
 }
 
 /// A call the compiler made to an [`Observed`] component.

@@ -9,7 +9,7 @@ use std::io::{Cursor, Read};
 use folio::{Name, Target, World};
 
 fn world(styles: &str, text: &str) -> World {
-    let manifest = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
+    let manifest = "[components]\nunits = {}\n\n[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
                     lang = \"en-GB\"\nstyles = [\"styles/main.fsty\"]\n\n\
                     [variants.notes]\ntargets = [\"docx\"]\n";
     let mut world = World::new(manifest).unwrap();

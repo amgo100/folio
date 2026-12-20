@@ -1161,7 +1161,10 @@ impl<'a> Cx<'a> {
         if let Some(quantity) = lone_quantity(&math.formula) {
             let set = styles::complete_run(&run, &self.defaults);
             let narrow = self.narrow_space(&set);
-            for piece in quantity.plain_pieces(&math.settings.number) {
+            for piece in quantity
+                .plain_pieces(&math.settings.number)
+                .unwrap_or_default()
+            {
                 let text = match narrow {
                     true => piece.text.to_string(),
                     false => piece.text.replace("\u{202F}", "\u{a0}").to_string(),
@@ -1704,15 +1707,8 @@ fn omml(
 
 /// The quantity a formula is, when it is one quantity alone and nothing
 /// else (D-969-1).
-fn lone_quantity(formula: &folio_math::Formula) -> Option<&folio_math::Quantity> {
-    match formula.lines() {
-        [line] if line.label.is_none() => match line.row.nodes() {
-            // One that shows a constant's symbol is a formula (D-1560-2).
-            [folio_math::Node::Quantity(quantity)] if !quantity.shows_symbol() => Some(quantity),
-            _ => None,
-        },
-        _ => None,
-    }
+fn lone_quantity(formula: &folio_math::Formula) -> Option<&folio_math::MathCall> {
+    formula.lone_text_call()
 }
 
 /// Makes the body from the drafts: the boxes of layout the drafts name,

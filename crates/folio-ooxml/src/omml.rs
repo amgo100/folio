@@ -576,7 +576,7 @@ impl Writer<'_, '_> {
     /// takes the operand after it as its `m:e`.
     fn row(&mut self, nodes: &[Node], align: bool) {
         let flat = flat(nodes);
-        let nodes = folio_math::quantity::format_numbers(&flat, &self.number);
+        let nodes = folio_math::number::format_numbers(&flat, &self.number);
         let mut i = 0;
         while i < nodes.len() {
             let node = &nodes[i];
@@ -802,10 +802,6 @@ impl Writer<'_, '_> {
                 self.w.end("m:phant");
             }
             Node::Limits(limits) => self.row(limits.body.nodes(), false),
-            Node::Quantity(quantity) => {
-                let row = quantity.lower(&self.number);
-                self.row(row.nodes(), false);
-            }
             Node::Script(script) => self.row(script.body.nodes(), align),
             // A maths function's call writes the nodes it answered (SPEC
             // §8.4), as if they stood in its place.

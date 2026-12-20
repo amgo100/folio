@@ -628,7 +628,8 @@ margin-inner: 12mm; margin-outer: 12mm; counter-reset: footnote; }\n";
 /// The world of [`FOOTNOTES`], and its pages.
 pub fn footnotes() -> (World, Pages) {
     let manifest = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
-                    lang = \"en-GB\"\nstyles = [\"styles/footnotes.fsty\"]\n";
+                    lang = \"en-GB\"\nstyles = [\"styles/footnotes.fsty\"]\n\n\
+                    [components]\nunits = {}\n";
     let mut world = World::new(manifest).expect("a valid manifest");
     world.set_source("main.fol", FOOTNOTES).expect("a source");
     world

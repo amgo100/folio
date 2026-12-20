@@ -1135,7 +1135,7 @@ fn notes_have_every_role() {
 /// quotation marks.
 #[test]
 fn metadata_title_as_shown() {
-    let manifest = "[components]\nexam = {}\nmulticol = {}\n\n[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n";
+    let manifest = "[components]\nunits = {}\nexam = {}\nmulticol = {}\n\n[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n";
     let mut world = World::new(manifest).unwrap();
     let main = "#doc(title: [The \"ideal\" gas])\n\nA ball falls.\n";
     world.set_source("main.fol", main).unwrap();
@@ -1149,7 +1149,7 @@ fn metadata_title_as_shown() {
 /// its text, or else its address (#815).
 #[test]
 fn a_link_in_the_metadata_title_reads_as_shown() {
-    let manifest = "[components]\nexam = {}\nmulticol = {}\n\n[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n";
+    let manifest = "[components]\nunits = {}\nexam = {}\nmulticol = {}\n\n[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n";
     let mut world = World::new(manifest).unwrap();
     for (title, read) in [
         ("See #link(\"https://a.org\")[the *notes*]", "See the notes"),
@@ -1179,7 +1179,7 @@ fn xmp_title(pdf: &[u8]) -> Option<String> {
 /// its references by their resolved text, without its notes (#414).
 #[test]
 fn a_title_that_is_not_shown_reads_as_one_that_is() {
-    let manifest = "[components]\nexam = {}\nmulticol = {}\n\n[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
+    let manifest = "[components]\nunits = {}\nexam = {}\nmulticol = {}\n\n[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
                     lang = \"pl\"\nstyles = [\"styles/main.fsty\"]\n\n\
                     [variants.shown]\ntargets = [\"pdf\"]\n\n\
                     [variants.header]\ntargets = [\"pdf\"]\n";
@@ -1222,7 +1222,7 @@ fn a_title_that_is_not_shown_reads_as_one_that_is() {
 /// PDF/UA-1, which requires one; that is no warning.
 #[test]
 fn untitled_document() {
-    let manifest = "[components]\nexam = {}\nmulticol = {}\n\n[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n";
+    let manifest = "[components]\nunits = {}\nexam = {}\nmulticol = {}\n\n[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n";
     let mut world = World::new(manifest).unwrap();
     world
         .set_source("main.fol", "= Forces\n\nA ball falls.\n")
@@ -1238,7 +1238,7 @@ fn untitled_document() {
 /// with a warning that says why, at the heading.
 #[test]
 fn heading_without_text() {
-    let manifest = "[components]\nexam = {}\nmulticol = {}\n\n[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n";
+    let manifest = "[components]\nunits = {}\nexam = {}\nmulticol = {}\n\n[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n";
     let mut world = World::new(manifest).unwrap();
     // A no-break space draws a glyph but gives the heading no text.
     let main = "#doc(title: [Forces])\n\n= ~\n\nA ball falls.\n";
@@ -1262,7 +1262,7 @@ fn heading_without_text() {
 /// before continuing (#251).
 #[test]
 fn loop_made_sections_are_tagged_apart() {
-    let manifest = "[components]\nexam = {}\nmulticol = {}\n\n[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n";
+    let manifest = "[components]\nunits = {}\nexam = {}\nmulticol = {}\n\n[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n";
     let mut world = World::new(manifest).unwrap();
     // Thirty sections over several pages, so that some start a page.
     let body = "A ball falls. ".repeat(20);
@@ -1306,7 +1306,7 @@ Nothing has @sec:missing.
 /// to check with veraPDF.
 #[test]
 fn references_are_links() {
-    let manifest = "[components]\nexam = {}\nmulticol = {}\n\n[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n";
+    let manifest = "[components]\nunits = {}\nexam = {}\nmulticol = {}\n\n[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n";
     let mut world = World::new(manifest).unwrap();
     world.set_source("main.fol", NAVIGATION).unwrap();
     let (pdf, diagnostics) = build(&world);
@@ -1343,7 +1343,7 @@ fn references_are_links() {
 /// set, the PDF goes there too, for `tests/pdf/corpus.py`.
 #[test]
 fn addresses_are_links() {
-    let manifest = "[components]\nexam = {}\nmulticol = {}\n\n[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n";
+    let manifest = "[components]\nunits = {}\nexam = {}\nmulticol = {}\n\n[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n";
     let mut world = World::new(manifest).unwrap();
     world
         .set_source(
@@ -1379,7 +1379,7 @@ fn addresses_are_links() {
 /// warning at it (SPEC §7.9, §11.1).
 #[test]
 fn a_link_has_its_own_text() {
-    let manifest = "[components]\nexam = {}\nmulticol = {}\n\n[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n";
+    let manifest = "[components]\nunits = {}\nexam = {}\nmulticol = {}\n\n[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n";
     let mut world = World::new(manifest).unwrap();
     world
         .set_source(
@@ -1562,7 +1562,7 @@ fn a_link_has_its_own_text() {
 /// one source side by side stay apart.
 #[test]
 fn a_links_text_reads_as_text_does() {
-    let manifest = "[components]\nexam = {}\nmulticol = {}\n\n[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n";
+    let manifest = "[components]\nunits = {}\nexam = {}\nmulticol = {}\n\n[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n";
     let mut world = World::new(manifest).unwrap();
     world
         .set_source(
@@ -1618,7 +1618,7 @@ must share it with the body text above them.
 /// `tests/pdf/corpus.py` to check the order with `pdftotext`.
 #[test]
 fn footnotes_follow_their_page_in_content_order() {
-    let manifest = "[components]\nexam = {}\nmulticol = {}\n\n[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
+    let manifest = "[components]\nunits = {}\nexam = {}\nmulticol = {}\n\n[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
                     lang = \"en\"\nstyles = [\"main.fsty\"]\n";
     let mut world = World::new(manifest).unwrap();
     world.set_source("main.fol", FOOTNOTES).unwrap();
@@ -1696,7 +1696,7 @@ A microphone connected to an oscilloscope detects the sound from a loudspeaker.
 /// order matches. `folio-pdf`'s own tests check the content order itself.
 #[test]
 fn a_note_in_a_section_follows_the_whole_page() {
-    let manifest = "[components]\nexam = {}\nmulticol = {}\n\n[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
+    let manifest = "[components]\nunits = {}\nexam = {}\nmulticol = {}\n\n[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
                     lang = \"en\"\n";
     let mut world = World::new(manifest).unwrap();
     world.set_source("main.fol", SECTIONED_FOOTNOTES).unwrap();
@@ -1727,7 +1727,7 @@ fn a_note_in_a_section_follows_the_whole_page() {
 /// the paragraph, after the anchor's `Reference` and its `Note` (#305).
 #[test]
 fn a_formula_after_an_anchor_is_tagged() {
-    let manifest = "[components]\nexam = {}\nmulticol = {}\n\n[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
+    let manifest = "[components]\nunits = {}\nexam = {}\nmulticol = {}\n\n[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
                     lang = \"en\"\n";
     let mut world = World::new(manifest).unwrap();
     world
@@ -1762,7 +1762,7 @@ Document
 /// their own `Reference` before their own `Note` (#305).
 #[test]
 fn footnotes_of_a_loop_have_their_own_references() {
-    let manifest = "[components]\nexam = {}\nmulticol = {}\n\n[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
+    let manifest = "[components]\nunits = {}\nexam = {}\nmulticol = {}\n\n[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
                     lang = \"en\"\n";
     let mut world = World::new(manifest).unwrap();
     world
@@ -1798,7 +1798,7 @@ Document
 /// anchor's `Reference` (#305).
 #[test]
 fn a_note_in_text_a_div_holds_follows_its_reference() {
-    let manifest = "[components]\nexam = {}\nmulticol = {}\n\n[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
+    let manifest = "[components]\nunits = {}\nexam = {}\nmulticol = {}\n\n[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
                     lang = \"en\"\n";
     let mut world = World::new(manifest).unwrap();
     world
@@ -1833,7 +1833,7 @@ Document
 /// `FOLIO_PDF_OUT` set, the PDF and its expected text go there.
 #[test]
 fn quantities_alone_are_maths_for_the_text_check() {
-    let manifest = "[components]\nexam = {}\nmulticol = {}\n\n[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
+    let manifest = "[components]\nunits = {}\nexam = {}\nmulticol = {}\n\n[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
                     lang = \"en\"\n";
     let mut world = World::new(manifest).unwrap();
     world
@@ -1887,7 +1887,7 @@ fn checked_and_built(world: &World) -> (Vec<String>, Vec<String>, Vec<u8>) {
 /// and a bookmark, and `check` and `build` agree (#319).
 #[test]
 fn a_heading_of_a_formula_has_its_reading_as_text() {
-    let manifest = "[components]\nexam = {}\nmulticol = {}\n\n[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n";
+    let manifest = "[components]\nunits = {}\nexam = {}\nmulticol = {}\n\n[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n";
     let mut world = World::new(manifest).unwrap();
     let svg = br#"<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"><rect width="10" height="10"/></svg>"#;
     world.set_file("ramp.svg", svg.to_vec()).unwrap();
@@ -1909,7 +1909,7 @@ fn a_heading_of_a_formula_has_its_reading_as_text() {
 /// foresees what `build` finds, at the heading (#319).
 #[test]
 fn a_heading_of_an_undescribed_image_is_untitled_at_the_heading() {
-    let manifest = "[components]\nexam = {}\nmulticol = {}\n\n[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n";
+    let manifest = "[components]\nunits = {}\nexam = {}\nmulticol = {}\n\n[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n";
     let mut world = World::new(manifest).unwrap();
     let svg = br#"<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"><rect width="10" height="10"/></svg>"#;
     world.set_file("dot.svg", svg.to_vec()).unwrap();
@@ -2096,7 +2096,7 @@ const QUESTION: &str = "#doc(title: [Waves])
 
 /// A world with `main` as its entry and a small SVG image, `wave.svg`.
 fn world_with_wave(main: &str) -> World {
-    let manifest = "[components]\nexam = {}\nmulticol = {}\n\n[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\nlang = \"en-GB\"\n";
+    let manifest = "[components]\nunits = {}\nexam = {}\nmulticol = {}\n\n[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\nlang = \"en-GB\"\n";
     let mut world = World::new(manifest).unwrap();
     let svg = br#"<svg xmlns="http://www.w3.org/2000/svg" width="40" height="10"><path d="M0 5 Q10 0 20 5 T40 5" fill="none" stroke="black"/></svg>"#;
     world.set_file("wave.svg", svg.to_vec()).unwrap();
@@ -2186,7 +2186,7 @@ fn template_cells_continue_across_pages_and_rows() {
             "render pair { body: grid(\"a\", \"b\", \"c\", slot(), columns: 1fr 1fr); }\n",
         )
         .unwrap();
-    let manifest = "[components]\nexam = {}\nmulticol = {}\n\n[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\nlang = \"en-GB\"\nstyles = [\"pair.fsty\"]\n";
+    let manifest = "[components]\nunits = {}\nexam = {}\nmulticol = {}\n\n[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\nlang = \"en-GB\"\nstyles = [\"pair.fsty\"]\n";
     world.set_manifest(manifest).unwrap();
     let (pdf, diagnostics) = build(&world);
     assert!(diagnostics.is_empty(), "{diagnostics:#?}");
@@ -2243,7 +2243,7 @@ fn a_template_row_that_starts_a_page_is_its_own_row() {
             "render pair { body: grid(\"a\", \"b\", slot(), \"d\", columns: 1fr 1fr); }\n",
         )
         .unwrap();
-    let manifest = "[components]\nexam = {}\nmulticol = {}\n\n[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\nlang = \"en-GB\"\nstyles = [\"pair.fsty\"]\n";
+    let manifest = "[components]\nunits = {}\nexam = {}\nmulticol = {}\n\n[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\nlang = \"en-GB\"\nstyles = [\"pair.fsty\"]\n";
     world.set_manifest(manifest).unwrap();
     let (pdf, diagnostics) = build(&world);
     assert!(diagnostics.is_empty(), "{diagnostics:#?}");
@@ -2289,7 +2289,7 @@ fn a_part_broken_across_pages_reads_in_order() {
              margin-inner: 10mm; margin-outer: 10mm; }\n",
         )
         .unwrap();
-    let manifest = "[components]\nexam = {}\nmulticol = {}\n\n[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\nlang = \"en-GB\"\nstyles = [\"page.fsty\"]\n";
+    let manifest = "[components]\nunits = {}\nexam = {}\nmulticol = {}\n\n[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\nlang = \"en-GB\"\nstyles = [\"page.fsty\"]\n";
     world.set_manifest(manifest).unwrap();
     let (pdf, diagnostics) = build(&world);
     assert!(diagnostics.is_empty(), "{diagnostics:#?}");
@@ -2363,7 +2363,7 @@ fn footnotes_in_a_question_are_notes_in_its_cells() {
 ]
 ";
     let mut world = world_with_wave(main);
-    let manifest = "[components]\nexam = {}\nmulticol = {}\n\n[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\nlang = \"en-GB\"\n\n[variants.exam]\ntargets = [\"pdf\"]\n\n[variants.markscheme]\ntargets = [\"pdf\"]\n";
+    let manifest = "[components]\nunits = {}\nexam = {}\nmulticol = {}\n\n[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\nlang = \"en-GB\"\n\n[variants.exam]\ntargets = [\"pdf\"]\n\n[variants.markscheme]\ntargets = [\"pdf\"]\n";
     world.set_manifest(manifest).unwrap();
     for (variant, notes) in [("exam", 3), ("markscheme", 4)] {
         let name = Name::new(variant).unwrap();
@@ -2422,7 +2422,7 @@ const PLACEHOLDER: &str = "#doc(title: [Lines])
 /// A world of `main` with the exam and mark scheme variants, whose exam
 /// shows the display formulas of figures of class `shown` as `[formula]`.
 fn placeholder_world(main: &str) -> World {
-    let manifest = "[components]\nexam = {}\nmulticol = {}\n\n[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\nlang = \"en-GB\"\nstyles = [\"paper.fsty\"]\n\n[variants.exam]\ntargets = [\"pdf\"]\n\n[variants.markscheme]\ntargets = [\"pdf\"]\n";
+    let manifest = "[components]\nunits = {}\nexam = {}\nmulticol = {}\n\n[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\nlang = \"en-GB\"\nstyles = [\"paper.fsty\"]\n\n[variants.exam]\ntargets = [\"pdf\"]\n\n[variants.markscheme]\ntargets = [\"pdf\"]\n";
     let mut world = World::new(manifest).unwrap();
     world
         .set_source(
@@ -2488,7 +2488,7 @@ fn a_placeholder_display_alone_keeps_pdf_ua_1() {
 /// its number, at the start of its text, as its `Lbl` too (#603).
 #[test]
 fn a_number_beside_a_display_is_the_items_label() {
-    let manifest = "[components]\nexam = {}\nmulticol = {}\n\n[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n";
+    let manifest = "[components]\nunits = {}\nexam = {}\nmulticol = {}\n\n[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n";
     let mut world = World::new(manifest).unwrap();
     world
         .set_source(
@@ -2516,7 +2516,7 @@ fn a_number_beside_a_display_is_the_items_label() {
 /// item's (#657): the outer `Lbl` reads "1." and the inner one "(a)".
 #[test]
 fn nested_markers_beside_a_display_are_each_items_label() {
-    let manifest = "[components]\nexam = {}\nmulticol = {}\n\n[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n";
+    let manifest = "[components]\nunits = {}\nexam = {}\nmulticol = {}\n\n[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n";
     let mut world = World::new(manifest).unwrap();
     world
         .set_source("main.fol", "#doc(title: [Squares])\n\n+ + $ x^2 $\n")
@@ -2587,7 +2587,7 @@ fn floats_keep_their_figures_in_document_order() {
 /// beside a display in a list item, after the item's `Lbl` and the formula.
 #[test]
 fn an_equation_number_is_read_after_its_formula() {
-    let manifest = "[components]\nexam = {}\nmulticol = {}\n\n[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
+    let manifest = "[components]\nunits = {}\nexam = {}\nmulticol = {}\n\n[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
                     styles = [\"styles/main.fsty\"]\n";
     let mut world = World::new(manifest).unwrap();
     world
@@ -2630,7 +2630,7 @@ fn an_equation_number_is_read_after_its_formula() {
 /// outside the `Formula` (#407).
 #[test]
 fn a_marker_beside_a_display_is_read_before_it() {
-    let manifest = "[components]\nexam = {}\nmulticol = {}\n\n[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
+    let manifest = "[components]\nunits = {}\nexam = {}\nmulticol = {}\n\n[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
                     styles = [\"styles/main.fsty\"]\n";
     let mut world = World::new(manifest).unwrap();
     world
@@ -2682,7 +2682,7 @@ fn parent_role(text: &str, role: &str) -> Option<String> {
 /// to find, and the file still claims PDF/UA-1.
 #[test]
 fn a_hidden_table_reaches_no_pdf() {
-    let manifest = "[components]\nexam = {}\nmulticol = {}\n\n[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\nlang = \"en-GB\"\nstyles = [\"paper.fsty\"]\n\n[variants.exam]\ntargets = [\"pdf\"]\n\n[variants.markscheme]\ntargets = [\"pdf\"]\n";
+    let manifest = "[components]\nunits = {}\nexam = {}\nmulticol = {}\n\n[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\nlang = \"en-GB\"\nstyles = [\"paper.fsty\"]\n\n[variants.exam]\ntargets = [\"pdf\"]\n\n[variants.markscheme]\ntargets = [\"pdf\"]\n";
     let mut world = World::new(manifest).unwrap();
     world
         .set_source(
@@ -2766,7 +2766,7 @@ fn step_pages_keep_each_slide_in_the_structure() {
 /// (SPEC §10.4, §11.1, #942).
 #[test]
 fn a_table_on_a_stepped_slide_keeps_pdf_ua_1() {
-    let manifest = "[components]\nexam = {}\nmulticol = {}\n\n[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
+    let manifest = "[components]\nunits = {}\nexam = {}\nmulticol = {}\n\n[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
                     lang = \"en\"\nstyles = [\"styles/main.fsty\"]\n\n\
                     [variants.slides]\ntargets = [\"pdf\"]\n";
     let mut world = World::new(manifest).unwrap();
@@ -2819,7 +2819,7 @@ fn a_table_on_a_stepped_slide_keeps_pdf_ua_1() {
 /// shown title, or no title at all, gives no warning.
 #[test]
 fn a_hidden_title_drops_pdf_ua_1_with_a_warning() {
-    let manifest = "[components]\nexam = {}\nmulticol = {}\n\n[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
+    let manifest = "[components]\nunits = {}\nexam = {}\nmulticol = {}\n\n[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
                     lang = \"en\"\nstyles = [\"main.fsty\"]\n";
     let build_with = |sheet: &str, text: &str| {
         let mut world = World::new(manifest).unwrap();
@@ -2864,7 +2864,7 @@ fn a_hidden_title_drops_pdf_ua_1_with_a_warning() {
 /// column's first (#1127).
 #[test]
 fn a_float_in_a_containers_column_is_read_where_it_is_drawn() {
-    let manifest = "[components]\nexam = {}\nmulticol = {}\n\n[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
+    let manifest = "[components]\nunits = {}\nexam = {}\nmulticol = {}\n\n[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
                     lang = \"en\"\nstyles = [\"main.fsty\"]\n";
     let mut world = World::new(manifest).unwrap();
     world

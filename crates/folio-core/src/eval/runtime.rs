@@ -169,7 +169,7 @@ impl Vm<'_> {
                     }
                 }
                 FallbackPiece::Quantity { value, unit } => {
-                    pieces.extend(self.quantity(*value, unit.as_deref(), span)?);
+                    pieces.extend(self.quantity_content(*value, unit.as_deref(), true, span)?);
                 }
                 FallbackPiece::Word(word) => {
                     let lang = self.project.manifest(self.db).project.lang.v.language();
@@ -201,29 +201,6 @@ impl Vm<'_> {
             out.extend(text(name, span));
         }
         Ok(out)
-    }
-
-    /// A number with its unit, as `qty(..)` sets it, or alone, as `num(..)`
-    /// does.
-    fn quantity(&mut self, value: f64, unit: Option<&str>, span: Span) -> EvalResult<Content> {
-        let number = if value.fract() == 0.0 && value.abs() < 1e15 {
-            Value::Int(value as i64)
-        } else {
-            Value::Float(value.into())
-        };
-        let mut items = vec![arg(number, span)];
-        if let Some(unit) = unit {
-            items.push(arg(Value::Str(unit.into()), span));
-        }
-        let mut args = Args::new(span, items.into_iter().collect());
-        let value = match unit {
-            Some(_) => super::library::qty_value(self, &mut args)?,
-            None => super::library::num_value(self, &mut args)?,
-        };
-        Ok(match value {
-            Value::Content(content) => content,
-            _ => Content::new(),
-        })
     }
 }
 
@@ -263,14 +240,4 @@ fn text(t: &str, span: Span) -> Content {
         text: t.into(),
         span,
     })
-}
-
-fn arg(value: Value, span: Span) -> Arg {
-    Arg {
-        span,
-        name: None,
-        scope: None,
-        value,
-        spelling: None,
-    }
 }

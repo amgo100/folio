@@ -687,6 +687,7 @@ dependencies = [
  "folio-component-physics",
  "folio-component-plot",
  "folio-component-timer",
+ "folio-component-units",
  "folio-core",
  "folio-draw",
  "folio-edit",
@@ -811,6 +812,16 @@ dependencies = [
  "folio-component",
  "folio-runtime",
  "folio-testkit",
+ "semver",
+]
+
+[[package]]
+name = "folio-component-units"
+version = "0.0.0"
+dependencies = [
+ "ecow",
+ "folio",
+ "folio-component",
  "semver",
 ]
 

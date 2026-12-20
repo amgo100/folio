@@ -9,6 +9,7 @@ styles = ["styles/lesson.fsty"]
 plot = {}
 inputs = {}
 timer = {}
+units = {}
 
 # SPEC §10.5: on static targets, dynamic elements show their fallbacks,
 # in the slides' PDF and in PowerPoint alike.

@@ -25,7 +25,11 @@ The component comes with Folio, but a project uses it only when its
 ```toml
 [components]
 physics = {}
+units = {}
 ```
+
+Its constants and units are quantities, so the project declares the
+`units` component beside it.
 
 ## Constants
 

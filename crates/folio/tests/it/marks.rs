@@ -64,9 +64,9 @@ fn world(style: &str, text: &str, components: bool) -> World {
         builder = builder.components(registry);
     }
     let manifest = if components {
-        format!("{MANIFEST}\n[components]\ntopics = {{ version = \"0.0.0\" }}\n")
+        format!("{MANIFEST}\n[components]\nunits = {{}}\ntopics = {{ version = \"0.0.0\" }}\n")
     } else {
-        MANIFEST.to_owned()
+        format!("{MANIFEST}\n[components]\nunits = {{}}\n")
     };
     let mut world = builder.build(&manifest, None).unwrap();
     world
@@ -287,7 +287,7 @@ fn a_furniture_clash_is_reported() {
     registry.register(Topics).unwrap();
     registry.register(Rival).unwrap();
     let manifest = format!(
-        "{MANIFEST}\n[components]\ntopics = {{ version = \"0.0.0\" }}\n\
+        "{MANIFEST}\n[components]\nunits = {{}}\ntopics = {{ version = \"0.0.0\" }}\n\
          rival = {{ version = \"0.0.0\" }}\n"
     );
     let mut world = World::builder()
@@ -324,7 +324,7 @@ fn rivals(footer: &str) -> World {
     registry.register(Topics).unwrap();
     registry.register(Rival).unwrap();
     let manifest = format!(
-        "{MANIFEST}\n[components]\ntopics = {{ version = \"0.0.0\" }}\n\
+        "{MANIFEST}\n[components]\nunits = {{}}\ntopics = {{ version = \"0.0.0\" }}\n\
          rival = {{ version = \"0.0.0\" }}\n"
     );
     let mut world = World::builder()
@@ -414,7 +414,7 @@ fn a_qualified_furniture_call_that_names_nothing() {
 #[test]
 fn exam_furniture_in_polish() {
     let manifest = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
-                    lang = \"pl\"\nstyles = [\"main.fsty\"]\n\n[components]\nexam = {}\n";
+                    lang = \"pl\"\nstyles = [\"main.fsty\"]\n\n[components]\nunits = {}\nexam = {}\n";
     let mut world = World::new(manifest).unwrap();
     world
         .set_source(

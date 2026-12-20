@@ -802,6 +802,7 @@ fn docx_pieces(collected: &folio_core::text::Collected) -> Vec<crate::pptx::Piec
                 let text: String = match lone_quantity(&math.formula) {
                     Some(quantity) => quantity
                         .plain_pieces(&math.settings.number)
+                        .unwrap_or_default()
                         .iter()
                         .map(|p| p.text.as_str())
                         .collect(),
@@ -897,15 +898,8 @@ fn formula_text(math: &folio_core::text::TextMath, display: bool) -> String {
 
 /// A formula that is one quantity alone, which Office files get as its
 /// text (D-969-1).
-fn lone_quantity(formula: &folio_math::Formula) -> Option<&folio_math::Quantity> {
-    match formula.lines() {
-        [line] if line.label.is_none() => match line.row.nodes() {
-            // One that shows a constant's symbol is a formula (D-1560-2).
-            [folio_math::Node::Quantity(quantity)] if !quantity.shows_symbol() => Some(quantity),
-            _ => None,
-        },
-        _ => None,
-    }
+fn lone_quantity(formula: &folio_math::Formula) -> Option<&folio_math::MathCall> {
+    formula.lone_text_call()
 }
 
 /// Checks a Word document and the file written from it (`written`, its

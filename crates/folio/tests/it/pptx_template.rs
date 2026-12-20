@@ -87,7 +87,7 @@ const TEXT: &str = "#slide[\n== Waves\n\nDisplacements add.\n]\n\n\
                     #slide[\n#heading(level: 2, class: \"two\")[Beats]\n\nTwo frequencies.\n]\n";
 
 fn world(template: Option<Vec<u8>>) -> World {
-    let manifest = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
+    let manifest = "[components]\nunits = {}\n\n[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
                     lang = \"en-GB\"\nstyles = [\"styles/main.fsty\"]\n\n\
                     [variants.slides]\ntargets = [\"pptx\", \"pdf\"]\n";
     let mut world = World::new(manifest).unwrap();

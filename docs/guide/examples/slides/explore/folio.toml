@@ -9,6 +9,7 @@ styles = ["styles/deck.fsty"]
 inputs = {}
 plot = {}
 timer = {}
+units = {}
 
 # The slides as step pages and a PowerPoint deck, and a handout.
 [variants.slides]

@@ -164,6 +164,31 @@ call = "#mark(code: \"M1\")"
 label = "insert-markscheme-note"
 call = "#markscheme-note[Note for the marker.]"
 
+# Word and PowerPoint (SPEC §13.1, D-1562-6): questions, parts, answers,
+# mark codes and notes for the marker are the exam's own on both, through
+# `office` of office.fol; the paper's total is its text (D-72-1).
+[mappings.question]
+targets = ["pptx", "docx"]
+function = "office"
+
+[mappings.part]
+targets = ["pptx", "docx"]
+function = "office"
+
+[mappings.answer]
+targets = ["pptx", "docx"]
+function = "office"
+
+[mappings.mark]
+targets = ["pptx", "docx"]
+
+[mappings.markscheme-note]
+targets = ["pptx", "docx"]
+function = "office"
+
+[mappings.total-marks]
+targets = ["pptx", "docx"]
+
 # The project `folio new exam` writes, as the native component's (#1588).
 # A bundled package's template declares it as a first-party component,
 # `exam = {}`, not by `path = "{package}"`: it is read from the bundle,

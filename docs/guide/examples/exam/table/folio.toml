@@ -7,6 +7,7 @@ styles = ["styles/exam.fsty"]
 
 [components]
 exam = {}
+units = {}
 
 [variants.exam]
 targets = ["pdf"]

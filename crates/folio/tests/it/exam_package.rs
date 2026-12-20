@@ -65,7 +65,7 @@ pub(crate) fn full(world: &World) -> Vec<(String, Vec<String>)> {
 
 /// Checks `got` against the golden file `name`, or writes it with
 /// `FOLIO_BLESS`.
-fn golden(name: &str, got: &str) {
+pub(crate) fn golden(name: &str, got: &str) {
     let path = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("tests/exam")
         .join(name);
@@ -80,6 +80,20 @@ fn golden(name: &str, got: &str) {
         want == got,
         "{name} differs: run with FOLIO_BLESS=1 and review the diff"
     );
+}
+
+/// Every build of `world` as the text of a golden file: each build's
+/// key, then its pages' text and its diagnostics.
+pub(crate) fn rendered(world: &World) -> String {
+    let mut text = String::new();
+    for (key, lines) in full(world) {
+        text.push_str(&format!("== {key}\n"));
+        for line in lines {
+            text.push_str(&line);
+            text.push('\n');
+        }
+    }
+    text
 }
 
 pub(crate) const LINTED: &str = "\
@@ -133,15 +147,7 @@ fn lints_totals_and_furniture_are_the_golden_ones() {
         .join("\n\n");
     let main = LINTED.replace("#lorem", &format!("#question(marks: 2)[{long}]"));
     for lang in ["en", "pl"] {
-        let builds = full(&world(lang, &main, FURNISHED));
-        let mut text = String::new();
-        for (key, lines) in &builds {
-            text.push_str(&format!("== {key}\n"));
-            for line in lines {
-                text.push_str(line);
-                text.push('\n');
-            }
-        }
+        let text = rendered(&world(lang, &main, FURNISHED));
         // The lints fired.
         assert!(text.contains("exam.marks-sum"), "{text}");
         assert!(text.contains("exam.answer-lines"), "{text}");
