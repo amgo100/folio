@@ -24,6 +24,14 @@ Prebuilt binaries for hosts, and how a host bundles them, are in
 
 Each version lists what it adds and, before 1.0, what it breaks.
 
+## 0.2.41
+
+Adds `Project.checksLeaks()`: whether every build of the project runs
+the leak check when it is compiled (SPEC §6.4), so that a host can say
+of a compiled build without `leak` errors that it was checked and found
+none, and of the others that they were not checked (#1571). Breaks
+nothing.
+
 ## 0.2.40
 
 Adds `features` to `version()`: the optional parts of the compiler the

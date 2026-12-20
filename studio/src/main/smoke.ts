@@ -37,8 +37,8 @@
 //   spoken, its source edited in the source field, and a new formula put
 //   at the page's caret by Format > Formula;
 // - presentation mode (#154): the mark scheme's deck presented, its
-//   presenter and audience windows moved on together by a key, and ended
-//   by Escape.
+//   presenter and audience windows moved on together by a key, started
+//   from a slide (#1571), and ended by Escape.
 //
 // It prints a JSON report on standard output and exits with 1 when a check
 // fails. Without a display, run it under `xvfb-run`.
@@ -792,7 +792,13 @@ async function run(): Promise<void> {
       (await placeOf(again!)) === JSON.stringify({ slide: 0, step: 1 }), 60_000),
     "presenting again starts a new session at the first step");
     check(audience.isDestroyed() && presenter.isDestroyed(), "presenting again closes the windows before");
-    if (again) press(again, "Escape");
+    // Present from the window's slide (#1571): the session starts there.
+    studio.presenting.start("markscheme", { slide: 1, step: 1 });
+    const from = studio.presenting.window("audience");
+    check(from !== null && await until("a presentation starts at the slide asked", async () =>
+      (await placeOf(from!)) === JSON.stringify({ slide: 1, step: 1 }), 60_000),
+    "a presentation started from a slide shows that slide first");
+    if (from) press(from, "Escape");
     check(await until("Escape ends the presentation", async () => !studio.presenting.running, 10_000),
       "Escape in a presentation window ends the presentation");
   }

@@ -1,0 +1,54 @@
+/* The export dialog (#1571): the design canvas's export artboard. */
+.export-dialog { width: min(720px, calc(100vw - 48px)); max-height: calc(100vh - 48px); padding: 0 !important;
+  border-radius: 14px !important; font: 13px/1.45 var(--studio-font); overflow: auto; }
+.export-head { display: flex; justify-content: space-between; align-items: flex-start; padding: 20px 24px 8px; }
+.export-head h2 { margin: 0; font-size: 18px !important; font-weight: 600; }
+.export-subtitle { margin: 2px 0 0; color: var(--studio-muted); }
+.export-subtitle.warning { color: var(--studio-warning); }
+.export-close { width: 32px; height: 32px; border: 0; border-radius: var(--studio-radius); background: transparent;
+  color: var(--studio-muted); font-size: 16px; cursor: pointer; }
+.export-close:hover { background: var(--studio-hover); }
+.export-rows { padding: 0 24px; }
+.export-row { display: grid; grid-template-columns: 200px minmax(0, 1fr); align-items: center; gap: 12px; padding: 12px 0;
+  border-bottom: 1px solid var(--studio-border); }
+.export-name { font-size: 14px; font-weight: 500; }
+.export-chips { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.export-chip { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 10px; border-radius: var(--studio-radius);
+  border: 1px solid var(--studio-field-border); background: var(--studio-surface); color: var(--studio-text); font: inherit;
+  font-size: 12.5px; cursor: pointer; }
+.export-chip[aria-pressed=true] { border-color: var(--studio-accent); background: var(--studio-accent-soft);
+  color: var(--studio-accent-strong); font-weight: 500; }
+.export-chip[aria-pressed=true]::before { content: "✓"; }
+.export-chip:disabled { cursor: default; opacity: 0.7; }
+.export-hint { margin-left: 6px; font-size: 12px; color: var(--studio-muted); }
+.export-files { list-style: none; margin: 12px 24px 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
+.export-file { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1.4fr) minmax(0, 1.2fr) auto; gap: 10px;
+  align-items: baseline; padding: 5px 8px; border-radius: var(--studio-radius); }
+.export-file:nth-child(odd) { background: var(--studio-bg); }
+.export-file-name { font-weight: 500; }
+.export-path { font-family: var(--studio-mono); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.export-state { color: var(--studio-muted); }
+.export-file[data-state=written] .export-state { color: #1f6b3e; }
+.export-file[data-state=failed] .export-state { color: var(--studio-error); }
+.export-file[data-state=building] .export-state { color: var(--studio-accent-strong); }
+.export-more { border: 0; background: transparent; color: var(--studio-accent); font: inherit; cursor: pointer; padding: 0 4px; }
+.export-more:hover { text-decoration: underline; }
+.export-report { grid-column: 1 / -1; margin: 2px 0 4px; padding-left: 18px; color: var(--studio-text-2); }
+.export-notes { margin: 16px 24px 0; display: flex; flex-direction: column; gap: 8px; }
+.export-note { display: flex; align-items: flex-start; gap: 10px; border-radius: 8px; padding: 10px 12px; }
+.export-note[data-kind=ok] { background: #f2f8f3; color: #1f5b2e; }
+.export-note[data-kind=info] { background: var(--studio-bg); color: var(--studio-text-2); }
+.export-note[data-kind=warning] { background: var(--studio-warning-soft); color: #5c4100; }
+.export-note[data-kind=error] { background: #fdecea; color: #8c1d18; }
+.export-mark { flex: none; width: 16px; text-align: center; font-weight: 700; }
+.export-foot { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 18px 24px 20px; }
+.export-count { color: var(--studio-muted); font-size: 12.5px; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.export-buttons { display: flex; gap: 8px; flex: none; }
+.export-buttons button { height: 36px; padding: 0 16px; border: 1px solid var(--studio-border-strong); border-radius: 8px;
+  background: var(--studio-surface); font: inherit; font-size: 13.5px; cursor: pointer; }
+.export-buttons .export-go { border-color: var(--studio-accent); background: var(--studio-accent); color: #fff; font-weight: 500; }
+.export-buttons button:disabled { cursor: default; opacity: 0.6; }
+/* The status bar's leak check. */
+.export-leaks[data-state=passed] { color: #1f6b3e; }
+.export-leaks[data-state=leaked] { color: var(--studio-error); }
+.export-leaks[hidden] { display: none; }

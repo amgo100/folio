@@ -39,7 +39,8 @@ import type { Graphic, GraphicOp, StyleChange as GraphicChange } from "@folio/gr
 import type { MathCaret, MathFormula, MathOp } from "@folio/math-editor";
 
 import type { BufferChange, Changes, EditEvent, ProjectInfo } from "../shared/messages.ts";
-import type { Exported } from "../core/studio-core.ts";
+import type { Exported, ExportPlan } from "../core/studio-core.ts";
+import { ExportDialog } from "./export.ts";
 import { ComparePane, receive } from "./compare.ts";
 import { Frame, type FrameChange } from "./frame.ts";
 import { type Command, Palette } from "./palette.ts";
@@ -70,8 +71,8 @@ interface Bridge {
   status(): Promise<{ root: string | null; problem: string | null }>;
   onCommand(listener: (command: string) => void): void;
   onProblem(listener: (problem: string) => void): void;
-  /** Presents a variant's slides (#154). */
-  present(variant: string | null): void;
+  /** Presents a variant's slides (#154), from a slide and step where given (#1571). */
+  present(variant: string | null, start?: { slide: number; step: number } | null): void;
   /** Asks for an image or a data file to bring into the project (#160). */
   chooseFile(kind: "image" | "data"): Promise<{ name: string; bytes: Uint8Array; taken: string[] } | { error: string } | null>;
 }
@@ -200,6 +201,7 @@ export class StudioClient implements SettingsCore, CommentsCalls, EditorCore, Pa
   // The accessible mirror and export (#158).
   pageMirror(build: Build, page: number) { return this.call<MirrorNode[] | null>("pageMirror", build, page); }
   exportBuilds(builds: Build[] | null) { return this.call<Exported>("exportBuilds", builds); }
+  exportPlan() { return this.call<ExportPlan>("exportPlan"); }
   // The source pane's and *Edit source*'s questions (#157).
   definition(path: string, byte: number) { return this.call<Definition[]>("definition", path, byte); }
   rename(path: string, byte: number, to: string) { return this.call<Renaming>("rename", path, byte, to); }
@@ -321,6 +323,8 @@ export class StudioWindow {
   compare: ComparePane | null = null;
   /** The window's frame: the navigator, the panels, the dock and the status bar (#1567). */
   readonly frame: Frame;
+  /** The export dialog (#1571). */
+  readonly exporter: ExportDialog;
   // Where the last *Edit source* went, for `state`.
   private edited: SourceAt["jump"] | null = null;
   // What the last export wrote, for `state`.
@@ -361,6 +365,12 @@ export class StudioWindow {
     this.connect = connect;
     this.frame = new Frame();
     this.frame.subscribe((change) => this.framed(change));
+    this.exporter = new ExportDialog(this.client, {
+      drained: async () => { await this.session?.drained(); },
+      project: () => (this.info?.name || null),
+      status: (text) => this.status(text),
+      storage: window.localStorage,
+    }, this.frame);
     this.compareEditor = element<FolioEditorElement>("compare-editor");
     this.editor = element<FolioEditorElement>("editor");
     this.overlays = new OverlayLayers(this.editor, () => this.session?.view().lists ?? []);
@@ -486,6 +496,7 @@ export class StudioWindow {
       this.paths.clear();
       this.saved.clear();
       this.touches.clear();
+      this.exporter.reset();
       this.loaded = info.epoch;
     }
     this.spelling?.close();
@@ -929,6 +940,7 @@ export class StudioWindow {
     else if (command === "toggle-dock") this.toggleDock();
     else if (command === "toggle-navigator") this.frame.setCollapsed("navigator", !this.frame.collapsed("navigator"));
     else if (command === "toggle-panels") this.frame.setCollapsed("context", !this.frame.collapsed("context"));
+    else if (command === "export") void this.exporter.open();
     else if (command === "export-all") void this.exportBuilds(null).catch((e) => this.status(e instanceof Error ? e.message : String(e)));
     else if (command === "undo" || command === "redo") void this.history(command);
     else if (command === "select-all" && inEditor) void session?.selectAll();
@@ -939,11 +951,22 @@ export class StudioWindow {
     else if (session) void this.format(session, command);
   }
 
-  /** Presents the slides of the variant this window shows, in presentation mode (#154). */
+  /**
+   * Presents the slides of the variant this window shows, in presentation
+   * mode (#154), from the slide and step at the page caret (#1571).
+   */
   private present(): void {
     if (!this.session) return;
-    window.studio.present(this.client.build.variant);
+    window.studio.present(this.client.build.variant, this.presentFrom());
     this.status("Presenting: Escape in a presentation window ends it.");
+  }
+
+  /** The slide and step the page caret is on, in a deck build; null elsewhere, which starts at the first. */
+  presentFrom(): { slide: number; step: number } | null {
+    const steps = this.panels?.steps;
+    const at = steps?.current ?? null;
+    const page = at === null ? null : steps?.manifest?.pages[at] ?? null;
+    return page ? { slide: page.slide, step: Math.max(1, page.step) } : null;
   }
 
   /** Runs a Format menu command on the page's caret, then gives the page the keyboard. */
@@ -1338,8 +1361,8 @@ export class StudioWindow {
       { id: "insert-reference", title: "Insert: Cross-Reference…", disabled: closed, run: () => this.insertReference() },
       { id: "set-label", title: "Insert: Label for This Element…", disabled: closed, run: () => this.setLabel() },
       { id: "save", title: "File: Save", shortcut: key("Ctrl+S"), disabled: closed, run: () => this.save() },
-      { id: "export-all", title: "File: Export All Builds", shortcut: key("Ctrl+E"), disabled: closed,
-        run: () => this.exportBuilds(null) },
+      { id: "export", title: "File: Export…", shortcut: key("Ctrl+E"), disabled: closed, run: () => this.exporter.open() },
+      { id: "export-all", title: "File: Export All Builds", disabled: closed, run: () => this.exportBuilds(null) },
       { id: "undo", title: "Edit: Undo", shortcut: key("Ctrl+Z"), disabled: closed, run: () => this.history("undo") },
       { id: "redo", title: "Edit: Redo", shortcut: mac ? "⇧⌘Z" : "Ctrl+Y", disabled: closed, run: () => this.history("redo") },
       { id: "select-all", title: "Edit: Select All on the Page", shortcut: key("Ctrl+A"), disabled: closed,
@@ -1422,6 +1445,7 @@ export class StudioWindow {
     this.status("Exporting…");
     const exported = await this.client.exportBuilds(builds);
     this.exported = exported;
+    this.exporter.record(exported);
     const written = exported.files.filter((f) => f.path !== null);
     const failed = exported.files.filter((f) => f.path === null);
     const name = (b: Build) => [b.variant, b.version, b.target].filter(Boolean).join(" ");
@@ -1553,6 +1577,7 @@ export class StudioWindow {
     settings: { lang: string; variants: string[]; groups: string[]; error: string } | null;
     touches: { kind: string; path: string | null; detail: string | null }[];
     exported: Exported | null;
+    exportDialog: ReturnType<ExportDialog["state"]>;
     view: View; outline: { paragraphs: number; styles: string[] } | null;
     compare: { variant: string | null; laidOut: boolean; pages: number; text: string | null } | null;
   } {
@@ -1582,6 +1607,7 @@ export class StudioWindow {
       settings: this.settings.state(),
       touches: this.touches.touches.map((t) => ({ ...t })),
       exported: this.exported,
+      exportDialog: this.exporter.state(),
       view: this.view,
       outline: this.outline?.outline ? { paragraphs: this.outline.outline.paragraphs.length,
         styles: this.outline.outline.styles.map((s) => s.name) } : null,
@@ -1665,7 +1691,7 @@ async function main(): Promise<void> {
   });
   element("search").addEventListener("click", () => studio.openPalette());
   element("present").addEventListener("click", () => studio.command("present"));
-  element("export").addEventListener("click", () => studio.command("export-all"));
+  element("export").addEventListener("click", () => studio.command("export"));
   element("problems").addEventListener("click", () => studio.frame.select("dock", "problems", true));
   element("dock-toggle").addEventListener("click", () => studio.toggleDock());
   // Ctrl+` opens and closes the dock where the menu does not take it first.
