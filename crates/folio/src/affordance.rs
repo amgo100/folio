@@ -530,7 +530,12 @@ fn deck_section(heading: &crate::inspect::Insertable, lang: &str) -> MenuEntry {
 fn quantity(lang: &str) -> MenuEntry {
     let polish = lang.split(['-', '_']).next() == Some("pl");
     MenuEntry {
-        label: if polish { "Wielkość z jednostką" } else { "Quantity" }.into(),
+        label: if polish {
+            "Wielkość z jednostką"
+        } else {
+            "Quantity"
+        }
+        .into(),
         detail: "built in".into(),
         entry: Some("quantity".into()),
         element: "qty".into(),

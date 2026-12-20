@@ -175,32 +175,46 @@ mod new_primitives {
         add(
             text,
             "#draw",
-            NewPrimitive::Rect { from: [1.0, 1.0], to: [3.0, 2.5] },
+            NewPrimitive::Rect {
+                from: [1.0, 1.0],
+                to: [3.0, 2.5],
+            },
             "#draw(unit: 1cm)[\n  #shape(rect((0, 0), (8, 5)))\n  #shape(rect((1, 1), (3, 2.5)))\n]\n",
         );
         add(
             text,
             "rect",
-            NewPrimitive::Circle { centre: [4.0, 2.0], radius: 0.5 },
+            NewPrimitive::Circle {
+                centre: [4.0, 2.0],
+                radius: 0.5,
+            },
             "#draw(unit: 1cm)[\n  #shape(rect((0, 0), (8, 5)))\n  #shape(circle((4, 2), 0.5))\n]\n",
         );
         add(
             text,
             "draw",
-            NewPrimitive::Path { points: vec![[0.0, 0.0], [1.0, 1.0], [2.0, 0.0]] },
+            NewPrimitive::Path {
+                points: vec![[0.0, 0.0], [1.0, 1.0], [2.0, 0.0]],
+            },
             "#draw(unit: 1cm)[\n  #shape(rect((0, 0), (8, 5)))\n  #path((0, 0), (1, 1), (2, 0))\n]\n",
         );
         add(
             text,
             "#draw",
-            NewPrimitive::Arrow { from: [0.0, 0.0], to: [-1.25, 3.0] },
+            NewPrimitive::Arrow {
+                from: [0.0, 0.0],
+                to: [-1.25, 3.0],
+            },
             "#draw(unit: 1cm)[\n  #shape(rect((0, 0), (8, 5)))\n  #arrow((0, 0), (-1.25, 3))\n]\n",
         );
         // A label's text as it reads: markup escaped.
         add(
             text,
             "#draw",
-            NewPrimitive::Label { at: [1.0, 2.0], text: "F = m*a #1".into() },
+            NewPrimitive::Label {
+                at: [1.0, 2.0],
+                text: "F = m*a #1".into(),
+            },
             "#draw(unit: 1cm)[\n  #shape(rect((0, 0), (8, 5)))\n  #label((1, 2))[F \\= m\\*a \\#1]\n]\n",
         );
     }
@@ -210,7 +224,10 @@ mod new_primitives {
         add(
             "#draw[]\n",
             "#draw",
-            NewPrimitive::Label { at: [0.0, 0.0], text: "1. Force 2.5".into() },
+            NewPrimitive::Label {
+                at: [0.0, 0.0],
+                text: "1. Force 2.5".into(),
+            },
             "#draw[\n  #label((0, 0))[1\\. Force 2.5]\n]\n",
         );
     }
@@ -220,13 +237,19 @@ mod new_primitives {
         add(
             "  #draw[]\n",
             "#draw",
-            NewPrimitive::Arrow { from: [0.0, 0.0], to: [1.0, 0.0] },
+            NewPrimitive::Arrow {
+                from: [0.0, 0.0],
+                to: [1.0, 0.0],
+            },
             "  #draw[\n    #arrow((0, 0), (1, 0))\n  ]\n",
         );
         add(
             "#draw[#arrow((0, 0), (1, 0))]\n",
             "#draw",
-            NewPrimitive::Label { at: [0.0, 0.0], text: String::new().into() },
+            NewPrimitive::Label {
+                at: [0.0, 0.0],
+                text: String::new().into(),
+            },
             "#draw[#arrow((0, 0), (1, 0))\n  #label((0, 0))[Label]\n]\n",
         );
     }
@@ -239,18 +262,44 @@ mod new_primitives {
                 .transact(&schemas(), "add", |tx| tx.graphic_add(at..at, &p).map(drop))
                 .unwrap_err()
         };
-        let arrow = NewPrimitive::Arrow { from: [0.0, 0.0], to: [1.0, 0.0] };
-        assert!(matches!(refused(&mut buffer, 0, arrow.clone()), EditError::NotADrawing(0)));
+        let arrow = NewPrimitive::Arrow {
+            from: [0.0, 0.0],
+            to: [1.0, 0.0],
+        };
         assert!(matches!(
-            refused(&mut buffer, 6, NewPrimitive::Circle { centre: [0.0, 0.0], radius: 0.0 }),
+            refused(&mut buffer, 0, arrow.clone()),
+            EditError::NotADrawing(0)
+        ));
+        assert!(matches!(
+            refused(
+                &mut buffer,
+                6,
+                NewPrimitive::Circle {
+                    centre: [0.0, 0.0],
+                    radius: 0.0
+                }
+            ),
             EditError::InvalidValue { .. }
         ));
         assert!(matches!(
-            refused(&mut buffer, 6, NewPrimitive::Path { points: vec![[0.0, 0.0]] }),
+            refused(
+                &mut buffer,
+                6,
+                NewPrimitive::Path {
+                    points: vec![[0.0, 0.0]]
+                }
+            ),
             EditError::InvalidValue { .. }
         ));
         assert!(matches!(
-            refused(&mut buffer, 6, NewPrimitive::Label { at: [0.0, 0.0], text: "a\nb".into() }),
+            refused(
+                &mut buffer,
+                6,
+                NewPrimitive::Label {
+                    at: [0.0, 0.0],
+                    text: "a\nb".into()
+                }
+            ),
             EditError::LineBreakInText
         ));
         assert_eq!(buffer.text(), "Text.\n#draw[]\n");

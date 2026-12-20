@@ -340,7 +340,9 @@ impl NewPrimitive {
             Ok(point_text(x, y))
         };
         Ok(match self {
-            Self::Rect { from, to } => eco_format!("shape(rect({}, {}))", point(*from)?, point(*to)?),
+            Self::Rect { from, to } => {
+                eco_format!("shape(rect({}, {}))", point(*from)?, point(*to)?)
+            }
             Self::Circle { centre, radius } => {
                 if !(radius.is_finite() && *radius > 0.0 && *radius <= MAX_COORDINATE) {
                     return Err(EditError::InvalidValue {
@@ -348,7 +350,11 @@ impl NewPrimitive {
                         message: "a radius is a number more than zero".into(),
                     });
                 }
-                eco_format!("shape(circle({}, {}))", point(*centre)?, coordinate(*radius))
+                eco_format!(
+                    "shape(circle({}, {}))",
+                    point(*centre)?,
+                    coordinate(*radius)
+                )
             }
             Self::Path { points } => {
                 if points.len() < 2 {
@@ -357,7 +363,8 @@ impl NewPrimitive {
                         message: "a path goes through two points or more".into(),
                     });
                 }
-                let points: Vec<EcoString> = points.iter().map(|p| point(*p)).collect::<Result<_, _>>()?;
+                let points: Vec<EcoString> =
+                    points.iter().map(|p| point(*p)).collect::<Result<_, _>>()?;
                 eco_format!("path({})", points.join(", "))
             }
             Self::Arrow { from, to } => eco_format!("arrow({}, {})", point(*from)?, point(*to)?),
@@ -365,7 +372,11 @@ impl NewPrimitive {
                 if text.contains(['\n', '\r']) {
                     return Err(EditError::LineBreakInText);
                 }
-                let text = if text.trim().is_empty() { "Label" } else { text.trim() };
+                let text = if text.trim().is_empty() {
+                    "Label"
+                } else {
+                    text.trim()
+                };
                 eco_format!("label({})[{}]", point(*at)?, escape(text))
             }
         })
@@ -432,14 +443,24 @@ impl Transaction<'_> {
         let text = self.text();
         let (open, close, own_indent) = {
             let root = LinkedNode::new(self.source().root());
-            let node = draw_call(&root, &draw).ok_or(EditError::NotADrawing(draw.start))?;
+            // By its start: a host's range may run past the call (a label after it).
+            let node = draw_call(&root, &(draw.start..draw.start))
+                .ok_or(EditError::NotADrawing(draw.start))?;
             let body = node
                 .children()
                 .find(|c| c.kind() == SyntaxKind::Args)
-                .and_then(|args| args.children().filter(|c| c.kind() == SyntaxKind::ContentBlock).last())
+                .and_then(|args| {
+                    args.children()
+                        .filter(|c| c.kind() == SyntaxKind::ContentBlock)
+                        .last()
+                })
                 .ok_or(EditError::NotADrawing(draw.start))?;
             let range = body.range();
-            (range.start, range.end - 1, indent_at(text, node.range().start).to_owned())
+            (
+                range.start,
+                range.end - 1,
+                indent_at(text, node.range().start).to_owned(),
+            )
         };
         let inner = &text[open + 1..close];
         // The body's lines' indentation: its first line's, else two spaces
@@ -455,7 +476,10 @@ impl Transaction<'_> {
         let mut edits = Edits::new();
         let at;
         if inner.trim().is_empty() {
-            edits.replace(open + 1..close, eco_format!("{nl}{indent}#{call}{nl}{own_indent}"));
+            edits.replace(
+                open + 1..close,
+                eco_format!("{nl}{indent}#{call}{nl}{own_indent}"),
+            );
             at = open + 1 + nl.len() + indent.len() + 1;
         } else if line_start > open && text[line_start..close].trim().is_empty() {
             edits.insert(line_start, eco_format!("{indent}#{call}{nl}"));
@@ -477,11 +501,15 @@ impl Transaction<'_> {
         let text = self.text();
         let mut range = {
             let root = LinkedNode::new(self.source().root());
-            let mut node =
-                innermost_call(&root, &primitive.call).ok_or(EditError::NotAPrimitive(call.start))?;
+            let mut node = innermost_call(&root, &primitive.call)
+                .ok_or(EditError::NotAPrimitive(call.start))?;
             // A body that holds only this call goes with its own call.
             loop {
-                let Some(markup) = node.parent().filter(|p| p.kind() == SyntaxKind::Markup).cloned() else {
+                let Some(markup) = node
+                    .parent()
+                    .filter(|p| p.kind() == SyntaxKind::Markup)
+                    .cloned()
+                else {
                     break;
                 };
                 let alone = markup.children().all(|c| {
@@ -513,8 +541,12 @@ impl Transaction<'_> {
         }
         // Its line, where nothing else stands on it.
         let line_start = text[..range.start].rfind('\n').map_or(0, |i| i + 1);
-        let line_end = text[range.end..].find('\n').map_or(text.len(), |i| range.end + i + 1);
-        if text[line_start..range.start].trim().is_empty() && text[range.end..line_end].trim().is_empty() {
+        let line_end = text[range.end..]
+            .find('\n')
+            .map_or(text.len(), |i| range.end + i + 1);
+        if text[line_start..range.start].trim().is_empty()
+            && text[range.end..line_end].trim().is_empty()
+        {
             range = line_start..line_end;
         }
         let mut edits = Edits::new();

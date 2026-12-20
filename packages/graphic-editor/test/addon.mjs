@@ -90,20 +90,25 @@ editor.pointerDown(0, toPage(g, [5, 0]));
 await editor.pointerMove(toPage(g, [7, 1]));
 await editor.pointerUp();
 assert.equal(editor.state.graphic.parts[editor.state.selected].geometry, "rect");
+// Each read again: the drawing's box grows with what is drawn.
+g = editor.state.graphic;
 editor.setTool("circle");
 editor.pointerDown(0, toPage(g, [6, 3]));
 await editor.pointerUp();
+g = editor.state.graphic;
 editor.setTool("arrow");
 editor.pointerDown(0, toPage(g, [0, 4]));
 await editor.pointerMove(toPage(g, [2, 4]));
 await editor.pointerUp();
 assert.equal(editor.state.graphic.parts[editor.state.selected].element, "arrow");
+g = editor.state.graphic;
 editor.setTool("path");
 for (const [x, y] of [[0, -2], [1, -1], [2, -2]]) {
   editor.pointerDown(0, toPage(g, [x, y]));
   await editor.pointerUp();
 }
 assert.ok(await editor.finish());
+g = editor.state.graphic;
 editor.setTool("label");
 editor.pointerDown(0, toPage(g, [4, 4]));
 await editor.pointerUp();

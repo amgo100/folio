@@ -1,7 +1,8 @@
 //! Graphic editing through the host API (SPEC §9.6, #156): the free-body
 //! diagram of §9.1 read as parts, an arrow's end dragged, the block moved
 //! and a label dragged along its arrow, each as an edit the next read
-//! sees, and undone.
+//! sees, and undone; and the graphic editor drawing new parts on the
+//! addon.
 
 use folio_node::edit::Editing;
 use folio_node::graphic::GraphicOp;
@@ -173,4 +174,40 @@ fn a_drawing_only_some_versions_make_says_why_its_label_stays() {
         .graphic_label_in("pdf", Some("exam"), Some("B"), "main.fol", at, 2, 0.0, 0.0)
         .unwrap_err();
     assert!(refused.0.contains("only some versions"), "{}", refused.0);
+}
+
+/// `packages/graphic-editor/test/addon.mjs` on the addon built beside the
+/// tests: the free-body diagram dragged, then a rectangle, circle, arrow,
+/// path and label drawn with the tools and the arrow deleted (#160).
+#[test]
+fn the_graphic_editor_draws_on_the_addon() {
+    use std::path::Path;
+    use std::process::Command;
+    if Command::new("node").arg("--version").output().is_err() {
+        eprintln!("node is not on the path: the graphic editor's addon test is skipped");
+        return;
+    }
+    let Some(addon) = crate::node::addon() else {
+        eprintln!(
+            "the addon was not built beside the tests: the graphic editor's addon test is skipped"
+        );
+        return;
+    };
+    let dir = tempfile::tempdir().expect("a temporary directory");
+    let copy = dir.path().join("folio.node");
+    std::fs::copy(&addon, &copy).expect("the addon copies");
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let output = Command::new("node")
+        .arg("--disable-warning=ExperimentalWarning")
+        .arg("test/addon.mjs")
+        .arg(&copy)
+        .current_dir(root.join("packages/graphic-editor"))
+        .output()
+        .expect("node runs");
+    assert!(
+        output.status.success(),
+        "stdout:\n{}\nstderr:\n{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
 }

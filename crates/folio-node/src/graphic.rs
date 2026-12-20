@@ -12,8 +12,8 @@
 use std::ops::Range;
 
 use folio::Point;
-use folio::graphic::{Graphic, Part};
 use folio::edit::graphic::NewPrimitive;
+use folio::graphic::{Graphic, Part};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
@@ -103,7 +103,10 @@ pub enum NewPrimitiveJson {
 impl From<&NewPrimitiveJson> for NewPrimitive {
     fn from(p: &NewPrimitiveJson) -> Self {
         match p {
-            NewPrimitiveJson::Rect { from, to } => Self::Rect { from: *from, to: *to },
+            NewPrimitiveJson::Rect { from, to } => Self::Rect {
+                from: *from,
+                to: *to,
+            },
             NewPrimitiveJson::Circle { centre, radius } => Self::Circle {
                 centre: *centre,
                 radius: *radius,
@@ -111,7 +114,10 @@ impl From<&NewPrimitiveJson> for NewPrimitive {
             NewPrimitiveJson::Path { points } => Self::Path {
                 points: points.clone(),
             },
-            NewPrimitiveJson::Arrow { from, to } => Self::Arrow { from: *from, to: *to },
+            NewPrimitiveJson::Arrow { from, to } => Self::Arrow {
+                from: *from,
+                to: *to,
+            },
             NewPrimitiveJson::Label { at, text } => Self::Label {
                 at: *at,
                 text: text.as_str().into(),
