@@ -231,6 +231,32 @@ export function importedSource(project: string,
   return { source: dataFileSource(pathFrom(field.file, project), field) };
 }
 
+/**
+ * A tuple or a dictionary written from its items' formulas: `(0, 16)`,
+ * `(a,)` for one positional item, `(angle: 30)`; null where an item is
+ * empty.
+ */
+export function itemsSource(items: { name: string | null; text: string }[], dict: boolean): string | null {
+  const parts: string[] = [];
+  for (const item of items) {
+    const text = item.text.trim();
+    if (text === "" || (dict && item.name === null)) return null;
+    parts.push(dict ? `${item.name}: ${text}` : text);
+  }
+  if (parts.length === 0) return dict ? "(:)" : "()";
+  return parts.length === 1 && !dict ? `(${parts[0]},)` : `(${parts.join(", ")})`;
+}
+
+/**
+ * How a field is edited: its widget's kind where the widget shows what is
+ * written; else `expression`, a formula box, where the value is one
+ * expression on one line or none is written; else `source` (#160).
+ */
+export function controlKind(field: FormField): string {
+  if (showable(field) && field.widget.kind !== "source") return field.widget.kind;
+  return field.written === null || field.expression === true ? "expression" : "source";
+}
+
 /** A number kept within a widget's range and on its steps. */
 export function snapNumber(value: number, range: { min: number | null; max: number | null; step: number | null }): number {
   let v = value;

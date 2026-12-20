@@ -138,6 +138,8 @@ export type FormWidget =
    * declared a picker for: only files that reader takes are listed.
    */
   | { kind: "data-file"; path: string | null; reader: string | null; rest: string; other: boolean; fixed: boolean }
+  /** A tuple's or a dictionary's items, each a formula (API 0.2.39). */
+  | { kind: "items"; dict: boolean; items: { name: string | null; text: string }[] }
   | { kind: "toggle" | "label" | "source" | "hidden" };
 
 /** A field of an inspector's form. */
@@ -151,6 +153,11 @@ export interface FormField {
   default: string | null;
   required: boolean;
   written: { text: string; range: ByteRange; positional: boolean } | null;
+  /**
+   * Whether the value written is one expression on one line, which a
+   * formula box holds where the widget cannot show it (API 0.2.39).
+   */
+  expression?: boolean;
 }
 
 /** A drag handle on an edge of an element's box that sets a number field. */

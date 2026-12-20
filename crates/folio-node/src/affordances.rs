@@ -56,6 +56,14 @@ fn widget(widget: &FormWidget) -> Value {
             "other": other,
             "fixed": fixed,
         }),
+        FormWidget::Items { items, dict } => json!({
+            "kind": kind,
+            "dict": dict,
+            "items": items
+                .iter()
+                .map(|i| json!({ "name": i.name.as_deref(), "text": i.text.as_str() }))
+                .collect::<Vec<_>>(),
+        }),
         _ => json!({ "kind": kind }),
     }
 }
@@ -78,6 +86,7 @@ fn form(form: &Form) -> Value {
                     "range": { "start": w.range.start, "end": w.range.end },
                     "positional": w.positional,
                 })),
+                "expression": field.expression,
             })
         })
         .collect();

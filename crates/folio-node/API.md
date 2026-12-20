@@ -24,6 +24,16 @@ Prebuilt binaries for hosts, and how a host bundles them, are in
 
 Each version lists what it adds and, before 1.0, what it breaks.
 
+## 0.2.39
+
+Adds formulas to inspector forms (SPEC §12.4, #160). `Project.inspectorForm`
+answers a field written as a tuple or a dictionary of formulas, each on
+one line (`(0, 16, "x", "m")`, `(angle: 30)`), where no other widget shows
+it, with `{ kind: "items", dict, items: [{ name, text }] }`; and every
+field with `expression`, whether the value written is one expression on
+one line without blocks or comments, which a host edits in a formula box
+where the widget cannot show it. Breaks nothing.
+
 ## 0.2.38
 
 Adds the `data-file` widget to inspector forms (SPEC §12.4, #160).
