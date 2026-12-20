@@ -573,7 +573,8 @@ export function stateText(s: BuildState): string {
 
 /** What a file's report lists: the export report's differences, then its warnings and errors. */
 export function fileLines(f: ExportedFile): string[] {
-  return [...(f.report ? reportLines(f.report) : []), ...f.diagnostics.map((d) => `${d.severity === "error" ? "Error" : "Warning"}: ${d.message}`)];
+  return [...(f.report ? reportLines(f.report) : []), ...f.diagnostics.map((d) =>
+    `${d.severity === "error" ? "Error" : "Warning"}: ${d.message}${d.at ? ` (${d.at})` : ""}${d.hints.length > 0 ? `. ${d.hints.join(" ")}` : ""}`)];
 }
 
 /** The status bar's line after an export. */

@@ -52,8 +52,9 @@ test("an export report lists only what differs from the pages", () => {
     "Slide 4 (Range): 1 thing PowerPoint does not play",
   ]);
   const f = file(docx, { report: [{ kind: "font", family: "Garamond", embedded: false }],
-    diagnostics: [{ severity: "warning", code: "x", message: "careful" }] });
-  assert.deepEqual(fileLines(f), ["The font Garamond is not embedded: readers need it installed", "Warning: careful"]);
+    diagnostics: [{ severity: "warning", code: "x", message: "careful", at: "main.fol, line 3", hints: ["Look again."] }] });
+  assert.deepEqual(fileLines(f), ["The font Garamond is not embedded: readers need it installed",
+    "Warning: careful (main.fol, line 3). Look again."]);
 });
 
 test("the leak check's answers are summed over the files", () => {

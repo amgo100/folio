@@ -64,8 +64,25 @@ export interface AddonBuilt {
   report?: string | null;
 }
 
-/** A diagnostic of an exported build, as far as the export dialog shows it. */
-export interface ExportDiagnostic { severity: string; code: string | null; message: string }
+/**
+ * A diagnostic of an exported build, as far as the export dialog shows it:
+ * where it is as "path, line N", and its hints.
+ */
+export interface ExportDiagnostic { severity: string; code: string | null; message: string; at: string | null; hints: string[] }
+
+/** A diagnostic as folio-node's JSON writes it (`docs/diagnostics-json.md`), the fields the dialog reads. */
+interface DiagnosticJson {
+  severity: string;
+  code?: string | null;
+  message: string;
+  location?: { path: string; start?: { line: number } } | null;
+  hints?: string[];
+}
+
+/** A diagnostic's message with where it is, as a line of the dialog. */
+export function placed(d: ExportDiagnostic): string {
+  return d.at ? `${d.message} (${d.at})` : d.message;
+}
 
 /** One item of a DOCX or PPTX build's export report (`docs/diagnostics-json.md`). */
 export type ExportReportItem = { kind: string } & Record<string, unknown>;
@@ -670,21 +687,24 @@ export class StudioCore {
         const built = project.compileAsync
           ? await project.compileAsync(target, variant, version)
           : project.compile!(target, variant, version);
-        const diagnostics = (JSON.parse(built.diagnostics) as ExportDiagnostic[])
-          .map(({ severity, code, message }) => ({ severity, code: code ?? null, message }));
+        const diagnostics: ExportDiagnostic[] = (JSON.parse(built.diagnostics) as DiagnosticJson[])
+          .map(({ severity, code, message, location, hints }) => ({ severity, code: code ?? null, message,
+            at: location ? `${location.path}${location.start ? `, line ${location.start.line}` : ""}` : null,
+            hints: hints ?? [] }));
         const errors = diagnostics.filter((d) => d.severity === "error").length;
         const warnings = diagnostics.filter((d) => d.severity === "warning").length;
-        const found = diagnostics.filter((d) => d.code !== null && LEAK_CODES.has(d.code)).map((d) => d.message);
-        const unsearched = diagnostics.filter((d) => d.code === UNSEARCHED).map((d) => d.message);
+        const found = diagnostics.filter((d) => d.code !== null && LEAK_CODES.has(d.code)).map(placed);
+        const unsearched = diagnostics.filter((d) => d.code === UNSEARCHED).map(placed);
         // A leak found is a leak whether or not every build is checked.
         // None found is a pass only where the check ran over a file that
         // was written and searched whole; a build that failed for another
         // reason was not checked.
         const wrote = !built.hasErrors && built.output !== null;
         const leaks: LeakState | null = found.length > 0 ? "leaked"
-          : checks !== true ? (wrote ? "unchecked" : null)
+          : !wrote ? null
+          : checks !== true ? "unchecked"
           : unsearched.length > 0 ? "incomplete"
-          : wrote ? "passed" : null;
+          : "passed";
         const leakMessages = found.length > 0 ? found : leaks === "incomplete" ? unsearched : [];
         const report = built.report ? (JSON.parse(built.report) as { items?: ExportReportItem[] }).items ?? [] : null;
         const ms = Math.round(performance.now() - started);

@@ -83,7 +83,9 @@ class FakeProject {
     const bad = text.includes("fail");
     const leak = text.includes("leak");
     const diagnostics = leak
-      ? [{ severity: "error", code: "leak", message: "the answer reaches the paper" }]
+      ? [{ severity: "error", code: "leak", message: "the answer reaches the paper",
+        location: { path: "main.fol", bytes: { start: 0, end: 4 }, start: { line: 1, column: 1 }, end: { line: 1, column: 5 } },
+        hints: ["allow it in [leaks]"] }]
       : text.includes("unread")
         ? [{ severity: "warning", code: "leak-unsearched", message: "its text was not read" }]
         : [{ severity: bad ? "error" : "warning", code: null, message: bad ? "broken" : "careful" }];
@@ -671,7 +673,7 @@ test("a window exports the builds where the manifest puts them, and says which c
   // What the export dialog shows of each (#1571): the leak check, the
   // warnings and a Word or PowerPoint file's export report.
   assert.equal(exported.files[0].leaks, "passed");
-  assert.deepEqual(exported.files[0].diagnostics, [{ severity: "warning", code: null, message: "careful" }]);
+  assert.deepEqual(exported.files[0].diagnostics, [{ severity: "warning", code: null, message: "careful", at: null, hints: [] }]);
   assert.equal(exported.files[0].report, null);
   assert.deepEqual(exported.files[1].report, [{ kind: "font", family: "Inter", embedded: false }]);
   const writes = sent.filter((m) => m.type === "write");
@@ -712,7 +714,7 @@ test("a build that leaks is written nowhere and says what leaked", async () => {
   const exported = await a.exportBuilds([{ target: "pdf", variant: "exam", version: null }]);
   assert.equal(exported.files[0].path, null);
   assert.equal(exported.files[0].leaks, "leaked");
-  assert.deepEqual(exported.files[0].leakMessages, ["the answer reaches the paper"]);
+  assert.deepEqual(exported.files[0].leakMessages, ["the answer reaches the paper (main.fol, line 1)"]);
   assert.equal(sent.filter((m) => m.type === "write" && m.path.startsWith("out/")).length, 0);
   // A file whose text the check could not search is written, and not passed.
   a.transact("main.fol", "Type", [{ op: "editSource", range: { start: 0, end: 5 }, text: "unread " }], null);
