@@ -326,7 +326,14 @@ fn items_widget(written: Option<&Written>) -> Option<FormWidget> {
             SyntaxKind::LineComment | SyntaxKind::BlockComment => return None,
             kind if kind.is_trivia() => {}
             SyntaxKind::Named if dict => {
-                // `name: value`: the name first, the value last.
+                // `name: value`: the name first, the value last; a
+                // comment around the colon would be lost too.
+                if child
+                    .children()
+                    .any(|c| matches!(c.kind(), SyntaxKind::LineComment | SyntaxKind::BlockComment))
+                {
+                    return None;
+                }
                 let mut parts = child.children().filter(|c| !c.kind().is_trivia());
                 let name = parts.next().filter(|n| n.kind() == SyntaxKind::Ident)?;
                 let value = parts.last()?;
@@ -1082,6 +1089,7 @@ mod tests {
             "(:)",
             "([a], 1)",
             "(1, /* m */ 2)",
+            "(angle: /* launch */ 30, speed: 12)",
             "(1,\n 2)",
             "f(1, 2)",
         ] {

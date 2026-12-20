@@ -33,7 +33,7 @@ import { EditorView } from "@codemirror/view";
 import type { Extension } from "@codemirror/state";
 import type { Diagnostic, StyleDeclaration } from "./core.ts";
 import type { FormField } from "./core.ts";
-import { controlKind, dataFileSource, functionSource, itemsSource, pathFrom, readerFor, resolvedPath, shownValue, typedParams } from "./inspector.ts";
+import { controlKind, dataFileSource, oneFormula, functionSource, itemsSource, pathFrom, readerFor, resolvedPath, shownValue, typedParams } from "./inspector.ts";
 import type {
   BuildSwitcher, DiagnosticsPanel, InsertMenu, Inspector, Model, Panels, StepStrip, StylePanel,
 } from "./models.ts";
@@ -326,6 +326,11 @@ function fieldControl(model: Inspector, f: FormField, id: string, key: string): 
     if (!input.isConnected) return;
     const value = input.value;
     if (value === shown || value === made) return;
+    // A formula box holds one value: anything more is refused (#160).
+    if (kind === "expression" && value.trim() !== "" && !oneFormula(value)) {
+      input.value = shown;
+      return;
+    }
     made = value;
     // A value written as source: hosts count it as a touch of source (#160).
     if (kind === "source") {

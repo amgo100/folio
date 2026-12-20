@@ -4,7 +4,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
-import { controlKind, itemsSource } from "../src/index.ts";
+import { controlKind, itemsSource, oneFormula } from "../src/index.ts";
 
 test("a tuple or dictionary is written from its items", () => {
   const item = (text, name = null) => ({ name, text });
@@ -27,4 +27,15 @@ test("a value no widget shows is a formula where it is one expression", () => {
   assert.equal(controlKind(field({ kind: "text", multiline: false }, '"a " + str(x)', true)), "expression");
   assert.equal(controlKind(field({ kind: "text", multiline: false }, '"a"', true)), "text");
   assert.equal(controlKind(field({ kind: "items", dict: false, items: [] }, "(0, 1)", true)), "items");
+});
+
+test("an item stays one value", () => {
+  const item = (text) => ({ name: null, text });
+  for (const bad of ["16 // m", "1, 2", "a: 1", "x)", "(1", "1 /* m */", '"open', "a\nb"]) {
+    assert.equal(oneFormula(bad), false, bad);
+    assert.equal(itemsSource([item("0"), item(bad)], false), null, bad);
+  }
+  for (const good of ["16", '"a, b: // c"', "f(1, 2)", "(a: 1)", "on-step(1)", '"a \\" b"']) {
+    assert.equal(oneFormula(good), true, good);
+  }
 });

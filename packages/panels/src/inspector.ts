@@ -236,11 +236,39 @@ export function importedSource(project: string,
  * `(a,)` for one positional item, `(angle: 30)`; null where an item is
  * empty.
  */
+/**
+ * Whether a formula typed in a box stays one value where it is written:
+ * one line, brackets balanced, strings closed, no comment, and no comma or
+ * colon outside brackets, which would add an item or an argument (#160).
+ */
+export function oneFormula(text: string): boolean {
+  const t = text.trim();
+  if (t === "" || /[\r\n]/.test(t)) return false;
+  const open: string[] = [];
+  let quoted = false;
+  for (let i = 0; i < t.length; i++) {
+    const c = t[i];
+    if (quoted) {
+      if (c === "\\") i++;
+      else if (c === '"') quoted = false;
+      continue;
+    }
+    if (c === '"') quoted = true;
+    else if (c === "/" && (t[i + 1] === "/" || t[i + 1] === "*")) return false;
+    else if (c === "(" || c === "[" || c === "{") open.push(c);
+    else if (c === ")" || c === "]" || c === "}") {
+      const want = c === ")" ? "(" : c === "]" ? "[" : "{";
+      if (open.pop() !== want) return false;
+    } else if ((c === "," || c === ":") && open.length === 0) return false;
+  }
+  return !quoted && open.length === 0;
+}
+
 export function itemsSource(items: { name: string | null; text: string }[], dict: boolean): string | null {
   const parts: string[] = [];
   for (const item of items) {
     const text = item.text.trim();
-    if (text === "" || (dict && item.name === null)) return null;
+    if (!oneFormula(text) || (dict && item.name === null)) return null;
     parts.push(dict ? `${item.name}: ${text}` : text);
   }
   if (parts.length === 0) return dict ? "(:)" : "()";
