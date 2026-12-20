@@ -482,6 +482,7 @@ fn declaration_edits(
     let path = match rule {
         RuleRef::At { path, .. } | RuleRef::New { path, .. } => path.clone(),
     };
+    let property = current_name(world, property);
     let source = sheet_source(world, &path)?;
     let text = source.text().to_owned();
     let all = rules(world, &path)?;
@@ -514,7 +515,7 @@ fn declaration_edits(
             let decls: Vec<&SheetDeclaration> = rule
                 .declarations
                 .iter()
-                .filter(|d| declares(d, property))
+                .filter(|d| names(world, &d.property, property))
                 .collect();
             match decls.last() {
                 // Written by its new name where it had an old one (#1559).
@@ -527,7 +528,11 @@ fn declaration_edits(
             }
         }
         (Some(rule), None) => {
-            for decl in rule.declarations.iter().filter(|d| declares(d, property)) {
+            for decl in rule
+                .declarations
+                .iter()
+                .filter(|d| names(world, &d.property, property))
+            {
                 edits.delete(declaration_extent(&text, decl));
             }
         }
@@ -1148,6 +1153,7 @@ fn format_with(
     value: Option<&str>,
     hint: bool,
 ) -> Result<StyleChange, StyleEditError> {
+    let property = current_name(world, property);
     let Some(element) = element_written(world, target, variant, path, range)? else {
         return Err(StyleEditError::NoElement);
     };
@@ -1380,7 +1386,7 @@ fn override_text(
             .any(|pair| {
                 pair.get()
                     .cast::<ast::Named<'_>>()
-                    .is_some_and(|n| n.name().get() == property)
+                    .is_some_and(|n| names(world, n.name().get(), property))
             })
     });
     // A hint asked for where the call sets the property in a way it cannot
@@ -1453,9 +1459,18 @@ fn override_text(
     let mine = pairs.iter().rposition(|p| {
         p.get()
             .cast::<ast::Named<'_>>()
-            .is_some_and(|n| n.name().get() == property)
+            .is_some_and(|n| names(world, n.name().get(), property))
     });
     match (mine, value) {
+        // Written by its new name where it had an old one (#1559).
+        (Some(i), Some(value))
+            if pairs[i]
+                .get()
+                .cast::<ast::Named<'_>>()
+                .is_some_and(|n| n.name().get() != property) =>
+        {
+            edits.replace(pairs[i].range(), eco_format!("{property}: {value}"));
+        }
         (Some(i), Some(value)) => {
             let pair = &pairs[i];
             let expr = pair
@@ -1883,8 +1898,19 @@ fn quoted(name: &str) -> EcoString {
     eco_format!("\"{}\"", name.replace('\\', "\\\\").replace('"', "\\\""))
 }
 
-/// Whether a declaration sets `property`, by its name or by the name it had
-/// before it was renamed (#1559).
-fn declares(decl: &SheetDeclaration, property: &str) -> bool {
-    decl.property == property || renamed_property(&decl.property) == Some(property)
+/// The name a property is written by now: a built-in property's new name
+/// for the name it had before it was renamed, where nothing else is called
+/// that, as the compiler reads it (#1559).
+fn current_name<'a>(world: &World, property: &'a str) -> &'a str {
+    match renamed_property(property) {
+        Some(new) if check_property(world, property).is_err() => new,
+        _ => property,
+    }
+}
+
+/// Whether a property written as `written`, in a sheet or an `override`,
+/// is `property`, by its name or by the name it had before it was renamed
+/// (#1559).
+fn names(world: &World, written: &str, property: &str) -> bool {
+    written == property || current_name(world, written) == property
 }
