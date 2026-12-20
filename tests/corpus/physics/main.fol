@@ -1,0 +1,37 @@
+#doc(title: [Light from the stars], subject: "Physics notes: photons, distances and black bodies")
+
+// The physics component's constants and units (SPEC §13.6): each constant
+// by its value, its symbol or both, and distances in light-years, parsecs
+// and astronomical units.
+
+= Photons
+
+Light travels through a vacuum at #constant("c", digits: 3). A photon of
+frequency $f$ carries the energy
+
+$ E = constant("h", show: "symbol") f $
+
+where #constant("h", show: "both", digits: 3) is the Planck constant. An
+electron accelerated through $qty(1, "V")$ gains $qty(1, "eV")$ of energy:
+its charge, #constant("e", digits: 4), times one volt.
+
+= Distances
+
+The Earth is $qty(1, "AU")$ from the Sun. Proxima Centauri, the nearest
+star, is $qty(4.24, "ly")$ away, or $qty(1.30, "pc")$: a parsec is about
+$qty(3.26, "ly")$.
+
+= Black bodies
+
+A star of radius $r$ and surface temperature $T$ radiates the power
+
+$ P = 4 pi r^2 constant("sigma", show: "symbol") T^4 $
+
+with $constant("sigma", show: "both", digits: 3)$.
+
+= Gases
+
+One mole holds #constant("N_A", show: "both", digits: 4) particles, and
+$p V = n constant("R", show: "symbol") T$ with
+$constant("R", show: "both", digits: 3)$. At sea level the air presses at
+$qty(1, "atm")$, about $qty(1.01, "bar")$.

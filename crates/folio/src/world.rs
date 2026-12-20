@@ -243,9 +243,10 @@ impl WorldBuilder {
     /// their default stylesheets apply: those that exist so far, the exam
     /// (`folio-component-exam`), the plot (`folio-component-plot`), the
     /// timer (`folio-component-timer`), the inputs
-    /// (`folio-component-inputs`) and multicol (`folio-component-multicol`).
-    /// A project uses each of them unless its
-    /// `[components]` disables it (SPEC §3.6).
+    /// (`folio-component-inputs`) and multicol (`folio-component-multicol`),
+    /// which a project uses unless its `[components]` disables them (SPEC
+    /// §3.6), then physics (`folio-component-physics`), which a project
+    /// uses only where it declares it (`physics = { version = "0" }`).
     pub fn first_party() -> Registry {
         let mut registry = Registry::new();
         registry
@@ -262,6 +263,10 @@ impl WorldBuilder {
             .expect("the first-party components register cleanly");
         registry
             .register(folio_component_multicol::Multicol::new())
+            .expect("the first-party components register cleanly");
+        // In use only where a project declares it (#1561).
+        registry
+            .register(folio_component_physics::Physics::new())
             .expect("the first-party components register cleanly");
         registry
     }
