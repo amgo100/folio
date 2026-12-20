@@ -75,7 +75,9 @@ export async function launch(corpus) {
   // Electron refuses some of Node's options, and must not run as Node.
   delete env.NODE_OPTIONS;
   delete env.ELECTRON_RUN_AS_NODE;
-  const args = [main, root];
+  // A profile of its own, so that what one run keeps (the window's layout,
+  // #1567) does not reach the next.
+  const args = [main, root, `--user-data-dir=${join(dir, "profile")}`];
   // Chromium refuses its sandbox to root, as in a container.
   if (process.getuid?.() === 0) args.unshift("--no-sandbox");
   const app = await playwright._electron.launch({ executablePath: electron, args, env });

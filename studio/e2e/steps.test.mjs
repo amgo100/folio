@@ -21,6 +21,8 @@ const CONTROL = '#uncover("2-")[The horizontal component';
 test("a deck's step editor moves a control a step by the keyboard", { skip }, async () => {
   const { window, until, caretBefore } = studio;
   await until("the step editor reads the deck's slides", (s) => (s.stepEditor?.slides ?? 0) > 0);
+  // A deck's panels offer the Steps tab (#1567).
+  await window.getByRole("tab", { name: "Steps" }).click();
   const editor = window.locator("#step-editor");
   assert.ok(await editor.isVisible(), "the step editor is shown for a deck");
   // The caret on the control's slide: the editor draws that slide's steps.

@@ -1,4 +1,5 @@
 - banner:
+  - text: project main.fol · saved
   - button "New project…"
   - button "Open project…"
   - combobox "variant":
@@ -7,18 +8,16 @@
   - combobox "target":
     - option "pdf" [selected]
     - option "docx"
-  - text: View
-  - combobox "View":
-    - option "Pages" [selected]
-    - option "Word outline"
-  - text: Beside it
+  - text: Compare
   - combobox "Variant beside it":
     - option "—" [selected]
     - option "markscheme"
   - checkbox "Show hidden"
   - text: Show hidden
+  - radiogroup "View":
+    - radio "Pages" [checked]
+    - radio "Word outline"
+  - button "Search or run a command": Search or run a command Ctrl Shift P
   - button "Save"
-  - button "−"
-  - text: 100%
-  - button "+"
-  - status: "project: 8 pages"
+  - button "Present"
+  - button "Export"

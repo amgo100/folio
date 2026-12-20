@@ -50,7 +50,7 @@ for (const file of walk(src)) {
     const text = strip(readFileSync(file, "utf8"), file)
       .replace(IMPORT, (whole, head, q, spec) => (spec.startsWith(".") ? `${head}${q}${jsName(spec)}${q}` : whole));
     writeFileSync(jsName(out), text);
-  } else if (/\.(html|css)$/.test(file)) {
+  } else if (/\.(html|css|woff2)$/.test(file) || /[\\/]fonts[\\/][^\\/]+\.(txt|md)$/.test(file)) {
     copyFileSync(file, out);
   }
 }

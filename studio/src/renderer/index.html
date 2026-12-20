@@ -2,51 +2,126 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' blob:; connect-src 'none'; font-src 'none'; object-src 'none'; media-src 'none'; frame-src 'none'; worker-src 'none'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' blob:; connect-src 'none'; font-src 'self'; object-src 'none'; media-src 'none'; frame-src 'none'; worker-src 'none'; base-uri 'none'; form-action 'none'">
 <title>Folio Studio</title>
 <link rel="stylesheet" href="style.css">
 <script type="module" src="app.js"></script>
 </head>
 <body class="no-project no-deck">
-<header class="toolbar">
-  <button type="button" id="new-project-button">New project…</button>
-  <button type="button" id="open">Open project…</button>
+<header class="titlebar">
+  <div class="brand">
+    <span class="logo" aria-hidden="true">F</span>
+    <span class="names"><span id="project-name" class="project-name">Folio Studio</span><span id="doc-state" class="doc-state"></span></span>
+  </div>
+  <button type="button" id="new-project-button" class="tb icon" title="New project…" aria-label="New project…">
+    <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 1.5h5l3 3v10H4z M8 7.5v5 M5.5 10h5"/></svg></button>
+  <button type="button" id="open" class="tb icon" title="Open project…" aria-label="Open project…">
+    <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M1.5 3.5h4.5l1.5 1.5h7v8h-13z"/></svg></button>
+  <span class="sep" aria-hidden="true"></span>
   <folio-build-switcher id="builds"></folio-build-switcher>
-  <label>View <select id="view" aria-label="View"></select></label>
-  <label>Beside it <select id="compare" aria-label="Variant beside it"></select></label>
-  <label><input type="checkbox" id="ghosts" disabled> Show hidden</label>
-  <button type="button" id="save" disabled>Save</button>
-  <span class="zoom"><button type="button" id="zoom-out" title="Zoom out">−</button><span id="zoom">100%</span><button type="button" id="zoom-in" title="Zoom in">+</button></span>
-  <span id="pin" class="pin" hidden></span>
-  <span id="touches" class="touches" role="status" hidden></span>
-  <span id="status" role="status"></span>
+  <label class="compare" title="Compare with another variant"><svg viewBox="0 0 16 16" aria-hidden="true"><rect x="1.5" y="2.5" width="5.5" height="11" rx="1"/><rect x="9" y="2.5" width="5.5" height="11" rx="1"/></svg><span class="label">Compare</span> <select id="compare" aria-label="Variant beside it"></select></label>
+  <label class="check" title="Show what this variant hides"><input type="checkbox" id="ghosts" disabled> <span class="label">Show hidden</span></label>
+  <span class="sep" aria-hidden="true"></span>
+  <div id="view" class="segmented" role="radiogroup" aria-label="View"></div>
+  <span class="grow"></span>
+  <button type="button" id="search" class="search" aria-label="Search or run a command" aria-keyshortcuts="Control+Shift+P">
+    <svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="7" cy="7" r="4.5"/><path d="M10.5 10.5 14 14"/></svg>
+    <span class="search-text">Search or run a command</span><kbd>Ctrl Shift P</kbd></button>
+  <span class="grow"></span>
+  <button type="button" id="save" class="tb outlined" disabled aria-keyshortcuts="Control+S">Save</button>
+  <button type="button" id="present" class="tb outlined" aria-keyshortcuts="F5">
+    <svg viewBox="0 0 16 16" aria-hidden="true" class="fill"><path d="M5 3.5v9l7-4.5z"/></svg><span class="label">Present</span></button>
+  <button type="button" id="export" class="tb primary" aria-keyshortcuts="Control+E">Export</button>
 </header>
-<div class="semantic"><folio-toolbar id="semantic" aria-label="Semantic toolbar"></folio-toolbar></div>
-<div class="body">
-  <folio-step-strip id="steps" aria-label="Slides and steps"></folio-step-strip>
-  <main id="pages" aria-label="Pages">
-    <folio-editor id="editor" tabindex="0" aria-label="Page editor"></folio-editor>
-    <folio-page-mirror id="mirror" visually-hidden role="region" aria-label="Text of page 1"></folio-page-mirror>
-    <folio-docx-outline id="outline" aria-label="Word outline"></folio-docx-outline>
-    <folio-editor id="compare-editor" tabindex="0" aria-label="Page editor of the variant beside it"></folio-editor>
-  </main>
-  <aside class="panels" aria-label="Panels">
-    <section id="spelling" class="spelling" aria-live="polite" hidden></section>
-    <section><h2 id="comments-title">Comments</h2><div id="comments" class="comments" role="region" aria-labelledby="comments-title"></div></section>
-    <section><h2 id="definitions-title">Definitions</h2><folio-definitions id="definitions" aria-labelledby="definitions-title"></folio-definitions></section>
-    <section><h2>Element</h2><folio-inspector id="inspector"></folio-inspector></section>
-    <section><h2>Style</h2><folio-style-panel id="styles"></folio-style-panel></section>
-    <section class="local-formatting"><folio-local-formatting id="local-formatting" aria-label="Local formatting"></folio-local-formatting></section>
-    <section><h2>Style rules</h2><folio-style-editor id="style-editor"></folio-style-editor></section>
-    <section><h2>Masters</h2><folio-master-editor id="masters"></folio-master-editor></section>
-    <section class="deck-only"><h2>Steps</h2><folio-step-editor id="step-editor"></folio-step-editor></section>
-    <section><h2>Diagnostics</h2><folio-diagnostics id="diagnostics"></folio-diagnostics></section>
+<div class="frame">
+  <nav id="navigator" class="region start" data-region="navigator" aria-label="Document">
+    <div class="region-head">
+      <div role="tablist" aria-label="Document panels"></div>
+      <button type="button" class="region-toggle" aria-controls="navigator-body"></button>
+    </div>
+    <div class="region-body" id="navigator-body">
+      <section data-tab="slides" data-title="Slides" class="deck-only">
+        <folio-step-strip id="steps" aria-label="Slides and steps"></folio-step-strip>
+      </section>
+      <section data-tab="definitions" data-title="Definitions">
+        <folio-definitions id="definitions" aria-label="Definitions"></folio-definitions>
+      </section>
+    </div>
+  </nav>
+  <div class="splitter" data-splitter="navigator" role="separator" aria-orientation="vertical" tabindex="0" aria-label="Width of the navigator"></div>
+  <div class="centre">
+    <div class="centre-view">
+      <div class="semantic"><folio-toolbar id="semantic" aria-label="Semantic toolbar"></folio-toolbar></div>
+      <main id="pages" aria-label="Pages">
+        <folio-editor id="editor" tabindex="0" aria-label="Page editor"></folio-editor>
+        <folio-page-mirror id="mirror" visually-hidden role="region" aria-label="Text of page 1"></folio-page-mirror>
+        <folio-editor id="compare-editor" tabindex="0" aria-label="Page editor of the variant beside it"></folio-editor>
+      </main>
+      <div class="page-nav" role="group" aria-label="Zoom">
+        <button type="button" id="zoom-out" class="tb" title="Zoom out" aria-label="Zoom out" aria-keyshortcuts="Control+-">−</button>
+        <span id="zoom" class="zoom-level">100%</span>
+        <button type="button" id="zoom-in" class="tb" title="Zoom in" aria-label="Zoom in" aria-keyshortcuts="Control+=">+</button>
+      </div>
+    </div>
+    <div class="splitter" data-splitter="dock" role="separator" aria-orientation="horizontal" tabindex="0" aria-label="Height of the dock"></div>
+    <section id="dock" class="region bottom" data-region="dock" aria-label="Source and problems">
+      <div class="region-head">
+        <div role="tablist" aria-label="Dock panels"></div>
+        <span id="source-path" class="dock-note"></span>
+        <button type="button" class="region-toggle" aria-controls="dock-body" aria-keyshortcuts="Control+`"></button>
+      </div>
+      <div class="region-body" id="dock-body">
+        <section data-tab="source" data-title="Source">
+          <folio-source-pane id="source"></folio-source-pane>
+        </section>
+        <section data-tab="problems" data-title="Problems">
+          <folio-diagnostics id="diagnostics"></folio-diagnostics>
+        </section>
+        <section data-tab="outline" data-title="Word outline" class="docx-only">
+          <folio-docx-outline id="outline" aria-label="Word outline"></folio-docx-outline>
+        </section>
+      </div>
+    </section>
+  </div>
+  <div class="splitter" data-splitter="context" role="separator" aria-orientation="vertical" tabindex="0" aria-label="Width of the panels"></div>
+  <aside id="context" class="region end" data-region="context" aria-label="Selection">
+    <div class="region-head">
+      <div role="tablist" aria-label="Selection panels"></div>
+      <button type="button" class="region-toggle" aria-controls="context-body"></button>
+    </div>
+    <div class="region-body" id="context-body">
+      <section data-tab="element" data-title="Element">
+        <section id="spelling" class="spelling" aria-live="polite" hidden></section>
+        <folio-inspector id="inspector"></folio-inspector>
+        <div class="local-formatting"><folio-local-formatting id="local-formatting" aria-label="Local formatting"></folio-local-formatting></div>
+      </section>
+      <section data-tab="style" data-title="Style">
+        <folio-style-panel id="styles"></folio-style-panel>
+        <h2>Style rules</h2>
+        <folio-style-editor id="style-editor"></folio-style-editor>
+        <h2>Masters</h2>
+        <folio-master-editor id="masters"></folio-master-editor>
+      </section>
+      <section data-tab="steps" data-title="Steps" class="deck-only">
+        <folio-step-editor id="step-editor"></folio-step-editor>
+      </section>
+      <section data-tab="comments" data-title="Comments">
+        <div id="comments" class="comments" role="region" aria-label="Comments"></div>
+      </section>
+    </div>
   </aside>
 </div>
-<section class="source" aria-label="Source">
-  <h2 id="source-path">Source</h2>
-  <folio-source-pane id="source"></folio-source-pane>
-</section>
+<footer class="statusbar">
+  <span id="build-state" class="build-state" aria-hidden="true"></span>
+  <span id="status" class="status" role="status"></span>
+  <span class="grow"></span>
+  <button type="button" id="problems" class="tb small">No problems</button>
+  <span id="touches" class="touches" role="status" hidden></span>
+  <span id="pin" class="pin" hidden></span>
+  <span id="page-place" class="page-place"></span>
+  <span id="save-state" class="save-state"></span>
+  <button type="button" id="dock-toggle" class="tb small" aria-controls="dock" aria-keyshortcuts="Control+`">Source <kbd>Ctrl `</kbd></button>
+</footer>
 <dialog id="palette" class="palette" aria-label="Command palette">
   <input type="text" aria-label="Command" placeholder="Type a command" role="combobox" aria-controls="palette-list"
     aria-expanded="true" autocomplete="off" spellcheck="false">
