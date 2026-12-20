@@ -2370,20 +2370,7 @@ impl<'a> Compiler<'a> {
     fn property(&self, decl: ast::Declaration<'_>) -> Option<PropId> {
         let ident = decl.property();
         let namespace = decl.namespace().map(|n| n.get().clone());
-        let mut name = ident.get().as_str();
-        if namespace.is_none()
-            && let Some(new) = renamed_property(name)
-        {
-            self.report(
-                renamed(ident.span(), "property", name, new).with_fix(Fix::replace(
-                    eco_format!("Write `{new}`"),
-                    ident.span(),
-                    new,
-                )),
-            );
-            name = new;
-        }
-        self.resolve(namespace.as_deref(), name, &|| ident.span())
+        self.resolve(namespace.as_deref(), ident.get(), &|| ident.span(), true)
     }
 
     /// Resolves a property named in content, as a key of an `override`
@@ -2392,14 +2379,8 @@ impl<'a> Compiler<'a> {
     /// property is warned of and resolved by its new name (#1559).
     pub(super) fn property_named(&self, text: &str, span: &dyn Fn() -> Span) -> Option<PropId> {
         match text.split_once('.') {
-            Some((namespace, name)) => self.resolve(Some(namespace), name, span),
-            None => match renamed_property(text) {
-                Some(new) => {
-                    self.report(renamed(span(), "property", text, new));
-                    self.resolve(None, new, span)
-                }
-                None => self.resolve(None, text, span),
-            },
+            Some((namespace, name)) => self.resolve(Some(namespace), name, span, false),
+            None => self.resolve(None, text, span, false),
         }
     }
 
@@ -2431,13 +2412,36 @@ impl<'a> Compiler<'a> {
 
     /// Resolves a property name: built-in and office properties first,
     /// then those of components, through the lockfile's bindings for an
-    /// unqualified name (SPEC §3.6). Reports a name that does not resolve.
+    /// unqualified name (SPEC §3.6). Reports a name that does not resolve,
+    /// except a built-in property's old name, which resolves to its new
+    /// one with a warning (#1559), whose fix writes the new name where
+    /// `span` is the name alone (`fix`).
     fn resolve(
         &self,
         namespace: Option<&str>,
         name: &str,
         span: &dyn Fn() -> Span,
+        fix: bool,
     ) -> Option<PropId> {
+        // A name that was a built-in property's, where nothing else
+        // answers to it: a component may declare a property of that name.
+        let bare = namespace.is_none();
+        let renamed_to =
+            |unknown: &dyn Fn() -> Option<PropId>| match renamed_property(name).filter(|_| bare) {
+                Some(new) => {
+                    let mut diagnostic = renamed(span(), "property", name, new);
+                    if fix {
+                        diagnostic = diagnostic.with_fix(Fix::replace(
+                            eco_format!("Write `{new}`"),
+                            span(),
+                            new,
+                        ));
+                    }
+                    self.report(diagnostic);
+                    self.resolve(None, new, span, false)
+                }
+                None => unknown(),
+            };
         let written = match namespace {
             Some(namespace) => eco_format!("{namespace}.{name}"),
             None => name.into(),
@@ -2473,7 +2477,7 @@ impl<'a> Compiler<'a> {
                 .find(&QualifiedName::unqualified(plain.clone()))
             {
                 Some(id) => Some(id),
-                None => unknown(confusable(name)),
+                None => renamed_to(&|| unknown(confusable(name))),
             };
         }
         if namespace.is_none()
@@ -2496,7 +2500,7 @@ impl<'a> Compiler<'a> {
                 self.report(Diagnostic::error(span(), error.to_string()));
                 None
             }
-            _ => unknown(confusable(name)),
+            _ => renamed_to(&|| unknown(confusable(name))),
         }
     }
 
