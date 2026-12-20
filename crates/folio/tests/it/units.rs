@@ -126,6 +126,12 @@ fn polish_speech_takes_the_declared_forms() {
     let text = "$qty(5, \"pc\")$\n";
     let world = world_with(PACKAGE, "pl", text);
     assert_eq!(spoken_in(&world, text, "5"), "5 parseków");
+    // A unit without Polish words says its English name, in English's
+    // number: a fraction is plural.
+    let text = "$qty(2.5, \"ly\")$\n";
+    let world = world_with(PACKAGE, "pl", text);
+    let said = spoken_in(&world, text, "2");
+    assert!(said.ends_with("light-years"), "{said}");
 }
 
 #[test]

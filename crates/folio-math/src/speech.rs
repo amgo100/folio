@@ -687,11 +687,11 @@ fn unit_name(symbol: &str, form: Form, lang: SpeechLang, registry: &UnitRegistry
             .to_string(),
             _ => match form {
                 // Polish forms that have no Polish words say the English
-                // name, in the number the count asks for.
-                Form::Singular | Form::Accusative | Form::GenitiveSingular => {
-                    words.english.to_string()
+                // name, in the number English says: a fraction is plural.
+                Form::Singular | Form::Accusative => words.english.to_string(),
+                Form::Plural | Form::GenitivePlural | Form::GenitiveSingular => {
+                    words.english_plural.to_string()
                 }
-                Form::Plural | Form::GenitivePlural => words.english_plural.to_string(),
             },
         }
     };
