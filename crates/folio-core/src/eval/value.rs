@@ -139,8 +139,8 @@ impl Value {
     }
 
     /// The value as [`Value::repr`] writes it, up to about `limit` bytes,
-    /// and whether that is all of it. The work is bounded by the limit, as
-    /// [`Value::repr_within`]'s is.
+    /// and whether that is all of it. The work is bounded by the limit:
+    /// every part writes at least one byte.
     pub fn repr_up_to(&self, limit: usize) -> (EcoString, bool) {
         let mut out = EcoString::new();
         let whole = self.write_repr(&mut out, limit).is_ok();
