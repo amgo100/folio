@@ -347,17 +347,33 @@ fn rows_without_a_closing_pipe_count_their_last_cell() {
         |tx| tx.insert_column(at, true),
     );
     // A label alone after the last pipe is the row's last cell's, not a
-    // cell of its own.
+    // cell of its own, and stays with it.
     let labelled = "#grid[\n  | a | b |\n  | Total | 5 | <t>\n]\n";
     let at = labelled.find('5').unwrap();
     check(
         labelled,
-        "#grid[\n  | a     |\n  | Total | <t>\n]\n",
-        |tx| tx.delete_column(at),
+        "#grid[\n  | a     || b |\n  | Total || 5 | <t>\n]\n",
+        |tx| tx.insert_column(at, false),
     );
-    check(
-        labelled,
-        "#grid[\n  | a     | b ||\n  | Total | 5 || <t>\n]\n",
-        |tx| tx.insert_column(at, true),
-    );
+    assert!(matches!(
+        refused(labelled, |tx| tx.insert_column(at, true)),
+        EditError::TableSpans(_)
+    ));
+    assert!(matches!(
+        refused(labelled, |tx| tx.delete_column(at)),
+        EditError::TableSpans(_)
+    ));
+    let at = labelled.find("Total").unwrap();
+    check(labelled, "#grid[\n  | b |\n  | 5 | <t>\n]\n", |tx| {
+        tx.delete_column(at)
+    });
+    // An open grid of one column is still a grid of one column.
+    let single = "#grid[\n  | a\n  | b\n]\n";
+    let at = single.find('a').unwrap();
+    check(single, "#grid[\n  | a ||\n  | b ||\n]\n", |tx| {
+        tx.insert_column(at, true)
+    });
+    check(single, "#grid[\n  | a\n  |   |\n  | b\n]\n", |tx| {
+        tx.insert_row(at, true)
+    });
 }

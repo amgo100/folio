@@ -144,6 +144,12 @@ impl Transaction<'_> {
             if columns(r)? != width {
                 return Err(EditError::TableSpans(at));
             }
+            // A label alone after the row's last pipe is its last cell's: a
+            // column put after that cell or that cell deleted would give it
+            // to another.
+            if index + 1 == width && insert != Some(false) && row_label(r) {
+                return Err(EditError::TableSpans(at));
+            }
             let pipes: Vec<_> = r
                 .children()
                 .filter(|c| c.kind() == SyntaxKind::TablePipe)
@@ -361,7 +367,8 @@ fn columns(row: &LinkedNode<'_>) -> Result<usize, EditError> {
                         })
             })
     });
-    if spans || pipes < 2 || cells == 0 {
+    // A row of one pipe is a cell only where it is written open: `| a`.
+    if spans || cells == 0 || (pipes < 2 && !open_row(row)) {
         return Err(EditError::TableSpans(row.offset()));
     }
     Ok(cells)
@@ -375,11 +382,7 @@ fn cells<'a>(row: &LinkedNode<'a>) -> Vec<LinkedNode<'a>> {
         .children()
         .filter(|c| c.kind() == SyntaxKind::Markup)
         .collect();
-    let open = row
-        .children()
-        .next_back()
-        .is_some_and(|c| c.kind() == SyntaxKind::Markup);
-    if open
+    if open_row(row)
         && cells.len() > 1
         && let Some(last) = cells.last()
         && last.children().any(|c| c.kind() == SyntaxKind::Label)
@@ -390,6 +393,24 @@ fn cells<'a>(row: &LinkedNode<'a>) -> Vec<LinkedNode<'a>> {
         cells.pop();
     }
     cells
+}
+
+/// Whether a pipe row is written without a closing pipe, its last child
+/// the markup after its last pipe.
+fn open_row(row: &LinkedNode<'_>) -> bool {
+    row.children()
+        .next_back()
+        .is_some_and(|c| c.kind() == SyntaxKind::Markup)
+}
+
+/// Whether a pipe row ends with a label written alone after its last
+/// pipe, which [`cells`] leaves out.
+fn row_label(row: &LinkedNode<'_>) -> bool {
+    cells(row).len()
+        < row
+            .children()
+            .filter(|c| c.kind() == SyntaxKind::Markup)
+            .count()
 }
 
 /// The column of the cell of a row that holds byte `at`: the number of
