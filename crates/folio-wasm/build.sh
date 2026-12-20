@@ -13,7 +13,7 @@ export CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUSTFLAGS="${CARGO_TARGET_WASM32_UNKN
 export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-../../target/folio-wasm}"
 pkg="${FOLIO_WASM_PKG:-pkg}"
 # FOLIO_WASM_FEATURES: Cargo's feature flags, such as
-# `--no-default-features --features spell` for a module without citations
+# `--no-default-features` for a module without spell checking
 # (Cargo.toml's [features]).
 # shellcheck disable=SC2086
 cargo build --release --locked --target wasm32-unknown-unknown ${FOLIO_WASM_FEATURES:-}

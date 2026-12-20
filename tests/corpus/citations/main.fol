@@ -6,7 +6,7 @@ Newton's laws of motion and his law of gravitation were first set out together i
 
 For a modern treatment of both, the second volume of the Feynman lectures #cite(<feynman1964>) is still the best place to start; return to Newton #cite(<newton1687>) once you have.
 
-#let books = bib("refs.bib").filter(e => e.type == "book")
+#let books = read("refs.bib", format: "bib").filter(e => e.type == "book")
 The reading list holds #books.len() books, the oldest from #books.at(0).year.
 
 = References

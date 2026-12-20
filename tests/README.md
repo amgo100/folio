@@ -96,12 +96,9 @@ Run a single test in full with `FOLIO_TEST_FULL=1 cargo test -p folio
 --test determinism` or `FOLIO_TEST_FULL=1 cargo test -p folio-testkit
 --test it differential::`.
 
-The compiler's optional parts, the Cargo features `citations` and `spell`
-(SPEC §2.2, D-1565-1), are on in every test. Per PR, the wasm32 step
-builds `folio` and `folio-node` without them under clippy; in full,
-`cargo test -p folio --no-default-features --test it citations_off::`
-checks that a build without `citations` reports each citation and
-bibliography as `citations-unavailable`.
+The compiler's optional part, the Cargo feature `spell` (SPEC §2.2,
+D-1565-1), is on in every test. Per PR, the wasm32 step builds `folio`
+and `folio-node` without it under clippy.
 
 `cargo test -p folio-testkit --test it roundtrip::` is the editor core's
 exit check (SPEC §12.4, §15; #149), the same per PR and in full: 1,000

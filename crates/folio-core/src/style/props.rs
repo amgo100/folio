@@ -607,10 +607,6 @@ static BUILTINS: LazyLock<Vec<Property>> = LazyLock::new(|| {
         Layout,
     );
     prop("lang", any_of([Auto, Str]), Value::Auto, Layout);
-    // SPEC §4.5, D-61-3: the CSL style of citations and bibliographies, by
-    // the name of a style hayagriva bundles ("ieee", "apa",
-    // "chicago-author-date"), read on `doc`.
-    prop("citation-style", Str, Value::Str("ieee".into()), Layout);
     prop(
         "color",
         PropertyType::Color,
@@ -1475,7 +1471,6 @@ mod tests {
         assert!(!get("font").keyword_form("Arial"));
         assert!(!get("numbering").keyword_form("a"));
         assert!(!get("marker").keyword_form("auto"));
-        assert!(!get("citation-style").keyword_form("apa"));
         assert!(get("font").accepts_string("Arial"));
     }
 }

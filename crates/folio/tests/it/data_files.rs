@@ -1,5 +1,5 @@
 //! Data files saved with a UTF-8 byte order mark (SPEC §4.4): `read`,
-//! `csv`, `json`, `toml`, `yaml` and `bib` leave the mark out, and the
+//! `csv`, `json`, `toml`, `yaml` and components' importers leave the mark out, and the
 //! errors in such a file point at the right bytes of the file on disk.
 
 use folio::{Diagnostic, Target, World, diag};
@@ -9,6 +9,9 @@ const MANIFEST: &str = "\
 entry = \"main.fol\"
 edition = \"2027\"
 compiler = \"0.0.0\"
+
+[components]
+citations = {}
 ";
 
 /// The UTF-8 byte order mark, as Excel's "CSV UTF-8" and some editors
@@ -82,8 +85,8 @@ fn every_reader_leaves_out_the_mark() {
          #json(\"a.json\").x \
          #toml(\"a.toml\").x \
          #yaml(\"a.yaml\").x \
-         #bib(\"a.bib\").at(0).key \
-         #bib(\"b.json\").at(0).key\n",
+         #read(\"a.bib\", format: \"bib\").at(0).key \
+         #read(\"b.json\", format: \"csl-json\").at(0).key\n",
         &[
             ("a.txt", "abc"),
             ("a.csv", "abc,d\n"),
@@ -166,10 +169,11 @@ fn errors_point_past_the_mark() {
         errors[0].message,
         "the file is not valid UTF-8 text (line 1, column 3)"
     );
-    // BibTeX, from `bib()` and from a bibliography.
+    // BibTeX, from the citations component's importer and from a
+    // bibliography.
     let bad = [("d.bib", "@book{newton, title = {Principia}\n")];
     for main in [
-        "#bib(\"d.bib\")\n",
+        "#read(\"d.bib\", format: auto)\n",
         "Gravity #cite(<newton>).\n\n#bibliography(\"d.bib\")\n",
     ] {
         let world = self::world(main, &bad);
