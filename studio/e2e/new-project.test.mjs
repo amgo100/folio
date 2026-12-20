@@ -46,7 +46,7 @@ test("a new project is made from a template and opened", { skip }, async () => {
   await chooseFolder(app, folder);
   const { epoch } = await state();
   await create(window, "exam");
-  const main = readFileSync(join(repository, "crates/folio-component-exam/templates/exam/main.fol"), "utf8");
+  const main = readFileSync(join(repository, "crates/folio/packages/exam/template/main.fol"), "utf8");
   const s = await until("the new project is laid out",
     (s) => s.epoch > epoch && s.laidOut && s.pages > 0 && s.text === main, 90_000);
   assert.equal(s.diagnostics, 0, "the template builds without diagnostics");

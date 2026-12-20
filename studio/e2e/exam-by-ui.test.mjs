@@ -57,7 +57,7 @@ test("an exam is written in Studio without opening its source", { skip }, async 
   const create = window.locator("#new-project");
   await create.getByRole("radio", { name: /exam/iu }).check();
   await create.getByRole("button", { name: "Create…" }).click();
-  const template = readFileSync(join(repository, "crates/folio-component-exam/templates/exam/main.fol"), "utf8");
+  const template = readFileSync(join(repository, "crates/folio/packages/exam/template/main.fol"), "utf8");
   await until("the new project is open", (s) => s.epoch > epoch && s.laidOut && s.text === template, 90_000);
 
   // Its title.

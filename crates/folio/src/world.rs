@@ -244,16 +244,17 @@ impl Default for WorldBuilder {
 }
 
 impl WorldBuilder {
-    /// The first-party components (SPEC §13), registered in the order
-    /// their default stylesheets apply: those that exist so far, the exam
-    /// (`folio-component-exam`), the plot (`folio-component-plot`), the
+    /// The native first-party components (SPEC §13), registered in the
+    /// order their default stylesheets apply: the plot
+    /// (`folio-component-plot`), the
     /// timer (`folio-component-timer`), the inputs
     /// (`folio-component-inputs`), multicol (`folio-component-multicol`),
     /// physics (`folio-component-physics`) and citations
     /// (`folio-component-citations`). A project uses each of
     /// them only where its `[components]` declares it (`physics = {}`,
     /// SPEC §3.6). Their default stylesheets, compiled ahead of time, are
-    /// handed to the core (#438, #1558).
+    /// handed to the core (#438, #1558). The exam is not among them: the
+    /// compiler carries it as a package ([`crate::bundled`], #1588).
     pub fn first_party() -> Registry {
         folio_core::style::register_precompiled(crate::first_party_sheets::SHEETS);
         let mut registry = Registry::new();
