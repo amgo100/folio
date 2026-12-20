@@ -28,6 +28,24 @@ export function variantColour(variant: string | null, variants: readonly (string
   return at < 0 ? "#5B6470" : VARIANT_COLOURS[at % VARIANT_COLOURS.length]!;
 }
 
+/**
+ * A variant's colour where components give some variants roles (#1563): its
+ * role's colour, else by its place among the variants without one, from the
+ * colours no role takes, so that no two variants share one.
+ */
+export function roleColour(variant: string | null, variants: readonly (string | null)[],
+  role: (variant: string | null) => { colour: string } | null): string {
+  const own = role(variant);
+  if (own) return own.colour;
+  const taken = new Set(variants.map((v) => role(v)?.colour.toLowerCase()).filter((c) => c !== undefined));
+  const free = VARIANT_COLOURS.filter((c) => !taken.has(c.toLowerCase()));
+  const plain = variants.filter((v) => role(v) === null);
+  const at = plain.indexOf(variant);
+  if (at < 0) return "#5B6470";
+  const colours = free.length > 0 ? free : VARIANT_COLOURS;
+  return colours[at % colours.length]!;
+}
+
 /** A variant's name as the window shows it: capitalised, or "Document" for a project without variants. */
 export function variantLabel(variant: string | null): string {
   return variant === null ? "Document" : variant[0]!.toUpperCase() + variant.slice(1);
@@ -271,7 +289,8 @@ export class Views {
 
   /** A variant's colour: its role's, else by its place among the project's variants. */
   private colour(variant: string | null, variants: readonly (string | null)[]): string {
-    return this.host.role?.(variant)?.colour ?? variantColour(variant, variants);
+    const role = this.host.role;
+    return role ? roleColour(variant, variants, (v) => role(v)) : variantColour(variant, variants);
   }
 
   /** A variant's name as the window shows it: its role's word, else its name capitalised. */
