@@ -4,7 +4,7 @@
 
 use folio::{Diagnostic, Fragment, FragmentItem, Point, Severity, Target, World};
 
-const MANIFEST: &str = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\n\
+const MANIFEST: &str = "[components]\nplot = {}\n\n[project]\nentry = \"main.fol\"\nedition = \"2027\"\n\
                         compiler = \"0.0.0\"\nlang = \"en\"\nstyles = [\"styles/main.fsty\"]\n";
 
 const DATA: &str = "t,v\n0,0.1\n1,4.8\n2,9.9\n3,14.6\n";

@@ -12,6 +12,9 @@ use folio_component_multicol::Multicol;
 use host::FolioHost;
 
 pub(super) const MANIFEST: &str = r#"
+[components]
+multicol = {}
+
 [project]
 entry = "main.fol"
 edition = "2027"

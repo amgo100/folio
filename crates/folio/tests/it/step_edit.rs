@@ -347,7 +347,7 @@ fn a_sliders_form_edits_its_range_and_default() {
 /// A one-slide deck in memory.
 fn small(main: &str) -> World {
     let mut world =
-        World::new("[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n")
+        World::new("[components]\ninputs = {}\n\n[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n")
             .unwrap();
     world.set_source("main.fol", main).unwrap();
     world

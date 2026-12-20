@@ -6,6 +6,9 @@
 use folio::{Diagnostic, Name, Severity, Target, World};
 
 const MANIFEST: &str = "\
+[components]
+plot = {}
+
 [project]
 entry = \"main.fol\"
 edition = \"2027\"

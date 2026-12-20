@@ -11,6 +11,10 @@ use folio::{Event, Name, Target, World};
 use folio_component::{Color, Value};
 
 const MANIFEST: &str = r#"
+[components]
+exam = {}
+inputs = {}
+
 [project]
 entry = "main.fol"
 edition = "2027"
@@ -310,7 +314,7 @@ fn failing_constructs_become_error_markers_and_the_rest_compiles() {
 /// however the call is written.
 #[test]
 fn argument_order_changes_nothing() {
-    let manifest = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
+    let manifest = "[components]\nexam = {}\ninputs = {}\n\n[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
                     styles = [\"styles/main.fsty\"]\n";
     let style = "figure.wide { space-before: 6pt; }\nfigure > caption { font-style: italic; }\n";
     let calls = [

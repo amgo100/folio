@@ -175,7 +175,7 @@ fn shown_slider(dynamics: &Dynamics) -> folio_runtime::ElementId {
     dynamics.on_slide(2).next().unwrap().id
 }
 
-const MANIFEST: &str = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\n\
+const MANIFEST: &str = "[components]\ninputs = {}\n\n[project]\nentry = \"main.fol\"\nedition = \"2027\"\n\
                         compiler = \"0.0.0\"\nlang = \"en\"\nstyles = [\"styles/main.fsty\"]\n";
 
 /// A slide whose region is short but at an angle of 47°, which the

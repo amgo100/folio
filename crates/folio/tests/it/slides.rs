@@ -8,7 +8,7 @@ use folio::{Abs, FragmentItem, Name, Pages, Slides, Target, World};
 /// A world with a notes variant and a slides variant, whose overlay is
 /// `slides`.
 fn world(base: &str, slides: &str, text: &str) -> World {
-    let manifest = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
+    let manifest = "[components]\nexam = {}\n\n[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
                     lang = \"en\"\nstyles = [\"styles/main.fsty\"]\n\n\
                     [variants.notes]\ntargets = [\"pdf\"]\n\n\
                     [variants.slides]\ntargets = [\"pdf\"]\n\

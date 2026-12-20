@@ -4,10 +4,10 @@
 
 use folio::{Fragment, FragmentItem, Name, Severity, Target, World};
 
-const PLAIN: &str = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\n\
+const PLAIN: &str = "[components]\nexam = {}\n\n[project]\nentry = \"main.fol\"\nedition = \"2027\"\n\
                      compiler = \"0.0.0\"\nlang = \"en\"\n";
 
-const GROUPED: &str = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\n\
+const GROUPED: &str = "[components]\nexam = {}\n\n[project]\nentry = \"main.fol\"\nedition = \"2027\"\n\
                        compiler = \"0.0.0\"\nlang = \"en\"\nstyles = [\"main.fsty\"]\n\n\
                        [variants.exam]\ntargets = [\"pdf\"]\n\n\
                        [variants.markscheme]\ntargets = [\"pdf\"]\n\n\
@@ -235,7 +235,7 @@ fn a_shuffled_paper_is_numbered_in_printed_order() {
 }
 
 /// A paper declared in two versions, each shuffled by its version.
-const VERSIONED: &str = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\n\
+const VERSIONED: &str = "[components]\nexam = {}\n\n[project]\nentry = \"main.fol\"\nedition = \"2027\"\n\
                          compiler = \"0.0.0\"\nlang = \"en\"\nstyles = [\"main.fsty\"]\n\
                          versions = [\"A\", \"B\"]\n\n\
                          [variants.exam]\ntargets = [\"pdf\"]\n\n\

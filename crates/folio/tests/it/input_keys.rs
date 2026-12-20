@@ -3,7 +3,7 @@
 
 use folio::{Name, Target, World};
 
-const MANIFEST: &str = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\n\
+const MANIFEST: &str = "[components]\ninputs = {}\n\n[project]\nentry = \"main.fol\"\nedition = \"2027\"\n\
                         compiler = \"0.0.0\"\nlang = \"en\"\n";
 
 fn world(manifest: &str, text: &str) -> World {

@@ -87,7 +87,7 @@ fn its_declarations_and_calls_are_deterministic() {
 /// maps itself: no diagnostics, and no failure.
 #[test]
 fn its_stylesheet_and_templates_load_without_errors() {
-    let manifest = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
+    let manifest = "[components]\nexam = {}\n\n[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
                     styles = [\"styles/main.fsty\"]\n\n\
                     [variants.exam]\ntargets = [\"pdf\", \"docx\"]\n\n\
                     [variants.markscheme]\ntargets = [\"pdf\", \"docx\"]\n";

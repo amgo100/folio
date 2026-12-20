@@ -21,7 +21,7 @@ const STYLE: &str = "page { page-size: A4; }\n\
                      paragraph { min-height: 500pt; }\n";
 
 fn world(text: &str) -> World {
-    let manifest = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
+    let manifest = "[components]\nexam = {}\n\n[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
                     lang = \"en\"\nstyles = [\"styles/main.fsty\"]\n";
     let mut world = World::new(manifest).unwrap();
     world.set_source("styles/main.fsty", STYLE).unwrap();

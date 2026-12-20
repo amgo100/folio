@@ -11,6 +11,9 @@ entry = "main.fol"
 edition = "2027"
 compiler = "0.0.0"
 styles = ["styles/main.fsty"]
+
+[components]
+plot = {}
 "#;
 
 fn world(style: &str, text: &str) -> World {

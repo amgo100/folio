@@ -1720,7 +1720,7 @@ pub fn component_problems(world: &World) -> Vec<Diagnostic> {
 }
 
 /// A component available to a project, as `folio components` lists it
-/// (SPEC §12.1): a first-party component, enabled or disabled, another
+/// (SPEC §12.1): a first-party component, declared or not, another
 /// registered component the project declares, or a package.
 #[derive(Debug, Clone, Eq, PartialEq)]
 pub struct ComponentInfo {
@@ -1739,8 +1739,9 @@ pub struct ComponentInfo {
     /// those its elements' mappings name, in the order `pdf`, `docx`,
     /// `pptx`, `live`.
     pub targets: Vec<&'static str>,
-    /// Whether the project disables it (`disable`, first-party only).
-    pub disabled: bool,
+    /// Whether the project declares it in `[components]`. A first-party
+    /// component it does not declare is listed but not used (D-1557-1).
+    pub declared: bool,
     /// `"strict"` or `"local"` (SPEC §5.5).
     pub formatting: &'static str,
     /// For a package, the path the project declares it by.
@@ -1788,7 +1789,7 @@ pub fn components(world: &World) -> Vec<ComponentInfo> {
             version: c.manifest.version.to_string(),
             interface: c.manifest.interface,
             targets,
-            disabled: !manifest.components.is_enabled(c.name().as_str()),
+            declared: manifest.components.is_enabled(c.name().as_str()),
             formatting: match c.manifest.formatting {
                 Formatting::Local => "local",
                 _ => "strict",

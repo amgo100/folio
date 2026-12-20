@@ -4,7 +4,7 @@
 use folio::World;
 use folio::complete::{self, ItemKind};
 
-const MANIFEST: &str = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\n\
+const MANIFEST: &str = "[components]\nexam = {}\n\n[project]\nentry = \"main.fol\"\nedition = \"2027\"\n\
                         compiler = \"0.0.0\"\nlang = \"en-GB\"\n";
 
 fn labels(world: &World, text: &str) -> Vec<String> {

@@ -110,7 +110,7 @@ fn file() -> FileId {
 #[test]
 fn core_sees_a_component_through_the_registry() {
     let registry = registry(&[&EXAM]);
-    let manifest = manifest("");
+    let manifest = manifest("exam = {}\n");
     let host = ComponentHost::new(&registry, &manifest.components, &Default::default()).unwrap();
 
     // The element, qualified and not.
@@ -153,8 +153,12 @@ fn core_sees_a_component_through_the_registry() {
 #[test]
 fn unknown_names() {
     let registry = registry(&[&EXAM]);
-    let host =
-        ComponentHost::new(&registry, &manifest("").components, &Default::default()).unwrap();
+    let host = ComponentHost::new(
+        &registry,
+        &manifest("exam = {}\n").components,
+        &Default::default(),
+    )
+    .unwrap();
     let reason = |text| host.element(&qualified(text)).unwrap_err().reason;
     assert_eq!(reason("plot.question"), Reason::UnknownNamespace);
     assert_eq!(reason("exam.part"), Reason::NotInNamespace);
@@ -176,15 +180,15 @@ fn unknown_names() {
     );
 }
 
+/// A component, first-party or not, is in use only where `[components]`
+/// declares it; the names of an undeclared first-party component are
+/// reported with the line that declares it, and a fix that adds it
+/// (D-1557-1).
 #[test]
-fn disabled_and_undeclared_components_are_not_in_use() {
+fn undeclared_components_are_not_in_use() {
     let registry = registry(&[&EXAM, &CIRCUITS]);
-    let host = ComponentHost::new(
-        &registry,
-        &manifest("disable = [\"exam\"]\n").components,
-        &Default::default(),
-    )
-    .unwrap();
+    let host =
+        ComponentHost::new(&registry, &manifest("").components, &Default::default()).unwrap();
     assert_eq!(host.components().count(), 0);
     assert_eq!(
         host.element(&qualified("exam.question"))
@@ -192,12 +196,117 @@ fn disabled_and_undeclared_components_are_not_in_use() {
             .reason,
         Reason::UnknownNamespace
     );
+    // `exam` is first-party; `circuits` is not, so it is not offered.
+    let undeclared = host
+        .undeclared(Kind::Element, &qualified("question"))
+        .expect("the exam component has it");
+    assert_eq!(undeclared.component.as_str(), "exam");
+    assert_eq!(
+        undeclared.message(Some(Kind::Element), "question"),
+        "`question` is an element of the `exam` component, which folio.toml does not declare"
+    );
+    assert_eq!(
+        undeclared.hint(),
+        "add `exam = {}` under `[components]` in folio.toml"
+    );
+    // The host does not know where folio.toml takes the line: the fix
+    // comes once the place is given.
+    assert!(undeclared.fix().is_none());
+    let empty = manifest("");
+    let fix = undeclared
+        .at(empty.components.insert_at.as_ref())
+        .fix()
+        .expect("a fix");
+    assert_eq!(fix.title, "Declare the `exam` component in folio.toml");
+    assert_eq!(fix.edits[0].replacement, "exam = {}\n");
+    assert!(
+        host.undeclared(Kind::Element, &qualified("exam.question"))
+            .is_some()
+    );
+    assert!(
+        host.undeclared(Kind::Element, &qualified("plot.question"))
+            .is_none()
+    );
+    assert!(
+        host.undeclared(Kind::Property, &qualified("question"))
+            .is_none()
+    );
+    assert!(host.undeclared_namespace("exam").is_some());
+    assert!(host.undeclared_namespace("circuits").is_none());
+
+    // Declared, it is in use and nothing is undeclared.
+    let host = ComponentHost::new(
+        &registry,
+        &manifest("exam = {}\n").components,
+        &Default::default(),
+    )
+    .unwrap();
+    assert_eq!(host.components().count(), 1);
+    assert!(
+        host.undeclared(Kind::Element, &qualified("question"))
+            .is_none()
+    );
+}
+
+/// Where the fix declares a component: under `[components]`, or in a
+/// table of its own after the last line (D-1557-1).
+#[test]
+fn the_fix_declares_where_the_manifest_takes_it() {
+    let fix_text = |text: &str| {
+        let manifest = Manifest::parse(text, file()).unwrap();
+        let fix = manifest.components.declaration_fix("exam").expect("a fix");
+        let edit = &fix.edits[0];
+        let DiagSpanKind::Range { range, .. } = edit.span.get() else {
+            panic!()
+        };
+        let mut out = text.to_owned();
+        out.replace_range(range, &edit.replacement);
+        out
+    };
+    let project = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"1.2.0\"\n";
+    assert_eq!(
+        fix_text(project),
+        format!("{project}\n[components]\nexam = {{}}\n")
+    );
+    assert_eq!(
+        fix_text(&format!("{project}\n")),
+        format!("{project}\n[components]\nexam = {{}}\n")
+    );
+    assert_eq!(
+        fix_text(&format!("{project}\n[components] # used\nplot = {{}}\n")),
+        format!("{project}\n[components] # used\nexam = {{}}\nplot = {{}}\n")
+    );
+    assert_eq!(
+        fix_text(&format!("{project}[components]")),
+        format!("{project}[components]\nexam = {{}}\n")
+    );
+    // TOML's other spellings of the header are the same table.
+    for header in ["[ components ]", "[\"components\"]", "['components']"] {
+        assert_eq!(
+            fix_text(&format!("{project}{header}\nplot = {{}}\n")),
+            format!("{project}{header}\nexam = {{}}\nplot = {{}}\n")
+        );
+    }
+    // A table defined after one of its sub-tables is left to the reader.
+    let split = Manifest::parse(
+        &format!("{project}[components.plot]\n\n[components]\ntimer = {{}}\n"),
+        file(),
+    )
+    .unwrap();
+    assert!(split.components.declaration_fix("exam").is_none());
+    // An inline table is not a header the fix finds.
+    let inline = Manifest::parse(
+        &format!("components = {{ plot = {{}} }}\n{project}"),
+        file(),
+    )
+    .unwrap();
+    assert!(inline.components.declaration_fix("exam").is_none());
 }
 
 #[test]
 fn qualified_names_always_work_and_bindings_decide_the_rest() {
     let registry = registry(&[&EXAM, &CIRCUITS]);
-    let manifest = manifest("circuits = { version = \"0.3\" }\n");
+    let manifest = manifest("exam = {}\ncircuits = { version = \"0.3\" }\n");
     let components = &manifest.components;
 
     // Without a binding, the unqualified name is ambiguous, but qualified
@@ -239,7 +348,7 @@ fn qualified_names_always_work_and_bindings_decide_the_rest() {
     assert_eq!(gap.component.name().as_str(), "circuits");
 
     // A binding to a component that is no longer in use is an error.
-    let manifest = self::manifest("circuits = { version = \"0.3\" }\ndisable = [\"exam\"]\n");
+    let manifest = self::manifest("circuits = { version = \"0.3\" }\n");
     let host = ComponentHost::new(&registry, &manifest.components, &lock.bindings).unwrap();
     assert_eq!(
         host.element(&qualified("question")).unwrap_err().reason,
@@ -260,7 +369,7 @@ fn template_errors() {
         template: "body: slot(stem); } question { color: red;",
     };
 
-    let manifest = manifest("");
+    let manifest = manifest("exam = {}\n");
     let errors = ComponentHost::new(
         &registry(&[&BROKEN]),
         &manifest.components,
@@ -319,7 +428,7 @@ fn declared_components_that_cannot_be_hosted() {
              `{ path = \"../dir\" }`, a directory that holds a package's `folio-package.toml`"
         )]
     );
-    assert!(unhosted(&registry, &self::manifest("").components).is_empty());
+    assert!(unhosted(&registry, &self::manifest("exam = {}\n").components).is_empty());
 }
 
 /// A component with only a default stylesheet.
@@ -343,7 +452,7 @@ impl Component for Sheeted {
 
 #[test]
 fn default_stylesheets_are_parsed_when_hosted() {
-    let manifest = manifest("");
+    let manifest = manifest("exam = {}\n");
     let host = |sheet: &'static str| {
         let mut registry = Registry::new();
         registry.register(Sheeted(sheet)).unwrap();

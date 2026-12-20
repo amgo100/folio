@@ -3,7 +3,7 @@
 use ecow::{EcoString, EcoVec};
 use folio_syntax::{DiagSpan, Span, SubRange};
 
-use crate::diag::Diagnostic;
+use crate::diag::{Diagnostic, Fix};
 
 /// An error that stopped evaluation, with the calls it happened in.
 #[derive(Debug, Clone, Eq, PartialEq, Hash)]
@@ -29,6 +29,9 @@ pub struct EvalError {
     /// written, that is likely not what was meant. Evaluation reports a
     /// warning with its recovered errors, and it never stops anything.
     pub warning: bool,
+    /// The edits that fix it, if any: boxed, as few errors have one and
+    /// results carry the error by value.
+    pub fix: Option<Box<Fix>>,
 }
 
 impl EvalError {
@@ -43,6 +46,7 @@ impl EvalError {
             trace: EcoVec::new(),
             code: None,
             warning: false,
+            fix: None,
         }
     }
 
@@ -78,6 +82,29 @@ impl EvalError {
     pub fn with_hint(mut self, hint: impl Into<EcoString>) -> Self {
         self.hints.push(hint.into());
         self
+    }
+
+    /// Adds a fix.
+    pub fn with_fix(mut self, fix: Fix) -> Self {
+        self.fix = Some(Box::new(fix));
+        self
+    }
+
+    /// The error, with `message`, about a name of a first-party component
+    /// the project does not declare (D-1557-1), with its code, hint and
+    /// fix.
+    pub(crate) fn undeclared(
+        span: Span,
+        undeclared: &crate::component::Undeclared<'_>,
+        message: EcoString,
+    ) -> Self {
+        let error = Self::new(span, message)
+            .with_code(crate::component::Undeclared::CODE)
+            .with_hint(undeclared.hint());
+        match undeclared.fix() {
+            Some(fix) => error.with_fix(fix),
+            None => error,
+        }
     }
 
     /// Adds another place that explains the error.
@@ -126,6 +153,9 @@ impl From<EvalError> for Diagnostic {
         }
         if let Some(code) = error.code {
             diag = diag.with_code(code);
+        }
+        if let Some(fix) = error.fix {
+            diag = diag.with_fix(*fix);
         }
         diag
     }

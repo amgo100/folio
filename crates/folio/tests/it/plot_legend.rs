@@ -4,7 +4,7 @@
 use folio::{Target, World};
 use folio_component::{Fragment, FragmentItem, Point};
 
-const MANIFEST: &str = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\n\
+const MANIFEST: &str = "[components]\nplot = {}\n\n[project]\nentry = \"main.fol\"\nedition = \"2027\"\n\
                         compiler = \"0.0.0\"\nlang = \"en\"\n";
 
 /// A plot of a rising and a falling line, named, after `rules`.

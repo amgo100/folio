@@ -9,7 +9,8 @@ use std::sync::{Arc, Mutex};
 use folio::{Event, FragmentItem, Page, Pages, Target, World};
 
 const MANIFEST: &str = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\n\
-                        compiler = \"0.0.0\"\nlang = \"en\"\nstyles = [\"main.fsty\"]\n";
+                        compiler = \"0.0.0\"\nlang = \"en\"\nstyles = [\"main.fsty\"]\n\n\
+                        [components]\nplot = {}\n";
 
 /// A5 pages in one font.
 const SHEET: &str = "page { page-size: A5; margin-top: 15mm; margin-bottom: 15mm; \
@@ -825,7 +826,8 @@ fn a_restyle_draws_again_only_the_generators_that_read_what_it_changed() {
     let sink = counts.clone();
     let mut registry = folio::WorldBuilder::first_party();
     registry.register(Gauges).unwrap();
-    let manifest = format!("{MANIFEST}\n[components]\ngauges = {{ version = \"0.0.0\" }}\n");
+    // `MANIFEST` ends in `[components]`.
+    let manifest = format!("{MANIFEST}gauges = {{ version = \"0.0.0\" }}\n");
     let mut world = World::builder()
         .components(registry)
         .on_event(move |event| {

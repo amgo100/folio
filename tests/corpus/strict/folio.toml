@@ -5,6 +5,9 @@ compiler = "0.0.0"
 lang = "en-GB"
 styles = ["styles/paper.fsty"]
 
+[components]
+exam = {}
+
 # A worksheet on circuits and its mark scheme (SPEC §6.1, §13.1), from one
 # source, numbered alike.
 [variants.exam]
