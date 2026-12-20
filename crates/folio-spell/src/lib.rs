@@ -49,8 +49,10 @@ type Dictionary = spellbook::Dictionary<FixedState>;
 /// first time it is asked for.
 struct Loaded {
     aff: String,
-    /// The word list, as given: UTF-8 text or compressed with zlib.
+    /// The word list, as given.
     dic: Vec<u8>,
+    /// Whether the word list is compressed with zlib, not UTF-8 text.
+    compressed: bool,
     read: OnceLock<Option<Dictionary>>,
 }
 
@@ -58,7 +60,7 @@ impl Loaded {
     fn dictionary(&self) -> Option<&Dictionary> {
         self.read
             .get_or_init(|| {
-                let dic = if is_zlib(&self.dic) {
+                let dic = if self.compressed {
                     let mut text = String::new();
                     flate2::read::ZlibDecoder::new(self.dic.as_slice())
                         .read_to_string(&mut text)
@@ -73,13 +75,28 @@ impl Loaded {
     }
 }
 
-/// Whether bytes start with a zlib header. A Hunspell word list starts with
-/// its count of words, a digit, so it never does.
+/// Whether bytes start with a zlib header.
 fn is_zlib(bytes: &[u8]) -> bool {
     match bytes {
         [cmf, flg, ..] => cmf & 0x0f == 8 && (u16::from(*cmf) * 256 + u16::from(*flg)) % 31 == 0,
         _ => false,
     }
+}
+
+/// Whether bytes are a Hunspell word list as text: UTF-8 whose first line
+/// is its count of words. A word list whose count starts with `80` also
+/// reads as a zlib header, so text is recognised first.
+fn is_word_list(bytes: &[u8]) -> bool {
+    let Ok(text) = std::str::from_utf8(bytes) else {
+        return false;
+    };
+    let count = text
+        .lines()
+        .next()
+        .unwrap_or("")
+        .trim_start_matches('\u{feff}');
+    let count = count.trim();
+    !count.is_empty() && count.bytes().all(|b| b.is_ascii_digit())
 }
 
 /// Why a dictionary was not loaded.
@@ -159,14 +176,19 @@ impl Checker {
         }
         let aff = std::str::from_utf8(aff)
             .map_err(|_| LoadError(format!("the affix file of `{name}` is not UTF-8")))?;
-        if !is_zlib(dic) && std::str::from_utf8(dic).is_err() {
+        let compressed = if is_word_list(dic) {
+            false
+        } else if is_zlib(dic) {
+            true
+        } else {
             return Err(LoadError(format!(
-                "the word list of `{name}` is neither UTF-8 nor compressed with zlib"
+                "the word list of `{name}` is neither a Hunspell word list (UTF-8, its count of words on the first line) nor compressed with zlib"
             )));
-        }
+        };
         let loaded = Arc::new(Loaded {
             aff: aff.to_owned(),
             dic: dic.to_owned(),
+            compressed,
             read: OnceLock::new(),
         });
         let key = name.to_ascii_lowercase();
@@ -256,10 +278,17 @@ impl Checker {
         }
         let found = loaded.dictionary().is_none_or(|d| d.check(word));
         let mut known = lock(&self.shared.known);
-        if known.len() >= KEPT {
-            known.clear();
+        // Kept only while the dictionary is still the one loaded: `load`
+        // replaces it before it forgets what was found with the old one.
+        let current = lock(&self.shared.dictionaries)
+            .get(&key.0)
+            .is_some_and(|(_, now)| Arc::ptr_eq(now, &loaded));
+        if current {
+            if known.len() >= KEPT {
+                known.clear();
+            }
+            known.insert(key, found);
         }
-        known.insert(key, found);
         found
     }
 

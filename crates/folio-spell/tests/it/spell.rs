@@ -65,6 +65,24 @@ fn a_language_takes_what_is_loaded() {
     assert!(checker.check("en-GB", "qzxvbnw"));
     assert!(!checker.check("en-GB", "physics"));
     assert!(source.check("en-GB", "physics"));
+    // A word list whose count reads as a zlib header is still text.
+    let eighty: String = std::iter::once("80".to_owned())
+        .chain((0..80).map(|i| {
+            format!(
+                "w{}",
+                char::from(b'a' + (i % 26) as u8)
+                    .to_string()
+                    .repeat(i / 26 + 1)
+            )
+        }))
+        .map(|line| line + "\n")
+        .collect();
+    assert_eq!(&eighty.as_bytes()[..2], b"80");
+    checker
+        .load("xx", b"SET UTF-8\n", eighty.as_bytes())
+        .unwrap();
+    assert!(checker.check("xx", "wa"));
+    assert!(!checker.check("xx", "qq"));
     // What is not a dictionary is refused.
     for (name, aff, dic) in [
         ("", &b""[..], &b""[..]),

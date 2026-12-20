@@ -26,7 +26,7 @@ fn world(text: &str) -> World {
 /// them (D-1587-1).
 fn checker() -> Checker {
     let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../dictionaries");
-    let checker = checker();
+    let checker = Checker::new();
     for name in ["en-GB", "en-US", "pl"] {
         checker.load_files(&dir, name).unwrap();
     }
