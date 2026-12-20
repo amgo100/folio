@@ -412,6 +412,17 @@ fn an_aggregate_that_fails_is_an_error_in_the_package() {
         diagnostics(&world)
     );
 
+    // No element of a package may have a field named `element`.
+    let lib = LIB.replace("tone: choice", "element: str = \"x\",\n  tone: choice");
+    let world = world_with("", &[("house/lib.fol", &lib)]);
+    assert!(
+        diagnostics(&world).iter().any(
+            |d| d.starts_with("package `@school/house`: `callout` has a field named `element`")
+        ),
+        "{:?}",
+        diagnostics(&world)
+    );
+
     let package = format!(
         "{PACKAGE}\n[aggregates.wrong]\nreads = [\"colour\"]\nfunction = \"check-callout\"\n"
     );

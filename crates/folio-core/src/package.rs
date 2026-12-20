@@ -817,6 +817,33 @@ fn read_package(
         |_| None,
         "a counter names built-in elements or elements the package declares",
     );
+    // Lint and aggregate functions read `element` as the element's name
+    // (#1562), so no field may take it.
+    if let Some(element) = elements
+        .declarations
+        .elements
+        .iter()
+        .find(|e| e.field("element").is_some())
+    {
+        diag::report(
+            db,
+            prefixed(
+                name,
+                Diagnostic::error(
+                    manifest.entry.span,
+                    eco_format!(
+                        "`{}` has a field named `element`, which a package's elements may not have",
+                        element.name
+                    ),
+                )
+                .with_hint(
+                    "lint and aggregate functions read `element` as the element's name; \
+                     rename the field",
+                ),
+            ),
+        );
+        return None;
+    }
     let mut declarations = Declarations::new();
     declarations.elements = elements.declarations.elements.clone();
     declarations.slides = elements.declarations.slides.clone();
@@ -1306,13 +1333,12 @@ fn instance_value(instance: &Instance) -> Value {
         dict.insert(part.name.as_str().into(), value);
     }
     // The element's name, unqualified: an aggregate's instances are of
-    // several elements.
-    if dict.get("element").is_none() {
-        dict.insert(
-            "element".into(),
-            Value::Str(instance.name.name.as_str().into()),
-        );
-    }
+    // several elements. No field of a package's element is named
+    // `element` ([`read_package`]).
+    dict.insert(
+        "element".into(),
+        Value::Str(instance.name.name.as_str().into()),
+    );
     if dict.get("label").is_none() {
         let label = match &instance.label {
             Some(label) => Value::Label(label.clone()),
