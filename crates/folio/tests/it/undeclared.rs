@@ -105,6 +105,18 @@ fn undeclared_page_furniture_is_an_error() {
     );
 }
 
+/// A selector `plot.legend` on the project's own `plot` element, in a
+/// project that does not declare the plot component, is that element
+/// with a class, not the component's element.
+#[test]
+fn an_element_of_the_project_keeps_its_class_selector() {
+    let found = undeclared(
+        "#element plot() {\n  kind: block\n}\n\n#plot(class: \"legend\")[Mine.]\n",
+        "plot.legend { color: #c00000; }\n",
+    );
+    assert!(found.is_empty(), "{found:?}");
+}
+
 #[test]
 fn a_declared_component_has_no_such_diagnostics() {
     let mut world = World::new(&format!(

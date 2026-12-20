@@ -394,6 +394,14 @@ styles = [\"style.fsty\"]
 
 [variants.paper]
 targets = [\"pdf\"]
+
+# Every first-party component, so that inputs reach their names.
+[components]
+exam = {}
+inputs = {}
+multicol = {}
+plot = {}
+timer = {}
 ";
 
 /// The limits of the evaluator in [`style`]: low, so that one input stays
@@ -493,6 +501,14 @@ const NESTING_MANIFEST: &str = "\
 entry = \"main.fol\"
 edition = \"2027\"
 compiler = \"0.0.0\"
+
+# Every first-party component, so that inputs reach their names.
+[components]
+exam = {}
+inputs = {}
+multicol = {}
+plot = {}
+timer = {}
 ";
 
 /// What [`differential`] inserts into content: markup that opens and closes
@@ -1375,6 +1391,14 @@ entry = \"main.fol\"
 edition = \"2027\"
 compiler = \"0.0.0\"
 styles = [\"style.fsty\"]
+
+# Every first-party component, so that inputs reach their names.
+[components]
+exam = {}
+inputs = {}
+multicol = {}
+plot = {}
+timer = {}
 ";
 
 /// A world for a fuzz target: low evaluation limits, so that one input

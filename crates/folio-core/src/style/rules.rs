@@ -2617,8 +2617,9 @@ impl<'a> Compiler<'a> {
                     })
                 }
                 // `exam.question` where the project does not declare the
-                // exam component (D-1557-1).
-                Some(SimpleSelector::Class(class)) => {
+                // exam component (D-1557-1), unless `exam` names an
+                // element in use, whose class `question` is.
+                Some(SimpleSelector::Class(class)) if !self.is_element(ident.get()) => {
                     let written = eco_format!("{}.{}", ident.get(), class.name().get());
                     let undeclared =
                         self.host
@@ -2844,6 +2845,20 @@ impl<'a> Compiler<'a> {
         host.components()
             .find(|c| c.manifest.namespace() == *namespace)
             .map_or(&[], |c| c.states(element.name.as_str()))
+    }
+
+    /// Whether a name, unqualified, names an element or part in use: the
+    /// page, a built-in element, an element of a component in use or the
+    /// project's own, or a part.
+    fn is_element(&self, name: &str) -> bool {
+        name == "page"
+            || builtin(name).is_some()
+            || Name::new(name).is_some_and(|name| {
+                self.parts.contains(&name)
+                    || self
+                        .host
+                        .is_some_and(|h| h.element(&QualifiedName::unqualified(name)).is_ok())
+            })
     }
 
     /// Whether a name is the namespace of a component in use.
