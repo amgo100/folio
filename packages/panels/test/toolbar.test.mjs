@@ -6,7 +6,7 @@ import { afterEach, test } from "node:test";
 import assert from "node:assert/strict";
 
 import { EditorSession } from "@folio/editor";
-import { blockOfLine, classesOf, lineAt, Panels, Toolbar } from "../src/index.ts";
+import { blockOfLine, classesOf, inContent, lineAt, Panels, Toolbar } from "../src/index.ts";
 import { toyPanels } from "./toy.mjs";
 
 const MAIN = "#question(marks: 3)[\n#part[Find the force.]\n]\n\n= A heading\n\n- an item\n";
@@ -136,4 +136,13 @@ test("the toolbar offers what fits the selection, and steps a part's marks (#156
   assert.equal(toolbar.context, "block");
   assert.deepEqual(toolbar.block, { kind: "list", level: 1 });
   toolbar.dispose();
+});
+
+test("a caret in an object's content block is not on the object (#1569)", () => {
+  const text = '#figure(alt: "a [b", image("x.png"))[The caption [with] a]';
+  const at = (needle) => offset(text, needle);
+  assert.equal(inContent(text, 0, at("image")), false, "in the call's arguments");
+  assert.equal(inContent(text, 0, at("caption")), true, "in its body");
+  assert.equal(inContent(text, 0, at(" a]")), true, "after a nested block");
+  assert.equal(inContent(text, 0, at("[b")), false, "a bracket in a string");
 });

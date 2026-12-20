@@ -222,16 +222,30 @@ export class Toolbar extends Model {
    */
   async resize(): Promise<boolean> {
     if (!this.width || !this.host.ask) return false;
+    const asked = this.objectNow();
     const answer = await this.host.ask("Width: a share of the line (60%) or a length (8cm)", this.width.written ?? "", true);
     if (answer === null) return false;
     const value = answer.trim().replace(/\s+/gu, "");
     // Nothing to change: the width as written, or none left none.
     if (value === (this.width.written ?? "").replace(/\s+/gu, "")) return false;
+    if (!this.sameObject(asked)) return this.done(false, "The caret left the object while its width was asked for.");
     if (value === "") return this.done(await this.panels.inspector.removeField("width"), "The width cannot be removed here.");
     if (!/^\d+(\.\d+)?(%|pt|mm|cm|in|em)$/u.test(value)) {
       return this.done(false, `"${answer.trim()}" is not a width: write a share of the line (60%) or a length (8cm).`);
     }
     return this.done(await this.panels.inspector.setField("width", value), "The width cannot be written here.");
+  }
+
+  /** The object the inspector shows, by its file and node. */
+  private objectNow(): { path: string | null; node: number | null } | null {
+    const element = this.panels.inspector.inspection?.element;
+    return element ? { path: this.panels.inspector.path, node: element.node } : null;
+  }
+
+  /** Whether the inspector still shows the object `asked` was. */
+  private sameObject(asked: { path: string | null; node: number | null } | null): boolean {
+    const now = this.objectNow();
+    return asked !== null && now !== null && asked.path === now.path && asked.node === now.node && asked.node !== null;
   }
 
   /** Shows the elements to insert, through the host. */
@@ -244,8 +258,10 @@ export class Toolbar extends Model {
   /** Asks for the object's alt text and writes it, or removes it where it is left empty. */
   async setAlt(): Promise<boolean> {
     if (!this.alt || !this.host.ask) return false;
+    const asked = this.objectNow();
     const text = await this.host.ask("Alt text: what the object shows, for readers who cannot see it", this.alt.written ?? "", true);
     if (text === null || text.trim() === (this.alt.written ?? "").trim()) return false;
+    if (!this.sameObject(asked)) return this.done(false, "The caret left the object while its alt text was asked for.");
     return this.done(await this.panels.inspector.setInput("alt", text.trim()), "The alt text cannot be written here.");
   }
 
@@ -260,7 +276,12 @@ export class Toolbar extends Model {
   }
 
   private async stepOnce(direction: 1 | -1): Promise<boolean> {
-    const spinner = this.spinner;
+    // Read again, so that a step after another starts from what it wrote.
+    const shown = this.spinner;
+    const spinner = shown && await this.findSpinner();
+    if (shown && (spinner?.path !== shown.path || spinner.element.node !== shown.element.node)) {
+      return this.done(false, `The ${shown.field.label} shown is not the caret's any more.`);
+    }
     const node = spinner?.element.node;
     const value = spinner && stepped(spinner.field, direction);
     if (!spinner || node === null || node === undefined || !value || value === spinner.field.written?.text) {
@@ -269,7 +290,6 @@ export class Toolbar extends Model {
     const event = await this.panels.session.edit(spinner.path, `Set ${spinner.field.name}`,
       [{ op: "setField", node, field: spinner.field.name, value }]);
     await this.panels.refreshAround();
-    // The value written read back, which the next step starts from.
     await this.readSpinner();
     return this.done(event !== null && event.changes.length > 0, `The ${spinner.field.label} cannot be set here.`);
   }
@@ -330,7 +350,10 @@ export class Toolbar extends Model {
     } else if (focus) {
       context = "block";
       const element = inspection?.element;
-      if (element && OBJECTS.includes(element.name)) {
+      const text = session.text(focus.path);
+      // A caret in the object's content (a figure's caption) is in a block.
+      if (element && OBJECTS.includes(element.name) && text !== null && this.panels.inspector.path === focus.path
+        && !inContent(text, element.range.start, focus.offset)) {
         context = "object";
         object = element;
         const field = this.panels.inspector.field("alt");
@@ -355,6 +378,18 @@ export class Toolbar extends Model {
    */
   private async readSpinner(): Promise<void> {
     const reading = ++this.reading;
+    const found = await this.findSpinner();
+    if (reading !== this.reading) return;
+    const same = found?.path === this.spinner?.path && found?.element.node === this.spinner?.element.node
+      && found?.element.range.start === this.spinner?.element.range.start
+      && found?.field.name === this.spinner?.field.name && found?.field.written?.text === this.spinner?.field.written?.text;
+    if (same && (found === null) === (this.spinner === null)) return;
+    this.spinner = found;
+    this.changed();
+  }
+
+  /** The spinner of the element at the caret or around it, read now. */
+  private async findSpinner(): Promise<ToolbarSpinner | null> {
     const inspector = this.panels.inspector;
     const inspection = inspector.inspection;
     const path = inspector.path;
@@ -381,13 +416,7 @@ export class Toolbar extends Model {
         }
       }
     }
-    if (reading !== this.reading) return;
-    const same = found?.path === this.spinner?.path && found?.element.node === this.spinner?.element.node
-      && found?.element.range.start === this.spinner?.element.range.start
-      && found?.field.name === this.spinner?.field.name && found?.field.written?.text === this.spinner?.field.written?.text;
-    if (same && (found === null) === (this.spinner === null)) return;
-    this.spinner = found;
-    this.changed();
+    return found;
   }
 
   private readBlock(): void {
@@ -439,6 +468,28 @@ export class Toolbar extends Model {
 }
 
 /** A string literal's text, or the source as it is. */
+/**
+ * Whether byte `at` of `text` stands in a content block (`[..]`) of the
+ * call that starts at byte `start`: a bracket opened after the call's
+ * start and not closed before `at`, outside strings.
+ */
+export function inContent(text: string, start: number, at: number): boolean {
+  const bytes = new TextEncoder().encode(text);
+  let depth = 0;
+  let quoted = false;
+  for (let i = start; i < at && i < bytes.length; i++) {
+    const b = bytes[i];
+    if (quoted) {
+      if (b === 0x5c) i++;
+      else if (b === 0x22) quoted = false;
+    } else if (b === 0x22 && depth === 0) quoted = true;
+    else if (b === 0x5c) i++;
+    else if (b === 0x5b) depth++;
+    else if (b === 0x5d && depth > 0) depth--;
+  }
+  return depth > 0;
+}
+
 function unquoted(source: string): string {
   const t = source.trim();
   if (t.startsWith("\"") && t.endsWith("\"") && t.length >= 2) {
