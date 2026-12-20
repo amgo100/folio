@@ -51,7 +51,7 @@ export interface DefinitionsCore {
   edit(change: DefinitionChange): Maybe<StyleChange>;
 }
 
-/** The parts of `folio-node`'s `Project` (API 0.2.33) the Definitions panel uses. */
+/** The parts of `folio-node`'s `Project` (API 0.2.34) the Definitions panel uses. */
 export interface AddonDefinitionsProject {
   definitions(variant: string | null, version: string | null): unknown;
   definitionEdit(change: DefinitionChange): unknown;

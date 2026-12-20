@@ -1,5 +1,5 @@
 {
-  "api": "0.2.33",
+  "api": "0.2.34",
   "exports": {
     "Deck": [
       "advanceTo",
@@ -133,6 +133,7 @@
       "insertable",
       "inspect",
       "inspectorForm",
+      "labels",
       "liveSamples",
       "load",
       "lockComponents",

@@ -55,6 +55,16 @@ body.no-project .body, body.no-project .source, body.no-project .semantic { visi
 .schema { max-width: min(48rem, 90vw); max-height: 80vh; }
 .schema pre { white-space: pre-wrap; font: 13px/1.4 ui-monospace, monospace; overflow: auto; }
 
+/* Cross-references and labels (#160). */
+.insert-reference, .set-label { width: min(28rem, 90vw); }
+.insert-reference h2, .set-label h2 { margin-top: 0; font-size: 1.1em; }
+.insert-reference input[type=search], .insert-reference select { box-sizing: border-box; width: 100%; font: inherit; }
+.insert-reference select { margin: 6px 0; }
+.insert-reference fieldset { display: flex; gap: 1em; margin: 0 0 0.6em; }
+.set-label label { display: block; margin: 0 0 0.6em; }
+.set-label input { width: 100%; box-sizing: border-box; font: inherit; }
+.insert-reference menu, .set-label menu { display: flex; justify-content: flex-end; gap: 0.5em; padding: 0; margin: 0; }
+
 /* Insert image (#160). */
 .insert-image { width: min(30rem, 90vw); }
 .insert-image h2 { margin-top: 0; font-size: 1.1em; }
