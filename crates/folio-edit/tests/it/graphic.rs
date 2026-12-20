@@ -435,6 +435,20 @@ mod new_primitives {
         assert!(
             folio_edit::graphic::deleted_range(open(text).source().root(), text, at..at).is_ok()
         );
+        // A code block draws nothing; a wrapper goes with a labelled part.
+        let text = "#draw[\n  #{ let k = 2 }\n  #arrow((0, 0), (1, 0))\n]\n";
+        let at = text.find("arrow").unwrap();
+        assert!(
+            folio_edit::graphic::deleted_range(open(text).source().root(), text, at..at).is_err()
+        );
+        let text = "#draw[\n  #only(\"2-\")[#arrow((0, 0), (1, 1)) <f>]\n  #label((0, 0))[a]\n]\n";
+        let at = text.find("arrow").unwrap();
+        let range =
+            folio_edit::graphic::deleted_range(open(text).source().root(), text, at..at).unwrap();
+        assert_eq!(
+            &text[range],
+            "  #only(\"2-\")[#arrow((0, 0), (1, 1)) <f>]\n"
+        );
         // A label's text with pipes, and a drawing found by its `#` beside
         // another that ends there.
         let text = "#draw[#arrow((0, 0), (1, 0))]#draw[#arrow((0, 0), (1, 0))]\n";

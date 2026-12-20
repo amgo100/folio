@@ -216,8 +216,10 @@ export class DrawingEditing {
         if (this.graphic) this.track(this.graphic.remove());
       });
       bar.append(remove);
-      // Pressing a tool keeps the drawing open.
+      // Pressing a tool keeps the drawing open, and the keys with the
+      // editor: a button that took the focus would take Enter and Delete.
       bar.addEventListener("pointerdown", (e) => e.stopPropagation());
+      bar.addEventListener("mousedown", (e) => e.preventDefault());
       // In the bar above the pages, beside the semantic toolbar.
       (document.querySelector(".semantic") ?? this.editor.parentElement ?? document.body).append(bar);
       this.toolbar = bar;

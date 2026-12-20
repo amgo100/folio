@@ -454,6 +454,8 @@ pub fn deleted_range(
                     || c.kind().is_trivia()
                     || c.kind() == SyntaxKind::Space
                     || (c.kind() == SyntaxKind::Text && c.leaf_text().trim().is_empty())
+                    // Its own label, which goes with it.
+                    || (c.kind() == SyntaxKind::Label && c.range().start >= node.range().end)
             });
             let Some(outer) = markup
                 .parent()
@@ -525,7 +527,10 @@ pub fn deleted_range(
                 let cr = c.range();
                 if embedded
                     && (cr.end <= skip.start || cr.start >= skip.end)
-                    && !draws_nothing(c.kind())
+                    && matches!(
+                        c.kind(),
+                        SyntaxKind::FuncCall | SyntaxKind::Ident | SyntaxKind::FieldAccess
+                    )
                 {
                     return true;
                 }

@@ -380,7 +380,9 @@ export class GraphicEditor {
     if (!g) return;
     this.#group += 1;
     const event = await this.#core.edit(this.#path, "Add " + (primitive.kind === "rect" || primitive.kind === "circle" ? "shape" : primitive.kind),
-      { op: "add", draw: g.call, primitive }, this.#group);
+      // Where the drawing is now: its place follows edits made elsewhere,
+      // while its call's bytes are those of the last refresh.
+      { op: "add", draw: { start: this.#at, end: this.#at }, primitive }, this.#group);
     this.#record(event);
     this.#tool = "select";
     await this.refresh();

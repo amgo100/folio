@@ -191,7 +191,8 @@ test("tools draw new primitives, snapped, and Delete takes one away", async () =
   assert.deepEqual(editor.state.draft, { kind: "rect", points: [[0, 0], [3, 1.5]] });
   await editor.pointerUp();
   assert.deepEqual(adds().at(-1), { kind: "rect", from: [0, 0], to: [3, 1.5] });
-  assert.equal(core.calls.at(-1).op.draw, graphic.call);
+  const { draw } = core.calls.at(-1).op;
+  assert.ok(draw.start === draw.end && draw.start >= graphic.call.start - 1 && draw.start < graphic.call.end, "the drawing's place, as edits move it");
   assert.equal(editor.state.tool, "select", "back to selecting");
   assert.equal(editor.state.draft, null);
 
