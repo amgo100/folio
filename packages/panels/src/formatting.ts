@@ -52,10 +52,11 @@ export class LocalFormatting extends Model {
   private readonly stops: (() => void)[] = [];
   /**
    * The look (on or off) an element had before the panel wrote its own
-   * override of a property, by element and property, so that a second
-   * toggle takes that override away rather than write its opposite.
+   * override of a property, by element and property, with the override's
+   * text, so that a second toggle takes that override away rather than
+   * write its opposite, while the override there is still the one written.
    */
-  private readonly before = new Map<string, boolean>();
+  private readonly before = new Map<string, { look: boolean; text: string | null }>();
   /** The last edit asked for, which the next waits for. */
   private queue: Promise<unknown> = Promise.resolve();
 
@@ -188,9 +189,13 @@ export class LocalFormatting extends Model {
    */
   private enqueue(job: () => Promise<boolean>): Promise<boolean> {
     const asked = this.shown ? this.editor.element : null;
+    const path = this.panels.inspector.place()?.path ?? null;
     const run = this.queue.then(async () => {
       await this.fresh();
       const now = this.editor.element;
+      if (asked && (this.panels.inspector.place()?.path ?? null) !== path) {
+        return this.refuse("The caret moved to another file before the edit was made.");
+      }
       if (!asked || !this.shown) {
         return this.refuse("Local formatting is for an element written as a call, in local mode.");
       }
@@ -289,16 +294,25 @@ export class LocalFormatting extends Model {
       const had = this.hasOverride(property);
       if (had) {
         const under = this.underneath(property, test);
-        const before = key ? this.before.get(key) : undefined;
+        // What the panel wrote is still the override there.
+        const own = this.overrides.find((o) => o.property === property);
+        const kept = key ? this.before.get(key) : undefined;
+        const before = kept && kept.text === own?.text ? kept.look : undefined;
         if (under === want || (under === null && before === want)) {
           const made = await this.editor.format(property, null);
           if (made && key) this.before.delete(key);
+          if (made && on() !== want) {
+            this.refuse(`Without its override the element still takes ${property} from elsewhere; undo it and change the style rules.`);
+          }
           return made;
         }
       }
       const made = await this.editor.format(property, want ? yes : no);
       // The look without any override, known only where there was none.
-      if (made && key && !had) this.before.set(key, !want);
+      if (made && key && !had) {
+        const text = this.overrides.find((o) => o.property === property)?.text ?? null;
+        this.before.set(key, { look: !want, text });
+      }
       if (made && on() !== want) {
         this.refuse(`A stronger declaration sets ${property}, so the override changes nothing; undo it and change the style rules.`);
       }
