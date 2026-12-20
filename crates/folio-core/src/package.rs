@@ -116,14 +116,44 @@ pub fn package_of<'a>(packages: &'a [Package], path: &ProjectPath) -> Option<&'a
 
 /// The package whose files hold a path in the world, among those the
 /// project uses ([`packages`]) and the first-party components the compiler
-/// carries as packages, declared or not ([`bundled`]), whose files are
-/// never the project's either.
-pub fn package_or_bundled_of<'a>(
-    db: &'a dyn Db,
+/// carries as packages, declared or not, whose files are never the
+/// project's either: its name and root. An undeclared one is found by its
+/// root alone, without reading it (#1624).
+pub fn package_or_bundled_of(
+    db: &dyn Db,
     project: Project,
     path: &ProjectPath,
-) -> Option<&'a Package> {
-    package_of(packages(db, project), path).or_else(|| package_of(bundled(db, project), path))
+) -> Option<PackageFiles> {
+    if let Some(package) = package_of(packages(db, project), path) {
+        return Some(PackageFiles {
+            name: package.manifest.name.v.clone(),
+            root: package.root.clone(),
+        });
+    }
+    project.bundled(db).iter().find_map(|name| {
+        let root = carried_root(db, project, name)?;
+        is_under(path, &root).then(|| PackageFiles {
+            name: name.clone(),
+            root,
+        })
+    })
+}
+
+/// Where the files of a package are in the world, with its name
+/// ([`package_or_bundled_of`]).
+#[derive(Debug, Clone, Eq, PartialEq)]
+pub struct PackageFiles {
+    /// The package's name.
+    pub name: ComponentName,
+    /// Its root in the world ([`package_root`]).
+    pub root: ProjectPath,
+}
+
+impl PackageFiles {
+    /// Whether a path in the world is one of its files.
+    pub fn contains(&self, path: &ProjectPath) -> bool {
+        is_under(path, &self.root)
+    }
 }
 
 /// The packages a project declares in `[components]` by a path, that no
@@ -145,10 +175,7 @@ pub fn packages(db: &dyn Db, project: Project) -> EcoVec<Package> {
     let manifest = project.manifest(db);
     let mut out: EcoVec<Package> = EcoVec::new();
     for decl in &manifest.components.first_party {
-        if let Some(package) = bundled(db, project)
-            .iter()
-            .find(|p| p.manifest.name.v == decl.v)
-        {
+        if let Some(package) = bundled_package(db, project, decl.v.clone()) {
             out.push(package.clone());
         }
     }
@@ -343,35 +370,142 @@ fn served_package(
 
 /// The first-party components the compiler carries as packages (SPEC
 /// §3.4, D-1588-1), declared by the project or not, each read and checked
-/// as a package from its root in the world ([`served_root`]: `@exam`),
-/// where the host keeps its files ([`Project::bundled`]). A name that a
-/// native component has, or whose manifest the world lacks, is left out.
+/// as a package ([`bundled_package`]). A name that a native component has,
+/// or whose manifest the world lacks, is left out.
 ///
-/// The compiler versions them with itself, so they are never locked, and
-/// one that cannot be read is a bug in the compiler, reported as a
-/// package's errors are. The project's undeclared uses of their names are
-/// errors that say to declare them ([`crate::component::ComponentHost`]).
+/// Builds read only the ones the project declares, through [`packages`],
+/// and the names of the others through [`undeclared_bundled`]; this is for
+/// listings of every component a project can use.
 #[salsa::tracked(returns(ref))]
 pub fn bundled(db: &dyn Db, project: Project) -> EcoVec<Package> {
-    let registry = project.components(db);
-    let declared = &project.manifest(db).components.first_party;
+    project
+        .bundled(db)
+        .iter()
+        .filter_map(|name| bundled_package(db, project, name.clone()).clone())
+        .collect()
+}
+
+/// The first-party component the compiler carries as a package under
+/// `name` (SPEC §3.4, D-1588-1), read and checked as a package from its
+/// root in the world ([`served_root`]: `@exam`), where the host keeps its
+/// files ([`Project::bundled`]); `None` for a name the compiler does not
+/// carry as a package, that a native component has, or whose manifest the
+/// world lacks.
+///
+/// The compiler versions it with itself, so it is never locked, and one
+/// that cannot be read is a bug in the compiler, reported as a package's
+/// errors are. The project's undeclared uses of its names are errors that
+/// say to declare it ([`undeclared_bundled`],
+/// [`crate::component::ComponentHost`]).
+#[salsa::tracked(returns(ref))]
+pub fn bundled_package(db: &dyn Db, project: Project, name: ComponentName) -> Option<Package> {
+    let root = carried_root(db, project, &name)?;
+    let at = project
+        .manifest(db)
+        .components
+        .first_party
+        .iter()
+        .find(|d| d.v == name)
+        .map_or_else(DiagSpan::detached, |d| d.span);
+    let shown = root.as_str().to_owned();
+    let mut package = read_package(db, project, &name, at, &shown, root)?;
+    package.bundled = true;
+    Some(package)
+}
+
+/// The root in the world of a first-party package the compiler carries
+/// under `name` ([`served_root`]), unless a native component has the name
+/// or the world lacks its manifest.
+fn carried_root(db: &dyn Db, project: Project, name: &ComponentName) -> Option<ProjectPath> {
+    if !project.bundled(db).contains(name)
+        || project.components(db).get(name.as_str()).is_some()
+        || !is_served(db, project, name)
+    {
+        return None;
+    }
+    served_root(name)
+}
+
+/// The names of a first-party component that a project does not declare,
+/// which the error about a use of one of them names (D-1557-1): its
+/// elements, properties, maths functions and page-furniture functions.
+#[derive(Debug, Clone, Eq, PartialEq, Hash)]
+pub struct UndeclaredNames {
+    /// The component.
+    pub name: ComponentName,
+    /// Its elements.
+    pub elements: EcoVec<Name>,
+    /// Its stylesheet properties.
+    pub properties: EcoVec<Name>,
+    /// Its maths functions.
+    pub math_functions: EcoVec<Name>,
+    /// Its page-furniture functions.
+    pub furniture: EcoVec<Name>,
+}
+
+impl UndeclaredNames {
+    /// The names of a registered component.
+    pub fn of(registered: &Registered) -> Self {
+        let declarations = &registered.declarations;
+        Self {
+            name: registered.name().clone(),
+            elements: declarations.elements.iter().map(|e| e.name.clone()).collect(),
+            properties: declarations.properties.iter().map(|p| p.name.clone()).collect(),
+            math_functions: declarations
+                .math_functions
+                .iter()
+                .map(|m| m.name.clone()).collect(),
+            furniture: declarations.furniture.iter().map(|f| f.name.clone()).collect(),
+        }
+    }
+
+    /// Its namespace.
+    pub fn namespace(&self) -> Name {
+        self.name.namespace()
+    }
+}
+
+/// The first-party components the compiler carries as packages that the
+/// project does not declare, with their names only (#1624): their
+/// manifests and the element declarations of their content files, read
+/// from the syntax. Nothing about them is checked or reported, and no
+/// build reads them as packages; a use of one of their names is an error
+/// that says to declare the component ([`crate::component::ComponentHost`]).
+#[salsa::tracked(returns(ref))]
+pub fn undeclared_bundled(db: &dyn Db, project: Project) -> EcoVec<UndeclaredNames> {
+    let components = &project.manifest(db).components;
     let mut out = EcoVec::new();
     for name in project.bundled(db) {
-        if registry.get(name.as_str()).is_some() || !is_served(db, project, name) {
+        if components.is_enabled(name.as_str()) {
             continue;
         }
-        let Some(root) = served_root(name) else {
+        let Some(root) = carried_root(db, project, name) else {
             continue;
         };
-        let at = declared
-            .iter()
-            .find(|d| &d.v == name)
-            .map_or_else(DiagSpan::detached, |d| d.span);
-        let shown = root.as_str().to_owned();
-        if let Some(mut package) = read_package(db, project, name, at, &shown, root) {
-            package.bundled = true;
-            out.push(package);
-        }
+        let join = |rel: &str| ProjectPath::new(&format!("{}/{rel}", root.as_str()));
+        let Some(file) = join(PACKAGE_MANIFEST).and_then(|path| data_file(db, project, path))
+        else {
+            continue;
+        };
+        let Some(manifest) = std::str::from_utf8(file.bytes(db))
+            .ok()
+            .and_then(|text| PackageManifest::parse(text, FileId::DETACHED).ok())
+        else {
+            continue;
+        };
+        let elements = match join(manifest.entry.v.as_str()) {
+            Some(entry) => {
+                crate::eval::declared_names(db, project, entry, |dep| is_under(&dep.path, &root))
+            }
+            None => EcoVec::new(),
+        };
+        out.push(UndeclaredNames {
+            name: name.clone(),
+            elements,
+            properties: manifest.properties.iter().map(|p| p.name.v.clone()).collect(),
+            math_functions: EcoVec::new(),
+            furniture: manifest.furniture.iter().map(|f| f.name.v.clone()).collect(),
+        });
     }
     out
 }

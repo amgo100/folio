@@ -1058,7 +1058,7 @@ pub fn build_files(db: &dyn Db, build: Build<'_>) -> EcoVec<SourceFile> {
                         eco_format!(
                             "`{}` is a file of package `{}`, which the project cannot import",
                             dep.path.as_str(),
-                            package.manifest.name.v
+                            package.name
                         ),
                     )
                     .with_hint(
@@ -1117,10 +1117,7 @@ pub fn component_host(db: &dyn Db, project: Project) -> Option<ComponentHost> {
                 diag::report(db, error);
             }
             // The first-party packages it does not declare (D-1588-1).
-            host.with_undeclared_packages(
-                crate::package::bundled(db, project),
-                &project.manifest(db).components,
-            );
+            host.with_undeclared_packages(crate::package::undeclared_bundled(db, project));
             // The elements the project declares (SPEC §4.3).
             let elements = crate::eval::project_component(db, project);
             if let Some(error) = host.with_project(elements.as_ref()) {

@@ -232,6 +232,47 @@ pub(crate) fn declared_from(
     declared
 }
 
+/// The names of the elements declared in the content files that `entry`
+/// imports and includes, as [`declared_from`] finds them, read from the
+/// syntax alone: no declaration is checked and nothing is reported. A
+/// first-party package that a project does not declare gives only these
+/// to the error that says to declare it (#1624).
+pub(crate) fn declared_names(
+    db: &dyn Db,
+    project: Project,
+    entry: ProjectPath,
+    mut follow: impl FnMut(&crate::db::Dependency) -> bool,
+) -> EcoVec<Name> {
+    let mut queue: VecDeque<ProjectPath> = VecDeque::from([entry]);
+    let mut seen = BTreeSet::new();
+    let mut names = EcoVec::new();
+    while let Some(path) = queue.pop_front() {
+        if !seen.insert(path.clone()) || path.extension() != Some("fol") {
+            continue;
+        }
+        let Some(file) = source_file(db, project, path) else {
+            continue;
+        };
+        let source = file.source(db);
+        if let Some(markup) = source.root().cast::<ast::Markup<'_>>() {
+            for expr in markup.exprs() {
+                if let ast::Expr::ElementDecl(decl) = expr
+                    && let Some(name) = Name::new(decl.name().get())
+                    && !names.contains(&name)
+                {
+                    names.push(name);
+                }
+            }
+        }
+        for dep in dependencies(db, file) {
+            if follow(dep) {
+                queue.push_back(dep.path.clone());
+            }
+        }
+    }
+    names
+}
+
 /// Checks element declarations across their files, as a project's or a
 /// package's: reports a name declared twice, the second time, one that
 /// `clash` says another component has, words that disagree, and a name in
