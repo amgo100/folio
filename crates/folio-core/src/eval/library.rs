@@ -106,6 +106,7 @@ pub(super) fn native(name: &'static str, func: NativeFn) -> Value {
 const GLOBALS: &[(&str, NativeFn)] = &[
     ("assert", assert),
     ("bib", bib),
+    ("constant", constant_func),
     ("csv", csv),
     ("float", float),
     ("int", int),
@@ -245,6 +246,44 @@ pub(super) fn num_value(vm: &mut Vm<'_>, args: &mut Args) -> EvalResult<Value> {
     num_func(vm, args)
 }
 
+/// `constant("g", show: "both", digits: 3)` in text: an inline formula of
+/// a named constant of the unit registry, as `$constant(..)$` makes it
+/// (D-1560-2).
+fn constant_func(vm: &mut Vm<'_>, args: &mut Args) -> EvalResult<Value> {
+    use super::math::{ConstantShow, Spanned, constant};
+    let span = args.span;
+    let Some(name) = args.eat() else {
+        return Err(EvalError::new(span, "missing argument: the constant's name").into());
+    };
+    let at = |args: &Args, field: &str| {
+        args.items()
+            .iter()
+            .rev()
+            .find(|arg| arg.name.as_deref() == Some(field) && arg.scope.is_none())
+            .map_or(span, |arg| arg.span)
+    };
+    let show_at = at(args, "show");
+    let show = match args.named::<Value>("show")? {
+        Some(value) => ConstantShow::read(&value, show_at)?,
+        None => ConstantShow::Value,
+    };
+    let digits_at = at(args, "digits");
+    let digits = args.named::<Value>("digits")?.map(|v| (v, digits_at));
+    let registry = crate::units::registry(vm.db, vm.project);
+    let quantity = constant(
+        Spanned::new(name.value, name.span),
+        show,
+        digits,
+        registry,
+        span,
+    )?;
+    let formula = folio_math::Formula::row(
+        folio_math::Row::new([folio_math::Node::Quantity(std::sync::Arc::new(quantity))]),
+        span,
+    );
+    Ok(Value::Content(vm.math_content(formula, false, span)?))
+}
+
 /// `num(6.02e23, pm: .., digits: ..)` in text.
 fn num_func(vm: &mut Vm<'_>, args: &mut Args) -> EvalResult<Value> {
     quantity_func(vm, args, true, false)
@@ -308,7 +347,8 @@ fn quantity_func(vm: &mut Vm<'_>, args: &mut Args, value: bool, unit: bool) -> E
     } else {
         (None, None)
     };
-    let quantity = quantity(value, pm, unit, digits, span)?;
+    let registry = crate::units::registry(vm.db, vm.project);
+    let quantity = quantity(value, pm, unit, digits, registry, span)?;
     let formula = folio_math::Formula::row(
         folio_math::Row::new([folio_math::Node::Quantity(std::sync::Arc::new(quantity))]),
         span,
@@ -2925,6 +2965,9 @@ pub(crate) enum MathFunc {
     Quantity,
     /// `unit("kg m^2")`, a unit alone.
     Unit,
+    /// `constant("g", show: "both", digits: 3)`, a named constant of the
+    /// unit registry (D-1560-2).
+    Constant,
     /// `num(6.02e23, pm: .., digits: ..)`, a number alone.
     Num,
     /// `mat(a, b; c, d, delim: "[")`.
@@ -2964,6 +3007,7 @@ const MATH_FUNCS: &[(&str, MathFunc)] = {
         ("hat", MathFunc::UnitVector),
         ("qty", MathFunc::Quantity),
         ("unit", MathFunc::Unit),
+        ("constant", MathFunc::Constant),
         ("num", MathFunc::Num),
         ("mat", MathFunc::Matrix),
         ("cases", MathFunc::Cases),

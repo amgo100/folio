@@ -84,6 +84,7 @@ mod slide;
 mod state;
 mod template;
 mod text;
+mod units;
 mod value;
 
 pub use self::affordance::{
@@ -132,4 +133,5 @@ pub use self::slide::SlideDecl;
 pub use self::state::{RESERVED_STATES, StateDecl};
 pub use self::template::TemplateDecl;
 pub use self::text::{FontId, Glyph, GlyphRun, Location, SourceRef};
+pub use self::units::{ConstantDecl, PhraseDecl, PrefixDecl, UnitDecl, UnitWordsDecl};
 pub use self::value::{FieldType, PropertyType, Value};

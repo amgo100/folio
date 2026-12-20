@@ -294,6 +294,13 @@ pub struct Declarations {
     /// The entries it adds to an editor's insert menu (SPEC §3.2, §12.4):
     /// ready-made calls of its elements.
     pub insert_entries: EcoVec<crate::InsertEntry>,
+    /// The units it adds to the unit registry (SPEC §3.2, §8.1).
+    pub units: EcoVec<crate::UnitDecl>,
+    /// The prefixes it adds to the unit registry.
+    pub prefixes: EcoVec<crate::PrefixDecl>,
+    /// The named constants it adds to the unit registry, which
+    /// `constant(name)` shows.
+    pub constants: EcoVec<crate::ConstantDecl>,
 }
 
 impl Declarations {

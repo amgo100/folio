@@ -1142,6 +1142,9 @@ pub fn build_output(db: &dyn Db, build: Build<'_>) -> BuildOutput {
         check_source(db, file);
     }
     component_host(db, project);
+    // The components' units, prefixes and constants, checked whether or
+    // not the build reads a quantity.
+    crate::units::registry(db, project);
     crate::fonts::check_fonts(db, build);
     crate::lint::check_lints(db, build);
 

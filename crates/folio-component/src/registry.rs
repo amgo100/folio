@@ -130,6 +130,7 @@ impl Registry {
         check_mappings(&mut cx, decls);
         check_runtime(&mut cx, decls);
         check_importers(&mut cx, decls);
+        check_units(&mut cx, decls);
         check_states(&mut cx, decls);
         check_slides(&mut cx, decls);
         check_affordances(&mut cx, decls);
@@ -471,6 +472,75 @@ fn check_furniture(cx: &mut Checker, decls: &Declarations) {
                 "page-furniture function `{}` has the name of a core `content` function",
                 decl.name
             ));
+        }
+    }
+}
+
+/// Checks the unit registry's declarations (SPEC §3.2, §8.1): each unit
+/// and prefix has a symbol, each name is letters, and each constant has a
+/// name of letters, digits and `_` and a symbol, declared once. The core
+/// reads constants' values and units when it builds a build's registry.
+fn check_units(cx: &mut Checker, decls: &Declarations) {
+    let letters = |s: &str| !s.is_empty() && s.chars().all(char::is_alphabetic);
+    for unit in &decls.units {
+        if unit.symbol.trim().is_empty() || unit.symbol.chars().any(char::is_whitespace) {
+            cx.error(eco_format!(
+                "unit `{}` has no symbol, or one with spaces",
+                unit.symbol
+            ));
+        }
+        for name in &unit.names {
+            if !letters(name) {
+                cx.error(eco_format!(
+                    "unit `{}` has the name `{name}`: a unit's name is letters",
+                    unit.symbol
+                ));
+            }
+        }
+    }
+    for (n, unit) in decls.units.iter().enumerate() {
+        if decls.units[..n].iter().any(|u| u.symbol == unit.symbol) {
+            cx.error(eco_format!("unit `{}` is declared twice", unit.symbol));
+        }
+    }
+    for (n, prefix) in decls.prefixes.iter().enumerate() {
+        if !letters(&prefix.symbol) {
+            cx.error(eco_format!(
+                "prefix `{}`: a prefix's symbol is letters",
+                prefix.symbol
+            ));
+        }
+        if prefix
+            .names
+            .iter()
+            .any(|name| !letters(name) || name.chars().count() < 2)
+        {
+            cx.error(eco_format!(
+                "prefix `{}`: a prefix's names are letters, at least two",
+                prefix.symbol
+            ));
+        }
+        if decls.prefixes[..n]
+            .iter()
+            .any(|p| p.symbol == prefix.symbol)
+        {
+            cx.error(eco_format!("prefix `{}` is declared twice", prefix.symbol));
+        }
+    }
+    for (n, constant) in decls.constants.iter().enumerate() {
+        let name = &constant.name;
+        let named = name.starts_with(char::is_alphabetic)
+            && name.chars().all(|c| c.is_alphanumeric() || c == '_');
+        if !named {
+            cx.error(eco_format!(
+                "constant `{name}`: a constant's name is letters, digits and `_`, starting with a letter"
+            ));
+        }
+        if constant.symbol.trim().is_empty() {
+            cx.error(eco_format!("constant `{name}` has no symbol"));
+        }
+        if decls.constants[..n].iter().any(|c| &c.name == name) {
+            cx.error(eco_format!("constant `{name}` is declared twice"));
         }
     }
 }
