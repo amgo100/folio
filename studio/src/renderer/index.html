@@ -234,6 +234,11 @@
   <form method="dialog">
     <h2 id="new-project-title">New project</h2>
     <div role="radiogroup" aria-labelledby="new-project-title"></div>
+    <fieldset class="components" hidden>
+      <legend>Components</legend>
+      <p id="new-project-components-hint">Declared in folio.toml, so that the project can use them.</p>
+      <div class="component-list" aria-describedby="new-project-components-hint"></div>
+    </fieldset>
     <p>Next, choose an empty folder for it.</p>
     <menu>
       <button type="submit" value="cancel">Cancel</button>

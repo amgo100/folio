@@ -93,6 +93,171 @@ impl Template {
         }
         Ok(files)
     }
+
+    /// Its files as [`Template::files_at`] gives them, the manifest
+    /// declaring the first-party components `components` too, as
+    /// [`declare`] writes them (D-1562-6).
+    pub fn files_declaring(
+        &self,
+        registry: &Registry,
+        project: &Path,
+        components: &[&str],
+    ) -> Result<Vec<(EcoString, String)>, EcoString> {
+        let mut files = self.files_at(project)?;
+        if let Some((_, manifest)) = files.first_mut() {
+            *manifest = declare(registry, manifest, components)?;
+        }
+        Ok(files)
+    }
+}
+
+/// A component a new project can declare beside those its template
+/// declares (SPEC §12.4, D-1562-6): a first-party component, written
+/// `name = {}` under `[components]` (D-1557-1). What it offers, its
+/// elements, properties and named constants, is how a list describes it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Declarable {
+    /// Its name, as `[components]` declares it.
+    pub name: ComponentName,
+    /// Its version, the compiler's for a first-party component.
+    pub version: semver::Version,
+    /// The names of its elements, in declaration order.
+    pub elements: Vec<EcoString>,
+    /// The names of its stylesheet properties, in declaration order.
+    pub properties: Vec<EcoString>,
+    /// How many named constants it adds to the unit registry.
+    pub constants: usize,
+}
+
+/// The components a new project can declare: `registry`'s first-party
+/// components, in the order the registry holds them.
+pub fn declarable(registry: &Registry) -> Vec<Declarable> {
+    registry
+        .components()
+        .filter(|c| folio_core::project::FIRST_PARTY_COMPONENTS.contains(&c.manifest.name.as_str()))
+        .map(|c| Declarable {
+            name: c.manifest.name.clone(),
+            version: c.manifest.version.clone(),
+            elements: (c.declarations.elements.iter())
+                .map(|e| e.name.as_str().into())
+                .collect(),
+            properties: (c.declarations.properties.iter())
+                .map(|p| p.name.as_str().into())
+                .collect(),
+            constants: c.declarations.constants.len(),
+        })
+        .collect()
+}
+
+/// The components a template's manifest declares, first-party or not, in
+/// the order it declares them; none where it does not read.
+pub fn declared(template: &Template) -> Vec<EcoString> {
+    let Some((_, manifest)) = template.files().into_iter().next() else {
+        return Vec::new();
+    };
+    // A package template's manifest reads only once its package's path is
+    // written in; any path does for the names.
+    let manifest = manifest.replace(PACKAGE_PLACEHOLDER, ".");
+    let Ok(manifest) = folio_core::project::Manifest::parse(&manifest, crate::World::MANIFEST)
+    else {
+        return Vec::new();
+    };
+    let components = manifest.components;
+    (components.first_party.iter().map(|c| c.v.as_str().into()))
+        .chain(components.declared.iter().map(|c| c.name.v.as_str().into()))
+        .collect()
+}
+
+/// `manifest`, a new project's `folio.toml`, declaring the first-party
+/// components `names` too, each as `name = {}` under `[components]`
+/// (D-1557-1), after any it declares already, in the order given; a name
+/// the manifest declares already is left as it is. An error names a
+/// component that is not one of `registry`'s first-party components, or a
+/// manifest that does not take the declarations: one that declares its
+/// components otherwise than under a `[components]` header, or that does
+/// not read once they are in.
+pub fn declare(registry: &Registry, manifest: &str, names: &[&str]) -> Result<String, EcoString> {
+    use folio_core::project::Manifest;
+    let known = declarable(registry);
+    let read = |text: &str| {
+        Manifest::parse(text, crate::World::MANIFEST).map_err(|errors| {
+            let first = errors
+                .first()
+                .map_or_else(|| "it does not read".into(), |e| e.message.clone());
+            eco_format!("folio.toml would not read as a manifest: {first}")
+        })
+    };
+    let parsed = read(manifest)?;
+    let mut lines = String::new();
+    let mut added: Vec<&str> = Vec::new();
+    for &name in names {
+        if !known.iter().any(|c| c.name.as_str() == name) {
+            return Err(eco_format!("`{name}` is not a first-party component"));
+        }
+        let declared = parsed
+            .components
+            .first_party
+            .iter()
+            .any(|c| c.v.as_str() == name)
+            || parsed
+                .components
+                .declared
+                .iter()
+                .any(|c| c.name.v.as_str() == name);
+        if declared || added.contains(&name) {
+            continue;
+        }
+        added.push(name);
+        lines.push_str(&format!("{name} = {{}}\n"));
+    }
+    if added.is_empty() {
+        return Ok(manifest.to_owned());
+    }
+    let at = parsed.components.insert_at.ok_or_else(|| {
+        EcoString::from(
+            "folio.toml declares its components otherwise than under a `[components]` header",
+        )
+    })?;
+    let (at, mut block) = if at.header {
+        // After the declarations already under the header, on a line of
+        // their own.
+        let end = end_of_table(manifest, at.at);
+        let newline = if manifest[..end].ends_with('\n') {
+            ""
+        } else {
+            "\n"
+        };
+        (end, newline.to_owned())
+    } else {
+        (at.at, format!("{}[components]\n", at.prefix))
+    };
+    block.push_str(&lines);
+    let mut out = String::with_capacity(manifest.len() + block.len());
+    out.push_str(&manifest[..at]);
+    out.push_str(&block);
+    out.push_str(&manifest[at..]);
+    read(&out)?;
+    Ok(out)
+}
+
+/// Where the table whose first line starts at `start` ends in `text`: the
+/// end of its last line that holds a key, so that a line put there comes
+/// after its keys and before any blank line or comment that leads the next
+/// table.
+fn end_of_table(text: &str, start: usize) -> usize {
+    let mut end = start;
+    let mut at = start;
+    for line in text[start..].split_inclusive('\n') {
+        at += line.len();
+        let code = line.split('#').next().unwrap_or("").trim();
+        if code.starts_with('[') {
+            break;
+        }
+        if !code.is_empty() {
+            end = at;
+        }
+    }
+    end
 }
 
 /// A template of the core's own: its name, what it makes, and its files,
@@ -449,6 +614,91 @@ mod tests {
             [("notes", None), ("slides", None), ("exam", Some("exam"))]
         );
         assert!(templates(&Registry::new()).iter().all(|t| t.name != "exam"));
+    }
+
+    /// The first-party components a new project can declare, described by
+    /// what they offer (D-1562-6).
+    #[test]
+    fn declarable_components_are_the_first_party_ones() {
+        let registry = crate::WorldBuilder::first_party();
+        let all = declarable(&registry);
+        let names: Vec<&str> = all.iter().map(|c| c.name.as_str()).collect();
+        for name in folio_core::project::FIRST_PARTY_COMPONENTS {
+            assert!(names.contains(name), "{name} in {names:?}");
+        }
+        let exam = all.iter().find(|c| c.name.as_str() == "exam").unwrap();
+        assert!(exam.elements.iter().any(|e| e == "question"));
+        let multicol = all.iter().find(|c| c.name.as_str() == "multicol").unwrap();
+        assert!(multicol.properties.iter().any(|p| p == "columns"));
+        let physics = all.iter().find(|c| c.name.as_str() == "physics").unwrap();
+        assert!(physics.constants > 0);
+    }
+
+    /// The components a template declares, and more declared after them
+    /// (D-1562-6).
+    #[test]
+    fn a_new_project_declares_chosen_components() {
+        let registry = crate::WorldBuilder::first_party();
+        let exam = template(&registry, "exam").unwrap();
+        assert_eq!(declared(&exam), ["exam"]);
+        let notes = template(&registry, "notes").unwrap();
+        assert!(declared(&notes).is_empty());
+
+        // Under the header there, after what it declares, before the
+        // comment that leads the next table; one declared already is not
+        // declared again.
+        let files = exam
+            .files_declaring(
+                &registry,
+                Path::new("/tmp/p"),
+                &["plot", "exam", "plot", "physics"],
+            )
+            .unwrap();
+        let manifest = &files[0].1;
+        assert!(
+            manifest.contains("[components]\nexam = {}\nplot = {}\nphysics = {}\n\n# The question"),
+            "{manifest}"
+        );
+        assert_eq!(manifest.matches("exam = {}").count(), 1);
+
+        // A header made at the end of a manifest that has none.
+        let files = notes
+            .files_declaring(&registry, Path::new("/tmp/p"), &["multicol"])
+            .unwrap();
+        let manifest = &files[0].1;
+        assert!(
+            manifest.ends_with("\n\n[components]\nmulticol = {}\n"),
+            "{manifest}"
+        );
+        let parsed =
+            folio_core::project::Manifest::parse(manifest, crate::World::MANIFEST).unwrap();
+        assert_eq!(parsed.components.first_party[0].v.as_str(), "multicol");
+
+        // Nothing chosen: the files as they are.
+        assert_eq!(
+            notes
+                .files_declaring(&registry, Path::new("/tmp/p"), &[])
+                .unwrap(),
+            notes.files()
+        );
+
+        // Not a first-party component, and a manifest that declares its
+        // components inline.
+        assert!(declare(&registry, "", &["@school/house"]).is_err());
+        let inline = format!("components = {{ exam = {{}} }}\n\n{}", notes.files()[0].1);
+        assert_eq!(
+            declare(&registry, &inline, &["plot"]).unwrap_err(),
+            "folio.toml declares its components otherwise than under a `[components]` header"
+        );
+        // A last key without a line break after it.
+        let bare = format!(
+            "{}\n\n[components]\nexam = {{}}",
+            notes.files()[0].1.trim_end()
+        );
+        assert_eq!(
+            declare(&registry, &bare, &["plot"]).unwrap(),
+            format!("{bare}\nplot = {{}}\n")
+        );
     }
 
     /// A package's template, read from its directory (#1562).

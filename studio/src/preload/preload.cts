@@ -27,13 +27,18 @@ contextBridge.exposeInMainWorld("studio", Object.freeze({
   connect: () => ipcRenderer.send("studio:connect"),
   /** Asks for a project folder; resolves with an error message, or null once it opened. */
   openProject: (): Promise<string | null> => ipcRenderer.invoke("studio:open-project"),
-  /** The project templates (#160), each its name and what it makes. */
-  templates: (): Promise<{ name: string; what: string }[]> => ipcRenderer.invoke("studio:templates"),
+  /** The project templates (#160), each its name, what it makes and the components it declares. */
+  templates: (): Promise<{ name: string; what: string; declares: string[] }[]> => ipcRenderer.invoke("studio:templates"),
+  /** The first-party components a new project can declare (D-1562-6), with what each offers. */
+  components: (): Promise<{ name: string; version: string; elements: string[]; properties: string[]; constants: number }[]> =>
+    ipcRenderer.invoke("studio:components"),
   /**
    * Starts a project from a template: asks for a folder, writes the
-   * template there and opens it; resolves with an error message, or null.
+   * template there, declaring the first-party `components` too, and opens
+   * it; resolves with an error message, or null.
    */
-  newProject: (name: string): Promise<string | null> => ipcRenderer.invoke("studio:new-project", name),
+  newProject: (name: string, components: string[] = []): Promise<string | null> =>
+    ipcRenderer.invoke("studio:new-project", name, components),
   /** Asks for an image or a data file to bring into the project (#160): its name and bytes. */
   chooseFile: (kind: "image" | "data"): Promise<{ name: string; bytes: Uint8Array; taken: string[] } | { error: string } | null> =>
     ipcRenderer.invoke("studio:choose-file", kind),

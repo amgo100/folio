@@ -87,6 +87,21 @@ parent.on("message", ({ data, ports }) => {
     case "done":
       core.done(data.id, data.error);
       break;
+    case "template-files": {
+      const { id } = data;
+      try {
+        // Components are declared from API 0.2.47 (D-1562-6): an older
+        // addon cannot, and a project without them would not build.
+        if (!addon.templateFiles || (data.components.length > 0 && !addon.components)) {
+          throw new Error("this Folio core cannot declare components in a new project");
+        }
+        const files = addon.templateFiles(data.name, data.project, null, data.components);
+        send({ type: "template-files", id, files, error: null });
+      } catch (e) {
+        send({ type: "template-files", id, files: null, error: e instanceof Error ? e.message : String(e) });
+      }
+      break;
+    }
     case "renderer": {
       const port = ports[0];
       if (!port) break;
@@ -114,5 +129,6 @@ parent.on("message", ({ data, ports }) => {
 });
 
 const { api, compiler } = addon.version();
-// Templates from API 0.2.31 (#160); an older addon offers none.
-send({ type: "ready", api, compiler, templates: addon.templates?.() ?? [] });
+// Templates from API 0.2.31 (#160); an older addon offers none. Components
+// a new project can declare from API 0.2.47 (D-1562-6).
+send({ type: "ready", api, compiler, templates: addon.templates?.() ?? [], components: addon.components?.() ?? [] });

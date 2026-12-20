@@ -24,6 +24,21 @@ export interface Template {
   name: string;
   what: string;
   files: { path: string; text: string }[];
+  /** The components its manifest declares (API 0.2.47, D-1562-6); none from an older addon. */
+  declares?: string[];
+}
+
+/**
+ * A first-party component a new project can declare beside its template's
+ * (API 0.2.47, D-1562-6), with what it offers, by which the New Project
+ * dialog describes it.
+ */
+export interface DeclarableComponent {
+  name: string;
+  version: string;
+  elements: string[];
+  properties: string[];
+  constants: number;
 }
 
 /** What the main process tells the core process. */
@@ -45,12 +60,20 @@ export type MainMessage =
   /** Presentation `id` ended: its windows closed. */
   | { type: "present-end"; id: number }
   /** A step on disk the core asked for (`create`, `rename`) is done: its error, or null. */
-  | { type: "done"; id: number; error: string | null };
+  | { type: "done"; id: number; error: string | null }
+  /**
+   * The files of template `name` for a new project in the folder
+   * `project`, declaring the first-party `components` too (D-1562-6):
+   * answered by `template-files` with the same id.
+   */
+  | { type: "template-files"; id: number; name: string; project: string; components: string[] };
 
 /** What the core process tells the main process. */
 export type CoreMessage =
   /** The core loaded the addon and waits for a project. */
-  | { type: "ready"; api: string; compiler: string; templates: Template[] }
+  | { type: "ready"; api: string; compiler: string; templates: Template[]; components?: DeclarableComponent[] }
+  /** The files `template-files` asked for, or why there are none. */
+  | { type: "template-files"; id: number; files: { path: string; text: string }[] | null; error: string | null }
   /** A project opened, or failed to. */
   | { type: "opened"; name: string; error: string | null }
   /** A file to write to the project's folder, which a save made. */
