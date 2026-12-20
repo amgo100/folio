@@ -45,6 +45,8 @@ test("the exam is compared with its mark scheme, and its Word outline shown in t
     const text = studio.compare.session.text("main.fol");
     const at = new TextEncoder().encode(text.slice(0, text.indexOf("#question"))).length;
     document.getElementById("compare-editor").focus();
+    // As a click there would: a selection the person makes beside.
+    document.getElementById("compare-editor").dispatchEvent(new PointerEvent("pointerdown"));
     await studio.compare.session.select("main.fol", at, at + 9);
     return { start: at, end: at + 9 };
   });

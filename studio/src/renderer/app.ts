@@ -790,7 +790,11 @@ export class StudioWindow {
     // A pane opened again keeps how the panes scroll and the menu's choice.
     this.closeCompare(variant === null);
     const entry = this.info?.entry;
-    if (variant === null || !entry || !this.session) return;
+    if (variant === null) return;
+    if (!entry || !this.session) {
+      this.closeCompare();
+      return;
+    }
     // A later choice, or another project, while the port opens wins.
     const token = this.compareToken;
     const client = new StudioClient(await this.connect());

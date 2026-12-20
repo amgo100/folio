@@ -12,9 +12,8 @@
 // - Word outline: the outline in the centre in place of the pages, and
 //   back in the dock's tab when another view is chosen.
 //
-// Variants are coloured by their role where a component gives one (#1563)
-// and otherwise by their order in the manifest, the first two in the
-// canvas's blue and orange.
+// Variants are coloured by their order in the manifest, the first two in
+// the canvas's blue and orange, until variant roles (#1563) give colours.
 
 import type { EditorSession } from "@folio/editor";
 import type { DeckManifest, DeckPage, Panels } from "@folio/panels";
@@ -125,6 +124,8 @@ export class Views {
    * scrolls the pages and leaves the caret where it was.
    */
   private chosen: number | null = null;
+  /** When the person last pressed a key or the pointer in the pane beside. */
+  private touchedBeside = -Infinity;
   /** The manifest `chosen` indexes, so another build's deck does not take it. */
   private chosenIn: DeckManifest | null = null;
   private thumbs: FolioPageElement[] = [];
@@ -151,6 +152,11 @@ export class Views {
     this.pages.addEventListener("scroll", () => this.scrolled(), { passive: true });
     this.editor.addEventListener("scroll", () => this.scrolled(), { passive: true });
     this.compareEditor.addEventListener("scroll", () => this.showHeads(), { passive: true });
+    for (const kind of ["pointerdown", "keydown"]) {
+      this.compareEditor.addEventListener(kind, () => {
+        this.touchedBeside = performance.now();
+      }, { passive: true, capture: true });
+    }
     // A scroll by the person, not by a choice, gives the slide in view back to the pages.
     for (const kind of ["wheel", "touchstart", "pointerdown", "keydown"]) {
       this.pages.addEventListener(kind, () => {
@@ -244,7 +250,9 @@ export class Views {
       this.stopCompare = compared.session.subscribe((change) => {
         // Its pages laid out: its head names the page in view, a frame later.
         if (change.kind === "layout") requestAnimationFrame(() => this.showHeads());
-        if (change.kind !== "selection" || !this.compareEditor.matches(":focus-within, :focus")) return;
+        // Only a selection the person makes there: not one a relayout or an undo moves.
+        if (change.kind !== "selection" || !this.compareEditor.matches(":focus-within, :focus")
+          || performance.now() - this.touchedBeside > 2000) return;
         const range = compared.session.range();
         const session = panels?.session;
         if (!range || !session) return;
@@ -279,7 +287,9 @@ export class Views {
       this.outlineHome = { parent: outline.parentNode!, next: outline.nextSibling };
       this.outlineHost.append(outline);
     } else if (!on && this.outlineHome && outline.parentNode === this.outlineHost) {
-      this.outlineHome.parent.insertBefore(outline, this.outlineHome.next);
+      const { parent, next } = this.outlineHome;
+      if (next && next.parentNode === parent) parent.insertBefore(outline, next);
+      else parent.appendChild(outline);
       this.outlineHome = null;
     }
     document.body.classList.toggle("view-outline", on);
@@ -404,12 +414,16 @@ export class Views {
     if (chosen && shown.includes(chosen)) return chosen;
     const scroller = this.together ? this.pages : this.editor;
     const caret = panels.session.view().caret?.page ?? null;
-    const page = caret !== null && (pagesSeen(this.editor, scroller)[caret] ?? 0) > 0 ? caret
+    // The caret's page where at least half of the view or of the page shows it.
+    const seen = pagesSeen(this.editor, scroller);
+    const height = Math.min(scroller.clientHeight,
+      this.editor.shadowRoot?.querySelectorAll("folio-page")[caret ?? -1]?.getBoundingClientRect().height ?? Infinity);
+    const page = caret !== null && (seen[caret] ?? 0) * 2 >= height && height > 0 ? caret
       : pageInView(this.editor, scroller);
     return shown[page] ?? null;
   }
 
-  /** Shows a slide at its first step. */
+  /** Shows a slide: its first step, or its one page where the layout shows each slide at its last. */
   chooseSlide(slide: number): void {
     const panels = this.host.panels();
     const manifest = panels?.steps.manifest;
@@ -487,6 +501,7 @@ export class Views {
     this.thumbs = [];
     this.thumbLists = [];
     this.chosen = null;
+    this.chosenIn = null;
   }
 }
 

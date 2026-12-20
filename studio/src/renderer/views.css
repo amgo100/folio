@@ -7,7 +7,7 @@ body.comparing .compare-off { display: none !important; }
 body.comparing #compare-bar { gap: 6px; padding: 2px 4px 2px 10px; border: 1px solid var(--studio-accent); border-radius: 8px;
   background: #f3f6fe; }
 .compare-word { color: var(--studio-text-2); }
-body.comparing .compare-word:first-of-type { color: var(--studio-accent-strong); font-weight: 500; }
+body.comparing .compare-lead { color: var(--studio-accent-strong); font-weight: 500; }
 .variant-pill, body.comparing #compare { display: inline-flex; align-items: center; gap: 6px; height: 26px; padding: 0 10px;
   border-radius: 6px; background: var(--studio-surface); box-shadow: 0 1px 2px rgb(0 0 0 / 0.1); color: var(--studio-text); }
 .variant-pill::before { content: ""; width: 8px; height: 8px; border-radius: 4px; background: var(--pill-colour, transparent); }
