@@ -268,6 +268,30 @@ export class DrawingEditing {
     return at ? { page, x: at.x, y: at.y } : null;
   }
 
+  /**
+   * Opens the drawing that starts at `offset` of `path` (the floating
+   * toolbar's Edit, #1569); whether it opened.
+   */
+  async openElement(path: string, offset: number): Promise<boolean> {
+    if (this.core.ghosts) {
+      this.status("Untick Show hidden to edit a drawing.");
+      return false;
+    }
+    const build = key(this.core.build);
+    let graphic: GraphicEditor | null = null;
+    graphic = new GraphicEditor(this.graphicCore(() => this.graphic === graphic), path);
+    if (!(await graphic.open(offset)) || key(this.core.build) !== build) return false;
+    this.close();
+    this.graphic = graphic;
+    this.openedIn = build;
+    this.unsubscribe = graphic.subscribe(() => {
+      if (this.graphic === graphic) this.draw();
+    });
+    this.draw();
+    this.status("Drawing: drag a point, a part or a label; arrow keys nudge; R, C, P, A, L draw; Delete removes; Escape closes.");
+    return true;
+  }
+
   /** Opens the drawing double-clicked, where there is one. */
   private async openAt(e: MouseEvent): Promise<void> {
     const at = this.at(e);

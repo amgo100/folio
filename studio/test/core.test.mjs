@@ -329,15 +329,15 @@ test("a window reaches only its calls", () => {
   assert.equal(a.constructor, undefined);
   assert.equal(a.toString, undefined);
   assert.deepEqual(Object.keys(a).sort(), [
-    "addFile", "addNote", "blockAt", "builds", "canShowHidden", "changes", "check", "commentAreas", "commentEdits", "comments", "complete",
+    "addFile", "addNote", "blockAt", "builds", "canShowHidden", "changes", "check", "commentAreas", "commentEdits", "comments", "complete", "contributions",
     "deckManifest", "deckSteps", "definition", "definitionEdit", "definitions", "deleteFile", "docxOutline",
     "dropBlock", "editSettings", "elementStyle", "exportBuilds", "exportPlan", "filePaths", "floatTargets", "formatElement", "formatFloat", "formulaSpeech", "glyphs",
     "graphic",
     "graphicEdit", "graphicLabel", "handles", "hover", "info", "insertMenu", "insertable", "inspect", "inspectorForm", "labels",
     "layout", "liveSamples", "marginColumn", "masters", "mathEdit", "mathFormula", "mathText", "moveNote", "moveStep",
-    "newFile", "noteAnchor", "open", "outline", "outlineDrop", "pageMirror",
+    "newFile", "noteAnchor", "open", "outline", "outlineDrop", "pageMirror", "pageOf",
     "promote", "redo", "rename", "renameFile", "resizeColumn", "resizeObject", "save", "selectableAt", "setDeclaration", "setMasterProperty", "setSamples",
-    "setSteps", "settings", "sourceAt", "spelling", "squiggles", "styleRules", "styles", "stylesheets", "suggest", "tableColumns", "transact",
+    "setSteps", "settings", "sourceAreas", "sourceAt", "spelling", "squiggles", "styleRules", "styles", "stylesheets", "suggest", "tableColumns", "transact",
     "typedCaret", "undo",
   ]);
 });
@@ -530,9 +530,13 @@ test("a window's comments are drawn where the pages it laid out last show them",
     [{ start: 0, end: 3, resolved: false, areas: [{ page: 0, x: 0, y: 0, width: 3, height: 10, glyphs: true }] }]);
   assert.deepEqual(found, [["main.fol", 0, 3]]);
   assert.equal(a.commentAreas(token + 1, "main.fol"), null, "another layout's");
+  // Any bytes, as the floating toolbar asks for an object's (#1569).
+  assert.deepEqual(a.sourceAreas(token, "main.fol", 0, 3), [{ page: 0, x: 0, y: 0, width: 3, height: 10, glyphs: true }]);
+  assert.equal(a.sourceAreas(token + 1, "main.fol", 0, 3), null, "another layout's");
   // An edit since leaves the pages behind the comments' bytes.
   a.transact("main.fol", "Typing", [{ op: "insertText", at: 0, text: "z" }], 1);
   assert.equal(a.commentAreas(token, "main.fol"), null);
+  assert.equal(a.sourceAreas(token, "main.fol", 0, 3), null);
   // An addon before API 0.2.23 reads none.
   const old = new StudioCore(addon, () => {});
   old.open("paper", [

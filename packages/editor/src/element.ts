@@ -254,6 +254,45 @@ export class FolioEditorElement extends HTMLElement {
     return new DOMRect(box.left + caret.x * sx, box.top + caret.y * sy, 1, caret.height * sy);
   }
 
+  /**
+   * What a toolbar over the selection must not cover (#1569), in viewport
+   * coordinates: the caret's line and the selection's areas on the caret's
+   * page, or null without a caret on a page shown.
+   */
+  selectionRect(): DOMRect | null {
+    const view = this.current?.view();
+    const caret = view?.caret;
+    if (!caret) return null;
+    let left = caret.x;
+    let right = caret.x;
+    let top = caret.y;
+    let bottom = caret.y + caret.height;
+    for (const area of view.selection) {
+      if (area.page !== caret.page) continue;
+      left = Math.min(left, area.x);
+      right = Math.max(right, area.x + area.width);
+      top = Math.min(top, area.y);
+      bottom = Math.max(bottom, area.y + area.height);
+    }
+    return this.pageRect(caret.page, { x: left, y: top, width: Math.max(0, right - left), height: bottom - top });
+  }
+
+  /**
+   * A box on page `page`, in points from its top-left corner, in viewport
+   * coordinates as the page is shown now; null where the page is not laid
+   * out or not shown.
+   */
+  pageRect(page: number, rect: { x: number; y: number; width: number; height: number }): DOMRect | null {
+    const list = this.current?.view().lists[page];
+    const shown = this.pages[page];
+    if (!list || !shown) return null;
+    const box = shown.wrap.getBoundingClientRect();
+    if (!(box.width > 0 && box.height > 0)) return null;
+    const sx = box.width / list.width;
+    const sy = box.height / list.height;
+    return new DOMRect(box.left + rect.x * sx, box.top + rect.y * sy, Math.max(1, rect.width * sx), rect.height * sy);
+  }
+
   /** The page and point (in points) under a pointer event, or null. */
   private pointOf(e: PointerEvent): { page: number; x: number; y: number } | null {
     const path = e.composedPath();

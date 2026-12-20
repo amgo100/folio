@@ -131,12 +131,14 @@ impl Registry {
         check_runtime(&mut cx, decls);
         check_importers(&mut cx, decls);
         check_math_functions(&mut cx, decls);
+        check_references(&mut cx, decls);
         check_units(&mut cx, decls);
         check_states(&mut cx, decls);
         check_slides(&mut cx, decls);
         check_affordances(&mut cx, decls);
         check_insert_entries(&mut cx, decls);
         self.check_project_templates(&mut cx, manifest, decls);
+        check_studio(&mut cx, decls);
         cx.errors
     }
 }
@@ -355,6 +357,11 @@ impl Registered {
         &self.declarations.insert_entries
     }
 
+    /// What it adds to an editor's window (SPEC §3.2, §12.4).
+    pub fn studio(&self) -> &crate::StudioContributions {
+        &self.declarations.studio
+    }
+
     /// Whether one of the component's elements is a scope of inputs
     /// (SPEC §10.6).
     pub fn is_input_scope(&self, element: &str) -> bool {
@@ -395,6 +402,17 @@ impl Registered {
             .math_functions
             .iter()
             .find(|f| f.name.as_str() == name)
+    }
+
+    /// The text of the instances of one of the component's reference-text
+    /// declarations ([`Component::references`], D-1586-1); `None` for a
+    /// name it does not know.
+    pub fn references(
+        &self,
+        name: &str,
+        input: &crate::ReferenceInput,
+    ) -> Option<crate::ReferenceSet> {
+        self.component.references(name, input)
     }
 
     /// The importer the component declares for format `name`, if any.
@@ -650,6 +668,61 @@ fn check_units(cx: &mut Checker, decls: &Declarations) {
         }
         if decls.constants[..n].iter().any(|c| &c.name == name) {
             cx.error(eco_format!("constant `{name}` is declared twice"));
+        }
+    }
+}
+
+/// Checks the reference text (D-1586-1): each declaration named once,
+/// setting at least one element, each one of the component's and set by
+/// one declaration only, and reading properties the component declares,
+/// each once.
+fn check_references(cx: &mut Checker, decls: &Declarations) {
+    let names: Vec<&Name> = decls.references.iter().map(|r| &r.name).collect();
+    check_unique(cx, &names, |name| {
+        eco_format!("reference text `{name}` is declared twice")
+    });
+    for (n, decl) in decls.references.iter().enumerate() {
+        if decl.elements.is_empty() {
+            cx.error(eco_format!(
+                "reference text `{}` sets no element",
+                decl.name
+            ));
+        }
+        let set: Vec<&Name> = decl.elements.iter().collect();
+        check_unique(cx, &set, |element| {
+            eco_format!("reference text `{}` sets `{element}` twice", decl.name)
+        });
+        for element in &decl.elements {
+            if !decls.elements.iter().any(|e| e.name == *element) {
+                cx.error(eco_format!(
+                    "reference text `{}` sets `{element}`, which is not one of the \
+                     component's elements",
+                    decl.name
+                ));
+            }
+            let earlier = decls.references[..n]
+                .iter()
+                .find(|other| other.elements.contains(element));
+            if let Some(other) = earlier {
+                cx.error(eco_format!(
+                    "reference texts `{}` and `{}` both set `{element}`",
+                    other.name,
+                    decl.name
+                ));
+            }
+        }
+        let read: Vec<&Name> = decl.properties.iter().collect();
+        check_unique(cx, &read, |property| {
+            eco_format!("reference text `{}` reads `{property}` twice", decl.name)
+        });
+        for property in &decl.properties {
+            if !decls.properties.iter().any(|p| p.name == *property) {
+                cx.error(eco_format!(
+                    "reference text `{}` reads `{property}`, which the component does not \
+                     declare",
+                    decl.name
+                ));
+            }
         }
     }
 }
@@ -1052,6 +1125,145 @@ fn check_insert_entries(cx: &mut Checker, decls: &Declarations) {
                 ));
             }
         }
+    }
+}
+
+/// Checks the Studio contributions: each status item, panel and command
+/// named once and each variant given one role; every word a locale string
+/// the component declares; a status item's aggregate one of the
+/// component's; a panel's elements the component's, listed once, with a
+/// field column naming a field, or computed field, of one of them; a
+/// command inserting one of the component's insert entries, or setting a
+/// field of one of its elements to a value.
+fn check_studio(cx: &mut Checker, decls: &Declarations) {
+    use crate::{ColumnValue, CommandAction};
+    let studio = &decls.studio;
+    let has_string = |key: &Name| decls.locale_strings.iter().any(|s| s.key == *key);
+    let word = |cx: &mut Checker, what: EcoString, key: &Name| {
+        if !has_string(key) {
+            cx.error(eco_format!(
+                "{what} is shown as the locale string `{key}`, which the component does not \
+                 declare"
+            ));
+        }
+    };
+    let names: Vec<&Name> = studio.status_items.iter().map(|i| &i.name).collect();
+    check_unique(cx, &names, |name| {
+        eco_format!("the status item `{name}` is declared twice")
+    });
+    for item in &studio.status_items {
+        let name = &item.name;
+        word(cx, eco_format!("the status item `{name}`"), &item.label);
+        if !decls.aggregates.iter().any(|a| a.name == item.aggregate) {
+            cx.error(eco_format!(
+                "the status item `{name}` shows the aggregate `{}`, which is not one of this \
+                 component's",
+                item.aggregate
+            ));
+        }
+    }
+    let names: Vec<&Name> = studio.summary_panels.iter().map(|p| &p.name).collect();
+    check_unique(cx, &names, |name| {
+        eco_format!("the summary panel `{name}` is declared twice")
+    });
+    for panel in &studio.summary_panels {
+        let name = &panel.name;
+        word(cx, eco_format!("the summary panel `{name}`"), &panel.title);
+        if panel.elements.is_empty() {
+            cx.error(eco_format!("the summary panel `{name}` lists no elements"));
+        }
+        let elements: Vec<&Name> = panel.elements.iter().collect();
+        check_unique(cx, &elements, |element| {
+            eco_format!("the summary panel `{name}` lists `{element}` twice")
+        });
+        for element in &panel.elements {
+            if !decls.elements.iter().any(|e| e.name == *element) {
+                cx.error(eco_format!(
+                    "the summary panel `{name}` lists `{element}`, which is not an element of \
+                     this component"
+                ));
+            }
+        }
+        for column in &panel.columns {
+            word(
+                cx,
+                eco_format!("a column of the summary panel `{name}`"),
+                &column.label,
+            );
+            if let ColumnValue::Field(fields) = &column.value {
+                if fields.is_empty() {
+                    cx.error(eco_format!(
+                        "a column of the summary panel `{name}` shows a field but names none"
+                    ));
+                }
+                for field in fields {
+                    let found = panel.elements.iter().any(|element| {
+                        decls
+                            .elements
+                            .iter()
+                            .find(|e| e.name == *element)
+                            .is_some_and(|e| e.field(field.as_str()).is_some())
+                            || decls
+                                .computed_fields
+                                .iter()
+                                .any(|c| c.element == *element && c.name == *field)
+                    });
+                    if !found {
+                        cx.error(eco_format!(
+                            "a column of the summary panel `{name}` shows `{field}`, which is not \
+                             a field of any element it lists"
+                        ));
+                    }
+                }
+            }
+        }
+    }
+    let names: Vec<&Name> = studio.commands.iter().map(|c| &c.name).collect();
+    check_unique(cx, &names, |name| {
+        eco_format!("the command `{name}` is declared twice")
+    });
+    for command in &studio.commands {
+        let name = &command.name;
+        word(cx, eco_format!("the command `{name}`"), &command.label);
+        match &command.action {
+            CommandAction::Insert(entry) => {
+                if !decls.insert_entries.iter().any(|e| e.name == *entry) {
+                    cx.error(eco_format!(
+                        "the command `{name}` inserts `{entry}`, which is not one of this \
+                         component's insert entries"
+                    ));
+                }
+            }
+            CommandAction::SetField {
+                element,
+                field,
+                value,
+            } => match decls.elements.iter().find(|e| e.name == *element) {
+                None => cx.error(eco_format!(
+                    "the command `{name}` sets a field of `{element}`, which is not an element \
+                     of this component"
+                )),
+                Some(schema) if schema.field(field.as_str()).is_none() => cx.error(eco_format!(
+                    "the command `{name}` sets `{field}`, which is not a field of \
+                         `{element}`"
+                )),
+                Some(_) if value.trim().is_empty() => cx.error(eco_format!(
+                    "the command `{name}` sets `{element}`'s `{field}` to no value"
+                )),
+                Some(_) => {}
+            },
+        }
+    }
+    let variants: Vec<&Name> = studio.variant_roles.iter().map(|r| &r.variant).collect();
+    check_unique(cx, &variants, |variant| {
+        eco_format!("the variant `{variant}` is given a role twice")
+    });
+    for role in &studio.variant_roles {
+        word(
+            cx,
+            eco_format!("the role of the variant `{}`", role.variant),
+            &role.label,
+        );
     }
 }
 
@@ -1519,6 +1731,36 @@ mod tests {
             .iter()
             .map(|e| e.message.to_string())
             .collect()
+    }
+
+    #[test]
+    fn reference_text_sets_the_component_s_own_elements() {
+        let mut decls = example();
+        decls.references = EcoVec::from([
+            crate::ReferenceDecl::new(name("cites"), [name("example"), name("missing")])
+                .reading([name("example-gap"), name("example-gap")]),
+            crate::ReferenceDecl::new(name("again"), [name("example")]).reading([name("nowhere")]),
+            crate::ReferenceDecl::new(name("again"), []),
+        ]);
+        let mut registry = Registry::new();
+        assert_eq!(
+            messages(registry.register(Test(manifest("refs"), decls))),
+            [
+                "reference text `again` is declared twice",
+                "reference text `cites` sets `missing`, which is not one of \
+                 the component's elements",
+                "reference text `cites` reads `example-gap` twice",
+                "reference texts `cites` and `again` both set `example`",
+                "reference text `again` reads `nowhere`, which the component \
+                 does not declare",
+                "reference text `again` sets no element",
+            ]
+        );
+        let mut decls = example();
+        decls.references =
+            EcoVec::from([crate::ReferenceDecl::new(name("cites"), [name("example")])
+                .reading([name("example-gap")])]);
+        assert!(registry.register(Test(manifest("refs"), decls)).is_ok());
     }
 
     #[test]

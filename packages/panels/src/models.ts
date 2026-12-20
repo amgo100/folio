@@ -214,6 +214,14 @@ export class Inspector extends Model {
     super();
     this.panels = panels;
   }
+  /** The place the inspection answers for. */
+  private asked: Place | null = null;
+  /** Whether the inspection answers for the caret as it is now, not for where it was. */
+  current(): boolean {
+    const now = this.place();
+    const asked = this.asked;
+    return now !== null && asked !== null && now.path === asked.path && now.offset === asked.offset && now.end === asked.end;
+  }
   /** Where it asks: the pinned element's range, which chooses it, or the caret. */
   place(): Place | null {
     const focus = this.panels.session.focus;
@@ -237,6 +245,7 @@ export class Inspector extends Model {
     });
     if (answer === "stale") return;
     const { place, found, form } = answer.value;
+    this.asked = place;
     this.path = place?.path ?? null;
     this.inspection = found;
     this.form = found ? (form ?? formOfFields(found.fields)) : null;

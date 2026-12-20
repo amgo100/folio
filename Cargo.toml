@@ -27,9 +27,10 @@ folio-component-plot = { path = "crates/folio-component-plot" }
 folio-component-timer = { path = "crates/folio-component-timer" }
 folio-component-physics = { path = "crates/folio-component-physics" }
 folio-component-units = { path = "crates/folio-component-units" }
+folio-component-citations = { path = "crates/folio-component-citations" }
 folio-component-inputs = { path = "crates/folio-component-inputs" }
 folio-component-multicol = { path = "crates/folio-component-multicol" }
-# `folio` chooses its features (`citations`).
+# `folio` chooses its features (`spell`).
 folio-core = { path = "crates/folio-core", default-features = false }
 folio-fonts = { path = "crates/folio-fonts" }
 folio-text = { path = "crates/folio-text" }

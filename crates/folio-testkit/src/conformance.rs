@@ -52,9 +52,17 @@ impl Host for FolioHost {
             return Err("samples with shuffled versions are not supported yet".into());
         }
         for (path, text) in &sample.files {
-            world
-                .set_source(path, text)
-                .map_err(|error| format!("`{path}`: {error:?}"))?;
+            // Sources by their extension; any other file is data, such as
+            // a bibliography a sample cites from.
+            if path.ends_with(".fol") || path.ends_with(".fsty") {
+                world
+                    .set_source(path, text)
+                    .map_err(|error| format!("`{path}`: {error:?}"))?;
+            } else {
+                world
+                    .set_file(path, text.as_bytes().to_vec())
+                    .map_err(|error| format!("`{path}`: {error:?}"))?;
+            }
         }
         self.world = Some(world);
         Ok(())

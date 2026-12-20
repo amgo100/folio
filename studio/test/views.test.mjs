@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import {
-  VARIANT_COLOURS, shownPages, thumbnailPages, variantColour, variantLabel,
+  VARIANT_COLOURS, roleColour, shownPages, thumbnailPages, variantColour, variantLabel,
 } from "../dist/renderer/views.js";
 
 // Two slides: the first of two steps, the second of one, with a sample page.
@@ -31,6 +31,18 @@ test("a variant's colour follows its place among the project's variants", () => 
   assert.equal(variantColour(many.at(-1), many), VARIANT_COLOURS[0]);
   assert.equal(variantLabel("markscheme"), "Markscheme");
   assert.equal(variantLabel(null), "Document");
+});
+
+test("a variant with a role takes its colour, and one without takes a colour no role takes", () => {
+  const roles = { exam: "#2f5bd3", markscheme: "#b4540a" };
+  const role = (v) => (roles[v] ? { colour: roles[v] } : null);
+  const variants = ["exam", "solutions", "markscheme", "notes"];
+  assert.equal(roleColour("exam", variants, role), "#2f5bd3");
+  assert.equal(roleColour("markscheme", variants, role), "#b4540a");
+  assert.equal(roleColour("solutions", variants, role), VARIANT_COLOURS[2]);
+  assert.equal(roleColour("notes", variants, role), VARIANT_COLOURS[3]);
+  assert.equal(roleColour("other", variants, role), "#5B6470");
+  assert.equal(roleColour("exam", ["exam", "markscheme"], () => null), VARIANT_COLOURS[0]);
 });
 
 test("the pages a layout shows are matched as the step strip matches them", () => {

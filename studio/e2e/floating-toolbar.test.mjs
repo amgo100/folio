@@ -1,0 +1,100 @@
+// The floating semantic toolbar, end to end (#1569): it stands beside the
+// caret's line on the page, never over it; Alt+F10 moves the keyboard into
+// it and Escape gives it back; it offers what fits the selection: a
+// part's marks stepped, a selection's text actions, an image's width and
+// alt text.
+
+import { after, before, test } from "node:test";
+import assert from "node:assert/strict";
+
+import { launch, missing } from "./harness.mjs";
+
+const skip = missing() ?? false;
+if (skip) console.log(`# skipped: ${skip}`);
+
+let studio;
+before(async () => { if (!skip) studio = await launch("acceptance"); });
+after(async () => { await studio?.close(); });
+
+const bar = () => studio.window.getByRole("toolbar", { name: "Semantic toolbar" });
+const key = (k) => bar().locator(`[data-key="${k}"]`);
+
+/** The toolbar's box and the caret's line, once the toolbar is placed. */
+async function boxes() {
+  const { window } = studio;
+  await window.waitForFunction(() => !document.querySelector(".semantic")?.hidden);
+  // Two frames: the placement waits for one.
+  await window.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+  return window.evaluate(() => {
+    const toolbar = document.querySelector(".semantic").getBoundingClientRect();
+    const line = document.getElementById("editor").selectionRect();
+    const plain = (r) => r && { left: r.left, top: r.top, right: r.right, bottom: r.bottom };
+    return { toolbar: plain(toolbar), line: plain(line) };
+  });
+}
+
+const overlap = (a, b) => a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
+
+test("the toolbar stands beside the caret's line, and Alt+F10 and Escape move the keyboard", { skip }, async () => {
+  const { window, caretBefore } = studio;
+  await caretBefore("Calculate her speed");
+  await key("paragraph").waitFor();
+  const { toolbar, line } = await boxes();
+  assert.ok(line, "the caret has a line");
+  assert.ok(!overlap(toolbar, line), `the toolbar ${JSON.stringify(toolbar)} covers the line ${JSON.stringify(line)}`);
+  await window.keyboard.press("Alt+F10");
+  await window.waitForFunction(() => document.activeElement?.id === "semantic");
+  await window.keyboard.press("ArrowRight");
+  await window.keyboard.press("Escape");
+  await window.waitForFunction(() => document.activeElement?.id === "editor");
+});
+
+test("a part's marks are stepped from the toolbar, as one undo step", { skip }, async () => {
+  const { window, until, caretBefore, state } = studio;
+  const start = (await state()).text;
+  await caretBefore("Calculate her speed");
+  await key("spin-up").waitFor();
+  await key("spin-up").click();
+  await until("the part's marks go up", (s) => s.text.includes("#part(marks: 3)[\n    Calculate her speed") && s.laidOut);
+  await window.locator("#editor").focus();
+  await window.keyboard.press("Control+KeyZ");
+  await until("undo takes them back", (s) => s.text === start && s.laidOut);
+});
+
+test("a selection is offered text actions, not block kinds", { skip }, async () => {
+  const { window, caretBefore, state } = studio;
+  await caretBefore("Calculate her speed");
+  const text = (await state()).text;
+  const at = new TextEncoder().encode(text.slice(0, text.indexOf("Calculate her speed"))).length;
+  await window.evaluate(async (offset) => {
+    const studio = window.folioStudio;
+    await studio.session.select("main.fol", offset, offset + "Calculate".length);
+    await studio.session.settled();
+  }, at);
+  await key("link").waitFor();
+  await key("strong").waitFor();
+  assert.equal(await key("paragraph").count(), 0);
+  const { toolbar, line } = await boxes();
+  assert.ok(!overlap(toolbar, line), "the toolbar leaves the selection clear");
+});
+
+test("an image is offered its width and its alt text", { skip }, async () => {
+  const { window, caretBefore } = studio;
+  await caretBefore("image(\"assets/sledge.svg\"");
+  // The caret's line in view, where the toolbar shows.
+  await window.evaluate(() => {
+    const line = document.getElementById("editor").selectionRect();
+    const pages = document.getElementById("pages");
+    pages.scrollTop += line.top - pages.getBoundingClientRect().top - 200;
+  });
+  await key("alt").waitFor();
+  assert.equal(await key("alt").textContent(), "Alt text ✓");
+  assert.equal(await key("resize").textContent(), "Width 70%");
+  // The width asked for, and refused when it is not one.
+  await key("resize").click();
+  const dialog = window.locator("#ask");
+  await dialog.waitFor();
+  await dialog.locator("input").fill("wide");
+  await dialog.locator("input").press("Enter");
+  await window.waitForFunction(() => document.getElementById("status")?.textContent?.includes("is not a width"));
+});

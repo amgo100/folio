@@ -2,7 +2,7 @@
 //! `#bibliography(..)`, set by hayagriva in the style `citation-style`
 //! names, in the document's language, over the variant's own tree.
 
-use folio::{Name, Registry, Resolution, Severity, Target, World};
+use folio::{Name, Resolution, Severity, Target, World};
 
 const BIB: &str = r#"
 @book{newton,
@@ -41,6 +41,7 @@ fn manifest(lang: &str) -> String {
     format!(
         "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
          lang = \"{lang}\"\nstyles = [\"styles/main.fsty\"]\n\n\
+         [components]\ncitations = {{}}\n\n\
          [variants.exam]\ntargets = [\"pdf\"]\n\n\
          [variants.markscheme]\ntargets = [\"pdf\"]\n"
     )
@@ -50,10 +51,7 @@ const STYLE: &str = ".scheme-only { display: none; }\n\
                      @variant markscheme { .scheme-only { display: auto; } }\n";
 
 fn world_with(lang: &str, style: &str, text: &str) -> World {
-    let mut world = World::builder()
-        .components(Registry::new())
-        .build(&manifest(lang), None)
-        .unwrap();
+    let mut world = World::builder().build(&manifest(lang), None).unwrap();
     world.set_source("styles/main.fsty", style).unwrap();
     world.set_file("refs.bib", BIB.as_bytes().to_vec()).unwrap();
     world
@@ -77,26 +75,30 @@ fn resolution(world: &World, variant: &str) -> Resolution {
         .unwrap()
 }
 
-/// Each citation's key and text.
-fn citations(world: &World, variant: &str) -> Vec<(String, String)> {
+/// Each citation's text, in document order.
+fn citations(world: &World, variant: &str) -> Vec<String> {
     resolution(world, variant)
-        .citations
+        .reference_texts
         .iter()
-        .map(|c| (c.key.to_string(), c.text.to_string()))
+        .map(|(_, text)| text.to_string())
         .collect()
+}
+
+/// The key of the entry a bibliography's text sets, by its author.
+fn key_of(text: &str) -> String {
+    ["newton", "einstein", "feynman", "maxwell"]
+        .into_iter()
+        .find(|key| text.to_lowercase().contains(key))
+        .unwrap_or("?")
+        .into()
 }
 
 /// The keys and texts of the first bibliography's entries.
 fn entries(world: &World, variant: &str) -> Vec<(String, String)> {
     resolution(world, variant)
-        .bibliographies
+        .reference_lists
         .first()
-        .map(|b| {
-            b.entries
-                .iter()
-                .map(|e| (e.key.to_string(), e.text.to_string()))
-                .collect()
-        })
+        .map(|(_, entries)| entries.iter().map(|e| (key_of(e), e.to_string())).collect())
         .unwrap_or_default()
 }
 
@@ -130,14 +132,7 @@ Gravity #cite(<newton>) and relativity #cite(<einstein>), again #cite(<newton>).
 #[test]
 fn ieee_numbers_citations_in_order() {
     let world = world(CITING);
-    assert_eq!(
-        citations(&world, "exam"),
-        [
-            ("newton".into(), "[1]".into()),
-            ("einstein".into(), "[2]".into()),
-            ("newton".into(), "[1]".into()),
-        ]
-    );
+    assert_eq!(citations(&world, "exam"), ["[1]", "[2]", "[1]"]);
     let list = entries(&world, "exam");
     let keys: Vec<&str> = list.iter().map(|(k, _)| k.as_str()).collect();
     assert_eq!(keys, ["newton", "einstein"]);
@@ -165,8 +160,8 @@ fn apa_sets_author_and_year() {
         CITING,
     );
     let cites = citations(&world, "exam");
-    assert_eq!(cites[0].1, "(Newton, 1687)");
-    assert_eq!(cites[1].1, "(Einstein, 1905)");
+    assert_eq!(cites[0], "(Newton, 1687)");
+    assert_eq!(cites[1], "(Einstein, 1905)");
     let list = entries(&world, "exam");
     // APA sorts by author.
     assert_eq!(list[0].0, "einstein");
@@ -200,8 +195,8 @@ Relativity #cite(<einstein>).
     };
     assert_eq!(keys("exam"), ["newton", "einstein"]);
     assert_eq!(keys("markscheme"), ["newton", "feynman", "einstein"]);
-    assert_eq!(citations(&world, "exam")[1].1, "[2]");
-    assert_eq!(citations(&world, "markscheme")[2].1, "[3]");
+    assert_eq!(citations(&world, "exam")[1], "[2]");
+    assert_eq!(citations(&world, "markscheme")[2], "[3]");
 }
 
 /// The locale follows the document's language.
@@ -214,26 +209,27 @@ fn polish_documents_get_polish_terms() {
         text,
     );
     // Polish APA writes "i" between the last two authors, not "&".
-    let cite = &citations(&world, "exam")[0].1;
+    let cite = &citations(&world, "exam")[0];
     assert_eq!(cite, "(Feynman i in., 1964)");
 }
 
-/// CSL-JSON files are read too, and `bib()` lists the entries to scripts.
+/// CSL-JSON files are read too, and `read(.., format: "bib")` lists the
+/// entries to scripts.
 #[test]
 fn csl_json_and_bib_function() {
     let text = "\
-#let entries = bib(\"more.json\")
+#let entries = read(\"more.json\", format: \"csl-json\")
 #for e in entries [#e.key: #e.title (#e.year) by #e.authors.at(0).]
 
 Maxwell #cite(<maxwell>).
 
 #bibliography(\"more.json\")
 
-#let books = bib(\"refs.bib\").filter(e => e.type == \"book\")
+#let books = read(\"refs.bib\", format: \"bib\").filter(e => e.type == \"book\")
 #books.len() books.
 ";
     let world = world(text);
-    assert_eq!(citations(&world, "exam")[0].1, "[1]");
+    assert_eq!(citations(&world, "exam")[0], "[1]");
     let text = paragraphs(&world, "exam");
     assert!(
         text[0].contains(
@@ -253,7 +249,7 @@ Maxwell #cite(<maxwell>).
 #[test]
 fn unknown_keys_warn() {
     let world = world("See #cite(<newtn>).\n\n#bibliography(\"refs.bib\")\n");
-    assert_eq!(citations(&world, "exam")[0].1, "??");
+    assert_eq!(citations(&world, "exam")[0], "??");
     let diags = diagnostics(&world, "exam");
     assert!(
         diags
@@ -268,7 +264,7 @@ fn unknown_keys_warn() {
 #[test]
 fn citations_need_a_bibliography() {
     let world = world("See #cite(<newton>) and #cite(<einstein>).\n");
-    assert_eq!(citations(&world, "exam")[0].1, "??");
+    assert_eq!(citations(&world, "exam")[0], "??");
     let diags = diagnostics(&world, "exam");
     let count = diags
         .iter()
@@ -328,7 +324,7 @@ fn unknown_styles_fall_back() {
         &format!("{STYLE}doc {{ citation-style: \"iee\"; }}\n"),
         CITING,
     );
-    assert_eq!(citations(&world, "exam")[0].1, "[1]");
+    assert_eq!(citations(&world, "exam")[0], "[1]");
     let diags = diagnostics(&world, "exam");
     assert!(
         diags
@@ -406,14 +402,7 @@ Newton #cite(<newton>).
         &format!("{STYLE}figure.answer {{ display: space; }}\n"),
         text,
     );
-    assert_eq!(
-        citations(&world, "exam"),
-        [
-            ("newton".into(), "[1]".into()),
-            ("feynman".into(), "[1]".into()),
-            ("newton".into(), "[1]".into()),
-        ]
-    );
+    assert_eq!(citations(&world, "exam"), ["[1]", "[1]", "[1]"]);
     let keys: Vec<String> = entries(&world, "exam")
         .into_iter()
         .map(|(k, _)| k)
@@ -423,5 +412,26 @@ Newton #cite(<newton>).
         diagnostics(&world, "exam").is_empty(),
         "{:?}",
         diagnostics(&world, "exam")
+    );
+}
+
+/// D-1586-1: citations are a component, which a project that cites
+/// declares; one that does not is told to.
+#[test]
+fn a_project_that_does_not_declare_citations_is_told_to() {
+    let manifest = manifest("en").replace("[components]\ncitations = {}\n\n", "");
+    let mut world = World::builder().build(&manifest, None).unwrap();
+    world.set_source("styles/main.fsty", STYLE).unwrap();
+    world.set_file("refs.bib", BIB.as_bytes().to_vec()).unwrap();
+    world.set_source("main.fol", CITING).unwrap();
+    let codes: Vec<String> = folio::compile(&world, Target::Pdf, Some(&name("exam")))
+        .unwrap()
+        .diagnostics
+        .iter()
+        .filter_map(|d| d.code.as_ref().map(ToString::to_string))
+        .collect();
+    assert!(
+        codes.iter().any(|c| c == "component-undeclared"),
+        "{codes:?}"
     );
 }

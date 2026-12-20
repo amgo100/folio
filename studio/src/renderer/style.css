@@ -178,14 +178,15 @@ svg.fill { fill: currentColor; stroke: none; }
 
 .centre { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .centre-view { flex: 1; min-height: 0; position: relative; display: flex; background: var(--studio-canvas); }
-#pages { flex: 1; min-width: 0; overflow: auto; padding: 92px var(--studio-page-gap) 64px; display: flex;
+#pages { flex: 1; min-width: 0; overflow: auto; padding: 56px var(--studio-page-gap) 64px; display: flex;
   justify-content: safe center; align-items: flex-start; gap: 28px; }
 #editor, #compare-editor { flex: none; width: 794px; outline: none; }
 #compare-editor { display: none; }
 body.comparing #compare-editor { display: block; }
-/* The semantic toolbar floats over the top of the pages (#1569 moves it to the selection). */
+/* The semantic toolbar floats at the selection on the page, placed by float-toolbar.ts (#1569). */
 .semantic folio-toolbar { min-width: 0; }
-.semantic { position: absolute; top: 12px; left: 16px; right: 16px; margin: 0 auto; width: max-content; z-index: 3; max-width: calc(100% - 32px);
+.semantic[hidden] { display: none; }
+.semantic { position: absolute; top: 12px; left: 16px; width: max-content; z-index: 3; max-width: calc(100% - 32px);
   display: flex; align-items: center; gap: 4px; padding: 4px 6px; background: var(--studio-surface);
   border: 1px solid var(--studio-border-strong); border-radius: 10px; box-shadow: 0 4px 14px rgb(20 30 50 / 0.1); }
 .drawing-tools { display: inline-flex; gap: 4px; margin-left: 8px; padding-left: 8px; border-left: 1px solid var(--studio-border); }
@@ -202,6 +203,16 @@ body.comparing #compare-editor { display: block; }
 #dock .tab-panel[data-tab=source] { padding: 0; height: 100%; }
 #outline { display: block; max-width: 900px; }
 #steps { --folio-step-strip-direction: column; }
+
+/* Components' contributions (#1563): the variant's role beside the build
+   switcher, in its colour, which also rules the top of the pages. */
+.variant-role { font-size: 12px; font-weight: 600; padding: 2px 8px; border-radius: 10px; white-space: nowrap;
+  color: var(--variant-colour); border: 1px solid var(--variant-colour);
+  background: color-mix(in srgb, var(--variant-colour) 10%, transparent); }
+.variant-role[hidden] { display: none; }
+:root[data-variant-role] .centre-view { box-shadow: inset 0 3px 0 var(--variant-colour); }
+#navigator section[data-contribution] { padding: 0; }
+folio-summary-panel { display: block; }
 
 /* The status bar. */
 .statusbar { height: 28px; flex: none; display: flex; align-items: center; gap: 16px; padding: 0 12px;

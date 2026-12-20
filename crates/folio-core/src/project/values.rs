@@ -9,8 +9,16 @@ pub use folio_component::{ComponentName, Name, QualifiedName, Target};
 use super::de::{Invalid, list};
 
 /// The first-party components, available without declaration (SPEC §13).
-pub const FIRST_PARTY_COMPONENTS: &[&str] =
-    &["exam", "multicol", "plot", "timer", "inputs", "physics", "units"];
+pub const FIRST_PARTY_COMPONENTS: &[&str] = &[
+    "exam",
+    "multicol",
+    "plot",
+    "timer",
+    "inputs",
+    "physics",
+    "citations",
+    "units",
+];
 
 /// Parses a name of a variant, numbering group or element: an identifier
 /// as in content (`markscheme`, `shared-part`).
