@@ -1039,7 +1039,8 @@ export class StudioWindow {
     if (label) {
       const taken = labels.find((e) => e.label === label);
       if (taken) {
-        this.status(`<${label}> already names ${describe(taken).split(" · ")[0]}: choose another label.`);
+        const what = taken.shown ? describe(taken).split(" · ")[0] : "an element another build shows";
+        this.status(`<${label}> already names ${what}: choose another label.`);
         return;
       }
     }
@@ -1050,13 +1051,10 @@ export class StudioWindow {
       else this.status(`Renamed <${current}> to <${label}>.`);
       return;
     }
-    if (current && !label && written?.path && written.byte !== null) {
-      const probe = await this.client.rename(written.path, written.byte, `${current}-x`).catch(() => null);
-      const references = probe ? probe.files.reduce((n, f) => n + f.edits.length, 0) - 1 : 0;
-      if (references > 0) {
-        this.status(`${references} reference${references === 1 ? "" : "s"} name <${current}>: remove ${references === 1 ? "it" : "them"} first.`);
-        return;
-      }
+    if (current && !label && written && written.references > 0) {
+      const n = written.references;
+      this.status(`${n} reference${n === 1 ? "" : "s"} name <${current}>: remove ${n === 1 ? "it" : "them"} first.`);
+      return;
     }
     // Made once the calls before are made, at the element's bytes then,
     // which must still be the element's.

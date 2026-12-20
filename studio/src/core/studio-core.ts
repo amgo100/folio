@@ -1115,7 +1115,9 @@ export function assetPath(name: string, taken: Set<string>): string {
     .replace(/[^\p{L}\p{N}._-]+/gu, "-").replace(/^[-.]+|-+$/gu, "");
   if (stem === "") stem = "file";
   const named = (n: number) => `assets/${stem}${n > 1 ? `-${n}` : ""}${ext ? `.${ext}` : ""}`;
+  // Case-folded, since macOS and Windows file systems fold case.
+  const folded = new Set([...taken].map((t) => t.toLowerCase()));
   let n = 1;
-  while (taken.has(named(n))) n += 1;
+  while (folded.has(named(n).toLowerCase())) n += 1;
   return named(n);
 }

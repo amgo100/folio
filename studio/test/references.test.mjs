@@ -25,6 +25,6 @@ test("a label typed is made one, and listed by its element and number", () => {
   assert.equal(labelFrom("fig wave 2"), "fig-wave-2");
   assert.equal(labelFrom(" Fig. wave: "), "Fig-wave");
   assert.equal(labelFrom("q:ball"), "q:ball");
-  assert.equal(describe({ label: "q:ball", element: "exam.question", number: "2", path: null, line: null, byte: null }),
+  assert.equal(describe({ label: "q:ball", shown: true, element: "exam.question", number: "2", path: null, line: null, byte: null, references: 0 }),
     "Question 2 · q:ball");
 });

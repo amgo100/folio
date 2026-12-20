@@ -130,7 +130,7 @@ impl Transaction<'_> {
 }
 
 /// Calls `f` on each leaf of `node`, in order.
-fn visit_leaves(node: &LinkedNode, f: &mut impl FnMut(&LinkedNode)) {
+fn visit_leaves(node: &LinkedNode<'_>, f: &mut impl FnMut(&LinkedNode<'_>)) {
     if node.children().len() == 0 {
         f(node);
     }

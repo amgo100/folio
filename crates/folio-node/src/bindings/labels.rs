@@ -8,11 +8,10 @@ use super::{JsProject, js};
 
 #[napi]
 impl JsProject {
-    /// The labels of the elements a build shows, in the order the build resolves them, for a
-    /// reference picker: `[{ label, element, number, path, line }]`,
-    /// `number` as the build shows it or `null`, `path` and `line` where
-    /// the label is written once. Labels on content the variant replaces
-    /// are left out.
+    /// The labels of the elements a build shows, in the order the build
+    /// resolves them, then those written in the project that it does not
+    /// show, for a reference picker: `[{ label, shown, element, number,
+    /// path, line, byte, references }]` (`folio::labels::LabelEntry`).
     #[napi]
     pub fn labels(&self, target: String, variant: Option<String>) -> Result<serde_json::Value> {
         self.host.labels(&target, variant.as_deref()).map_err(js)

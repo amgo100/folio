@@ -28,13 +28,18 @@ Each version lists what it adds and, before 1.0, what it breaks.
 
 Adds labels for references (SPEC §4.5, §12.4, #160).
 `Project.labels(target, variant)` answers the labels of the elements a
-build shows, in the order the build resolves them, as `[{ label, element, number, path,
-line }]`, for a reference picker; labels on content the variant replaces
-are left out. `Editor.transact` takes `{ op: "setLabel", range, label }`,
-which sets the label of the element written at `range` (an inspection's
-`range`): after a call or an equation, at the end of a heading's line or a
-list item's first line, replacing one there, or removing it with its space
-where `label` is `null`. Breaks nothing.
+build shows, in the order the build resolves them, then the labels written
+in the project that it does not show, as `[{ label, shown, element,
+number, path, line, byte, references }]`, for a reference picker: `element`
+and `number` where the build shows it, `path`, `line` and `byte` where the
+label is written once (`byte` for `rename`), and `references` how many
+times the sources name it otherwise. A label on content the variant
+replaces is not shown. `Editor.transact` takes `{ op: "setLabel", range,
+label }`, which sets the label of the element written at `range` (an
+inspection's `range`): after a call or an equation, at the end of a
+heading's line or a list item's first line (before a comment that ends
+it), replacing one there, or removing it with its spaces where `label` is
+left out; refused for an element a loop, function or binding writes. Breaks nothing.
 
 ## 0.2.32
 

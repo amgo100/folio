@@ -6,12 +6,16 @@
 /** A label as `Project.labels` answers it. */
 export interface LabelEntry {
   label: string;
-  element: string;
+  /** Whether the build shows what it labels; the rest are listed so that no label takes their names. */
+  shown: boolean;
+  element: string | null;
   number: string | null;
   path: string | null;
   line: number | null;
   /** The byte of that file it is written at, which a rename names. */
   byte: number | null;
+  /** How many references, `ref` fields, triggers and id selectors name it. */
+  references: number;
 }
 
 /** What a reference shows: its target's number, or the page it is on. */
@@ -19,7 +23,8 @@ export type ReferenceForm = "number" | "page";
 
 /** A label as a list shows it: `Figure 2 · fig:wave`. */
 export function describe(entry: LabelEntry): string {
-  const name = entry.element.split(".").pop() ?? entry.element;
+  const element = entry.element ?? "label";
+  const name = element.split(".").pop() ?? element;
   const word = name.charAt(0).toUpperCase() + name.slice(1).replace(/-/gu, " ");
   return `${word}${entry.number ? ` ${entry.number}` : ""} · ${entry.label}`;
 }
@@ -93,7 +98,7 @@ export class ReferenceDialog {
   /** Lists `entries`; answers the label chosen and the form, or null. */
   ask(entries: LabelEntry[]): Promise<{ label: string; form: ReferenceForm } | null> {
     this.finish(null);
-    this.entries = entries;
+    this.entries = entries.filter((e) => e.shown);
     this.filter.value = "";
     const number = this.dialog.querySelector<HTMLInputElement>("input[name=form][value=number]");
     if (number) number.checked = true;

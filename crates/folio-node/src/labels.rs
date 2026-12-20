@@ -7,8 +7,9 @@ use serde_json::Value;
 use crate::host::{Host, HostError, HostResult, failed, target};
 
 impl Host {
-    /// The labels of the elements a build shows, in the order the build resolves them, as
-    /// `[{ label, element, number, path, line }]`.
+    /// The labels of the elements a build shows, in the order the build
+    /// resolves them, then those written in the project that it does not
+    /// show (`folio::labels::LabelEntry`).
     pub fn labels(&self, target_name: &str, variant: Option<&str>) -> HostResult<Value> {
         let target = target(target_name)?;
         let variant = variant
