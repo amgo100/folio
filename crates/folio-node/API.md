@@ -24,6 +24,17 @@ Prebuilt binaries for hosts, and how a host bundles them, are in
 
 Each version lists what it adds and, before 1.0, what it breaks.
 
+## 0.2.48
+
+Adds the components a new project can declare (D-1602-1). `components()`
+lists the first-party components, each with its name, version, elements,
+stylesheet properties and how many named constants it adds; each entry
+of `templates()` gains `declares`, the components its manifest declares;
+and `templateFiles(name, projectDir, packageDir?, components?)` writes
+the first-party components `components` under `[components]` of the new
+manifest too, as `name = {}`, after those it declares already. Breaks
+nothing.
+
 ## 0.2.47
 
 Spelling is a module the host opts into (SPEC §12.4, #1587, D-1587-1):

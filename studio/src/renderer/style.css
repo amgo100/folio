@@ -295,6 +295,11 @@ body.no-project .frame { visibility: hidden; }
 .new-project { width: min(30rem, 90vw); }
 .new-project h2 { margin-top: 0; font-size: 1.1em; }
 .new-project [role=radiogroup] label { display: block; padding: 3px 0; }
+.new-project fieldset.components { border: 1px solid var(--studio-border-strong); border-radius: 4px; margin: 0.75em 0 0; padding: 0.25em 0.75em 0.5em; }
+.new-project fieldset.components p { margin: 0.25em 0; font-size: 0.9em; opacity: 0.8; }
+.new-project .component-list { max-height: 16em; overflow-y: auto; }
+.new-project .component-list label { display: block; padding: 2px 0; }
+.new-project .component-list .what, .new-project .component-list .declared { font-size: 0.9em; opacity: 0.8; }
 .new-project menu { display: flex; justify-content: flex-end; gap: 0.5em; padding: 0; margin: 0; }
 
 /* The command palette (#158). */

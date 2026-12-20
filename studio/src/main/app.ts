@@ -12,7 +12,7 @@ import {
   type MenuItemConstructorOptions, type UtilityProcess,
 } from "electron";
 
-import { type CoreMessage, type MainMessage, slideStep, type Template } from "../shared/messages.js";
+import { type CoreMessage, type DeclarableComponent, type MainMessage, slideStep, type Template } from "../shared/messages.js";
 import {
   MAX_FILE, ProjectWatcher, readProject, createProjectFile, removeProjectFile, renameProjectFile, writeProjectFile, writeTemplate,
 } from "./project.js";
@@ -71,6 +71,11 @@ export class Studio {
   problem: string | null = null;
   /** The project templates, as the core gave them when it was ready (#160). */
   templates: Template[] = [];
+  /** The first-party components a new project can declare, as the core gave them (D-1602-1). */
+  components: DeclarableComponent[] = [];
+  /** The template files asked of the core, by id, each waiting for its answer. */
+  private templateFiles = new Map<number, (answer: { files: { path: string; text: string }[] | null; error: string | null }) => void>();
+  private templateFilesId = 0;
 
   private readonly options: StudioOptions;
 
@@ -125,11 +130,16 @@ export class Studio {
     });
     ipcMain.handle("studio:templates", async () => {
       await this.ready.catch(() => {});
-      return this.templates.map(({ name, what }) => ({ name, what }));
+      return this.templates.map(({ name, what, declares }) => ({ name, what, declares: declares ?? [] }));
     });
-    ipcMain.handle("studio:new-project", async (event, name: unknown) => {
+    ipcMain.handle("studio:components", async () => {
+      await this.ready.catch(() => {});
+      return this.components;
+    });
+    ipcMain.handle("studio:new-project", async (event, name: unknown, components: unknown) => {
       const owner = BrowserWindow.fromWebContents(event.sender) ?? undefined;
-      return this.newProject(String(name), owner);
+      const chosen = Array.isArray(components) ? components.filter((c): c is string => typeof c === "string") : [];
+      return this.newProject(String(name), owner, chosen);
     });
     ipcMain.handle("studio:choose-file", async (event, kind: unknown) => {
       const owner = BrowserWindow.fromWebContents(event.sender) ?? undefined;
@@ -244,10 +254,11 @@ export class Studio {
 
   /**
    * Starts a project from a template (#160): asks for a folder, writes the
-   * template's files there as `folio new` does, and opens it. Answers why
-   * it did not, or null; a cancelled choice answers null and opens nothing.
+   * template's files there as `folio new` does, its manifest declaring the
+   * first-party `components` too (D-1602-1), and opens it. Answers why it
+   * did not, or null; a cancelled choice answers null and opens nothing.
    */
-  async newProject(name: string, owner?: BrowserWindow): Promise<string | null> {
+  async newProject(name: string, owner?: BrowserWindow, components: string[] = []): Promise<string | null> {
     await this.ready.catch(() => {});
     const template = this.templates.find((t) => t.name === name);
     if (!template) return this.problem ?? `There is no template ${name}.`;
@@ -259,8 +270,28 @@ export class Studio {
     const chosen = owner ? await dialog.showOpenDialog(owner, options) : await dialog.showOpenDialog(options);
     const folder = chosen.filePaths[0];
     if (chosen.canceled || !folder) return null;
-    const problem = await writeTemplate(resolve(folder), template.files);
+    const unknown = components.filter((c) => !this.components.some((d) => d.name === c));
+    if (unknown.length > 0) return `There is no component ${unknown.join(", ")} to declare.`;
+    let files = template.files;
+    if (components.length > 0) {
+      // The core writes them into the manifest, which it reads as `folio` does.
+      const made = await this.askTemplateFiles(name, resolve(folder), components);
+      if (!made.files) return `The project was not created: ${made.error ?? "the Folio core stopped"}.`;
+      files = made.files;
+    }
+    const problem = await writeTemplate(resolve(folder), files);
     return problem ?? this.open(folder);
+  }
+
+  /** Asks the core for a template's files declaring `components` (D-1602-1). */
+  private askTemplateFiles(name: string, project: string, components: string[]):
+    Promise<{ files: { path: string; text: string }[] | null; error: string | null }> {
+    if (!this.core) return Promise.resolve({ files: null, error: this.problem ?? "the Folio core is not running" });
+    const id = ++this.templateFilesId;
+    return new Promise((done) => {
+      this.templateFiles.set(id, done);
+      this.send({ type: "template-files", id, name, project, components });
+    });
   }
 
   /**
@@ -316,6 +347,7 @@ export class Studio {
       core.on("message", (message: CoreMessage) => {
         if (message.type === "ready") {
           this.templates = message.templates;
+          this.components = message.components ?? [];
           done();
         }
         else this.fromCore(message);
@@ -333,6 +365,9 @@ export class Studio {
       // An open the core will not answer now.
       this.opened?.({ type: "opened", name: "", error: this.problem });
       this.opened = null;
+      // Nor template files.
+      for (const done of this.templateFiles.values()) done({ files: null, error: this.problem });
+      this.templateFiles.clear();
       for (const window of this.windows) window.webContents.send("studio:core-exited", this.problem);
     });
   }
@@ -369,6 +404,12 @@ export class Studio {
       case "presentation-ended":
         this.presenting.ended(message.id);
         break;
+      case "template-files": {
+        const done = this.templateFiles.get(message.id);
+        this.templateFiles.delete(message.id);
+        done?.({ files: message.files, error: message.error });
+        break;
+      }
     }
   }
 
