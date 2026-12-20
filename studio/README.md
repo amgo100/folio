@@ -74,6 +74,14 @@ the fields of the entry file's `#doc(..)` call, and writes those changed,
 or the call at the top of the file where there is none. The insert menu
 offers components' aggregates too, such as `#exam.total-marks()`.
 
+*Insert > Table…* inserts a grid of empty pipe rows after the caret's
+block, its first row a header where asked, the caret in its first cell;
+*Format > Table* then adds and takes away rows and columns.
+
+`e2e/exam-by-ui.test.mjs` writes the acceptance exam's constructs from a
+new project without opening the source, and checks that the touch log
+stays empty.
+
 *Insert > Label for This Element…* names, renames or removes the label of
 the element at the caret (the element that holds it, where the caret is in
 a plain paragraph): after a call, at the end of a heading's line or of a

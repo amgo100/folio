@@ -34,7 +34,7 @@ export interface StudioOptions {
 }
 
 /** Commands the menus send to a renderer. */
-export type Command = "new-project" | "settings" | "insert-image" | "import-data" | "insert-reference" | "set-label" | "document-properties" | "zoom-in" | "formula" | "present" | "zoom-out" | "zoom-reset" | "save" | "export-all" | "palette" | "undo" | "redo"
+export type Command = "new-project" | "settings" | "insert-image" | "import-data" | "insert-reference" | "insert-table" | "set-label" | "document-properties" | "zoom-in" | "formula" | "present" | "zoom-out" | "zoom-reset" | "save" | "export-all" | "palette" | "undo" | "redo"
   | "strong" | "emph" | "paragraph" | "heading-1" | "heading-2" | "heading-3" | "list" | "enum" | "indent" | "outdent"
   | "row-above" | "row-below" | "row-delete" | "column-left" | "column-right" | "column-delete"
   | "cells-merge" | "cell-split" | "define-value" | "define-function";
@@ -427,6 +427,7 @@ export class Studio {
           { label: "&Image…", click: () => this.command("insert-image") },
           { label: "&Data File…", click: () => this.command("import-data") },
           { type: "separator" },
+          { label: "&Table…", click: () => this.command("insert-table") },
           { label: "Cross-&Reference…", click: () => this.command("insert-reference") },
           { label: "&Label for This Element…", click: () => this.command("set-label") },
         ],
