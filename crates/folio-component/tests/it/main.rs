@@ -6,6 +6,7 @@
 mod affordances;
 mod conformance;
 mod dependency_direction;
+mod project_templates;
 mod replay;
 mod runtime;
 mod slides;

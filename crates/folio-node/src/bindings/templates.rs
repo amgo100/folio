@@ -20,27 +20,33 @@ pub(crate) struct JsTemplateFile {
 /// A project template, as `folio new` writes it.
 #[napi(object, js_name = "Template")]
 pub(crate) struct JsTemplate {
-    /// Its name: `exam`, `notes` or `slides`.
+    /// Its name: `notes`, `slides`, or one a component offers, such as
+    /// `exam`.
     pub name: String,
     /// What it makes, in a few words.
     pub what: String,
+    /// The component that offers it, from API 0.2.41 (D-1564-1); none for
+    /// the core's own.
+    pub component: Option<String>,
     /// Its files, the manifest first.
     pub files: Vec<JsTemplateFile>,
 }
 
-/// The project templates, in the order a list shows them.
+/// The project templates, in the order a list shows them: the core's, then
+/// those of the first-party components, which this addon hosts.
 #[napi(js_name = "templates")]
 pub(crate) fn js_templates() -> Vec<JsTemplate> {
-    folio::templates::TEMPLATES
+    folio::templates::templates(&folio::WorldBuilder::first_party())
         .iter()
         .map(|t| JsTemplate {
-            name: t.name.to_owned(),
-            what: t.what.to_owned(),
+            name: t.name.to_string(),
+            what: t.what.to_string(),
+            component: t.component.as_ref().map(|c| c.to_string()),
             files: t
                 .files()
                 .into_iter()
                 .map(|(path, text)| JsTemplateFile {
-                    path: path.to_owned(),
+                    path: path.to_string(),
                     text,
                 })
                 .collect(),

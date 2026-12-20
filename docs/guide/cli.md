@@ -249,10 +249,11 @@ folio new slides lesson
 
 | Argument | Meaning |
 | --- | --- |
-| `<TEMPLATE>` | `exam` (a question paper and its mark scheme), `notes` or `slides` (a lesson's slides, as PDF and PowerPoint, and its handout) |
+| `<TEMPLATE>` | `notes`, `slides` (a lesson's slides, as PDF and PowerPoint, and its handout), or one a component offers, such as `exam` (a question paper and its mark scheme) |
 | `[DIR]` | The folder to create the project in [default: one named after the template, in the current folder] |
 
 - The project uses only bundled fonts and components that come with Folio, so it builds at once, without a network.
+- `notes` and `slides` are Folio's own templates; `exam` comes with the exam component, and other components that come with Folio may add theirs. `folio new` with an unknown name lists every template.
 - The folder may already hold other files, but `folio new` refuses, writing nothing, if it holds a `folio.toml` or a file it would write (exit code 1).
 - `slides` writes `out/main-slides.pdf` and `out/main-slides.pptx`, and the handout `out/main-handout.pdf` and `out/main-handout.docx` (see [Slides](slides.md)). Any other template name is an error (exit code 2).
 
