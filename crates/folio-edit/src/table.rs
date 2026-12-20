@@ -144,17 +144,34 @@ impl Transaction<'_> {
             if columns(r)? != width {
                 return Err(EditError::TableSpans(at));
             }
+            // A label alone after the row's last pipe is its last cell's: a
+            // column put after that cell or that cell deleted would give it
+            // to another.
+            if index + 1 == width && insert != Some(false) && row_label(r) {
+                return Err(EditError::TableSpans(at));
+            }
             let pipes: Vec<_> = r
                 .children()
                 .filter(|c| c.kind() == SyntaxKind::TablePipe)
                 .collect();
             let cell = if is_separator(r, text) { "---" } else { "  " };
-            match insert {
-                Some(right) => {
-                    let after = &pipes[if right { index + 1 } else { index }];
+            // A row written without a closing pipe has no pipe after its
+            // last cell: the row's end stands for one.
+            match (insert, pipes.get(index + 1)) {
+                (Some(false), _) => {
+                    edits.insert(pipes[index].range().end, eco_format!("{cell}|"));
+                }
+                (Some(true), Some(after)) => {
                     edits.insert(after.range().end, eco_format!("{cell}|"));
                 }
-                None => edits.delete(pipes[index].range().end..pipes[index + 1].range().end),
+                (Some(true), None) => {
+                    let space = if is_separator(r, text) { "" } else { " " };
+                    edits.insert(r.range().end, eco_format!("{space}|{cell}|"));
+                }
+                (None, Some(after)) => edits.delete(pipes[index].range().end..after.range().end),
+                // The row is closed with the pipe before the cell, which
+                // keeps a blank cell before it one (`| a || b` to `| a ||`).
+                (None, None) => edits.delete(pipes[index].range().end..r.range().end),
             }
         }
         if let Some(tracks) = named("column-tracks") {
@@ -322,12 +339,15 @@ fn stray_cells(grid: &LinkedNode<'_>) -> bool {
 }
 
 /// How many columns a pipe row has: its cells, each one column, or an
-/// error where one spans columns or rows (`#cell(colspan: 2)[..]`).
+/// error where one spans columns or rows (`#cell(colspan: 2)[..]`). A
+/// cell is the markup between two pipes or, as the parser reads it, after
+/// the last one in a row written without a closing pipe.
 fn columns(row: &LinkedNode<'_>) -> Result<usize, EditError> {
     let pipes = row
         .children()
         .filter(|c| c.kind() == SyntaxKind::TablePipe)
         .count();
+    let cells = cells(row).len();
     let spans = row.children().any(|cell| {
         cell.kind() == SyntaxKind::Markup
             && cell.children().any(|n| {
@@ -344,21 +364,67 @@ fn columns(row: &LinkedNode<'_>) -> Result<usize, EditError> {
                         })
             })
     });
-    if spans || pipes < 2 {
+    // A row of one pipe is a cell only where it is written open: `| a`.
+    if spans || cells == 0 || (pipes < 2 && !open_row(row)) {
         return Err(EditError::TableSpans(row.offset()));
     }
-    Ok(pipes - 1)
+    Ok(cells)
+}
+
+/// The cells of a pipe row: the markup between two pipes and, as the
+/// parser reads it, after the last one, except a label written alone
+/// there (`| a | b | <t>`), which the evaluator gives the row's last cell.
+fn cells<'a>(row: &LinkedNode<'a>) -> Vec<LinkedNode<'a>> {
+    let mut cells: Vec<_> = row
+        .children()
+        .filter(|c| c.kind() == SyntaxKind::Markup)
+        .collect();
+    if open_row(row)
+        && cells.len() > 1
+        && let Some(last) = cells.last()
+        && last.children().any(|c| c.kind() == SyntaxKind::Label)
+        && last.children().all(|c| {
+            matches!(
+                c.kind(),
+                SyntaxKind::Label
+                    | SyntaxKind::Space
+                    | SyntaxKind::LineComment
+                    | SyntaxKind::BlockComment
+            )
+        })
+    {
+        cells.pop();
+    }
+    cells
+}
+
+/// Whether a pipe row is written without a closing pipe, its last child
+/// the markup after its last pipe.
+fn open_row(row: &LinkedNode<'_>) -> bool {
+    row.children()
+        .next_back()
+        .is_some_and(|c| c.kind() == SyntaxKind::Markup)
+}
+
+/// Whether a pipe row ends with a label written alone after its last
+/// pipe, which [`cells`] leaves out.
+fn row_label(row: &LinkedNode<'_>) -> bool {
+    cells(row).len()
+        < row
+            .children()
+            .filter(|c| c.kind() == SyntaxKind::Markup)
+            .count()
 }
 
 /// The column of the cell of a row that holds byte `at`: the number of
-/// pipes before it, less the first.
+/// pipes before it, less the first, within the row's cells.
 fn cell_index(row: &LinkedNode<'_>, at: usize) -> usize {
-    let pipes: Vec<_> = row
+    let before = row
         .children()
-        .filter(|c| c.kind() == SyntaxKind::TablePipe)
-        .collect();
-    let before = pipes.iter().filter(|p| p.range().end <= at).count();
-    before.clamp(1, pipes.len().max(2) - 1) - 1
+        .filter(|c| c.kind() == SyntaxKind::TablePipe && c.range().end <= at)
+        .count();
+    let cells = cells(row).len();
+    before.clamp(1, cells.max(1)) - 1
 }
 
 /// Whether a row is a grid's `|---|` line.
