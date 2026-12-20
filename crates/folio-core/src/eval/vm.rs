@@ -208,6 +208,12 @@ struct Scopes {
     /// incremental compile, so they cannot decide what a script may do.
     /// A cell, so that a read through a shared borrow can record it.
     owned: RefCell<BTreeSet<(usize, EcoString)>>,
+    /// The owned variables whose value something read without keeping it
+    /// is still holding while other code runs, such as a comparison's left
+    /// operand while its right one is evaluated, with how many such reads
+    /// there are. Extending one of these copies it, as for a variable that
+    /// is not owned (D-677-1).
+    held: RefCell<BTreeMap<(usize, EcoString), u32>>,
 }
 
 impl Scopes {
@@ -248,6 +254,7 @@ impl Scopes {
         let layer = self.layers.pop();
         let len = self.layers.len();
         self.owned.get_mut().retain(|(at, _)| *at < len);
+        self.held.get_mut().retain(|(at, _), _| *at < len);
         layer
     }
 
@@ -261,11 +268,40 @@ impl Scopes {
     /// Whether the variable `name` is known to be the only holder of its
     /// value ([`Scopes::owned`]).
     fn owns(&self, name: &str) -> bool {
+        if self.owned.borrow().is_empty() {
+            return false;
+        }
         self.layer_of(name).is_some_and(|layer| {
-            self.owned
-                .borrow()
-                .contains(&(layer, EcoString::from(name)))
+            let key = (layer, EcoString::from(name));
+            self.owned.borrow().contains(&key) && !self.held.borrow().contains_key(&key)
         })
+    }
+
+    /// Records that a value read from the variable `name` without keeping
+    /// it stays alive while other code runs, if the variable is owned: as
+    /// long as it is held, extending the variable copies it. A variable
+    /// that is not owned needs no hold, as extending it counts the copy
+    /// anyway, and the extended value is the variable's alone. Give the
+    /// answer to [`Scopes::release`].
+    fn hold(&self, name: &str) -> Option<(usize, EcoString)> {
+        if !self.owns(name) {
+            return None;
+        }
+        let key = (self.layer_of(name)?, EcoString::from(name));
+        *self.held.borrow_mut().entry(key.clone()).or_default() += 1;
+        Some(key)
+    }
+
+    /// Ends a hold that [`Scopes::hold`] began.
+    fn release(&self, key: Option<(usize, EcoString)>) {
+        let Some(key) = key else { return };
+        let mut held = self.held.borrow_mut();
+        if let Some(count) = held.get_mut(&key) {
+            *count -= 1;
+            if *count == 0 {
+                held.remove(&key);
+            }
+        }
     }
 
     /// Records that the variable `name` is the only holder of its value.
@@ -314,6 +350,7 @@ impl<'a> Vm<'a> {
                 captured,
                 layers: vec![BTreeMap::new()],
                 owned: RefCell::default(),
+                held: RefCell::default(),
             },
             limits: *project.limits(db),
             cost: Cost::default(),
@@ -1685,8 +1722,17 @@ impl<'a> Vm<'a> {
             }
             ast::Expr::Binary(binary) => self.binary(binary),
             ast::Expr::FieldAccess(access) => {
-                let target = self.expr(access.target())?;
-                self.field(target, access.field().get(), access.field().span())
+                // A field is read without keeping the value it is read
+                // from, unless it is that value (D-677-1).
+                let target = self.operand(access.target())?;
+                let before = Storage::of(&target);
+                let result = self.field(target, access.field().get(), access.field().span());
+                if let Some(variable) = variable_of(access.target())
+                    && result.as_ref().is_ok_and(|result| before.kept_by(result))
+                {
+                    self.scopes.disown(variable.get());
+                }
+                result
             }
             ast::Expr::FuncCall(call) => self.func_call(call),
             ast::Expr::Closure(closure) => self.closure(closure),
@@ -2086,9 +2132,13 @@ impl<'a> Vm<'a> {
                 Ok(Value::None)
             }
             Eq | Neq | Lt | Leq | Gt | Geq | In | NotIn => {
-                // A comparison keeps neither operand.
+                // A comparison keeps neither operand. The left one is held
+                // while the right one is evaluated, which may extend it.
                 let lhs = self.operand(binary.lhs())?;
-                let rhs = self.operand(binary.rhs())?;
+                let hold = self.hold_operand(binary.lhs());
+                let rhs = self.operand(binary.rhs());
+                self.scopes.release(hold);
+                let rhs = rhs?;
                 // A token reference has no value yet (SPEC §5.4).
                 if let Eq | Neq = op
                     && let Some(message) =
@@ -2134,7 +2184,10 @@ impl<'a> Vm<'a> {
         // Read without keeping it: `held` is dropped before the variable
         // grows, unless the right operand changed the variable.
         let held = self.operand(sum.lhs())?;
-        let rhs = self.expr(sum.rhs())?;
+        let hold = self.hold_operand(sum.lhs());
+        let rhs = self.expr(sum.rhs());
+        self.scopes.release(hold);
+        let rhs = rhs?;
         let unchanged = self
             .scopes
             .get_mut(ident.get())
@@ -2410,13 +2463,16 @@ impl<'a> Vm<'a> {
     fn func_call(&mut self, call: ast::FuncCall<'_>) -> EvalResult<Value> {
         let span = call.span();
         if let ast::Expr::FieldAccess(access) = call.callee() {
-            // A method's target is read without keeping it; what the call
-            // answers may keep it, unless it is a plain value (D-677-1).
-            let receiver = variable_of(access.target());
+            // A method's target is read without keeping it, and held while
+            // the arguments are evaluated and the method runs; what the
+            // call answers may keep it (D-677-1).
             let target = self.operand(access.target())?;
+            let before = Storage::of(&target);
+            let hold = self.hold_operand(access.target());
             let result = self.method_call(call, access, target, span);
-            if let Some(receiver) = receiver
-                && !result.as_ref().is_ok_and(Value::is_plain)
+            self.scopes.release(hold);
+            if let Some(receiver) = variable_of(access.target())
+                && result.as_ref().is_ok_and(|result| before.kept_by(result))
             {
                 self.scopes.disown(receiver.get());
             }
@@ -2483,6 +2539,16 @@ impl<'a> Vm<'a> {
         match func {
             Some(func) => self.call_value(func, args, span),
             None => library::call_method(self, target, name, args, span),
+        }
+    }
+
+    /// Holds the variable that an operand read through [`Vm::operand`]
+    /// names, while the caller keeps the value read and runs other code
+    /// ([`Scopes::hold`]).
+    fn hold_operand(&self, expr: ast::Expr<'_>) -> Option<(usize, EcoString)> {
+        match expr {
+            ast::Expr::Ident(ident) => self.scopes.hold(ident.get()),
+            _ => None,
         }
     }
 
@@ -3134,7 +3200,25 @@ impl<'a> Vm<'a> {
 
     fn for_loop(&mut self, for_loop: ast::ForLoop<'_>) -> EvalResult<Value> {
         let rows = std::mem::take(&mut self.row_bodies);
-        let iterable = self.expr(for_loop.iterable())?;
+        // The loop keeps the items, not the value it loops over; an array
+        // is held while the loop runs (D-677-1).
+        let iterable = self.operand(for_loop.iterable())?;
+        let hold = match iterable {
+            Value::Array(_) => self.hold_operand(for_loop.iterable()),
+            _ => None,
+        };
+        let result = self.loop_over(for_loop, iterable, rows);
+        self.scopes.release(hold);
+        result
+    }
+
+    /// Runs a `for` loop over the value it loops over.
+    fn loop_over(
+        &mut self,
+        for_loop: ast::ForLoop<'_>,
+        iterable: Value,
+        rows: bool,
+    ) -> EvalResult<Value> {
         let items: Array = match iterable {
             Value::Array(items) => items,
             Value::Dict(dict) => dict
@@ -4057,6 +4141,41 @@ fn lock<T>(mutex: &std::sync::Mutex<T>) -> std::sync::MutexGuard<'_, T> {
 
 /// The variable a place is, where it is a whole variable rather than a part
 /// of one: `x` or `(x)`.
+/// Where a value that a method or field is read from keeps its storage,
+/// so that what the read answers can be checked for sharing it, without
+/// a copy of the value that would share it meanwhile (D-677-1).
+struct Storage {
+    at: Option<(usize, usize)>,
+    content: bool,
+}
+
+impl Storage {
+    fn of(value: &Value) -> Self {
+        Self {
+            at: value.storage(),
+            content: matches!(value, Value::Content(_)),
+        }
+    }
+
+    /// Whether `result` may share the storage: it is the value read from,
+    /// or holds it as an item. Content may hold it deeper, so anything but
+    /// a plain value read from content may keep it.
+    fn kept_by(&self, result: &Value) -> bool {
+        let Some(at) = self.at else {
+            return false;
+        };
+        if self.content {
+            return !result.is_plain();
+        }
+        let shares = |value: &Value| value.storage() == Some(at);
+        match result {
+            Value::Array(items) => shares(result) || items.iter().any(shares),
+            Value::Dict(dict) => shares(result) || dict.iter().any(|(_, value)| shares(value)),
+            _ => shares(result),
+        }
+    }
+}
+
 fn variable_of(place: ast::Expr<'_>) -> Option<ast::Ident<'_>> {
     match place {
         ast::Expr::Ident(ident) => Some(ident),

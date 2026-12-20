@@ -1676,6 +1676,35 @@ fn extending_a_shared_variable_counts_the_copy() {
         limited(SMALL_MEMORY, &[("main.fol", main)]).text(None),
         "5000"
     );
+    // Reading an item, a field or the items of a loop keeps no copy of the
+    // variable read: 4,000 items added one by one stay within 1 MiB.
+    let main = "#let a = (\"ab\",)\n#let d = (x: \"q\", y: (1,))\n\
+                #for i in range(2000) { if a.last() == \"z\" or a.at(0) == \"z\" or d.x == \"z\" { }\n a += (str(i),) }\n\
+                #for x in a { }\n\
+                #for i in range(2000) { a += (\"y\",) }\n#str(a.len())\n";
+    assert_eq!(
+        limited(SMALL_MEMORY, &[("main.fol", main)]).text(None),
+        "4001"
+    );
+    // A value read without keeping it is still held while the other
+    // operand, the method's arguments or the loop's body run: extending
+    // the variable meanwhile copies it and counts the copy.
+    for read in [
+        "if s == { s += \"x\"; none } { }",
+        "if s.contains({ s += \"x\"; \"q\" }) { }",
+        "s = s + { s += \"x\"; \"\" }",
+    ] {
+        let main = format!(
+            "#let s = \"\"\n#(s += \"ab\" * 1000)\n\
+             #for i in range(3000) {{ {read} }}\n"
+        );
+        let errors = limited(SMALL_MEMORY, &[("main.fol", &main)]).errors();
+        assert!(errors.contains("memory limit"), "{read}: {errors}");
+    }
+    let main = "#let a = ()\n#(a += range(2000))\n\
+                #for x in range(1) { for y in a { a += (y,) } }\n";
+    let errors = limited(SMALL_MEMORY, &[("main.fol", main)]).errors();
+    assert!(errors.contains("memory limit"), "{errors}");
     // Once the copy is made, the variable holds it alone again: one copy,
     // counted once, after the last read.
     let main = "#let s = \"ab\" * 100000\n#let keep = (s,)\n\
