@@ -300,3 +300,104 @@ fn text_is_typed_into_an_empty_cell() {
     let end = text.find("|   |\n").unwrap() + 5;
     refused(text, |tx| tx.insert_text(end, "x"));
 }
+
+/// A grid whose rows are written without a closing pipe: the text after a
+/// row's last pipe is a cell too, as the parser reads it.
+const OPEN: &str = "#grid[\n  | a | b | c\n  |---|---|---\n  | d | e | f\n]\n";
+
+#[test]
+fn rows_without_a_closing_pipe_count_their_last_cell() {
+    let at = OPEN.find('c').unwrap();
+    check(
+        OPEN,
+        "#grid[\n  | a | b |\n  |---|---|\n  | d | e |\n]\n",
+        |tx| tx.delete_column(at),
+    );
+    let at = OPEN.find('b').unwrap();
+    check(
+        OPEN,
+        "#grid[\n  | a | c\n  |---|---\n  | d | f\n]\n",
+        |tx| tx.delete_column(at),
+    );
+    let at = OPEN.find('c').unwrap();
+    check(
+        OPEN,
+        "#grid[\n  | a | b | c ||\n  |---|---|---|---|\n  | d | e | f ||\n]\n",
+        |tx| tx.insert_column(at, true),
+    );
+    check(
+        OPEN,
+        "#grid[\n  | a | b || c\n  |---|---|---|---\n  | d | e || f\n]\n",
+        |tx| tx.insert_column(at, false),
+    );
+    check(
+        OPEN,
+        "#grid[\n  | a | b | c\n  |   |   |   |\n  |---|---|---\n  | d | e | f\n]\n",
+        |tx| tx.insert_row(at, true),
+    );
+    // Rows written either way in one grid.
+    let mixed = "#grid[\n  | a | b | c |\n  | d | e | f\n]\n";
+    let at = mixed.find('f').unwrap();
+    check(mixed, "#grid[\n  | a | b |\n  | d | e |\n]\n", |tx| {
+        tx.delete_column(at)
+    });
+    check(
+        mixed,
+        "#grid[\n  | a | b | c ||\n  | d | e | f ||\n]\n",
+        |tx| tx.insert_column(at, true),
+    );
+    // A label alone after the last pipe is the row's last cell's, not a
+    // cell of its own, and stays with it.
+    let labelled = "#grid[\n  | a | b |\n  | Total | 5 | <t>\n]\n";
+    let at = labelled.find('5').unwrap();
+    check(
+        labelled,
+        "#grid[\n  | a     || b |\n  | Total || 5 | <t>\n]\n",
+        |tx| tx.insert_column(at, false),
+    );
+    assert!(matches!(
+        refused(labelled, |tx| tx.insert_column(at, true)),
+        EditError::TableSpans(_)
+    ));
+    assert!(matches!(
+        refused(labelled, |tx| tx.delete_column(at)),
+        EditError::TableSpans(_)
+    ));
+    let at = labelled.find("Total").unwrap();
+    check(labelled, "#grid[\n  | b |\n  | 5 | <t>\n]\n", |tx| {
+        tx.delete_column(at)
+    });
+    // A comment that ends an open row stays where it is written.
+    let commented = "#grid[\n  | a | b | c // note\n  | d | e | f\n]\n";
+    let at = commented.find('c').unwrap();
+    check(
+        commented,
+        "#grid[\n  | a | b | // note\n  | d | e |\n]\n",
+        |tx| tx.delete_column(at),
+    );
+    check(
+        commented,
+        "#grid[\n  | a | b | c || // note\n  | d | e | f ||\n]\n",
+        |tx| tx.insert_column(at, true),
+    );
+    let labelled = "#grid[\n  | a | b |\n  | Total | 5 | <t> // sum\n]\n";
+    let at = labelled.find('5').unwrap();
+    assert!(matches!(
+        refused(labelled, |tx| tx.insert_column(at, true)),
+        EditError::TableSpans(_)
+    ));
+    let blank = "#grid[\n  | a || b\n  | c | d | e\n]\n";
+    let at = blank.find('b').unwrap();
+    check(blank, "#grid[\n  | a |   |\n  | c | d |\n]\n", |tx| {
+        tx.delete_column(at)
+    });
+    // An open grid of one column is still a grid of one column.
+    let single = "#grid[\n  | a\n  | b\n]\n";
+    let at = single.find('a').unwrap();
+    check(single, "#grid[\n  | a ||\n  | b ||\n]\n", |tx| {
+        tx.insert_column(at, true)
+    });
+    check(single, "#grid[\n  | a\n  |   |\n  | b\n]\n", |tx| {
+        tx.insert_row(at, true)
+    });
+}
