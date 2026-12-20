@@ -84,6 +84,9 @@ parent.on("message", ({ data, ports }) => {
     case "changed":
       core.changed(data.files);
       break;
+    case "done":
+      core.done(data.id, data.error);
+      break;
     case "renderer": {
       const port = ports[0];
       if (!port) break;

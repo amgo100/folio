@@ -166,9 +166,22 @@ class FakeEditor {
 
 const addon = { version: () => ({ api: "0.2.7", compiler: "0.0.0" }), Project: { open: (s) => new FakeProject(s) }, Editor: FakeEditor };
 
+/** A core whose disk steps the main process answers at once, `refuse` naming paths it refuses. */
+function answering(sent, refuse = new Set()) {
+  let core = null;
+  core = new StudioCore(addon, (m) => {
+    sent.push(m);
+    if (m.type === "create" || m.type === "rename") {
+      const path = m.type === "create" ? m.path : m.to;
+      queueMicrotask(() => core.done(m.id, refuse.has(path) ? `${path} is there already` : null));
+    }
+  });
+  return core;
+}
+
 function opened() {
   const sent = [];
-  const core = new StudioCore(addon, (m) => sent.push(m));
+  const core = answering(sent);
   const error = core.open("paper", [
     { path: "folio.toml", bytes: bytes('[project]\nentry = "paper.fol"\n\n[variants.exam]\nentry = "other.fol"\n') },
     { path: "paper.fol", bytes: bytes("") },
@@ -776,48 +789,61 @@ test("a path typed for a project file is checked (#1568)", () => {
   assert.throws(() => projectFilePath("main.fol/x.fol", new Set(["main.fol"])), /a file, not a folder/);
 });
 
-test("a window makes, renames and deletes files, never the project's own (#1568)", () => {
+test("a window makes, renames and deletes files, never the project's own (#1568)", async () => {
   const { a, core, sent } = opened();
-  assert.equal(a.newFile("notes.fol", "= Notes\n"), "notes.fol");
-  assert.throws(() => a.newFile("data.csv", ""), /source \(.fol\) or a stylesheet/);
-  assert.throws(() => a.newFile("main.fol", ""), /taken/);
-  assert.equal(a.renameFile("notes.fol", "parts/notes.fol"), "parts/notes.fol");
+  assert.equal(await a.newFile("notes.fol", "= Notes\n"), "notes.fol");
+  await assert.rejects(a.newFile("data.csv", ""), /source \(.fol\) or a stylesheet/);
+  await assert.rejects(a.newFile("main.fol", ""), /taken/);
+  assert.equal(await a.renameFile("notes.fol", "parts/notes.fol"), "parts/notes.fol");
   assert.deepEqual(core.filePaths(), ["folio.toml", "main.fol", "paper.fol", "parts/notes.fol"]);
   // A rename is one step on disk, a change of case alone too.
   sent.length = 0;
-  assert.equal(a.renameFile("parts/notes.fol", "parts/Notes.fol"), "parts/Notes.fol");
-  assert.deepEqual(sent.filter((m) => m.type === "write" || m.type === "remove" || m.type === "rename"),
-    [{ type: "rename", from: "parts/notes.fol", to: "parts/Notes.fol" }]);
-  assert.equal(a.renameFile("parts/Notes.fol", "parts/Notes.fol"), "parts/Notes.fol");
+  assert.equal(await a.renameFile("parts/notes.fol", "parts/Notes.fol"), "parts/Notes.fol");
+  assert.deepEqual(sent.filter((m) => m.type === "write" || m.type === "remove" || m.type === "rename")
+    .map(({ id: _, ...m }) => m), [{ type: "rename", from: "parts/notes.fol", to: "parts/Notes.fol" }]);
+  assert.equal(await a.renameFile("parts/Notes.fol", "parts/Notes.fol"), "parts/Notes.fol");
   assert.ok(core.filePaths().includes("parts/Notes.fol"), "renaming to itself keeps the file");
-  assert.throws(() => a.renameFile("parts/Notes.fol", "folio.lock"), /project's own/);
-  assert.throws(() => a.renameFile("parts/Notes.fol", "parts/notes.csv"), /keeps its extension/);
+  await assert.rejects(a.renameFile("parts/Notes.fol", "folio.lock"), /project's own/);
+  await assert.rejects(a.renameFile("parts/Notes.fol", "parts/notes.csv"), /keeps its extension/);
   a.deleteFile("parts/Notes.fol");
   assert.deepEqual(core.filePaths(), ["folio.toml", "main.fol", "paper.fol"]);
   assert.throws(() => a.deleteFile("folio.toml"), /project's own/);
-  assert.throws(() => a.renameFile("paper.fol", "x.fol"), /entry file/);
+  await assert.rejects(a.renameFile("paper.fol", "x.fol"), /entry file/);
   assert.throws(() => a.deleteFile("gone.fol"), /not a file of the project/);
 });
 
-test("a new or renamed file never replaces one the project's read left out (#1568)", () => {
-  const core = new StudioCore(addon, () => {});
+test("a new or renamed file never replaces one the project's read left out (#1568)", async () => {
+  const core = answering([]);
   assert.equal(core.open("paper", [
     { path: "folio.toml", bytes: bytes('[project]\nentry = "paper.fol"\n') },
     { path: "paper.fol", bytes: bytes("") },
     { path: "other.fol", bytes: bytes("") },
   ], ["huge.fol"]), null);
   const a = windowApi(core, 1);
-  assert.throws(() => a.newFile("Huge.fol", ""), /taken/);
-  assert.throws(() => a.renameFile("other.fol", "huge.fol"), /taken/);
+  await assert.rejects(a.newFile("Huge.fol", ""), /taken/);
+  await assert.rejects(a.renameFile("other.fol", "huge.fol"), /taken/);
 });
 
-test("a rename never takes a name another file has in another case (#1568)", () => {
-  const core = new StudioCore(addon, () => {});
+test("a rename never takes a name another file has in another case (#1568)", async () => {
+  const core = answering([]);
   assert.equal(core.open("paper", [
     { path: "folio.toml", bytes: bytes('[project]\nentry = "paper.fol"\n') },
     { path: "paper.fol", bytes: bytes("") },
     { path: "A.fol", bytes: bytes("") },
     { path: "a.fol", bytes: bytes("") },
   ]), null);
-  assert.throws(() => windowApi(core, 1).renameFile("A.fol", "a.fol"), /taken/);
+  await assert.rejects(windowApi(core, 1).renameFile("A.fol", "a.fol"), /taken/);
+});
+
+test("a file the disk refuses to make or move is not taken (#1568)", async () => {
+  const core = answering([], new Set(["late.fol", "moved.fol"]));
+  assert.equal(core.open("paper", [
+    { path: "folio.toml", bytes: bytes('[project]\nentry = "paper.fol"\n') },
+    { path: "paper.fol", bytes: bytes("") },
+    { path: "other.fol", bytes: bytes("x") },
+  ]), null);
+  const a = windowApi(core, 1);
+  await assert.rejects(a.newFile("late.fol", ""), /there already/);
+  await assert.rejects(a.renameFile("other.fol", "moved.fol"), /there already/);
+  assert.deepEqual(core.filePaths(), ["folio.toml", "other.fol", "paper.fol"]);
 });

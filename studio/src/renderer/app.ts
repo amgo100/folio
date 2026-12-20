@@ -358,6 +358,8 @@ export class StudioWindow {
   private drawing: DrawingEditing | null = null;
   /** The navigator's outline of the document (#1568), while a project is open. */
   docOutline: OutlineView | null = null;
+  /** Files this window is renaming or deleting, whose removal it reports itself. */
+  private readonly moving = new Set<string>();
   /** The navigator's Files tab (#1568). */
   readonly files: FilesView;
   private readonly askDialog: AskDialog;
@@ -415,6 +417,18 @@ export class StudioWindow {
       confirm: (question) => this.askDialog.confirm(question),
       status: (text) => this.status(text),
       onError: (e) => this.status(e instanceof Error ? e.message : String(e)),
+      moving: (path, on) => {
+        if (on) this.moving.add(path);
+        else this.moving.delete(path);
+      },
+      moved: async (from, to) => {
+        this.paths.delete(from);
+        // The source pane follows a file it shows: to its new name, or to
+        // the entry file once it is deleted.
+        if (element("source-path").textContent !== from) return;
+        const next = to ?? this.info?.entry ?? null;
+        if (next) await this.openSource(next);
+      },
     });
     this.settings = new SettingsDialog(element<HTMLDialogElement>("settings"), this.client);
     this.palette = new Palette(element<HTMLDialogElement>("palette"),
@@ -887,7 +901,8 @@ export class StudioWindow {
     } else if (change.kind === "conflict") {
       this.status(`${change.path} changed on disk; your unsaved edits are kept. Save to overwrite it.`);
     } else if (change.kind === "removed") {
-      this.status(`${change.path} was removed from disk.`);
+      // A file this window renamed or deleted is not news.
+      if (!this.moving.delete(change.path)) this.status(`${change.path} was removed from disk.`);
     }
     this.showState();
   }

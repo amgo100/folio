@@ -287,18 +287,6 @@ export class FileStore implements Store {
     if (had) this.send({ type: "remove", path });
     return had;
   }
-  /**
-   * Moves a file to another path (#1568), on disk as one step: a change
-   * of case alone included, which a write and a remove would lose on a
-   * file system that folds case.
-   */
-  rename(from: string, to: string): void {
-    const bytes = this.files.get(from);
-    if (!bytes) return;
-    this.files.delete(from);
-    this.files.set(to, bytes);
-    this.send({ type: "rename", from, to });
-  }
 }
 
 /** A change kept for windows, with the window that made it (0 for none). */
@@ -329,9 +317,31 @@ export class StudioCore {
   private floor = 0;
   private waiters: { since: number; resolve: () => void }[] = [];
 
+  /** Steps on disk sent to the main process, by id, waiting for its answer. */
+  private readonly asked = new Map<number, (error: string | null) => void>();
+  private asks = 0;
+  private readonly send: (message: CoreMessage) => void;
+
   constructor(addon: Addon, send: (message: CoreMessage) => void) {
     this.addon = addon;
+    this.send = send;
     this.store = new FileStore(send);
+  }
+
+  /** The main process's answer to a step on disk: its error, or null. */
+  done(id: number, error: string | null): void {
+    const answer = this.asked.get(id);
+    this.asked.delete(id);
+    answer?.(error);
+  }
+
+  /** Sends a step on disk to the main process, settled when it is done there. */
+  private onDisk(step: { type: "create"; path: string; bytes: Uint8Array } | { type: "rename"; from: string; to: string }): Promise<void> {
+    const id = ++this.asks;
+    return new Promise((resolve, reject) => {
+      this.asked.set(id, (error) => (error === null ? resolve() : reject(new Error(error))));
+      this.send({ ...step, id });
+    });
   }
 
   /** Opens a project from its files; the error, or null. */
@@ -421,11 +431,14 @@ export class StudioCore {
    * path ([`projectFilePath`]) and not taken, its text written and given to
    * the project at once. Answers its path.
    */
-  newFile(path: string, text: string): string {
+  async newFile(path: string, text: string): Promise<string> {
     this.need();
     const checked = projectFilePath(path, this.takenPaths());
     if (!/\.(fol|fsty)$/u.test(checked)) throw new Error("a new file is a source (.fol) or a stylesheet (.fsty)");
-    this.store.write(checked, new TextEncoder().encode(text));
+    const bytes = new TextEncoder().encode(text);
+    // Made on disk first, where no file of that name may be, read or not.
+    await this.onDisk({ type: "create", path: checked, bytes });
+    this.store.files.set(checked, bytes);
     this.took([checked]);
     return checked;
   }
@@ -434,16 +447,17 @@ export class StudioCore {
    * Renames a file of the project (#1568), refusing the manifest, the
    * lockfile, the entry file and a source with changes not saved. What
    * names the file (an import, `styles`, an image's path) is not changed.
-   * Answers the new path.
+   * Moved on disk first, in one step that never replaces another file;
+   * the project takes the new name once that is done. Answers the new
+   * path.
    */
-  renameFile(from: string, to: string): string {
+  async renameFile(from: string, to: string): Promise<string> {
     this.need();
-    this.movable(from);
+    const bytes = this.movable(from);
     const folded = (p: string) => p.normalize("NFC").toLowerCase();
     // Every other file is taken, by its folded name: on a file system that
     // folds case, `a.fol` beside `A.fol` is the same file.
-    const taken = this.takenPaths(from);
-    const checked = projectFilePath(to, taken);
+    const checked = projectFilePath(to, this.takenPaths(from));
     if (checked === from) return from;
     if (folded(checked) === "folio.toml" || folded(checked) === "folio.lock") {
       throw new Error(`${checked} is the project's own: a file is not renamed to it`);
@@ -452,7 +466,9 @@ export class StudioCore {
     if (extension(checked) !== extension(from)) {
       throw new Error(`${from} keeps its extension (${extension(from) || "none"}): a rename does not change what a file is`);
     }
-    this.store.rename(from, checked);
+    await this.onDisk({ type: "rename", from, to: checked });
+    this.store.files.delete(from);
+    this.store.files.set(checked, this.store.files.get(checked) ?? bytes);
     this.modified.delete(from);
     this.took([from, checked]);
     return checked;

@@ -10,7 +10,7 @@ import {
   CSP, isAllowedRequest, isAppUrl, isExternalUrl, ORIGIN, resolvePath, webPreferences,
 } from "../dist/main/security.js";
 import {
-  diskPath, ProjectWatcher, projectPath, readProject, renameProjectFile, skipped, writeProjectFile, writeTemplate,
+  createProjectFile, diskPath, ProjectWatcher, projectPath, readProject, renameProjectFile, skipped, writeProjectFile, writeTemplate,
 } from "../dist/main/project.js";
 
 test("windows are isolated, sandboxed and without Node", () => {
@@ -172,6 +172,11 @@ test("a file is renamed in one step, never over another (#1568)", async () => {
     await assert.rejects(renameProjectFile(root, "parts/notes.fol", "other.fol"), /there already/);
     assert.equal(await readFile(join(root, "other.fol"), "utf8"), "Other.\n");
     assert.equal(await readFile(join(root, "parts", "notes.fol"), "utf8"), "Notes.\n");
+    // A new file is made only where none is.
+    await createProjectFile(root, "styles/new.fsty", new TextEncoder().encode("p {}\n"));
+    assert.equal(await readFile(join(root, "styles", "new.fsty"), "utf8"), "p {}\n");
+    await assert.rejects(createProjectFile(root, "other.fol", new Uint8Array()), /there already/);
+    assert.equal(await readFile(join(root, "other.fol"), "utf8"), "Other.\n");
   } finally {
     await rm(root, { recursive: true, force: true });
   }

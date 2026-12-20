@@ -14,7 +14,7 @@ import {
 
 import type { CoreMessage, MainMessage, Template } from "../shared/messages.js";
 import {
-  MAX_FILE, ProjectWatcher, readProject, removeProjectFile, renameProjectFile, writeProjectFile, writeTemplate,
+  MAX_FILE, ProjectWatcher, readProject, createProjectFile, removeProjectFile, renameProjectFile, writeProjectFile, writeTemplate,
 } from "./project.js";
 import { registerScheme, serveApp } from "./protocol.js";
 import { guardContents, hardenSession, ORIGIN, webPreferences } from "./security.js";
@@ -350,9 +350,22 @@ export class Studio {
       case "remove":
         if (root) this.queue(message.path, () => removeProjectFile(root, message.path));
         break;
-      case "rename":
-        if (root) this.queueBoth(message.from, message.to, () => renameProjectFile(root, message.from, message.to));
+      case "create":
+      case "rename": {
+        // Answered either way, so that the core knows whether to take it.
+        const { id } = message;
+        const answer = (error: string | null) => this.send({ type: "done", id, error });
+        if (!root) {
+          answer("no project is open");
+        } else if (message.type === "create") {
+          const { path, bytes } = message;
+          this.queue(path, () => createProjectFile(root, path, bytes).then(() => answer(null), (e: unknown) => answer(String(e instanceof Error ? e.message : e))));
+        } else {
+          const { from, to } = message;
+          this.queueBoth(from, to, () => renameProjectFile(root, from, to).then(() => answer(null), (e: unknown) => answer(String(e instanceof Error ? e.message : e))));
+        }
         break;
+      }
       case "presentation-ended":
         this.presenting.ended(message.id);
         break;

@@ -178,6 +178,23 @@ export async function writeProjectFile(root: string, path: string, bytes: Uint8A
 }
 
 /**
+ * Makes a new file of the project (#1568), never replacing one there:
+ * created only where nothing has its name (case folded too, where the
+ * file system folds it).
+ */
+export async function createProjectFile(root: string, path: string, bytes: Uint8Array): Promise<void> {
+  const file = diskPath(root, path);
+  if (!file) throw new Error(`not a path in the project: ${path}`);
+  await mkdir(dirname(file), { recursive: true });
+  try {
+    await writeFile(file, bytes, { flag: "wx" });
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code === "EEXIST") throw new Error(`${path} is there already`);
+    throw e;
+  }
+}
+
+/**
  * Moves a file of the project to another path (#1568) in one step, its
  * folders made. Never replaces another file: a file at `to` is refused
  * unless it is `from` itself, as a change of case alone names it on a file

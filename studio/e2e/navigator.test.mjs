@@ -72,13 +72,15 @@ test("files are listed by kind, made, renamed and deleted", { skip }, async () =
   await window.waitForFunction(() => [...document.querySelectorAll("#files .files-item")]
     .some((i) => i.dataset.path === "styles/extra.fsty"));
   await waitFor(() => existsSync(join(root, "styles/extra.fsty")));
-  // Renamed by F2.
+  await window.waitForFunction(() => document.getElementById("source-path")?.textContent === "styles/extra.fsty");
+  // Renamed by F2, the source pane following it.
   const extra = tree.locator("[data-path='styles/extra.fsty']");
   await extra.focus();
   await window.keyboard.press("F2");
   await dialog.locator("input").fill("styles/more.fsty");
   await dialog.getByRole("button", { name: "OK" }).click();
   await waitFor(() => existsSync(join(root, "styles/more.fsty")) && !existsSync(join(root, "styles/extra.fsty")));
+  await window.waitForFunction(() => document.getElementById("source-path")?.textContent === "styles/more.fsty");
   // Deleted, once confirmed.
   await tree.locator("[data-path='styles/more.fsty']").focus();
   await window.keyboard.press("Delete");
@@ -86,6 +88,8 @@ test("files are listed by kind, made, renamed and deleted", { skip }, async () =
   await waitFor(() => !existsSync(join(root, "styles/more.fsty")));
   await window.waitForFunction(() => ![...document.querySelectorAll("#files .files-item")]
     .some((i) => i.dataset.path?.startsWith("styles/m")));
+  await window.waitForFunction(() => document.getElementById("source-path")?.textContent === "main.fol");
+  assert.doesNotMatch(await window.locator("#status").textContent(), /removed from disk/u);
   // The entry file is not deleted.
   await main.focus();
   await window.keyboard.press("Delete");

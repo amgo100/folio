@@ -25,6 +25,13 @@ export interface FilesHost {
   confirm(question: string): Promise<boolean>;
   status(text: string): void;
   onError(error: unknown): void;
+  /**
+   * A file is about to be renamed or deleted here (`on`), so that the
+   * window does not report it as removed on disk; or that was refused.
+   */
+  moving(path: string, on: boolean): void;
+  /** A file was renamed (`to`) or deleted (null): the source pane follows it. */
+  moved(from: string, to: string | null): Promise<void>;
 }
 
 /** The groups of the tab, in order. */
@@ -235,14 +242,24 @@ export class FilesView {
   private async rename(path: string): Promise<void> {
     const to = await this.host.ask(`Rename ${path} to`, path);
     if (to === null || to.trim() === path) return;
-    const made = await this.calls.renameFile(path, to);
+    this.host.moving(path, true);
+    const made = await this.calls.renameFile(path, to).catch((e: unknown) => {
+      this.host.moving(path, false);
+      throw e;
+    });
+    await this.host.moved(path, made);
     await this.refresh();
     this.host.status(`Renamed ${path} to ${made}. What names it by its old path is not changed.`);
   }
 
   private async remove(path: string): Promise<void> {
     if (!await this.host.confirm(`Delete ${path}? What names it will no longer find it.`)) return;
-    await this.calls.deleteFile(path);
+    this.host.moving(path, true);
+    await this.calls.deleteFile(path).catch((e: unknown) => {
+      this.host.moving(path, false);
+      throw e;
+    });
+    await this.host.moved(path, null);
     await this.refresh();
     this.host.status(`Deleted ${path}.`);
   }
