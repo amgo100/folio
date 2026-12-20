@@ -16,13 +16,18 @@
 //! [`package_templates`] reads from the package's directory on disk: a
 //! project made from one declares the package by its path, which
 //! [`Template::files_at`] writes in as the package's directory seen from
-//! the new project.
+//! the new project. A first-party component the compiler carries as a
+//! package ([`crate::bundled`]) offers its templates in the list
+//! [`templates`] gives, after the components', read from the files the
+//! compiler carries ([`bundled_templates`], D-1588-3).
 
 use std::path::{Component, Path, PathBuf};
 
 use ecow::{EcoString, eco_format};
 use folio_component::{COMPILER_PLACEHOLDER, ComponentName, Registry};
 use folio_core::project::{PACKAGE_MANIFEST, PackageManifest};
+
+use crate::bundled::BundledPackage;
 
 /// What a package template's manifest writes for the package's directory,
 /// seen from the new project: `path = "{package}"`.
@@ -135,10 +140,22 @@ const CORE: &[CoreTemplate] = &[
     ),
 ];
 
-/// Every template the core and `registry`'s components offer: the core's
-/// first, then each component's in the order the registry holds them. The
-/// registry checks that no two have a name (SPEC §3.2).
+/// Every template the core, `registry`'s components and the compiler's
+/// bundled packages ([`crate::bundled::PACKAGES`]) offer: the core's
+/// first, then each component's in the order the registry holds them,
+/// then each bundled package's ([`templates_with`]).
 pub fn templates(registry: &Registry) -> Vec<Template> {
+    templates_with(registry, crate::bundled::PACKAGES)
+}
+
+/// [`templates`] with the bundled packages `bundled` (SPEC §3.4,
+/// D-1588-1): the core's and the components' first, in the order the
+/// registry holds them, which checks that no two have a name (SPEC §3.2),
+/// then each bundled package's in the order of `bundled`
+/// ([`bundled_templates`]). A bundled package's template named as one
+/// listed before it is left out, as is one its package does not declare
+/// well, which the compiler's tests rule out.
+pub fn templates_with(registry: &Registry, bundled: &[BundledPackage]) -> Vec<Template> {
     let core = CORE.iter().map(|(name, what, files)| Template {
         name: (*name).into(),
         what: (*what).into(),
@@ -162,7 +179,99 @@ pub fn templates(registry: &Registry) -> Vec<Template> {
                 package: None,
             })
     });
-    core.chain(components).collect()
+    let mut out: Vec<Template> = core.chain(components).collect();
+    for package in bundled {
+        for template in bundled_templates(package).unwrap_or_default() {
+            if out.iter().all(|t| t.name != template.name) {
+                out.push(template);
+            }
+        }
+    }
+    out
+}
+
+/// The templates of a bundled package (SPEC §3.4, D-1588-1), read from its
+/// manifest and the files it carries under each template's `dir`, as
+/// [`package_templates`] reads a package's directory: the manifest first,
+/// then the rest by path, hidden files, `folio.lock` and `out` left out.
+/// A project made from one declares the component as any first-party one,
+/// `exam = {}`, so its `folio.toml` must hold that line and pin the
+/// compiler as `compiler = "{compiler}"`. Every problem found is an
+/// error, which names the template.
+pub fn bundled_templates(package: &BundledPackage) -> Result<Vec<Template>, Vec<EcoString>> {
+    let name = package.name;
+    let manifest = package
+        .files
+        .iter()
+        .find(|(path, _)| *path == PACKAGE_MANIFEST)
+        .and_then(|(_, bytes)| std::str::from_utf8(bytes).ok())
+        .ok_or_else(|| vec![eco_format!("the bundled package `{name}` has no manifest")])?;
+    let manifest =
+        PackageManifest::parse(manifest, folio_syntax::FileId::DETACHED).map_err(|errors| {
+            errors
+                .into_iter()
+                .map(|e| eco_format!("@{name}/{PACKAGE_MANIFEST}: {}", e.message))
+                .collect::<Vec<_>>()
+        })?;
+    let component = ComponentName::new(name)
+        .ok_or_else(|| vec![eco_format!("`{name}` is not a component's name")])?;
+    let mut out = Vec::new();
+    let mut errors = Vec::new();
+    for decl in &manifest.templates {
+        let template = decl.name.v.as_str();
+        let at = |message: EcoString| {
+            eco_format!("@{name}/{PACKAGE_MANIFEST}: template `{template}`: {message}")
+        };
+        let dir = decl.dir.v.as_str().trim_end_matches('/');
+        let mut files: Vec<(EcoString, EcoString)> = Vec::new();
+        for (path, bytes) in package.files {
+            let Some(relative) = path.strip_prefix(dir).and_then(|p| p.strip_prefix('/')) else {
+                continue;
+            };
+            let hidden = relative.split('/').any(|part| part.starts_with('.'));
+            let top = relative.split('/').next().unwrap_or_default();
+            if hidden || relative == "folio.lock" || top == "out" {
+                continue;
+            }
+            match std::str::from_utf8(bytes) {
+                Ok(text) => files.push((relative.into(), text.into())),
+                Err(_) => errors.push(at(eco_format!("`{path}` is not a text file in UTF-8"))),
+            }
+        }
+        files.sort_by(|a, b| a.0.cmp(&b.0));
+        let Some(first) = files.iter().position(|(path, _)| path == "folio.toml") else {
+            errors.push(at(eco_format!("`{dir}` has no `folio.toml`")));
+            continue;
+        };
+        let manifest_file = files.remove(first);
+        files.insert(0, manifest_file);
+        let text = &files[0].1;
+        if !text.contains(&*eco_format!("compiler = \"{COMPILER_PLACEHOLDER}\"")) {
+            errors.push(at(eco_format!(
+                "its `folio.toml` does not pin the compiler as `compiler = \"{COMPILER_PLACEHOLDER}\"`"
+            )));
+        }
+        if !text
+            .lines()
+            .any(|line| line.trim() == format!("{name} = {{}}"))
+        {
+            errors.push(at(eco_format!(
+                "its `folio.toml` does not declare the component as `{name} = {{}}`"
+            )));
+        }
+        out.push(Template {
+            name: template.into(),
+            what: decl.what.v.clone(),
+            component: Some(component.clone()),
+            raw: files,
+            package: None,
+        });
+    }
+    if errors.is_empty() {
+        Ok(out)
+    } else {
+        Err(errors)
+    }
 }
 
 /// The template of a name among those [`templates`] lists.
@@ -514,6 +623,125 @@ mod tests {
         assert_eq!(errors.len(), 2, "{errors:?}");
         assert!(errors[0].ends_with("template `exam`: a template is already named `exam`"));
         assert!(errors[1].ends_with("template `plain`: `t/styles` has no `folio.toml`"));
+    }
+
+    /// The manifest of a bundled package `house` with `templates`.
+    fn house(templates: &str) -> String {
+        format!(
+            "[package]\nname = \"@folio/house\"\nversion = \"1.0.0\"\n\
+             folio-component = \"1\"\nedition = \"2027\"\n\n{templates}"
+        )
+    }
+
+    /// A bundled package's templates come after the components', read from
+    /// the files it carries (D-1588-1).
+    #[test]
+    fn a_bundled_package_offers_templates() {
+        let manifest = house(
+            "[templates.house-notes]\nwhat = \"house notes\"\ndir = \"template\"\n\n\
+             [templates.exam]\nwhat = \"a second exam\"\ndir = \"template\"\n",
+        );
+        let files: &[(&str, &[u8])] = &[
+            ("folio-package.toml", manifest.as_bytes()),
+            ("lib.fol", b"#let x = 1\n"),
+            (
+                "template/folio.toml",
+                b"compiler = \"{compiler}\"\n\n[components]\nhouse = {}\n",
+            ),
+            ("template/main.fol", b"Text, not {compiler}.\n"),
+            ("template/styles/a.fsty", b""),
+            ("template/.hidden", b"x"),
+            ("template/out/main.pdf", b"x"),
+            ("template/folio.lock", b"x"),
+            ("templates/other.fol", b"x"),
+        ];
+        // Leaked for the `'static` a bundled package's files have.
+        let files: &'static [(&'static str, &'static [u8])] = Box::leak(
+            files
+                .iter()
+                .map(|(p, b)| (*p, &*Box::leak(b.to_vec().into_boxed_slice())))
+                .collect::<Vec<_>>()
+                .into_boxed_slice(),
+        );
+        let package = BundledPackage {
+            name: "house",
+            files,
+        };
+        let all = templates_with(&crate::WorldBuilder::first_party(), &[package]);
+        let names: Vec<(&str, Option<&str>)> = all
+            .iter()
+            .map(|t| (t.name.as_str(), t.component.as_ref().map(|c| c.as_str())))
+            .collect();
+        // Its `exam` is left out: the exam component's comes first.
+        assert_eq!(
+            names,
+            [
+                ("notes", None),
+                ("slides", None),
+                ("exam", Some("exam")),
+                ("house-notes", Some("house"))
+            ]
+        );
+        let template = &all[3];
+        assert!(template.package().is_none());
+        let paths: Vec<&str> = template.raw.iter().map(|(p, _)| p.as_str()).collect();
+        assert_eq!(paths, ["folio.toml", "main.fol", "styles/a.fsty"]);
+        let files = template.files_at(Path::new("anywhere")).unwrap();
+        assert!(
+            files[0]
+                .1
+                .contains(&format!("compiler = \"{}\"", crate::VERSION))
+        );
+        assert_eq!(files[1].1, "Text, not {compiler}.\n");
+        // Without the exam component, its `exam` is listed.
+        let names: Vec<EcoString> = templates_with(&Registry::new(), &[package])
+            .into_iter()
+            .map(|t| t.name)
+            .collect();
+        assert_eq!(names, ["notes", "slides", "house-notes", "exam"]);
+    }
+
+    /// A bundled package's template must pin the compiler and declare the
+    /// component as a first-party one is declared.
+    #[test]
+    fn a_bundled_package_s_templates_are_checked() {
+        let manifest = house(
+            "[templates.plain]\nwhat = \"x\"\ndir = \"t\"\n\n\
+             [templates.none]\nwhat = \"x\"\ndir = \"u\"\n",
+        );
+        let manifest: &'static str = Box::leak(manifest.into_boxed_str());
+        let files: &'static [(&'static str, &'static [u8])] = Box::leak(Box::new([
+            ("folio-package.toml", manifest.as_bytes()),
+            (
+                "t/folio.toml",
+                b"[components]\nhouse = { path = \"x\" }\n".as_slice(),
+            ),
+        ]));
+        let errors = bundled_templates(&BundledPackage {
+            name: "house",
+            files,
+        })
+        .unwrap_err();
+        assert_eq!(
+            errors,
+            [
+                "@house/folio-package.toml: template `plain`: its `folio.toml` does not pin the \
+                 compiler as `compiler = \"{compiler}\"`",
+                "@house/folio-package.toml: template `plain`: its `folio.toml` does not declare \
+                 the component as `house = {}`",
+                "@house/folio-package.toml: template `none`: `u` has no `folio.toml`",
+            ]
+        );
+    }
+
+    /// The compiler's own bundled packages declare their templates well.
+    #[test]
+    fn the_bundled_packages_templates_are_well_formed() {
+        for package in crate::bundled::PACKAGES {
+            if let Err(errors) = bundled_templates(package) {
+                panic!("{}: {errors:?}", package.name);
+            }
+        }
     }
 
     /// A template's directory that a link leads out of the package is
