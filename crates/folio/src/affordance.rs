@@ -361,6 +361,10 @@ pub struct MenuEntry {
     /// element whose body its component or function makes (a countdown, a
     /// control, `#live`, `#animate`), which takes no content.
     pub wraps: bool,
+    /// For an entry that writes no element (a quantity, `#qty(..)`), the
+    /// source it writes at the caret, `{value}` standing for the number
+    /// selected, or `1`; the other fields then say nothing (#160).
+    pub source: Option<EcoString>,
 }
 
 /// A value a field of a type may be written with, as source text, for a
@@ -474,11 +478,18 @@ pub fn insert_menu(world: &World, lang: &str) -> Vec<MenuEntry> {
             required: item.required.clone(),
             shape: item.body.clone(),
             wraps: wraps(item, host),
+            source: None,
         });
         if item.detail == "built in" && item.name == "heading" {
             out.push(deck_section(item, lang));
         }
     }
+    // A quantity after the built-in elements.
+    let at = out
+        .iter()
+        .rposition(|e| e.detail == "built in")
+        .map_or(out.len(), |i| i + 1);
+    out.insert(at, quantity(lang));
     out
 }
 
@@ -510,6 +521,26 @@ fn deck_section(heading: &crate::inspect::Insertable, lang: &str) -> MenuEntry {
         required: heading.required.clone(),
         shape: heading.body.clone(),
         wraps: false,
+        source: None,
+    }
+}
+
+/// A quantity (SPEC §8.4): `#qty(1, "m")`, a function's call rather than
+/// an element's, written as source at the caret (#160).
+fn quantity(lang: &str) -> MenuEntry {
+    let polish = lang.split(['-', '_']).next() == Some("pl");
+    MenuEntry {
+        label: if polish { "Wielkość z jednostką" } else { "Quantity" }.into(),
+        detail: "built in".into(),
+        entry: Some("quantity".into()),
+        element: "qty".into(),
+        kind: ElementKind::Inline,
+        fields: Vec::new(),
+        body: None,
+        required: Vec::new(),
+        shape: BodyShape::None,
+        wraps: false,
+        source: Some("#qty({value}, \"m\")".into()),
     }
 }
 
@@ -582,6 +613,7 @@ fn entries(
                 shape: BodyShape::of(schema),
                 wraps: call.body.as_ref().is_some_and(|b| b.is_empty())
                     && component.runtime(call.element.as_str()).is_none(),
+                source: None,
             })
         })
         .collect()

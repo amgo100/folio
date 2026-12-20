@@ -24,6 +24,21 @@ Prebuilt binaries for hosts, and how a host bundles them, are in
 
 Each version lists what it adds and, before 1.0, what it breaks.
 
+## 0.2.33
+
+Adds new drawings and quantities (SPEC §8.1, §9.6, §12.4, #160).
+`Editor.graphicEdit` takes `{ op: "add", draw, primitive }`, which writes
+a new primitive on a line of its own at the end of the body of the
+`#draw` call at `draw` (`primitive` one of `{ kind: "rect", from, to }`,
+`{ kind: "circle", centre, radius }`, `{ kind: "path", points }`,
+`{ kind: "arrow", from, to }` and `{ kind: "label", at, text }`, in the
+drawing's units), and `{ op: "delete", call }`, which takes a
+primitive's call away with its line, and a call around it that would
+show nothing else. Each entry of `Project.insertMenu` has `source`: for
+the *Quantity* entry, `#qty({value}, "m")`, which a host writes at the
+caret, a selected number as its value; null for the others. The built-in
+`draw` entry's body is a frame to draw in. Breaks nothing.
+
 ## 0.2.32
 
 Adds `wraps` to each entry of `Project.insertMenu` (SPEC §12.4, #160):

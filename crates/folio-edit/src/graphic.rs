@@ -373,11 +373,14 @@ impl NewPrimitive {
 }
 
 /// Text as markup reads it back: every ASCII punctuation character that
-/// markup could take for syntax escaped.
+/// markup could take for syntax escaped, and the full stop of a number
+/// that starts it (`1\\. Force`), which would start a numbered item.
 fn escape(text: &str) -> EcoString {
     let mut out = EcoString::new();
-    for c in text.chars() {
-        if "\\[]#*_$@<>`~/=-+'\"".contains(c) {
+    for (i, c) in text.char_indices() {
+        // `1.` at the start reads as a numbered item.
+        let numbered = c == '.' && i > 0 && text[..i].bytes().all(|b| b.is_ascii_digit());
+        if numbered || "\\[]#*_$@<>`~/=-+'\"".contains(c) {
             out.push('\\');
         }
         out.push(c);

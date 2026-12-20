@@ -98,6 +98,7 @@ fn entry(entry: &MenuEntry) -> Value {
             .collect::<Vec<_>>(),
         "shape": crate::language::body(&entry.shape),
         "wraps": entry.wraps,
+        "source": entry.source.as_deref(),
     })
 }
 

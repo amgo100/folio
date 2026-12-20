@@ -206,6 +206,16 @@ mod new_primitives {
     }
 
     #[test]
+    fn a_number_at_the_start_of_a_label_is_no_list() {
+        add(
+            "#draw[]\n",
+            "#draw",
+            NewPrimitive::Label { at: [0.0, 0.0], text: "1. Force 2.5".into() },
+            "#draw[\n  #label((0, 0))[1\\. Force 2.5]\n]\n",
+        );
+    }
+
+    #[test]
     fn empty_and_one_line_bodies() {
         add(
             "  #draw[]\n",

@@ -3,7 +3,8 @@
 // strict-mode project: the reaction's head dragged, the block dragged
 // whole, the weight's label dragged to the middle of its arrow (an id rule
 // of the overrides sheet). The source stays clean, the build compiles,
-// and undo takes each drag back as one step.
+// and undo takes each drag back as one step. Then a rectangle, circle,
+// arrow, path and label drawn with the tools, and the arrow deleted.
 //
 //     node test/addon.mjs <path to folio.node>
 
@@ -79,4 +80,48 @@ native.undo(project, "main.fol");
 assert.match(native.text("main.fol"), /#arrow\(\(1\.5, 1\.5\), \(2, 3\.5\)/);
 native.undo(project, "main.fol");
 assert.equal(native.text("main.fol"), fbd);
+
+// New primitives drawn with the tools (#160, API 0.2.33), each selected
+// once written, the build compiling with each; then the arrow deleted.
+const before = native.text("main.fol");
+g = editor.state.graphic;
+editor.setTool("rect");
+editor.pointerDown(0, toPage(g, [5, 0]));
+await editor.pointerMove(toPage(g, [7, 1]));
+await editor.pointerUp();
+assert.equal(editor.state.graphic.parts[editor.state.selected].geometry, "rect");
+editor.setTool("circle");
+editor.pointerDown(0, toPage(g, [6, 3]));
+await editor.pointerUp();
+editor.setTool("arrow");
+editor.pointerDown(0, toPage(g, [0, 4]));
+await editor.pointerMove(toPage(g, [2, 4]));
+await editor.pointerUp();
+assert.equal(editor.state.graphic.parts[editor.state.selected].element, "arrow");
+editor.setTool("path");
+for (const [x, y] of [[0, -2], [1, -1], [2, -2]]) {
+  editor.pointerDown(0, toPage(g, [x, y]));
+  await editor.pointerUp();
+}
+assert.ok(await editor.finish());
+editor.setTool("label");
+editor.pointerDown(0, toPage(g, [4, 4]));
+await editor.pointerUp();
+const drawn = native.text("main.fol");
+console.log(drawn);
+for (const call of [
+  "#shape(rect((5, 0), (7, 1)))",
+  "#shape(circle((6, 3), 1))",
+  "#arrow((0, 4), (2, 4))",
+  "#path((0, -2), (1, -1), (2, -2))",
+  "#label((4, 4))[Label]",
+]) assert.ok(drawn.includes(`\n  ${call}\n`), call);
+const withNew = project.compile("pdf", null, null);
+assert.ok(!withNew.hasErrors && withNew.output, withNew.diagnostics);
+const arrow = editor.state.graphic.parts.findIndex((p) => p.element === "arrow" && p.points[0]?.at[1] === 4);
+editor.select(arrow);
+assert.ok(await editor.remove());
+assert.ok(!native.text("main.fol").includes("#arrow((0, 4)"), "the arrow is deleted with its line");
+for (let n = 0; n < 6; n++) native.undo(project, "main.fol");
+assert.equal(native.text("main.fol"), before, "each addition and the deletion is one step");
 console.log("graphic editor on the addon: ok");

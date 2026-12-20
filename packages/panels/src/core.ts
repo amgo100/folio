@@ -181,6 +181,12 @@ export interface MenuEntry {
    * countdown or an input. Taken as true where a core does not say.
    */
   wraps?: boolean;
+  /**
+   * For an entry that writes no element (a quantity), the source it
+   * writes at the caret, `{value}` standing for the number selected, or
+   * `1` (API 0.2.33).
+   */
+  source?: string | null;
 }
 
 /**

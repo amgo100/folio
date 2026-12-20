@@ -6,7 +6,7 @@ import { afterEach, test } from "node:test";
 import assert from "node:assert/strict";
 
 import { EditorSession } from "@folio/editor";
-import { blockEnd, byteOfPlace, callText, Panels, placeholder, uniqueNames } from "../src/index.ts";
+import { blockEnd, byteOfPlace, callText, Panels, placeholder, sourceText, uniqueNames } from "../src/index.ts";
 import { toyPanels } from "./toy.mjs";
 
 const MAIN = "#question(marks: 3)[\n#part[Find the force.]\n]\n\nA TODO here.\n";
@@ -514,4 +514,12 @@ test("an input's name is one the file does not write yet", () => {
   assert.deepEqual(uniqueNames('#f("")', [["name", '""']]), [["name", '""']]);
   // Only a `name` given as a string.
   assert.deepEqual(uniqueNames('"x"', [["label", '"x"'], ["name", "x"]]), [["label", '"x"'], ["name", "x"]]);
+});
+
+test("a quantity's source takes a selected number as its value", () => {
+  const source = '#qty({value}, "m")';
+  assert.deepEqual(sourceText(source, ""), { text: '#qty(1, "m")', caret: [5, 6], replaces: false });
+  assert.deepEqual(sourceText(source, "speed"), { text: '#qty(1, "m")', caret: [5, 6], replaces: false });
+  assert.deepEqual(sourceText(source, " 9,81 "), { text: '#qty(9.81, "m")', caret: [12, 13], replaces: true });
+  assert.deepEqual(sourceText(source, "-1.5e3"), { text: '#qty(-1.5e3, "m")', caret: [14, 15], replaces: true });
 });

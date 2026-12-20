@@ -5,7 +5,8 @@
 // and a countdown and each input go beside the selection, never around
 // it, since their component makes their body. After each, the slides
 // build without an error; each is undone before the next. A second input
-// of the same kind takes a name of its own.
+// of the same kind takes a name of its own; a quantity takes a selected
+// number as its value; a drawing starts with a frame.
 //
 //     node test/insert-addon.mjs <path to folio.node> <lesson directory>
 
@@ -110,6 +111,32 @@ for (const label of ["Countdown", "Slider", "Stepper", "Toggle", "Choice", "Butt
   assert.ok(text.includes(`${word} #`), `${label} goes after the selection: ${JSON.stringify(inserted)}`);
   assert.ok(inserted.endsWith(")[]"), `${label} gives no body: ${JSON.stringify(inserted)}`);
   assert.deepEqual(e, [], `${label} evaluates`);
+}
+
+// A quantity: a selected number becomes its value, the unit selected;
+// with no number, `1` is selected.
+{
+  const numberAt = bytes(original.slice(0, original.indexOf("at 40°") + 3));
+  await session.select(source, numberAt, numberAt + 2);
+  assert.ok(await panels.insert.insert(item("Quantity")));
+  await session.settled();
+  const text = session.text(source);
+  assert.ok(text.includes('at #qty(40, "m")°'), "the number is its value");
+  const sel = session.range();
+  assert.equal(Buffer.from(text).subarray(sel.start, sel.end).toString(), "m", "the unit is selected");
+  await session.undo();
+  await session.settled();
+  assert.equal(session.text(source), original);
+  const { inserted, errors: e } = await insert("Quantity", false);
+  assert.equal(inserted, '#qty(1, "m")');
+  assert.deepEqual(e, [], "a quantity evaluates");
+}
+
+// A drawing starts with a frame to draw in, and builds.
+{
+  const { inserted, errors: e } = await insert("draw", false);
+  assert.ok(inserted.includes('#draw[\n') && inserted.includes('#shape(rect((0, 0), (8, 5)))'), JSON.stringify(inserted));
+  assert.deepEqual(e, [], "a drawing evaluates");
 }
 
 // The same input twice in one slide: the second takes a name of its own.
