@@ -399,10 +399,9 @@ fn the_menu_offers_steps_sections_and_inputs() {
     assert_eq!(quantity.detail, "component `units`");
     assert!(!quantity.wraps);
     // Only where a component in use declares `qty` (D-1584-1).
-    let bare = folio::World::new(
-        "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n",
-    )
-    .unwrap();
+    let bare =
+        World::new("[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n")
+            .unwrap();
     assert!(
         !affordance::insert_menu(&bare, "en")
             .iter()
