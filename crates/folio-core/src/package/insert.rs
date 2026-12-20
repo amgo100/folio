@@ -12,7 +12,7 @@
 use ecow::{EcoString, EcoVec, eco_format};
 use folio_component::{ElementSchema, InsertCall, InsertEntry, InsertPiece, Name};
 use folio_syntax::ast::{self, AstNode};
-use folio_syntax::{SyntaxKind, SyntaxNode};
+use folio_syntax::{DiagSpan, SyntaxKind, SyntaxNode};
 
 use crate::db::Db;
 use crate::diag::{self, Diagnostic};
@@ -52,6 +52,31 @@ pub(super) fn entries(
         }
     }
     ok.then_some(out)
+}
+
+/// Where in the manifest an error of the registry's about the package's
+/// affordances or insert entries is: at the table of the element or the
+/// entry it names (SPEC §3.4).
+pub(super) fn error_span(manifest: &PackageManifest, message: &str) -> Option<DiagSpan> {
+    let entry = manifest
+        .insert
+        .iter()
+        .find(|entry| message.starts_with(&*eco_format!("the insert entry `{}` ", entry.name.v)));
+    if let Some(entry) = entry {
+        return Some(entry.name.span);
+    }
+    manifest.affordances.iter().find_map(|decl| {
+        let element = &decl.v.element;
+        [
+            eco_format!("the affordances of `{element}` "),
+            eco_format!("affordances are declared for `{element}`,"),
+            eco_format!("a handle of `{element}` "),
+            eco_format!("the snapping grid of `{element}` "),
+        ]
+        .iter()
+        .any(|prefix| message.starts_with(prefix.as_str()))
+        .then_some(decl.span)
+    })
 }
 
 /// Why a call cannot be read, and a hint.
@@ -167,8 +192,12 @@ fn read_element_call(
     Ok(out)
 }
 
-/// The pieces of a body: the calls of the package's elements in it, and
-/// the markup between them, trimmed, where it holds any.
+/// The pieces of a body: the calls of the package's elements in it that
+/// stand apart, with a space or the body's edge on each side, and the
+/// markup between them, trimmed, where it holds any. An entry writes each
+/// piece on a line of its own, where a line break reads as the space it
+/// stands for; a call joined to the text beside it, as in `(#keyword[x])`,
+/// stays in its markup, so the body reads as written.
 fn pieces(body: &SyntaxNode, elements: &[ElementSchema]) -> Result<Vec<InsertPiece>, Unread> {
     let mut out = Vec::new();
     let mut markup = EcoString::new();
@@ -179,21 +208,29 @@ fn pieces(body: &SyntaxNode, elements: &[ElementSchema]) -> Result<Vec<InsertPie
         }
         markup.clear();
     };
-    let mut children = body.children().peekable();
-    while let Some(child) = children.next() {
+    let children: Vec<&SyntaxNode> = body.children().collect();
+    let apart = |node: Option<&&SyntaxNode>| {
+        node.is_none_or(|n| matches!(n.kind(), SyntaxKind::Space | SyntaxKind::Parbreak))
+    };
+    let mut i = 0;
+    while i < children.len() {
+        let child = children[i];
         if child.kind() == SyntaxKind::Hash
-            && let Some(next) = children.peek()
+            && let Some(next) = children.get(i + 1)
             && let Some(call) = next.cast::<ast::FuncCall<'_>>()
             && let Some(element) = element_of(call, elements)
+            && apart(i.checked_sub(1).and_then(|j| children.get(j)))
+            && apart(children.get(i + 2))
         {
-            children.next();
             flush(&mut markup, &mut out);
             out.push(InsertPiece::Call(read_element_call(
                 call, element, elements,
             )?));
+            i += 2;
             continue;
         }
         markup.push_str(&child.full_text());
+        i += 1;
     }
     flush(&mut markup, &mut out);
     Ok(out)
@@ -238,6 +275,12 @@ mod tests {
         );
         let plain = read_call("  #note[Just text.]\n", &elements()).unwrap();
         assert_eq!(markup(&plain), "#note[Just text.]");
+        // A call joined to the text beside it stays in its markup.
+        let joined = read_call("#note[See (#callout[x]), then #callout[y].]", &elements()).unwrap();
+        assert_eq!(
+            markup(&joined),
+            "#note[See (#callout[x]), then #callout[y].]"
+        );
         // A call of something else in a body is markup.
         let other = read_call("#note[#emph[a] b]", &elements()).unwrap();
         assert_eq!(markup(&other), "#note[#emph[a] b]");

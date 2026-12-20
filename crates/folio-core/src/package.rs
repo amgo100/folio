@@ -963,7 +963,7 @@ fn read_package(
             diag::report(
                 db,
                 Diagnostic::error(
-                    manifest.name.span,
+                    insert::error_span(&manifest, &error.message).unwrap_or(manifest.name.span),
                     eco_format!("package `{name}`: {}", error.message),
                 ),
             );

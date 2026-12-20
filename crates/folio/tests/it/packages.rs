@@ -894,11 +894,14 @@ fn a_package_s_affordances_are_checked() {
     let world = with_affordances(
         "\n[affordances.keyword.fields.size]\nwidget = \"text\"\nlabel = \"form-size\"\n",
     );
-    let found = diagnostics(&world);
+    let found = located(&world);
     assert!(
-        found.iter().any(|d| d
-            == "package `@school/house`: the affordances of `keyword` show `size`, which is not \
-                a field of it"),
+        found.contains(&(
+            "house/folio-package.toml".into(),
+            "package `@school/house`: the affordances of `keyword` show `size`, which is not a \
+             field of it"
+                .into()
+        )),
         "{found:?}"
     );
 }
