@@ -457,7 +457,9 @@ export class InsertMenu extends Model {
     const focus = session.focus;
     const text = focus ? session.text(focus.path) : null;
     if (!focus || text === null) return false;
-    const it: InsertItem = { ...given, fields: uniqueNames(text, given.fields) };
+    // An input's name, which its scope gives once; checked in this file.
+    const input = given.detail === "component `inputs`";
+    const it: InsertItem = input ? { ...given, fields: uniqueNames(text, given.fields) } : given;
     const path = focus.path;
     const label = `Insert ${it.entry === null ? it.name : it.label}`;
     const inline = it.kind === "inline" || it.kind === "note";

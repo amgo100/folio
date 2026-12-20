@@ -236,7 +236,8 @@ export function blockEnd(
       // call's arguments, the call goes on.
       call = body ? (body.callee ?? body.outer) : null;
       if (i >= at && open.length < level) {
-        if (body?.blocks && !top) {
+        // A slide's body holds blocks however it is written.
+        if ((body?.blocks || body?.callee?.split(".").pop() === "slide") && !top) {
           const own = !/^[ \t]*$/.test(text.slice(lineStart(i), i));
           if (own) return { at: i, closes: true, own: true, passed };
           const start = lineStart(i) - 1;

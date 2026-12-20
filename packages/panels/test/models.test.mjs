@@ -491,6 +491,9 @@ test("a block goes after the caret's block, in the body that holds it", () => {
     { at: argsBlank.indexOf("[Body]") + 6, closes: false, own: false, passed: null });
   const broken = "Line one \\\n\nNext para.\n";
   assert.deepEqual(blockEnd(broken, 0), { at: broken.indexOf("\n"), closes: false, own: false, passed: null });
+  // A slide written on one line still holds the block.
+  const oneLine = "#slide[= Kinematics]\n\nNext.\n";
+  assert.deepEqual(blockEnd(oneLine, 8), { at: oneLine.indexOf("]"), closes: true, own: true, passed: null });
   // Never inside a call of the element inserted: after it, at the indentation of its `]`.
   const exam = "#question[\n  #part[\n    A.\n  ]\n]\n\nNext.\n";
   assert.deepEqual(blockEnd(exam, exam.indexOf("A."), false, "part"),
