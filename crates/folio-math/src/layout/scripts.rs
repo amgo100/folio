@@ -24,10 +24,10 @@ pub(crate) fn layout_attach(
     class: MathClass,
     out: &mut Vec<MathFragment>,
 ) {
-    let limits = match attach.base.nodes() {
-        [Node::Operator(op)] => op.limits && style.size == MathSize::Display,
-        [Node::Symbol(atom)] => atom.class == MathClass::Relation,
-        [Node::Limits(_)] => true,
+    let limits = match attach.base.single() {
+        Some(Node::Operator(op)) => op.limits && style.size == MathSize::Display,
+        Some(Node::Symbol(atom)) => atom.class == MathClass::Relation,
+        Some(Node::Limits(_)) => true,
         _ => false,
     };
 
@@ -100,8 +100,8 @@ const ARROW_PADDING: f64 = 0.3;
 /// The arrow a base of limits is, if it is one: a relation that is an
 /// arrow, alone or as the body of a [`Node::Limits`].
 fn arrow(base: &Row) -> Option<&crate::Atom> {
-    match base.nodes() {
-        [Node::Symbol(atom)] => {
+    match base.single()? {
+        Node::Symbol(atom) => {
             let mut chars = atom.text.chars();
             let is_arrow = matches!(
                 (chars.next(), chars.next()),
@@ -114,7 +114,7 @@ fn arrow(base: &Row) -> Option<&crate::Atom> {
             );
             is_arrow.then_some(atom)
         }
-        [Node::Limits(limits)] => arrow(&limits.body),
+        Node::Limits(limits) => arrow(&limits.body),
         _ => None,
     }
 }

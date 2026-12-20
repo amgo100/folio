@@ -913,7 +913,7 @@ fn takes_argument(node: &Node) -> bool {
         Node::Ident(atom) => matches!(atom.text.as_str(), "f" | "g" | "h"),
         Node::Operator(_) => true,
         Node::Attach(attach) => {
-            attach.sup.is_none() && matches!(attach.base.nodes(), [node] if takes_argument(node))
+            attach.sup.is_none() && attach.base.single().is_some_and(takes_argument)
         }
         _ => false,
     }
@@ -921,12 +921,12 @@ fn takes_argument(node: &Node) -> bool {
 
 /// Whether a row is one number with these digits.
 fn is_number(row: &Row, digits: &str) -> bool {
-    matches!(row.nodes(), [Node::Number(atom)] if atom.text == digits)
+    matches!(row.single(), Some(Node::Number(atom)) if atom.text == digits)
 }
 
 /// Whether a row is one symbol with this text.
 fn is_symbol(row: &Row, text: &str) -> bool {
-    matches!(row.nodes(), [Node::Symbol(atom) | Node::Ident(atom)] if atom.text == text)
+    matches!(row.single(), Some(Node::Symbol(atom) | Node::Ident(atom)) if atom.text == text)
 }
 
 /// Whether a row is said as one token, which needs no end marker.

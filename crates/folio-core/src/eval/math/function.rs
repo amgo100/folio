@@ -117,10 +117,11 @@ impl Vm<'_> {
                                 expr.span(),
                                 eco_format!(
                                     "`{}` of `{written}` takes a value, such as a number, a \
-                                     string or `true`",
+                                     string or `#true`",
                                     param.name
                                 ),
                             )
+                            .with_hint("in an equation, a boolean is code: `#true`")
                             .into());
                         }
                     }

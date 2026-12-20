@@ -136,7 +136,9 @@ pub enum MathParamKind {
     Number,
     /// Text in quotes: a unit, `"m s^-2"`; or a script's string.
     Text,
-    /// A script's value: `true`, `3`, `"both"`, or one placed with `#`.
+    /// A script's value: a number (`3`), a string (`"both"`), a name the
+    /// script binds, or code placed with `#` (`#true`), as booleans are
+    /// written in equations.
     Value,
 }
 

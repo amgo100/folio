@@ -905,10 +905,10 @@ impl Writer<'_, '_> {
             self.opt("m:sup", attach.pre_sup.as_ref());
             self.w.start("m:e", &[]);
         }
-        let limits = match attach.base.nodes() {
-            [Node::Operator(op)] => op.limits && self.display,
-            [Node::Symbol(atom)] => atom.class == MathClass::Relation,
-            [Node::Limits(_)] => true,
+        let limits = match attach.base.single() {
+            Some(Node::Operator(op)) => op.limits && self.display,
+            Some(Node::Symbol(atom)) => atom.class == MathClass::Relation,
+            Some(Node::Limits(_)) => true,
             _ => false,
         };
         // Primes, then the superscript, as one superscript.
@@ -923,9 +923,9 @@ impl Writer<'_, '_> {
         let sub = attach.sub.as_ref().map(|row| row.nodes());
         let sup = (attach.sup.is_some() || attach.primes > 0).then_some(&sup[..]);
         if limits {
-            let base = match attach.base.nodes() {
-                [Node::Limits(limits)] => limits.body.nodes(),
-                nodes => nodes,
+            let base = match attach.base.single() {
+                Some(Node::Limits(limits)) => limits.body.nodes(),
+                _ => attach.base.nodes(),
             };
             if sup.is_some() {
                 self.w.start("m:limUpp", &[]);
@@ -1191,7 +1191,7 @@ fn function_name(node: &Node) -> bool {
         Node::Attach(attach) => {
             attach.pre_sub.is_none()
                 && attach.pre_sup.is_none()
-                && matches!(attach.base.nodes(), [Node::Operator(_)])
+                && matches!(attach.base.single(), Some(Node::Operator(_)))
         }
         _ => false,
     }

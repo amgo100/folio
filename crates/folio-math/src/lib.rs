@@ -297,6 +297,20 @@ impl Row {
         flat_nodes(&self.nodes)
     }
 
+    /// The one node the row is, looking through each [`Node::Script`],
+    /// [`Node::Call`] and [`Node::CallArg`] that is all of a row to the one
+    /// node of its body, as they are set: `None` for a row of no node or of
+    /// several.
+    pub fn single(&self) -> Option<&Node> {
+        match self.nodes.as_slice() {
+            [node] => match node.flat_body() {
+                Some(body) => body.single(),
+                None => Some(node),
+            },
+            _ => None,
+        }
+    }
+
     /// The numbers scripts placed in the row, in order ([`Formula::scripts`]).
     fn scripts<'a>(&'a self, out: &mut Vec<&'a ScriptNumber>) {
         if !self.has_script {
@@ -917,9 +931,11 @@ impl Node {
     /// a node without rows.
     pub fn depth(&self) -> u32 {
         // A number a script placed is set as if its nodes stood in its
-        // place, so it nests no deeper than they do.
-        if let Some(body) = self.flat_body() {
-            return body.depth().saturating_sub(1);
+        // place, so it nests no deeper than they do. A call of a maths
+        // function and its arguments count as the rows they are, since
+        // readers of the tree walk them as rows.
+        if let Self::Script(script) = self {
+            return script.body.depth().saturating_sub(1);
         }
         self.rows().into_iter().map(Row::depth).max().unwrap_or(0)
     }
@@ -927,8 +943,8 @@ impl Node {
     /// The number of nodes in the node's rows (saturating). A number a
     /// script placed counts its nodes, as if they stood in its place.
     fn size(&self) -> u64 {
-        if let Some(body) = self.flat_body() {
-            return body.size().saturating_sub(1);
+        if let Self::Script(script) = self {
+            return script.body.size().saturating_sub(1);
         }
         self.rows()
             .into_iter()

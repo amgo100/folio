@@ -318,6 +318,14 @@ pub fn evaluate(
     }
 }
 
+/// Whether a call in an equation of the name `name` is the core's own:
+/// a function or another name of math (`qty`, `frac`, `vec`, `alpha`),
+/// which an equation reads before a component's maths function of the
+/// same name (SPEC §8.4).
+pub fn is_math_name(name: &str) -> bool {
+    library::math_item(name, true).is_some()
+}
+
 /// The top-level bindings of a content file, as evaluating it on its own
 /// for a variant and version binds them (as for [`evaluate`]), or `None`
 /// where the project has no such source or its evaluation stopped. An

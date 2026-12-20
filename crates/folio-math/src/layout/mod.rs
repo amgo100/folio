@@ -909,7 +909,7 @@ fn is_word(node: &Node) -> bool {
         Node::Attach(attach) => {
             attach.pre_sub.is_none()
                 && attach.pre_sup.is_none()
-                && matches!(attach.base.nodes(), [base] if is_word(base))
+                && attach.base.single().is_some_and(is_word)
         }
         _ => false,
     }
@@ -928,26 +928,37 @@ fn classes(node: &Node) -> (MathClass, MathClass, MathClass) {
         Node::Matrix(m) => fenced_classes(m.open.is_some(), m.close.is_some()),
         Node::Cases(_) => fenced_classes(true, false),
         Node::Binom(_) => fenced_classes(true, true),
-        Node::Limits(limits) => match limits.body.nodes() {
-            [one] => classes(one),
-            _ => same(MathClass::Normal),
+        Node::Limits(limits) => match limits.body.single() {
+            Some(one) => classes(one),
+            None => same(MathClass::Normal),
         },
-        Node::Cancel(cancel) => match cancel.body.nodes() {
-            [one] => classes(one),
-            _ => same(MathClass::Normal),
+        Node::Cancel(cancel) => match cancel.body.single() {
+            Some(one) => classes(one),
+            None => same(MathClass::Normal),
         },
-        Node::Attach(attach) => match attach.base.nodes() {
-            [base] => classes(base),
-            _ => same(MathClass::Normal),
+        Node::Attach(attach) => match attach.base.single() {
+            Some(base) => classes(base),
+            None => same(MathClass::Normal),
         },
-        Node::Styled(styled) => match styled.body.nodes() {
-            [] => same(MathClass::Normal),
-            [one] => classes(one),
-            [first, .., last] => (MathClass::Normal, classes(first).1, classes(last).2),
+        Node::Styled(styled) => row_classes(&styled.body),
+        // Set as their bodies, as if these stood in their place.
+        Node::Script(_) | Node::Call(_) | Node::CallArg(_) => match node.flat_body() {
+            Some(body) => row_classes(body),
+            None => same(MathClass::Normal),
         },
         Node::AlignPoint(_) => same(MathClass::Space),
         Node::Middle(_) => same(MathClass::Fence),
         _ => same(MathClass::Normal),
+    }
+}
+
+/// The classes of a row set as one node: those of its one node, or its
+/// first node's left side and its last node's right side.
+fn row_classes(row: &Row) -> (MathClass, MathClass, MathClass) {
+    match &*row.flat_nodes() {
+        [] => (MathClass::Normal, MathClass::Normal, MathClass::Normal),
+        [one] => classes(one),
+        [first, .., last] => (MathClass::Normal, classes(first).1, classes(last).2),
     }
 }
 

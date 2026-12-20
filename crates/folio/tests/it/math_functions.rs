@@ -125,6 +125,8 @@ impl Component for Sci {
                     MathParamKind::Math,
                 ))
                 .with_param(MathParamDecl::named(name("state"), MathParamKind::Text)),
+            MathFunctionDecl::new(name("same"))
+                .with_param(MathParamDecl::positional(name("body"), MathParamKind::Math)),
             MathFunctionDecl::new(name("bad")),
             MathFunctionDecl::new(name("silent")),
         ]);
@@ -164,6 +166,7 @@ impl Component for Sci {
                     SpeechPiece::Arg(name("species")),
                 ])))
             }
+            "same" => Some(Ok(MathOutput::new([MathNode::Arg(name("body"))]))),
             "bad" => Some(Ok(MathOutput::new([MathNode::Number("x1".into())]))),
             _ => None,
         }
@@ -418,4 +421,21 @@ fn the_cores_own_names_come_first() {
     let rows = rows(&world);
     assert!(matches!(rows[0].nodes(), [folio_math::Node::Quantity(_)]));
     assert!(matches!(rows[1].nodes(), [folio_math::Node::Call(_)]));
+}
+
+#[test]
+fn a_call_is_set_as_the_nodes_it_answers() {
+    // An arrow the call answers takes its limits as the arrow written in
+    // its place does, and an operator its operand.
+    let world = world(
+        "$sci.same(->)^\"heat\"$ $->^\"heat\"$ $sci.same(sin) x$ $sin x$ \
+         $a sci.same(+) b$ $a + b$\n",
+    );
+    assert_eq!(errors(&world), Vec::new());
+    let maths = office_maths(&world);
+    assert_eq!(maths.len(), 6, "{maths:?}");
+    assert!(maths[0].contains("<m:limUpp>"), "{}", maths[0]);
+    for pair in maths.chunks(2) {
+        assert_eq!(pair[0], pair[1]);
+    }
 }
