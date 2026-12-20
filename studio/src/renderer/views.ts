@@ -123,6 +123,8 @@ export class Views {
    * scrolls the pages and leaves the caret where it was.
    */
   private chosen: number | null = null;
+  /** The manifest `chosen` indexes, so another build's deck does not take it. */
+  private chosenIn: DeckManifest | null = null;
   private thumbs: FolioPageElement[] = [];
   /** The display list each thumbnail shows, so an unchanged one is not drawn again. */
   private thumbLists: unknown[] = [];
@@ -196,6 +198,12 @@ export class Views {
   get together(): boolean {
     const body = document.body.classList;
     return !(body.contains("comparing") && body.contains("compare-apart"));
+  }
+
+  /** Comparing ends: the next comparison scrolls together again, as it starts. */
+  endCompare(): void {
+    document.body.classList.remove("compare-apart");
+    byId<HTMLInputElement>("compare-scroll").checked = true;
   }
 
   /** The panes scroll together, in the pages' one scroller, or apart, each in its own. */
@@ -347,7 +355,9 @@ export class Views {
       this.cardsFor = "";
       return;
     }
-    const steps = manifest.pages.filter((p) => p.slide === slide.index && p.kind === "step" && (p.part ?? 0) === 0);
+    // The steps the layout shows: each one, or only the last where it shows each slide once.
+    const shown = shownPages(manifest, lists.length) ?? manifest.pages;
+    const steps = shown.filter((p) => p.slide === slide.index && p.kind === "step" && (p.part ?? 0) === 0);
     // The cards are made again only for another slide, so a focused card
     // keeps its focus while the pages scroll.
     const cards = `${slide.index}:${steps.map((p) => p.index).join(",")}`;
@@ -385,7 +395,8 @@ export class Views {
     if (!panels || !manifest) return null;
     const shown = shownPages(manifest, panels.session.view().lists.length);
     if (!shown) return null;
-    const chosen = this.chosen === null ? undefined : manifest.pages.find((p) => p.index === this.chosen);
+    const chosen = this.chosen === null || this.chosenIn !== manifest ? undefined
+      : manifest.pages.find((p) => p.index === this.chosen);
     if (chosen && shown.includes(chosen)) return chosen;
     const scroller = this.together ? this.pages : this.editor;
     const caret = panels.session.view().caret?.page ?? null;
@@ -398,7 +409,10 @@ export class Views {
   chooseSlide(slide: number): void {
     const panels = this.host.panels();
     const manifest = panels?.steps.manifest;
-    const first = manifest?.pages.find((p) => p.slide === slide && p.kind === "step");
+    if (!panels || !manifest) return;
+    // Its first page that the layout shows: its last step where the layout shows each slide once.
+    const shown = shownPages(manifest, panels.session.view().lists.length) ?? manifest.pages;
+    const first = shown.find((p) => p.slide === slide && p.kind === "step" && (p.part ?? 0) === 0);
     if (first) this.choosePage(first.index);
   }
 
@@ -407,6 +421,7 @@ export class Views {
     const panels = this.host.panels();
     if (!panels) return;
     this.chosen = index;
+    this.chosenIn = panels.steps.manifest;
     panels.steps.choose(index);
     this.showSlides();
   }
@@ -414,6 +429,7 @@ export class Views {
   /** Called when the caret moves: the slide in view follows it again. */
   caretMoved(): void {
     this.chosen = null;
+    this.chosenIn = null;
   }
 
   private sorterKey(e: KeyboardEvent): void {

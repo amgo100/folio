@@ -692,7 +692,8 @@ export class StudioWindow {
       document.body.classList.toggle("no-deck", !isDeck);
       this.frame.setAvailable("navigator", "slides", isDeck);
       this.frame.setAvailable("context", "steps", isDeck);
-      this.views.showSlides();
+      // The sorter is drawn only while it shows; entering Slides draws it.
+      if (this.view === "slides") this.views.showSlides();
     };
     this.stops.push(panels.steps.subscribe(deck));
     deck();
@@ -809,6 +810,7 @@ export class StudioWindow {
     this.compareToken += 1;
     this.compare?.close();
     this.compare = null;
+    this.views.endCompare();
     document.body.classList.remove("comparing");
     // The menu offers the variant again, so choosing it compares anew.
     element<HTMLSelectElement>("compare").value = "";
