@@ -494,7 +494,7 @@ export class StudioCore {
     const bytes = this.store.files.get(path);
     if (!bytes) throw new Error(`${path} is not a file of the project`);
     if (path === "folio.toml" || path === "folio.lock") throw new Error(`${path} is the project's own: it is not renamed or deleted here`);
-    if (this.entries().has(path)) throw new Error(`${path} is an entry file: change the entry in Project Settings first`);
+    if (path === this.entryFile()) throw new Error(`${path} is the entry file: change the entry in Project Settings first`);
     if (this.modified.get(path)) throw new Error(`${path} has changes not saved: save it first`);
     return bytes;
   }
@@ -829,16 +829,18 @@ export class StudioCore {
   }
 
   /** The manifest's `entry`, else the first source. */
-  /** Every entry file `folio.toml` names, the project's and its variants'. */
-  private entries(): Set<string> {
-    const named = new Set<string>();
-    const entry = this.entry();
-    if (entry) named.add(entry);
-    const manifest = this.store.files.get("folio.toml");
-    if (manifest) {
-      for (const found of new TextDecoder().decode(manifest).matchAll(/(?:^|[\s{,])entry\s*=\s*"([^"]+)"/gmu)) named.add(found[1]!);
+  /**
+   * The entry file as the compiler reads the manifest (#1568), where the
+   * addon reads settings; else as `entry` reads it.
+   */
+  private entryFile(): string | null {
+    try {
+      const read = this.project?.settings?.() as { entry?: unknown } | undefined;
+      if (typeof read?.entry === "string") return read.entry;
+    } catch {
+      // A manifest the compiler does not read: as `entry` reads it.
     }
-    return named;
+    return this.entry();
   }
 
   private entry(): string | null {

@@ -150,6 +150,10 @@ export class ProjectWatcher {
           for (const inner of await readProject(file)) {
             files.push({ path: `${path}/${inner.path}`, bytes: inner.bytes });
           }
+        } else if (!(await readdir(dirname(file))).includes(basename(file))) {
+          // Found under another case or form of its name, on a file system
+          // that folds them: by this name it is gone (a rename of case).
+          files.push({ path, bytes: null });
         } else if (info.isFile() && info.size <= MAX_FILE) {
           files.push({ path, bytes: new Uint8Array(await readFile(file)) });
         }
