@@ -152,8 +152,9 @@ pub fn templates(registry: &Registry) -> Vec<Template> {
 /// D-1588-1): the core's and the components' first, in the order the
 /// registry holds them, which checks that no two have a name (SPEC §3.2),
 /// then each bundled package's in the order of `bundled`
-/// ([`bundled_templates`]). A bundled package's template named as one
-/// listed before it is left out, as is one its package does not declare
+/// ([`bundled_templates`]). A bundled package for which a native
+/// component of its name stands offers none (D-1588-1), and a bundled
+/// package's template named as one listed before it is left out, as is one its package does not declare
 /// well, which the compiler's tests rule out; the package's other
 /// templates are still listed.
 pub fn templates_with(registry: &Registry, bundled: &[BundledPackage]) -> Vec<Template> {
@@ -182,6 +183,14 @@ pub fn templates_with(registry: &Registry, bundled: &[BundledPackage]) -> Vec<Te
     });
     let mut out: Vec<Template> = core.chain(components).collect();
     for package in bundled {
+        // A native component of the same name stands for the package
+        // (D-1588-1), so its templates are the native one's.
+        if registry
+            .components()
+            .any(|c| c.manifest.name.as_str() == package.name)
+        {
+            continue;
+        }
         for template in bundled_parts(package).0 {
             if out.iter().all(|t| t.name != template.name) {
                 out.push(template);
@@ -663,7 +672,7 @@ mod tests {
             ("lib.fol", b"#let x = 1\n"),
             (
                 "template/folio.toml",
-                b"compiler = \"{compiler}\"\n\n[components]\nhouse = {}\n",
+                b"compiler = \"{compiler}\"\n\n[components]\nhouse = {}\nexam = {}\n",
             ),
             ("template/main.fol", b"Text, not {compiler}.\n"),
             ("template/styles/a.fsty", b""),
@@ -712,6 +721,22 @@ mod tests {
         assert_eq!(files[1].1, "Text, not {compiler}.\n");
         // Without the exam component, its `exam` is listed.
         let names: Vec<EcoString> = templates_with(&Registry::new(), &[package])
+            .into_iter()
+            .map(|t| t.name)
+            .collect();
+        assert_eq!(names, ["notes", "slides", "house-notes", "exam"]);
+        // A native component of its name stands for the package: none of
+        // its templates is listed.
+        let exam = BundledPackage {
+            name: "exam",
+            ..package
+        };
+        let names: Vec<EcoString> = templates_with(&crate::WorldBuilder::first_party(), &[exam])
+            .into_iter()
+            .map(|t| t.name)
+            .collect();
+        assert_eq!(names, ["notes", "slides", "exam"]);
+        let names: Vec<EcoString> = templates_with(&Registry::new(), &[exam])
             .into_iter()
             .map(|t| t.name)
             .collect();
