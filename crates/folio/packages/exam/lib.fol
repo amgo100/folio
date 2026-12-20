@@ -141,7 +141,8 @@
 // parts', where any of its parts has marks.
 #let check-marks(it) = {
   let given = own(it)
-  let sum = of-parts(it)
+  // Only an instance that gives its own marks has its parts counted.
+  let sum = if given == none { none } else { of-parts(it) }
   if given == none or sum == none or same(given, sum) {
     none
   } else {
