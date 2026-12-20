@@ -24,6 +24,12 @@ use crate::text::Text;
 /// the page) and the text, set in fonts and shaped.
 pub(super) type Furnish<'a> = dyn Fn(&ComputedStyle, Option<&Name>, &str) -> Option<&'a Text> + 'a;
 
+/// Calls a component's furniture function for a page: the core's own
+/// call for a native component, and for a package a function of the
+/// package that the evaluator runs (SPEC §3.4, #1562).
+pub(super) type CallFurniture<'a> =
+    dyn Fn(&folio_component::Registered, &str, &PageView) -> Option<EcoString> + 'a;
+
 /// What sets furniture on pages.
 pub(super) struct Furnisher<'a, 'f> {
     pub furnish: &'a Furnish<'f>,
@@ -33,6 +39,9 @@ pub(super) struct Furnisher<'a, 'f> {
     /// The components in use, whose furniture functions `content` calls
     /// (SPEC §3.2).
     pub host: Option<&'a ComponentHost>,
+    /// How a furniture function is called; the component's own call when
+    /// `None`.
+    pub call: Option<&'a CallFurniture<'f>>,
 }
 
 impl Furnisher<'_, '_> {
@@ -60,7 +69,7 @@ impl Furnisher<'_, '_> {
             if region == Region::Body && !blank {
                 continue;
             }
-            let Some(text) = content(part_style, self.props, page, self.host) else {
+            let Some(text) = content(part_style, self.props, page, self.host, self.call) else {
                 continue;
             };
             let Some(text) = (self.furnish)(part_style, part, &text) else {
@@ -151,6 +160,7 @@ fn content(
     props: &Properties,
     page: &PageView,
     host: Option<&ComponentHost>,
+    call: Option<&CallFurniture<'_>>,
 ) -> Option<EcoString> {
     let value = style.value(props, super::builtin(props, "content"))?;
     let pieces = match value {
@@ -189,7 +199,10 @@ fn content(
                                 .furniture
                                 .iter()
                                 .any(|f| f.name.as_str() == function)
-                                .then(|| c.furniture(function, page))
+                                .then(|| match call {
+                                    Some(call) => call(c, function, page),
+                                    None => c.furniture(function, page),
+                                })
                                 .flatten()
                         });
                     if let Some(text) = text {

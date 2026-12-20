@@ -43,6 +43,9 @@
 //! type = "int"
 //! function = "count-words"
 //!
+//! [furniture.turn-over]        # see `package_furniture`
+//! function = "turn-over"
+//!
 //! [templates.house-notes]      # see `package_templates`
 //! what = "notes in the school's style"
 //! dir = "templates/house-notes"
@@ -113,6 +116,9 @@ pub struct PackageManifest {
     /// `[computed.<element>.<field>]`: the fields it computes for its
     /// elements' instances (SPEC §3.2, #1562).
     pub computed: Vec<super::PackageComputed>,
+    /// `[furniture.<name>]`: the functions headers and footers call in
+    /// `content` (SPEC §3.2, §7.8, #1562).
+    pub furniture: Vec<super::PackageFurniture>,
     /// `[studio]`: what it adds to an editor's window (SPEC §3.2, §12.4,
     /// D-1563-1), each word a key of `[words]`, checked as a native
     /// component's are when the package is registered.
@@ -193,6 +199,7 @@ impl PackageManifest {
                 "insert",
                 "templates",
                 "computed",
+                "furniture",
                 "studio",
             ],
         );
@@ -260,6 +267,11 @@ impl PackageManifest {
             .and_then(|v| v.table(&mut cx, "`[computed]`".into()))
             .map(|table| super::package_computed::read_computed(&mut cx, &table))
             .unwrap_or_default();
+        let furniture = root
+            .get("furniture")
+            .and_then(|v| v.table(&mut cx, "`[furniture]`".into()))
+            .map(|table| super::package_furniture::read_furniture(&mut cx, &table))
+            .unwrap_or_default();
         let studio = root
             .get("studio")
             .and_then(|v| v.table(&mut cx, "`[studio]`".into()))
@@ -277,6 +289,7 @@ impl PackageManifest {
             manifest.insert = insert;
             manifest.templates = templates;
             manifest.computed = computed;
+            manifest.furniture = furniture;
             manifest.studio = studio;
             manifest
         });
@@ -354,6 +367,7 @@ fn read_package(cx: &mut Cx, table: &Table<'_>) -> Option<PackageManifest> {
         insert: Vec::new(),
         templates: Vec::new(),
         computed: Vec::new(),
+        furniture: Vec::new(),
         studio: folio_component::StudioContributions::new(),
     })
 }

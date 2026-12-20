@@ -1115,3 +1115,70 @@ fn a_computed_field_that_fails_is_an_error_in_the_package() {
         "{found:?}"
     );
 }
+
+/// The text of the furniture of a page: its artifact groups' runs.
+fn furniture_of(page: &folio::Page) -> String {
+    use folio::{Fragment, FragmentItem};
+    fn walk(fragment: &Fragment, inside: bool, out: &mut Vec<String>) {
+        for (_, item) in &fragment.items {
+            match item {
+                FragmentItem::Group(group) => walk(group, inside || group.artifact, out),
+                FragmentItem::Text(run) if inside => out.push(run.text.to_string()),
+                _ => {}
+            }
+        }
+    }
+    let mut out = Vec::new();
+    walk(&page.fragment, false, &mut out);
+    out.join(" ")
+}
+
+/// The package with a furniture function, `page-label`, whose function
+/// is `function`, called in the project's footer (#1562).
+fn with_furniture(function: &str) -> World {
+    let package = format!("{PACKAGE}\n[furniture.page-label]\nfunction = \"page-label\"\n");
+    let lib = format!("{LIB}\n#let page-label(page) = {function}\n");
+    let style = format!("{STYLE}page footer {{ content: page-label(); }}\n");
+    world_with(
+        "",
+        &[
+            ("house/folio-package.toml", &package),
+            ("house/lib.fol", &lib),
+            ("styles/main.fsty", &style),
+        ],
+    )
+}
+
+#[test]
+fn a_package_s_furniture_prints_in_footers() {
+    let world = with_furniture(
+        "if page.last { \"Last page \" + str(page.number) } else { \"Page\" } + \
+         \" of \" + page.lang + \", \" + str(page.marks.len()) + \" marks\"",
+    );
+    assert_eq!(diagnostics(&world), Vec::<String>::new());
+    let pages = folio::pages(&world, Target::Pdf, None).unwrap().unwrap();
+    assert_eq!(furniture_of(&pages.pages[0]), "Last page 1 of en, 0 marks");
+    // `none` prints nothing.
+    let world = with_furniture("none");
+    let pages = folio::pages(&world, Target::Pdf, None).unwrap().unwrap();
+    assert_eq!(furniture_of(&pages.pages[0]), "");
+}
+
+#[test]
+fn a_furniture_function_that_fails_is_an_error_in_the_package() {
+    let world = with_furniture("page.missing");
+    let found = located(&world);
+    assert!(
+        found.iter().any(|(file, m)| file == "house/lib.fol"
+            && m.starts_with("package `@school/house`: furniture function `house.page-label`:")),
+        "{found:?}"
+    );
+    let world = with_furniture("1");
+    assert!(
+        diagnostics(&world).iter().any(|d| d
+            .starts_with("package `@school/house`: furniture function `house.page-label`: a ")
+            && d.contains("is not text")),
+        "{:?}",
+        diagnostics(&world)
+    );
+}
