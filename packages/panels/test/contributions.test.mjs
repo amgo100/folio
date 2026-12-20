@@ -2,7 +2,7 @@
 // (`toy.mjs`), with `contributions` answered from its text as the exam
 // answers them: read for the build edited and again after edits and when
 // the build changes, a variant's role found by name, a summary row leading
-// to where its instance is written, and the commands inserting an entry
+// to where its instance is written, after an edit too, and the commands inserting an entry
 // and setting a field of the element around the caret.
 
 import { afterEach, test } from "node:test";
@@ -103,9 +103,24 @@ test("a summary row leads to where its instance is written", async () => {
   const { model, events } = await setup();
   const rows = model.current.panels[0].rows;
   assert.deepEqual(rows.map((r) => [r.element, r.depth]), [["exam.question", 0], ["exam.part", 1]]);
-  assert.ok(model.reveal(rows[1]));
+  assert.ok(await model.reveal(rows[1]));
   assert.deepEqual(events.at(-1), { kind: "reveal", path: "main.fol", range: rows[1].location.bytes });
-  assert.equal(model.reveal({ ...rows[1], location: null }), false);
+  assert.equal(await model.reveal({ ...rows[1], location: null }), false);
+  model.dispose();
+});
+
+test("a row read before an edit leads to where its instance stands after it", async () => {
+  const { session, model, events } = await setup();
+  const before = model.current.panels[0].rows[1];
+  // Text typed before the part, with the reading not yet made again.
+  await session.edit("main.fol", "Typing", [{ op: "editSource", range: { start: 0, end: 0 }, text: "Read the question.\n\n" }]);
+  const now = await model.locate(before);
+  assert.notEqual(now, before);
+  assert.equal(now.location.bytes.start, before.location.bytes.start + 20);
+  assert.ok(await model.reveal(before));
+  assert.deepEqual(events.at(-1).range, now.location.bytes);
+  // No edit since: the row itself.
+  assert.equal(await model.locate(now), now);
   model.dispose();
 });
 

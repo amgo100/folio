@@ -147,7 +147,7 @@ export class FolioSummaryPanelElement extends PanelElement<ContributionsModel> {
         const event = new CustomEvent<SummaryRow>(SUMMARY_ROW_EVENT, {
           detail: row, bubbles: true, composed: true, cancelable: true,
         });
-        if (this.dispatchEvent(event)) model.reveal(row);
+        if (this.dispatchEvent(event)) void model.reveal(row);
       };
       tr.addEventListener("click", go);
       tr.addEventListener("keydown", (event) => {

@@ -867,119 +867,6 @@ fn read_constants(cx: &mut Cx, table: &Table<'_>) -> Vec<folio_component::Consta
     out
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn parse(text: &str) -> Result<PackageManifest, Vec<ProjectError>> {
-        PackageManifest::parse(text, FileId::DETACHED)
-    }
-
-    const MINIMAL: &str = r#"
-[package]
-name = "@school/house"
-version = "1.2.0"
-folio-component = "1"
-edition = "2027"
-"#;
-
-    #[test]
-    fn minimal() {
-        let manifest = parse(MINIMAL).unwrap();
-        assert_eq!(manifest.name.v.as_str(), "@school/house");
-        assert_eq!(manifest.entry.v.as_str(), "lib.fol");
-        assert_eq!(manifest.style, None);
-        assert_eq!(manifest.formatting.v, FormattingMode::Local);
-    }
-
-    #[test]
-    fn declarations() {
-        let text = format!(
-            "{MINIMAL}style = \"house.fsty\"\n\n\
-             [properties.accent-bar]\ntype = \"color\"\ninitial = \"#1f5fa8\"\naffects = \"paint\"\n\n\
-             [properties.bar-side]\ntype = \"left | right | none\"\ninitial = \"left\"\ninherited = true\n\n\
-             [words.worked-example]\nen = \"Worked example\"\npl = \"Przykład\"\n\n\
-             [lints.callout-title]\nelement = \"callout\"\nreads = [\"title\"]\nfunction = \"check-callout\"\n\n\
-             [aggregates.callout-count]\nfunction = \"count\"\n"
-        );
-        let manifest = parse(&text).unwrap();
-        assert_eq!(manifest.style.unwrap().v.as_str(), "house.fsty");
-        let [accent, side] = &manifest.properties[..] else {
-            panic!("two properties");
-        };
-        assert_eq!(accent.ty.v, PropertyType::Color);
-        assert_eq!(
-            accent.initial.v,
-            folio_component::Value::Color(Color::rgb(0x1f, 0x5f, 0xa8))
-        );
-        assert_eq!(accent.effect, Effect::Paint);
-        assert!(side.inherited);
-        assert!(matches!(side.ty.v, PropertyType::AnyOf(_)));
-        assert_eq!(manifest.words[0].words.len(), 2);
-        assert_eq!(manifest.lints[0].function.v.as_str(), "check-callout");
-        let [count] = &manifest.aggregates[..] else {
-            panic!("one aggregate");
-        };
-        assert_eq!(count.name.v.as_str(), "callout-count");
-        assert_eq!(count.reads, None);
-        assert_eq!(count.function.v.as_str(), "count");
-        // An aggregate names its function.
-        let errors = parse(&format!("{MINIMAL}\n[aggregates.x]\nreads = []\n")).unwrap_err();
-        assert!(
-            errors.iter().any(|e| e.message.contains("function")),
-            "{errors:?}"
-        );
-    }
-
-    #[test]
-    fn errors() {
-        let messages = |text: &str| -> Vec<EcoString> {
-            parse(text)
-                .unwrap_err()
-                .into_iter()
-                .map(|e| e.message)
-                .collect()
-        };
-        assert_eq!(messages("")[0], "missing table `[package]`");
-        let text = format!("{MINIMAL}colour = 1\n");
-        assert_eq!(messages(&text)[0], "unknown key `colour` in `[package]`");
-        let text = MINIMAL.replace("\"1\"", "\"7\"");
-        assert_eq!(
-            messages(&text)[0],
-            "this compiler cannot host interface version `7`"
-        );
-        let text = format!("{MINIMAL}entry = \"../main.fol\"\n");
-        assert_eq!(messages(&text)[0], "`../main.fol` leaves the package");
-        let text = format!("{MINIMAL}\n[properties.gap]\ntype = \"length\"\ninitial = \"wide\"\n");
-        assert_eq!(
-            messages(&text)[0],
-            "`wide` is not a value of the property's type"
-        );
-        let text = format!("{MINIMAL}\n[words.note]\npl = \"Uwaga\"\n");
-        assert_eq!(
-            messages(&text)[0],
-            "the words of `note` have no English word"
-        );
-    }
-
-    #[test]
-    fn initial_values() {
-        use folio_component::Value as V;
-        let initial = |ty: &str, text: &str| parse_initial(text, &parse_property_type(ty).unwrap());
-        assert_eq!(initial("length", "2pt").unwrap(), V::Length(Abs::pt(2.0)));
-        assert_eq!(initial("length", "1.5em").unwrap(), V::Em(Em::new(1.5)));
-        assert_eq!(initial("auto | length", "auto").unwrap(), V::Auto);
-        assert_eq!(initial("ratio", "50%").unwrap(), V::Ratio(Ratio::new(0.5)));
-        assert_eq!(initial("str", "none").unwrap(), V::Str("none".into()));
-        assert_eq!(initial("none | str", "none").unwrap(), V::None);
-        assert_eq!(
-            initial("color", "#fff").unwrap(),
-            V::Color(Color::rgb(255, 255, 255))
-        );
-        assert!(initial("int", "1.5").is_err());
-    }
-}
-
 /// `[studio]`: a package's Studio contributions (SPEC §3.2, D-1563-1).
 ///
 /// ```toml
@@ -996,9 +883,9 @@ edition = "2027"
 ///     { label = "time", fields = ["minutes"] },
 /// ]
 ///
-/// [studio.commands.add-task]
-/// label = "add-task"
-/// insert = "task"            # or `set-field = { element, field, value }`
+/// [studio.commands.quick]
+/// label = "quick"
+/// set-field = { element = "task", field = "minutes", value = "5" }
 ///
 /// [studio.roles.teacher]
 /// label = "teacher"
@@ -1127,9 +1014,20 @@ fn read_studio(cx: &mut Cx, table: &Table<'_>) -> folio_component::StudioContrib
             entry.check_keys(cx, &["label", "insert", "set-field"]);
             let label = word(cx, &entry, "label");
             let action = match (entry.get("insert"), entry.get("set-field")) {
-                (Some(insert), None) => insert
-                    .parse(cx, parse_name)
-                    .map(|n| CommandAction::Insert(n.v)),
+                (Some(insert), None) => {
+                    // A package declares no insert entries yet (#1562), so
+                    // the command could name none.
+                    cx.error(
+                        insert.span.clone(),
+                        eco_format!(
+                            "the command `{}` inserts an insert-menu entry, which a package \
+                             cannot declare yet",
+                            name.v
+                        ),
+                    )
+                    .hint("set a field with `set-field = { element, field, value }` instead");
+                    None::<CommandAction>
+                }
                 (None, Some(set)) => set
                     .table(cx, eco_format!("`set-field` of the command `{}`", name.v))
                     .and_then(|set| {
@@ -1193,4 +1091,117 @@ fn read_studio(cx: &mut Cx, table: &Table<'_>) -> folio_component::StudioContrib
         }
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn parse(text: &str) -> Result<PackageManifest, Vec<ProjectError>> {
+        PackageManifest::parse(text, FileId::DETACHED)
+    }
+
+    const MINIMAL: &str = r#"
+[package]
+name = "@school/house"
+version = "1.2.0"
+folio-component = "1"
+edition = "2027"
+"#;
+
+    #[test]
+    fn minimal() {
+        let manifest = parse(MINIMAL).unwrap();
+        assert_eq!(manifest.name.v.as_str(), "@school/house");
+        assert_eq!(manifest.entry.v.as_str(), "lib.fol");
+        assert_eq!(manifest.style, None);
+        assert_eq!(manifest.formatting.v, FormattingMode::Local);
+    }
+
+    #[test]
+    fn declarations() {
+        let text = format!(
+            "{MINIMAL}style = \"house.fsty\"\n\n\
+             [properties.accent-bar]\ntype = \"color\"\ninitial = \"#1f5fa8\"\naffects = \"paint\"\n\n\
+             [properties.bar-side]\ntype = \"left | right | none\"\ninitial = \"left\"\ninherited = true\n\n\
+             [words.worked-example]\nen = \"Worked example\"\npl = \"Przykład\"\n\n\
+             [lints.callout-title]\nelement = \"callout\"\nreads = [\"title\"]\nfunction = \"check-callout\"\n\n\
+             [aggregates.callout-count]\nfunction = \"count\"\n"
+        );
+        let manifest = parse(&text).unwrap();
+        assert_eq!(manifest.style.unwrap().v.as_str(), "house.fsty");
+        let [accent, side] = &manifest.properties[..] else {
+            panic!("two properties");
+        };
+        assert_eq!(accent.ty.v, PropertyType::Color);
+        assert_eq!(
+            accent.initial.v,
+            folio_component::Value::Color(Color::rgb(0x1f, 0x5f, 0xa8))
+        );
+        assert_eq!(accent.effect, Effect::Paint);
+        assert!(side.inherited);
+        assert!(matches!(side.ty.v, PropertyType::AnyOf(_)));
+        assert_eq!(manifest.words[0].words.len(), 2);
+        assert_eq!(manifest.lints[0].function.v.as_str(), "check-callout");
+        let [count] = &manifest.aggregates[..] else {
+            panic!("one aggregate");
+        };
+        assert_eq!(count.name.v.as_str(), "callout-count");
+        assert_eq!(count.reads, None);
+        assert_eq!(count.function.v.as_str(), "count");
+        // An aggregate names its function.
+        let errors = parse(&format!("{MINIMAL}\n[aggregates.x]\nreads = []\n")).unwrap_err();
+        assert!(
+            errors.iter().any(|e| e.message.contains("function")),
+            "{errors:?}"
+        );
+    }
+
+    #[test]
+    fn errors() {
+        let messages = |text: &str| -> Vec<EcoString> {
+            parse(text)
+                .unwrap_err()
+                .into_iter()
+                .map(|e| e.message)
+                .collect()
+        };
+        assert_eq!(messages("")[0], "missing table `[package]`");
+        let text = format!("{MINIMAL}colour = 1\n");
+        assert_eq!(messages(&text)[0], "unknown key `colour` in `[package]`");
+        let text = MINIMAL.replace("\"1\"", "\"7\"");
+        assert_eq!(
+            messages(&text)[0],
+            "this compiler cannot host interface version `7`"
+        );
+        let text = format!("{MINIMAL}entry = \"../main.fol\"\n");
+        assert_eq!(messages(&text)[0], "`../main.fol` leaves the package");
+        let text = format!("{MINIMAL}\n[properties.gap]\ntype = \"length\"\ninitial = \"wide\"\n");
+        assert_eq!(
+            messages(&text)[0],
+            "`wide` is not a value of the property's type"
+        );
+        let text = format!("{MINIMAL}\n[words.note]\npl = \"Uwaga\"\n");
+        assert_eq!(
+            messages(&text)[0],
+            "the words of `note` have no English word"
+        );
+    }
+
+    #[test]
+    fn initial_values() {
+        use folio_component::Value as V;
+        let initial = |ty: &str, text: &str| parse_initial(text, &parse_property_type(ty).unwrap());
+        assert_eq!(initial("length", "2pt").unwrap(), V::Length(Abs::pt(2.0)));
+        assert_eq!(initial("length", "1.5em").unwrap(), V::Em(Em::new(1.5)));
+        assert_eq!(initial("auto | length", "auto").unwrap(), V::Auto);
+        assert_eq!(initial("ratio", "50%").unwrap(), V::Ratio(Ratio::new(0.5)));
+        assert_eq!(initial("str", "none").unwrap(), V::Str("none".into()));
+        assert_eq!(initial("none | str", "none").unwrap(), V::None);
+        assert_eq!(
+            initial("color", "#fff").unwrap(),
+            V::Color(Color::rgb(255, 255, 255))
+        );
+        assert!(initial("int", "1.5").is_err());
+    }
 }

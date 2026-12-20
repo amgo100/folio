@@ -27,6 +27,11 @@ export class ContributionsModel extends Model {
   /** Which reading is the last asked for: an older answer is dropped. */
   private asked = 0;
   private readonly stops: (() => void)[] = [];
+  /** Text edits of the session so far, and how many the current reading saw. */
+  private edits = 0;
+  private readEdits = 0;
+  /** Each row read: the edits its reading saw and its place in it. */
+  private readonly rows = new WeakMap<SummaryRow, { edits: number; panel: number; index: number }>();
   /** Called with each failure of a command. */
   onError: (error: unknown) => void = (error) => console.error(error);
 
@@ -40,6 +45,7 @@ export class ContributionsModel extends Model {
     this.delay = options.delay ?? 300;
     this.stops.push(
       panels.session.subscribe((change) => {
+        if (change.kind === "text") this.edits++;
         if (change.kind === "text" || change.kind === "layout") this.later();
       }),
       // Another build edited: its values and rows.
@@ -66,10 +72,30 @@ export class ContributionsModel extends Model {
     return run;
   }
 
-  /** Leads the views to where a summary row's instance is written; whether it is written anywhere. */
-  reveal(row: SummaryRow): boolean {
-    if (!row.location) return false;
-    this.panels.emit({ kind: "reveal", path: row.location.path, range: row.location.bytes });
+  /**
+   * The row as it stands in the text now: the row itself where no edit
+   * came after the reading that gave it, else the row at its place in a
+   * reading made now, since an edit may have moved its bytes; `null`
+   * where that reading has no such row.
+   */
+  async locate(row: SummaryRow): Promise<SummaryRow | null> {
+    await this.panels.session.drained();
+    const read = this.rows.get(row);
+    if (!read || read.edits === this.edits) return row;
+    if (this.readEdits !== this.edits) {
+      if (this.pending !== null) clearTimeout(this.pending);
+      this.pending = null;
+      await this.refresh();
+      if (this.readEdits !== this.edits) return null;
+    }
+    return this.current.panels[read.panel]?.rows?.[read.index] ?? null;
+  }
+
+  /** Leads the views to where a summary row's instance is written now; whether it is written anywhere. */
+  async reveal(row: SummaryRow): Promise<boolean> {
+    const now = await this.locate(row);
+    if (!now?.location) return false;
+    this.panels.emit({ kind: "reveal", path: now.location.path, range: now.location.bytes });
     return true;
   }
 
@@ -130,8 +156,10 @@ export class ContributionsModel extends Model {
     const { core, build, lang } = this.panels;
     if (!core.contributions) return;
     let found: Contributions | null;
+    let edits = this.edits;
     try {
       await this.panels.session.drained();
+      edits = this.edits;
       found = await core.contributions({ ...build }, lang);
     } catch (error) {
       if (ask !== this.asked) return;
@@ -141,6 +169,10 @@ export class ContributionsModel extends Model {
     }
     if (ask !== this.asked) return;
     this.current = found ?? NONE;
+    this.readEdits = edits;
+    for (const [panel, { rows }] of this.current.panels.entries()) {
+      for (const [index, row] of (rows ?? []).entries()) this.rows.set(row, { edits, panel, index });
+    }
     this.error = null;
     this.changed();
   }

@@ -366,6 +366,25 @@ fn a_package_s_contributions_are_checked() {
         "{messages:?}"
     );
 
+    // An insert entry, which a package cannot declare yet.
+    let inserting = PACKAGE.replace(
+        "set-field = { element = \"task\", field = \"minutes\", value = \"5\" }",
+        "insert = \"task\"",
+    );
+    let world = package_world(&inserting);
+    let messages: Vec<String> = folio::compile(&world, Target::Pdf, None)
+        .unwrap()
+        .diagnostics
+        .iter()
+        .map(|d| d.message.to_string())
+        .collect();
+    assert!(
+        messages
+            .iter()
+            .any(|m| m.contains("which a package cannot declare yet")),
+        "{messages:?}"
+    );
+
     // A word the package does not declare: an error of the registry.
     let unworded = PACKAGE.replace("label = \"quick\"", "label = \"hurry\"");
     let world = package_world(&unworded);

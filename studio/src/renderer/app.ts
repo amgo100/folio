@@ -1513,8 +1513,10 @@ export class StudioWindow {
    */
   async goToRow(row: SummaryRow): Promise<void> {
     const session = this.session;
-    if (!row.location || !session) return;
-    const { path, bytes } = row.location;
+    // The row where its instance stands now, read again if an edit came after it.
+    const now = (await this.contributions?.model.locate(row)) ?? null;
+    if (!now?.location || !session) return;
+    const { path, bytes } = now.location;
     await session.select(path, bytes.start, bytes.start);
     const page = await this.client.pageOf(path, bytes.start, bytes.end);
     if (page !== null) this.editor.revealPage(page);
