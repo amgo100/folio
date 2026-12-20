@@ -46,8 +46,8 @@ test("an image is inserted as a described figure, a data file imported", { skip 
   // A data file, written beside it.
   await chooseFile(app, join(repository, "tests/corpus/plots/assets/trolley.csv"));
   await window.evaluate(() => window.folioStudio.command("import-data"));
-  s = await until("the data file is imported", (s) => /Imported assets\/trolley\.csv/u.test(s.status));
-  const end = Date.now() + 10_000;
+  // The status line is soon the layout's again: the file on disk tells.
+  const end = Date.now() + 30_000;
   while (!existsSync(join(root, "assets/trolley.csv")) && Date.now() < end) await new Promise((r) => setTimeout(r, 50));
   assert.equal(readFileSync(join(root, "assets/trolley.csv"), "utf8"),
     readFileSync(join(repository, "tests/corpus/plots/assets/trolley.csv"), "utf8"));

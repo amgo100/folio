@@ -57,6 +57,12 @@ body.no-project .body, body.no-project .source, body.no-project .semantic { visi
 .schema { max-width: min(48rem, 90vw); max-height: 80vh; }
 .schema pre { white-space: pre-wrap; font: 13px/1.4 ui-monospace, monospace; overflow: auto; }
 
+/* Insert table (#160). */
+.insert-table h2 { margin-top: 0; font-size: 1.1em; }
+.insert-table label { display: block; margin: 0 0 0.6em; }
+.insert-table input[type=number] { width: 5em; font: inherit; }
+.insert-table menu { display: flex; flex-direction: row-reverse; justify-content: flex-start; gap: 0.5em; padding: 0; margin: 0; }
+
 /* Document properties (#160). */
 .document-properties { width: min(32rem, 90vw); }
 .document-properties h2 { margin-top: 0; font-size: 1.1em; }

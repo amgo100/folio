@@ -60,6 +60,18 @@
   <pre id="schema-text"></pre>
   <button type="button" id="schema-close">Close</button>
 </dialog>
+<dialog id="insert-table" class="insert-table" aria-labelledby="insert-table-title">
+  <form method="dialog">
+    <h2 id="insert-table-title">Insert table</h2>
+    <label>Columns <input type="number" name="columns" min="1" max="20" value="2" required></label>
+    <label>Rows <input type="number" name="rows" min="1" max="200" value="3" required></label>
+    <label><input type="checkbox" name="header" checked> The first row is a header, repeated on each page</label>
+    <menu>
+      <button type="submit" value="insert">Insert</button>
+      <button type="submit" value="cancel">Cancel</button>
+    </menu>
+  </form>
+</dialog>
 <dialog id="document-properties" class="document-properties" aria-labelledby="document-properties-title">
   <form method="dialog">
     <h2 id="document-properties-title">Document properties</h2>

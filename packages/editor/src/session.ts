@@ -915,6 +915,47 @@ export class EditorSession {
     return this.run(() => this.typeText(text, label)).then(() => undefined);
   }
 
+  /**
+   * Types `text` in place of a selection that starts a line: at its end,
+   * then the selection deleted, the caret after the text. Whether it was
+   * made; nothing is made where there is no such selection, it holds
+   * markup, the text starts otherwise than with a letter, or the core
+   * takes no text at its end.
+   */
+  private async typeOver(text: string, group: number, label: string): Promise<boolean> {
+    // Only where the selection starts a line, which the usual way cannot
+    // type over, and with a letter first: the text is escaped where it is
+    // inserted, mid-line, and a letter starts no block at the line's start
+    // (`=`, `-`, `+` or `1.` would).
+    if (!/^\p{L}/u.test(text) || !this.range()) return false;
+    await this.fresh();
+    const range = this.range();
+    if (!range || !this.deletable(range.path, range.start, range.end)) return false;
+    const source = this.texts.get(range.path) ?? "";
+    const head = sliceBytes(source, 0, range.start);
+    // Deleted first, such a selection leaves the caret at the line's start
+    // before a space or the line's end, where the core takes no text;
+    // before other text the usual way types over it.
+    const next = sliceBytes(source, range.end, Math.min(byteLength(source), range.end + 1));
+    if (!/(^|\n)[ \t]*$/u.test(head) || !(next === "" || /\s/u.test(next))) return false;
+    this.focus = { path: range.path, offset: range.end };
+    this.anchor = { ...this.focus };
+    try {
+      // One transaction: the text, then the selection before it deleted.
+      await this.transact(label, [
+        { op: "insertText", at: range.end, text },
+        { op: "editSource", range: { start: range.start, end: range.end }, text: "" },
+      ], group);
+    } catch {
+      // Not text where it ends: the selection as it was, for the usual way.
+      this.focus = { path: range.path, offset: range.end };
+      this.anchor = { path: range.path, offset: range.start };
+      return false;
+    }
+    this.anchor = { ...this.focus! };
+    return true;
+  }
+
   /** `insertText`, run in the queue. */
   private async typeText(text: string, label: string): Promise<void> {
     if (!this.focus || text === "") return;
@@ -926,13 +967,25 @@ export class EditorSession {
     } else {
       group = this.nextGroup();
     }
+    const parts = text.split(/\r\n|\r|\n/u);
+    // Text typed over a selection that starts a line goes in at its end
+    // first, then the selection is deleted: deleted first, a selection
+    // that starts a line (an inserted call's placeholder text) would leave
+    // the caret in the line's indentation, where the core takes no text.
+    if (await this.typeOver(parts[0]!, group, label)) {
+      parts.shift();
+      if (parts.length === 0) {
+        this.typing = label === LABELS.type ? { group, lastSpace: /\s$/u.test(text) } : null;
+        return;
+      }
+      parts.unshift("");
+    }
     // A selection that holds markup is not deleted: the text goes in at the caret.
     const range = this.range();
     const removed = range ? sliceBytes(this.texts.get(range.path) ?? "", range.start, range.end) : "";
     const deleted = await this.deleteSelection(group, label);
     const at = this.focus.offset;
     if (deleted === "refused") this.anchor = { ...this.focus };
-    const parts = text.split(/\r\n|\r|\n/u);
     try {
       for (let i = 0; i < parts.length; i++) {
         if (i > 0) await this.transact(LABELS.split, [{ op: "splitBlock", at: this.focus.offset }], group);
