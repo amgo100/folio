@@ -290,3 +290,21 @@ pub(crate) fn without_file_ids(text: &str) -> String {
     out.push_str(rest);
     out
 }
+
+/// The package's project template is the native component's, file for file,
+/// and the package carries each of its files.
+#[test]
+fn the_package_offers_the_native_exam_template() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let native = root.join("../folio-component-exam/templates/exam");
+    for file in ["folio.toml", "main.fol", "styles/exam.fsty"] {
+        let ours = std::fs::read(root.join("packages/exam/template").join(file)).unwrap();
+        assert_eq!(ours, std::fs::read(native.join(file)).unwrap(), "{file}");
+        let bundled = folio::bundled::EXAM
+            .files
+            .iter()
+            .find(|(path, _)| *path == format!("template/{file}"))
+            .map(|(_, bytes)| *bytes);
+        assert_eq!(bundled, Some(ours.as_slice()), "{file}");
+    }
+}
