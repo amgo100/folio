@@ -31,7 +31,7 @@
 use crate::quantity::{Number, Unit};
 use crate::reading::MAX_LEN;
 use crate::units::{UnitRegistry, UnitWords};
-use crate::{Formula, MathClass, Node, NumberFormat, Quantity, Row};
+use crate::{CallSpeech, Formula, MathCall, MathClass, Node, NumberFormat, Quantity, Row};
 
 /// The language a formula is spoken in.
 #[derive(Debug, Copy, Clone, Eq, PartialEq, Hash, Default)]
@@ -417,6 +417,37 @@ impl Speaker<'_> {
             Node::Phantom(_) | Node::AlignPoint(_) => {}
             Node::Quantity(quantity) => self.quantity(quantity),
             Node::Script(script) => self.row(&script.body),
+            Node::Call(call) => self.call(call),
+            Node::CallArg(arg) => self.row(&arg.body),
+        }
+    }
+
+    /// A call of a maths function: what its function gave it to say, or
+    /// its nodes where it gave nothing (SPEC §8.4).
+    fn call(&mut self, call: &MathCall) {
+        let Some(pieces) = &call.speech else {
+            self.row(&call.body);
+            return;
+        };
+        for piece in pieces {
+            match piece {
+                CallSpeech::Words { english, polish } => {
+                    let said = match (self.lang, polish) {
+                        (SpeechLang::Polish, Some(pl)) => pl.to_string(),
+                        _ => english.to_string(),
+                    };
+                    self.say(&said);
+                }
+                CallSpeech::Number(literal) => match Number::parse(literal) {
+                    Ok(number) => self.number(&number),
+                    Err(_) => self.say(literal),
+                },
+                CallSpeech::Arg(name) => {
+                    if let Some(arg) = call.arg(name) {
+                        self.row(&arg.body);
+                    }
+                }
+            }
         }
     }
 
@@ -882,7 +913,7 @@ fn takes_argument(node: &Node) -> bool {
         Node::Ident(atom) => matches!(atom.text.as_str(), "f" | "g" | "h"),
         Node::Operator(_) => true,
         Node::Attach(attach) => {
-            attach.sup.is_none() && matches!(attach.base.nodes(), [node] if takes_argument(node))
+            attach.sup.is_none() && attach.base.single().is_some_and(takes_argument)
         }
         _ => false,
     }
@@ -890,12 +921,12 @@ fn takes_argument(node: &Node) -> bool {
 
 /// Whether a row is one number with these digits.
 fn is_number(row: &Row, digits: &str) -> bool {
-    matches!(row.nodes(), [Node::Number(atom)] if atom.text == digits)
+    matches!(row.single(), Some(Node::Number(atom)) if atom.text == digits)
 }
 
 /// Whether a row is one symbol with this text.
 fn is_symbol(row: &Row, text: &str) -> bool {
-    matches!(row.nodes(), [Node::Symbol(atom) | Node::Ident(atom)] if atom.text == text)
+    matches!(row.single(), Some(Node::Symbol(atom) | Node::Ident(atom)) if atom.text == text)
 }
 
 /// Whether a row is said as one token, which needs no end marker.
@@ -908,6 +939,8 @@ fn is_simple(row: &Row) -> bool {
             Node::Styled(styled) => is_simple(&styled.body),
             Node::Boxed(boxed) => is_simple(&boxed.body),
             Node::Script(script) => is_simple(&script.body),
+            Node::Call(call) => call.speech.is_none() && is_simple(&call.body),
+            Node::CallArg(arg) => is_simple(&arg.body),
             Node::Limits(limits) => is_simple(&limits.body),
             Node::Delimited(delimited) => {
                 delimited.open == Some('(')

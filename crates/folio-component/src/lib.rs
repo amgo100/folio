@@ -46,6 +46,11 @@
 //! - **States**: [`StateDecl`]s, the named states of an element, which
 //!   stylesheets address as pseudo-classes (`countdown:warning`); rules on
 //!   them may set paint properties and `state-effect` only.
+//! - **Maths functions**: [`MathFunctionDecl`]s, functions a formula
+//!   calls, whose [`Component::math`] answers ordinary [`MathNode`]s of the
+//!   core's maths tree with [`SpeechPiece`]s that say them, so that
+//!   layout, the Office writers, alt text and the maths editor need nothing
+//!   of the component's own (SPEC §3.2, §8.4).
 //! - **Target mappings**: the targets a component maps its elements to
 //!   ([`ComponentManifest::targets`], [`MappingDecl`]) and the fallback each
 //!   element declares for the others; [`resolve_mapping`] works out the
@@ -80,6 +85,7 @@ mod importer;
 mod instance;
 mod lint;
 mod mapping;
+mod math;
 mod names;
 mod project_template;
 mod property;
@@ -127,6 +133,11 @@ pub use self::instance::{Instance, InstanceTree, Part};
 pub use self::lint::{LintDiagnostic, Related, Severity};
 pub use self::mapping::{
     ExportClass, Fallback, MAPPED_TARGETS, Mapping, MappingDecl, MappingFacts, resolve_mapping,
+};
+pub use self::math::{
+    MAX_MATH_DEPTH, MAX_MATH_NODES, MathAlphabet, MathArg, MathArgs, MathError, MathFunctionDecl,
+    MathNode, MathOutput, MathParamDecl, MathParamKind, MathSpace, SpeechPiece, SymbolClass,
+    check_output as check_math_output, is_number_literal,
 };
 pub use self::names::{ComponentName, Name, QualifiedName, Target, is_ident};
 pub use self::project_template::{

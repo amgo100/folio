@@ -853,7 +853,7 @@ fn deck_section(heading: &crate::inspect::Insertable, lang: &str) -> MenuEntry {
     }
 }
 
-/// A quantity (SPEC §8.4): `#qty(1, "m")`, a function's call rather than
+/// A quantity (SPEC §8.1): `#qty(1, "m")`, a function's call rather than
 /// an element's, written as source at the caret (#160).
 fn quantity(lang: &str) -> MenuEntry {
     let polish = lang.split(['-', '_']).next() == Some("pl");

@@ -289,3 +289,34 @@ fn nested_middle_delimiters_are_laid_out_once() {
     });
     assert!(display.height > Abs::zero());
 }
+
+/// A call of a maths function (SPEC §8.4) holding `body`, with `x =`
+/// before it.
+fn with_call(body: &folio_math::Formula) -> folio_math::Formula {
+    use folio_math::{Line, MathCall, Node, Row};
+    let span = Span::detached();
+    let call = Node::Call(Arc::new(MathCall {
+        function: "units.qty".into(),
+        body: body.lines()[0].row.clone(),
+        speech: None,
+        span,
+    }));
+    let mut nodes: Vec<Node> = formula("x =").lines()[0].row.nodes().to_vec();
+    nodes.push(call);
+    folio_math::Formula::new([Line {
+        row: Row::new(nodes),
+        label: None,
+        span,
+    }])
+}
+
+#[test]
+fn a_call_of_a_maths_function_stays_whole_on_its_line() {
+    let opts = options(font("NewCMMath-Regular.otf"));
+    // `3 × 10^8` breaks after its `×` alone, but not inside a call.
+    assert_eq!(inline_chunks(&formula(r"3 \times 10^8")), 2);
+    let f = with_call(&formula(r"3 \times 10^8"));
+    assert_eq!(inline_chunks(&f), 2);
+    let laid = layout_inline(&f, &opts, &|_| folio_component::SourceRef::DETACHED);
+    assert_eq!(laid.chunks.len(), 2);
+}

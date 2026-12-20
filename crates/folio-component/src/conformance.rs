@@ -71,6 +71,15 @@
 //!   §3.2, §12.4), written at the end of each sample's entry file, builds
 //!   every build of the sample without an error. The registry has checked
 //!   the rest of its editor affordances when it registers.
+//!
+//! - **Maths**: each maths function the component declares (SPEC §3.2,
+//!   §8.4), called with the calls a test gives ([`Suite::math_call`]) and
+//!   with arguments made from its parameters' kinds, on two copies of the
+//!   component and twice on one, answers alike each time and without a
+//!   panic, with nodes the core can hold
+//!   ([`check_math_output`](crate::check_math_output)) or an
+//!   error about a parameter it has; and a name it does not declare gets
+//!   no answer. [`check_maths`] runs it alone, without a host.
 
 use std::cell::Cell;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
@@ -95,6 +104,7 @@ use crate::runtime::RuntimeBehaviour;
 use crate::value::Value;
 
 mod containers;
+mod maths;
 mod replay;
 
 /// The environment variable that makes a run of the suite the child of
@@ -119,6 +129,7 @@ pub struct Suite {
     threads: bool,
     triggers: HashMap<EcoString, Vec<Value>>,
     instances: Vec<Instance>,
+    math_calls: Vec<(EcoString, crate::MathArgs)>,
 }
 
 impl Debug for Suite {
@@ -141,7 +152,17 @@ impl Suite {
             threads: true,
             triggers: HashMap::new(),
             instances: Vec::new(),
+            math_calls: Vec::new(),
         }
+    }
+
+    /// The suite, calling the maths function `function` with `args` too,
+    /// beside the arguments it makes from the parameters' kinds: a call
+    /// that the function answers with nodes, where those would get an
+    /// error.
+    pub fn math_call(mut self, function: impl Into<EcoString>, args: crate::MathArgs) -> Self {
+        self.math_calls.push((function.into(), args));
+        self
     }
 
     /// The suite, checking the layout container `container` with the
@@ -196,6 +217,7 @@ impl Suite {
         self.check_declarations(&mut report);
         containers::check(&*(self.make)(), &self.triggers, &mut report);
         replay::check(&*self.make, &self.instances, &mut report);
+        maths::check(&*self.make, &self.math_calls, &mut report);
         if self.samples.is_empty() {
             report.fail(Check::Totality, None, "the suite has no samples");
             return report;
@@ -929,6 +951,9 @@ pub enum Check {
     Replay,
     /// Each insert-menu entry, inserted into a sample, builds.
     Affordances,
+    /// Maths functions answer alike, without a panic, with nodes the core
+    /// can hold.
+    Maths,
 }
 
 impl Display for Check {
@@ -941,6 +966,7 @@ impl Display for Check {
             Self::Containers => "containers",
             Self::Replay => "replay",
             Self::Affordances => "affordances",
+            Self::Maths => "maths",
         })
     }
 }
@@ -1033,6 +1059,19 @@ pub fn check_containers_with(
 pub fn check_replay(make: impl Fn() -> Arc<dyn Component>, instances: &[Instance]) -> Report {
     let mut report = Report::default();
     replay::check(&make, instances, &mut report);
+    report
+}
+
+/// The maths check alone ([`Check::Maths`]): the maths functions of the
+/// components `make` makes, called with `calls` (function names and
+/// arguments) and with arguments made from their parameters' kinds,
+/// without a host or samples.
+pub fn check_maths(
+    make: impl Fn() -> Arc<dyn Component>,
+    calls: &[(EcoString, crate::MathArgs)],
+) -> Report {
+    let mut report = Report::default();
+    maths::check(&make, calls, &mut report);
     report
 }
 
@@ -1196,6 +1235,18 @@ impl Component for Observed {
 
     fn runtime(&self, element: &str) -> Option<&dyn RuntimeBehaviour> {
         self.inner.runtime(element)
+    }
+
+    fn import(&self, format: &str, bytes: &[u8]) -> Option<Result<Value, crate::ImportError>> {
+        self.inner.import(format, bytes)
+    }
+
+    fn math(
+        &self,
+        name: &str,
+        args: &crate::MathArgs,
+    ) -> Option<Result<crate::MathOutput, crate::MathError>> {
+        self.inner.math(name, args)
     }
 }
 

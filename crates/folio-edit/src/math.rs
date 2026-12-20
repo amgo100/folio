@@ -41,6 +41,8 @@ use folio_syntax::{
     LinkedNode, Side, SyntaxKind, SyntaxNode, ast, is_ident, is_valid_label_literal_id,
 };
 
+use folio_component::MathParamKind;
+
 use crate::EditError;
 use crate::patch::check_range;
 use crate::transaction::{Transaction, errors};
@@ -863,9 +865,18 @@ impl Transaction<'_> {
                 caret.at + n,
             ));
         }
-        // A number is written as one word: `0.20e-6` in `qty(0.20e-6, "m")`.
-        let number = matches!(slot.kind, SlotKind::Argument { index: 0, .. })
-            && matches!(slot.function.as_deref(), Some("qty" | "num"));
+        // A number is written as one word: `0.20e-6` in `qty(0.20e-6, "m")`,
+        // and in a component's maths function where its parameter takes a
+        // number.
+        let number = match (slot.kind, slot.function.as_deref()) {
+            (SlotKind::Argument { index: 0, .. }, Some("qty" | "num")) => true,
+            (SlotKind::Argument { index, .. }, Some(function)) => self
+                .schemas()
+                .math_function(function)
+                .and_then(|decl| decl.positional().nth(index).map(|p| p.kind))
+                .is_some_and(|kind| kind == MathParamKind::Number),
+            _ => false,
+        };
         let (gap, slot) = self.place(
             caret,
             caret.at..caret.at,

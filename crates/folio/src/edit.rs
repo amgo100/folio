@@ -75,6 +75,20 @@ impl Schemas for WorldSchemas<'_> {
         let element = crate::definition::resolve_element(world, namespace, name)?;
         folio_core::model::schema(world.db(), world.project(), &element)
     }
+
+    /// A call whose name is the core's own is never a component's
+    /// function. A script's binding of an unqualified name, which an
+    /// equation also reads first, is not seen here, so a call of a closure
+    /// named as a component's function is typed as the function's.
+    fn math_function(&self, callee: &str) -> Option<folio_component::MathFunctionDecl> {
+        if folio_core::eval::is_math_name(callee) {
+            return None;
+        }
+        let world = self.0;
+        let host = folio_core::db::component_host(world.db(), world.project()).as_ref()?;
+        let name = folio_component::QualifiedName::new(callee)?;
+        host.math_function(&name).ok().map(|f| f.item.clone())
+    }
 }
 
 /// Why the editor refused a call. A refused call leaves the buffer and

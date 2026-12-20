@@ -1,6 +1,6 @@
 //! The element schemas that transactions are checked against.
 
-use folio_component::ElementSchema;
+use folio_component::{ElementSchema, MathFunctionDecl};
 
 /// Looks up the schema of the element a call names, as the file's scope
 /// resolves it: `question`, or qualified, `exam.question`.
@@ -11,6 +11,15 @@ use folio_component::ElementSchema;
 pub trait Schemas {
     /// The schema of the element `callee` names, if it names one.
     fn element(&self, callee: &str) -> Option<&ElementSchema>;
+
+    /// The component's maths function that a call in a formula names
+    /// (`units.qty`, or `ce` where one component in use declares it),
+    /// whose parameters tell the maths editor how to edit its arguments
+    /// (SPEC §8.4): a number is typed as one word. None by default.
+    fn math_function(&self, callee: &str) -> Option<MathFunctionDecl> {
+        let _ = callee;
+        None
+    }
 }
 
 /// A list of schemas, found by name; a qualified callee is found by its

@@ -241,6 +241,7 @@ impl ComponentHost {
         let has = |c: &Registered, item: &str| match kind {
             Kind::Element => c.element(item).is_some(),
             Kind::Property => c.property(item).is_some(),
+            Kind::MathFunction => c.math_function(item).is_some(),
         };
         let component = match &name.namespace {
             Some(namespace) => self
@@ -298,6 +299,22 @@ impl ComponentHost {
         self.resolve(name, Kind::Element, Registered::element, |b, n| {
             b.element(n)
         })
+    }
+
+    /// Resolves a maths function's name, qualified (`units.qty`) or not
+    /// (`qty`). An unqualified name resolves where one component in use
+    /// declares it; the lockfile records no bindings of maths functions
+    /// (D-1583-1).
+    pub fn math_function(
+        &self,
+        name: &QualifiedName,
+    ) -> Result<Resolved<'_, folio_component::MathFunctionDecl>, ResolveError> {
+        self.resolve(
+            name,
+            Kind::MathFunction,
+            Registered::math_function,
+            |_, _| None,
+        )
     }
 
     /// Resolves a stylesheet property name, qualified or not.
@@ -439,6 +456,7 @@ impl Undeclared<'_> {
         let what = match kind {
             Some(Kind::Element) => "an element of",
             Some(Kind::Property) => "a property of",
+            Some(Kind::MathFunction) => "a maths function of",
             None => "the namespace of",
         };
         self.message_of(&eco_format!("`{written}` is {what}"))
@@ -526,6 +544,8 @@ pub enum Kind {
     Element,
     /// A stylesheet property name.
     Property,
+    /// A maths function's name.
+    MathFunction,
 }
 
 impl Kind {
@@ -533,6 +553,7 @@ impl Kind {
         match self {
             Self::Element => "element",
             Self::Property => "property",
+            Self::MathFunction => "maths function",
         }
     }
 }

@@ -716,3 +716,55 @@ fn the_acceptance_exams_formulas_rebuilt() {
         formulas.len()
     );
 }
+
+/// Schemas with one component's maths function, `sci.qty(value, unit)`,
+/// whose value is a number.
+struct WithQty(Vec<folio_component::ElementSchema>);
+
+impl folio_edit::Schemas for WithQty {
+    fn element(&self, callee: &str) -> Option<&folio_component::ElementSchema> {
+        self.0.element(callee)
+    }
+
+    fn math_function(&self, callee: &str) -> Option<folio_component::MathFunctionDecl> {
+        use folio_component::{MathFunctionDecl, MathParamDecl, MathParamKind, Name};
+        let name = |n: &str| Name::new(n).unwrap();
+        (callee == "sci.qty").then(|| {
+            MathFunctionDecl::new(name("qty"))
+                .with_param(MathParamDecl::positional(
+                    name("value"),
+                    MathParamKind::Number,
+                ))
+                .with_param(MathParamDecl::positional(name("unit"), MathParamKind::Text))
+        })
+    }
+}
+
+#[test]
+fn a_number_parameter_of_a_maths_function_is_typed_as_one_word() {
+    let schemas = WithQty(Vec::new());
+    for (text, typed) in [
+        ("$sci.qty(2, \"m\")$", "$sci.qty(2e3, \"m\")$"),
+        // A function the schemas do not know takes math, where `e` is a
+        // name of its own.
+        ("$sci.other(2, \"m\")$", "$sci.other(2 e3, \"m\")$"),
+    ] {
+        let mut buffer = open(text);
+        let at = text.find('2').unwrap();
+        let f = formula(&buffer, at);
+        let slot = f
+            .slots
+            .iter()
+            .find(|s| matches!(s.kind, SlotKind::Argument { index: 0, .. }))
+            .unwrap()
+            .range
+            .clone();
+        buffer
+            .transact(&schemas, "math", |tx| {
+                tx.math_insert_text(&MathCaret::new(slot, at + 1), "e3")?;
+                Ok(())
+            })
+            .unwrap();
+        assert_eq!(buffer.text(), typed, "{text}");
+    }
+}
