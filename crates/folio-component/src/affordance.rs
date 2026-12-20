@@ -152,8 +152,8 @@ pub enum Widget {
     Hidden,
     /// A picker of the project's data files, the field written as the
     /// call that reads the file chosen (`csv("assets/ranges.csv")`), the
-    /// reader chosen from its extension. For a field that takes data:
-    /// `any`, an array or a dictionary (#160).
+    /// reader chosen from its extension, which gives rows or a dictionary.
+    /// For an `any` field (#160).
     DataFile,
 }
 
