@@ -24,14 +24,21 @@ Prebuilt binaries for hosts, and how a host bundles them, are in
 
 Each version lists what it adds and, before 1.0, what it breaks.
 
-## 0.2.41
+## 0.2.42
 
 Adds `Project.outline(pages)` (SPEC §12.4, #1568): the navigator's
 outline of a build's pages, its sections, slides, and the elements a
 component declares slides (an exam's questions) with their numbered parts,
 each `{ kind, element, name, depth, number, title, parent, next, at }`,
-`element` naming
-it among the pages' elements as `dropBlock` takes it. Breaks nothing.
+`element` naming it among the pages' elements as `dropBlock` takes it. Breaks nothing.
+
+## 0.2.41
+
+Adds `Project.checksLeaks()`: whether every build of the project runs
+the leak check when it is compiled (SPEC §6.4), so that a host can say
+of a compiled build without `leak` errors that it was checked and found
+none, and of the others that they were not checked (#1571). Breaks
+nothing.
 
 ## 0.2.40
 

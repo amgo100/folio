@@ -56,4 +56,12 @@ impl JsProject {
             .output_path(&target, variant.as_deref(), version.as_deref())
             .map_err(js)
     }
+
+    /// Whether every build of the project runs the leak check when it is
+    /// compiled, so that a compiled build without `leak` errors was checked
+    /// and found none (API 0.2.41, #1571).
+    #[napi]
+    pub fn checks_leaks(&self) -> bool {
+        self.host.checks_leaks()
+    }
 }
