@@ -458,6 +458,16 @@ fn check_containers(cx: &mut Checker, decls: &Declarations) {
             )),
             Some(_) => {}
         }
+        // The Office writers read the properties a mapping names.
+        for property in container.office_columns.iter().flat_map(|c| c.properties()) {
+            if !decls.properties.iter().any(|p| p.name == *property) {
+                cx.error(eco_format!(
+                    "layout container `{}` maps `{property}` to Office columns, which is not \
+                     one of the component's properties",
+                    container.name
+                ));
+            }
+        }
     }
 }
 
@@ -1533,6 +1543,10 @@ mod tests {
             ContainerDecl::new(name("columns"), name("example-gap")),
             ContainerDecl::new(name("rows"), name("nothing")),
             ContainerDecl::new(name("spread"), name("spread")),
+            ContainerDecl::new(name("office"), name("example-gap")).with_office_columns(
+                crate::container::OfficeColumns::new(name("example-gap"))
+                    .with_rule(name("rule-colour")),
+            ),
         ]);
         let mut registry = Registry::new();
         let errors = messages(registry.register(Test(manifest("blocks"), declarations)));
@@ -1544,6 +1558,8 @@ mod tests {
                  component's properties",
                 "layout container `spread` is opened by `spread`, which is inherited; a \
                  trigger must not be",
+                "layout container `office` maps `rule-colour` to Office columns, which is \
+                 not one of the component's properties",
             ]
         );
     }

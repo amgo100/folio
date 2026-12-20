@@ -69,7 +69,7 @@ mod tables;
 mod templates;
 
 /// The columns of a block or page (SPEC §13.2), which PPTX reads too.
-pub(crate) use sections::{columns_of, multicol};
+pub(crate) use sections::{columns_of, spans_columns};
 
 use std::collections::{HashMap, HashSet};
 
