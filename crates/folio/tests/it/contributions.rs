@@ -197,3 +197,15 @@ fn rows_count_bytes_in_the_text_past_a_byte_order_mark() {
     let at = part.location.as_ref().unwrap().bytes.start;
     assert!(text[at..].starts_with("part(marks: 1)"), "{}", &text[at..]);
 }
+
+#[test]
+fn rows_nest_by_the_document_not_by_their_bytes() {
+    // The question is written in a function, its parts at the call.
+    let (_dir, world) = exam_project(
+        "#let q(body) = question[#body]\n\n#q[\n  Why?\n  #part(marks: 2)[A.]\n  #part(marks: 3)[B.]\n]\n",
+    );
+    let found = contributions::contributions(&world, &build("exam"), "en").unwrap();
+    let rows = found.panels[0].rows.as_ref().unwrap();
+    let depths: Vec<usize> = rows.iter().map(|r| r.depth).collect();
+    assert_eq!(depths, [0, 1, 1]);
+}

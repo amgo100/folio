@@ -134,9 +134,10 @@ export class ContributionsView {
     }
   }
 
-  /** Takes everything away. */
+  /** Takes everything away, and stops the model following the session. */
   dispose(): void {
     for (const stop of this.stops.splice(0)) stop();
+    this.model.dispose();
     for (const remove of this.statusItems.values()) remove();
     for (const remove of this.panelTabs.values()) remove();
     this.statusItems.clear();

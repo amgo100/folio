@@ -183,9 +183,12 @@ pub fn contributions(world: &World, build: &BuildKey, lang: &str) -> Result<Cont
                 .collect::<Vec<_>>()
                 .join(", ");
             let rows = match Query::new(world, &selector) {
-                Ok(query) => crate::query::run(world, build, &query)?
-                    .matches
-                    .map(|matches| rows(world, &matches, &panel.columns)),
+                Ok(query) => {
+                    let found = crate::query::run(world, build, &query)?;
+                    found
+                        .matches
+                        .map(|matches| rows(world, &matches, &found.depths, &panel.columns))
+                }
                 Err(_) => None,
             };
             out.panels.push(SummaryPanel {
@@ -291,36 +294,21 @@ fn excerpt(text: &str) -> EcoString {
     }
 }
 
-/// The rows of a panel: each match with its cells and its depth, a match
-/// written strictly inside an earlier one's bytes a level deeper (the
-/// instances one call makes in a loop share its bytes and stand level),
-/// each location's bytes in the source's text, as an editor counts them,
-/// rather than in the file on disk, past a byte order mark.
+/// The rows of a panel: each match with its cells and its depth, how many
+/// other matches the document tree holds it in, and its location's bytes
+/// in the source's text, as an editor counts them, rather than in the file
+/// on disk, past a byte order mark.
 fn rows(
     world: &World,
     matches: &[Match],
+    depths: &[usize],
     columns: &[folio_component::SummaryColumn],
 ) -> Vec<SummaryRow> {
-    let mut open: Vec<&Location> = Vec::new();
     matches
         .iter()
-        .map(|m| {
-            let depth = match &m.location {
-                Some(at) => {
-                    while open.last().is_some_and(|o| {
-                        o.id != at.id
-                            || at.bytes.start < o.bytes.start
-                            || at.bytes.end > o.bytes.end
-                            || at.bytes == o.bytes
-                    }) {
-                        open.pop();
-                    }
-                    let depth = open.len();
-                    open.push(at);
-                    depth
-                }
-                None => 0,
-            };
+        .enumerate()
+        .map(|(i, m)| {
+            let depth = depths.get(i).copied().unwrap_or(0);
             let cells = columns
                 .iter()
                 .map(|column| match &column.value {
