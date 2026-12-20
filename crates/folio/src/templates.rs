@@ -154,7 +154,8 @@ pub fn templates(registry: &Registry) -> Vec<Template> {
 /// then each bundled package's in the order of `bundled`
 /// ([`bundled_templates`]). A bundled package's template named as one
 /// listed before it is left out, as is one its package does not declare
-/// well, which the compiler's tests rule out.
+/// well, which the compiler's tests rule out; the package's other
+/// templates are still listed.
 pub fn templates_with(registry: &Registry, bundled: &[BundledPackage]) -> Vec<Template> {
     let core = CORE.iter().map(|(name, what, files)| Template {
         name: (*name).into(),
@@ -181,7 +182,7 @@ pub fn templates_with(registry: &Registry, bundled: &[BundledPackage]) -> Vec<Te
     });
     let mut out: Vec<Template> = core.chain(components).collect();
     for package in bundled {
-        for template in bundled_templates(package).unwrap_or_default() {
+        for template in bundled_parts(package).0 {
             if out.iter().all(|t| t.name != template.name) {
                 out.push(template);
             }
@@ -199,6 +200,23 @@ pub fn templates_with(registry: &Registry, bundled: &[BundledPackage]) -> Vec<Te
 /// compiler as `compiler = "{compiler}"`. Every problem found is an
 /// error, which names the template.
 pub fn bundled_templates(package: &BundledPackage) -> Result<Vec<Template>, Vec<EcoString>> {
+    match bundled_parts(package) {
+        (templates, errors) if errors.is_empty() => Ok(templates),
+        (_, errors) => Err(errors),
+    }
+}
+
+/// The well-formed templates of a bundled package and the errors in the
+/// others ([`bundled_templates`]).
+fn bundled_parts(package: &BundledPackage) -> (Vec<Template>, Vec<EcoString>) {
+    read_bundled(package).unwrap_or_else(|errors| (Vec::new(), errors))
+}
+
+/// [`bundled_parts`], or the errors that leave the package no templates.
+#[allow(clippy::type_complexity)]
+fn read_bundled(
+    package: &BundledPackage,
+) -> Result<(Vec<Template>, Vec<EcoString>), Vec<EcoString>> {
     let name = package.name;
     let manifest = package
         .files
@@ -222,6 +240,7 @@ pub fn bundled_templates(package: &BundledPackage) -> Result<Vec<Template>, Vec<
         let at = |message: EcoString| {
             eco_format!("@{name}/{PACKAGE_MANIFEST}: template `{template}`: {message}")
         };
+        let before = errors.len();
         let dir = decl.dir.v.as_str().trim_end_matches('/');
         let mut files: Vec<(EcoString, EcoString)> = Vec::new();
         for (path, bytes) in package.files {
@@ -259,19 +278,17 @@ pub fn bundled_templates(package: &BundledPackage) -> Result<Vec<Template>, Vec<
                 "its `folio.toml` does not declare the component as `{name} = {{}}`"
             )));
         }
-        out.push(Template {
-            name: template.into(),
-            what: decl.what.v.clone(),
-            component: Some(component.clone()),
-            raw: files,
-            package: None,
-        });
+        if errors.len() == before {
+            out.push(Template {
+                name: template.into(),
+                what: decl.what.v.clone(),
+                component: Some(component.clone()),
+                raw: files,
+                package: None,
+            });
+        }
     }
-    if errors.is_empty() {
-        Ok(out)
-    } else {
-        Err(errors)
-    }
+    Ok((out, errors))
 }
 
 /// The template of a name among those [`templates`] lists.
@@ -707,7 +724,8 @@ mod tests {
     fn a_bundled_package_s_templates_are_checked() {
         let manifest = house(
             "[templates.plain]\nwhat = \"x\"\ndir = \"t\"\n\n\
-             [templates.none]\nwhat = \"x\"\ndir = \"u\"\n",
+             [templates.none]\nwhat = \"x\"\ndir = \"u\"\n\n\
+             [templates.good]\nwhat = \"x\"\ndir = \"g\"\n",
         );
         let manifest: &'static str = Box::leak(manifest.into_boxed_str());
         let files: &'static [(&'static str, &'static [u8])] = Box::leak(Box::new([
@@ -716,12 +734,20 @@ mod tests {
                 "t/folio.toml",
                 b"[components]\nhouse = { path = \"x\" }\n".as_slice(),
             ),
+            (
+                "g/folio.toml",
+                b"compiler = \"{compiler}\"\n[components]\nhouse = {}\n".as_slice(),
+            ),
         ]));
-        let errors = bundled_templates(&BundledPackage {
+        let package = BundledPackage {
             name: "house",
             files,
-        })
-        .unwrap_err();
+        };
+        // The well-formed one is still listed.
+        let listed = templates_with(&Registry::new(), &[package]);
+        assert_eq!(listed.last().unwrap().name, "good");
+        assert_eq!(listed.len(), 3);
+        let errors = bundled_templates(&package).unwrap_err();
         assert_eq!(
             errors,
             [
