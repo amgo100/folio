@@ -127,6 +127,17 @@ source.
   "TM Math". SIL Open Font License 1.1:
   crates/folio-fonts/bundled/licences/OFL-STIXTwo.txt
 
+Folio Studio's interface (`studio/`) carries web fonts of its own in
+`studio/src/renderer/fonts/`, whose README records their versions and
+sources:
+
+* Inter
+  Copyright 2016 The Inter Project Authors (https://github.com/rsms/inter).
+  SIL Open Font License 1.1: studio/src/renderer/fonts/Inter-OFL.txt
+* Source Serif 4
+  Copyright Adobe, with Reserved Font Name 'Source'. SIL Open Font License
+  1.1: studio/src/renderer/fonts/SourceSerif4-OFL.txt
+
 ================================================================================
 Bundled dictionaries
 

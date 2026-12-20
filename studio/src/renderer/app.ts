@@ -41,6 +41,7 @@ import type { MathCaret, MathFormula, MathOp } from "@folio/math-editor";
 import type { BufferChange, Changes, EditEvent, ProjectInfo } from "../shared/messages.ts";
 import type { Exported } from "../core/studio-core.ts";
 import { ComparePane, receive } from "./compare.ts";
+import { Frame, type FrameChange } from "./frame.ts";
 import { type Command, Palette } from "./palette.ts";
 import { TouchLog } from "./touches.ts";
 import { DrawingEditing, OverlayLayers } from "./drawing.ts";
@@ -318,6 +319,8 @@ export class StudioWindow {
   /** A table's size (#160). */
   readonly tableDialog: TableDialog;
   compare: ComparePane | null = null;
+  /** The window's frame: the navigator, the panels, the dock and the status bar (#1567). */
+  readonly frame: Frame;
   // Where the last *Edit source* went, for `state`.
   private edited: SourceAt["jump"] | null = null;
   // What the last export wrote, for `state`.
@@ -356,6 +359,8 @@ export class StudioWindow {
   constructor(client: StudioClient, connect: () => Promise<MessagePort>) {
     this.client = client;
     this.connect = connect;
+    this.frame = new Frame();
+    this.frame.subscribe((change) => this.framed(change));
     this.compareEditor = element<FolioEditorElement>("compare-editor");
     this.editor = element<FolioEditorElement>("editor");
     this.overlays = new OverlayLayers(this.editor, () => this.session?.view().lists ?? []);
@@ -501,7 +506,6 @@ export class StudioWindow {
     this.palette.close();
     this.closeCompare();
     this.view = "pages";
-    document.body.classList.remove("view-outline");
     this.session = null;
     this.panels = null;
     this.editor.session = null;
@@ -512,6 +516,9 @@ export class StudioWindow {
     }
     this.showPin(info.pin);
     const open = info.name !== "" && info.error === null && info.entry !== null;
+    // The frame as it was last arranged for this project.
+    this.frame.restore(open ? info.name : null);
+    element("project-name").textContent = info.name || "Folio Studio";
     document.body.classList.toggle("no-project", !open);
     (element("save") as HTMLButtonElement).disabled = !open;
     if (!open) {
@@ -631,7 +638,7 @@ export class StudioWindow {
     model("semantic", toolbar);
     void toolbar.refresh();
     // The Word outline of the variant, read once shown and while it is.
-    const outline = new DocxOutlineView(panels, this.client, { shown: false });
+    const outline = new DocxOutlineView(panels, this.client, { shown: this.frame.showing("dock", "outline") });
     this.outline = outline;
     model("outline", outline);
     // What the page in view shows, for screen readers.
@@ -641,6 +648,10 @@ export class StudioWindow {
     // The variants another view can show beside this one, as the switcher lists them.
     this.stops.push(panels.builds.subscribe(() => this.showViews()));
     model("diagnostics", panels.diagnostics);
+    // The problems' count in the status bar and on the dock's tab.
+    const problems = () => this.showProblems();
+    this.stops.push(panels.diagnostics.subscribe(problems));
+    problems();
     model("steps", panels.steps);
     // The step editor: the slide's steps, its controls' effects and its
     // live regions' samples, shown for a deck.
@@ -648,7 +659,12 @@ export class StudioWindow {
     this.stepEditor = stepEditor;
     this.stops.push(stepEditor.subscribe(failed(stepEditor)));
     model("step-editor", stepEditor);
-    const deck = () => document.body.classList.toggle("no-deck", panels.steps.slides().length === 0);
+    const deck = () => {
+      const isDeck = panels.steps.slides().length > 0;
+      document.body.classList.toggle("no-deck", !isDeck);
+      this.frame.setAvailable("navigator", "slides", isDeck);
+      this.frame.setAvailable("context", "steps", isDeck);
+    };
     this.stops.push(panels.steps.subscribe(deck));
     deck();
     this.source.panels = panels;
@@ -671,11 +687,12 @@ export class StudioWindow {
    */
   private showViews(): void {
     const panels = this.panels;
-    const view = element<HTMLSelectElement>("view");
+    const view = element("view");
     const compare = element<HTMLSelectElement>("compare");
     if (!panels) {
       view.replaceChildren();
       compare.replaceChildren();
+      this.frame.setAvailable("dock", "outline", false);
       return;
     }
     const { variant } = panels.build;
@@ -683,8 +700,21 @@ export class StudioWindow {
     const views: [View, string][] = [["pages", "Pages"]];
     if (targets.includes("pptx") || targets.includes("live")) views.push(["slides", "Slides"]);
     if (targets.includes("docx")) views.push(["outline", "Word outline"]);
-    view.replaceChildren(...views.map(([value, label]) => new Option(label, value, false, value === this.view)));
-    view.disabled = views.length === 1;
+    // The view switch: a radio group, arrows moving along it as along any.
+    view.replaceChildren(...views.map(([value, label]) => {
+      const radio = document.createElement("button");
+      radio.type = "button";
+      radio.setAttribute("role", "radio");
+      radio.className = "tb";
+      radio.dataset.view = value;
+      radio.textContent = label;
+      const on = value === this.view;
+      radio.setAttribute("aria-checked", String(on));
+      radio.tabIndex = on ? 0 : -1;
+      radio.disabled = views.length === 1;
+      return radio;
+    }));
+    this.frame.setAvailable("dock", "outline", targets.includes("docx"));
     // Another variant with pages: the pane beside lays out its PDF build.
     const others = panels.builds.variants.filter((v): v is string => v !== null && v !== variant
       && panels.builds.targets(v).includes("pdf"));
@@ -706,7 +736,9 @@ export class StudioWindow {
     const panels = this.panels;
     if (!panels) return;
     this.view = view;
-    document.body.classList.toggle("view-outline", view === "outline");
+    // The Word outline is the dock's tab; the pages stay beside it.
+    if (view === "outline") this.frame.select("dock", "outline");
+    else if (this.frame.selected("dock") === "outline") this.frame.select("dock", "source");
     if (this.outline) this.outline.shown = view === "outline";
     // Only a build the variant declares is laid out.
     const targets = panels.builds.targets(panels.build.variant);
@@ -756,6 +788,7 @@ export class StudioWindow {
     const found = await panels.editSource(page, x, y);
     this.edited = found?.jump ?? null;
     if (found) {
+      this.frame.select("dock", "source");
       this.touches.record({ kind: "edit-source", path: found.jump.path,
         detail: `${found.class} content, byte ${found.jump.range.start}` });
     }
@@ -795,6 +828,7 @@ export class StudioWindow {
   /** Shows a file in the source pane. */
   private async openSource(path: string): Promise<void> {
     element("source-path").textContent = path;
+    element("source-path").title = path;
     this.paths.add(path);
     await this.source.open(path);
   }
@@ -891,6 +925,9 @@ export class StudioWindow {
     else if (command === "zoom-reset") this.setZoom(1);
     else if (command === "save") void this.save();
     else if (command === "palette") this.openPalette();
+    else if (command === "toggle-dock") this.toggleDock();
+    else if (command === "toggle-navigator") this.frame.setCollapsed("navigator", !this.frame.collapsed("navigator"));
+    else if (command === "toggle-panels") this.frame.setCollapsed("context", !this.frame.collapsed("context"));
     else if (command === "export-all") void this.exportBuilds(null).catch((e) => this.status(e instanceof Error ? e.message : String(e)));
     else if (command === "undo" || command === "redo") void this.history(command);
     else if (command === "select-all" && inEditor) void session?.selectAll();
@@ -982,7 +1019,6 @@ export class StudioWindow {
   /** Mirrors the page that takes most of the view, as the view scrolls or the pages change. */
   private followPage(): void {
     const mirror = this.mirror;
-    if (!mirror) return;
     const view = element("pages").getBoundingClientRect();
     const pages = [...this.editor.shadowRoot?.querySelectorAll("folio-page") ?? []];
     let best = 0;
@@ -995,6 +1031,8 @@ export class StudioWindow {
         best = index;
       }
     });
+    element("page-place").textContent = pages.length > 0 ? `Page ${best + 1} of ${pages.length}` : "";
+    if (!mirror) return;
     mirror.page = best;
     element("mirror").setAttribute("aria-label", `Text of page ${best + 1} of ${Math.max(pages.length, 1)}`);
   }
@@ -1331,6 +1369,13 @@ export class StudioWindow {
       { id: "define-value", title: "Format: New Definition", disabled: closed, run: () => this.define(false) },
       { id: "define-function", title: "Format: New Function", disabled: closed, run: () => this.define(true) },
       { id: "edit-source", title: "Go: Edit Source at the Caret", disabled: closed, run: () => this.editSourceAtCaret() },
+      { id: "toggle-dock", title: this.frame.collapsed("dock") ? "View: Show the Dock" : "View: Hide the Dock",
+        shortcut: key("Ctrl+`"), run: () => this.toggleDock() },
+      { id: "toggle-navigator", title: this.frame.collapsed("navigator") ? "View: Show the Navigator" : "View: Hide the Navigator",
+        run: () => this.frame.setCollapsed("navigator", !this.frame.collapsed("navigator")) },
+      { id: "toggle-panels", title: this.frame.collapsed("context") ? "View: Show the Panels" : "View: Hide the Panels",
+        run: () => this.frame.setCollapsed("context", !this.frame.collapsed("context")) },
+      { id: "problems", title: "View: Problems", run: () => this.frame.select("dock", "problems", true) },
       { id: "touches-clear", title: "View: Clear the Source-Touch Log", disabled: this.touches.touches.length === 0 ? "No source was touched." : undefined,
         run: () => this.touches.clear() },
       { id: "present", title: "View: Present", shortcut: "F5", disabled: closed, run: () => this.present() },
@@ -1414,6 +1459,7 @@ export class StudioWindow {
     const entry = this.info?.entry;
     if (!this.definitions || !entry) return;
     this.definitions.startAdd(entry, func);
+    this.frame.select("navigator", "definitions");
     const panel = element("definitions") as HTMLElement & { draw(): void };
     panel.draw();
     panel.scrollIntoView({ block: "nearest" });
@@ -1429,11 +1475,55 @@ export class StudioWindow {
     return this.editSource(caret.page, caret.x + 0.5, caret.y + caret.height / 2);
   }
 
+  /** Opens the dock on its source, the keyboard in it, or closes it (Ctrl+`). */
+  toggleDock(): void {
+    if (this.frame.collapsed("dock")) {
+      this.frame.setCollapsed("dock", false);
+      if (this.frame.selected("dock") === "source") this.source.editor?.focus();
+      else element("dock").querySelector<HTMLElement>("[role=tab][aria-selected=true]")?.focus();
+    } else {
+      this.frame.setCollapsed("dock", true);
+      if (element("dock").contains(document.activeElement)) this.editor.focus();
+    }
+  }
+
+  /** What the frame shows changed: the Word outline is read while it is in view. */
+  private framed(change: FrameChange): void {
+    if (change.region === "dock") {
+      const shown = !change.collapsed && change.tab === "outline";
+      if (this.outline && this.outline.shown !== shown) this.outline.shown = shown;
+      if (shown !== (this.view === "outline")) {
+        this.view = shown ? "outline" : "pages";
+        if (this.panels) this.showViews();
+      }
+      const toggle = element("dock-toggle");
+      toggle.setAttribute("aria-expanded", String(!change.collapsed));
+    }
+  }
+
+  /** The problems' count, in the status bar and on the dock's tab. */
+  private showProblems(): void {
+    const { errors, warnings, others } = this.panels?.diagnostics.counts ?? { errors: 0, warnings: 0, others: 0 };
+    const total = errors + warnings + others;
+    const parts = [errors > 0 ? `${errors} error${errors === 1 ? "" : "s"}` : "",
+      warnings > 0 ? `${warnings} warning${warnings === 1 ? "" : "s"}` : "",
+      others > 0 ? `${others} other${others === 1 ? "" : "s"}` : ""].filter(Boolean);
+    const button = element("problems");
+    button.textContent = total === 0 ? "No problems" : parts.join(" · ");
+    button.dataset.severity = errors > 0 ? "error" : warnings > 0 ? "warning" : "none";
+    this.frame.setBadge("dock", "problems", total === 0 ? null : String(total));
+  }
+
   private showState(): void {
     const modified = this.modified();
     (element("save") as HTMLButtonElement).disabled = this.session === null;
     const name = this.info?.name ?? "";
     document.title = `${modified.length > 0 ? "• " : ""}${name} — Folio Studio`;
+    const entry = this.info?.entry;
+    const state = this.session === null ? "" : modified.length > 0 ? "Unsaved changes" : "Saved";
+    element("doc-state").textContent = entry && this.session ? `${entry} · ${state.toLowerCase()}` : "";
+    element("save-state").textContent = state;
+    element("build-state").dataset.state = this.session === null ? "none" : this.session.laidOut ? "built" : "building";
     const pages = this.session?.view().lists.length ?? 0;
     if (!this.session?.laidOut) return;
     this.status(`${name}: ${pages} page${pages === 1 ? "" : "s"}${modified.length > 0 ? " · unsaved changes" : ""}`);
@@ -1554,8 +1644,34 @@ async function main(): Promise<void> {
   element("save").addEventListener("click", () => void studio.save());
   element("zoom-in").addEventListener("click", () => studio.stepZoom(1));
   element("zoom-out").addEventListener("click", () => studio.stepZoom(-1));
-  element<HTMLSelectElement>("view").addEventListener("change", (e) =>
-    void studio.setView((e.target as HTMLSelectElement).value as View));
+  // The view switch: a click or an arrow key chooses a view.
+  const views = element("view");
+  views.addEventListener("click", (e) => {
+    const radio = (e.target as Element).closest<HTMLElement>("[data-view]");
+    if (radio) void studio.setView(radio.dataset.view as View);
+  });
+  views.addEventListener("keydown", (e) => {
+    const radios = [...views.querySelectorAll<HTMLButtonElement>("[data-view]")];
+    const at = radios.indexOf(document.activeElement as HTMLButtonElement);
+    const step = e.key === "ArrowRight" || e.key === "ArrowDown" ? 1 : e.key === "ArrowLeft" || e.key === "ArrowUp" ? -1 : 0;
+    if (at < 0 || step === 0 || radios.length < 2) return;
+    e.preventDefault();
+    const next = radios[(at + step + radios.length) % radios.length]!;
+    void studio.setView(next.dataset.view as View).then(() =>
+      views.querySelector<HTMLElement>(`[data-view="${next.dataset.view}"]`)?.focus());
+  });
+  element("search").addEventListener("click", () => studio.openPalette());
+  element("present").addEventListener("click", () => studio.command("present"));
+  element("export").addEventListener("click", () => studio.command("export-all"));
+  element("problems").addEventListener("click", () => studio.frame.select("dock", "problems", true));
+  element("dock-toggle").addEventListener("click", () => studio.toggleDock());
+  // Ctrl+` opens and closes the dock where the menu does not take it first.
+  document.addEventListener("keydown", (e) => {
+    if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.code === "Backquote") {
+      e.preventDefault();
+      studio.toggleDock();
+    }
+  });
   element<HTMLSelectElement>("compare").addEventListener("change", (e) =>
     void studio.compareWith((e.target as HTMLSelectElement).value || null));
   window.studio.onCommand((command) => studio.command(command));

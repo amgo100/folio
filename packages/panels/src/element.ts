@@ -44,11 +44,12 @@ export const BASE = `
 :host { display: block; font: var(--folio-panel-font, inherit); color: var(--folio-panel-color, inherit);
   background: var(--folio-panel-background, transparent); }
 [hidden] { display: none !important; }
-button { font: inherit; color: inherit; background: none; border: 0; padding: 2px 4px; cursor: pointer; text-align: left; border-radius: 3px; }
+button { font: inherit; color: inherit; background: none; border: 0; padding: var(--folio-panel-button-padding, 2px 4px); cursor: pointer;
+  text-align: left; border-radius: var(--folio-panel-radius, 3px); }
 button:hover { background: var(--folio-panel-hover, rgba(0,0,0,0.05)); }
 button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px solid var(--folio-panel-accent, #0969da); outline-offset: -1px; }
 input, select { font: inherit; color: inherit; background: transparent; border: 1px solid var(--folio-panel-field-border, rgba(0,0,0,0.45));
-  border-radius: 3px; padding: 2px 4px; min-width: 0; }
+  border-radius: var(--folio-panel-radius, 3px); padding: var(--folio-panel-field-padding, 2px 4px); min-width: 0; }
 .muted { color: var(--folio-panel-muted, #6a737d); }
 /* A field's hint, legible as secondary text is (4.5:1 against white). */
 input::placeholder { color: var(--folio-panel-muted, #6a737d); opacity: 1; }
@@ -837,11 +838,14 @@ input[type=search] { width: 100%; box-sizing: border-box; margin-bottom: 4px; }
   }
 }
 
-/** `<folio-step-strip>`: a deck's slides with a button per step. */
+/**
+ * `<folio-step-strip>`: a deck's slides with a button per step, in a row,
+ * or in a column where `--folio-step-strip-direction` is `column`.
+ */
 export class FolioStepStripElement extends PanelElement<StepStrip> {
   constructor() {
     super(`
-.body { display: flex; gap: var(--folio-panel-gap, 6px); overflow-x: auto; }
+.body { display: flex; flex-direction: var(--folio-step-strip-direction, row); gap: var(--folio-panel-gap, 6px); overflow-x: auto; }
 .slide { display: flex; flex-direction: column; border: 1px solid var(--folio-panel-border, rgba(0,0,0,0.15)); border-radius: 4px; padding: 2px; min-width: 4em; }
 .slide .title { font-size: 85%; max-width: 12em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .steps { display: flex; gap: 2px; }

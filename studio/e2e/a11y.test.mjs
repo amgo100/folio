@@ -62,7 +62,7 @@ test("the panels with the caret in a question", { skip }, async () => {
   await caretBefore("A cyclist rides");
   await until("the inspector and the style editor show the caret's element",
     (s) => s.inspector.includes("paragraph") && s.styled?.name === "paragraph");
-  await matches("panels-question", window.getByRole("complementary", { name: "Panels" }));
+  await matches("panels-question", window.getByRole("complementary", { name: "Selection" }));
 });
 
 test("the caret's place is said", { skip }, async () => {
