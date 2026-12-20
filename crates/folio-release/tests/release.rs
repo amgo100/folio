@@ -358,7 +358,7 @@ fn host_target() -> Option<&'static str> {
 #[test]
 fn sign_checks_before_signing() {
     let dir = tempfile::tempdir().unwrap();
-    let (key, _) = keygen(dir.path());
+    let (key, public) = keygen(dir.path());
     let binary = dir.path().join("folio-x86_64-linux");
     fs::write(&binary, b"binary").unwrap();
     let sign = |extra: &[&str], files: &[&Path]| {
@@ -436,6 +436,40 @@ fn sign_checks_before_signing() {
         stderr(&output)
     );
     assert!(!dir.path().join("folio-x86_64-linux.sig").exists());
+
+    // Studio's installers of this version are release files too (#1541),
+    // signed under their path on the channel; another version's are not.
+    let studio = dir.path().join(format!(
+        "folio-studio-{}-linux-x86_64.AppImage",
+        folio::VERSION
+    ));
+    fs::write(&studio, b"studio").unwrap();
+    let output = sign(&["--allow-untrusted-key"], &[&studio]);
+    assert!(output.status.success(), "{}", stderr(&output));
+    let hex: String = public.iter().map(|b| format!("{b:02x}")).collect();
+    let output = tool(&[
+        "verify",
+        "--public-key",
+        &hex,
+        "--version",
+        folio::VERSION,
+        path(&studio),
+    ]);
+    assert!(output.status.success(), "{}", stderr(&output));
+    for other in [
+        "folio-studio-0.0.1-linux-x86_64.AppImage".to_owned(),
+        format!("folio-studio-{}-rc.1-linux-x86_64.AppImage", folio::VERSION),
+    ] {
+        let other = dir.path().join(other);
+        fs::write(&other, b"studio").unwrap();
+        let output = sign(&["--allow-untrusted-key"], &[&other]);
+        assert!(!output.status.success());
+        assert!(
+            stderr(&output).contains("not a release file"),
+            "{}",
+            stderr(&output)
+        );
+    }
 
     // A signature is never overwritten.
     let output = sign(&["--allow-untrusted-key"], &[&binary]);

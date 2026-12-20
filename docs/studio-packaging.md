@@ -123,22 +123,64 @@ Once at start (`studio/src/main/update.ts`), a packaged Studio reads the
 latest release's `latest-linux.yml` (Linux) or `latest.yml` (Windows).
 When that names a newer version, it downloads the installer for how
 Studio was installed (the AppImage, the `.deb` through `pkexec`, which
-asks for the user's password, or the NSIS installer). It checks the
-download against the file's SHA-512, shows a system notification, and
-installs the update when Studio quits. A failure (offline, or no release
-yet, *No published versions on GitHub*) is only logged.
+asks for the user's password, or the NSIS installer) and checks it
+against the file's SHA-512 in that `latest*.yml`. Studio then checks the
+download's release signature (below). Only an update that passes is
+installed, when Studio quits cleanly, with a system notification first.
+A failure (offline, no release yet, *No published versions on GitHub*,
+or a refused update) is only logged.
 
 - There is no update check in a build run from the checkout
   (`npm start`, the tests), on macOS until the app is signed (Squirrel.Mac
-  refuses unsigned updates), or with `FOLIO_STUDIO_UPDATES=off`.
-- Unsigned updates are trusted as far as the release is: the files come
-  over HTTPS from the repository's latest release, checked against the
-  hashes in `latest*.yml` from the same release. Signing on Windows
-  (`win.signtoolOptions.publisherName`) later makes electron-updater also
-  check that an update is signed by the same publisher.
+  refuses unsigned updates), while Studio trusts no release key (as now,
+  D-75-6), or with `FOLIO_STUDIO_UPDATES=off`.
 - The repository is public, so the updater needs no token. Were it made
   private again, every check would fail (and only be logged) until the
   releases moved to a public repository or a bucket (`publish`).
+
+### What an update is checked against
+
+Without a code-signing certificate, nothing in the installer itself says
+who built it, and the SHA-512 in `latest*.yml` only says that the
+installer is the file that `latest*.yml` names: both come from the same
+release, so whoever can replace one can replace both. Studio therefore
+checks each update as `folio toolchain install` checks a compiler
+(SPEC §14.3, #1541):
+
+- Each installer is signed with the release key by `folio-release sign`
+  (`docs/release.md`), which writes `<installer>.sig` beside it: an
+  Ed25519 signature of `folio release signature 1`, the installer's path
+  on the channel (`download/v<version>/<file name>`) and its SHA-256.
+  The tool signs only installers named for the release's own version
+  (`folio-studio-<version>-…`, `artifactName` in `electron-builder.yml`).
+- Studio carries the release's public keys (`RELEASE_KEYS` in
+  `studio/src/main/update-verify.ts`, the keys of
+  `crates/folio/src/toolchain.rs`, which `studio/test/update.test.mjs`
+  checks are the same). After the download, it fetches
+  `<installer>.sig` from the same release and checks it against the
+  downloaded bytes, the version and the file name. A missing or malformed
+  signature, a signature by another key, or one of another file or
+  version refuses the update.
+- electron-updater's own install on quit is turned off
+  (`autoInstallOnAppQuit`); Studio installs the update on quit itself,
+  only after the check passes.
+
+What this protects against, and what it does not:
+
+| Threat | Protected |
+|--------|-----------|
+| An installer and its `latest*.yml` replaced on the release, by someone with write access to the repository or a stolen GitHub token | yes: they cannot sign without the release key, which is never in a repository or on GitHub |
+| A download altered on the way (a proxy, a mirror, a corrupted file) | yes |
+| An old release's installer offered again under a newer version | yes: the version is in the signed message |
+| A stolen release key | no: rotate the key in both places and release a Studio that trusts only the new key |
+| Holding updates back (an attacker serving no newer `latest*.yml`) | no: Studio keeps its version and logs nothing unusual |
+| Code on the user's machine replacing the downloaded file between the check and the install | no: such code can already change the installed app |
+| The first install | no: the person installing checks the `.sig` by hand (`folio-release verify`) or trusts the download page |
+
+Until the first release there are no release keys, so Studio never
+checks for updates. Signing on Windows (`win.signtoolOptions.publisherName`)
+later adds electron-updater's own check that an update is signed by the
+same publisher, beside this one.
 
 ### How a release feeds it
 
@@ -150,12 +192,16 @@ latest release, so both have to be on it. In step 5 of
 
 1. On the release commit, build the installers on each system as above.
    Their version is the release's, read from `Cargo.toml`.
-2. Upload to the release, beside the compiler's files: the AppImage, the
+2. Sign each installer with the release key, as the compiler's binaries
+   are signed (`folio-release sign --key <key> --version <version>
+   folio-studio-<version>-…`), which writes its `.sig`.
+3. Upload to the release, beside the compiler's files: the AppImage, the
    `.deb`, the NSIS `.exe` and its `.blockmap`, the `.dmg` and `.zip` files
-   once macOS is built, and `latest-linux.yml`, `latest.yml` and
-   `latest-mac.yml`. The `latest*.yml` files are what installed Studios
-   read. An installer without them is never offered as an update.
-3. Publish the release as the latest release, as `docs/release.md`
+   once macOS is built, each installer's `.sig`, and `latest-linux.yml`,
+   `latest.yml` and `latest-mac.yml`. The `latest*.yml` files are what
+   installed Studios read. An installer without them is never offered as
+   an update, and one without its `.sig` is downloaded but refused.
+4. Publish the release as the latest release, as `docs/release.md`
    says. A draft or a pre-release is not offered.
 
 A Studio fix between compiler releases needs a release of its own, which

@@ -339,3 +339,125 @@ fn a_range_does_not_reach_from_the_body_into_a_footnote() {
     assert!(!xml.contains("w:date"), "{xml}");
     assert!(xml.contains("w:author=\"Adam\""), "{xml}");
 }
+
+/// A block comment whose text starts with `{` reads as a remark's passage
+/// since remarks (#1540): a warning at its `/*{` with the fix that makes it
+/// a block comment again, which leaves the source without the warning.
+#[test]
+fn a_block_comment_starting_with_a_brace_is_warned_of_with_a_fix() {
+    let main = "= Question one\n\nA ball /*{ \"draft\": true }*/ is dropped from rest.\n";
+    let w = world(main);
+    let exam = Name::new("exam").unwrap();
+    let checked = folio::check(&w, Target::Pdf, Some(&exam)).unwrap();
+    let warning = checked
+        .diagnostics
+        .iter()
+        .find(|d| d.code.as_deref() == Some("unclosed-passage"))
+        .expect("the `/*{` is warned of");
+    let at = folio::diag::locate(&w.snapshot(), warning.span).unwrap();
+    assert_eq!(&main[at.bytes.clone()], "/*{");
+    let fix = warning.fixes.first().expect("a fix");
+    assert_eq!(fix.title, "Make it a block comment: `/* {`");
+    let edit = &fix.edits[0];
+    let place = folio::diag::locate(&w.snapshot(), edit.span).unwrap();
+    let mut fixed = main.to_owned();
+    fixed.replace_range(place.bytes.clone(), &edit.replacement);
+    assert_eq!(fixed, main.replace("/*{", "/* {"));
+
+    let checked = folio::check(&world(&fixed), Target::Pdf, Some(&exam)).unwrap();
+    assert!(checked.diagnostics.is_empty(), "{:?}", checked.diagnostics);
+
+    // A passage that a remark ends is no warning.
+    let remark = "A ball /*{is dropped}? Kim: from where? */ from rest.\n";
+    let checked = folio::check(&world(remark), Target::Pdf, Some(&exam)).unwrap();
+    assert!(
+        checked
+            .diagnostics
+            .iter()
+            .all(|d| d.code.as_deref() != Some("unclosed-passage"))
+    );
+}
+
+/// No fix where the next `*/` is another remark's, or where another
+/// `/*{` stands before it: a block comment there would not close.
+#[test]
+fn no_fix_where_the_comment_it_makes_would_not_close() {
+    let exam = Name::new("exam").unwrap();
+    for main in [
+        "A ball /*{ is dropped\n\nLater /*? Kim: why? */ text.\n",
+        "a /*{ x /*{ y */ z\n",
+        "$x /*{ y$ and z */ more\n",
+        "#box[a /*{ b] c */\n",
+    ] {
+        let w = world(main);
+        let checked = folio::check(&w, Target::Pdf, Some(&exam)).unwrap();
+        let warnings: Vec<_> = checked
+            .diagnostics
+            .iter()
+            .filter(|d| d.code.as_deref() == Some("unclosed-passage"))
+            .collect();
+        assert!(!warnings.is_empty(), "{main:?} is warned of");
+        // The first `/*{`: the `*/` after it is another's.
+        let at = main.find("/*{").unwrap();
+        let first = warnings
+            .iter()
+            .find(|d| {
+                folio::diag::locate(&w.snapshot(), d.span)
+                    .unwrap()
+                    .bytes
+                    .start
+                    == at
+            })
+            .unwrap();
+        assert!(first.fixes.is_empty(), "{main:?}: no fix");
+    }
+}
+
+#[test]
+fn a_passage_start_at_the_end_of_the_text_is_warned_of() {
+    let exam = Name::new("exam").unwrap();
+    let w = world("A ball is dropped /*{");
+    let checked = folio::check(&w, Target::Pdf, Some(&exam)).unwrap();
+    let warning = checked
+        .diagnostics
+        .iter()
+        .find(|d| d.code.as_deref() == Some("unclosed-passage"))
+        .expect("warned of");
+    assert!(warning.fixes.is_empty());
+}
+
+#[test]
+fn a_block_comment_left_open_in_code_is_not_a_passage() {
+    let exam = Name::new("exam").unwrap();
+    let w = world("Text #{ 1 /*{");
+    let checked = folio::check(&w, Target::Pdf, Some(&exam)).unwrap();
+    assert!(
+        checked
+            .diagnostics
+            .iter()
+            .all(|d| d.code.as_deref() != Some("unclosed-passage")),
+        "{:?}",
+        checked.diagnostics
+    );
+}
+
+#[test]
+fn a_passage_start_after_an_embedded_expression_is_warned_of() {
+    let exam = Name::new("exam").unwrap();
+    for main in [
+        "Text #x /*{ a\n",
+        "The #emph[mass] /*{ is measured\n",
+        "#f(x)\n\n/*{ a\n",
+    ] {
+        let w = world(&format!("#let x = 1\n#let f(y) = y\n{main}"));
+        let checked = folio::check(&w, Target::Pdf, Some(&exam)).unwrap();
+        assert!(
+            checked
+                .diagnostics
+                .iter()
+                .any(|d| d.code.as_deref() == Some("unclosed-passage")),
+            "{main:?}: {:?}",
+            checked.diagnostics
+        );
+    }
+}
