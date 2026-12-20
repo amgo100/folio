@@ -149,6 +149,9 @@ export interface AddonProject {
   /** Comments in the sources (SPEC §12.5, #173), from API 0.2.23. */
   comments?(path: string): unknown;
   commentEdits?(path: string, change: unknown): unknown;
+  /** The top-level `#let` definitions and the changes that edit them (#160), from API 0.2.34. */
+  definitions?(variant: string | null, version: string | null): unknown;
+  definitionEdit?(change: unknown): unknown;
   /** The DOCX outline of a variant, from API 0.2.15. */
   docxOutline?(variant: string | null, version: string | null): unknown;
   /** The accessible mirror of a page and the file a build writes, from API 0.2.20. */
@@ -991,6 +994,19 @@ export function windowApi(core: StudioCore, window: number): object {
       const project = core.panels;
       if (!project.commentEdits) throw new Error("this addon reads no comments: it needs folio-node 0.2.23 or later");
       return project.commentEdits(path, change);
+    },
+    // Definitions (#160): the project's top-level `#let` constants and
+    // functions, and the changes that edit them, which the window makes
+    // through its session.
+    definitions: (variant: string | null, version: string | null) => {
+      const project = core.panels;
+      if (!project.definitions) throw new Error("this addon lists no definitions: it needs folio-node 0.2.34 or later");
+      return project.definitions(variant, version);
+    },
+    definitionEdit: (change: unknown) => {
+      const project = core.panels;
+      if (!project.definitionEdit) throw new Error("this addon lists no definitions: it needs folio-node 0.2.34 or later");
+      return project.definitionEdit(change);
     },
     // Where the pages of the layout `of` names show each comment of a
     // source, read while the sources are as they were laid out, so that

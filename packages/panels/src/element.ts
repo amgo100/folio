@@ -124,16 +124,16 @@ export abstract class PanelElement<M extends Model> extends HTMLElement {
 
   /** Draws now; the tests and hosts that need it drawn call it. */
   draw(): void {
-    // An input being typed in keeps its text, caret and focus.
+    // An input or text area being typed in keeps its text, caret and focus.
     const active = this.root.activeElement;
-    const key = active instanceof HTMLInputElement ? active.dataset.key : undefined;
-    const kept = key !== undefined && active instanceof HTMLInputElement
-      ? { value: active.value, start: active.selectionStart, end: active.selectionEnd }
+    const typed = active instanceof HTMLInputElement || active instanceof HTMLTextAreaElement ? active : null;
+    const key = typed?.dataset.key;
+    const kept = key !== undefined && typed !== null
+      ? { value: typed.value, start: typed.selectionStart, end: typed.selectionEnd }
       : null;
     // Any other control with a key, such as a button, keeps focus, so
     // that keyboard use goes on where it was.
-    const focusKey = active instanceof HTMLElement && !(active instanceof HTMLInputElement)
-      ? active.dataset.key : undefined;
+    const focusKey = active instanceof HTMLElement && typed === null ? active.dataset.key : undefined;
     this.body.replaceChildren();
     if (this.current) this.render(this.current, this.body);
     if (focusKey !== undefined) {
@@ -141,7 +141,8 @@ export abstract class PanelElement<M extends Model> extends HTMLElement {
       return;
     }
     if (!kept || key === undefined) return;
-    const next = this.body.querySelector<HTMLInputElement>(`input[data-key="${CSS.escape(key)}"]`);
+    const next = this.body.querySelector<HTMLInputElement | HTMLTextAreaElement>(
+      `input[data-key="${CSS.escape(key)}"], textarea[data-key="${CSS.escape(key)}"]`);
     if (!next) return;
     next.value = kept.value;
     next.focus();

@@ -19,8 +19,8 @@ import {
 } from "@folio/editor";
 import { CHOOSE_EVENT, defineFolioEditor, type FolioEditorElement } from "@folio/editor/element";
 import {
-  type Build, type CommentChange, type CommentEdit, type Completion, type DeckManifest, type DocComment, type Definition, type Diagnostic, type DocxOutline, DocxOutlineView,
-  type ElementStyle, type Hover, type Insertable, type InspectorForm, type Inspection, MasterEditor, type Masters,
+  type Build, type CommentChange, type CommentEdit, type Completion, type DeckManifest, type DocComment, type Definition, type DefinitionChange, DefinitionsPanel, type Diagnostic, type DocxOutline, DocxOutlineView,
+  type ElementStyle, type Hover, type Insertable, type LetDefinition, type InspectorForm, type Inspection, MasterEditor, type Masters,
   type MasterTarget, type MenuEntry, type MirrorNode, PageMirror, Panels, type PanelsCore, type PromoteTo, type Renaming, type RuleRef,
   type LiveSamples, type Sample, type SheetRule, type SlideSteps, type SourceAt, type StepChange, StepEditor,
   LocalFormatting, type StyleChange, type StyleCore, StyleEditor, type Styles, type TargetCore, Toolbar,
@@ -33,6 +33,7 @@ import { defineLocalFormatting } from "@folio/panels/formatting-element";
 import { defineStepEditor } from "@folio/panels/step-element";
 import { definePageMirror } from "@folio/panels/mirror-element";
 import { defineTargetViews } from "@folio/panels/targets-element";
+import { defineDefinitionsPanel } from "@folio/panels/definitions-element";
 import type { FolioPageElement } from "@folio/viewer/element";
 import type { Graphic, GraphicOp, StyleChange as GraphicChange } from "@folio/graphic-editor";
 import type { MathCaret, MathFormula, MathOp } from "@folio/math-editor";
@@ -199,6 +200,12 @@ export class StudioClient implements SettingsCore, CommentsCalls, EditorCore, Pa
     return this.call<SourceAt | null>("sourceAt", build, page, x, y);
   }
   check(build: Build) { return this.call<Diagnostic[]>("check", build); }
+
+  // The Definitions panel's core (#160): the changes the window makes through its session.
+  definitions(variant: string | null, version: string | null) {
+    return this.call<LetDefinition[]>("definitions", variant, version);
+  }
+  definitionEdit(change: DefinitionChange) { return this.call<StyleChange>("definitionEdit", change); }
   deckManifest(build: Build) { return this.call<DeckManifest | null>("deckManifest", build); }
 
   // The style editors' core: the changes the window makes through its session.
@@ -283,6 +290,8 @@ export class StudioWindow {
   spelling: Spelling | null = null;
   /** The comments panel and the comments drawn over the pages (#173). */
   comments: Comments | null = null;
+  /** The Definitions panel (#160). */
+  definitions: DefinitionsPanel | null = null;
   styleEditor: StyleEditor | null = null;
   masterEditor: MasterEditor | null = null;
   stepEditor: StepEditor | null = null;
@@ -577,6 +586,20 @@ export class StudioWindow {
       };
     };
     this.stops.push(styleEditor.subscribe(failed(styleEditor)), masterEditor.subscribe(failed(masterEditor)));
+    // The project's `#let` constants, formulas and functions, edited
+    // without opening the source (#160), valued as the variant shown.
+    const client = this.client;
+    const definitions = new DefinitionsPanel(session, {
+      definitions: (variant, version) => client.definitions(variant, version),
+      edit: (change) => client.definitionEdit(change),
+    }, { variant: panels.build.variant, version: panels.build.version, entry });
+    this.definitions = definitions;
+    this.stops.push(panels.builds.subscribe(() => definitions.show(panels.build.variant, panels.build.version)),
+      definitions.subscribe(failed(definitions)), () => {
+        definitions.dispose();
+        if (this.definitions === definitions) this.definitions = null;
+      });
+    model("definitions", definitions);
     model("style-editor", styleEditor);
     model("masters", masterEditor);
     // The local formatting panel (#150): tracked overrides on the element at
@@ -617,7 +640,7 @@ export class StudioWindow {
     // An addon without style editing (before API 0.2.11) leaves the two editors empty.
     const unstyled = (e: unknown) => this.status(e instanceof Error ? e.message : String(e));
     await Promise.all([panels.refreshAll(), styleEditor.refresh().catch(unstyled), masterEditor.refresh().catch(unstyled),
-      stepEditor.refresh().catch(unstyled)]);
+      stepEditor.refresh().catch(unstyled), definitions.refresh()]);
     this.showViews();
     document.title = `${info.name} — Folio Studio`;
     this.showState();
@@ -854,6 +877,7 @@ export class StudioWindow {
     else if (command === "select-all" && inEditor) void session?.selectAll();
     else if (command === "select-all" && document.activeElement === this.compareEditor) void this.compare?.session.selectAll();
     else if (command === "present") this.present();
+    else if (command === "define-value" || command === "define-function") this.define(command === "define-function");
     else if (command === "formula") void this.math?.insertAtCaret().catch((e) => this.status(e instanceof Error ? e.message : String(e)));
     else if (session) void this.format(session, command);
   }
@@ -1212,6 +1236,8 @@ export class StudioWindow {
         ["column-left", "Insert Column Left"], ["column-right", "Insert Column Right"], ["column-delete", "Delete Column"],
         ["cells-merge", "Merge Cells"], ["cell-split", "Split Cell"]] as const)
         .map(([id, title]): Command => ({ id, title: `Table: ${title}`, disabled: closed, run: () => session && this.format(session, id) })),
+      { id: "define-value", title: "Format: New Definition", disabled: closed, run: () => this.define(false) },
+      { id: "define-function", title: "Format: New Function", disabled: closed, run: () => this.define(true) },
       { id: "edit-source", title: "Go: Edit Source at the Caret", disabled: closed, run: () => this.editSourceAtCaret() },
       { id: "touches-clear", title: "View: Clear the Source-Touch Log", disabled: this.touches.touches.length === 0 ? "No source was touched." : undefined,
         run: () => this.touches.clear() },
@@ -1291,6 +1317,17 @@ export class StudioWindow {
   }
 
   /** *Edit source* at the page caret, as a right-click there does; whether it found a place. */
+  /** Starts a new definition, a value or a function, in the entry file's Definitions (#160). */
+  define(func: boolean): void {
+    const entry = this.info?.entry;
+    if (!this.definitions || !entry) return;
+    this.definitions.startAdd(entry, func);
+    const panel = element("definitions") as HTMLElement & { draw(): void };
+    panel.draw();
+    panel.scrollIntoView({ block: "nearest" });
+    panel.shadowRoot?.querySelector<HTMLInputElement>("input[data-key^='new-name:']")?.focus();
+  }
+
   async editSourceAtCaret(): Promise<boolean> {
     const caret = this.session?.view().caret;
     if (!caret) {
@@ -1324,6 +1361,7 @@ export class StudioWindow {
     stepEditor: { slides: number; error: string | null } | null;
     squiggles: number; overlaid: number; misspellings: string[]; suggestions: string[] | null;
     comments: { text: string; resolved: boolean }[]; highlights: number;
+    definitions: { name: string; params: string | null; expr: string; value: string | null }[];
     edited: SourceAt["jump"] | null;
     mirror: { page: number; text: string; html: string } | null;
     palette: string[] | null;
@@ -1370,6 +1408,8 @@ export class StudioWindow {
       misspellings: this.spelling?.misspellings.map((m) => m.word) ?? [],
       suggestions: this.spelling?.offered?.suggestions ?? null,
       comments: this.comments?.panel.comments.map((c) => ({ text: c.text, resolved: c.resolved })) ?? [],
+      definitions: this.definitions?.definitions.map((d) => ({ name: d.name, params: d.params, expr: d.expr,
+        value: d.value })) ?? [],
       highlights: this.comments?.highlights ?? 0,
     };
   }
@@ -1402,6 +1442,7 @@ async function main(): Promise<void> {
   defineStepEditor();
   defineTargetViews();
   definePageMirror();
+  defineDefinitionsPanel();
   // A toolbar button used gives the page the keyboard back, for typing on.
   element("semantic").addEventListener("click", () => element("editor").focus());
   const show = (text: string) => { element("status").textContent = text; };
