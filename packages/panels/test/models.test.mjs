@@ -481,6 +481,16 @@ test("a block goes after the caret's block, in the body that holds it", () => {
   // A body in a call's arguments leaves the call's own body to it.
   const args = '#slide(title: [A (b])[\n  One.\n]\n';
   assert.deepEqual(blockEnd(args, args.indexOf("One")), { at: args.indexOf("One.") + 4, closes: true, own: false, passed: null });
+  // Strings in code lines and code blocks, a blank line among a call's
+  // arguments and a line break's backslash.
+  const code = '#slide[\n  #let unit = "]"\n  #{ "[" }\n  One.\n\n  Two.\n]\n';
+  assert.deepEqual(blockEnd(code, code.indexOf("One")), { at: code.indexOf("One.") + 4, closes: false, own: false, passed: null });
+  assert.deepEqual(blockEnd(code, code.indexOf("Two")), { at: code.indexOf("Two.") + 4, closes: true, own: false, passed: null });
+  const argsBlank = '#figure(\n  caption: [Path],\n\n  alt: "x",\n)[Body]\n\nNext.\n';
+  assert.deepEqual(blockEnd(argsBlank, argsBlank.indexOf("Path")),
+    { at: argsBlank.indexOf("[Body]") + 6, closes: false, own: false, passed: null });
+  const broken = "Line one \\\n\nNext para.\n";
+  assert.deepEqual(blockEnd(broken, 0), { at: broken.indexOf("\n"), closes: false, own: false, passed: null });
   // Never inside a call of the element inserted: after it, at the indentation of its `]`.
   const exam = "#question[\n  #part[\n    A.\n  ]\n]\n\nNext.\n";
   assert.deepEqual(blockEnd(exam, exam.indexOf("A."), false, "part"),
