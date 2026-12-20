@@ -245,7 +245,7 @@ fn formulas_are_spoken_in_the_language_of_their_text() {
 #[test]
 fn a_formula_answer_space_measures_is_not_spoken() {
     let world = world_styled(
-        "doc { font: \"Source Serif 4\"; font-size: 10pt; }\nmath { display: answer-space; }\n",
+        "doc { font: \"Source Serif 4\"; font-size: 10pt; }\nmath { display: space; }\n",
         "Answer:\n\n$ a = 42 $\n",
     );
     let text = all_text(&page_mirror(&world, &pdf(None), 0).unwrap().unwrap());
@@ -285,7 +285,7 @@ fn a_formula_answer_space_measures_has_no_speech() {
     use folio::mirror::formula_speech;
     let text = "Answer:\n\n$ a = 42 $\n";
     let world = world_styled(
-        "doc { font: \"Source Serif 4\"; font-size: 10pt; }\nmath { display: answer-space; }\n",
+        "doc { font: \"Source Serif 4\"; font-size: 10pt; }\nmath { display: space; }\n",
         text,
     );
     let at = text.find("42").unwrap();
@@ -300,7 +300,7 @@ fn a_formula_in_content_answer_space_measures_has_no_speech() {
     use folio::mirror::formula_speech;
     let text = "Answer:\n\n- The speed is $v = 42$.\n\nShown: $w = 1$.\n";
     let world = world_styled(
-        "doc { font: \"Source Serif 4\"; font-size: 10pt; }\nlist { display: answer-space; }\n",
+        "doc { font: \"Source Serif 4\"; font-size: 10pt; }\nlist { display: space; }\n",
         text,
     );
     let at = text.find("42").unwrap();

@@ -212,7 +212,7 @@ fn lines(instance: &Instance, out: &mut EcoVec<LintDiagnostic>) {
             .with_field(name(LINES))
             .with_hint(
                 "give fewer lines, or set the answer space's height in a stylesheet \
-                 with `answer-height`",
+                 with `space-height`",
             ),
     );
 }

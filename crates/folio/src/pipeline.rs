@@ -1453,7 +1453,7 @@ fn display_math<'a>(block: &TextBlock, text: &'a Text) -> Option<&'a TextMath> {
         .find(|m| m.location == block.location)
 }
 
-/// Whether `block` is one whose content `hidden` or `answer-space` left out
+/// Whether `block` is one whose content `hidden` or `space` left out
 /// (SPEC §6.3).
 fn is_space(block: &TextBlock, text: &Text) -> bool {
     text.spaces

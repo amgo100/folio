@@ -12,7 +12,7 @@ live {
 }
 
 figure.answer {
-  display: answer-space;
+  display: space;
   rule-lines: 2;
 }
 

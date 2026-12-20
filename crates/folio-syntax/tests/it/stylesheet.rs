@@ -866,7 +866,7 @@ fn reparse_of_a_declaration_block_is_local() {
     let text = "@import \"base.fsty\";\n\
                 $accent: #1f5fa8;\n\
                 question { numbering: \"1.\"; trailer: field(marks); }\n\
-                answer { display: answer-space; }\n";
+                answer { display: space; }\n";
     let mut source = Source::detached_stylesheet(text);
     let at = text.find("\"1.\"").unwrap() + 2;
     let reparsed = source.edit(at..at, ")");

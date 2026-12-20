@@ -42,7 +42,7 @@ pub struct LabelEntry {
 /// The labels of the elements a build shows, in the order the build
 /// resolves them, then those written in the project that it does not
 /// show, by name. A label on content the variant replaces (`hidden`,
-/// `answer-space`, a placeholder) is not shown: a reference to it shows
+/// `space`, a placeholder) is not shown: a reference to it shows
 /// its text but is warned of.
 pub fn labels(
     world: &World,

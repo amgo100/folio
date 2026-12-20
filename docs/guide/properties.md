@@ -88,9 +88,9 @@ Applies to blocks. An element that is always inline (`strong`, `emph`, `ref`, `l
 | `rule-spacing` | A positive length: the distance between ruled lines | `8mm` | no | yes |
 | `rule-stroke` | `auto` (0.5pt solid black), `none`, or a border such as `0.4pt dashed` | `auto` | no | yes |
 | `rule-breakable` | `true`, `false`: a page break may fall between ruled lines | `false` | no | yes |
-| `answer-height` | `auto` (the height of the answer it replaces), or a length | `auto` | no | yes |
-| `answer-scale` | A number above 0 and at most 100 that multiplies the answer space's height | `1` | no | yes |
-| `answer-breakable` | `true`, `false`: a page break may divide an answer space | `false` | no | yes |
+| `space-height` | `auto` (the height of the content it replaces), or a length | `auto` | no | yes |
+| `space-scale` | A number above 0 and at most 100 that multiplies the height of `display: space` | `1` | no | yes |
+| `space-breakable` | `true`, `false`: a page break may divide the space of `display: space` | `false` | no | yes |
 | `grid-snap` | `auto`, `none`, `lines`, `block`, `rows` or a fraction: how a block's lines meet the page's baseline grid. `lines` puts every baseline on the grid; `block` leaves the block where it falls and puts the line after it on the grid; `auto` is `lines` for a paragraph's lines and `block` for anything else, and headings snap as a block. `rows` on a table makes each row whole grid lines tall. A fraction above 0 and at most 1 (`1/2`, `0.5` or `50%`) puts every baseline on a finer grid of that fraction of the step, as a large heading of several lines may want; the line after it is on the page's grid again. Not inherited, so the paragraphs of a block that snaps as a whole snap their own lines | `auto` | no | yes |
 | `grid-snap-align` | `below`, `above` or `centre`: where the space a block that snaps as a whole leaves goes, after it, before it or half each | `below` | no | yes |
 
@@ -115,7 +115,7 @@ Applies to any element.
 
 | Property | Values | Initial | Inherited | At present |
 | --- | --- | --- | --- | --- |
-| `display` | `auto`, `none`, `block`, `inline`, `hidden`, `answer-space`, or `placeholder("…")` | `auto` | no | yes |
+| `display` | `auto`, `none`, `block`, `inline`, `hidden`, `space`, or `placeholder("…")` | `auto` | no | yes |
 | `show-only` | `none`, or the parts or child elements to keep | `none` | no | yes |
 
 `display` is how variants hide content: see the [variants guide](variants.md).

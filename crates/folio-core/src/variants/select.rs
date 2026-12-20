@@ -24,12 +24,12 @@
 //!   leaves out its body, a slot or a content field (SPEC §5.3) has that
 //!   content left out of both trees, as `display: none` leaves it out.
 //!
-//! - **Spaces**: `hidden` and `answer-space` keep a block element or part,
+//! - **Spaces**: `hidden` and `space` keep a block element or part,
 //!   which is still counted and styled, and leave all of its content out,
 //!   as a placeholder does, so that it never reaches the output (SPEC
 //!   §6.4). Layout gives the empty block its height ([`Space`]): `hidden`
-//!   the height of the content it held, `answer-space` its ruled lines,
-//!   its `answer-height`, or the content's height times `answer-scale`.
+//!   the height of the content it held, `space` its ruled lines,
+//!   its `space-height`, or the content's height times `space-scale`.
 //!   Where the height is the content's, Select keeps the content as the
 //!   variant would show it with `display: block`, for layout to measure in
 //!   a discarded layout ([`Space::measure`]). An inline element has no
@@ -65,7 +65,7 @@ pub struct Selection {
     /// The `doc` element's node of the styled tree, with the same nodes
     /// left out.
     pub styled: StyledNode,
-    /// The elements and parts whose content `hidden` or `answer-space`
+    /// The elements and parts whose content `hidden` or `space`
     /// replaced, in the order Select met them: inner ones, within content
     /// kept for measuring, before outer ones.
     pub spaces: EcoVec<Space>,
@@ -84,14 +84,14 @@ pub struct Selection {
 pub enum SpaceKind {
     /// `display: hidden`: the space the content takes, with nothing drawn.
     Hidden,
-    /// `display: answer-space`: ruled lines or a box.
-    Answer,
+    /// `display: space`: ruled lines or a box of a set height.
+    Sized,
     /// A rendering of a live region that the overflow check measures
     /// (SPEC §10.6): measured, and taking no space.
     Measure,
 }
 
-/// An element or part whose content `hidden` or `answer-space` replaced:
+/// An element or part whose content `hidden` or `space` replaced:
 /// it stays in both trees with no content, and layout sizes its block.
 #[derive(Debug, Clone, Eq, PartialEq, Hash)]
 pub struct Space {
@@ -103,7 +103,7 @@ pub struct Space {
     pub kind: SpaceKind,
     /// The content as the variant would show it with `display: block`,
     /// where the space is as tall as it: always for `hidden`, and for
-    /// `answer-space` without `rule-lines` and with `answer-height: auto`.
+    /// `space` without `rule-lines` and with `space-height: auto`.
     /// Layout measures it and draws none of it; `None` where nothing is
     /// measured, or nothing would be shown.
     pub measure: Option<Measure>,
@@ -124,7 +124,7 @@ pub enum Measure {
 /// live region and input, it keeps the rendering at `sample`, 0 for the
 /// defaults, where it has one, and else its rendering at the defaults
 /// (§10.6).
-/// Reports inline content that `hidden` or `answer-space` leaves out,
+/// Reports inline content that `hidden` or `space` leaves out,
 /// as only blocks keep their space, and variant conditions that name no
 /// declared variant.
 pub fn select(
@@ -162,7 +162,7 @@ pub fn select_in(
 /// Selects what a variant shows of an element as [`select_in`] does, or
 /// with `ghosts`, for an editor that shows what the variant hides (SPEC
 /// §12.4, D-153-1): an element that `display: none` leaves out, whose
-/// content `display: hidden` or `display: answer-space` leaves out, or
+/// content `display: hidden` or `display: space` leaves out, or
 /// that a variant condition (`#in-variant`, `#except-variant`) does not
 /// show, is kept with its content and listed in [`Selection::ghosts`]
 /// where another variant shows it, its location one of `ghosts`. What no
@@ -396,7 +396,7 @@ impl Select<'_> {
     }
 
     /// Keeps the block of an element whose content `hidden` or
-    /// `answer-space` leaves out, and records its [`Space`], with the
+    /// `space` leaves out, and records its [`Space`], with the
     /// content as the variant would show it where layout measures it. An
     /// inline element is left out, with a warning.
     fn space(
@@ -435,15 +435,15 @@ impl Select<'_> {
     }
 
     /// Whether layout measures the content of a space (SPEC §6.3): that of
-    /// `hidden`, and that of `answer-space` whose height is the answer's,
-    /// as it has no `rule-lines` and `answer-height: auto`.
+    /// `hidden`, and that of `space` whose height is the answer's,
+    /// as it has no `rule-lines` and `space-height: auto`.
     fn measures(&self, kind: SpaceKind, node: &StyledNode) -> bool {
         match kind {
             SpaceKind::Hidden | SpaceKind::Measure => true,
-            SpaceKind::Answer => {
+            SpaceKind::Sized => {
                 let value = |name: &str| node.style.value(self.props, self.props.builtin(name));
                 let lines = matches!(value("rule-lines"), Some(Style::Int(n)) if *n > 0);
-                let auto = matches!(value("answer-height"), None | Some(Style::Auto));
+                let auto = matches!(value("space-height"), None | Some(Style::Auto));
                 !lines && auto
             }
         }
@@ -830,7 +830,7 @@ impl Select<'_> {
         // (D-153-1).
         let ghost = matches!(
             shown,
-            Shown::Removed | Shown::Space(SpaceKind::Hidden | SpaceKind::Answer)
+            Shown::Removed | Shown::Space(SpaceKind::Hidden | SpaceKind::Sized)
         ) && self
             .ghosts
             .is_some_and(|shown| shown.contains(&node.location))
@@ -884,7 +884,7 @@ impl Select<'_> {
             Some(Style::None) => Shown::Removed,
             Some(Style::Keyword(mode)) => match mode.as_str() {
                 "hidden" => Shown::Space(SpaceKind::Hidden),
-                "answer-space" => Shown::Space(SpaceKind::Answer),
+                "space" => Shown::Space(SpaceKind::Sized),
                 _ => Shown::Kept,
             },
             Some(Style::Call(name, args)) if name.as_str() == "placeholder" => match &args[..] {
@@ -908,11 +908,11 @@ impl Select<'_> {
                  element, which is not a block, is left out and takes no space",
                 "hide a block around it, or leave it out with `display: none`",
             ),
-            SpaceKind::Answer => (
-                "answer-space",
-                "`display: answer-space` makes answer space of blocks only, so the content of \
-                 this element, which is not a block, is left out and nothing takes its place",
-                "give the answer space to a block, such as the one around it",
+            SpaceKind::Sized => (
+                "space",
+                "`display: space` makes space of blocks only, so the content of this element, \
+                 which is not a block, is left out and nothing takes its place",
+                "give the space to a block, such as the one around it",
             ),
             // Evaluation makes every rendering it measures a block.
             SpaceKind::Measure => return,
@@ -1007,7 +1007,7 @@ pub fn is_handout(props: &Properties, root: &StyledNode) -> bool {
     )
 }
 
-/// Whether an element is a block, whose box `hidden` and `answer-space`
+/// Whether an element is a block, whose box `hidden` and `space`
 /// keep ([`crate::model::is_block`]), but not the `doc` element.
 pub(crate) fn is_block(element: &Element) -> bool {
     crate::model::is_block(element.kind)

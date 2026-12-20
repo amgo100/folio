@@ -223,7 +223,7 @@ pub struct DrawItem {
     /// elements of a generated drawing's component that hold primitives
     /// (a series, a gridline), by location.
     pub groups: EcoVec<Location>,
-    /// Whether a variant hides it (`hidden`, `answer-space`): it draws
+    /// Whether a variant hides it (`hidden`, `space`): it draws
     /// nothing and has no label, but keeps its place in the drawing's size
     /// (SPEC §6.3).
     pub hidden: bool,
@@ -322,7 +322,7 @@ pub enum DrawKind {
         minor: EcoVec<Scalar>,
         /// How its ticks look: the style of its part `tick`; `None` where
         /// that part shows nothing (`display: none`, `hidden` or
-        /// `answer-space`), so its ticks have no marks, only their numbers.
+        /// `space`), so its ticks have no marks, only their numbers.
         tick: Option<Box<Look>>,
         /// How far its ticks reach on each side of it: the `tick-length` of
         /// its part `tick`, whether or not that part draws them, which
@@ -431,7 +431,7 @@ impl Collector<'_> {
                 (EcoVec::new(), None)
             }
         };
-        // A drawing that `hidden` or `answer-space` leaves out draws
+        // A drawing that `hidden` or `space` leaves out draws
         // nothing where it stands, not even its description: its space is
         // measured from the drawing as the variant would show it (SPEC
         // §6.3, §6.4).
@@ -887,7 +887,7 @@ impl Collector<'_> {
     /// elements hold primitives as groups do: the children written in it,
     /// such as series, each take the palette entry of its place among the
     /// children of its name that the variant shows (whether or not
-    /// `hidden` or `answer-space` leaves them out where they stand, but
+    /// `hidden` or `space` leaves them out where they stand, but
     /// not where `display: none` or content for other variants does), and
     /// the wrappers its generator made, such as gridlines, none. A wrapper
     /// the generator made inside one of those children, such as a point of
@@ -1218,7 +1218,7 @@ impl Collector<'_> {
                     let part = node.part(name)?;
                     let shown = match this.value(&part.style, "display") {
                         Some(Value::None) => false,
-                        Some(Value::Keyword(k)) => !matches!(k.as_str(), "hidden" | "answer-space"),
+                        Some(Value::Keyword(k)) => !matches!(k.as_str(), "hidden" | "space"),
                         _ => true,
                     };
                     shown.then(|| Box::new(this.look(element, &part.style, nth)))
@@ -1618,7 +1618,7 @@ impl Collector<'_> {
         self.in_state && matches!(self.value(&node.style, "display"), Some(Value::None))
     }
 
-    /// Whether `hidden` or `answer-space` leaves out the element instance
+    /// Whether `hidden` or `space` leaves out the element instance
     /// at `location` here, where it is not the content a space measures.
     fn left_out(&self, location: Location) -> bool {
         self.measuring != Some(location) && self.spaces.contains_key(&(location, None))

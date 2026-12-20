@@ -23,7 +23,7 @@ use super::template::{Compile, TEMPLATE_PARTS, Template};
 use super::value::{Declared, TokenDef, Tokens, Values, ValuesCx, check_property, coerce, compute};
 use crate::component::{ComponentHost, ComponentText, Reason};
 use crate::db::{Build, Db, Project, component_host, source_file};
-use crate::diag::{self, Diagnostic};
+use crate::diag::{self, Diagnostic, Fix};
 use crate::eval;
 use crate::model::{builtin, builtins};
 use crate::pipeline::slides::{
@@ -1929,6 +1929,8 @@ impl<'a> Compiler<'a> {
                 let Some(value) = value else {
                     continue;
                 };
+                let at = keyword_span(decl);
+                let value = self.renamed_value(property, value, span, at);
                 match check_property(&value, property, false) {
                     Err(message) => {
                         let mut diagnostic = Diagnostic::error(
@@ -2363,21 +2365,68 @@ impl<'a> Compiler<'a> {
         }
     }
 
-    /// Resolves the property of a declaration, reporting an unknown one.
+    /// Resolves the property of a declaration, reporting an unknown one,
+    /// and a renamed one with a fix that writes its new name (#1559).
     fn property(&self, decl: ast::Declaration<'_>) -> Option<PropId> {
         let ident = decl.property();
         let namespace = decl.namespace().map(|n| n.get().clone());
-        self.resolve(namespace.as_deref(), ident.get(), &|| ident.span())
+        let mut name = ident.get().as_str();
+        if namespace.is_none()
+            && let Some(new) = renamed_property(name)
+        {
+            self.report(
+                renamed(ident.span(), "property", name, new).with_fix(Fix::replace(
+                    eco_format!("Write `{new}`"),
+                    ident.span(),
+                    new,
+                )),
+            );
+            name = new;
+        }
+        self.resolve(namespace.as_deref(), name, &|| ident.span())
     }
 
     /// Resolves a property named in content, as a key of an `override`
     /// field or a layout hint: `space-before`, `multicol.columns`. `span`
-    /// gives where, worked out only when a name is reported.
+    /// gives where, worked out only when a name is reported. A renamed
+    /// property is warned of and resolved by its new name (#1559).
     pub(super) fn property_named(&self, text: &str, span: &dyn Fn() -> Span) -> Option<PropId> {
         match text.split_once('.') {
             Some((namespace, name)) => self.resolve(Some(namespace), name, span),
-            None => self.resolve(None, text, span),
+            None => match renamed_property(text) {
+                Some(new) => {
+                    self.report(renamed(span(), "property", text, new));
+                    self.resolve(None, new, span)
+                }
+                None => self.resolve(None, text, span),
+            },
         }
+    }
+
+    /// A declared value with a renamed keyword of its property written by
+    /// its new name, warned of at `span` (#1559). `fix` is where the
+    /// keyword is written, for a fix that writes the new one.
+    pub(super) fn renamed_value(
+        &self,
+        property: &Property,
+        value: Declared,
+        span: Span,
+        fix: Option<Span>,
+    ) -> Declared {
+        let old = match &value {
+            Declared::Keyword(word) => word.as_str(),
+            Declared::Value(eval::Value::Str(text)) => text.as_str(),
+            _ => return value,
+        };
+        let Some(new) = renamed_keyword(property, old) else {
+            return value;
+        };
+        let mut diagnostic = renamed(span, "value", old, new);
+        if let Some(at) = fix {
+            diagnostic = diagnostic.with_fix(Fix::replace(eco_format!("Write `{new}`"), at, new));
+        }
+        self.report(diagnostic);
+        Declared::Keyword(Name::new(new).expect("a renamed keyword is a name"))
     }
 
     /// Resolves a property name: built-in and office properties first,
@@ -3326,4 +3375,58 @@ fn is_keyword_value(decl: ast::Declaration<'_>) -> bool {
         (values.next(), values.next()),
         (Some(ast::Expr::None(_) | ast::Expr::Auto(_)), None)
     )
+}
+
+/// Properties renamed before the first edition, by their old names, with
+/// the names that replace them (#1559, D-1559-1). The old names still work,
+/// with a warning.
+const RENAMED_PROPERTIES: &[(&str, &str)] = &[
+    ("answer-height", "space-height"),
+    ("answer-scale", "space-scale"),
+    ("answer-breakable", "space-breakable"),
+];
+
+/// Keywords renamed before the first edition: a built-in property's name,
+/// the old keyword and the new one (#1559, D-1559-1).
+const RENAMED_KEYWORDS: &[(&str, &str, &str)] = &[("display", "answer-space", "space")];
+
+/// The new name of a renamed built-in property.
+fn renamed_property(name: &str) -> Option<&'static str> {
+    RENAMED_PROPERTIES
+        .iter()
+        .find(|(old, _)| *old == name)
+        .map(|(_, new)| *new)
+}
+
+/// The new name of a renamed keyword of a built-in property.
+fn renamed_keyword(property: &Property, word: &str) -> Option<&'static str> {
+    if property.name.namespace.is_some() {
+        return None;
+    }
+    RENAMED_KEYWORDS
+        .iter()
+        .find(|(name, old, _)| *name == property.name.name.as_str() && *old == word)
+        .map(|(_, _, new)| *new)
+}
+
+/// The warning that a name was renamed (#1559): `what` is `property` or
+/// `value`.
+fn renamed(span: Span, what: &str, old: &str, new: &str) -> Diagnostic {
+    Diagnostic::warning(span, eco_format!("the {what} `{old}` is now `{new}`"))
+        .with_code("renamed")
+        .with_hint(eco_format!(
+            "write `{new}`: `{old}` still works until the first edition"
+        ))
+}
+
+/// Where a declaration's value is one bare word, its span.
+fn keyword_span(decl: ast::Declaration<'_>) -> Option<Span> {
+    let mut words = decl
+        .to_untyped()
+        .children()
+        .skip_while(|c| c.kind() != folio_syntax::SyntaxKind::Colon)
+        .filter(|c| !c.kind().is_trivia() && c.kind() != folio_syntax::SyntaxKind::Colon)
+        .filter(|c| c.kind() != folio_syntax::SyntaxKind::Semicolon);
+    let word = words.next()?;
+    (words.next().is_none() && word.kind() == folio_syntax::SyntaxKind::Ident).then(|| word.span())
 }

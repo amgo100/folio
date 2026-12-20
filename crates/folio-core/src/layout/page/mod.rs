@@ -136,7 +136,7 @@ pub struct Pages {
     /// none. The fixpoint keeps its own record of them; these tell a
     /// reader of the pages which numbers they show.
     pub page_refs: PageNumbers,
-    /// The blocks whose content `hidden` or `answer-space` left out, with
+    /// The blocks whose content `hidden` or `space` left out, with
     /// the heights layout gave them (SPEC §6.3): what the Office writers
     /// measure with Folio's layout (§2.1). Each is found by its location
     /// and part; they are in the order layout built them, a space inside
@@ -198,11 +198,11 @@ impl Hash for Pages {
     }
 }
 
-/// The most `answer-scale` multiplies an answer's height by: more is
+/// The most `space-scale` multiplies an answer's height by: more is
 /// taken as this, and the space fits the body anyway.
 pub const MAX_ANSWER_SCALE: f64 = 100.0;
 
-/// The height layout gave a block whose content `hidden` or `answer-space`
+/// The height layout gave a block whose content `hidden` or `space`
 /// left out (SPEC §6.3).
 #[derive(Debug, Clone, Eq, PartialEq, Hash)]
 pub struct SpaceHeight {
@@ -214,11 +214,11 @@ pub struct SpaceHeight {
     pub kind: SpaceKind,
     /// How tall its content box is: for `hidden`, the border box of the
     /// content it held, measured in a discarded layout; for answer space,
-    /// its ruled lines, its `answer-height`, or its content's height times
-    /// `answer-scale`. At most the body's height, less the padding and
+    /// its ruled lines, its `space-height`, or its content's height times
+    /// `space-scale`. At most the body's height, less the padding and
     /// borders of the block and of the blocks open around it, but for
     /// hidden content, ruled lines and answer space with
-    /// `answer-breakable: true`, which may be broken across pages.
+    /// `space-breakable: true`, which may be broken across pages.
     pub height: Abs,
 }
 

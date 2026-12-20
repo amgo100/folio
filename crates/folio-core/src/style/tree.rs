@@ -2152,6 +2152,7 @@ impl<'a> Walker<'a> {
         let prop = self.compiler.property_named(name, at)?;
         let property = self.cascade.properties.get(prop);
         let declared = self.resolve_tokens(value, span, at, applies)?;
+        let declared = self.compiler.renamed_value(property, declared, at(), None);
         if holds_colour(value) {
             diag::report(
                 self.db,
@@ -2539,7 +2540,7 @@ pub(super) fn column_count(style: &ComputedStyle, props: &Properties) -> usize {
 /// which its template places but its conditions read as unset (see
 /// `template::Fields`). Removed: those with `display: none`, those
 /// `show-only` does not keep (SPEC §6.2), and those shown as `hidden` or
-/// `answer-space` of an element that keeps no block for them (§6.3).
+/// `space` of an element that keeps no block for them (§6.3).
 fn hidden_parts(
     props: &Properties,
     style: &ComputedStyle,
@@ -2554,7 +2555,7 @@ fn hidden_parts(
         Some(other) => Some(word(other).into_iter().collect()),
     };
     // Only a block keeps the block of a part shown as `hidden` or
-    // `answer-space`; elsewhere Select leaves the part out.
+    // `space`; elsewhere Select leaves the part out.
     let block = crate::variants::select::is_block(element);
     let mut removed = Vec::new();
     let mut spaces = Vec::new();
@@ -2573,7 +2574,7 @@ fn hidden_parts(
         }
         match child.style.value(props, display) {
             Some(V::None) => removed.push(name.clone()),
-            Some(V::Keyword(k)) if matches!(k.as_str(), "hidden" | "answer-space") => {
+            Some(V::Keyword(k)) if matches!(k.as_str(), "hidden" | "space") => {
                 if block {
                     spaces.push(name.clone());
                 } else {

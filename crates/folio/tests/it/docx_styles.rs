@@ -185,7 +185,7 @@ fn the_export_name_normal_is_normal() {
 #[test]
 fn ruled_lines_take_no_space_from_normal() {
     let world = world(
-        "figure.answer { display: answer-space; rule-lines: 2; rule-spacing: 10mm; }\n",
+        "figure.answer { display: space; rule-lines: 2; rule-spacing: 10mm; }\n",
         "Explain.\n\n#figure(class: \"answer\")[Because.]\n\nMore.\n",
     );
     let (document, styles, _) = compile(&world);
@@ -507,7 +507,7 @@ fn a_table_s_spaces_go_on_the_paragraphs_beside_it() {
 fn a_page_break_goes_before_a_display_formula_or_ruled_lines() {
     let world = world(
         "figure.part { break-before: page; }\n\
-         figure.answer { display: answer-space; rule-lines: 2; break-before: page; }\n",
+         figure.answer { display: space; rule-lines: 2; break-before: page; }\n",
         "Before.\n\n#figure(class: \"part\")[\n$ x = 1 $\n\nAfter the formula.\n]\n\n\
          #figure(class: \"answer\")[Hidden.]\n",
     );

@@ -4,7 +4,7 @@ heading { font: "Source Sans 3", "STIX Two Math"; }
 figure { numbering: "1"; }
 
 // The exam shows ruled lines where the answer goes, and hides the answer.
-figure.answer { display: answer-space; rule-lines: 3; }
+figure.answer { display: space; rule-lines: 3; }
 
 @variant markscheme {
   figure.answer { display: block; border: 0.5pt solid; padding: 4pt; }

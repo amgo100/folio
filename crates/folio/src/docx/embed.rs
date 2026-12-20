@@ -17,7 +17,7 @@
 //! numbers of fields itself.
 //!
 //! Only text the file holds counts (#1034): not the content that a space
-//! of `hidden` or `answer-space` only measures ([`Measured`]), and in a
+//! of `hidden` or `space` only measures ([`Measured`]), and in a
 //! deck, also the text of the slides of its live regions' samples, which
 //! builds of their own set ([`deck_fonts`]).
 //!

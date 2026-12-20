@@ -251,7 +251,7 @@ pub trait GraphicCx {
     /// Whether the instance's child `child` is shown by some variants of
     /// the numbering group only: it stands in content for some variants
     /// (`#in-variant`, `#except-variant`), or a stylesheet hides it in some
-    /// (`display: none`, `show-only`, `hidden`, `answer-space`). It is
+    /// (`display: none`, `show-only`, `hidden`, `space`). It is
     /// drawn for every variant and left out where a variant does not show
     /// it, so what it holds should not shape what every variant shows,
     /// such as an automatic range (SPEC §6.4, §13.3). A child that no

@@ -1091,7 +1091,7 @@ pub(super) struct Flow {
     /// band is equal wherever an edit moved it (SPEC §2.3). Empty in the
     /// flows of notes and cells.
     pub cells: CellOrigins,
-    /// The spaces of `hidden` and `answer-space` laid out, with the
+    /// The spaces of `hidden` and `space` laid out, with the
     /// heights they keep (SPEC §6.3), in the order they were built. Empty
     /// in the flows of notes and cells, whose spaces their build's flow
     /// holds.
@@ -3830,7 +3830,7 @@ impl Builder<'_> {
         }))
     }
 
-    /// The box of a block whose content `hidden` or `answer-space` left out
+    /// The box of a block whose content `hidden` or `space` left out
     /// (SPEC §6.3), which holds nothing, or `boxed` for any other block;
     /// and for a space, the blank leaves it holds (a hidden block's, or
     /// the slices of breakable answer space), or `None` for any other
@@ -3844,8 +3844,8 @@ impl Builder<'_> {
     /// what it would there, so that it breaks where the content would. A
     /// hidden cell, which its band sets whole, is a box as tall as the
     /// content. Answer space keeps its box and its ruled lines; without
-    /// them, its content box is `answer-height` tall, or, for `auto`, as
-    /// tall as the content's times `answer-scale`, and at least its
+    /// them, its content box is `space-height` tall, or, for `auto`, as
+    /// tall as the content's times `space-scale`, and at least its
     /// `min-height`.
     fn space(
         &mut self,
@@ -3940,11 +3940,11 @@ impl Builder<'_> {
                 });
                 return (self.shared.block(Arc::new(sized), self.now), Some(blanks));
             }
-            SpaceKind::Answer if sized.rules.is_some() => {
+            SpaceKind::Sized if sized.rules.is_some() => {
                 let breakable = matches!(
                     block
                         .style
-                        .value(self.props, super::builtin(self.props, "answer-breakable")),
+                        .value(self.props, super::builtin(self.props, "space-breakable")),
                     Some(Value::Bool(true))
                 );
                 let rules = sized.rules.as_mut().expect("checked");
@@ -3953,16 +3953,16 @@ impl Builder<'_> {
                 let rules = sized.rules.as_ref().expect("checked");
                 (rules.spacing * rules.count as f64).max(sized.min_height.min(room))
             }
-            SpaceKind::Answer => {
+            SpaceKind::Sized => {
                 let value = |name: &str| {
                     block
                         .style
                         .value(self.props, super::builtin(self.props, name))
                 };
-                let height = match value("answer-height") {
+                let height = match value("space-height") {
                     Some(Value::Length(height)) => *height,
                     _ => {
-                        let scale = value("answer-scale")
+                        let scale = value("space-scale")
                             .and_then(crate::style::number)
                             .map_or(1.0, |n| n.clamp(0.0, MAX_ANSWER_SCALE));
                         let inset = sized.inset();
@@ -3975,8 +3975,7 @@ impl Builder<'_> {
                     }
                 };
                 let full = sized.min_height.max(height);
-                if matches!(value("answer-breakable"), Some(Value::Bool(true)))
-                    && full > Abs::zero()
+                if matches!(value("space-breakable"), Some(Value::Bool(true))) && full > Abs::zero()
                 {
                     // Slices a page break may fall between, as between
                     // ruled lines with `rule-breakable: true`.

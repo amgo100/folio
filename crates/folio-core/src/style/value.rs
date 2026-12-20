@@ -179,8 +179,8 @@ fn bounded(pt: f64) -> Result<f64, EcoString> {
 }
 
 /// The number a computed value holds, for a property whose type takes a
-/// number: an integer is a number too, so `answer-scale: 2` reads as
-/// `answer-scale: 2.0` does. `None` for a value of another kind.
+/// number: an integer is a number too, so `space-scale: 2` reads as
+/// `space-scale: 2.0` does. `None` for a value of another kind.
 pub(crate) fn number(value: &Value) -> Option<f64> {
     match value {
         Value::Number(n) => Some(n.get()),
@@ -574,9 +574,9 @@ fn out_of_range(
             _ => None,
         },
         // SPEC §6.3, D-640-1: a scale of the answer's height.
-        "answer-scale" => match number(computed) {
+        "space-scale" => match number(computed) {
             Some(n) if !(n > 0.0 && n <= MAX_ANSWER_SCALE) => Some(eco_format!(
-                "`answer-scale` is above 0 and at most {MAX_ANSWER_SCALE}, not {n}"
+                "`space-scale` is above 0 and at most {MAX_ANSWER_SCALE}, not {n}"
             )),
             _ => None,
         },
