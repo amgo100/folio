@@ -14,6 +14,9 @@ use host::FolioHost;
 /// A paper and its mark scheme in a numbering group, with every element
 /// of the component, the mark-scheme table and the total marks.
 pub(super) const MANIFEST: &str = r#"
+[components]
+exam = {}
+
 [project]
 entry = "main.fol"
 edition = "2027"
@@ -67,6 +70,9 @@ Total: #exam.total-marks() marks.
 
 /// A project without variants.
 const PLAIN_MANIFEST: &str = r#"
+[components]
+exam = {}
+
 [project]
 entry = "main.fol"
 edition = "2027"

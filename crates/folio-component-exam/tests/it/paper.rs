@@ -11,6 +11,9 @@ fn name(text: &str) -> Name {
 }
 
 const MANIFEST: &str = r#"
+[components]
+exam = {}
+
 [project]
 entry = "main.fol"
 edition = "2027"
@@ -310,14 +313,22 @@ fn an_answer_with_too_many_lines_is_a_warning() {
     assert_eq!(codes, ["exam.answer-lines"]);
 }
 
+/// A project uses the exam only when it declares it (SPEC §3.6,
+/// D-1557-1): a question in one that does not is an error that names the
+/// line to add.
 #[test]
-fn a_project_can_disable_the_exam() {
-    let manifest = format!("{MANIFEST}\n[components]\ndisable = [\"exam\"]\n");
+fn a_project_that_does_not_declare_the_exam_cannot_use_it() {
+    let manifest = MANIFEST.replace("exam = {}\n", "");
     let world = world(&manifest, "", "#question[A.]\n");
     let diagnostics = diagnostics(&world, "exam");
+    let undeclared = diagnostics
+        .iter()
+        .find(|d| d.code.as_deref() == Some("component-undeclared"))
+        .unwrap_or_else(|| panic!("{diagnostics:?}"));
+    assert!(undeclared.message.contains("question"), "{undeclared:?}");
     assert!(
-        diagnostics.iter().any(|d| d.message.contains("question")),
-        "{diagnostics:?}"
+        undeclared.hints.iter().any(|h| h.contains("exam = {}")),
+        "{undeclared:?}"
     );
 }
 

@@ -53,7 +53,8 @@ fn explicit(text: &str) -> String {
 fn world(styles: &str, text: &str) -> World {
     let manifest = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
                     lang = \"en-GB\"\nstyles = [\"styles/main.fsty\"]\n\n\
-                    [variants.slides]\ntargets = [\"pptx\"]\n";
+                    [variants.slides]\ntargets = [\"pptx\"]\n\n\
+                    [components]\ninputs = {}\nmulticol = {}\ntimer = {}\n";
     let mut world = World::new(manifest).unwrap();
     world
         .set_source(
@@ -1207,7 +1208,7 @@ fn exam_deck_of(variant: &str, text: &str) -> (Vec<(String, String)>, Vec<String
     let manifest = format!(
         "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
          lang = \"en-GB\"\nstyles = [\"styles/main.fsty\"]\n\n\
-         [variants.{variant}]\ntargets = [\"pptx\"]\n"
+         [variants.{variant}]\ntargets = [\"pptx\"]\n\n[components]\nexam = {{}}\n"
     );
     let mut world = World::new(&manifest).unwrap();
     world.set_source("styles/main.fsty", MASTER).unwrap();

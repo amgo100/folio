@@ -334,7 +334,7 @@ exam 0.0.0: first-party; interface 1; namespace exam; targets pdf, docx, pptx; s
 | `--root <DIR>` | The project folder |
 | `--color <WHEN>` | `auto`, `always` or `never` |
 
-- A component the project switches off with `disable` is listed as `disabled`.
+- A first-party component the project does not declare is listed as not declared: the project cannot use its elements until `[components]` declares it.
 - A package with errors is left out of the list; its errors are printed, and the command ends with status 1.
 
 ## `folio components update`
@@ -445,7 +445,7 @@ Without any variant, the document is built once, for PDF. See [the variants guid
 
 | Key | Meaning |
 | --- | --- |
-| `disable` | First-party components to switch off, such as `["exam"]`. First-party components are on by default and need no declaration. The names `exam`, `multicol`, `plot`, `timer` and `inputs` are accepted, but at present Folio has only the exam component, so disabling the others changes nothing |
+| `<name> = {}` | A first-party component the project uses: `exam`, `multicol`, `plot`, `timer` or `inputs`. It comes with Folio, so it has no path or version. A project uses only the components it declares: `#question` in a project that does not declare `exam` is an error that names the line to add |
 | `"<name>" = { path = ".." }` | A package: a folder with a `folio-package.toml`, its content files and its stylesheets, such as a school's house style. Its elements and properties are used like a component's, by name (`callout`) or by namespace (`house.callout` for `@school/house`). The path is relative to the project and may lead out of it. Lock it with [`folio components update`](#folio-components-update) |
 | `"<name>" = { version = ".." }` | A component from a registry. Accepted, but there is no registry yet: the build fails with "component `<name>` cannot be loaded" |
 

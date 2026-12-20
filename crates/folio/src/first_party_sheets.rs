@@ -1,14 +1,15 @@
 // The default stylesheets of the first-party components, compiled:
-// written by the test `component_rules` of `folio-core` (see `base.rs`),
-// not by hand. `FOLIO_BLESS=1 cargo test -p folio-core --test it
-// component_rules::` writes it again.
+// written by the test `component_rules` of `folio-core` (see its
+// `style/base.rs`), not by hand, and handed to the core when the
+// components are registered. `FOLIO_BLESS=1 cargo test -p folio-core
+// --test it component_rules::` writes it again.
 
 #![allow(clippy::all)]
 
-use super::*;
+use folio_core::style::precompiled::*;
 
 #[rustfmt::skip]
-pub(super) const SHEETS: &[Precompiled] = &[
+pub(crate) const SHEETS: &[Precompiled] = &[
     Precompiled { component: "exam", text: TEXT_0, items: 73, rules: sheet_0 },
     Precompiled { component: "plot", text: TEXT_1, items: 12, rules: sheet_1 },
     Precompiled { component: "timer", text: TEXT_2, items: 1, rules: sheet_2 },

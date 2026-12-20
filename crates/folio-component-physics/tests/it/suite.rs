@@ -20,7 +20,7 @@ lang = "en-GB"
 styles = ["styles/main.fsty"]
 
 [components]
-physics = { version = "0" }
+physics = {}
 
 [variants.notes]
 targets = ["pdf", "docx", "pptx", "live"]

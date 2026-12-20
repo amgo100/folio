@@ -8,7 +8,7 @@ styles = ["styles/physics.fsty"]
 # SPEC §13.6: the physics component's named constants and units beyond SI,
 # declared, as every project that uses them declares them (D-1560-1).
 [components]
-physics = { version = "0" }
+physics = {}
 
 [variants.notes]
 targets = ["pdf", "docx"]

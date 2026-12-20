@@ -156,6 +156,7 @@ mod tex;
 mod text;
 mod trailers;
 mod typing;
+mod undeclared;
 mod units;
 mod unsupported;
 mod untrusted_images;

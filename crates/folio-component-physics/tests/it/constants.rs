@@ -7,7 +7,7 @@ use folio_component_physics::{constants, units};
 
 fn world(declared: bool, lang: &str, text: &str) -> World {
     let components = if declared {
-        "\n[components]\nphysics = { version = \"0\" }\n"
+        "\n[components]\nphysics = {}\n"
     } else {
         ""
     };

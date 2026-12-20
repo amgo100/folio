@@ -5,6 +5,9 @@ compiler = "{compiler}"
 lang = "en-GB"
 styles = ["styles/exam.fsty"]
 
+[components]
+exam = {}
+
 # The question paper and its mark scheme, from the same source: the paper
 # shows answer space where the mark scheme shows the answers.
 [variants.exam]

@@ -24,7 +24,7 @@ The component comes with Folio, but a project uses it only when its
 
 ```toml
 [components]
-physics = { version = "0" }
+physics = {}
 ```
 
 ## Constants

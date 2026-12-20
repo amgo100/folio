@@ -4,8 +4,8 @@
 //!
 //! The core sees components only through the [`Registry`] of
 //! `folio-component`; it never names a component's crate. A project uses
-//! every registered first-party component it does not disable, and every
-//! other registered component it declares in `[components]`.
+//! the registered components it declares in `[components]`, first-party
+//! or not (D-1557-1).
 
 use std::fmt::{self, Display, Formatter};
 use std::ops::Range;
@@ -16,10 +16,10 @@ use folio_component::{
     TemplateDecl,
 };
 use folio_syntax::ast::{self, AstNode, StyleItem};
-use folio_syntax::{DiagSpanKind, Source, Span};
+use folio_syntax::{DiagSpan, DiagSpanKind, Source, Span};
 
-use crate::diag::Diagnostic;
-use crate::project::{Bindings, ComponentSource, Components};
+use crate::diag::{Diagnostic, Fix};
+use crate::project::{Bindings, ComponentSource, Components, Insertion, is_first_party};
 
 /// Errors for the components a project declares in `[components]` that the
 /// compiler cannot host, at each one's key: a component declared by
@@ -55,6 +55,9 @@ pub fn unhosted(registry: &Registry, components: &Components) -> Vec<Diagnostic>
 pub struct ComponentHost {
     components: Vec<Hosted>,
     bindings: Bindings,
+    /// The first-party components registered that the project does not
+    /// declare, whose names an error names (D-1557-1).
+    undeclared: Vec<Registered>,
 }
 
 /// A component in use.
@@ -80,8 +83,12 @@ impl ComponentHost {
     ) -> Result<Self, Vec<TemplateError>> {
         let mut errors = Vec::new();
         let mut hosted = Vec::new();
+        let mut undeclared = Vec::new();
         for registered in registry.components() {
             if !components.is_enabled(registered.name().as_str()) {
+                if is_first_party(registered.name()) {
+                    undeclared.push(registered.clone());
+                }
                 continue;
             }
             let namespace = registered.manifest.namespace();
@@ -109,6 +116,7 @@ impl ComponentHost {
         Ok(Self {
             components: hosted,
             bindings: bindings.clone(),
+            undeclared,
         })
     }
 
@@ -222,6 +230,65 @@ impl ComponentHost {
         self.generator(element).is_some()
     }
 
+    /// The first-party component, registered but not declared in
+    /// `folio.toml`, that has an element or property of a name that no
+    /// component in use has (SPEC §3.6, D-1557-1): what the error about
+    /// the name says to declare. A qualified name is looked up in the
+    /// component of its namespace; a bare namespace (`inputs` in
+    /// `inputs.slider`, written in content as a variable) is `name`'s name
+    /// with no namespace and the kind's item ignored.
+    pub fn undeclared(&self, kind: Kind, name: &QualifiedName) -> Option<Undeclared<'_>> {
+        let has = |c: &Registered, item: &str| match kind {
+            Kind::Element => c.element(item).is_some(),
+            Kind::Property => c.property(item).is_some(),
+        };
+        let component = match &name.namespace {
+            Some(namespace) => self
+                .undeclared
+                .iter()
+                .find(|c| &c.manifest.namespace() == namespace && has(c, name.name.as_str())),
+            None => self.undeclared.iter().find(|c| has(c, name.name.as_str())),
+        }?;
+        Some(Undeclared {
+            component: component.name(),
+            insert_at: None,
+        })
+    }
+
+    /// The first-party component, registered but not declared, with a
+    /// page-furniture function `function` that no component in use has:
+    /// `turn-over()` in a footer's `content` (D-1557-1).
+    pub fn undeclared_furniture(&self, function: &str) -> Option<Undeclared<'_>> {
+        let has = |c: &Registered| {
+            c.declarations
+                .furniture
+                .iter()
+                .any(|f| f.name.as_str() == function)
+        };
+        if self.components().any(has) {
+            return None;
+        }
+        let component = self.undeclared.iter().find(|c| has(c))?;
+        Some(Undeclared {
+            component: component.name(),
+            insert_at: None,
+        })
+    }
+
+    /// The first-party component, registered but not declared, whose
+    /// namespace is `namespace`: `exam` in `exam.total-marks()` written in
+    /// content (D-1557-1).
+    pub fn undeclared_namespace(&self, namespace: &str) -> Option<Undeclared<'_>> {
+        let component = self
+            .undeclared
+            .iter()
+            .find(|c| c.manifest.namespace().as_str() == namespace)?;
+        Some(Undeclared {
+            component: component.name(),
+            insert_at: None,
+        })
+    }
+
     /// Resolves an element name, qualified (`exam.question`) or not
     /// (`question`).
     pub fn element(
@@ -332,6 +399,93 @@ impl ComponentHost {
             _ => Err(error(Reason::Ambiguous(
                 candidates.iter().map(|(c, _)| c.name().clone()).collect(),
             ))),
+        }
+    }
+}
+
+/// A first-party component that a project uses without declaring it
+/// ([`ComponentHost::undeclared`]), with where `folio.toml` takes its
+/// declaration once [`Undeclared::at`] gives it.
+#[derive(Debug, Clone, Copy)]
+pub struct Undeclared<'a> {
+    /// The component.
+    pub component: &'a ComponentName,
+    insert_at: Option<&'a Insertion>,
+}
+
+impl Undeclared<'_> {
+    /// The code of the errors about a name of an undeclared component.
+    pub const CODE: &'static str = "component-undeclared";
+
+    /// The same, with the place where `folio.toml` takes a declaration
+    /// ([`crate::db::component_insertion`]), which its fix needs. The host
+    /// does not keep it, so that an edit of `folio.toml` that only moves
+    /// it leaves the host equal.
+    pub fn at<'b>(self, insert_at: Option<&'b Insertion>) -> Undeclared<'b>
+    where
+        Self: 'b,
+    {
+        Undeclared {
+            component: self.component,
+            insert_at,
+        }
+    }
+
+    /// The message of the error about a name, written as `written`, of
+    /// the component: "`question` is an element of the `exam` component,
+    /// which folio.toml does not declare". `kind` is `None` for the
+    /// component's namespace, `exam` in `exam.total-marks()`.
+    pub fn message(&self, kind: Option<Kind>, written: &str) -> EcoString {
+        let what = match kind {
+            Some(Kind::Element) => "an element of",
+            Some(Kind::Property) => "a property of",
+            None => "the namespace of",
+        };
+        self.message_of(&eco_format!("`{written}` is {what}"))
+    }
+
+    /// The message that `said` (such as "`turn-over()` is a page-furniture
+    /// function of") the component, which folio.toml does not declare.
+    pub fn message_of(&self, said: &str) -> EcoString {
+        eco_format!(
+            "{said} the `{}` component, which folio.toml does not declare",
+            self.component
+        )
+    }
+
+    /// The hint that says which line to add.
+    pub fn hint(&self) -> EcoString {
+        eco_format!(
+            "add `{} = {{}}` under `[components]` in folio.toml",
+            self.component
+        )
+    }
+
+    /// The fix that adds the line, where the manifest takes one.
+    pub fn fix(&self) -> Option<Fix> {
+        let component = self.component.as_str();
+        let insertion = self.insert_at?;
+        let components = Components {
+            insert_at: Some(insertion.clone()),
+            ..Components::default()
+        };
+        components.declaration_fix(component)
+    }
+
+    /// The error about a name of the component at `span`, with its code,
+    /// hint and fix.
+    pub fn diagnostic(
+        &self,
+        span: impl Into<DiagSpan>,
+        kind: Option<Kind>,
+        written: &str,
+    ) -> Diagnostic {
+        let diagnostic = Diagnostic::error(span, self.message(kind, written).to_string())
+            .with_code(Self::CODE)
+            .with_hint(self.hint());
+        match self.fix() {
+            Some(fix) => diagnostic.with_fix(fix),
+            None => diagnostic,
         }
     }
 }
@@ -583,7 +737,7 @@ impl ComponentText {
         };
         // Every detached source has the same id: a span number is this
         // text's only if this text has a node with it.
-        let here = |span: &folio_syntax::DiagSpan| match span.get() {
+        let here = |span: &DiagSpan| match span.get() {
             DiagSpanKind::Number { id, num, sub_range } if id == source.id() => {
                 source.range(num, sub_range)
             }

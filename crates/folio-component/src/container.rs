@@ -226,13 +226,103 @@ pub struct ContainerDecl {
     pub name: Name,
     /// The name of the component's property that opens it.
     pub trigger: Name,
+    /// How the Word and PowerPoint writers set what it lays out, where it
+    /// is a set of columns they can write natively (SPEC §3.2, §11):
+    /// `None` for a container they write as one column.
+    pub office_columns: Option<OfficeColumns>,
 }
 
 impl ContainerDecl {
     /// A container named `name`, opened by the component's property
-    /// `trigger`.
+    /// `trigger`, which the Office writers write as one column.
     pub fn new(name: Name, trigger: Name) -> Self {
-        Self { name, trigger }
+        Self {
+            name,
+            trigger,
+            office_columns: None,
+        }
+    }
+
+    /// The container, which the Office writers write as the columns that
+    /// `columns` names (SPEC §11.2, §11.3).
+    pub fn with_office_columns(mut self, columns: OfficeColumns) -> Self {
+        self.office_columns = Some(columns);
+        self
+    }
+}
+
+/// How the Word and PowerPoint writers set a container's content as
+/// columns of their own (SPEC §3.2, §11.2, §11.3): Word as a section's
+/// columns (`w:cols`), PowerPoint as a text body's (`numCol`, `spcCol`).
+/// Each field names one of the component's properties, whose computed
+/// value on the element the writers read; the core names no component's
+/// properties itself (#1558).
+#[derive(Debug, Clone, Eq, PartialEq, Hash)]
+#[non_exhaustive]
+pub struct OfficeColumns {
+    /// The property that gives the number of columns, an integer: fewer
+    /// than two is one column.
+    pub count: Name,
+    /// The property that gives the space between two columns, a length;
+    /// any other value, or none named, is the element's font size.
+    pub gap: Option<Name>,
+    /// The property that draws a rule between columns where it is not
+    /// `none`.
+    pub rule: Option<Name>,
+    /// The property whose keyword `all` makes a block inside the columns
+    /// span them, as one column across their width.
+    pub span: Option<Name>,
+    /// Values the writers cannot express, each a property and its keyword
+    /// (`auto` also matching the value `auto`): an element that takes one
+    /// is listed in the export report.
+    pub unexpressed: EcoVec<(Name, Name)>,
+}
+
+impl OfficeColumns {
+    /// Columns counted by the property `count`, with no gap, rule or
+    /// spanning property, and nothing the writers cannot express.
+    pub fn new(count: Name) -> Self {
+        Self {
+            count,
+            gap: None,
+            rule: None,
+            span: None,
+            unexpressed: EcoVec::new(),
+        }
+    }
+
+    /// The columns with the space between them given by `gap`.
+    pub fn with_gap(mut self, gap: Name) -> Self {
+        self.gap = Some(gap);
+        self
+    }
+
+    /// The columns with a rule between them where `rule` is not `none`.
+    pub fn with_rule(mut self, rule: Name) -> Self {
+        self.rule = Some(rule);
+        self
+    }
+
+    /// The columns, which a block spans where its `span` is `all`.
+    pub fn with_span(mut self, span: Name) -> Self {
+        self.span = Some(span);
+        self
+    }
+
+    /// The columns, with `keyword` of `property` listed in the export
+    /// report as what the writers cannot express.
+    pub fn with_unexpressed(mut self, property: Name, keyword: Name) -> Self {
+        self.unexpressed.push((property, keyword));
+        self
+    }
+
+    /// Every property the mapping names.
+    pub fn properties(&self) -> impl Iterator<Item = &Name> {
+        std::iter::once(&self.count)
+            .chain(&self.gap)
+            .chain(&self.rule)
+            .chain(&self.span)
+            .chain(self.unexpressed.iter().map(|(p, _)| p))
     }
 }
 
