@@ -161,11 +161,15 @@ struct Walk<'a> {
 
 impl<'a> Walk<'a> {
     fn visit(&mut self, element: &'a Element, depth: usize, context: Context<'a>) {
+        // What the build leaves out is not listed, nor anything in it.
+        if !self.shown.contains_key(&element.location) {
+            return;
+        }
         let name = element.name.to_string();
         let namespace = element.name.namespace.as_ref().map(|n| n.as_str());
         let entry = if element.kind == ElementKind::Slide {
             Some((EntryKind::Slide, Context::Slide))
-        } else if name == "section" && context != Context::Slide && heading(element).is_some() {
+        } else if name == "section" && context == Context::Body && heading(element).is_some() {
             Some((EntryKind::Section, Context::Body))
         } else if (self.starts_slide)(element) {
             namespace.map(|ns| (EntryKind::Item, Context::Item(ns)))

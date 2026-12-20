@@ -193,7 +193,8 @@ fn a_title_never_shows_what_the_build_leaves_out() {
     world
         .set_source(
             "main.fol",
-            "= #in-variant(\"markscheme\")[Marking notes] Forces\n\nText.\n",
+            "= #in-variant(\"markscheme\")[Marking notes] Forces\n\nText.\n\n\
+             #in-variant(\"markscheme\")[\n= Answers\n\nAll of them.\n]\n",
         )
         .unwrap();
     let exam = Name::new("exam").unwrap();
@@ -203,4 +204,9 @@ fn a_title_never_shows_what_the_build_leaves_out() {
     let markscheme = Name::new("markscheme").unwrap();
     let (out, _) = entries(&world, Target::Pdf, Some(&markscheme));
     assert!(out[0].title.contains("Marking notes"), "{:?}", out[0].title);
+    assert_eq!(
+        out.len(),
+        2,
+        "the mark scheme's own section is listed there only: {out:#?}"
+    );
 }

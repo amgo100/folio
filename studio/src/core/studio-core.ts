@@ -348,6 +348,9 @@ export class StudioCore {
   open(name: string, files: ProjectFile[], held: string[] = []): string | null {
     this.held = new Set(held.map((p) => p.normalize("NFC").toLowerCase()));
     this.modified.clear();
+    // Steps on disk still waiting were the other project's.
+    for (const answer of this.asked.values()) answer("another project opened");
+    this.asked.clear();
     this.store.files.clear();
     for (const file of files) this.store.files.set(file.path, file.bytes);
     this.name = name;
@@ -437,7 +440,9 @@ export class StudioCore {
     if (!/\.(fol|fsty)$/u.test(checked)) throw new Error("a new file is a source (.fol) or a stylesheet (.fsty)");
     const bytes = new TextEncoder().encode(text);
     // Made on disk first, where no file of that name may be, read or not.
+    const epoch = this.epoch;
     await this.onDisk({ type: "create", path: checked, bytes });
+    if (this.epoch !== epoch) throw new Error("another project opened");
     this.store.files.set(checked, bytes);
     this.took([checked]);
     return checked;
@@ -466,8 +471,13 @@ export class StudioCore {
     if (extension(checked) !== extension(from)) {
       throw new Error(`${from} keeps its extension (${extension(from) || "none"}): a rename does not change what a file is`);
     }
+    const epoch = this.epoch;
     await this.onDisk({ type: "rename", from, to: checked });
-    if (this.modified.get(from) || this.store.files.get(from) !== bytes) {
+    if (this.epoch !== epoch) throw new Error("another project opened");
+    // The watcher may have seen the old name go already; a save or an edit
+    // meanwhile leaves it changed.
+    const now = this.store.files.get(from);
+    if (this.modified.get(from) || (now !== undefined && now !== bytes)) {
       // Edited or saved while the disk moved it: moved back, so the edit
       // stays with its file.
       await this.onDisk({ type: "rename", from: checked, to: from });
