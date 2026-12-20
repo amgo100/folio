@@ -21,9 +21,6 @@ pub(crate) struct JsVersions {
     /// The commit the addon was built from, or `null` when its build did
     /// not name one in `FOLIO_COMMIT`.
     pub commit: Option<String>,
-    /// The optional parts of the compiler the addon has: `spell` where
-    /// it was built with it.
-    pub features: Vec<String>,
 }
 
 /// The addon's host API and compiler versions.
@@ -34,7 +31,6 @@ pub(crate) fn js_version() -> JsVersions {
         api: versions.api.to_owned(),
         compiler: versions.compiler.to_owned(),
         commit: versions.commit.map(str::to_owned),
-        features: versions.features.into_iter().map(str::to_owned).collect(),
     }
 }
 

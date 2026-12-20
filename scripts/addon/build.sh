@@ -122,7 +122,7 @@ else
   "description": "Folio as a Node.js native addon for host applications (prebuilt; docs/addon.md).",
   "license": "Apache-2.0",
   "main": "index.js",
-  "files": ["index.js", "*.node", "build/", "LICENSE", "NOTICE", "THIRD-PARTY-LICENCES-*.txt"],
+  "files": ["index.js", "*.node", "build/", "dictionaries/", "LICENSE", "NOTICE", "THIRD-PARTY-LICENCES-*.txt"],
   "folio": {
     "commit": "$commit",
     "compiler": "$compiler",
@@ -131,6 +131,8 @@ else
 }
 EOF
     cp "$root/scripts/addon/index.js" "$root/LICENSE" "$root/NOTICE" "$pkg/"
+    # Spell checking's dictionaries, which the host loads (D-1587-1).
+    cp -R "$root/dictionaries" "$pkg/"
 fi
 
 cargo_home=${CARGO_HOME:-$HOME/.cargo}

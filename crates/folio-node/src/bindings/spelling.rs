@@ -1,9 +1,10 @@
-//! Spell checking (`crate::spelling`) as `Project.spelling`,
-//! `Project.spellingAsync`, `Project.suggest` and `Project.correction`.
+//! Spell checking (`crate::spelling`) as `loadDictionary`,
+//! `dictionaries`, `Project.spelling`, `Project.spellingAsync`,
+//! `Project.suggest` and `Project.correction`.
 
 use napi::Env;
 use napi::Task;
-use napi::bindgen_prelude::{AbortSignal, Error, PromiseRaw, Result};
+use napi::bindgen_prelude::{AbortSignal, Buffer, Error, PromiseRaw, Result};
 use napi_derive::napi;
 
 use super::jobs::{Cancellable, job_error, spawn};
@@ -41,11 +42,32 @@ fn misspellings(found: Vec<folio::spell::Misspelling>) -> Vec<JsMisspelling> {
         .collect()
 }
 
+/// Loads the dictionary of a language (a BCP 47 tag such as `en-GB` or
+/// `pl`) for every project, from its affix file and its word list, plain
+/// or compressed with zlib (`.dic.zz`), as the package's `dictionaries`
+/// folder holds them (from API 0.2.46, D-1587-1). It replaces a dictionary
+/// of the same name, case ignored, and is read the first time text in its
+/// language is checked. Throws where the name is not a language tag or a
+/// file is not text.
+#[napi(js_name = "loadDictionary")]
+#[cfg_attr(test, allow(dead_code))]
+pub(crate) fn js_load_dictionary(name: String, aff: Buffer, dic: Buffer) -> Result<()> {
+    crate::spelling::load_dictionary(&name, &aff, &dic).map_err(js)
+}
+
+/// The names of the dictionaries loaded, in order (from API 0.2.46).
+#[napi(js_name = "dictionaries")]
+#[cfg_attr(test, allow(dead_code))]
+pub(crate) fn js_dictionaries() -> Vec<String> {
+    crate::spelling::dictionaries()
+}
+
 #[napi]
 impl JsProject {
     /// The misspelled words of a build's text, in the order of its
-    /// paragraphs: what the dictionaries of their languages (English and
-    /// Polish built in) do not have. Text a stylesheet or component
+    /// paragraphs: what the dictionaries of their languages, as loaded with
+    /// `loadDictionary`, do not have; text in a language without one is not
+    /// checked. Text a stylesheet or component
     /// writes, `raw`, formulas and labels are not checked.
     #[napi]
     pub fn spelling(

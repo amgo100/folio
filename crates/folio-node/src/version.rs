@@ -21,7 +21,7 @@ use folio::{Diagnostic, World};
 use serde::Serialize;
 
 /// The version of the host API, as `major.minor.patch`.
-pub const API_VERSION: &str = "0.2.45";
+pub const API_VERSION: &str = "0.2.46";
 
 /// A version as `major.minor.patch`, without pre-release or build parts.
 fn parse(text: &str) -> Option<(u64, u64, u64)> {
@@ -60,15 +60,7 @@ pub struct Versions {
     /// `FOLIO_COMMIT` ([`folio::portable::COMMIT`]): the commit an agent
     /// builds the command line from while no releases are published.
     pub commit: Option<&'static str>,
-    /// The optional parts of the compiler this addon was built with
-    /// ([`FEATURES`]).
-    pub features: Vec<&'static str>,
 }
-
-/// The Cargo features an embedder may leave out (D-1565-1), each with
-/// whether this build has it: `spell` (spell checking with the built-in
-/// dictionaries). Citations are a component (D-1586-1), not a feature.
-pub const FEATURES: [(&str, bool); 1] = [("spell", cfg!(feature = "spell"))];
 
 /// The versions of the addon.
 pub fn versions() -> Versions {
@@ -76,11 +68,6 @@ pub fn versions() -> Versions {
         api: API_VERSION,
         compiler: folio::VERSION,
         commit: folio::portable::COMMIT,
-        features: FEATURES
-            .iter()
-            .filter(|(_, on)| *on)
-            .map(|(name, _)| *name)
-            .collect(),
     }
 }
 

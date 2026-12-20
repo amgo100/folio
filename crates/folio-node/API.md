@@ -24,6 +24,19 @@ Prebuilt binaries for hosts, and how a host bundles them, are in
 
 Each version lists what it adds and, before 1.0, what it breaks.
 
+## 0.2.46
+
+Spelling is a module the host opts into (SPEC §12.4, #1587, D-1587-1):
+the addon carries no dictionaries. `loadDictionary(name, aff, dic)` loads
+a language's dictionary (a BCP 47 tag such as `en-GB` or `pl`; an affix
+file and a word list, plain or compressed with zlib, as the package's
+`dictionaries/` folder holds them) for every project, replacing one of the
+same name, and `dictionaries()` lists those loaded. Until a host loads one,
+`Project.spelling` finds nothing in its language and `Project.suggest`
+suggests nothing. `version().features` is gone, with the Cargo feature
+`spell` it listed. Breaks a host that relied on the built-in English and
+Polish dictionaries, or read `features`.
+
 ## 0.2.45
 
 `version().features` no longer lists `citations`: citations and

@@ -6,7 +6,15 @@ use folio_node::host::Host;
 use folio_node::pages::OverlayRequest;
 use folio_render::Mark;
 
+/// A host with the repository's English and Polish dictionaries loaded,
+/// as an application loads them (D-1587-1).
 fn host(text: &str) -> Host {
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../dictionaries");
+    for (name, dic) in [("en-GB", "en-GB.dic.zz"), ("pl", "pl.dic.zz")] {
+        let aff = std::fs::read(dir.join(format!("{name}.aff"))).expect("an affix file");
+        let dic = std::fs::read(dir.join(dic)).expect("a word list");
+        folio_node::spelling::load_dictionary(name, &aff, &dic).expect("a dictionary");
+    }
     let mut host = Host::new(
         "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
          lang = \"en-GB\"\nstyles = [\"main.fsty\"]\n",

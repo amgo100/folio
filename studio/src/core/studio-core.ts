@@ -292,6 +292,8 @@ export interface AddonTyping {
 /** What Studio needs of folio-node. */
 export interface Addon {
   version(): { api: string; compiler: string };
+  /** Loads a language's spelling dictionary, from API 0.2.46 (D-1587-1; `dictionaries.ts`). */
+  loadDictionary?(name: string, aff: Uint8Array, dic: Uint8Array): void;
   /** The project templates `folio new` writes, from API 0.2.31 (#160). */
   templates?(): import("../shared/messages.ts").Template[];
   Project: { open(store: Store): AddonProject };

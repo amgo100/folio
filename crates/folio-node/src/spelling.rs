@@ -9,26 +9,39 @@
 //! checker serves every project of the process and keeps what it found for
 //! each word, so checking again after an edit looks up only new words.
 //!
-//! Built without the Cargo feature `spell` (D-1565-1), the addon carries no
-//! dictionaries: a check finds nothing, a word has no suggestions, and
-//! `version().features` does not list `spell`.
+//! The addon carries no dictionaries (D-1587-1): the host loads those of
+//! the languages it wants with [`load_dictionary`], from the files it ships
+//! (the repository's `dictionaries` directory, which `scripts/addon` puts
+//! in the package). Until it does, a check finds nothing and a word has no
+//! suggestions; a dictionary is read the first time text in its language
+//! is checked.
 
-#[cfg(feature = "spell")]
 use std::sync::LazyLock;
 
 use folio::spell::Misspelling;
 use folio::{Name, Target, World};
-#[cfg(feature = "spell")]
 use folio_spell::Checker;
 
-#[cfg(feature = "spell")]
-use crate::host::failed;
-use crate::host::{Host, HostError, HostResult};
+use crate::host::{Host, HostError, HostResult, failed};
 use crate::jobs::{Cancel, Waiting};
 
-/// The checker every project shares.
-#[cfg(feature = "spell")]
+/// The checker every project shares, with the dictionaries the host loaded.
 static CHECKER: LazyLock<Checker> = LazyLock::new(Checker::new);
+
+/// Loads the dictionary of language `name` (a BCP 47 tag such as `en-GB`)
+/// for every project of the process, from its affix file and its word
+/// list, plain or compressed with zlib (`folio_spell::Checker::load`). It
+/// replaces a dictionary of the same name.
+pub fn load_dictionary(name: &str, aff: &[u8], dic: &[u8]) -> HostResult<()> {
+    CHECKER
+        .load(name, aff, dic)
+        .map_err(|e| HostError(e.to_string()))
+}
+
+/// The names of the dictionaries loaded, in order.
+pub fn dictionaries() -> Vec<String> {
+    CHECKER.dictionaries()
+}
 
 /// The build's key from its names; every target's text is checked.
 fn names(
@@ -40,7 +53,6 @@ fn names(
     Ok((key.target, key.variant, key.version))
 }
 
-#[cfg(feature = "spell")]
 fn check(
     world: &World,
     target: Target,
@@ -50,28 +62,10 @@ fn check(
     folio::spell::misspellings(world, &CHECKER, target, variant, version).map_err(failed)
 }
 
-/// Without dictionaries, nothing is misspelt.
-#[cfg(not(feature = "spell"))]
-fn check(
-    _world: &World,
-    _target: Target,
-    _variant: Option<&Name>,
-    _version: Option<&Name>,
-) -> HostResult<Vec<Misspelling>> {
-    Ok(Vec::new())
-}
-
 /// The suggestions for `word` in language `lang`, best first; none for a
-/// language without a dictionary, and none in an addon built without
-/// `spell`.
+/// language without a dictionary loaded.
 pub fn suggest(lang: &str, word: &str) -> Vec<String> {
-    #[cfg(feature = "spell")]
-    return CHECKER.suggest(lang, word);
-    #[cfg(not(feature = "spell"))]
-    {
-        let _ = (lang, word);
-        Vec::new()
-    }
+    CHECKER.suggest(lang, word)
 }
 
 /// The operations of a transaction that replaces a misspelling's bytes
