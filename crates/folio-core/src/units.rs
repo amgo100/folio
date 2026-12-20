@@ -1,0 +1,150 @@
+//! The unit registry of a project (SPEC §3.2, §8.1, D-1560-1): the core's
+//! set of SI units and prefixes, and the units, prefixes and named
+//! constants the components in use add, which evaluation reads quantities
+//! in and speech says.
+
+use ecow::{EcoString, eco_format};
+use folio_component::{ConstantDecl, PhraseDecl, PrefixDecl, Registered, UnitDecl};
+use folio_math::units::{ConstantDef, Phrase, PrefixDef, UnitDef, UnitWords};
+use folio_math::{Number, Unit, UnitRegistry};
+
+use crate::db::{Db, Project};
+use folio_syntax::DiagSpan;
+
+use crate::diag::{self, Diagnostic};
+
+/// The code of the errors in what a component adds to the registry.
+pub const CODE: &str = "unit-registry";
+
+/// The project's unit registry: the core's set, then what each component
+/// in use adds, in registration order. A declaration that clashes with one
+/// before it, or whose value or unit cannot be read, is an error at the
+/// component's declaration in the manifest and is left out.
+#[salsa::tracked(returns(ref))]
+pub fn registry(db: &dyn Db, project: Project) -> UnitRegistry {
+    let mut registry = UnitRegistry::si().as_ref().clone();
+    let Some(host) = crate::db::component_host(db, project).as_ref() else {
+        return registry;
+    };
+    for component in host.components() {
+        let decls = &component.declarations;
+        if decls.units.is_empty() && decls.prefixes.is_empty() && decls.constants.is_empty() {
+            continue;
+        }
+        let at = declared_at(db, project, component);
+        let error = |message: EcoString| {
+            diag::report(db, Diagnostic::error(at, message).with_code(CODE));
+        };
+        let name = component.name();
+        for decl in &decls.prefixes {
+            match add_prefix(&registry, decl) {
+                Ok(prefix) => registry.prefixes.push(prefix),
+                Err(why) => error(eco_format!("prefix `{}` of `{name}` {why}", decl.symbol)),
+            }
+        }
+        for decl in &decls.units {
+            match add_unit(&registry, decl) {
+                Ok(unit) => registry.units.push(unit),
+                Err(why) => error(eco_format!("unit `{}` of `{name}` {why}", decl.symbol)),
+            }
+        }
+        for decl in &decls.constants {
+            match add_constant(&registry, decl) {
+                Ok(constant) => registry.constants.push(constant),
+                Err(why) => error(eco_format!("constant `{}` of `{name}` {why}", decl.name)),
+            }
+        }
+    }
+    registry
+}
+
+/// Where a component is declared in the manifest, or nowhere for one the
+/// host registers itself.
+fn declared_at(db: &dyn Db, project: Project, component: &Registered) -> DiagSpan {
+    project
+        .manifest(db)
+        .components
+        .declared
+        .iter()
+        .find(|d| &d.name.v == component.name())
+        .map_or_else(DiagSpan::detached, |d| d.name.span)
+}
+
+fn phrase(decl: &PhraseDecl) -> Phrase {
+    Phrase {
+        english: decl.english.clone(),
+        polish: decl.polish.clone(),
+    }
+}
+
+/// Whether a spelling is taken: a unit's symbol or name, or a prefix's.
+fn taken(registry: &UnitRegistry, spelling: &str) -> bool {
+    registry
+        .units
+        .iter()
+        .any(|u| u.symbol == spelling || u.names.iter().any(|n| n == spelling))
+        || registry
+            .prefixes
+            .iter()
+            .any(|p| p.symbol == spelling || p.names.iter().any(|n| n == spelling))
+}
+
+fn add_prefix(registry: &UnitRegistry, decl: &PrefixDecl) -> Result<PrefixDef, EcoString> {
+    for spelling in std::iter::once(&decl.symbol).chain(&decl.names) {
+        if taken(registry, spelling) {
+            return Err(eco_format!(
+                "is left out: `{spelling}` is already a unit or a prefix"
+            ));
+        }
+    }
+    Ok(PrefixDef {
+        symbol: decl.symbol.clone(),
+        names: decl.names.clone(),
+        words: decl.words.as_ref().map(phrase),
+    })
+}
+
+fn add_unit(registry: &UnitRegistry, decl: &UnitDecl) -> Result<UnitDef, EcoString> {
+    if registry.unit(&decl.symbol).is_some() {
+        return Err("is left out: the registry already has that unit".into());
+    }
+    for name in &decl.names {
+        if taken(registry, name) {
+            return Err(eco_format!(
+                "is left out: `{name}` is already a unit or a prefix"
+            ));
+        }
+    }
+    Ok(UnitDef {
+        symbol: decl.symbol.clone(),
+        names: decl.names.clone(),
+        prefixed_names: decl.prefixed_names,
+        words: decl.words.as_ref().map(|w| UnitWords {
+            english: w.english.clone(),
+            english_plural: w.english_plural.clone(),
+            polish: w.polish.clone(),
+        }),
+    })
+}
+
+fn add_constant(registry: &UnitRegistry, decl: &ConstantDecl) -> Result<ConstantDef, EcoString> {
+    if registry.constant(&decl.name).is_some() {
+        return Err("is left out: the registry already has a constant of that name".into());
+    }
+    let value = Number::parse(&decl.value)
+        .map_err(|message| eco_format!("is left out: its value cannot be read: {message}"))?;
+    let unit = match &decl.unit {
+        None => None,
+        Some(text) => Some(Unit::parse_in(text, registry).map_err(|error| {
+            eco_format!("is left out: its unit cannot be read: {}", error.message)
+        })?),
+    };
+    Ok(ConstantDef {
+        name: decl.name.clone(),
+        symbol: decl.symbol.clone(),
+        subscript: decl.subscript.clone(),
+        value,
+        unit,
+        words: decl.words.as_ref().map(phrase),
+    })
+}

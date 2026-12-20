@@ -152,6 +152,7 @@ mod tex;
 mod text;
 mod trailers;
 mod typing;
+mod units;
 mod unsupported;
 mod untrusted_images;
 mod variants;
