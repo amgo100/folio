@@ -238,3 +238,36 @@ test("tools draw new primitives, snapped, and Delete takes one away", async () =
   assert.deepEqual(core.calls.at(-1).op, { op: "delete", call: weight.call });
   assert.equal(editor.state.selected, null);
 });
+
+test("a double click draws once; parts and drawings code makes are left alone", async () => {
+  const core = scripted();
+  // The core answers slowly, as a real one does.
+  let release;
+  const slow = { ...core, edit: async (...args) => { await new Promise((r) => (release = r)); return core.edit(...args); } };
+  const editor = new GraphicEditor(slow, "main.fol");
+  await editor.open(3);
+  const at = (x, y) => toPage(graphic, [x, y]);
+  const adds = () => core.calls.filter((c) => c.op.op === "add");
+  editor.setTool("rect");
+  editor.pointerDown(0, at(1, 1));
+  const first = editor.pointerUp();
+  assert.equal(editor.state.tool, "select", "the tool goes back at once");
+  // The second click of a double click, before the core has answered.
+  assert.equal(editor.pointerDown(0, at(1, 1)), null);
+  const second = editor.pointerUp();
+  while (!release) await new Promise((r) => setTimeout(r, 0));
+  release();
+  await first;
+  await second;
+  assert.equal(adds().length, 1, "one rectangle");
+
+  // A part a function makes is not deleted; a drawing one makes takes none.
+  const made = { ...graphic, extendable: false, parts: graphic.parts.map((p) => ({ ...p, deletable: false })) };
+  const fixed = new GraphicEditor({ ...core, graphic: () => made }, "main.fol");
+  await fixed.open(3);
+  fixed.select(2);
+  assert.equal(await fixed.remove(), false);
+  fixed.setTool("arrow");
+  assert.equal(fixed.pointerDown(0, at(1, 1)), null);
+  assert.equal(core.calls.filter((c) => c.op.op === "delete").length, 0);
+});

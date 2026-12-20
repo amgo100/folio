@@ -223,8 +223,16 @@ export class DrawingEditing {
       this.toolbar = bar;
     }
     for (const button of this.toolbar.querySelectorAll<HTMLButtonElement>("button[data-tool]")) {
-      if (button.dataset.tool === "delete") button.disabled = this.graphic?.state.selected == null;
-      else button.setAttribute("aria-pressed", String(button.dataset.tool === tool));
+      const state = this.graphic?.state;
+      if (button.dataset.tool === "delete") {
+        const part = state?.selected != null ? state.graphic?.parts[state.selected] : undefined;
+        // A part a function, loop or `#let` makes is not deleted here.
+        button.disabled = !part || part.deletable === false;
+      } else {
+        button.setAttribute("aria-pressed", String(button.dataset.tool === tool));
+        // A drawing a function, loop or `#let` makes takes no new part.
+        button.disabled = button.dataset.tool !== "select" && state?.graphic?.extendable === false;
+      }
     }
   }
 
@@ -366,7 +374,11 @@ export class DrawingEditing {
     const graphic = this.graphic;
     if (!graphic || e.button > 0) return;
     const at = this.at(e);
-    if (!at || !this.inside(at)) {
+    const state = graphic.state;
+    // With a tool chosen, a press anywhere on the drawing's page draws (a
+    // drawing grows to hold its parts); a path being drawn keeps its points.
+    const drawing = (state.tool !== "select" || state.draft !== null) && at?.page === state.graphic?.page;
+    if (!at || (!drawing && !this.inside(at))) {
       // A press elsewhere goes back to the text.
       this.close();
       return;

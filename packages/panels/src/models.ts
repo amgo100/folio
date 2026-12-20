@@ -485,7 +485,12 @@ export class InsertMenu extends Model {
       const end = mine && out.replaces ? mine.end : start;
       const prev = text.slice(0, utf16At(text, start)).slice(-1);
       const before = !out.replaces && mine && mine.end > mine.start && /[\p{L}\p{N}]/u.test(prev) ? " " : "";
-      const event = await session.edit(path, label, [{ op: "editSource", range: { start, end }, text: before + out.text }]);
+      // Checked by the core to read as one call in markup: never inside a
+      // string, code or maths.
+      const ops: Op[] = before ? [{ op: "insertText", at: start, text: before }] : [];
+      const at = start + byteLength(before);
+      ops.push({ op: "insertCall", range: before ? { start: at, end: at } : { start, end }, source: out.text });
+      const event = await session.edit(path, label, ops);
       if (!event || event.changes.length === 0) return false;
       const base = start + byteLength(before);
       await session.select(path, base + byteLength(out.text.slice(0, out.caret[0])), base + byteLength(out.text.slice(0, out.caret[1])));

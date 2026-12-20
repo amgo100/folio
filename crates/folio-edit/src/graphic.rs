@@ -36,7 +36,7 @@ use std::ops::Range;
 
 use ecow::{EcoString, eco_format};
 use folio_syntax::fmt::Edits;
-use folio_syntax::{LinkedNode, SyntaxKind, SyntaxNode};
+use folio_syntax::{LinkedNode, Side, SyntaxKind, SyntaxNode};
 
 use crate::EditError;
 use crate::patch::check_range;
@@ -87,7 +87,7 @@ pub struct PointSource {
 pub fn primitive(root: &SyntaxNode, range: Range<usize>) -> Option<PrimitiveSource> {
     let root = LinkedNode::new(root);
     let call = innermost_call(&root, &range).or_else(|| {
-        let hash = root.leaf_at(range.start + 1, folio_syntax::Side::Before)?;
+        let hash = root.leaf_at(range.start + 1, Side::Before)?;
         (hash.kind() == SyntaxKind::Hash && hash.range().start == range.start).then_some(())?;
         let after = range.start + 1..range.end.max(range.start + 1);
         innermost_call(&root, &after)
@@ -420,6 +420,47 @@ fn draw_call<'a>(root: &LinkedNode<'a>, range: &Range<usize>) -> Option<LinkedNo
     })
 }
 
+/// Whether the code at `range` may make more than one element: it is
+/// written inside a function, a loop or a `#let` (whose value the file may
+/// show twice). A new or deleted part there would change every drawing that
+/// code makes, so editors only drag, add and delete parts written once
+/// (D-156-3).
+pub fn repeats(root: &SyntaxNode, range: Range<usize>) -> bool {
+    let root = LinkedNode::new(root);
+    let Some(mut node) = root.leaf_at(range.start, Side::After) else {
+        return false;
+    };
+    loop {
+        if matches!(
+            node.kind(),
+            SyntaxKind::Closure
+                | SyntaxKind::ForLoop
+                | SyntaxKind::WhileLoop
+                | SyntaxKind::LetBinding
+        ) {
+            return true;
+        }
+        match node.parent() {
+            Some(parent) => node = parent.clone(),
+            None => return false,
+        }
+    }
+}
+
+/// Refuses an edit at `at` where code around it may make it more than
+/// once ([`repeats`]).
+fn single(root: &SyntaxNode, at: usize) -> Result<(), EditError> {
+    if repeats(root, at..at) {
+        return Err(EditError::InvalidValue {
+            field: "draw".into(),
+            message: "this drawing is made by a function, loop or `#let`, so a part added or \
+                      deleted here would change every drawing it makes: edit the source instead"
+                .into(),
+        });
+    }
+    Ok(())
+}
+
 /// The indentation of the line `at` is on.
 fn indent_at(text: &str, at: usize) -> &str {
     let start = text[..at].rfind('\n').map_or(0, |i| i + 1);
@@ -440,6 +481,7 @@ impl Transaction<'_> {
     ) -> Result<Range<usize>, EditError> {
         check_range(self.text(), &draw)?;
         let call = primitive.call()?;
+        single(self.source().root(), draw.start)?;
         let text = self.text();
         let (open, close, own_indent) = {
             let root = LinkedNode::new(self.source().root());
@@ -499,6 +541,7 @@ impl Transaction<'_> {
     /// no box to edit on the page.
     pub fn graphic_delete(&mut self, call: Range<usize>) -> Result<(), EditError> {
         let primitive = self.primitive_at(&call)?;
+        single(self.source().root(), primitive.call.start)?;
         let text = self.text();
         let mut range = {
             let root = LinkedNode::new(self.source().root());
@@ -549,6 +592,15 @@ impl Transaction<'_> {
                 })
                 .filter(|b| b.start < range.start && range.end < b.end)
         };
+        // Only a part written in a drawing's own body: one a function
+        // elsewhere makes is that function's.
+        let Some(body) = body else {
+            return Err(EditError::InvalidValue {
+                field: "call".into(),
+                message: "this part is not written in the drawing's body: edit the source instead"
+                    .into(),
+            });
+        };
         if range.start > 0 && text.as_bytes()[range.start - 1] == b'#' {
             range.start -= 1;
         }
@@ -564,8 +616,7 @@ impl Transaction<'_> {
         {
             range.end += gap + end + 2;
         }
-        if let Some(body) = &body
-            && text[body.start + 1..range.start].trim().is_empty()
+        if text[body.start + 1..range.start].trim().is_empty()
             && text[range.end..body.end - 1].trim().is_empty()
         {
             return Err(EditError::InvalidValue {

@@ -353,4 +353,58 @@ mod new_primitives {
             "#draw[\n  #arrow((0, 0), (1, 0))\n  #only(\"2-\")[#arrow((0, 0), (0, 1))]\n  #label((0, 0))[a] \n]\n",
         );
     }
+
+    #[test]
+    fn parts_code_may_make_twice_are_neither_added_nor_deleted() {
+        // A drawing a function, loop or `#let` makes, and a part a loop
+        // makes in a drawing written once, would change in every copy.
+        let arrow = NewPrimitive::Arrow {
+            from: [0.0, 0.0],
+            to: [1.0, 0.0],
+        };
+        for text in [
+            "#let fbd() = draw[#arrow((0, 0), (1, 0)) #label((0, 0))[a]]\n#fbd()\n#fbd()\n",
+            "#for i in range(2) [#draw[#arrow((0, 0), (1, 0)) #label((0, 0))[a]]]\n",
+            "#let d = draw[#arrow((0, 0), (1, 0)) #label((0, 0))[a]]\n#d #d\n",
+        ] {
+            let mut buffer = open(text);
+            let at = text.find("draw[").unwrap();
+            let refused = buffer
+                .transact(&schemas(), "add", |tx| {
+                    tx.graphic_add(at..at, &arrow).map(drop)
+                })
+                .unwrap_err();
+            assert!(
+                matches!(refused, EditError::InvalidValue { .. }),
+                "{refused:?}"
+            );
+            let at = text.find("arrow(").unwrap();
+            let refused = buffer
+                .transact(&schemas(), "delete", |tx| tx.graphic_delete(at..at))
+                .unwrap_err();
+            assert!(
+                matches!(refused, EditError::InvalidValue { .. }),
+                "{refused:?}"
+            );
+            assert_eq!(buffer.text(), text);
+        }
+        let text =
+            "#draw[\n  #for i in range(3) [#arrow((i, 0), (i, 1))]\n  #label((0, 0))[a]\n]\n";
+        let mut buffer = open(text);
+        let at = text.find("arrow(").unwrap();
+        let refused = buffer
+            .transact(&schemas(), "delete", |tx| tx.graphic_delete(at..at))
+            .unwrap_err();
+        assert!(
+            matches!(refused, EditError::InvalidValue { .. }),
+            "{refused:?}"
+        );
+        // The drawing itself is written once, so it still takes new parts.
+        let at = text.find("draw[").unwrap();
+        buffer
+            .transact(&schemas(), "add", |tx| {
+                tx.graphic_add(at..at, &arrow).map(drop)
+            })
+            .unwrap();
+    }
 }

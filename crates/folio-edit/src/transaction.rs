@@ -188,6 +188,46 @@ impl<'a> Transaction<'a> {
         Ok(())
     }
 
+    /// Replaces a range of markup text (a selected number, or nothing at a
+    /// caret) with a call written as source, `#qty(9.81, "m/s^2")`: what an
+    /// insert menu writes for a function that makes no element of its own.
+    ///
+    /// Fails with [`EditError::NotInMarkup`] where the range is not text of
+    /// markup (inside a string, code or maths) or the source does not read
+    /// there as one call, and with [`EditError::InvalidValue`] for source
+    /// that does not start with `#` or holds a line break.
+    pub fn insert_call(&mut self, range: Range<usize>, source: &str) -> Result<(), EditError> {
+        check_range(self.text(), &range)?;
+        if !source.starts_with('#') || source.contains(['\n', '\r']) {
+            return Err(EditError::InvalidValue {
+                field: "source".into(),
+                message: "a call is written on one line, starting with `#`".into(),
+            });
+        }
+        if !range.is_empty() && !plain_text(self.buffer.source.root(), range.clone()) {
+            return Err(EditError::NotInMarkup(range.start));
+        }
+        let at = range.start;
+        let end = at + source.len();
+        let mut edits = Edits::new();
+        edits.replace(range, source);
+        self.edit_checked(edits)?;
+        let placed = LinkedNode::new(self.buffer.source.root())
+            .leaf_at(at, Side::After)
+            .is_some_and(|leaf| {
+                leaf.kind() == SyntaxKind::Hash
+                    && leaf.parent_kind() == Some(SyntaxKind::Markup)
+                    && leaf.next_sibling().is_some_and(|call| {
+                        call.kind() == SyntaxKind::FuncCall && call.range().end == end
+                    })
+            });
+        if !placed {
+            self.revert();
+            return Err(EditError::NotInMarkup(at));
+        }
+        Ok(())
+    }
+
     /// Sets a field of the element a call makes (`#question(marks: 3)[..]`)
     /// to a value written as script source (`"3"`, `"\"hard\""`, `"(1, 2)"`):
     /// its value is replaced where the call gives the field, or the field

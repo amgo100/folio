@@ -46,6 +46,8 @@ export type Op =
   | { op: "insertText"; at: number; text: string }
   | { op: "splitBlock"; at: number }
   | { op: "insertElement"; at: number; callee: string; fields?: [string, string][]; body?: string | null }
+  // A call written as source in markup, API 0.2.36 or later.
+  | { op: "insertCall"; range: ByteRange; source: string }
   | { op: "setField"; node: number; field: string; value: string }
   | { op: "removeField"; node: number; field: string }
   | { op: "setClass"; node: number; classes: string[] }

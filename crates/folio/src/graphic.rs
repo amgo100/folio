@@ -62,6 +62,10 @@ pub struct Graphic {
     pub grid: [f64; 2],
     /// Its primitives, in document order.
     pub parts: Vec<Part>,
+    /// Whether it takes new parts: its call is written once, not in a
+    /// function, loop or `#let` (`folio_edit::graphic::repeats`), whose
+    /// every drawing would take them.
+    pub extendable: bool,
 }
 
 impl Graphic {
@@ -130,6 +134,9 @@ pub struct Part {
     /// Whether every point is a literal, so that it can be dragged whole,
     /// and no other instance shares its call (a loop's).
     pub movable: bool,
+    /// Whether it can be deleted: its call is written once in the
+    /// drawing's own body, as `Transaction::graphic_delete` requires.
+    pub deletable: bool,
     /// The rules of the project's stylesheets that style it, as the
     /// cascade ranks them, highest first: the rule an inspector shows.
     pub rules: Vec<PartRule>,
@@ -656,6 +663,7 @@ pub fn graphic_versioned(
         Some((x, y)) => [x / unit[0], y / unit[1]],
         None => [DEFAULT_GRID, DEFAULT_GRID],
     };
+    let extendable = !folio_edit::graphic::repeats(source.root(), call.clone());
     let mut graphic = Graphic {
         location,
         path: path.into(),
@@ -666,6 +674,7 @@ pub fn graphic_versioned(
         unit,
         grid,
         parts: Vec::new(),
+        extendable,
     };
     let elements = primitives(found.element);
     // A call that makes more than one element (in a loop, or a function
@@ -726,6 +735,12 @@ pub fn graphic_versioned(
             closed,
             label_box,
             movable: alone && written.as_ref().is_some_and(PrimitiveSource::movable),
+            deletable: alone
+                && written.as_ref().is_some_and(|w| {
+                    graphic.call.start < w.call.start
+                        && w.call.end < graphic.call.end
+                        && !folio_edit::graphic::repeats(source.root(), w.call.clone())
+                }),
             points,
             rules,
         });

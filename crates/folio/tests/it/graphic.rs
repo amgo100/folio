@@ -332,4 +332,18 @@ fn a_smooth_path_and_a_call_made_twice() {
     let post = g.parts.iter().find(|p| p.element == "arrow").unwrap();
     assert!(!post.movable);
     assert!(post.points.iter().all(|p| !p.draggable));
+    // Nor is it deleted here (a function writes it), while the path,
+    // written in the body, is; the drawing takes new parts.
+    assert!(!post.deletable);
+    assert!(path.deletable);
+    assert!(g.extendable);
+    // A drawing a function makes takes none.
+    let source = "#let fbd() = draw(unit: 1cm)[#arrow((0, 0), (1, 0))]\n#fbd()\n#fbd()\n";
+    world.set_source("main.fol", source).unwrap();
+    let at = source.find("draw(").unwrap() + 1;
+    let g = graphic(&world, Target::Pdf, None, "main.fol", at)
+        .unwrap()
+        .unwrap();
+    assert!(!g.extendable);
+    assert!(g.parts.iter().all(|p| !p.deletable));
 }

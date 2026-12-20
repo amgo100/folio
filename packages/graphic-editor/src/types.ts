@@ -49,6 +49,12 @@ export interface GraphicPart {
   points: GraphicPoint[];
   /** Whether it can be dragged whole. */
   movable: boolean;
+  /**
+   * Whether it can be deleted: written once in the drawing's own body, not
+   * by a function, loop or `#let` (API 0.2.36; taken as true where a core
+   * does not say, which then refuses the edit itself).
+   */
+  deletable?: boolean;
   /** The rules of the project's stylesheets that style it, highest priority first. */
   rules: PartRule[];
 }
@@ -67,6 +73,12 @@ export interface Graphic {
   /** The grid drags snap to, in its units. */
   grid: [number, number];
   parts: GraphicPart[];
+  /**
+   * Whether it takes new parts: its call is written once, not in a
+   * function, loop or `#let` that may make it more than once (API 0.2.36;
+   * taken as true where a core does not say).
+   */
+  extendable?: boolean;
 }
 
 /** A primitive a drawing gains, in its units (API 0.2.36). */

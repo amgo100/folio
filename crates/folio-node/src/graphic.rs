@@ -156,6 +156,7 @@ fn part_json(part: &Part) -> Value {
             "draggable": p.draggable,
         })).collect::<Vec<_>>(),
         "movable": part.movable,
+        "deletable": part.deletable,
         "rules": part.rules.iter().map(|r| json!({
             "selector": r.selector.as_str(),
             "path": r.place.as_ref().map(|(p, _)| p.as_str()),
@@ -165,12 +166,12 @@ fn part_json(part: &Part) -> Value {
     })
 }
 
-/// A drawing as JSON: `{ path, call, page, frame, origin, unit, grid, parts
-/// }`, `frame` its box on the page (`{ x, y, width, height }`), `origin`
+/// A drawing as JSON: `{ path, call, page, frame, origin, unit, grid, parts,
+/// extendable }`, `frame` its box on the page (`{ x, y, width, height }`), `origin`
 /// where its point `(0, 0)` stands, `unit` the length of its units in
 /// points along `x` and `y`, `grid` the grid drags snap to in its units,
 /// and each part `{ element, classes, label, call, geometry, outline,
-/// closed, labelBox, points, movable, rules }`, each point `{ at: [x, y],
+/// closed, labelBox, points, movable, deletable, rules }`, each point `{ at: [x, y],
 /// page: { x, y }, range, draggable }`, each rule `{ selector, path,
 /// range, properties }`, highest priority first.
 pub fn graphic_json(graphic: &Graphic) -> Value {
@@ -188,6 +189,7 @@ pub fn graphic_json(graphic: &Graphic) -> Value {
         "unit": graphic.unit,
         "grid": graphic.grid,
         "parts": graphic.parts.iter().map(part_json).collect::<Vec<_>>(),
+        "extendable": graphic.extendable,
     })
 }
 

@@ -61,6 +61,8 @@ export class GraphicEditor {
   #drag: Drag | null = null;
   #tool: Tool = "select";
   #draft: Draft | null = null;
+  /** Primitives released but not yet written. */
+  #adding = 0;
   /** The drawing as the drag found it: its mapping to the page holds while the drag lasts, as layout may move the drawing on the page as it grows. */
   #frozen: Graphic | null = null;
   /** The undo group of the drag going on; the base is random, as the core's undo groups are shared by every editor of a buffer. */
@@ -147,7 +149,12 @@ export class GraphicEditor {
   pointerDown(page: number, point: PagePoint): Drag | null {
     const g = this.#graphic;
     if (!g || page !== g.page) return null;
+    // A press while a new part is still being written (the second click of
+    // a double click) does nothing: the drawing is about to change.
+    if (this.#adding > 0) return null;
     if (this.#tool !== "select") {
+      // A drawing a function, loop or `#let` makes takes no new part.
+      if (g.extendable === false) return null;
       const at = snap(g, fromPage(g, point));
       if (this.#tool === "path" && this.#draft) {
         // A path's next point, and a new one to follow the pointer.
@@ -258,6 +265,14 @@ export class GraphicEditor {
 
   /** The pointer was released: a label drag writes its `label-position`; a rectangle, circle, arrow or label being drawn is added. Runs after the moves before it. */
   pointerUp(point?: PagePoint): Promise<void> {
+    // A primitive drawn is written once: the tool goes back to `select` at
+    // once, so a second press before the core answers (a double click)
+    // draws nothing more.
+    const adds = this.#drag?.kind === "create" && this.#draft !== null && this.#draft.kind !== "path";
+    if (adds) {
+      this.#tool = "select";
+      this.#adding += 1;
+    }
     return this.#run(async () => {
       const drag = this.#drag;
       const g = this.#graphic;
@@ -292,6 +307,8 @@ export class GraphicEditor {
         }
       }
       this.#emit();
+    }).finally(() => {
+      if (adds) this.#adding -= 1;
     });
   }
 
@@ -319,17 +336,26 @@ export class GraphicEditor {
    */
   finish(): Promise<boolean> {
     let added = false;
+    const adds = this.#draft?.kind === "path";
+    if (adds) {
+      this.#tool = "select";
+      this.#adding += 1;
+    }
     return this.#run(async () => {
       const draft = this.#draft;
       if (draft?.kind !== "path") return;
       const points = draft.points.slice(0, -1).filter((p, i, all) => i === 0 || p[0] !== all[i - 1]![0] || p[1] !== all[i - 1]![1]);
       this.#draft = null;
       if (points.length < 2) {
+        // Nothing was drawn: the path tool stays.
+        if (adds && this.#tool === "select") this.#tool = "path";
         this.#emit();
         return;
       }
       await this.#add({ kind: "path", points });
       added = true;
+    }).finally(() => {
+      if (adds) this.#adding -= 1;
     }).then(() => added);
   }
 
@@ -339,7 +365,7 @@ export class GraphicEditor {
     return this.#run(async () => {
       const g = this.#graphic;
       const part = this.#selected !== null ? g?.parts[this.#selected] : undefined;
-      if (!part?.call) return;
+      if (!part?.call || part.deletable === false) return;
       this.#group += 1;
       await this.#edit("Delete " + part.element, { op: "delete", call: part.call });
       this.#selected = null;
