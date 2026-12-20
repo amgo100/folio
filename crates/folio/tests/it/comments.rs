@@ -440,3 +440,24 @@ fn a_block_comment_left_open_in_code_is_not_a_passage() {
         checked.diagnostics
     );
 }
+
+#[test]
+fn a_passage_start_after_an_embedded_expression_is_warned_of() {
+    let exam = Name::new("exam").unwrap();
+    for main in [
+        "Text #x /*{ a\n",
+        "The #emph[mass] /*{ is measured\n",
+        "#f(x)\n\n/*{ a\n",
+    ] {
+        let w = world(&format!("#let x = 1\n#let f(y) = y\n{main}"));
+        let checked = folio::check(&w, Target::Pdf, Some(&exam)).unwrap();
+        assert!(
+            checked
+                .diagnostics
+                .iter()
+                .any(|d| d.code.as_deref() == Some("unclosed-passage")),
+            "{main:?}: {:?}",
+            checked.diagnostics
+        );
+    }
+}

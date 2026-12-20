@@ -938,14 +938,15 @@ fn report_unclosed_passages(db: &dyn Db, source: &Source) {
         if text.get(stray.clone()) != Some("/*{") {
             continue;
         }
-        // In markup and formulas `/*{` is a passage's start; in code it
-        // opens a block comment, one left open at the end of the text.
+        // In code `/*{` opens a block comment, which only the end of the
+        // text leaves open, in a code block the parser reports unclosed:
+        // the parser's errors speak for a `/*{` there.
+        if stray.end == text.len() && !source.root().errors_and_warnings().0.is_empty() {
+            continue;
+        }
         let Some(opener) = root.leaf_at(stray.start + 1, folio_syntax::Side::After) else {
             continue;
         };
-        if mode_before(&opener) == folio_syntax::SyntaxMode::Code {
-            continue;
-        }
         let span = DiagSpan::from_range(source.id(), stray.clone());
         let mut warning =
             Diagnostic::warning(span, "`/*{` starts a remark's passage, and nothing ends it")
@@ -974,19 +975,6 @@ fn report_unclosed_passages(db: &dyn Db, source: &Source) {
         }
         diag::report(db, warning);
     }
-}
-
-/// The syntax mode a leaf was read in: the mode after the last leaf before
-/// it that has one, markup at the start of the text.
-fn mode_before(leaf: &folio_syntax::LinkedNode<'_>) -> folio_syntax::SyntaxMode {
-    let mut prev = leaf.prev_leaf();
-    while let Some(node) = prev {
-        if let Some(mode) = node.mode_after() {
-            return mode;
-        }
-        prev = node.prev_leaf();
-    }
-    folio_syntax::SyntaxMode::Markup
 }
 
 /// Calls `f` with the text and span of every literal import path in a tree.
