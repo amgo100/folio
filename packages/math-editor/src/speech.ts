@@ -12,9 +12,17 @@ import type { MathCaret, MathFormula, MathSlot } from "./types.ts";
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
 
-/** What a slot is, in words: "the numerator", "argument 2 of qty", "row 1, column 2 of the matrix". */
+/**
+ * What a slot is, in words: "the numerator", "the unit of the quantity",
+ * "argument 2 of vec", "row 1, column 2 of the matrix". An argument of a
+ * component's maths function is named by its parameter where the core
+ * gives it (`param`).
+ */
 export function slotName(slot: MathSlot): string {
   const kind = slot.kind;
+  if ((kind.type === "argument" || kind.type === "text") && slot.param && slot.function) {
+    return `the ${words(slot.param)} of ${functionName(slot.function)}`;
+  }
   switch (kind.type) {
     case "formula":
       return "the formula";
@@ -62,6 +70,21 @@ export function describeCaret(formula: MathFormula, caret: MathCaret, text: stri
   const last = before.split(/\s+/u).pop() ?? "";
   if (caret.at >= end) return `${capital(where)}, at the end, after ${spoken(last)}`;
   return `${capital(where)}, after ${spoken(last)}`;
+}
+
+/** A parameter's name in words: `sig-figs` as "sig figs". */
+function words(name: string): string {
+  return name.replace(/[-_]+/gu, " ");
+}
+
+/**
+ * A maths function as it is spoken: a quantity by what it is, whichever
+ * component declares `qty`; another by its name, without the namespace a
+ * call may qualify it with.
+ */
+function functionName(name: string): string {
+  const last = name.split(".").pop() ?? name;
+  return last === "qty" ? "the quantity" : last;
 }
 
 /** A piece of source as it is spoken: the last 24 characters of it, signs by name. */

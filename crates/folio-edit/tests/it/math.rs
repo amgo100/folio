@@ -19,7 +19,7 @@ fn edit<T>(buffer: &mut Buffer, f: impl FnOnce(&mut Transaction<'_>) -> Result<T
     let before = buffer.text().to_owned();
     let mut out = None;
     buffer
-        .transact(&schemas(), "math", |tx| {
+        .transact(&with_qty(), "math", |tx| {
             out = Some(f(tx)?);
             Ok(())
         })
@@ -669,7 +669,7 @@ fn rebuild(target: &str) -> String {
         .unwrap();
     let mut buffer = open("");
     buffer
-        .transact(&schemas(), "rebuild", |tx| {
+        .transact(&with_qty(), "rebuild", |tx| {
             let caret = tx.math_insert_formula(0, display)?;
             let mut builder = Builder { target, line: 0 };
             builder.row(tx, caret, body.children().collect());
@@ -717,9 +717,15 @@ fn the_acceptance_exams_formulas_rebuilt() {
     );
 }
 
-/// Schemas with one component's maths function, `sci.qty(value, unit)`,
-/// whose value is a number.
+/// Schemas with one component's maths function, `qty(value, unit)` (also
+/// as `sci.qty`), whose value is a number, as the units component
+/// declares it.
 struct WithQty(Vec<folio_component::ElementSchema>);
+
+/// The test schemas with `qty`.
+fn with_qty() -> WithQty {
+    WithQty(schemas())
+}
 
 impl folio_edit::Schemas for WithQty {
     fn element(&self, callee: &str) -> Option<&folio_component::ElementSchema> {
@@ -729,7 +735,7 @@ impl folio_edit::Schemas for WithQty {
     fn math_function(&self, callee: &str) -> Option<folio_component::MathFunctionDecl> {
         use folio_component::{MathFunctionDecl, MathParamDecl, MathParamKind, Name};
         let name = |n: &str| Name::new(n).unwrap();
-        (callee == "sci.qty").then(|| {
+        matches!(callee, "qty" | "sci.qty").then(|| {
             MathFunctionDecl::new(name("qty"))
                 .with_param(MathParamDecl::positional(
                     name("value"),
@@ -767,4 +773,37 @@ fn a_number_parameter_of_a_maths_function_is_typed_as_one_word() {
             .unwrap();
         assert_eq!(buffer.text(), typed, "{text}");
     }
+}
+
+#[test]
+fn a_quantity_is_written_from_the_declaration_of_qty() {
+    // Its value is a number, typed as one word.
+    let mut buffer = open("$x$");
+    let caret = edit(&mut buffer, |tx| {
+        tx.math_insert(&MathCaret::new(1..2, 2), &Structure::Quantity)
+    });
+    assert_eq!(buffer.text(), "$x qty(, \"\")$");
+    edit(&mut buffer, |tx| tx.math_insert_text(&caret, "2.5e3"));
+    assert_eq!(buffer.text(), "$x qty(2.5e3, \"\")$");
+    // Where no component in use declares `qty`, the editor has no
+    // quantity to write, and refuses it.
+    let mut buffer = open("$x$");
+    let err = buffer
+        .transact(&schemas(), "math", |tx| {
+            tx.math_insert(&MathCaret::new(1..2, 2), &Structure::Quantity)?;
+            Ok(())
+        })
+        .unwrap_err();
+    assert_eq!(err, EditError::UnknownElement("qty".into()));
+    assert_eq!(buffer.text(), "$x$");
+    // Nor is a number in its first argument typed as one word.
+    let text = "$qty(2, \"m\")$";
+    let mut buffer = open(text);
+    buffer
+        .transact(&schemas(), "math", |tx| {
+            tx.math_insert_text(&MathCaret::new(5..6, 6), "e3")?;
+            Ok(())
+        })
+        .unwrap();
+    assert_eq!(buffer.text(), "$qty(2 e3, \"m\")$");
 }

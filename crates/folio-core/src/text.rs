@@ -296,6 +296,11 @@ pub struct TextBlock {
     /// Whether it is the block of an element of kind `float` (SPEC §7.5),
     /// which layout places by its `placement`; `false` for parts.
     pub float: bool,
+    /// Whether it is the block of a margin note (SPEC §7.6): a sidenote, a
+    /// margin figure, or an element of kind `note` a component or the
+    /// project declares, which layout sets in the margin column; `false`
+    /// for parts (#1334).
+    pub margin: bool,
     /// What the element's template draws behind its block (SPEC §5.3);
     /// `None` for an element without a backdrop, for one a variant shows
     /// as a space and for parts.
@@ -930,6 +935,7 @@ impl Collector<'_> {
         if float {
             self.float_hints(element, style);
         }
+        let margin = part.is_none() && is_margin_note(element);
         self.blocks.push(TextBlock {
             style: style.clone(),
             span: element.span,
@@ -940,6 +946,7 @@ impl Collector<'_> {
             children: EcoVec::new(),
             number,
             float,
+            margin,
             backdrop: None,
         });
     }
@@ -1141,6 +1148,7 @@ impl Collector<'_> {
                 table: None,
                 number: None,
                 float: false,
+                margin: false,
                 backdrop: None,
             });
             self.pieces(element, node, &header.items, &header.style);
@@ -1506,6 +1514,7 @@ impl Collector<'_> {
             table,
             number: None,
             float: false,
+            margin: false,
             backdrop: None,
         });
         self.pieces(element, node, &block.children, &block.style);
@@ -2239,14 +2248,23 @@ impl Collector<'_> {
             // none wide enough (SPEC §7.6).
             ElementKind::Note if is_page_note(element) => {
                 if self.in_note {
-                    self.report_once(
-                        "footnote-in-footnote".into(),
-                        Diagnostic::warning(
-                            element.span,
+                    // A margin note, a declared one too, names itself
+                    // (#1334).
+                    let (message, hint) = match is_margin_note(element) {
+                        false => (
                             "a footnote inside a footnote is not placed, so the output shows \
                              only its marker",
-                        )
-                        .with_hint("write its text into the outer footnote"),
+                            "write its text into the outer footnote",
+                        ),
+                        true => (
+                            "a margin note inside a note is not placed, so the output shows \
+                             only its marker",
+                            "write its text into the outer note",
+                        ),
+                    };
+                    self.report_once(
+                        "footnote-in-footnote".into(),
+                        Diagnostic::warning(element.span, message).with_hint(hint),
                     );
                 }
                 let index = self.notes.len();
@@ -3321,10 +3339,11 @@ pub(crate) fn is_page_note(element: &Element) -> bool {
     is_builtin(&element.name, "footnote") || is_margin_note(element)
 }
 
-/// Whether `element` is a margin note: a sidenote or a margin figure
-/// (SPEC §7.6).
+/// Whether `element` is a margin note (SPEC §7.6): an element of kind
+/// `note` other than the footnote, so a sidenote, a margin figure, or one
+/// a component or the project declares (#1334).
 pub(crate) fn is_margin_note(element: &Element) -> bool {
-    is_builtin(&element.name, "sidenote") || is_builtin(&element.name, "marginfigure")
+    element.kind == ElementKind::Note && !is_builtin(&element.name, "footnote")
 }
 
 /// Whether the template an element is shown with places the instances of

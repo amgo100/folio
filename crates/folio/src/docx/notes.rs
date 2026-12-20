@@ -112,8 +112,7 @@ struct Taken {
 
 /// Whether a block is a margin note's (SPEC §7.6).
 pub(super) fn is_margin_note(block: &TextBlock) -> bool {
-    block.element.namespace.is_none()
-        && matches!(block.element.name.as_str(), "sidenote" | "marginfigure")
+    block.margin
 }
 
 fn is_footnote(block: &TextBlock) -> bool {
