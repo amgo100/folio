@@ -100,7 +100,10 @@ export class ContributionsModel extends Model {
       if (entry === null) return null;
       if (entry.path !== location.path) continue;
       for (const change of entry.changes) {
-        start = mapOffset(start, change, "after");
+        // Text typed at the instance's start goes before it; a replacement
+        // from its start keeps the start where it is.
+        const typed = change.some((r) => r.start === start && r.end === start);
+        start = mapOffset(start, change, typed ? "after" : "before");
         end = Math.max(start, mapOffset(end, change, "before"));
       }
     }

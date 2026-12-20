@@ -130,6 +130,16 @@ test("a row read before an edit leads to where its instance stands after it", as
   await session.edit("main.fol", "Typing", [{ op: "editSource", range: { start: 0, end: 0 }, text: "x" }]);
   await model.refresh();
   assert.equal(await model.locate(before), null);
+  // A replacement from the instance's start keeps the start.
+  {
+    const row = model.current.panels[0].rows[1];
+    const { start, end } = row.location.bytes;
+    const text = session.text("main.fol");
+    await session.edit("main.fol", "Paste", [{ op: "editSource", range: { start, end: start + 2 }, text: text.slice(start, start + 2) + "x" }]);
+    assert.deepEqual((await model.locate(row)).location.bytes, { start, end: end + 1 });
+    await session.edit("main.fol", "Cut", [{ op: "editSource", range: { start: start + 2, end: start + 3 }, text: "" }]);
+    await model.refresh();
+  }
   // Typing just before the instance moves its start past the new text.
   const row = model.current.panels[0].rows[1];
   const at = row.location.bytes.start;
