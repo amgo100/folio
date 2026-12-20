@@ -13,10 +13,19 @@ use crate::math::MathOp;
 #[napi]
 impl JsEditor {
     /// The formula of an open buffer around byte `at`: its slots, caret
-    /// stops and lines, or `null` where `at` is in none.
+    /// stops and lines, or `null` where `at` is in none. Given the
+    /// `project` the buffer is open on, each argument of a component's
+    /// maths function is named by its parameter (`param`, API 0.2.49).
     #[napi]
-    pub fn math_formula(&self, path: String, at: u32) -> Result<serde_json::Value> {
-        self.editing.math_formula(&path, at as usize).map_err(js)
+    pub fn math_formula(
+        &self,
+        path: String,
+        at: u32,
+        project: Option<&JsProject>,
+    ) -> Result<serde_json::Value> {
+        self.editing
+            .math_formula(project.map(|p| &p.host), &path, at as usize)
+            .map_err(js)
     }
 
     /// Makes one structural operation on a formula (`{op: "insertText",
