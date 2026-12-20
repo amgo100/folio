@@ -451,8 +451,7 @@ impl Transaction<'_> {
                 .find(|c| c.kind() == SyntaxKind::Args)
                 .and_then(|args| {
                     args.children()
-                        .filter(|c| c.kind() == SyntaxKind::ContentBlock)
-                        .last()
+                        .rfind(|c| c.kind() == SyntaxKind::ContentBlock)
                 })
                 .ok_or(EditError::NotADrawing(draw.start))?;
             let range = body.range();
@@ -506,14 +505,11 @@ impl Transaction<'_> {
             let mut node = innermost_call(&root, &primitive.call)
                 .ok_or(EditError::NotAPrimitive(call.start))?;
             // A body that holds only this call goes with its own call.
-            loop {
-                let Some(markup) = node
-                    .parent()
-                    .filter(|p| p.kind() == SyntaxKind::Markup)
-                    .cloned()
-                else {
-                    break;
-                };
+            while let Some(markup) = node
+                .parent()
+                .filter(|p| p.kind() == SyntaxKind::Markup)
+                .cloned()
+            {
                 let alone = markup.children().all(|c| {
                     c.range() == node.range()
                         || (c.kind() == SyntaxKind::Hash && c.range().end == node.range().start)
@@ -547,8 +543,7 @@ impl Transaction<'_> {
                         .find(|c| c.kind() == SyntaxKind::Args)
                         .and_then(|args| {
                             args.children()
-                                .filter(|c| c.kind() == SyntaxKind::ContentBlock)
-                                .last()
+                                .rfind(|c| c.kind() == SyntaxKind::ContentBlock)
                         })
                         .map(|b| b.range())
                 })
