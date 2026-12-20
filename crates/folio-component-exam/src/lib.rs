@@ -49,7 +49,7 @@ use ecow::{EcoString, EcoVec};
 use folio_component::{
     AggregateDecl, Component, ComponentManifest, ComponentName, ComputedFieldDecl, Declarations,
     ExportBlock, FieldType, Instance, InstanceTree, LintDiagnostic, LintReads, MappingDecl, Name,
-    PageView, SlideDecl, Target, Value,
+    PageView, ProjectTemplateDecl, SlideDecl, Target, Value,
 };
 
 /// The component's name, which is also its namespace.
@@ -98,6 +98,7 @@ impl Component for Exam {
             .extend(affordances::locale_strings());
         declarations.furniture = furniture::declarations();
         declarations.templates = templates::templates();
+        declarations.project_templates = EcoVec::from([project_template()]);
         declarations.stylesheet = Some(stylesheet());
         declarations.aggregates = EcoVec::from([
             AggregateDecl::new(name(marks::TOTAL_MARKS)).reading([name(elements::MARKS)])
@@ -196,4 +197,17 @@ pub fn stylesheet() -> EcoString {
 /// A name the component spells out, which is always valid.
 fn name(text: &str) -> Name {
     Name::new(text).expect("the component's names are identifiers")
+}
+
+/// The project template the component offers (SPEC §3.2, §12.1): `exam`, a
+/// question paper and its mark scheme in a numbering group, which `folio
+/// new exam` writes.
+fn project_template() -> ProjectTemplateDecl {
+    ProjectTemplateDecl::new(name("exam"), "a question paper and its mark scheme")
+        .with_file("folio.toml", include_str!("../templates/exam/folio.toml"))
+        .with_file("main.fol", include_str!("../templates/exam/main.fol"))
+        .with_file(
+            "styles/exam.fsty",
+            include_str!("../templates/exam/styles/exam.fsty"),
+        )
 }
