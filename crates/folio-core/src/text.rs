@@ -2248,14 +2248,23 @@ impl Collector<'_> {
             // none wide enough (SPEC §7.6).
             ElementKind::Note if is_page_note(element) => {
                 if self.in_note {
-                    self.report_once(
-                        "footnote-in-footnote".into(),
-                        Diagnostic::warning(
-                            element.span,
+                    // A margin note, a declared one too, names itself
+                    // (#1334).
+                    let (message, hint) = match is_margin_note(element) {
+                        false => (
                             "a footnote inside a footnote is not placed, so the output shows \
                              only its marker",
-                        )
-                        .with_hint("write its text into the outer footnote"),
+                            "write its text into the outer footnote",
+                        ),
+                        true => (
+                            "a margin note inside a note is not placed, so the output shows \
+                             only its marker",
+                            "write its text into the outer note",
+                        ),
+                    };
+                    self.report_once(
+                        "footnote-in-footnote".into(),
+                        Diagnostic::warning(element.span, message).with_hint(hint),
                     );
                 }
                 let index = self.notes.len();
