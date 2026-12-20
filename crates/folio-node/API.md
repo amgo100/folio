@@ -24,12 +24,23 @@ Prebuilt binaries for hosts, and how a host bundles them, are in
 
 Each version lists what it adds and, before 1.0, what it breaks.
 
-## 0.2.44
+## 0.2.45
 
 `version().features` no longer lists `citations`: citations and
 bibliographies are the first-party component `citations`, which a
 project declares in `[components]` and every addon has (#1586,
 D-1586-1). Breaks a host that looked for `citations` in `features`.
+
+## 0.2.44
+
+Adds a package's templates (#1562). `templates(packageDir?)` lists,
+after the core's and the components' own, the templates of the package
+in `packageDir`, each with `package`, the package's directory; it throws
+where the package or one of its templates cannot be read. A package
+template's manifest names the package as `{package}`: the new
+`templateFiles(name, projectDir, packageDir?)` gives a template's files
+for a project made in `projectDir`, with the package's path from there
+written in. Breaks nothing.
 
 ## 0.2.43
 

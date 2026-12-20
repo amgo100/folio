@@ -17,6 +17,7 @@ mod lock;
 mod manifest;
 mod package;
 mod package_editor;
+mod package_templates;
 mod values;
 
 use std::fmt::{self, Display, Formatter};
@@ -35,6 +36,7 @@ pub use self::package::{
     PackageProperty, PackageWords,
 };
 pub use self::package_editor::PackageInsert;
+pub use self::package_templates::PackageTemplate;
 pub use self::values::{
     ComponentName, Date, Edition, FIRST_PARTY_COMPONENTS, Lang, Name, PathPattern, ProjectPath,
     QualifiedName, RelativePath, Sha256, Target, is_first_party,

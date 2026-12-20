@@ -1,5 +1,7 @@
 //! The binding of the project templates (`folio::templates`, #160):
-//! `templates()`, from which a host such as Folio Studio starts a project.
+//! `templates()`, from which a host such as Folio Studio starts a project,
+//! with a package's templates beside them (#1562), and `templateFiles()`,
+//! a template's files as a project in a given folder starts with.
 
 // napi-rs registers the functions with Node only outside unit tests, so
 // that there they are never called.
@@ -28,28 +30,78 @@ pub(crate) struct JsTemplate {
     /// The component that offers it, from API 0.2.42 (D-1564-1); none for
     /// the core's own.
     pub component: Option<String>,
-    /// Its files, the manifest first.
+    /// Its files, the manifest first. A package's template's manifest
+    /// writes the package's directory as `{package}`, which
+    /// `templateFiles()` fills in for the project's folder.
     pub files: Vec<JsTemplateFile>,
+    /// The directory of the package that offers it, from API 0.2.44
+    /// (#1562); none for the core's and the components' own.
+    pub package: Option<String>,
+}
+
+fn js_template(t: &folio::templates::Template) -> JsTemplate {
+    JsTemplate {
+        name: t.name.to_string(),
+        what: t.what.to_string(),
+        component: t.component.as_ref().map(|c| c.to_string()),
+        files: files(t.files()),
+        package: t.package().map(|p| p.display().to_string()),
+    }
+}
+
+fn files(files: Vec<(impl std::fmt::Display, String)>) -> Vec<JsTemplateFile> {
+    files
+        .into_iter()
+        .map(|(path, text)| JsTemplateFile {
+            path: path.to_string(),
+            text,
+        })
+        .collect()
+}
+
+/// Every template: the core's, the first-party components' and, given a
+/// package's directory, the package's.
+fn all(package: Option<&str>) -> napi::Result<Vec<folio::templates::Template>> {
+    let registry = folio::WorldBuilder::first_party();
+    let mut all = folio::templates::templates(&registry);
+    if let Some(dir) = package {
+        let found = folio::templates::package_templates(&registry, std::path::Path::new(dir))
+            .map_err(|errors| {
+                let messages: Vec<String> = errors.iter().map(|e| e.to_string()).collect();
+                napi::Error::from_reason(messages.join("\n"))
+            })?;
+        all.extend(found);
+    }
+    Ok(all)
 }
 
 /// The project templates, in the order a list shows them: the core's, then
-/// those of the first-party components, which this addon hosts.
+/// those of the first-party components, which this addon hosts, then,
+/// given a package's directory (from API 0.2.44, #1562), the package's.
+/// Throws where the package or one of its templates cannot be read.
 #[napi(js_name = "templates")]
-pub(crate) fn js_templates() -> Vec<JsTemplate> {
-    folio::templates::templates(&folio::WorldBuilder::first_party())
+pub(crate) fn js_templates(package: Option<String>) -> napi::Result<Vec<JsTemplate>> {
+    Ok(all(package.as_deref())?.iter().map(js_template).collect())
+}
+
+/// The files of the template `name` for a project made in the folder
+/// `project`, a package's template's manifest naming the package by its
+/// path from there (from API 0.2.44, #1562). Throws where there is no such
+/// template, or the project would be inside the package or have no path to
+/// it.
+#[napi(js_name = "templateFiles")]
+pub(crate) fn js_template_files(
+    name: String,
+    project: String,
+    package: Option<String>,
+) -> napi::Result<Vec<JsTemplateFile>> {
+    let all = all(package.as_deref())?;
+    let template = all
         .iter()
-        .map(|t| JsTemplate {
-            name: t.name.to_string(),
-            what: t.what.to_string(),
-            component: t.component.as_ref().map(|c| c.to_string()),
-            files: t
-                .files()
-                .into_iter()
-                .map(|(path, text)| JsTemplateFile {
-                    path: path.to_string(),
-                    text,
-                })
-                .collect(),
-        })
-        .collect()
+        .find(|t| t.name == name)
+        .ok_or_else(|| napi::Error::from_reason(format!("there is no template `{name}`")))?;
+    let made = template
+        .files_at(std::path::Path::new(&project))
+        .map_err(|e| napi::Error::from_reason(e.to_string()))?;
+    Ok(files(made))
 }
