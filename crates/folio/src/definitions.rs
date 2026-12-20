@@ -430,6 +430,24 @@ fn rebinds(item: &SyntaxNode, name: &str, wildcard: bool) -> bool {
     }
 }
 
+/// Whether a module the file imports all of binds `name`: the file's
+/// scope holds it, though the file binds it by no `#let` or named import.
+fn wildcard_holds(world: &World, source: &Source, path: &str, name: &str) -> bool {
+    let wildcard = source.root().children().any(|item| {
+        item.cast::<ast::ModuleImport<'_>>()
+            .is_some_and(|i| matches!(i.imports(), Some(ast::Imports::Wildcard)))
+    });
+    let Some(project_path) = ProjectPath::new(path).filter(|_| wildcard) else {
+        return false;
+    };
+    crate::stage(world, || {
+        folio_core::eval::file_bindings(world.db(), world.project(), project_path, None, None)
+    })
+    .ok()
+    .flatten()
+    .is_some_and(|scope| scope.get(name).is_some())
+}
+
 /// `text` cut to [`VALUE_CHARS`] with an ellipsis, which also ends a text
 /// that is not `whole`.
 fn cut(text: &str, whole: bool) -> EcoString {
@@ -504,6 +522,7 @@ pub fn edit(world: &World, change: &Change) -> Result<StyleChange, DefinitionErr
                 .root()
                 .children()
                 .any(|item| rebinds(item, name, false))
+                || wildcard_holds(world, &source, path, name)
             {
                 return Err(DefinitionError::Taken(name.clone()));
             }
