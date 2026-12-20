@@ -258,3 +258,25 @@ fn a_name_bound_again_has_only_its_last_value() {
     let values: Vec<_> = found.iter().map(|d| d.value.as_deref()).collect();
     assert_eq!(values, [None, Some("10")]);
 }
+
+#[test]
+fn a_removal_takes_the_statement_s_semicolon() {
+    let mut world = World::new(MANIFEST).unwrap();
+    world
+        .set_source("main.fol", "#let g = 9.81; It falls.\n#let k = 2;\nText.\n")
+        .unwrap();
+    for expected in ["It falls.\n#let k = 2;\nText.\n", "It falls.\nText.\n"] {
+        let start = definitions::definitions(&world, None, None).unwrap()[0]
+            .range
+            .start;
+        let change = definitions::edit(
+            &world,
+            &Change::Remove {
+                path: "main.fol".into(),
+                start,
+            },
+        )
+        .unwrap();
+        assert_eq!(apply(&mut world, &change).trim_start(), expected);
+    }
+}

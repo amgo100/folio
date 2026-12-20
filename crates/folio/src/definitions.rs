@@ -505,6 +505,11 @@ pub fn edit(world: &World, change: &Change) -> Result<StyleChange, DefinitionErr
             if range.start > 0 && text.as_bytes()[range.start - 1] == b'#' {
                 range.start -= 1;
             }
+            // With the semicolon that ends the statement (`#let a = 1;`),
+            // which would else be text.
+            if text[range.end..].starts_with(';') {
+                range.end += 1;
+            }
             let line_start = text[..range.start].rfind('\n').map_or(0, |n| n + 1);
             let line_end = text[range.end..]
                 .find('\n')
