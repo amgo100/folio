@@ -50,8 +50,8 @@ use ecow::{EcoString, EcoVec};
 use folio_component::{
     Abs, BlockPeek, ChildFlow, Color, Component, ComponentManifest, ComponentName, ContainerDecl,
     ContainerResult, ContainerState, Dash, Declarations, Em, FloatArea, FloatEdge, FlowPosition,
-    Fragment, FragmentItem, LayoutContainer, LayoutCx, LineCap, Name, Path, Point, PropertyDecl,
-    PropertyType, Regions, Shape, Size, Stroke, Target, Value,
+    Fragment, FragmentItem, LayoutContainer, LayoutCx, LineCap, Name, OfficeColumns, Path, Point,
+    PropertyDecl, PropertyType, Regions, Shape, Size, Stroke, Target, Value,
 };
 
 /// The component's name, which is also its namespace.
@@ -166,8 +166,20 @@ impl Component for Multicol {
     fn declarations(&self) -> Declarations {
         let mut declarations = Declarations::new();
         declarations.properties = properties();
+        // Word and PowerPoint set a column set as columns of their own
+        // (SPEC §13.2): `columns`, `column-gap` and `column-rule`, with
+        // `column-span: all` across them; they cannot fill columns in
+        // order or keep notes under each column.
+        let office = OfficeColumns::new(name("columns"))
+            .with_gap(name("column-gap"))
+            .with_rule(name("column-rule"))
+            .with_span(name("column-span"))
+            .with_unexpressed(name("column-fill"), name("auto"))
+            .with_unexpressed(name("footnote-columns"), name("per-column"));
         declarations.containers =
-            EcoVec::from([ContainerDecl::new(name(CONTAINER), name("columns"))]);
+            EcoVec::from([
+                ContainerDecl::new(name(CONTAINER), name("columns")).with_office_columns(office)
+            ]);
         declarations.stylesheet = Some(EcoString::from(SHEET));
         declarations
     }

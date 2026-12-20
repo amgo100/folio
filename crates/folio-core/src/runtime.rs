@@ -735,7 +735,13 @@ pub(crate) fn renderings(
     let mut texts: Vec<EcoString> = Vec::new();
     for combination in &combinations {
         let pieces = behaviour.text(&view, combination)?;
-        let text = plain_pieces(&pieces, element, lang, format);
+        let text = plain_pieces(
+            &pieces,
+            element,
+            lang,
+            format,
+            crate::units::registry(db, project),
+        );
         if !texts.contains(&text) {
             texts.push(text);
         }
@@ -751,6 +757,7 @@ fn plain_pieces(
     element: &Element,
     lang: &str,
     format: &folio_math::NumberFormat,
+    registry: &folio_math::UnitRegistry,
 ) -> EcoString {
     use folio_component::FallbackPiece;
     let mut out = EcoString::new();
@@ -779,7 +786,7 @@ fn plain_pieces(
                 }
                 if let Some(unit) = unit
                     .as_deref()
-                    .and_then(|u| folio_math::Unit::parse(u).ok())
+                    .and_then(|u| folio_math::Unit::parse_in(u, registry).ok())
                 {
                     if !unit.is_angle() {
                         out.push('\u{2009}');

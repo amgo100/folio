@@ -30,6 +30,7 @@
 
 use crate::quantity::{Number, Unit};
 use crate::reading::MAX_LEN;
+use crate::units::{UnitRegistry, UnitWords};
 use crate::{Formula, MathClass, Node, NumberFormat, Quantity, Row};
 
 /// The language a formula is spoken in.
@@ -59,13 +60,27 @@ impl Formula {
     /// The formula as words to be spoken in `lang`, with its numbers in
     /// `format` (see the [module documentation](self)). An empty formula
     /// is the empty string.
+    /// Units are said with the words of the core's set
+    /// ([`UnitRegistry::si`]).
     pub fn speech(&self, format: &NumberFormat, lang: SpeechLang) -> String {
+        self.speech_in(format, lang, UnitRegistry::si())
+    }
+
+    /// The formula as words, as [`Formula::speech`] says it, with its
+    /// units said with the words of a registry.
+    pub fn speech_in(
+        &self,
+        format: &NumberFormat,
+        lang: SpeechLang,
+        registry: &UnitRegistry,
+    ) -> String {
         let mut speaker = Speaker {
             out: String::new(),
             decimal: false,
             full: false,
             format,
             lang,
+            registry,
         };
         for (i, line) in self.lines().iter().enumerate() {
             if i > 0 {
@@ -90,6 +105,8 @@ struct Speaker<'a> {
     full: bool,
     format: &'a NumberFormat,
     lang: SpeechLang,
+    /// The units' and prefixes' words.
+    registry: &'a UnitRegistry,
 }
 
 impl Speaker<'_> {
@@ -473,6 +490,30 @@ impl Speaker<'_> {
 
     /// A quantity: its value, uncertainty and unit, in words.
     fn quantity(&mut self, quantity: &Quantity) {
+        // A constant's symbol is said as what the constant is called, or
+        // as its letters where it has no words.
+        if let Some(constant) = quantity.constant.as_ref().filter(|c| c.shown) {
+            match &constant.words {
+                Some(words) => {
+                    let said = match (self.lang, &words.polish) {
+                        (SpeechLang::Polish, Some(pl)) => pl.to_string(),
+                        _ => words.english.to_string(),
+                    };
+                    self.say(&said);
+                }
+                None => {
+                    self.say(&constant.symbol);
+                    if let Some(sub) = &constant.subscript {
+                        self.word("sub", "indeks");
+                        self.say(sub);
+                    }
+                }
+            }
+            if quantity.value.is_none() && quantity.unit.is_none() {
+                return;
+            }
+            self.word("equals", "równa się");
+        }
         if let Some(value) = &quantity.value {
             self.number(value);
         }
@@ -482,7 +523,7 @@ impl Speaker<'_> {
         }
         if let Some(unit) = &quantity.unit {
             let count = quantity.value.as_ref().map(count);
-            let words = unit_words(unit, count, self.lang);
+            let words = unit_words(unit, count, self.lang, self.registry);
             self.say(&words);
         }
     }
@@ -547,7 +588,12 @@ fn count(number: &Number) -> Count {
 
 /// A unit in words: its factors with positive powers, then "per" those
 /// with negative ones. The first is in the number the count asks for.
-fn unit_words(unit: &Unit, count: Option<Count>, lang: SpeechLang) -> String {
+fn unit_words(
+    unit: &Unit,
+    count: Option<Count>,
+    lang: SpeechLang,
+    registry: &UnitRegistry,
+) -> String {
     let mut out: Vec<String> = Vec::new();
     let positive: Vec<_> = unit.factors.iter().filter(|f| f.power > 0).collect();
     let negative: Vec<_> = unit.factors.iter().filter(|f| f.power < 0).collect();
@@ -559,7 +605,7 @@ fn unit_words(unit: &Unit, count: Option<Count>, lang: SpeechLang) -> String {
         } else {
             Form::Singular
         };
-        out.push(unit_name(&factor.symbol, form, lang));
+        out.push(unit_name(&factor.symbol, form, lang, registry));
         if let Some(power) = power_words(factor.power, lang) {
             out.push(power);
         }
@@ -577,7 +623,7 @@ fn unit_words(unit: &Unit, count: Option<Count>, lang: SpeechLang) -> String {
                 SpeechLang::English => Form::Singular,
                 SpeechLang::Polish => Form::Accusative,
             };
-            out.push(unit_name(&factor.symbol, form, lang));
+            out.push(unit_name(&factor.symbol, form, lang, registry));
             if let Some(power) = power_words(-factor.power, lang) {
                 out.push(power);
             }
@@ -625,280 +671,46 @@ impl Form {
     }
 }
 
-/// A unit's English name and its Polish forms: nominative singular,
-/// genitive singular, nominative plural, genitive plural, accusative
-/// singular.
-type UnitName = (&'static str, [&'static str; 5]);
-
-/// The units named in words, by symbol.
-const UNITS: &[(&str, UnitName)] = &[
-    ("m", ("metre", ["metr", "metra", "metry", "metrów", "metr"])),
-    ("g", ("gram", ["gram", "grama", "gramy", "gramów", "gram"])),
-    (
-        "s",
-        (
-            "second",
-            ["sekunda", "sekundy", "sekundy", "sekund", "sekundę"],
-        ),
-    ),
-    (
-        "A",
-        ("ampere", ["amper", "ampera", "ampery", "amperów", "amper"]),
-    ),
-    (
-        "K",
-        (
-            "kelvin",
-            ["kelwin", "kelwina", "kelwiny", "kelwinów", "kelwin"],
-        ),
-    ),
-    ("mol", ("mole", ["mol", "mola", "mole", "moli", "mol"])),
-    (
-        "cd",
-        (
-            "candela",
-            ["kandela", "kandeli", "kandele", "kandeli", "kandelę"],
-        ),
-    ),
-    (
-        "N",
-        (
-            "newton",
-            ["niuton", "niutona", "niutony", "niutonów", "niuton"],
-        ),
-    ),
-    ("J", ("joule", ["dżul", "dżula", "dżule", "dżuli", "dżul"])),
-    ("W", ("watt", ["wat", "wata", "waty", "watów", "wat"])),
-    (
-        "Pa",
-        (
-            "pascal",
-            ["paskal", "paskala", "paskale", "paskali", "paskal"],
-        ),
-    ),
-    (
-        "Hz",
-        ("hertz", ["herc", "herca", "herce", "herców", "herc"]),
-    ),
-    (
-        "C",
-        (
-            "coulomb",
-            ["kulomb", "kulomba", "kulomby", "kulombów", "kulomb"],
-        ),
-    ),
-    ("V", ("volt", ["wolt", "wolta", "wolty", "woltów", "wolt"])),
-    ("Ω", ("ohm", ["om", "oma", "omy", "omów", "om"])),
-    (
-        "F",
-        ("farad", ["farad", "farada", "farady", "faradów", "farad"]),
-    ),
-    (
-        "T",
-        ("tesla", ["tesla", "tesli", "tesle", "tesli", "teslę"]),
-    ),
-    (
-        "Wb",
-        ("weber", ["weber", "webera", "webery", "weberów", "weber"]),
-    ),
-    ("H", ("henry", ["henr", "henra", "henry", "henrów", "henr"])),
-    (
-        "S",
-        (
-            "siemens",
-            ["simens", "simensa", "simensy", "simensów", "simens"],
-        ),
-    ),
-    (
-        "Bq",
-        (
-            "becquerel",
-            ["bekerel", "bekerela", "bekerele", "bekereli", "bekerel"],
-        ),
-    ),
-    ("Gy", ("gray", ["grej", "greja", "greje", "grejów", "grej"])),
-    (
-        "Sv",
-        (
-            "sievert",
-            ["siwert", "siwerta", "siwerty", "siwertów", "siwert"],
-        ),
-    ),
-    (
-        "eV",
-        (
-            "electronvolt",
-            [
-                "elektronowolt",
-                "elektronowolta",
-                "elektronowolty",
-                "elektronowoltów",
-                "elektronowolt",
-            ],
-        ),
-    ),
-    ("L", ("litre", ["litr", "litra", "litry", "litrów", "litr"])),
-    ("l", ("litre", ["litr", "litra", "litry", "litrów", "litr"])),
-    (
-        "min",
-        ("minute", ["minuta", "minuty", "minuty", "minut", "minutę"]),
-    ),
-    (
-        "h",
-        (
-            "hour",
-            ["godzina", "godziny", "godziny", "godzin", "godzinę"],
-        ),
-    ),
-    (
-        "rad",
-        (
-            "radian",
-            ["radian", "radiana", "radiany", "radianów", "radian"],
-        ),
-    ),
-    (
-        "sr",
-        (
-            "steradian",
-            [
-                "steradian",
-                "steradiana",
-                "steradiany",
-                "steradianów",
-                "steradian",
-            ],
-        ),
-    ),
-    (
-        "u",
-        (
-            "atomic mass unit",
-            [
-                "jednostka masy atomowej",
-                "jednostki masy atomowej",
-                "jednostki masy atomowej",
-                "jednostek masy atomowej",
-                "jednostkę masy atomowej",
-            ],
-        ),
-    ),
-    (
-        "°C",
-        (
-            "degree Celsius",
-            [
-                "stopień Celsjusza",
-                "stopnia Celsjusza",
-                "stopnie Celsjusza",
-                "stopni Celsjusza",
-                "stopień Celsjusza",
-            ],
-        ),
-    ),
-    (
-        "°",
-        (
-            "degree",
-            ["stopień", "stopnia", "stopnie", "stopni", "stopień"],
-        ),
-    ),
-    (
-        "Å",
-        (
-            "ångström",
-            [
-                "angstrem",
-                "angstrema",
-                "angstremy",
-                "angstremów",
-                "angstrem",
-            ],
-        ),
-    ),
-    (
-        "%",
-        (
-            "percent",
-            ["procent", "procenta", "procent", "procent", "procent"],
-        ),
-    ),
-];
-
-/// The SI prefixes in words: English and Polish.
-const PREFIXES: &[(&str, &str, &str)] = &[
-    ("Q", "quetta", "kwetta"),
-    ("R", "ronna", "ronna"),
-    ("Y", "yotta", "jotta"),
-    ("Z", "zetta", "zetta"),
-    ("E", "exa", "eksa"),
-    ("P", "peta", "peta"),
-    ("T", "tera", "tera"),
-    ("G", "giga", "giga"),
-    ("M", "mega", "mega"),
-    ("k", "kilo", "kilo"),
-    ("h", "hecto", "hekto"),
-    ("da", "deca", "deka"),
-    ("d", "deci", "decy"),
-    ("c", "centi", "centy"),
-    ("m", "milli", "mili"),
-    ("µ", "micro", "mikro"),
-    ("n", "nano", "nano"),
-    ("p", "pico", "piko"),
-    ("f", "femto", "femto"),
-    ("a", "atto", "atto"),
-    ("z", "zepto", "zepto"),
-    ("y", "yocto", "jokto"),
-    ("r", "ronto", "ronto"),
-    ("q", "quecto", "kwekto"),
-];
-
 /// A unit's name in a form: the unit's own name where the symbol is one,
 /// else a prefix's and a unit's, else the symbol as it is.
-fn unit_name(symbol: &str, form: Form, lang: SpeechLang) -> String {
-    let named = |symbol: &str| UNITS.iter().find(|(s, _)| *s == symbol).map(|(_, n)| *n);
-    let say = |(en, pl): UnitName| -> String {
-        match lang {
-            SpeechLang::English => match form {
-                Form::Singular | Form::Accusative => en.to_owned(),
-                _ => english_plural(en),
-            },
-            SpeechLang::Polish => match form {
-                Form::Singular => pl[0],
-                Form::GenitiveSingular => pl[1],
-                Form::Plural => pl[2],
-                Form::GenitivePlural => pl[3],
-                Form::Accusative => pl[4],
+fn unit_name(symbol: &str, form: Form, lang: SpeechLang, registry: &UnitRegistry) -> String {
+    let named = |symbol: &str| registry.unit(symbol).and_then(|u| u.words.as_ref());
+    let say = |words: &UnitWords| -> String {
+        match (lang, &words.polish) {
+            (SpeechLang::Polish, Some(pl)) => match form {
+                Form::Singular => &pl[0],
+                Form::GenitiveSingular => &pl[1],
+                Form::Plural => &pl[2],
+                Form::GenitivePlural => &pl[3],
+                Form::Accusative => &pl[4],
             }
-            .to_owned(),
+            .to_string(),
+            _ => match form {
+                // Polish forms that have no Polish words say the English
+                // name, in the number English says: a fraction is plural.
+                Form::Singular | Form::Accusative => words.english.to_string(),
+                Form::Plural | Form::GenitivePlural | Form::GenitiveSingular => {
+                    words.english_plural.to_string()
+                }
+            },
         }
     };
-    if let Some(name) = named(symbol) {
-        return say(name);
+    if let Some(words) = named(symbol) {
+        return say(words);
     }
-    for (prefix, en, pl) in PREFIXES {
-        if let Some(rest) = symbol.strip_prefix(prefix)
-            && let Some(name) = named(rest)
+    for prefix in &registry.prefixes {
+        if let Some(rest) = symbol.strip_prefix(prefix.symbol.as_str())
+            && let Some(words) = named(rest)
+            && let Some(phrase) = &prefix.words
         {
-            let prefix = match lang {
-                SpeechLang::English => en,
-                SpeechLang::Polish => pl,
+            let prefix = match (lang, &phrase.polish) {
+                (SpeechLang::Polish, Some(pl)) => pl,
+                _ => &phrase.english,
             };
-            return format!("{prefix}{}", say(name));
+            return format!("{prefix}{}", say(words));
         }
     }
     symbol.to_owned()
-}
-
-/// An English unit name in the plural: "metres", "degrees Celsius".
-fn english_plural(name: &str) -> String {
-    match name {
-        "hertz" | "siemens" | "percent" => name.to_owned(),
-        "henry" => "henries".to_owned(),
-        "degree Celsius" => "degrees Celsius".to_owned(),
-        "atomic mass unit" => "atomic mass units".to_owned(),
-        _ => format!("{name}s"),
-    }
 }
 
 /// Words for a symbol by what it means.
@@ -1132,6 +944,7 @@ mod tests {
             value: Some(Number::parse(value).unwrap()),
             pm: None,
             unit: Some(Unit::parse(unit).unwrap()),
+            constant: None,
             span: Span::detached(),
         };
         Formula::row(

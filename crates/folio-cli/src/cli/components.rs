@@ -111,7 +111,7 @@ struct Listed {
     version: String,
     interface: u32,
     targets: Vec<&'static str>,
-    disabled: bool,
+    declared: bool,
     formatting: &'static str,
     path: Option<String>,
     locked: Option<Locked>,
@@ -129,7 +129,7 @@ struct Locked {
 }
 
 /// The version of [`Document`]'s shape.
-const VERSION: u32 = 1;
+const VERSION: u32 = 2;
 
 /// Lists the components available to the project.
 fn list(args: &ListArgs) -> ExitCode {
@@ -150,7 +150,7 @@ fn list(args: &ListArgs) -> ExitCode {
             version: c.version,
             interface: c.interface,
             targets: c.targets,
-            disabled: c.disabled,
+            declared: c.declared,
             formatting: c.formatting,
             path: c.path,
             locked: c.locked.map(|(version, hash, current)| Locked {
@@ -199,8 +199,8 @@ fn list(args: &ListArgs) -> ExitCode {
                 (None, "package") => notes.push("not locked".into()),
                 _ => {}
             }
-            if c.disabled {
-                notes.push("disabled".into());
+            if !c.declared {
+                notes.push("not declared, so not used (declare it in `[components]`)".into());
             }
             outln!("{} {}: {}", c.name, c.version, notes.join("; "));
         }

@@ -900,7 +900,8 @@ fn formula_text(math: &folio_core::text::TextMath, display: bool) -> String {
 fn lone_quantity(formula: &folio_math::Formula) -> Option<&folio_math::Quantity> {
     match formula.lines() {
         [line] if line.label.is_none() => match line.row.nodes() {
-            [folio_math::Node::Quantity(quantity)] => Some(quantity),
+            // One that shows a constant's symbol is a formula (D-1560-2).
+            [folio_math::Node::Quantity(quantity)] if !quantity.shows_symbol() => Some(quantity),
             _ => None,
         },
         _ => None,
@@ -2932,7 +2933,8 @@ mod tests {
                             compiler = \"0.0.0\"\nlang = \"en\"\n\
                             styles = [\"paper.fsty\"]\n\n\
                             [variants.exam]\ntargets = [\"pdf\"]\n\n\
-                            [variants.markscheme]\ntargets = [\"pdf\"]\n";
+                            [variants.markscheme]\ntargets = [\"pdf\"]\n\n\
+                            [components]\nexam = {}\n";
 
     /// The answer the exam hides.
     const ANSWER: &str = "The speed is nineteen point six metres per second downwards";

@@ -24,6 +24,9 @@ targets = ["pdf", "docx"]
 [variants.markscheme]
 targets = ["pdf"]
 styles = ["styles/markscheme.fsty"]
+
+[components]
+exam = {}
 "#;
 
 const MAIN: &str = "#include \"questions/q1.fol\"\n\n= Forces\n\nA ball is thrown.\n";
@@ -348,7 +351,7 @@ fn equal_inputs_start_no_revision() {
     assert!(logged.take().is_empty());
 
     // A changed manifest re-runs the component host, which is cut off.
-    let manifest = format!("{MANIFEST}\n[components]\ndisable = [\"exam\"]\n");
+    let manifest = MANIFEST.replace("exam = {}\n", "");
     logged.world.set_manifest(&manifest).unwrap();
     logged.compile("exam");
     let executed = logged.take();

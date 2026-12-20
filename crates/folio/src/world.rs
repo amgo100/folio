@@ -245,8 +245,10 @@ impl WorldBuilder {
     /// timer (`folio-component-timer`), the inputs
     /// (`folio-component-inputs`) and multicol (`folio-component-multicol`).
     /// A project uses each of them unless its
-    /// `[components]` disables it (SPEC §3.6).
+    /// `[components]` disables it (SPEC §3.6). Their default stylesheets,
+    /// compiled ahead of time, are handed to the core (#438, #1558).
     pub fn first_party() -> Registry {
+        folio_core::style::register_precompiled(crate::first_party_sheets::SHEETS);
         let mut registry = Registry::new();
         registry
             .register(folio_component_exam::Exam::new())
@@ -1725,5 +1727,81 @@ impl Debug for Canceller {
         f.debug_struct("Canceller")
             .field("requested", &self.is_requested())
             .finish()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use folio_component::{Name, Target};
+    use folio_core::db::Build;
+    use folio_core::style::{Origin, Rule, cascade, component_sheets_from_source};
+
+    use super::World;
+
+    /// A rule as the cascade compares it, sources aside.
+    fn shape(rule: &Rule) -> String {
+        let decls: Vec<String> = rule
+            .declarations
+            .iter()
+            .map(|d| format!("{:?} {:?}", d.prop, d.value))
+            .collect();
+        format!("{:?} {:?} {decls:?}", rule.priority, rule.selector)
+    }
+
+    /// The first-party sheets handed to the core (#1558) give a build's
+    /// cascade exactly the rules compiling their text gives, in the blocks
+    /// that apply to it, their order following the base sheet's.
+    #[test]
+    fn handed_sheets_are_the_compiled_ones() {
+        // Every first-party component, each a sheet of its own.
+        let manifest = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\n\
+                        compiler = \"0.0.0\"\n\n[components]\nexam = {}\ninputs = {}\n\
+                        multicol = {}\nplot = {}\ntimer = {}\n";
+        let mut world = World::new(manifest).unwrap();
+        world.set_source("main.fol", "Text.\n").unwrap();
+        let (db, project) = (world.db(), world.project());
+        let sheets = component_sheets_from_source(db, project);
+        assert!(!sheets.is_empty());
+        for sheet in sheets {
+            assert!(
+                folio_core::style::is_precompiled(&sheet.component, &sheet.text),
+                "{}",
+                sheet.component
+            );
+        }
+        for variant in [None, Some("markscheme"), Some("other")] {
+            for target in [Target::Pdf, Target::Docx, Target::Pptx] {
+                let variant = variant.map(|v| Name::new(v).unwrap());
+                let build = Build::new(db, project, target, variant.clone());
+                let mut got: Vec<String> = cascade(db, build)
+                    .rules
+                    .iter()
+                    .filter(|r| r.priority.origin == Origin::ComponentDefault)
+                    .map(shape)
+                    .collect();
+                let applies = |kind: &str, names: &[ecow::EcoString]| match kind {
+                    "variant" => variant
+                        .as_ref()
+                        .is_some_and(|v| names.iter().any(|n| n == v.as_str())),
+                    "target" => names.iter().any(|n| Target::from_name(n) == Some(target)),
+                    _ => false,
+                };
+                let mut expected = Vec::new();
+                let mut offset = folio_core::style::base_items();
+                for sheet in sheets {
+                    for (blocks, rule) in &sheet.rules {
+                        if blocks.iter().all(|(kind, names)| applies(kind, names)) {
+                            let mut rule = rule.clone();
+                            rule.priority.order += offset;
+                            expected.push(shape(&rule));
+                        }
+                    }
+                    offset += sheet.items;
+                }
+                got.sort();
+                expected.sort();
+                assert_eq!(got, expected, "{variant:?} {target:?}");
+            }
+        }
     }
 }

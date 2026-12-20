@@ -414,7 +414,7 @@ fn a_qualified_furniture_call_that_names_nothing() {
 #[test]
 fn exam_furniture_in_polish() {
     let manifest = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
-                    lang = \"pl\"\nstyles = [\"main.fsty\"]\n";
+                    lang = \"pl\"\nstyles = [\"main.fsty\"]\n\n[components]\nexam = {}\n";
     let mut world = World::new(manifest).unwrap();
     world
         .set_source(

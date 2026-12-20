@@ -8,7 +8,7 @@ use folio::{FormattingMode, Severity, Target, World};
 /// sheet whose id rules are allowed or not, and more `[formatting]` keys.
 fn world(mode: Option<&str>, allow_sheet: bool, extra: &str, files: &[(&str, &str)]) -> World {
     let mut manifest = String::from(
-        "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
+        "[components]\nexam = {}\n\n[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
          styles = [\"styles/main.fsty\"]\n\n[formatting]\noverrides-sheet = \"styles/overrides.fsty\"\n",
     );
     if let Some(mode) = mode {
@@ -399,7 +399,7 @@ fn component_elements_by_their_plain_names() {
 
     let mut registry = Registry::new();
     registry.register(Exam).unwrap();
-    let manifest = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\n\
+    let manifest = "[components]\nexam = {}\n\n[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\n\
                     [formatting]\nmode = \"strict\"\n";
     let mut world = World::builder()
         .components(registry)

@@ -118,6 +118,9 @@ impl FontCache {
             }
             // Not what `insert` wrote: read it as any other file.
         }
+        // Closed before it is read again; a file on wasm32 holds nothing to
+        // close, which the lint flags there.
+        #[cfg_attr(target_arch = "wasm32", allow(clippy::drop_non_drop))]
         drop(file);
         read(&path, FontOrigin::Cache).map(Some)
     }

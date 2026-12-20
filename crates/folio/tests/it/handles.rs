@@ -8,8 +8,7 @@ use folio::handles::{Handles, diagnostic_marks};
 use folio::{Point, Target, World, span_map};
 use folio_render::{HandleKind, Mark};
 
-const MANIFEST: &str =
-    "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n";
+const MANIFEST: &str = "[components]\nexam = {}\n\n[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n";
 
 fn world(text: &str) -> World {
     let mut world = World::new(MANIFEST).unwrap();

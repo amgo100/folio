@@ -3,6 +3,8 @@
 use ecow::{EcoString, eco_format};
 use folio_syntax::{DiagSpan, DiagSpanKind, FileId};
 
+use crate::diag::Fix;
+
 use super::de::{Cx, Invalid, Table, Value, list, suggest};
 use super::values::{
     ComponentName, Date, Edition, FIRST_PARTY_COMPONENTS, Lang, Name, PathPattern, ProjectPath,
@@ -55,26 +57,140 @@ pub struct Project {
     pub versions: Vec<Spanned<Name>>,
 }
 
-/// `[components]`: components declared by path or version, and first-party
-/// components that are switched off (SPEC §3.6).
+/// `[components]`: the components a project uses (SPEC §3.6). First-party
+/// components are declared without a source (`exam = {}`), others by path
+/// or version; a project uses no component it does not declare
+/// (D-1557-1).
 #[derive(Debug, Clone, Default, Eq, PartialEq, Hash)]
 pub struct Components {
-    /// Declared components, in declaration order.
+    /// Components declared by path or version, in declaration order.
     pub declared: Vec<ComponentDecl>,
-    /// First-party components listed in `disable`.
-    pub disabled: Vec<Spanned<ComponentName>>,
+    /// First-party components declared, in declaration order.
+    pub first_party: Vec<Spanned<ComponentName>>,
+    /// Where a declaration of a component the project does not declare
+    /// yet goes in `folio.toml`, for the fix of an error that uses one;
+    /// `None` when the file's `[components]` is written in a way the fix
+    /// does not edit, such as an inline table.
+    pub insert_at: Option<Insertion>,
 }
 
 impl Components {
-    /// Whether a component is available: first-party and not disabled, or
-    /// declared.
+    /// Whether a component is available: declared, first-party or not.
     pub fn is_enabled(&self, name: &str) -> bool {
         if FIRST_PARTY_COMPONENTS.contains(&name) {
-            !self.disabled.iter().any(|d| d.v.as_str() == name)
+            self.first_party.iter().any(|d| d.v.as_str() == name)
         } else {
             self.declared.iter().any(|d| d.name.v.as_str() == name)
         }
     }
+
+    /// The fix that declares a first-party component in `folio.toml`: a
+    /// line `name = {}` under `[components]`, which is added after the
+    /// file's last line when it has none.
+    pub fn declaration_fix(&self, component: &str) -> Option<Fix> {
+        let insertion = self.insert_at.as_ref()?;
+        let line = eco_format!("{component} = {{}}\n");
+        let prefix = &insertion.prefix;
+        let text = match insertion.header {
+            true => eco_format!("{prefix}{line}"),
+            false => eco_format!("{prefix}[components]\n{line}"),
+        };
+        let at = insertion.at;
+        Some(Fix::replace(
+            eco_format!("Declare the `{component}` component in folio.toml"),
+            DiagSpan::from_range(insertion.file, at..at),
+            text,
+        ))
+    }
+}
+
+/// Where [`Components::declaration_fix`] inserts a declaration.
+#[derive(Debug, Clone, Eq, PartialEq, Hash)]
+pub struct Insertion {
+    /// The manifest's file.
+    pub file: FileId,
+    /// The byte the declaration is inserted at.
+    pub at: usize,
+    /// Whether it goes under a `[components]` header already there;
+    /// otherwise the header is inserted too.
+    pub header: bool,
+    /// What goes before the declaration, or before the header: line
+    /// breaks, so that it starts a line, and a header a line after a blank
+    /// one.
+    pub prefix: EcoString,
+}
+
+impl Insertion {
+    /// Where a declaration goes in a manifest's text: the start of the line
+    /// after a `[components]` header, or the end of the file. `None` when
+    /// the file declares components otherwise (`components = { .. }`,
+    /// `components.exam = {}`).
+    fn find(text: &str, file: FileId) -> Option<Self> {
+        let mut at = 0;
+        let mut other = false;
+        for line in text.split_inclusive('\n') {
+            let start = at;
+            at += line.len();
+            let code = line.split('#').next().unwrap_or("").trim();
+            if let Some(header) = code.strip_prefix('[').and_then(|c| c.strip_suffix(']')) {
+                let Some(key) = dotted_key(header) else {
+                    continue;
+                };
+                if key == ["components"] && !other {
+                    let ended = line.ends_with('\n');
+                    return Some(Self {
+                        file,
+                        at: start + line.len(),
+                        header: true,
+                        prefix: if ended { "".into() } else { "\n".into() },
+                    });
+                }
+                other |= key.first().is_some_and(|k| k == "components");
+            } else if let Some((key, _)) = code.split_once('=') {
+                other |= dotted_key(key)
+                    .and_then(|key| key.into_iter().next())
+                    .is_some_and(|k| k == "components");
+            }
+        }
+        if other {
+            return None;
+        }
+        let prefix = if text.is_empty() || text.ends_with("\n\n") {
+            ""
+        } else if text.ends_with('\n') {
+            "\n"
+        } else {
+            "\n\n"
+        };
+        Some(Self {
+            file,
+            at: text.len(),
+            header: false,
+            prefix: prefix.into(),
+        })
+    }
+}
+
+/// The parts of a TOML key written as `text`, a table's header without its
+/// brackets or the left of an assignment, without spaces or quotes:
+/// `["components", "exam"]` for ` "components" . exam `. `None` for a
+/// key it cannot read so (`[[..]]`, quotes with escapes or dots inside).
+fn dotted_key(text: &str) -> Option<Vec<String>> {
+    if text.starts_with('[') {
+        return None;
+    }
+    text.split('.')
+        .map(|part| {
+            let part = part.trim();
+            let unquoted = part
+                .strip_prefix('"')
+                .and_then(|p| p.strip_suffix('"'))
+                .or_else(|| part.strip_prefix('\'').and_then(|p| p.strip_suffix('\'')))
+                .unwrap_or(part);
+            (!unquoted.is_empty() && !unquoted.contains(['"', '\'', '\\']))
+                .then(|| unquoted.to_owned())
+        })
+        .collect()
 }
 
 /// A component declared in `[components]`.
@@ -403,6 +519,10 @@ impl Manifest {
             .and_then(|v| v.table(&mut cx, "`[components]`".into()))
             .map(|table| read_components(&mut cx, &table))
             .unwrap_or_default();
+        let components = Components {
+            insert_at: Insertion::find(text, file),
+            ..components
+        };
 
         let variants = root
             .get("variants")
@@ -656,19 +776,17 @@ fn read_components(cx: &mut Cx, table: &Table<'_>) -> Components {
     let mut components = Components::default();
     for (key, value) in table.entries() {
         if key.name == "disable" {
-            components.disabled = value.parse_list(cx, |s| {
-                let name = parse_component_name(s)?;
-                if !is_first_party(&name) {
-                    return Err(
-                        Invalid::new(eco_format!("`{s}` is not a first-party component"))
-                            .with_hint(eco_format!(
-                                "`disable` switches off first-party components: {}",
-                                list(FIRST_PARTY_COMPONENTS)
-                            )),
-                    );
-                }
-                Ok(name)
-            });
+            // D-1557-1: first-party components are used where declared, so
+            // there is nothing to switch off.
+            cx.error(
+                key.span.clone(),
+                "`disable` is not needed: a project uses only the components it declares",
+            )
+            .hint(eco_format!(
+                "remove `disable`, and declare each first-party component the project uses, \
+                 such as `exam = {{}}`; they are {}",
+                list(FIRST_PARTY_COMPONENTS)
+            ));
             continue;
         }
 
@@ -680,18 +798,30 @@ fn read_components(cx: &mut Cx, table: &Table<'_>) -> Components {
             }
         };
         if is_first_party(&name) {
-            cx.error(
-                key.span.clone(),
-                eco_format!("`{name}` is a first-party component and needs no declaration"),
-            )
-            .hint("first-party components are on by default; `disable` switches them off");
+            let Some(entry) = value.table(cx, eco_format!("component `{name}`")) else {
+                cx.hint(eco_format!(
+                    "a first-party component is declared without a source: `{name} = {{}}`"
+                ));
+                continue;
+            };
+            if !entry.entries().is_empty() {
+                cx.error(
+                    entry.span(),
+                    eco_format!(
+                        "`{name}` is a first-party component, pinned with the compiler, so it \
+                         has no `path` or `version`"
+                    ),
+                )
+                .hint(eco_format!("declare it as `{name} = {{}}`"));
+                continue;
+            }
+            components
+                .first_party
+                .push(cx.spanned(name, key.span.clone()));
             continue;
         }
 
         let Some(entry) = value.table(cx, eco_format!("component `{name}`")) else {
-            if suggest(key.name, &["disable"]).is_some() {
-                cx.hint("did you mean `disable`?");
-            }
             continue;
         };
         entry.check_keys(cx, &["path", "version"]);

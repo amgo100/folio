@@ -1823,9 +1823,10 @@ impl Component for Exam {
 fn component_elements_make_instances() {
     let mut registry = Registry::new();
     registry.register(Exam("exam")).unwrap();
+    let manifest = format!("{MANIFEST}\n[components]\nexam = {{}}\n");
     let logged = Logged::with(
         World::builder().components(registry),
-        MANIFEST,
+        &manifest,
         &[(
             "main.fol",
             "#question(marks: 3, override@pptx: (space-before: 24pt))[Find $v$.] <q:1>\n\
@@ -1853,7 +1854,8 @@ fn element_calls_report_why_a_name_does_not_resolve() {
     let mut registry = Registry::new();
     registry.register(Exam("exam")).unwrap();
     registry.register(Exam("quiz")).unwrap();
-    let manifest = format!("{MANIFEST}\n[components]\nquiz = {{ version = \"0.0.0\" }}\n");
+    let manifest =
+        format!("{MANIFEST}\n[components]\nexam = {{}}\nquiz = {{ version = \"0.0.0\" }}\n");
     let logged = Logged::with(
         World::builder().components(registry.clone()),
         &manifest,

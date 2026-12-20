@@ -91,7 +91,7 @@ impl Component for Logger {
 }
 
 const MANIFEST: &str = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
-                        lang = \"en-GB\"\n\n[components]\nlogger = { version = \"0.0.0\" }\n";
+                        lang = \"en-GB\"\n\n[components]\nplot = {}\nlogger = { version = \"0.0.0\" }\n";
 
 const RUN: &str = "# trolley on a ramp\n0.0 0.00\n0.5 0.12\n1.0 0.50\n1.5 1.13\n2.0 2.00\n";
 

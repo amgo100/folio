@@ -28,9 +28,9 @@
 //! until components map it.
 
 use ecow::EcoString;
-use folio_component::{Abs, Name, QualifiedName, Value};
+use folio_component::{Abs, Value};
 use folio_core::layout::PageMaster;
-use folio_core::style::{ComputedStyle, MasterStyle, Styled};
+use folio_core::style::{ColumnProps, ComputedStyle, MasterStyle, Styled};
 use folio_core::text::TextBlock;
 use folio_ooxml::docx::{
     Block, BuiltinStyle, Columns, Field, Inline, PageSetup, Paragraph, ParagraphFormat,
@@ -147,48 +147,79 @@ pub(super) fn body_width(styled: &Styled) -> Abs {
     column_width(master.body.size.width, page_columns(styled, None))
 }
 
-/// The computed value of the multicol component's property `name` in
-/// `style` (SPEC §13.2).
-pub(crate) fn multicol<'s>(
-    props: &folio_core::style::Properties,
-    style: &'s ComputedStyle,
-    name: &str,
-) -> Option<&'s Value> {
-    let qualified =
-        QualifiedName::qualified(Name::new(folio_component_multicol::NAME)?, Name::new(name)?);
-    style.value(props, props.find(&qualified)?)
-}
-
 /// The columns a block or page of `style` sets its content in (SPEC
-/// §13.2): `None` for one column. The gap `normal` is the style's font
-/// size.
+/// §13.2), by the Office column mappings of the layout containers in use
+/// (`OfficeColumns`, #1558): `None` for one column. A gap that is not a
+/// length is the style's font size.
 pub(crate) fn columns_of(
     props: &folio_core::style::Properties,
     style: &ComputedStyle,
 ) -> Option<Columns> {
-    let count = match multicol(props, style, "columns")? {
-        Value::Int(n) => (*n).clamp(1, 32) as u32,
-        _ => return None,
-    };
-    if count < 2 {
-        return None;
-    }
-    let gap = match multicol(props, style, "column-gap") {
-        Some(Value::Length(gap)) => *gap,
-        _ => match style.value(props, props.builtin("font-size")) {
-            Some(Value::Length(size)) => *size,
-            _ => Abs::pt(10.0),
-        },
-    };
-    let separator = !matches!(
-        multicol(props, style, "column-rule"),
-        None | Some(Value::None)
-    );
-    Some(Columns {
-        count,
-        space: twips(gap.max(Abs::zero())),
-        separator,
+    column_set(props, style).map(|(columns, _)| columns)
+}
+
+/// The columns a style sets its content in, with the mapping that sets
+/// them.
+fn column_set<'p>(
+    props: &'p folio_core::style::Properties,
+    style: &ComputedStyle,
+) -> Option<(Columns, &'p ColumnProps)> {
+    props.office_columns().iter().find_map(|mapping| {
+        let count = match style.value(props, mapping.count)? {
+            Value::Int(n) => (*n).clamp(1, 32) as u32,
+            _ => return None,
+        };
+        if count < 2 {
+            return None;
+        }
+        let gap = match mapping.gap.and_then(|gap| style.value(props, gap)) {
+            Some(Value::Length(gap)) => *gap,
+            _ => match style.value(props, props.builtin("font-size")) {
+                Some(Value::Length(size)) => *size,
+                _ => Abs::pt(10.0),
+            },
+        };
+        let separator = !matches!(
+            mapping.rule.and_then(|rule| style.value(props, rule)),
+            None | Some(Value::None)
+        );
+        let columns = Columns {
+            count,
+            space: twips(gap.max(Abs::zero())),
+            separator,
+        };
+        Some((columns, mapping))
     })
+}
+
+/// Whether a block of `style` spans the columns it stands in: its
+/// mapping's spanning property is `all` (SPEC §13.2, #1558).
+pub(crate) fn spans_columns(props: &folio_core::style::Properties, style: &ComputedStyle) -> bool {
+    props.office_columns().iter().any(|mapping| {
+        matches!(
+            mapping.span.and_then(|span| style.value(props, span)),
+            Some(Value::Keyword(k)) if k.as_str() == "all"
+        )
+    })
+}
+
+/// The properties of a column set's style that its mapping says the Office
+/// writers cannot express, by their names (#1558).
+fn unexpressed<'p>(
+    props: &'p folio_core::style::Properties,
+    mapping: &ColumnProps,
+    style: &ComputedStyle,
+) -> Vec<&'p str> {
+    mapping
+        .unexpressed
+        .iter()
+        .filter(|(property, keyword)| match style.value(props, *property) {
+            Some(Value::Keyword(k)) => k == keyword,
+            Some(Value::Auto) => keyword.as_str() == "auto",
+            _ => false,
+        })
+        .map(|(property, _)| props.get(*property).name.name.as_str())
+        .collect()
 }
 
 /// The columns the page of master `name` sets the body in (#1128).
@@ -273,11 +304,8 @@ pub(super) fn enter(cx: &mut Cx<'_>, block: &TextBlock) -> Entered {
 fn enter_set(cx: &mut Cx<'_>, block: &TextBlock) -> bool {
     let props = cx.props;
     let around = current_columns(cx);
-    let own = columns_of(props, &block.style);
-    let spans = matches!(
-        multicol(props, &block.style, "column-span"),
-        Some(Value::Keyword(k)) if k.as_str() == "all"
-    );
+    let own = column_set(props, &block.style);
+    let spans = spans_columns(props, &block.style);
     let element = block.element.to_string();
     let at = Some(cx.id(block.span, block.location));
     let omit_at = |cx: &mut Cx<'_>, property: &str| {
@@ -287,27 +315,15 @@ fn enter_set(cx: &mut Cx<'_>, block: &TextBlock) -> bool {
             at,
         });
     };
-    if let Some(columns) = own {
+    if let Some((columns, mapping)) = own {
         if around.is_some() {
-            omit_at(cx, "columns");
+            omit_at(cx, props.get(mapping.count).name.name.as_str());
             return false;
         }
-        // `auto` fills the columns in order, which Word does only where
-        // the section after the set starts a page.
-        if matches!(
-            multicol(props, &block.style, "column-fill"),
-            Some(Value::Auto)
-        ) || matches!(
-            multicol(props, &block.style, "column-fill"),
-            Some(Value::Keyword(k)) if k.as_str() == "auto"
-        ) {
-            omit_at(cx, "column-fill");
-        }
-        if matches!(
-            multicol(props, &block.style, "footnote-columns"),
-            Some(Value::Keyword(k)) if k.as_str() == "per-column"
-        ) {
-            omit_at(cx, "footnote-columns");
+        // What Word cannot express, such as columns filled in order, which
+        // Word does only where the section after the set starts a page.
+        for property in unexpressed(props, mapping, &block.style) {
+            omit_at(cx, property);
         }
         let outer = cx.width;
         cx.sections.sets.push((Some(columns), outer));

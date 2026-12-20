@@ -34,6 +34,7 @@ use std::sync::Arc;
 use ecow::{EcoString, EcoVec};
 use folio_syntax::Span;
 
+use crate::units::UnitRegistry;
 use crate::{Atom, Attach, Delimited, MathClass, Node, Row};
 
 /// The minus sign (U+2212) that negative numbers and powers are written
@@ -72,8 +73,55 @@ pub struct Quantity {
     pub pm: Option<Number>,
     /// The unit: `m s^-2`.
     pub unit: Option<Unit>,
+    /// The named constant it is the value of, where `constant(..)` made it
+    /// (D-1560-2).
+    pub constant: Option<Arc<Constant>>,
     /// Where it was written.
     pub span: Span,
+}
+
+/// The named constant a quantity is the value of: its symbol, which the
+/// quantity shows before its value or in its place, and what it is
+/// called, which speech says.
+#[derive(Debug, Clone, Eq, PartialEq, Hash)]
+pub struct Constant {
+    /// The symbol, set in italic: `g`, `N`.
+    pub symbol: EcoString,
+    /// The symbol's subscript, set upright: `A` of `N_A`.
+    pub subscript: Option<EcoString>,
+    /// What it is called: `acceleration of free fall`.
+    pub words: Option<crate::units::Phrase>,
+    /// Whether the quantity shows the symbol: alone, without a value, or
+    /// before its value as `g = 9.81 m s⁻²`.
+    pub shown: bool,
+}
+
+impl Constant {
+    /// The symbol's nodes: the symbol in italic, with its subscript
+    /// upright.
+    fn lower(&self, span: Span, out: &mut Vec<Node>) {
+        let symbol = Node::Ident(Atom {
+            text: self.symbol.clone(),
+            class: MathClass::Alphabetic,
+            span,
+        });
+        match &self.subscript {
+            None => out.push(symbol),
+            Some(sub) => out.push(Node::Attach(Arc::new(Attach {
+                base: Row::new([symbol]),
+                sub: Some(Row::new([Node::Text(Atom {
+                    text: sub.clone(),
+                    class: MathClass::Normal,
+                    span,
+                })])),
+                sup: None,
+                primes: 0,
+                pre_sub: None,
+                pre_sup: None,
+                span,
+            }))),
+        }
+    }
 }
 
 impl Quantity {
@@ -85,6 +133,13 @@ impl Quantity {
     pub fn lower(&self, format: &NumberFormat) -> Row {
         let span = self.span;
         let mut out = Vec::new();
+        if let Some(constant) = self.constant.as_ref().filter(|c| c.shown) {
+            constant.lower(span, &mut out);
+            if self.value.is_none() && self.unit.is_none() {
+                return Row::new(out);
+            }
+            out.push(Node::symbol('=', span));
+        }
         if let Some(value) = &self.value {
             match &self.pm {
                 None => value.lower(format, span, &mut out),
@@ -125,6 +180,12 @@ impl Quantity {
         Row::new(out)
     }
 
+    /// Whether the quantity shows a constant's symbol, which plain text
+    /// cannot set in italic with its subscript.
+    pub fn shows_symbol(&self) -> bool {
+        self.constant.as_ref().is_some_and(|c| c.shown)
+    }
+
     /// The quantity as plain text, as [`Quantity::lower`] sets it, for an
     /// output that has neither formulas nor raised text: numbers in the
     /// format, a power of ten as `×10³`, an uncertainty after `±`, and a
@@ -153,6 +214,17 @@ impl Quantity {
     /// superscript digits then sets them in that font.
     pub fn plain_pieces(&self, format: &NumberFormat) -> Vec<PlainPiece> {
         let mut out = Pieces::default();
+        // A constant's symbol, its subscript as it is (`g = `, `NA = `);
+        // outputs set a quantity that shows one as a formula (D-1560-2).
+        if let Some(constant) = self.constant.as_ref().filter(|c| c.shown) {
+            out.push_str(&constant.symbol);
+            if let Some(sub) = &constant.subscript {
+                out.push_str(sub);
+            }
+            if self.value.is_some() || self.unit.is_some() {
+                out.push_str("\u{a0}=\u{a0}");
+            }
+        }
         if let Some(value) = &self.value {
             match &self.pm {
                 None => value.plain_pieces(format, &mut out),
@@ -927,57 +999,6 @@ pub struct UnitError {
     pub range: std::ops::Range<usize>,
 }
 
-/// Names for unit symbols that are hard to type, and the symbols they
-/// stand for.
-const UNIT_NAMES: &[(&str, &str)] = &[
-    ("ohm", "Ω"),
-    ("deg", "°"),
-    ("degC", "°C"),
-    ("arcmin", "′"),
-    ("arcsec", "″"),
-    ("angstrom", "Å"),
-    ("micro", "µ"),
-];
-
-/// The names of [`UNIT_NAMES`] that an SI prefix may stand before:
-/// `kohm` is `kΩ`. The others name units of angle and temperature, which
-/// take no prefix, or `micro`, which is itself a prefix.
-const PREFIXED_NAMES: &[&str] = &["ohm"];
-
-/// The SI prefixes, as written before a named symbol (`kohm`, `Mohm`,
-/// `mohm`), and the symbols they stand for. `micro` is spelt out, as `µ`
-/// is hard to type; `da` is the one prefix of two letters.
-const SI_PREFIXES: &[(&str, &str)] = &[
-    ("Q", "Q"),
-    ("R", "R"),
-    ("Y", "Y"),
-    ("Z", "Z"),
-    ("E", "E"),
-    ("P", "P"),
-    ("T", "T"),
-    ("G", "G"),
-    ("M", "M"),
-    ("k", "k"),
-    ("h", "h"),
-    ("da", "da"),
-    ("d", "d"),
-    ("c", "c"),
-    ("m", "m"),
-    ("micro", "µ"),
-    ("µ", "µ"),
-    // The Greek small letter mu (U+03BC), which looks the same as the
-    // micro sign and is what many keyboards type.
-    ("μ", "µ"),
-    ("n", "n"),
-    ("p", "p"),
-    ("f", "f"),
-    ("a", "a"),
-    ("z", "z"),
-    ("y", "y"),
-    ("r", "r"),
-    ("q", "q"),
-];
-
 impl Unit {
     /// Reads a unit: factors separated by spaces, each a symbol with an
     /// optional integer power after `^`: `kg m^2 s^-1`. A symbol is
@@ -986,8 +1007,15 @@ impl Unit {
     /// for `°`, `degC` for `°C`, `micro` for `µ` (`microF`), and an SI
     /// prefix before `ohm` (`kohm`, `Mohm`, `mohm`, `microohm`). A symbol of
     /// several letters that ends in a name but is not one of these is an
-    /// error, not letters set as they are: `xohm`, `kdegC`.
+    /// error, not letters set as they are: `xohm`, `kdegC`. The names are
+    /// those of the core's set of units ([`UnitRegistry::si`]).
     pub fn parse(text: &str) -> Result<Self, UnitError> {
+        Self::parse_in(text, UnitRegistry::si())
+    }
+
+    /// Reads a unit as [`Unit::parse`] does, with the names of the units and
+    /// prefixes of a registry.
+    pub fn parse_in(text: &str, registry: &UnitRegistry) -> Result<Self, UnitError> {
         let mut factors = EcoVec::new();
         for (start, word) in words(text) {
             let range = start..start + word.len();
@@ -1047,8 +1075,8 @@ impl Unit {
                     if negative { -magnitude } else { magnitude }
                 }
             };
-            let Some(symbol) = expand(symbol) else {
-                return Err(unknown_name(symbol, range.start));
+            let Some(symbol) = expand(symbol, registry) else {
+                return Err(unknown_name(symbol, range.start, registry));
             };
             factors.push(UnitFactor { symbol, power });
         }
@@ -1129,65 +1157,85 @@ fn words(text: &str) -> impl Iterator<Item = (usize, &str)> {
 
 /// A symbol with a name for a hard-to-type symbol expanded: `ohm` is `Ω`,
 /// `microF` is `µF`, `kohm` is `kΩ`. `None` for a symbol of several
-/// letters that ends in a name but is neither the name, nor `micro` before
-/// a symbol, nor an SI prefix before a name that takes one: `xohm`,
-/// `kdeg`, which would otherwise be set as the letters they are.
-fn expand(symbol: &str) -> Option<EcoString> {
-    if let Some(&(_, expanded)) = UNIT_NAMES.iter().find(|(name, _)| *name == symbol) {
-        return Some(expanded.into());
+/// letters that ends in a name but is neither the name, nor a prefix's
+/// spelled-out name (`micro`) before a symbol, nor a prefix before a name
+/// that takes one: `xohm`, `kdeg`, which would otherwise be set as the
+/// letters they are.
+fn expand(symbol: &str, registry: &UnitRegistry) -> Option<EcoString> {
+    if let Some(unit) = registry.unit_name(symbol) {
+        return Some(unit.symbol.clone());
     }
-    // An SI prefix before a name that takes one: `kohm`, `microohm`.
-    for &name in PREFIXED_NAMES {
-        if let Some(prefix) = symbol.strip_suffix(name)
-            && let Some(&(_, prefix)) = SI_PREFIXES.iter().find(|(p, _)| *p == prefix)
-        {
-            let mut out = EcoString::from(prefix);
-            out.push_str(&expand(name)?);
-            return Some(out);
+    // A prefix spelt out alone: `micro` is `µ`.
+    if symbol.chars().count() > 1
+        && let Some(prefix) = registry
+            .prefixes
+            .iter()
+            .find(|p| p.names.iter().any(|n| n == symbol))
+    {
+        return Some(prefix.symbol.clone());
+    }
+    // A prefix before a name that takes one: `kohm`, `microohm`.
+    for unit in registry.units.iter().filter(|u| u.prefixed_names) {
+        for name in &unit.names {
+            if let Some(prefix) = symbol.strip_suffix(name.as_str())
+                && let Some(prefix) = registry.prefix_spelling(prefix)
+            {
+                let mut out = prefix.symbol.clone();
+                out.push_str(&unit.symbol);
+                return Some(out);
+            }
         }
     }
-    // `micro` before a symbol, or the Greek small letter mu (U+03BC), which
-    // many keyboards type and which is the micro sign (U+00B5) before any
-    // symbol, so that a document has one micro: `microF` and `μF` are `µF`.
-    if let Some(rest) = symbol
-        .strip_prefix("micro")
-        .or_else(|| symbol.strip_prefix('\u{3bc}'))
-        && !rest.is_empty()
-        // A name that takes no prefix takes no `micro` either
-        // (`microdeg`), and one that takes a prefix takes only one
-        // (`microkohm`).
-        && !UNIT_NAMES.iter().any(|(name, _)| *name == rest)
-        && !PREFIXED_NAMES.iter().any(|name| rest.ends_with(name))
-    {
-        let mut out = EcoString::from("µ");
-        out.push_str(&expand(rest)?);
-        return Some(out);
+    // A prefix's other spelling before a symbol: `micro`, or the Greek
+    // small letter mu (U+03BC), which many keyboards type and which is the
+    // micro sign (U+00B5) before any symbol, so that a document has one
+    // micro: `microF` and `μF` are `µF`.
+    for prefix in &registry.prefixes {
+        for name in &prefix.names {
+            if let Some(rest) = symbol.strip_prefix(name.as_str())
+                && !rest.is_empty()
+                // A name that takes no prefix takes none spelt out either
+                // (`microdeg`), and one that takes a prefix takes only one
+                // (`microkohm`).
+                && !registry.names().any(|(n, _)| n == rest)
+                && !registry
+                    .units
+                    .iter()
+                    .filter(|u| u.prefixed_names)
+                    .flat_map(|u| &u.names)
+                    .any(|n| rest.ends_with(n.as_str()))
+            {
+                let mut out = prefix.symbol.clone();
+                out.push_str(&expand(rest, registry)?);
+                return Some(out);
+            }
+        }
     }
-    if ends_in_name(symbol) {
+    if ends_in_name(symbol, registry) {
         return None;
     }
     Some(symbol.into())
 }
 
-/// Whether a symbol ends in one of the names of [`UNIT_NAMES`] after other
-/// letters: `xohm`, `kdegC`.
-fn ends_in_name(symbol: &str) -> bool {
-    UNIT_NAMES
-        .iter()
+/// Whether a symbol ends in a unit's name, or a prefix spelt out, after
+/// other letters: `xohm`, `kdegC`.
+fn ends_in_name(symbol: &str, registry: &UnitRegistry) -> bool {
+    registry
+        .names()
         .any(|(name, _)| symbol.len() > name.len() && symbol.ends_with(name))
 }
 
 /// The error for a symbol that ends in a name it cannot be read with:
 /// `xohm`, `kdegC`. It points at the symbol, which starts at `start` in the
 /// unit's text.
-fn unknown_name(symbol: &str, start: usize) -> UnitError {
-    let (name, _) = UNIT_NAMES
-        .iter()
+fn unknown_name(symbol: &str, start: usize, registry: &UnitRegistry) -> UnitError {
+    let (name, unit) = registry
+        .names()
         .filter(|(name, _)| symbol.len() > name.len() && symbol.ends_with(name))
         .max_by_key(|(name, _)| name.len())
         .expect("the symbol ends in a name");
     let prefix = &symbol[..symbol.len() - name.len()];
-    let (message, hint) = if PREFIXED_NAMES.contains(name) {
+    let (message, hint) = if unit.is_some_and(|u| u.prefixed_names) {
         (
             format!("`{prefix}` is not an SI prefix of `{name}`"),
             format!(
@@ -1243,6 +1291,7 @@ mod tests {
             value: value.map(num),
             pm: pm.map(num),
             unit: unit.map(|u| Unit::parse(u).unwrap()),
+            constant: None,
             span: Span::detached(),
         };
         let text = |q: Quantity| q.plain_text(&NumberFormat::POINT).to_string();
@@ -1279,6 +1328,7 @@ mod tests {
                 value: Some(num(value)),
                 pm: None,
                 unit: unit.map(|u| Unit::parse(u).unwrap()),
+                constant: None,
                 span: Span::detached(),
             }
             .plain_pieces(&NumberFormat::POINT)

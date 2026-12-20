@@ -23,7 +23,7 @@
 //! use folio::{Point, Target, World};
 //!
 //! let mut world = World::new(
-//!     "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n",
+//!     "[components]\nexam = {}\n\n[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n",
 //! )
 //! .unwrap();
 //! world

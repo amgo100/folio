@@ -5,6 +5,9 @@ compiler = "0.0.0"
 lang = "en-GB"
 styles = ["styles/paper.fsty"]
 
+[components]
+exam = {}
+
 [variants.exam]
 targets = ["pdf"]
 

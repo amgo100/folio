@@ -248,6 +248,49 @@ impl Uris<'_> {
 /// in. A diagnostic that points nowhere, such as an internal error, is
 /// shown at the start of `folio.toml`. A diagnostic reported alike by
 /// several builds is shown once.
+/// The quick fixes of a diagnostic the server published, from the fixes
+/// [`diagnostics`] put in its `data`: each a code action with its edit.
+// `WorkspaceEdit::changes` is keyed by `Uri`, whose parsed parts are
+// cached inside it; the key is never changed while in the map.
+#[allow(clippy::mutable_key_type)]
+pub(crate) fn quick_fixes(diagnostic: &lsp::Diagnostic) -> Vec<lsp::CodeAction> {
+    let Some(fixes) = diagnostic
+        .data
+        .as_ref()
+        .and_then(|data| data.get("fixes"))
+        .and_then(|fixes| fixes.as_array())
+    else {
+        return Vec::new();
+    };
+    fixes
+        .iter()
+        .filter_map(|fix| {
+            let title = fix.get("title")?.as_str()?;
+            let mut changes: HashMap<lsp::Uri, Vec<lsp::TextEdit>> = HashMap::new();
+            for edit in fix.get("edits")?.as_array()? {
+                let uri: lsp::Uri = serde_json::from_value(edit.get("uri")?.clone()).ok()?;
+                let range: lsp::Range = serde_json::from_value(edit.get("range")?.clone()).ok()?;
+                let new_text = edit.get("newText")?.as_str()?.to_owned();
+                changes
+                    .entry(uri)
+                    .or_default()
+                    .push(lsp::TextEdit { range, new_text });
+            }
+            Some(lsp::CodeAction {
+                title: title.to_owned(),
+                kind: Some(lsp::CodeActionKind::QUICKFIX),
+                diagnostics: Some(vec![diagnostic.clone()]),
+                edit: Some(lsp::WorkspaceEdit {
+                    changes: Some(changes),
+                    ..lsp::WorkspaceEdit::default()
+                }),
+                is_preferred: Some(true),
+                ..lsp::CodeAction::default()
+            })
+        })
+        .collect()
+}
+
 pub(crate) fn diagnostics(
     files: &dyn Files,
     diagnostics: &[Diagnostic],
@@ -268,6 +311,7 @@ pub(crate) fn diagnostics(
             .location
             .iter()
             .chain(r.related.iter().map(|r| &r.location))
+            .chain(r.fixes.iter().flat_map(|f| &f.edits).map(|e| &e.location))
         {
             if !texts.contains_key(&location.id)
                 && let Some(lines) = files.lines(location.id)
@@ -307,6 +351,27 @@ pub(crate) fn diagnostics(
                 })
             })
             .collect();
+        // The fixes ride on the diagnostic, which the client hands back
+        // with a request for code actions (`code_action`): each a title
+        // and its edits by URI.
+        let fixes: Vec<serde_json::Value> = resolved
+            .fixes
+            .iter()
+            .filter_map(|fix| {
+                let edits = fix
+                    .edits
+                    .iter()
+                    .map(|edit| {
+                        Some(serde_json::json!({
+                            "uri": uris.get(&edit.location.path)?,
+                            "range": range(&edit.location),
+                            "newText": edit.replacement,
+                        }))
+                    })
+                    .collect::<Option<Vec<_>>>()?;
+                Some(serde_json::json!({ "title": fix.title, "edits": edits }))
+            })
+            .collect();
         out.entry(path).or_default().push(lsp::Diagnostic {
             range: range_,
             severity: Some(match diagnostic.severity {
@@ -320,6 +385,7 @@ pub(crate) fn diagnostics(
             source: Some("folio".into()),
             message,
             related_information: (!related.is_empty()).then_some(related),
+            data: (!fixes.is_empty()).then(|| serde_json::json!({ "fixes": fixes })),
             ..lsp::Diagnostic::default()
         });
     }

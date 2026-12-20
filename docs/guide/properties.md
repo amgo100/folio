@@ -273,7 +273,7 @@ Applies to formulas and the elements around them, by inheritance.
 
 ## Component properties
 
-A component can add a group of its own, named after its namespace. A stylesheet writes a component's property without its namespace (`columns: 2`) where no built-in property and no other component's has that name. The exam component adds no properties: it styles its elements with the properties above.
+A component can add a group of its own, named after its namespace, which a project uses once it declares the component in `folio.toml` (`multicol = {}` under `[components]`). A stylesheet writes a component's property without its namespace (`columns: 2`) where no built-in property and no other component's has that name. The exam component adds no properties: it styles its elements with the properties above.
 
 ## Multicol
 

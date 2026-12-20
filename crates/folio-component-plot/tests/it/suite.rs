@@ -12,6 +12,9 @@ use folio_component_plot::Plot;
 use host::FolioHost;
 
 pub(super) const MANIFEST: &str = r#"
+[components]
+plot = {}
+
 [project]
 entry = "main.fol"
 edition = "2027"

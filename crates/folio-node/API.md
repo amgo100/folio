@@ -24,13 +24,24 @@ Prebuilt binaries for hosts, and how a host bundles them, are in
 
 Each version lists what it adds and, before 1.0, what it breaks.
 
-## 0.2.40
+## 0.2.41
 
 Adds `Project.outline(pages)` (SPEC §12.4, #1568): the navigator's
 outline of a build's pages, its sections, slides, and the elements a
 component declares slides (an exam's questions) with their numbered parts,
-each `{ kind, element, name, depth, number, title, at }`, `element` naming
+each `{ kind, element, name, depth, number, title, parent, next, at }`,
+`element` naming
 it among the pages' elements as `dropBlock` takes it. Breaks nothing.
+
+## 0.2.40
+
+Adds `features` to `version()`: the optional parts of the compiler the
+addon was built with, `citations` and `spell` (#1565, D-1565-1). A host
+building the addon without the Cargo feature `spell` gets no
+misspellings from `Project.spelling` and no suggestions from
+`Project.suggest`, and can hide its spelling commands where `features`
+lacks it; without `citations`, a build that cites reports
+`citations-unavailable`. Breaks nothing.
 
 ## 0.2.39
 

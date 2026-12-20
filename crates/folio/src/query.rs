@@ -288,7 +288,20 @@ impl Compiler<'_> {
                 Err(QueryError::new(eco_format!("{error}"))
                     .hint("qualify the name with its component's namespace, as `exam.question`"))
             }
-            _ => Err(unknown(&text)),
+            _ => match self.host().and_then(|h| {
+                h.undeclared(
+                    folio_core::component::Kind::Element,
+                    &QualifiedName::unqualified(name.clone()),
+                )
+            }) {
+                // An element of a first-party component the project does
+                // not declare (D-1557-1).
+                Some(undeclared) => Err(QueryError::new(
+                    undeclared.message(Some(folio_core::component::Kind::Element), text),
+                )
+                .hint(undeclared.hint())),
+                None => Err(unknown(&text)),
+            },
         }
     }
 
@@ -1026,8 +1039,11 @@ mod tests {
     }
 
     fn world() -> World {
-        World::new("[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n")
-            .unwrap()
+        World::new(
+            "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\n\
+             [components]\nexam = {}\n",
+        )
+        .unwrap()
     }
 
     #[test]

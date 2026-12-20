@@ -1076,6 +1076,15 @@ pub fn build_files(db: &dyn Db, build: Build<'_>) -> EcoVec<SourceFile> {
 /// Reads the registry (durable), the manifest and lockfile, and the element
 /// declarations of the project's content files, which an edit outside a
 /// declaration leaves equal, so such an edit does not re-run it.
+/// Where `folio.toml` takes the declaration of a component: the place the
+/// fix of a `component-undeclared` error inserts one (D-1557-1). A query
+/// of its own, read only where such an error is made, so that the
+/// manifest's layout never reaches [`component_host`].
+#[salsa::tracked(returns(ref))]
+pub fn component_insertion(db: &dyn Db, project: Project) -> Option<crate::project::Insertion> {
+    project.manifest(db).components.insert_at.clone()
+}
+
 #[salsa::tracked(returns(ref))]
 pub fn component_host(db: &dyn Db, project: Project) -> Option<ComponentHost> {
     let components = &project.manifest(db).components;
@@ -1142,6 +1151,9 @@ pub fn build_output(db: &dyn Db, build: Build<'_>) -> BuildOutput {
         check_source(db, file);
     }
     component_host(db, project);
+    // The components' units, prefixes and constants, checked whether or
+    // not the build reads a quantity.
+    crate::units::registry(db, project);
     crate::fonts::check_fonts(db, build);
     crate::lint::check_lints(db, build);
 
