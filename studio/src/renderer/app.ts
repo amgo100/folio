@@ -1519,7 +1519,9 @@ export class StudioWindow {
       // The elements the insert menu offers at the caret, which the floating toolbar's Insert… lists (#1569).
       ...(panels?.insert.items ?? []).filter((item) => item.kind !== "inline" && item.name !== "grid" && item.name !== "figure")
         .map((item, i): Command => ({ id: `insert-element-${i}`, title: `Insert: ${item.label}`,
-          run: () => panels?.insert.insert(item) })),
+          run: async () => {
+            if (panels && !(await panels.insert.insert(item))) this.status(`${item.label} cannot be inserted here.`);
+          } })),
       { id: "focus-toolbar", title: "View: Focus the Toolbar", shortcut: "Alt+F10", disabled: closed,
         run: () => this.focusToolbar() },
       { id: "save", title: "File: Save", shortcut: key("Ctrl+S"), disabled: closed, run: () => this.save() },

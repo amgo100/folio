@@ -25,6 +25,9 @@ import type { SheetRule, StyleCore } from "./style.ts";
  */
 export type ToolbarContext = "text" | "block" | "object";
 
+/** Why an action waits: the toolbar shows what was at the caret before it moved. */
+const MOVED = "The caret has moved: try again once the toolbar shows what is at the caret.";
+
 /** The elements that are objects: edited, resized and described rather than typed in. */
 export const OBJECTS = ["figure", "image", "draw", "math", "marginfigure", "plot.plot"];
 /** The objects a host can open in an editor on the page: formulas and drawings. */
@@ -216,6 +219,7 @@ export class Toolbar extends Model {
   /** Opens the object at the caret in its editor. */
   async editObject(): Promise<boolean> {
     if (!this.object || !this.host.editObject) return false;
+    if (!this.panels.inspector.current()) return this.done(false, MOVED);
     await this.host.editObject(this.object);
     return true;
   }
@@ -227,6 +231,7 @@ export class Toolbar extends Model {
   async resize(): Promise<boolean> {
     const width = this.width;
     if (!width || !this.host.ask) return false;
+    if (!this.panels.inspector.current()) return this.done(false, MOVED);
     const asked = this.objectNow();
     const answer = await this.host.ask("Width: a share of the line (60%) or a length (8cm)", width.written ?? "", true);
     if (answer === null) return false;
@@ -264,6 +269,7 @@ export class Toolbar extends Model {
   async setAlt(): Promise<boolean> {
     const alt = this.alt;
     if (!alt || !this.host.ask) return false;
+    if (!this.panels.inspector.current()) return this.done(false, MOVED);
     const asked = this.objectNow();
     const text = await this.host.ask("Alt text: what the object shows, for readers who cannot see it", alt.written ?? "", true);
     if (text === null || text.trim() === (alt.written ?? "").trim()) return false;
@@ -282,6 +288,7 @@ export class Toolbar extends Model {
   }
 
   private async stepOnce(direction: 1 | -1): Promise<boolean> {
+    if (!this.panels.inspector.current()) return this.done(false, MOVED);
     // Read again, so that a step after another starts from what it wrote.
     const shown = this.spinner;
     const spinner = shown && await this.findSpinner();
