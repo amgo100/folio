@@ -267,3 +267,34 @@ fn a_name_the_registry_already_reads_is_refused() {
     assert_eq!(spoken_in(&world, text, "5"), "5 kilometres");
     assert_eq!(spoken_in(&world, text, "3"), "3 days");
 }
+
+#[test]
+fn names_that_would_change_or_hide_a_unit_are_refused() {
+    let cases = [
+        "[units.inch]\nnames = [\"in\"]\n",
+        "[units.Z]\nnames = [\"z\"]\n",
+        "[prefixes.Y]\nnames = [\"mi\"]\n",
+        "[units.micron]\nen = \"micron\"\n",
+    ];
+    for case in cases {
+        let package = format!("{PACKAGE}\n{case}");
+        let text = "$qty(5, \"min\")$\n";
+        let world = world_with(&package, "en-GB", text);
+        let messages = diagnostics(&world);
+        assert_eq!(messages.len(), 1, "{case}: {messages:?}");
+        assert!(messages[0].contains("is left out"), "{case}: {messages:?}");
+        assert_eq!(spoken_in(&world, text, "5"), "5 minutes", "{case}");
+    }
+}
+
+#[test]
+fn a_constant_s_unit_may_be_the_package_s_own() {
+    let package = format!(
+        "{PACKAGE}\n[constants.d_sun]\nsymbol = \"d\"\nvalue = \"1.6e-5\"\nunit = \"lightyear\"\n"
+    );
+    let text = "$constant(\"d_sun\")$\n";
+    let world = world_with(&package, "en-GB", text);
+    assert_eq!(diagnostics(&world), Vec::<String>::new());
+    let said = spoken_in(&world, text, "constant");
+    assert!(said.ends_with("light-years"), "{said}");
+}

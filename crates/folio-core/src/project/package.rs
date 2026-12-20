@@ -745,16 +745,15 @@ fn read_constants(cx: &mut Cx, table: &Table<'_>) -> Vec<folio_component::Consta
             })
         });
         let unit = entry.get("unit").map(|v| {
+            // Read in the project's unit registry, which may hold the
+            // package's own units (`folio_core::units`).
             v.parse(cx, |s| {
-                folio_math::Unit::parse(s)
-                    .map(|_| EcoString::from(s))
-                    .map_err(|error| {
-                        let invalid = Invalid::new(error.message);
-                        match error.hint {
-                            Some(hint) => invalid.with_hint(hint),
-                            None => invalid,
-                        }
-                    })
+                if s.trim().is_empty() {
+                    Err(Invalid::new("a constant's unit is not empty")
+                        .with_hint("leave `unit` out for a constant without one"))
+                } else {
+                    Ok(EcoString::from(s))
+                }
             })
         });
         let Some(value) = value else {
