@@ -51,6 +51,7 @@ mod grid;
 pub mod handles;
 pub mod hover;
 pub mod inspect;
+pub mod labels;
 pub mod leaks;
 pub mod live;
 pub mod loader;

@@ -24,6 +24,18 @@ Prebuilt binaries for hosts, and how a host bundles them, are in
 
 Each version lists what it adds and, before 1.0, what it breaks.
 
+## 0.2.33
+
+Adds labels for references (SPEC §4.5, §12.4, #160).
+`Project.labels(target, variant)` answers the labels of the elements a
+build shows, in the order the build resolves them, as `[{ label, element, number, path,
+line }]`, for a reference picker; labels on content the variant replaces
+are left out. `Editor.transact` takes `{ op: "setLabel", range, label }`,
+which sets the label of the element written at `range` (an inspection's
+`range`): after a call or an equation, at the end of a heading's line or a
+list item's first line, replacing one there, or removing it with its space
+where `label` is `null`. Breaks nothing.
+
 ## 0.2.32
 
 Adds project settings (SPEC §4.1, §12.4, #160). `Project.settings()`

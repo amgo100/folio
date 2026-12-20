@@ -28,6 +28,7 @@ pub mod glyphs;
 pub mod graphic;
 pub mod host;
 pub mod jobs;
+pub mod labels;
 pub mod language;
 mod manifest;
 pub mod math;
