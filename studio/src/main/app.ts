@@ -12,7 +12,7 @@ import {
   type MenuItemConstructorOptions, type UtilityProcess,
 } from "electron";
 
-import type { CoreMessage, MainMessage, Template } from "../shared/messages.js";
+import { type CoreMessage, type MainMessage, slideStep, type Template } from "../shared/messages.js";
 import {
   MAX_FILE, ProjectWatcher, readProject, removeProjectFile, writeProjectFile, writeTemplate,
 } from "./project.js";
@@ -34,7 +34,7 @@ export interface StudioOptions {
 }
 
 /** Commands the menus send to a renderer. */
-export type Command = "new-project" | "settings" | "insert-image" | "import-data" | "insert-reference" | "insert-table" | "set-label" | "document-properties" | "zoom-in" | "formula" | "present" | "zoom-out" | "zoom-reset" | "save" | "export-all" | "palette" | "toggle-navigator" | "toggle-panels" | "toggle-dock" | "undo" | "redo"
+export type Command = "new-project" | "settings" | "insert-image" | "import-data" | "insert-reference" | "insert-table" | "set-label" | "document-properties" | "zoom-in" | "formula" | "present" | "zoom-out" | "zoom-reset" | "save" | "export" | "export-all" | "palette" | "toggle-navigator" | "toggle-panels" | "toggle-dock" | "undo" | "redo"
   | "strong" | "emph" | "paragraph" | "heading-1" | "heading-2" | "heading-3" | "list" | "enum" | "indent" | "outdent"
   | "row-above" | "row-below" | "row-delete" | "column-left" | "column-right" | "column-delete"
   | "cells-merge" | "cell-split" | "define-value" | "define-function";
@@ -139,14 +139,14 @@ export class Studio {
     ipcMain.handle("studio:status", () => ({ root: this.root, problem: this.problem }));
     // Presentation mode (#154): a window asks to present its variant, and
     // a presentation window to end it.
-    ipcMain.on("studio:present", (event, variant: unknown) => {
+    ipcMain.on("studio:present", (event, variant: unknown, start: unknown) => {
       if (this.presenting.owns(event.sender)) return;
       if (!this.root) return;
       if (!this.core) {
         this.report(this.problem ?? "The Folio core is not running: nothing can be presented.");
         return;
       }
-      this.presenting.start(typeof variant === "string" ? variant : null);
+      this.presenting.start(typeof variant === "string" ? variant : null, slideStep(start));
     });
     ipcMain.on("studio:present-end", (event) => {
       if (this.presenting.owns(event.sender)) this.presenting.end();
@@ -399,7 +399,8 @@ export class Studio {
           { label: "Project Se&ttings…", click: () => this.command("settings") },
           { label: "&Document Properties…", click: () => this.command("document-properties") },
           { label: "&Save", accelerator: "CmdOrCtrl+S", click: () => this.command("save") },
-          { label: "&Export All Builds", accelerator: "CmdOrCtrl+E", click: () => this.command("export-all") },
+          { label: "&Export…", accelerator: "CmdOrCtrl+E", click: () => this.command("export") },
+          { label: "Export &All Builds", click: () => this.command("export-all") },
           { type: "separator" },
           mac ? { role: "close" } : { role: "quit" },
         ],

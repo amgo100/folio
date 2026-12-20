@@ -25,7 +25,7 @@ pub(crate) struct JsTemplate {
     pub name: String,
     /// What it makes, in a few words.
     pub what: String,
-    /// The component that offers it, from API 0.2.41 (D-1564-1); none for
+    /// The component that offers it, from API 0.2.42 (D-1564-1); none for
     /// the core's own.
     pub component: Option<String>,
     /// Its files, the manifest first.

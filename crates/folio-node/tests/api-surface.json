@@ -1,5 +1,5 @@
 {
-  "api": "0.2.41",
+  "api": "0.2.42",
   "exports": {
     "Deck": [
       "advanceTo",
@@ -98,6 +98,7 @@
       "addNote",
       "builds",
       "check",
+      "checksLeaks",
       "commentEdits",
       "comments",
       "compile",

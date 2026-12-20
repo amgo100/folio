@@ -24,12 +24,20 @@ Prebuilt binaries for hosts, and how a host bundles them, are in
 
 Each version lists what it adds and, before 1.0, what it breaks.
 
-## 0.2.41
+## 0.2.42
 
 Adds `component` to each entry of `templates()`: the component that offers
 the template, or nothing for the core's own `notes` and `slides` (#1564,
 D-1564-1). The exam component offers `exam`, which now lists after the
 core's. Breaks nothing.
+
+## 0.2.41
+
+Adds `Project.checksLeaks()`: whether every build of the project runs
+the leak check when it is compiled (SPEC §6.4), so that a host can say
+of a compiled build without `leak` errors that it was checked and found
+none, and of the others that they were not checked (#1571). Breaks
+nothing.
 
 ## 0.2.40
 

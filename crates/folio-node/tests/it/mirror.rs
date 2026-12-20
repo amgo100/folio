@@ -68,6 +68,22 @@ fn outputs_are_where_the_manifest_puts_them() {
 }
 
 #[test]
+fn whether_builds_check_for_leaks_follows_the_manifest() {
+    // One variant: nothing to leak into, so builds are not checked.
+    let host = Host::new(MANIFEST, None).unwrap();
+    assert!(!host.checks_leaks());
+    // Two variants in a numbering group are (D-602-1)...
+    let two = format!(
+        "{MANIFEST}\n[variants.answers]\ntargets = [\"pdf\"]\n\n[numbering-groups.all]\nvariants = [\"notes\", \"answers\"]\n"
+    );
+    let host = Host::new(&two, None).unwrap();
+    assert!(host.checks_leaks());
+    // ...unless `[leaks] check` turns it off.
+    let off = format!("{two}\n[leaks]\ncheck = false\n");
+    assert!(!Host::new(&off, None).unwrap().checks_leaks());
+}
+
+#[test]
 fn a_formula_s_speech_follows_edits() {
     let mut host = Host::new(MANIFEST, None).unwrap();
     host.set_source("main.fsty", "doc { font: \"Source Serif 4\"; }\n")

@@ -7,7 +7,7 @@
 import { createRequire } from "node:module";
 import { serve } from "@folio/client";
 
-import type { CoreMessage, MainMessage } from "../shared/messages.ts";
+import type { CoreMessage, MainMessage, SlideStep } from "../shared/messages.ts";
 import { type Addon, StudioCore, windowApi } from "./studio-core.ts";
 import { Presentation } from "./present.ts";
 
@@ -55,7 +55,7 @@ let windows = 0;
 let presentation: { id: number; running: Presentation } | null = null;
 
 /** Presentation `id` of `variant`, started where it does not run; the one running before ends. */
-function presenting(id: number, variant: string | null): Presentation {
+function presenting(id: number, variant: string | null, start: SlideStep | null): Presentation {
   if (presentation?.id === id) return presentation.running;
   presentation?.running.end();
   presentation = null;
@@ -66,7 +66,7 @@ function presenting(id: number, variant: string | null): Presentation {
     get sourcesRevision() { return core.sourcesRevision; },
     get epoch() { return core.projectEpoch; },
   };
-  const started = new Presentation(host, (project, v) => new make(project as never, v), variant);
+  const started = new Presentation(host, (project, v) => new make(project as never, v), variant, start);
   started.onEnd = () => {
     if (presentation?.running === started) presentation = null;
     // Its windows close, where the main process has not closed them.
@@ -98,7 +98,7 @@ parent.on("message", ({ data, ports }) => {
       const [control, calls] = ports;
       if (!control || !calls) break;
       try {
-        presenting(data.id, data.variant).attach(data.role, control, calls);
+        presenting(data.id, data.variant, data.start ?? null).attach(data.role, control, calls);
       } catch (e) {
         // The window shows why nothing is presented; Escape closes it.
         control.postMessage({ type: "error", message: e instanceof Error ? e.message : String(e) });
