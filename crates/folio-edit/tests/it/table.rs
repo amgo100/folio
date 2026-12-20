@@ -346,4 +346,18 @@ fn rows_without_a_closing_pipe_count_their_last_cell() {
         "#grid[\n  | a | b | c ||\n  | d | e | f ||\n]\n",
         |tx| tx.insert_column(at, true),
     );
+    // A label alone after the last pipe is the row's last cell's, not a
+    // cell of its own.
+    let labelled = "#grid[\n  | a | b |\n  | Total | 5 | <t>\n]\n";
+    let at = labelled.find('5').unwrap();
+    check(
+        labelled,
+        "#grid[\n  | a     |\n  | Total | <t>\n]\n",
+        |tx| tx.delete_column(at),
+    );
+    check(
+        labelled,
+        "#grid[\n  | a     | b ||\n  | Total | 5 || <t>\n]\n",
+        |tx| tx.insert_column(at, true),
+    );
 }

@@ -344,10 +344,7 @@ fn columns(row: &LinkedNode<'_>) -> Result<usize, EditError> {
         .children()
         .filter(|c| c.kind() == SyntaxKind::TablePipe)
         .count();
-    let cells = row
-        .children()
-        .filter(|c| c.kind() == SyntaxKind::Markup)
-        .count();
+    let cells = cells(row).len();
     let spans = row.children().any(|cell| {
         cell.kind() == SyntaxKind::Markup
             && cell.children().any(|n| {
@@ -370,6 +367,31 @@ fn columns(row: &LinkedNode<'_>) -> Result<usize, EditError> {
     Ok(cells)
 }
 
+/// The cells of a pipe row: the markup between two pipes and, as the
+/// parser reads it, after the last one, except a label written alone
+/// there (`| a | b | <t>`), which the evaluator gives the row's last cell.
+fn cells<'a>(row: &LinkedNode<'a>) -> Vec<LinkedNode<'a>> {
+    let mut cells: Vec<_> = row
+        .children()
+        .filter(|c| c.kind() == SyntaxKind::Markup)
+        .collect();
+    let open = row
+        .children()
+        .next_back()
+        .is_some_and(|c| c.kind() == SyntaxKind::Markup);
+    if open
+        && cells.len() > 1
+        && let Some(last) = cells.last()
+        && last.children().any(|c| c.kind() == SyntaxKind::Label)
+        && last
+            .children()
+            .all(|c| matches!(c.kind(), SyntaxKind::Label | SyntaxKind::Space))
+    {
+        cells.pop();
+    }
+    cells
+}
+
 /// The column of the cell of a row that holds byte `at`: the number of
 /// pipes before it, less the first, within the row's cells.
 fn cell_index(row: &LinkedNode<'_>, at: usize) -> usize {
@@ -377,10 +399,7 @@ fn cell_index(row: &LinkedNode<'_>, at: usize) -> usize {
         .children()
         .filter(|c| c.kind() == SyntaxKind::TablePipe && c.range().end <= at)
         .count();
-    let cells = row
-        .children()
-        .filter(|c| c.kind() == SyntaxKind::Markup)
-        .count();
+    let cells = cells(row).len();
     before.clamp(1, cells.max(1)) - 1
 }
 
