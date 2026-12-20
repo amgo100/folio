@@ -362,7 +362,7 @@ pub(crate) fn write_str_repr(out: &mut EcoString, s: &str, limit: usize) -> Resu
 /// writes, or fails once it is spent. Each node is visited once for each
 /// time it occurs, which a formula's node limit bounds.
 fn repr_budget(row: &folio_math::Row, budget: &mut u64) -> Result<(), TooLong> {
-    use folio_math::{Node, Row};
+    use folio_math::Node;
     /// More than any node writes besides its text and its rows, and more
     /// than a row writes besides its nodes.
     const OWN: u64 = 64;
@@ -374,9 +374,6 @@ fn repr_budget(row: &folio_math::Row, budget: &mut u64) -> Result<(), TooLong> {
                 10 * atom.text.len() as u64
             }
             Node::Operator(op) => op.name.len() as u64,
-            // A quantity's digits and unit can be long; it holds no rows,
-            // so writing it alone costs what it takes from the budget.
-            Node::Quantity(_) => Row::new([node.clone()]).repr().len() as u64,
             _ => 0,
         };
         take(budget, OWN + text)?;
@@ -1422,6 +1419,9 @@ pub enum Func {
     Closure(Closure),
     /// An element: calling it makes an instance (SPEC §4.3).
     Element(QualifiedName),
+    /// A component's maths function: calling it in code makes an inline
+    /// formula of the call (SPEC §8.4).
+    Math(QualifiedName),
     /// A slot of an element, `statement` of `example`: calling it makes the
     /// sub-block that fills the slot. It is defined only while the
     /// arguments of a call of the element are evaluated.
@@ -1436,7 +1436,7 @@ impl Func {
         match self {
             Self::Native(f) => Some(f.name.into()),
             Self::Closure(c) => c.name().cloned(),
-            Self::Element(name) => Some(eco_format!("{name}")),
+            Self::Element(name) | Self::Math(name) => Some(eco_format!("{name}")),
             Self::Slot(slot) => Some(slot.1.as_str().into()),
             Self::With(inner) => inner.func().name(),
         }
@@ -1453,7 +1453,7 @@ impl Func {
                 .depth()
                 .max(with.args().depth())
                 .saturating_add(1),
-            Self::Native(_) | Self::Element(_) | Self::Slot(_) => 0,
+            Self::Native(_) | Self::Element(_) | Self::Math(_) | Self::Slot(_) => 0,
         }
     }
 

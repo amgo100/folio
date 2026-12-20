@@ -242,6 +242,16 @@ impl ComponentsCx {
     }
 }
 
+impl PartialEq for ComponentsCx {
+    fn eq(&self, other: &Self) -> bool {
+        self.key == other.key
+            && (std::sync::Arc::ptr_eq(&self.components, &other.components)
+                || self.components == other.components)
+    }
+}
+
+impl Eq for ComponentsCx {}
+
 impl Default for ComponentsCx {
     fn default() -> Self {
         Self::new([])

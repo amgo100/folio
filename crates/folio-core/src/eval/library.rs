@@ -57,6 +57,7 @@ pub(crate) fn globals(host: Option<&ComponentHost>) -> Scope {
         return scope.into();
     };
     let mut names = Vec::new();
+    let mut math_names = Vec::new();
     for component in host.components() {
         // The project's own elements are variables where they are declared
         // and imported, not everywhere (SPEC §4.3).
@@ -64,7 +65,7 @@ pub(crate) fn globals(host: Option<&ComponentHost>) -> Scope {
             continue;
         }
         let namespace = component.manifest.namespace();
-        let elements: BTreeMap<EcoString, Value> = component
+        let mut elements: BTreeMap<EcoString, Value> = component
             .elements()
             .map(|schema| {
                 names.push(schema.name.clone());
@@ -75,6 +76,15 @@ pub(crate) fn globals(host: Option<&ComponentHost>) -> Scope {
                 )
             })
             .collect();
+        // Its maths functions, which text calls as an inline formula of
+        // the call (`#qty(9.81, "m")`, SPEC §8.4).
+        for decl in &component.declarations.math_functions {
+            math_names.push(decl.name.clone());
+            let name = QualifiedName::qualified(namespace.clone(), decl.name.clone());
+            elements
+                .entry(decl.name.as_str().into())
+                .or_insert(Value::Func(Func::Math(name)));
+        }
         // The library's names come first: a component cannot change what
         // `calc` or `range` means.
         scope.entry(namespace.as_str().into()).or_insert_with(|| {
@@ -96,6 +106,19 @@ pub(crate) fn globals(host: Option<&ComponentHost>) -> Scope {
                 .or_insert(Value::Func(Func::Element(qualified)));
         }
     }
+    // A maths function where one component in use declares its name and
+    // no other meaning takes it (D-1583-1).
+    for name in math_names {
+        if let Ok(resolved) = host.math_function(&QualifiedName::unqualified(name.clone())) {
+            let qualified = QualifiedName::qualified(
+                resolved.component.manifest.namespace(),
+                resolved.item.name.clone(),
+            );
+            scope
+                .entry(name.as_str().into())
+                .or_insert(Value::Func(Func::Math(qualified)));
+        }
+    }
     scope.into()
 }
 
@@ -106,7 +129,6 @@ pub(super) fn native(name: &'static str, func: NativeFn) -> Value {
 const GLOBALS: &[(&str, NativeFn)] = &[
     ("assert", assert),
     ("bib", bib),
-    ("constant", constant_func),
     ("csv", csv),
     ("float", float),
     ("int", int),
@@ -114,7 +136,6 @@ const GLOBALS: &[(&str, NativeFn)] = &[
     ("json", json),
     ("num", num_func),
     ("panic", panic),
-    ("qty", qty_func),
     ("range", range),
     ("read", read),
     ("repr", repr),
@@ -123,7 +144,6 @@ const GLOBALS: &[(&str, NativeFn)] = &[
     ("str", str),
     ("toml", toml),
     ("type", type_),
-    ("unit", unit_func),
     ("yaml", yaml),
 ];
 
@@ -218,150 +238,64 @@ fn track_name(name: &str) -> folio_component::Name {
     folio_component::Name::new(name).expect("track functions have names")
 }
 
-/// `qty(9.81, "m s^-2", pm: 0.02, digits: 3)` in text: an inline formula
-/// of the quantity, as `$qty(..)$` makes it (SPEC §8.1). A value is an
-/// integer, a float, or a string that keeps its digits (`"9.80"`).
-fn qty_func(vm: &mut Vm<'_>, args: &mut Args) -> EvalResult<Value> {
-    quantity_func(vm, args, true, true)
-}
-
-/// `unit("kg m^2 s^-1")` in text.
-fn unit_func(vm: &mut Vm<'_>, args: &mut Args) -> EvalResult<Value> {
-    quantity_func(vm, args, false, true)
-}
-
-/// `unit(..)` called from Rust: an axis title's unit (SPEC §13.3).
-pub(super) fn unit_value(vm: &mut Vm<'_>, args: &mut Args) -> EvalResult<Value> {
-    unit_func(vm, args)
-}
-
-/// `qty(..)` called from Rust: a dynamic element's static fallback (SPEC
+/// `num(..)` called from Rust: a dynamic element's static fallback (SPEC
 /// §10.5).
-pub(super) fn qty_value(vm: &mut Vm<'_>, args: &mut Args) -> EvalResult<Value> {
-    qty_func(vm, args)
-}
-
-/// `num(..)` called from Rust, likewise.
 pub(super) fn num_value(vm: &mut Vm<'_>, args: &mut Args) -> EvalResult<Value> {
     num_func(vm, args)
 }
 
-/// `constant("g", show: "both", digits: 3)` in text: an inline formula of
-/// a named constant of the unit registry, as `$constant(..)$` makes it
-/// (D-1560-2).
-fn constant_func(vm: &mut Vm<'_>, args: &mut Args) -> EvalResult<Value> {
-    use super::math::{ConstantShow, Spanned, constant};
+/// `num(6.02e23, pm: .., digits: ..)` in text: an inline formula of the
+/// number, as `$num(..)$` makes it (SPEC §8.1). A value is an integer, a
+/// float, or a string that keeps its digits (`"9.80"`).
+fn num_func(vm: &mut Vm<'_>, args: &mut Args) -> EvalResult<Value> {
     let span = args.span;
-    let Some(name) = args.eat() else {
-        return Err(EvalError::new(span, "missing argument: the constant's name").into());
+    let Some(arg) = args.eat() else {
+        return Err(EvalError::new(span, "missing argument: value").into());
     };
-    let at = |args: &Args, field: &str| {
+    let value = spelled_number(&arg)?;
+    // Errors point at the argument, or at the call.
+    let at = |args: &Args, name: &str| {
         args.items()
             .iter()
             .rev()
-            .find(|arg| arg.name.as_deref() == Some(field) && arg.scope.is_none())
+            .find(|arg| arg.name.as_deref() == Some(name) && arg.scope.is_none())
             .map_or(span, |arg| arg.span)
     };
-    let show_at = at(args, "show");
-    let show = match args.named::<Value>("show")? {
-        Some(value) => ConstantShow::read(&value, show_at)?,
-        None => ConstantShow::Value,
+    let pm_at = at(args, "pm");
+    // The last `pm:` wins, as `named` takes it; its spelling with it.
+    let pm_spelling = args
+        .items()
+        .iter()
+        .rev()
+        .find(|arg| arg.name.as_deref() == Some("pm") && arg.scope.is_none())
+        .and_then(|arg| arg.spelling.clone());
+    let pm = match args.named::<Value>("pm")? {
+        Some(v) => Some((
+            spelled_number(&Arg {
+                span: pm_at,
+                name: None,
+                scope: None,
+                value: v,
+                spelling: pm_spelling,
+            })?,
+            pm_at,
+        )),
+        None => None,
     };
     let digits_at = at(args, "digits");
     let digits = args.named::<Value>("digits")?.map(|v| (v, digits_at));
-    let registry = crate::units::registry(vm.db, vm.project);
-    let quantity = constant(
-        Spanned::new(name.value, name.span),
-        show,
-        digits,
-        registry,
-        span,
-    )?;
-    let formula = folio_math::Formula::row(
-        folio_math::Row::new([folio_math::Node::Quantity(std::sync::Arc::new(quantity))]),
-        span,
-    );
+    let node = vm.num_call(value, pm, digits, span)?;
+    let formula = folio_math::Formula::row(folio_math::Row::new([node]), span);
     Ok(Value::Content(vm.math_content(formula, false, span)?))
 }
 
-/// `num(6.02e23, pm: .., digits: ..)` in text.
-fn num_func(vm: &mut Vm<'_>, args: &mut Args) -> EvalResult<Value> {
-    quantity_func(vm, args, true, false)
-}
-
-fn quantity_func(vm: &mut Vm<'_>, args: &mut Args, value: bool, unit: bool) -> EvalResult<Value> {
-    use super::math::{Spanned, quantity};
-    let span = args.span;
-    let mut positional = |what: &str| match args.eat() {
-        Some(arg) => Ok(arg),
-        None => Err(EvalError::new(
-            span,
-            eco_format!("missing argument: {what}"),
-        )),
-    };
-    let value = if value {
-        let arg = positional("value")?;
-        Some((spelled_number(&arg)?, arg.span))
-    } else {
-        None
-    };
-    let unit = if unit {
-        let arg = positional("unit")?;
-        Some(Spanned::new(arg.value, arg.span))
-    } else {
-        None
-    };
-    let (pm, digits) = if value.is_some() {
-        // Errors point at the argument, or at the call.
-        let at = |args: &Args, name: &str| {
-            args.items()
-                .iter()
-                .rev()
-                .find(|arg| arg.name.as_deref() == Some(name) && arg.scope.is_none())
-                .map_or(span, |arg| arg.span)
-        };
-        let pm_at = at(args, "pm");
-        // The last `pm:` wins, as `named` takes it; its spelling with it.
-        let pm_spelling = args
-            .items()
-            .iter()
-            .rev()
-            .find(|arg| arg.name.as_deref() == Some("pm") && arg.scope.is_none())
-            .and_then(|arg| arg.spelling.clone());
-        let pm = match args.named::<Value>("pm")? {
-            Some(v) => Some((
-                spelled_number(&Arg {
-                    span: pm_at,
-                    name: None,
-                    scope: None,
-                    value: v,
-                    spelling: pm_spelling,
-                })?,
-                pm_at,
-            )),
-            None => None,
-        };
-        let digits_at = at(args, "digits");
-        let digits = args.named::<Value>("digits")?.map(|v| (v, digits_at));
-        (pm, digits)
-    } else {
-        (None, None)
-    };
-    let registry = crate::units::registry(vm.db, vm.project);
-    let quantity = quantity(value, pm, unit, digits, registry, span)?;
-    let formula = folio_math::Formula::row(
-        folio_math::Row::new([folio_math::Node::Quantity(std::sync::Arc::new(quantity))]),
-        span,
-    );
-    Ok(Value::Content(vm.math_content(formula, false, span)?))
-}
-
-/// The number of an argument of `qty` or `num` in text: a float literal as
+/// The number of a number argument in text (`num`, a component's maths
+/// function): a float literal as
 /// it was written, which keeps its digits and its power of ten as in an
 /// equation (`3.00e8`, `2.0`; D-324-1), or the number its value gives.
 /// A literal that cannot be read (too many digits, too large a power of
 /// ten) is an error that says why, as in an equation.
-fn spelled_number(arg: &Arg) -> EvalResult<folio_math::Number> {
+pub(super) fn spelled_number(arg: &Arg) -> EvalResult<folio_math::Number> {
     if let (Value::Float(_), Some(spelling)) = (&arg.value, &arg.spelling) {
         return folio_math::Number::parse(spelling)
             .map_err(|message| EvalError::new(arg.span, message).into());
@@ -2961,13 +2895,6 @@ pub(crate) enum MathFunc {
     Vector,
     /// `hat(i)`, a unit vector.
     UnitVector,
-    /// `qty(9.81, "m s^-2", pm: 0.02, digits: 3)`, a quantity.
-    Quantity,
-    /// `unit("kg m^2")`, a unit alone.
-    Unit,
-    /// `constant("g", show: "both", digits: 3)`, a named constant of the
-    /// unit registry (D-1560-2).
-    Constant,
     /// `num(6.02e23, pm: .., digits: ..)`, a number alone.
     Num,
     /// `mat(a, b; c, d, delim: "[")`.
@@ -3005,9 +2932,6 @@ const MATH_FUNCS: &[(&str, MathFunc)] = {
         ("root", MathFunc::Root),
         ("vec", MathFunc::Vector),
         ("hat", MathFunc::UnitVector),
-        ("qty", MathFunc::Quantity),
-        ("unit", MathFunc::Unit),
-        ("constant", MathFunc::Constant),
         ("num", MathFunc::Num),
         ("mat", MathFunc::Matrix),
         ("cases", MathFunc::Cases),

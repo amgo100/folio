@@ -14,6 +14,7 @@
 
 pub mod aggregate;
 pub mod component;
+pub mod components_cx;
 pub mod db;
 pub mod diag;
 pub mod eval;
@@ -37,5 +38,4 @@ pub mod runtime;
 pub mod span_map;
 pub mod style;
 pub mod text;
-pub mod units;
 pub mod variants;

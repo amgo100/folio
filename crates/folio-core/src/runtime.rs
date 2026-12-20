@@ -23,7 +23,7 @@ use folio_component::{Abs, BODY, Registered, RuntimeSignature};
 use folio_syntax::Span;
 
 use crate::component::ComponentHost;
-use crate::db::{Build, Db, component_host};
+use crate::db::{Build, Db, Project, component_host};
 use crate::diag::{self, Diagnostic};
 use crate::eval::{Content, Element, Node, Value};
 use crate::model::document;
@@ -577,7 +577,7 @@ pub enum Shown {
 /// out in PDF, and for the Office writers, which read the styled tree.
 pub fn static_fallback(
     db: &dyn Db,
-    project: crate::db::Project,
+    project: Project,
     element: &Element,
     fallback: Option<&folio_component::Value>,
 ) -> Shown {
@@ -642,7 +642,7 @@ const MAX_RENDERINGS: usize = 256;
 
 /// Whether `element` is dynamic: whether its component gives it a runtime
 /// behaviour (SPEC §10.5).
-pub(crate) fn is_dynamic(db: &dyn Db, project: crate::db::Project, element: &Element) -> bool {
+pub(crate) fn is_dynamic(db: &dyn Db, project: Project, element: &Element) -> bool {
     let Some(namespace) = element.name.namespace.as_ref() else {
         return false;
     };
@@ -662,7 +662,7 @@ pub(crate) fn is_dynamic(db: &dyn Db, project: crate::db::Project, element: &Ele
 /// stands for every state.
 pub(crate) fn renderings(
     db: &dyn Db,
-    project: crate::db::Project,
+    project: Project,
     element: &Element,
     lang: &str,
     format: &folio_math::NumberFormat,
@@ -740,7 +740,8 @@ pub(crate) fn renderings(
             element,
             lang,
             format,
-            crate::units::registry(db, project),
+            db,
+            project,
         );
         if !texts.contains(&text) {
             texts.push(text);
@@ -749,15 +750,15 @@ pub(crate) fn renderings(
     Some(texts)
 }
 
-/// Pieces of a dynamic element's text as plain text: a quantity's number
-/// in the number format and its unit with powers as superscripts, as
-/// `qty(..)` sets them (`45°`, `12 m s⁻¹`).
+/// Pieces of a dynamic element's text as plain text: a quantity as the
+/// maths function `qty` writes it as text (`45°`, `12 m s⁻¹`).
 fn plain_pieces(
     pieces: &[folio_component::FallbackPiece],
     element: &Element,
     lang: &str,
     format: &folio_math::NumberFormat,
-    registry: &folio_math::UnitRegistry,
+    db: &dyn Db,
+    project: Project,
 ) -> EcoString {
     use folio_component::FallbackPiece;
     let mut out = EcoString::new();
@@ -770,36 +771,14 @@ fn plain_pieces(
                 _ => {}
             },
             FallbackPiece::Quantity { value, unit } => {
-                let number = if value.fract() == 0.0 && value.abs() < 1e15 {
-                    Some(folio_math::Number::from_int(*value as i64))
-                } else {
-                    folio_math::Number::from_float(*value)
-                };
-                let Some(number) = number else { continue };
-                if number.negative {
-                    out.push('−');
-                }
-                out.push_str(&number.format_mantissa(format));
-                if let Some(exponent) = number.exponent {
-                    out.push_str("×10");
-                    out.push_str(&superscript(i64::from(exponent)));
-                }
-                if let Some(unit) = unit
-                    .as_deref()
-                    .and_then(|u| folio_math::Unit::parse_in(u, registry).ok())
-                {
-                    if !unit.is_angle() {
-                        out.push('\u{2009}');
-                    }
-                    for (i, factor) in unit.factors.iter().enumerate() {
-                        if i > 0 {
-                            out.push('\u{2009}');
-                        }
-                        out.push_str(&factor.symbol);
-                        if factor.power != 1 {
-                            out.push_str(&superscript(i64::from(factor.power)));
-                        }
-                    }
+                if let Some(text) = crate::components_cx::plain_quantity(
+                    db,
+                    project,
+                    *value,
+                    unit.as_deref(),
+                    format,
+                ) {
+                    out.push_str(&text);
                 }
             }
             FallbackPiece::Word(word) => {
@@ -807,19 +786,6 @@ fn plain_pieces(
             }
             _ => {}
         }
-    }
-    out
-}
-
-/// An integer in superscript digits: `⁻¹`.
-fn superscript(n: i64) -> EcoString {
-    const DIGITS: [char; 10] = ['⁰', '¹', '²', '³', '⁴', '⁵', '⁶', '⁷', '⁸', '⁹'];
-    let mut out = EcoString::new();
-    if n < 0 {
-        out.push('⁻');
-    }
-    for b in n.unsigned_abs().to_string().bytes() {
-        out.push(DIGITS[usize::from(b - b'0')]);
     }
     out
 }

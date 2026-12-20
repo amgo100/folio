@@ -28,10 +28,8 @@
 //! Like the reading, speech is written from the math tree alone and is at
 //! most [`MAX_LEN`] bytes long.
 
-use crate::quantity::{Number, Unit};
 use crate::reading::MAX_LEN;
-use crate::units::{UnitRegistry, UnitWords};
-use crate::{CallSpeech, Formula, MathCall, MathClass, Node, NumberFormat, Quantity, Row};
+use crate::{CallSpeech, Formula, MathCall, MathClass, Node, Number, NumberFormat, Row};
 
 /// The language a formula is spoken in.
 #[derive(Debug, Copy, Clone, Eq, PartialEq, Hash, Default)]
@@ -59,28 +57,15 @@ impl SpeechLang {
 impl Formula {
     /// The formula as words to be spoken in `lang`, with its numbers in
     /// `format` (see the [module documentation](self)). An empty formula
-    /// is the empty string.
-    /// Units are said with the words of the core's set
-    /// ([`UnitRegistry::si`]).
+    /// is the empty string. A call of a maths function says what its
+    /// function gives (a quantity's unit in words, SPEC §8.4).
     pub fn speech(&self, format: &NumberFormat, lang: SpeechLang) -> String {
-        self.speech_in(format, lang, UnitRegistry::si())
-    }
-
-    /// The formula as words, as [`Formula::speech`] says it, with its
-    /// units said with the words of a registry.
-    pub fn speech_in(
-        &self,
-        format: &NumberFormat,
-        lang: SpeechLang,
-        registry: &UnitRegistry,
-    ) -> String {
         let mut speaker = Speaker {
             out: String::new(),
             decimal: false,
             full: false,
             format,
             lang,
-            registry,
         };
         for (i, line) in self.lines().iter().enumerate() {
             if i > 0 {
@@ -105,8 +90,6 @@ struct Speaker<'a> {
     full: bool,
     format: &'a NumberFormat,
     lang: SpeechLang,
-    /// The units' and prefixes' words.
-    registry: &'a UnitRegistry,
 }
 
 impl Speaker<'_> {
@@ -162,7 +145,7 @@ impl Speaker<'_> {
     /// The nodes of a row, in order: a function's argument in parentheses
     /// after a letter or an operator is said as "of" it.
     fn row(&mut self, row: &Row) {
-        let nodes = crate::quantity::format_numbers(row.nodes(), self.format);
+        let nodes = crate::number::format_numbers(row.nodes(), self.format);
         let mut previous: Option<&Node> = None;
         for node in nodes.iter() {
             if self.full {
@@ -415,7 +398,6 @@ impl Speaker<'_> {
             Node::Boxed(boxed) => self.row(&boxed.body),
             Node::Limits(limits) => self.row(&limits.body),
             Node::Phantom(_) | Node::AlignPoint(_) => {}
-            Node::Quantity(quantity) => self.quantity(quantity),
             Node::Script(script) => self.row(&script.body),
             Node::Call(call) => self.call(call),
             Node::CallArg(arg) => self.row(&arg.body),
@@ -519,46 +501,6 @@ impl Speaker<'_> {
         }
     }
 
-    /// A quantity: its value, uncertainty and unit, in words.
-    fn quantity(&mut self, quantity: &Quantity) {
-        // A constant's symbol is said as what the constant is called, or
-        // as its letters where it has no words.
-        if let Some(constant) = quantity.constant.as_ref().filter(|c| c.shown) {
-            match &constant.words {
-                Some(words) => {
-                    let said = match (self.lang, &words.polish) {
-                        (SpeechLang::Polish, Some(pl)) => pl.to_string(),
-                        _ => words.english.to_string(),
-                    };
-                    self.say(&said);
-                }
-                None => {
-                    self.say(&constant.symbol);
-                    if let Some(sub) = &constant.subscript {
-                        self.word("sub", "indeks");
-                        self.say(sub);
-                    }
-                }
-            }
-            if quantity.value.is_none() && quantity.unit.is_none() {
-                return;
-            }
-            self.word("equals", "równa się");
-        }
-        if let Some(value) = &quantity.value {
-            self.number(value);
-        }
-        if let Some(pm) = &quantity.pm {
-            self.word("plus or minus", "plus minus");
-            self.number(pm);
-        }
-        if let Some(unit) = &quantity.unit {
-            let count = quantity.value.as_ref().map(count);
-            let words = unit_words(unit, count, self.lang, self.registry);
-            self.say(&words);
-        }
-    }
-
     /// A number in the formula's number format, with its power of ten.
     fn number(&mut self, number: &Number) {
         if number.negative {
@@ -584,164 +526,6 @@ impl Speaker<'_> {
             self.say(&words);
         }
     }
-}
-
-/// How many a number counts, for the grammar of the unit after it.
-#[derive(Debug, Copy, Clone, Eq, PartialEq)]
-enum Count {
-    /// Exactly one.
-    One,
-    /// A whole number whose Polish noun takes the nominative plural (2–4,
-    /// 22–24, …).
-    Few,
-    /// Any other whole number.
-    Many,
-    /// A number with a fractional part or a power of ten.
-    Fraction,
-}
-
-fn count(number: &Number) -> Count {
-    if !number.frac.is_empty() || number.exponent.is_some() {
-        return Count::Fraction;
-    }
-    let int = number.int.as_str();
-    if int == "1" && !number.negative {
-        return Count::One;
-    }
-    let last = int.bytes().last().unwrap_or(b'0');
-    let tens = int.len() >= 2 && int.as_bytes()[int.len() - 2] == b'1';
-    if matches!(last, b'2'..=b'4') && !tens {
-        Count::Few
-    } else {
-        Count::Many
-    }
-}
-
-/// A unit in words: its factors with positive powers, then "per" those
-/// with negative ones. The first is in the number the count asks for.
-fn unit_words(
-    unit: &Unit,
-    count: Option<Count>,
-    lang: SpeechLang,
-    registry: &UnitRegistry,
-) -> String {
-    let mut out: Vec<String> = Vec::new();
-    let positive: Vec<_> = unit.factors.iter().filter(|f| f.power > 0).collect();
-    let negative: Vec<_> = unit.factors.iter().filter(|f| f.power < 0).collect();
-    for (i, factor) in positive.iter().enumerate() {
-        // Only the last unit before "per" takes the number of the count:
-        // "newton metres", "niutonometry".
-        let form = if i + 1 == positive.len() {
-            count.map_or(Form::Singular, |c| Form::after(c, lang))
-        } else {
-            Form::Singular
-        };
-        out.push(unit_name(&factor.symbol, form, lang, registry));
-        if let Some(power) = power_words(factor.power, lang) {
-            out.push(power);
-        }
-    }
-    if !negative.is_empty() {
-        for factor in negative {
-            out.push(
-                match lang {
-                    SpeechLang::English => "per",
-                    SpeechLang::Polish => "na",
-                }
-                .to_owned(),
-            );
-            let form = match lang {
-                SpeechLang::English => Form::Singular,
-                SpeechLang::Polish => Form::Accusative,
-            };
-            out.push(unit_name(&factor.symbol, form, lang, registry));
-            if let Some(power) = power_words(-factor.power, lang) {
-                out.push(power);
-            }
-        }
-    }
-    out.join(" ")
-}
-
-/// The words for a unit's power: none for 1.
-fn power_words(power: i32, lang: SpeechLang) -> Option<String> {
-    Some(match (power, lang) {
-        (1, _) => return None,
-        (2, SpeechLang::English) => "squared".to_owned(),
-        (3, SpeechLang::English) => "cubed".to_owned(),
-        (2, SpeechLang::Polish) => "do kwadratu".to_owned(),
-        (3, SpeechLang::Polish) => "do sześcianu".to_owned(),
-        (n, SpeechLang::English) => format!("to the power {n}"),
-        (n, SpeechLang::Polish) => format!("do potęgi {n}"),
-    })
-}
-
-/// The grammatical form of a unit's name.
-#[derive(Debug, Copy, Clone, Eq, PartialEq)]
-enum Form {
-    Singular,
-    /// English plural; Polish nominative plural (2–4).
-    Plural,
-    /// Polish genitive plural (5 and more).
-    GenitivePlural,
-    /// Polish genitive singular (a fraction).
-    GenitiveSingular,
-    /// Polish accusative singular (after "na").
-    Accusative,
-}
-
-impl Form {
-    fn after(count: Count, lang: SpeechLang) -> Self {
-        match (lang, count) {
-            (_, Count::One) => Self::Singular,
-            (SpeechLang::English, _) => Self::Plural,
-            (SpeechLang::Polish, Count::Few) => Self::Plural,
-            (SpeechLang::Polish, Count::Many) => Self::GenitivePlural,
-            (SpeechLang::Polish, Count::Fraction) => Self::GenitiveSingular,
-        }
-    }
-}
-
-/// A unit's name in a form: the unit's own name where the symbol is one,
-/// else a prefix's and a unit's, else the symbol as it is.
-fn unit_name(symbol: &str, form: Form, lang: SpeechLang, registry: &UnitRegistry) -> String {
-    let named = |symbol: &str| registry.unit(symbol).and_then(|u| u.words.as_ref());
-    let say = |words: &UnitWords| -> String {
-        match (lang, &words.polish) {
-            (SpeechLang::Polish, Some(pl)) => match form {
-                Form::Singular => &pl[0],
-                Form::GenitiveSingular => &pl[1],
-                Form::Plural => &pl[2],
-                Form::GenitivePlural => &pl[3],
-                Form::Accusative => &pl[4],
-            }
-            .to_string(),
-            _ => match form {
-                // Polish forms that have no Polish words say the English
-                // name, in the number English says: a fraction is plural.
-                Form::Singular | Form::Accusative => words.english.to_string(),
-                Form::Plural | Form::GenitivePlural | Form::GenitiveSingular => {
-                    words.english_plural.to_string()
-                }
-            },
-        }
-    };
-    if let Some(words) = named(symbol) {
-        return say(words);
-    }
-    for prefix in &registry.prefixes {
-        if let Some(rest) = symbol.strip_prefix(prefix.symbol.as_str())
-            && let Some(words) = named(rest)
-            && let Some(phrase) = &prefix.words
-        {
-            let prefix = match (lang, &phrase.polish) {
-                (SpeechLang::Polish, Some(pl)) => pl,
-                _ => &phrase.english,
-            };
-            return format!("{prefix}{}", say(words));
-        }
-    }
-    symbol.to_owned()
 }
 
 /// Words for a symbol by what it means.
@@ -955,7 +739,6 @@ fn is_simple(row: &Row) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use std::sync::Arc;
 
     use folio_syntax::Span;
 
@@ -970,20 +753,6 @@ mod tests {
     fn mow(latex: &str) -> String {
         let formula = tex::parse(latex, Span::detached(), 256).unwrap();
         formula.speech(&NumberFormat::COMMA, SpeechLang::Polish)
-    }
-
-    fn quantity(value: &str, unit: &str) -> Formula {
-        let quantity = Quantity {
-            value: Some(Number::parse(value).unwrap()),
-            pm: None,
-            unit: Some(Unit::parse(unit).unwrap()),
-            constant: None,
-            span: Span::detached(),
-        };
-        Formula::row(
-            Row::new([Node::Quantity(Arc::new(quantity))]),
-            Span::detached(),
-        )
     }
 
     #[test]
@@ -1024,27 +793,6 @@ mod tests {
         assert_eq!(say("\\sum_{i=1}^n i"), "the sum from i equals 1 to n of i");
         assert_eq!(say("\\binom{n}{k}"), "n choose k");
         assert_eq!(say("\\left| x \\right|"), "the absolute value of x");
-    }
-
-    #[test]
-    fn quantities_say_their_units() {
-        let en =
-            |v: &str, u: &str| quantity(v, u).speech(&NumberFormat::POINT, SpeechLang::English);
-        assert_eq!(en("9.81", "m s^-2"), "9.81 metres per second squared");
-        assert_eq!(en("1", "kg"), "1 kilogram");
-        assert_eq!(en("4.0", "m s^-1"), "4.0 metres per second");
-        assert_eq!(en("85", "kg"), "85 kilograms");
-        assert_eq!(
-            en("6.02e23", "mol^-1"),
-            "6.02 times ten to the power 23 per mole"
-        );
-        assert_eq!(en("12", "kohm"), "12 kiloohms");
-        let pl = |v: &str, u: &str| quantity(v, u).speech(&NumberFormat::COMMA, SpeechLang::Polish);
-        assert_eq!(pl("9.81", "m s^-2"), "9,81 metra na sekundę do kwadratu");
-        assert_eq!(pl("25", "m^3"), "25 metrów do sześcianu");
-        assert_eq!(pl("1", "kg"), "1 kilogram");
-        assert_eq!(pl("3", "N"), "3 niutony");
-        assert_eq!(pl("25", "J"), "25 dżuli");
     }
 
     #[test]

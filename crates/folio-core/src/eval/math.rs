@@ -21,7 +21,7 @@ use std::sync::Arc;
 
 use ecow::{EcoString, eco_format};
 use folio_component::{Name, QualifiedName};
-use folio_math::{self as math, Atom, Formula, Line, MathClass, Number, Row, Unit};
+use folio_math::{self as math, Atom, Formula, Line, MathClass, Number, Row};
 use folio_syntax::ast::{self, AstNode, MathTextKind};
 use folio_syntax::{Span, SubRange, SyntaxKind};
 
@@ -639,8 +639,7 @@ impl Vm<'_> {
         };
         let mut mass: Option<(ast::Expr<'_>, Span)> = None;
         let mut atomic: Option<(ast::Expr<'_>, Span)> = None;
-        let numeric = matches!(func, MathFunc::Quantity | MathFunc::Num);
-        let mut show: Option<ast::Expr<'_>> = None;
+        let numeric = func == MathFunc::Num;
         for item in args.arg_items() {
             match item.arg {
                 ast::Arg::Pos(expr) => pos.push((expr, item.ends_in_semicolon)),
@@ -652,16 +651,9 @@ impl Vm<'_> {
                 ast::Arg::Named(named) if numeric && named.name().get() == "pm" => {
                     pm = Some(named.expr());
                 }
-                ast::Arg::Named(named)
-                    if (numeric || func == MathFunc::Constant)
-                        && named.name().get() == "digits" =>
+                ast::Arg::Named(named) if numeric && named.name().get() == "digits" =>
                 {
                     digits = Some(named.expr());
-                }
-                ast::Arg::Named(named)
-                    if func == MathFunc::Constant && named.name().get() == "show" =>
-                {
-                    show = Some(named.expr());
                 }
                 ast::Arg::Named(named)
                     if let Some(&flag) = flag_names.iter().find(|&&n| n == named.name().get()) =>
@@ -711,36 +703,15 @@ impl Vm<'_> {
         }
         let exprs: Vec<ast::Expr<'_>> = pos.iter().map(|&(expr, _)| expr).collect();
         Ok(match func {
-            MathFunc::Quantity | MathFunc::Unit | MathFunc::Num => {
-                let (value, unit) = match (func, exprs.as_slice()) {
-                    (MathFunc::Quantity, &[value, unit]) => (Some(value), Some(unit)),
-                    (MathFunc::Unit, &[unit]) => (None, Some(unit)),
-                    (MathFunc::Num, &[value]) => (Some(value), None),
-                    (MathFunc::Quantity, _) => {
-                        return Err(arity(name, span, "a value and a unit").into());
-                    }
-                    (MathFunc::Unit, _) => return Err(arity(name, span, "a unit").into()),
-                    _ => return Err(arity(name, span, "a value").into()),
+            MathFunc::Num => {
+                let &[value] = exprs.as_slice() else {
+                    return Err(arity(name, span, "a value").into());
                 };
-                let value = match value {
-                    Some(expr) => Some((self.math_number(expr)?, expr.span())),
-                    None => None,
-                };
+                let value = self.math_number(value)?;
                 let pm = match pm {
                     Some(expr) => Some((self.math_number(expr)?, expr.span())),
                     None => None,
                 };
-                let unit = match unit {
-                    Some(expr) => match self.value_in_math(expr)? {
-                        Some(value) => Some(Spanned::of(value, expr)),
-                        None => {
-                            return Err(EvalError::new(expr.span(), "expected a unit")
-                                .with_hint("a unit is written in quotes: `\"m s^-2\"`")
-                                .into());
-                        }
-                    },
-                    None => None,
-                };
                 let digits = match digits {
                     Some(expr) => match self.value_in_math(expr)? {
                         Some(value) => Some((value, expr.span())),
@@ -748,38 +719,7 @@ impl Vm<'_> {
                     },
                     None => None,
                 };
-                let registry = crate::units::registry(self.db, self.project);
-                math::Node::Quantity(Arc::new(quantity(value, pm, unit, digits, registry, span)?))
-            }
-            MathFunc::Constant => {
-                let &[name_expr] = exprs.as_slice() else {
-                    return Err(arity(name, span, "the constant's name").into());
-                };
-                let Some(value) = self.value_in_math(name_expr)? else {
-                    bail!(name_expr.span(), "expected a constant's name");
-                };
-                let show = match show {
-                    Some(expr) => match self.value_in_math(expr)? {
-                        Some(value) => ConstantShow::read(&value, expr.span())?,
-                        None => bail!(expr.span(), "expected \"value\", \"symbol\" or \"both\""),
-                    },
-                    None => ConstantShow::Value,
-                };
-                let digits = match digits {
-                    Some(expr) => match self.value_in_math(expr)? {
-                        Some(value) => Some((value, expr.span())),
-                        None => bail!(expr.span(), "expected an integer"),
-                    },
-                    None => None,
-                };
-                let registry = crate::units::registry(self.db, self.project);
-                math::Node::Quantity(Arc::new(constant(
-                    Spanned::of(value, name_expr),
-                    show,
-                    digits,
-                    registry,
-                    span,
-                )?))
+                self.num_call(value, pm, digits, span)?
             }
             MathFunc::Nuclide => {
                 let (symbol, mass_pos, atomic_pos) = match exprs.as_slice() {
@@ -1443,40 +1383,6 @@ fn tex_sub_range(text: &str, range: std::ops::Range<usize>) -> Option<SubRange> 
     SubRange::new(range.start - before.len_utf8(), range.start)
 }
 
-/// A value with the span of the expression it came from, and the text of
-/// that expression when it is a string literal written without escapes,
-/// so that an error can point into it.
-pub(super) struct Spanned {
-    value: Value,
-    span: Span,
-    literal: bool,
-}
-
-impl Spanned {
-    /// The value of an expression.
-    fn of(value: Value, expr: ast::Expr<'_>) -> Self {
-        let literal = match (&value, expr) {
-            (Value::Str(text), ast::Expr::Str(_)) => {
-                expr.to_untyped().leaf_text().len() == text.len() + 2
-            }
-            _ => false,
-        };
-        Self {
-            value,
-            span: expr.span(),
-            literal,
-        }
-    }
-
-    /// A value whose errors point at all of `span`.
-    pub(super) fn new(value: Value, span: Span) -> Self {
-        Self {
-            value,
-            span,
-            literal: false,
-        }
-    }
-}
 
 /// The text of a math expression that may be a decimal literal, without
 /// its spaces: `-9.81`, `6.02e23` (which math reads as a number and a
@@ -1583,199 +1489,55 @@ pub(super) fn number_of(value: &Value, span: Span) -> EvalResult<Number> {
 /// The most significant figures `digits:` can ask for.
 const MAX_FIGURES: i64 = 100;
 
-/// Builds what `qty`, `unit` and `num` make, in math and in code: checks
-/// the uncertainty, reads the unit, and rounds the value to `digits`
-/// significant figures, or, with an uncertainty, the uncertainty to
-/// `digits` significant figures and the value to the place of its last.
-pub(super) fn quantity(
-    value: Option<(Number, Span)>,
-    pm: Option<(Number, Span)>,
-    unit: Option<Spanned>,
-    digits: Option<(Value, Span)>,
-    registry: &folio_math::UnitRegistry,
-    span: Span,
-) -> EvalResult<math::Quantity> {
-    if let Some((pm, at)) = &pm
-        && pm.negative
-    {
-        bail!(*at, "an uncertainty cannot be negative");
-    }
-    let unit = match unit {
-        None => None,
-        Some(Spanned {
-            value: Value::Str(text),
-            span: at,
-            literal,
-        }) => Some(Unit::parse_in(&text, registry).map_err(|error| {
-            let mut eval_error = EvalError::new(at, error.message);
-            if literal {
-                eval_error = eval_error
-                    .with_sub_range(SubRange::new(error.range.start + 1, error.range.end + 1));
-            }
-            if let Some(hint) = error.hint {
-                eval_error = eval_error.with_hint(hint);
-            }
-            Stop::from(eval_error)
-        })?),
-        Some(Spanned {
-            value, span: at, ..
-        }) => {
-            return Err(EvalError::new(
-                at,
-                eco_format!("expected a unit, found {}", a_type(value.type_name())),
-            )
-            .with_hint("a unit is written in quotes: `\"m s^-2\"`")
-            .into());
-        }
-    };
-    let figures = match digits {
-        None | Some((Value::None, _)) => None,
-        Some((Value::Int(n), _)) if (1..=MAX_FIGURES).contains(&n) => Some(n as u32),
-        Some((value, at)) => {
-            return Err(EvalError::new(
-                at,
-                match value {
-                    Value::Int(n) => eco_format!("{n} is not a number of significant figures"),
-                    other => {
-                        eco_format!("expected an integer, found {}", a_type(other.type_name()))
-                    }
-                },
-            )
-            .with_hint(eco_format!(
-                "`digits` is the number of significant figures, from 1 to {MAX_FIGURES}"
-            ))
-            .into());
-        }
-    };
-    // With an uncertainty, `digits` is its significant figures, and the
-    // value is rounded to the place of its last one (D-349-2):
-    // `(1.5 ± 0.3) m`, never `(2 ± 0.3) m`.
-    let pm = pm.map(|(number, _)| match figures {
-        Some(figures) => number.round(figures),
-        None => number,
-    });
-    let value = value.map(|(number, _)| match (figures, &pm) {
-        (Some(figures), Some(pm)) => {
-            let rounded = number.round_to_place(pm.figure_place(figures));
-            // A power of ten the two shared stays shared, though a carry
-            // raised the value's: `(10.0 ± 0.5) × 10³`.
-            match (number.exponent, pm.exponent) {
-                (Some(a), Some(b)) if a == b && rounded.exponent != Some(b) => {
-                    rounded.with_exponent(b)
-                }
-                _ => rounded,
-            }
-        }
-        (Some(figures), None) => number.round(figures),
-        (None, _) => number,
-    });
-    Ok(math::Quantity {
-        value,
-        pm,
-        unit,
-        constant: None,
-        span,
-    })
-}
-
-/// What `constant(..)` shows of a named constant.
-#[derive(Debug, Copy, Clone, Eq, PartialEq)]
-pub(super) enum ConstantShow {
-    /// Its value and unit: `9.81 m s⁻²`.
-    Value,
-    /// Its symbol: `g`.
-    Symbol,
-    /// Its symbol, then its value and unit: `g = 9.81 m s⁻²`.
-    Both,
-}
-
-impl ConstantShow {
-    /// Reads `show:`, an error at `at` for any other value.
-    pub(super) fn read(value: &Value, at: Span) -> EvalResult<Self> {
-        match value {
-            Value::Str(text) if text == "value" => Ok(Self::Value),
-            Value::Str(text) if text == "symbol" => Ok(Self::Symbol),
-            Value::Str(text) if text == "both" => Ok(Self::Both),
-            _ => Err(EvalError::new(at, "`show` is \"value\", \"symbol\" or \"both\"").into()),
-        }
-    }
-}
-
-/// A named constant of the unit registry as a quantity (D-1560-2):
-/// `constant("g")`, its value and unit, its symbol, or both, the value
-/// rounded to `digits` significant figures.
-pub(super) fn constant(
-    name: Spanned,
-    show: ConstantShow,
-    digits: Option<(Value, Span)>,
-    registry: &folio_math::UnitRegistry,
-    span: Span,
-) -> EvalResult<math::Quantity> {
-    let Value::Str(text) = &name.value else {
-        return Err(EvalError::new(
-            name.span,
-            eco_format!(
-                "expected a constant's name, found {}",
-                a_type(name.value.type_name())
-            ),
+/// `digits:` of `num`, a number of significant figures from 1 to
+/// [`MAX_FIGURES`], or none.
+fn figures(digits: Option<(Value, Span)>) -> EvalResult<Option<u32>> {
+    match digits {
+        None | Some((Value::None, _)) => Ok(None),
+        Some((Value::Int(n), _)) if (1..=MAX_FIGURES).contains(&n) => Ok(Some(n as u32)),
+        Some((value, at)) => Err(EvalError::new(
+            at,
+            match value {
+                Value::Int(n) => eco_format!("{n} is not a number of significant figures"),
+                other => eco_format!("expected an integer, found {}", a_type(other.type_name())),
+            },
         )
-        .with_hint("a constant's name is written in quotes: `constant(\"g\")`")
-        .into());
-    };
-    let Some(def) = registry.constant(text) else {
-        let names: Vec<&str> = registry.constants.iter().map(|c| c.name.as_str()).collect();
-        let error = EvalError::new(name.span, eco_format!("there is no constant `{text}`"));
-        let error = match crate::project::suggest(text, &names) {
-            Some(close) => error.with_hint(eco_format!("did you mean `{close}`?")),
-            None if names.is_empty() => error.with_hint(
-                "constants come from components: add one that declares them, such as \
-                 `physics`, to `[components]` in `folio.toml`",
-            ),
-            None => error.with_hint(eco_format!(
-                "the constants of this project are {}",
-                names
-                    .iter()
-                    .map(|n| eco_format!("`{n}`"))
-                    .collect::<Vec<_>>()
-                    .join(", ")
-            )),
-        };
-        return Err(error.into());
-    };
-    let mut quantity = if show == ConstantShow::Symbol {
-        if let Some((_, at)) = digits {
-            bail!(
-                at,
-                "`digits` rounds a value, which `show: \"symbol\"` does not show"
-            );
-        }
-        math::Quantity {
-            value: None,
-            pm: None,
-            unit: None,
-            constant: None,
-            span,
-        }
-    } else {
-        quantity(
-            Some((def.value.clone(), name.span)),
-            None,
-            None,
-            digits,
-            registry,
-            span,
-        )?
-    };
-    if show != ConstantShow::Symbol {
-        quantity.unit = def.unit.clone();
+        .with_hint(eco_format!(
+            "`digits` is the number of significant figures, from 1 to {MAX_FIGURES}"
+        ))
+        .into()),
     }
-    quantity.constant = Some(Arc::new(math::Constant {
-        symbol: def.symbol.clone(),
-        subscript: def.subscript.clone(),
-        words: def.words.clone(),
-        shown: show != ConstantShow::Value,
-    }));
-    Ok(quantity)
+}
+
+impl Vm<'_> {
+    /// What `num` makes, in math and in code (SPEC §8.1): the value, an
+    /// uncertainty after `±`, rounded to `digits` significant figures,
+    /// or, with an uncertainty, the uncertainty to `digits` and the value
+    /// to the place of its last (D-349-2), as a call the core answers
+    /// itself, with its plain text and speech.
+    pub(super) fn num_call(
+        &mut self,
+        value: Number,
+        pm: Option<(Number, Span)>,
+        digits: Option<(Value, Span)>,
+        span: Span,
+    ) -> EvalResult<math::Node> {
+        if let Some((pm, at)) = &pm
+            && pm.negative
+        {
+            bail!(*at, "an uncertainty cannot be negative");
+        }
+        let figures = figures(digits)?;
+        let measured = folio_component::Measured::new(value, pm.map(|(n, _)| n), figures);
+        let (mut nodes, mut plain, mut speech) = (Vec::new(), Vec::new(), Vec::new());
+        measured.nodes(false, &mut nodes);
+        measured.plain(false, &mut plain);
+        measured.speech(&mut speech);
+        let output = folio_component::MathOutput::new(nodes)
+            .with_plain(plain)
+            .with_speech(speech);
+        self.lower_call("num".into(), output, &Default::default(), span)
+    }
 }
 
 /// Whether an expression in an equation is math, rather than a string or

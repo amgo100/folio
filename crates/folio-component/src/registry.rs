@@ -378,13 +378,15 @@ impl Registered {
     }
 
     /// The answer of one of the component's maths functions to a call
-    /// ([`Component::math`]); `None` for a function it does not declare.
+    /// ([`Component::math_in`]), which may read what the components in use
+    /// declare; `None` for a function it does not declare.
     pub fn math(
         &self,
         name: &str,
         args: &crate::MathArgs,
+        cx: &crate::ComponentsCx,
     ) -> Option<Result<crate::MathOutput, crate::MathError>> {
-        self.component.math(name, args)
+        self.component.math_in(name, args, cx)
     }
 
     /// The maths function the component declares as `name`, if any.

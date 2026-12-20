@@ -243,8 +243,9 @@ impl WorldBuilder {
     /// (`folio-component-exam`), the plot (`folio-component-plot`), the
     /// timer (`folio-component-timer`), the inputs
     /// (`folio-component-inputs`), multicol (`folio-component-multicol`)
-    /// and physics (`folio-component-physics`). A project uses each of
-    /// them only where its `[components]` declares it (`physics = {}`,
+    /// physics (`folio-component-physics`) and units
+    /// (`folio-component-units`). A project uses each of
+    /// them only where its `[components]` declares it (`units = {}`,
     /// SPEC §3.6). Their default stylesheets, compiled ahead of time, are
     /// handed to the core (#438, #1558).
     pub fn first_party() -> Registry {
@@ -267,6 +268,9 @@ impl WorldBuilder {
             .expect("the first-party components register cleanly");
         registry
             .register(folio_component_physics::Physics::new())
+            .expect("the first-party components register cleanly");
+        registry
+            .register(folio_component_units::Units::new())
             .expect("the first-party components register cleanly");
         registry
     }
