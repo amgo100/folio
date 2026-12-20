@@ -168,7 +168,8 @@ const READERS: Record<string, string> = { csv: "csv", json: "json", toml: "toml"
 export function isDataFile(path: string): boolean {
   // Not the project's manifest and lockfile, which are no one's data.
   if (path === "folio.toml" || path === "folio.lock") return false;
-  return /\.(csv|json|toml|ya?ml|txt|tsv|dat)$/iu.test(path);
+  // Only files a reader gives rows or a dictionary from.
+  return readerFor(path) !== "read";
 }
 
 /**
@@ -189,7 +190,9 @@ export function readerFor(path: string): string {
 export function dataFileSource(path: string, was: { reader: string | null; rest: string } | null = null): string {
   const reader = readerFor(path);
   const literal = `"${path.replace(/\\/gu, "\\\\").replace(/"/gu, "\\\"")}"`;
-  const rest = was !== null && was.reader === reader ? was.rest : "";
+  let rest = was !== null && was.reader === reader ? was.rest : "";
+  // A line comment would take the call's closing parenthesis.
+  if (rest.includes("//")) rest = `${rest}\n`;
   return `${reader}(${literal}${rest})`;
 }
 

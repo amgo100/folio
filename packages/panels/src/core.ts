@@ -133,9 +133,11 @@ export type FormWidget =
   /**
    * A data file (API 0.2.38): the file and reader of the call that reads
    * it, `csv("assets/ranges.csv")`, what the call writes after the path,
-   * and whether the field is written otherwise (edited as source).
+   * whether the field is written otherwise (edited as source), and
+   * whether the reader is the call's own (`fixed`), on a field no component
+   * declared a picker for: only files that reader takes are listed.
    */
-  | { kind: "data-file"; path: string | null; reader: string | null; rest: string; other: boolean }
+  | { kind: "data-file"; path: string | null; reader: string | null; rest: string; other: boolean; fixed: boolean }
   | { kind: "toggle" | "label" | "source" | "hidden" };
 
 /** A field of an inspector's form. */

@@ -24,7 +24,7 @@ use folio_component::{
 };
 
 use crate::World;
-use folio_syntax::ast::{self, AstNode};
+use folio_syntax::ast;
 use folio_syntax::{LinkedNode, SyntaxKind};
 
 use crate::inspect::{BodyShape, Inspection, Written};
@@ -120,6 +120,11 @@ pub enum FormWidget {
         /// Whether the field is written otherwise than as a reader's call:
         /// the host shows its source.
         other: bool,
+        /// Whether the reader is the call's own, not chosen by the file's
+        /// extension: a field no component declared a picker for, which
+        /// lists only the files that reader takes, so that its value keeps
+        /// its kind.
+        fixed: bool,
     },
     /// A box for any other value, as script source.
     Source,
@@ -240,6 +245,12 @@ fn widget_of_type(ty: &str) -> FormWidget {
     }
 }
 
+/// Whether a field of type `ty`, as an inspection writes it, takes data a
+/// file gives: `any`, an array or a dictionary.
+fn takes_data(ty: &str) -> bool {
+    ty == "any" || ty.starts_with("array") || ty.starts_with("dict")
+}
+
 /// The readers of data files a picker writes (SPEC §4.4).
 const READERS: [&str; 5] = ["csv", "json", "toml", "yaml", "read"];
 
@@ -289,7 +300,7 @@ fn data_file_widget(written: Option<&Written>) -> Option<FormWidget> {
     let path = path_node.cast::<ast::Str<'_>>()?.get();
     let close = args
         .children()
-        .last()
+        .next_back()
         .filter(|c| c.kind() == SyntaxKind::RightParen)?;
     let rest = written.text[path_node.range().end..close.range().start].trim_end();
     Some(FormWidget::DataFile {
@@ -297,6 +308,7 @@ fn data_file_widget(written: Option<&Written>) -> Option<FormWidget> {
         reader: Some(reader.into()),
         rest: rest.into(),
         other: false,
+        fixed: false,
     })
 }
 
@@ -405,6 +417,7 @@ fn widget(ty: &str, declared: Option<&Widget>) -> FormWidget {
             reader: None,
             rest: EcoString::new(),
             other: false,
+            fixed: false,
         },
         _ => of_type,
     }
@@ -457,11 +470,28 @@ pub fn form(world: &World, inspection: &Inspection, lang: &str) -> Form {
                         reader: None,
                         rest: EcoString::new(),
                         other: field.written.is_some(),
+                        fixed: false,
                     })
                 }
-                // Any field written as a reader's call of a file picks it.
-                FormWidget::Source => {
-                    data_file_widget(field.written.as_ref()).unwrap_or(FormWidget::Source)
+                // A field of plain data written as a structured reader's
+                // call of a file picks another file that reader takes.
+                FormWidget::Source if takes_data(&field.ty) => {
+                    match data_file_widget(field.written.as_ref()) {
+                        Some(FormWidget::DataFile {
+                            path,
+                            reader: Some(reader),
+                            rest,
+                            other,
+                            ..
+                        }) if reader != "read" => FormWidget::DataFile {
+                            path,
+                            reader: Some(reader),
+                            rest,
+                            other,
+                            fixed: true,
+                        },
+                        _ => FormWidget::Source,
+                    }
                 }
                 other => other,
             };
@@ -757,7 +787,8 @@ fn entries(
 #[cfg(test)]
 mod tests {
     use super::{
-        FormWidget, choices, closure_widget, data_file_widget, placeholder, widget_of_type,
+        FormWidget, choices, closure_widget, data_file_widget, placeholder, takes_data,
+        widget_of_type,
     };
     use crate::inspect::Written;
 
@@ -821,6 +852,7 @@ mod tests {
                 reader: Some("csv".into()),
                 rest: "".into(),
                 other: false,
+                fixed: false,
             })
         );
         assert_eq!(
@@ -830,6 +862,7 @@ mod tests {
                 reader: Some("read".into()),
                 rest: ", format: \"dat\"".into(),
                 other: false,
+                fixed: false,
             })
         );
         // Another call, a path that is no literal, two items or a call with
@@ -842,6 +875,19 @@ mod tests {
             "csv(\"a\")[x]",
         ] {
             assert_eq!(read(text), None, "{text}");
+        }
+    }
+
+    #[test]
+    fn plain_data_fields_take_a_file() {
+        for (ty, takes) in [
+            ("any", true),
+            ("array of number", true),
+            ("dict(any)", true),
+            ("str", false),
+            ("function", false),
+        ] {
+            assert_eq!(takes_data(ty), takes, "{ty}");
         }
     }
 

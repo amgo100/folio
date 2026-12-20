@@ -511,6 +511,7 @@ fn data_fields_pick_a_data_file() {
             reader: Some("csv".into()),
             rest: "".into(),
             other: false,
+            fixed: false,
         }
     );
     assert_eq!(affordance::reader_for("assets/RANGES.CSV"), "csv");

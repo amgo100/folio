@@ -33,7 +33,7 @@ import { EditorView } from "@codemirror/view";
 import type { Extension } from "@codemirror/state";
 import type { Diagnostic, StyleDeclaration } from "./core.ts";
 import type { FormField } from "./core.ts";
-import { dataFileSource, functionSource, showable, shownValue, typedParams } from "./inspector.ts";
+import { dataFileSource, functionSource, readerFor, showable, shownValue, typedParams } from "./inspector.ts";
 import type {
   BuildSwitcher, DiagnosticsPanel, InsertMenu, Inspector, Model, Panels, StepStrip, StylePanel,
 } from "./models.ts";
@@ -369,7 +369,8 @@ function fieldControl(model: Inspector, f: FormField, id: string, key: string): 
  * (`Inspector.setField`).
  */
 function dataFileControl(model: Inspector, f: FormField,
-  w: { path: string | null; reader: string | null; rest: string }, wrap: HTMLElement, id: string, key: string): HTMLElement {
+  w: { path: string | null; reader: string | null; rest: string; fixed: boolean }, wrap: HTMLElement, id: string,
+  key: string): HTMLElement {
   wrap.classList.add("data-file");
   const select = el("select");
   select.id = id;
@@ -377,7 +378,8 @@ function dataFileControl(model: Inspector, f: FormField,
   const none = el("option", undefined, w.path === null ? "(none)" : "");
   none.value = "";
   select.append(none);
-  const files = new Set(model.dataFiles);
+  // A reader that is the call's own lists only the files it takes.
+  const files = new Set(model.dataFiles.filter((file) => !w.fixed || readerFor(file) === w.reader));
   // The file written, though the project does not hold it, stays listed.
   if (w.path !== null) files.add(w.path);
   for (const file of [...files].sort()) {
