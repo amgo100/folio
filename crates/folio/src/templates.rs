@@ -841,7 +841,7 @@ mod tests {
     fn a_new_project_declares_chosen_components() {
         let registry = crate::WorldBuilder::first_party();
         let exam = template(&registry, "exam").unwrap();
-        assert_eq!(declared(&exam), ["exam"]);
+        assert_eq!(declared(&exam), ["exam", "units"]);
         let notes = template(&registry, "notes").unwrap();
         assert!(declared(&notes).is_empty());
 
@@ -857,7 +857,9 @@ mod tests {
             .unwrap();
         let manifest = &files[0].1;
         assert!(
-            manifest.contains("[components]\nexam = {}\nplot = {}\nphysics = {}\n\n# The question"),
+            manifest.contains(
+                "[components]\nexam = {}\nunits = {}\nplot = {}\nphysics = {}\n\n# The question"
+            ),
             "{manifest}"
         );
         assert_eq!(manifest.matches("exam = {}").count(), 1);
