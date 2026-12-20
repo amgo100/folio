@@ -26,6 +26,7 @@ of one commit for every system built so far:
 | `index.js` | The loader: picks the binary for the process's platform and architecture, and fails, naming the systems the package holds, on another (`scripts/addon/index.js`) |
 | `folio-node.<system>.node` | The addon for one system, named as napi-rs names them: `linux-x64-gnu`, `linux-arm64-gnu`, `win32-x64-msvc`, `darwin-arm64`, `darwin-x64` |
 | `build/<system>.json` | The record of that binary: its target, SHA-256, commit, whether the checkout had uncommitted changes, compiler and API versions, `rustc`, the glibc it needs (Linux) and the system that built it |
+| `dictionaries/` | Spell checking's Hunspell dictionaries (British and American English, Polish), with their licences: the addon carries none, and a host loads those it wants with `loadDictionary(name, aff, dic)` (D-1587-1; Folio Studio loads all of them) |
 | `LICENSE`, `NOTICE`, `THIRD-PARTY-LICENCES-<target>.txt` | Folio's licence and notices, and the licences of the crates each binary links, as a release carries them |
 
 The addon is a Node-API module (Node-API 4 and later), so one binary

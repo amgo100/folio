@@ -1,5 +1,5 @@
 {
-  "api": "0.2.47",
+  "api": "0.2.48",
   "exports": {
     "Deck": [
       "advanceTo",
@@ -191,8 +191,10 @@
     ],
     "compatible": "function",
     "components": "function",
+    "dictionaries": "function",
     "importPortable": "function",
     "importPortableFiles": "function",
+    "loadDictionary": "function",
     "templateFiles": "function",
     "templates": "function",
     "version": "function"

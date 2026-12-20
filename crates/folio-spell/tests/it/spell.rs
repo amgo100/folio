@@ -1,23 +1,104 @@
-//! Spell checking with the bundled dictionaries (SPEC §12.4, #148).
+//! Spell checking with the repository's dictionaries, loaded per language
+//! (SPEC §12.4, #148, D-1587-1).
 
-use folio_spell::{Checker, DICTIONARIES, dictionary_for, words};
+use std::path::PathBuf;
 
-#[test]
-fn languages_choose_their_dictionaries() {
-    assert_eq!(dictionary_for("en"), Some("en-GB"));
-    assert_eq!(dictionary_for("en-GB"), Some("en-GB"));
-    assert_eq!(dictionary_for("EN-us"), Some("en-US"));
-    assert_eq!(dictionary_for("en-Latn-US"), Some("en-US"));
-    assert_eq!(dictionary_for("en_AU"), Some("en-GB"));
-    assert_eq!(dictionary_for("pl"), Some("pl"));
-    assert_eq!(dictionary_for("pl-PL"), Some("pl"));
-    assert_eq!(dictionary_for("de"), None);
-    assert_eq!(dictionary_for(""), None);
+use folio_spell::{Checker, words};
+
+/// The repository's dictionaries.
+const DICTIONARIES: [&str; 3] = ["en-GB", "en-US", "pl"];
+
+fn dir() -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../dictionaries")
+}
+
+/// A checker with every dictionary of the repository loaded.
+fn loaded() -> Checker {
+    let checker = Checker::new();
+    for name in DICTIONARIES {
+        checker.load_files(&dir(), name).unwrap();
+    }
+    checker
 }
 
 #[test]
-fn every_bundled_dictionary_reads() {
+fn languages_choose_their_dictionaries() {
+    let checker = loaded();
+    let chosen = |lang| checker.dictionary_for(lang);
+    assert_eq!(chosen("en").as_deref(), Some("en-GB"));
+    assert_eq!(chosen("en-GB").as_deref(), Some("en-GB"));
+    assert_eq!(chosen("EN-us").as_deref(), Some("en-US"));
+    assert_eq!(chosen("en-Latn-US").as_deref(), Some("en-US"));
+    assert_eq!(chosen("en_AU").as_deref(), Some("en-GB"));
+    assert_eq!(chosen("pl").as_deref(), Some("pl"));
+    assert_eq!(chosen("pl-PL").as_deref(), Some("pl"));
+    assert_eq!(chosen("de"), None);
+    assert_eq!(chosen(""), None);
+    assert_eq!(checker.dictionaries(), DICTIONARIES);
+}
+
+#[test]
+fn a_language_takes_what_is_loaded() {
+    // Nothing is loaded: nothing is checked.
     let checker = Checker::new();
+    assert_eq!(checker.dictionary_for("en"), None);
+    assert!(checker.check("en-GB", "qzxvbnw"));
+    // American English alone serves British text too, and a region's
+    // dictionary its language without a region.
+    let source = loaded();
+    let aff = std::fs::read(dir().join("en-US.aff")).unwrap();
+    let dic = std::fs::read(dir().join("en-US.dic.zz")).unwrap();
+    checker.load("en-US", &aff, &dic).unwrap();
+    assert_eq!(checker.dictionary_for("en-GB").as_deref(), Some("en-US"));
+    assert!(!checker.check("en-GB", "colour"));
+    let aff = std::fs::read(dir().join("pl.aff")).unwrap();
+    let dic = std::fs::read(dir().join("pl.dic.zz")).unwrap();
+    checker.load("pl-PL", &aff, &dic).unwrap();
+    assert_eq!(checker.dictionary_for("pl").as_deref(), Some("pl-PL"));
+    // A word list as plain text reads as the compressed one does, and
+    // replaces the dictionary of its name, with what was found with it.
+    let plain = b"2\ncolour\nqzxvbnw\n";
+    let aff = std::fs::read(dir().join("en-GB.aff")).unwrap();
+    checker.load("EN-us", &aff, plain).unwrap();
+    assert_eq!(checker.dictionaries(), ["EN-us", "pl-PL"]);
+    assert!(checker.check("en-GB", "colour"));
+    assert!(checker.check("en-GB", "qzxvbnw"));
+    assert!(!checker.check("en-GB", "physics"));
+    assert!(source.check("en-GB", "physics"));
+    // A word list whose count reads as a zlib header is still text.
+    let eighty: String = std::iter::once("80".to_owned())
+        .chain((0..80).map(|i| {
+            format!(
+                "w{}",
+                char::from(b'a' + (i % 26) as u8)
+                    .to_string()
+                    .repeat(i / 26 + 1)
+            )
+        }))
+        .map(|line| line + "\n")
+        .collect();
+    assert_eq!(&eighty.as_bytes()[..2], b"80");
+    checker
+        .load("xx", b"SET UTF-8\n", eighty.as_bytes())
+        .unwrap();
+    assert!(checker.check("xx", "wa"));
+    assert!(!checker.check("xx", "qq"));
+    // What is not a dictionary is refused.
+    for (name, aff, dic) in [
+        ("", &b""[..], &b""[..]),
+        ("en GB", b"", b""),
+        ("-en", b"", b""),
+        ("en", b"\xff", b"1\na\n"),
+        ("en", b"", b"\xff\xfe"),
+    ] {
+        assert!(checker.load(name, aff, dic).is_err(), "{name:?}");
+    }
+    assert!(checker.load_files(&dir(), "de").is_err());
+}
+
+#[test]
+fn every_dictionary_reads() {
+    let checker = loaded();
     for name in DICTIONARIES {
         // A word each has, and one none has.
         let word = if name == "pl" { "fizyka" } else { "physics" };
@@ -28,7 +109,7 @@ fn every_bundled_dictionary_reads() {
 
 #[test]
 fn british_and_american_spellings() {
-    let checker = Checker::new();
+    let checker = loaded();
     assert!(checker.check("en-GB", "colour"));
     assert!(checker.check("en-GB", "metre"));
     assert!(!checker.check("en-US", "colour"));
@@ -40,7 +121,7 @@ fn british_and_american_spellings() {
 
 #[test]
 fn polish_words_with_their_endings() {
-    let checker = Checker::new();
+    let checker = loaded();
     for word in [
         "prędkość",
         "prędkości",
@@ -77,7 +158,7 @@ fn words_leave_numbers_and_punctuation_alone() {
 
 #[test]
 fn misspellings_in_order_and_suggestions_the_same_each_time() {
-    let checker = Checker::new();
+    let checker = loaded();
     let text = "A wave of recieved energy, definately.";
     let found: Vec<&str> = checker
         .misspelled("en-GB", text)
@@ -87,7 +168,7 @@ fn misspellings_in_order_and_suggestions_the_same_each_time() {
     assert_eq!(found, ["recieved", "definately"]);
     let first = checker.suggest("en-GB", "recieved");
     assert_eq!(first.first().map(String::as_str), Some("received"));
-    assert_eq!(first, Checker::new().suggest("en-GB", "recieved"));
+    assert_eq!(first, loaded().suggest("en-GB", "recieved"));
     // A language without a dictionary is not checked and has no
     // suggestions.
     assert!(checker.misspelled("fr", "qzxvbnw").is_empty());

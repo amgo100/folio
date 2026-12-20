@@ -1,32 +1,40 @@
 //! Spell checking for Folio's editor (SPEC §12.4): Hunspell-compatible
-//! dictionaries read by [`spellbook`], with British and American English
-//! and Polish built in ([`bundled`](https://github.com/amgo100/folio/tree/main/crates/folio-spell/bundled),
-//! their sources and licences in its `README.md`).
+//! dictionaries read by [`spellbook`], which the host loads per language
+//! (D-1587-1). The compiler carries no dictionary: the repository's
+//! [`dictionaries`](https://github.com/amgo100/folio/tree/main/dictionaries)
+//! directory holds British and American English and Polish, with their
+//! sources and licences in its `README.md`, and hosts ship the ones they
+//! want beside their binary.
 //!
 //! The core hands this crate text with its language, as the text stage sets
 //! it from `lang` per run; it splits the text into words by the word
 //! boundaries of Unicode (UAX #29) and checks each word that has a letter
-//! in the dictionary of its language. A language with no dictionary is not
-//! checked. Dictionaries are read the first time a language asks for one,
-//! once per process, and shared: reading Polish takes a few hundred
-//! milliseconds, so the editor checks off the typing path.
+//! in the dictionary its language chooses among those loaded
+//! ([`Checker::dictionary_for`]). A language with no dictionary is not
+//! checked. Loading a dictionary only keeps its files: they are read the
+//! first time text in its language is checked, since reading Polish takes a
+//! few hundred milliseconds and the editor checks off the typing path.
 //!
 //! ```
+//! let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../dictionaries");
 //! let checker = folio_spell::Checker::new();
+//! checker.load_files(&dir, "en-GB").unwrap();
 //! let words = checker.misspelled("en-GB", "The colour of teh sea.");
 //! assert_eq!(words, vec![14..17]);
 //! assert!(checker.suggest("en-GB", "teh").contains(&"the".to_string()));
-//! // Polish has its own dictionary; an unknown language is not checked.
+//! // Polish is not loaded, and a language without a dictionary is not
+//! // checked.
 //! assert!(checker.misspelled("pl", "Zażółć gęślą jaźń.").is_empty());
 //! assert!(checker.misspelled("xx", "qwzx").is_empty());
 //! ```
 
 #![forbid(unsafe_code)]
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::io::Read;
 use std::ops::Range;
-use std::sync::{Arc, Mutex, OnceLock};
+use std::path::Path;
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 
 use foldhash::fast::FixedState;
 use icu_segmenter::WordSegmenter;
@@ -37,87 +45,96 @@ use icu_segmenter::options::WordBreakInvariantOptions;
 /// process.
 type Dictionary = spellbook::Dictionary<FixedState>;
 
-/// A bundled dictionary: its affix file and its word list compressed with
-/// zlib.
-struct Bundled {
-    aff: &'static str,
-    dic: &'static [u8],
+/// A dictionary a host loaded: its files, read into a [`Dictionary`] the
+/// first time it is asked for.
+struct Loaded {
+    aff: String,
+    /// The word list, as given.
+    dic: Vec<u8>,
+    /// Whether the word list is compressed with zlib, not UTF-8 text.
+    compressed: bool,
+    read: OnceLock<Option<Dictionary>>,
 }
 
-const EN_GB: Bundled = Bundled {
-    aff: include_str!("../bundled/en-GB.aff"),
-    dic: include_bytes!("../bundled/en-GB.dic.zz"),
-};
-const EN_US: Bundled = Bundled {
-    aff: include_str!("../bundled/en-US.aff"),
-    dic: include_bytes!("../bundled/en-US.dic.zz"),
-};
-const PL: Bundled = Bundled {
-    aff: include_str!("../bundled/pl.aff"),
-    dic: include_bytes!("../bundled/pl.dic.zz"),
-};
-
-/// The dictionary a language tag chooses (BCP 47, case ignored): American
-/// English for `en-US` and the regions that spell as it does, British
-/// English for every other English, Polish for `pl`. `None` for a language
-/// without one.
-pub fn dictionary_for(lang: &str) -> Option<&'static str> {
-    let lower = lang.to_ascii_lowercase();
-    let mut parts = lower.split(['-', '_']);
-    match parts.next()? {
-        "en" => {
-            let region = parts
-                .find(|p| p.len() == 2 || p.len() == 3 && p.bytes().all(|b| b.is_ascii_digit()));
-            Some(match region {
-                Some("us" | "ph" | "pr" | "um" | "vi" | "as" | "gu" | "mp") => "en-US",
-                _ => "en-GB",
+impl Loaded {
+    fn dictionary(&self) -> Option<&Dictionary> {
+        self.read
+            .get_or_init(|| {
+                let dic = if self.compressed {
+                    let mut text = String::new();
+                    flate2::read::ZlibDecoder::new(self.dic.as_slice())
+                        .read_to_string(&mut text)
+                        .ok()?;
+                    text
+                } else {
+                    String::from_utf8(self.dic.clone()).ok()?
+                };
+                Dictionary::new_with_hasher(&self.aff, &dic, FixedState::default()).ok()
             })
-        }
-        "pl" => Some("pl"),
-        _ => None,
+            .as_ref()
     }
 }
 
-/// The names of the bundled dictionaries, as [`dictionary_for`] gives them.
-pub const DICTIONARIES: [&str; 3] = ["en-GB", "en-US", "pl"];
-
-fn bundled(name: &str) -> Option<&'static Bundled> {
-    match name {
-        "en-GB" => Some(&EN_GB),
-        "en-US" => Some(&EN_US),
-        "pl" => Some(&PL),
-        _ => None,
+/// Whether bytes start with a zlib header.
+fn is_zlib(bytes: &[u8]) -> bool {
+    match bytes {
+        [cmf, flg, ..] => cmf & 0x0f == 8 && (u16::from(*cmf) * 256 + u16::from(*flg)) % 31 == 0,
+        _ => false,
     }
 }
 
-/// Every bundled dictionary, read once per process when first asked for.
-fn dictionary(name: &str) -> Option<&'static Dictionary> {
-    static READ: [OnceLock<Option<Dictionary>>; 3] =
-        [OnceLock::new(), OnceLock::new(), OnceLock::new()];
-    let index = DICTIONARIES.iter().position(|d| *d == name)?;
-    READ[index]
-        .get_or_init(|| {
-            let source = bundled(name)?;
-            let mut dic = String::new();
-            flate2::read::ZlibDecoder::new(source.dic)
-                .read_to_string(&mut dic)
-                .ok()?;
-            Dictionary::new_with_hasher(source.aff, &dic, FixedState::default()).ok()
-        })
-        .as_ref()
+/// Whether bytes are a Hunspell word list as text: UTF-8 whose first line
+/// is its count of words. A word list whose count starts with `80` also
+/// reads as a zlib header, so text is recognised first.
+fn is_word_list(bytes: &[u8]) -> bool {
+    let Ok(text) = std::str::from_utf8(bytes) else {
+        return false;
+    };
+    let count = text
+        .lines()
+        .next()
+        .unwrap_or("")
+        .trim_start_matches('\u{feff}');
+    let count = count.trim();
+    !count.is_empty() && count.bytes().all(|b| b.is_ascii_digit())
 }
 
-/// Checks words against the bundled dictionaries, keeping what it found
-/// for each word, so that checking a document again after an edit checks
-/// only its new words. Clones share what they keep.
+/// Why a dictionary was not loaded.
+#[derive(Debug, Clone, Eq, PartialEq)]
+pub struct LoadError(pub String);
+
+impl std::fmt::Display for LoadError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl std::error::Error for LoadError {}
+
+/// What a checker and its clones share.
+#[derive(Default)]
+struct Shared {
+    /// The loaded dictionaries by their names in lower case, with the names
+    /// as given.
+    dictionaries: Mutex<BTreeMap<String, (String, Arc<Loaded>)>>,
+    /// What was found for each word, by dictionary (lower case) and word.
+    known: Mutex<HashMap<(String, String), bool>>,
+}
+
+/// Checks words against the dictionaries a host loaded, keeping what it
+/// found for each word, so that checking a document again after an edit
+/// checks only its new words. Clones share their dictionaries and what
+/// they keep.
 #[derive(Clone, Default)]
 pub struct Checker {
-    known: Arc<Mutex<HashMap<(&'static str, String), bool>>>,
+    shared: Arc<Shared>,
 }
 
 impl std::fmt::Debug for Checker {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("Checker").finish_non_exhaustive()
+        f.debug_struct("Checker")
+            .field("dictionaries", &self.dictionaries())
+            .finish_non_exhaustive()
     }
 }
 
@@ -125,28 +142,153 @@ impl std::fmt::Debug for Checker {
 /// them all and starts again.
 const KEPT: usize = 200_000;
 
+fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
+/// The longest dictionary name a checker takes.
+const MAX_NAME: usize = 64;
+
 impl Checker {
-    /// A checker that has checked no word yet.
+    /// A checker with no dictionary, which has checked no word yet.
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// Loads the dictionary of language `name` (a BCP 47 tag such as
+    /// `en-GB` or `pl`) from its affix file and its word list, the latter
+    /// as UTF-8 text or compressed with zlib (`.dic.zz`). It replaces a
+    /// dictionary of the same name, case ignored. The files are read the
+    /// first time text in the language is checked; a dictionary
+    /// `spellbook` cannot read then checks nothing.
+    pub fn load(&self, name: &str, aff: &[u8], dic: &[u8]) -> Result<(), LoadError> {
+        if name.is_empty()
+            || name.len() > MAX_NAME
+            || !name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
+            || name.starts_with('-')
+            || name.ends_with('-')
+        {
+            return Err(LoadError(format!(
+                "`{name}` is not a language tag such as `en-GB` or `pl`"
+            )));
+        }
+        let aff = std::str::from_utf8(aff)
+            .map_err(|_| LoadError(format!("the affix file of `{name}` is not UTF-8")))?;
+        let compressed = if is_word_list(dic) {
+            false
+        } else if is_zlib(dic) {
+            true
+        } else {
+            return Err(LoadError(format!(
+                "the word list of `{name}` is neither a Hunspell word list (UTF-8, its count of words on the first line) nor compressed with zlib"
+            )));
+        };
+        let loaded = Arc::new(Loaded {
+            aff: aff.to_owned(),
+            dic: dic.to_owned(),
+            compressed,
+            read: OnceLock::new(),
+        });
+        let key = name.to_ascii_lowercase();
+        lock(&self.shared.dictionaries).insert(key.clone(), (name.to_owned(), loaded));
+        // What was found with a dictionary it replaces no longer holds.
+        lock(&self.shared.known).retain(|(dictionary, _), _| *dictionary != key);
+        Ok(())
+    }
+
+    /// Loads the dictionary `name` from the files of directory `dir`, as the
+    /// repository's `dictionaries` directory names them: `<name>.aff` and
+    /// `<name>.dic.zz` or `<name>.dic`.
+    pub fn load_files(&self, dir: &Path, name: &str) -> Result<(), LoadError> {
+        let read = |file: String| {
+            std::fs::read(dir.join(&file))
+                .map_err(|e| LoadError(format!("{}: {e}", dir.join(file).display())))
+        };
+        let aff = read(format!("{name}.aff"))?;
+        let dic = read(format!("{name}.dic.zz")).or_else(|_| read(format!("{name}.dic")))?;
+        self.load(name, &aff, &dic)
+    }
+
+    /// The names of the loaded dictionaries, as they were given, in order of
+    /// their names.
+    pub fn dictionaries(&self) -> Vec<String> {
+        lock(&self.shared.dictionaries)
+            .values()
+            .map(|(name, _)| name.clone())
+            .collect()
+    }
+
+    /// The loaded dictionary a language tag (BCP 47, case ignored) chooses:
+    /// one of its own name; for English, `en-US` for American English and
+    /// the regions that spell as it does and `en-GB` for every other
+    /// English, then the other of the two; the dictionary of its primary
+    /// language alone; then the first, by name, of another region of it.
+    /// `None` for a language without one.
+    pub fn dictionary_for(&self, lang: &str) -> Option<String> {
+        self.chosen(lang).map(|(_, name, _)| name)
+    }
+
+    /// The dictionary a language chooses: its key, its name and its files.
+    fn chosen(&self, lang: &str) -> Option<(String, String, Arc<Loaded>)> {
+        let lower = lang.to_ascii_lowercase().replace('_', "-");
+        let mut parts = lower.split('-');
+        let primary = parts.next().filter(|p| !p.is_empty())?;
+        let dictionaries = lock(&self.shared.dictionaries);
+        let mut candidates = vec![lower.clone()];
+        if primary == "en" {
+            let region = parts
+                .find(|p| p.len() == 2 || p.len() == 3 && p.bytes().all(|b| b.is_ascii_digit()));
+            let american = matches!(
+                region,
+                Some("us" | "ph" | "pr" | "um" | "vi" | "as" | "gu" | "mp")
+            );
+            let (first, second) = if american {
+                ("en-us", "en-gb")
+            } else {
+                ("en-gb", "en-us")
+            };
+            candidates.extend([first.to_owned(), second.to_owned()]);
+        }
+        candidates.push(primary.to_owned());
+        let key = candidates
+            .into_iter()
+            .find(|c| dictionaries.contains_key(c))
+            .or_else(|| {
+                let prefix = format!("{primary}-");
+                dictionaries
+                    .keys()
+                    .find(|k| k.starts_with(&prefix))
+                    .cloned()
+            })?;
+        let (name, loaded) = dictionaries.get(&key)?.clone();
+        Some((key, name, loaded))
     }
 
     /// Whether the dictionary of language `lang` has `word`; `true` for a
     /// language without a dictionary.
     pub fn check(&self, lang: &str, word: &str) -> bool {
-        let Some(name) = dictionary_for(lang) else {
+        let Some((key, _, loaded)) = self.chosen(lang) else {
             return true;
         };
-        let key = (name, word.to_owned());
-        if let Some(&known) = self.lock().get(&key) {
+        let key = (key, word.to_owned());
+        if let Some(&known) = lock(&self.shared.known).get(&key) {
             return known;
         }
-        let found = dictionary(name).is_none_or(|d| d.check(word));
-        let mut known = self.lock();
-        if known.len() >= KEPT {
-            known.clear();
+        let found = loaded.dictionary().is_none_or(|d| d.check(word));
+        let mut known = lock(&self.shared.known);
+        // Kept only while the dictionary is still the one loaded: `load`
+        // replaces it before it forgets what was found with the old one.
+        let current = lock(&self.shared.dictionaries)
+            .get(&key.0)
+            .is_some_and(|(_, now)| Arc::ptr_eq(now, &loaded));
+        if current {
+            if known.len() >= KEPT {
+                known.clear();
+            }
+            known.insert(key, found);
         }
-        known.insert(key, found);
         found
     }
 
@@ -155,7 +297,7 @@ impl Checker {
     /// (UAX #29) that holds a letter and no digit, so numbers, `H2O` and
     /// punctuation are left alone.
     pub fn misspelled(&self, lang: &str, text: &str) -> Vec<Range<usize>> {
-        if dictionary_for(lang).is_none() {
+        if self.chosen(lang).is_none() {
             return Vec::new();
         }
         words(text)
@@ -167,16 +309,12 @@ impl Checker {
     /// for a language without a dictionary.
     pub fn suggest(&self, lang: &str, word: &str) -> Vec<String> {
         let mut out = Vec::new();
-        if let Some(dictionary) = dictionary_for(lang).and_then(dictionary) {
+        if let Some((_, _, loaded)) = self.chosen(lang)
+            && let Some(dictionary) = loaded.dictionary()
+        {
             dictionary.suggest(word, &mut out);
         }
         out
-    }
-
-    fn lock(&self) -> std::sync::MutexGuard<'_, HashMap<(&'static str, String), bool>> {
-        self.known
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
     }
 }
 

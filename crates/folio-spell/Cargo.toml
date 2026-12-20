@@ -1,6 +1,6 @@
 [package]
 name = "folio-spell"
-description = "Spell checking for Folio's editor, with English and Polish Hunspell dictionaries built in"
+description = "Spell checking for Folio's editor, with Hunspell dictionaries that hosts load per language"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

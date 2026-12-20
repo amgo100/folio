@@ -10,6 +10,7 @@ import { serve } from "@folio/client";
 import type { CoreMessage, MainMessage, SlideStep } from "../shared/messages.ts";
 import { type Addon, StudioCore, windowApi } from "./studio-core.ts";
 import { Presentation } from "./present.ts";
+import { dictionaryFolder, loadDictionaries } from "./dictionaries.ts";
 
 /** A port of Electron's main side (`MessagePortMain`), as far as this file uses it. */
 interface MainPort {
@@ -50,6 +51,7 @@ function asMessagePort(port: MainPort): MessagePort {
 const addonPath = process.env.FOLIO_NODE_ADDON;
 if (!addonPath) throw new Error("the main process names the addon in FOLIO_NODE_ADDON");
 const addon = createRequire(import.meta.url)(addonPath) as Addon;
+loadDictionaries(addon, dictionaryFolder(addonPath));
 const core = new StudioCore(addon, send);
 let windows = 0;
 let presentation: { id: number; running: Presentation } | null = null;
@@ -90,7 +92,7 @@ parent.on("message", ({ data, ports }) => {
     case "template-files": {
       const { id } = data;
       try {
-        // Components are declared from API 0.2.47 (D-1602-1): an older
+        // Components are declared from API 0.2.48 (D-1602-1): an older
         // addon cannot, and a project without them would not build.
         if (!addon.templateFiles || (data.components.length > 0 && !addon.components)) {
           throw new Error("this Folio core cannot declare components in a new project");
@@ -130,5 +132,5 @@ parent.on("message", ({ data, ports }) => {
 
 const { api, compiler } = addon.version();
 // Templates from API 0.2.31 (#160); an older addon offers none. Components
-// a new project can declare from API 0.2.47 (D-1602-1).
+// a new project can declare from API 0.2.48 (D-1602-1).
 send({ type: "ready", api, compiler, templates: addon.templates?.() ?? [], components: addon.components?.() ?? [] });

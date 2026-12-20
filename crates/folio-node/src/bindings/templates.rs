@@ -40,7 +40,7 @@ pub(crate) struct JsTemplate {
     /// (#1562); none for the core's and the components' own.
     pub package: Option<String>,
     /// The components its manifest declares, first-party or not, from
-    /// API 0.2.47 (D-1602-1).
+    /// API 0.2.48 (D-1602-1).
     pub declares: Vec<String>,
 }
 
@@ -108,7 +108,7 @@ pub(crate) fn js_templates(package: Option<String>) -> napi::Result<Vec<JsTempla
 }
 
 /// The first-party components a new project can declare beside those its
-/// template declares, from API 0.2.47 (D-1602-1), in the order the addon
+/// template declares, from API 0.2.48 (D-1602-1), in the order the addon
 /// registers them.
 #[napi(js_name = "components")]
 pub(crate) fn js_components() -> Vec<JsDeclarable> {
@@ -129,7 +129,7 @@ pub(crate) fn js_components() -> Vec<JsDeclarable> {
 /// `project`, a package's template's manifest naming the package by its
 /// path from there (from API 0.2.44, #1562), and declaring the first-party
 /// components `components` too, each as `name = {}` under `[components]`
-/// (from API 0.2.47, D-1602-1). Throws where there is no such template,
+/// (from API 0.2.48, D-1602-1). Throws where there is no such template,
 /// the project would be inside the package or have no path to it, or a
 /// name is not a first-party component's.
 #[napi(js_name = "templateFiles")]

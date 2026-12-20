@@ -46,6 +46,10 @@
 //! [furniture.turn-over]        # see `package_furniture`
 //! function = "turn-over"
 //!
+//! [mappings.callout]           # see `package_mappings`
+//! targets = ["pptx"]
+//! function = "callout-slide"
+//!
 //! [templates.house-notes]      # see `package_templates`
 //! what = "notes in the school's style"
 //! dir = "templates/house-notes"
@@ -119,6 +123,9 @@ pub struct PackageManifest {
     /// `[furniture.<name>]`: the functions headers and footers call in
     /// `content` (SPEC §3.2, §7.8, #1562).
     pub furniture: Vec<super::PackageFurniture>,
+    /// `[mappings.<element>]`: the Office targets it maps its elements to
+    /// itself and what they fall back to elsewhere.
+    pub mappings: Vec<super::PackageMapping>,
     /// `[studio]`: what it adds to an editor's window (SPEC §3.2, §12.4,
     /// D-1563-1), each word a key of `[words]`, checked as a native
     /// component's are when the package is registered.
@@ -200,6 +207,7 @@ impl PackageManifest {
                 "templates",
                 "computed",
                 "furniture",
+                "mappings",
                 "studio",
             ],
         );
@@ -272,6 +280,11 @@ impl PackageManifest {
             .and_then(|v| v.table(&mut cx, "`[furniture]`".into()))
             .map(|table| super::package_furniture::read_furniture(&mut cx, &table))
             .unwrap_or_default();
+        let mappings = root
+            .get("mappings")
+            .and_then(|v| v.table(&mut cx, "`[mappings]`".into()))
+            .map(|table| super::package_mappings::read_mappings(&mut cx, &table))
+            .unwrap_or_default();
         let studio = root
             .get("studio")
             .and_then(|v| v.table(&mut cx, "`[studio]`".into()))
@@ -290,6 +303,7 @@ impl PackageManifest {
             manifest.templates = templates;
             manifest.computed = computed;
             manifest.furniture = furniture;
+            manifest.mappings = mappings;
             manifest.studio = studio;
             manifest
         });
@@ -368,6 +382,7 @@ fn read_package(cx: &mut Cx, table: &Table<'_>) -> Option<PackageManifest> {
         templates: Vec::new(),
         computed: Vec::new(),
         furniture: Vec::new(),
+        mappings: Vec::new(),
         studio: folio_component::StudioContributions::new(),
     })
 }

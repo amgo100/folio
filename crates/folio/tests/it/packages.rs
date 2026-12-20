@@ -1182,3 +1182,154 @@ fn a_furniture_function_that_fails_is_an_error_in_the_package() {
         diagnostics(&world)
     );
 }
+
+/// The package with Office mappings (#1562): its callout mapped to Word by
+/// `function`, which gives its output there, and its keyword mapped to
+/// nothing, falling back to its text.
+fn with_mappings(function: &str) -> World {
+    let package = format!(
+        "{PACKAGE}\n[mappings.callout]\ntargets = [\"docx\"]\nfunction = \"callout-word\"\n\n\
+         [mappings.keyword]\nfallback = \"text\"\n"
+    );
+    let lib = format!("{LIB}\n#let callout-word(it, target) = {function}\n");
+    world_with(
+        "[variants.notes]\ntargets = [\"pdf\", \"docx\"]\n",
+        &[
+            ("house/folio-package.toml", &package),
+            ("house/lib.fol", &lib),
+        ],
+    )
+}
+
+/// A Word build of the variant `notes`: its diagnostics and its text.
+fn word(world: &World) -> (Vec<Diagnostic>, String) {
+    let notes = folio::Name::new("notes").unwrap();
+    let compiled = folio::compile(world, Target::Docx, Some(&notes)).unwrap();
+    let text = compiled
+        .output
+        .as_ref()
+        .and_then(|bytes| folio_ooxml::extract::extract_text(bytes))
+        .map(|e| e.pages.join("\n"))
+        .unwrap_or_default();
+    let diagnostics = compiled
+        .diagnostics
+        .iter()
+        .filter(|d| d.code.as_deref() != Some("package-pin"))
+        .cloned()
+        .collect();
+    (diagnostics, text)
+}
+
+#[test]
+fn a_package_maps_its_elements_to_office() {
+    let world = with_mappings(
+        "(\"Box for \" + target + \": \" + it.tone, (paragraph: ((strong: \"Read:\"), \" \", \
+         \"more\")), (list: ((\"one\",), (\"two\",)), numbered: true), (part: \"body\"))",
+    );
+    let (diagnostics, text) = word(&world);
+    let messages: Vec<&str> = diagnostics.iter().map(|d| d.message.as_str()).collect();
+    assert!(
+        text.contains("Box for docx: info")
+            && text.contains("Box for docx: warning")
+            && text.contains("Read: more")
+            && text.contains("one")
+            && text.contains("Force is measured in"),
+        "{text}"
+    );
+    // The keyword maps to nothing of its own: its text, with a warning.
+    assert!(
+        diagnostics
+            .iter()
+            .any(|d| d.code.as_deref() == Some("mapping-fallback")
+                && d.message
+                    .contains("`house.keyword` has no DOCX mapping of its own")),
+        "{messages:?}"
+    );
+    assert!(
+        !diagnostics.iter().any(|d| d.severity == Severity::Error),
+        "{messages:?}"
+    );
+    // `none` writes the callout as its generic mapping would.
+    let (_, text) = word(&with_mappings("none"));
+    assert!(
+        text.contains("Force is measured in") && !text.contains("Box for"),
+        "{text}"
+    );
+}
+
+#[test]
+fn a_mapping_function_that_fails_is_an_error_in_the_package() {
+    let (failed, _) = word(&with_mappings("((table: 1),)"));
+    assert!(
+        failed.iter().any(|d| d.message.starts_with(
+            "package `@school/house`: the docx mapping of `house.callout`: a `table` is an \
+             array of rows"
+        )),
+        "{:?}",
+        failed.iter().map(|d| &d.message).collect::<Vec<_>>()
+    );
+    // A part the element does not have.
+    let (failed, _) = word(&with_mappings("((part: \"bdy\"),)"));
+    assert!(
+        failed.iter().any(|d| d.message.starts_with(
+            "package `@school/house`: the docx mapping of `house.callout`: `bdy` is no part of \
+             the element, whose parts are `title`, `body`"
+        )),
+        "{:?}",
+        failed.iter().map(|d| &d.message).collect::<Vec<_>>()
+    );
+    // A mapping of a name the package does not declare.
+    let package = format!("{PACKAGE}\n[mappings.sidebar]\ntargets = [\"pptx\"]\n");
+    let world = world_with("", &[("house/folio-package.toml", &package)]);
+    assert!(
+        diagnostics(&world).iter().any(|d| d.starts_with(
+            "package `@school/house`: mapping of `sidebar`, which is no element or \
+                aggregate of the package"
+        )),
+        "{:?}",
+        diagnostics(&world)
+    );
+}
+
+/// A mapping to PowerPoint: the function's output is the callout's text
+/// on its slide.
+#[test]
+fn a_package_maps_its_elements_to_powerpoint() {
+    let package = format!(
+        "{PACKAGE}\n[mappings.callout]\ntargets = [\"docx\", \"pptx\"]\n\
+         function = \"callout-office\"\n"
+    );
+    let lib = format!(
+        "{LIB}\n#let callout-office(it, target) = if target == \"pptx\" {{ \
+         (\"On a slide: \" + it.tone, (part: \"body\")) }}\n"
+    );
+    let world = world_with(
+        "[variants.deck]\ntargets = [\"pptx\"]\n",
+        &[
+            ("house/folio-package.toml", &package),
+            ("house/lib.fol", &lib),
+            (
+                "main.fol",
+                "#slide[\n= Forces\n\n#callout(title: [Units])[Force is measured in newtons.]\n]\n",
+            ),
+        ],
+    );
+    let deck = folio::Name::new("deck").unwrap();
+    let compiled = folio::compile(&world, Target::Pptx, Some(&deck)).unwrap();
+    let messages: Vec<&str> = compiled
+        .diagnostics
+        .iter()
+        .map(|d| d.message.as_str())
+        .collect();
+    assert!(!compiled.has_errors(), "{messages:?}");
+    let text = compiled
+        .output
+        .as_ref()
+        .and_then(|bytes| folio_ooxml::extract::extract_text(bytes))
+        .map(|e| e.pages.join("\n"))
+        .unwrap_or_default();
+    assert!(
+        text.contains("On a slide: info") && text.contains("Force is measured in newtons."),
+        "{text}"
+    );
+}

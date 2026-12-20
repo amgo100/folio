@@ -20,7 +20,8 @@
 //! (`folio::loader` reads them there). A diagnostic in a package's file
 //! therefore names the package and the file (`@school/house/lib.fol`).
 //!
-//! A package runs nothing but its lint and aggregate functions, which the
+//! A package runs nothing but its functions (lints, aggregates, computed
+//! fields, page furniture and Office mappings), which the
 //! evaluator runs in its sandbox, with its limits (SPEC §14.3): a lint
 //! calls a function of the package's entry file with each instance of its
 //! element, as a dictionary of the instance's fields ([`lint`]), and an
@@ -29,9 +30,11 @@
 mod computed;
 mod furniture;
 mod insert;
+mod mappings;
 
 pub use self::computed::compute;
 pub use self::furniture::furniture;
+pub use self::mappings::export;
 
 use std::borrow::Cow;
 
@@ -1038,6 +1041,13 @@ fn read_package(
     // Its computed fields (#1562).
     declarations.computed_fields =
         computed::declarations(db, name, &manifest, &declarations.elements)?;
+    // Its Office mappings (#1562).
+    let element_names: Vec<Name> = declarations
+        .elements
+        .iter()
+        .map(|e| e.name.clone())
+        .collect();
+    declarations.mappings = mappings::declarations(db, name, &manifest, &element_names)?;
     declarations.lint_reads = match reads {
         Some(fields) if !manifest.lints.is_empty() => LintReads::Fields(fields),
         _ => LintReads::All,

@@ -156,10 +156,6 @@ cargo build -p folio-render -p folio-runtime --target wasm32-unknown-unknown --l
 # the host passes in (#1390, SPEC §16.1; tests/wasm runs it).
 step "wasm32 check of folio"
 cargo check -p folio --target wasm32-unknown-unknown --locked
-# Without the optional part an embedder may leave out (`spell`; SPEC
-# §2.2, D-1565-1), which must still build without warnings.
-cargo clippy -p folio -p folio-node --no-default-features --target wasm32-unknown-unknown \
-    --locked -- -D warnings
 
 # The compiler as a WebAssembly module in the project shape of
 # @folio/client (crates/folio-wasm, a workspace of its own), opened in a

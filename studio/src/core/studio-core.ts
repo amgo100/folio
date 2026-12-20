@@ -203,7 +203,7 @@ export interface AddonProject {
   inspectorForm?(target: string, variant: string | null, path: string, byte: number, end: number | null,
     lang: string | null): unknown;
   insertMenu?(lang: string | null): unknown;
-  /** What the project's components add to the window for a build (#1563), from API 0.2.46. */
+  /** What the project's components add to the window for a build (#1563), from API 0.2.47. */
   contributions?(target: string, variant: string | null, version: string | null, lang: string | null): unknown;
   /** What the source pane asks (definitions, renames) and *Edit source*, from API 0.2.14. */
   definition?(path: string, byte: number): unknown;
@@ -294,13 +294,15 @@ export interface AddonTyping {
 /** What Studio needs of folio-node. */
 export interface Addon {
   version(): { api: string; compiler: string };
+  /** Loads a language's spelling dictionary, from API 0.2.47 (D-1587-1; `dictionaries.ts`). */
+  loadDictionary?(name: string, aff: Uint8Array, dic: Uint8Array): void;
   /** The project templates `folio new` writes, from API 0.2.31 (#160). */
   templates?(): import("../shared/messages.ts").Template[];
-  /** The first-party components a new project can declare, from API 0.2.47 (D-1602-1). */
+  /** The first-party components a new project can declare, from API 0.2.48 (D-1602-1). */
   components?(): import("../shared/messages.ts").DeclarableComponent[];
   /**
    * A template's files for a project in `project`, from API 0.2.44 (#1562);
-   * `components` declared too from API 0.2.47 (D-1602-1). Throws why not.
+   * `components` declared too from API 0.2.48 (D-1602-1). Throws why not.
    */
   templateFiles?(name: string, project: string, packageDir?: string | null, components?: string[]): { path: string; text: string }[];
   Project: { open(store: Store): AddonProject };
@@ -1275,7 +1277,7 @@ export function windowApi(core: StudioCore, window: number): object {
     },
     insertMenu: (lang?: string) => core.panels.insertMenu?.(lang ?? null) ?? [],
     // What the project's components add to the window (#1563): none from
-    // an addon before API 0.2.46.
+    // an addon before API 0.2.47.
     contributions: (b: Build, lang?: string) =>
       core.panels.contributions?.(build(b).target, build(b).variant, build(b).version, lang ?? null) ?? null,
     // The source pane (#157): an addon before API 0.2.14 finds no

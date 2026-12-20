@@ -24,13 +24,13 @@ export interface Template {
   name: string;
   what: string;
   files: { path: string; text: string }[];
-  /** The components its manifest declares (API 0.2.47, D-1602-1); none from an older addon. */
+  /** The components its manifest declares (API 0.2.48, D-1602-1); none from an older addon. */
   declares?: string[];
 }
 
 /**
  * A first-party component a new project can declare beside its template's
- * (API 0.2.47, D-1602-1), with what it offers, by which the New Project
+ * (API 0.2.48, D-1602-1), with what it offers, by which the New Project
  * dialog describes it.
  */
 export interface DeclarableComponent {
