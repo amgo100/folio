@@ -66,6 +66,9 @@ fn studio_opens_the_acceptance_exam() {
         .arg(root.join("tests/corpus/acceptance"))
         .arg("exam")
         .env("FOLIO_NODE_ADDON", &copy)
+        // The copy has no dictionaries beside it: the repository's
+        // (D-1587-1).
+        .env("FOLIO_DICTIONARIES", root.join("dictionaries"))
         // Electron refuses some of Node's options.
         .env_remove("NODE_OPTIONS")
         .env_remove("ELECTRON_RUN_AS_NODE")

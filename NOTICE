@@ -8,7 +8,7 @@ carries citation style data and spelling dictionaries, listed below with their l
 repository also carries fonts that only its tests use, which releases do
 not include (under "Test and corpus fonts"). The full licence texts and the
 upstream notices are kept in `third_party/<project>/`,
-`crates/folio-fonts/bundled/licences/`, `crates/folio-spell/bundled/` and
+`crates/folio-fonts/bundled/licences/`, `dictionaries/` and
 beside the test fonts. A release
 carries this file and LICENSE beside its binaries, with the licence texts of
 the works it includes, of every crate the binaries are built from, of the
@@ -141,22 +141,23 @@ sources:
 ================================================================================
 Bundled dictionaries
 
-Folio bundles Hunspell dictionaries for spell checking in its editor (SPEC
-§12.4) in `crates/folio-spell/bundled/` and compiles them into its binary.
+Folio carries Hunspell dictionaries for spell checking in its editor (SPEC
+§12.4) in `dictionaries/`, which hosts such as Folio Studio ship beside
+their binary and load (D-1587-1); no binary compiles them in.
 They are not under Folio's licence: each keeps its own, kept beside it, and
-`crates/folio-spell/bundled/README.md` records each file's source,
+`dictionaries/README.md` records each file's source,
 SHA-256 and how it was changed.
 
 * British and American English (SCOWL 2020.12.07, by way of
   wooorm/dictionaries): Copyright 2000-2018 by Kevin Atkinson and the other
   authors its notice names, under the permissive licence of SCOWL and the
   notices of its sources (Ispell, WordNet 1.6 and others):
-  crates/folio-spell/bundled/LICENSE-en-GB.txt and LICENSE-en-US.txt
+  dictionaries/LICENSE-en-GB.txt and LICENSE-en-US.txt
 * Polish (sjp.pl, version of 2017-05-14, by way of LibreOffice's
   dictionaries): maintained by Marek Futrega and offered under GPL, LGPL,
   MPL, Apache 2.0 and Creative Commons ShareAlike licences; Folio takes it
   under the Apache License 2.0, and converts it from ISO 8859-2 to UTF-8:
-  crates/folio-spell/bundled/LICENSE-pl.txt
+  dictionaries/LICENSE-pl.txt
 
 The spell checker that reads them, spellbook (helix-editor/spellbook), is a
 crate under the Mozilla Public License 2.0, the one crate `deny.toml` allows

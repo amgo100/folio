@@ -350,7 +350,21 @@ pub fn component_exports(db: &dyn Db, build: Build<'_>) -> Option<ComponentExpor
             continue;
         };
         let instance = export_instance(element, component);
-        if let Some(blocks) = component.export(element.name.name.as_str(), target, &instance) {
+        // A package's output is a function of its entry file, which the
+        // core calls with the database (#1562).
+        let blocks = if crate::package::is_package(db, build.project(db), component) {
+            crate::package::export(
+                db,
+                build.project(db),
+                namespace,
+                element.name.name.as_str(),
+                target,
+                &instance,
+            )
+        } else {
+            component.export(element.name.name.as_str(), target, &instance)
+        };
+        if let Some(blocks) = blocks {
             out.index.insert(element.location, out.instances.len());
             out.instances.push((element.location, blocks));
         }

@@ -1,10 +1,15 @@
-# Bundled dictionaries
+# Dictionaries
 
-The Hunspell dictionaries that come with the compiler for spell checking in
-the editor (SPEC §12.4). They are compiled into the binary; the word lists
-(`.dic`) are stored compressed with zlib (`.dic.zz`) and read the first time
-a document asks for their language. Each keeps its licence beside it, and
-`NOTICE` lists them.
+The Hunspell dictionaries for spell checking in the editor (SPEC §12.4,
+D-1587-1). No binary compiles them in: a host ships those it wants and
+loads each into the checker by language (`loadDictionary(name, aff, dic)`
+in `folio-node` and `folio-wasm`, `folio_spell::Checker::load` in Rust).
+`scripts/addon` puts this folder in the `@folio/node` package, and Folio
+Studio's core loads every dictionary it finds there. The word lists
+(`.dic`) are stored compressed with zlib (`.dic.zz`), which the checker
+reads as it reads plain ones, and each is read the first time a document
+asks for its language. Each keeps its licence beside it, and `NOTICE`
+lists them.
 
 | Dictionary | Files | Version | Licence | Source |
 | --- | --- | --- | --- | --- |

@@ -125,12 +125,25 @@ try {
   deck.release();
   project.close();
  }
+ // Spell checking (D-1587-1): the module carries no dictionaries, and the
+ // page loads the English one it fetches, on the page's own thread.
+ const wasm = await import('/pkg/folio_wasm.js');
+ await wasm.default();
+ const spelt = new wasm.Project('[project]\\nentry = "main.fol"\\nedition = "2027"\\ncompiler = "0.0.0"\\nlang = "en-GB"\\n', null);
+ spelt.setSource('main.fol', 'A wave of recieved energy.\\n');
+ if (spelt.spelling('pdf').length !== 0) fail('a word is misspelt before a dictionary is loaded');
+ wasm.loadDictionary('en-GB', await bytes(await fetch('/dictionaries/en-GB.aff')), await bytes(await fetch('/dictionaries/en-GB.dic.zz')));
+ const found = spelt.spelling('pdf');
+ lines.push('spelling: ' + JSON.stringify(found) + ', dictionaries ' + wasm.dictionaries().join(', '));
+ if (found.length !== 1 || found[0].word !== 'recieved' || found[0].start !== 10) fail('spelling found ' + JSON.stringify(found));
+ if (spelt.suggest('en-GB', 'recieved')[0] !== 'received') fail('no suggestion for recieved');
+ spelt.free();
 } catch (e) { fail('error: ' + (e?.stack ?? e)); }
 window.result = { lines, failures };
 </script>`;
 
 const types = { '.wasm': 'application/wasm', '.js': 'text/javascript', '.mjs': 'text/javascript' };
-const mounts = [['/pkg/', pkg], ['/client/', client], ['/project/', corpus]];
+const mounts = [['/pkg/', pkg], ['/client/', client], ['/project/', corpus], ['/dictionaries/', path.join(root, 'dictionaries')]];
 const server = http.createServer((req, res) => {
   const url = decodeURIComponent(new URL(req.url, 'http://x').pathname);
   let file;

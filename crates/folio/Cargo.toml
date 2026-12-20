@@ -12,8 +12,9 @@ publish.workspace = true
 folio-component.workspace = true
 folio-draw.workspace = true
 folio-edit.workspace = true
-# Spell checking (`spell::misspellings`), behind `spell`.
-folio-spell = { workspace = true, optional = true }
+# Spell checking (`spell::misspellings`) with the dictionaries a host
+# loads; the crate carries none (D-1587-1).
+folio-spell.workspace = true
 folio-component-exam.workspace = true
 folio-component-plot.workspace = true
 folio-component-timer.workspace = true
@@ -52,15 +53,6 @@ unicode-bidi.workspace = true
 # build writes; `tests/it/pptx.rs` reads the presentations PPTX builds
 # write.
 zip.workspace = true
-
-[features]
-# What an embedder may leave out (D-1565-1). `spell`: spell checking for
-# editors, with 2 MB of dictionaries; without it `spell::misspellings` is
-# not built and hosts find nothing misspelt. Citations are a component
-# (`folio-component-citations`, D-1586-1), which a host leaves out by the
-# registry it builds worlds with.
-default = ["spell"]
-spell = ["dep:folio-spell"]
 
 [dev-dependencies]
 proptest.workspace = true

@@ -10,6 +10,7 @@ import { serve } from "@folio/client";
 import type { CoreMessage, MainMessage, SlideStep } from "../shared/messages.ts";
 import { type Addon, StudioCore, windowApi } from "./studio-core.ts";
 import { Presentation } from "./present.ts";
+import { dictionaryFolder, loadDictionaries } from "./dictionaries.ts";
 
 /** A port of Electron's main side (`MessagePortMain`), as far as this file uses it. */
 interface MainPort {
@@ -50,6 +51,7 @@ function asMessagePort(port: MainPort): MessagePort {
 const addonPath = process.env.FOLIO_NODE_ADDON;
 if (!addonPath) throw new Error("the main process names the addon in FOLIO_NODE_ADDON");
 const addon = createRequire(import.meta.url)(addonPath) as Addon;
+loadDictionaries(addon, dictionaryFolder(addonPath));
 const core = new StudioCore(addon, send);
 let windows = 0;
 let presentation: { id: number; running: Presentation } | null = null;

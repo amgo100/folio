@@ -18,11 +18,11 @@
 //! misspelling a page shows, and [`correct`] makes a suggestion the edit
 //! of a transaction.
 //!
-//! [`misspellings`] needs the Cargo feature `spell` (on by default); the
-//! rest serves hosts that check spelling elsewhere too (D-1565-1).
+//! The checker holds the dictionaries: the host loads those of the
+//! languages it wants (`folio_spell::Checker::load`), and text in a
+//! language without one is not checked (D-1587-1).
 //!
 //! ```
-//! # #[cfg(feature = "spell")] {
 //! use folio::{Target, World};
 //!
 //! let mut world = World::new(
@@ -31,11 +31,12 @@
 //! .unwrap();
 //! world.set_source("main.fol", "The wave recieved energy, `teh` raw.\n").unwrap();
 //! let checker = folio_spell::Checker::new();
+//! # let dictionaries = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../dictionaries");
+//! checker.load_files(&dictionaries, "en-GB").unwrap();
 //! let found = folio::spell::misspellings(&world, &checker, Target::Pdf, None, None).unwrap();
 //! let words: Vec<_> = found.iter().map(|m| m.word.as_str()).collect();
 //! // The word in `raw` is not checked.
 //! assert_eq!(words, ["recieved"]);
-//! # }
 //! ```
 
 use std::ops::Range;
@@ -43,10 +44,8 @@ use std::ops::Range;
 use ecow::EcoString;
 use folio_syntax::{LinkedNode, Side, Source, SyntaxKind};
 
-#[cfg(feature = "spell")]
 use crate::span_map::text_range;
 use crate::span_map::{Found, Index};
-#[cfg(feature = "spell")]
 use crate::{Failed, Name, Target, World};
 
 /// A word that the dictionary of its language does not have.
@@ -64,8 +63,7 @@ pub struct Misspelling {
 
 /// The misspellings of a build's text, in the order of its paragraphs, each
 /// place once; empty where the document cannot be styled. Fails as the
-/// stages do. Needs the Cargo feature `spell`.
-#[cfg(feature = "spell")]
+/// stages do. Only the languages `checker` has a dictionary for are checked.
 pub fn misspellings(
     world: &World,
     checker: &folio_spell::Checker,
@@ -89,6 +87,8 @@ pub fn misspellings(
     };
     let mut found = Vec::new();
     let mut seen = std::collections::HashSet::new();
+    // Whether each language has a dictionary.
+    let mut languages = std::collections::HashMap::new();
     for paragraph in &collected.paragraphs {
         let text = paragraph.paragraph.text.as_str();
         let segments = &paragraph.paragraph.segments;
@@ -110,7 +110,10 @@ pub fn misspellings(
                 continue;
             };
             let lang = lang.as_str();
-            if folio_spell::dictionary_for(lang).is_none() {
+            let checked = *languages
+                .entry(lang)
+                .or_insert_with(|| checker.dictionary_for(lang).is_some());
+            if !checked {
                 continue;
             }
             // The source node that has the whole word as it is written.
@@ -146,7 +149,6 @@ pub fn misspellings(
 
 /// Where in its file a word of a paragraph is written: in a text node of
 /// markup or a string, as it is shown.
-#[cfg(feature = "spell")]
 fn written(
     world: &World,
     source: &folio_core::text::TextSource,

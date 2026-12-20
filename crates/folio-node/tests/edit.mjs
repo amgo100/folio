@@ -2,10 +2,11 @@
 // A transaction changes the source and the next compile sees it, and undo
 // restores the text byte for byte.
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 
 const require = createRequire(import.meta.url);
-const { Project, Editor } = require(process.argv[2]);
+const { Project, Editor, loadDictionary, dictionaries } = require(process.argv[2]);
 
 const manifest =
   '[components]\nexam = {}\n\n[project]\nentry = "main.fol"\nedition = "2027"\ncompiler = "0.0.0"\nlang = "en-GB"\n';
@@ -84,6 +85,14 @@ assert.throws(() => project.pages("docx"));
 const spelt = new Project(manifest, null);
 const typo = "A wave of recieved energy.\n";
 spelt.setSource("main.fol", typo);
+// The addon carries no dictionaries: until the host loads English, nothing
+// is misspelt (D-1587-1).
+assert.deepEqual(dictionaries(), []);
+assert.deepEqual(spelt.spelling("pdf"), []);
+const dictionary = (file) => readFileSync(new URL(`../../../dictionaries/${file}`, import.meta.url));
+assert.throws(() => loadDictionary("en GB", Buffer.alloc(0), Buffer.alloc(0)));
+loadDictionary("en-GB", dictionary("en-GB.aff"), dictionary("en-GB.dic.zz"));
+assert.deepEqual(dictionaries(), ["en-GB"]);
 const [miss] = await spelt.spellingAsync("pdf");
 assert.deepEqual(miss, { path: "main.fol", start: 10, end: 18, word: "recieved", lang: "en-GB" });
 assert.deepEqual(spelt.spelling("pdf"), [miss]);
