@@ -39,7 +39,10 @@ test("an image is inserted as a described figure, a data file imported", { skip 
   await dialog.getByLabel(/Caption/u).fill("A wave [drawn] *by hand*");
   await dialog.getByRole("button", { name: "Insert" }).click();
   const call = '#figure(caption: [A wave \\[drawn\\] \\*by hand\\*])[#image("assets/wave.png", alt: "A sine wave over one and a half wavelengths")]';
-  let s = await until("the figure is inserted and laid out", (s) => s.text.includes(call) && s.laidOut, 60_000);
+  // Its status too, which the insertion writes after its text: the
+  // import's must come after it, not be written over by it.
+  let s = await until("the figure is inserted and laid out",
+    (s) => s.text.includes(call) && s.laidOut && /Inserted assets\/wave\.png/u.test(s.status), 60_000);
   assert.equal(s.diagnostics, 0, "the figure builds");
   assert.ok(existsSync(join(root, "assets/wave.png")));
 
