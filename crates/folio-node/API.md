@@ -24,6 +24,16 @@ Prebuilt binaries for hosts, and how a host bundles them, are in
 
 Each version lists what it adds and, before 1.0, what it breaks.
 
+## 0.2.49
+
+`Editor.mathFormula(path, at, project?)` takes the `Project` the buffer is
+open on: given it, each slot that is an argument of a component's maths
+function carries `param`, the name of the parameter it binds to (`value`
+and `unit` in `qty(9.81, "m s^-2")`), else `null` (#1584). A quantity,
+`{kind: "quantity"}` in `mathEdit`, is now the call of the maths function
+`qty` that a component in use declares (the `units` component), written
+from its declaration, and refused where no component declares it.
+
 ## 0.2.48
 
 Adds the components a new project can declare (D-1602-1). `components()`

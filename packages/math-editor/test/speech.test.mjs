@@ -22,9 +22,17 @@ test("says the slot and where in it the caret stands", () => {
 });
 
 test("names slots by what they are", () => {
-  const slot = (kind, fn = null) => ({ kind, range: { start: 0, end: 0 }, parenthesised: false, parent: null,
-    structure: { start: 0, end: 0 }, depth: 1, function: fn });
-  assert.equal(slotName(slot({ type: "argument", index: 1, row: 0, column: 1 }, "qty")), "argument 2 of qty");
+  const slot = (kind, fn = null, param = null) => ({ kind, range: { start: 0, end: 0 }, parenthesised: false,
+    parent: null, structure: { start: 0, end: 0 }, depth: 1, function: fn, param });
+  assert.equal(slotName(slot({ type: "argument", index: 1, row: 0, column: 1 }, "vec")), "argument 2 of vec");
+  // A component's maths function, its arguments named by their parameters.
+  assert.equal(slotName(slot({ type: "argument", index: 0, row: 0, column: 0 }, "qty", "value")),
+    "the value of the quantity");
+  assert.equal(slotName(slot({ type: "text", index: 1 }, "units.qty", "unit")), "the unit of the quantity");
+  assert.equal(slotName(slot({ type: "argument", index: 1, row: 0, column: 1 }, "ce", "sig-figs")),
+    "the sig figs of ce");
+  // Without the parameter, as an older addon answers.
+  assert.equal(slotName(slot({ type: "text", index: 1 }, "qty")), "the text");
   assert.equal(slotName(slot({ type: "argument", index: 3, row: 1, column: 1 }, "mat")), "row 2, column 2 of the matrix");
   assert.equal(slotName(slot({ type: "radicand" })), "the square root");
 });
