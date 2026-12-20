@@ -63,7 +63,7 @@ A build is one variant for one target, such as the mark scheme as a PDF. `folio 
 | Option | Meaning |
 | --- | --- |
 | `--variant <VARIANT>` | Only this variant; repeat for several |
-| `--versions <VERSION>` | Only this version of a shuffled paper; repeat for several |
+| `--versions <VERSION>` | Only this shuffled version; repeat for several |
 | `--target <TARGET>` | Only this target (`pdf`, `docx`, `pptx`, `live`); repeat for several |
 | `--today <DATE>` | The date that scripts see as `today`, such as `2026-11-24`; it replaces `project.today` |
 | `--root <DIR>` | The project folder [default: the current folder or the nearest one above it that holds `folio.toml`] |
@@ -71,7 +71,7 @@ A build is one variant for one target, such as the mark scheme as a PDF. `folio 
 
 ```sh
 folio build --variant answers
-folio build --root docs/guide/examples/cli/shuffled --versions B --variant exam
+folio build --root docs/guide/examples/cli/shuffled --versions B --variant quiz
 ```
 
 ## `folio build`
@@ -180,7 +180,7 @@ wrote out/main-answers.pdf
 | Option | Meaning |
 | --- | --- |
 | `--variant <VARIANT>` | The variant to preview [default: the first the manifest builds for PDF] |
-| `--versions <VERSION>` | The version of a shuffled paper to preview [default: the first]; the diagnostics shown are those of every version |
+| `--versions <VERSION>` | The shuffled version to preview [default: the first]; the diagnostics shown are those of every version |
 | `--root <DIR>` | The project folder |
 | `--port <PORT>` | The port to serve the preview on, on 127.0.0.1 [default: any free one] |
 | `--today <DATE>` | The date that scripts see as `today` |
@@ -245,15 +245,18 @@ Creates a project from a template:
 folio new exam physics-test
 folio new notes
 folio new slides lesson
+folio new --package ../house house-notes waves
 ```
 
-| Argument | Meaning |
+| Argument or option | Meaning |
 | --- | --- |
 | `<TEMPLATE>` | `notes`, `slides` (a lesson's slides, as PDF and PowerPoint, and its handout), or one a component offers, such as `exam` (a question paper and its mark scheme) |
 | `[DIR]` | The folder to create the project in [default: one named after the template, in the current folder] |
+| `--package <PACKAGE>` | A package's directory, whose templates are offered too; the project declares the package by its path |
 
 - The project uses only bundled fonts and components that come with Folio, so it builds at once, without a network.
 - `notes` and `slides` are Folio's own templates; `exam` comes with the exam component, and other components that come with Folio may add theirs. `folio new` with an unknown name lists every template.
+- A package offers templates in its `folio-package.toml` (`[templates.<name>]`). `--package` names the package's folder, and the project made from one of its templates declares the package by its path from the new project. Lock it with `folio components update` before the first build.
 - The folder may already hold other files, but `folio new` refuses, writing nothing, if it holds a `folio.toml` or a file it would write (exit code 1).
 - `slides` writes `out/main-slides.pdf` and `out/main-slides.pptx`, and the handout `out/main-handout.pdf` and `out/main-handout.docx` (see [Slides](slides.md)). Any other template name is an error (exit code 2).
 
@@ -424,7 +427,7 @@ Paths are relative to the folder of `folio.toml`, use `/`, and stay inside the p
 | `lang` | The document language, such as `"en-GB"` or `"pl"`: words such as *Figure*, quotation marks, hyphenation, the decimal marker | `"en"` |
 | `styles` | Stylesheets every build reads, in order | None |
 | `today` | The date that scripts see as `today`, written as a TOML date: `2026-11-24` | `--today` gives it |
-| `versions` | The versions of a shuffled paper, such as `["A", "B"]`: every variant is built once for each | One build per variant |
+| `versions` | The shuffled versions, such as `["A", "B"]`: every variant is built once for each | One build per variant |
 
 ### `[variants.<name>]`
 

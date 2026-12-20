@@ -922,8 +922,8 @@ fn text_data_files_have_ids() {
     assert_eq!(world.path(id), None);
 }
 
-/// `compile_all` builds every variant in every version of a shuffled
-/// paper, each as `compile_versioned` builds it (SPEC §6.4).
+/// `compile_all` builds every variant in every shuffled version, each as
+/// `compile_versioned` builds it (SPEC §6.4).
 #[test]
 fn compile_all_builds_every_version() {
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/corpus/versions");
@@ -963,7 +963,7 @@ fn compile_all_builds_every_version() {
     }
 }
 
-/// In a long-lived world, a version of a shuffled paper whose compilation
+/// In a long-lived world, a shuffled version whose compilation
 /// panics answers with that version's last output (SPEC §6.4, §12.2).
 #[test]
 fn a_panic_in_a_version_keeps_its_last_output() {

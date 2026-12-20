@@ -32,8 +32,7 @@ js-sys = "=0.3.107"
 # What a host may leave out to make the module smaller (D-1565-1;
 # `folio-node`'s features of the same names). `build.sh` passes
 # `FOLIO_WASM_FEATURES` to Cargo, e.g. `--no-default-features`.
-default = ["citations", "spell"]
-citations = ["folio/citations", "folio-node/citations"]
+default = ["spell"]
 spell = ["folio/spell", "folio-node/spell"]
 
 [lints.rust]

@@ -42,12 +42,8 @@ pub fn reading(db: &dyn Db, build: Build<'_>, content: &Content) -> EcoString {
         let builtin =
             |name: &str| element.name.namespace.is_none() && element.name.name.as_str() == name;
         let unresolved = || EcoString::from(crate::resolve::UNRESOLVED);
-        if builtin("cite") {
-            return Some(
-                resolution
-                    .and_then(|r| r.citation(element.location))
-                    .map_or_else(unresolved, |c| c.text.clone()),
-            );
+        if let Some(text) = resolution.and_then(|r| r.reference_text(element)) {
+            return Some(text.into());
         }
         if builtin("ref") {
             return Some(

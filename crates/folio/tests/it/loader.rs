@@ -554,7 +554,7 @@ fn does_not_read_a_file_that_now_leads_outside_the_project() {
     assert!(world.file("notes.txt").is_none());
 }
 
-/// The files each version of a shuffled paper writes are outputs, and are
+/// The files each shuffled version writes are outputs, and are
 /// not read as the project's files (SPEC §6.4).
 #[test]
 fn the_outputs_of_versions_are_not_read() {

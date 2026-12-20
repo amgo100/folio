@@ -1081,75 +1081,35 @@ fn answer_space_keeps_the_width_of_its_column() {
 }
 
 /// The names `display: space` and its properties had before, `answer-space`,
-/// `answer-height`, `answer-scale` and `answer-breakable`, still work, as
-/// the new ones do, each with a warning whose fix writes the new name
-/// (#1559, D-1559-1).
+/// `answer-height`, `answer-scale` and `answer-breakable`, are not read:
+/// the first edition has no aliases (#1585, D-1559-1).
 #[test]
-fn the_old_names_still_work_with_a_warning() {
-    let text = format!(
-        "Question one.\n\n#figure(class: \"answer\")[SECRET {}]\n\n\
-         #figure(class: \"fixed\")[SECRET too.]\n\nAfter.\n",
-        prose(40)
-    );
-    let new = world(
-        "figure.answer { display: space; space-scale: 1.5; space-breakable: true; }\n\
-         figure.fixed { display: space; space-height: 20mm; }\n",
-        SHOWN,
-        &text,
-    );
+fn the_old_names_are_not_read() {
+    let text = "Question one.\n\n#figure(class: \"answer\")[An answer.]\n\nAfter.\n";
     let old = world(
-        "figure.answer { display: answer-space; answer-scale: 1.5; answer-breakable: true; }\n\
-         figure.fixed { display: answer-space; answer-height: 20mm; }\n",
+        "figure.answer { display: answer-space; answer-height: 20mm; }\n",
         SHOWN,
-        &text,
+        text,
     );
-    assert!(
-        diagnostics(&new, "exam").is_empty(),
-        "{:?}",
-        diagnostics(&new, "exam")
-    );
-    let (new_pages, old_pages) = (pages(&new, "exam"), pages(&old, "exam"));
-    assert!(!shown(&old_pages).contains("SECRET"));
-    assert_eq!(runs(&old_pages), runs(&new_pages));
-    assert_eq!(old_pages.spaces.len(), new_pages.spaces.len());
-    for (a, b) in old_pages.spaces.iter().zip(&new_pages.spaces) {
-        assert!(close(a.height, b.height));
-    }
-
-    let mut warnings: Vec<(String, Vec<String>)> = compile(&old, "exam")
+    let messages: Vec<String> = compile(&old, "exam")
         .diagnostics
         .iter()
-        .filter(|d| d.code.as_deref() == Some("renamed"))
-        .map(|d| {
-            let fixes = d
-                .fixes
-                .iter()
-                .flat_map(|f| f.edits.iter())
-                .map(|e| e.replacement.to_string());
-            (d.message.to_string(), fixes.collect())
-        })
+        .map(|d| d.message.to_string())
         .collect();
-    warnings.sort();
-    warnings.dedup();
-    assert_eq!(
-        warnings,
-        [
-            (
-                "the property `answer-breakable` is now `space-breakable`".into(),
-                vec!["space-breakable".into()]
-            ),
-            (
-                "the property `answer-height` is now `space-height`".into(),
-                vec!["space-height".into()]
-            ),
-            (
-                "the property `answer-scale` is now `space-scale`".into(),
-                vec!["space-scale".into()]
-            ),
-            (
-                "the value `answer-space` is now `space`".into(),
-                vec!["space".into()]
-            ),
-        ]
+    assert!(
+        messages
+            .iter()
+            .any(|m| m.contains("unknown property `answer-height`")),
+        "{messages:?}"
+    );
+    assert!(
+        messages.iter().any(|m| m.contains("answer-space")),
+        "{messages:?}"
+    );
+    assert!(
+        compile(&old, "exam")
+            .diagnostics
+            .iter()
+            .all(|d| d.code.as_deref() != Some("renamed"))
     );
 }

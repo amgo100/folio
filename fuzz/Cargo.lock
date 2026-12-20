@@ -511,6 +511,7 @@ dependencies = [
  "ecow",
  "ed25519-dalek",
  "folio-component",
+ "folio-component-citations",
  "folio-component-exam",
  "folio-component-inputs",
  "folio-component-multicol",
@@ -550,6 +551,17 @@ dependencies = [
  "ecow",
  "semver",
  "unicode-ident",
+]
+
+[[package]]
+name = "folio-component-citations"
+version = "0.0.0"
+dependencies = [
+ "ecow",
+ "folio-component",
+ "hayagriva",
+ "semver",
+ "serde_json",
 ]
 
 [[package]]
@@ -619,7 +631,6 @@ dependencies = [
  "folio-syntax",
  "folio-text",
  "gif",
- "hayagriva",
  "hayro-svg",
  "hayro-syntax",
  "image-webp",

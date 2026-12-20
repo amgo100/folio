@@ -110,7 +110,7 @@ fn a_panic_in_a_stage_is_an_internal_error_in_a_long_lived_world() {
     }
 }
 
-/// The pages of a version of a shuffled paper, a build of its own (SPEC
+/// The pages of a shuffled version, a build of its own (SPEC
 /// §6.4).
 #[test]
 fn a_panic_in_the_pages_of_a_version_is_an_internal_error() {

@@ -172,10 +172,10 @@ fn shuffled_versions_build_one_at_a_time() {
     let dir = copy_of("cli/shuffled");
     let output = folio(
         dir.path(),
-        &["build", "--versions", "B", "--variant", "exam"],
+        &["build", "--versions", "B", "--variant", "quiz"],
     );
     assert!(output.status.success(), "{}", stderr(&output));
-    assert_eq!(stderr(&output), "wrote out/B/main-exam.pdf\n");
+    assert_eq!(stderr(&output), "wrote out/B/main-quiz.pdf\n");
 }
 
 #[test]
@@ -325,8 +325,8 @@ fn component_properties_are_documented() {
         assert!(!manifest.contains("[components]"), "{project}");
         world
             .set_manifest(&format!(
-                "[components]\nexam = {{}}\ninputs = {{}}\nmulticol = {{}}\nplot = {{}}\n\
-                 timer = {{}}\n\n{manifest}"
+                "[components]\ncitations = {{}}\nexam = {{}}\ninputs = {{}}\n\
+                 multicol = {{}}\nplot = {{}}\ntimer = {{}}\n\n{manifest}"
             ))
             .unwrap();
         let variant = world.manifest().variants.first().map(|v| v.name.v.clone());

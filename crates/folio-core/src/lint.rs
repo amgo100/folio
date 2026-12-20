@@ -406,7 +406,7 @@ fn run_lint(
 
 /// A lint diagnostic as the core reports it: at its instance's span, with
 /// its code qualified by the component's namespace.
-fn diagnostic(
+pub(crate) fn diagnostic(
     namespace: &Name,
     found: &LintDiagnostic,
     spans: &HashMap<Location, Span>,

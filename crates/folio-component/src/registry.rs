@@ -130,6 +130,7 @@ impl Registry {
         check_mappings(&mut cx, decls);
         check_runtime(&mut cx, decls);
         check_importers(&mut cx, decls);
+        check_references(&mut cx, decls);
         check_units(&mut cx, decls);
         check_states(&mut cx, decls);
         check_slides(&mut cx, decls);
@@ -374,6 +375,17 @@ impl Registered {
     /// read.
     pub fn import(&self, format: &str, bytes: &[u8]) -> Option<Result<Value, crate::ImportError>> {
         self.component.import(format, bytes)
+    }
+
+    /// The text of the instances of one of the component's reference-text
+    /// declarations ([`Component::references`], D-1586-1); `None` for a
+    /// name it does not know.
+    pub fn references(
+        &self,
+        name: &str,
+        input: &crate::ReferenceInput,
+    ) -> Option<crate::ReferenceSet> {
+        self.component.references(name, input)
     }
 
     /// The importer the component declares for format `name`, if any.
@@ -629,6 +641,61 @@ fn check_units(cx: &mut Checker, decls: &Declarations) {
         }
         if decls.constants[..n].iter().any(|c| &c.name == name) {
             cx.error(eco_format!("constant `{name}` is declared twice"));
+        }
+    }
+}
+
+/// Checks the reference text (D-1586-1): each declaration named once,
+/// setting at least one element, each one of the component's and set by
+/// one declaration only, and reading properties the component declares,
+/// each once.
+fn check_references(cx: &mut Checker, decls: &Declarations) {
+    let names: Vec<&Name> = decls.references.iter().map(|r| &r.name).collect();
+    check_unique(cx, &names, |name| {
+        eco_format!("reference text `{name}` is declared twice")
+    });
+    for (n, decl) in decls.references.iter().enumerate() {
+        if decl.elements.is_empty() {
+            cx.error(eco_format!(
+                "reference text `{}` sets no element",
+                decl.name
+            ));
+        }
+        let set: Vec<&Name> = decl.elements.iter().collect();
+        check_unique(cx, &set, |element| {
+            eco_format!("reference text `{}` sets `{element}` twice", decl.name)
+        });
+        for element in &decl.elements {
+            if !decls.elements.iter().any(|e| e.name == *element) {
+                cx.error(eco_format!(
+                    "reference text `{}` sets `{element}`, which is not one of the \
+                     component's elements",
+                    decl.name
+                ));
+            }
+            let earlier = decls.references[..n]
+                .iter()
+                .find(|other| other.elements.contains(element));
+            if let Some(other) = earlier {
+                cx.error(eco_format!(
+                    "reference texts `{}` and `{}` both set `{element}`",
+                    other.name,
+                    decl.name
+                ));
+            }
+        }
+        let read: Vec<&Name> = decl.properties.iter().collect();
+        check_unique(cx, &read, |property| {
+            eco_format!("reference text `{}` reads `{property}` twice", decl.name)
+        });
+        for property in &decl.properties {
+            if !decls.properties.iter().any(|p| p.name == *property) {
+                cx.error(eco_format!(
+                    "reference text `{}` reads `{property}`, which the component does not \
+                     declare",
+                    decl.name
+                ));
+            }
         }
     }
 }
@@ -1456,6 +1523,36 @@ mod tests {
             .iter()
             .map(|e| e.message.to_string())
             .collect()
+    }
+
+    #[test]
+    fn reference_text_sets_the_component_s_own_elements() {
+        let mut decls = example();
+        decls.references = EcoVec::from([
+            crate::ReferenceDecl::new(name("cites"), [name("example"), name("missing")])
+                .reading([name("example-gap"), name("example-gap")]),
+            crate::ReferenceDecl::new(name("again"), [name("example")]).reading([name("nowhere")]),
+            crate::ReferenceDecl::new(name("again"), []),
+        ]);
+        let mut registry = Registry::new();
+        assert_eq!(
+            messages(registry.register(Test(manifest("refs"), decls))),
+            [
+                "reference text `again` is declared twice",
+                "reference text `cites` sets `missing`, which is not one of \
+                 the component's elements",
+                "reference text `cites` reads `example-gap` twice",
+                "reference texts `cites` and `again` both set `example`",
+                "reference text `again` reads `nowhere`, which the component \
+                 does not declare",
+                "reference text `again` sets no element",
+            ]
+        );
+        let mut decls = example();
+        decls.references =
+            EcoVec::from([crate::ReferenceDecl::new(name("cites"), [name("example")])
+                .reading([name("example-gap")])]);
+        assert!(registry.register(Test(manifest("refs"), decls)).is_ok());
     }
 
     #[test]

@@ -6,6 +6,8 @@
 //! with its handout as a PDF and a Word document, and those the
 //! first-party components offer (D-1564-1): the exam component's `exam`, a
 //! question paper with its mark scheme (`folio::templates`).
+//! `--package <dir>` adds the templates of the package in `dir` (#1562),
+//! whose projects declare the package by its path from the new project.
 //! They use only bundled fonts and first-party components, so they need no
 //! `folio.lock`, and build without a network. `folio new <template> [dir]`
 //! writes into `dir`, by default a directory named after the template. The
@@ -35,21 +37,29 @@ pub(crate) struct NewArgs {
     /// the template, in the current directory]
     #[arg(value_name = "DIR")]
     pub(crate) dir: Option<PathBuf>,
+
+    /// A package's directory, whose templates are offered too; the project
+    /// declares the package by its path
+    #[arg(long, value_name = "PACKAGE")]
+    pub(crate) package: Option<PathBuf>,
 }
 
 use folio::templates::Template;
 
-/// Every template: the core's and the first-party components'.
-fn templates() -> Vec<Template> {
-    folio::templates::templates(&folio::WorldBuilder::first_party())
+/// Every template: the core's, the first-party components' and the
+/// package's in `package`, or the errors in the package's.
+fn templates(package: Option<&Path>) -> Result<Vec<Template>, Vec<ecow::EcoString>> {
+    let registry = folio::WorldBuilder::first_party();
+    let mut all = folio::templates::templates(&registry);
+    if let Some(dir) = package {
+        all.extend(folio::templates::package_templates(&registry, dir)?);
+    }
+    Ok(all)
 }
 
 /// The names of the templates, for messages.
-fn names() -> String {
-    let names: Vec<_> = templates()
-        .iter()
-        .map(|t| format!("`{}`", t.name))
-        .collect();
+fn names(templates: &[Template]) -> String {
+    let names: Vec<_> = templates.iter().map(|t| format!("`{}`", t.name)).collect();
     match names.split_last() {
         Some((last, [])) => last.clone(),
         Some((last, rest)) => format!("{} and {last}", rest.join(", ")),
@@ -59,16 +69,28 @@ fn names() -> String {
 
 /// Runs `folio new`.
 pub(crate) fn new(args: &NewArgs) -> ExitCode {
-    let Some(template) = templates().into_iter().find(|t| t.name == args.template) else {
+    let all = match templates(args.package.as_deref()) {
+        Ok(all) => all,
+        Err(errors) => {
+            for error in errors {
+                errln!("error: {error}");
+            }
+            return ExitCode::from(FAILURE);
+        }
+    };
+    let Some(template) = all.iter().find(|t| t.name == args.template) else {
         errln!("error: there is no template `{}`", args.template);
-        errln!("  = hint: the templates are {}", names());
+        errln!("  = hint: the templates are {}", names(&all));
+        if args.package.is_none() {
+            errln!("  = hint: `--package <dir>` offers the templates of a package too");
+        }
         return ExitCode::from(USAGE);
     };
     let dir = args
         .dir
         .clone()
         .unwrap_or_else(|| PathBuf::from(template.name.as_str()));
-    match create(&template, &dir) {
+    match create(template, &dir) {
         Ok(()) => {
             errln!(
                 "created {} in {}: build it with `folio build --root {}`",
@@ -76,6 +98,14 @@ pub(crate) fn new(args: &NewArgs) -> ExitCode {
                 dir.display(),
                 shell_word(&dir.display().to_string())
             );
+            if let Some(package) = template.package() {
+                errln!(
+                    "  = note: the project uses the package in {}: lock it first with \
+                     `folio components update --root {}`",
+                    package.display(),
+                    shell_word(&dir.display().to_string())
+                );
+            }
             ExitCode::SUCCESS
         }
         Err(message) => {
@@ -113,7 +143,7 @@ fn create(template: &Template, dir: &Path) -> Result<(), String> {
         _ => {}
     }
     // Every template writes a `folio.toml`.
-    let owned = template.files();
+    let owned = template.files_at(dir).map_err(|e| e.to_string())?;
     let files: Vec<(&str, String)> = owned
         .iter()
         .map(|(path, text)| (path.as_str(), text.clone()))
@@ -221,7 +251,11 @@ mod tests {
     use super::*;
 
     fn named(name: &str) -> Template {
-        templates().into_iter().find(|t| t.name == name).unwrap()
+        templates(None)
+            .unwrap()
+            .into_iter()
+            .find(|t| t.name == name)
+            .unwrap()
     }
 
     #[test]
