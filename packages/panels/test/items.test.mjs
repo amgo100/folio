@@ -31,11 +31,11 @@ test("a value no widget shows is a formula where it is one expression", () => {
 
 test("an item stays one value", () => {
   const item = (text) => ({ name: null, text });
-  for (const bad of ["16 // m", "1, 2", "a: 1", "x)", "(1", "1 /* m */", '"open', "a\nb"]) {
+  for (const bad of ["16 // m", "..xs", "$a", "`raw", "1, 2", "a: 1", "x)", "(1", "1 /* m */", '"open', "a\nb"]) {
     assert.equal(oneFormula(bad), false, bad);
     assert.equal(itemsSource([item("0"), item(bad)], false), null, bad);
   }
-  for (const good of ["16", '"a, b: // c"', "f(1, 2)", "(a: 1)", "on-step(1)", '"a \\" b"']) {
+  for (const good of ["16", '"a, b: // c"', "f(1, 2)", "(a: 1)", "on-step(1)", '"a \\" b"', "$a, b: c$", "`a, \"b`"]) {
     assert.equal(oneFormula(good), true, good);
   }
 });

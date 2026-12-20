@@ -238,22 +238,24 @@ export function importedSource(project: string,
  */
 /**
  * Whether a formula typed in a box stays one value where it is written:
- * one line, brackets balanced, strings closed, no comment, and no comma or
- * colon outside brackets, which would add an item or an argument (#160).
+ * one line, brackets balanced, strings, maths and raw text closed, no
+ * comment, no spread, and no comma or colon outside brackets, which would
+ * add an item or an argument (#160). What else it is the core checks.
  */
 export function oneFormula(text: string): boolean {
   const t = text.trim();
-  if (t === "" || /[\r\n]/.test(t)) return false;
+  if (t === "" || /[\r\n]/.test(t) || t.startsWith("..")) return false;
   const open: string[] = [];
-  let quoted = false;
+  // The delimiter of the string, maths or raw text the scan is in.
+  let quoted: string | null = null;
   for (let i = 0; i < t.length; i++) {
     const c = t[i];
-    if (quoted) {
-      if (c === "\\") i++;
-      else if (c === '"') quoted = false;
+    if (quoted !== null) {
+      if (c === "\\" && quoted !== "`") i++;
+      else if (c === quoted) quoted = null;
       continue;
     }
-    if (c === '"') quoted = true;
+    if (c === '"' || c === "$" || c === "`") quoted = c;
     else if (c === "/" && (t[i + 1] === "/" || t[i + 1] === "*")) return false;
     else if (c === "(" || c === "[" || c === "{") open.push(c);
     else if (c === ")" || c === "]" || c === "}") {
@@ -261,7 +263,7 @@ export function oneFormula(text: string): boolean {
       if (open.pop() !== want) return false;
     } else if ((c === "," || c === ":") && open.length === 0) return false;
   }
-  return !quoted && open.length === 0;
+  return quoted === null && open.length === 0;
 }
 
 export function itemsSource(items: { name: string | null; text: string }[], dict: boolean): string | null {

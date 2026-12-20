@@ -339,7 +339,11 @@ function fieldControl(model: Inspector, f: FormField, id: string, key: string): 
     }
     void (asWritten
       ? (value.trim() === "" ? model.removeField(f.name) : model.setField(f.name, value.trim()))
-      : model.setInput(f.name, value));
+      : model.setInput(f.name, value)).then((done) => {
+      // Refused (the model keeps why): the text stays, to be fixed and
+      // written again.
+      if (!done) made = null;
+    });
   };
   input.addEventListener("keydown", (e) => {
     const key = (e as KeyboardEvent).key;
