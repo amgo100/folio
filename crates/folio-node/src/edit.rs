@@ -103,6 +103,15 @@ pub enum Op {
         /// The classes.
         classes: Vec<String>,
     },
+    /// Sets the label of the element written at `range` (as the inspector
+    /// gives an element's bytes), or removes it with no label (#160).
+    SetLabel {
+        /// The element's bytes.
+        range: Range<usize>,
+        /// The label, without angle brackets.
+        #[serde(default)]
+        label: Option<String>,
+    },
     /// Sets a layout hint of a call, or removes it with no value.
     SetHint {
         /// The call.
@@ -281,6 +290,7 @@ impl Op {
                 tx.set_class(node(), &classes)
             }
             Self::SetHint { hint, value, .. } => tx.set_hint(node(), hint, value.as_deref()),
+            Self::SetLabel { range, label } => tx.set_label(range.clone(), label.as_deref()),
             Self::WrapIn { range, callee } => tx.wrap_in(range.clone(), callee),
             Self::DeleteNode { .. } => tx.delete_node(node()),
             Self::MoveNode { to, .. } => tx.move_node(node(), *to),

@@ -76,6 +76,24 @@ test("the semantic toolbar makes the caret's paragraph a heading, as one undo st
   await until("undo makes it a paragraph again", shows(start));
 });
 
+test("the local formatting panel makes a part bold with a tracked override, as one undo step", { skip }, async () => {
+  const { window, until, caretBefore, state } = studio;
+  const start = (await state()).text;
+  // The part's call, which can carry overrides: its paragraph is markup.
+  await caretBefore("part(marks: 2)[\n    Calculate");
+  const panel = window.locator("#local-formatting");
+  const bold = panel.getByRole("button", { name: "Bold" });
+  await bold.waitFor();
+  await bold.click();
+  await until("the part's call gets a tracked override",
+    (s) => s.text.includes("#part(marks: 2, override: (font-weight: 700))[\n    Calculate") && s.laidOut);
+  await window.waitForFunction(() => document.getElementById("local-formatting")
+    ?.shadowRoot?.querySelector("[data-key=bold]")?.getAttribute("aria-pressed") === "true");
+  await window.locator("#editor").focus();
+  await window.keyboard.press("Control+KeyZ");
+  await until("undo takes it away", shows(start));
+});
+
 test("a save writes the text that is shown", { skip }, async () => {
   const { window, root, until, state } = studio;
   const shown = (await state()).text;
