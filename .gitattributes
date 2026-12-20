@@ -12,3 +12,6 @@ fuzz/regressions/** -text
 # The default stylesheets of first-party components are compiled ahead of
 # time and used only when their text matches byte for byte (#438).
 crates/folio-component-*/src/*.fsty text eol=lf
+# First-party packages are compiled into the compiler and hashed: the same
+# bytes on every checkout.
+crates/folio/packages/** text eol=lf

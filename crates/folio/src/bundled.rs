@@ -29,3 +29,18 @@ pub struct BundledPackage {
 /// ([`crate::WorldBuilder::bundled_packages`]). None yet: the exam becomes
 /// one (#1588).
 pub const PACKAGES: &[BundledPackage] = &[];
+
+/// The exam written as a package (SPEC §13.1, #1588), beside the native
+/// component it is to replace: a world that leaves the native `exam` out
+/// of its components and bundles this uses it.
+pub const EXAM: BundledPackage = BundledPackage {
+    name: "exam",
+    files: &[
+        (
+            "folio-package.toml",
+            include_bytes!("../packages/exam/folio-package.toml"),
+        ),
+        ("lib.fol", include_bytes!("../packages/exam/lib.fol")),
+        ("exam.fsty", include_bytes!("../packages/exam/exam.fsty")),
+    ],
+};

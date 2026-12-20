@@ -1,0 +1,194 @@
+// The exam package's default stylesheet (SPEC §3.2, §13.1): the look of
+// a question paper, and of its mark scheme in the variant `markscheme`.
+// Every stylesheet of a project ranks above it (SPEC §5.1).
+
+// Questions count through the paper and parts within their question or
+// part (SPEC §4.5): 1, (a), (i), (ii), (b).
+question { numbering: "1"; space-before: 1.5em; space-after: 0.5em; }
+part { numbering: "(a)"; space-before: 0.5em; space-after: 0.5em; }
+part part { numbering: "(i)"; }
+// A question sets a running mark (SPEC §7.8), its number, which
+// `continuation-note()` prints.
+question { running-mark: true; }
+
+// A question's and a part's number stand beside their text, in the grid
+// their template makes inside a stack (a table in the question is a grid
+// of its own, which these rules leave alone).
+question > stack, part > stack { space-before: 0pt; space-after: 0pt; }
+question > stack > grid, part > stack > grid {
+  space-before: 0pt; space-after: 0pt; border-top: none; border-bottom: none;
+  row-breakable: true;
+}
+question > stack > grid > cell, part > stack > grid > cell { padding: 0pt; }
+// A part's marks stand at the right margin, level with the end of its
+// text and clear of it, or on a line of their own below a full last line
+// (D-609-1): its trailer.
+part { trailer: align-end("[" field(marks) "]") if field(marks); }
+question > box { align: end; space-before: 0.5em; }
+// A question's figures stay with it, where they are written, rather than
+// float to the top or foot of a page (SPEC §7.5, D-80-1).
+question figure { placement: here; }
+
+// Answers are answer space in the paper; mark codes and notes for the
+// marker are left out (SPEC §6.2, §6.3).
+answer { display: space; space-before: 0.5em; space-after: 0.5em; }
+mark { display: none; }
+markscheme-note { display: none; }
+
+// The mark scheme shows them.
+@variant markscheme {
+  // On slides, each answer appears on a step of its own, in order, the
+  // question and its parts shown from the first (SPEC §13.1, D-103-1):
+  // a step only a deck has, and only where answers are shown.
+  answer { display: block; template: markscheme-box; step: next; }
+  mark { display: inline; template: badge; }
+  markscheme-note { display: block; font-style: italic; }
+}
+answer > box { border: 0.5pt solid; padding: 0.4em 0.6em; }
+
+// On slides a question, a part and an answer are their own text, set as
+// the slide's paragraphs without the grids and box of their templates: the
+// component maps them to PowerPoint itself (SPEC §13.1). A question's
+// number and total are the slide's title, a part's marks stand after its
+// text, a mark code is bold text after the line it marks, and notes for
+// the marker are the speaker notes (D-103-2).
+@target pptx {
+  question { template: slide; }
+  question > stack > box { slide-role: title; }
+  part, answer { template: none; }
+  mark { template: code; }
+  markscheme-note { slide-role: notes; }
+}
+
+// In Word questions and parts are items of one multi-level list that
+// Word numbers (1, (a), (i)): a question's number stands beside its body
+// as its default template sets it, and a part is a numbered paragraph, its
+// text and answer space indented under its number, rather than the grid
+// of its template. The component maps them to Word itself (SPEC §13.1),
+// and names Word styles for teachers to restyle them by.
+@target docx {
+  part { template: none; }
+  question { export-name: "Question"; }
+  part { export-name: "Part"; }
+  answer { export-name: "Answer"; }
+  mark { export-name: "Mark Code"; }
+  // In the mark scheme the text of a part that has an answer keeps with
+  // what follows it in the part, its framed answer, so that Word sets them on one page as
+  // Folio's pages do (#1102), as the paper's keeps it with its answer
+  // lines (#1072).
+  @variant markscheme { part:has(answer) > paragraph { keep-with-next: true; } }
+  // A question's own blocks keep with what follows them, in the paper and
+  // the mark scheme, so that Word does not end a page on a question's stem
+  // and start the next with its part (a) (#1111): its text, displays,
+  // figures, tables, lists and drawings alike, as any of them may stand
+  // last before its first part (#1114).
+  question:has(part) > paragraph, question:has(part) > math,
+  question:has(part) > figure, question:has(part) > grid,
+  question:has(part) > list, question:has(part) > enum,
+  question:has(part) > terms, question:has(part) > draw { keep-with-next: true; }
+  markscheme-note { export-name: "Marker Note"; }
+}
+
+// The mark scheme's table (`template: markscheme-table`): a row for each
+// question and part, ruled between rows, in four columns: number, answer,
+// notes for the marker and marks.
+question > stack > stack, part > stack > stack { space-before: 0pt; space-after: 0pt; }
+question > stack > stack > grid, part > stack > stack > grid {
+  space-before: 0pt; space-after: 0pt; border-top: none; border-bottom: 0.4pt solid;
+  row-breakable: true;
+}
+
+// The templates (SPEC §5.3). Each wraps its grid in a `stack`, and the
+// table's in two, so that the rules above (`question > stack > grid`,
+// `question > stack > stack > grid`) style the grid the template makes and
+// never a table the question holds: `grid` is also a built-in element, and
+// `stack` is only a template's part.
+
+// A question: its number beside its body, and after it the trailer with
+// its total: its own marks, or else its parts' (the computed field
+// `total`, D-477-1), in the words of the paper's language (D-479-1).
+render question {
+    body: stack(grid(strong(counter()), slot(), columns: 8mm 1fr))
+          box(strong("(" word(total-for) " " term() " " counter() ": " field(total) " "
+              if field(total) == 1 { word(mark) } else { word(marks) } ")")) if field(total);
+}
+
+// A part: its number beside its body. Its marks stand in brackets at the
+// right margin, as its trailer (D-609-1).
+render part {
+    body: stack(grid(counter(), slot(), columns: 9mm 1fr));
+}
+
+// A row of the mark scheme's table, in four columns as exam boards set it:
+// the number, what the variant shows of the body but its notes for the
+// marker, those notes in a column of their own (D-478-1), and the marks it
+// gives.
+render question as markscheme-table {
+    body: stack(stack(grid(strong(counter()), slot(), slot(body, markscheme-note),
+                           align-end(field(marks)) if field(marks),
+                           columns: 18mm minmax(auto, 2fr) minmax(auto, 1fr) 15mm)));
+}
+render part as markscheme-table {
+    body: stack(stack(grid(strong(counter()), slot(), slot(body, markscheme-note),
+                           align-end(field(marks)) if field(marks),
+                           columns: 18mm minmax(auto, 2fr) minmax(auto, 1fr) 15mm)));
+}
+
+// An answer in a framed box, and a mark code as a badge.
+render answer as markscheme-box { body: box(slot()); }
+render mark as badge { body: badge(field(code)); }
+
+// A question on a slide: a box of its term, number and total, which the
+// rules above make the slide's title, *Question 1 (6 marks)*, and its body
+// (D-103-2). A mark code there is bold text.
+render question as slide {
+    body: stack(box(term() " " counter()
+              if field(total) { " (" field(total) " "
+                  if field(total) == 1 { word(mark) } else { word(marks) } ")" }))
+          slot();
+}
+render mark as code { body: strong(field(code)); }
+
+// `#answer(lines: n)` sets `rule-lines: n` (SPEC §6.3), for n up to the
+// component's limit; the mark scheme shows the answer instead.
+answer[lines=1] { rule-lines: 1; }
+answer[lines=2] { rule-lines: 2; }
+answer[lines=3] { rule-lines: 3; }
+answer[lines=4] { rule-lines: 4; }
+answer[lines=5] { rule-lines: 5; }
+answer[lines=6] { rule-lines: 6; }
+answer[lines=7] { rule-lines: 7; }
+answer[lines=8] { rule-lines: 8; }
+answer[lines=9] { rule-lines: 9; }
+answer[lines=10] { rule-lines: 10; }
+answer[lines=11] { rule-lines: 11; }
+answer[lines=12] { rule-lines: 12; }
+answer[lines=13] { rule-lines: 13; }
+answer[lines=14] { rule-lines: 14; }
+answer[lines=15] { rule-lines: 15; }
+answer[lines=16] { rule-lines: 16; }
+answer[lines=17] { rule-lines: 17; }
+answer[lines=18] { rule-lines: 18; }
+answer[lines=19] { rule-lines: 19; }
+answer[lines=20] { rule-lines: 20; }
+answer[lines=21] { rule-lines: 21; }
+answer[lines=22] { rule-lines: 22; }
+answer[lines=23] { rule-lines: 23; }
+answer[lines=24] { rule-lines: 24; }
+answer[lines=25] { rule-lines: 25; }
+answer[lines=26] { rule-lines: 26; }
+answer[lines=27] { rule-lines: 27; }
+answer[lines=28] { rule-lines: 28; }
+answer[lines=29] { rule-lines: 29; }
+answer[lines=30] { rule-lines: 30; }
+answer[lines=31] { rule-lines: 31; }
+answer[lines=32] { rule-lines: 32; }
+answer[lines=33] { rule-lines: 33; }
+answer[lines=34] { rule-lines: 34; }
+answer[lines=35] { rule-lines: 35; }
+answer[lines=36] { rule-lines: 36; }
+answer[lines=37] { rule-lines: 37; }
+answer[lines=38] { rule-lines: 38; }
+answer[lines=39] { rule-lines: 39; }
+answer[lines=40] { rule-lines: 40; }
+@variant markscheme { answer[lines] { rule-lines: none; } }
