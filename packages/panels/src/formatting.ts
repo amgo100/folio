@@ -172,16 +172,35 @@ export class LocalFormatting extends Model {
    * made, so that its ranges are read from the text that edit left.
    */
   set(property: string, value: string | null): Promise<boolean> {
+    return this.enqueue(() => this.editor.format(property, value));
+  }
+
+  /**
+   * Runs `job` once the edits before it are made, on the element shown when
+   * it was asked for: refused where the panel is hidden then, or where the
+   * caret has since moved to another element.
+   */
+  private enqueue(job: () => Promise<boolean>): Promise<boolean> {
+    const asked = this.shown ? this.editor.element : null;
     const run = this.queue.then(() => {
-      if (!this.shown) {
-        this.error = "Local formatting is for an element written as a call, in local mode.";
-        this.changed();
-        return false;
+      const now = this.editor.element;
+      if (!asked || !this.shown) {
+        return this.refuse("Local formatting is for an element written as a call, in local mode.");
       }
-      return this.editor.format(property, value);
+      // Edits inside a call move its end, not its start.
+      if (!now || now.name !== asked.name || now.range.start !== asked.range.start) {
+        return this.refuse("The caret moved to another element before the edit was made.");
+      }
+      return job();
     });
     this.queue = run.catch(() => false);
     return run;
+  }
+
+  private refuse(why: string): boolean {
+    this.error = why;
+    this.changed();
+    return false;
   }
 
   /** Takes away one of its own overrides. */
@@ -223,19 +242,25 @@ export class LocalFormatting extends Model {
     return styles;
   }
 
-  private async toggle(property: string, test: (value: string) => boolean, on: () => boolean,
+  /**
+   * Turns a look over, decided in the queue from the state the edits
+   * before it left, so that a second click undoes the first.
+   */
+  private toggle(property: string, test: (value: string) => boolean, on: () => boolean,
     yes: string, no: string): Promise<boolean> {
-    const want = !on();
-    if (this.hasOverride(property)) {
-      const under = this.underneath(property, test);
-      if (under === want || (under === null && !want)) {
-        if (!(await this.set(property, null))) return false;
-        // Still the old look (a parent's, say): written, a second step.
-        if (on() !== want) return this.set(property, want ? yes : no);
-        return true;
+    return this.enqueue(async () => {
+      const want = !on();
+      if (this.hasOverride(property)) {
+        const under = this.underneath(property, test);
+        if (under === want || (under === null && !want)) {
+          if (!(await this.editor.format(property, null))) return false;
+          // Still the old look (a parent's, say): written, a second step.
+          if (on() !== want) return this.editor.format(property, want ? yes : no);
+          return true;
+        }
       }
-    }
-    return this.set(property, want ? yes : no);
+      return this.editor.format(property, want ? yes : no);
+    });
   }
 
   /**
@@ -245,8 +270,16 @@ export class LocalFormatting extends Model {
    * or keyword (a token, an expression), which the panel cannot tell.
    */
   private underneath(property: string, test: (value: string) => boolean): boolean | null {
-    const p = this.current()?.properties.find((x) => x.name === property);
-    const under = p?.overridden.find((d) => d.fits);
+    const styles = this.current();
+    const p = styles?.properties.find((x) => x.name === property);
+    if (!styles || !p) return null;
+    const { path, range } = styles.element;
+    const own = (d: StyleDeclaration | null) => ownOverride(d, path, range.start, range.end);
+    // Only what ranks below the own override: all that the winning one
+    // beats, or what follows it where it is beaten itself.
+    const at = p.overridden.findIndex(own);
+    const below = own(p.declaration) ? p.overridden : at >= 0 ? p.overridden.slice(at + 1) : [];
+    const under = below.find((d) => d.fits && !own(d));
     const text = under?.text;
     if (!text) return null;
     // A keyword as a stylesheet or as content writes it (`italic`, `"italic"`).

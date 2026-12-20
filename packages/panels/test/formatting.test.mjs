@@ -101,6 +101,11 @@ test("edits asked for at once are made one after another", async () => {
   const { editing, formatting } = await setup();
   assert.deepEqual(await Promise.all([formatting.toggleBold(), formatting.toggleItalic(), formatting.setSize("14pt")]), [true, true, true]);
   assert.match(editing.files.get("main.fol"), /^#question\(marks: 3, override: \(font-weight: 700, font-style: italic, font-size: 14pt\)\)\[/u);
+  // A double click on Italic turns it off and on again, each click decided
+  // from what the one before left.
+  assert.deepEqual(await Promise.all([formatting.toggleItalic(), formatting.toggleItalic()]), [true, true]);
+  assert.match(editing.files.get("main.fol"), /override: \(font-weight: 700, font-size: 14pt, font-style: italic\)/u);
+  assert.equal(formatting.italic, true);
 });
 
 test("strict mode hides the panel and refuses its edits", async () => {
