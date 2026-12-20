@@ -25,6 +25,9 @@ export function readOverrides(core, editing) {
     const answer = styles(build, path, byte, end);
     if (!answer) return answer;
     const main = editing.files.get("main.fol");
+    // The question's whole call, from its `#`, as the core gives it (the
+    // toy's call ends early once it has a parenthesised argument).
+    if (answer.element.name === "question") answer.element.range = { start: 0, end: bytes(main) - 1 };
     // Inside the call, as the core points at the entry (the toy's call
     // ends early once it has a parenthesised argument).
     const at = answer.element.range.start + 1;

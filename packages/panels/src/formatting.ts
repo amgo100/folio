@@ -177,11 +177,20 @@ export class LocalFormatting extends Model {
     return this.set(property, null);
   }
 
-  /** Takes away all its own overrides, one undo step each. */
+  /**
+   * Takes away all its own overrides, one undo step each, reading them
+   * again after each, as each edit moves the others; stops at a refusal.
+   */
   async clear(): Promise<boolean> {
     let made = false;
-    for (const o of this.overrides) made = (await this.remove(o.property)) || made;
-    return made;
+    const tried = new Set<string>();
+    for (;;) {
+      const next = this.overrides.find((o) => !tried.has(o.property));
+      if (!next) return made;
+      tried.add(next.property);
+      if (!(await this.remove(next.property))) return made;
+      made = true;
+    }
   }
 
   /** Moves its overrides into an id rule of the overrides sheet, checked to change no output. */
@@ -198,20 +207,23 @@ export class LocalFormatting extends Model {
     // differ. One may count a call from its `#`, the other from its name.
     const a = styles.element.range;
     const b = element.range;
-    if (styles.element.name !== element.name || a.end <= b.start || b.end <= a.start) return null;
+    if (styles.element.name !== element.name || a.end !== b.end || Math.abs(a.start - b.start) > 1) return null;
     return styles;
   }
 
   /**
    * What `test` says of the value the next declaration under the element's
    * own override sets, read from its text; null where none does (the value
-   * would be inherited or initial, which the panel cannot tell).
+   * would be inherited or initial) or where its text is not a plain number
+   * or keyword (a token, an expression), which the panel cannot tell.
    */
   private underneath(property: string, test: (value: string) => boolean): boolean | null {
     const p = this.current()?.properties.find((x) => x.name === property);
-    const text = p?.overridden[0]?.text;
+    const under = p?.overridden.find((d) => d.fits);
+    const text = under?.text;
     if (!text) return null;
     const value = text.slice(text.indexOf(":") + 1).replace(/[;!].*$/su, "").trim();
+    if (!/^(?:\d+|[a-z]+)$/u.test(value)) return null;
     return test(value);
   }
 
