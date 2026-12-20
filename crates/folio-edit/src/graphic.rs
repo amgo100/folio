@@ -374,7 +374,7 @@ impl NewPrimitive {
 
 /// Text as markup reads it back: every ASCII punctuation character that
 /// markup could take for syntax escaped, and the full stop of a number
-/// that starts it (`1\\. Force`), which would start a numbered item.
+/// that starts it (`1\. Force`), which would start a numbered item.
 fn escape(text: &str) -> EcoString {
     let mut out = EcoString::new();
     for (i, c) in text.char_indices() {

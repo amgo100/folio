@@ -599,6 +599,7 @@ mod mirror;
 mod notes;
 mod portable;
 mod served;
+mod settings;
 mod source_pane;
 mod spelling;
 mod step_edit;

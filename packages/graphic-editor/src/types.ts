@@ -69,7 +69,7 @@ export interface Graphic {
   parts: GraphicPart[];
 }
 
-/** A primitive a drawing gains, in its units (API 0.2.33). */
+/** A primitive a drawing gains, in its units (API 0.2.34). */
 export type NewPrimitive =
   | { kind: "rect"; from: [number, number]; to: [number, number] }
   | { kind: "circle"; centre: [number, number]; radius: number }
@@ -77,7 +77,7 @@ export type NewPrimitive =
   | { kind: "arrow"; from: [number, number]; to: [number, number] }
   | { kind: "label"; at: [number, number]; text: string };
 
-/** One drag, or a primitive added or taken away (`Editor.graphicEdit`; `add` and `delete` from API 0.2.33). */
+/** One drag, or a primitive added or taken away (`Editor.graphicEdit`; `add` and `delete` from API 0.2.34). */
 export type GraphicOp =
   | { op: "setPoint"; point: ByteRange; x: number; y: number }
   | { op: "move"; call: ByteRange; dx: number; dy: number }

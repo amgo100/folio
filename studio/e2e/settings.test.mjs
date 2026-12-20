@@ -1,0 +1,85 @@
+// Project settings (#160, SPEC §15), end to end, on the acceptance exam:
+// the dialog shows `folio.toml`; a change is written to the folder with
+// the file's comments kept, the build switcher follows the variants, and a
+// change the manifest refuses is shown with nothing written. No source is
+// touched.
+
+import { after, before, test } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+
+import { launch, missing } from "./harness.mjs";
+
+const skip = missing() ?? false;
+if (skip) console.log(`# skipped: ${skip}`);
+
+let studio;
+before(async () => { if (!skip) studio = await launch("acceptance"); });
+after(async () => { await studio?.close(); });
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+/** The manifest on disk, once it holds `text` (writes go through the main process). */
+async function manifest(root, test) {
+  const end = Date.now() + 10_000;
+  for (;;) {
+    const text = readFileSync(join(root, "folio.toml"), "utf8");
+    if (test(text) || Date.now() > end) return text;
+    await sleep(50);
+  }
+}
+
+test("settings change folio.toml through a form", { skip }, async () => {
+  const { window, root, until, state } = studio;
+  await window.evaluate(() => window.folioStudio.command("settings"));
+  const dialog = window.locator("#settings");
+  await dialog.waitFor({ state: "visible" });
+  let s = await until("the settings are shown", (s) => s.settings !== null);
+  assert.equal(s.settings.lang, "en-GB");
+  assert.deepEqual(s.settings.variants, ["exam: pdf docx", "markscheme: pdf pptx docx"]);
+  assert.deepEqual(s.settings.groups, ["paper: exam markscheme / question part"]);
+
+  // A variant added: written after the others, offered by the build switcher.
+  await dialog.getByLabel("New variant's name").fill("notes");
+  await dialog.getByRole("button", { name: "Add the variant, built as PDF" }).click();
+  s = await until("the variant is added", (s) => s.settings?.variants.includes("notes: pdf"));
+  let text = await manifest(root, (t) => t.includes("[variants.notes]"));
+  assert.match(text, /\[variants\.notes\]\ntargets = \["pdf"\]/u);
+  assert.match(text, /# SPEC §6\.1, §13\.1/u, "the file's comments are kept");
+  const end = Date.now() + 30_000;
+  let offered = [];
+  while (Date.now() < end && !offered.includes("notes")) {
+    offered = await window.evaluate(() => window.folioStudio.panels.builds.variants);
+    await sleep(50);
+  }
+  assert.ok(offered.includes("notes"), `the build switcher offers it (${offered})`);
+
+  // Its targets, by their boxes.
+  await dialog.getByLabel("notes: docx").check();
+  await until("the target is added", (s) => s.settings?.variants.includes("notes: pdf docx"));
+
+  // The language.
+  const lang = dialog.getByLabel("Language");
+  await lang.fill("pl");
+  await lang.press("Enter");
+  await until("the language is set", (s) => s.settings?.lang === "pl");
+  text = await manifest(root, (t) => t.includes('lang = "pl"'));
+  assert.match(text, /lang = "pl"/u);
+
+  // A refused change: a variant's name must be a name.
+  await dialog.getByLabel("New variant's name").fill("not a name");
+  await dialog.getByRole("button", { name: "Add the variant, built as PDF" }).click();
+  s = await until("the refusal is shown", (s) => s.settings?.error !== "");
+  assert.match(s.settings.error, /not a name/u);
+  assert.ok(!(await manifest(root, () => false)).includes("not a name"));
+
+  // Removing the variant puts the file back as it was, but the language.
+  await dialog.getByRole("button", { name: "Remove the variant notes" }).click();
+  await until("the variant is removed", (s) => s.settings && !s.settings.variants.some((v) => v.startsWith("notes")));
+  await dialog.getByRole("button", { name: "Close" }).click();
+  s = await state();
+  assert.equal(s.settings, null);
+  assert.deepEqual(s.touches, [], "no source was touched");
+  await until("the pages are laid out again", (s) => s.laidOut && s.pages > 0);
+});
