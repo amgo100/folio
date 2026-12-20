@@ -97,6 +97,12 @@ test("local mode formats the element at the caret with tracked overrides", async
   assert.equal(formatting.error, null);
 });
 
+test("edits asked for at once are made one after another", async () => {
+  const { editing, formatting } = await setup();
+  assert.deepEqual(await Promise.all([formatting.toggleBold(), formatting.toggleItalic(), formatting.setSize("14pt")]), [true, true, true]);
+  assert.match(editing.files.get("main.fol"), /^#question\(marks: 3, override: \(font-weight: 700, font-style: italic, font-size: 14pt\)\)\[/u);
+});
+
 test("strict mode hides the panel and refuses its edits", async () => {
   const { editing, formatting } = await setup({ kind: "id-rule", sheet: "overrides.fsty" });
   assert.equal(formatting.shown, false);

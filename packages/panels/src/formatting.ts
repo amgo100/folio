@@ -50,6 +50,8 @@ export class LocalFormatting extends Model {
   private readonly panels: Panels;
   private readonly editor: StyleEditor;
   private readonly stops: (() => void)[] = [];
+  /** The last edit asked for, which the next waits for. */
+  private queue: Promise<unknown> = Promise.resolve();
 
   /** A panel over the panels' computed styles and a style editor following the same inspector. */
   constructor(panels: Panels, editor: StyleEditor) {
@@ -83,14 +85,22 @@ export class LocalFormatting extends Model {
     return this.editor.element?.name ?? null;
   }
 
-  /** The element's own local overrides, in the registry's order. */
+  /**
+   * The element's own local overrides, in the registry's order: those that
+   * set their property, and those a stronger declaration beats or whose
+   * value does not fit, which set nothing but are still in its call.
+   */
   get overrides(): LocalOverride[] {
     const styles = this.current();
     if (!styles) return [];
     const { path, range } = styles.element;
-    return styles.properties
-      .filter((p) => p.source === "declared" && ownOverride(p.declaration, path, range.start, range.end))
-      .map((p) => ({ property: p.name, value: p.value, text: p.declaration?.text ?? null }));
+    const own = (d: StyleDeclaration | null) => ownOverride(d, path, range.start, range.end);
+    const found: LocalOverride[] = [];
+    for (const p of styles.properties) {
+      const d = own(p.declaration) ? p.declaration : p.overridden.find(own) ?? null;
+      if (d) found.push({ property: p.name, value: p.value, text: d.text });
+    }
+    return found;
   }
 
   /** Whether the element's text is bold. */
@@ -156,14 +166,22 @@ export class LocalFormatting extends Model {
     return this.set("align", align);
   }
 
-  /** Sets any property as a local override, or takes it away with null. */
+  /**
+   * Sets any property as a local override, or takes it away with null.
+   * Edits run one at a time, each asked of the core once the one before is
+   * made, so that its ranges are read from the text that edit left.
+   */
   set(property: string, value: string | null): Promise<boolean> {
-    if (!this.shown) {
-      this.error = "Local formatting is for an element written as a call, in local mode.";
-      this.changed();
-      return Promise.resolve(false);
-    }
-    return this.editor.format(property, value);
+    const run = this.queue.then(() => {
+      if (!this.shown) {
+        this.error = "Local formatting is for an element written as a call, in local mode.";
+        this.changed();
+        return false;
+      }
+      return this.editor.format(property, value);
+    });
+    this.queue = run.catch(() => false);
+    return run;
   }
 
   /** Takes away one of its own overrides. */

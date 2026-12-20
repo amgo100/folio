@@ -16,6 +16,7 @@ import { el, PanelElement } from "./element.ts";
 import { ALIGNMENTS, type LocalFormatting } from "./formatting.ts";
 
 const STYLE = `
+:host([hidden]) { display: none !important; }
 .controls { display: flex; flex-wrap: wrap; gap: 2px var(--folio-panel-gap, 6px); align-items: center; }
 .controls input[type="text"] { width: 6em; font-family: ui-monospace, monospace; }
 button[aria-pressed="true"] { color: var(--folio-panel-accent, #0969da); box-shadow: inset 0 -2px 0 currentColor; }
