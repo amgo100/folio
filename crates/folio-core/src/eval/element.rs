@@ -80,7 +80,26 @@ impl Vm<'_> {
         };
 
         // Name every argument.
-        let mut positional = schema.positional_order();
+        // The field each positional argument binds to: a content block
+        // after fields given by name fills the body (`#only(on: "2-")[..]`).
+        let named: Vec<&str> = args
+            .items
+            .iter()
+            .filter(|a| a.scope.is_none())
+            .filter_map(|a| a.name.as_deref())
+            .collect();
+        let content: Vec<bool> = args
+            .items
+            .iter()
+            .filter(|a| a.name.is_none())
+            .map(|a| matches!(a.value, Value::Content(_)))
+            .collect();
+        let bound: Vec<Option<EcoString>> = schema
+            .bind_positional(&named, &content)
+            .into_iter()
+            .map(|f| f.map(EcoString::from))
+            .collect();
+        let mut positional = bound.into_iter();
         let mut given: Vec<Given> = Vec::new();
         for arg in args.items {
             let (field, key, by_position) = match (&arg.name, &arg.scope) {
@@ -89,8 +108,8 @@ impl Vm<'_> {
                     (field.clone(), eco_format!("{field}@{scope}"), false)
                 }
                 (Some(field), None) => (field.clone(), field.clone(), false),
-                (None, _) => match positional.next() {
-                    Some(field) => (field.into(), field.into(), true),
+                (None, _) => match positional.next().flatten() {
+                    Some(field) => (field.clone(), field, true),
                     None => return Err(unexpected_positional(name, schema, arg.span).into()),
                 },
             };

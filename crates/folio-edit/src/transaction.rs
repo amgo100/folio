@@ -621,7 +621,7 @@ impl Call {
     }
 
     /// The range of the value the call gives `field` by position, as
-    /// evaluation binds positional arguments (`positional_order`): those
+    /// evaluation binds positional arguments (`bind_positional`): those
     /// in parentheses first, then the content blocks after them; and
     /// whether it is one of those content blocks. None where a spread
     /// argument takes positions the text does not show.
@@ -629,14 +629,25 @@ impl Call {
         if self.spread {
             return None;
         }
-        let index = schema.positional_order().position(|name| name == field)?;
-        let in_parens = self
+        let args: Vec<(Range<usize>, bool, bool)> = self
             .items
             .iter()
             .filter(|a| a.positional)
-            .map(|a| (a.range.clone(), false));
-        let blocks = self.blocks.iter().map(|b| (b.clone(), true));
-        in_parens.chain(blocks).nth(index)
+            .map(|a| (a.range.clone(), false, a.content))
+            .chain(self.blocks.iter().map(|b| (b.clone(), true, true)))
+            .collect();
+        let named: Vec<&str> = self
+            .items
+            .iter()
+            .filter_map(|a| a.name.as_deref())
+            .collect();
+        let content: Vec<bool> = args.iter().map(|a| a.2).collect();
+        let index = schema
+            .bind_positional(&named, &content)
+            .iter()
+            .position(|bound| *bound == Some(field))?;
+        args.get(index)
+            .map(|(range, block, _)| (range.clone(), *block))
     }
 }
 
@@ -649,6 +660,8 @@ struct Arg {
     value: Range<usize>,
     /// Whether it is given by position: neither named nor spread.
     positional: bool,
+    /// Whether it is a content block (`[..]`).
+    content: bool,
     /// The comma after it.
     comma: Option<Range<usize>>,
 }
@@ -672,12 +685,51 @@ impl Arg {
             name,
             value,
             positional: !matches!(node.kind(), SyntaxKind::Named | SyntaxKind::Spread),
+            content: may_be_content(node.get()),
             comma: None,
         }
     }
 
     fn is_named(&self, field: &str) -> bool {
         self.name.as_deref() == Some(field)
+    }
+}
+
+/// Whether a positional argument may be content, as evaluation binds a
+/// content argument past fields given by name
+/// (`ElementSchema::bind_positional`): anything but a literal of another
+/// type, a formula (`$v$`, which evaluates to maths) or a label, so that a
+/// variable or a call is taken as the content it most often is; a sum is content where one of its terms may be
+/// (`[a] + [b]`), and a parenthesised expression where what it holds is.
+pub fn may_be_content(node: &SyntaxNode) -> bool {
+    let operands = || {
+        node.children().filter(|c| {
+            !c.kind().is_trivia()
+                && !matches!(c.kind(), SyntaxKind::LeftParen | SyntaxKind::RightParen)
+        })
+    };
+    match node.kind() {
+        SyntaxKind::Str
+        | SyntaxKind::Int
+        | SyntaxKind::Float
+        | SyntaxKind::Numeric
+        | SyntaxKind::Bool
+        | SyntaxKind::None
+        | SyntaxKind::Auto
+        | SyntaxKind::Array
+        | SyntaxKind::Dict
+        | SyntaxKind::Closure
+        | SyntaxKind::Unary
+        | SyntaxKind::Equation
+        | SyntaxKind::Label => false,
+        SyntaxKind::Binary => {
+            operands().any(|c| c.kind() == SyntaxKind::Plus)
+                && operands()
+                    .filter(|c| c.kind() != SyntaxKind::Plus)
+                    .any(may_be_content)
+        }
+        SyntaxKind::Parenthesized => operands().next().is_some_and(may_be_content),
+        _ => true,
     }
 }
 

@@ -62,7 +62,7 @@ pub use self::labels::is_label;
 pub use self::markup::{BlockKind, Emphasis};
 pub use self::patch::Patch;
 pub use self::schema::Schemas;
-pub use self::transaction::Transaction;
+pub use self::transaction::{Transaction, may_be_content};
 
 /// Why an operation was refused. A refused operation leaves the text as it
 /// was; a transaction that returns the error leaves the buffer as it was.

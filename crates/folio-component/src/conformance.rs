@@ -302,11 +302,12 @@ impl Suite {
 
     /// Affordances: each insert-menu entry the component declares,
     /// appended to the sample's entry file with its elements named by
-    /// their namespace, builds every build of the sample without an
-    /// error.
+    /// their namespace (in a `#slide` of its own for an input or a scope
+    /// of inputs), builds every build of the sample without an error.
     fn check_affordances(&self, host: &mut dyn Host, sample: &Sample, report: &mut Report) {
         let component = (self.make)();
-        let entries = component.declarations().insert_entries;
+        let declarations = component.declarations();
+        let entries = declarations.insert_entries.clone();
         if entries.is_empty() {
             return;
         }
@@ -327,7 +328,20 @@ impl Suite {
         let keys = host.builds();
         let name = |element: &Name| eco_format!("{namespace}.{element}");
         for entry in &entries {
-            let text = eco_format!("{base}\n\n{}\n", entry.call.markup(&name, ""));
+            // An input, or a scope of inputs, stands only in a slide
+            // (SPEC §10.6): it is appended in a slide of its own.
+            let element = &entry.call.element;
+            let in_slide = declarations.input_scopes.contains(element)
+                || declarations
+                    .runtime
+                    .iter()
+                    .any(|d| &d.element == element && d.input);
+            let call = entry.call.markup(&name, "");
+            let text = if in_slide {
+                eco_format!("{base}\n\n#slide[\n{call}\n]\n")
+            } else {
+                eco_format!("{base}\n\n{call}\n")
+            };
             if let Err(error) = host.set_source(&path, &text) {
                 report.fail(
                     Check::Affordances,

@@ -24,6 +24,18 @@ Prebuilt binaries for hosts, and how a host bundles them, are in
 
 Each version lists what it adds and, before 1.0, what it breaks.
 
+## 0.2.35
+
+Adds `wraps` to each entry of `Project.insertMenu` (SPEC §12.4, #160):
+whether the entry may wrap the selection in its body, false for an
+element whose body its component or function makes (a countdown, an
+input, `#live`, `#animate`). Built-in step controls, live regions and
+animations come with values that evaluate, a *Deck section* entry writes
+a heading placed as a slide is, and the timer and inputs components list
+a countdown and each control. A call's content block after fields given
+by name now fills the body (`#only(on: "2-")[..]`) in evaluation,
+`Editor.transact` and `Project.inspect`. Breaks nothing.
+
 ## 0.2.34
 
 Adds the Definitions panel's calls (SPEC §12.4, #160).

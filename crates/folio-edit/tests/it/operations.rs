@@ -567,3 +567,25 @@ fn insert_element() {
     let body = refused("x", |tx, _| tx.insert_element(1, "term", &[], Some("a]")));
     assert_eq!(body, EditError::Unbalanced);
 }
+
+#[test]
+fn may_be_content_follows_evaluation() {
+    let arg = |code: &str| {
+        let root = folio_syntax::parse_code(code);
+        let expr = root
+            .children()
+            .find(|c| !c.kind().is_trivia())
+            .expect("an expression")
+            .clone();
+        folio_edit::may_be_content(&expr)
+    };
+    assert!(arg("[a]"));
+    assert!(arg("body"));
+    assert!(arg("[a] + [b]"));
+    assert!(arg("([a])"));
+    assert!(!arg("\"2-\""));
+    assert!(!arg("1 + 2"));
+    assert!(!arg("<intro>"));
+    assert!(!arg("$v$"));
+    assert!(!arg("(1, 2)"));
+}
