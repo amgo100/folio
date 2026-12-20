@@ -6,7 +6,7 @@
 // too large to be sources.
 
 import { type FSWatcher, watch } from "node:fs";
-import { lstat, mkdir, readdir, readFile, realpath, rename, rm, rmdir, stat, writeFile } from "node:fs/promises";
+import { link, lstat, mkdir, readdir, readFile, realpath, rename, rm, rmdir, stat, writeFile } from "node:fs/promises";
 import { basename, dirname, join, relative, sep } from "node:path";
 
 import type { ProjectFile } from "../shared/messages.js";
@@ -40,9 +40,11 @@ export function diskPath(root: string, path: string): string | null {
 /**
  * Every file of a project folder, by project path, in a stable order.
  * Links are followed where they stay inside the folder, as Folio's loader
- * follows them, except a link to a directory the walk is inside of.
+ * follows them, except a link to a directory the walk is inside of. The
+ * paths of what is left out but there (a file over `MAX_FILE`, a link out
+ * of the folder) go into `held`, where one is given.
  */
-export async function readProject(root: string): Promise<ProjectFile[]> {
+export async function readProject(root: string, held?: string[]): Promise<ProjectFile[]> {
   const out: ProjectFile[] = [];
   const real = await realpath(root);
   const inside = (target: string) => target === real || target.startsWith(real + sep);
@@ -62,7 +64,10 @@ export async function readProject(root: string): Promise<ProjectFile[]> {
       let plain = entry.isFile();
       if (entry.isSymbolicLink()) {
         try {
-          if (!inside(await realpath(file))) continue;
+          if (!inside(await realpath(file))) {
+            held?.push(path);
+            continue;
+          }
           const info = await stat(file);
           directory = info.isDirectory();
           plain = info.isFile();
@@ -73,6 +78,8 @@ export async function readProject(root: string): Promise<ProjectFile[]> {
       if (directory) await walk(file);
       else if (plain && (await stat(file)).size <= MAX_FILE) {
         out.push({ path, bytes: new Uint8Array(await readFile(file)) });
+      } else if (plain) {
+        held?.push(path);
       }
     }
     walking.delete(target);
@@ -143,6 +150,10 @@ export class ProjectWatcher {
           for (const inner of await readProject(file)) {
             files.push({ path: `${path}/${inner.path}`, bytes: inner.bytes });
           }
+        } else if (!(await readdir(dirname(file))).some((n) => n.normalize("NFC") === basename(file).normalize("NFC"))) {
+          // Found under another case of its name, on a file system that
+          // folds case: by this name it is gone (a rename of case).
+          files.push({ path, bytes: null });
         } else if (info.isFile() && info.size <= MAX_FILE) {
           files.push({ path, bytes: new Uint8Array(await readFile(file)) });
         }
@@ -168,6 +179,78 @@ export async function writeProjectFile(root: string, path: string, bytes: Uint8A
   const temporary = join(dirname(file), `.${basename(file)}.folio-${process.pid}-${++written}.tmp`);
   await writeFile(temporary, bytes);
   await rename(temporary, file);
+}
+
+/**
+ * Where a new file goes: its folder made, and refused where a link on the
+ * way leads out of the project's folder, as reads refuse it.
+ */
+async function folderInside(root: string, file: string): Promise<void> {
+  const real = await realpath(root);
+  // The nearest folder on the way that is there, through its links.
+  let at = dirname(file);
+  while (at !== root && !(await lstat(at).then(() => true, () => false))) at = dirname(at);
+  const reached = await realpath(at);
+  if (reached !== real && !reached.startsWith(real + sep)) throw new Error(`${relative(root, file)} would be outside the project`);
+  await mkdir(dirname(file), { recursive: true });
+}
+
+/**
+ * Makes a new file of the project (#1568), never replacing one there:
+ * created only where nothing has its name (case folded too, where the
+ * file system folds it).
+ */
+export async function createProjectFile(root: string, path: string, bytes: Uint8Array): Promise<void> {
+  const file = diskPath(root, path);
+  if (!file) throw new Error(`not a path in the project: ${path}`);
+  await folderInside(root, file);
+  try {
+    await writeFile(file, bytes, { flag: "wx" });
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code === "EEXIST") throw new Error(`${path} is there already`);
+    throw e;
+  }
+}
+
+/**
+ * Moves a file of the project to another path (#1568) in one step, its
+ * folders made. Never replaces another file: a file at `to` is refused
+ * unless it is `from` itself, as a change of case alone names it on a file
+ * system that folds case.
+ */
+export async function renameProjectFile(root: string, from: string, to: string): Promise<void> {
+  const source = diskPath(root, from);
+  const target = diskPath(root, to);
+  if (!source || !target) throw new Error(`not a path in the project: ${source ? to : from}`);
+  const refused = () => new Error(`${to} is there already: ${from} was not renamed`);
+  const there = await lstat(target).catch(() => null);
+  const self = await lstat(source);
+  if (there) {
+    // Only the file itself, by another case of its name: not another hard
+    // link to it, which a rename would leave.
+    const sameName = from.normalize("NFC").toLowerCase() === to.normalize("NFC").toLowerCase();
+    if (!sameName || there.ino !== self.ino || there.dev !== self.dev) throw refused();
+    await rename(source, target);
+    return;
+  }
+  await folderInside(root, target);
+  // A link fails where a file came in the meantime, which a rename would
+  // replace; then the old name goes. Where the file system has no links,
+  // and for a link (which `link` may follow), a rename.
+  if (self.isSymbolicLink()) {
+    await rename(source, target);
+    return;
+  }
+  try {
+    await link(source, target);
+  } catch (e) {
+    const code = (e as NodeJS.ErrnoException).code;
+    if (code === "EEXIST") throw refused();
+    if (code !== "EPERM" && code !== "ENOTSUP" && code !== "ENOSYS" && code !== "EXDEV") throw e;
+    await rename(source, target);
+    return;
+  }
+  await rm(source);
 }
 
 /** Removes a file of the project. */

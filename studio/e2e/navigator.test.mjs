@@ -1,0 +1,111 @@
+// The navigator's Outline and Files tabs, end to end (#1568): the
+// paper's questions and parts listed from the core's outline, the entry
+// the caret is in followed, an entry chosen to go to it, a question moved
+// past the next by Alt+Down as one undo step, and files made, renamed and
+// deleted through the store.
+
+import { after, before, test } from "node:test";
+import assert from "node:assert/strict";
+import { existsSync } from "node:fs";
+import { join } from "node:path";
+
+import { launch, missing } from "./harness.mjs";
+
+const skip = missing() ?? false;
+if (skip) console.log(`# skipped: ${skip}`);
+
+let studio;
+before(async () => { if (!skip) studio = await launch("acceptance"); });
+after(async () => { await studio?.close(); });
+
+const entries = () => studio.window.locator("#doc-outline [role=treeitem]");
+
+test("the outline lists the questions and parts and goes to one", { skip }, async () => {
+  const { window } = studio;
+  await window.getByRole("tab", { name: "Outline", exact: true }).click();
+  await window.waitForFunction(() => document.querySelectorAll("#doc-outline [role=treeitem]").length > 30);
+  const tree = window.getByRole("tree", { name: "Outline" });
+  const first = tree.getByRole("treeitem").first();
+  assert.match(await first.textContent(), /^1A cyclist rides/u);
+  assert.equal(await first.getAttribute("aria-level"), "1");
+  assert.equal(await tree.getByRole("treeitem").nth(1).getAttribute("aria-level"), "2");
+  // Question 3, chosen by the keyboard, takes the caret to its page.
+  const third = tree.getByRole("treeitem", { name: /^3 A child pulls/u });
+  await third.focus();
+  await window.keyboard.press("Enter");
+  await window.waitForFunction(() =>
+    document.querySelector("#doc-outline [aria-current=location]")?.textContent?.includes("A child pulls"));
+  assert.ok(await window.evaluate(() => document.getElementById("editor").contains(document.activeElement)
+    || document.activeElement === document.getElementById("editor")));
+});
+
+test("Alt+Down moves a question past the next, and undo puts it back", { skip }, async () => {
+  const { window, state, until } = studio;
+  const before = (await state()).text;
+  const tree = window.getByRole("tree", { name: "Outline" });
+  const first = tree.getByRole("treeitem", { name: /^1 A cyclist rides/u });
+  await first.focus();
+  await window.keyboard.press("Alt+ArrowDown");
+  const moved = await until("the first question moved", (s) => s.text !== before);
+  assert.ok(moved.text.indexOf("A ball is kicked") < moved.text.indexOf("A cyclist rides"));
+  // The outline is read again from the new pages.
+  await window.waitForFunction(() =>
+    document.querySelector("#doc-outline [role=treeitem]")?.textContent?.includes("A ball is kicked"));
+  // The focus followed the moved question to its new place.
+  await window.waitForFunction(() => document.activeElement?.closest("#doc-outline")
+    && document.activeElement.textContent?.includes("A cyclist rides"));
+  await window.locator("#editor").focus();
+  await window.keyboard.press("Control+z");
+  await until("undo puts it back", (s) => s.text === before);
+});
+
+test("files are listed by kind, made, renamed and deleted", { skip }, async () => {
+  const { window, root } = studio;
+  await window.getByRole("tab", { name: "Files" }).click();
+  const tree = window.getByRole("tree", { name: "Project files" });
+  await window.waitForFunction(() => document.querySelectorAll("#files .files-item").length > 0);
+  const main = tree.getByRole("treeitem", { name: /main\.fol/u });
+  assert.match(await main.textContent(), /entry/u);
+  assert.ok(await tree.getByRole("treeitem", { name: "Stylesheets" }).count() === 1);
+  // A new stylesheet, named in the dialog.
+  await window.getByRole("button", { name: "+ Stylesheet" }).click();
+  const dialog = window.locator("#ask");
+  await dialog.locator("input").fill("styles/extra.fsty");
+  await dialog.getByRole("button", { name: "OK" }).click();
+  await window.waitForFunction(() => [...document.querySelectorAll("#files .files-item")]
+    .some((i) => i.dataset.path === "styles/extra.fsty"));
+  await waitFor(() => existsSync(join(root, "styles/extra.fsty")));
+  await window.waitForFunction(() => document.getElementById("source-path")?.textContent === "styles/extra.fsty");
+  // Renamed by F2, the source pane following it.
+  const extra = tree.locator("[data-path='styles/extra.fsty']");
+  await extra.focus();
+  await window.keyboard.press("F2");
+  await dialog.locator("input").fill("styles/more.fsty");
+  await dialog.getByRole("button", { name: "OK" }).click();
+  await waitFor(() => existsSync(join(root, "styles/more.fsty")) && !existsSync(join(root, "styles/extra.fsty")));
+  await window.waitForFunction(() => document.getElementById("source-path")?.textContent === "styles/more.fsty");
+  // Deleted, once confirmed.
+  await tree.locator("[data-path='styles/more.fsty']").focus();
+  await window.keyboard.press("Delete");
+  await dialog.getByRole("button", { name: "Delete" }).click();
+  await waitFor(() => !existsSync(join(root, "styles/more.fsty")));
+  await window.waitForFunction(() => ![...document.querySelectorAll("#files .files-item")]
+    .some((i) => i.dataset.path?.startsWith("styles/m")));
+  await window.waitForFunction(() => document.getElementById("source-path")?.textContent === "main.fol");
+  assert.doesNotMatch(await window.locator("#status").textContent(), /removed from disk/u);
+  // The entry file is not deleted.
+  await main.focus();
+  await window.keyboard.press("Delete");
+  await dialog.getByRole("button", { name: "Delete" }).click();
+  await window.waitForFunction(() => document.getElementById("status")?.textContent?.includes("entry file"));
+  assert.ok(existsSync(join(root, "main.fol")));
+});
+
+async function waitFor(test, ms = 10_000) {
+  const end = Date.now() + ms;
+  while (Date.now() < end) {
+    if (test()) return;
+    await new Promise((r) => setTimeout(r, 50));
+  }
+  throw new Error("timed out");
+}

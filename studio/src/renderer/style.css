@@ -308,8 +308,37 @@ dialog input[type=text], dialog input[type=search], dialog input[type=number], d
   border: 1px solid var(--studio-field-border); border-radius: var(--studio-radius); padding: 4px 6px; }
 dialog menu button, dialog > button { height: 30px; padding: 0 14px; border: 1px solid var(--studio-border-strong);
   border-radius: var(--studio-radius); background: var(--studio-surface); cursor: pointer; }
-dialog menu button[value=insert], dialog menu button[value=create], dialog menu button[value=save], dialog menu button[value=set] {
+dialog menu button[value=insert], dialog menu button[value=create], dialog menu button[value=save], dialog menu button[value=set],
+dialog menu button[value=ok] {
   background: var(--studio-accent); border-color: var(--studio-accent); color: #fff; }
+dialog menu button[value=ok].danger { background: var(--studio-error); border-color: var(--studio-error); }
+.ask form { display: flex; flex-direction: column; gap: 10px; min-width: 360px; }
+.ask h2 { margin: 0; }
+/* The navigator's Outline and Files tabs (#1568). */
+.outline-tree, .files-tree { list-style: none; margin: 0; padding: 4px 0; }
+.outline-entry { display: flex; gap: 6px; align-items: baseline; padding: 4px 8px 4px calc(8px + var(--depth, 0) * 14px);
+  border-radius: 6px; cursor: pointer; font-size: 13px; color: var(--studio-text); outline: none; }
+.outline-entry .number { flex: none; color: var(--studio-muted); font-variant-numeric: tabular-nums; }
+.outline-entry .title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.outline-entry.section { font-weight: 600; }
+.outline-entry.slide .title::before { content: "▭ "; color: var(--studio-muted); }
+.outline-entry:hover { background: var(--studio-hover); }
+.outline-entry:focus-visible { box-shadow: inset 0 0 0 2px var(--studio-accent); }
+.outline-entry.current { background: var(--studio-accent-soft); color: var(--studio-accent-strong); }
+.outline-entry.drop-before { box-shadow: inset 0 2px 0 var(--studio-accent); }
+.outline-entry.drop-after { box-shadow: inset 0 -2px 0 var(--studio-accent); }
+.doc-outline [role=tree].stale { opacity: 0.6; }
+.outline-empty { color: var(--studio-muted); font-style: italic; padding: 8px; margin: 0; font-size: 13px; }
+.files-actions { display: flex; flex-wrap: wrap; gap: 4px; padding: 6px 8px; border-bottom: 1px solid var(--studio-border); }
+.files-group { padding: 8px 8px 2px; font-size: 11px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase;
+  color: var(--studio-muted); }
+.files-item { display: flex; gap: 6px; align-items: center; padding: 3px 8px 3px 16px; border-radius: 6px; cursor: pointer;
+  font-size: 13px; outline: none; }
+.files-item .name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.files-item .tag { flex: none; font-size: 11px; color: var(--studio-muted); border: 1px solid var(--studio-border-strong);
+  border-radius: 4px; padding: 0 4px; }
+.files-item:hover { background: var(--studio-hover); }
+.files-item:focus-visible { box-shadow: inset 0 0 0 2px var(--studio-accent); }
 /* The compiler pin notice (#158). */
 .pin { padding: 0 6px; border: 1px solid #bf8700; border-radius: 3px; color: #7d4e00; font-size: 12px; }
 .pin[hidden] { display: none; }
