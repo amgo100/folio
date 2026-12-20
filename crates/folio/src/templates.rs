@@ -171,13 +171,18 @@ pub fn declared(template: &Template) -> Vec<EcoString> {
 /// `manifest`, a new project's `folio.toml`, declaring the first-party
 /// components `names` too, each as `name = {}` under `[components]`
 /// (D-1557-1), after any it declares already, in the order given; a name
-/// the manifest declares already is left as it is. An error names a
+/// the manifest declares already is left as it is, and with no names the
+/// manifest is answered as it is, whether it reads or not. An error names a
 /// component that is not one of `registry`'s first-party components, or a
 /// manifest that does not take the declarations: one that declares its
 /// components otherwise than under a `[components]` header, or that does
 /// not read once they are in.
 pub fn declare(registry: &Registry, manifest: &str, names: &[&str]) -> Result<String, EcoString> {
     use folio_core::project::Manifest;
+    // Nothing to declare: the manifest as it is, read or not.
+    if names.is_empty() {
+        return Ok(manifest.to_owned());
+    }
     let known = declarable(registry);
     let read = |text: &str| {
         Manifest::parse(text, crate::World::MANIFEST).map_err(|errors| {
@@ -674,13 +679,15 @@ mod tests {
             folio_core::project::Manifest::parse(manifest, crate::World::MANIFEST).unwrap();
         assert_eq!(parsed.components.first_party[0].v.as_str(), "multicol");
 
-        // Nothing chosen: the files as they are.
+        // Nothing chosen: the files as they are, and a manifest that does
+        // not read left as it is.
         assert_eq!(
             notes
                 .files_declaring(&registry, Path::new("/tmp/p"), &[])
                 .unwrap(),
             notes.files()
         );
+        assert_eq!(declare(&registry, "[project", &[]).unwrap(), "[project");
 
         // Not a first-party component, and a manifest that declares its
         // components inline.
