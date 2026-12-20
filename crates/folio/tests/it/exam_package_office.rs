@@ -2,7 +2,7 @@
 //! Office outputs are the native exam's, byte for byte, with the same
 //! diagnostics.
 
-use folio::{Target, World};
+use folio::Target;
 
 use crate::exam_package::{FURNISHED, LINTED, full, world};
 
@@ -77,5 +77,4 @@ fn the_package_s_mark_scheme_is_a_deck_of_questions() {
     ] {
         assert!(text.contains(expected), "{expected}: {text}");
     }
-    let _: &World = &world;
 }
