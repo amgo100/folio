@@ -2,11 +2,13 @@
 // `@folio/viewer`'s overlay (`Overlay`, `Mark`), so that a host hands them
 // to its page as it hands the core's: the drawing's frame dashed, the
 // selected part's bounds outlined, a square at each point a drag can
-// write, and, while a label is dragged, where it goes. Types only from the
+// write, while a label is dragged, where it goes, and a primitive being
+// drawn as its bounds and points. Types only from the
 // viewer: they are written here structurally, so this package depends on
 // nothing.
 
 import type { GraphicEditorState } from "./editor.ts";
+import { toPage } from "./geometry.ts";
 import type { PageRect } from "./types.ts";
 
 /** A mark of `@folio/viewer`'s overlay that this package makes. */
@@ -41,6 +43,12 @@ function bounds(points: { x: number; y: number }[]): PageRect | null {
   return { x, y, width: Math.max(...xs) - x, height: Math.max(...ys) - y };
 }
 
+/** The corners of the box of a circle about `c` through `edge`. */
+function circleBox(c: { x: number; y: number }, edge: { x: number; y: number }): { x: number; y: number }[] {
+  const r = Math.hypot(edge.x - c.x, edge.y - c.y);
+  return [{ x: c.x - r, y: c.y - r }, { x: c.x + r, y: c.y + r }];
+}
+
 /** The marks of the editor's state, or null where no drawing is open. */
 export function graphicOverlay(state: GraphicEditorState, options: GraphicOverlayOptions = {}): GraphicOverlay | null {
   const g = state.graphic;
@@ -56,6 +64,16 @@ export function graphicOverlay(state: GraphicEditorState, options: GraphicOverla
     for (const p of part.points) {
       if (p.draggable) marks.push({ kind: "handle", handle: "snap", rect: square(p.page.x, p.page.y), span: NONE, element: part.element });
     }
+  }
+  // A primitive being drawn: its bounds, and a square at each point.
+  const draft = state.draft;
+  if (draft) {
+    const points = draft.points.map((p) => toPage(g, p));
+    const box = bounds(draft.kind === "circle" && points.length === 2 ? circleBox(points[0]!, points[1]!) : points);
+    if (box && (box.width > 0 || box.height > 0)) {
+      marks.push({ kind: "handle", handle: "breadcrumb", rect: box, span: NONE, element: draft.kind });
+    }
+    for (const p of points) marks.push({ kind: "handle", handle: "snap", rect: square(p.x, p.y), span: NONE, element: draft.kind });
   }
   const drag = state.drag;
   if (drag?.kind === "label") {

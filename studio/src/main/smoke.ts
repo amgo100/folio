@@ -30,7 +30,8 @@
 //   readers, the command palette opened by its keys, filtered and run, and
 //   every build exported to the folder.
 // - drawings (#156): a drawing added to the source, opened by a double
-//   click on its arrow, and its start dragged on the page into the source;
+//   click on its arrow, its start dragged on the page into the source, a
+//   rectangle drawn with the drawing tools and deleted (#160);
 // - formulas (#155): a formula added to the source, opened by a double
 //   click, a square typed into it by keys, the formula and its caret
 //   spoken, its source edited in the source field, and a new formula put
@@ -630,9 +631,37 @@ async function run(): Promise<void> {
         status: await page<string>(window, 'document.getElementById("status").textContent') };
       return s.text === dragged && s.source === dragged && s.laidOut;
     }, 30_000), "dragging an arrow's end writes its new coordinates to the source");
+    // The drawing tools (#160): the toolbar's Rectangle, a click in the
+    // drawing making one at the arrow's head, then Delete taking it away.
+    check(await page<boolean>(window, `document.querySelector(".drawing-tools")?.getAttribute("role") === "toolbar"`),
+      "the drawing tools show while a drawing is open");
+    // The head as the drawing now stands: the drag moved its box.
+    await page(window, `(async () => { ${pointer}
+      const g = await studio.client.graphic(studio.client.build, "main.fol", ${drawAt + 2});
+      const head = g.parts.find((p) => p.element === "arrow").points[1].page;
+      document.querySelector('.drawing-tools button[data-tool="rect"]').click();
+      send("pointerdown", g.page, head.x, head.y);
+      send("pointerup", g.page, head.x, head.y);
+    })()`);
+    const boxed = dragged.replace("(2, 0))", "(2, 0))\n  #shape(rect((2, 0), (4, 1)))\n");
+    check(await until("the rectangle is written", async () => {
+      const s = (await state(window))!;
+      report.drawingTools = { text: s.text?.slice(content.length) ?? null,
+        status: await page<string>(window, 'document.getElementById("status").textContent'),
+        tool: await page<string>(window, 'document.querySelector(".drawing-tools [aria-pressed=true]")?.dataset.tool ?? null') };
+      return s.text === boxed && s.laidOut;
+    }, 30_000), "a click with the Rectangle tool writes a rectangle in the drawing");
+    await page(window, `document.getElementById("editor").dispatchEvent(new KeyboardEvent("keydown",
+      { key: "Delete", bubbles: true, composed: true }))`);
+    check(await until("the rectangle is deleted", async () => {
+      const s = (await state(window))!;
+      return s.text !== boxed && s.text?.includes("#shape") === false && s.laidOut;
+    }, 30_000), "Delete takes the selected part away");
     await page(window, `document.getElementById("editor").dispatchEvent(new KeyboardEvent("keydown",
       { key: "Escape", bubbles: true, composed: true }))`);
     check(await page<boolean>(window, "window.folioStudio.drawing?.open === false"), "Escape closes the drawing");
+    check(await page<boolean>(window, `document.querySelector(".drawing-tools") === null`),
+      "the drawing tools go with the drawing");
   }
 
   // ---- Formulas (#155) ----

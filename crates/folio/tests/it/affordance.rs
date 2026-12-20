@@ -382,6 +382,18 @@ fn the_menu_offers_steps_sections_and_inputs() {
             .find(|e| e.entry.is_none() && e.element == name)
             .unwrap_or_else(|| panic!("{name} is offered"))
     };
+    // A quantity is source of its own, after the built-in elements.
+    let quantity = menu
+        .iter()
+        .find(|e| e.entry.as_deref() == Some("quantity"))
+        .expect("a quantity is offered");
+    assert_eq!(quantity.source.as_deref(), Some("#qty({value}, \"m\")"));
+    assert!(!quantity.wraps);
+    // A drawing starts with a frame to draw in.
+    assert_eq!(
+        element("draw").body.as_deref(),
+        Some("\n  #shape(rect((0, 0), (8, 5)))\n")
+    );
     for (name, steps) in [
         ("only", "\"+-\""),
         ("uncover", "\"+-\""),

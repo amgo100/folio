@@ -446,6 +446,10 @@ pub struct MenuEntry {
     /// element whose body its component or function makes (a countdown, a
     /// control, `#live`, `#animate`), which takes no content.
     pub wraps: bool,
+    /// For an entry that writes no element (a quantity, `#qty(..)`), the
+    /// source it writes at the caret, `{value}` standing for the number
+    /// selected, or `1`; the other fields then say nothing (#160).
+    pub source: Option<EcoString>,
 }
 
 /// A value a field of a type may be written with, as source text, for a
@@ -483,6 +487,16 @@ fn builtin_value(element: &str, field: &str) -> Option<EcoString> {
         ("live", "func") => Some("() => []".into()),
         ("animate", "func") => Some("t => []".into()),
         ("animate", "to") => Some("1s".into()),
+        _ => None,
+    }
+}
+
+/// The body a built-in element is inserted with, where an empty one would
+/// not do: a drawing starts with a frame to draw in, as an empty drawing
+/// has no size to open on the page (#160).
+fn builtin_body(element: &str) -> Option<EcoString> {
+    match element {
+        "draw" => Some("\n  #shape(rect((0, 0), (8, 5)))\n".into()),
         _ => None,
     }
 }
@@ -540,15 +554,27 @@ pub fn insert_menu(world: &World, lang: &str) -> Vec<MenuEntry> {
                     (name.clone(), value)
                 })
                 .collect(),
-            body: (!matches!(item.body, BodyShape::None)).then(EcoString::new),
+            body: (!matches!(item.body, BodyShape::None)).then(|| {
+                (item.detail == "built in")
+                    .then(|| builtin_body(&item.name))
+                    .flatten()
+                    .unwrap_or_default()
+            }),
             required: item.required.clone(),
             shape: item.body.clone(),
             wraps: wraps(item, host),
+            source: None,
         });
         if item.detail == "built in" && item.name == "heading" {
             out.push(deck_section(item, lang));
         }
     }
+    // A quantity after the built-in elements.
+    let at = out
+        .iter()
+        .rposition(|e| e.detail == "built in")
+        .map_or(out.len(), |i| i + 1);
+    out.insert(at, quantity(lang));
     out
 }
 
@@ -580,6 +606,31 @@ fn deck_section(heading: &crate::inspect::Insertable, lang: &str) -> MenuEntry {
         required: heading.required.clone(),
         shape: heading.body.clone(),
         wraps: false,
+        source: None,
+    }
+}
+
+/// A quantity (SPEC §8.4): `#qty(1, "m")`, a function's call rather than
+/// an element's, written as source at the caret (#160).
+fn quantity(lang: &str) -> MenuEntry {
+    let polish = lang.split(['-', '_']).next() == Some("pl");
+    MenuEntry {
+        label: if polish {
+            "Wielkość z jednostką"
+        } else {
+            "Quantity"
+        }
+        .into(),
+        detail: "built in".into(),
+        entry: Some("quantity".into()),
+        element: "qty".into(),
+        kind: ElementKind::Inline,
+        fields: Vec::new(),
+        body: None,
+        required: Vec::new(),
+        shape: BodyShape::None,
+        wraps: false,
+        source: Some("#qty({value}, \"m\")".into()),
     }
 }
 
@@ -652,6 +703,7 @@ fn entries(
                 shape: BodyShape::of(schema),
                 wraps: call.body.as_ref().is_some_and(|b| b.is_empty())
                     && component.runtime(call.element.as_str()).is_none(),
+                source: None,
             })
         })
         .collect()

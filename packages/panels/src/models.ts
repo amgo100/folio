@@ -18,7 +18,7 @@ import type {
 } from "./core.ts";
 import { formOfFields, sourceOf, stepped } from "./inspector.ts";
 import {
-  blockEnd, callOf, caretIn, headOf, type InsertItem, itemOfEntry, itemOfInsertable, uniqueNames,
+  blockEnd, callOf, caretIn, headOf, type InsertItem, itemOfEntry, itemOfInsertable, sourceText, uniqueNames,
 } from "./insert.ts";
 
 /** Something a panel shows, with listeners. */
@@ -475,6 +475,31 @@ export class InsertMenu extends Model {
       const event = await session.edit(path, label, ops);
       await this.panels.refreshAround();
       return event !== null && event.changes.length > 0;
+    }
+    if (it.source) {
+      // Source of its own at the caret: a selected number becomes its
+      // value, other selected text stays, with the source after it.
+      const mine = range && range.path === path ? range : null;
+      const selected = mine ? session.selectedText() : "";
+      const out = sourceText(it.source, selected);
+      // A selected number's spaces stay where they are.
+      const lead = out.replaces ? byteLength(selected.slice(0, selected.length - selected.trimStart().length)) : 0;
+      const trail = out.replaces ? byteLength(selected.slice(selected.trimEnd().length)) : 0;
+      const start = mine ? (out.replaces ? mine.start + lead : mine.end) : focus.offset;
+      const end = mine && out.replaces ? mine.end - trail : start;
+      const prev = text.slice(0, utf16At(text, start)).slice(-1);
+      const before = !out.replaces && mine && mine.end > mine.start && /[\p{L}\p{N}]/u.test(prev) ? " " : "";
+      // Checked by the core to read as one call in markup: never inside a
+      // string, code or maths.
+      const ops: Op[] = before ? [{ op: "insertText", at: start, text: before }] : [];
+      const at = start + byteLength(before);
+      ops.push({ op: "insertCall", range: before ? { start: at, end: at } : { start, end }, source: out.text });
+      const event = await session.edit(path, label, ops);
+      if (!event || event.changes.length === 0) return false;
+      const base = start + byteLength(before);
+      await session.select(path, base + byteLength(out.text.slice(0, out.caret[0])), base + byteLength(out.text.slice(0, out.caret[1])));
+      await this.panels.refreshAround();
+      return true;
     }
     const nl = text.includes("\r\n") ? "\r\n" : "\n";
     let at = range && range.path === path ? range.end : focus.offset;

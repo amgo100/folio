@@ -188,6 +188,68 @@ impl<'a> Transaction<'a> {
         Ok(())
     }
 
+    /// Replaces a range of markup text (a selected number, or nothing at a
+    /// caret) with a call written as source, `#qty(9.81, "m/s^2")`: what an
+    /// insert menu writes for a function that makes no element of its own.
+    ///
+    /// Fails with [`EditError::NotInMarkup`] where the range is not text of
+    /// markup (inside a string, code or maths) or the source does not read
+    /// there as one call, and with [`EditError::InvalidValue`] for source
+    /// that does not start with `#` or holds a line break.
+    pub fn insert_call(&mut self, range: Range<usize>, source: &str) -> Result<(), EditError> {
+        check_range(self.text(), &range)?;
+        if !source.starts_with('#') || source.contains(['\n', '\r']) {
+            return Err(EditError::InvalidValue {
+                field: "source".into(),
+                message: "a call is written on one line, starting with `#`".into(),
+            });
+        }
+        if !range.is_empty() && !plain_text(self.buffer.source.root(), range.clone()) {
+            return Err(EditError::NotInMarkup(range.start));
+        }
+        // A caret between markup's nodes or in its text, never inside a
+        // call, a reference or other syntax that it would split.
+        if range.is_empty() && !markup_place(self.buffer.source.root(), range.start) {
+            return Err(EditError::NotInMarkup(range.start));
+        }
+        // Nor before a heading's or an item's marker, which would read as
+        // text after it.
+        let marker = LinkedNode::new(self.buffer.source.root())
+            .leaf_at(range.end, Side::After)
+            .is_some_and(|leaf| {
+                leaf.range().start == range.end
+                    && matches!(
+                        leaf.kind(),
+                        SyntaxKind::HeadingMarker
+                            | SyntaxKind::ListMarker
+                            | SyntaxKind::EnumMarker
+                            | SyntaxKind::TermMarker
+                    )
+            });
+        if marker {
+            return Err(EditError::NotInMarkup(range.end));
+        }
+        let at = range.start;
+        let end = at + source.len();
+        let mut edits = Edits::new();
+        edits.replace(range, source);
+        self.edit_checked(edits)?;
+        let placed = LinkedNode::new(self.buffer.source.root())
+            .leaf_at(at, Side::After)
+            .is_some_and(|leaf| {
+                leaf.kind() == SyntaxKind::Hash
+                    && leaf.parent_kind() == Some(SyntaxKind::Markup)
+                    && leaf.next_sibling().is_some_and(|call| {
+                        call.kind() == SyntaxKind::FuncCall && call.range().end == end
+                    })
+            });
+        if !placed {
+            self.revert();
+            return Err(EditError::NotInMarkup(at));
+        }
+        Ok(())
+    }
+
     /// Sets a field of the element a call makes (`#question(marks: 3)[..]`)
     /// to a value written as script source (`"3"`, `"\"hard\""`, `"(1, 2)"`):
     /// its value is replaced where the call gives the field, or the field
@@ -915,6 +977,37 @@ fn plain_text(root: &SyntaxNode, range: Range<usize>) -> bool {
         node.children().all(|c| walk(&c, range))
     }
     walk(&LinkedNode::new(root), &range)
+}
+
+/// Whether a caret at `at` stands in markup: between the children of a
+/// markup node, or inside a text or space of one.
+fn markup_place(root: &SyntaxNode, at: usize) -> bool {
+    let mut node = LinkedNode::new(root);
+    loop {
+        // A child that holds the caret, or markup it stands at the edge
+        // of (the end of `#mark[3 marks]`, after `= ` or `*`).
+        let inside = node
+            .children()
+            .find(|c| {
+                let r = c.range();
+                r.start < at && at < r.end
+            })
+            .or_else(|| {
+                node.children().find(|c| {
+                    let r = c.range();
+                    c.kind() == SyntaxKind::Markup && r.start <= at && at <= r.end
+                })
+            });
+        match inside {
+            Some(child) => node = child,
+            None => break,
+        }
+    }
+    match node.kind() {
+        SyntaxKind::Markup => true,
+        SyntaxKind::Text | SyntaxKind::Space => node.parent_kind() == Some(SyntaxKind::Markup),
+        _ => false,
+    }
 }
 
 /// The number of syntax errors in a tree.

@@ -2,7 +2,11 @@
 // drawing opens it in @folio/graphic-editor; while it is open, a press
 // inside its frame selects a part (the status line names the rule that
 // styles it) and drags a point, the part or its label, arrow keys nudge the
-// selected part and Escape or a press outside closes it. Its marks are
+// selected part and Escape or a press outside closes it. The drawing tools
+// (a toolbar above the pages while a drawing is open, or the keys R, C, P,
+// A and L) draw a new rectangle, circle, path, arrow or label (#160), a
+// path finished by a double click or Enter; Delete takes the selected part
+// away, and Escape drops a primitive being drawn first. Its marks are
 // drawn over the page as an overlay layer beside the spelling squiggles.
 // Every edit is made by the core as a transaction of this window and taken
 // into the session as an edit made elsewhere, so its text, pages, undo and
@@ -12,7 +16,7 @@ import type { EditorSession } from "@folio/editor";
 import type { FolioEditorElement } from "@folio/editor/element";
 import {
   describePart, type EditEvent as GraphicEvent, type Graphic, GraphicEditor, type GraphicCore, type GraphicOp,
-  graphicOverlay, type StyleChange as GraphicChange,
+  graphicOverlay, type StyleChange as GraphicChange, type Tool,
 } from "@folio/graphic-editor";
 import type { Build, SourceAt } from "@folio/panels";
 import type { Overlay } from "@folio/viewer";
@@ -76,8 +80,20 @@ export class OverlayLayers {
   }
 }
 
+/** The drawing tools, with their keys and names. */
+export const TOOLS: { tool: Tool; key: string; name: string }[] = [
+  { tool: "select", key: "v", name: "Select" },
+  { tool: "rect", key: "r", name: "Rectangle" },
+  { tool: "circle", key: "c", name: "Circle" },
+  { tool: "path", key: "p", name: "Path" },
+  { tool: "arrow", key: "a", name: "Arrow" },
+  { tool: "label", key: "l", name: "Label" },
+];
+
 /** The drawing editor of a window's pages. */
 export class DrawingEditing {
+  /** The toolbar shown above the pages while a drawing is open. */
+  private toolbar: HTMLElement | null = null;
   private graphic: GraphicEditor | null = null;
   /** Stops following the open drawing's editor. */
   private unsubscribe: (() => void) | null = null;
@@ -117,7 +133,15 @@ export class DrawingEditing {
       editor.addEventListener(type, f, { capture: true });
       this.stops.push(() => editor.removeEventListener(type, f, { capture: true }));
     };
-    on("dblclick", (e) => void this.openAt(e).catch(this.onError));
+    on("dblclick", (e) => {
+      // A double click ends a path being drawn rather than opening a drawing.
+      if (this.graphic?.state.draft?.kind === "path") {
+        e.stopImmediatePropagation();
+        this.track(this.graphic.finish());
+        return;
+      }
+      void this.openAt(e).catch(this.onError);
+    });
     on("pointerdown", (e) => this.down(e));
     on("pointermove", (e) => this.move(e));
     on("pointerup", (e) => this.up(e));
@@ -154,6 +178,66 @@ export class DrawingEditing {
     return this.graphic?.state.graphic != null;
   }
 
+  /** Counts an edit of the graphic editor's as waiting, so that the drawing is read again only by it. */
+  private track(work: Promise<unknown>): void {
+    const graphic = this.graphic;
+    this.busy += 1;
+    void work.catch(this.onError).finally(() => { if (this.graphic === graphic) this.busy -= 1; });
+  }
+
+  /** Shows the drawing tools above the pages, the open drawing's tool pressed; takes them away where none is open. */
+  private tools(): void {
+    const tool = this.graphic?.state.tool;
+    if (tool === undefined) {
+      this.toolbar?.remove();
+      this.toolbar = null;
+      return;
+    }
+    if (!this.toolbar) {
+      const bar = document.createElement("div");
+      bar.className = "drawing-tools";
+      bar.setAttribute("role", "toolbar");
+      bar.setAttribute("aria-label", "Drawing tools");
+      for (const t of TOOLS) {
+        const button = document.createElement("button");
+        button.type = "button";
+        button.dataset.tool = t.tool;
+        button.textContent = t.name;
+        button.title = `${t.name} (${t.key.toUpperCase()})`;
+        button.addEventListener("click", () => this.graphic?.setTool(t.tool));
+        bar.append(button);
+      }
+      const remove = document.createElement("button");
+      remove.type = "button";
+      remove.dataset.tool = "delete";
+      remove.textContent = "Delete";
+      remove.title = "Delete the selected part (Delete)";
+      remove.addEventListener("click", () => {
+        if (this.graphic) this.track(this.graphic.remove());
+      });
+      bar.append(remove);
+      // Pressing a tool keeps the drawing open, and the keys with the
+      // editor: a button that took the focus would take Enter and Delete.
+      bar.addEventListener("pointerdown", (e) => e.stopPropagation());
+      bar.addEventListener("mousedown", (e) => e.preventDefault());
+      // In the bar above the pages, beside the semantic toolbar.
+      (document.querySelector(".semantic") ?? this.editor.parentElement ?? document.body).append(bar);
+      this.toolbar = bar;
+    }
+    for (const button of this.toolbar.querySelectorAll<HTMLButtonElement>("button[data-tool]")) {
+      const state = this.graphic?.state;
+      if (button.dataset.tool === "delete") {
+        const part = state?.selected != null ? state.graphic?.parts[state.selected] : undefined;
+        // A part a function, loop or `#let` makes is not deleted here.
+        button.disabled = !part || part.deletable === false;
+      } else {
+        button.setAttribute("aria-pressed", String(button.dataset.tool === tool));
+        // A drawing a function, loop or `#let` makes takes no new part.
+        button.disabled = button.dataset.tool !== "select" && state?.graphic?.extendable === false;
+      }
+    }
+  }
+
   /** Stops following the pages. */
   dispose(): void {
     for (const stop of this.stops.splice(0)) stop();
@@ -172,6 +256,7 @@ export class DrawingEditing {
     this.described = undefined;
     if (this.shown !== null) this.overlays.set("drawing", this.shown, null);
     this.shown = null;
+    this.tools();
   }
 
   /** The page and point of the pages under a pointer event, or null. */
@@ -208,7 +293,7 @@ export class DrawingEditing {
       if (this.graphic === graphic) this.draw();
     });
     this.draw();
-    this.status("Drawing: drag a point, a part or a label; arrow keys nudge; Escape closes.");
+    this.status("Drawing: drag a point, a part or a label; arrow keys nudge; R, C, P, A, L draw; Delete removes; Escape closes.");
   }
 
   /** The graphic editor's core: this window's calls, each edit taken into the session. */
@@ -268,6 +353,7 @@ export class DrawingEditing {
     if (this.shown !== null && this.shown !== overlay?.page) this.overlays.set("drawing", this.shown, null);
     this.shown = overlay?.page ?? null;
     if (overlay) this.overlays.set("drawing", overlay.page, overlay.overlay as unknown as Overlay);
+    this.tools();
     // Named again when another part is selected, not when the same is read again.
     const part = state?.selected ?? null;
     if (part !== this.described) {
@@ -290,7 +376,14 @@ export class DrawingEditing {
     const graphic = this.graphic;
     if (!graphic || e.button > 0) return;
     const at = this.at(e);
-    if (!at || !this.inside(at)) {
+    const state = graphic.state;
+    // With a tool chosen, a press anywhere on the drawing's page draws (a
+    // drawing grows to hold its parts); a path being drawn keeps its points.
+    // So does a press while a part drawn is still being written, which may
+    // stand past the frame until the drawing is read again.
+    const drawing = (state.adding || ((state.tool !== "select" || state.draft !== null)
+      && state.graphic?.extendable !== false)) && at?.page === state.graphic?.page;
+    if (!at || (!drawing && !this.inside(at))) {
       // A press elsewhere goes back to the text.
       this.close();
       return;
@@ -313,6 +406,12 @@ export class DrawingEditing {
 
   private move(e: PointerEvent): void {
     const graphic = this.graphic;
+    if (graphic && !this.dragging && graphic.state.draft) {
+      // A path's next segment follows the pointer.
+      const at = this.at(e);
+      if (at && at.page === graphic.state.graphic?.page) graphic.hover({ x: at.x, y: at.y });
+      return;
+    }
     if (!graphic || !this.dragging) return;
     e.stopImmediatePropagation();
     const at = this.at(e) ?? this.beside(e);
@@ -346,8 +445,29 @@ export class DrawingEditing {
     if (!graphic) return;
     if (e.key === "Escape") {
       e.stopImmediatePropagation();
+      // A primitive being drawn first, then the drawing.
+      if (graphic.cancel()) return;
       this.close();
       this.status("");
+      return;
+    }
+    if (e.key === "Enter" && graphic.state.draft?.kind === "path") {
+      e.stopImmediatePropagation();
+      e.preventDefault();
+      this.track(graphic.finish());
+      return;
+    }
+    if ((e.key === "Delete" || e.key === "Backspace") && graphic.state.selected !== null && graphic.state.draft === null) {
+      e.stopImmediatePropagation();
+      e.preventDefault();
+      this.track(graphic.remove());
+      return;
+    }
+    const tool = !e.ctrlKey && !e.metaKey && !e.altKey ? TOOLS.find((t) => t.key === e.key.toLowerCase()) : undefined;
+    if (tool) {
+      e.stopImmediatePropagation();
+      e.preventDefault();
+      graphic.setTool(tool.tool);
       return;
     }
     const steps: Record<string, [number, number]> = {
