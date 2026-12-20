@@ -40,7 +40,7 @@ use std::ops::Range;
 use ecow::{EcoString, eco_format};
 use folio_component::{LAYOUT_HINTS, QualifiedName, Target};
 use folio_core::project::FormattingMode;
-use folio_core::style::Origin;
+use folio_core::style::{Origin, renamed_property};
 use folio_syntax::ast::{self, AstNode};
 use folio_syntax::fmt::Edits;
 use folio_syntax::{LinkedNode, SyntaxKind};
@@ -514,15 +514,20 @@ fn declaration_edits(
             let decls: Vec<&SheetDeclaration> = rule
                 .declarations
                 .iter()
-                .filter(|d| d.property == property)
+                .filter(|d| declares(d, property))
                 .collect();
             match decls.last() {
+                // Written by its new name where it had an old one (#1559).
+                Some(decl) if decl.property != property => edits.replace(
+                    decl.range.start..decl.value_range.end,
+                    eco_format!("{property}: {value}"),
+                ),
                 Some(decl) => edits.replace(decl.value_range.clone(), value),
                 None => insert_declaration(&mut edits, &text, rule, property, &value),
             }
         }
         (Some(rule), None) => {
-            for decl in rule.declarations.iter().filter(|d| d.property == property) {
+            for decl in rule.declarations.iter().filter(|d| declares(d, property)) {
                 edits.delete(declaration_extent(&text, decl));
             }
         }
@@ -1876,4 +1881,10 @@ pub fn set_master_property(
 /// A name as a stylesheet string: `"Akademeia"`.
 fn quoted(name: &str) -> EcoString {
     eco_format!("\"{}\"", name.replace('\\', "\\\\").replace('"', "\\\""))
+}
+
+/// Whether a declaration sets `property`, by its name or by the name it had
+/// before it was renamed (#1559).
+fn declares(decl: &SheetDeclaration, property: &str) -> bool {
+    decl.property == property || renamed_property(&decl.property) == Some(property)
 }

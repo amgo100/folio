@@ -2438,7 +2438,9 @@ impl<'a> Compiler<'a> {
                         ));
                     }
                     self.report(diagnostic);
-                    self.resolve(None, new, span, false)
+                    // The core's property, never a component's of that name.
+                    self.properties
+                        .find(&QualifiedName::unqualified(Name::new(new)?))
                 }
                 None => unknown(),
             };
@@ -3394,8 +3396,9 @@ const RENAMED_PROPERTIES: &[(&str, &str)] = &[
 /// the old keyword and the new one (#1559, D-1559-1).
 const RENAMED_KEYWORDS: &[(&str, &str, &str)] = &[("display", "answer-space", "space")];
 
-/// The new name of a renamed built-in property.
-fn renamed_property(name: &str) -> Option<&'static str> {
+/// The new name of a built-in property renamed before the first edition,
+/// by its old name: `answer-height` is `space-height` (#1559, D-1559-1).
+pub fn renamed_property(name: &str) -> Option<&'static str> {
     RENAMED_PROPERTIES
         .iter()
         .find(|(old, _)| *old == name)

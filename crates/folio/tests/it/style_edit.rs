@@ -820,3 +820,41 @@ fn a_first_declaration_keeps_crlf_line_breaks() {
     apply(&mut world, &change);
     assert_eq!(sheet(&world), "heading {\n  font-size: 14pt;\n}\n");
 }
+
+/// A property written by the name it had before it was renamed is the
+/// property the panel shows: set, it is written by its new name, and
+/// removed, it goes (#1559).
+#[test]
+fn a_renamed_property_is_edited_by_its_new_name() {
+    let mut world = world();
+    let text = sheet(&world).replace(
+        "figure { space-before: 6pt; }",
+        "figure { space-before: 6pt; answer-height: 20mm; }",
+    );
+    world.set_source("styles/main.fsty", &text).unwrap();
+    let figure = |world: &World| {
+        let rules = style_edit::rules(world, "styles/main.fsty").unwrap();
+        RuleRef::At {
+            path: "styles/main.fsty".into(),
+            start: rules[1].range.start,
+        }
+    };
+    let change =
+        style_edit::set_declaration(&world, &figure(&world), "space-height", Some("30mm")).unwrap();
+    apply(&mut world, &change);
+    assert!(
+        sheet(&world).contains("figure { space-before: 6pt; space-height: 30mm; }"),
+        "{}",
+        sheet(&world)
+    );
+    let text = sheet(&world).replace("space-height: 30mm", "answer-height: 30mm");
+    world.set_source("styles/main.fsty", &text).unwrap();
+    let change =
+        style_edit::set_declaration(&world, &figure(&world), "space-height", None).unwrap();
+    apply(&mut world, &change);
+    assert!(
+        !sheet(&world).contains("answer-height"),
+        "{}",
+        sheet(&world)
+    );
+}
