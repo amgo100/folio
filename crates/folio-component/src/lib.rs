@@ -28,6 +28,10 @@
 //! - **Aggregates**: [`AggregateDecl`]s, query functions over the
 //!   component's element instances that [`Component::aggregate`] computes
 //!   from an [`InstanceTree`], such as an exam's total marks.
+//! - **Reference text**: [`ReferenceDecl`]s, elements whose text
+//!   [`Component::references`] sets from all of a build's instances of them
+//!   at once, with the data files they name, such as citations and the
+//!   bibliography that lists what they cite.
 //! - **Graphic generators**: [`GeneratorDecl`]s, elements whose instances
 //!   [`Component::generate`] draws in the Style stage as graphic
 //!   [`Primitive`]s, reading the computed values of the properties it
@@ -85,10 +89,12 @@ mod math;
 mod names;
 mod project_template;
 mod property;
+mod reference;
 mod registry;
 mod runtime;
 mod slide;
 mod state;
+mod studio;
 mod template;
 mod text;
 mod units;
@@ -138,6 +144,9 @@ pub use self::project_template::{
     COMPILER_PLACEHOLDER, ProjectTemplateDecl, RESERVED_TEMPLATES, TEMPLATE_MANIFEST,
 };
 pub use self::property::{Effect, PropertyDecl};
+pub use self::reference::{
+    DataFile, FilePlace, ReferenceDecl, ReferenceInput, ReferenceInstance, ReferenceSet,
+};
 pub use self::registry::{Registered, Registry, RegistryError};
 pub use self::runtime::{
     Control, Event, FallbackPiece, FallbackWord, Key, PointerKind, PublishedValue, Role,
@@ -146,6 +155,10 @@ pub use self::runtime::{
 };
 pub use self::slide::SlideDecl;
 pub use self::state::{RESERVED_STATES, StateDecl};
+pub use self::studio::{
+    ColumnValue, CommandAction, CommandDecl, StatusItemDecl, StudioContributions, SummaryColumn,
+    SummaryPanelDecl, VariantRoleDecl,
+};
 pub use self::template::TemplateDecl;
 pub use self::text::{FontId, Glyph, GlyphRun, Location, SourceRef};
 pub use self::units::{ConstantDecl, PhraseDecl, PrefixDecl, UnitDecl, UnitWordsDecl};

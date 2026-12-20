@@ -21,8 +21,8 @@ pub(crate) struct JsVersions {
     /// The commit the addon was built from, or `null` when its build did
     /// not name one in `FOLIO_COMMIT`.
     pub commit: Option<String>,
-    /// The optional parts of the compiler the addon has: `citations`
-    /// and `spell` where it was built with them.
+    /// The optional parts of the compiler the addon has: `spell` where
+    /// it was built with it.
     pub features: Vec<String>,
 }
 

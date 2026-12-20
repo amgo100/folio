@@ -13,6 +13,7 @@ use crate::lint::LintDiagnostic;
 use crate::mapping::MappingDecl;
 use crate::names::{ComponentName, Name, Target};
 use crate::property::PropertyDecl;
+use crate::reference::{ReferenceDecl, ReferenceInput, ReferenceSet};
 use crate::runtime::{RuntimeBehaviour, RuntimeDecl};
 use crate::slide::SlideDecl;
 use crate::state::StateDecl;
@@ -72,6 +73,19 @@ pub trait Component: Send + Sync {
     /// without computed fields keeps the default.
     fn compute(&self, element: &str, field: &str, instance: &Instance) -> Option<Value> {
         let _ = (element, field, instance);
+        None
+    }
+
+    /// The text of the instances of one of the component's reference-text
+    /// declarations (SPEC §3.2, D-1586-1), named as
+    /// [`Declarations::references`] declares it, in a build: the text of
+    /// each inline instance and the entries of each block instance, from
+    /// all the instances, the data files they name, the document's
+    /// language and the declared properties' values. The core calls it
+    /// once per build, in Resolve. `None` for a name it does not know; a
+    /// component without reference text keeps the default.
+    fn references(&self, name: &str, input: &ReferenceInput) -> Option<ReferenceSet> {
+        let _ = (name, input);
         None
     }
 
@@ -298,6 +312,9 @@ pub struct Declarations {
     /// The component's asset importers (SPEC §3.2): the data formats it
     /// reads, which scripts name in `read(path, format: ..)`.
     pub importers: EcoVec<crate::ImporterDecl>,
+    /// Its reference text (SPEC §3.2, D-1586-1): elements whose text
+    /// [`Component::references`] sets from all of a build's instances.
+    pub references: EcoVec<ReferenceDecl>,
     /// The named states of its elements (SPEC §3.2), which stylesheets
     /// address as paint-only pseudo-classes (`countdown:warning`).
     pub states: EcoVec<StateDecl>,
@@ -324,6 +341,9 @@ pub struct Declarations {
     /// The project templates it offers (SPEC §3.2, §12.1), which `folio
     /// new` and an editor's New Project dialog list beside the core's.
     pub project_templates: EcoVec<crate::ProjectTemplateDecl>,
+    /// What it adds to an editor's window (SPEC §3.2, §12.4): status
+    /// items, summary panels, commands and variant roles, as plain data.
+    pub studio: crate::StudioContributions,
 }
 
 impl Declarations {

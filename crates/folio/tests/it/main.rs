@@ -16,15 +16,13 @@ mod baseline_grid;
 mod caret;
 mod cascade_origins;
 mod check;
-#[cfg(feature = "citations")]
 mod citations;
-#[cfg(not(feature = "citations"))]
-mod citations_off;
 mod comments;
 mod complete;
 mod component_defaults;
 mod consistency;
 mod containers;
+mod contributions;
 mod counters;
 mod data_files;
 mod definition;

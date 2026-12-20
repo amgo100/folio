@@ -869,7 +869,8 @@ fn literal_fits(ty: &FieldType, expr: &SyntaxNode) -> Option<bool> {
         K::Float => matches!(ty, FieldType::Number),
         K::Bool => matches!(ty, FieldType::Bool),
         K::Str => match ty {
-            FieldType::Str | FieldType::Content => true,
+            // A field of data files takes one path as a string.
+            FieldType::Str | FieldType::Content | FieldType::Files => true,
             FieldType::Choice(options) => {
                 let text = expr.leaf_text();
                 let inner = text

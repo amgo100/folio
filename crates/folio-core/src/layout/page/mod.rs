@@ -740,6 +740,9 @@ pub fn pages(db: &dyn Db, build: Build<'_>) -> Option<Pages> {
         report_furniture_clashes(db, host.as_ref(), text.root.span);
     }
     let containers = Containers::new(host.as_ref(), props);
+    let call_furniture = |c: &folio_component::Registered, function: &str, page: &PageView| {
+        call_furniture(db, project, c, function, page)
+    };
     let input = Input {
         text,
         lines,
@@ -750,6 +753,7 @@ pub fn pages(db: &dyn Db, build: Build<'_>) -> Option<Pages> {
         furnish: Some(&furnish),
         containers: &containers,
         host: host.as_ref(),
+        call_furniture: Some(&call_furniture),
         lang: eco_format!("{}", project.manifest(db).project.lang.v),
     };
     let page_refs = resolution(db, build)
@@ -2460,6 +2464,10 @@ pub fn pages_through(db: &dyn Db, build: Build<'_>, last: usize) -> Option<First
         furniture_text(db, key).as_ref()
     };
     let host = component_host(db, build.project(db));
+    let project = build.project(db);
+    let call_furniture = |c: &folio_component::Registered, function: &str, page: &PageView| {
+        call_furniture(db, project, c, function, page)
+    };
     let input = Input {
         text,
         lines,
@@ -2470,6 +2478,7 @@ pub fn pages_through(db: &dyn Db, build: Build<'_>, last: usize) -> Option<First
         furnish: Some(&furnish),
         containers: &Containers::new(host.as_ref(), props),
         host: host.as_ref(),
+        call_furniture: Some(&call_furniture),
         lang: eco_format!("{}", build.project(db).manifest(db).project.lang.v),
     };
     let page_refs = resolution(db, build)
@@ -2515,6 +2524,7 @@ pub fn paginate(
         furnish: None,
         containers: &Containers::default(),
         host: None,
+        call_furniture: None,
         lang: EcoString::new(),
     };
     build_pages(
@@ -2564,6 +2574,9 @@ struct Input<'a> {
     /// The components in use, whose furniture functions headers and
     /// footers call (SPEC §3.2).
     host: Option<&'a ComponentHost>,
+    /// How headers and footers call a component's furniture function: a
+    /// package's through the evaluator (#1562).
+    call_furniture: Option<&'a super::furniture::CallFurniture<'a>>,
     /// The manifest's language, which `lang: auto` stands for.
     lang: EcoString,
 }
@@ -2597,6 +2610,7 @@ fn build_pages(
         furnish,
         containers,
         host,
+        call_furniture,
         ..
     } = *input;
     // The first pages are laid out on the clock of the `pages` call before
@@ -2635,6 +2649,7 @@ fn build_pages(
         fonts,
         caches,
         host,
+        call: call_furniture,
     });
     // A page with its furniture (SPEC §7.1), and the hash of what it shows.
     let furnished = |mut fragment: Fragment,
@@ -3968,6 +3983,27 @@ fn report_page_size(
 /// Reports each page-furniture function that two components in use
 /// declare (SPEC §3.2): `content` calls it unqualified, so the first
 /// registered gives it, and the clash is a warning, once per build.
+/// A component's furniture function for a page: a package's is a function
+/// of the package (#1562), a native component's its own call.
+fn call_furniture(
+    db: &dyn Db,
+    project: crate::db::Project,
+    component: &folio_component::Registered,
+    function: &str,
+    page: &PageView,
+) -> Option<EcoString> {
+    if crate::package::is_package(db, project, component) {
+        return crate::package::furniture(
+            db,
+            project,
+            &component.manifest.namespace(),
+            function,
+            page,
+        );
+    }
+    component.furniture(function, page)
+}
+
 fn report_furniture_clashes(db: &dyn Db, host: Option<&ComponentHost>, span: Span) {
     let mut seen: Vec<(&Name, &folio_component::ComponentName)> = Vec::new();
     for component in host.into_iter().flat_map(ComponentHost::components) {

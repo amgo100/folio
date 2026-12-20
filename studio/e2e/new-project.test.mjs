@@ -56,6 +56,9 @@ test("a new project is made from a template and opened", { skip }, async () => {
 
   // The same folder again: it holds a project, so nothing is written.
   writeFileSync(join(folder, "main.fol"), "kept");
+  // The open project reads the write and lays it out first, or that layout's
+  // status could replace the refusal's.
+  await until("the write is read and laid out", (s) => s.text === "kept" && s.laidOut, 90_000);
   await chooseFolder(app, folder);
   await create(window, "notes");
   const refused = await until("the refusal is shown", (s) => /already holds/u.test(s.status));

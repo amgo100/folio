@@ -165,9 +165,9 @@ impl Vm<'_> {
                     )
                     .into());
                 }
-                // A bibliography's sources: one path, or an array of them.
+                // Data files (D-1586-1): one path, or an array of them.
                 let value = match value {
-                    Value::Str(path) if is_builtin(name, "bibliography") && field == "sources" => {
+                    Value::Str(path) if decl.ty == FieldType::Files => {
                         Value::Array([Value::Str(path)].into_iter().collect())
                     }
                     other => other,
@@ -182,8 +182,8 @@ impl Vm<'_> {
                 }
                 if is_builtin(name, "image") && field == "path" {
                     fields.insert(key, self.image_path(value, arg_span)?);
-                } else if is_builtin(name, "bibliography") && field == "sources" {
-                    fields.insert(key, self.bibliography_sources(value, arg_span)?);
+                } else if decl.ty == FieldType::Files {
+                    fields.insert(key, self.data_files(value, arg_span)?);
                 } else {
                     fields.insert(key, value);
                 }
@@ -483,9 +483,10 @@ impl Vm<'_> {
         }))
     }
 
-    /// Resolves the paths of a bibliography's files against the file the
-    /// call is written in, and checks that each exists (SPEC §4.5).
-    fn bibliography_sources(&self, value: Value, span: Span) -> EvalResult<Value> {
+    /// Resolves the paths of a field of data files, such as a
+    /// bibliography's, against the file the call is written in, and checks
+    /// that each exists (D-1586-1).
+    fn data_files(&self, value: Value, span: Span) -> EvalResult<Value> {
         let Value::Array(items) = value else {
             return Ok(value);
         };
@@ -676,6 +677,16 @@ pub(super) fn coerce(ty: &FieldType, value: Value, span: Span) -> StrResult<Valu
         (FieldType::Duration, Value::Duration(_)) => value,
         // Any plain value, which the element's component checks.
         (FieldType::Any, v) if super::generate::is_plain(v) => value,
+        // Paths of data files, which the call resolves.
+        (FieldType::Files, Value::Array(items)) => {
+            if let Some(i) = items.iter().position(|v| !matches!(v, Value::Str(_))) {
+                return Err(eco_format!(
+                    "item {i}: expected a path, found {}",
+                    items.as_slice()[i].type_name()
+                ));
+            }
+            value
+        }
         (FieldType::Array(item), Value::Array(items)) => {
             let mut out = Array::with_capacity(items.len());
             for (i, v) in items.iter().enumerate() {
@@ -715,6 +726,7 @@ fn describe(ty: &FieldType) -> EcoString {
         FieldType::Function => "a function".into(),
         FieldType::Duration => "a duration".into(),
         FieldType::Any => "a value".into(),
+        FieldType::Files => "a path or an array of paths".into(),
     }
 }
 
@@ -734,6 +746,7 @@ fn plural(ty: &FieldType) -> EcoString {
         FieldType::Function => "functions".into(),
         FieldType::Duration => "durations".into(),
         FieldType::Any => "values".into(),
+        FieldType::Files => "paths".into(),
     }
 }
 

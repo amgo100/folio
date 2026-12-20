@@ -39,6 +39,13 @@
 //! label = "insert-callout"
 //! call = "#callout(level: 1)[Text.]"
 //!
+//! [computed.callout.words]    # see `package_computed`
+//! type = "int"
+//! function = "count-words"
+//!
+//! [furniture.turn-over]        # see `package_furniture`
+//! function = "turn-over"
+//!
 //! [templates.house-notes]      # see `package_templates`
 //! what = "notes in the school's style"
 //! dir = "templates/house-notes"
@@ -106,6 +113,16 @@ pub struct PackageManifest {
     /// `[templates.<name>]`: the projects it offers to start from (SPEC
     /// §12.1, #1562).
     pub templates: Vec<super::PackageTemplate>,
+    /// `[computed.<element>.<field>]`: the fields it computes for its
+    /// elements' instances (SPEC §3.2, #1562).
+    pub computed: Vec<super::PackageComputed>,
+    /// `[furniture.<name>]`: the functions headers and footers call in
+    /// `content` (SPEC §3.2, §7.8, #1562).
+    pub furniture: Vec<super::PackageFurniture>,
+    /// `[studio]`: what it adds to an editor's window (SPEC §3.2, §12.4,
+    /// D-1563-1), each word a key of `[words]`, checked as a native
+    /// component's are when the package is registered.
+    pub studio: folio_component::StudioContributions,
 }
 
 /// A stylesheet property a package adds: `[properties.<name>]`.
@@ -181,6 +198,9 @@ impl PackageManifest {
                 "affordances",
                 "insert",
                 "templates",
+                "computed",
+                "furniture",
+                "studio",
             ],
         );
         let package = match root.get("package") {
@@ -242,6 +262,21 @@ impl PackageManifest {
             .and_then(|v| v.table(&mut cx, "`[templates]`".into()))
             .map(|table| super::package_templates::read_templates(&mut cx, &table))
             .unwrap_or_default();
+        let computed = root
+            .get("computed")
+            .and_then(|v| v.table(&mut cx, "`[computed]`".into()))
+            .map(|table| super::package_computed::read_computed(&mut cx, &table))
+            .unwrap_or_default();
+        let furniture = root
+            .get("furniture")
+            .and_then(|v| v.table(&mut cx, "`[furniture]`".into()))
+            .map(|table| super::package_furniture::read_furniture(&mut cx, &table))
+            .unwrap_or_default();
+        let studio = root
+            .get("studio")
+            .and_then(|v| v.table(&mut cx, "`[studio]`".into()))
+            .map(|table| read_studio(&mut cx, &table))
+            .unwrap_or_default();
         let manifest = package.map(|mut manifest| {
             manifest.properties = properties;
             manifest.words = words;
@@ -253,6 +288,9 @@ impl PackageManifest {
             manifest.affordances = affordances;
             manifest.insert = insert;
             manifest.templates = templates;
+            manifest.computed = computed;
+            manifest.furniture = furniture;
+            manifest.studio = studio;
             manifest
         });
         cx.finish(manifest)
@@ -328,6 +366,9 @@ fn read_package(cx: &mut Cx, table: &Table<'_>) -> Option<PackageManifest> {
         affordances: Vec::new(),
         insert: Vec::new(),
         templates: Vec::new(),
+        computed: Vec::new(),
+        furniture: Vec::new(),
+        studio: folio_component::StudioContributions::new(),
     })
 }
 
@@ -894,6 +935,225 @@ fn read_constants(cx: &mut Cx, table: &Table<'_>) -> Vec<folio_component::Consta
             constant = constant.with_words(words);
         }
         out.push(constant);
+    }
+    out
+}
+
+/// `[studio]`: a package's Studio contributions (SPEC §3.2, D-1563-1).
+///
+/// ```toml
+/// [studio.status.marks]
+/// label = "marks"            # a key of `[words]`
+/// aggregate = "total-marks"
+///
+/// [studio.panels.outline]
+/// title = "outline"
+/// elements = ["task", "step"]
+/// columns = [
+///     { label = "number", show = "number" },
+///     { label = "text", show = "text" },
+///     { label = "time", fields = ["minutes"] },
+/// ]
+///
+/// [studio.commands.quick]
+/// label = "quick"
+/// set-field = { element = "task", field = "minutes", value = "5" }
+///
+/// [studio.commands.add-task]
+/// label = "add-task"
+/// insert = "task"            # one of its `[insert.<name>]` entries
+///
+/// [studio.roles.teacher]
+/// label = "teacher"
+/// colour = "#b4540a"
+/// ```
+fn read_studio(cx: &mut Cx, table: &Table<'_>) -> folio_component::StudioContributions {
+    use folio_component::{
+        ColumnValue, CommandAction, CommandDecl, StatusItemDecl, SummaryColumn, SummaryPanelDecl,
+        VariantRoleDecl,
+    };
+    table.check_keys(cx, &["status", "panels", "commands", "roles"]);
+    let mut out = folio_component::StudioContributions::new();
+    let word = |cx: &mut Cx, entry: &Table<'_>, key: &str| {
+        entry
+            .require(cx, key)
+            .and_then(|v| v.parse(cx, parse_name))
+            .map(|n| n.v)
+    };
+    let section = |cx: &mut Cx, key: &str| {
+        table
+            .get(key)
+            .and_then(|v| v.table(cx, eco_format!("`[studio.{key}]`")))
+    };
+    if let Some(status) = section(cx, "status") {
+        for (key, value) in status.entries() {
+            let Some(name) = entry_name(cx, key) else {
+                continue;
+            };
+            let Some(entry) = value.table(cx, eco_format!("status item `{}`", name.v)) else {
+                continue;
+            };
+            entry.check_keys(cx, &["label", "aggregate"]);
+            let label = word(cx, &entry, "label");
+            let aggregate = word(cx, &entry, "aggregate");
+            if let (Some(label), Some(aggregate)) = (label, aggregate) {
+                out.status_items
+                    .push(StatusItemDecl::new(name.v, label, aggregate));
+            }
+        }
+    }
+    if let Some(panels) = section(cx, "panels") {
+        for (key, value) in panels.entries() {
+            let Some(name) = entry_name(cx, key) else {
+                continue;
+            };
+            let Some(entry) = value.table(cx, eco_format!("summary panel `{}`", name.v)) else {
+                continue;
+            };
+            entry.check_keys(cx, &["title", "elements", "columns"]);
+            let title = word(cx, &entry, "title");
+            let elements: Vec<Name> = entry
+                .require(cx, "elements")
+                .map(|v| v.parse_list(cx, parse_name))
+                .unwrap_or_default()
+                .into_iter()
+                .map(|n| n.v)
+                .collect();
+            let mut columns = Vec::new();
+            let mut whole = true;
+            if let Some(list) = entry.get("columns") {
+                for column in list.tables(cx, "columns") {
+                    column.check_keys(cx, &["label", "show", "fields"]);
+                    let label = word(cx, &column, "label");
+                    let show = column.get("show");
+                    let fields = column.get("fields");
+                    let value = match (show, fields) {
+                        (Some(show), None) => show
+                            .parse(cx, |s| {
+                                match s {
+                            "number" => Ok(ColumnValue::Number),
+                            "text" => Ok(ColumnValue::Text),
+                            _ => Err(Invalid::new(eco_format!(
+                                "`{s}` is not what a column shows"
+                            ))
+                            .with_hint(
+                                "write `\"number\"` or `\"text\"`, or name fields with `fields`",
+                            )),
+                        }
+                            })
+                            .map(|v| v.v),
+                        (None, Some(fields)) => Some(ColumnValue::Field(
+                            fields
+                                .parse_list(cx, parse_name)
+                                .into_iter()
+                                .map(|n| n.v)
+                                .collect(),
+                        )),
+                        _ => {
+                            cx.error(
+                                column.span(),
+                                "a column gives either `show` or `fields`",
+                            )
+                            .hint("`show = \"number\"`, `show = \"text\"` or `fields = [\"marks\"]`");
+                            None
+                        }
+                    };
+                    match (label, value) {
+                        (Some(label), Some(value)) => {
+                            columns.push(SummaryColumn::new(label, value));
+                        }
+                        _ => whole = false,
+                    }
+                }
+            }
+            let Some(title) = title else {
+                continue;
+            };
+            if !whole {
+                continue;
+            }
+            let mut panel = SummaryPanelDecl::new(name.v, title, elements);
+            for column in columns {
+                panel = panel.column(column);
+            }
+            out.summary_panels.push(panel);
+        }
+    }
+    if let Some(commands) = section(cx, "commands") {
+        for (key, value) in commands.entries() {
+            let Some(name) = entry_name(cx, key) else {
+                continue;
+            };
+            let Some(entry) = value.table(cx, eco_format!("command `{}`", name.v)) else {
+                continue;
+            };
+            entry.check_keys(cx, &["label", "insert", "set-field"]);
+            let label = word(cx, &entry, "label");
+            let action = match (entry.get("insert"), entry.get("set-field")) {
+                (Some(insert), None) => insert
+                    .parse(cx, parse_name)
+                    .map(|n| CommandAction::Insert(n.v)),
+                (None, Some(set)) => set
+                    .table(cx, eco_format!("`set-field` of the command `{}`", name.v))
+                    .and_then(|set| {
+                        set.check_keys(cx, &["element", "field", "value"]);
+                        let element = word(cx, &set, "element");
+                        let field = word(cx, &set, "field");
+                        let value = set.require(cx, "value").and_then(|v| v.str(cx));
+                        Some(CommandAction::SetField {
+                            element: element?,
+                            field: field?,
+                            value: value?.into(),
+                        })
+                    }),
+                _ => {
+                    cx.error(
+                        entry.span(),
+                        eco_format!(
+                            "the command `{}` gives either `insert` or `set-field`",
+                            name.v
+                        ),
+                    )
+                    .hint(
+                        "`insert = \"entry\"` inserts an insert-menu entry; \
+                         `set-field = { element = \"…\", field = \"…\", value = \"…\" }` sets a field",
+                    );
+                    None
+                }
+            };
+            if let (Some(label), Some(action)) = (label, action) {
+                out.commands.push(CommandDecl::new(name.v, label, action));
+            }
+        }
+    }
+    if let Some(roles) = section(cx, "roles") {
+        for (key, value) in roles.entries() {
+            let Some(name) = entry_name(cx, key) else {
+                continue;
+            };
+            let Some(entry) = value.table(cx, eco_format!("variant role `{}`", name.v)) else {
+                continue;
+            };
+            entry.check_keys(cx, &["label", "colour"]);
+            let label = word(cx, &entry, "label");
+            let colour = entry.require(cx, "colour").and_then(|v| {
+                v.parse(cx, |s| {
+                    let hex = s
+                        .strip_prefix('#')
+                        .filter(|h| h.len() == 6 && h.chars().all(|c| c.is_ascii_hexdigit()));
+                    let byte = |h: &str, i: usize| u8::from_str_radix(&h[i..i + 2], 16).ok();
+                    hex.and_then(|h| Some([byte(h, 0)?, byte(h, 2)?, byte(h, 4)?]))
+                        .ok_or_else(|| {
+                            Invalid::new(eco_format!("`{s}` is not a colour"))
+                                .with_hint("write it as `#rrggbb`: `\"#b4540a\"`")
+                        })
+                })
+            });
+            if let (Some(label), Some(colour)) = (label, colour) {
+                out.variant_roles
+                    .push(VariantRoleDecl::new(name.v, label, colour.v));
+            }
+        }
     }
     out
 }

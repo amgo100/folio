@@ -11,7 +11,7 @@ use crate::names::Name;
 
 /// The formats the core reads itself, by the names of its own readers:
 /// a component may not declare an importer of one of these names.
-pub const RESERVED_FORMATS: [&str; 6] = ["text", "json", "toml", "csv", "yaml", "bib"];
+pub const RESERVED_FORMATS: [&str; 5] = ["text", "json", "toml", "csv", "yaml"];
 
 /// A declaration of an asset importer (SPEC §3.2): the name of the format
 /// it reads, which `read(path, format: "name")` names, and the file

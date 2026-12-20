@@ -26,7 +26,12 @@
 //! element, as a dictionary of the instance's fields ([`lint`]), and an
 //! aggregate calls one with all the package's instances ([`aggregate`]).
 
+mod computed;
+mod furniture;
 mod insert;
+
+pub use self::computed::compute;
+pub use self::furniture::furniture;
 
 use std::borrow::Cow;
 
@@ -894,6 +899,9 @@ fn read_package(
     declarations.units = manifest.units.iter().cloned().collect();
     declarations.prefixes = manifest.prefixes.iter().cloned().collect();
     declarations.constants = manifest.constants.iter().cloned().collect();
+    // Its Studio contributions, checked with the rest at registration
+    // (D-1563-1).
+    declarations.studio = manifest.studio.clone();
 
     // How an editor shows and inserts its elements (#1562).
     declarations.affordances = manifest.affordances.iter().map(|a| a.v.clone()).collect();
@@ -1021,6 +1029,15 @@ fn read_package(
     if !aggregates_ok {
         return None;
     }
+    // Its page-furniture functions (#1562).
+    declarations.furniture = manifest
+        .furniture
+        .iter()
+        .map(|f| folio_component::FurnitureDecl::new(f.name.v.clone()))
+        .collect();
+    // Its computed fields (#1562).
+    declarations.computed_fields =
+        computed::declarations(db, name, &manifest, &declarations.elements)?;
     declarations.lint_reads = match reads {
         Some(fields) if !manifest.lints.is_empty() => LintReads::Fields(fields),
         _ => LintReads::All,

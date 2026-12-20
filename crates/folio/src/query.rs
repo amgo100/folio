@@ -444,6 +444,9 @@ pub struct Queried {
     /// The problems found on the way to the build's resolved tree: those
     /// that [`check`](crate::check) reports for the build up to Resolve.
     pub diagnostics: EcoVec<Diagnostic>,
+    /// For each match, how many matches the document tree holds it in: 0
+    /// for a question, 1 for its part (`folio::contributions`).
+    pub(crate) depths: Vec<usize>,
 }
 
 impl Queried {
@@ -515,6 +518,8 @@ pub fn run(world: &World, build: &BuildKey, query: &Query) -> Result<Queried, Fa
                 shown,
                 columns,
                 out: Vec::new(),
+                depths: Vec::new(),
+                within: 0,
                 too_large: Default::default(),
                 budget: std::cell::Cell::new(MAX_JSON_ITEMS),
             };
@@ -526,9 +531,11 @@ pub fn run(world: &World, build: &BuildKey, query: &Query) -> Result<Queried, Fa
             let root = Child::Element(drawn.as_deref().unwrap_or(&full.root));
             let view = walk.view(&[root], 0);
             walk.visit(root, &mut vec![view]);
-            Some((walk.out, walk.too_large.into_inner()))
+            Some((walk.out, walk.depths, walk.too_large.into_inner()))
         });
-        let matches = matches.map(|(matches, too_large)| {
+        let mut depths = Vec::new();
+        let matches = matches.map(|(matches, found, too_large)| {
+            depths = found;
             for (span, key) in too_large {
                 diagnostics.push(Diagnostic::warning(
                     span,
@@ -543,6 +550,7 @@ pub fn run(world: &World, build: &BuildKey, query: &Query) -> Result<Queried, Fa
         Queried {
             matches,
             diagnostics,
+            depths,
         }
     })
 }
@@ -651,6 +659,10 @@ struct Walk<'a> {
     /// placed it, by location: what `:nth-col(n)` tests (#644).
     columns: HashMap<Location2, u32>,
     out: Vec<Match>,
+    /// How many matches the tree holds each of `out` in.
+    depths: Vec<usize>,
+    /// How many matches hold the node visited.
+    within: usize,
     /// The elements one of whose fields was too large to write, with the
     /// field (D-735-1).
     too_large: std::cell::RefCell<Vec<(folio_syntax::Span, EcoString)>>,
@@ -697,6 +709,7 @@ impl Walk<'_> {
     /// Visits `node`, whose view is the first of `chain`, which holds the
     /// views of its ancestors after it, outermost last, and its children.
     fn visit(&mut self, node: Child<'_>, chain: &mut Vec<NodeView>) {
+        let mut matched = false;
         if let Child::Element(element) = node {
             let views: Vec<&NodeView> = chain.iter().rev().collect();
             if self.query.matches(&views)
@@ -713,8 +726,11 @@ impl Walk<'_> {
                     &names,
                 );
                 self.out.push(self.matched(shown, &computed));
+                self.depths.push(self.within);
+                matched = true;
             }
         }
+        self.within += usize::from(matched);
         let children = node.children();
         for i in 0..children.len() {
             let view = self.view(&children, i);
@@ -722,6 +738,7 @@ impl Walk<'_> {
             self.visit(children[i], chain);
             chain.pop();
         }
+        self.within -= usize::from(matched);
     }
 
     /// The view of child `i` of `siblings`: its position and previous

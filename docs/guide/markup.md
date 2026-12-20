@@ -315,6 +315,14 @@ much of a page floats take.
 
 ## Citations
 
+Citations are the `citations` component, which a project that cites
+declares in `folio.toml`:
+
+```toml
+[components]
+citations = {}
+```
+
 `#cite(<key>)` cites an entry of a BibTeX (`.bib`) or CSL-JSON file, and
 `#bibliography("file")` prints the list of the works cited:
 
@@ -333,7 +341,10 @@ doc { font: "Source Serif 4", "STIX Two Math"; font-size: 11pt; citation-style: 
 
 `@newton1687` is a reference to a label, not a citation: always write
 `#cite(<...>)`. At present citations and the bibliography are plain text, with
-no italics.
+no italics. A script reads a file's entries with
+`read("refs.bib", format: "bib")` (`format: "csl-json"` for a CSL-JSON
+file): an array of dictionaries with each entry's `key`, `type`, `title`,
+`authors` and `year`.
 
 ## Scripting
 
