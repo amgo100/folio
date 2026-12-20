@@ -573,7 +573,7 @@ export class StudioWindow {
         requestAnimationFrame(() => this.views.showHeads());
       }
       // The slide sorter's thumbnails and the slide in view (#1570).
-      if (change.kind === "selection") this.views.caretMoved();
+      if (change.kind === "selection") this.views.caretMoved(session.range());
       if (this.view === "slides" && (change.kind === "layout" || change.kind === "selection")) this.views.showSlides();
     }));
     this.refreshDataFiles();

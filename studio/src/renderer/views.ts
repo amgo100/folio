@@ -126,6 +126,8 @@ export class Views {
   private chosen: number | null = null;
   /** When the person last pressed a key or the pointer in the pane beside. */
   private touchedBeside = -Infinity;
+  /** The selection last seen, so a change that leaves it does not count as a move. */
+  private caretAt = "";
   /** The manifest `chosen` indexes, so another build's deck does not take it. */
   private chosenIn: DeckManifest | null = null;
   private thumbs: FolioPageElement[] = [];
@@ -152,9 +154,10 @@ export class Views {
     this.pages.addEventListener("scroll", () => this.scrolled(), { passive: true });
     this.editor.addEventListener("scroll", () => this.scrolled(), { passive: true });
     this.compareEditor.addEventListener("scroll", () => this.showHeads(), { passive: true });
-    for (const kind of ["pointerdown", "keydown"]) {
-      this.compareEditor.addEventListener(kind, () => {
-        this.touchedBeside = performance.now();
+    // A press, a drag with a button held and its release all count.
+    for (const kind of ["pointerdown", "pointermove", "pointerup", "keydown"]) {
+      this.compareEditor.addEventListener(kind, (e) => {
+        if (e.type !== "pointermove" || (e as PointerEvent).buttons !== 0) this.touchedBeside = performance.now();
       }, { passive: true, capture: true });
     }
     // A scroll by the person, not by a choice, gives the slide in view back to the pages.
@@ -444,8 +447,15 @@ export class Views {
     this.showSlides();
   }
 
-  /** Called when the caret moves: the slide in view follows it again. */
-  caretMoved(): void {
+  /**
+   * Called on a selection change, with the range: where the caret moved,
+   * the slide in view follows it again; a change that leaves it, as a
+   * relayout does, keeps the slide chosen.
+   */
+  caretMoved(range: { path: string; start: number; end: number } | null): void {
+    const key = range ? `${range.path}:${range.start}:${range.end}` : "";
+    if (key === this.caretAt) return;
+    this.caretAt = key;
     this.chosen = null;
     this.chosenIn = null;
   }
@@ -498,6 +508,7 @@ export class Views {
     this.stepCards.replaceChildren();
     this.drawn = "";
     this.cardsFor = "";
+    this.caretAt = "";
     this.thumbs = [];
     this.thumbLists = [];
     this.chosen = null;
