@@ -365,8 +365,25 @@ fn channel_path(file: &Path, version: &Version) -> Result<String, String> {
     if TARGETS.iter().any(|(_, asset)| *asset == name) {
         return Ok(format!("download/v{version}/{name}"));
     }
+    // Studio's installers of this version (`artifactName` in
+    // studio/electron-builder.yml), which an installed Studio checks
+    // before it installs one (#1541).
+    // The system follows the version, so `0.1.0-rc.1`'s installers are
+    // not signed as 0.1.0's.
+    let studio = format!("folio-studio-{version}-");
+    if name.strip_prefix(&studio).is_some_and(|rest| {
+        ["linux-", "win-", "mac-"]
+            .iter()
+            .any(|os| rest.starts_with(os))
+    }) && [".AppImage", ".deb", ".exe", ".dmg", ".zip"]
+        .iter()
+        .any(|ext| name.ends_with(ext))
+    {
+        return Ok(format!("download/v{version}/{name}"));
+    }
     Err(format!(
-        "`{}` is not a release file: sign `{CHANNEL_FILE}` and the binaries named by `asset-name`",
+        "`{}` is not a release file: sign `{CHANNEL_FILE}`, the binaries named by `asset-name` \
+         and Studio's installers of this version",
         file.display()
     ))
 }
