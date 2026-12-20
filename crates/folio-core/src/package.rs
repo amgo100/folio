@@ -65,6 +65,10 @@ pub struct Package {
     pub entry: ProjectPath,
     /// The component that hosts it.
     pub registered: Registered,
+    /// Whether the compiler carries it as a first-party component (SPEC
+    /// §3.4, D-1588-1): declared without a source (`exam = {}`), versioned
+    /// with the compiler and never locked.
+    pub bundled: bool,
 }
 
 impl Package {
@@ -110,6 +114,18 @@ pub fn package_of<'a>(packages: &'a [Package], path: &ProjectPath) -> Option<&'a
     packages.iter().find(|p| p.contains(path))
 }
 
+/// The package whose files hold a path in the world, among those the
+/// project uses ([`packages`]) and the first-party components the compiler
+/// carries as packages, declared or not ([`bundled`]), whose files are
+/// never the project's either.
+pub fn package_or_bundled_of<'a>(
+    db: &'a dyn Db,
+    project: Project,
+    path: &ProjectPath,
+) -> Option<&'a Package> {
+    package_of(packages(db, project), path).or_else(|| package_of(bundled(db, project), path))
+}
+
 /// The packages a project declares in `[components]` by a path, that no
 /// native component of the same name stands for, in declaration order,
 /// each read, checked and registered as a component. A package that
@@ -119,11 +135,23 @@ pub fn package_of<'a>(packages: &'a [Package], path: &ProjectPath) -> Option<&'a
 /// Reads the manifest, the packages' manifests and the files they declare
 /// with, so an edit of a project's content outside a declaration, or of a
 /// package's file outside its declarations, gives an equal result.
+///
+/// The first-party components the compiler carries as packages
+/// ([`bundled`]) that the project declares come first, in declaration
+/// order, then the others.
 #[salsa::tracked(returns(ref))]
 pub fn packages(db: &dyn Db, project: Project) -> EcoVec<Package> {
     let registry = project.components(db);
     let manifest = project.manifest(db);
     let mut out: EcoVec<Package> = EcoVec::new();
+    for decl in &manifest.components.first_party {
+        if let Some(package) = bundled(db, project)
+            .iter()
+            .find(|p| p.manifest.name.v == decl.v)
+        {
+            out.push(package.clone());
+        }
+    }
     for decl in &manifest.components.declared {
         if registry.get(decl.name.v.as_str()).is_some() {
             continue;
@@ -311,6 +339,41 @@ fn served_package(
         return None;
     }
     Some(package)
+}
+
+/// The first-party components the compiler carries as packages (SPEC
+/// §3.4, D-1588-1), declared by the project or not, each read and checked
+/// as a package from its root in the world ([`served_root`]: `@exam`),
+/// where the host keeps its files ([`Project::bundled`]). A name that a
+/// native component has, or whose manifest the world lacks, is left out.
+///
+/// The compiler versions them with itself, so they are never locked, and
+/// one that cannot be read is a bug in the compiler, reported as a
+/// package's errors are. The project's undeclared uses of their names are
+/// errors that say to declare them ([`crate::component::ComponentHost`]).
+#[salsa::tracked(returns(ref))]
+pub fn bundled(db: &dyn Db, project: Project) -> EcoVec<Package> {
+    let registry = project.components(db);
+    let declared = &project.manifest(db).components.first_party;
+    let mut out = EcoVec::new();
+    for name in project.bundled(db) {
+        if registry.get(name.as_str()).is_some() || !is_served(db, project, name) {
+            continue;
+        }
+        let Some(root) = served_root(name) else {
+            continue;
+        };
+        let at = declared
+            .iter()
+            .find(|d| &d.v == name)
+            .map_or_else(DiagSpan::detached, |d| d.span);
+        let shown = root.as_str().to_owned();
+        if let Some(mut package) = read_package(db, project, name, at, &shown, root) {
+            package.bundled = true;
+            out.push(package);
+        }
+    }
+    out
 }
 
 /// Warns, in a strict project that does not allow local packages (SPEC
@@ -663,7 +726,9 @@ pub fn bindings(db: &dyn Db, project: Project) -> Vec<NameBinding> {
                 });
             }
         }
-        if packages.is_empty() {
+        // First-party components carried as packages (D-1588-1) are
+        // bound as native first-party ones are.
+        if packages.iter().all(|p| p.bundled) {
             continue;
         }
         let mut names: Vec<&Name> = Vec::new();
@@ -714,6 +779,7 @@ pub const UNREADABLE: [u8; 8] = u64::MAX.to_le_bytes();
 pub fn pins(db: &dyn Db, project: Project) -> Vec<(ComponentName, semver::Version, [u8; 32])> {
     packages(db, project)
         .iter()
+        .filter(|p| !p.bundled)
         .map(|p| {
             (
                 p.manifest.name.v.clone(),
@@ -1084,6 +1150,7 @@ fn read_package(
         manifest,
         entry,
         registered,
+        bundled: false,
     })
 }
 

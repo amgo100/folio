@@ -13,6 +13,7 @@ mod animate;
 mod answer_space;
 mod base_style;
 mod baseline_grid;
+mod bundled;
 mod caret;
 mod cascade_origins;
 mod check;

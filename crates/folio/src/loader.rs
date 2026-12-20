@@ -440,6 +440,19 @@ impl Loader {
             }
         }
         files.retain(|file| !packages.iter().any(|p| is_under(&file.path, &p.root)));
+        // As are those under the root of a first-party component the
+        // compiler carries as a package (D-1588-1).
+        if let Some(file) = files.iter().find(|file| world.is_bundled(&file.path)) {
+            let root = file.path.split('/').next().unwrap_or_default();
+            warnings.push(
+                warning(format!(
+                    "the project's files under `{root}` are left out: that path holds the files \
+                     of the first-party component of the same name"
+                ))
+                .with_hint("rename the directory in the project"),
+            );
+        }
+        files.retain(|file| !world.is_bundled(&file.path));
         let mut changed = BTreeSet::new();
         let found: BTreeSet<String> = files
             .iter()
@@ -1325,6 +1338,11 @@ pub(crate) fn set(
     file: ProjectFile,
     changed: &mut BTreeSet<String>,
 ) -> Result<(), WorldError> {
+    // The files of a first-party component the compiler carries as a
+    // package are its own (D-1588-1).
+    if world.is_bundled(&file.path) {
+        return Ok(());
+    }
     let text = match (file.bytes, file.refused) {
         (Some(bytes), None) => String::from_utf8(bytes).map_err(|_| Unreadable::NotUtf8),
         (_, Some(why)) => Err(why),
@@ -1383,6 +1401,9 @@ fn set_data(
         let Some(path) = ProjectPath::new(&file.path) else {
             continue;
         };
+        if world.is_bundled(&file.path) {
+            continue;
+        }
         let content = FileContent::in_project(file.disk, root);
         let Some(old) = world.file_content(&file.path) else {
             contents.push((path, content));
@@ -1815,7 +1836,15 @@ pub fn components(world: &World) -> Vec<ComponentInfo> {
             out.push(info(c, "native", None, true));
         }
     }
-    for package in folio_core::package::packages(db, project) {
+    // The first-party components the compiler carries as packages
+    // (D-1588-1), declared or not.
+    for package in folio_core::package::bundled(db, project) {
+        out.push(info(&package.registered, "first-party", None, true));
+    }
+    for package in folio_core::package::packages(db, project)
+        .iter()
+        .filter(|p| !p.bundled)
+    {
         let path = manifest
             .components
             .declared
