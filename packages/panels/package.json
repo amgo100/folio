@@ -16,6 +16,7 @@
     "./definitions-element": "./src/definitions-element.ts",
     "./toolbar-element": "./src/toolbar-element.ts",
     "./formatting-element": "./src/formatting-element.ts",
+    "./contributions-element": "./src/contributions-element.ts",
     "./react": "./src/react.ts"
   },
   "scripts": {

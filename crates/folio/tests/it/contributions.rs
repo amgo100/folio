@@ -1,0 +1,159 @@
+//! The Studio contributions of components (`folio::contributions`, SPEC
+//! §3.2, §12.4, #1563): on the acceptance exam, the exam's total marks in
+//! the status bar, its outline of questions and parts, its commands and
+//! the roles of the paper and the mark scheme, in English and Polish; and
+//! a project that uses no component that contributes gets none.
+
+use std::path::{Path, PathBuf};
+
+use folio::contributions::{self, Action};
+use folio::loader::Loader;
+use folio::{BuildKey, Name, Target, World};
+
+fn corpus(name: &str) -> World {
+    let dir: PathBuf = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../tests/corpus")
+        .join(name);
+    let mut loader = Loader::new(&dir).unwrap();
+    let mut world = loader.world(World::builder()).unwrap();
+    let mut warnings = Vec::new();
+    loader.load(&mut world, &mut warnings).unwrap();
+    world.load_fonts(&dir, None).unwrap();
+    world
+}
+
+fn build(variant: &str) -> BuildKey {
+    BuildKey {
+        variant: Some(Name::new(variant).unwrap()),
+        version: None,
+        target: Target::Pdf,
+    }
+}
+
+#[test]
+fn the_exam_contributes_its_marks_outline_commands_and_roles() {
+    let world = corpus("acceptance");
+    let found = contributions::contributions(&world, &build("exam"), "en").unwrap();
+    let total = folio::aggregate(
+        &world,
+        Target::Pdf,
+        Some(&Name::new("exam").unwrap()),
+        "exam.total-marks",
+    )
+    .unwrap()
+    .unwrap();
+
+    // The status bar: the paper's total.
+    assert_eq!(found.status.len(), 1);
+    let status = &found.status[0];
+    assert_eq!(
+        (status.component.as_str(), status.label.as_str()),
+        ("exam", "Marks")
+    );
+    let shown = match total {
+        folio_component::Value::Int(n) => n.to_string(),
+        folio_component::Value::Number(n) => (n.get() as i64).to_string(),
+        other => panic!("{other:?}"),
+    };
+    assert_eq!(status.value.as_deref(), Some(shown.as_str()));
+
+    // The outline: questions at depth 0, their parts below.
+    let panel = &found.panels[0];
+    assert_eq!(panel.title, "Questions");
+    assert_eq!(panel.columns, ["No.", "Text", "Marks"]);
+    let rows = panel.rows.as_ref().unwrap();
+    let first = &rows[0];
+    assert_eq!(first.element, "exam.question");
+    assert_eq!(first.depth, 0);
+    assert_eq!(first.cells[0], "1");
+    assert_eq!(first.cells[2], "6");
+    assert!(
+        first
+            .location
+            .as_ref()
+            .is_some_and(|l| l.path == "main.fol")
+    );
+    let part = &rows[1];
+    assert_eq!((part.element.as_str(), part.depth), ("exam.part", 1));
+    assert_eq!(part.cells[0], "(a)");
+    assert_eq!(part.cells[2], "2");
+    // A part of a part is a level deeper still.
+    assert!(rows.iter().any(|r| r.depth == 2), "{rows:#?}");
+    let questions = rows.iter().filter(|r| r.depth == 0).count();
+    assert!(questions >= 2);
+    // A question's text is its start, cut with an ellipsis.
+    assert!(
+        rows.iter()
+            .all(|r| r.cells[1].chars().count() <= contributions::TEXT_CHARS + 1)
+    );
+    // The marks column sums to the paper's total over the questions.
+    let sum: i64 = rows
+        .iter()
+        .filter(|r| r.depth == 0)
+        .map(|r| r.cells[2].parse::<i64>().unwrap())
+        .sum();
+    assert_eq!(sum.to_string(), shown);
+
+    // The commands insert the exam's entries.
+    let names: Vec<_> = found.commands.iter().map(|c| c.name.as_str()).collect();
+    assert_eq!(names, ["insert-question", "insert-question-with-parts"]);
+    assert_eq!(
+        found.commands[1].action,
+        Action::Insert {
+            entry: "question-with-parts".into()
+        }
+    );
+
+    // The roles of the variants.
+    let roles: Vec<_> = found
+        .roles
+        .iter()
+        .map(|r| (r.variant.as_str(), r.label.as_str(), r.colour.as_str()))
+        .collect();
+    assert_eq!(
+        roles,
+        [
+            ("exam", "Paper", "#2f5bd3"),
+            ("markscheme", "Mark scheme", "#b4540a")
+        ]
+    );
+}
+
+#[test]
+fn contributions_are_in_the_editors_language_and_follow_the_variant() {
+    let world = corpus("acceptance");
+    let found = contributions::contributions(&world, &build("markscheme"), "pl-PL").unwrap();
+    assert_eq!(found.status[0].label, "Punkty");
+    assert_eq!(found.panels[0].title, "Zadania");
+    assert_eq!(found.roles[1].label, "Klucz odpowiedzi");
+    // The mark scheme shares the paper's numbering group, so its total
+    // and outline are the same.
+    let paper = contributions::contributions(&world, &build("exam"), "en").unwrap();
+    assert_eq!(found.status[0].value, paper.status[0].value);
+    let numbers = |c: &contributions::Contributions| -> Vec<String> {
+        c.panels[0]
+            .rows
+            .as_ref()
+            .unwrap()
+            .iter()
+            .map(|r| r.cells[0].to_string())
+            .collect()
+    };
+    assert_eq!(numbers(&found), numbers(&paper));
+}
+
+#[test]
+fn a_project_without_contributing_components_gets_none() {
+    let world = corpus("physics");
+    let found = contributions::contributions(
+        &world,
+        &BuildKey {
+            variant: Some(Name::new("notes").unwrap()),
+            version: None,
+            target: Target::Pdf,
+        },
+        "en",
+    )
+    .unwrap();
+    assert_eq!(found, contributions::Contributions::default());
+}

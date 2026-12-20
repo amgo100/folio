@@ -10,5 +10,6 @@ mod replay;
 mod runtime;
 mod slides;
 mod states;
+mod studio;
 mod suite;
 mod units;

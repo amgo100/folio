@@ -34,6 +34,7 @@ pub mod caret;
 pub mod choose;
 pub mod comments;
 pub mod complete;
+pub mod contributions;
 pub mod deck_manifest;
 pub mod definition;
 pub mod definitions;

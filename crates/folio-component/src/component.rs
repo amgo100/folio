@@ -301,6 +301,9 @@ pub struct Declarations {
     /// The named constants it adds to the unit registry, which
     /// `constant(name)` shows.
     pub constants: EcoVec<crate::ConstantDecl>,
+    /// What it adds to an editor's window (SPEC §3.2, §12.4): status
+    /// items, summary panels, commands and variant roles, as plain data.
+    pub studio: crate::StudioContributions,
 }
 
 impl Declarations {

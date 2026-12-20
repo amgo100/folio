@@ -24,6 +24,18 @@ Prebuilt binaries for hosts, and how a host bundles them, are in
 
 Each version lists what it adds and, before 1.0, what it breaks.
 
+## 0.2.43
+
+Adds `Project.contributions(target, variant, version, lang)`: what the
+components a project uses add to an editor's window for a build (SPEC
+§3.2, §12.4, #1563): status items with their aggregates' values, summary
+panels with a row per instance the build shows (its depth, its cells and
+where it is written), commands that insert an insert-menu entry or set a
+field of the element at the caret, and the words and colours of variant
+names, every word in `lang`. The exam contributes its total marks, its
+outline of questions and parts, two commands and the roles of `exam`
+(*Paper*) and `markscheme` (*Mark scheme*). Breaks nothing.
+
 ## 0.2.41
 
 Adds `Project.checksLeaks()`: whether every build of the project runs

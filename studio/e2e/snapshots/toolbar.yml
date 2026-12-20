@@ -8,7 +8,7 @@
   - combobox "target":
     - option "pdf" [selected]
     - option "docx"
-  - text: Compare
+  - text: Paper Compare
   - combobox "Variant beside it":
     - option "—" [selected]
     - option "markscheme"

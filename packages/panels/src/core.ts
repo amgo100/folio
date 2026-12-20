@@ -280,6 +280,66 @@ export interface SourceAt {
 
 type Maybe<T> = T | Promise<T>;
 
+/** An item of the status bar a component contributes: an aggregate's value after a word. */
+export interface ContributedStatus {
+  component: string;
+  name: string;
+  label: string;
+  /** The value in the build, or null where there is none. */
+  value: string | null;
+}
+
+/** A row of a summary panel: an instance the build shows. */
+export interface SummaryRow {
+  /** Qualified: `exam.part`. */
+  element: string;
+  /** How many rows above it hold it. */
+  depth: number;
+  cells: string[];
+  /** Where it is written, or null. */
+  location: { path: string; bytes: ByteRange } | null;
+}
+
+/** A summary panel a component contributes. */
+export interface SummaryPanel {
+  component: string;
+  name: string;
+  title: string;
+  columns: string[];
+  /** Null where the document could not be styled. */
+  rows: SummaryRow[] | null;
+}
+
+/** What a contributed command does. */
+export type CommandAction =
+  | { kind: "insert"; entry: string }
+  | { kind: "setField"; element: string; field: string; value: string };
+
+/** An entry of the command palette a component contributes. */
+export interface ContributedCommand {
+  component: string;
+  name: string;
+  label: string;
+  action: CommandAction;
+}
+
+/** The word and colour of a variant name. */
+export interface VariantRole {
+  component: string;
+  variant: string;
+  label: string;
+  /** As CSS writes it: `#b4540a`. */
+  colour: string;
+}
+
+/** What a project's components add to an editor's window for a build (SPEC §3.2, §12.4). */
+export interface Contributions {
+  status: ContributedStatus[];
+  panels: SummaryPanel[];
+  commands: ContributedCommand[];
+  roles: VariantRole[];
+}
+
 /** What the panels need of a core. */
 export interface PanelsCore {
   builds(): Maybe<Build[]>;
@@ -306,6 +366,8 @@ export interface PanelsCore {
   rename?(path: string, byte: number, to: string): Maybe<Renaming>;
   /** What page `page` of a build shows at `x`, `y` (points), with where *Edit source* jumps (API 0.2.14). */
   sourceAt?(build: Build, page: number, x: number, y: number): Maybe<SourceAt | null>;
+  /** What the project's components add to an editor's window for a build, in `lang` (API 0.2.43). */
+  contributions?(build: Build, lang?: string): Maybe<Contributions | null>;
 }
 
 /** The parts of `folio-node`'s `Project` (API 0.2.7) the panels use. */
@@ -328,6 +390,8 @@ export interface AddonPanelsProject {
   rename?(path: string, byte: number, to: string): unknown;
   /** API 0.2.14. */
   sourceAt?(target: string, variant: string | null, version: string | null, page: number, x: number, y: number): unknown;
+  /** API 0.2.43. */
+  contributions?(target: string, variant: string | null, version: string | null, lang: string | null): unknown;
 }
 
 /**
@@ -356,6 +420,10 @@ export function addonPanelsCore(project: AddonPanelsProject): PanelsCore {
       sourceAt: (b: Build, page: number, x: number, y: number) =>
         project.sourceAt!(b.target, b.variant, b.version, page, x, y) as SourceAt | null,
     } : {}),
+    ...(project.contributions ? {
+      contributions: (b: Build, lang?: string) =>
+        project.contributions!(b.target, b.variant, b.version, lang ?? null) as Contributions,
+    } : {}),
   };
 }
 
@@ -380,6 +448,7 @@ export function servePanelsCore(port: MessagePort, core: PanelsCore): () => void
     },
     sourceAt: (build: Build, page: number, x: number, y: number) =>
       core.sourceAt ? core.sourceAt(build, page, x, y) : null,
+    contributions: (build: Build, lang?: string) => (core.contributions ? core.contributions(build, lang) : null),
   });
 }
 
@@ -413,6 +482,10 @@ export class PanelsCoreClient implements PanelsCore {
   /** Null where the far core cannot tell. */
   sourceAt(build: Build, page: number, x: number, y: number) {
     return this.call<SourceAt | null>("sourceAt", build, page, x, y);
+  }
+  /** Null where the far core has no contributions. */
+  contributions(build: Build, lang?: string) {
+    return this.call<Contributions | null>("contributions", build, lang);
   }
   /** Stops listening; calls still waiting fail. */
   close(): void { this.connection.close(); }

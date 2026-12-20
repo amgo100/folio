@@ -19,7 +19,7 @@ import {
 } from "@folio/editor";
 import { CHOOSE_EVENT, defineFolioEditor, type FolioEditorElement } from "@folio/editor/element";
 import {
-  type Build, type CommentChange, type CommentEdit, type Completion, type DeckManifest, type DocComment, type Definition, type DefinitionChange, DefinitionsPanel, type Diagnostic, type DocxOutline, DocxOutlineView,
+  type Build, type CommentChange, type Contributions, ContributionsModel, type SummaryRow, type CommentEdit, type Completion, type DeckManifest, type DocComment, type Definition, type DefinitionChange, DefinitionsPanel, type Diagnostic, type DocxOutline, DocxOutlineView,
   type ElementStyle, type Hover, type Insertable, type LetDefinition, type InspectorForm, type Inspection, MasterEditor, type Masters,
   type MasterTarget, type MenuEntry, type MirrorNode, PageMirror, Panels, type PanelsCore, type PromoteTo, type Renaming, type RuleRef,
   type LiveSamples, type Sample, type SheetRule, type SlideSteps, type SourceAt, type StepChange, StepEditor,
@@ -46,6 +46,7 @@ import { Frame, type FrameChange } from "./frame.ts";
 import { type Command, Palette } from "./palette.ts";
 import { TouchLog } from "./touches.ts";
 import { DrawingEditing, OverlayLayers } from "./drawing.ts";
+import { ContributionsView } from "./contributions.ts";
 import { ShowHidden } from "./hidden.ts";
 import { MathEditing } from "./math.ts";
 import { Comments, type CommentsCalls, type ShownComment } from "./comments.ts";
@@ -198,6 +199,8 @@ export class StudioClient implements SettingsCore, CommentsCalls, EditorCore, Pa
     return this.call<InspectorForm | null>("inspectorForm", build, path, byte, end, lang);
   }
   insertMenu(lang?: string) { return this.call<MenuEntry[]>("insertMenu", lang); }
+  contributions(build: Build, lang?: string) { return this.call<Contributions | null>("contributions", build, lang); }
+  pageOf(path: string, start: number, end: number) { return this.call<number | null>("pageOf", path, start, end); }
   // The accessible mirror and export (#158).
   pageMirror(build: Build, page: number) { return this.call<MirrorNode[] | null>("pageMirror", build, page); }
   exportBuilds(builds: Build[] | null) { return this.call<Exported>("exportBuilds", builds); }
@@ -351,6 +354,8 @@ export class StudioWindow {
   private math: MathEditing | null = null;
   /** The "Show hidden" box's controller (#153), while a project is open. */
   hidden: ShowHidden | null = null;
+  /** What the project's components add to the window (#1563). */
+  contributions: ContributionsView | null = null;
   private readonly compareEditor: FolioEditorElement;
   private readonly source: FolioSourcePaneElement;
   /** Every touch of source (#160): the source pane, *Edit source* and fields written as source. */
@@ -649,6 +654,16 @@ export class StudioWindow {
     this.stops.push(toolbar.subscribe(failed(toolbar)), () => toolbar.dispose());
     model("semantic", toolbar);
     void toolbar.refresh();
+    // What the project's components add to the window (#1563): status
+    // items, summary panels in the navigator, commands and variant roles.
+    const contributed = new ContributionsView(new ContributionsModel(panels), this.frame, element("variant-role"),
+      () => panels.build.variant, (row) => void this.goToRow(row));
+    this.contributions = contributed;
+    this.stops.push(panels.builds.subscribe(() => contributed.showRole()), () => {
+      contributed.dispose();
+      if (this.contributions === contributed) this.contributions = null;
+    });
+    void contributed.refresh();
     // The Word outline of the variant, read once shown and while it is.
     const outline = new DocxOutlineView(panels, this.client, { shown: this.frame.showing("dock", "outline") });
     this.outline = outline;
@@ -1393,6 +1408,7 @@ export class StudioWindow {
       { id: "define-value", title: "Format: New Definition", disabled: closed, run: () => this.define(false) },
       { id: "define-function", title: "Format: New Function", disabled: closed, run: () => this.define(true) },
       { id: "edit-source", title: "Go: Edit Source at the Caret", disabled: closed, run: () => this.editSourceAtCaret() },
+      ...(this.contributions?.commands(closed) ?? []),
       { id: "toggle-dock", title: this.frame.collapsed("dock") ? "View: Show the Dock" : "View: Hide the Dock",
         shortcut: key("Ctrl+`"), run: () => this.toggleDock() },
       { id: "toggle-navigator", title: this.frame.collapsed("navigator") ? "View: Show the Navigator" : "View: Hide the Navigator",
@@ -1491,6 +1507,19 @@ export class StudioWindow {
     panel.shadowRoot?.querySelector<HTMLInputElement>("input[data-key^='new-name:']")?.focus();
   }
 
+  /**
+   * Leads the pages to a component's summary row (#1563): the caret at
+   * the start of its instance, and the page that shows it in view.
+   */
+  async goToRow(row: SummaryRow): Promise<void> {
+    const session = this.session;
+    if (!row.location || !session) return;
+    const { path, bytes } = row.location;
+    await session.select(path, bytes.start, bytes.start);
+    const page = await this.client.pageOf(path, bytes.start, bytes.end);
+    if (page !== null) this.editor.revealPage(page);
+  }
+
   async editSourceAtCaret(): Promise<boolean> {
     const caret = this.session?.view().caret;
     if (!caret) {
@@ -1580,6 +1609,10 @@ export class StudioWindow {
     exportDialog: ReturnType<ExportDialog["state"]>;
     view: View; outline: { paragraphs: number; styles: string[] } | null;
     compare: { variant: string | null; laidOut: boolean; pages: number; text: string | null } | null;
+    /** The caret's place in its source. */
+    caret: { path: string; offset: number } | null;
+    /** What the project's components add to the window (#1563). */
+    contributions: Contributions | null;
   } {
     const session = this.session;
     const entry = this.info?.entry ?? null;
@@ -1622,6 +1655,8 @@ export class StudioWindow {
       definitions: this.definitions?.definitions.map((d) => ({ name: d.name, params: d.params, expr: d.expr,
         value: d.value })) ?? [],
       highlights: this.comments?.highlights ?? 0,
+      caret: session?.focus ? { path: session.focus.path, offset: session.focus.offset } : null,
+      contributions: this.contributions?.model.current ?? null,
     };
   }
 

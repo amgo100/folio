@@ -25,6 +25,7 @@ mod complete;
 mod component_defaults;
 mod consistency;
 mod containers;
+mod contributions;
 mod counters;
 mod data_files;
 mod definition;
