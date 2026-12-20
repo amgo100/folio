@@ -490,3 +490,64 @@ fn the_lines_of_a_note_are_reported_at_the_width_of_its_column() {
     // body's width.
     assert_eq!(overfull(style), 1);
 }
+
+/// An element of kind `note` that the project declares, as typed notes
+/// (*Hint*, *Recall*) are written.
+const HINT: &str = "#element hint() {\n  kind: note\n  body: inline\n}\n\n";
+
+#[test]
+fn a_note_the_project_declares_stands_in_the_margin_as_a_sidenote_does() {
+    // #1334: it was set as a paragraph of the body after its anchor's.
+    let text = format!(
+        "{HINT}{} Anchor here#hint[Marginal hint.] then more. {}\n",
+        prose("Opening", 30),
+        prose("Following", 30)
+    );
+    let world = world("", &text);
+    let checked = folio::check(&world, Target::Pdf, None).unwrap();
+    assert!(
+        !checked.diagnostics.iter().any(|d| d.is_error()),
+        "{:?}",
+        checked.diagnostics
+    );
+    let pages = pages(&world);
+    let (note_page, note) = find(&pages, "Marginal");
+    let (anchor_page, anchor) = find(&pages, "Anchor");
+    assert_eq!((note_page, anchor_page), (0, 0));
+    assert!(note.x >= column_x() - Abs::pt(0.01), "{note:?}");
+    assert!(close(note.y, anchor.y), "{note:?} {anchor:?}");
+    // The body sets its lines where it sets them with a sidenote there.
+    let sidenote = format!(
+        "{} Anchor here#sidenote[Marginal hint.] then more. {}\n",
+        prose("Opening", 30),
+        prose("Following", 30)
+    );
+    let body = |pages: &Pages| -> Vec<(usize, Point)> {
+        runs(pages)
+            .into_iter()
+            .filter(|(_, at, _)| at.x < column_x())
+            .map(|(page, at, _)| (page, at))
+            .collect()
+    };
+    assert_eq!(body(&pages_of(&sidenote)), body(&pages));
+}
+
+#[test]
+fn a_declared_note_without_a_margin_column_is_an_error() {
+    // D-81-1 holds for it as for a sidenote.
+    let text = format!(
+        "{HINT}{} Anchor#hint[Marginal hint.] {}\n",
+        prose("Opening", 10),
+        prose("Following", 10)
+    );
+    let world = world("page { margin-column: none; }\n", &text);
+    let errors: Vec<String> = folio::check(&world, Target::Pdf, None)
+        .unwrap()
+        .diagnostics
+        .iter()
+        .filter(|d| d.is_error())
+        .map(|d| d.message.to_string())
+        .collect();
+    assert_eq!(errors.len(), 1, "{errors:?}");
+    assert!(errors[0].contains("no margin column"), "{errors:?}");
+}

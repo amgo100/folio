@@ -1019,7 +1019,7 @@ An element of kind `float` (figures, tables, component floats) leaves the flow a
 
 ### 7.6 Margin notes
 
-Margin notes are elements of kind `note`: the built-in `sidenote` and `marginfigure`, and component elements of that kind.
+Margin notes are elements of kind `note` other than the footnote: the built-in `sidenote` and `marginfigure`, and the elements of that kind a component or the project declares (§4.3), such as a teacher's typed notes (`#element hint() { kind: note }`). A declared note is set as a sidenote is, by every rule below, and is a note in PDF's structure tree and a text box in the margin in DOCX; it takes no look of the sidenote's, which its own rules give it, and has a number only where it declares a counter and a stylesheet gives it a `numbering`. Decision recorded: D-1334-1 (#1334).
 
 - **Anchoring**: a note's first baseline aligns with the line containing its anchor.
 - **Collisions**: notes in one margin are stacked. A note that would overlap the previous one is pushed down; if it would pass the region foot, earlier notes on the page move up (never above the region's top, nor more than `note-max-raise` above their anchors where it is a length; its initial `auto` sets no limit, as `\marginpar` does, D-81-3) before the note moves to the next page with a `→ p. 5` marker set in the margin beside its anchor line, so the main text is not re-broken.

@@ -178,6 +178,18 @@ it, and the build stops with an error at the note.
 `#marginfigure[...][caption]` is a figure set there in the same way,
 numbered with the figures and referred to as one.
 
+A project can declare notes of its own, such as hints:
+
+```
+#element hint() {
+  kind: note
+  body: inline
+}
+```
+
+`#hint[...]` then stands in the margin column as a sidenote does, and your
+stylesheet gives it its look (`hint { .. }`).
+
 ## Maths
 
 Maths goes between dollar signs. With no spaces inside the dollar signs it
