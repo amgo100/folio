@@ -69,6 +69,7 @@ mod aggregate;
 mod component;
 pub mod conformance;
 mod container;
+mod decimal;
 mod draw;
 mod element;
 mod export;
@@ -100,8 +101,9 @@ pub use self::affordance::{
 };
 pub use self::aggregate::{AggregateDecl, ComputedFieldDecl, LintReads};
 pub use self::component::{
-    Component, ComponentManifest, Declarations, Formatting, INTERFACE_VERSION, SUPPORTED_INTERFACES,
+    Component, ComponentIssue, ComponentManifest, ComponentsCx, Declarations, Formatting, INTERFACE_VERSION, SUPPORTED_INTERFACES,
 };
+pub use self::decimal::{Decimal, MAX_DIGITS, MAX_EXPONENT, MINUS, Measured, signed_integer};
 pub use self::container::{
     BlockPeek, ChildFlow, ContainerDecl, ContainerResult, ContainerState, FloatArea, FloatEdge,
     FlowPiece, FlowPosition, IntrinsicSizes, LayoutContainer, LayoutCx, OfficeColumns, Regions,
@@ -130,7 +132,7 @@ pub use self::mapping::{
 };
 pub use self::math::{
     MAX_MATH_DEPTH, MAX_MATH_NODES, MathAlphabet, MathArg, MathArgs, MathError, MathFunctionDecl,
-    MathNode, MathOutput, MathParamDecl, MathParamKind, MathSpace, SpeechPiece, SymbolClass,
+    MathNode, MathOutput, MathParamDecl, MathParamKind, MathSpace, SpeechPiece, SymbolClass, TextPiece,
     check_output as check_math_output, is_number_literal,
 };
 pub use self::names::{ComponentName, Name, QualifiedName, Target, is_ident};

@@ -222,6 +222,11 @@ pub struct MathOutput {
     /// What speech says for the call; its nodes are said as any others
     /// where it gives nothing.
     pub speech: Option<EcoVec<SpeechPiece>>,
+    /// The call as plain text, for an output that sets a formula of the
+    /// call alone as text (a quantity in a Word or PowerPoint run, D-969-1)
+    /// and for text a dynamic element shows (SPEC §10.5); it stays a
+    /// formula where this is `None`.
+    pub plain: Option<EcoVec<TextPiece>>,
 }
 
 impl MathOutput {
@@ -230,7 +235,14 @@ impl MathOutput {
         Self {
             nodes: nodes.into_iter().collect(),
             speech: None,
+            plain: None,
         }
+    }
+
+    /// The answer, written so as plain text.
+    pub fn with_plain(mut self, plain: impl IntoIterator<Item = TextPiece>) -> Self {
+        self.plain = Some(plain.into_iter().collect());
+        self
     }
 
     /// The answer, said so.
@@ -274,6 +286,38 @@ impl SpeechPiece {
             english: english.into(),
             polish: Some(polish.into()),
         }
+    }
+}
+
+/// A piece of a call as plain text ([`MathOutput::plain`]).
+#[derive(Debug, Clone, Eq, PartialEq, Hash)]
+#[non_exhaustive]
+pub enum TextPiece {
+    /// Text as it is: `m`, `\u{a0}±\u{a0}`, its spaces no-break ones, so
+    /// that the text does not break where the formula would not.
+    Text(EcoString),
+    /// A number's digits with an optional point and more digits, `9.81`,
+    /// written in the number format of the text it stands in.
+    Number(EcoString),
+    /// A power, raised: digits and minus signs (`−2`), which an output
+    /// that cannot raise text writes as superscript digits (`⁻²`).
+    Raised(EcoString),
+}
+
+impl TextPiece {
+    /// Text as it is.
+    pub fn text(text: impl Into<EcoString>) -> Self {
+        Self::Text(text.into())
+    }
+
+    /// An integer, raised.
+    pub fn raised(n: i32) -> Self {
+        let mut text = EcoString::new();
+        if n < 0 {
+            text.push(crate::decimal::MINUS);
+        }
+        text.push_str(&n.unsigned_abs().to_string());
+        Self::Raised(text)
     }
 }
 
@@ -477,6 +521,9 @@ pub struct MathError {
     pub param: Option<Name>,
     /// How to put it right.
     pub hint: Option<EcoString>,
+    /// The bytes of a text argument's text it is about, where it is about
+    /// part of it: the symbol of a unit the function cannot read.
+    pub range: Option<std::ops::Range<usize>>,
 }
 
 impl MathError {
@@ -486,7 +533,14 @@ impl MathError {
             message: message.into(),
             param: None,
             hint: None,
+            range: None,
         }
+    }
+
+    /// The error, about these bytes of its argument's text.
+    pub fn in_range(mut self, range: std::ops::Range<usize>) -> Self {
+        self.range = Some(range);
+        self
     }
 
     /// The error, about the argument of `param`.
@@ -522,6 +576,21 @@ pub fn check_output(decl: &MathFunctionDecl, output: &MathOutput) -> Vec<EcoStri
             ),
             SpeechPiece::Words { english, .. } if english.trim().is_empty() => {
                 problems.push("its speech has words that say nothing".into())
+            }
+            _ => {}
+        }
+    }
+    for piece in output.plain.iter().flatten() {
+        match piece {
+            TextPiece::Number(literal)
+                if !is_number_literal(literal) || literal.contains(['-', '+', 'e', 'E']) =>
+            {
+                problems.push(eco_format!(
+                    "`{literal}` in its plain text is not the digits of a number"
+                ))
+            }
+            TextPiece::Raised(text) if text.is_empty() => {
+                problems.push("its plain text raises nothing".into())
             }
             _ => {}
         }

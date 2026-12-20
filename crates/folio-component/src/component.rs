@@ -174,6 +174,107 @@ pub trait Component: Send + Sync {
         let _ = (name, args);
         None
     }
+
+    /// The answer of one of the component's maths functions, as
+    /// [`Component::math`] gives it, by a function that also reads what
+    /// the components in use declare ([`ComponentsCx`]): the units
+    /// component reads every component's units, prefixes and constants
+    /// (D-1584-1). The core calls this; its default calls
+    /// [`Component::math`], which a function that reads nothing else
+    /// implements. Still pure: the context is plain data, the same for
+    /// every call of one project's components.
+    fn math_in(
+        &self,
+        name: &str,
+        args: &crate::MathArgs,
+        cx: &ComponentsCx,
+    ) -> Option<Result<crate::MathOutput, crate::MathError>> {
+        let _ = cx;
+        self.math(name, args)
+    }
+
+    /// Problems with what the components in use declare that this
+    /// component reads (SPEC §3.2), as the core reports them on every
+    /// build, at the manifest's entry of the component each names: the
+    /// units component's clashes in the unit registry. A component that
+    /// reads nothing of the others keeps the default, which finds none.
+    fn check_components(&self, cx: &ComponentsCx) -> EcoVec<ComponentIssue> {
+        let _ = cx;
+        EcoVec::new()
+    }
+}
+
+/// What a component may read of the components a project uses (SPEC
+/// §3.2): each one's name and declarations, in registration order, with a
+/// key that changes whenever any of them does, by which a component may
+/// keep what it makes of them between calls.
+#[derive(Debug, Clone)]
+pub struct ComponentsCx {
+    components: std::sync::Arc<[(ComponentName, Declarations)]>,
+    key: u64,
+}
+
+impl ComponentsCx {
+    /// The context of these components.
+    pub fn new(components: impl IntoIterator<Item = (ComponentName, Declarations)>) -> Self {
+        use std::hash::{Hash, Hasher};
+        let components: std::sync::Arc<[(ComponentName, Declarations)]> =
+            components.into_iter().collect();
+        // SipHash with fixed keys: the same on every run and platform.
+        #[allow(deprecated)]
+        let mut hasher = std::hash::SipHasher::new();
+        components.hash(&mut hasher);
+        Self {
+            components,
+            key: hasher.finish(),
+        }
+    }
+
+    /// The components in use and their declarations, in registration
+    /// order.
+    pub fn components(&self) -> impl Iterator<Item = (&ComponentName, &Declarations)> {
+        self.components.iter().map(|(name, decls)| (name, decls))
+    }
+
+    /// A hash of every component's name and declarations.
+    pub fn key(&self) -> u64 {
+        self.key
+    }
+}
+
+impl Default for ComponentsCx {
+    fn default() -> Self {
+        Self::new([])
+    }
+}
+
+/// A problem [`Component::check_components`] finds in what a component
+/// declares: the component it is about and what is wrong.
+#[derive(Debug, Clone, Eq, PartialEq, Hash)]
+#[non_exhaustive]
+pub struct ComponentIssue {
+    /// The component whose declaration it is about, at whose entry in the
+    /// manifest the core reports it.
+    pub component: ComponentName,
+    /// The diagnostic code: `unit-registry`.
+    pub code: EcoString,
+    /// What is wrong: `unit \`ly\` of \`astro\` is already a unit`.
+    pub message: EcoString,
+}
+
+impl ComponentIssue {
+    /// An issue with a code and a message.
+    pub fn new(
+        component: ComponentName,
+        code: impl Into<EcoString>,
+        message: impl Into<EcoString>,
+    ) -> Self {
+        Self {
+            component,
+            code: code.into(),
+            message: message.into(),
+        }
+    }
 }
 
 /// What identifies a component and what it supports.

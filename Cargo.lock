@@ -814,6 +814,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "folio-component-units"
+version = "0.0.0"
+dependencies = [
+ "ecow",
+ "folio",
+ "folio-component",
+ "semver",
+]
+
+[[package]]
 name = "folio-core"
 version = "0.0.0"
 dependencies = [
