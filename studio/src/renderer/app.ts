@@ -128,7 +128,14 @@ export class StudioClient implements SettingsCore, CommentsCalls, EditorCore, Pa
   layout() { return this.call<Layout>("layout", { ...this.build, ghosts: this.ghosts }); }
   canShowHidden() { return this.call<boolean>("canShowHidden"); }
   /** Writes a file into the project under `assets/` (#160): its path. */
-  addFile(name: string, bytes: Uint8Array) { return this.call<string>("addFile", name, bytes); }
+  addFile(name: string, bytes: Uint8Array) {
+    // A view on a buffer one byte longer, so that the call copies the bytes
+    // rather than transferring their buffer, which the core process's port
+    // (a `MessagePortMain`) does not carry.
+    const copy = new Uint8Array(new ArrayBuffer(bytes.byteLength + 1), 0, bytes.byteLength);
+    copy.set(bytes);
+    return this.call<string>("addFile", name, copy);
+  }
   // Project settings (#160).
   settings() { return this.call<Settings>("settings"); }
   editSettings(change: SettingsChange) { return this.call<Settings>("editSettings", change); }

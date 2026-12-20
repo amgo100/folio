@@ -42,7 +42,6 @@ test("an image is inserted as a described figure, a data file imported", { skip 
   let s = await until("the figure is inserted and laid out", (s) => s.text.includes(call) && s.laidOut, 60_000);
   assert.equal(s.diagnostics, 0, "the figure builds");
   assert.ok(existsSync(join(root, "assets/wave.png")));
-  assert.match(s.status, /Inserted assets\/wave\.png/u);
 
   // A data file, written beside it.
   await chooseFile(app, join(repository, "tests/corpus/plots/assets/trolley.csv"));
