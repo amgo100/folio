@@ -5,7 +5,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { GAP, MARGIN, place } from "../dist/renderer/float-toolbar.js";
+import { FloatingToolbar, GAP, MARGIN, place } from "../dist/renderer/float-toolbar.js";
 
 const area = { left: 0, top: 0, right: 800, bottom: 600 };
 const box = (left, top, right, bottom) => ({ left, top, right, bottom });
@@ -44,4 +44,41 @@ test("the toolbar never covers the line or the selection, and hides where it can
   // Or scrolled out of view sideways.
   assert.equal(place(200, 40, box(-300, 200, -100, 220), area), null);
   assert.equal(place(200, 40, box(900, 200, 1000, 220), area), null);
+});
+
+test("a toolbar shown again is placed from its offset parent", () => {
+  // Just enough of the DOM: a hidden box has no offset parent, as in a
+  // browser, and the area's parent is another element than the box's.
+  const rect = (left, top, right, bottom) => ({ left, top, right, bottom, width: right - left, height: bottom - top });
+  globalThis.DOMRect ??= class { constructor() { Object.assign(this, rect(0, 0, 0, 0)); } };
+  globalThis.window ??= { addEventListener() {}, removeEventListener() {} };
+  globalThis.ResizeObserver ??= class { observe() {} disconnect() {} };
+  globalThis.MutationObserver ??= class { observe() {} disconnect() {} };
+  globalThis.document ??= { activeElement: null };
+  const parent = { getBoundingClientRect: () => rect(100, 50, 900, 650) };
+  const elsewhere = { getBoundingClientRect: () => rect(0, 0, 1000, 700) };
+  const box = {
+    hidden: true,
+    style: {},
+    offsetWidth: 200,
+    offsetHeight: 40,
+    get offsetParent() { return this.hidden ? null : parent; },
+    querySelector: () => null,
+    contains: () => false,
+  };
+  const area = {
+    parentElement: elsewhere,
+    children: [],
+    addEventListener() {},
+    removeEventListener() {},
+    getBoundingClientRect: () => rect(100, 50, 900, 650),
+  };
+  const line = rect(400, 250, 600, 270);
+  const toolbar = new FloatingToolbar(box, { selectionRect: () => line }, area);
+  toolbar.update();
+  assert.equal(box.hidden, false);
+  // Above the line, centred on it, in its offset parent's coordinates.
+  assert.equal(box.style.left, `${400 - 100}px`);
+  assert.equal(box.style.top, `${250 - GAP - 40 - 50}px`);
+  toolbar.dispose();
 });
