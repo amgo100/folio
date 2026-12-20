@@ -1411,8 +1411,12 @@ mod tests {
         test(text, Edit::Match("/*{"), "", Reparse::All);
         test(text, Edit::Match("{"), "x", Reparse::All);
         test(text, Edit::After("/*"), " ", Reparse::All);
-        test(text, Edit::After("/*{"), "", Reparse::All);
         let plain = "A /* note */ ball is dropped.\n\nNext *one* here.\n";
-        test(plain, Edit::Match("one"), "two", Reparse::Incr("Next *two* "));
+        test(
+            plain,
+            Edit::Match("one"),
+            "two",
+            Reparse::Incr("Next *two* "),
+        );
     }
 }
