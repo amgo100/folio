@@ -1899,13 +1899,17 @@ fn quoted(name: &str) -> EcoString {
 }
 
 /// The name a property is written by now: a built-in property's new name
-/// for the name it had before it was renamed, where nothing else is called
-/// that, as the compiler reads it (#1559).
+/// for the name it had before it was renamed, where no property of any
+/// component is called that, which the compiler would read first (#1559).
 fn current_name<'a>(world: &World, property: &'a str) -> &'a str {
-    match renamed_property(property) {
-        Some(new) if check_property(world, property).is_err() => new,
-        _ => property,
-    }
+    let Some(new) = renamed_property(property) else {
+        return property;
+    };
+    let registry = promote::registry(world);
+    let taken = registry
+        .iter()
+        .any(|(_, p)| p.name.name.as_str() == property);
+    if taken { property } else { new }
 }
 
 /// Whether a property written as `written`, in a sheet or an `override`,
