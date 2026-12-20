@@ -808,6 +808,8 @@ export class StudioWindow {
     this.compare?.close();
     this.compare = null;
     document.body.classList.remove("comparing");
+    // The menu offers the variant again, so choosing it compares anew.
+    element<HTMLSelectElement>("compare").value = "";
     this.views.showCompare();
   }
 

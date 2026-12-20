@@ -118,6 +118,10 @@ export class Views {
   /** The slides drawn in the sorter, so that a change of layout alone redraws only the thumbnails. */
   private drawn = "";
   private thumbs: FolioPageElement[] = [];
+  /** The display list each thumbnail shows, so an unchanged one is not drawn again. */
+  private thumbLists: unknown[] = [];
+  /** The slide and steps the step cards were made for. */
+  private cardsFor = "";
 
   constructor(host: ViewsHost) {
     this.host = host;
@@ -178,7 +182,8 @@ export class Views {
 
   /** Whether the panes scroll together. */
   get together(): boolean {
-    return !document.body.classList.contains("compare-apart");
+    const body = document.body.classList;
+    return !(body.contains("comparing") && body.contains("compare-apart"));
   }
 
   /** The panes scroll together, in the pages' one scroller, or apart, each in its own. */
@@ -266,6 +271,7 @@ export class Views {
       this.stepCards.replaceChildren();
       this.drawn = "";
       this.thumbs = [];
+      this.thumbLists = [];
       return;
     }
     const lists = panels.session.view().lists;
@@ -275,6 +281,7 @@ export class Views {
     if (key !== this.drawn) {
       this.drawn = key;
       this.thumbs = [];
+      this.thumbLists = [];
       this.sorter.replaceChildren(...slides.map((s) => {
         const item = document.createElement("div");
         item.className = "sorter-slide";
@@ -309,7 +316,10 @@ export class Views {
     for (const s of slides) {
       const page = pages.get(s.index);
       const list = page === undefined ? undefined : lists[page];
-      if (list) this.thumbs[s.index]?.show(list);
+      if (list && this.thumbLists[s.index] !== list) {
+        this.thumbLists[s.index] = list;
+        this.thumbs[s.index]?.show(list);
+      }
     }
     // The slide in view, chosen in the sorter.
     let focusable = false;
@@ -324,22 +334,35 @@ export class Views {
     const slide = at ? slides.find((s) => s.index === at.slide) : slides[0];
     if (!slide) {
       this.stepCards.replaceChildren();
+      this.cardsFor = "";
       return;
     }
     const steps = manifest.pages.filter((p) => p.slide === slide.index && p.kind === "step" && (p.part ?? 0) === 0);
-    const head = document.createElement("span");
-    head.className = "step-cards-head";
-    head.textContent = `Slide ${slide.index + 1}${slide.title ? ` · ${slide.title}` : ""}`;
-    this.stepCards.replaceChildren(head, ...steps.map((p) => {
-      const b = document.createElement("button");
-      b.type = "button";
-      b.className = "step-card";
-      const showing = at !== null && at.slide === p.slide && at.step === p.step;
+    // The cards are made again only for another slide, so a focused card
+    // keeps its focus while the pages scroll.
+    const cards = `${slide.index}:${steps.map((p) => p.index).join(",")}`;
+    if (cards !== this.cardsFor) {
+      this.cardsFor = cards;
+      const head = document.createElement("span");
+      head.className = "step-cards-head";
+      head.textContent = `Slide ${slide.index + 1}${slide.title ? ` · ${slide.title}` : ""}`;
+      this.stepCards.replaceChildren(head, ...steps.map((p) => {
+        const b = document.createElement("button");
+        b.type = "button";
+        b.className = "step-card";
+        b.dataset.step = String(p.step);
+        b.addEventListener("click", () => panels.steps.choose(p.index));
+        return b;
+      }));
+    }
+    for (const b of this.stepCards.querySelectorAll<HTMLButtonElement>(".step-card")) {
+      const step = Number(b.dataset.step);
+      const showing = at !== null && at.slide === slide.index && at.step === step;
       if (showing) b.setAttribute("aria-current", "step");
-      b.textContent = showing ? `Step ${p.step} · showing` : `Step ${p.step}`;
-      b.addEventListener("click", () => panels.steps.choose(p.index));
-      return b;
-    }));
+      else b.removeAttribute("aria-current");
+      const text = showing ? `Step ${step} · showing` : `Step ${step}`;
+      if (b.textContent !== text) b.textContent = text;
+    }
   }
 
   /**
