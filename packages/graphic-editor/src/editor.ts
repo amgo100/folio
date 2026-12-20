@@ -41,6 +41,8 @@ export interface GraphicEditorState {
   tool: Tool;
   /** The primitive being drawn, or null. */
   draft: Draft | null;
+  /** Whether a part drawn is still being written, while presses do nothing. */
+  adding: boolean;
 }
 
 /** Options of the editor. */
@@ -87,7 +89,7 @@ export class GraphicEditor {
   }
 
   get state(): GraphicEditorState {
-    return { graphic: this.#graphic, selected: this.#selected, drag: this.#drag, tool: this.#tool, draft: this.#draft };
+    return { graphic: this.#graphic, selected: this.#selected, drag: this.#drag, tool: this.#tool, draft: this.#draft, adding: this.#adding > 0 };
   }
 
   /** Calls `listener` with the state after each change; answers a function that stops it. */

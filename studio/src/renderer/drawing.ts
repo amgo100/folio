@@ -379,8 +379,10 @@ export class DrawingEditing {
     const state = graphic.state;
     // With a tool chosen, a press anywhere on the drawing's page draws (a
     // drawing grows to hold its parts); a path being drawn keeps its points.
-    const drawing = (state.tool !== "select" || state.draft !== null)
-      && state.graphic?.extendable !== false && at?.page === state.graphic?.page;
+    // So does a press while a part drawn is still being written, which may
+    // stand past the frame until the drawing is read again.
+    const drawing = (state.adding || ((state.tool !== "select" || state.draft !== null)
+      && state.graphic?.extendable !== false)) && at?.page === state.graphic?.page;
     if (!at || (!drawing && !this.inside(at))) {
       // A press elsewhere goes back to the text.
       this.close();

@@ -748,6 +748,14 @@ pub fn graphic_versioned(
             rules,
         });
     }
+    // The core's rule for the last part reads the source (a call or a
+    // variable shown in the body); a drawing that draws one part only,
+    // whatever its source shows, offers no deletion either.
+    if graphic.parts.len() < 2 {
+        for part in &mut graphic.parts {
+            part.deletable = false;
+        }
+    }
     Ok(Some(graphic))
 }
 
