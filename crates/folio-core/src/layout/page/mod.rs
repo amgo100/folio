@@ -63,6 +63,7 @@ use folio_component::{
 };
 use folio_syntax::Span;
 
+pub use self::assemble::rounded_shapes;
 use self::cache::RunPage;
 use self::floats::{Limits, Waiting};
 use super::cache::Cache;
