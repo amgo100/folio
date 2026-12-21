@@ -714,6 +714,7 @@ version = "0.0.0"
 dependencies = [
  "ecow",
  "folio-component",
+ "folio-draw",
  "folio-fonts",
  "gif",
  "hayro-svg",
