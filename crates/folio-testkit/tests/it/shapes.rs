@@ -70,7 +70,8 @@ fn every_shape_and_label_is_logged_with_its_provenance() {
         .collect();
     // The drawing, its group, the group's two shapes, the arrow, its head
     // and tail drawn, the ground, its hatching, the path, its symbol and
-    // the two labels; a slide with a formula writes them twice, once for
+    // the two labels, and the disc with its number as its own text; a
+    // slide with a formula writes them twice, once for
     // each choice.
     let once: Vec<&(String, ProvenanceId)> = shapes.iter().take(shapes.len() / 2).collect();
     let names: Vec<&str> = once.iter().map(|(n, _)| n.as_str()).collect();
@@ -89,6 +90,7 @@ fn every_shape_and_label_is_logged_with_its_provenance() {
             "path.trajectory",
             "path.trajectory symbol",
             "label.title",
+            "shape.disc",
             "arrow.velocity label",
         ]
     );
@@ -101,7 +103,8 @@ fn every_shape_and_label_is_logged_with_its_provenance() {
         .filter(|e| matches!(e.emitted, Emitted::Run(_)))
         .map(|e| e.provenance)
         .collect();
-    for id in [30, 31, 32] {
+    // The disc's number is logged too.
+    for id in [30, 31, 32, 33] {
         assert!(runs.contains(&ProvenanceId(id)), "{runs:?}");
     }
 }

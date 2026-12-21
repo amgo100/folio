@@ -65,8 +65,16 @@ pub struct RunFormat {
     pub italic: Option<bool>,
     /// Superscript or subscript.
     pub vert: Option<VertAlign>,
+    /// The fill behind the text (`w:shd`): the background of the inline
+    /// element's box it is in (SPEC §7.2).
+    pub shading: Option<Rgb>,
     /// All capitals (`w:caps`): the text as written, shown in capitals.
     pub caps: Option<bool>,
+    /// The border around the text (`w:bdr`), with the space between it and
+    /// the text in points: the border of the inline element's box it is
+    /// in, or of a piece of page furniture (D-1331-1). Word draws one
+    /// around consecutive runs that have the same.
+    pub border: Option<FrameSide>,
 }
 
 impl RunFormat {
@@ -85,6 +93,8 @@ impl RunFormat {
             bold: self.bold.or(base.bold),
             italic: self.italic.or(base.italic),
             vert: self.vert.or(base.vert),
+            shading: self.shading.or(base.shading),
+            border: self.border.or(base.border),
             caps: self.caps.or(base.caps),
         }
     }
@@ -112,6 +122,8 @@ impl RunFormat {
             bold: flag(self.bold, base.bold),
             italic: flag(self.italic, base.italic),
             vert: differs(&self.vert, &base.vert),
+            shading: differs(&self.shading, &base.shading),
+            border: differs(&self.border, &base.border),
             caps: flag(self.caps, base.caps),
         }
     }
@@ -137,6 +149,12 @@ impl RunFormat {
         }
         if self.vert.is_some() {
             out.push("baseline-shift");
+        }
+        if self.border.is_some() {
+            out.push("border");
+        }
+        if self.shading.is_some() {
+            out.push("background");
         }
         if self.caps.is_some() {
             out.push("text-transform");
@@ -192,6 +210,29 @@ impl RunFormat {
             let size = size.to_string();
             w.empty("w:sz", &[("w:val", &size)]);
             w.empty("w:szCs", &[("w:val", &size)]);
+        }
+        if let Some(side) = self.border {
+            let width = side.border.width.clamp(2, 96).to_string();
+            let space = side.space.min(31).to_string();
+            w.empty(
+                "w:bdr",
+                &[
+                    ("w:val", "single"),
+                    ("w:sz", &width),
+                    ("w:space", &space),
+                    ("w:color", &side.border.color.hex()),
+                ],
+            );
+        }
+        if let Some(fill) = self.shading {
+            w.empty(
+                "w:shd",
+                &[
+                    ("w:val", "clear"),
+                    ("w:color", "auto"),
+                    ("w:fill", &fill.hex()),
+                ],
+            );
         }
         match self.vert {
             Some(VertAlign::Superscript) => w.empty("w:vertAlign", &[("w:val", "superscript")]),

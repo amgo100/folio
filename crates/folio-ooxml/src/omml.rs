@@ -628,6 +628,13 @@ impl Writer<'_, '_> {
             Node::Frac(frac) => {
                 self.flush();
                 self.w.start("m:f", &[]);
+                // A linear fraction, set on the line with a solidus:
+                // `m/s²` (D-1647-1).
+                if frac.linear {
+                    self.w.start("m:fPr", &[]);
+                    self.w.empty("m:type", &[("m:val", "lin")]);
+                    self.w.end("m:fPr");
+                }
                 self.arg("m:num", frac.num.nodes(), false);
                 self.arg("m:den", frac.den.nodes(), false);
                 self.w.end("m:f");

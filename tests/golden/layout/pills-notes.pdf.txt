@@ -1,0 +1,49 @@
+# Folio layout golden file (lengths in points): scripts/bless.sh rewrites it.
+master 595.28 × 841.89, 1 page(s)
+page 1 595.28 × 841.89, 7 line(s)
+  box (56.69, 56.69) 481.89 × 728.50 main.fol:1:2 baselines 21.81..195.12
+    box (0.00, 0.00) 481.89 × 198.80 main.fol:1:2 baselines 21.81..195.12
+      box (0.00, 0.00) 481.89 × 31.28 main.fol:1:2 baselines 21.81..21.81 keep penalty 10000
+        text (0.00, 21.81) SourceSerif4-Bold 17.60 w 99.69 12 glyph(s) "Inline boxes"
+      box (0.00, 49.76) 481.89 × 149.04 main.fol:20:2 baselines 19.53..145.36
+        box (0.00, 0.00) 481.89 × 149.04 main.fol:21:1 baselines 19.53..145.36
+          box (0.00, 0.00) 481.89 × 28.26 main.fol:21:1 baselines 19.53..19.53 keep penalty 10000
+            text (0.00, 19.53) SourceSerif4-Bold 15.40 w 87.23 12 glyph(s) "Inline boxes"
+          box (0.00, 35.96) 481.89 × 66.69 main.fol:23:1 baselines 14.97..59.43
+            shape (53.01, 1.83) M(9.29, 0.00) L(34.62, 0.00) C(39.75, 0.00)(43.91, 4.16)(43.91, 9.29) L(43.91, 9.29) C(43.91, 14.42)(39.75, 18.58)(34.62, 18.58) L(9.29, 18.58) C(4.16, 18.58)(0.00, 14.42)(0.00, 9.29) L(0.00, 9.29) C(0.00, 4.16)(4.16, 0.00)(9.29, 0.00) Z fill #dde6ffff NonZero main.fol:23:14
+            shape (53.01, 1.83) M(2.99, 2.99) C(4.60, 1.37)(6.83, 0.38)(9.29, 0.38) L(34.62, 0.38) C(37.08, 0.38)(39.31, 1.37)(40.92, 2.99) C(42.54, 4.60)(43.53, 6.83)(43.53, 9.29) L(43.53, 9.29) C(43.53, 11.75)(42.54, 13.98)(40.92, 15.59) C(39.31, 17.21)(37.08, 18.21)(34.62, 18.21) L(9.29, 18.21) C(6.83, 18.21)(4.60, 17.21)(2.99, 15.59) C(1.37, 13.98)(0.38, 11.75)(0.38, 9.29) L(0.38, 9.29) C(0.38, 6.83)(1.37, 4.60)(2.99, 2.99) Z stroke #3355aaff 0.75 Butt Miter main.fol:23:14
+            shape (159.51, 3.08) M(0.00, 0.25) L(28.13, 0.25) stroke #333333ff 0.50 Butt Miter main.fol:23:39
+            shape (159.51, 3.08) M(0.00, 15.83) L(28.13, 15.83) stroke #333333ff 0.50 Butt Miter main.fol:23:39
+            shape (159.51, 3.08) M(0.25, 0.00) L(0.25, 16.08) stroke #333333ff 0.50 Butt Miter main.fol:23:39
+            shape (159.51, 3.08) M(27.88, 0.00) L(27.88, 16.08) stroke #333333ff 0.50 Butt Miter main.fol:23:39
+            shape (454.87, 3.58) M(0.00, 0.00) L(27.02, 0.00) L(27.02, 15.08) L(0.00, 15.08) Z fill #fff27aff NonZero main.fol:23:105
+            text (0.00, 14.97) SourceSerif4-Regular 11.00 w 53.01 12 glyph(s) "A level tag "
+            text (57.76, 14.97) SourceSerif4-Regular 11.00 w 34.41 6 glyph(s) "Higher"
+            text (96.92, 14.97) SourceSerif4-Regular 11.00 w 62.59 12 glyph(s) " and a mode "
+            text (162.01, 14.97) SourceSerif4-Regular 11.00 w 23.13 4 glyph(s) "Core"
+            text (187.64, 14.97) SourceSerif4-Regular 11.00 w 267.23 55 glyph(s) " sit in the line, and the words a datum comes from are "
+            text (456.37, 14.97) SourceSerif4-Regular 11.00 w 22.09 4 glyph(s) "high"
+            text (478.46, 14.97) SourceSerif4-Regular 11.00 w 3.43 1 glyph(s) "-"
+            shape (0.00, 25.81) M(0.00, 0.00) L(481.89, 0.00) L(481.89, 15.08) L(0.00, 15.08) Z fill #fff27aff NonZero main.fol:23:105
+            text (0.00, 37.20) SourceSerif4-Regular 11.00 w 481.89 96 glyph(s) "lighted in yellow, which may run across a line break when the highlighted passage is long enough"
+            shape (0.00, 48.04) M(0.00, 0.00) L(132.86, 0.00) L(132.86, 15.08) L(0.00, 15.08) Z fill #fff27aff NonZero main.fol:23:105
+            text (0.00, 59.43) SourceSerif4-Regular 11.00 w 131.36 28 glyph(s) "to reach the end of the line"
+            text (132.86, 59.43) SourceSerif4-Regular 11.00 w 128.01 26 glyph(s) " before the sentence ends."
+          box (0.00, 108.16) 481.89 × 40.89 main.fol:25:1 baselines 14.97..37.20
+            shape (65.04, 2.58) M(3.00, 0.00) L(413.85, 0.00) C(415.51, 0.00)(416.85, 1.34)(416.85, 3.00) L(416.85, 14.08) C(416.85, 15.74)(415.51, 17.08)(413.85, 17.08) L(3.00, 17.08) C(1.34, 17.08)(0.00, 15.74)(0.00, 14.08) L(0.00, 3.00) C(0.00, 1.34)(1.34, 0.00)(3.00, 0.00) Z fill #ffe0e0ff NonZero main.fol:25:15
+            shape (65.04, 2.58) M(1.23, 1.23) C(1.68, 0.78)(2.31, 0.50)(3.00, 0.50) L(413.85, 0.50) C(414.54, 0.50)(415.17, 0.78)(415.62, 1.23) C(416.07, 1.68)(416.35, 2.31)(416.35, 3.00) L(416.35, 14.08) C(416.35, 14.77)(416.07, 15.40)(415.62, 15.85) C(415.17, 16.30)(414.54, 16.58)(413.85, 16.58) L(3.00, 16.58) C(2.31, 16.58)(1.68, 16.30)(1.23, 15.85) C(0.78, 15.40)(0.50, 14.77)(0.50, 14.08) L(0.50, 3.00) C(0.50, 2.31)(0.78, 1.68)(1.23, 1.23) Z stroke #aa3333ff 1.00 Butt Miter main.fol:25:15
+            text (0.00, 14.97) SourceSerif4-Regular 11.00 w 65.04 13 glyph(s) "A cloned box "
+            text (69.04, 14.97) SourceSerif4-Regular 11.00 w 408.85 85 glyph(s) "keeps its padding and borders on both sides of each part where the line breaks in the"
+            shape (0.00, 24.81) M(3.00, 0.00) L(172.80, 0.00) C(174.46, 0.00)(175.80, 1.34)(175.80, 3.00) L(175.80, 14.08) C(175.80, 15.74)(174.46, 17.08)(172.80, 17.08) L(3.00, 17.08) C(1.34, 17.08)(0.00, 15.74)(0.00, 14.08) L(0.00, 3.00) C(0.00, 1.34)(1.34, 0.00)(3.00, 0.00) Z fill #ffe0e0ff NonZero main.fol:25:15
+            shape (0.00, 24.81) M(1.23, 1.23) C(1.68, 0.78)(2.31, 0.50)(3.00, 0.50) L(172.80, 0.50) C(173.49, 0.50)(174.11, 0.78)(174.57, 1.23) C(175.02, 1.68)(175.30, 2.31)(175.30, 3.00) L(175.30, 14.08) C(175.30, 14.77)(175.02, 15.40)(174.57, 15.85) C(174.11, 16.30)(173.49, 16.58)(172.80, 16.58) L(3.00, 16.58) C(2.31, 16.58)(1.68, 16.30)(1.23, 15.85) C(0.78, 15.40)(0.50, 14.77)(0.50, 14.08) L(0.50, 3.00) C(0.50, 2.31)(0.78, 1.68)(1.23, 1.23) Z stroke #aa3333ff 1.00 Butt Miter main.fol:25:15
+            shape (323.77, 25.31) M(0.00, 0.25) L(55.68, 0.25) stroke #333333ff 0.50 Butt Miter main.fol:25:181
+            shape (323.77, 25.31) M(0.00, 15.83) L(55.68, 15.83) stroke #333333ff 0.50 Butt Miter main.fol:25:181
+            shape (323.77, 25.31) M(0.25, 0.00) L(0.25, 16.08) stroke #333333ff 0.50 Butt Miter main.fol:25:181
+            shape (323.77, 25.31) M(55.43, 0.00) L(55.43, 16.08) stroke #333333ff 0.50 Butt Miter main.fol:25:181
+            shape (360.14, 24.06) M(8.40, 0.00) L(8.40, 0.00) C(13.04, 0.00)(16.80, 3.76)(16.80, 8.40) L(16.80, 10.18) C(16.80, 14.82)(13.04, 18.58)(8.40, 18.58) L(8.40, 18.58) C(3.76, 18.58)(0.00, 14.82)(0.00, 10.18) L(0.00, 8.40) C(0.00, 3.76)(3.76, 0.00)(8.40, 0.00) Z fill #dde6ffff NonZero main.fol:25:194
+            shape (360.14, 24.06) M(2.73, 2.73) C(4.18, 1.27)(6.19, 0.38)(8.40, 0.38) L(8.40, 0.38) C(10.62, 0.38)(12.63, 1.27)(14.08, 2.73) C(15.53, 4.18)(16.43, 6.19)(16.43, 8.40) L(16.43, 10.18) C(16.43, 12.40)(15.53, 14.40)(14.08, 15.85) C(12.63, 17.31)(10.62, 18.21)(8.40, 18.21) L(8.40, 18.21) C(6.19, 18.21)(4.18, 17.31)(2.73, 15.85) C(1.27, 14.40)(0.38, 12.40)(0.38, 10.18) L(0.38, 8.40) C(0.38, 6.19)(1.27, 4.18)(2.73, 2.73) Z stroke #3355aaff 0.75 Butt Miter main.fol:25:194
+            text (4.00, 37.20) SourceSerif4-Regular 11.00 w 167.80 36 glyph(s) "middle of it, as a long passage does"
+            text (175.80, 37.20) SourceSerif4-Regular 11.00 w 147.97 35 glyph(s) " and a chip with a pill inside it, "
+            text (326.27, 37.20) SourceSerif4-Regular 11.00 w 33.88 7 glyph(s) "option "
+            text (364.89, 37.20) SourceSerif4-Regular 11.00 w 7.30 1 glyph(s) "A"
+            text (379.45, 37.20) SourceSerif4-Regular 11.00 w 102.44 21 glyph(s) ", ends the paragraph."
