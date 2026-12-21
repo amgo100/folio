@@ -738,6 +738,10 @@ pub enum FooterPiece {
     /// Text the document gives, such as its title: never divided at a
     /// separator inside it, nor kept with the slide number (#1067).
     Field(String),
+    /// How many slides the deck has (`page-count()`, D-1330-1), as text:
+    /// PowerPoint has no field for it, so it does not follow slides added
+    /// in PowerPoint, which the export report says.
+    Count(String),
     /// The slide's number, as PowerPoint's field, which it keeps up to
     /// date. Its slide-number placeholder holds one: a footer's later
     /// numbers are left out.
@@ -865,7 +869,9 @@ impl FooterSplit {
             pieces
                 .iter()
                 .filter_map(|p| match p {
-                    FooterPiece::Text(text) => Some((text.clone(), false)),
+                    FooterPiece::Text(text) | FooterPiece::Count(text) => {
+                        Some((text.clone(), false))
+                    }
                     FooterPiece::Field(text) => Some((text.clone(), true)),
                     FooterPiece::SlideNumber => None,
                 })
@@ -956,7 +962,9 @@ fn pieces_text(pieces: &[FooterPiece]) -> String {
     pieces
         .iter()
         .filter_map(|p| match p {
-            FooterPiece::Text(text) | FooterPiece::Field(text) => Some(text.as_str()),
+            FooterPiece::Text(text) | FooterPiece::Field(text) | FooterPiece::Count(text) => {
+                Some(text.as_str())
+            }
             FooterPiece::SlideNumber => None,
         })
         .collect()
@@ -1778,6 +1786,18 @@ impl Deck {
         let mut media = Media::new("/ppt/media");
         let mut log = ProvenanceLog::new();
         let mut report = ExportReport::new();
+        if self
+            .footer
+            .iter()
+            .any(|p| matches!(p, FooterPiece::Count(_)))
+        {
+            report.direct(
+                "page-count",
+                "footer",
+                crate::report::DirectReason::FixedText,
+                None,
+            );
+        }
         for direct in &self.direct {
             report.direct(
                 &direct.property,
