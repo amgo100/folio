@@ -368,8 +368,8 @@ fn a_heading_joins_only_a_paragraph_of_its_own_steps() {
 #[test]
 fn one_that_shows_nothing_leaves_the_separator_before_it() {
     let world = world(
-        "heading, idea { display: run-in; font-size: 1em; run-in-separator: \" \"; }\nrender idea { body: \"\"; }",
-        "= Head\n\n#idea[Idea]\n\nText.\n",
+        "heading, idea { display: run-in; font-size: 1em; run-in-separator: \" \"; }",
+        "= Head\n\n#idea[#(\"\")]\n\nText.\n",
     );
     let pages = pages(&world);
     assert_eq!(lines(pages.last().unwrap()), ["Head |Text."]);
