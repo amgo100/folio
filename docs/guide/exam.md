@@ -21,9 +21,10 @@ in place of the lines.
 The component comes with Folio; a project that uses it declares it in
 `folio.toml`, as `folio new exam` does. The examples on this
 page are in [`examples/exam`](examples/exam/):
-[`paper`](examples/exam/paper/) (a paper and its mark scheme) and
+[`paper`](examples/exam/paper/) (a paper and its mark scheme),
 [`table`](examples/exam/table/) (the same paper with its mark scheme as a
-table). The full rules are in
+table) and [`grid`](examples/exam/grid/) (a class test with a marks grid).
+The full rules are in
 [SPEC §13.1](../SPEC.md#131-exam).
 
 ## A project for an exam
