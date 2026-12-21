@@ -568,7 +568,7 @@ pub(super) fn lay_with(
                     .as_ref()
                     .is_none_or(|next| next.read != piece.read);
             if ends {
-                let fitted = grid_whole(run, k, end, asm, &mut whole_grid);
+                let fitted = grid_whole(run, k, end, floats, asm, &mut whole_grid);
                 let whole = fitted.as_ref().and_then(|fitted| {
                     let (grid, _) = run.flow.items[leaf.item].stack.last()?;
                     Some((&**grid, fitted))
@@ -911,6 +911,7 @@ fn grid_whole(
     run: &Run<'_>,
     k: usize,
     end: usize,
+    floats: Option<&FloatSet<'_>>,
     asm: &Assembler,
     known: &mut Option<(Location, Option<[f64; 4]>)>,
 ) -> Option<[f64; 4]> {
@@ -953,13 +954,23 @@ fn grid_whole(
         .is_some_and(|open| !open.continued);
     let whole = (ends && opened).then(|| {
         // Its height on the page: its bands as the page laid them, with
-        // their shifts onto the baseline grid, and its border and padding.
+        // their shifts onto the baseline grid, what stands between them,
+        // floats placed here included, and its border and padding.
         let inset = block.inset();
-        let height = run.leaves[..end]
-            .iter()
-            .filter(|leaf| (first..=last).contains(&leaf.item))
-            .fold(inset.top + inset.bottom, |sum, leaf| {
-                sum + leaf.shift + leaf.height()
+        let inside = |j: usize| (first..=last).contains(&run.leaves[j].item);
+        let height = (0..end)
+            .filter(|&j| inside(j))
+            .fold(inset.top + inset.bottom, |sum, j| {
+                let leaf = &run.leaves[j];
+                let between = if j > 0 && inside(j - 1) {
+                    let here = floats.map(|f| f.here(j)).unwrap_or_default();
+                    let sizes: Vec<(usize, Abs, Abs, Abs)> =
+                        here.iter().map(|(_, e)| e.here()).collect();
+                    walk_here(run.boundary(j), Walk::Through, &sizes, &mut |_| {})
+                } else {
+                    Abs::zero()
+                };
+                sum + between + leaf.shift + leaf.height()
             });
         super::super::flow::grid_radii(block, Some(height))
     });
