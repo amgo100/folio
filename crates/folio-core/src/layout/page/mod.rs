@@ -1141,6 +1141,8 @@ pub fn frame_pieces(
         },
         host: host.as_ref(),
         call: None,
+        // A frame prints no fields.
+        doc: &[],
     }
     .frame_pieces(text, master)
 }
