@@ -99,10 +99,7 @@ fn lists_the_warnings_for_what_is_not_supported() {
             ":has(heading)",
         ),
         warning(&not_implemented("wrap-sides"), "wrap-sides: both;"),
-        warning(
-            &not_implemented("marker-position"),
-            "marker-position: hanging 8mm;",
-        ),
+        // Hanging markers are laid out (SPEC §4.5, #1332): no warning.
         // `width` sizes no inline element but images and drawings: at a
         // rule that names the element, at the declaration (#580).
         warning(
@@ -196,7 +193,7 @@ fn hints_and_overrides_in_content_warn_as_declarations_do() {
         "",
         "#figure(placement: margin)[]\n\n\
          #figure(placement: here, width@docx: 50%)[]\n\n\
-         #heading(override: (marker-position: \"hanging\", space-before: 2pt))[Forces]\n",
+         #heading(override: (wrap-sides: \"both\", space-before: 2pt))[Forces]\n",
     );
     let compiled = compile(&world, Target::Pdf);
     let not_implemented =
@@ -205,10 +202,7 @@ fn hints_and_overrides_in_content_warn_as_declarations_do() {
         located(&world, &compiled),
         [
             warning(&not_implemented("placement"), "placement: margin"),
-            warning(
-                &not_implemented("marker-position"),
-                "marker-position: \"hanging\""
-            ),
+            warning(&not_implemented("wrap-sides"), "wrap-sides: \"both\""),
         ]
     );
 }
@@ -217,7 +211,7 @@ fn hints_and_overrides_in_content_warn_as_declarations_do() {
 fn scoped_rules_warn_only_when_they_apply() {
     let world = world(
         "",
-        "#rule @target docx heading { marker-position: hanging; }\n\
+        "#rule @target docx heading { wrap-shape: contour; }\n\
          #rule @variant markscheme emph { wrap-sides: both; }\n\
          #rule strong { wrap-sides: both; }\n\
          Text.\n",
@@ -240,7 +234,7 @@ fn scoped_rules_warn_only_when_they_apply() {
     assert_eq!(
         docx,
         [
-            "`marker-position` is not implemented yet, so this declaration has no effect",
+            "`wrap-shape` is not implemented yet, so this declaration has no effect",
             "`wrap-sides` is not implemented yet, so this declaration has no effect",
         ]
     );

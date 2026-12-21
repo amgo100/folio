@@ -399,6 +399,16 @@ pub fn splice(
             .trailer
             .map(|t| if t >= range.end { moved(t) } else { t }),
         boxes,
+        // An edit after the markers leaves where they end; one inside
+        // them moves it as it moves the text.
+        hang: paragraph.hang.map(|h| crate::layout::Hang {
+            end: if h.end >= range.end {
+                moved(h.end)
+            } else {
+                h.end
+            },
+            ..h
+        }),
     })
 }
 
@@ -545,7 +555,7 @@ fn info(
 ) -> ParagraphInfo {
     let mut input = input_with(paragraph, props, metrics);
     input.objects = object_metrics(objects);
-    let style = paragraph_style(&paragraph.style, props);
+    let style = paragraph_style(paragraph, props);
     let layout = match lines {
         Lines::Given(layout) => layout,
         Lines::Broken(deadline) => cache.layout(

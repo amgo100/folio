@@ -78,6 +78,41 @@ pub(super) fn is_item(cx: &Cx<'_>, block: &TextBlock) -> bool {
     }
 }
 
+/// Where the text of a paragraph whose markers hang (SPEC §4.5) starts in
+/// Folio's layout, from the start of the outermost list, or element whose
+/// markers hang, among `blocks` (outermost first): the start padding and
+/// border of each block from there in, the gutters among them. Word's
+/// `w:ind` and PowerPoint's `marL` take it, with the gutter as the first
+/// line's hang (D-1332-4).
+pub(crate) fn hanging_start<'b>(
+    props: &folio_core::style::Properties,
+    blocks: impl Iterator<Item = &'b TextBlock>,
+) -> folio_component::Abs {
+    use folio_component::Abs;
+    let blocks: Vec<&TextBlock> = blocks.collect();
+    let list = |b: &TextBlock| {
+        b.part.is_none()
+            && ((b.element.namespace.is_none()
+                && matches!(b.element.name.as_str(), "list" | "enum" | "terms"))
+                || folio_core::layout::hanging(&b.style, props).is_some())
+    };
+    let from = blocks.iter().position(|b| list(b)).unwrap_or(blocks.len());
+    blocks[from..]
+        .iter()
+        .map(|b| {
+            folio_core::layout::BlockBox::of(
+                &b.style,
+                props,
+                b.span,
+                Abs::zero(),
+                Abs::pt(14_400.0),
+            )
+            .content()
+            .0
+        })
+        .fold(Abs::zero(), |a, b| a + b)
+}
+
 /// The indent of the paragraphs of a list item `depth` levels deep, at
 /// most nine levels, as Word's lists have.
 pub(super) fn indent(depth: u8) -> i32 {
@@ -429,8 +464,12 @@ fn plan(
         Kind::Heading => values.len(),
         _ => 1,
     };
+    // A hanging number is followed by a tab to its text, at the
+    // paragraph's indent (SPEC §4.5).
+    let hangs = folio_core::layout::hanging(&block.style, cx.props).is_some();
     let suffix = match kind {
-        Kind::Heading => Suffix::Space,
+        Kind::Heading if !hangs => Suffix::Space,
+        Kind::Heading => Suffix::Tab,
         Kind::Cell => Suffix::Nothing,
         Kind::Item | Kind::Bullet => Suffix::Tab,
     };
