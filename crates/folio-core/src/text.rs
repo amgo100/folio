@@ -306,6 +306,10 @@ pub struct TextBlock {
     /// project declares, which layout sets in the margin column; `false`
     /// for parts (#1334).
     pub margin: bool,
+    /// Whether it is the block of an element of kind `note`, wherever its
+    /// `placement` sets it: a note to the tagger (SPEC §7.6); `false` for
+    /// a footnote and for parts.
+    pub note: bool,
     /// What the element's template draws behind its block (SPEC §5.3);
     /// `None` for an element without a backdrop, for one a variant shows
     /// as a space and for parts.
@@ -386,11 +390,15 @@ pub struct TextParagraph {
     pub trailer: Option<usize>,
     /// Where text that hangs past the end of its line starts: the gap
     /// before a trailer with `trailer-position: margin` (D-1343-1).
-    pub hang: Option<usize>,
+    pub hung_from: Option<usize>,
     /// The boxes of the inline elements in it that draw one (SPEC §7.2):
     /// a background, a border or padding around their text, outer boxes
     /// before the boxes inside them.
     pub boxes: EcoVec<TextBox>,
+    /// The markers it starts with that hang before its text (SPEC §4.5,
+    /// `marker-position: hanging`), or `None` where it starts with none
+    /// or they are set inside its first line.
+    pub hang: Option<crate::layout::Hang>,
 }
 
 /// The box of an inline element (SPEC §7.2): the bytes of its paragraph's
@@ -478,6 +486,10 @@ pub struct TextImage {
     pub width: Value,
     /// Its `alt` text, the description PDF/UA-1 asks for (SPEC §11.1).
     pub alt: Option<EcoString>,
+    /// The computed `aspect-ratio`, `object-fit`, `object-position` and
+    /// `border-radius` of its element, which crop, place and clip the
+    /// image in its box (SPEC §7.2, #1633).
+    pub fit: [Value; 4],
 }
 
 /// The style and face of a segment of a paragraph.
@@ -560,8 +572,9 @@ pub fn text(db: &dyn Db, build: Build<'_>) -> Option<Text> {
             objects: p.objects.clone(),
             notes: p.notes.clone(),
             trailer: p.trailer,
-            hang: p.hang,
+            hung_from: p.hung_from,
             boxes: p.boxes.clone(),
+            hang: p.hang,
         })
         .collect();
     Some(Text {
@@ -616,10 +629,12 @@ pub struct CollectedParagraph {
     pub notes: EcoVec<TextAnchor>,
     /// As [`TextParagraph::trailer`].
     pub trailer: Option<usize>,
-    /// As [`TextParagraph::hang`].
-    pub hang: Option<usize>,
+    /// As [`TextParagraph::hung_from`].
+    pub hung_from: Option<usize>,
     /// As [`TextParagraph::boxes`].
     pub boxes: EcoVec<TextBox>,
+    /// As [`TextParagraph::hang`].
+    pub hang: Option<crate::layout::Hang>,
     /// Where each `#pause` in it stands in its text, with the pause's
     /// instance (SPEC §10.1): a pause shows nothing, so the targets that
     /// show steps by hiding the text after it (PPTX's split slides) find
@@ -708,6 +723,8 @@ fn collector<'a>(
         maths: Vec::new(),
         notes: Vec::new(),
         in_note: false,
+        noting: None,
+        staying: None,
         left_out_note: false,
         continued: Vec::new(),
         template_grids: 0,
@@ -777,8 +794,9 @@ pub(crate) fn furniture_text<'db>(db: &'db dyn Db, key: FurnitureKey<'db>) -> Op
             objects: p.objects,
             notes: p.notes,
             trailer: p.trailer,
-            hang: p.hang,
+            hung_from: p.hung_from,
             boxes: p.boxes,
+            hang: p.hang,
         })
         .collect();
     Some(Text {
@@ -861,6 +879,12 @@ struct Collector<'a> {
     notes: Vec<Option<TextBlock>>,
     /// Whether it collects a footnote's blocks.
     in_note: bool,
+    /// The note whose blocks are collected next, which is set in the margin
+    /// or at the foot, not anchored again.
+    noting: Option<Location>,
+    /// The block placed in the margin from inside a note that is collected
+    /// next, as a block of that note.
+    staying: Option<Location>,
     /// Whether the inline content just set ended at a footnote Resolve left
     /// out, after a space or at the start of the text, so that a space
     /// right after it is dropped.
@@ -928,6 +952,8 @@ struct Builder {
     /// The boxes of the inline elements that draw one, in the order they
     /// close.
     boxes: Vec<TextBox>,
+    /// The markers it starts with, where they hang (SPEC §4.5).
+    hang: Option<crate::layout::Hang>,
 }
 
 /// A quotation mark of markup, in a style and its language.
@@ -984,11 +1010,19 @@ impl Collector<'_> {
         } else {
             None
         };
-        let float = part.is_none() && element.kind == ElementKind::Float;
+        let role = self.role(element, style);
+        let float = part.is_none()
+            && (role == LayoutRole::Float
+                || (element.kind == ElementKind::Float && role != LayoutRole::Margin));
         if float {
             self.float_hints(element, style);
         }
-        let margin = part.is_none() && is_margin_note(element);
+        let stays = part.is_none() && self.staying.take_if(|at| *at == element.location).is_some();
+        let margin = part.is_none() && role == LayoutRole::Margin && !stays;
+        let note = part.is_none() && declared_role(element) == LayoutRole::Margin;
+        if part.is_none() && !self.laid_out {
+            self.kept_by_kind(element, style);
+        }
         self.blocks.push(TextBlock {
             style: style.clone(),
             span: element.span,
@@ -1000,6 +1034,7 @@ impl Collector<'_> {
             number,
             float,
             margin,
+            note,
             backdrop: None,
         });
     }
@@ -1057,6 +1092,17 @@ impl Collector<'_> {
     /// Collects the paragraphs of an element and its descendants, in a
     /// block of the element's.
     fn element(&mut self, element: &Element, node: &StyledNode) {
+        if self.anchors_only(element, node) {
+            return;
+        }
+        let noting = self.noting.take();
+        if noting != Some(element.location)
+            && self.measuring != Some(element.location)
+            && self.role(element, &node.style) == LayoutRole::Margin
+        {
+            self.margin_block(element, node);
+            return;
+        }
         // A slide's block is as large as its master makes it, and the
         // block of an element sized as a picture as wide as its parent's
         // content: `width` sizes the picture (SPEC §7.2, §10.4). Any other
@@ -1137,6 +1183,190 @@ impl Collector<'_> {
         }
     }
 
+    /// Where layout puts `element`, styled `style`, in this build.
+    fn role(&self, element: &Element, style: &ComputedStyle) -> LayoutRole {
+        if self.laid_out {
+            layout_role(element, style, self.props)
+        } else {
+            // Word and PowerPoint place elements by their kind.
+            declared_role(element)
+        }
+    }
+
+    /// Warns that Word and PowerPoint leave `element` where its kind puts
+    /// it, where its `placement` asks for another place (#966).
+    fn kept_by_kind(&mut self, element: &Element, style: &ComputedStyle) {
+        let asked = layout_role(element, style, self.props);
+        let declared = declared_role(element);
+        // Their floats stay in the flow with `placement: here`.
+        if asked == declared || (declared == LayoutRole::Float && asked == LayoutRole::Flow) {
+            return;
+        }
+        let key = eco_format!("kept-by-kind:{}:{asked:?}", element.name);
+        if !self.reported.insert(key) {
+            return;
+        }
+        let place = match declared {
+            LayoutRole::Flow => "in the text",
+            LayoutRole::Float => "as a float",
+            LayoutRole::Margin => "as a margin note",
+        };
+        diag::report(
+            self.db,
+            Diagnostic::warning(
+                element.span,
+                eco_format!(
+                    "the `placement` of `{}` is not implemented in Word and PowerPoint yet, so \
+                     it is set {place}",
+                    element.name
+                ),
+            ),
+        );
+    }
+
+    /// Whether the innermost blocks open are in a table cell.
+    fn in_table_cell(&self) -> bool {
+        self.blocks
+            .iter()
+            .any(|b| matches!(b.table, Some(TableRole::Cell(_))))
+    }
+
+    /// Whether a block open is a float that may leave the flow.
+    fn in_float(&self) -> bool {
+        let placement = builtin_id!("placement");
+        self.blocks.iter().any(|b| {
+            b.float
+                && !matches!(
+                    b.style.value(self.props, placement),
+                    Some(Value::Keyword(k)) if k.as_str() == "here"
+                )
+        })
+    }
+
+    /// Collects a block that stands in the margin beside the flow it is
+    /// written in (`placement: margin`, SPEC §7.6): a block of its parent,
+    /// which layout takes out of the flow as it does a float. Inside a note
+    /// it is a block of the note, which stands in the margin or at the foot
+    /// already. In a table cell or a float no margin column sets it.
+    fn margin_block(&mut self, element: &Element, node: &StyledNode) {
+        let declared = declared_role(element) == LayoutRole::Margin;
+        if self.in_note {
+            if declared {
+                self.note_in_note(element, true);
+            } else {
+                self.noting = Some(element.location);
+                self.staying = Some(element.location);
+                self.element(element, node);
+            }
+            return;
+        }
+        let within = match (self.in_table_cell(), self.in_float()) {
+            (true, _) => Some("a table cell"),
+            (_, true) if !declared => Some("a float"),
+            _ => None,
+        };
+        if let Some(within) = within {
+            self.report_once(
+                eco_format!("margin-within:{:?}", element.location),
+                Diagnostic::error(
+                    element.span,
+                    eco_format!(
+                        "this `{}` is placed in the margin from inside {within}, where no margin \
+                         column sets it",
+                        element.name
+                    ),
+                )
+                .with_hint("move it out into the text, or set it there with `placement: here`"),
+            );
+            return;
+        }
+        let in_note = std::mem::replace(&mut self.in_note, true);
+        let markers = std::mem::take(&mut self.markers);
+        self.noting = Some(element.location);
+        self.element(element, node);
+        self.markers = markers;
+        self.in_note = in_note;
+    }
+
+    /// Collects a paragraph the document model made of nothing but notes
+    /// and blocks that show nothing in its line: what stands between two
+    /// blocks, such as a margin note on its own, stands beside the flow or
+    /// in it as a block, and leaves no empty line. `false`, with nothing
+    /// collected, for any other element, and for a note whose number its
+    /// anchor shows.
+    fn anchors_only(&mut self, element: &Element, node: &StyledNode) -> bool {
+        if !self.laid_out
+            || self.in_note
+            || !is_builtin(&element.name, "paragraph")
+            || node.template.is_some()
+            || !self.markers.is_empty()
+            || self.resolution.marker(element.location).is_some()
+            || self.spaces.contains_key(&(element.location, None))
+            || self.in_table_cell()
+            || self.in_float()
+        {
+            return false;
+        }
+        let Some(eval::Value::Content(body)) = element.field(BODY) else {
+            return false;
+        };
+        let mut kids = StyledChildren::new(node);
+        let mut found = Vec::new();
+        for child in body.nodes() {
+            match child {
+                Node::Space(_) => {}
+                Node::Element(child)
+                    if child.kind != ElementKind::Inline
+                        && !is_builtin(&child.name, "footnote") =>
+                {
+                    let Some(styled) = kids.element(child) else {
+                        return false;
+                    };
+                    let marked = self
+                        .resolution
+                        .marker(child.location)
+                        .is_some_and(|m| m.part.is_none() && !m.text.is_empty());
+                    if self.resolution.is_left_out(child.location)
+                        || (marked
+                            && child.kind == ElementKind::Note
+                            && self.role(child, &styled.style) == LayoutRole::Margin)
+                    {
+                        return false;
+                    }
+                    found.push((child, styled));
+                }
+                _ => return false,
+            }
+        }
+        if found.is_empty() {
+            return false;
+        }
+        for (child, styled) in found {
+            self.element(child, styled);
+        }
+        true
+    }
+
+    /// Warns of a note inside a note, which is not placed: a margin note
+    /// (`margin`) or a footnote.
+    fn note_in_note(&mut self, element: &Element, margin: bool) {
+        // A margin note, a declared one too, names itself (#1334).
+        let (message, hint) = match margin {
+            false => (
+                "a footnote inside a footnote is not placed, so the output shows only its marker",
+                "write its text into the outer footnote",
+            ),
+            true => (
+                "a margin note inside a note is not placed, so the output shows only its marker",
+                "write its text into the outer note",
+            ),
+        };
+        self.report_once(
+            "footnote-in-footnote".into(),
+            Diagnostic::warning(element.span, message).with_hint(hint),
+        );
+    }
+
     /// Records a space of `element` (SPEC §6.3), with the block of the
     /// content it measures, collected into a tree of its own, in no block
     /// of the document's, as a footnote's blocks are; markers waiting for
@@ -1214,6 +1444,7 @@ impl Collector<'_> {
                 number: None,
                 float: false,
                 margin: false,
+                note: false,
                 backdrop: None,
             });
             self.pieces(element, node, &header.items, &header.style);
@@ -1568,6 +1799,7 @@ impl Collector<'_> {
             number: None,
             float: false,
             margin: false,
+            note: false,
             backdrop: None,
         });
         self.pieces(element, node, &block.children, &block.style);
@@ -1629,6 +1861,8 @@ impl Collector<'_> {
                 loaded: loaded.clone(),
                 width: width.clone(),
                 alt: alt.clone(),
+                // A template's image fills its box, at its own shape.
+                fit: std::array::from_fn(|_| Value::Auto),
             }),
             Err(message) => {
                 report(self, message.clone(), true);
@@ -1986,7 +2220,7 @@ impl Collector<'_> {
             self.finish_as(own, &node.style, element.span, element.location);
             if let Some(paragraph) = self.pending.get_mut(before) {
                 paragraph.trailer = flush.then_some(at);
-                paragraph.hang = hung.then_some(0);
+                paragraph.hung_from = hung.then_some(0);
             }
             return;
         };
@@ -2021,7 +2255,7 @@ impl Collector<'_> {
         // A paragraph that ends with two trailers sets the first flush,
         // and the second after it.
         paragraph.trailer = paragraph.trailer.or(flush.then_some(base + start));
-        paragraph.hang = paragraph.hang.or(hung.then_some(base));
+        paragraph.hung_from = paragraph.hung_from.or(hung.then_some(base));
     }
 
     /// The text of a trailer's pieces, with spaces that do not break, into
@@ -2112,6 +2346,7 @@ impl Collector<'_> {
         let root = self.root.take();
         let markers = std::mem::take(&mut self.markers);
         let in_note = std::mem::replace(&mut self.in_note, true);
+        self.noting = Some(element.location);
         self.element(element, node);
         self.in_note = in_note;
         let note = self.root.take();
@@ -2310,6 +2545,13 @@ impl Collector<'_> {
             self.owner = owner;
             return;
         }
+        let role = self.role(element, style);
+        // A block placed in the margin from inside a note, a cell or a
+        // float is collected, or refused, as a block there.
+        let page_note = is_builtin(&element.name, "footnote")
+            || role == LayoutRole::Margin
+                && (element.kind == ElementKind::Note
+                    || !(self.in_note || self.in_table_cell() || self.in_float()));
         match element.kind {
             ElementKind::Inline => {}
             // A footnote: its marker here, its blocks at the foot of the
@@ -2317,35 +2559,16 @@ impl Collector<'_> {
             // A footnote Resolve left out has no marker, note or number
             // (SPEC §7.8, D-350-1); the space after it goes, so that the
             // spaces around it make one.
-            ElementKind::Note
-                if is_page_note(element) && self.resolution.is_left_out(element.location) =>
-            {
+            _ if page_note && self.resolution.is_left_out(element.location) => {
                 self.left_out_note = out.text.is_empty() || out.text.ends_with(' ');
                 return;
             }
             // A sidenote is anchored as a footnote is: layout sets it in
             // the margin column, or at the page's foot where the page has
             // none wide enough (SPEC §7.6).
-            ElementKind::Note if is_page_note(element) => {
+            _ if page_note => {
                 if self.in_note {
-                    // A margin note, a declared one too, names itself
-                    // (#1334).
-                    let (message, hint) = match is_margin_note(element) {
-                        false => (
-                            "a footnote inside a footnote is not placed, so the output shows \
-                             only its marker",
-                            "write its text into the outer footnote",
-                        ),
-                        true => (
-                            "a margin note inside a note is not placed, so the output shows \
-                             only its marker",
-                            "write its text into the outer note",
-                        ),
-                    };
-                    self.report_once(
-                        "footnote-in-footnote".into(),
-                        Diagnostic::warning(element.span, message).with_hint(hint),
-                    );
+                    self.note_in_note(element, role == LayoutRole::Margin);
                 }
                 let index = self.notes.len();
                 self.notes.push(None);
@@ -2655,6 +2878,18 @@ impl Collector<'_> {
                 Some(eval::Value::Str(alt)) => Some(alt.clone()),
                 _ => None,
             },
+            fit: [
+                builtin_id!("aspect-ratio"),
+                builtin_id!("object-fit"),
+                builtin_id!("object-position"),
+                builtin_id!("border-radius"),
+            ]
+            .map(|id| {
+                node.style
+                    .value(self.props, id)
+                    .cloned()
+                    .unwrap_or(Value::Auto)
+            }),
         }
     }
 
@@ -2979,8 +3214,14 @@ impl Collector<'_> {
     }
 
     /// A new paragraph, which starts with the markers waiting for one.
+    /// Where the innermost marker's element hangs its marker
+    /// (`marker-position: hanging`), they all hang in its gutter.
     fn builder(&mut self) -> Builder {
         let mut builder = Builder::default();
+        let gutter = self
+            .markers
+            .last()
+            .and_then(|m| crate::layout::hanging(&m.style, self.props));
         for marker in self.markers.drain(..) {
             builder.push_part(
                 &marker.text,
@@ -2989,6 +3230,14 @@ impl Collector<'_> {
                 TextSource::WHOLE,
                 false,
             );
+        }
+        if let Some(gutter) = gutter
+            && !builder.text.is_empty()
+        {
+            builder.hang = Some(crate::layout::Hang {
+                end: builder.text.len(),
+                gutter,
+            });
         }
         builder
     }
@@ -3038,9 +3287,10 @@ impl Collector<'_> {
             objects: builder.objects.into_iter().collect(),
             notes: builder.anchors.into_iter().collect(),
             trailer: None,
-            hang: None,
+            hung_from: None,
             pauses: builder.pauses.into_iter().collect(),
             boxes,
+            hang: builder.hang,
         });
     }
 
@@ -3481,17 +3731,54 @@ pub(crate) fn is_inline(content: &Content) -> bool {
     })
 }
 
-/// Whether `element` is a note that layout places by its anchor's page: a
-/// footnote, or a margin note (SPEC §7.6, §7.8).
-pub(crate) fn is_page_note(element: &Element) -> bool {
-    is_builtin(&element.name, "footnote") || is_margin_note(element)
+/// Where layout puts an element (SPEC §7.5): what its `placement` asks
+/// for, or, where that is `auto`, what its declared kind says (§4.3).
+#[derive(Debug, Copy, Clone, Eq, PartialEq)]
+pub(crate) enum LayoutRole {
+    /// In the flow, or in a line, where it is written.
+    Flow,
+    /// Placed by the page builder, as a figure is.
+    Float,
+    /// In the margin column beside its anchor (SPEC §7.6).
+    Margin,
 }
 
-/// Whether `element` is a margin note (SPEC §7.6): an element of kind
-/// `note` other than the footnote, so a sidenote, a margin figure, or one
-/// a component or the project declares (#1334).
-pub(crate) fn is_margin_note(element: &Element) -> bool {
-    element.kind == ElementKind::Note && !is_builtin(&element.name, "footnote")
+/// The layout role of `element` styled `style`. Inline elements, slides,
+/// footnotes and the parts lists and tables are made of stay what their
+/// kind says.
+pub(crate) fn layout_role(
+    element: &Element,
+    style: &ComputedStyle,
+    props: &Properties,
+) -> LayoutRole {
+    let fixed = matches!(element.kind, ElementKind::Inline | ElementKind::Slide)
+        || element.name.namespace.is_none()
+            && matches!(
+                element.name.name.as_str(),
+                "footnote" | "doc" | "cell" | "list-item" | "enum-item" | "terms-item"
+            );
+    if fixed {
+        return declared_role(element);
+    }
+    match style.value(props, builtin_id!("placement")) {
+        Some(Value::Keyword(k)) => match k.as_str() {
+            "here" => LayoutRole::Flow,
+            "margin" => LayoutRole::Margin,
+            _ => LayoutRole::Float,
+        },
+        _ => declared_role(element),
+    }
+}
+
+/// The layout role the kind of `element` gives it: that of `placement:
+/// auto`. A note other than the footnote is a margin note, so a sidenote,
+/// a margin figure, or one a component or the project declares (#1334).
+pub(crate) fn declared_role(element: &Element) -> LayoutRole {
+    match element.kind {
+        ElementKind::Float => LayoutRole::Float,
+        ElementKind::Note if !is_builtin(&element.name, "footnote") => LayoutRole::Margin,
+        _ => LayoutRole::Flow,
+    }
 }
 
 /// Whether the template an element is shown with places the instances of

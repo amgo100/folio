@@ -316,7 +316,9 @@ pub fn splice(
             .windows(2)
             .all(|w| w[0].range.end == w[1].range.start)
         && replaced.iter().all(|s| s.location == location);
-    if !whole {
+    // Hanging markers are not typed into: an edit among them takes the
+    // full path (SPEC §4.5).
+    if !whole || paragraph.hang.is_some_and(|h| range.start < h.end) {
         return None;
     }
     let mut sources: EcoVec<TextSource> = paragraph.sources[..first].iter().cloned().collect();
@@ -398,10 +400,12 @@ pub fn splice(
         trailer: paragraph
             .trailer
             .map(|t| if t >= range.end { moved(t) } else { t }),
-        hang: paragraph
-            .hang
+        hung_from: paragraph
+            .hung_from
             .map(|t| if t >= range.end { moved(t) } else { t }),
         boxes,
+        // The markers come before any text typed: an edit leaves them.
+        hang: paragraph.hang,
     })
 }
 

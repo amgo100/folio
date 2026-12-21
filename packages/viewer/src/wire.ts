@@ -42,7 +42,16 @@ export interface BoxItem { kind: "box"; rect: Rect }
 export interface ImageItem {
   kind: "image"; rect: Rect; format: number; bytes: Uint8Array;
   key: string | null; known: boolean; orientation: number;
+  /**
+   * Where the whole image is drawn when it does not fill its box as it
+   * is (cropped, fitted or rounded): `view`, shown only inside `rect`
+   * within corners of `radii` (top left, top right, bottom right, bottom
+   * left). `null` stretches it over `rect`.
+   */
+  clip: ImageClip | null;
 }
+/** How an image is cropped and clipped ([`ImageItem.clip`]). */
+export interface ImageClip { view: Rect; radii: [number, number, number, number] }
 /** A command of a later version of the format, which draws nothing. */
 export interface UnknownItem { kind: "unknown" }
 /** An item of a display list. */
@@ -479,7 +488,16 @@ function command(tag: number, r: Reader): Item {
         orientation = r.u8();
         if (orientation < 1 || orientation > 8) throw new DecodeError("an image's orientation is not 1 to 8");
       }
-      return { kind: "image", rect, format, bytes, key, known, orientation };
+      // How it is cropped and clipped, from a server that sends it, only
+      // where it does not fill its box as it is.
+      let clip: ImageClip | null = null;
+      if (key !== null && r.left() >= 1) {
+        if (r.u8() !== 1) throw new DecodeError("an image's clip flag is not 1");
+        const view = r.rect();
+        const radii: [number, number, number, number] = [r.f32(), r.f32(), r.f32(), r.f32()];
+        clip = { view, radii };
+      }
+      return { kind: "image", rect, format, bytes, key, known, orientation, clip };
     }
     default: return { kind: "unknown" }; // A command of a later version.
   }
