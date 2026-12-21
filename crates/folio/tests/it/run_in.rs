@@ -502,3 +502,29 @@ fn mirror(world: &World) -> Nodes {
     walk(&nodes, &mut out);
     Nodes(out)
 }
+
+#[test]
+fn a_hanging_bullet_hangs_before_a_run_in_element() {
+    let world = world(
+        "idea { display: run-in; }\nlist-item { marker-position: hanging 8mm; }",
+        "- #idea[Idea]\n\n  Text.\n",
+    );
+    assert_eq!(diagnostics(&world, Target::Pdf), []);
+    let page = &pages(&world)[0];
+    assert_eq!(lines(page), ["•\u{a0}|Idea\u{2003}|Text."]);
+    let mut starts = Vec::new();
+    lefts(&page.fragment, Abs::zero(), &mut starts);
+    let gutter = starts[1].to_pt() - starts[0].to_pt();
+    assert!((gutter - Abs::mm(8.0).to_pt()).abs() < 0.01, "{gutter}");
+}
+
+/// Where each run of a fragment starts.
+fn lefts(fragment: &Fragment, x: Abs, out: &mut Vec<Abs>) {
+    for (pos, item) in &fragment.items {
+        match item {
+            FragmentItem::Group(group) => lefts(group, x + pos.x, out),
+            FragmentItem::Text(_) => out.push(x + pos.x),
+            _ => {}
+        }
+    }
+}

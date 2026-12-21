@@ -491,7 +491,7 @@ type StyleBuild = (Styled, EcoVec<(Location, u32)>, EcoVec<(Location, Span)>);
 pub(crate) fn styled_with_steps<'a>(
     db: &'a dyn Db,
     build: Build<'a>,
-    steps: HashMap<Location, EcoVec<Decl>>,
+    steps: HashMap<Location, EcoVec<StepDecl>>,
     base: &'a StyledNode,
     affected: HashSet<Location>,
 ) -> Option<StyledNode> {
@@ -930,7 +930,18 @@ fn collect_child_rules<'a>(child: Child<'a>, out: &mut Vec<&'a SyntaxNode>) {
 /// and the local declarations.
 /// A node's parent style, rules and declarations, and whether it is a root
 /// of `rem` lengths ([`Styler::set_rooting`]).
-type MemoKey = (Option<ComputedStyle>, EcoVec<u32>, EcoVec<Decl>, bool);
+type MemoKey = (
+    Option<ComputedStyle>,
+    EcoVec<u32>,
+    EcoVec<Decl>,
+    bool,
+    EcoVec<Option<u32>>,
+);
+
+/// A declaration of a step's `:step` rules or of state rules, with the
+/// order of its rule: what its uses of tokens are found by where its span
+/// is shared, as a component's default sheet's is ([`UseKey`]).
+pub(crate) type StepDecl = (Option<u32>, Decl);
 
 struct Walker<'a> {
     db: &'a dyn Db,
@@ -1027,8 +1038,9 @@ struct Walker<'a> {
     /// parent saw among its own siblings ([`styled_block`]).
     fixed: Option<(SiblingsKey, NodeView, NodeView)>,
     /// The declarations of a step's `:step` rules, by the element they
-    /// match ([`styled_with_steps`]).
-    step_decls: Option<HashMap<Location, EcoVec<Decl>>>,
+    /// match ([`styled_with_steps`]), each with its rule's order.
+    step_decls: Option<HashMap<Location, EcoVec<StepDecl>>>,
+
     /// The nodes of the style stage's tree, by element, and the elements to
     /// style again: any other element keeps its node ([`styled_with_steps`]).
     reuse: Option<(HashMap<Location, &'a StyledNode>, HashSet<Location>)>,
@@ -1117,11 +1129,15 @@ impl<'a> Walker<'a> {
             _ => false,
         };
         // A step's `:step` rules (SPEC §10.2), above the rules that match
-        // and below the element's own declarations.
+        // and below the element's own declarations, with their rules'
+        // orders, by which their uses of tokens are found (#1661).
+        let mut orders: EcoVec<Option<u32>> = EcoVec::new();
         if let (Some(steps), Child::Element(element)) = (&self.step_decls, child)
             && let Some(decls) = steps.get(&element.location)
         {
-            local.extend(decls.iter().cloned());
+            orders = local.iter().map(|_| None).collect();
+            orders.extend(decls.iter().map(|(order, _)| *order));
+            local.extend(decls.iter().map(|(_, decl)| decl.clone()));
         }
         let mut own = match child {
             Child::Element(element) => self.inline(element, kept && !ruled_out),
@@ -1129,7 +1145,7 @@ impl<'a> Walker<'a> {
         };
         let before_own = local.len();
         local.extend(own.iter().cloned());
-        let (mut style, mut font) = self.compute_with_font(parent, &matched, &local);
+        let (mut style, mut font) = self.compute_ordered(parent, &matched, &local, &orders);
         // An element the rules hide that shows itself again, by its own
         // `display`, is kept: its declarations are checked after all.
         if let Child::Element(element) = child
@@ -1139,7 +1155,7 @@ impl<'a> Walker<'a> {
             own = self.inline(element, true);
             local.truncate(before_own);
             local.extend(own.iter().cloned());
-            (style, font) = self.compute_with_font(parent, &matched, &local);
+            (style, font) = self.compute_ordered(parent, &matched, &local, &orders);
         }
         // In a build of slides, the `doc` element takes the style of the
         // `body` placeholder of the deck's slide master, a slide on another
@@ -1195,7 +1211,7 @@ impl<'a> Walker<'a> {
             with.extend(placeholder.iter().copied());
             with.make_mut().sort_unstable();
             self.styler.set_rooting(own_master);
-            (style, font) = self.compute_with_font(parent, &with, &local);
+            (style, font) = self.compute_ordered(parent, &with, &local, &orders);
             self.styler.set_rooting(false);
         }
         if let (Child::Element(_), Some(font)) = (child, font) {
@@ -1722,11 +1738,25 @@ impl<'a> Walker<'a> {
         matched: &EcoVec<u32>,
         local: &EcoVec<Decl>,
     ) -> (ComputedStyle, Option<Span>) {
+        self.compute_ordered(parent, matched, local, &EcoVec::new())
+    }
+
+    /// [`Self::compute_with_font`], with the rule order of each of the
+    /// `local` declarations that come from a rule, by index: a step's or a
+    /// state's (#1661), so that a subtree's tokens reach them.
+    fn compute_ordered(
+        &mut self,
+        parent: Option<&ComputedStyle>,
+        matched: &EcoVec<u32>,
+        local: &EcoVec<Decl>,
+        orders: &EcoVec<Option<u32>>,
+    ) -> (ComputedStyle, Option<Span>) {
         let key = (
             parent.cloned(),
             matched.clone(),
             local.clone(),
             self.styler.rooting(),
+            orders.clone(),
         );
         if let Some(found) = self.memo.get(&key) {
             return found.clone();
@@ -1759,7 +1789,12 @@ impl<'a> Walker<'a> {
                         .iter()
                         .map(|d| (Some(rule.priority.order), d))
                 })
-                .chain(local.iter().map(|d| (None, d)));
+                .chain(
+                    local
+                        .iter()
+                        .enumerate()
+                        .map(|(i, d)| (orders.get(i).copied().flatten(), d)),
+                );
             ordered
                 .map(|(order, d)| match self.at_scope(d, order, &scope) {
                     Some(value) => Decl { value, ..d.clone() },
