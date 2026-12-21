@@ -184,6 +184,7 @@ pub(super) fn export_blocks<'a>(cx: &mut Cx<'a>, blocks: &[ExportBlock], owner: 
                         }
                         TextFlow::Paragraph(index) if own => {
                             let paragraph = &cx.collected.paragraphs[*index];
+                            cx.paragraph_at = Some(*index);
                             cx.paragraph(paragraph);
                         }
                         _ => {}
@@ -614,6 +615,7 @@ pub(super) fn body<'a>(cx: &mut Cx<'a>, block: &'a TextBlock) {
             TextFlow::Paragraph(index) => {
                 let paragraph = &cx.collected.paragraphs[*index];
                 cx.render.floats.next = Some(*index);
+                cx.paragraph_at = Some(*index);
                 cx.paragraph(paragraph);
                 cx.render.floats.next = None;
             }
