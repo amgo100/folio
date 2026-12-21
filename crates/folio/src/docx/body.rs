@@ -309,8 +309,11 @@ impl<'a> Cx<'a> {
             }
         }
         let start = self.drafts.len();
+        let hang = self.hang;
         if float.is_some() {
             self.render.floats.open += 1;
+            // A text box cuts off what reaches past it.
+            self.hang = Hang::Never;
         }
         // The generic export of a render template (SPEC §5.3), where it is
         // not the element's text, in place of what the block holds; a
@@ -375,6 +378,7 @@ impl<'a> Cx<'a> {
         }
         if let Some(kind) = float {
             self.render.floats.open -= 1;
+            self.hang = hang;
             let end = self.drafts.len();
             if end > start {
                 let space =
@@ -766,7 +770,9 @@ impl<'a> Cx<'a> {
             start: &start,
         };
         let mut items = self.runs(&context, &mut format);
+        // Right-to-left text hangs nothing in Folio's layout either.
         if paragraph.hang.is_some()
+            && paragraph.shaped.level.is_multiple_of(2)
             && let Some(tab) = format.end_tab
         {
             self.hang(at, tab, &mut format);
@@ -971,6 +977,15 @@ impl<'a> Cx<'a> {
         Some(pieces)
     }
 
+    /// Where a trailer may hang now: nowhere in a cell of another
+    /// table, a text box or a footnote.
+    pub(super) fn hanging(&self) -> Hang {
+        match self.note_style {
+            true => Hang::Never,
+            false => self.hang,
+        }
+    }
+
     /// Hangs the trailer of the paragraph of the text stage at `index`
     /// past the end of its lines, at `tab` from the margin (`trailer-position:
     /// margin`, D-1343-1): a tab stop as far in the margin as the trailer
@@ -979,9 +994,9 @@ impl<'a> Cx<'a> {
     /// box, the trailer stands at the end of the line, and the report says
     /// so.
     fn hang(&mut self, index: Option<usize>, tab: u32, format: &mut ParagraphFormat) {
-        let room = match self.hang {
-            Hang::Page if self.note_style => None,
-            Hang::Page => Some(self.page.text_width()),
+        let room = match self.hanging() {
+            // A page's or a column's width, which the tab is set from.
+            Hang::Page => Some(twips(self.width).min(self.page.text_width())),
             Hang::Cell(width) => Some(width),
             Hang::Never => None,
         };

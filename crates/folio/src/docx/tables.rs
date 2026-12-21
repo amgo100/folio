@@ -365,7 +365,7 @@ pub(super) fn grid<'a>(cx: &mut Cx<'a>, block: &'a TextBlock) {
         let sides = [look.top, look.right, look.bottom];
         sides.iter().all(Option::is_none) && look.fill.is_none()
     };
-    let hangs = cx.hang != Hang::Never
+    let hangs = cx.hanging() != Hang::Never
         && (header_rows == 0 || header_rule.is_none())
         && plain(&grid_look)
         && cells
@@ -474,6 +474,7 @@ pub(super) fn grid<'a>(cx: &mut Cx<'a>, block: &'a TextBlock) {
                 }
                 TextFlow::Paragraph(p) => {
                     let paragraph = &cx.collected.paragraphs[*p];
+                    cx.paragraph_at = Some(*p);
                     cx.paragraph(paragraph);
                 }
             }
