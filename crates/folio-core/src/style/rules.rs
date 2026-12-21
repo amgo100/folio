@@ -2784,8 +2784,11 @@ impl<'a> Compiler<'a> {
                 Some(SimpleSelector::Class(class)) if self.is_namespace(ident.get()) => {
                     let class = class.name();
                     // SPEC §5.1: `a.b` is a qualified name when `a` is the
-                    // namespace of a component in use.
-                    self.lint_namespace(ident.get(), ident.span());
+                    // namespace of a component in use. `timer.timer` can
+                    // only mean the element of the component.
+                    if class.get() != ident.get() {
+                        self.lint_namespace(ident.get(), ident.span());
+                    }
                     Some(QualifiedName {
                         namespace: Name::new(ident.get()),
                         name: Name::new(class.get())?,
