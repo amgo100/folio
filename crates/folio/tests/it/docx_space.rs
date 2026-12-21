@@ -380,3 +380,16 @@ fn answer_space_in_a_cell_keeps_only_within_its_cell() {
     );
     assert!(!paragraph_with(&document, "Before the table.").contains("<w:keepNext/>"));
 }
+
+#[test]
+fn an_overlaid_answer_stays_in_the_flow_and_an_empty_one_keeps_its_lines() {
+    let world = world(
+        "figure.answer { display: overlay; rule-lines: 4; placement: wrap; width: 40%; }",
+        "Find it.\n\n#figure(class: \"answer\")[It is 4 m/s.]\n\n\
+         And this.\n\n#figure(class: \"answer\")[]\n\nAfter.\n",
+    );
+    let (document, _) = compile(&world);
+    assert!(document.contains("It is 4"), "{document}");
+    assert!(!document.contains("wp:anchor"), "{document}");
+    assert_eq!(exact_empty(&paragraphs(&document)).len(), 4, "{document}");
+}

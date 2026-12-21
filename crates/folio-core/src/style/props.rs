@@ -544,6 +544,9 @@ fn content_type(functions: &[Name]) -> PropertyType {
         n("page-count"),
         n("first-mark"),
         n("last-mark"),
+        // The document's fields and pieces in boxes (D-1331-1).
+        n("field"),
+        n("piece"),
     ]);
     names.extend(functions.iter().cloned());
     let piece = any_of([PropertyType::Str, PropertyType::Call(names)]);

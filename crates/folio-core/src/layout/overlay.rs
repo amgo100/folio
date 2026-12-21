@@ -260,20 +260,20 @@ impl Over {
         }
     }
 
-    /// How far below the top of the leaf's part from `start` to `end`,
-    /// both from the leaf's own top, the lines a `step` apart that it
-    /// draws are; those of its first part start where the leaf before it
-    /// ends.
-    pub(super) fn lines(self, start: Abs, end: Abs, step: Abs) -> impl Iterator<Item = Abs> {
+    /// How far below the leaf's top the lines a `step` apart are that its
+    /// part ending `end` below it draws: those after the part `before`
+    /// ends at, or, for the leaf's first, after the leaf before it ends.
+    pub(super) fn lines(
+        self,
+        before: Option<Abs>,
+        end: Abs,
+        step: Abs,
+    ) -> impl Iterator<Item = Abs> {
         let index = |y: Abs| (y.to_pt() / step.to_pt() + FUZZ).floor().max(0.0) as usize;
-        let from = if start.to_pt() <= FUZZ {
-            self.from
-        } else {
-            self.top + start
-        };
+        let from = before.map_or(self.from, |before| self.top + before);
         let lines = index(from) + 1..=index(self.top + end);
         lines
             .take(super::MAX_RULE_LINES)
-            .map(move |line| step * line as f64 - self.top - start)
+            .map(move |line| step * line as f64 - self.top)
     }
 }

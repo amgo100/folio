@@ -260,13 +260,19 @@ impl Assembler {
         else {
             return;
         };
-        let start = match (&leaf.line, &leaf.piece) {
+        // Where the leaf's part starts, and where the part before it ends:
+        // the leading between two lines is the lower one's.
+        let (start, before) = match (&leaf.line, &leaf.piece) {
             (Some((info, line)), _) => {
-                let line = &info.layout.lines[*line];
-                line.baseline - line.ascent
+                let lines = &info.layout.lines;
+                let above = line.checked_sub(1).map(|l| &lines[l]);
+                (
+                    lines[*line].baseline - lines[*line].ascent,
+                    above.map(|l| l.baseline + l.descent),
+                )
             }
-            (None, Some(piece)) => piece.from,
-            (None, None) => Abs::zero(),
+            (None, Some(piece)) if piece.from > Abs::zero() => (piece.from, Some(piece.from)),
+            _ => (Abs::zero(), None),
         };
         // The rest of a row or of a layout container from the page before
         // starts on a line.
@@ -277,8 +283,8 @@ impl Assembler {
         let at = if rest { Over::default() } else { at };
         let (x, width) = block.content();
         let width = (width + widen).max(Abs::zero());
-        for line in at.lines(start, start + leaf.height(), grid.step) {
-            let y = y + line - stroke.thickness / 2.0;
+        for line in at.lines(before, start + leaf.height(), grid.step) {
+            let y = y + line - start - stroke.thickness / 2.0;
             if y < open.top {
                 continue;
             }

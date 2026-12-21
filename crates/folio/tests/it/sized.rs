@@ -926,3 +926,75 @@ fn a_table_in_an_answer_keeps_its_rows_together() {
         assert!(close(centre[i] - below[i], by), "{below:?} {centre:?}");
     }
 }
+
+#[test]
+fn rules_in_the_leading_between_lines_are_drawn() {
+    let text = format!("#figure(class: \"answer\")[{}]\n\nAfter.\n", prose(70));
+    for snap in ["none", "block"] {
+        let style = format!(
+            "figure.answer {{ rule-lines: 12; }}\n\
+             figure.answer paragraph {{ grid-snap: {snap}; leading: 1.4em; }}\n"
+        );
+        let (paper, key) = paper_and_key(&style, &text);
+        assert!(page_baselines(&key.pages[0]).len() > 4);
+        assert_same_rules(&paper, &key);
+    }
+}
+
+#[test]
+fn nested_overlays_are_measured_once_each() {
+    // Measured twice at each level, the innermost would be set 3^24 times.
+    let depth = 24;
+    let text = format!(
+        "{}Deep.{}\n",
+        "#figure(class: \"space\")[".repeat(depth),
+        "]".repeat(depth)
+    );
+    let set = pages(&world(
+        "figure.space { display: overlay; space-breakable: true; space-scale: 1.01; }\n",
+        &text,
+    ));
+    assert_eq!(page_baselines(&set.pages[0]).len(), 1);
+}
+
+#[test]
+fn an_empty_breakable_space_breaks_under_its_answer_too() {
+    for body in ["", "$ x = y / z $"] {
+        let text = format!(
+            "{}\n\n#figure(class: \"space\")[{body}]\n\nAfter.\n",
+            prose(150)
+        );
+        let of = |display: &str| {
+            pages(&world(
+                &format!(
+                    "figure.space {{ space-height: 120mm; space-breakable: true; \
+                     display: {display}; }}\n"
+                ),
+                &text,
+            ))
+        };
+        let (paper, key) = (of("space"), of("overlay"));
+        assert_eq!((paper.pages.len(), key.pages.len()), (2, 2), "{body}");
+        let last = |p: &Pages| page_baselines(&p.pages[1])[0].to_pt();
+        let apart = (last(&paper) - last(&key)).abs();
+        assert!(apart < Abs::mm(8.0).to_pt(), "{body} {apart}");
+    }
+}
+
+#[test]
+fn a_plain_space_on_the_pages_grid_is_as_tall_under_its_answer() {
+    let text = format!(
+        "Question.\n\n#figure(class: \"space\")[{}]\n\nAfter.\n",
+        prose(40)
+    );
+    let of = |display: &str| {
+        pages(&world(
+            &format!(
+                "page {{ baseline-grid: 14pt; }}\n\
+                 figure.space {{ space-height: 60mm; display: {display}; }}\n"
+            ),
+            &text,
+        ))
+    };
+    assert_same_end(&of("space"), &of("overlay"));
+}

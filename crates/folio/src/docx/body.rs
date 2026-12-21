@@ -536,7 +536,16 @@ impl<'a> Cx<'a> {
         let props = self.props;
         let boxed = block_box(props, block);
         // What `display: overlay` shows is set without its ruled lines.
-        if !boxed.overlay && self.ruled_lines(block, false) || self.drafts.len() > start {
+        if boxed.overlay && boxed.rules.is_some() && self.drafts.len() > start {
+            let at = self.id(block.span, block.location);
+            self.omitted.push(folio_ooxml::docx::Omitted {
+                property: "rule-lines".into(),
+                element: block.element.to_string(),
+                at: Some(at),
+            });
+            return;
+        }
+        if self.ruled_lines(block, false) || self.drafts.len() > start {
             return;
         }
         let height = boxed.min_height;

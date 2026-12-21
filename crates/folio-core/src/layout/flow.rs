@@ -1243,6 +1243,7 @@ impl Flow {
             .collect();
         let displays = Arc::new(displays);
         let spaces = RefCell::new(Vec::new());
+        let heights = RefCell::new(HashMap::new());
         let space_at: SpaceIndex = text
             .spaces
             .iter()
@@ -1278,6 +1279,7 @@ impl Flow {
             grids: &grids,
             cells: Vec::new(),
             spaces: &spaces,
+            heights: &heights,
             space_at: &space_at,
             marks: Vec::new(),
             floats: true,
@@ -2403,6 +2405,9 @@ struct Builder<'a> {
     /// The spaces laid out so far, shared with the builders of notes and
     /// cells ([`Flow::spaces`]).
     spaces: &'a RefCell<Vec<SpaceHeight>>,
+    /// The heights of the contents of blocks over their space, which are
+    /// measured inside each other ([`Builder::content_height`]).
+    heights: &'a RefCell<HashMap<ContentKey, Abs>>,
     /// The spaces of the text, by element instance and part, as indices
     /// into [`Text::spaces`].
     space_at: &'a SpaceIndex,
@@ -2997,6 +3002,7 @@ impl Builder<'_> {
             grids: self.grids,
             cells: Vec::new(),
             spaces: self.spaces,
+            heights: self.heights,
             space_at: self.space_at,
             marks: Vec::new(),
             floats: false,
@@ -3162,6 +3168,7 @@ impl Builder<'_> {
             grids: self.grids,
             cells: Vec::new(),
             spaces: self.spaces,
+            heights: self.heights,
             space_at: self.space_at,
             marks: Vec::new(),
             floats: false,
@@ -3388,17 +3395,18 @@ impl Builder<'_> {
         if boxed.overlay {
             self.strip_foot(&boxed);
         }
-        if let Some(rest) = &rest {
-            self.blanks(block, &boxed, rest);
-        }
         self.floats = floats;
-        // A display's formula comes before its ruled lines.
-        if boxed.rules.is_some()
+        // A display's formula comes before its ruled lines, or before what
+        // is left of its space.
+        if (boxed.rules.is_some() || rest.is_some())
             && space.is_none()
             && self.items.len() == before
             && let Some(object) = self.display(block, &boxed)
         {
             self.leaf(Leaf::Box(Arc::new(object)), Origin::Empty);
+        }
+        if let Some(rest) = &rest {
+            self.blanks(block, &boxed, rest);
         }
         if let Some(outer) = around {
             if let Some(rules) = &boxed.rules {
@@ -3714,6 +3722,7 @@ impl Builder<'_> {
             grids: self.grids,
             cells: Vec::new(),
             spaces: self.spaces,
+            heights: self.heights,
             space_at: self.space_at,
             marks: Vec::new(),
             floats: false,
@@ -3875,6 +3884,7 @@ impl Builder<'_> {
             grids: self.grids,
             cells: Vec::new(),
             spaces: self.spaces,
+            heights: self.heights,
             space_at: self.space_at,
             marks: Vec::new(),
             floats: self.floats,
@@ -4304,6 +4314,7 @@ impl Builder<'_> {
             grids: self.grids,
             cells: Vec::new(),
             spaces: &discarded,
+            heights: self.heights,
             space_at: self.space_at,
             marks: Vec::new(),
             floats: false,
@@ -4468,7 +4479,7 @@ impl Builder<'_> {
             None => {
                 let height = self.space_height(block, &sized, Some(block));
                 let full = sized.min_height.max(height);
-                if breakable && !block.children.is_empty() {
+                if breakable {
                     let left = full - self.content_height(block, &sized);
                     if left.to_pt() > 1e-6 {
                         let spacing =
@@ -4488,9 +4499,20 @@ impl Builder<'_> {
     /// How tall the content of `block`, whose box is `boxed`, is set on one
     /// page, without the spaces that collapse through the edges of its box.
     fn content_height(&self, block: &TextBlock, boxed: &BlockBox) -> Abs {
+        let key = (
+            block.location,
+            block.part.clone(),
+            [boxed.width, self.height, self.open_insets()],
+            self.over.is_some(),
+        );
+        if let Some(height) = self.heights.borrow().get(&key) {
+            return *height;
+        }
         let inset = boxed.inset();
         let (_, height, _) = extent(&self.measure(block, boxed.width, Bare::MinHeight));
-        (height - inset.top - inset.bottom).max(Abs::zero())
+        let height = (height - inset.top - inset.bottom).max(Abs::zero());
+        self.heights.borrow_mut().insert(key, height);
+        height
     }
 
     /// Drops the spaces after the content of the open block `boxed` that
@@ -5010,6 +5032,11 @@ impl Builder<'_> {
         }
     }
 }
+
+/// What the height of a block's content depends on within a build's flow:
+/// its instance and part; its width, the body's height and the padding and
+/// borders around it; and whether it lies over the lines of a space.
+type ContentKey = (Location, Option<Name>, [Abs; 3], bool);
 
 /// Makes the spaces and leading of `parts` after block `opened` starts
 /// solid, so that a page break before the block does not drop them; spaces
