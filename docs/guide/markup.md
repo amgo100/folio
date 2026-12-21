@@ -17,8 +17,9 @@ The examples on this page are the projects in
 [`examples/markup`](examples/markup/): [`basics`](examples/markup/basics/),
 [`maths`](examples/markup/maths/), [`figures`](examples/markup/figures/),
 [`citations`](examples/markup/citations/),
-[`scripting`](examples/markup/scripting/) and
-[`tables`](examples/markup/tables/). The markup follows
+[`scripting`](examples/markup/scripting/),
+[`tables`](examples/markup/tables/) and
+[`placement`](examples/markup/placement/). The markup follows
 [Typst](https://typst.app)'s where Folio has no reason to differ. The full
 rules are in [SPEC §4.2](../SPEC.md#42-content-markup).
 
@@ -339,13 +340,19 @@ figure.wide { placement: page; }
 
 `placement` works on your own blocks and margin notes too, so one source can
 set an equipment list in the margin of your notes and in the text of a
-worksheet:
+worksheet. The stylesheet of the notes:
 
 ```fsty
-/* notes, on a page with a margin column */
-equipment { placement: margin; }
+/* Notes, on a page with a margin column. */
+page { margin-outer: 60mm; margin-column: outer, width 45mm; }
 
-/* worksheet */
+equipment { placement: margin; }
+```
+
+and that of the worksheet:
+
+```fsty
+/* A worksheet, with everything in the text. */
 equipment, hint { placement: here; }
 ```
 
