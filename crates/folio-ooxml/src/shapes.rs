@@ -62,16 +62,13 @@ impl Drawing {
         fn items(list: &mut [Item], f: &mut dyn FnMut(&mut ProvenanceId)) {
             for item in list {
                 match item {
-                    Item::Shape(shape) => f(&mut shape.provenance),
-                    Item::Label(label) => {
-                        f(&mut label.provenance);
-                        for piece in &mut label.pieces {
-                            match piece {
-                                Piece::Run { provenance, .. } => f(provenance),
-                                Piece::Math { math, .. } => f(&mut math.provenance),
-                            }
+                    Item::Shape(shape) => {
+                        f(&mut shape.provenance);
+                        if let Some(label) = &mut shape.text {
+                            label_provenances(&mut *label, f);
                         }
                     }
+                    Item::Label(label) => label_provenances(label, f),
                     Item::Group(group) => {
                         f(&mut group.provenance);
                         items(&mut group.items, f);
@@ -80,15 +77,26 @@ impl Drawing {
                 }
             }
         }
+        fn label_provenances(label: &mut Label, f: &mut dyn FnMut(&mut ProvenanceId)) {
+            f(&mut label.provenance);
+            for piece in &mut label.pieces {
+                match piece {
+                    Piece::Run { provenance, .. } => f(provenance),
+                    Piece::Math { math, .. } => f(&mut math.provenance),
+                }
+            }
+        }
         f(&mut self.provenance);
         items(&mut self.items, f);
     }
 
-    /// Its labels, in document order.
+    /// Its labels, in document order, those written as a shape's own
+    /// text among them.
     pub fn labels(&self) -> Vec<&Label> {
         fn items<'a>(list: &'a [Item], out: &mut Vec<&'a Label>) {
             for item in list {
                 match item {
+                    Item::Shape(shape) => out.extend(shape.text.as_deref()),
                     Item::Label(label) => out.push(label),
                     Item::Group(group) => items(&group.items, out),
                     _ => {}
@@ -144,6 +152,11 @@ pub struct Shape {
     pub fill: Option<Rgba>,
     /// Its line; `None` for none.
     pub line: Option<Line>,
+    /// A label set in its middle, written as the shape's own text, centred
+    /// in it: a disc's number (#1644), which the teacher edits inside the
+    /// disc. A label with a formula is never one (a slide writes those
+    /// twice, SPEC §8.3).
+    pub text: Option<Box<Label>>,
     /// Where it comes from.
     pub provenance: ProvenanceId,
 }
@@ -668,6 +681,11 @@ pub fn coverage(drawing: &Drawing) -> Result<(), Uncovered> {
                             paths(&end.drawn, p)?;
                         }
                     }
+                    if let Some(label) = &shape.text
+                        && !boxed(label.at, label.width, label.height)
+                    {
+                        return Err(out("a label", label.provenance));
+                    }
                 }
                 Item::Label(label) => {
                     if !boxed(label.at, label.width, label.height) {
@@ -750,8 +768,9 @@ pub(crate) trait Host {
     fn shape(&mut self, name: &str, provenance: ProvenanceId);
     /// Writes a label's text: a slide's `p:txBody`, or a Word text box's
     /// paragraphs, logging its runs. `fallback` writes formulas as their
-    /// readings, for a slide's fallback shapes.
-    fn label(&mut self, w: &mut XmlWriter, label: &Label, fallback: bool);
+    /// readings, for a slide's fallback shapes; `centred` centres the
+    /// paragraph, for a shape's own text.
+    fn label(&mut self, w: &mut XmlWriter, label: &Label, fallback: bool, centred: bool);
 }
 
 /// Which file a group is written into.
@@ -980,21 +999,27 @@ impl Writer<'_> {
     fn shape(&mut self, w: &mut XmlWriter, shape: &Shape) {
         let line = shape.line.as_ref();
         let (head, tail) = native_ends(shape);
-        self.sp(w, &shape.name, shape.provenance, |w| {
-            write_geometry(w, &shape.geometry);
-            write_fill(w, shape.fill);
-            match line {
-                Some(line) => write_line(w, line, head, tail),
-                None => write_no_line(w),
-            }
-        });
+        self.sp(
+            w,
+            &shape.name,
+            shape.provenance,
+            shape.text.as_deref(),
+            |w| {
+                write_geometry(w, &shape.geometry);
+                write_fill(w, shape.fill);
+                match line {
+                    Some(line) => write_line(w, line, head, tail),
+                    None => write_no_line(w),
+                }
+            },
+        );
         let Some(line) = line else { return };
         for end in drawn_ends(shape, head, tail) {
             // Filled kinds take the line's colour as their fill; stroked
             // ones its look, solid.
             let filled = !matches!(end.kind, EndKind::Open | EndKind::Bar);
             let name = format!("{} {}", shape.name, end_name(end.kind));
-            self.sp(w, &name, shape.provenance, |w| {
+            self.sp(w, &name, shape.provenance, None, |w| {
                 write_geometry(w, &Geometry::Custom(end.drawn.clone()));
                 if filled {
                     write_fill(w, Some(line.color));
@@ -1013,13 +1038,15 @@ impl Writer<'_> {
         }
     }
 
-    /// A shape without text: `p:sp` or `wps:wsp`, its properties written
-    /// by `props` inside `spPr`.
+    /// A shape: `p:sp` or `wps:wsp`, its properties written by `props`
+    /// inside `spPr`, and `text`, where it has some, as its own text,
+    /// centred in it without insets.
     fn sp(
         &mut self,
         w: &mut XmlWriter,
         name: &str,
         provenance: ProvenanceId,
+        text: Option<&Label>,
         props: impl FnOnce(&mut XmlWriter),
     ) {
         let id = self.host.next_id().to_string();
@@ -1041,8 +1068,28 @@ impl Writer<'_> {
         w.start(self.flavour.sp_pr(), &[]);
         props(w);
         w.end(self.flavour.sp_pr());
-        if self.flavour == Flavour::Word {
-            w.empty("wps:bodyPr", &[]);
+        match (self.flavour, text) {
+            (Flavour::Slide, Some(label)) => {
+                w.start("p:txBody", &[]);
+                w.start("a:bodyPr", &CENTRED_BODY);
+                w.empty("a:noAutofit", &[]);
+                w.end("a:bodyPr");
+                w.empty("a:lstStyle", &[]);
+                self.host.label(w, label, self.fallback, true);
+                w.end("p:txBody");
+            }
+            (Flavour::Slide, None) => {}
+            (Flavour::Word, Some(label)) => {
+                w.start("wps:txbx", &[]);
+                w.start("w:txbxContent", &[]);
+                self.host.label(w, label, false, true);
+                w.end("w:txbxContent");
+                w.end("wps:txbx");
+                w.start("wps:bodyPr", &CENTRED_BODY);
+                w.empty("a:noAutofit", &[]);
+                w.end("wps:bodyPr");
+            }
+            (Flavour::Word, None) => w.empty("wps:bodyPr", &[]),
         }
         w.end(sp);
         self.host.shape(name, provenance);
@@ -1102,13 +1149,13 @@ impl Writer<'_> {
                 w.empty("a:noAutofit", &[]);
                 w.end("a:bodyPr");
                 w.empty("a:lstStyle", &[]);
-                self.host.label(w, label, self.fallback);
+                self.host.label(w, label, self.fallback, false);
                 w.end("p:txBody");
             }
             Flavour::Word => {
                 w.start("wps:txbx", &[]);
                 w.start("w:txbxContent", &[]);
-                self.host.label(w, label, false);
+                self.host.label(w, label, false, false);
                 w.end("w:txbxContent");
                 w.end("wps:txbx");
                 w.start("wps:bodyPr", &body);
@@ -1120,6 +1167,17 @@ impl Writer<'_> {
         self.host.shape(&label.name, label.provenance);
     }
 }
+
+/// The body of a shape's own text: on one line, without insets, in the
+/// shape's middle.
+const CENTRED_BODY: [(&str, &str); 6] = [
+    ("wrap", "none"),
+    ("lIns", "0"),
+    ("tIns", "0"),
+    ("rIns", "0"),
+    ("bIns", "0"),
+    ("anchor", "ctr"),
+];
 
 /// A native line end: its DrawingML type and its length.
 type Native = Option<(&'static str, i64)>;
@@ -1509,6 +1567,7 @@ mod tests {
                 },
                 fill: None,
                 line: Some(line()),
+                text: None,
                 provenance: ProvenanceId(3),
             })],
             ..drawing
