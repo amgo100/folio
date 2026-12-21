@@ -188,9 +188,24 @@ pub struct Cascade {
     /// The declarations whose values use tokens, by their span: those a
     /// token set for a subtree may change there ([`TokenUse`]).
     pub(super) token_uses: Arc<HashMap<UseKey, TokenUse>>,
-    /// The render templates whose values use tokens, by their span: those
-    /// a token set for a subtree may change there ([`ScopedTemplate`]).
-    pub(super) scoped_templates: Arc<HashMap<Span, ScopedTemplate>>,
+    /// The render templates whose values use tokens, by their
+    /// [`TemplateKey`]: those a token set for a subtree may change there
+    /// ([`ScopedTemplate`]).
+    pub(super) scoped_templates: Arc<HashMap<TemplateKey, ScopedTemplate>>,
+}
+
+/// What a render template whose values use tokens is found by: its span,
+/// with its element and name, since components' default sheets can share
+/// spans with each other (#1662).
+pub(super) type TemplateKey = (Span, QualifiedName, Option<Name>);
+
+/// The [`TemplateKey`] of a compiled template.
+pub(super) fn template_key(template: &Template) -> TemplateKey {
+    (
+        template.span,
+        template.element.clone(),
+        template.name.clone(),
+    )
 }
 
 /// A render template whose values use tokens, which the style walk
@@ -667,7 +682,7 @@ pub fn cascade(db: &dyn Db, build: Build<'_>) -> Cascade {
         {
             if has_token(render.to_untyped()) {
                 scoped_templates.insert(
-                    compiled.span,
+                    template_key(&compiled),
                     ScopedTemplate {
                         node: render.to_untyped().clone(),
                         file: pending.file.clone(),
@@ -698,7 +713,7 @@ pub fn cascade(db: &dyn Db, build: Build<'_>) -> Cascade {
         if let Some(compiled) = compiled {
             if has_token(render.to_untyped()) {
                 scoped_templates.insert(
-                    compiled.span,
+                    template_key(&compiled),
                     ScopedTemplate {
                         node: render.to_untyped().clone(),
                         file: values.file.clone(),
