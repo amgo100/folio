@@ -102,7 +102,7 @@ fn a_higher_rule_wins_and_an_inner_one_overrides() {
          section.inner {{ $mode: $mode-listen; }}\n"
     );
     let text = "#section(class: \"solo\")[= Solo\n\n\
-                #section(class: \"inner\")[= Inner\n\nText.]]\n";
+                #section(class: \"inner\")[== Inner\n\nText.]]\n";
     let world = project(&sheet, text);
     let styled = styled(&world);
     // `section.solo` outranks `section`; the inner section sets its own.
@@ -116,7 +116,7 @@ fn a_higher_rule_wins_and_an_inner_one_overrides() {
 fn a_set_token_takes_the_value_around_it() {
     // `$gap: $gap * 2` doubles the gap around the element: no cycle.
     let sheet = "$gap: 4pt;\nsection { $gap: $gap * 2; }\nparagraph { space-before: $gap; }\n";
-    let text = "Out.\n\n#section[= A\n\nOne.\n\n#section[= B\n\nTwo.]]\n";
+    let text = "Out.\n\n#section[= A\n\nOne.\n\n#section[== B\n\nTwo.]]\n";
     let world = project(sheet, text);
     let styled = styled(&world);
     let pt = |v: f64| Some(Value::Length(folio::Abs::pt(v)));
@@ -188,4 +188,33 @@ fn the_office_theme_keeps_the_global_value() {
         accent[..accent.find("</a:accent1>").unwrap()].contains("2060C0"),
         "{accent}"
     );
+}
+
+/// The style panel lists a token a rule sets beside its properties, by its
+/// name as written, and sets it in place.
+#[test]
+fn the_style_panel_sees_a_scoped_token() {
+    use folio::style_edit::{self, RuleRef};
+    let sheet = "$ink: #000000;\n\nstrong {\n  $ink: #c02020;\n  color: $ink;\n}\n";
+    let mut world = project(sheet, "Some *strong* text.\n");
+    let rules = style_edit::rules(&world, "styles/main.fsty").unwrap();
+    let strong = rules.iter().find(|r| r.selector == "strong").unwrap();
+    let names: Vec<&str> = strong
+        .declarations
+        .iter()
+        .map(|d| d.property.as_str())
+        .collect();
+    assert_eq!(names, ["$ink", "color"]);
+    assert_eq!(strong.declarations[0].value, "#c02020");
+    let at = RuleRef::At {
+        path: "styles/main.fsty".into(),
+        start: strong.range.start,
+    };
+    let change = style_edit::set_declaration(&world, &at, "$ink", Some("#2060c0")).unwrap();
+    let file = &change.files[0];
+    let mut text = world.source(&file.path).unwrap().text().to_owned();
+    text.replace_range(file.range.clone(), &file.text);
+    assert!(text.contains("$ink: #2060c0;"), "{text}");
+    world.set_source("styles/main.fsty", &text).unwrap();
+    assert_eq!(each(&styled(&world), "strong", "color"), [rgb(0x2060c0)]);
 }

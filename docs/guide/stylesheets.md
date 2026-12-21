@@ -150,6 +150,24 @@ figure > caption { font-size: $body-size * 0.9; }
 - In content, outside a `#rule`, a token is written `tok.accent`, because `$` starts maths there: `#styled(color: tok.accent)[..]`. See [local overrides](#local-overrides).
 - An unknown token is an error at the declaration that uses it. In a rule that only applies to one variant or target, a token only that variant or target defines is fine.
 
+
+### Tokens for part of a document
+
+A rule can set a token for what it matches and everything inside it, as CSS custom properties do:
+
+```
+$mode-listen: #2060c0;
+$mode-solo: #c03020;
+$mode: $mode-listen;
+$mode-ink: $mode;
+
+slide.solo { $mode: $mode-solo; }
+heading { color: $mode; }
+strong { color: $mode-ink; }
+```
+
+Every heading on a `solo` slide takes the solo colour, and so does its strong text, through `$mode-ink`, which is defined from `$mode`. Define the token at the top level too: that is its value everywhere else. Word and PowerPoint keep the top-level value in their theme.
+
 ## The cascade
 
 When several rules set the same property on an element, the cascade decides which wins:
