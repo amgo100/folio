@@ -1423,20 +1423,32 @@ impl Walk<'_> {
         // one of the document's own flow, not in a cell, a note, another
         // float or measured content, placed `auto`, `top`, `bottom`, `wrap` or
         // `page`. Its notes go where it is placed.
-        let kept = is_builtin(&element.name, "cell") || crate::text::is_page_note(element);
+        let laid_out = matches!(
+            self.build.target(self.db),
+            folio_component::Target::Pdf | folio_component::Target::Live
+        );
+        let role = if laid_out {
+            crate::text::layout_role(element, &node.style, self.props)
+        } else {
+            crate::text::declared_role(element)
+        };
+        let kept = is_builtin(&element.name, "cell")
+            || is_builtin(&element.name, "footnote")
+            || role == crate::text::LayoutRole::Margin;
         let leaves = match node
             .style
             .value(self.props, self.props.builtin("placement"))
         {
             None | Some(StyleValue::Auto) => true,
             Some(StyleValue::Keyword(k)) => {
-                matches!(k.as_str(), "top" | "bottom" | "page" | "wrap")
+                matches!(k.as_str(), "float" | "top" | "bottom" | "page" | "wrap")
             }
             Some(_) => false,
         };
         let float =
-            element.kind == ElementKind::Float && self.held == 0 && !self.measuring && leaves;
-        let holds = kept || element.kind == ElementKind::Float;
+            role == crate::text::LayoutRole::Float && self.held == 0 && !self.measuring && leaves;
+        let holds =
+            kept || role == crate::text::LayoutRole::Float || element.kind == ElementKind::Float;
         self.in_float += usize::from(float);
         self.held += usize::from(holds);
         for (child, child_node) in styled_children(element, node) {
