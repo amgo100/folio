@@ -1341,8 +1341,9 @@ fn structure_of(block: &TextBlock, s: &Structure<'_>, in_note: bool) -> Tag {
         role = Role::Group;
     }
     // A note a component or the project declares is a note, as a sidenote
-    // is (#1334).
-    if block.margin && block.element.namespace.is_some() {
+    // is (#1334), wherever its `placement` sets it, and so is a declared
+    // block set in the margin (#966).
+    if (block.margin || block.note) && block.element.namespace.is_some() {
         role = Role::Note;
     }
     // The node of its span, as its boxes name it, with its instance.

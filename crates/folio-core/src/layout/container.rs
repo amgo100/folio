@@ -355,7 +355,7 @@ impl ContainerLeaf {
             (false, false) => return true,
         };
         let hi = if read.end {
-            if a.end != b.end || a.floats != b.floats {
+            if a.end != b.end || a.floats != b.floats || a.beside != b.beside {
                 return false;
             }
             a.items.len()

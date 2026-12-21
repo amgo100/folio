@@ -360,3 +360,122 @@ fn on_slides_blocks_stay_where_they_are_written() {
     let [before, block, after] = ["Before", "Apparatus", "After"].map(|w| find(&pages, w).1);
     assert!(before.y < block.y && block.y < after.y, "{block:?}");
 }
+
+#[test]
+fn a_margin_block_after_a_column_set_is_set_once_beside_its_end() {
+    let mut text = String::from("#section(class: \"two\")[\n= Columns\n\n");
+    for i in 0..60 {
+        text.push_str(&format!("Paragraph {i} stands here over two lines.\n\n"));
+    }
+    text.push_str("]\n\n#equipment[Apparatus list.]\n");
+    let world = world(
+        "\n[components]\nmulticol = {}\n",
+        "equipment { placement: margin; }\n.two { columns: 2; column-gap: 12pt; }\n",
+        &text,
+    );
+    let pages = pages(&world);
+    assert!(pages.pages.len() > 1);
+    let shown: Vec<usize> = runs(&pages)
+        .into_iter()
+        .filter(|(.., text)| text.contains("Apparatus"))
+        .map(|(page, ..)| page)
+        .collect();
+    assert_eq!(shown, [pages.pages.len() - 1]);
+}
+
+#[test]
+fn an_edit_to_a_margin_block_that_ends_a_column_set_shows() {
+    let style = "equipment { placement: margin; }\n.two { columns: 2; column-gap: 12pt; }\n";
+    let manifest = "\n[components]\nmulticol = {}\n";
+    let text = |note: &str| {
+        format!(
+            "#section(class: \"two\")[\nOne stands here.\n\nTwo.\n\n#equipment[{note} list.]\n]\n"
+        )
+    };
+    let mut kept = world(manifest, style, &text("Apparatus"));
+    pages(&kept);
+    kept.set_source("main.fol", &format!("{DECLARED}{}", text("Safety")))
+        .unwrap();
+    assert!(in_margin(find(&pages(&kept), "Safety").1));
+}
+
+#[test]
+fn a_margin_block_inside_a_note_is_a_block_of_the_note() {
+    for note in ["equipment", "marginfigure"] {
+        let pages = set(
+            "equipment, figure { placement: margin; }\n",
+            &format!(
+                "Before stands here.\n\n#{note}[\n  Outer.\n\n  #figure(caption: [Within.])[Drawn]\n]\n\nAfter.\n"
+            ),
+        );
+        let [outer, inner] = ["Outer", "Within"].map(|w| find(&pages, w).1);
+        assert!(in_margin(inner) && inner.y > outer.y, "{note}: {inner:?}");
+    }
+}
+
+#[test]
+fn a_margin_block_inside_a_float_is_an_error() {
+    let text =
+        "Before.\n\n#figure(caption: [Rig.])[\n  Drawn.\n\n  #equipment[Apparatus list.]\n]\n";
+    let errors = errors(&world("", "equipment { placement: margin; }\n", text));
+    assert_eq!(errors.len(), 1, "{errors:?}");
+    assert!(errors[0].contains("from inside a float"), "{errors:?}");
+    // A figure kept in the text is no such float.
+    let pages = set(
+        "equipment { placement: margin; }\nfigure { placement: here; }\n",
+        text,
+    );
+    assert!(in_margin(find(&pages, "Apparatus").1));
+}
+
+#[test]
+fn a_margin_block_does_not_widen_a_fitted_block() {
+    let style = "equipment { placement: margin; }\nsection.fit { width: fit-content; \
+                 align: end; }\n";
+    let x = |text: &str| find(&set(style, text), "Short").1.x;
+    let alone = x("#section(class: \"fit\")[Short.]\n");
+    let with = x(
+        "#section(class: \"fit\")[Short.\n\n#equipment[A long list of the apparatus you need.]]\n",
+    );
+    assert!(close(alone, with), "{alone:?} {with:?}");
+}
+
+#[test]
+fn word_and_powerpoint_say_they_place_by_kind() {
+    let world = world(
+        "",
+        "equipment { placement: margin; }\nrecall { placement: here; }\n\
+         figure { placement: here; }\n",
+        &format!("{TEXT}\n#figure[Drawn]\n"),
+    );
+    let messages: Vec<String> = folio::check(&world, Target::Docx, None)
+        .unwrap()
+        .diagnostics
+        .iter()
+        .map(|d| d.message.to_string())
+        .filter(|m| m.contains("placement"))
+        .collect();
+    assert_eq!(messages.len(), 2, "{messages:?}");
+    assert!(
+        messages[0].contains("it is set in the text"),
+        "{messages:?}"
+    );
+    assert!(
+        messages[1].contains("it is set as a margin note"),
+        "{messages:?}"
+    );
+}
+
+#[test]
+fn declared_notes_and_margin_blocks_are_notes_in_pdf() {
+    let notes = |style: &str| {
+        let compiled = folio::compile(&world("", style, TEXT), Target::Pdf, None).unwrap();
+        let output = compiled.output.expect("the build has no errors");
+        String::from_utf8_lossy(&output.bytes)
+            .matches("/S/Note")
+            .count()
+    };
+    assert_eq!(notes(""), 1);
+    assert_eq!(notes("recall { placement: here; }\n"), 1);
+    assert_eq!(notes("equipment { placement: margin; }\n"), 2);
+}

@@ -596,6 +596,10 @@ impl Measurer<'_> {
                 });
             }
             for child in &block.children {
+                // A block in the margin takes no width in it (SPEC §7.6).
+                if matches!(child, TextFlow::Block(b) if b.margin) {
+                    continue;
+                }
                 let m = self.flow_measures(child, width);
                 grow(m);
             }

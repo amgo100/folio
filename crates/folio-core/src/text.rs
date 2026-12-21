@@ -306,6 +306,10 @@ pub struct TextBlock {
     /// project declares, which layout sets in the margin column; `false`
     /// for parts (#1334).
     pub margin: bool,
+    /// Whether it is the block of an element of kind `note`, wherever its
+    /// `placement` sets it: a note to the tagger (SPEC §7.6); `false` for
+    /// a footnote and for parts.
+    pub note: bool,
     /// What the element's template draws behind its block (SPEC §5.3);
     /// `None` for an element without a backdrop, for one a variant shows
     /// as a space and for parts.
@@ -701,6 +705,7 @@ fn collector<'a>(
         notes: Vec::new(),
         in_note: false,
         noting: None,
+        staying: None,
         left_out_note: false,
         continued: Vec::new(),
         template_grids: 0,
@@ -856,6 +861,9 @@ struct Collector<'a> {
     /// The note whose blocks are collected next, which is set in the margin
     /// or at the foot, not anchored again.
     noting: Option<Location>,
+    /// The block placed in the margin from inside a note that is collected
+    /// next, as a block of that note.
+    staying: Option<Location>,
     /// Whether the inline content just set ended at a footnote Resolve left
     /// out, after a space or at the start of the text, so that a space
     /// right after it is dropped.
@@ -986,7 +994,12 @@ impl Collector<'_> {
         if float {
             self.float_hints(element, style);
         }
-        let margin = part.is_none() && role == LayoutRole::Margin;
+        let stays = part.is_none() && self.staying.take_if(|at| *at == element.location).is_some();
+        let margin = part.is_none() && role == LayoutRole::Margin && !stays;
+        let note = part.is_none() && declared_role(element) == LayoutRole::Margin;
+        if part.is_none() && !self.laid_out {
+            self.kept_by_kind(element, style);
+        }
         self.blocks.push(TextBlock {
             style: style.clone(),
             span: element.span,
@@ -998,6 +1011,7 @@ impl Collector<'_> {
             number,
             float,
             margin,
+            note,
             backdrop: None,
         });
     }
@@ -1156,31 +1170,90 @@ impl Collector<'_> {
         }
     }
 
-    /// Collects a block that stands in the margin beside the flow it is
-    /// written in (`placement: margin`, SPEC §7.6): a block of its parent,
-    /// which layout takes out of the flow as it does a float. In a note or
-    /// a table cell no margin column sets it.
-    fn margin_block(&mut self, element: &Element, node: &StyledNode) {
-        if self.in_note {
-            self.note_in_note(element, true);
+    /// Warns that Word and PowerPoint leave `element` where its kind puts
+    /// it, where its `placement` asks for another place (#966).
+    fn kept_by_kind(&mut self, element: &Element, style: &ComputedStyle) {
+        let asked = layout_role(element, style, self.props);
+        let declared = declared_role(element);
+        // Their floats stay in the flow with `placement: here`.
+        if asked == declared || (declared == LayoutRole::Float && asked == LayoutRole::Flow) {
             return;
         }
-        if self
-            .blocks
+        let key = eco_format!("kept-by-kind:{}:{asked:?}", element.name);
+        if !self.reported.insert(key) {
+            return;
+        }
+        let place = match declared {
+            LayoutRole::Flow => "in the text",
+            LayoutRole::Float => "as a float",
+            LayoutRole::Margin => "as a margin note",
+        };
+        diag::report(
+            self.db,
+            Diagnostic::warning(
+                element.span,
+                eco_format!(
+                    "the `placement` of `{}` is not implemented in Word and PowerPoint yet, so \
+                     it is set {place}",
+                    element.name
+                ),
+            ),
+        );
+    }
+
+    /// Whether the innermost blocks open are in a table cell.
+    fn in_table_cell(&self) -> bool {
+        self.blocks
             .iter()
             .any(|b| matches!(b.table, Some(TableRole::Cell(_))))
-        {
+    }
+
+    /// Whether a block open is a float that may leave the flow.
+    fn in_float(&self) -> bool {
+        let placement = builtin_id!("placement");
+        self.blocks.iter().any(|b| {
+            b.float
+                && !matches!(
+                    b.style.value(self.props, placement),
+                    Some(Value::Keyword(k)) if k.as_str() == "here"
+                )
+        })
+    }
+
+    /// Collects a block that stands in the margin beside the flow it is
+    /// written in (`placement: margin`, SPEC §7.6): a block of its parent,
+    /// which layout takes out of the flow as it does a float. Inside a note
+    /// it is a block of the note, which stands in the margin or at the foot
+    /// already. In a table cell or a float no margin column sets it.
+    fn margin_block(&mut self, element: &Element, node: &StyledNode) {
+        let declared = declared_role(element) == LayoutRole::Margin;
+        if self.in_note {
+            if declared {
+                self.note_in_note(element, true);
+            } else {
+                self.noting = Some(element.location);
+                self.staying = Some(element.location);
+                self.element(element, node);
+            }
+            return;
+        }
+        let within = match (self.in_table_cell(), self.in_float()) {
+            (true, _) => Some("a table cell"),
+            (_, true) if !declared => Some("a float"),
+            _ => None,
+        };
+        if let Some(within) = within {
             self.report_once(
-                eco_format!("margin-in-cell:{:?}", element.location),
+                eco_format!("margin-within:{:?}", element.location),
                 Diagnostic::error(
                     element.span,
                     eco_format!(
-                        "this `{}` is placed in the margin from inside a table cell, where no \
-                         margin column sets it",
+                        "this `{}` is placed in the margin from inside {within}, where no margin \
+                         column sets it",
                         element.name
                     ),
                 )
-                .with_hint("move it out of the table, or set it there with `placement: here`"),
+                .with_hint("move it out into the text, or set it there with `placement: here`"),
             );
             return;
         }
@@ -1206,10 +1279,8 @@ impl Collector<'_> {
             || !self.markers.is_empty()
             || self.resolution.marker(element.location).is_some()
             || self.spaces.contains_key(&(element.location, None))
-            || self
-                .blocks
-                .iter()
-                .any(|b| matches!(b.table, Some(TableRole::Cell(_))))
+            || self.in_table_cell()
+            || self.in_float()
         {
             return false;
         }
@@ -1350,6 +1421,7 @@ impl Collector<'_> {
                 number: None,
                 float: false,
                 margin: false,
+                note: false,
                 backdrop: None,
             });
             self.pieces(element, node, &header.items, &header.style);
@@ -1716,6 +1788,7 @@ impl Collector<'_> {
             number: None,
             float: false,
             margin: false,
+            note: false,
             backdrop: None,
         });
         self.pieces(element, node, &block.children, &block.style);
@@ -2443,7 +2516,12 @@ impl Collector<'_> {
             return;
         }
         let role = self.role(element, style);
-        let page_note = is_builtin(&element.name, "footnote") || role == LayoutRole::Margin;
+        // A block placed in the margin from inside a note, a cell or a
+        // float is collected, or refused, as a block there.
+        let page_note = is_builtin(&element.name, "footnote")
+            || role == LayoutRole::Margin
+                && (element.kind == ElementKind::Note
+                    || !(self.in_note || self.in_table_cell() || self.in_float()));
         match element.kind {
             ElementKind::Inline => {}
             // A footnote: its marker here, its blocks at the foot of the

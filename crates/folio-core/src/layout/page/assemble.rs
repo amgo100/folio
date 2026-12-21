@@ -715,7 +715,7 @@ fn beside(run: &Run<'_>, k: usize, y: Abs, after: bool, asm: &mut Assembler) {
     let written = if after {
         let ends = match run.leaves.get(k + 1) {
             Some(next) => next.item != leaf.item,
-            None => leaf.item + 1 == items.len(),
+            None => leaf.item + 1 == items.len() && !run.broken(),
         };
         if !ends {
             return;
