@@ -130,7 +130,19 @@ impl Furnisher<'_, '_> {
                     (items, h)
                 })
                 .collect();
-            let (items, height) = if set_items.iter().any(|(items, _)| !items.is_empty()) {
+            // The items take the part's place where any has `content`
+            // (D-1331-1), as the style stage warns, whatever this page
+            // prints.
+            let has_items = items.iter().any(|item| {
+                !matches!(
+                    item.value(self.props, super::builtin(self.props, "content")),
+                    None | Some(Value::None)
+                )
+            });
+            let (items, height) = if has_items {
+                if set_items.iter().all(|(items, _)| items.is_empty()) {
+                    continue;
+                }
                 // Each item centred in the height of the tallest.
                 let height = set_items
                     .iter()
@@ -510,6 +522,40 @@ fn frame_box(fragment: &mut Fragment, frame: &BlockBox) {
     use folio_component::{Path, Shape};
     let size = fragment.size;
     let source = folio_component::SourceRef::DETACHED;
+    // Rounded corners as an inline box draws them (SPEC §7.2).
+    if frame.radius.iter().any(|r| !r.is_zero()) {
+        let b = super::inline::InlineBox {
+            range: 0..0,
+            span: folio_syntax::Span::detached(),
+            background: frame.background.clone(),
+            border: frame.border.clone(),
+            padding: frame.padding.clone(),
+            radius: frame.radius,
+            clone: false,
+        };
+        let part = super::inline::LinePart {
+            index: 0,
+            range: 0..0,
+            closed_start: true,
+            closed_end: true,
+            left: true,
+            right: true,
+            extent: Some((Abs::zero(), size.width)),
+        };
+        let mut out = Vec::new();
+        super::inline::rounded(
+            &b,
+            &part,
+            (size.width, size.height),
+            Point::zero(),
+            source,
+            &mut out,
+        );
+        for (pos, item) in out {
+            fragment.push(pos, item);
+        }
+        return;
+    }
     if let Some(paint) = &frame.background {
         fragment.push(
             Point::zero(),

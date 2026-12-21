@@ -2613,7 +2613,13 @@ fn doc_fields(db: &dyn Db, build: Build<'_>) -> Vec<(EcoString, EcoString)> {
                 crate::eval::Value::Str(text) => text.clone(),
                 _ => return None,
             };
-            Some((name.clone(), EcoString::from(text.trim())))
+            // One line, its words joined by single spaces, without the
+            // places of inline objects, as the file's metadata reads it.
+            let words: Vec<&str> = text
+                .split(|c: char| c.is_whitespace() || c == '\u{FFFC}')
+                .filter(|w| !w.is_empty())
+                .collect();
+            Some((name.clone(), EcoString::from(words.join(" "))))
         })
         .collect()
 }

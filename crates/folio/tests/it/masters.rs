@@ -786,15 +786,33 @@ fn header_items_sit_at_the_start_the_centre_and_the_end() {
 fn items_win_over_the_part_s_content() {
     let style = "page header { content: \"Whole\"; }\n\
                  page header end { content: \"End\"; }\n";
-    let world = world(style, "Some text.\n");
-    let found = messages(&world);
+    let first = world(style, "Some text.\n");
+    let found = messages(&first);
     assert!(
         found.iter().any(|m| m.contains("`content` is not printed")),
         "{found:?}"
     );
-    let runs = page_runs(&pages(&world).pages[0]);
+    let runs = page_runs(&pages(&first).pages[0]);
     assert!(runs.iter().any(|(_, t)| t.contains("End")), "{runs:?}");
     assert!(!runs.iter().any(|(_, t)| t.contains("Whole")), "{runs:?}");
+    // Nor where the items print nothing on a page: before any section.
+    let style = "page header { content: \"Whole\"; }\n\
+                 page header end { content: first-mark(section); }\n";
+    let runs = page_runs(&pages(&world(style, "Some text.\n")).pages[0]);
+    assert!(!runs.iter().any(|(_, t)| t.contains("Whole")), "{runs:?}");
+}
+
+/// The document's title as one line in furniture: its forced breaks are
+/// spaces (D-1331-1).
+#[test]
+fn a_field_is_one_line() {
+    let style = "page header center { content: field(doc.title); }\n";
+    let world = world(style, "#doc(title: [Forces \\ and motion])\n\nSome text.\n");
+    let runs = page_runs(&pages(&world).pages[0]);
+    assert!(
+        runs.iter().any(|(_, t)| t.contains("Forces and motion")),
+        "{runs:?}"
+    );
 }
 
 /// The items and pieces are parts of headers and footers alone: elsewhere

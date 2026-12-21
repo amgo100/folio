@@ -281,7 +281,7 @@ pub(super) fn draw(
 /// ratio is of the part's shorter side where it is the whole box, and of
 /// its height, which every part shares, where a line break splits it, so
 /// that its corners are alike on each line (D-1631-3).
-fn rounded(
+pub(super) fn rounded(
     b: &InlineBox,
     part: &LinePart,
     (w, h): (Abs, Abs),
