@@ -1,0 +1,4 @@
+/* Notes, on a page with a margin column. */
+page { margin-outer: 60mm; margin-column: outer, width 45mm; }
+
+equipment { placement: margin; }
