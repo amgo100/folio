@@ -173,6 +173,7 @@ fn a_mark_in_a_text_box_is_its_text() {
             name: "sidenote".into(),
             alt: String::new(),
             overlap: true,
+            look: None,
             provenance: ProvenanceId(4),
         }))],
         ..Paragraph::default()

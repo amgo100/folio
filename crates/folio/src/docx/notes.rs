@@ -190,6 +190,7 @@ pub(super) fn at_anchor(
                     // them apart where it carries over to Word, a note moved
                     // to another page included (D-1101-1).
                     overlap: true,
+                    look: None,
                     provenance: note.provenance,
                 }))));
             }
