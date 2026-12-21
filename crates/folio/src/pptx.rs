@@ -673,10 +673,18 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
             cx.owner_columns.clear();
             cx.set_span = None;
             cx.away.clear();
+            let pictures = free.len();
             for location in &slide.blocks {
                 if let Some(block) = cx.blocks.get(location).copied() {
                     cx.block(block, slide_body, &fonts, 0, &mut body, &mut free, true);
                 }
+            }
+            // The slide's pictures above the boxes of a grid that holds them.
+            if free[pictures..]
+                .iter()
+                .any(|f| matches!(f.kind, FreeKind::Cells(_)))
+            {
+                free.rotate_left(pictures);
             }
             body.columns = cx.body_columns();
             let owners = cx.owners.take().unwrap_or_default();
@@ -936,6 +944,8 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
         tighter: &tighter,
         keep_room: true,
     };
+    // The grids written as shapes already warned of as too tall.
+    let mut overflowing: HashSet<Span> = HashSet::new();
     // The slides of one source slide's steps are fitted together.
     let mut drafts = deck_slides.into_iter().peekable();
     while let Some(first) = drafts.next() {
@@ -988,9 +998,10 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
                 Some(block) => Look::of(props, block, master_under).padding,
                 None => [0; 4],
             };
-            if let Some(span) = grid::settle(&mut free, measured, scale, &pad)
-                && step <= 1
-            {
+            for span in grid::settle(&mut free, measured, scale, &pad) {
+                if !overflowing.insert(span) {
+                    continue;
+                }
                 diag::report(
                     db,
                     Diagnostic::warning(
@@ -5562,7 +5573,10 @@ fn place(
         placed.note(slide, Some(location));
         // What the build lays out but the step's pages do not, the step
         // hides or leaves out: not drawn.
-        if stepped.is_some_and(|stepped| !stepped.contains_key(&location))
+        // A cell's text goes by its cell, which the step shows, not by the
+        // block whose effects it takes, which it may hide.
+        if !matches!(item.kind, FreeKind::Cells(_))
+            && stepped.is_some_and(|stepped| !stepped.contains_key(&location))
             && plain_boxes.contains_key(&location)
         {
             continue;

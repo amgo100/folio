@@ -753,17 +753,23 @@ fn joined(
             made[at].slide.pictures.get(n).cloned()
         })
         .collect();
-    // The shapes, in the order the steps first hold them.
+    // The shapes, back to front: each that a step is the first to hold just
+    // above what is below it on that step's slide.
     let mut order: Vec<Key> = Vec::new();
     for (step, made) in steps.iter().zip(made) {
         // Back to front, as the step's slide has them.
         let behind = keyed(&made.slide.behind, &made.placed.behind, true);
         let shapes = keyed(&made.slide.shapes, &made.placed.shapes, false);
         let keys = behind.into_iter().chain(shapes).map(|(key, _)| key);
-        for key in keys {
-            if step.contains_key(&key) && !order.contains(&key) {
-                order.push(key);
-            }
+        let mut above = 0;
+        for key in keys.filter(|key| step.contains_key(key)) {
+            above = match order.iter().position(|k| *k == key) {
+                Some(at) => at + 1,
+                None => {
+                    order.insert(above, key);
+                    above + 1
+                }
+            };
         }
     }
     // A shape as one step has it.

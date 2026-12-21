@@ -226,16 +226,8 @@ fn cells_come_in_on_their_steps() {
 
 #[test]
 fn backdrops_stand_between_the_cells_and_their_text() {
-    let element = "keypoint { padding: 6pt; }\n\
-                   render keypoint { body: slot(body); \
-                   backdrop: shape(rect((0%, 0%), (0% + 6pt, 100%))); }\n";
     let text = "  #grid[\n    #cell[#keypoint[Charge is conserved.]]\n    #cell[Beside.]\n  ]";
-    let mut world = world(element, text);
-    let slide = format!(
-        "#element keypoint() {{\n  kind: block\n  body: blocks\n}}\n\n\
-         #slide[\n  == Grids\n\n{text}\n]\n"
-    );
-    world.set_source("main.fol", &slide).unwrap();
+    let world = keypoints("", text);
     let (slides, _, grids) = build(&world);
     let slide = &slides[0];
     assert_eq!(grids, [(Some("keypoint".to_owned()), false)]);
@@ -252,8 +244,81 @@ fn backdrops_stand_between_the_cells_and_their_text() {
 #[test]
 fn a_grid_taller_than_its_slide_is_warned_of() {
     let rows = "    | a | b |\n".repeat(30);
-    let text = format!("  #grid[\n{rows}  ]");
-    let (_, messages, _) = build(&world("grid { pptx-grid: shapes; }", &text));
-    let warned = messages.iter().any(|m| m.contains("taller than its slide"));
-    assert!(warned, "{messages:?}");
+    let grid = format!("#grid[\n{rows}  ]");
+    // Once, also where it comes in on a later step.
+    for text in [
+        format!("  {grid}"),
+        format!("  #uncover(\"2-3\")[{grid}]\n\n  #only(\"4\")[End.]"),
+    ] {
+        let (_, messages, _) = build(&world("grid { pptx-grid: shapes; }", &text));
+        let warned = messages
+            .iter()
+            .filter(|m| m.contains("taller than its slide"));
+        assert_eq!(warned.count(), 1, "{messages:?}");
+    }
+}
+
+/// A world with an element that has a backdrop.
+fn keypoints(styles: &str, text: &str) -> World {
+    let element = "keypoint { padding: 6pt; }\n\
+                   render keypoint { body: slot(body); \
+                   backdrop: shape(rect((0%, 0%), (0% + 6pt, 100%))); }\n";
+    let mut world = world(&format!("{element}{styles}"), text);
+    let slide = format!(
+        "#element keypoint() {{\n  kind: block\n  body: blocks\n}}\n\n\
+         #slide[\n  == Grids\n\n{text}\n]\n"
+    );
+    world.set_source("main.fol", &slide).unwrap();
+    world
+}
+
+#[test]
+fn what_comes_in_on_a_step_keeps_its_place_back_to_front() {
+    let text = "  #grid(header-rows: 1)[\n    #cell[Head.]\n    #cell(steps: \"2-\")[Late.]\n    \
+                #cell[\n      Intro.\n\n      #uncover(\"2-\")[#keypoint[Charge.]]\n    ]\n    \
+                #cell[Beside.]\n  ]";
+    let styles = "grid { column-tracks: 1fr 1fr; header-rule: 2pt solid #c0392b; }";
+    let (slides, ..) = build(&keypoints(styles, text));
+    assert_eq!(slides.len(), 1);
+    let slide = &slides[0];
+    // The backdrop below the text it comes in with, and the late header
+    // cell below the header's rule.
+    let backdrop = slide.find("keypoint backdrop").expect(slide);
+    assert!(slide.rfind("Charge.").unwrap() > backdrop, "{slide}");
+    assert!(slide.find("Intro.").unwrap() > backdrop, "{slide}");
+    assert!(slide.find("Late.") < slide.find("C0392B"), "{slide}");
+}
+
+#[test]
+fn text_beside_what_a_step_hides_stays() {
+    // On a slide a step of which changes a drawing, which is placed from
+    // its step pages.
+    let text = "  #draw(unit: 1cm, alt: \"A box\")[\n    #shape(rect((0, 0), (2, 1)))\n    \
+                #only(\"2-\")[#shape(rect((1, 0), (2, 1)))]\n  ]\n\n  \
+                #grid[\n    #cell[\n      #only(\"2-\")[First.\n\n      Second.]\n\n      \
+                Always.\n    ]\n  ]";
+    let (slides, ..) = build(&world("grid { pptx-grid: shapes; }", text));
+    assert!(slides[0].contains("Always."), "{}", slides[0]);
+}
+
+#[test]
+fn a_list_in_a_cell_is_indented_once() {
+    let text = "  #grid[\n    #cell[\n      - One.\n\n        More.\n      - Two.\n    ]\n  ]";
+    let (slides, ..) = build(&world("grid { pptx-grid: shapes; }", text));
+    // The cell's own padding alone, 0.5em.
+    assert!(slides[0].contains("lIns=\"127000\""), "{}", slides[0]);
+}
+
+#[test]
+fn a_slides_picture_in_a_cell_stands_above_its_box() {
+    let text = "  #grid[\n    #cell[Text.]\n    #cell[#figure[#image(\"a.svg\", alt: \"A box\")][A box.]]\n  ]";
+    let mut world = world("figure { slide-role: picture; }", text);
+    let svg = r##"<svg xmlns="http://www.w3.org/2000/svg" width="60" height="30"><rect width="60" height="30" fill="#c0392b"/></svg>"##;
+    world.set_file("a.svg", svg.as_bytes().to_vec()).unwrap();
+    let (slides, ..) = build(&world);
+    let slide = &slides[0];
+    assert!(
+        slide.find("<p:pic>").unwrap() > slide.find("</p:grpSp>").unwrap(),
+        "{slide}"
+    );
 }

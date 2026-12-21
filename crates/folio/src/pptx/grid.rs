@@ -51,6 +51,8 @@ struct CellText {
     body: TextBody,
     /// The block each of its paragraphs is the content of.
     owners: Vec<Location>,
+    /// The blocks of the cell inside list items.
+    listed: HashSet<Location>,
     /// What stands in the cell but not in its text.
     elsewhere: Vec<Location>,
     /// How far below the top of the cell it starts, in EMU, once layout is
@@ -197,22 +199,22 @@ impl Cells {
 /// Sets the text of the grids in `free` where layout has it in their
 /// cells: each cell's from where its first block starts, each later
 /// block's from where its own does, below what stands between them, as
-/// the slide's body keeps room for it (D-1432-1). The first grid that
-/// layout broke across pages, with no room on its slide.
+/// the slide's body keeps room for it (D-1432-1). Gives the grids that
+/// layout broke across pages, with no room on their slide.
 pub(super) fn settle(
     free: &mut [Free],
     measured: Measured<'_>,
     scale: (f64, f64),
     pad: &dyn Fn(Location) -> [i64; 4],
-) -> Option<Span> {
-    let mut broken = None;
+) -> Vec<Span> {
+    let mut broken = Vec::new();
     for item in free {
         let FreeKind::Cells(cells) = &mut item.kind else {
             continue;
         };
         let boxes = |l: &Location| measured.extents.get(l).map_or(&[][..], |e| e.as_slice());
         if boxes(&cells.grid).windows(2).any(|w| w[0].0 != w[1].0) {
-            broken.get_or_insert(cells.span);
+            broken.push(cells.span);
         }
         for cell in &mut cells.cells {
             let Some(text) = &mut cell.text else {
@@ -239,8 +241,7 @@ pub(super) fn settle(
                 if let Some((_, f)) = boxes(owner).iter().find(|(p, _)| *p == page) {
                     let [left, top, right, _] = pad(*owner);
                     let inside = Frame { y: f.y + top, ..*f };
-                    let paragraph = &text.body.paragraphs[i];
-                    if paragraph.level == 0 && paragraph.bullet == Bullet::None {
+                    if !text.listed.contains(owner) {
                         let (l, r) = (f.x + left, f.x + f.width - right);
                         sides = Some(sides.map_or((l, r), |(a, b)| (a.min(l), b.max(r))));
                     }
@@ -542,6 +543,11 @@ impl<'a> Cx<'a> {
             let hidden = body.paragraphs.iter().all(|p| p.hidden);
             let text = (!hidden).then(|| CellText {
                 body,
+                listed: {
+                    let mut listed = HashSet::new();
+                    in_lists(cell, false, &mut listed);
+                    listed
+                },
                 elsewhere: inside
                     .iter()
                     .map(|f| f.location)
@@ -639,5 +645,22 @@ fn alignment(props: &Properties, style: &ComputedStyle) -> Option<folio_ooxml::d
             _ => None,
         },
         _ => None,
+    }
+}
+
+/// Collects the blocks in a block that are, or stand in, list items.
+fn in_lists(block: &TextBlock, listed: bool, out: &mut HashSet<Location>) {
+    let item = matches!(
+        block.element.name.as_str(),
+        "list-item" | "enum-item" | "term-item"
+    );
+    let listed = listed || item;
+    if listed {
+        out.insert(block.location);
+    }
+    for child in &block.children {
+        if let TextFlow::Block(child) = child {
+            in_lists(child, listed, out);
+        }
     }
 }
