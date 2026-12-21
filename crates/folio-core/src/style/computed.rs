@@ -225,6 +225,13 @@ impl ComputedStyle {
         self.0.root
     }
 
+    /// This style with the tokens `scope` set for its subtree instead of
+    /// its own: the parent a slide's furniture takes, so that the tokens
+    /// the slide sets reach it (D-1638-1).
+    pub(crate) fn with_scope(&self, scope: Option<Arc<TokenScope>>) -> Self {
+        Self::new(self.0.groups.clone(), self.0.root, scope)
+    }
+
     /// The tokens the rules around the node set for its subtree, by name,
     /// with their values (SPEC §5.1, D-1636-1); `None` where none does.
     pub fn tokens(&self) -> Option<&Arc<TokenScope>> {

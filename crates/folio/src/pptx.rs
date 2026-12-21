@@ -2676,6 +2676,7 @@ fn one_slide(collected: &Collected) -> Slides {
             transition: None,
             master: None,
             background: None,
+            scope: None,
         }]
         .into_iter()
         .collect(),

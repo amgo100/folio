@@ -39,6 +39,7 @@
 //! notes are left out of the slides' pages.
 
 use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
 
 use ecow::{EcoString, EcoVec, eco_format};
 use folio_component::{Abs, ElementKind, Location, Name, Point, Rect, Scalar, Size};
@@ -345,6 +346,10 @@ pub struct Slide {
     /// Its own background (SPEC §11.3): the computed `slide-background` of
     /// the `#slide` element, over its master's `background`.
     pub background: Option<folio_component::Color>,
+    /// The tokens the `#slide` element sets for its subtree (SPEC §5.1),
+    /// which its furniture is styled in (D-1638-1); `None` where they are
+    /// the document's.
+    pub scope: Option<Arc<crate::style::TokenScope>>,
 }
 
 /// A deck section (SPEC §11.3, D-1014-3): a heading outside the slides and
@@ -582,6 +587,11 @@ pub(crate) fn split(
     // masters it fills: their names, and those they are made from.
     let mut backgrounds: Vec<folio_component::Color> = Vec::new();
     let mut filled: Vec<(EcoString, EcoString, folio_component::Color)> = Vec::new();
+    // The token scopes of the slides that set tokens, each with the page
+    // masters styled in it: their names, those they are made from, and
+    // the scope.
+    let mut scopes: Vec<Arc<crate::style::TokenScope>> = Vec::new();
+    let mut scoped: Vec<(EcoString, EcoString, Arc<crate::style::TokenScope>)> = Vec::new();
     let mut odd = false;
     for (i, slide) in slides.iter_mut().enumerate() {
         let layout = match &slide.layout {
@@ -624,6 +634,20 @@ pub(crate) fn split(
             }
             None => masters.push(name),
         }
+        // A slide that sets tokens has its furniture styled in them
+        // (D-1638-1): masters of its own, by the tokens it sets.
+        if let Some(scope) = &slide.scope {
+            let index = scopes.iter().position(|s| s == scope).unwrap_or_else(|| {
+                scopes.push(scope.clone());
+                scopes.len() - 1
+            });
+            let base = masters.pop().expect("the slide's master");
+            let scoped_name = eco_format!("{base}-t{index}");
+            if !scoped.iter().any(|(n, ..)| *n == scoped_name) {
+                scoped.push((scoped_name.clone(), base, scope.clone()));
+            }
+            masters.push(scoped_name);
+        }
         if shown[i] {
             odd = !odd;
         }
@@ -655,6 +679,16 @@ pub(crate) fn split(
             });
         }
     }
+    let requests: Vec<(EcoString, &MasterStyle, Arc<crate::style::TokenScope>)> = scoped
+        .iter()
+        .flat_map(|(name, base, scope)| {
+            all.iter()
+                .filter(move |m| m.name.as_ref() == Some(base))
+                .map(move |m| (name.clone(), m, scope.clone()))
+        })
+        .collect();
+    let made_scoped = crate::style::scoped_masters(db, build, styled, &requests);
+    all.extend(made_scoped);
     // The page the paragraph builder breaks lines for first: that of the
     // first slide's master, which the slides of its layout share.
     let page = all
@@ -930,6 +964,13 @@ fn slide_master(styled: &Styled, node: &StyledNode) -> Option<EcoString> {
         Some(folio_component::Value::Str(name)) => Some(name.clone()),
         _ => None,
     }
+}
+
+/// The tokens a slide's node sets for its subtree, where they are not the
+/// document's (D-1638-1).
+fn slide_scope(styled: &Styled, node: &StyledNode) -> Option<Arc<crate::style::TokenScope>> {
+    let scope = node.style.tokens()?;
+    (styled.root.style.tokens() != Some(scope)).then(|| scope.clone())
 }
 
 /// A slide's own background: its node's computed `slide-background`
@@ -1408,6 +1449,7 @@ impl Plan<'_> {
                 transition: None,
                 master: slide_master(self.styled, node),
                 background: slide_background(self.styled, node),
+                scope: slide_scope(self.styled, node),
             });
             // What a slide's pages show: anything other than speaker notes.
             self.shown.push(node.children.iter().any(|child| {
@@ -1481,6 +1523,7 @@ impl Plan<'_> {
                     // `#slide` element gives.
                     master: slide_master(self.styled, node),
                     background: slide_background(self.styled, node),
+                    scope: slide_scope(self.styled, node),
                 });
                 // Its title is the heading, whatever the heading's
                 // `slide-role`, which makes it no picture or speaker note.

@@ -722,164 +722,15 @@ fn style_walk(
                 let key = MatchKey::new(db, build, view.clone(), None);
                 let matched = match_node(db, key).clone();
                 let style = walker.compute(None, &matched, &EcoVec::new());
-                let context = Some(ContextKey::new(db, view, None));
-                let mut part = |part: &str| {
-                    let mut view = super::rules::page_view();
-                    view.subject.name = NodeName::Part(Name::new(part).expect("a name"));
-                    let key = MatchKey::new(db, build, view, context);
-                    // Only rules that name the page reach its header and
-                    // footer: a bare `header` rule styles the headers that
-                    // render templates make (SPEC §5.3, §7.1).
-                    let matched: EcoVec<u32> = match_node(db, key)
-                        .iter()
-                        .copied()
-                        .filter(|&r| {
-                            super::rules::is_furniture(&cascade.rules[r as usize].selector.steps)
-                        })
-                        .collect();
-                    walker.compute(Some(&root.style), &matched, &EcoVec::new())
-                };
-                let header = part("header");
-                let footer = part("footer");
-                let frame = walker.page_frame(&style, context, &root.style, first, left, two_sided);
-                // The items and pieces of the header and footer
-                // (D-1331-1): parts of the page's header or footer, as
-                // `page header start` and `page footer piece.stamp`
-                // name them.
-                let mut parts = FurnitureParts::default();
-                let content_id = super::builtin(&cascade.properties, "content");
-                let page_context = ContextKey::new(db, master_view(name, first, left), None);
-                for (in_footer, furniture_name, style) in
-                    [(false, "header", &header), (true, "footer", &footer)]
-                {
-                    let mut furniture_view = super::rules::page_view();
-                    furniture_view.subject.name =
-                        NodeName::Part(Name::new(furniture_name).expect("a name"));
-                    let furniture_context = ContextKey::new(db, furniture_view, Some(page_context));
-                    let compute_part =
-                        |walker: &mut Walker<'_>,
-                         part: &str,
-                         classes: EcoVec<EcoString>,
-                         context: ContextKey<'_>,
-                         parent: &ComputedStyle| {
-                            let mut view = super::rules::page_view();
-                            view.subject.name = NodeName::Part(Name::new(part).expect("a name"));
-                            view.subject.classes = classes;
-                            let key = MatchKey::new(db, build, view, Some(context));
-                            let matched: EcoVec<u32> = match_node(db, key)
-                                .iter()
-                                .copied()
-                                .filter(|&r| {
-                                    super::rules::is_furniture(
-                                        &cascade.rules[r as usize].selector.steps,
-                                    )
-                                })
-                                .collect();
-                            let span = matched.last().map(|&r| cascade.rules[r as usize].span);
-                            (walker.compute(Some(parent), &matched, &EcoVec::new()), span)
-                        };
-                    let mut items = EcoVec::new();
-                    let prints = |style: &ComputedStyle| {
-                        !matches!(
-                            style.value(&cascade.properties, content_id),
-                            None | Some(folio_component::Value::None)
-                        )
-                    };
-                    for item in super::rules::FURNITURE_ITEMS {
-                        let (item_style, span) = compute_part(
-                            &mut walker,
-                            item,
-                            EcoVec::new(),
-                            furniture_context,
-                            style,
-                        );
-                        // The items win over the part's own `content`
-                        // (D-1331-1), which is then not printed.
-                        if prints(&item_style)
-                            && prints(style)
-                            && let Some(span) = span
-                            && warned_items.insert(span)
-                        {
-                            diag::report(
-                                db,
-                                Diagnostic::warning(
-                                    span,
-                                    format!(
-                                        "the {furniture_name}'s `content` is not printed: \
-                                         its `{item}` item takes its place"
-                                    ),
-                                )
-                                .with_hint(format!(
-                                    "set `content: none` on `page {furniture_name}`, or \
-                                     move its content into an item"
-                                )),
-                            );
-                        }
-                        items.push(item_style);
-                    }
-                    // The pieces each place prints, by their classes.
-                    let places = std::iter::once((None, style))
-                        .chain(items.iter().enumerate().map(|(i, s)| (Some(i), s)));
-                    let places: Vec<(Option<usize>, ComputedStyle)> =
-                        places.map(|(i, s)| (i, s.clone())).collect();
-                    for (item, place) in places {
-                        let content = place.value(&cascade.properties, content_id);
-                        let mut wanted = piece_classes(content);
-                        // A component's furniture function may print
-                        // pieces of any class a rule styles (D-1638-1).
-                        if calls_component(content) {
-                            for rule in cascade.rules.iter() {
-                                let steps = &rule.selector.steps;
-                                if super::rules::is_furniture_piece(steps)
-                                    && let Some((_, piece)) = steps.last()
-                                {
-                                    let classes: Vec<&str> =
-                                        piece.classes.iter().map(EcoString::as_str).collect();
-                                    let classes = EcoString::from(classes.join(" "));
-                                    if !wanted.contains(&classes) {
-                                        wanted.push(classes);
-                                    }
-                                }
-                            }
-                        }
-                        for classes in wanted {
-                            if parts.piece(in_footer, item, &classes).is_some() {
-                                continue;
-                            }
-                            let context = match item {
-                                None => furniture_context,
-                                Some(i) => {
-                                    let mut view = super::rules::page_view();
-                                    view.subject.name = NodeName::Part(
-                                        Name::new(super::rules::FURNITURE_ITEMS[i])
-                                            .expect("a name"),
-                                    );
-                                    ContextKey::new(db, view, Some(furniture_context))
-                                }
-                            };
-                            let class_list =
-                                classes.split_whitespace().map(EcoString::from).collect();
-                            let (piece, _) = compute_part(
-                                &mut walker,
-                                super::rules::FURNITURE_PIECE,
-                                class_list,
-                                context,
-                                &place,
-                            );
-                            parts.pieces.push(PieceStyle {
-                                footer: in_footer,
-                                item,
-                                classes,
-                                style: piece,
-                            });
-                        }
-                    }
-                    if in_footer {
-                        parts.footer = items;
-                    } else {
-                        parts.header = items;
-                    }
-                }
+                let (header, footer, frame, parts) = walker.master_furniture(
+                    name,
+                    first,
+                    left,
+                    &style,
+                    &root.style,
+                    two_sided,
+                    Some(&mut warned_items),
+                );
                 masters.push(MasterStyle {
                     name: name.cloned(),
                     first,
@@ -926,6 +777,182 @@ fn style_walk(
 }
 
 impl<'a> Walker<'a> {
+    /// The styles of the header, the footer, the frame and the furniture's
+    /// items and pieces of master `name`'s pages, first or not, on the left
+    /// or the right, whose page takes `page`, in the furniture's parent
+    /// `root` (D-1331-1, D-1638-1). The warnings of items that take the
+    /// place of their furniture's `content` go out once per span in
+    /// `warned`, and not at all without it.
+    #[allow(clippy::too_many_arguments)]
+    fn master_furniture(
+        &mut self,
+        name: Option<&EcoString>,
+        first: bool,
+        left: bool,
+        page: &ComputedStyle,
+        root: &ComputedStyle,
+        two_sided: bool,
+        mut warned: Option<&mut HashSet<Span>>,
+    ) -> (
+        ComputedStyle,
+        ComputedStyle,
+        Option<Arc<super::PageFrame>>,
+        FurnitureParts,
+    ) {
+        let db = self.db;
+        let build = self.build;
+        let cascade = self.cascade;
+        let view = master_view(name, first, left);
+        let context = Some(ContextKey::new(db, view, None));
+        let part = |walker: &mut Self, part: &str| {
+            let mut view = super::rules::page_view();
+            view.subject.name = NodeName::Part(Name::new(part).expect("a name"));
+            let key = MatchKey::new(db, build, view, context);
+            // Only rules that name the page reach its header and
+            // footer: a bare `header` rule styles the headers that
+            // render templates make (SPEC §5.3, §7.1).
+            let matched: EcoVec<u32> = match_node(db, key)
+                .iter()
+                .copied()
+                .filter(|&r| super::rules::is_furniture(&cascade.rules[r as usize].selector.steps))
+                .collect();
+            walker.compute(Some(root), &matched, &EcoVec::new())
+        };
+        let header = part(self, "header");
+        let footer = part(self, "footer");
+        let frame = self.page_frame(page, context, root, first, left, two_sided);
+        // The items and pieces of the header and footer
+        // (D-1331-1): parts of the page's header or footer, as
+        // `page header start` and `page footer piece.stamp`
+        // name them.
+        let mut parts = FurnitureParts::default();
+        let content_id = super::builtin(&cascade.properties, "content");
+        let page_context = ContextKey::new(db, master_view(name, first, left), None);
+        for (in_footer, furniture_name, style) in
+            [(false, "header", &header), (true, "footer", &footer)]
+        {
+            let mut furniture_view = super::rules::page_view();
+            furniture_view.subject.name =
+                NodeName::Part(Name::new(furniture_name).expect("a name"));
+            let furniture_context = ContextKey::new(db, furniture_view, Some(page_context));
+            let compute_part = |walker: &mut Self,
+                                part: &str,
+                                classes: EcoVec<EcoString>,
+                                context: ContextKey<'_>,
+                                parent: &ComputedStyle| {
+                let mut view = super::rules::page_view();
+                view.subject.name = NodeName::Part(Name::new(part).expect("a name"));
+                view.subject.classes = classes;
+                let key = MatchKey::new(db, build, view, Some(context));
+                let matched: EcoVec<u32> = match_node(db, key)
+                    .iter()
+                    .copied()
+                    .filter(|&r| {
+                        super::rules::is_furniture(&cascade.rules[r as usize].selector.steps)
+                    })
+                    .collect();
+                let span = matched.last().map(|&r| cascade.rules[r as usize].span);
+                (walker.compute(Some(parent), &matched, &EcoVec::new()), span)
+            };
+            let mut items = EcoVec::new();
+            let prints = |style: &ComputedStyle| {
+                !matches!(
+                    style.value(&cascade.properties, content_id),
+                    None | Some(folio_component::Value::None)
+                )
+            };
+            for item in super::rules::FURNITURE_ITEMS {
+                let (item_style, span) =
+                    compute_part(self, item, EcoVec::new(), furniture_context, style);
+                // The items win over the part's own `content`
+                // (D-1331-1), which is then not printed.
+                if prints(&item_style)
+                    && prints(style)
+                    && let Some(span) = span
+                    && let Some(warned) = warned.as_deref_mut()
+                    && warned.insert(span)
+                {
+                    diag::report(
+                        db,
+                        Diagnostic::warning(
+                            span,
+                            format!(
+                                "the {furniture_name}'s `content` is not printed: \
+                                 its `{item}` item takes its place"
+                            ),
+                        )
+                        .with_hint(format!(
+                            "set `content: none` on `page {furniture_name}`, or \
+                             move its content into an item"
+                        )),
+                    );
+                }
+                items.push(item_style);
+            }
+            // The pieces each place prints, by their classes.
+            let places = std::iter::once((None, style))
+                .chain(items.iter().enumerate().map(|(i, s)| (Some(i), s)));
+            let places: Vec<(Option<usize>, ComputedStyle)> =
+                places.map(|(i, s)| (i, s.clone())).collect();
+            for (item, place) in places {
+                let content = place.value(&cascade.properties, content_id);
+                let mut wanted = piece_classes(content);
+                // A component's furniture function may print
+                // pieces of any class a rule styles (D-1638-1).
+                if calls_component(content) {
+                    for rule in cascade.rules.iter() {
+                        let steps = &rule.selector.steps;
+                        if super::rules::is_furniture_piece(steps)
+                            && let Some((_, piece)) = steps.last()
+                        {
+                            let classes: Vec<&str> =
+                                piece.classes.iter().map(EcoString::as_str).collect();
+                            let classes = EcoString::from(classes.join(" "));
+                            if !wanted.contains(&classes) {
+                                wanted.push(classes);
+                            }
+                        }
+                    }
+                }
+                for classes in wanted {
+                    if parts.piece(in_footer, item, &classes).is_some() {
+                        continue;
+                    }
+                    let context = match item {
+                        None => furniture_context,
+                        Some(i) => {
+                            let mut view = super::rules::page_view();
+                            view.subject.name = NodeName::Part(
+                                Name::new(super::rules::FURNITURE_ITEMS[i]).expect("a name"),
+                            );
+                            ContextKey::new(db, view, Some(furniture_context))
+                        }
+                    };
+                    let class_list = classes.split_whitespace().map(EcoString::from).collect();
+                    let (piece, _) = compute_part(
+                        self,
+                        super::rules::FURNITURE_PIECE,
+                        class_list,
+                        context,
+                        &place,
+                    );
+                    parts.pieces.push(PieceStyle {
+                        footer: in_footer,
+                        item,
+                        classes,
+                        style: piece,
+                    });
+                }
+            }
+            if in_footer {
+                parts.footer = items;
+            } else {
+                parts.header = items;
+            }
+        }
+        (header, footer, frame, parts)
+    }
+
     /// A walker of a build's document, placing every grid's blocks in
     /// columns when `columns`, and recording the `font` declarations that
     /// set elements' fonts when `fonts` ([`style_build`]).
@@ -3728,6 +3755,53 @@ pub fn slide_masters(db: &dyn Db, build: Build<'_>) -> EcoVec<MasterStyle> {
                 }
             }
         }
+    }
+    walker.styler.finish();
+    out
+}
+
+/// The page masters `requests` name, each a copy of a master whose
+/// header, footer, frame and furniture parts are styled again in the
+/// tokens a slide sets for its subtree, under a name of its own
+/// (D-1638-1): a slide's furniture is styled in the slide's scope, so
+/// `slide.solo { $mode: $mode-solo; }` reaches its header and footer.
+pub(crate) fn scoped_masters(
+    db: &dyn Db,
+    build: Build<'_>,
+    styled: &Styled,
+    requests: &[(EcoString, &MasterStyle, Arc<TokenScope>)],
+) -> Vec<MasterStyle> {
+    if requests.is_empty() {
+        return Vec::new();
+    }
+    let project = build.project(db);
+    let cascade = cascade(db, build);
+    let tokens = cascade.tokens();
+    let compiler = Compiler::for_cascade(db, project, cascade, &tokens);
+    let mut walker = Walker::new(db, build, cascade, &compiler, false, false);
+    walker.styler.set_root(Some(styled.root.style.root_size()));
+    let mut out = Vec::with_capacity(requests.len());
+    for (name, master, scope) in requests {
+        let root = styled.root.style.with_scope(Some(scope.clone()));
+        // A slide's pages take the default master's header and footer
+        // ([`slide_masters`]).
+        let (header, footer, frame, parts) = walker.master_furniture(
+            None,
+            master.first,
+            master.left,
+            &master.page,
+            &root,
+            false,
+            None,
+        );
+        out.push(MasterStyle {
+            name: Some(name.clone()),
+            header,
+            footer,
+            frame,
+            parts,
+            ..(*master).clone()
+        });
     }
     walker.styler.finish();
     out

@@ -92,7 +92,6 @@ pub use self::template::{
     BoxGeometry, BoxLen, BoxPoint, Drawing as TemplateDrawing, Drawn, Expansion, HEADER_PART,
     LabelSource, LabelText, OfficeClass, Piece, Template, UNREAD_LABEL,
 };
-pub(crate) use self::tree::master_view;
 pub use self::tree::{
     AnimationStates, FurnitureParts, GeneratedDrawing, MINOR_TICK_PART, MasterStyle, NOTE_PART,
     PieceStyle, Styled, StyledNode, TICK_PART, VECTOR_PART, cell_columns, font_declaration,
@@ -101,5 +100,6 @@ pub use self::tree::{
 pub(crate) use self::tree::{
     Child, Restyler, StepDecl, content_elements, plain_view, styled_children, styled_with_steps,
 };
+pub(crate) use self::tree::{master_view, scoped_masters};
 pub(crate) use self::value::number;
 pub use self::value::{Declared, Sizes, TokenScope, coerce, compute, compute_sized};

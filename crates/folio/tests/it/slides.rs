@@ -886,6 +886,41 @@ fn furniture_prints_the_slide_s_fields() {
     );
 }
 
+/// A slide's header and footer are styled in the tokens the slide sets
+/// (D-1638-1): `slide.solo { $mode: .. }` colours the solo slide's footer,
+/// and the others keep the token's value.
+#[test]
+fn a_slide_s_furniture_takes_the_tokens_it_sets() {
+    let text = "#slide(class: \"solo\")[Alpha.]\n\n#slide[Beta.]\n\n#slide(class: \"solo\")[Gamma.]\n";
+    let deck = world(
+        "$mode: #1f5fa8;\n$mode-solo: #c03020;\nslide.solo { $mode: $mode-solo; }\n\
+         page footer { content: \"Footer\"; color: $mode; }\n",
+        "",
+        text,
+    );
+    let found: Vec<String> = messages(&deck, "slides")
+        .into_iter()
+        .filter(|m| !m.contains("underfull"))
+        .collect();
+    assert!(found.is_empty(), "{found:?}");
+    let shown = pages(&deck, "slides");
+    fn fill_of(fragment: &folio::Fragment, text: &str) -> Option<String> {
+        fragment.items.iter().find_map(|(_, item)| match item {
+            FragmentItem::Group(group) => fill_of(group, text),
+            FragmentItem::Text(run) if run.text.contains(text) => Some(format!("{:?}", run.fill)),
+            _ => None,
+        })
+    }
+    let fills: Vec<String> = shown
+        .pages
+        .iter()
+        .map(|page| fill_of(&page.fragment, "Footer").expect("a footer"))
+        .collect();
+    assert_eq!(fills.len(), 3);
+    assert_ne!(fills[0], fills[1], "{fills:?}");
+    assert_eq!(fills[0], fills[2], "{fills:?}");
+}
+
 /// A slide's field holds plain data or content, not a function.
 #[test]
 fn a_slide_s_field_is_plain_data() {
