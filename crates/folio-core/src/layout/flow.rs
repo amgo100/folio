@@ -858,9 +858,12 @@ pub(super) struct BandCell {
     /// grid's rounded box. Zero at its other corners. A ratio is of the
     /// grid's width, as a broken grid's slices take it (D-1630-1).
     pub outer: [Radius; 4],
-    /// The same where the grid stands whole on one page, a ratio of the
-    /// shorter side of its box, as the grid's own box takes it.
-    pub whole: [Radius; 4],
+    /// Which of the grid's corners its box stands in, top left first,
+    /// clockwise: where the grid stands whole on one page, the page builder
+    /// gives them the grid's radii with a ratio of the shorter side of the
+    /// grid's box as laid out there, as the grid's own box takes it
+    /// ([`grid_cell_radii`]).
+    pub corners: [bool; 4],
 }
 
 impl Leaf {
@@ -2206,7 +2209,7 @@ fn blank_band(
             bottom: cell.bottom,
             last: cell.last,
             outer: cell.outer,
-            whole: cell.whole,
+            corners: cell.corners,
         })
         .collect();
     let mut out = Band {
@@ -3562,13 +3565,9 @@ impl Builder<'_> {
                 (start, end, heights_of, members)
             })
             .collect();
-        // The grid's rounded corners, for its cells' boxes: of its width
-        // where it breaks, of its box's shorter side where it stands whole.
-        let inset = boxed.inset();
-        let whole_height = laid
-            .iter()
-            .fold(inset.top + inset.bottom, |sum, (_, _, h, _)| sum + total(h));
-        let corners = GridCorners::new(boxed, whole_height);
+        // The grid's rounded corners, for its cells' boxes, with a ratio of
+        // its width, as where it breaks (D-1630-1).
+        let broken = grid_radii(boxed, None);
         for (start, end, heights_of, members) in laid {
             let band_cells: EcoVec<BandCell> = members
                 .iter()
@@ -3581,8 +3580,8 @@ impl Builder<'_> {
                         top: total(&heights_of[..from]),
                         bottom: total(&heights_of[..=to]),
                         last: to + start == end,
-                        outer: corners.at(&corners.broken, layout, place),
-                        whole: corners.at(&corners.whole, layout, place),
+                        outer: grid_cell_radii(boxed, &broken, grid_corners(layout, place)),
+                        corners: grid_corners(layout, place),
                     }
                 })
                 .collect();
@@ -5097,68 +5096,63 @@ pub(super) fn glyphs(kind: &ItemKind) -> Option<(&EcoVec<Glyph>, u16)> {
 }
 
 /// The radii of a grid's rounded corners (`border-radius`, SPEC §7.2), in
-/// points, fitted to its box as its slices fit them: `broken` with a ratio
-/// of its width, for a grid broken across pages, whose slices' heights
-/// differ (D-1630-1); `whole` with a ratio of its box's shorter side, for a
-/// grid that stands whole on one page, `height` tall.
-struct GridCorners<'a> {
-    grid: &'a BlockBox,
-    broken: [f64; 4],
-    whole: [f64; 4],
+/// points, fitted to its box as its slices fit them: with a ratio of the
+/// shorter side of its box where it stands whole on one page, `height` tall
+/// there, and of its width where it is broken across pages, whose slices'
+/// heights differ (`None`; D-1630-1).
+pub(super) fn grid_radii(grid: &BlockBox, height: Option<Abs>) -> [f64; 4] {
+    let width = grid.width.max(Abs::zero());
+    let (side, height) = match height {
+        Some(height) => {
+            let height = height.max(Abs::zero());
+            (width.min(height), height.to_pt())
+        }
+        None => (width, f64::INFINITY),
+    };
+    let r = grid.radius.map(|r| r.resolve(side).to_pt());
+    folio_draw::fit_radii(width.to_pt(), height, r)
 }
 
-impl<'a> GridCorners<'a> {
-    fn new(grid: &'a BlockBox, height: Abs) -> Self {
-        let (width, height) = (grid.width.max(Abs::zero()), height.max(Abs::zero()));
-        let resolve = |side: Abs| grid.radius.map(|r| r.resolve(side).to_pt());
-        Self {
-            grid,
-            broken: folio_draw::fit_radii(width.to_pt(), f64::INFINITY, resolve(width)),
-            whole: folio_draw::fit_radii(width.to_pt(), height.to_pt(), resolve(width.min(height))),
-        }
-    }
+/// Which of its grid's corners the cell at `place` stands in, top left
+/// first, clockwise.
+fn grid_corners(layout: &GridLayout, place: &Place) -> [bool; 4] {
+    let (top, left) = (place.row == 0, place.column == 0);
+    let bottom = place.row + place.rowspan >= layout.rows;
+    let right = place.column + place.colspan >= layout.columns.len();
+    [top && left, top && right, bottom && right, bottom && left]
+}
 
-    /// The radii the box of the cell at `place` takes, from the grid's
-    /// `fitted` radii: the grid's at the corners it shares with the grid,
-    /// less the grid's border and padding, so that its background stays
-    /// inside the grid's rounded box; none at its other corners.
-    fn at(&self, fitted: &[f64; 4], layout: &GridLayout, place: &Place) -> [Radius; 4] {
-        if self.grid.radius.iter().all(Radius::is_zero) {
-            return [Radius::default(); 4];
-        }
-        let columns = layout.columns.len();
-        let (top, left) = (place.row == 0, place.column == 0);
-        let bottom = place.row + place.rowspan >= layout.rows;
-        let right = place.column + place.colspan >= columns;
-        let inset = self.grid.inset();
-        let inner = |r: f64, across: Abs, down: Abs| Radius {
-            length: (Abs::pt(r) - across.max(down)).max(Abs::zero()),
-            ratio: Ratio::zero(),
-        };
-        let none = Radius::default();
-        [
-            if top && left {
-                inner(fitted[0], inset.left, inset.top)
-            } else {
-                none
-            },
-            if top && right {
-                inner(fitted[1], inset.right, inset.top)
-            } else {
-                none
-            },
-            if bottom && right {
-                inner(fitted[2], inset.right, inset.bottom)
-            } else {
-                none
-            },
-            if bottom && left {
-                inner(fitted[3], inset.left, inset.bottom)
-            } else {
-                none
-            },
-        ]
+/// The radii a cell's box takes at the `corners` of its grid it stands in,
+/// from the grid's `fitted` radii ([`grid_radii`]): the grid's, less its
+/// border and padding on the wider of the corner's two sides, so that the
+/// cell's background stays inside the grid's rounded box; none at its
+/// other corners.
+pub(super) fn grid_cell_radii(
+    grid: &BlockBox,
+    fitted: &[f64; 4],
+    corners: [bool; 4],
+) -> [Radius; 4] {
+    if grid.radius.iter().all(Radius::is_zero) {
+        return [Radius::default(); 4];
     }
+    let inset = grid.inset();
+    let sides = [
+        (inset.left, inset.top),
+        (inset.right, inset.top),
+        (inset.right, inset.bottom),
+        (inset.left, inset.bottom),
+    ];
+    std::array::from_fn(|i| {
+        if corners[i] {
+            let (across, down) = sides[i];
+            Radius {
+                length: (Abs::pt(fitted[i]) - across.max(down)).max(Abs::zero()),
+                ratio: Ratio::zero(),
+            }
+        } else {
+            Radius::default()
+        }
+    })
 }
 
 /// A box without spaces, padding, borders or constraints, `width` wide at
