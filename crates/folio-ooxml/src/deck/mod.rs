@@ -234,6 +234,10 @@ pub struct Paragraph {
     /// of a point (`a:lnSpc`), where it sets one: as Folio's layout sets
     /// them, where shapes stand on its lines (SPEC §7.2).
     pub line_spacing: Option<u32>,
+    /// Where its text starts and how far its first line hangs back from
+    /// there, in EMU, as `marL` and a negative `indent`, where its marker
+    /// hangs in a gutter (SPEC §4.5) rather than at its level's indent.
+    pub hang: Option<(i64, i64)>,
 }
 
 impl Paragraph {
@@ -249,6 +253,7 @@ impl Paragraph {
             tabs: Vec::new(),
             space_before: None,
             line_spacing: None,
+            hang: None,
         }
     }
 }
@@ -1522,7 +1527,15 @@ fn write_paragraph_props(w: &mut XmlWriter, paragraph: &Paragraph, own: bool) {
     // Outside a placeholder, a marked paragraph hangs its marker at its
     // level's indent, as the master's body style does.
     let margin = (i64::from(paragraph.level.min(8)) * 457_200 + 342_900).to_string();
-    if own && paragraph.bullet != Bullet::None {
+    // A hanging marker hangs its gutter back from where the text starts,
+    // in a placeholder too.
+    let hang = paragraph
+        .hang
+        .map(|(start, gutter)| (start.max(0).to_string(), (-gutter.max(0)).to_string()));
+    if let Some((start, indent)) = &hang {
+        attrs.push(("marL", start));
+        attrs.push(("indent", indent));
+    } else if own && paragraph.bullet != Bullet::None {
         attrs.push(("marL", &margin));
         attrs.push(("indent", "-342900"));
     }
@@ -1584,13 +1597,15 @@ fn write_paragraph_props(w: &mut XmlWriter, paragraph: &Paragraph, own: bool) {
         Bullet::None => {
             // Prose at the margin; a later paragraph of an item under its
             // text, at its level's margin, unmarked.
-            let hang = (i64::from(paragraph.level.min(8)) * 457_200 + 342_900).to_string();
-            if paragraph.level == 0 {
-                attrs.push(("marL", "0"));
-            } else if own {
-                attrs.push(("marL", &hang));
+            let level = (i64::from(paragraph.level.min(8)) * 457_200 + 342_900).to_string();
+            if hang.is_none() {
+                if paragraph.level == 0 {
+                    attrs.push(("marL", "0"));
+                } else if own {
+                    attrs.push(("marL", &level));
+                }
+                attrs.push(("indent", "0"));
             }
-            attrs.push(("indent", "0"));
             w.start("a:pPr", &attrs);
             space(w);
             w.empty("a:buNone", &[]);

@@ -761,6 +761,7 @@ pub fn pages(db: &dyn Db, build: Build<'_>) -> Option<Pages> {
         furniture_text(db, key).as_ref()
     };
     let host = component_host(db, project);
+    let doc = doc_fields(db, build);
     if !quiet {
         report_furniture_clashes(db, host.as_ref(), text.root.span);
     }
@@ -782,6 +783,7 @@ pub fn pages(db: &dyn Db, build: Build<'_>) -> Option<Pages> {
         call_furniture: Some(&call_furniture),
         lang: eco_format!("{}", project.manifest(db).project.lang.v),
         slides: slides.as_ref(),
+        doc: &doc,
     };
     let page_refs = resolution(db, build)
         .map(|r| r.pages.clone())
@@ -2540,6 +2542,7 @@ pub fn pages_through(db: &dyn Db, build: Build<'_>, last: usize) -> Option<First
     };
     let host = component_host(db, build.project(db));
     let project = build.project(db);
+    let doc = doc_fields(db, build);
     let call_furniture = |c: &folio_component::Registered, function: &str, page: &PageView| {
         call_furniture(db, project, c, function, page)
     };
@@ -2557,6 +2560,7 @@ pub fn pages_through(db: &dyn Db, build: Build<'_>, last: usize) -> Option<First
         call_furniture: Some(&call_furniture),
         lang: eco_format!("{}", build.project(db).manifest(db).project.lang.v),
         slides: slides.as_ref(),
+        doc: &doc,
     };
     let page_refs = resolution(db, build)
         .map(|r| r.pages.clone())
@@ -2604,6 +2608,7 @@ pub fn paginate(
         call_furniture: None,
         lang: EcoString::new(),
         slides: None,
+        doc: &[],
     };
     build_pages(
         &input,
@@ -2659,6 +2664,34 @@ struct Input<'a> {
     lang: EcoString,
     /// The slides whose content it aligns ([`aligning`]).
     slides: Option<&'a Aligning<'a>>,
+    /// The fields of the document's `#doc` call as plain text, which
+    /// `field(doc.<name>)` prints (D-1331-1).
+    doc: &'a [(EcoString, EcoString)],
+}
+
+/// The fields of the document's `#doc` call as the variant shows them, as
+/// plain text, by name (D-1331-1). Content reads as its text.
+fn doc_fields(db: &dyn Db, build: Build<'_>) -> Vec<(EcoString, EcoString)> {
+    let Some(root) = crate::pipeline::selected_root(db, build) else {
+        return Vec::new();
+    };
+    root.fields
+        .iter()
+        .filter_map(|(name, value)| {
+            let text = match value {
+                crate::eval::Value::Content(content) => crate::model::reading(db, build, content),
+                crate::eval::Value::Str(text) => text.clone(),
+                _ => return None,
+            };
+            // One line, its words joined by single spaces, without the
+            // places of inline objects, as the file's metadata reads it.
+            let words: Vec<&str> = text
+                .split(|c: char| c.is_whitespace() || c == '\u{FFFC}')
+                .filter(|w| !w.is_empty())
+                .collect();
+            Some((name.clone(), EcoString::from(words.join(" "))))
+        })
+        .collect()
 }
 
 /// What a page reports: the page, and the paragraphs, by index into the
@@ -2691,6 +2724,7 @@ fn build_pages(
         containers,
         host,
         call_furniture,
+        doc,
         ..
     } = *input;
     // The first pages are laid out on the clock of the `pages` call before
@@ -2730,6 +2764,7 @@ fn build_pages(
         caches,
         host,
         call: call_furniture,
+        doc,
     });
     // Furniture that prints how many pages the build has is set once they
     // are all laid out (D-1330-1): each page's waits, by its index, with
