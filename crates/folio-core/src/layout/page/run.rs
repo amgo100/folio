@@ -1387,8 +1387,9 @@ impl<'a> Run<'a> {
         {
             return;
         }
-        for anchor in info.notes.iter().filter(|a| a.range.start == 0) {
-            let note = &anchor.note;
+        let before = self.flow.items[item].beside.iter().filter(|b| !b.after);
+        let starting = info.notes.iter().filter(|a| a.range.start == 0);
+        for note in before.map(|b| &b.note).chain(starting.map(|a| &a.note)) {
             let Some(rules) = note.margin.filter(|m| m.bleed > Abs::zero()) else {
                 continue;
             };
