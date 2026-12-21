@@ -962,13 +962,29 @@ fn rounded(
     ends: bool,
 ) {
     let source = source_ref(block.span);
-    let (w, h) = (fragment.size.width.to_pt(), fragment.size.height.to_pt());
+    for shape in rounded_shapes(block, fragment.size, radii, starts, ends) {
+        fragment.push(Point::zero(), FragmentItem::shape(shape, source));
+    }
+}
+
+/// The shapes that draw a slice `size` large of a block's box with its
+/// corners rounded by `radii` ([`BlockBox::radii`]), in drawing order: its
+/// background, then its borders' lines, the top only where the block
+/// `starts` in the slice and the bottom only where it `ends` there. The
+/// page builder draws these, and the Word writer draws them behind the
+/// text of a block whose corners Word's frames cannot round.
+pub fn rounded_shapes(
+    block: &BlockBox,
+    size: Size,
+    radii: folio_draw::Radii,
+    starts: bool,
+    ends: bool,
+) -> Vec<Shape> {
+    let mut out = Vec::new();
+    let (w, h) = (size.width.to_pt(), size.height.to_pt());
     if let Some(paint) = &block.background {
         let path = from_bez(&folio_draw::rounded_rect(w, h, radii));
-        fragment.push(
-            Point::zero(),
-            FragmentItem::shape(Shape::filled(path, paint.clone()), source),
-        );
+        out.push(Shape::filled(path, paint.clone()));
     }
     let b = &block.border;
     let side = |s: &Option<Stroke>, has: bool| -> Option<Stroke> { s.clone().filter(|_| has) };
@@ -980,12 +996,9 @@ fn rounded(
     ];
     let sides = [0, 1, 2, 3].map(|i| strokes[i].as_ref().map(|s| (s.thickness.to_pt(), s)));
     for (path, i) in folio_draw::border_paths(w, h, radii, sides) {
-        let Some(stroke) = &strokes[i] else {
-            continue;
-        };
-        fragment.push(
-            Point::zero(),
-            FragmentItem::shape(Shape::stroked(from_bez(&path), stroke.clone()), source),
-        );
+        if let Some(stroke) = &strokes[i] {
+            out.push(Shape::stroked(from_bez(&path), stroke.clone()));
+        }
     }
+    out
 }

@@ -475,6 +475,10 @@ pub struct Panel {
     pub fill: Option<Color>,
     /// Its outline, on all four sides.
     pub outline: Option<Outline>,
+    /// The radii of its corners in EMU (`border-radius`, SPEC §7.2):
+    /// top-left, top-right, bottom-right, bottom-left; all zero for a
+    /// rectangle.
+    pub radii: [i64; 4],
     /// The space between its edges and its text, in EMU: left, top,
     /// right, bottom.
     pub insets: [i64; 4],
@@ -502,8 +506,9 @@ pub enum LineDash {
     Dot,
 }
 
-/// A straight line of a group, from one point of the slide to another.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+/// A line of a group, from one point of the slide to another: straight,
+/// or along a path where its border follows rounded corners.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct Line {
     /// Where it starts, in EMU.
     pub from: (i64, i64),
@@ -511,6 +516,11 @@ pub struct Line {
     pub to: (i64, i64),
     /// How it is drawn.
     pub outline: Outline,
+    /// The path it follows in EMU on the slide, from `from` to `to`, where
+    /// it is not straight: a border's side round the rounded corners
+    /// beside it (`border-radius`, SPEC §7.2), written as an open custom
+    /// geometry. Empty for a straight line.
+    pub path: Vec<crate::shapes::Segment>,
 }
 
 /// A slide.
@@ -2787,7 +2797,15 @@ impl Deck {
             w.end("p:nvSpPr");
             w.start("p:spPr", &[]);
             write_xfrm(w, "a:xfrm", panel.frame);
-            write_rect(w);
+            // Its text where Folio's layout sets it, inset by its margins
+            // alone: a preset `roundRect` would inset it by its corners too.
+            crate::shapes::write_text_box_geometry(
+                w,
+                panel.frame.width,
+                panel.frame.height,
+                panel.radii,
+                0,
+            );
             match panel.fill {
                 Some(color) => write_fill(w, color),
                 None => w.empty("a:noFill", &[]),
@@ -2823,6 +2841,29 @@ impl Deck {
         }
         for line in lines {
             let id = ids.next().copied().unwrap_or(id);
+            if !line.path.is_empty() {
+                // A border's side round rounded corners: an open path
+                // that draws its line and fills nothing.
+                w.start("p:sp", &[]);
+                w.start("p:nvSpPr", &[]);
+                w.empty(
+                    "p:cNvPr",
+                    &[
+                        ("id", &id.to_string()),
+                        ("name", &format!("Freeform {}", id - 1)),
+                    ],
+                );
+                w.empty("p:cNvSpPr", &[]);
+                w.empty("p:nvPr", &[]);
+                w.end("p:nvSpPr");
+                w.start("p:spPr", &[]);
+                crate::shapes::write_open_path(w, &line.path);
+                w.empty("a:noFill", &[]);
+                write_outline(w, line.outline);
+                w.end("p:spPr");
+                w.end("p:sp");
+                continue;
+            }
             // A line's frame runs from its top left to its bottom right;
             // a line along the other diagonal flips it.
             let (x0, y0) = (line.from.0.min(line.to.0), line.from.1.min(line.to.1));
