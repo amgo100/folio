@@ -1036,13 +1036,26 @@ const FRAME_THICKNESS = 0.5;
 /** A new, empty draw state. */
 const drawState = () => ({ missing: 0, approximate: 0, waiting: false, images: false });
 /**
+ * `radii`, top left first, fitted to a box `w` × `h` as CSS fits them: none
+ * negative, and all scaled down by one factor where two corners of a side
+ * would together be longer than it, as layout fits them.
+ */
+function fitRadii(w, h, radii) {
+    const r = [0, 1, 2, 3].map((i) => {
+        const v = radii[i] ?? 0;
+        return Number.isFinite(v) ? Math.max(v, 0) : 0;
+    });
+    const side = (length, a, b) => a + b > length && a + b > 0 ? Math.max(length, 0) / (a + b) : 1;
+    const f = Math.min(side(w, r[0], r[1]), side(h, r[1], r[2]), side(w, r[2], r[3]), side(h, r[3], r[0]));
+    return r.map((v) => v * f);
+}
+/**
  * Clips to a box with rounded corners, its radii top left first, in points
  * scaled by `scale`.
  */
 function clipRounded(ctx, rect, radii, scale) {
     const x = rect.x * scale, y = rect.y * scale, w = rect.width * scale, h = rect.height * scale;
-    const most = Math.min(w, h) / 2;
-    const [tl, tr, br, bl] = radii.map((r) => Math.min(Math.max(r * scale, 0), most));
+    const [tl, tr, br, bl] = fitRadii(w, h, radii.map((r) => r * scale));
     ctx.beginPath();
     ctx.moveTo(x + tl, y);
     ctx.lineTo(x + w - tr, y);

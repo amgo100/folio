@@ -705,13 +705,7 @@ pub(super) fn lay_with(
 /// the read is the band's whole. A header band set again is drawn as a
 /// copy, whose boxes name no element instance. `whole` is whether the
 /// grid stands whole on the page, which its cells' rounded corners follow.
-pub(super) fn draw_band(
-    run: &Run<'_>,
-    piece: &Piece,
-    top: Abs,
-    whole: bool,
-    asm: &mut Assembler,
-) {
+pub(super) fn draw_band(run: &Run<'_>, piece: &Piece, top: Abs, whole: bool, asm: &mut Assembler) {
     let page = run.cell_page();
     let height = piece.to;
     for (c, cell) in piece.band.cells.iter().enumerate() {

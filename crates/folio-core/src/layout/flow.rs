@@ -4990,11 +4990,7 @@ impl<'a> GridCorners<'a> {
         Self {
             grid,
             broken: folio_draw::fit_radii(width.to_pt(), f64::INFINITY, resolve(width)),
-            whole: folio_draw::fit_radii(
-                width.to_pt(),
-                height.to_pt(),
-                resolve(width.min(height)),
-            ),
+            whole: folio_draw::fit_radii(width.to_pt(), height.to_pt(), resolve(width.min(height))),
         }
     }
 
