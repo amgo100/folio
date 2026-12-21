@@ -1,0 +1,20 @@
+#element equipment() {
+  kind: block
+}
+
+#element hint() {
+  kind: note
+  body: inline
+}
+
+= Density of a pebble
+
+#equipment[
+  - a balance
+  - a measuring cylinder
+  - water
+]
+
+Measure the mass of the pebble, then lower it into the water and read how
+far the level rises.#hint[Read the bottom of the curved surface.] Divide the
+mass by the rise in volume.
