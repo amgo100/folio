@@ -922,6 +922,19 @@ fn a_slide_s_furniture_takes_the_tokens_it_sets() {
     assert_eq!(fills[0], fills[2], "{fills:?}");
 }
 
+/// A slide's field that no header or footer prints is warned of, unless a
+/// component's furniture function, which is given them all, is called.
+#[test]
+fn a_slide_s_field_nothing_prints_is_warned_of() {
+    let text = "#slide(eyebrow: [Worked example], mode: \"solo\")[Alpha.]\n";
+    let deck = world("page header { content: field(slide.eyebrow); }\n", "", text);
+    let found: Vec<String> = messages(&deck, "slides")
+        .into_iter()
+        .filter(|m| m.contains("is not printed"))
+        .collect();
+    assert_eq!(found, ["the slide's field `mode` is not printed"]);
+}
+
 /// A slide's field holds plain data or content, not a function.
 #[test]
 fn a_slide_s_field_is_plain_data() {

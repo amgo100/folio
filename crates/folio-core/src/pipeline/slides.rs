@@ -404,6 +404,49 @@ pub fn master_name(master: Option<usize>, layout: Option<usize>, odd: bool) -> E
     name
 }
 
+/// Warns of each named field of a `#slide` that no header or footer
+/// prints (D-1638-1), unless one calls a component's furniture function,
+/// which may read any.
+fn unread_fields(
+    db: &dyn Db,
+    build: Build<'_>,
+    slides: &[Slide],
+    elements: &HashMap<Location, &Element>,
+) {
+    let cascade = crate::style::cascade(db, build);
+    let Some(read) = crate::style::slide_fields_read(cascade) else {
+        return;
+    };
+    let project = build.project(db);
+    for slide in slides {
+        let Some(element) = elements.get(&slide.start) else {
+            continue;
+        };
+        if element.name.namespace.is_some() || element.name.name.as_str() != "slide" {
+            continue;
+        }
+        let schema = crate::model::schema(db, project, &element.name);
+        for (name, _) in element.fields.iter() {
+            if schema.is_some_and(|s| s.field(name).is_some())
+                || matches!(name.as_str(), "body" | "class" | "override")
+                || read.contains(name.as_str())
+            {
+                continue;
+            }
+            diag::report(
+                db,
+                Diagnostic::warning(
+                    slide.span,
+                    eco_format!("the slide's field `{name}` is not printed"),
+                )
+                .with_hint(eco_format!(
+                    "a header or footer prints it with `field(slide.{name})` in its `content`"
+                )),
+            );
+        }
+    }
+}
+
 /// The indices in `sections` of the deck's outermost sections: those of
 /// its highest level (D-1638-2).
 pub(crate) fn outer_sections(sections: &[DeckSection]) -> Vec<usize> {
@@ -551,6 +594,7 @@ pub(crate) fn split(
         slide.steps = counter.highest;
     }
     let mut slides = plan.slides;
+    unread_fields(db, build, &slides, &elements);
     let slide_of = plan.slide_of;
     let shown = plan.shown;
 

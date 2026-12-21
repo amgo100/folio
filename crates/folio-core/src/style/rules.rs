@@ -3551,6 +3551,50 @@ const PIECE_BOX: [&str; 14] = [
     "border-radius",
 ];
 
+/// The fields of slides that the stylesheets' headers and footers print
+/// with `field(slide.<name>)` (D-1638-1); `None` where one calls a
+/// component's furniture function, which is given every field of the slide,
+/// so that any may be read.
+pub(crate) fn slide_fields_read(cascade: &Cascade) -> Option<HashSet<EcoString>> {
+    fn visit(value: &Declared, out: &mut HashSet<EcoString>) -> bool {
+        match value {
+            Declared::Call(name, args) => {
+                if name.as_str() == "field"
+                    && let [Declared::Keyword(field), Declared::Keyword(of)] = args.as_slice()
+                    && of.as_str() == "slide"
+                {
+                    out.insert(field.as_str().into());
+                    return true;
+                }
+                if !folio_component::is_reserved_furniture(name.as_str())
+                    && name.as_str() != FURNITURE_PIECE
+                {
+                    return false;
+                }
+                args.iter().all(|arg| visit(arg, out))
+            }
+            Declared::List(items) => items.iter().all(|item| visit(item, out)),
+            Declared::Value(_) | Declared::Keyword(_) => true,
+        }
+    }
+    let content = super::builtin(&cascade.properties, "content");
+    let mut out = HashSet::new();
+    for rule in &cascade.rules {
+        if !is_furniture(&rule.selector.steps) {
+            continue;
+        }
+        for decl in &rule.declarations {
+            if decl.prop == content
+                && let DeclValue::Value(value) = &decl.value
+                && !visit(value, &mut out)
+            {
+                return None;
+            }
+        }
+    }
+    Some(out)
+}
+
 /// Whether a furniture selector's subject is a piece, which takes a box:
 /// padding, borders and a background (D-1331-1).
 pub(super) fn is_furniture_piece(steps: &[(Option<ast::Combinator>, Compound)]) -> bool {
