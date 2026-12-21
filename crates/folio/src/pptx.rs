@@ -200,6 +200,7 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
         pieces: Vec::new(),
         stepped: Vec::new(),
         opened: HashMap::new(),
+        left_out: HashSet::new(),
         enclosing: Vec::new(),
         enclosing_names: Vec::new(),
         styled_root: &styled.root,
@@ -2895,6 +2896,9 @@ struct Cx<'a> {
     /// The block each inline picture placed with the free content is in,
     /// and the block around that.
     opened: HashMap<Location, [Option<Location>; 2]>,
+    /// The aligned blocks whose room is left out, noted for the export
+    /// report.
+    left_out: HashSet<Location>,
     /// The blocks being written, outermost first.
     enclosing: Vec<Location>,
     /// Their elements' names, for the export report.
@@ -4208,6 +4212,20 @@ impl<'a> Cx<'a> {
             // title placeholder's.
             self.backdrop_left_out(block);
         }
+        // Text a placeholder or a cell holds stands in no box of its own,
+        // so nothing holds the room its element's content is placed in.
+        if self.hiding == 0
+            && !self.left_out.contains(&block.location)
+            && let boxed = self.box_of(block)
+            && !boxed.is_slide()
+            && boxed.min_height > Abs::zero()
+            && anchor(boxed.align_content).is_some()
+        {
+            self.left_out.insert(block.location);
+            let at = self.id(block.span, block.location);
+            let element = block.element.to_string();
+            self.render.unsupported.push(("align-content", element, at));
+        }
         let element = block.element.name.as_str();
         let item = block.part.is_none()
             && lists
@@ -4688,13 +4706,7 @@ impl<'a> Cx<'a> {
         };
         let header_look = Look::of(self.props, header, under);
         // Its text stands in a box taller than it as `align-content` says.
-        let boxed = folio_core::layout::BlockBox::of(
-            &block.style,
-            self.props,
-            block.span,
-            Abs::zero(),
-            Abs::zero(),
-        );
+        let boxed = self.box_of(block);
         if boxed.min_height > Abs::zero() {
             body.anchor = anchor(boxed.align_content);
         }
@@ -4704,6 +4716,17 @@ impl<'a> Cx<'a> {
             body: (body, body_look),
             backdrop: self.backdrop(block),
         }))
+    }
+
+    /// The box of a block, its margins left out.
+    fn box_of(&self, block: &TextBlock) -> folio_core::layout::BlockBox {
+        folio_core::layout::BlockBox::of(
+            &block.style,
+            self.props,
+            block.span,
+            Abs::zero(),
+            Abs::zero(),
+        )
     }
 
     /// A component's output for the instance whose block is `owner`: its
