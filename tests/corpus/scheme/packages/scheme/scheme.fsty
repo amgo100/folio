@@ -13,7 +13,8 @@ render route { body: box(strong(field(title))) slot(); }
 
 // A point's number, its type, what earns it, and its marks.
 render point {
-  body: grid(strong(term() counter()), emph(field(type)), slot(),
+  body: grid(strong(term() counter()), emph(field(type)),
+             stack(slot() box("(error carried forward)") if field(carried)),
              align-end(field(marks)),
              columns: 11mm 18mm 1fr 8mm);
 }
@@ -26,7 +27,7 @@ point > grid > cell, level > grid > cell { padding: 0.3mm 0mm; }
 // On a slide the points are lines of the body text, each with its type and
 // marks after it, so that nothing is placed over that text.
 @target pptx {
-  point { template: none; trailer: "(" { field(type) ", " } if field(type) != "" field(marks) ")"; }
+  point { template: none; trailer: "(" { field(type) ", " } if field(type) != "" field(marks) { ", carried forward" } if field(carried) ")"; }
   level { template: lines; }
   points > box, route > box { space-after: 0pt; }
 }

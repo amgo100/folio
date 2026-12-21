@@ -1538,3 +1538,22 @@ fn what_a_package_uses_is_checked() {
         "",
     );
 }
+
+#[test]
+fn a_wrong_name_in_a_counter_is_reported_where_it_is() {
+    let world = with_uses("uses = [\"exam\"]", POINTS, "exam = {}\n");
+    let lib = world.source("house/lib.fol").unwrap().text().to_owned();
+    let mut world = world;
+    world
+        .set_source(
+            "house/lib.fol",
+            &lib.replace("scoped(exam.part)", "scoped(exam.prat)"),
+        )
+        .unwrap();
+    let found = located(&world);
+    assert!(
+        found.iter().any(|(place, message)| place == "house/lib.fol"
+            && message.contains("component `exam` has no element `prat`")),
+        "{found:?}"
+    );
+}

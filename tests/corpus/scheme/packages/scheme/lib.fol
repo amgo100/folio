@@ -11,7 +11,8 @@
   body: blocks
 }
 
-// A marking point: what earns its marks. Points are numbered within their
+// A marking point: what earns its marks. A `carried` one is given for a
+// wrong value carried forward. Points are numbered within their
 // question or part.
 #element point(marks: int = 1, type: str = "", carried: bool = false) {
   kind: block
@@ -29,37 +30,40 @@
 }
 
 // The marks a list of points, routes and levels is worth: levels their
-// highest, routes each the same, points their sum. `none` where it holds
-// none of them.
-#let worth(items) = {
+// highest, routes each the same, points their sum, or that of the `any`
+// worth most. `none` where it holds none of them.
+#let worth(list) = {
+  let items = if list.body == none { () } else { list.body }
   let levels = items.filter(it => it.element == "level")
   let routes = items.filter(it => it.element == "route")
   let points = items.filter(it => it.element == "point")
   if levels.len() > 0 {
     levels.fold(0, (most, it) => calc.max(most, it.to))
   } else if routes.len() > 0 {
-    worth(routes.first().body)
+    worth(routes.first())
   } else if points.len() > 0 {
-    points.fold(0, (sum, it) => sum + it.marks)
+    let marks = points.map(it => it.marks).sorted().rev()
+    let any = list.at("any", default: none)
+    let count = if any == none { marks.len() } else { calc.min(any, marks.len()) }
+    marks.slice(0, count).fold(0, (sum, marks) => sum + marks)
   }
 }
 
 #let check-list(owner, list) = {
   let found = ()
   let items = if list.body == none { () } else { list.body }
-  let own = worth(items)
+  let given = worth(list)
+  if given == none { return found }
   for route in items.filter(it => it.element == "route") {
-    let marks = if route.body == none { 0 } else { worth(route.body) }
-    if marks != own {
+    let marks = worth(route)
+    if marks != none and marks != given {
       found.push((
-        message: "this route is worth " + str(marks) + ", and the first " + str(own),
+        message: "this route is worth " + str(marks) + ", and the first " + str(given),
         related: ((at: route, message: "the route"),),
       ))
     }
   }
-  let any = list.at("any", default: none)
-  let given = if any != none and own != none { calc.min(any, own) } else { own }
-  if own != none and given != owner.marks {
+  if given != owner.marks {
     found.push((
       message: "it gives " + str(owner.marks) + " marks, but its marking points are worth " + str(given),
       field: "marks",

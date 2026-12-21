@@ -12,7 +12,7 @@
         #route(title: "By energy")[
           #point(type: "method")[Equates $1/2 m v^2$ and $m g h$.] <mp:equates>
           #point(type: "method")[Rearranges for $v$, after @mp:equates.]
-          #point(type: "accuracy")[Gives #qty(9.9, "m s^-1").]
+          #point(type: "accuracy", carried: true)[Gives #qty(9.9, "m s^-1").]
         ]
         #route(title: "By motion")[
           #point(type: "method", marks: 2)[Uses $v^2 = u^2 + 2 a s$ with $u = 0$.]

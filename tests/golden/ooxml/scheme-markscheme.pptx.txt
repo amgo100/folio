@@ -989,7 +989,7 @@
                 </a:r>
                 <a:r>
                   <a:rPr lang="en-GB"/>
-                  <a:t> (accuracy, 1)</a:t>
+                  <a:t> (accuracy, 1, carried forward)</a:t>
                 </a:r>
                 <a:endParaRPr lang="en-GB"/>
               </a:p>
@@ -1412,7 +1412,7 @@
                 </a:r>
                 <a:r>
                   <a:rPr lang="en-GB"/>
-                  <a:t> (accuracy, 1)</a:t>
+                  <a:t> (accuracy, 1, carried forward)</a:t>
                 </a:r>
                 <a:endParaRPr lang="en-GB"/>
               </a:p>

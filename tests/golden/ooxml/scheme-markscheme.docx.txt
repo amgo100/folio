@@ -434,7 +434,7 @@
                 </w:tcPr>
                 <w:p>
                   <w:pPr>
-                    <w:pStyle w:val="Answer"/>
+                    <w:pStyle w:val="Answer5"/>
                   </w:pPr>
                   <w:r>
                     <w:t xml:space="preserve">Gives </w:t>
@@ -450,6 +450,14 @@
                   </w:r>
                   <w:r>
                     <w:t xml:space="preserve">.</w:t>
+                  </w:r>
+                </w:p>
+                <w:p>
+                  <w:pPr>
+                    <w:pStyle w:val="Answer"/>
+                  </w:pPr>
+                  <w:r>
+                    <w:t xml:space="preserve">(error carried forward)</w:t>
                   </w:r>
                 </w:p>
               </w:tc>
@@ -470,7 +478,7 @@
           </w:tbl>
           <w:p>
             <w:pPr>
-              <w:pStyle w:val="Answer5"/>
+              <w:pStyle w:val="Answer6"/>
               <w:ind w:left="360"/>
             </w:pPr>
             <w:r>
@@ -1373,6 +1381,15 @@
   </w:style>
   <w:style w:styleId="Answer5" w:type="paragraph">
     <w:name w:val="Answer 5"/>
+    <w:basedOn w:val="Answer"/>
+    <w:next w:val="Normal"/>
+    <w:qFormat/>
+    <w:pPr>
+      <w:spacing w:after="100"/>
+    </w:pPr>
+  </w:style>
+  <w:style w:styleId="Answer6" w:type="paragraph">
+    <w:name w:val="Answer 6"/>
     <w:basedOn w:val="Answer"/>
     <w:next w:val="Normal"/>
     <w:qFormat/>

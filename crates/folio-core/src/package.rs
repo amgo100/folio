@@ -44,7 +44,7 @@ use folio_component::{
     LintDiagnostic, LintReads, LocaleString, Name, PropertyDecl, QualifiedName, Registered,
     Registry, Target, Value as Plain,
 };
-use folio_syntax::{DiagSpan, FileId};
+use folio_syntax::{DiagSpan, FileId, Span};
 
 use crate::db::{
     BuildMode, Db, FileKind, Project, component_host, data_file, report_read, source_file,
@@ -67,6 +67,9 @@ pub struct Package {
     pub entry: ProjectPath,
     /// The component that hosts it.
     pub registered: Registered,
+    /// The qualified element names in its elements' counters, where they
+    /// are written.
+    pub counted: EcoVec<(QualifiedName, Span)>,
     /// Whether the compiler carries it as a first-party component (SPEC
     /// §3.4, D-1588-1): declared without a source (`exam = {}`), versioned
     /// with the compiler and never locked.
@@ -759,14 +762,8 @@ fn check_uses(db: &dyn Db, project: Project, packages: &[Package]) {
                 }
             }
         }
-        for decl in &package.registered.declarations.elements {
-            let Some(counter) = &decl.counter else {
-                continue;
-            };
-            let within = counter.within.iter().map(|w| &w.element);
-            for named in within.chain(&counter.scope) {
-                element(named, package.manifest.entry.span);
-            }
+        for (named, span) in &package.counted {
+            element(named, (*span).into());
         }
     }
 }
@@ -1424,6 +1421,7 @@ fn read_package(
         manifest,
         entry,
         registered,
+        counted: elements.qualified.clone(),
         bundled: false,
     })
 }
