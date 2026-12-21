@@ -33,6 +33,7 @@ use folio_component::{Abs, Value};
 use folio_core::layout::PageMaster;
 use folio_core::style::{ColumnProps, ComputedStyle, MasterStyle, Styled};
 use folio_core::text::TextBlock;
+use folio_ooxml::docx::drawing::Anchored;
 use folio_ooxml::docx::{
     Block, BuiltinStyle, Columns, Field, Inline, PageSetup, Paragraph, ParagraphFormat,
     ParagraphStyle, Run, RunFormat, Section, SectionStart,
@@ -434,6 +435,9 @@ pub(super) struct Made {
     /// For each section, the furniture drafts of its headers' and its
     /// footers' default, first and even kinds.
     furniture: Vec<[Option<usize>; 6]>,
+    /// For each section, the drawings its headers' default, first and even
+    /// kinds hold: its master's frame ([`super::frames`]).
+    frames: Vec<[Vec<Anchored>; 3]>,
     /// The first furniture draft: the body's drafts are those before it.
     first_draft: usize,
     /// The running marks' fields.
@@ -505,12 +509,15 @@ pub(super) fn make(cx: &mut Cx<'_>, styled: &Styled) -> Made {
                 styled.master(name, false, false),
                 styled.master(name, false, true),
             );
-            differs(&right.header, &left.header) || differs(&right.footer, &left.footer)
+            differs(&right.header, &left.header)
+                || differs(&right.footer, &left.footer)
+                || right.frame != left.frame
         });
 
     let first_draft = cx.drafts.len();
     let mut pending = Vec::new();
     let mut furnished = Vec::with_capacity(plans.len());
+    let mut frames = Vec::with_capacity(plans.len());
     // The masters whose pages have been checked, so that what is left out
     // of each is reported once.
     let mut checked: Vec<Option<EcoString>> = Vec::new();
@@ -523,7 +530,9 @@ pub(super) fn make(cx: &mut Cx<'_>, styled: &Styled) -> Made {
         let master = PageMaster::of(&right.page, props);
         // `page:first` is the build's first page: the first section's.
         let title_page = index == 0
-            && (differs(&first.header, &right.header) || differs(&first.footer, &right.footer));
+            && (differs(&first.header, &right.header)
+                || differs(&first.footer, &right.footer)
+                || first.frame != right.frame);
         let label = |prefix: &str| match name {
             Some(name) => format!("page.{name}{prefix}"),
             None => format!("page{prefix}"),
@@ -535,9 +544,6 @@ pub(super) fn make(cx: &mut Cx<'_>, styled: &Styled) -> Made {
         // document is two-sided, and the same where it is not.
         if !checked.contains(&plan.master) {
             checked.push(plan.master.clone());
-            if right.frame.is_some() || left.frame.is_some() || first.frame.is_some() {
-                omit(cx, "frame", &label(""));
-            }
             if PageMaster::of(&left.page, props) != master {
                 omit_page(cx, &left.page, &right.page, props, &label(":left"));
             }
@@ -573,6 +579,15 @@ pub(super) fn make(cx: &mut Cx<'_>, styled: &Styled) -> Made {
             }
         }
         furnished.push(drafts);
+        let mut frame = |on: bool, style, mirrored| match on {
+            true => super::frames::anchors(cx, style, mirrored),
+            false => Vec::new(),
+        };
+        frames.push([
+            frame(true, right, false),
+            frame(title_page, first, false),
+            frame(even_and_odd, left, mirrored),
+        ]);
         section.from = plan.from;
         sections.push(section);
     }
@@ -592,6 +607,10 @@ pub(super) fn make(cx: &mut Cx<'_>, styled: &Styled) -> Made {
         )
     {
         omit(cx, "content", "page.blank");
+    }
+    // A blank page Word adds is one of the section before it.
+    if (multiple || breaks) && blank.frame != default.frame {
+        super::frames::omit(cx, blank);
     }
     if multiple || breaks {
         let (default, left) = (
@@ -618,6 +637,7 @@ pub(super) fn make(cx: &mut Cx<'_>, styled: &Styled) -> Made {
     Made {
         sections,
         furniture: furnished,
+        frames,
         first_draft,
         pending,
         mirrored,
@@ -732,7 +752,8 @@ pub(super) fn finish(
     made.sections
         .into_iter()
         .zip(made.furniture)
-        .map(|(mut section, drafts)| {
+        .zip(made.frames)
+        .map(|((mut section, drafts), frames)| {
             section.from = match blocks.get(section.from) {
                 Some(&block) if section.from < made.first_draft => block,
                 // After the body's last draft: at its end.
@@ -743,6 +764,10 @@ pub(super) fn finish(
                 set.first = paragraphs(drafts[at + 1]);
                 set.even = paragraphs(drafts[at + 2]);
             }
+            let [default, first, even] = frames;
+            super::frames::into_header(&mut section.headers.default, default);
+            super::frames::into_header(&mut section.headers.first, first);
+            super::frames::into_header(&mut section.headers.even, even);
             section
         })
         .collect()

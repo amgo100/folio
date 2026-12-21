@@ -679,13 +679,23 @@ pub(crate) fn write_anchored(
                 .relate(parts.pkg, parts.part);
             w.start("w:r", &[]);
             w.start("mc:AlternateContent", &[]);
-            w.start(
-                "mc:Choice",
-                &[("xmlns:wpg", shapes::WORD_GROUP), ("Requires", "wpg")],
-            );
+            // A label alone is a text box and no group, which LibreOffice
+            // sets in the page's corner in a header.
+            let alone = matches!(drawing.drawing.items.as_slice(), [shapes::Item::Label(_)]);
+            match alone {
+                true => w.start("mc:Choice", &[("Requires", "wps")]),
+                false => w.start(
+                    "mc:Choice",
+                    &[("xmlns:wpg", shapes::WORD_GROUP), ("Requires", "wpg")],
+                ),
+            }
             w.start("w:drawing", &[]);
             write_anchor(w, &frame, id, |w| {
-                shapes::write_word_graphic(w, &drawing.drawing, &mut WordHost { parts })
+                let mut host = WordHost { parts };
+                match alone {
+                    true => shapes::write_word_shape(w, &drawing.drawing, &mut host),
+                    false => shapes::write_word_graphic(w, &drawing.drawing, &mut host),
+                }
             });
             w.end("w:drawing");
             w.end("mc:Choice");
@@ -831,6 +841,9 @@ fn label_paragraph(label: &shapes::Label) -> Paragraph {
     let mut paragraph = Paragraph::default();
     paragraph.format.space_before = Some(0);
     paragraph.format.space_after = Some(0);
+    // As tall as its text, not as the document's lines, below whose foot a
+    // smaller label would stand.
+    paragraph.format.line_at_least = Some(20);
     let format = |look: &shapes::Look, font: bool| RunFormat {
         font: font.then(|| FontRef::Family(look.font.clone())),
         // In half-points.

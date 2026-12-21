@@ -97,6 +97,7 @@ pub(crate) fn drawing(
                     width: emu(label.size.width),
                     height: emu(label.size.height),
                     pieces,
+                    turns: 0,
                     provenance,
                 }),
                 None => Item::Unsupported {
