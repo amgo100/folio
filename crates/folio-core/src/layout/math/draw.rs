@@ -597,7 +597,7 @@ fn to_bez(path: &Path) -> BezPath {
 }
 
 /// `folio-draw`'s path as a fragment's, its quadratic curves as cubic ones.
-fn from_bez(path: &BezPath) -> Path {
+pub(in crate::layout) fn from_bez(path: &BezPath) -> Path {
     let at = |p: folio_draw::Point| Point::new(Abs::pt(p.x), Abs::pt(p.y));
     let mut out = Path::new();
     let mut last = folio_draw::Point::ZERO;
