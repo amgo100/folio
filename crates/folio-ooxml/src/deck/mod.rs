@@ -1310,15 +1310,20 @@ impl crate::shapes::Host for DeckHost<'_, '_> {
         self.log.shape(name, provenance);
     }
 
-    fn label(&mut self, w: &mut XmlWriter, label: &crate::shapes::Label, fallback: bool) {
-        write_paragraphs(
-            w,
-            &label_body(label),
-            self.language,
-            self.log,
-            true,
-            fallback,
-        );
+    fn label(
+        &mut self,
+        w: &mut XmlWriter,
+        label: &crate::shapes::Label,
+        fallback: bool,
+        centred: bool,
+    ) {
+        let mut body = label_body(label);
+        if centred {
+            for paragraph in &mut body.paragraphs {
+                paragraph.align = Some(Align::Center);
+            }
+        }
+        write_paragraphs(w, &body, self.language, self.log, true, fallback);
     }
 }
 
