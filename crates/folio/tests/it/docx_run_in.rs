@@ -1,0 +1,213 @@
+//! Run-in elements in Word (`display: run-in`, SPEC §7.2, §11.2,
+//! D-1643-2): the element a paragraph in its own style whose mark is
+//! Word's style separator, the paragraph after it on the same line.
+
+use std::io::{Cursor, Read};
+
+use folio::{Name, Target, World};
+
+const RUN_IN: &str = "heading { display: run-in; font-size: 1em; space-before: 12pt; \
+                      space-after: 6pt; keep-with-next: true; }\n\
+                      paragraph { space-before: 0pt; space-after: 4pt; }\n";
+
+fn world(styles: &str, text: &str) -> World {
+    let manifest = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
+                    lang = \"en-GB\"\nstyles = [\"styles/main.fsty\"]\n\n\
+                    [variants.notes]\ntargets = [\"docx\"]\n";
+    let mut world = World::new(manifest).unwrap();
+    let sheet = format!("doc {{ font: \"Source Serif 4\"; font-size: 10pt; }}\n{styles}");
+    world.set_source("styles/main.fsty", &sheet).unwrap();
+    let text = format!("#element idea() {{\n  kind: block\n  body: inline\n}}\n\n{text}");
+    world.set_source("main.fol", &text).unwrap();
+    world
+}
+
+/// The document's XML and the build's diagnostics.
+fn compile(world: &World) -> (String, Vec<String>) {
+    let variant = Name::new("notes").unwrap();
+    let compiled = folio::compile(world, Target::Docx, Some(&variant)).unwrap();
+    let messages = compiled.diagnostics.iter().map(|d| d.message.to_string());
+    let messages = messages.collect();
+    let bytes = compiled.output.expect("a DOCX build writes a file");
+    let mut archive = zip::ZipArchive::new(Cursor::new(bytes.to_vec())).unwrap();
+    let mut document = String::new();
+    let mut file = archive.by_name("word/document.xml").unwrap();
+    file.read_to_string(&mut document).unwrap();
+    (document, messages)
+}
+
+/// The paragraphs of the document: whether each runs in to the next, its
+/// text and its XML.
+fn paragraphs(document: &str) -> Vec<(bool, String, &str)> {
+    document
+        .split("<w:p>")
+        .skip(1)
+        .map(|p| {
+            let p = p.split("</w:p>").next().unwrap_or(p);
+            let text = p
+                .split("<w:t")
+                .skip(1)
+                .filter_map(|t| Some(t.split_once('>')?.1.split_once("</w:t>")?.0))
+                .collect();
+            (p.contains("<w:vanish/><w:specVanish/>"), text, p)
+        })
+        .collect()
+}
+
+fn texts(document: &str) -> Vec<(bool, String)> {
+    let all = paragraphs(document).into_iter();
+    all.map(|(joined, text, _)| (joined, text)).collect()
+}
+
+fn is(joined: bool, text: &str) -> (bool, String) {
+    (joined, text.to_owned())
+}
+
+#[test]
+fn a_heading_keeps_its_paragraph_with_a_style_separator() {
+    let (document, messages) = compile(&world(RUN_IN, "= Inertia\n\nA body.\n\nLast.\n"));
+    assert!(messages.is_empty(), "{messages:?}");
+    assert_eq!(
+        texts(&document),
+        [
+            is(true, "Inertia"),
+            is(false, "\u{2003}A body."),
+            is(false, "Last.")
+        ]
+    );
+    let all = paragraphs(&document);
+    assert!(
+        all[0].2.contains(r#"<w:pStyle w:val="Heading1"/>"#),
+        "{document}"
+    );
+    assert!(!all[1].2.contains("Heading1"), "{document}");
+}
+
+#[test]
+fn the_two_share_one_paragraph_formatting() {
+    let (document, _) = compile(&world(RUN_IN, "First.\n\n= Inertia\n\nA body.\n\nLast.\n"));
+    let all = paragraphs(&document);
+    // The heading's space above, the paragraph's below, on both; the
+    // joined paragraph is not kept with the next.
+    assert!(all[1].2.contains(r#"w:after="80""#), "{}", all[1].2);
+    assert!(
+        all[1].2.contains(r#"<w:keepNext w:val="0"/>"#),
+        "{}",
+        all[1].2
+    );
+    assert!(all[2].2.contains(r#"w:before="240""#), "{}", all[2].2);
+    // Neither reaches the paragraphs around them.
+    assert!(!all[3].2.contains("w:before"), "{}", all[3].2);
+}
+
+#[test]
+fn several_run_in_to_one_paragraph() {
+    let sheet = "heading, idea { display: run-in; run-in-separator: \". \"; }";
+    let (document, _) = compile(&world(sheet, "= Head\n\n#idea[Idea]\n\nText.\n"));
+    assert_eq!(
+        texts(&document),
+        [is(true, "Head"), is(true, ". Idea"), is(false, ". Text.")]
+    );
+}
+
+#[test]
+fn a_page_break_is_the_first_paragraphs() {
+    let sheet = format!("{RUN_IN}heading {{ break-before: page; }}");
+    let (document, _) = compile(&world(&sheet, "First.\n\n= Head\n\nText.\n"));
+    let all = paragraphs(&document);
+    assert_eq!(document.matches("pageBreakBefore").count(), 1, "{document}");
+    assert!(!all[2].2.contains("pageBreakBefore"), "{document}");
+}
+
+#[test]
+fn a_reference_and_the_outline_find_it() {
+    let sheet = format!("{RUN_IN}heading {{ numbering: \"1.1\"; }}");
+    let text = "#outline(heading)\n\n= Head <head>\n\nText.\n\nSee @head.\n";
+    let (document, messages) = compile(&world(&sheet, text));
+    assert!(messages.is_empty(), "{messages:?}");
+    let all = paragraphs(&document);
+    let head = all.iter().find(|(joined, ..)| *joined).unwrap();
+    assert_eq!(head.1, "Head");
+    assert!(head.2.contains(r#"w:name="head""#), "{document}");
+    assert!(document.contains("REF head"), "{document}");
+    assert!(document.contains(r"TOC \o"), "{document}");
+}
+
+#[test]
+fn a_footnote_in_it_stays_with_it() {
+    let text = "= Head#footnote[In the head.] end\n\nText.#footnote[In the text.]\n";
+    let (document, messages) = compile(&world(RUN_IN, text));
+    assert!(messages.is_empty(), "{messages:?}");
+    let all = paragraphs(&document);
+    assert_eq!(
+        all[0].2.matches("footnoteReference ").count(),
+        1,
+        "{document}"
+    );
+    assert_eq!(
+        all[1].2.matches("footnoteReference ").count(),
+        1,
+        "{document}"
+    );
+}
+
+#[test]
+fn a_list_item_keeps_its_label_and_indent() {
+    let sheet = "idea { display: run-in; }";
+    let (document, _) = compile(&world(sheet, "- #idea[Title]\n\n  The text.\n"));
+    let all = paragraphs(&document);
+    assert_eq!(all[0].1, "Title", "{document}");
+    assert!(all[0].2.contains("<w:numPr>"), "{document}");
+    assert!(!all[1].2.contains("<w:numPr>"), "{document}");
+    let indent = |p: &str| {
+        p.split_once("<w:ind ")
+            .map(|(_, r)| r.split_once("/>").unwrap().0.to_owned())
+    };
+    assert!(indent(all[0].2).is_some(), "{document}");
+    assert_eq!(indent(all[0].2), indent(all[1].2), "{document}");
+}
+
+#[test]
+fn its_background_shades_its_text_alone() {
+    let sheet = "idea { display: run-in; background: #ffeeaa; }";
+    let (document, _) = compile(&world(sheet, "#idea[Title]\n\nThe text.\n"));
+    let all = paragraphs(&document);
+    let props = all[0].2.split("</w:pPr>").next().unwrap();
+    assert!(!props.contains("w:shd"), "{document}");
+    assert!(all[0].2.contains(r#"w:fill="FFEEAA""#), "{document}");
+    assert!(!all[1].2.contains("w:shd"), "{document}");
+}
+
+#[test]
+fn on_the_baseline_grid_the_line_is_counted_once() {
+    let sheet = format!("page {{ baseline-grid: 14pt; }}\n{RUN_IN}");
+    let (document, _) = compile(&world(&sheet, "First.\n\n= Head\n\nText.\n\nLast.\n"));
+    let all = paragraphs(&document);
+    let spacing = |p: &str| {
+        p.split_once("<w:spacing ")
+            .map(|(_, r)| r.split_once("/>").unwrap().0.to_owned())
+    };
+    // The first line of each on the grid: 12pt grows to 14pt.
+    assert!(
+        spacing(all[2].2).unwrap().contains(r#"w:before="280""#),
+        "{document}"
+    );
+    assert!(
+        spacing(all[1].2).unwrap().contains(r#"w:line="280""#),
+        "{document}"
+    );
+    assert!(
+        spacing(all[1].2).unwrap().contains(r#"w:before="280""#),
+        "{document}"
+    );
+}
+
+#[test]
+fn a_float_after_it_is_anchored_with_it() {
+    let sheet = format!("{RUN_IN}figure {{ placement: top; }}");
+    let text = "= Head\n\nText.\n\n#figure(caption: [A figure])[Body]\n\nLast.\n";
+    let (document, messages) = compile(&world(&sheet, text));
+    assert!(messages.is_empty(), "{messages:?}");
+    assert!(document.contains("wp:anchor"), "{document}");
+    assert_eq!(document.matches("specVanish").count(), 1);
+}

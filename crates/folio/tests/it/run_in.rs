@@ -422,17 +422,6 @@ fn a_page_break_at_the_start_of_a_cell_breaks_before_its_row() {
 }
 
 #[test]
-fn word_sets_it_in_a_paragraph_of_its_own() {
-    let world = world(RUN_IN, "= Inertia\n\nA body.\n");
-    let outline = folio::docx_outline::docx_outline(&world, None, None)
-        .unwrap()
-        .unwrap();
-    let text = format!("{outline:?}");
-    assert!(text.contains("Heading1"), "{text}");
-    assert!(!text.contains("InertiaA"), "{text}");
-}
-
-#[test]
 fn a_shown_heading_is_no_ghost_in_a_hidden_paragraph() {
     let manifest = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
                     lang = \"en\"\nstyles = [\"styles/main.fsty\"]\n[variants.outline]\n\

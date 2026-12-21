@@ -112,6 +112,21 @@ impl<'a> Cx<'a> {
         self.enclosing.push(block);
         super::numbering::enter(self, block);
         let start = self.drafts.len();
+        // A run-in element is text of its line, whose box is an inline
+        // element's ([`super::run_in`]).
+        if block.run_in.is_some() {
+            self.run_ins.open = true;
+            for child in &block.children {
+                if let TextFlow::Paragraph(index) = child {
+                    self.indexed(*index);
+                }
+            }
+            self.run_ins.open = false;
+            super::numbering::leave(self, block);
+            self.enclosing.pop();
+            super::sections::leave(self, block, entered);
+            return;
+        }
         // A block with rounded corners, which Word's frames cannot draw
         // ([`super::rounded`]): drawn behind its text as a backdrop is.
         match super::rounded::rounding(self, block) {
@@ -137,6 +152,18 @@ impl<'a> Cx<'a> {
         }
         self.enclosing.pop();
         super::sections::leave(self, block, entered);
+    }
+
+    /// Writes the paragraph of the text stage at `index`, in the flow of
+    /// the block written now.
+    fn indexed(&mut self, index: usize) {
+        let paragraph = &self.collected.paragraphs[index];
+        let (laid, _) = self.run_ins.laid(index);
+        self.render.floats.next = Some(laid);
+        // The lines the two have together are the last part's.
+        self.paragraph_at = Some(laid).filter(|_| !self.run_ins.open);
+        self.paragraph(paragraph);
+        self.render.floats.next = None;
     }
 
     /// Whether the block written now stands in a block kept together
@@ -324,13 +351,7 @@ impl<'a> Cx<'a> {
         };
         for child in children {
             match child {
-                TextFlow::Paragraph(index) => {
-                    let paragraph = &self.collected.paragraphs[*index];
-                    self.render.floats.next = Some(*index);
-                    self.paragraph_at = Some(*index);
-                    self.paragraph(paragraph);
-                    self.render.floats.next = None;
-                }
+                TextFlow::Paragraph(index) => self.indexed(*index),
                 TextFlow::Block(child) => self.block(child),
             }
         }
@@ -822,13 +843,25 @@ impl<'a> Cx<'a> {
                     provenance,
                 );
             }
+            if self.run_ins.open {
+                let element = self.enclosing.last().map(|b| b.element.to_string());
+                self.run_ins
+                    .heads
+                    .insert(self.drafts.len(), element.unwrap_or_default());
+            }
             self.drafts.push(Draft {
                 style,
                 format,
                 items,
             });
         }
-        super::notes::after_paragraph(self, paragraph);
+        // Nothing stands between a run-in element and its paragraph.
+        self.run_ins.waiting.push(paragraph);
+        if !self.run_ins.open {
+            for paragraph in std::mem::take(&mut self.run_ins.waiting) {
+                super::notes::after_paragraph(self, paragraph);
+            }
+        }
     }
 
     /// A drawing with `export-as: native`: the provenance of its
@@ -2020,6 +2053,8 @@ pub(super) fn finish(
     // layout breaks is kept by its last cell alone, as Word keeps a table
     // whole by its rows and would move a long one to a page of its own.
     let mut kept: Option<(usize, bool)> = None;
+    // The run-in elements before the draft, whose lines it goes on.
+    let mut heads: Vec<super::run_in::Head> = Vec::new();
     for (index, draft) in drafts.into_iter().enumerate() {
         // Not into the furniture after the body.
         if floats.body == Some(index) {
@@ -2319,15 +2354,35 @@ pub(super) fn finish(
                 first.format.page_break_before = Some(true);
             }
             // Reported with the paragraph's text ([`Cx::paragraph`]), or as
-            // the ruled lines and kept space it is.
-            if gridded {
-                padder.pad(
-                    &grid,
-                    index,
-                    &mut first,
-                    made.own_paragraph(&draft_style),
-                    space_height,
-                );
+            // the ruled lines and kept space it is. A run-in element's
+            // lines are the paragraph's it runs in to.
+            let own = made.own_paragraph(&draft_style);
+            let running = cx.run_ins.heads.remove(&index);
+            let page = first.format.page_break_before;
+            if let Some(head) = heads.first().filter(|_| running.is_none())
+                && let Some(starting) = paragraph_of(&blocks, head.draft)
+            {
+                super::run_in::before(&mut first, own, &starting.format, &head.own);
+                if made.starts_page(&head.style) || starting.format.page_break_before == Some(true)
+                {
+                    first.format.page_break_before = Some(true);
+                }
+            }
+            if gridded && running.is_none() {
+                padder.pad(&grid, index, &mut first, own, space_height);
+            }
+            if let Some(element) = running {
+                heads.push(super::run_in::Head {
+                    draft: index,
+                    style: draft_style.clone(),
+                    element,
+                    own: own.cloned().unwrap_or_default(),
+                });
+            } else if !heads.is_empty() {
+                first.format.page_break_before = page;
+                for head in heads.drain(..) {
+                    super::run_in::join(cx, &mut blocks, &head, &first.format, own);
+                }
             }
             match (split, body.first_mut()) {
                 (Some(_), Some(Block::Paragraph(piece))) => {
@@ -2338,6 +2393,10 @@ pub(super) fn finish(
                 _ => paragraph = first,
             }
             body.push(Block::Paragraph(paragraph));
+        }
+        // Only the draft right after them goes on their line.
+        if mark.is_some() {
+            heads.clear();
         }
         // A table that starts a page: an empty paragraph as low as Word
         // sets one breaks the page before it, as Word may not break before
@@ -2373,6 +2432,14 @@ pub(super) fn finish(
         made.styles,
         table_styles,
     )
+}
+
+/// The paragraph the draft at `index` made.
+fn paragraph_of(blocks: &[(Option<usize>, Vec<Block>)], index: usize) -> Option<&Paragraph> {
+    match blocks.get(index)?.1.first()? {
+        Block::Paragraph(paragraph) => Some(paragraph),
+        _ => None,
+    }
 }
 
 /// Keeps the text before each answer space of the body with it (#1072):

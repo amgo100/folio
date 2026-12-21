@@ -242,7 +242,10 @@ fn plan(
     let mut made = Note {
         drafts: 0..0,
         location: note.location,
-        paragraph: index_of(&cx.collected.paragraphs, paragraph).map(|i| (i, anchor.range.start)),
+        paragraph: index_of(&cx.collected.paragraphs, paragraph).map(|i| {
+            let (laid, from) = cx.run_ins.laid(i);
+            (laid, from + anchor.range.start)
+        }),
         // Kept by [`take`] only where no other paragraph shares it.
         anchor: Some(paragraph.location),
         span: note.span,

@@ -2169,10 +2169,6 @@ impl Collector<'_> {
         if !self.asks_run_in(node) {
             return false;
         }
-        // Word sets it in a paragraph of its own, in the element's style.
-        if self.build.target(self.db) == Target::Docx {
-            return false;
-        }
         // The first element after it that shows something and does not run
         // in itself.
         let next = elements[i + 1..].iter().find(|(e, n)| {

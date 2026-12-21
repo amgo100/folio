@@ -361,6 +361,10 @@ pub(super) fn frame(cx: &mut Cx<'_>, format: &mut ParagraphFormat) {
         {
             break;
         }
+        // A run-in element's box is an inline element's.
+        if block.run_in.is_some() {
+            continue;
+        }
         // A rule is drawn, not a frame.
         if block.part.as_ref().is_some_and(|p| p.as_str() == "rule") {
             continue;
@@ -608,7 +612,7 @@ pub(super) fn body<'a>(cx: &mut Cx<'a>, block: &'a TextBlock) {
             TextFlow::Block(part) => cx.block(part),
             TextFlow::Paragraph(index) => {
                 let paragraph = &cx.collected.paragraphs[*index];
-                cx.render.floats.next = Some(*index);
+                cx.render.floats.next = Some(cx.run_ins.laid(*index).0);
                 cx.paragraph(paragraph);
                 cx.render.floats.next = None;
             }
