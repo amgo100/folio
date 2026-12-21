@@ -6894,19 +6894,19 @@ mod tests {
     /// that holds them: their room is counted once.
     #[test]
     fn what_is_laid_out_in_a_block_is_counted_once() {
-        let frame = |y, height| super::Frame {
+        let frame = |y, height| Frame {
             x: 0,
             y,
             width: 10,
             height,
         };
-        let at = folio_core::locate::Location::DETACHED;
+        let at = Location::DETACHED;
         let laid = [
             (at, 0, frame(20, 60)),
             (at, 0, frame(30, 40)),
             (at, 0, frame(90, 30)),
             (at, 1, frame(0, 100)),
         ];
-        assert_eq!(super::laid_within(&laid, 0, 10, 100), 70);
+        assert_eq!(laid_within(&laid, 0, 10, 100), 70);
     }
 }
