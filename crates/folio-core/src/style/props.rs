@@ -425,6 +425,9 @@ pub(super) enum Applies {
     /// Images alone: `aspect-ratio`, `object-fit` and `object-position`
     /// (#1633).
     ImageFit,
+    /// Blocks and images: `border-radius`, which rounds a block's box and
+    /// clips an image (#1630, #1633).
+    BlocksAndImages,
     /// Pages and their headers and footers: `content` (SPEC §7.1).
     Furniture,
     /// The document's pages as a whole, set in the `page` rule that has no
@@ -460,7 +463,7 @@ pub(super) fn applies_to(property: &Property) -> Applies {
             "width" => Applies::Images,
             "aspect-ratio" | "object-fit" | "object-position" => Applies::ImageFit,
             // Blocks' corners and images' (#1633).
-            "border-radius" => Applies::Elements,
+            "border-radius" => Applies::BlocksAndImages,
             _ if property.group == GroupId::BLOCK || property.group == GroupId::EXTENT => {
                 Applies::Blocks
             }
