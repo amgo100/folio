@@ -202,6 +202,28 @@ fn a_slide_without_a_title_places_all_of_it() {
 }
 
 #[test]
+fn a_slide_of_a_least_height_places_its_content_in_its_area() {
+    let text = "#slide[\n  Content\n]\n";
+    let tall = format!("{DECK}slide {{ min-height: 200pt; }}\n");
+    assert_eq!(
+        moves(&tall, "slide", text, "Content"),
+        moves(DECK, "slide", text, "Content")
+    );
+}
+
+#[test]
+fn a_wrapped_titles_space_counts_once() {
+    let text = "#slide[\n  #figure[= Title]\n\n  Content\n]\n";
+    let style = format!(
+        "{DECK}figure {{ placement: here; space-before: 0pt; space-after: 0pt; }}\n\
+         heading {{ space-after: 30pt; }}\nparagraph {{ space-before: 30pt; }}\n"
+    );
+    let (center, end) = moves(&style, "slide", text, "Content");
+    assert!(center > 50.0, "{center}");
+    assert_close(end, 2.0 * center);
+}
+
+#[test]
 fn a_deck_aligns_its_slides_by_the_document_or_the_masters_body() {
     let text = "#slide[\n  = Title\n\n  Content\n]\n\n#slide(class: \"top\")[\n  Other\n]\n";
     let by_slide = moves(DECK, "slide", text, "Content");

@@ -2291,6 +2291,14 @@ fn align_slide(
             .before
             .parts
             .insert(at, Part::Solid(moved));
+        // Spaces that collapsed across the place of the space add up around
+        // it: it gives way to them.
+        let (stands, _) = measure(run);
+        let extra = stands - (top + moved);
+        if extra.to_pt() > EPSILON {
+            run.leaves[start].before.parts.make_mut()[at] =
+                Part::Solid((moved - extra).max(Abs::zero()));
+        }
     }
     Some(Aligned {
         slide,

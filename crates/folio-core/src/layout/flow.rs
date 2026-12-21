@@ -1347,8 +1347,13 @@ impl Flow {
     /// `align-content` says, some or all of it at the top of its content
     /// (SPEC §7.2, D-1634-1). Its content is measured
     /// with its paragraphs broken as the flow holds them, at the body's
-    /// width, so a region of another width keeps the space found there.
+    /// width, so a region of another width keeps the space found there. A
+    /// slide the page builder aligns takes the height of its area instead.
     fn fill(&mut self, fill: &Fill) {
+        let boxed = self.fill_box(fill);
+        if boxed.is_slide() && boxed.align_content != AlignContent::Start {
+            return;
+        }
         let measured = self.content_height(fill);
         if measured >= fill.min {
             return;
@@ -1373,12 +1378,11 @@ impl Flow {
     /// part `at` of the boundary after its last leaf, to its top, as far as
     /// the block's `align-content` asks. The spaces at the edges of the
     /// content go, as they do at the edges of a page and of a cell, so that
-    /// what is placed is what shows. A slide's own box is aligned by the
-    /// page builder.
+    /// what is placed is what shows.
     fn align(&mut self, fill: &Fill, at: usize) {
         let boxed = self.fill_box(fill);
         let align = boxed.align_content;
-        if align == AlignContent::Start || boxed.is_slide() {
+        if align == AlignContent::Start {
             return;
         }
         let from = fill.first + fill.header;
