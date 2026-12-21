@@ -288,6 +288,8 @@ pub struct ResolvedLabel {
     pub origin: Point,
     /// The size of its box.
     pub size: Size,
+    /// The side of its anchor it stands on.
+    pub side: folio_draw::Side,
     /// Whether its place was free: a label with no free place stands at
     /// its first, with a warning.
     pub free: bool,

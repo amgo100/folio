@@ -1289,6 +1289,17 @@ fn distance(a: &str, b: &str) -> usize {
     row[b.len()]
 }
 
+/// A call of a component's furniture function or face, qualified with its
+/// namespace: the call of its name with the argument that records the
+/// namespace ([`crate::component::furniture_namespace`]).
+pub(super) fn qualified_call(name: Name, namespace: Name) -> Declared {
+    let marker = Declared::Call(
+        Name::new(crate::component::FURNITURE_NAMESPACE).expect("an identifier"),
+        EcoVec::from([Declared::Keyword(namespace)]),
+    );
+    Declared::Call(name, EcoVec::from([marker]))
+}
+
 /// Evaluates the values of one stylesheet.
 #[derive(Copy, Clone)]
 pub(super) struct ValuesCx<'a> {
@@ -1754,11 +1765,7 @@ impl<'a> Values<'a> {
             );
         }
         let name = keyword(function, field.span())?;
-        let marker = Declared::Call(
-            Name::new(crate::component::FURNITURE_NAMESPACE).expect("an identifier"),
-            EcoVec::from([Declared::Keyword(component.manifest.namespace())]),
-        );
-        Ok(Some(Declared::Call(name, EcoVec::from([marker]))))
+        Ok(Some(qualified_call(name, component.manifest.namespace())))
     }
 
     /// A call: of a function of the standard library, or a keyword with

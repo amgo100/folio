@@ -2918,6 +2918,8 @@ impl<R: Restyle> Expander<'_, '_, R> {
             Item::Field(name) => match self.element.get(name) {
                 None | Some(eval::Value::None) => {}
                 Some(eval::Value::Content(content)) if content.is_empty() => {}
+                // Content that a dynamic element's fallback shows.
+                Some(eval::Value::Array(items)) if items.is_empty() => {}
                 Some(eval::Value::Content(_)) => out.push(Piece::Field {
                     name: name.clone(),
                     style: at.inline.clone(),

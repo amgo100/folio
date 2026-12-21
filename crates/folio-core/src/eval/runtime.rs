@@ -152,14 +152,18 @@ impl Vm<'_> {
         let content = self.fallback_content(&fallback, &element, span)?;
         // A field whose content the fallback puts in an element it makes is
         // that element's: it stands in the document once, so that what it
-        // holds is numbered once.
+        // holds is numbered once. The field keeps an empty array, which shows
+        // nothing, by which a rule (`timer[after]`) and a query see that it
+        // was given.
         let mut moved = Vec::new();
         for piece in &fallback.pieces {
             moved_fields(piece, false, &mut moved);
         }
         for field in moved {
-            if matches!(element.fields.get(field), Some(Value::Content(_))) {
-                element.fields.insert(field.into(), Value::None);
+            if matches!(element.fields.get(field), Some(Value::Content(c)) if !c.is_empty()) {
+                element
+                    .fields
+                    .insert(field.into(), Value::Array(Default::default()));
             }
         }
         element.fields.insert(BODY.into(), Value::Content(content));

@@ -4,24 +4,31 @@
 
 use std::io::{Cursor, Read};
 
-use folio::{Fragment, FragmentItem, Target, World};
+use folio::{BuildKey, DirectReason, Fragment, FragmentItem, ReportItem, Target, World};
 use folio_component::{Color, Paint};
 
 fn world(style: &str) -> World {
+    world_with(style, "")
+}
+
+/// [`world`] with arguments in the panel's call.
+fn world_with(style: &str, args: &str) -> World {
     let manifest = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
                     lang = \"en\"\nstyles = [\"styles/main.fsty\"]\n";
     let mut world = World::new(manifest).unwrap();
     world
         .set_source(
             "styles/main.fsty",
-            &format!("panel {{ {style} }}\nrender panel {{ body: box(slot()); }}"),
+            &format!("$blue: #0000ff;\npanel {{ {style} }}\nrender panel {{ body: box(slot()); }}"),
         )
         .unwrap();
     world
         .set_source(
             "main.fol",
-            "#element panel() {\n  kind: block\n  body: blocks\n}\n\n\
-             #panel[A framed line.]\n\nThe next one.\n",
+            &format!(
+                "#element panel() {{\n  kind: block\n  body: blocks\n}}\n\n\
+                 #panel{args}[A framed line.]\n\nThe next one.\n"
+            ),
         )
         .unwrap();
     world
@@ -57,13 +64,18 @@ fn page(style: &str) -> (Vec<Color>, Vec<f64>) {
     out
 }
 
-/// The body of the Word document.
+/// The body and the styles of the Word document.
 fn word(style: &str) -> String {
-    let compiled = folio::compile(&world(style), Target::Docx, None).unwrap();
+    word_of(&world(style), &["word/document.xml", "word/styles.xml"])
+}
+
+/// Parts of the Word document.
+fn word_of(world: &World, parts: &[&str]) -> String {
+    let compiled = folio::compile(world, Target::Docx, None).unwrap();
     let bytes = compiled.output.expect("a DOCX build writes a file");
     let mut archive = zip::ZipArchive::new(Cursor::new(bytes.to_vec())).unwrap();
     let mut out = String::new();
-    for name in ["word/document.xml", "word/styles.xml"] {
+    for name in parts {
         archive
             .by_name(name)
             .unwrap()
@@ -99,4 +111,25 @@ fn a_border_without_a_line_is_none_in_word() {
     assert!(blue.contains("w:color=\"0000FF\""), "{blue}");
     assert!(!blue.contains("w:color=\"FF0000\""), "{blue}");
     assert!(!word("border: 3pt solid #ff0000; border-color: none;").contains("<w:pBdr>"));
+}
+
+#[test]
+fn a_colour_one_block_is_given_is_its_paragraph_s_own_in_word() {
+    let world = world_with(
+        "border: 3pt solid #ff0000; export-name: \"Panel\";",
+        "[An ordinary one.]\n\n#panel(override: (border-color: tok.blue))",
+    );
+    // No style of its own.
+    assert!(!word_of(&world, &["word/styles.xml"]).contains("Panel2"));
+    let key = BuildKey {
+        variant: None,
+        version: None,
+        target: Target::Docx,
+    };
+    let reports = folio::export_report(&world, [key]).unwrap();
+    let direct = reports[0].items.iter().any(|item| {
+        matches!(&item.item, ReportItem::Direct { property, reason, .. }
+            if property == "border" && *reason == DirectReason::ContentOverride)
+    });
+    assert!(direct, "{:?}", reports[0].items);
 }

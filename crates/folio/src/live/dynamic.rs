@@ -337,7 +337,7 @@ impl Dynamics {
             for (dynamic, view) in &views {
                 let base = fragment.as_ref().unwrap_or(&page.fragment);
                 if let Some(painted) =
-                    folio_core::runtime::paint(db, build, base, &dynamic.site, view)
+                    folio_core::runtime::paint(db, build, step, base, &dynamic.site, view)
                 {
                     fragment = Some(painted);
                 }

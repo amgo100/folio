@@ -355,9 +355,9 @@ pub(super) fn mask_of(property: &str) -> Mask {
         "keep-together" => KEEP_LINES,
         "baseline-shift" => VERT | LEADING,
         "break-before" => BREAK,
-        "border" | "border-top" | "border-right" | "border-bottom" | "border-left" | "padding"
-        | "padding-top" | "padding-right" | "padding-bottom" | "padding-left" | "padding-start"
-        | "padding-end" => FRAME,
+        "border" | "border-color" | "border-top" | "border-right" | "border-bottom"
+        | "border-left" | "padding" | "padding-top" | "padding-right" | "padding-bottom"
+        | "padding-left" | "padding-start" | "padding-end" => FRAME,
         "background" => SHADING,
         "text-transform" => CAPS,
         _ => 0,

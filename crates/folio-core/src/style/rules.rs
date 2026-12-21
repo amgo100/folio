@@ -2146,6 +2146,12 @@ impl<'a> Compiler<'a> {
                 } else {
                     values.declaration(decl)
                 };
+                let value =
+                    if property.name.namespace.is_none() && property.name.name.as_str() == "face" {
+                        value.map(|value| self.own_face(value))
+                    } else {
+                        value
+                    };
                 let Some(value) = value else {
                     continue;
                 };
@@ -3350,6 +3356,27 @@ impl<'a> Compiler<'a> {
             warning = warning.with_fix(fix);
         }
         self.report(warning);
+    }
+
+    /// A face that a component's own sheet calls by its name alone is that
+    /// component's, as its other unqualified names are (SPEC §3.2): the
+    /// call as a qualified one records it.
+    fn own_face(&self, value: Declared) -> Declared {
+        let own = self.own.borrow();
+        match (&value, &*own) {
+            (Declared::Call(name, args), Some(own))
+                if args.is_empty()
+                    && self.host.is_some_and(|h| {
+                        h.components().any(|c| {
+                            &c.manifest.namespace() == own
+                                && c.declarations.faces.iter().any(|f| f.name == *name)
+                        })
+                    }) =>
+            {
+                super::value::qualified_call(name.clone(), own.clone())
+            }
+            _ => value,
+        }
     }
 
     /// Where `folio.toml` takes a component's declaration, for the fix of

@@ -166,10 +166,13 @@ pub(crate) fn sent(db: &dyn Db, build: Build<'_>) -> Option<Sent> {
         }
         // Steps that share a layout show the same elements: an element is
         // hidden on a step whose first page does not place it.
-        for layout in &slide.layouts {
+        for (at, layout) in slide.layouts.iter().enumerate() {
             let Some(first) = layout.pages.first() else {
                 continue;
             };
+            // The first step that shows the layout.
+            let step = slide.steps.iter().position(|&l| l == at).unwrap_or(0) + 1;
+            let step = u32::try_from(step).unwrap_or(u32::MAX);
             let shown: Vec<_> = on
                 .iter()
                 .filter(|(site, _)| folio_core::runtime::area(&first.fragment, site).is_some())
@@ -185,7 +188,8 @@ pub(crate) fn sent(db: &dyn Db, build: Build<'_>) -> Option<Sent> {
                             continue;
                         };
                         let base = painted.as_ref().unwrap_or(&page.fragment);
-                        if let Some(next) = folio_core::runtime::paint(db, build, base, site, view)
+                        if let Some(next) =
+                            folio_core::runtime::paint(db, build, step, base, site, view)
                         {
                             painted = Some(next);
                         }

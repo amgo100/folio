@@ -7,7 +7,7 @@ use std::path::Path;
 
 use folio::live::{self, Dynamics};
 use folio::{Name, Page, Pages, Target, World};
-use folio_component::{Control, Event, Fragment, FragmentItem, Paint, SessionTime};
+use folio_component::{Control, Event, Fragment, FragmentItem, Paint, PathItem, SessionTime};
 use folio_runtime::Session;
 
 use super::suite::MANIFEST;
@@ -440,4 +440,190 @@ fn a_face_that_draws_other_things_within_a_state_stays_as_laid_out() {
     };
     assert_eq!(at(60), ["300"]);
     assert_eq!(at(200), ["360"]);
+}
+
+const MANIFEST_OF_RING: &str = "[package]\nname = \"@ahs/theme\"\nversion = \"1.0.0\"\n\
+                                folio-component = \"1\"\nedition = \"2027\"\n\
+                                style = \"theme.fsty\"\n\n[faces.ring]\nfunction = \"ring\"\n";
+
+/// A world whose stylesheet is `style`, with the component's own face.
+fn styled(style: &str, main: &str) -> World {
+    let mut world = world(main);
+    world.set_source("styles/main.fsty", style).unwrap();
+    world
+}
+
+/// The colours a page's lines are drawn in.
+fn lines(fragment: &Fragment) -> Vec<(u8, u8, u8)> {
+    let mut out = Vec::new();
+    for (_, item) in fragment.items.iter() {
+        match item {
+            FragmentItem::Group(inner) => out.extend(lines(inner)),
+            FragmentItem::Shape { shape, .. } => {
+                if let Some(stroke) = &shape.stroke {
+                    let Paint::Solid(c) = stroke.paint;
+                    out.push((c.r, c.g, c.b));
+                }
+            }
+            _ => {}
+        }
+    }
+    out
+}
+
+#[test]
+fn a_frame_a_state_brings_out_is_drawn_once() {
+    // The drawing in the face names the face too, and is not its box.
+    let world = styled(
+        "timer-face { border: 1pt solid #00ff00; border-color: none; padding: 6pt; }\n\
+         timer-face:expired { border-color: #00ff00; }",
+        LESSON,
+    );
+    let dynamics = dynamics(&world);
+    let mut session = session(&dynamics);
+    let green = |page: Page| {
+        let lines = lines(&page.fragment);
+        lines.into_iter().filter(|c| *c == (0, 255, 0)).count()
+    };
+    assert_eq!(green(painted(&world, &dynamics, &session)), 0);
+    seconds(&mut session, 361);
+    // Its four sides.
+    assert_eq!(green(painted(&world, &dynamics, &session)), 4);
+}
+
+#[test]
+fn a_step_keeps_its_look_of_the_ring() {
+    let world = styled(
+        "timer-arc:step(2) { stroke-color: #ff0000; }\n\
+         timer-arc:warning { line-cap: round; }",
+        "#slide[\n#timer(6min, start: on-step(1), warn-at: 1min)\n\n#pause\n\nMore.\n]\n",
+    );
+    let dynamics = dynamics(&world);
+    let laid = live::slide(&world, Some(&variant()), 0).unwrap().unwrap();
+    let mut session = session(&dynamics);
+    let mut red = |step: u32, at: u64| {
+        seconds(&mut session, at);
+        let page = dynamics
+            .paint(&world, &laid.at(step).pages[0], 0, step, |id| {
+                session.runtime().view(id)
+            })
+            .unwrap()
+            .unwrap();
+        lines(&page.fragment).contains(&(255, 0, 0))
+    };
+    assert!(!red(1, 60));
+    assert!(red(2, 61));
+    // In a state whose rule says nothing of the colour, `timer-arc:warning`
+    // of the default sheet turns the arc to ink on every step.
+    assert!(!red(2, 330));
+}
+
+#[test]
+fn a_label_of_a_later_state_is_placed_when_the_slide_is_laid_out() {
+    // It stands on the ring's line, where only a side beside it is free.
+    let world = world_of(
+        "en-GB",
+        "#slide[#timer(6min, start: on-step(1))]\n",
+        &[
+            ("folio-package.toml", MANIFEST_OF_RING.into()),
+            (
+                "lib.fol",
+                "#let ring(t) = {\n  path((-50, 0), (50, 0))\n  \
+                 if t.state == \"expired\" { label((0, 0))[Pens down] }\n}"
+                    .into(),
+            ),
+            ("theme.fsty", "timer.timer-face { face: ring(); }".into()),
+        ],
+    );
+    let dynamics = dynamics(&world);
+    let mut session = session(&dynamics);
+    seconds(&mut session, 361);
+    let page = painted(&world, &dynamics, &session);
+    // The text is clear of the line, and the page keeps its room.
+    fn found(fragment: &Fragment, at: f64, text: &mut Option<f64>, line: &mut Option<f64>) {
+        for (pos, item) in fragment.items.iter() {
+            let y = at + pos.y.to_pt();
+            match item {
+                FragmentItem::Group(inner) => found(inner, y, text, line),
+                FragmentItem::Text(run) if run.text.contains("Pens") => *text = Some(y),
+                FragmentItem::Shape { shape, .. } => {
+                    if let Some(PathItem::MoveTo(start)) = shape.path.0.first() {
+                        *line = Some(y + start.y.to_pt());
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+    let (mut text, mut line) = (None, None);
+    found(&page.fragment, 0.0, &mut text, &mut line);
+    let (text, line) = (text.unwrap(), line.unwrap());
+    // Below the line, or its descenders above it.
+    assert!(text > line + 5.0 || text < line - 2.0, "{text} {line}");
+}
+
+#[test]
+fn a_click_beside_the_timer_is_none_on_it() {
+    let world = world(LESSON);
+    let dynamics = dynamics(&world);
+    let area = dynamics.elements()[0].placement.rect;
+    // As wide as the panel or the line below it, in the middle.
+    assert!(area.size.width.to_pt() < 300.0, "{area:?}");
+    assert!(area.origin.x.to_pt() > 200.0, "{area:?}");
+    assert!(area.size.height.to_pt() > 100.0, "{area:?}");
+}
+
+#[test]
+fn a_package_s_sheet_calls_its_own_face() {
+    let mut world = themed("en-GB", LESSON);
+    // Another package, hosted before it, has a face of the name.
+    let manifest = MANIFEST.replace(
+        "timer = {}",
+        "timer = {}\n\"@school/house\" = { path = \"house\" }\n\"@ahs/theme\" = { path = \"ahs\" }",
+    );
+    world.set_manifest(&manifest).unwrap();
+    let house = MANIFEST_OF_RING
+        .replace("@ahs/theme", "@school/house")
+        .replace("style = \"theme.fsty\"\n", "");
+    world
+        .set_file("house/folio-package.toml", house.into_bytes())
+        .unwrap();
+    world
+        .set_source("house/lib.fol", "#let ring(t) = label((0, 0))[House]")
+        .unwrap();
+    let shown = |world: &World| {
+        let pages = folio::pages(world, Target::Pdf, Some(&variant()))
+            .unwrap()
+            .unwrap();
+        texts(&pages.pages[0].fragment)
+    };
+    assert!(
+        shown(&world).contains(&"6:00".to_string()),
+        "{:?}",
+        shown(&world)
+    );
+    world
+        .set_source("styles/main.fsty", "timer-face { face: house.ring(); }")
+        .unwrap();
+    assert!(
+        shown(&world).contains(&"House".to_string()),
+        "{:?}",
+        shown(&world)
+    );
+}
+
+#[test]
+fn a_rule_sees_whether_a_timer_says_what_comes_next() {
+    let red = |after: &str| {
+        let world = styled(
+            "timer[after] { color: #ff0000; }",
+            &format!("#slide[\n#timer(6min{after})\n]\n"),
+        );
+        let page = folio::pages(&world, Target::Pdf, Some(&variant()))
+            .unwrap()
+            .unwrap();
+        format!("{:?}", page.pages[0].fragment).contains("r: 255, g: 0, b: 0")
+    };
+    assert!(red(", after: [Next: *question 3*]"));
+    assert!(!red(""));
 }

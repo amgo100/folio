@@ -5,7 +5,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use ecow::{EcoVec, eco_format};
+use ecow::{EcoString, EcoVec, eco_format};
 use folio_component::{
     Abs, Color, Dash, FillRule, Fragment, FragmentItem, GlyphRun, LineCap, LineJoin, Location,
     Paint, Path, Point, Ratio, Shape, Stroke,
@@ -750,14 +750,14 @@ fn lay_out(
             ),
         ));
     }
-    let (resolved, mut own) = resolve_in(&states[0], label, union);
+    let (resolved, mut own) = resolve_in(&states[0], label, union, &HashMap::new());
     problems.append(&mut own);
     let mut laid = lower_drawing(resolved);
     // Each other state in the same box, the state at `from` first.
     if shared.is_some() {
         laid.states = states[1..]
             .iter()
-            .map(|state| Arc::new(resolve_in(state, label, shared).0))
+            .map(|state| Arc::new(resolve_in(state, label, shared, &HashMap::new()).0))
             .collect();
     }
     (laid, problems)
@@ -814,7 +814,16 @@ pub(crate) fn redraw(
         })
         .collect();
     let mut label = |index: usize| set.get(&index).cloned();
-    let (moved, _) = resolve(&frame, &mut label);
+    // The labels of a drawing that follows a dynamic element's states keep
+    // the sides they were laid out on, so that they stay in its box and do
+    // not jump as what is shown changes.
+    let sides: HashMap<usize, Side> = if drawing.follows_states() {
+        let labels = resolved.labels.iter();
+        labels.map(|l| (l.paragraph, l.side)).collect()
+    } else {
+        HashMap::new()
+    };
+    let (moved, _) = resolve_in(&frame, &mut label, None, &sides);
     let shift = Point::new(
         resolved.offset.x - moved.offset.x,
         resolved.offset.y - moved.offset.y,
@@ -1008,16 +1017,18 @@ pub(super) fn resolve(
     drawing: &TextDrawing,
     label: &mut dyn FnMut(usize) -> Option<Alone>,
 ) -> (ResolvedDrawing, Vec<Diagnostic>) {
-    resolve_in(drawing, label, None)
+    resolve_in(drawing, label, None, &HashMap::new())
 }
 
 /// [`resolve`], with the drawing's box grown to hold `within` too, a
 /// rectangle on the page in the drawing's geometry (SPEC §10.3: the box
-/// of the union of an animation's states).
+/// of the union of an animation's states), and with the labels of the
+/// paragraphs in `sides` on those sides.
 fn resolve_in(
     drawing: &TextDrawing,
     label: &mut dyn FnMut(usize) -> Option<Alone>,
     within: Option<folio_draw::Rect>,
+    sides: &HashMap<usize, Side>,
 ) -> (ResolvedDrawing, Vec<Diagnostic>) {
     let frame = frame(drawing);
     let mut worked: Vec<Option<Worked>> = Vec::with_capacity(drawing.items.len());
@@ -1102,28 +1113,77 @@ fn resolve_in(
             .filter(|(item, _)| !away(item))
             .flat_map(|(_, w)| w.marks.iter())
     };
-    // A label held back stands on the side it prefers: the labels of
-    // different states may share a place.
-    let held_back = |l: &Pending| drawing.items[l.item].held_back;
-    let shown = |held: bool| {
-        labels
+    // The labels of what is shown avoid its lines and each other. Those
+    // held back are placed state by state, each avoiding what its state
+    // shows; a label of several states keeps the place of the first.
+    let mut place: Vec<Option<folio_draw::Placed>> = vec![None; labels.len()];
+    if !sides.is_empty() {
+        // A drawing drawn again: each label on the side it had.
+        for (l, place) in labels.iter().zip(&mut place) {
+            let mut request = l.request.clone();
+            if let Some(side) = sides.get(&l.paragraph) {
+                request.sides = vec![*side];
+            }
+            *place = folio_draw::place_labels(&[request], &[]).pop();
+        }
+    }
+    let mut states: Vec<Option<&EcoString>> = vec![None];
+    for item in drawing.items.iter().filter(|item| item.held_back) {
+        for state in &item.states {
+            if !states.contains(&Some(state)) {
+                states.push(Some(state));
+            }
+        }
+    }
+    for state in states {
+        let shows = |item: &DrawItem| match state {
+            None => !item.held_back,
+            Some(state) => item.states.is_empty() || item.states.contains(state),
+        };
+        let mine: Vec<usize> = (0..labels.len())
+            .filter(|&i| shows(&drawing.items[labels[i].item]))
+            .collect();
+        if mine.iter().all(|&i| place[i].is_some()) {
+            continue;
+        }
+        let lines: Vec<_> = match state {
+            None => Vec::new(),
+            Some(_) => drawing
+                .items
+                .iter()
+                .zip(&worked)
+                .filter(|(item, _)| !item.hidden && shows(item))
+                .flat_map(|(_, w)| w.marks.iter())
+                .filter(|(_, avoid, _)| *avoid)
+                .flat_map(|(mark, _, _)| mark.obstacles())
+                .collect(),
+        };
+        let obstacles = if state.is_none() { &obstacles } else { &lines };
+        // Those placed already first, where they stand.
+        let (fixed, new): (Vec<usize>, Vec<usize>) =
+            mine.into_iter().partition(|&i| place[i].is_some());
+        let requests: Vec<LabelRequest> = fixed
             .iter()
-            .filter(move |l| held_back(l) == held)
-            .map(|l| l.request.clone())
-            .collect::<Vec<LabelRequest>>()
-    };
-    let mut avoiding = folio_draw::place_labels(&shown(false), &obstacles).into_iter();
-    let mut apart = shown(true)
-        .into_iter()
-        .flat_map(|request| folio_draw::place_labels(&[request], &[]));
+            .chain(&new)
+            .map(|&i| {
+                let mut request = labels[i].request.clone();
+                if let Some(placed) = place[i] {
+                    request.sides = vec![placed.side];
+                }
+                request
+            })
+            .collect();
+        let placed = folio_draw::place_labels(&requests, obstacles);
+        for (i, placed) in new.into_iter().zip(placed.into_iter().skip(fixed.len())) {
+            place[i] = Some(placed);
+        }
+    }
+    // One held back in no state by name stands on the side it prefers.
     let placed: Vec<folio_draw::Placed> = labels
         .iter()
-        .filter_map(|l| {
-            if held_back(l) {
-                apart.next()
-            } else {
-                avoiding.next()
-            }
+        .zip(place)
+        .flat_map(|(l, place)| {
+            place.or_else(|| folio_draw::place_labels(std::slice::from_ref(&l.request), &[]).pop())
         })
         .collect();
     let mut bounds: Option<folio_draw::Rect> = None;
@@ -1326,6 +1386,7 @@ fn resolve_in(
             paragraph: pending.paragraph,
             origin: Point::new(Abs::pt(place.rect.x0 + dx), Abs::pt(place.rect.y0 + dy)),
             size: folio_component::Size::new(pending.alone.size.width, pending.alone.size.height),
+            side: place.side,
             free: place.free,
             items: pending.alone.items,
         });
@@ -1339,6 +1400,7 @@ fn resolve_in(
             paragraph: text.paragraph,
             origin: Point::new(Abs::pt(text.rect.x0 + dx), Abs::pt(text.rect.y0 + dy)),
             size: folio_component::Size::new(text.alone.size.width, text.alone.size.height),
+            side: Side::Center,
             free: true,
             items: text.alone.items,
         });

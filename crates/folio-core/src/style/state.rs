@@ -588,6 +588,7 @@ pub fn repaint(
         Location::DETACHED,
         Point::default(),
         &cx,
+        &mut Vec::new(),
         &mut area,
     );
     Repainted {
@@ -607,12 +608,16 @@ struct PaintCx<'a> {
 
 /// Repaints `fragment`, at `offset` in the outermost one's coordinates,
 /// inside the box of the instance `around`; `None` where nothing in it
-/// changes. Grows `area` by the boxes of what the element holds.
+/// changes. Grows `area` by the boxes of what the element holds. `boxed`
+/// holds the blocks around it whose boxes are painted anew: a group in a
+/// block's own that names the block too, as a drawing's or a template's
+/// header's does, is not its box.
 fn repaint_in(
     fragment: &Fragment,
     around: Location,
     offset: Point,
     cx: &PaintCx<'_>,
+    boxed: &mut Vec<Location>,
     area: &mut Option<Rect>,
 ) -> Option<Fragment> {
     let own = fragment.location();
@@ -632,12 +637,20 @@ fn repaint_in(
                 if cx.holds.contains(&inner.location()) {
                     grow(area, Rect::new(at(pos), inner.size));
                 }
-                let mut painted = repaint_in(inner, around, at(pos), cx, area);
-                if let Some((was, is)) = cx.boxes.get(&inner.location())
-                    && let Some(boxed) =
-                        crate::layout::redecorated(painted.as_ref().unwrap_or(inner), was, is)
-                {
-                    painted = Some(boxed);
+                let location = inner.location();
+                let own_box = cx
+                    .boxes
+                    .get(&location)
+                    .filter(|_| !boxed.contains(&location))
+                    .filter(|(was, is)| crate::layout::redecorated(inner, was, is).is_some());
+                if own_box.is_some() {
+                    boxed.push(location);
+                }
+                let mut painted = repaint_in(inner, around, at(pos), cx, boxed, area);
+                if let Some((was, is)) = own_box {
+                    boxed.pop();
+                    let base = painted.as_ref().unwrap_or(inner);
+                    painted = crate::layout::redecorated(base, was, is).or(painted);
                 }
                 painted.map(|painted| vec![(*pos, FragmentItem::Group(painted))])
             }
