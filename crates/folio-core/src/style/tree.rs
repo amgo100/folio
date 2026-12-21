@@ -1132,8 +1132,14 @@ pub(crate) fn styled_children<'a>(
 /// The children of an element: the elements of its body, and a part for
 /// each other content field, in the canonical order of its fields.
 fn element_children(element: &Element) -> Vec<Child<'_>> {
+    // A slide's own fields are what its furniture prints, not parts it
+    // shows (D-1638-1).
+    let slide = element.name.namespace.is_none() && element.name.name.as_str() == "slide";
     let mut out = Vec::new();
     for (key, value) in element.fields.iter() {
+        if slide && key != BODY {
+            continue;
+        }
         let Value::Content(content) = value else {
             continue;
         };

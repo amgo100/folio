@@ -404,6 +404,16 @@ pub fn master_name(master: Option<usize>, layout: Option<usize>, odd: bool) -> E
     name
 }
 
+/// A page master of slides made again in their tokens or for their deck
+/// section: its name, the name of the master it is made from, the tokens
+/// and the section (D-1638-1, D-1638-2).
+type ScopedName = (
+    EcoString,
+    EcoString,
+    Option<Arc<crate::style::TokenScope>>,
+    Option<usize>,
+);
+
 /// Whether `name` is one of the named fields a `#slide` says of itself
 /// (D-1638-1): not its body, a field every element has or a target's
 /// copy of one (`override@pptx`), nor one of its schema's.
@@ -667,12 +677,7 @@ pub(crate) fn split(
     // masters styled in it: their names, those they are made from, and
     // the scope.
     let mut scopes: Vec<Arc<crate::style::TokenScope>> = Vec::new();
-    let mut scoped: Vec<(
-        EcoString,
-        EcoString,
-        Option<Arc<crate::style::TokenScope>>,
-        Option<usize>,
-    )> = Vec::new();
+    let mut scoped: Vec<ScopedName> = Vec::new();
     // Where the slides' masters draw frames and the deck has sections,
     // each slide's frame is told its outermost section (D-1638-2).
     let frame = crate::style::builtin_id_of("frame");

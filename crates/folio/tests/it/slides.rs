@@ -893,6 +893,8 @@ fn furniture_prints_the_slide_s_fields() {
     let shown = texts(&pages(&deck, "slides"));
     assert_eq!(shown.len(), 2, "{shown:?}");
     assert!(shown[0].contains("Worked example"), "{shown:?}");
+    // Once, in the header: a slide's own field is no part of its body.
+    assert_eq!(shown[0].matches("Worked example").count(), 1, "{shown:?}");
     assert!(shown[0].contains("solo"), "{shown:?}");
     assert!(shown[0].contains("momentum, impulse"), "{shown:?}");
     assert!(shown[1].contains("Practice"), "{shown:?}");
