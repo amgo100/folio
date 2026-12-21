@@ -445,6 +445,7 @@ fn headers_docx() -> Docx {
         height: 12 * EMU_PER_PT,
         alt: "The school's logo".into(),
         provenance: ProvenanceId(40),
+        clip: None,
     };
     let drawing = word_drawing();
     let behind = Anchored {
