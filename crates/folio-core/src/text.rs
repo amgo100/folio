@@ -1318,7 +1318,7 @@ impl Collector<'_> {
                     style,
                     span,
                 } => {
-                    let image = self.template_image(path, width, alt, *span);
+                    let image = self.template_image(path, width, alt, style, *span);
                     let b = builder.get_or_insert_with(|| self.builder());
                     b.object_with(style, element, element.location, None, image);
                 }
@@ -1486,7 +1486,7 @@ impl Collector<'_> {
                     style,
                     span,
                 } => {
-                    let image = self.template_image(path, width, alt, *span);
+                    let image = self.template_image(path, width, alt, style, *span);
                     out.object_with(style, element, element.location, None, image);
                 }
                 TemplatePiece::Drawing(drawing) => self.template_drawing(element, drawing, out),
@@ -1597,6 +1597,7 @@ impl Collector<'_> {
         path: &str,
         width: &Value,
         alt: &Option<EcoString>,
+        style: &ComputedStyle,
         span: Span,
     ) -> Option<TextImage> {
         // Reported once per primitive, however many elements it shows in,
@@ -1641,7 +1642,7 @@ impl Collector<'_> {
         };
         match load_image(self.db, file) {
             Ok(loaded) => Some(TextImage {
-                loaded: loaded.clone(),
+                loaded: self.coloured(loaded, style),
                 width: width.clone(),
                 alt: alt.clone(),
             }),
@@ -1746,7 +1747,7 @@ impl Collector<'_> {
                 return;
             }
             // An image where blocks stand is a paragraph of its own.
-            if is_builtin(&element.name, "image") {
+            if is_image(&element.name) {
                 let mut builder = self.builder();
                 let image = self.image(element, node);
                 builder.object_with(&node.style, element, node.location, None, image);
@@ -2472,7 +2473,7 @@ impl Collector<'_> {
             return;
         }
         // An image: an object layout will size.
-        if is_builtin(&element.name, "image") {
+        if is_image(&element.name) {
             let image = self.image(element, node);
             out.object_with(style, element, node.location, None, image);
             return;
@@ -2619,17 +2620,48 @@ impl Collector<'_> {
     /// An image read, as an object of its paragraph: with its element's
     /// `width` and `alt`.
     fn text_image(&self, loaded: &LoadedImage, element: &Element, node: &StyledNode) -> TextImage {
+        let width = node
+            .style
+            .value(self.props, builtin_id!("width"))
+            .cloned()
+            .unwrap_or(Value::Auto);
+        // A `height` sizes an image whose `width` does not, keeping its
+        // shape: an icon is `1em` high (SPEC §7.2, #1642).
+        let width = match (&width, node.style.value(self.props, builtin_id!("height"))) {
+            (Value::Auto, Some(Value::Length(height))) if loaded.size.height > Abs::zero() => {
+                Value::Length(
+                    loaded.size.width * (height.to_pt() / loaded.size.height.to_pt()),
+                )
+            }
+            _ => width,
+        };
         TextImage {
-            loaded: loaded.clone(),
-            width: node
-                .style
-                .value(self.props, builtin_id!("width"))
-                .cloned()
-                .unwrap_or(Value::Auto),
+            loaded: self.coloured(loaded, &node.style),
+            width,
             alt: match element.field("alt") {
                 Some(eval::Value::Str(alt)) => Some(alt.clone()),
                 _ => None,
             },
+        }
+    }
+
+    /// An image read, in the colour of its text where it is an SVG drawing
+    /// that paints in `currentColor` (SPEC §7.2, #1642): the `color` its
+    /// style computes, as glyphs take it, so that it follows variants,
+    /// steps and parts as text does.
+    fn coloured(&self, loaded: &LoadedImage, style: &ComputedStyle) -> LoadedImage {
+        if !loaded.current_color {
+            return loaded.clone();
+        }
+        let Some(Value::Color(color)) = style.value(self.props, builtin_id!("color")) else {
+            return loaded.clone();
+        };
+        match crate::image::recolour(&loaded.image, *color) {
+            Some(image) => LoadedImage {
+                image,
+                ..loaded.clone()
+            },
+            None => loaded.clone(),
         }
     }
 
@@ -3455,6 +3487,12 @@ fn raw_text(element: &Element) -> Option<&str> {
 }
 
 /// Whether an element is the built-in element of a name.
+/// Whether an element shows an image file: an `image`, or an `icon`
+/// (SPEC §7.2, #1642).
+fn is_image(name: &QualifiedName) -> bool {
+    is_builtin(name, "image") || is_builtin(name, "icon")
+}
+
 fn is_builtin(name: &QualifiedName, builtin: &str) -> bool {
     name.namespace.is_none() && name.name.as_str() == builtin
 }

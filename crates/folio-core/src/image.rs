@@ -37,6 +37,10 @@ pub struct LoadedImage {
     /// machine's others, so that output does not depend on the machine
     /// (SPEC §11.1, §2.4).
     pub text: bool,
+    /// Whether it is an SVG drawing that paints in `currentColor`, which
+    /// the text stage gives the colour of its text ([`recolour`], SPEC
+    /// §7.2, #1642).
+    pub current_color: bool,
 }
 
 /// The image in a file, or why it cannot be read: a format Folio does not
@@ -130,10 +134,12 @@ pub fn read_image(bytes: Arc<[u8]>) -> Result<LoadedImage, EcoString> {
 /// An image read, with its natural size in points, checked.
 fn finish(image: Image, (width, height): (f64, f64), text: bool) -> Result<LoadedImage, EcoString> {
     natural_size_fits(image.format(), width, height)?;
+    let current_color = image.format() == ImageFormat::Svg && uses_current_color(image.bytes());
     Ok(LoadedImage {
         image,
         size: Size::new(Abs::pt(width), Abs::pt(height)),
         text,
+        current_color,
     })
 }
 
@@ -354,6 +360,89 @@ fn pdf_page_fits(page: &hayro_syntax::page::Page<'_>) -> Result<(), String> {
     svg_rasters_fit(&tree)
 }
 
+/// Whether an SVG drawing names `currentColor`, in any case: a keyword of
+/// CSS, which an attribute, a `style` or a style sheet may write. A
+/// drawing that only mentions it, in a comment or its text, is recoloured
+/// too, which changes nothing it draws.
+fn uses_current_color(bytes: &[u8]) -> bool {
+    const WORD: &[u8] = b"currentcolor";
+    bytes
+        .windows(WORD.len())
+        .any(|window| window.eq_ignore_ascii_case(WORD))
+}
+
+/// An SVG drawing that paints in `currentColor`, with that colour set to
+/// `color` (SPEC §7.2, #1642): its root element's `color` attribute,
+/// which every element inherits unless it sets its own, written or
+/// replaced; the rest of the file is kept byte for byte. `None` for an
+/// image that is no such drawing, or whose root already has that colour.
+/// The same drawing in the same colour is always the same bytes, so each
+/// writer stores it once.
+pub fn recolour(image: &Image, color: folio_component::Color) -> Option<Image> {
+    if image.format() != ImageFormat::Svg || !uses_current_color(image.bytes()) {
+        return None;
+    }
+    let source = std::str::from_utf8(image.bytes()).ok()?;
+    let options = roxmltree::ParsingOptions {
+        allow_dtd: true,
+        ..roxmltree::ParsingOptions::default()
+    };
+    let document = roxmltree::Document::parse_with_options(source, options).ok()?;
+    let root = document.root_element();
+    let value = css_color(color);
+    let mut out = String::with_capacity(source.len() + 24);
+    match root
+        .attributes()
+        .find(|a| a.name() == "color" && a.namespace().is_none())
+    {
+        Some(attribute) => {
+            let range = attribute.range_value();
+            if source.get(range.clone())? == value {
+                return None;
+            }
+            out.push_str(&source[..range.start]);
+            out.push_str(&value);
+            out.push_str(&source[range.end..]);
+        }
+        None => {
+            // After the root's tag name: `<svg`, or `<s:svg` with a prefix.
+            let start = root.range().start;
+            let tag = source.get(start..)?;
+            let name = tag
+                .char_indices()
+                .skip(1)
+                .find(|(_, c)| c.is_whitespace() || *c == '/' || *c == '>')
+                .map(|(i, _)| start + i)?;
+            out.push_str(&source[..name]);
+            out.push_str(" color=\"");
+            out.push_str(&value);
+            out.push('"');
+            out.push_str(&source[name..]);
+        }
+    }
+    Some(Image::new(Arc::from(out.into_bytes()), ImageFormat::Svg))
+}
+
+/// A colour as SVG writes it: `#rrggbb`, or `rgba(..)` where it is not
+/// opaque.
+fn css_color(color: folio_component::Color) -> String {
+    if color.a == 255 {
+        format!("#{:02x}{:02x}{:02x}", color.r, color.g, color.b)
+    } else {
+        // An alpha in thousandths, so that the bytes are the same on
+        // every platform.
+        let alpha = u32::from(color.a) * 1000 / 255;
+        format!(
+            "rgba({},{},{},{}.{:03})",
+            color.r,
+            color.g,
+            color.b,
+            alpha / 1000,
+            alpha % 1000
+        )
+    }
+}
+
 /// Whether an SVG drawing has a `text` element.
 fn svg_has_text(bytes: &[u8]) -> bool {
     const SVG: &str = "http://www.w3.org/2000/svg";
@@ -433,6 +522,34 @@ impl AsRef<[u8]> for Shared {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn svg(text: &str) -> Image {
+        Image::new(Arc::from(text.as_bytes()), ImageFormat::Svg)
+    }
+
+    fn text(image: &Image) -> &str {
+        std::str::from_utf8(image.bytes()).unwrap()
+    }
+
+    #[test]
+    fn recolour_sets_the_root_colour() {
+        let red = folio_component::Color::rgb(0xd6, 0x27, 0x28);
+        let image = svg(r#"<s:svg xmlns:s="http://www.w3.org/2000/svg"><s:rect fill="CurrentColor"/></s:svg>"#);
+        let recoloured = recolour(&image, red).unwrap();
+        assert_eq!(
+            text(&recoloured),
+            r##"<s:svg color="#d62728" xmlns:s="http://www.w3.org/2000/svg"><s:rect fill="CurrentColor"/></s:svg>"##
+        );
+        // Already that colour, and a drawing in its own colours: no change.
+        assert!(recolour(&recoloured, red).is_none());
+        assert!(recolour(&svg(r#"<svg xmlns="http://www.w3.org/2000/svg"/>"#), red).is_none());
+        // A colour that is not opaque, in thousandths.
+        let half = folio_component::Color { a: 128, ..red };
+        assert!(text(&recolour(&image, half).unwrap()).contains(r#"color="rgba(214,39,40,0.501)""#));
+        // It still reads, in the size it had.
+        let read = read_image(recoloured.bytes().clone()).unwrap();
+        assert!(read.current_color);
+    }
 
     #[test]
     fn svg_size_in_points() {

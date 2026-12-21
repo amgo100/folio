@@ -1,0 +1,4 @@
+// The dark copy: other colours for the same text, and the icons with it.
+doc { color: #1b1b1b; }
+heading { color: #b5487a; }
+figure { color: #6a1b9a; }

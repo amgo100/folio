@@ -1,0 +1,19 @@
+[project]
+entry = "main.fol"
+edition = "2027"
+compiler = "0.0.0"
+lang = "en-GB"
+styles = ["styles/icons.fsty"]
+
+# Icons (SPEC §7.2, #1642): SVG drawings that paint in `currentColor`
+# drawn in the colour of their text, an `icon` one em high on the
+# baseline beside words, in a heading, in a coloured tag and in a list,
+# an image of the same drawing in a figure's colour, and an icon of a
+# drawing in its own colours, which it keeps. The `dark` copy recolours
+# the text, and the icons with it.
+[variants.paper]
+targets = ["pdf"]
+
+[variants.dark]
+targets = ["pdf"]
+styles = ["styles/dark.fsty"]

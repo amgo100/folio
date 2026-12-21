@@ -73,6 +73,7 @@ mod handouts;
 mod hanging_markers;
 mod hidden_footnotes;
 mod hover;
+mod icons;
 mod images;
 mod importers;
 mod inapplicable;

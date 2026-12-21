@@ -511,3 +511,42 @@ fn a_default_state_rule_takes_the_token_its_subtree_sets() {
     assert_eq!(lit(lamps[0]), Some(Value::Color(BLUE)));
     assert_eq!(lit(lamps[1]), Some(Value::Color(RED)));
 }
+
+/// The SVG drawings that paint in `currentColor` in an element, as icons,
+/// take its colour in a state, as its glyphs do (SPEC §7.2, #1642).
+#[test]
+fn a_change_of_state_recolours_icons() {
+    let mut world = world(
+        "lamp:on { color: #d62728; }\n",
+        "A #lamps.lamp[#icon(\"dot.svg\") lit] lamp.\n",
+    );
+    world
+        .set_file(
+            "dot.svg",
+            &br#"<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"><circle cx="5" cy="5" r="4" fill="currentColor"/></svg>"#[..],
+        )
+        .unwrap();
+    assert_eq!(diagnostics(&world), "");
+    let lamp = Styles::of(&world).locations("lamp")[0];
+    fn images(fragment: &folio::Fragment, out: &mut Vec<String>) {
+        for (_, item) in &fragment.items {
+            match item {
+                folio_component::FragmentItem::Group(group) => images(group, out),
+                folio_component::FragmentItem::Image(image) => {
+                    out.push(String::from_utf8(image.image.bytes().to_vec()).unwrap())
+                }
+                _ => {}
+            }
+        }
+    }
+    let pages = folio::pages(&world, Target::Pdf, None).unwrap().unwrap();
+    let mut before = Vec::new();
+    images(&pages.pages[0].fragment, &mut before);
+    assert!(before[0].contains("color=\"#000000\""), "{before:?}");
+    let painted = folio::repaint(&world, Target::Pdf, None, 0, lamp, &["on"])
+        .unwrap()
+        .unwrap();
+    let mut after = Vec::new();
+    images(&painted.fragment, &mut after);
+    assert!(after[0].contains("color=\"#d62728\""), "{after:?}");
+}
