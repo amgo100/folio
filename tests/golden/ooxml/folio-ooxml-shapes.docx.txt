@@ -459,7 +459,7 @@
                           <w:txbxContent>
                             <w:p>
                               <w:pPr>
-                                <w:spacing w:after="0" w:before="0"/>
+                                <w:spacing w:after="0" w:before="0" w:line="20" w:lineRule="atLeast"/>
                               </w:pPr>
                               <w:r>
                                 <w:rPr>
@@ -501,7 +501,7 @@
                           <w:txbxContent>
                             <w:p>
                               <w:pPr>
-                                <w:spacing w:after="0" w:before="0"/>
+                                <w:spacing w:after="0" w:before="0" w:line="20" w:lineRule="atLeast"/>
                               </w:pPr>
                               <m:oMath xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">
                                 <m:r>
