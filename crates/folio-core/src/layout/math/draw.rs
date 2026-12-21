@@ -2611,6 +2611,7 @@ mod tests {
             head: HeadSpec::Auto(None),
             tail: HeadSpec::None,
             tick_length: Abs::pt(2.0),
+            avoid: true,
         }
     }
 
