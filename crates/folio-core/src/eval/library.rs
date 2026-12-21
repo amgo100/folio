@@ -2047,7 +2047,7 @@ pub(crate) fn call_method(
             };
             Value::Str(vm.date_text(date, form, span)?)
         }
-        Value::Length(length) if length.em.is_zero() => {
+        Value::Length(length) if length.is_absolute() => {
             let pt = length.abs.to_pt();
             real(
                 match name {

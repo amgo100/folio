@@ -3870,6 +3870,7 @@ pub(crate) fn numeric(value: f64, unit: Unit) -> Value {
         Unit::Cm => Value::Length(Length::abs(Abs::cm(value))),
         Unit::In => Value::Length(Length::abs(Abs::inches(value))),
         Unit::Em => Value::Length(Length::em(Em::new(value))),
+        Unit::Rem => Value::Length(Length::rem(Em::new(value))),
         Unit::Rad => Value::Angle(Angle(Scalar::new(value))),
         Unit::Deg => Value::Angle(Angle(Scalar::new(value.to_radians()))),
         Unit::Fr => Value::Fraction(Fraction(Scalar::new(value))),

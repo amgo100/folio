@@ -378,9 +378,10 @@ fn literal(expr: ast::Expr<'_>) -> Result<eval::Value, QueryError> {
         ast::Expr::Unary(unary) if unary.op() == ast::UnOp::Neg => match literal(unary.expr())? {
             eval::Value::Int(v) => eval::Value::Int(v.checked_neg().ok_or_else(not_literal)?),
             eval::Value::Float(v) => eval::Value::Float(Scalar::new(-v.get())),
-            eval::Value::Length(Length { abs, em }) => eval::Value::Length(Length {
+            eval::Value::Length(Length { abs, em, rem }) => eval::Value::Length(Length {
                 abs: Abs::pt(-abs.to_pt()),
                 em: Em::new(-em.get()),
+                rem: Em::new(-rem.get()),
             }),
             eval::Value::Ratio(v) => eval::Value::Ratio(Ratio::new(-v.get())),
             _ => return Err(not_literal()),
@@ -398,6 +399,7 @@ fn numeric(value: f64, unit: ast::Unit) -> Option<eval::Value> {
         Unit::Cm => eval::Value::Length(Length::abs(Abs::cm(value))),
         Unit::In => eval::Value::Length(Length::abs(Abs::inches(value))),
         Unit::Em => eval::Value::Length(Length::em(Em::new(value))),
+        Unit::Rem => eval::Value::Length(Length::rem(Em::new(value))),
         Unit::Percent => eval::Value::Ratio(Ratio::new(value / 100.0)),
         _ => return None,
     })
@@ -976,17 +978,28 @@ fn source_form(value: &eval::Value) -> String {
     use eval::Value as V;
     let plain = |v: f64| shortest(v, v, |x| x);
     match value {
-        V::Length(Length { abs, em }) => match (abs.is_zero(), em.is_zero()) {
-            (false, false) => {
-                let (sign, em) = match em.get() < 0.0 {
-                    true => ('-', -em.get()),
-                    false => ('+', em.get()),
-                };
-                format!("{}pt {sign} {}em", plain(abs.to_pt()), plain(em))
+        V::Length(length) => {
+            // Each part that is not zero, in points, em and rem, the
+            // absolute part alone where the others are zero.
+            let mut out = String::new();
+            let parts = [
+                (length.abs.to_pt(), "pt", length.is_absolute()),
+                (length.em.get(), "em", false),
+                (length.rem.get(), "rem", false),
+            ];
+            for (value, unit, always) in parts {
+                if value == 0.0 && !always {
+                    continue;
+                }
+                if out.is_empty() {
+                    out = format!("{}{unit}", plain(value));
+                } else {
+                    let sign = if value < 0.0 { '-' } else { '+' };
+                    out += &format!(" {sign} {}{unit}", plain(value.abs()));
+                }
             }
-            (true, false) => format!("{}em", plain(em.get())),
-            _ => format!("{}pt", plain(abs.to_pt())),
-        },
+            out
+        }
         // As a literal evaluates them: `29%` is 29 / 100, `30deg` is 30
         // turned to radians.
         V::Ratio(v) => format!("{}%", shortest(v.get(), v.get() * 100.0, |x| x / 100.0)),
@@ -1048,8 +1061,15 @@ mod tests {
         let length = V::Length(Length {
             abs: Abs::pt(12.0),
             em: Em::new(-0.5),
+            ..Length::default()
         });
         assert_eq!(source_form(&length), "12pt - 0.5em");
+        let length = V::Length(Length {
+            em: Em::new(0.5),
+            rem: Em::new(-2.0),
+            ..Length::default()
+        });
+        assert_eq!(source_form(&length), "0.5em - 2rem");
         assert_eq!(source_form(&V::Length(Length::abs(Abs::pt(0.0)))), "0pt");
         let duration = V::Duration(Duration(Scalar::new(250.0 / 1000.0)));
         assert_eq!(source_form(&duration), "0.25s");

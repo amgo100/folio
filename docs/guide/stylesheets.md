@@ -102,7 +102,7 @@ Values are written as in the scripting language of content:
 
 | Kind | Examples |
 | --- | --- |
-| Length | `11pt`, `20mm`, `2cm`, `1in`, `1.2em`, `0` (a zero needs no unit) |
+| Length | `11pt`, `20mm`, `2cm`, `1in`, `1.2em`, `1.5rem`, `0` (a zero needs no unit) |
 | Ratio | `60%` |
 | Colour | `rgb("1f5fa8")`, `#1f5fa8` |
 | String | `"Source Serif 4"`, `"1."` |
@@ -114,6 +114,7 @@ Values are written as in the scripting language of content:
 - Colour names such as `red` are keywords, not colours, so `color: red;` is an error.
 - A property that takes a list takes a single item as a list of one.
 - A length in `em` is relative to the element's font size. For `font-size` it is relative to the parent's font size, so `font-size: 1.2em` makes text 20% larger than its surroundings.
+- A length in `rem` is relative to the document's font size, the font size of `doc`, wherever it is written: `padding: 0.6rem` gives a box in small print the same padding as one in body text, and `page { margin-top: 3rem; }` sets the margin from the body size too. On slides it is the font size of the slide master's body text. Use `em` for what should grow with the text it belongs to (the space after a heading, a list's indent) and `rem` for what should be the same throughout a document (paddings, rules, tabs, answer lines), so that a large-print copy changes only `doc { font-size: .. }`. `em` and `rem` add up: `1rem + 0.5em`. On `doc` itself, `rem` is the initial font size, 11pt.
 - A value that does not fit its property is an error at the declaration, and the declaration is ignored. So is an unknown property:
 
 ```
