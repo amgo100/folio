@@ -1218,11 +1218,12 @@ fn backdrops_in_office() {
             d.message
                 .starts_with("PowerPoint holds this element's text")
         });
-        (left_out.count(), slide.contains("example backdrop"))
+        (left_out.count(), slide.matches("example backdrop").count())
     };
-    assert_eq!(warned(FRAME), (0, true));
+    // The example outside the grid keeps its own in both.
+    assert_eq!(warned(FRAME), (0, 4));
     let table = format!("{FRAME}grid {{ pptx-grid: table; }}\n");
-    assert_eq!(warned(&table), (1, false));
+    assert_eq!(warned(&table), (1, 2));
 }
 
 /// The text of a part of a zip package.
