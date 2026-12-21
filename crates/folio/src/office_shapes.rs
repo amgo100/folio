@@ -314,26 +314,14 @@ fn end(item: &ResolvedItem, role: MarkRole, at: &dyn Fn(Point) -> shapes::Pt) ->
 }
 
 /// A mark as a shape of its own: its path with its fill and line.
-fn mark_shape(
+pub(crate) fn mark_shape(
     mark: &Shape,
     name: String,
     provenance: ProvenanceId,
     at: &dyn Fn(Point) -> shapes::Pt,
 ) -> Option<shapes::Shape> {
     let fill = mark.fill.as_ref().map(rgba);
-    let line = mark.stroke.as_ref().map(|stroke| Line {
-        color: rgba(&stroke.paint),
-        width: emu(stroke.thickness),
-        dash: stroke
-            .dash
-            .as_ref()
-            .map(|d| d.array.iter().map(|a| emu(*a)).collect())
-            .unwrap_or_default(),
-        cap: Cap::Butt,
-        join: Join::Miter,
-        head: None,
-        tail: None,
-    });
+    let line = mark.stroke.as_ref().map(stroke_line);
     let paths = path_of(&mark.path, fill.is_some(), line.is_some(), at);
     if paths.is_empty() || (fill.is_none() && line.is_none()) {
         return None;
@@ -375,7 +363,26 @@ fn path_of(
     }
 }
 
-fn rgba(paint: &Paint) -> Rgba {
+/// A stroke as a line of the shapes writer, with butt ends and mitred
+/// corners, as Folio draws a border.
+pub(crate) fn stroke_line(stroke: &folio_component::Stroke) -> Line {
+    Line {
+        color: rgba(&stroke.paint),
+        width: emu(stroke.thickness),
+        dash: stroke
+            .dash
+            .as_ref()
+            .map(|d| d.array.iter().map(|a| emu(*a)).collect())
+            .unwrap_or_default(),
+        cap: Cap::Butt,
+        join: Join::Miter,
+        head: None,
+        tail: None,
+    }
+}
+
+/// A paint as a colour of the shapes writer, with its alpha.
+pub(crate) fn rgba(paint: &Paint) -> Rgba {
     let Paint::Solid(Color { r, g, b, a }) = *paint;
     Rgba {
         rgb: Rgb(r, g, b),

@@ -63,6 +63,7 @@ mod grid;
 mod math;
 mod notes;
 mod numbering;
+mod rounded;
 mod sections;
 mod styles;
 mod tables;
@@ -146,12 +147,13 @@ pub(crate) fn document(db: &dyn Db, build: Build<'_>) -> Option<Made> {
 
     // The defaults: the document's own text.
     // The defaults: the document's own text, without what Word's
-    // defaults say already (neither bold nor italic), and its paragraphs'
+    // defaults say already (neither bold, italic nor capitals), and its paragraphs'
     // alignment.
     let mut run = styles::run_format(props, &styled.root.style, &refs);
     run.vert = None;
     run.bold = run.bold.filter(|b| *b);
     run.italic = run.italic.filter(|i| *i);
+    run.caps = run.caps.filter(|c| *c);
     // Black is Word's automatic colour.
     if run.color == Some(folio_ooxml::docx::Color::Rgb(Rgb(0, 0, 0))) {
         run.color = None;
@@ -221,6 +223,10 @@ pub(crate) fn document(db: &dyn Db, build: Build<'_>) -> Option<Made> {
         paragraph_at: None,
         backdrops: Vec::new(),
         backgrounds: Default::default(),
+        framing: Default::default(),
+        boxes: Default::default(),
+        behind: Default::default(),
+        framed_mid: Default::default(),
         pictures: Vec::new(),
         from_pages: Vec::new(),
     };
@@ -606,6 +612,18 @@ struct Cx<'a> {
     /// The elements whose backdrop Word anchors, whose background is a
     /// shape at the back of the backdrop's group, not shading ([`backdrop`]).
     backgrounds: HashSet<Location>,
+    /// The rounded blocks written in text boxes of their own, whose
+    /// paragraphs take no frame of theirs ([`rounded`]).
+    framing: HashSet<Location>,
+    /// The rounded blocks the walk writes in text boxes of their own, until
+    /// it does ([`rounded`]).
+    boxes: HashMap<Location, Box<rounded::Boxed>>,
+    /// The rounded blocks whose corners are drawn behind their text, in a
+    /// one-cell table without borders or fill ([`rounded`]).
+    behind: HashSet<Location>,
+    /// Where the body of each rounded block written with its header in a
+    /// box of its own starts, by draft ([`rounded`]).
+    framed_mid: HashMap<Location, usize>,
     /// The backdrops written as pictures where they could not be shapes,
     /// for the export report.
     pictures: Vec<folio_ooxml::shapes::Fallback>,

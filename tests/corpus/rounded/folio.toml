@@ -9,6 +9,8 @@ styles = ["styles/rounded.fsty"]
 # background and borders, a pill-shaped tag, unequal corners, a template's
 # header tab above its body, a table's outer corners and its corner cells,
 # and a field broken across pages, each slice rounded only at the corners
-# it has. PDF only until the Office mapping lands.
+# it has. In Word, a block on one page is a rounded text box of its own,
+# its template's header a box in front of it; the field across pages is
+# drawn behind its text; the table's corners are square.
 [variants.notes]
-targets = ["pdf"]
+targets = ["pdf", "docx"]

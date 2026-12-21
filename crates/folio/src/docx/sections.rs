@@ -821,8 +821,29 @@ fn furniture(
     let element = format!("page {part}");
     let mut content: Vec<Inline> = Vec::new();
     let mut marks = Vec::new();
+    // Word sets capitals itself (`w:caps`), but has no small letters of
+    // its own: they are written so (D-1339-1).
+    let lowered = matches!(
+        style.value(props, props.builtin("text-transform")),
+        Some(Value::Keyword(k)) if k.as_str() == "lowercase"
+    );
+    let lang = match style.value(props, props.builtin("lang")) {
+        Some(Value::Str(lang)) => folio_text::Lang::new(lang),
+        _ => None,
+    };
     for piece in pieces {
         match piece {
+            Value::Str(text) if lowered => {
+                let text =
+                    folio_text::case::transform(text, folio_text::Case::Lower, lang.as_ref());
+                cx.direct.push(folio_ooxml::docx::Direct {
+                    property: "text-transform".to_owned(),
+                    element: element.clone(),
+                    reason: folio_ooxml::report::DirectReason::FixedText,
+                    at: provenance,
+                });
+                content.push(Inline::Run(Run::new(&text, provenance)));
+            }
             Value::Str(text) => content.push(Inline::Run(Run::new(text, provenance))),
             Value::Call(name, args) => match name.as_str() {
                 "page-number" => content.push(Inline::Field(Field {
@@ -855,6 +876,17 @@ fn furniture(
                             }));
                         }
                         None => omit(cx, function, &element),
+                    }
+                }
+                // Until Word writes it as a field (D-1330-1).
+                "page-count" => {
+                    omit(cx, "page-count", &element);
+                    if cx.warned.insert("page-count") {
+                        warn_unsupported(
+                            cx.db,
+                            cx.build,
+                            "Word leaves out `page-count()` in headers and footers for now",
+                        );
                     }
                 }
                 function => {

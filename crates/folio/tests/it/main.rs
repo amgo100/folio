@@ -56,6 +56,7 @@ mod exam_package_office;
 mod explain;
 mod export_report;
 mod extents;
+mod fitted;
 mod floats;
 mod fonts;
 mod footnote_settle;
