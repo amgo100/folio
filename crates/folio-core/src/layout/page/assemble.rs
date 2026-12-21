@@ -14,7 +14,7 @@ use super::super::math::from_bez;
 use super::super::set::set_line;
 use super::State;
 use super::floats::{Area, FloatSet, Step, walk_here};
-use super::run::{Break, Piece, Reach, Run};
+use super::run::{Break, Piece, Placing, Reach, Run};
 use crate::span_map::source_ref;
 use crate::text::TextBackdrop;
 
@@ -78,6 +78,8 @@ pub(super) struct OpenBox {
     /// Whether it, or a block around it, takes in the page's margin
     /// column (SPEC §7.1): its box is widened into the column.
     extended: bool,
+    /// How the blocks inside it are placed against the flow (#1649).
+    inside: Placing,
     /// Its content, positioned from the top-left of the body.
     items: Vec<(Point, FragmentItem)>,
     /// Its first and last baselines, from the top of the body.
@@ -143,13 +145,15 @@ impl Assembler {
     /// `continued`: widened into the margin column where it or a block
     /// around it takes the column in (SPEC §7.1).
     fn open_box(&mut self, block: &Arc<BlockBox>, location: Location, y: Abs, continued: bool) {
-        let around = self.open.last().is_some_and(|o| o.extended);
-        let (block, extended) = match self.extent {
-            Some((reach, outer)) if around || block.extend.covers(outer) => {
-                (reach.widen(block), true)
-            }
-            _ => (block.clone(), false),
-        };
+        let at = self
+            .open
+            .last()
+            .map_or(Placing::body(self.widen), |o| o.inside);
+        let (reach, outer) = self.extent.unwrap_or_default();
+        let (block, inside) = at.place(block, reach, |b| {
+            self.extent.is_some() && b.extend.covers(outer)
+        });
+        let extended = inside.extended;
         let block = match self.outer {
             Some(outer) if self.open.is_empty() => rounded_at(&block, outer),
             _ => block,
@@ -160,21 +164,20 @@ impl Assembler {
             top: y,
             continued,
             extended,
+            inside,
             items: Vec::new(),
             baselines: None,
         });
     }
 
-    /// The innermost of the blocks `stack`, widened as the blocks open on
-    /// the page are (SPEC §7.1).
+    /// The innermost of the blocks `stack`, placed as the blocks open on
+    /// the page are: widened with the page's body and into the margin
+    /// column (SPEC §3.3, §7.1), and placed again where `width` sizes it
+    /// (#1649).
     fn innermost(&self, stack: &[(Arc<BlockBox>, Location)]) -> Option<Arc<BlockBox>> {
-        let (last, _) = stack.last()?;
-        Some(match self.extent {
-            Some((reach, outer)) if stack.iter().any(|(b, _)| b.extend.covers(outer)) => {
-                reach.widen(last)
-            }
-            _ => last.clone(),
-        })
+        let (reach, outer) = self.extent.unwrap_or_default();
+        let covers = |b: &BlockBox| self.extent.is_some() && b.extend.covers(outer);
+        Placing::of(stack.iter().map(|(b, _)| b), self.widen, reach, covers).0
     }
 
     /// Ends the innermost block at `y`: where its box ends, or the foot of
@@ -202,7 +205,7 @@ impl Assembler {
             self.keepouts.push((from.max(Abs::zero()), to));
         }
         let height = (y - top).max(Abs::zero());
-        let size = Size::new((block.width + self.widen).max(Abs::zero()), height);
+        let size = Size::new(block.width.max(Abs::zero()), height);
         let mut fragment = Fragment::new(size).with_location(open.location);
         let (starts, ends) = (!open.continued, !continues);
         // A slice of a block broken across pages cuts its backdrop at its
@@ -642,7 +645,7 @@ pub(super) fn lay_with(
             // A ruled line draws its rule at its foot, across its block's
             // content (SPEC §6.3).
             if let (Some(stroke), Some(block)) = (&object.rule, &innermost) {
-                let width = (block.content().1 + asm.widen).max(Abs::zero());
+                let width = block.content().1.max(Abs::zero());
                 let at = y + object.size.height - stroke.thickness / 2.0;
                 let mut path = Path::new();
                 path.move_to(Point::new(Abs::zero(), Abs::zero()));
@@ -726,6 +729,7 @@ pub(super) fn draw_band(run: &Run<'_>, piece: &Piece, top: Abs, asm: &mut Assemb
                         top: top + start.wait,
                         continued: true,
                         extended: false,
+                        inside: Placing::body(Abs::zero()),
                         items: Vec::new(),
                         baselines: None,
                     }],

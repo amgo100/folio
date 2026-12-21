@@ -132,6 +132,85 @@ impl Reach {
     }
 }
 
+/// How the blocks open on a page stand there against where the flow put
+/// them, for the blocks inside them (#1649): how much further right their
+/// content starts and how much wider it is. The body of a layout
+/// container's region is wider or narrower than the flow's (SPEC §3.3),
+/// and a block that takes in the page's margin column widens its content
+/// (§7.1); a block inside either is moved and widened with it, and one that
+/// `width` sizes is placed again in it.
+#[derive(Debug, Copy, Clone)]
+pub(in crate::layout) struct Placing {
+    /// How much further right the content starts.
+    dx: Abs,
+    /// How much wider it is.
+    dw: Abs,
+    /// Whether a block open takes in the margin column.
+    pub(in crate::layout) extended: bool,
+}
+
+impl Placing {
+    /// The body of a page `widen` wider than the flow's.
+    pub(in crate::layout) fn body(widen: Abs) -> Self {
+        Self {
+            dx: Abs::zero(),
+            dw: widen,
+            extended: false,
+        }
+    }
+
+    /// `block` as it stands in the content placed so, widened by `reach`
+    /// where `covers` says that it takes in the margin column and no block
+    /// around it does, with how the blocks inside it are placed.
+    pub(in crate::layout) fn place(
+        self,
+        block: &Arc<BlockBox>,
+        reach: Reach,
+        covers: impl FnOnce(&BlockBox) -> bool,
+    ) -> (Arc<BlockBox>, Self) {
+        let mut placed = block.moved(self.dx, self.dw);
+        let mut extended = self.extended;
+        if !extended && covers(block) {
+            placed = reach.widen(&placed);
+            extended = true;
+        }
+        let inside = Self {
+            dx: placed.x - block.x,
+            dw: placed.width - block.width,
+            extended,
+        };
+        (placed, inside)
+    }
+
+    /// How much wider than in the flow it makes the content.
+    pub(in crate::layout) fn dw(self) -> Abs {
+        self.dw
+    }
+
+    /// How much further right than in the flow it moves the content.
+    pub(in crate::layout) fn dx(self) -> Abs {
+        self.dx
+    }
+
+    /// The content of the innermost of the blocks `stack`, the last inside
+    /// the others, placed so, on a page `widen` wider than the flow's.
+    pub(in crate::layout) fn of<'s>(
+        stack: impl IntoIterator<Item = &'s Arc<BlockBox>>,
+        widen: Abs,
+        reach: Reach,
+        covers: impl Fn(&BlockBox) -> bool,
+    ) -> (Option<Arc<BlockBox>>, Self) {
+        let mut at = Self::body(widen);
+        let mut last = None;
+        for block in stack {
+            let (placed, inside) = at.place(block, reach, &covers);
+            last = Some(placed);
+            at = inside;
+        }
+        (last, at)
+    }
+}
+
 impl PageRequest<'_> {
     /// How far the blocks `stack` reach past the body on the page, the
     /// last inside the others: the margin column's gap and width where one
@@ -1034,13 +1113,24 @@ impl<'a> Run<'a> {
     /// broken at, its blocks' reach into the margin included.
     fn read(&mut self, k: usize, width: Abs, from: usize) {
         let reach = self.reach(k);
-        let width = if from == 0 {
-            width + reach.total()
-        } else {
-            width
-        };
         let page = self.page;
         let item = &self.flow.items[k];
+        // Its innermost block as the page places it: moved and widened
+        // with the region and the margin column, and placed again where
+        // `width` sizes it (#1649).
+        let at = if reach.is_zero() && page.width == page.body {
+            None
+        } else {
+            let covers = |b: &BlockBox| !reach.is_zero() && page.covers(b);
+            let stack = item.stack.iter().map(|(b, _)| b);
+            let (_, at) = Placing::of(stack, page.width - page.body, reach, covers);
+            Some(at)
+        };
+        let shift = at.map_or(Abs::zero(), Placing::dx);
+        let width = match at {
+            Some(at) if from == 0 => page.body + at.dw(),
+            _ => width,
+        };
         let empty = |before: &Boundary| Placed {
             before: before.clone(),
             item: k,
@@ -1093,7 +1183,7 @@ impl<'a> Run<'a> {
                     (info.with_slots(&slots, page.caches), true)
                 } else {
                     let (paragraph, rebroken) = info.at_width(body, width, page.caches);
-                    (shifted(paragraph, reach.left), rebroken)
+                    (shifted(paragraph, -shift), rebroken)
                 };
                 // A paragraph whose objects the test hook sized was broken
                 // again with them, so its lines are not those that `lines`

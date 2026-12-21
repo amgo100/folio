@@ -9,6 +9,10 @@ styles = ["styles/fitted.fsty"]
 # #1632): a label tab that shrinks to its text in the corner of its block,
 # a header row with a tab and a tag at its right, and chips and narrowed
 # blocks placed by `align`. PDF alone until the Word and PowerPoint
-# mappings of #1632 come.
+# mappings of #1632 come. The last section sets a tab and chips in two
+# columns, each placed in its own column (#1649).
 [variants.notes]
 targets = ["pdf"]
+
+[components]
+multicol = {}

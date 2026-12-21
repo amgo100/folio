@@ -1,6 +1,8 @@
 //! Blocks sized by `width` (SPEC §7.2, D-1632-1): `fit-content` as wide as
 //! the widest line, up to the width there is, a length or a part of that
-//! width, each placed by `align`; template parts too.
+//! width, each placed by `align`; template parts too. In a column set's
+//! columns and in a block that takes in the margin column, each sized and
+//! placed in the width there is on its page (#1649).
 
 use folio::{Abs, Diagnostic, Fragment, FragmentItem, Page, Point, Target, World};
 
@@ -14,7 +16,7 @@ const DECLS: &str = "#element chip() {\n  kind: block\n  body: inline\n}\n\n\
 
 fn world(style: &str, text: &str) -> World {
     let manifest = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
-                    lang = \"en\"\nstyles = [\"styles/main.fsty\"]\n";
+                    lang = \"en\"\nstyles = [\"styles/main.fsty\"]\n\n[components]\nmulticol = {}\n";
     let mut world = World::new(manifest).unwrap();
     world
         .set_source("styles/main.fsty", &format!("{PAGE}{style}"))
@@ -223,6 +225,120 @@ fn a_fitted_block_is_as_wide_as_a_block_of_a_length_inside_it() {
         found
             .iter()
             .all(|(x, w)| close(*x, left()) && close(*w, Abs::mm(50.0))),
+        "{found:?}"
+    );
+}
+
+/// A two-column set with a gap of 6mm: columns of 56mm, from 15mm and 77mm.
+const COLUMNS: &str = ".two { columns: 2; column-gap: 6mm; }\n";
+
+fn column() -> Abs {
+    Abs::mm(56.0)
+}
+
+/// The left edge of the column a box starting at `x` is in.
+fn column_at(x: Abs) -> Abs {
+    if x < left() + column() {
+        left()
+    } else {
+        left() + column() + Abs::mm(6.0)
+    }
+}
+
+#[test]
+fn a_fitted_block_in_a_column_is_sized_and_placed_in_its_column() {
+    let style = format!(
+        "{COLUMNS}chip {{ width: fit-content; background: #dddddd; }}\n\
+         chip.e {{ align: end; }}\nchip.c {{ align: center; }}\nchip.h {{ width: 50%; }}\n"
+    );
+    let long = "momentum is conserved in every collision ".repeat(4);
+    let found = backgrounds(
+        &style,
+        &format!(
+            "#section(class: \"two\")[\n#chip[Word]\n\n#chip(class: \"e\")[Word]\n\n\
+             #chip(class: \"c\")[Word]\n\n#chip(class: \"h\")[Half]\n\n#chip[{long}]\n]\n"
+        ),
+    );
+    assert_eq!(found.len(), 5, "{found:?}");
+    let word = found[0].1;
+    assert!(word < Abs::mm(20.0), "{found:?}");
+    for (i, &(x, width)) in found.iter().enumerate() {
+        let start = column_at(x);
+        // Never wider than its column, and inside it.
+        assert!(
+            width <= column() + Abs::pt(0.01) && x + width <= start + column() + Abs::pt(0.01),
+            "{i}: {found:?}"
+        );
+        let expected = match i {
+            0 => start,
+            1 => start + column() - word,
+            2 => start + (column() - word) * 0.5,
+            _ => start,
+        };
+        assert!(close(x, expected), "{i}: {found:?}");
+    }
+    assert!(close(found[3].1, column() * 0.5), "{found:?}");
+    // A chip longer than a line is as wide as its column.
+    assert!(close(found[4].1, column()), "{found:?}");
+}
+
+/// The glyph runs on a page: where each starts and how wide it is, in page
+/// coordinates.
+fn runs(fragment: &Fragment, at: Point, out: &mut Vec<(Abs, Abs)>) {
+    for (pos, item) in &fragment.items {
+        let here = Point::new(at.x + pos.x, at.y + pos.y);
+        match item {
+            FragmentItem::Group(group) => runs(group, here, out),
+            FragmentItem::Text(run) => {
+                out.push((here.x, run.width()));
+            }
+            _ => {}
+        }
+    }
+}
+
+#[test]
+fn a_sized_block_in_a_column_breaks_its_lines_at_its_own_width() {
+    let style = format!("{COLUMNS}chip {{ width: 50%; align: end; }}\n");
+    let words = "momentum is conserved in every collision ".repeat(3);
+    let world = world(
+        &style,
+        &format!("#section(class: \"two\")[\n#chip[{words}]\n]\n"),
+    );
+    let page = first_page(&world);
+    let mut found = Vec::new();
+    runs(&page.fragment, Point::zero(), &mut found);
+    assert!(found.len() > 2, "{found:?}");
+    for &(x, width) in &found {
+        let start = column_at(x);
+        // Each line in the right half of its column.
+        assert!(
+            x >= start + column() * 0.5 - Abs::pt(0.01)
+                && x + width <= start + column() + Abs::pt(0.5),
+            "{found:?}"
+        );
+    }
+}
+
+#[test]
+fn a_fitted_block_in_an_extended_block_is_placed_in_the_widened_width() {
+    let style = "page { margin-column: outer, width 30mm, gap 5mm; }\n\
+                 card { extend: outer; background: #eeeeee; }\n\
+                 chip { width: fit-content; background: #dddddd; }\n\
+                 chip.e { align: end; }\nchip.h { width: 50%; }\n";
+    let found = backgrounds(
+        style,
+        "#card[\n  #chip(class: \"e\")[Word]\n\n  #chip(class: \"h\")[Half]\n]\n",
+    );
+    assert_eq!(found.len(), 3, "{found:?}");
+    let (card, end, half) = (found[0], found[1], found[2]);
+    // The card takes in the margin column: it is wider than the body
+    // without one.
+    assert!(card.1 > body(), "{found:?}");
+    assert!(end.1 < Abs::mm(20.0), "{found:?}");
+    assert!(close(end.0 + end.1, card.0 + card.1), "{found:?}");
+    assert!(
+        close(half.0, card.0) && close(half.1, card.1 * 0.5),
         "{found:?}"
     );
 }
