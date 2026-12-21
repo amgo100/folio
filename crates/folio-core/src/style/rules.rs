@@ -1776,12 +1776,6 @@ impl<'a> Compiler<'a> {
             Applies::Blocks if element.kind == folio_component::ElementKind::Inline => {
                 Inapplicable::Inline(vec![name.clone()])
             }
-            Applies::BlocksAndImages
-                if element.kind == folio_component::ElementKind::Inline
-                    && !(name.namespace.is_none() && name.name.as_str() == "image") =>
-            {
-                Inapplicable::Inline(vec![name.clone()])
-            }
             // `width` on an element is the text stage's to report, once
             // per build and element (`crate::text`).
             _ => return false,
@@ -1825,7 +1819,7 @@ impl<'a> Compiler<'a> {
         if is_furniture(&selector.steps)
             && matches!(
                 applies,
-                Applies::Blocks | Applies::Images | Applies::ImageFit | Applies::BlocksAndImages
+                Applies::Blocks | Applies::Images | Applies::ImageFit | Applies::Boxes
             )
         {
             return Some(Inapplicable::Furniture);
@@ -1839,15 +1833,6 @@ impl<'a> Compiler<'a> {
                 .then(|| Inapplicable::OffPage(vec![describe(subject)])),
             Applies::Blocks => match &subject.name {
                 Some(NodeName::Element(element)) if self.always_inline(element) => {
-                    Some(Inapplicable::Inline(vec![element.clone()]))
-                }
-                _ => None,
-            },
-            Applies::BlocksAndImages => match &subject.name {
-                Some(NodeName::Element(element))
-                    if self.always_inline(element)
-                        && !(element.namespace.is_none() && element.name.as_str() == "image") =>
-                {
                     Some(Inapplicable::Inline(vec![element.clone()]))
                 }
                 _ => None,
@@ -1873,7 +1858,7 @@ impl<'a> Compiler<'a> {
                 }
                 _ => None,
             },
-            Applies::Elements | Applies::Anywhere | Applies::Unjudged => None,
+            Applies::Elements | Applies::Boxes | Applies::Anywhere | Applies::Unjudged => None,
         }
     }
 

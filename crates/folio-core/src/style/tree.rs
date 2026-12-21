@@ -601,12 +601,14 @@ fn style_walk(
     walker.blocks = !walker.has_scoped && !columns && fonts && !explain;
     walker.explain = explain;
 
+    let root = walker.root(&doc.root);
+    // Pages take `rem` lengths at the document's font size (D-1635-1).
+    walker.styler.set_root(Some(root.style.root_size()));
     let page = {
         let key = MatchKey::new(db, build, super::rules::page_view(), None);
         let matched = match_node(db, key).clone();
         walker.compute(None, &matched, &EcoVec::new())
     };
-    let root = walker.root(&doc.root);
     // The masters the rules name, and `blank`, which pads the document
     // (SPEC §7.1).
     let mut names: BTreeSet<EcoString> = cascade
@@ -921,7 +923,9 @@ fn collect_child_rules<'a>(child: Child<'a>, out: &mut Vec<&'a SyntaxNode>) {
 
 /// What a computed style depends on: the parent's style, the matched rules
 /// and the local declarations.
-type MemoKey = (Option<ComputedStyle>, EcoVec<u32>, EcoVec<Decl>);
+/// A node's parent style, rules and declarations, and whether it is a root
+/// of `rem` lengths ([`Styler::set_rooting`]).
+type MemoKey = (Option<ComputedStyle>, EcoVec<u32>, EcoVec<Decl>, bool);
 
 struct Walker<'a> {
     db: &'a dyn Db,
@@ -1126,7 +1130,9 @@ impl<'a> Walker<'a> {
         // master that of its master's, and a slide's title that of its
         // master's `title` placeholder, where the master stands in the
         // cascade (SPEC §11.3). Masters that style nothing cost no look at
-        // a property (#967).
+        // a property (#967). A slide on another master is a root of `rem`
+        // lengths, as the document is (D-1635-1).
+        let mut own_master = false;
         let placeholder = if self.cascade.slide_placeholders.iter().all(|m| m.is_empty()) {
             EcoVec::new()
         } else if context.is_none() {
@@ -1157,6 +1163,7 @@ impl<'a> Walker<'a> {
                 && above.map(|m| &m.name) != Some(&master.name)
             {
                 rules.extend(master.body.iter().copied());
+                own_master = true;
             }
             if is_slide_title(&style, props)
                 && let Some(master) = master
@@ -1167,11 +1174,13 @@ impl<'a> Walker<'a> {
         } else {
             EcoVec::new()
         };
-        if !placeholder.is_empty() {
+        if !placeholder.is_empty() || own_master {
             let mut with: EcoVec<u32> = matched.iter().copied().collect();
             with.extend(placeholder.iter().copied());
             with.make_mut().sort_unstable();
+            self.styler.set_rooting(own_master);
             (style, font) = self.compute_with_font(parent, &with, &local);
+            self.styler.set_rooting(false);
         }
         if let (Child::Element(_), Some(font)) = (child, font) {
             self.font_declarations.push((location, font));
@@ -1678,7 +1687,12 @@ impl<'a> Walker<'a> {
         matched: &EcoVec<u32>,
         local: &EcoVec<Decl>,
     ) -> (ComputedStyle, Option<Span>) {
-        let key = (parent.cloned(), matched.clone(), local.clone());
+        let key = (
+            parent.cloned(),
+            matched.clone(),
+            local.clone(),
+            self.styler.rooting(),
+        );
         if let Some(found) = self.memo.get(&key) {
             return found.clone();
         }
@@ -2984,6 +2998,9 @@ pub fn slide_masters(db: &dyn Db, build: Build<'_>) -> EcoVec<MasterStyle> {
     let tokens = cascade.tokens();
     let compiler = Compiler::for_cascade(db, project, cascade, &tokens);
     let mut walker = Walker::new(db, build, cascade, &compiler, false, false);
+    // A slide's page takes `rem` lengths at the deck's font size, its
+    // master's body's (D-1635-1).
+    walker.styler.set_root(Some(styled.root.style.root_size()));
     let sheet = &cascade.slides;
     let deck = sheet.deck_master(styled.value(&styled.root, "slide-master"));
     let size = deck.map_or(DEFAULT_SLIDE_SIZE, |i| sheet.masters[i].size);
