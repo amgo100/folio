@@ -188,6 +188,12 @@ fn line(world: &World, item: &ExportItem) -> Option<String> {
             at(),
             times(*count)
         ),
+        ReportItem::Placed { element, count, .. } => format!(
+            "{}box drawn as a shape where Folio sets it: {element}; it stays behind its text \
+             until the text is edited in PowerPoint{}",
+            at(),
+            times(*count)
+        ),
         ReportItem::Font {
             family, embedded, ..
         } => match embedded {
