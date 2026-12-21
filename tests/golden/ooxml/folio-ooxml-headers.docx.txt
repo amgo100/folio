@@ -686,7 +686,52 @@
                       </wps:bodyPr>
                     </wps:wsp>
                     <wps:wsp>
-                      <wps:cNvPr id="14" name="arrow.velocity label"/>
+                      <wps:cNvPr id="14" name="shape.disc"/>
+                      <wps:cNvSpPr/>
+                      <wps:spPr>
+                        <a:xfrm>
+                          <a:off x="1270000" y="127000"/>
+                          <a:ext cx="203200" cy="203200"/>
+                        </a:xfrm>
+                        <a:prstGeom prst="ellipse">
+                          <a:avLst/>
+                        </a:prstGeom>
+                        <a:solidFill>
+                          <a:srgbClr val="1F5FA8"/>
+                        </a:solidFill>
+                        <a:ln>
+                          <a:noFill/>
+                        </a:ln>
+                      </wps:spPr>
+                      <wps:txbx>
+                        <w:txbxContent>
+                          <w:p>
+                            <w:pPr>
+                              <w:spacing w:after="0" w:before="0" w:line="200" w:lineRule="exact"/>
+                              <w:jc w:val="center"/>
+                            </w:pPr>
+                            <w:r>
+                              <w:rPr>
+                                <w:rFonts w:ascii="DejaVu Sans" w:cs="DejaVu Sans" w:eastAsia="DejaVu Sans" w:hAnsi="DejaVu Sans"/>
+                                <w:b/>
+                                <w:bCs/>
+                                <w:i w:val="0"/>
+                                <w:iCs w:val="0"/>
+                                <w:color w:val="FFFFFF"/>
+                                <w:sz w:val="20"/>
+                                <w:szCs w:val="20"/>
+                              </w:rPr>
+                              <w:t xml:space="preserve">3</w:t>
+                            </w:r>
+                          </w:p>
+                        </w:txbxContent>
+                      </wps:txbx>
+                      <wps:bodyPr anchor="ctr" bIns="0" lIns="0" rIns="0" tIns="0" wrap="none">
+                        <a:noAutofit/>
+                      </wps:bodyPr>
+                    </wps:wsp>
+                    <wps:wsp>
+                      <wps:cNvPr id="15" name="arrow.velocity label"/>
                       <wps:cNvSpPr txBox="1"/>
                       <wps:spPr>
                         <a:xfrm>
@@ -812,7 +857,7 @@
       <mc:AlternateContent>
         <mc:Choice xmlns:wpg="http://schemas.microsoft.com/office/word/2010/wordprocessingGroup" Requires="wpg">
           <w:drawing>
-            <wp:anchor allowOverlap="1" behindDoc="1" distB="0" distL="0" distR="0" distT="0" layoutInCell="1" locked="0" relativeHeight="251658255" simplePos="0">
+            <wp:anchor allowOverlap="1" behindDoc="1" distB="0" distL="0" distR="0" distT="0" layoutInCell="1" locked="0" relativeHeight="251658256" simplePos="0">
               <wp:simplePos x="0" y="0"/>
               <wp:positionH relativeFrom="page">
                 <wp:posOffset>228600</wp:posOffset>
@@ -823,7 +868,7 @@
               <wp:extent cx="2540000" cy="1524000"/>
               <wp:effectExtent b="0" l="0" r="0" t="0"/>
               <wp:wrapNone/>
-              <wp:docPr descr="" id="15" name="frame"/>
+              <wp:docPr descr="" id="16" name="frame"/>
               <wp:cNvGraphicFramePr/>
               <a:graphic>
                 <a:graphicData uri="http://schemas.microsoft.com/office/word/2010/wordprocessingGroup">
@@ -838,7 +883,7 @@
                       </a:xfrm>
                     </wpg:grpSpPr>
                     <wpg:grpSp>
-                      <wpg:cNvPr id="16" name="group.body"/>
+                      <wpg:cNvPr id="17" name="group.body"/>
                       <wpg:cNvGrpSpPr/>
                       <wpg:grpSpPr>
                         <a:xfrm>
@@ -849,7 +894,7 @@
                         </a:xfrm>
                       </wpg:grpSpPr>
                       <wps:wsp>
-                        <wps:cNvPr id="17" name="shape.box"/>
+                        <wps:cNvPr id="18" name="shape.box"/>
                         <wps:cNvSpPr/>
                         <wps:spPr>
                           <a:xfrm>
@@ -875,7 +920,7 @@
                         <wps:bodyPr/>
                       </wps:wsp>
                       <wps:wsp>
-                        <wps:cNvPr id="18" name="shape.ball"/>
+                        <wps:cNvPr id="19" name="shape.ball"/>
                         <wps:cNvSpPr/>
                         <wps:spPr>
                           <a:xfrm>
@@ -896,7 +941,7 @@
                       </wps:wsp>
                     </wpg:grpSp>
                     <wps:wsp>
-                      <wps:cNvPr id="19" name="arrow.velocity"/>
+                      <wps:cNvPr id="20" name="arrow.velocity"/>
                       <wps:cNvSpPr/>
                       <wps:spPr>
                         <a:xfrm flipV="1">
@@ -920,7 +965,7 @@
                       <wps:bodyPr/>
                     </wps:wsp>
                     <wps:wsp>
-                      <wps:cNvPr id="20" name="arrow.velocity head"/>
+                      <wps:cNvPr id="21" name="arrow.velocity head"/>
                       <wps:cNvSpPr/>
                       <wps:spPr>
                         <a:xfrm>
@@ -961,7 +1006,7 @@
                       <wps:bodyPr/>
                     </wps:wsp>
                     <wps:wsp>
-                      <wps:cNvPr id="21" name="arrow.velocity bar"/>
+                      <wps:cNvPr id="22" name="arrow.velocity bar"/>
                       <wps:cNvSpPr/>
                       <wps:spPr>
                         <a:xfrm>
@@ -997,7 +1042,7 @@
                       <wps:bodyPr/>
                     </wps:wsp>
                     <wps:wsp>
-                      <wps:cNvPr id="22" name="shape.ground"/>
+                      <wps:cNvPr id="23" name="shape.ground"/>
                       <wps:cNvSpPr/>
                       <wps:spPr>
                         <a:xfrm>
@@ -1038,7 +1083,7 @@
                       <wps:bodyPr/>
                     </wps:wsp>
                     <wps:wsp>
-                      <wps:cNvPr id="23" name="shape.ground hatching"/>
+                      <wps:cNvPr id="24" name="shape.ground hatching"/>
                       <wps:cNvSpPr/>
                       <wps:spPr>
                         <a:xfrm>
@@ -1146,7 +1191,7 @@
                       <wps:bodyPr/>
                     </wps:wsp>
                     <wps:wsp>
-                      <wps:cNvPr id="24" name="path.trajectory"/>
+                      <wps:cNvPr id="25" name="path.trajectory"/>
                       <wps:cNvSpPr/>
                       <wps:spPr>
                         <a:xfrm>
@@ -1186,7 +1231,7 @@
                       <wps:bodyPr/>
                     </wps:wsp>
                     <wps:wsp>
-                      <wps:cNvPr id="25" name="path.trajectory symbol"/>
+                      <wps:cNvPr id="26" name="path.trajectory symbol"/>
                       <wps:cNvSpPr/>
                       <wps:spPr>
                         <a:xfrm>
@@ -1227,7 +1272,7 @@
                       <wps:bodyPr/>
                     </wps:wsp>
                     <wps:wsp>
-                      <wps:cNvPr id="26" name="label.title"/>
+                      <wps:cNvPr id="27" name="label.title"/>
                       <wps:cNvSpPr txBox="1"/>
                       <wps:spPr>
                         <a:xfrm>
@@ -1269,7 +1314,52 @@
                       </wps:bodyPr>
                     </wps:wsp>
                     <wps:wsp>
-                      <wps:cNvPr id="27" name="arrow.velocity label"/>
+                      <wps:cNvPr id="28" name="shape.disc"/>
+                      <wps:cNvSpPr/>
+                      <wps:spPr>
+                        <a:xfrm>
+                          <a:off x="1270000" y="127000"/>
+                          <a:ext cx="203200" cy="203200"/>
+                        </a:xfrm>
+                        <a:prstGeom prst="ellipse">
+                          <a:avLst/>
+                        </a:prstGeom>
+                        <a:solidFill>
+                          <a:srgbClr val="1F5FA8"/>
+                        </a:solidFill>
+                        <a:ln>
+                          <a:noFill/>
+                        </a:ln>
+                      </wps:spPr>
+                      <wps:txbx>
+                        <w:txbxContent>
+                          <w:p>
+                            <w:pPr>
+                              <w:spacing w:after="0" w:before="0" w:line="200" w:lineRule="exact"/>
+                              <w:jc w:val="center"/>
+                            </w:pPr>
+                            <w:r>
+                              <w:rPr>
+                                <w:rFonts w:ascii="DejaVu Sans" w:cs="DejaVu Sans" w:eastAsia="DejaVu Sans" w:hAnsi="DejaVu Sans"/>
+                                <w:b/>
+                                <w:bCs/>
+                                <w:i w:val="0"/>
+                                <w:iCs w:val="0"/>
+                                <w:color w:val="FFFFFF"/>
+                                <w:sz w:val="20"/>
+                                <w:szCs w:val="20"/>
+                              </w:rPr>
+                              <w:t xml:space="preserve">3</w:t>
+                            </w:r>
+                          </w:p>
+                        </w:txbxContent>
+                      </wps:txbx>
+                      <wps:bodyPr anchor="ctr" bIns="0" lIns="0" rIns="0" tIns="0" wrap="none">
+                        <a:noAutofit/>
+                      </wps:bodyPr>
+                    </wps:wsp>
+                    <wps:wsp>
+                      <wps:cNvPr id="29" name="arrow.velocity label"/>
                       <wps:cNvSpPr txBox="1"/>
                       <wps:spPr>
                         <a:xfrm>
@@ -1338,7 +1428,7 @@
         </mc:Choice>
         <mc:Fallback>
           <w:drawing>
-            <wp:anchor allowOverlap="1" behindDoc="1" distB="0" distL="0" distR="0" distT="0" layoutInCell="1" locked="0" relativeHeight="251658255" simplePos="0">
+            <wp:anchor allowOverlap="1" behindDoc="1" distB="0" distL="0" distR="0" distT="0" layoutInCell="1" locked="0" relativeHeight="251658256" simplePos="0">
               <wp:simplePos x="0" y="0"/>
               <wp:positionH relativeFrom="page">
                 <wp:posOffset>228600</wp:posOffset>
@@ -1349,13 +1439,13 @@
               <wp:extent cx="2540000" cy="1524000"/>
               <wp:effectExtent b="0" l="0" r="0" t="0"/>
               <wp:wrapNone/>
-              <wp:docPr descr="" id="15" name="frame"/>
+              <wp:docPr descr="" id="16" name="frame"/>
               <wp:cNvGraphicFramePr/>
               <a:graphic>
                 <a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture">
                   <pic:pic>
                     <pic:nvPicPr>
-                      <pic:cNvPr descr="A box, a ball and the velocity of the ball" id="15" name="frame"/>
+                      <pic:cNvPr descr="A box, a ball and the velocity of the ball" id="16" name="frame"/>
                       <pic:cNvPicPr/>
                     </pic:nvPicPr>
                     <pic:blipFill>

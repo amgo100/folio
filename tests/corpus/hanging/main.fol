@@ -1,0 +1,31 @@
+#doc(title: [Projectile motion: outcomes and procedure], subject: "Year 12 physics")
+
+#element step() {
+  kind: block
+  body: blocks
+  counter: auto
+}
+
+= Learning outcomes
+
+By the end of this topic you should be able to:
+
++ describe the motion of a projectile as two independent motions, one horizontal at a constant velocity and one vertical with a constant acceleration;
++ calculate the range of a projectile launched horizontally:
+  + from the height it falls through and the time it takes;
+  + from its speed when it leaves the edge, which does not change as it falls;
++ $ s = u t + 1/2 a t^2 $
++ explain why air resistance shortens the range.
+
+= Practical procedure
+
+- Set the ramp so that the ball leaves its end horizontally, and mark the point on the floor below the end with a plumb line.
+- Release the ball from the same mark each time.
+
+#step[Measure the height $h$ of the end of the ramp above the floor with a metre rule, reading the scale at eye level.]
+#step[Release the ball and mark where it lands on a sheet of carbon paper.]
+#step[Repeat five times and find the mean range.]
+
+#section(class: "narrow")[
++ A narrow gutter: the number is wider than it, so the text of the first line follows the number and its space, while the wrapped lines start at the gutter's end.
+]

@@ -200,6 +200,7 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
         stepped: Vec::new(),
         opened: HashMap::new(),
         enclosing: Vec::new(),
+        enclosing_blocks: Vec::new(),
         enclosing_names: Vec::new(),
         styled_root: &styled.root,
         names: OnceCell::new(),
@@ -2794,6 +2795,9 @@ struct Cx<'a> {
     opened: HashMap<Location, [Option<Location>; 2]>,
     /// The blocks being written, outermost first.
     enclosing: Vec<Location>,
+    /// The same blocks, where the text of hanging markers starts is read
+    /// from (SPEC §4.5).
+    enclosing_blocks: Vec<&'a TextBlock>,
     /// Their elements' names, for the export report.
     enclosing_names: Vec<String>,
     /// The styled tree, whose elements' names the export report reads.
@@ -3022,6 +3026,7 @@ impl InlineShape {
             fill: self.fill,
             line: Some(self.line.clone()),
             provenance: self.provenance,
+            text: None,
         });
         Shape::Drawing {
             frame,
@@ -3914,9 +3919,11 @@ impl<'a> Cx<'a> {
             }
         }
         self.enclosing.push(block.location);
+        self.enclosing_blocks.push(block);
         self.enclosing_names.push(block.element.to_string());
         self.block_inner(block, base, fonts, depth, body, free, lists);
         self.enclosing_names.pop();
+        self.enclosing_blocks.pop();
         self.enclosing.pop();
         self.columns = columns;
         if hides {
@@ -4144,6 +4151,16 @@ impl<'a> Cx<'a> {
                             .insert(item.location, [Some(block.location), around]);
                     }
                     let math = std::mem::take(&mut self.inline_math);
+                    let hang = paragraph.hang.map(|h| h.gutter);
+                    // A marker that stays text hangs with the tab that
+                    // takes its text to where the lines after it start,
+                    // in place of the no-break space that ends it.
+                    let mut runs = runs;
+                    if let Some(h) = paragraph.hang
+                        && bullet == Bullet::None
+                    {
+                        tab_after_marker(&mut runs, h.end);
+                    }
                     // A paragraph whose text a step hides hides its marker.
                     let hidden = self.hiding > 0
                         || ((!runs.is_empty() || !math.is_empty())
@@ -4160,6 +4177,16 @@ impl<'a> Cx<'a> {
                             tabs: Vec::new(),
                             space_before: None,
                             line_spacing: None,
+                            // A hanging marker (SPEC §4.5): the text where
+                            // Folio starts it in its list, the first line
+                            // its gutter before.
+                            hang: hang.map(|gutter| {
+                                let start = crate::docx::hanging_start(
+                                    self.props,
+                                    self.enclosing_blocks.iter().copied(),
+                                );
+                                (emu(start.max(gutter)), emu(gutter))
+                            }),
                         };
                         self.push(body, paragraph, block.location);
                     }
@@ -6575,6 +6602,32 @@ mod samples {
     /// provenance follows the deck it joins.
     fn offset_slide(slide: &mut DeckSlide, offset: u32) {
         slide.provenances_mut(&mut |id| id.0 = id.0.saturating_add(offset));
+    }
+}
+
+/// Replaces the no-break space that ends a paragraph's hanging markers,
+/// the last in its first `end` bytes, with a tab (SPEC §4.5).
+fn tab_after_marker(runs: &mut [DeckRun], end: usize) {
+    let mut seen = 0;
+    let mut last = None;
+    for (i, run) in runs.iter().enumerate() {
+        for (at, c) in run.text.char_indices() {
+            if seen + at >= end {
+                break;
+            }
+            if c == folio_core::resolve::NBSP {
+                last = Some((i, at));
+            }
+        }
+        seen += run.text.len();
+        if seen >= end {
+            break;
+        }
+    }
+    if let Some((i, at)) = last {
+        runs[i]
+            .text
+            .replace_range(at..at + folio_core::resolve::NBSP.len_utf8(), "\t");
     }
 }
 
