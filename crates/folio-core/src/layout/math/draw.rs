@@ -389,6 +389,73 @@ pub fn backdrop(
         .collect()
 }
 
+/// What a block's own grid draws in its box, as [`backdrop`] draws it, with
+/// its lines kept inside corners of `radii`.
+pub fn background_grid(
+    grid: &TextBackdrop,
+    size: folio_component::Size,
+    radii: folio_draw::Radii,
+) -> Vec<(Point, FragmentItem)> {
+    let mut items = backdrop(grid, size);
+    keep_inside(&mut items, size, radii);
+    items
+}
+
+/// Shortens the lines of a block's grid, which run across and down its box
+/// of `size`, to the box's outline where its corners are rounded.
+fn keep_inside(
+    items: &mut [(Point, FragmentItem)],
+    size: folio_component::Size,
+    radii: folio_draw::Radii,
+) {
+    if folio_draw::is_square(&radii) {
+        return;
+    }
+    let (w, h) = (size.width.to_pt(), size.height.to_pt());
+    // How far the outline lies in from a side, `along` that side from a
+    // corner of radius `r`.
+    let inset = |r: f64, along: f64| {
+        let d = (r - along).clamp(0.0, r);
+        r - libm::sqrt((r * r - d * d).max(0.0))
+    };
+    let [tl, tr, br, bl] = radii;
+    for (at, item) in items {
+        let FragmentItem::Shape { shape, .. } = item else {
+            continue;
+        };
+        let mut path = Path::new();
+        for line in shape.path.0.chunks(2) {
+            let &[
+                folio_component::PathItem::MoveTo(a),
+                folio_component::PathItem::LineTo(b),
+            ] = line
+            else {
+                continue;
+            };
+            let (dx, dy) = (at.x.to_pt(), at.y.to_pt());
+            let (ax, ay) = (a.x.to_pt() + dx, a.y.to_pt() + dy);
+            let (bx, by) = (b.x.to_pt() + dx, b.y.to_pt() + dy);
+            let (from, to) = if a.x == b.x {
+                let top = inset(tl, ax).max(inset(tr, w - ax));
+                let foot = h - inset(bl, ax).max(inset(br, w - ax));
+                let (lo, hi) = (ay.min(by).max(top), ay.max(by).min(foot));
+                ((ax, lo), (ax, hi))
+            } else {
+                let left = inset(tl, ay).max(inset(bl, h - ay));
+                let right = w - inset(tr, ay).max(inset(br, h - ay));
+                let (lo, hi) = (ax.min(bx).max(left), ax.max(bx).min(right));
+                ((lo, ay), (hi, ay))
+            };
+            if from.0 < to.0 || from.1 < to.1 {
+                let point = |(x, y): (f64, f64)| Point::new(Abs::pt(x - dx), Abs::pt(y - dy));
+                path.move_to(point(from));
+                path.line_to(point(to));
+            }
+        }
+        shape.path = path;
+    }
+}
+
 /// What a slice of a block broken across pages draws of its backdrop with
 /// `backdrop-break: slice` (SPEC §5.3): the backdrop fitted to `stacked`,
 /// the box the block's slices make when set one above another, moved up by
@@ -406,6 +473,21 @@ pub fn backdrop_slice(
     starts: bool,
     ends: bool,
 ) -> Vec<(Point, FragmentItem)> {
+    let square = [0.0; 4];
+    grid_slice(backdrop, stacked, offset, height, (starts, ends), square)
+}
+
+/// What a slice draws of a block's own grid, as [`backdrop_slice`] draws its
+/// part of a backdrop, with its lines kept inside the corners of `radii` of
+/// the box the slices make.
+pub fn grid_slice(
+    backdrop: &TextBackdrop,
+    stacked: folio_component::Size,
+    offset: Abs,
+    height: Abs,
+    (starts, ends): (bool, bool),
+    radii: folio_draw::Radii,
+) -> Vec<(Point, FragmentItem)> {
     // A stack too tall to draw as one drawing with room around its box
     // draws each slice whole, as `clone` does.
     if stacked.height.to_pt() > MAX_BACKDROP_STACK {
@@ -414,7 +496,7 @@ pub fn backdrop_slice(
     let top = (!starts).then_some(0.0);
     let bottom = (!ends).then_some(height.to_pt());
     let mut out = Vec::new();
-    for (at, item) in self::backdrop(backdrop, stacked) {
+    for (at, item) in background_grid(backdrop, stacked, radii) {
         cut_item(Point::new(at.x, at.y - offset), item, top, bottom, &mut out);
     }
     out

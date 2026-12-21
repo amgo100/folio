@@ -30,7 +30,8 @@ pub(super) use self::draw::label_paragraphs;
 pub(crate) use self::draw::redraw;
 pub use self::draw::resolved;
 pub use self::draw::{
-    MAX_BACKDROP_STACK, backdrop, backdrop_slice, clip_below, drawing_items, resolve_backdrop,
+    MAX_BACKDROP_STACK, backdrop, backdrop_slice, background_grid, clip_below, drawing_items,
+    grid_slice, resolve_backdrop,
 };
 
 use super::Cache;

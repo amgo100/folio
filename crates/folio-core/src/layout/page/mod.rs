@@ -3508,12 +3508,18 @@ fn slice_backdrops(
     }
     // Each block's slices, in page order: their pages and heights.
     let mut blocks: HashMap<Location, Vec<Abs>> = HashMap::new();
+    // The corners of the box they make: those of its first and last slice.
+    let mut corners: HashMap<Location, [Abs; 4]> = HashMap::new();
     for (_, slices) in sliced {
         for slice in slices {
             blocks
                 .entry(slice.location)
                 .or_default()
                 .push(slice.size.height);
+            let corners = corners.entry(slice.location).or_default();
+            for (corner, radius) in corners.iter_mut().zip(slice.radii) {
+                *corner = (*corner).max(radius);
+            }
         }
     }
     let mut seen: HashMap<Location, usize> = HashMap::new();
@@ -3534,17 +3540,21 @@ fn slice_backdrops(
             *k += 1;
             let (grid, backdrop) = slice.backdrop.layers();
             // The later place first, which the other's items then move.
-            for (layer, index) in [(backdrop, slice.index), (grid, slice.below)] {
+            let corners = corners[&slice.location].map(Abs::to_pt);
+            for (layer, index, radii) in [
+                (backdrop, slice.index, [0.0; 4]),
+                (grid, slice.below, corners),
+            ] {
                 let Some(layer) = layer else {
                     continue;
                 };
-                let items = super::math::backdrop_slice(
+                let items = super::math::grid_slice(
                     &layer,
                     Size::new(slice.size.width, total),
                     offset,
                     slice.size.height,
-                    slice.starts,
-                    slice.ends,
+                    (slice.starts, slice.ends),
+                    radii,
                 );
                 if items.is_empty() {
                     continue;

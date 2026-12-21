@@ -33,6 +33,10 @@ pub(crate) const GENERATED_WIDTH_CM: f64 = 8.0;
 /// The most ticks one axis has; more are left out with a warning.
 const MAX_TICKS: usize = 200;
 
+/// The most minor ticks one axis has: ten to each of a hundred squares of
+/// graph paper.
+const MAX_MINOR_TICKS: usize = 1000;
+
 /// Where the primitives of a body take their palette colour from (SPEC
 /// §9.2).
 #[derive(Debug, Copy, Clone, Eq, PartialEq)]
@@ -1461,9 +1465,9 @@ impl Collector<'_> {
                     }
                     _ => Vec::new(),
                 };
-                if minor.len() > MAX_TICKS {
-                    minor.truncate(MAX_TICKS);
-                    self.too_many_ticks(element.span);
+                if minor.len() > MAX_MINOR_TICKS {
+                    minor.truncate(MAX_MINOR_TICKS);
+                    self.too_many_ticks(element.span, MAX_MINOR_TICKS);
                 }
                 let minor: EcoVec<Scalar> = minor.into_iter().map(Scalar::new).collect();
                 let reach = node
@@ -1533,7 +1537,7 @@ impl Collector<'_> {
             let mut values: Vec<f64> = ticks.as_slice().iter().filter_map(eval_number).collect();
             if values.len() > MAX_TICKS {
                 values.truncate(MAX_TICKS);
-                self.too_many_ticks(element.span);
+                self.too_many_ticks(element.span, MAX_TICKS);
             }
             return values;
         }
@@ -1550,7 +1554,7 @@ impl Collector<'_> {
         let mut k = first;
         while k * step <= hi + step * 1e-9 {
             if out.len() == MAX_TICKS {
-                self.too_many_ticks(element.span);
+                self.too_many_ticks(element.span, MAX_TICKS);
                 break;
             }
             out.push(k * step);
@@ -1559,12 +1563,12 @@ impl Collector<'_> {
         out
     }
 
-    /// Reports an axis with more ticks than [`MAX_TICKS`].
-    fn too_many_ticks(&mut self, span: Span) {
+    /// Reports an axis with more ticks, or minor ticks, than `most`.
+    fn too_many_ticks(&mut self, span: Span, most: usize) {
         self.draw_warning(
             span,
             eco_format!(
-                "this axis would have more than {MAX_TICKS} ticks, so the rest are left \
+                "this axis would have more than {most} ticks, so the rest are left \
                  out; make `step` larger or list fewer `ticks` or `minor` ticks"
             ),
         );

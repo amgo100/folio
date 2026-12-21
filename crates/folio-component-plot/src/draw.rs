@@ -110,6 +110,23 @@ enum Points {
 /// Draws a plot: gridlines, then its axes, then a line through each
 /// series, in a frame of 150 by 100 units that its axes' ranges span.
 pub fn draw(plot: &Instance, cx: &mut dyn GraphicCx) -> Graphic {
+    draw_at(plot, cx, true).unwrap_or_else(|| {
+        // Its ranges were rounded out to its squares: drawn again without.
+        let mut out = draw_at(plot, cx, false).unwrap_or_default();
+        out.problem(
+            None,
+            format!(
+                "this plot would be more than {MAX_SQUARES} squares across, so its `square` is \
+                 left out; make its squares worth more"
+            ),
+        );
+        out
+    })
+}
+
+/// Draws a plot, to the scale its `square` gives where `squared`; `None`
+/// where that is of too many squares.
+fn draw_at(plot: &Instance, cx: &mut dyn GraphicCx, squared: bool) -> Option<Graphic> {
     let mut out = Graphic::new();
     let x = axis_spec(plot.field("x"), "x", &mut out);
     let y = axis_spec(plot.field("y"), "y", &mut out);
@@ -295,7 +312,9 @@ pub fn draw(plot: &Instance, cx: &mut dyn GraphicCx) -> Graphic {
         Some(value) => GridLevel::list(&value).unwrap_or_default(),
         None => EcoVec::new(),
     };
-    let square = square(plot, &categories, &levels, &mut out);
+    let square = squared
+        .then(|| square(plot, &categories, &levels, &mut out))
+        .flatten();
     let (x0, x1) = if categories.is_empty() {
         whole_squares(range(&x, data_x.collect()), square.map(|s| s.0))
     } else {
@@ -425,23 +444,14 @@ pub fn draw(plot: &Instance, cx: &mut dyn GraphicCx) -> Graphic {
     let spans = [xe - x0, ye - y0];
     if !spans.iter().all(|s| s.is_finite() && *s > 0.0) {
         out.problem(None, "the plot's values are too large to draw");
-        return out;
+        return Some(out);
     }
-    // On graph paper, a square of it is worth what `square` says; a plot of
-    // too many squares is drawn as one without.
-    let square = square.filter(|&(sx, sy)| {
-        let few = (x1 - x0) / sx <= MAX_SQUARES && (y1 - y0) / sy <= MAX_SQUARES;
-        if !few {
-            out.problem(
-                None,
-                format!(
-                    "this plot would be more than {MAX_SQUARES} squares across, so its `square` \
-                     is left out; make its squares worth more"
-                ),
-            );
-        }
-        few
-    });
+    // On graph paper, a square of it is worth what `square` says.
+    if square.is_some_and(|(sx, sy)| {
+        (x1 - x0) / sx > MAX_SQUARES + 0.5 || (y1 - y0) / sy > MAX_SQUARES + 0.5
+    }) {
+        return None;
+    }
     if let Some((sx, sy)) = square
         && let Some(coarsest) = levels.last()
     {
@@ -808,7 +818,7 @@ pub fn draw(plot: &Instance, cx: &mut dyn GraphicCx) -> Graphic {
                 .wrapped(Name::new(LEGEND).expect("an identifier")),
         );
     }
-    out
+    Some(out)
 }
 
 /// Whether an instance has the class `class`: its `class` field holds its
@@ -1403,7 +1413,7 @@ fn whole_squares((lo, hi): (f64, f64), square: Option<f64>) -> (f64, f64) {
     };
     let down = (lo / square + 1e-9).floor() * square;
     let up = (hi / square - 1e-9).ceil() * square;
-    (down, up)
+    (down, up.max(down + square))
 }
 
 /// A round distance between ticks for a range `span` wide: 1, 2 or 5

@@ -51,6 +51,8 @@ pub(in crate::layout) struct Slice {
     /// Where the block's own grid goes: after its background, below its
     /// borders.
     pub(in crate::layout) below: usize,
+    /// The radii of the slice's corners, which the grid keeps inside.
+    pub(in crate::layout) radii: [Abs; 4],
 }
 
 /// A page's body assembled: its fragment, how tall its content is, the
@@ -223,6 +225,7 @@ impl Assembler {
                 ends,
                 index: fragment.items.len(),
                 below: usize::from(block.background.is_some()),
+                radii: block.radii(size, starts, ends).map(Abs::pt),
             });
         }
         let origin = Point::new(block.x, top);
@@ -905,7 +908,11 @@ pub(super) fn decorate(
         let (grid, drawn) = backdrop.layers();
         if let Some(grid) = grid {
             let below = usize::from(block.background.is_some());
-            insert(fragment, below, super::super::math::backdrop(&grid, size));
+            insert(
+                fragment,
+                below,
+                super::super::math::background_grid(&grid, size, radii),
+            );
         }
         for (at, item) in drawn
             .iter()

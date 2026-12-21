@@ -1361,8 +1361,8 @@ fn an_axis_ticks_follow_scoped_rules_variants_and_their_length() {
 
 #[test]
 fn an_axis_with_too_many_minor_ticks_warns() {
-    let minor: Vec<String> = (0..250)
-        .map(|i| format!("{}", f64::from(i) / 100.0))
+    let minor: Vec<String> = (0..1050)
+        .map(|i| format!("{}", f64::from(i) / 500.0))
         .collect();
     let text = format!(
         "#draw(unit: 1cm)[\n  #axis((0, 0), (4, 0), ticks: (0, 4), minor: ({}))\n]\n",
@@ -1373,7 +1373,7 @@ fn an_axis_with_too_many_minor_ticks_warns() {
     assert!(
         diagnostics
             .iter()
-            .any(|d| d.message.contains("more than 200 ticks")),
+            .any(|d| d.message.contains("more than 1000 ticks")),
         "{diagnostics:?}"
     );
 }
@@ -1994,6 +1994,15 @@ fn a_plot_on_graph_paper_shows_all_of_its_squares() {
     let (across, up) = reaches(&shapes[2]);
     assert!((across - 125.0 * mm).abs() < 0.01, "{across}");
     assert!((up - 50.0 * mm).abs() < 0.01, "{up}");
+    // Too many squares leave its scale out, ranges and all.
+    let ranges = |args: &str| plot("5mm", args, line).1.len();
+    assert_eq!(
+        ranges("x: (0, 5), y: (0, 20), square: (0.01, 1000)"),
+        ranges("x: (0, 5), y: (0, 20)")
+    );
+    // A range of a sliver of a square is a square.
+    let (shapes, _) = plot("5mm", "x: (0, 5), y: (0, 1e-10), square: (1, 1)", line);
+    assert!(!shapes.is_empty());
     // A hundred squares have a hundred and one ticks.
     let (_, runs) = plot(
         "1.5mm",
@@ -2043,6 +2052,33 @@ fn a_background_grid_lies_between_the_background_and_the_borders() {
 }
 
 #[test]
+fn a_background_grid_keeps_inside_rounded_corners() {
+    let text = "#element working() {\n  kind: block\n  body: blocks\n}\n\n#working[Words.]\n";
+    let world = world(
+        "working { display: space; space-height: 20mm; width: 40mm; border-radius: 10mm; \
+         background-grid: 10mm; }",
+        text,
+    );
+    let (shapes, _) = drawn(&world);
+    let mm = 72.0 / 25.4;
+    let points = &shapes[0].points;
+    let (x0, y0) = (20.0 * mm, 20.0 * mm);
+    let near = |a: f64, b: f64| (a - b).abs() < 0.01;
+    // The first line across starts where the corner ends, and the line
+    // down 10 mm in is whole.
+    assert!(
+        !points.iter().any(|p| near(p.0, x0) && near(p.1, y0)),
+        "{points:?}"
+    );
+    assert!(
+        points
+            .iter()
+            .any(|p| near(p.0, x0 + 10.0 * mm) && near(p.1, y0)),
+        "{points:?}"
+    );
+}
+
+#[test]
 fn a_grid_s_dots_fit_each_level_and_em_lengths_are_checked_at_their_size() {
     let sheet = "#draw(unit: 1cm)[\n  #grid-paper((0, 0), (4, 4))\n]\n";
     let style =
@@ -2056,6 +2092,16 @@ fn a_grid_s_dots_fit_each_level_and_em_lengths_are_checked_at_their_size() {
     let out = folio::compile(&native, Target::Docx, None).unwrap();
     let xml = zip_part(&out.output.expect("a document"), "word/document.xml");
     assert_eq!(xml.matches(r#"cap="rnd""#).count(), 2, "{xml}");
+    // 1em is above 4mm at 14pt, though not at 10pt.
+    let larger = world(
+        "grid-paper { font-size: 14pt; grid-levels: 4mm, 1em; }",
+        sheet,
+    );
+    assert!(
+        diagnostics(&larger).is_empty(),
+        "{:?}",
+        diagnostics(&larger)
+    );
     for (size, ok) in [("10pt", true), ("16pt", false)] {
         let world = world(
             &format!("grid-paper {{ font-size: {size}; grid-levels: 1em, 5mm; }}"),
