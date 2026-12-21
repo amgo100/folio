@@ -25,7 +25,8 @@ use super::grid::{parse_tracks, place};
 use super::overrides::{OVERRIDE_LITERAL, is_style_field, is_styled, literal_colours};
 use super::props::Properties;
 use super::rules::{
-    Cascade, Compiler, Decl, DeclValue, Once, Origin, Rule, StateRule, StepRule, cascade,
+    Cascade, Compiler, Decl, DeclValue, Once, Origin, Rule, StateRule, StepRule, UseKey, cascade,
+    has_token, use_key,
 };
 use super::selector::{Attr, Needs, NodeName, NodeView, Position, Role, Subject};
 use super::template::{self, Expansion, Restyle, Template};
@@ -717,6 +718,7 @@ impl<'a> Walker<'a> {
             scopes: HashMap::new(),
             token_uses: HashMap::new(),
             scoped_values: HashMap::new(),
+            scoped_templates: HashMap::new(),
             font_declarations: EcoVec::new(),
             record_fonts: fonts,
             scoped: Vec::new(),
@@ -950,10 +952,13 @@ struct Walker<'a> {
     /// rules it matches that set tokens (D-1636-1).
     scopes: HashMap<(Option<Arc<TokenScope>>, Vec<u32>), Arc<TokenScope>>,
     /// The tokens each declaration that uses tokens uses, by its span.
-    token_uses: HashMap<Span, Arc<BTreeSet<EcoString>>>,
+    token_uses: HashMap<UseKey, Arc<BTreeSet<EcoString>>>,
     /// The values of declarations at nodes whose subtree sets tokens they
     /// use, by their span and the tokens set.
-    scoped_values: HashMap<(Span, Arc<TokenScope>), Option<DeclValue>>,
+    scoped_values: HashMap<(UseKey, Arc<TokenScope>), Option<DeclValue>>,
+    /// The render templates that use tokens, compiled again for the
+    /// subtrees that set tokens, by the template's span (D-1636-1).
+    scoped_templates: HashMap<(Span, Arc<TokenScope>), Option<Arc<Template>>>,
     /// [`font_declarations`], recorded when `record_fonts`.
     font_declarations: EcoVec<(Location, Span)>,
     record_fonts: bool,
@@ -982,7 +987,15 @@ struct Walker<'a> {
     expansions: HashMap<ExpansionKey<'a>, Arc<Expansion>>,
     /// The `trailer` declarations compiled, by declaration, element and
     /// the component whose default sheet declares it, if one does.
-    trailers: HashMap<(SyntaxNode, QualifiedName, Option<Name>), Option<Arc<Template>>>,
+    trailers: HashMap<
+        (
+            SyntaxNode,
+            QualifiedName,
+            Option<Name>,
+            Option<Arc<TokenScope>>,
+        ),
+        Option<Arc<Template>>,
+    >,
     /// The templates asked for by a name no template of the element has,
     /// reported once each: element and name.
     unknown_templates: HashSet<(QualifiedName, EcoString)>,
@@ -1467,7 +1480,15 @@ impl<'a> Walker<'a> {
             }
             return None;
         };
-        let chosen = chosen.clone();
+        // A template that uses tokens draws, in a subtree that sets some,
+        // with their values there (D-1636-1).
+        let chosen = match style.tokens() {
+            Some(scope) if cascade.scoped_templates.contains_key(&chosen.span) => {
+                let chosen = chosen.clone();
+                self.template_at_scope(&chosen, scope).unwrap_or(chosen)
+            }
+            _ => chosen.clone(),
+        };
         let (removed, spaces) = hidden_parts(props, style, children, element);
         let fields = template::Fields {
             element,
@@ -1544,10 +1565,14 @@ impl<'a> Walker<'a> {
         // and its errors name it (#784). A sheet compiled ahead of time
         // has no text, and was checked when it was compiled.
         let owner = self.component_sheet_of(&declaration);
+        // A trailer that uses tokens is compiled again, quietly, for the
+        // subtrees that set them (D-1636-1).
+        let scope = style.tokens().filter(|_| has_token(&declaration)).cloned();
         let key = (
             declaration.clone(),
             element.name.clone(),
             owner.as_ref().map(|(namespace, _)| namespace.clone()),
+            scope.clone(),
         );
         let compiled = match self.trailers.get(&key) {
             Some(compiled) => compiled.clone(),
@@ -1560,7 +1585,12 @@ impl<'a> Walker<'a> {
                     ),
                     None => (self.file_of(declaration.span()), None),
                 };
-                let values = Values::new(self.compiler.values, file).in_sheet(sheet);
+                let mut values = Values::new(self.compiler.values, file)
+                    .in_sheet(sheet)
+                    .in_scope(scope.clone());
+                if scope.is_some() {
+                    values = values.quietly();
+                }
                 let project = self.build.project(self.db);
                 let compiled = template::Compile {
                     db: self.db,
@@ -1727,12 +1757,18 @@ impl<'a> Walker<'a> {
         // that use them take their values there (D-1636-1).
         let scope = self.scope_of(parent, matched);
         let scoped: Option<Vec<Decl>> = scope.clone().map(|scope| {
-            all()
-                .map(|d| match self.at_scope(d, &scope) {
-                    Some(value) => Decl {
-                        value,
-                        ..d.clone()
-                    },
+            let ordered = matched
+                .iter()
+                .flat_map(|&r| {
+                    let rule = &cascade.rules[r as usize];
+                    rule.declarations
+                        .iter()
+                        .map(|d| (Some(rule.priority.order), d))
+                })
+                .chain(local.iter().map(|d| (None, d)));
+            ordered
+                .map(|(order, d)| match self.at_scope(d, order, &scope) {
+                    Some(value) => Decl { value, ..d.clone() },
                     None => d.clone(),
                 })
                 .collect()
@@ -1766,6 +1802,40 @@ impl<'a> Walker<'a> {
         };
         self.memo.insert(key, (style.clone(), declared));
         (style, declared)
+    }
+
+    /// A render template that uses tokens, compiled again with the values a
+    /// subtree sets them to, quietly: its errors are reported where it is
+    /// compiled for the whole build (D-1636-1). `None` after an error.
+    fn template_at_scope(
+        &mut self,
+        chosen: &Arc<Template>,
+        scope: &Arc<TokenScope>,
+    ) -> Option<Arc<Template>> {
+        let key = (chosen.span, scope.clone());
+        if let Some(found) = self.scoped_templates.get(&key) {
+            return found.clone();
+        }
+        let found = &self.cascade.scoped_templates[&chosen.span];
+        let values = Values::new(self.compiler.values, found.file.clone())
+            .in_scope(Some(scope.clone()))
+            .quietly();
+        let project = self.build.project(self.db);
+        let compiled = found
+            .node
+            .cast::<ast::RenderBlock<'_>>()
+            .and_then(|render| {
+                template::Compile {
+                    db: self.db,
+                    values: &values,
+                    schema: crate::model::schema(self.db, project, &chosen.element),
+                    applies: true,
+                }
+                .template(render, chosen.element.clone(), chosen.priority)
+                .map(Arc::new)
+            });
+        self.scoped_templates.insert(key, compiled.clone());
+        compiled
     }
 
     /// The tokens set for the subtree of a node with a parent's style and
@@ -1806,8 +1876,13 @@ impl<'a> Walker<'a> {
                 };
                 let values =
                     Values::new(self.compiler.values, token.file.clone()).in_scope(around.clone());
+                // The definition the name stands for in the setting rule's
+                // stylesheet, which only its uses as that sheet sees it take.
+                let Some(def) = self.compiler.values.tokens.definition(&values, &token.name) else {
+                    continue;
+                };
                 if let Some(value) = values.token_value_quietly(decl) {
-                    scope.insert(token.name.clone(), value);
+                    scope.insert(token.name.clone(), (def, value));
                 }
             }
         }
@@ -1820,18 +1895,23 @@ impl<'a> Walker<'a> {
     /// where it uses one of those tokens (D-1636-1); `None` where it uses
     /// none, or its value there does not fit its property, which leaves
     /// the value it has everywhere else.
-    fn at_scope(&mut self, decl: &Decl, scope: &Arc<TokenScope>) -> Option<DeclValue> {
+    fn at_scope(
+        &mut self,
+        decl: &Decl,
+        order: Option<u32>,
+        scope: &Arc<TokenScope>,
+    ) -> Option<DeclValue> {
         if decl.span.is_detached() {
             return None;
         }
-        let found = self.cascade.token_uses.get(&decl.span).cloned().or_else(|| {
-            self.compiler
-                .token_uses
-                .borrow()
-                .get(&decl.span)
-                .cloned()
-        })?;
-        let uses = match self.token_uses.get(&decl.span) {
+        let at = use_key(decl.span, order);
+        let found = self
+            .cascade
+            .token_uses
+            .get(&at)
+            .cloned()
+            .or_else(|| self.compiler.token_uses.borrow().get(&at).cloned())?;
+        let uses = match self.token_uses.get(&at) {
             Some(uses) => uses.clone(),
             None => {
                 let values = Values::new(self.compiler.values, found.file.clone());
@@ -1840,27 +1920,38 @@ impl<'a> Walker<'a> {
                     &found.node,
                     &found.file,
                 ));
-                self.token_uses.insert(decl.span, uses.clone());
+                self.token_uses.insert(at, uses.clone());
                 uses
             }
         };
         if !scope.keys().any(|name| uses.contains(name)) {
             return None;
         }
-        let key = (decl.span, scope.clone());
+        let key = (at, scope.clone());
         if let Some(value) = self.scoped_values.get(&key) {
             return value.clone();
         }
         let values = Values::new(self.compiler.values, found.file.clone())
             .applying(found.applies)
-            .in_scope(Some(scope.clone()));
-        let property = self.cascade.properties.get(decl.prop);
-        let value = found
-            .node
-            .cast::<ast::Declaration<'_>>()
-            .and_then(|node| values.declaration_quietly(node))
-            .filter(|value| check_property(value, property, false).is_ok())
-            .map(DeclValue::Value);
+            .in_scope(Some(scope.clone()))
+            .quietly();
+        // Compiled as the build compiles it, with every check of its
+        // value, quietly, in the namespace of the sheet it is in.
+        let compiler = self.compiler;
+        let quiet = compiler.quiet.replace(true);
+        let rule_order = compiler.rule_order.replace(order);
+        let own = compiler.own.replace(component_of(&found.file));
+        let value = found.node.cast::<ast::Declaration<'_>>().and_then(|node| {
+            compiler
+                .declarations(&values, std::iter::once(node))
+                .into_iter()
+                .next()
+                .map(|compiled| compiled.value)
+        });
+        compiler.own.replace(own);
+        compiler.rule_order.set(rule_order);
+        compiler.quiet.set(quiet);
+        let value = value.filter(|value| matches!(value, DeclValue::Value(_)));
         self.scoped_values.insert(key, value.clone());
         value
     }
@@ -3437,4 +3528,13 @@ struct Written {
     /// The entry of the dictionary literal.
     entry: Option<EcoString>,
     span: Span,
+}
+
+/// The namespace of the component whose default stylesheet the cascade
+/// gives the path `folio-component-<namespace>.fsty`.
+fn component_of(file: &ProjectPath) -> Option<Name> {
+    file.as_str()
+        .strip_prefix("folio-component-")?
+        .strip_suffix(".fsty")
+        .and_then(Name::new)
 }

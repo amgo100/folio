@@ -218,3 +218,60 @@ fn the_style_panel_sees_a_scoped_token() {
     world.set_source("styles/main.fsty", &text).unwrap();
     assert_eq!(each(&styled(&world), "strong", "color"), [rgb(0x2060c0)]);
 }
+
+/// The paragraphs' texts of the build.
+fn texts(world: &World) -> Vec<String> {
+    folio::text(world, Target::Pdf, variant().as_ref())
+        .unwrap()
+        .unwrap()
+        .paragraphs
+        .iter()
+        .map(|p| p.shaped.text().to_string())
+        .collect()
+}
+
+/// A render template and a block trailer that use a token draw, in a
+/// subtree that sets it, with its value there.
+#[test]
+fn templates_and_trailers_follow_the_scope() {
+    let sheet = "$mark: \"OUT\";\n\
+                 section.solo { $mark: \"IN\"; }\n\
+                 heading { trailer: text($mark); }\n\
+                 render figure { header: text($mark); body: slot(); }\n";
+    let text = "= Before\n\n#figure[Ball]\n\n\
+                #section(class: \"solo\")[= Solo\n\n#figure[Bat]]\n\n= After\n";
+    let world = project(sheet, text);
+    let found = messages(&world);
+    assert!(found.is_empty(), "{found:?}");
+    let texts = texts(&world);
+    let with = |mark: &str| texts.iter().filter(|t| t.contains(mark)).count();
+    // Two headings and a figure outside, a heading and a figure inside.
+    assert_eq!((with("OUT"), with("IN")), (3, 2), "{texts:?}");
+    assert!(
+        texts.iter().any(|t| t.contains("Solo") && t.contains("IN")),
+        "{texts:?}"
+    );
+}
+
+/// Only a style rule sets a token, and not one on pages, steps or states.
+#[test]
+fn tokens_set_where_no_subtree_takes_them_are_errors() {
+    for (sheet, message) in [
+        (
+            "$mark: \"A\";\nrender figure { $mark: \"B\"; body: slot(); }\n",
+            "only a style rule can set a token",
+        ),
+        (
+            "$mark: \"A\";\npage { $mark: \"B\"; }\n",
+            "a page rule cannot set a token",
+        ),
+        (
+            "$ink: #000000;\nslide:step(2) { $ink: #ff0000; }\n",
+            "a `:step` rule cannot set a token",
+        ),
+    ] {
+        let world = project(sheet, "#figure[A]\n");
+        let found = messages(&world);
+        assert!(found.iter().any(|m| m == message), "{sheet}: {found:?}");
+    }
+}

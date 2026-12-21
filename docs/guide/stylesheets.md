@@ -166,7 +166,7 @@ heading { color: $mode; }
 strong { color: $mode-ink; }
 ```
 
-Every heading on a `solo` slide takes the solo colour, and so does its strong text, through `$mode-ink`, which is defined from `$mode`. Define the token at the top level too: that is its value everywhere else. Word and PowerPoint keep the top-level value in their theme.
+Every heading on a `solo` slide takes the solo colour, and so does its strong text, through `$mode-ink`, which is defined from `$mode`. Render templates and trailers that use the token draw with the slide's value too. Define the token at the top level as well: that is its value everywhere else. Only a rule on elements can set a token, not a page rule, a `:step` rule or a render template. Word and PowerPoint keep the top-level value in their theme.
 
 ## The cascade
 

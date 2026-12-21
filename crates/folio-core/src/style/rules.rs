@@ -9,7 +9,7 @@ use std::sync::{Arc, LazyLock};
 use ecow::{EcoString, EcoVec, eco_format};
 use folio_component::{Body, Effect, FieldType, Name, PropertyType, QualifiedName, Target};
 use folio_syntax::ast::{self, AstNode, SimpleSelector, StyleItem};
-use folio_syntax::{Source, Span, SyntaxNode};
+use folio_syntax::{FileId, Source, Span, SyntaxKind, SyntaxNode};
 
 use super::base::Precompiled;
 use super::props::{
@@ -187,7 +187,31 @@ pub struct Cascade {
     pub(super) scoped_tokens: Arc<HashMap<Span, EcoVec<ScopedToken>>>,
     /// The declarations whose values use tokens, by their span: those a
     /// token set for a subtree may change there ([`TokenUse`]).
-    pub(super) token_uses: Arc<HashMap<Span, TokenUse>>,
+    pub(super) token_uses: Arc<HashMap<UseKey, TokenUse>>,
+    /// The render templates whose values use tokens, by their span: those
+    /// a token set for a subtree may change there ([`ScopedTemplate`]).
+    pub(super) scoped_templates: Arc<HashMap<Span, ScopedTemplate>>,
+}
+
+/// A render template whose values use tokens, which the style walk
+/// compiles again for a subtree that sets one of them (D-1636-1).
+#[derive(Debug, Clone, Eq, PartialEq, Hash)]
+pub(super) struct ScopedTemplate {
+    /// The `RenderBlock` node.
+    pub(super) node: SyntaxNode,
+    /// The stylesheet it is in, or its component's sheet's path.
+    pub(super) file: ProjectPath,
+}
+
+/// What a declaration that uses tokens is found by ([`Cascade::token_uses`]):
+/// its span, and for a declaration of a component's default sheet, whose
+/// spans every other such sheet may share, its rule's place in source
+/// order.
+pub(super) type UseKey = (Span, Option<u32>);
+
+/// The [`UseKey`] of a declaration at `span` in the rule at `order`.
+pub(super) fn use_key(span: Span, order: Option<u32>) -> UseKey {
+    (span, order.filter(|_| span.id() == Some(FileId::DETACHED)))
 }
 
 /// A token that a rule sets for the subtree of the elements it matches:
@@ -427,6 +451,8 @@ pub fn cascade(db: &dyn Db, build: Build<'_>) -> Cascade {
         held: RefCell::new(None),
         scoped_tokens: RefCell::default(),
         token_uses: RefCell::default(),
+        rule_order: Cell::new(None),
+        quiet: Cell::new(false),
     };
 
     // The base stylesheet's rules, compiled ahead of time.
@@ -469,7 +495,35 @@ pub fn cascade(db: &dyn Db, build: Build<'_>) -> Cascade {
             pending.order,
             rule.span(),
         );
-        if pending.applies {
+        // A token is set for the subtree of the elements a rule matches:
+        // pages, steps and component states are no subtree (D-1636-1).
+        let misplaced = if !compiled.steps.is_empty() {
+            Some("a `:step` rule")
+        } else if !compiled.states.is_empty() {
+            Some("a rule on component states")
+        } else if compiled
+            .rules
+            .iter()
+            .any(|r| r.selector.subject().name == Some(NodeName::Page))
+        {
+            Some("a page rule")
+        } else {
+            None
+        };
+        if let Some(what) = misplaced {
+            for token in rule.tokens() {
+                cx.report(
+                    Diagnostic::error(
+                        token.name().span(),
+                        eco_format!("{what} cannot set a token"),
+                    )
+                    .with_hint(
+                        "write the property's value in this rule, or set the token in a rule \
+                         on the elements whose subtree takes it",
+                    ),
+                );
+            }
+        } else if pending.applies {
             cx.scope_tokens(rule.span(), rule.tokens(), &values);
         } else {
             for token in rule.tokens() {
@@ -589,6 +643,7 @@ pub fn cascade(db: &dyn Db, build: Build<'_>) -> Cascade {
     rules.sort_by_key(|r| r.priority);
 
     let mut templates = EcoVec::new();
+    let mut scoped_templates = HashMap::new();
     for pending in &gather.renders {
         let render = pending
             .node
@@ -607,8 +662,19 @@ pub fn cascade(db: &dyn Db, build: Build<'_>) -> Cascade {
             (pending.origin, pending.order),
             pending.applies,
         );
-        if pending.applies {
-            templates.extend(compiled.map(Arc::new));
+        if pending.applies
+            && let Some(compiled) = compiled
+        {
+            if has_token(render.to_untyped()) {
+                scoped_templates.insert(
+                    compiled.span,
+                    ScopedTemplate {
+                        node: render.to_untyped().clone(),
+                        file: pending.file.clone(),
+                    },
+                );
+            }
+            templates.push(Arc::new(compiled));
         }
     }
     // The default templates of the components in use, through the
@@ -629,7 +695,18 @@ pub fn cascade(db: &dyn Db, build: Build<'_>) -> Cascade {
         *cx.sheet.borrow_mut() = Some(ComponentText::Template(component_template.clone()));
         let values = values.in_sheet(cx.sheet.borrow().clone());
         let compiled = cx.compile_template(&values, render, (Origin::ComponentDefault, 0), true);
-        templates.extend(compiled.map(Arc::new));
+        if let Some(compiled) = compiled {
+            if has_token(render.to_untyped()) {
+                scoped_templates.insert(
+                    compiled.span,
+                    ScopedTemplate {
+                        node: render.to_untyped().clone(),
+                        file: values.file.clone(),
+                    },
+                );
+            }
+            templates.push(Arc::new(compiled));
+        }
     }
     *cx.own.borrow_mut() = None;
     *cx.sheet.borrow_mut() = None;
@@ -670,9 +747,13 @@ pub fn cascade(db: &dyn Db, build: Build<'_>) -> Cascade {
     } else {
         cx.token_uses.take()
     };
+    if scoped_tokens.is_empty() {
+        scoped_templates.clear();
+    }
     Cascade {
         scoped_tokens,
         token_uses: Arc::new(token_uses),
+        scoped_templates: Arc::new(scoped_templates),
         properties,
         rules: rules.into_iter().collect(),
         step_rules: step_rules.into_iter().collect(),
@@ -692,7 +773,7 @@ pub fn cascade(db: &dyn Db, build: Build<'_>) -> Cascade {
 }
 
 /// Whether a syntax node writes a token.
-fn has_token(node: &SyntaxNode) -> bool {
+pub(super) fn has_token(node: &SyntaxNode) -> bool {
     node.cast::<ast::TokenName<'_>>().is_some() || node.children().any(has_token)
 }
 
@@ -742,6 +823,8 @@ pub fn base_from_source(db: &dyn Db, project: Project) -> EcoVec<Rule> {
         held: RefCell::new(None),
         scoped_tokens: RefCell::default(),
         token_uses: RefCell::default(),
+        rule_order: Cell::new(None),
+        quiet: Cell::new(false),
     };
     let path = ProjectPath::new(BASE_PATH).expect("a valid project path");
     let values = Values::new(cx.values, path);
@@ -837,6 +920,8 @@ pub fn component_sheets_from_source(db: &dyn Db, project: Project) -> EcoVec<She
         held: RefCell::new(None),
         scoped_tokens: RefCell::default(),
         token_uses: RefCell::default(),
+        rule_order: Cell::new(None),
+        quiet: Cell::new(false),
     };
     let mut out = EcoVec::new();
     for (component, sheet) in host.into_iter().flat_map(|h| h.stylesheets()) {
@@ -1114,6 +1199,7 @@ impl Gather<'_> {
             );
             return;
         };
+        report_misplaced_tokens(self.db, &root, None);
         let items: Vec<_> = sheet.items().collect();
         self.items(path, &items, origin, true);
     }
@@ -1411,7 +1497,15 @@ pub(super) struct Compiler<'a> {
     pub(super) scoped_tokens: RefCell<HashMap<Span, EcoVec<ScopedToken>>>,
     /// The declarations compiled whose values use tokens
     /// ([`Cascade::token_uses`]).
-    pub(super) token_uses: RefCell<HashMap<Span, TokenUse>>,
+    pub(super) token_uses: RefCell<HashMap<UseKey, TokenUse>>,
+    /// The place in source order of the rule whose declarations are being
+    /// compiled, which tells apart declarations of component sheets that
+    /// share a span ([`use_key`]).
+    pub(super) rule_order: Cell<Option<u32>>,
+    /// Whether nothing is reported: a declaration compiled again at an
+    /// element whose subtree sets tokens, whose errors its compilation for
+    /// the whole build reports (D-1636-1).
+    pub(super) quiet: Cell<bool>,
 }
 
 /// What a diagnostic given once per build is given once for.
@@ -1455,6 +1549,8 @@ impl<'a> Compiler<'a> {
             held: RefCell::new(None),
             scoped_tokens: RefCell::default(),
             token_uses: RefCell::default(),
+            rule_order: Cell::new(None),
+            quiet: Cell::new(false),
         }
     }
 
@@ -1517,6 +1613,9 @@ impl<'a> Compiler<'a> {
     /// Reports a diagnostic given once per build for `once`, or holds it
     /// ([`Self::hold_once`]).
     pub(super) fn report_once(&self, once: Once, diagnostic: Diagnostic) {
+        if self.quiet.get() {
+            return;
+        }
         let diagnostic = match &*self.sheet.borrow() {
             Some(text) => text.locate(diagnostic),
             None => diagnostic,
@@ -1540,7 +1639,9 @@ impl<'a> Compiler<'a> {
         order: u32,
         span: Span,
     ) -> Compiled {
+        let before = self.rule_order.replace(Some(order));
         let declarations = self.declarations(values, declarations);
+        self.rule_order.set(before);
         let mut out = Compiled::default();
         for selector in selectors.iter() {
             if selector.to_untyped().diagnosis().errors {
@@ -2099,7 +2200,7 @@ impl<'a> Compiler<'a> {
                 }
                 if has_token(decl.to_untyped()) {
                     self.token_uses.borrow_mut().insert(
-                        span,
+                        use_key(span, self.rule_order.get()),
                         TokenUse {
                             node: decl.to_untyped().clone(),
                             file: values.file.clone(),
@@ -3240,6 +3341,9 @@ impl<'a> Compiler<'a> {
     /// Reports a diagnostic, naming the component and the place in its
     /// default stylesheet or template when it is about one (#386, #777).
     fn report(&self, diagnostic: Diagnostic) {
+        if self.quiet.get() {
+            return;
+        }
         let diagnostic = match &*self.sheet.borrow() {
             Some(text) => text.locate(diagnostic),
             None => diagnostic,
@@ -3260,6 +3364,31 @@ impl<'a> Compiler<'a> {
 
     fn warn(&self, span: Span, message: impl Into<EcoString>) {
         self.report(Diagnostic::warning(span, message));
+    }
+}
+
+/// Reports each token set in a block that is not a style rule's: a render
+/// template's, an `@export` block's, a slide layout's or a slide master's
+/// placeholder rule. Only a style rule sets a token, for the subtree of
+/// what it matches (SPEC §5.1, D-1636-1).
+fn report_misplaced_tokens(db: &dyn Db, node: &SyntaxNode, parent: Option<SyntaxKind>) {
+    for child in node.children() {
+        if child.kind() == SyntaxKind::TokenDecl
+            && node.kind() == SyntaxKind::RuleBlock
+            && parent != Some(SyntaxKind::StyleRule)
+            && !child.diagnosis().errors
+            && let Some(decl) = child.cast::<ast::TokenDecl<'_>>()
+        {
+            diag::report(
+                db,
+                Diagnostic::error(decl.name().span(), "only a style rule can set a token")
+                    .with_hint(
+                        "define the token at the top level, or set it in a rule on the \
+                         elements whose subtree takes it",
+                    ),
+            );
+        }
+        report_misplaced_tokens(db, child, Some(node.kind()));
     }
 }
 
