@@ -108,13 +108,18 @@ pub(crate) struct Extra {
     pub span: Option<Span>,
 }
 
-/// A family's text in a look.
-fn extra(family: &str, bold: bool, italic: bool, text: &str) -> Extra {
+/// A family's text in a look. In `caps`, Word sets it in capitals, which
+/// it needs beside the letters as written.
+fn extra(family: &str, bold: bool, italic: bool, caps: bool, text: &str) -> Extra {
+    let mut text = text.to_owned();
+    if caps {
+        text += &folio_text::case::transform(&text, folio_text::Case::Upper, None);
+    }
     Extra {
         family: family.to_owned(),
         bold,
         italic,
-        text: text.to_owned(),
+        text,
         span: None,
     }
 }
@@ -127,7 +132,7 @@ fn labels(items: &[shapes::Item], out: &mut Vec<Extra>) {
             shapes::Item::Label(label) => {
                 out.extend(label.pieces.iter().filter_map(|piece| match piece {
                     shapes::Piece::Run { text, look, .. } => {
-                        Some(extra(&look.font, look.bold, look.italic, text))
+                        Some(extra(&look.font, look.bold, look.italic, look.caps, text))
                     }
                     shapes::Piece::Math { .. } => None,
                 }));
@@ -179,6 +184,7 @@ fn paragraph_text(
             &family(format),
             format.bold == Some(true),
             format.italic == Some(true),
+            format.caps == Some(true),
             text,
         ));
     }
