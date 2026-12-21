@@ -514,6 +514,10 @@ pub struct TextImage {
     pub width: Value,
     /// Its `alt` text, the description PDF/UA-1 asks for (SPEC §11.1).
     pub alt: Option<EcoString>,
+    /// The computed `aspect-ratio`, `object-fit`, `object-position` and
+    /// `border-radius` of its element, which crop, place and clip the
+    /// image in its box (SPEC §7.2, #1633).
+    pub fit: [Value; 4],
 }
 
 /// The style and face of a segment of a paragraph.
@@ -1907,6 +1911,8 @@ impl Collector<'_> {
                 loaded: loaded.clone(),
                 width: width.clone(),
                 alt: alt.clone(),
+                // A template's image fills its box, at its own shape.
+                fit: std::array::from_fn(|_| Value::Auto),
             }),
             Err(message) => {
                 report(self, message.clone(), true);
@@ -3183,6 +3189,18 @@ impl Collector<'_> {
                 Some(eval::Value::Str(alt)) => Some(alt.clone()),
                 _ => None,
             },
+            fit: [
+                builtin_id!("aspect-ratio"),
+                builtin_id!("object-fit"),
+                builtin_id!("object-position"),
+                builtin_id!("border-radius"),
+            ]
+            .map(|id| {
+                node.style
+                    .value(self.props, id)
+                    .cloned()
+                    .unwrap_or(Value::Auto)
+            }),
         }
     }
 

@@ -287,6 +287,114 @@ pub(crate) fn draw(
     }
 }
 
+/// Draws an image that fills `clip.view` where it falls inside `rect`
+/// within its rounded corners, scaled by `scale` ([`ImageItem::clip`]).
+///
+/// [`ImageItem::clip`]: crate::ImageItem::clip
+pub(crate) fn draw_clipped(
+    pixmap: &mut sk::Pixmap,
+    decoded: &Decoded,
+    rect: crate::Rect,
+    clip: &crate::ImageClip,
+    scale: f32,
+) {
+    let Some(path) = clip_path(rect, clip.radii, scale) else {
+        return;
+    };
+    let Some(mut mask) = sk::Mask::new(pixmap.width(), pixmap.height()) else {
+        return;
+    };
+    mask.fill_path(
+        &path,
+        sk::FillRule::Winding,
+        true,
+        sk::Transform::identity(),
+    );
+    // The image drawn whole on a page-sized layer, then the layer drawn
+    // through the mask: resvg draws vector images with no mask of its own.
+    let Some(mut layer) = sk::Pixmap::new(pixmap.width(), pixmap.height()) else {
+        return;
+    };
+    let v = clip.view;
+    draw(
+        &mut layer,
+        decoded,
+        (v.x * scale, v.y * scale, v.width * scale, v.height * scale),
+    );
+    pixmap.draw_pixmap(
+        0,
+        0,
+        layer.as_ref(),
+        &sk::PixmapPaint::default(),
+        sk::Transform::identity(),
+        Some(&mask),
+    );
+}
+
+/// `radii`, top left first, fitted to a box `w` by `h` as CSS fits them:
+/// none negative, and all scaled down by one factor where two corners of a
+/// side would together be longer than it, so that radii layout fitted are
+/// kept and any others, as a display list from elsewhere may hold, still
+/// make an outline.
+pub(crate) fn fit_radii(w: f32, h: f32, radii: [f32; 4]) -> [f32; 4] {
+    let r = radii.map(|r| if r.is_finite() { r.max(0.0) } else { 0.0 });
+    let side = |length: f32, a: f32, b: f32| {
+        if a + b > length && a + b > 0.0 {
+            length.max(0.0) / (a + b)
+        } else {
+            1.0
+        }
+    };
+    let f = side(w, r[0], r[1])
+        .min(side(h, r[1], r[2]))
+        .min(side(w, r[2], r[3]))
+        .min(side(h, r[3], r[0]));
+    r.map(|r| r * f)
+}
+
+/// The outline of a box with rounded corners in pixels: its radii, top left
+/// first, already fitted to the box.
+fn clip_path(rect: crate::Rect, radii: [f32; 4], scale: f32) -> Option<sk::Path> {
+    // The circle's control-point distance for a quarter arc.
+    const K: f32 = 0.552_284_8;
+    let (x, y) = (rect.x * scale, rect.y * scale);
+    let (w, h) = (rect.width * scale, rect.height * scale);
+    let [tl, tr, br, bl] = fit_radii(w, h, radii.map(|r| r * scale));
+    let mut b = sk::PathBuilder::new();
+    b.move_to(x + tl, y);
+    b.line_to(x + w - tr, y);
+    b.cubic_to(
+        x + w - tr + K * tr,
+        y,
+        x + w,
+        y + tr - K * tr,
+        x + w,
+        y + tr,
+    );
+    b.line_to(x + w, y + h - br);
+    b.cubic_to(
+        x + w,
+        y + h - br + K * br,
+        x + w - br + K * br,
+        y + h,
+        x + w - br,
+        y + h,
+    );
+    b.line_to(x + bl, y + h);
+    b.cubic_to(
+        x + bl - K * bl,
+        y + h,
+        x,
+        y + h - bl + K * bl,
+        x,
+        y + h - bl,
+    );
+    b.line_to(x, y + tl);
+    b.cubic_to(x, y + tl - K * tl, x + tl - K * tl, y, x + tl, y);
+    b.close();
+    b.finish()
+}
+
 /// The media type of an image in SVG output and its bytes: a PDF figure
 /// as the SVG it converts to, and an SVG drawing with text, when there are
 /// `fonts` for it, as `usvg` reads it, with its text as outlines in them.
@@ -496,8 +604,24 @@ fn select_font(font: &usvg::Font, db: &Arc<usvg::fontdb::Database>) -> Option<us
 mod tests {
     use std::sync::Arc;
 
-    use super::{Decoded, base64, decode, gif_rgba};
+    use super::{Decoded, base64, decode, fit_radii, gif_rgba};
     use folio_component::{Image, ImageFormat};
+
+    /// Radii layout fitted are kept, a corner larger than half the box's
+    /// shorter side among them, as the PDF draws it; radii too long for a
+    /// side are scaled down together, and bad ones dropped.
+    #[test]
+    fn radii_are_fitted_as_css_fits_them() {
+        assert_eq!(
+            fit_radii(200.0, 100.0, [70.0, 0.0, 0.0, 0.0]),
+            [70.0, 0.0, 0.0, 0.0]
+        );
+        assert_eq!(fit_radii(200.0, 100.0, [100.0; 4]), [50.0; 4]);
+        assert_eq!(
+            fit_radii(200.0, 100.0, [f32::NAN, -3.0, f32::INFINITY, 10.0]),
+            [0.0, 0.0, 0.0, 10.0]
+        );
+    }
 
     /// A JPEG stored on its side, with Exif orientation 6, is decoded
     /// turned a quarter turn clockwise: its stored top-left pixel is at the
