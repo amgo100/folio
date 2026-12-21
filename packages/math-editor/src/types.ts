@@ -1,5 +1,5 @@
 // The shapes `folio-node`'s `Editor.mathFormula` and `Editor.mathEdit`
-// answer and take (API 0.2.13, SPEC §12.4, #155). Offsets are bytes of the
+// answer and take (API 0.2.13, SPEC §12.4, #155; `param` from 0.2.49). Offsets are bytes of the
 // source's UTF-8 text.
 
 /** Bytes of a source. */
@@ -40,6 +40,13 @@ export interface MathSlot {
   depth: number;
   /** For an argument, the function called: `qty`, `mat`. */
   function: string | null;
+  /**
+   * For an argument of a component's maths function, the parameter it
+   * binds to as the component declares it: `value` and `unit` in
+   * `qty(9.81, "m s^-2")`. Null otherwise, and where `mathFormula` was not
+   * given the project (API 0.2.49) or the addon is older.
+   */
+  param?: string | null;
 }
 
 /** A line of a formula, with its label's bytes. */
@@ -64,6 +71,7 @@ export type MathStructure =
   | { kind: "fraction" }
   | { kind: "root" }
   | { kind: "group" }
+  /** `qty(, "")`: the maths function `qty` of the component that declares it (the `units` component); refused where none does. */
   | { kind: "quantity" }
   | { kind: "call"; name: string; args: number }
   | { kind: "matrix"; rows: number; columns: number };

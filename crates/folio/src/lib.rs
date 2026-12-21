@@ -225,7 +225,7 @@ fn compile_now(world: &World, target: Target, variant: Option<&Name>) -> Compile
     let mut read = pipeline::compile_build::accumulated::<Read>(db, build);
     read.extend(leak_reads(world, build, true));
     read.extend(pairing_reads(world, variant));
-    let files = files(read);
+    let files = files(world, read);
     Compiled {
         sources: built.sources.clone(),
         files,
@@ -363,7 +363,7 @@ fn check_now(world: &World, target: Target, variant: Option<&Name>) -> Checked {
     strict_a11y(world, build, &mut diagnostics);
     Checked {
         sources: checked.sources.clone(),
-        files: files({
+        files: files(world, {
             let mut read = pipeline::check_build::accumulated::<Read>(db, build);
             read.extend(leak_reads(world, build, false));
             read.extend(pairing_reads(world, variant));
@@ -597,9 +597,12 @@ fn collect(reported: Vec<&Reported>) -> EcoVec<Diagnostic> {
 /// The files a query and the queries it depends on read, each once: a
 /// file read twice, or read as a source and as data, is listed where it
 /// was first read.
-fn files(read: Vec<&Read>) -> EcoVec<FileRead> {
+fn files(world: &World, read: Vec<&Read>) -> EcoVec<FileRead> {
     let mut seen = HashSet::new();
+    // A bundled package's files are the compiler's, not the project's
+    // (D-1588-4): nothing watches or lists them.
     read.into_iter()
+        .filter(|r| !world.is_bundled(r.0.path.as_str()))
         .filter(|r| seen.insert(&r.0.path))
         .map(|r| r.0.clone())
         .collect()
@@ -716,7 +719,7 @@ pub fn sources_read(
         reported.extend(eval::evaluate::accumulated::<Reported>(
             db, project, variant, version,
         ));
-        (files(read), collect(reported))
+        (files(world, read), collect(reported))
     })
 }
 
@@ -1427,7 +1430,7 @@ pub fn compile_versioned(
         read.extend(version_pairing_reads(world, variant, version));
         Compiled {
             sources: built.sources.clone(),
-            files: files(read),
+            files: files(world, read),
             output: built.output.clone(),
             diagnostics,
         }
@@ -1474,7 +1477,7 @@ pub fn check_versioned(
         read.extend(version_pairing_reads(world, variant, version));
         Checked {
             sources: checked.sources.clone(),
-            files: files(read),
+            files: files(world, read),
             writes: checked.writes,
             diagnostics,
         }

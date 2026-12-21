@@ -247,8 +247,8 @@ fn flow_paragraphs(block: &TextBlock, out: &mut Vec<usize>) {
     }
 }
 
-/// The paragraphs of the margin notes of `text`, sidenotes and margin
-/// figures, by index (SPEC §7.6): the page builder reports their lines at
+/// The paragraphs of the margin notes of `text` (sidenotes, margin
+/// figures and declared notes), by index (SPEC §7.6): the page builder reports their lines at
 /// the width of the margin column they are set in. A margin note no
 /// column sets is an error, and its lines are not reported (D-81-1).
 pub(super) fn margin_note_paragraphs(text: &Text) -> HashSet<usize> {
@@ -261,9 +261,7 @@ pub(super) fn margin_note_paragraphs(text: &Text) -> HashSet<usize> {
     }
     let mut out = HashSet::new();
     for note in &text.notes {
-        if note.element.namespace.is_none()
-            && matches!(note.element.name.as_str(), "sidenote" | "marginfigure")
-        {
+        if note.margin {
             walk(note, &mut out);
         }
     }

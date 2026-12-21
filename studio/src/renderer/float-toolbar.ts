@@ -86,10 +86,11 @@ export class FloatingToolbar {
 
   /** Places it now. */
   update(): void {
-    const parent = this.box.offsetParent ?? this.area.parentElement;
     const rect = this.source.selectionRect();
-    // Measured where it is: shown, so that it has a size.
+    // Measured where it is: shown, so that it has a size and an offset
+    // parent, which a hidden box has not.
     this.box.hidden = false;
+    const parent = this.box.offsetParent ?? this.area.parentElement;
     const width = this.box.offsetWidth;
     const height = this.box.offsetHeight;
     // A drawing's tools stay at the top while the drawing is edited, off

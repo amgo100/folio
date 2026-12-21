@@ -2921,10 +2921,11 @@ impl Builder<'_> {
             (Some(mark), Some(slot)) if mark.slot != slot => Some(self.reslot(&mark, slot)),
             (mark, _) => mark,
         };
-        let margin = (block.element.namespace.is_none()
-            && matches!(block.element.name.as_str(), "sidenote" | "marginfigure"))
-        .then(|| MarginRules {
-            figure: block.element.name.as_str() == "marginfigure",
+        // A declared note is set as a sidenote is (#1334).
+        let figure =
+            block.element.namespace.is_none() && block.element.name.as_str() == "marginfigure";
+        let margin = block.margin.then(|| MarginRules {
+            figure,
             // `auto`: as far as the column's top, as `\marginpar` (D-81-3).
             max_raise: match block
                 .style
@@ -2938,14 +2939,12 @@ impl Builder<'_> {
                 .style
                 .value(self.props, super::builtin(self.props, "bleed"))
             {
-                Some(Value::Array(items)) if block.element.name.as_str() == "marginfigure" => {
-                    match items.as_slice() {
-                        [Value::Keyword(k), Value::Length(l)] if k.as_str() == "body" => {
-                            (*l).clamp(Abs::zero(), self.width / 2.0)
-                        }
-                        _ => Abs::zero(),
+                Some(Value::Array(items)) if figure => match items.as_slice() {
+                    [Value::Keyword(k), Value::Length(l)] if k.as_str() == "body" => {
+                        (*l).clamp(Abs::zero(), self.width / 2.0)
                     }
-                }
+                    _ => Abs::zero(),
+                },
                 _ => Abs::zero(),
             },
             gap: length(&block.style, self.props, "wrap-gap").max(Abs::zero()),

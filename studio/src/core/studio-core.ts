@@ -267,7 +267,7 @@ export interface AddonEditor {
   undo(project: AddonProject, path: string): EditEvent;
   redo(project: AddonProject, path: string): EditEvent;
   /** Structural maths editing (SPEC §12.4), from API 0.2.13. */
-  mathFormula?(path: string, at: number): unknown;
+  mathFormula?(path: string, at: number, project?: AddonProject): unknown;
   mathEdit?(project: AddonProject, path: string, label: string, op: unknown, group: number | null): unknown;
   /** A drag of a drawing's part as one transaction (SPEC §9.6), from API 0.2.16. */
   graphicEdit?(project: AddonProject, path: string, label: string, op: unknown, group: number | null): EditEvent;
@@ -775,10 +775,13 @@ export class StudioCore {
     return this.editor!.text(path);
   }
 
-  /** The formula around byte `at` of a buffer, as `Editor.mathFormula` reads it, or null where the addon reads none. */
+  /**
+   * The formula around byte `at` of a buffer, as `Editor.mathFormula` reads it, or null where the addon reads none;
+   * a component's maths functions with their arguments named by parameter (`param`, API 0.2.49).
+   */
   mathFormula(path: string, at: number): unknown {
     this.openIfClosed(path);
-    return this.editor!.mathFormula?.(path, at) ?? null;
+    return this.editor!.mathFormula?.(path, at, this.need()) ?? null;
   }
 
   /** Makes a structural maths operation (`Editor.mathEdit`) as a transaction of window `origin`: its event and the caret after it. */

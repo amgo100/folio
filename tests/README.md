@@ -195,12 +195,12 @@ dev-dependencies (the file imports `std`, `ecow`, `folio` and
 `folio_component`; samples with shuffled versions are not supported yet):
 
 ```bash
-cargo test -p folio-component-exam --test it suite::   # the exam runs the suite
+cargo test -p folio-component-plot --test it suite::   # the plot runs the suite
 cargo test -p folio-component --test it suite::        # the suite itself, on a toy host
 ```
 
-All five first-party components run it (`exam`, `plot`, `multicol`,
-`timer`, `inputs`, each in `tests/it/suite.rs`), so `scripts/check.sh`
+The native first-party components run it (`plot`, `multicol`, `timer`,
+`inputs`, each in `tests/it/suite.rs`; the exam is a package, #1588), so `scripts/check.sh`
 runs it through their integration tests, and each also checks the pages
 of its sample against golden files of its own (`tests/it/golden.rs`,
 `tests/golden/`), which `scripts/bless.sh` rewrites. The components'
