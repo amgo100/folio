@@ -1383,10 +1383,22 @@ impl Flow {
         }
         let first = &self.items[fill.first];
         let skip = fill.depth + first.before.opens() - first.stack.len();
-        let Some(top) = lower(&mut self.items[fill.first].before, skip, Abs::zero()) else {
+        let inset = boxed.inset().top;
+        let before = &mut self.items[fill.first].before;
+        let Some(mut top) = lower(before, skip, Abs::zero()) else {
             return;
         };
-        settle_edge(self.items[fill.first].before.parts.make_mut()[top + 1..].iter_mut());
+        let space = settle_edge(before.parts.make_mut()[top + 1..].iter_mut());
+        // Without padding or a border, the space at the top stands above
+        // the block's box, which stays where it is.
+        if inset == Abs::zero()
+            && let Some(open) = before.parts[..top]
+                .iter()
+                .rposition(|part| matches!(part, Part::Open(..)))
+        {
+            before.parts.insert(open, Part::Space(space));
+            top += 1;
+        }
         let foot = self.boundary_mut(fill.end).parts.make_mut();
         settle_edge(foot[..at].iter_mut().rev());
         foot[at] = Part::Solid(Abs::zero());
@@ -1819,16 +1831,18 @@ fn lower(before: &mut Boundary, skip: usize, by: Abs) -> Option<usize> {
 /// Settles what stands at an edge of a block's content, `parts` from the
 /// edge inwards up to the first that takes room whatever stands around it:
 /// spaces go, and half the leading of the line there stays, even at the
-/// foot of a page.
-fn settle_edge<'a>(parts: impl Iterator<Item = &'a mut Part>) {
+/// foot of a page. Returns the largest of the spaces.
+fn settle_edge<'a>(parts: impl Iterator<Item = &'a mut Part>) -> Abs {
+    let mut largest = Abs::zero();
     for part in parts {
         match part {
-            Part::Space(space) => *space = Abs::zero(),
+            Part::Space(space) => largest = largest.max(std::mem::take(space)),
             Part::Lead(h) => *part = Part::Solid(*h),
-            Part::Solid(h) | Part::Float(_, h) if *h != Abs::zero() => return,
+            Part::Solid(h) | Part::Float(_, h) if *h != Abs::zero() => break,
             Part::Open(..) | Part::Close | Part::Solid(_) | Part::Float(..) => {}
         }
     }
+    largest
 }
 
 /// Where the content of the block that starts `skip`th in `before` starts
@@ -5115,7 +5129,6 @@ fn plain_box(span: Span, x: Abs, width: Abs) -> BlockBox {
         break_before: BreakBefore::Auto,
         min_height: Abs::zero(),
         align_content: AlignContent::Start,
-        slide_title: false,
         rules: None,
         extend: Default::default(),
         grid_snap: Default::default(),

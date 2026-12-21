@@ -22,7 +22,7 @@ use super::super::paragraph::LineSlot;
 use super::assemble::assemble;
 use super::container::{Laid, lay_container, lay_whole};
 use super::floats::{DEFER, Exclusion, FloatSet, Limits, Waiting};
-use super::{Aligned, CellAt, EPSILON, FILL, PageOut, State, content_hash};
+use super::{Aligned, Aligning, CellAt, EPSILON, FILL, PageOut, State, content_hash};
 
 /// A page to build: where it starts in a flow, and its region.
 pub(in crate::layout) struct PageRequest<'a> {
@@ -109,6 +109,9 @@ pub(in crate::layout) struct SlideAlign {
     /// The top and foot of its layout's `body` area, from the top of the
     /// page's body, or the whole body.
     area: Option<(Abs, Abs)>,
+    /// The leaves of the flow from the slide's first to the last of its
+    /// title, which its content follows: none for a slide without one.
+    titled: usize,
     /// Where the slide's last step sets its content, which a step before
     /// it takes.
     last: Option<Abs>,
@@ -121,25 +124,46 @@ fn slide_box(stack: &[(Arc<BlockBox>, Location)]) -> Option<usize> {
 }
 
 impl SlideAlign {
-    /// How the page that starts at leaf `item` of `flow` aligns its slide:
-    /// `None` where it holds none, or one at the top. `last` is where the
-    /// last steps of slides set their content.
+    /// How the page that starts at leaf `item` of `flow` aligns its slide
+    /// among `slides`: `None` where it holds none, one at the top, one
+    /// whose title is part of a leaf with its content (in a layout
+    /// container or a table), or one whose last step is not aligned.
     pub(super) fn of(
         flow: &Flow,
         item: usize,
         area: Option<(Abs, Abs)>,
-        last: &[Aligned],
+        slides: &Aligning<'_>,
     ) -> Option<Self> {
         let stack = &flow.items.get(item)?.stack;
-        let (block, location) = &stack[slide_box(stack)?];
+        let depth = slide_box(stack)?;
+        let (block, location) = &stack[depth];
         let align = Some(block.align_content).filter(|a| *a != AlignContent::Start)?;
+        let slide = slides.slides.slides.iter().find(|s| s.start == *location)?;
+        let within = |item: &Item, location: Location| {
+            item.stack.iter().any(|(_, block)| *block == location)
+        };
+        let titled = match slide.title {
+            None => 0,
+            Some(title) => {
+                flow.items[item..]
+                    .iter()
+                    .take_while(|item| within(item, *location))
+                    .enumerate()
+                    .filter(|(_, item)| within(item, title))
+                    .last()?
+                    .0
+                    + 1
+            }
+        };
+        let last = match &slides.last {
+            None => None,
+            Some(last) => Some(last.iter().find(|a| a.slide == *location)?.top),
+        };
         Some(Self {
             align,
             area,
-            last: last
-                .iter()
-                .find(|aligned| aligned.slide == *location)
-                .map(|aligned| aligned.top),
+            titled,
+            last,
         })
     }
 }
@@ -2152,7 +2176,12 @@ fn align_slide(
     floats: &FloatSet<'_>,
     first: bool,
 ) -> Option<Aligned> {
-    let SlideAlign { align, area, last } = run.page.align?;
+    let SlideAlign {
+        align,
+        area,
+        titled,
+        last,
+    } = run.page.align?;
     let flow = run.flow;
     let state = &run.page.state;
     let end = found.end;
@@ -2181,30 +2210,10 @@ fn align_slide(
     {
         return None;
     }
-    // Its content starts after its title, the first of its blocks that is
-    // one.
-    let title = run.leaves[..end].iter().find_map(|leaf| {
-        let stack = &flow.items[leaf.item].stack;
-        stack[depth + 1..]
-            .iter()
-            .find(|(block, _)| block.slide_title)
-            .map(|(_, location)| *location)
-    });
-    let start = match title {
-        None => 0,
-        Some(title) => {
-            let last = run.leaves[..end].iter().rposition(|leaf| {
-                flow.items[leaf.item]
-                    .stack
-                    .iter()
-                    .any(|(_, location)| *location == title)
-            })?;
-            last + 1
-        }
-    };
-    if start >= end {
-        return None;
-    }
+    // Its content starts after the leaves of its title.
+    let start = run.leaves[..end]
+        .iter()
+        .position(|leaf| leaf.item >= state.item + titled)?;
     // Where the space goes in the boundary before the content: at the top
     // of the slide's own content, or after the title's box.
     let before = &run.leaves[start].before;

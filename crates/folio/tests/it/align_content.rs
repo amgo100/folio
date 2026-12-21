@@ -104,6 +104,18 @@ fn a_block_keeps_its_height_whatever_its_content_has_around_it() {
 }
 
 #[test]
+fn a_block_stays_below_the_space_that_collapses_through_its_top() {
+    let style = "figure { placement: here; min-height: 200pt; space-before: 0pt; \
+                 border-bottom: 1pt solid black; }\n\
+                 figure heading { space-before: 60pt; }\nparagraph { space-before: 0pt; }\n";
+    let text = "Before\n\n#figure[\n  = Inside\n]\n\nAfter\n";
+    let near = style.replace("60pt", "0pt");
+    let far = at(&pages(&world(style, text)), 0, "After");
+    assert!(far > at(&pages(&world(&near, text)), 0, "After") + 40.0);
+    assert_still(moves(style, "figure", text, "After"));
+}
+
+#[test]
 fn a_block_taller_than_its_min_height_stays() {
     let style = "figure { placement: here; min-height: 5pt; }\n";
     let text = "#figure[Inside]\n";
@@ -232,6 +244,27 @@ fn every_step_stands_where_the_last_does() {
     // The last step's content is what is centred.
     let last = (first + at(&found, 2, "Third")) / 2.0;
     assert!((last - 168.0).abs() < 6.0, "{last}");
+}
+
+#[test]
+fn a_slide_whose_last_step_runs_on_stays_at_the_top() {
+    let long = "Word ".repeat(1500);
+    let text = format!("#slide[\n  First\n\n  #only(\"2\")[{long}]\n]\n");
+    let tops = |style: &str| {
+        let deck = world(style, &text);
+        let found = folio::deck_pages(&deck, Target::Pdf, None)
+            .unwrap()
+            .unwrap();
+        (at(&found, 0, "First"), at(&found, 1, "First"))
+    };
+    let centred = format!("{DECK}slide {{ align-content: center; }}\n");
+    assert_eq!(tops(&centred), tops(DECK));
+}
+
+#[test]
+fn a_title_laid_out_with_its_content_stays_at_the_top() {
+    let text = "#slide[\n  #grid[\n#cell[= Title]\n#cell[Content]\n]\n]\n";
+    assert_still(moves(DECK, "slide", text, "Title"));
 }
 
 #[test]

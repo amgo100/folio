@@ -768,7 +768,7 @@ pub fn pages(db: &dyn Db, build: Build<'_>) -> Option<Pages> {
     let call_furniture = |c: &folio_component::Registered, function: &str, page: &PageView| {
         call_furniture(db, project, c, function, page)
     };
-    let aligned = last_step_tops(db, build);
+    let slides = aligning(db, build);
     let input = Input {
         text,
         lines,
@@ -781,7 +781,7 @@ pub fn pages(db: &dyn Db, build: Build<'_>) -> Option<Pages> {
         host: host.as_ref(),
         call_furniture: Some(&call_furniture),
         lang: eco_format!("{}", project.manifest(db).project.lang.v),
-        aligned: &aligned,
+        slides: slides.as_ref(),
     };
     let page_refs = resolution(db, build)
         .map(|r| r.pages.clone())
@@ -992,34 +992,46 @@ pub fn pages(db: &dyn Db, build: Build<'_>) -> Option<Pages> {
     Some(Pages { page_refs, ..pages })
 }
 
-/// Where the content of the aligned slides of several steps stands at
-/// their last step (SPEC §11.3, D-1634-1), which every step of them takes,
-/// so that content stays still as steps add to it. None for the build of
-/// the last step itself, whose slides place their own, nor for a layout
-/// pass, which the last step's build is resolved after: where a slide's
-/// content stands on its page changes no page number.
-fn last_step_tops(db: &dyn Db, build: Build<'_>) -> EcoVec<Aligned> {
-    if build.pass(db).is_some() {
-        return EcoVec::new();
+/// The slides whose content a build aligns (`align-content`, SPEC §11.3,
+/// D-1634-1).
+struct Aligning<'a> {
+    slides: &'a Slides,
+    /// Where the content stands at each slide's last step, which every step
+    /// takes, so that content stays still as steps add to it; a slide that
+    /// is not among them stays at the top at every step. `None` where each
+    /// slide places its own.
+    last: Option<EcoVec<Aligned>>,
+}
+
+/// The slides whose content a build aligns, if it has any. The build of the
+/// last step places its own, and so does a layout pass, which the last
+/// step's build is resolved after: where a slide's content stands on its
+/// page changes no page number. A PPTX build aligns none: its writer places
+/// text in its placeholders from their tops.
+fn aligning<'db>(db: &'db dyn Db, build: Build<'db>) -> Option<Aligning<'db>> {
+    if build.target(db) == folio_component::Target::Pptx {
+        return None;
     }
     let slides = crate::pipeline::sequence(db, build)
-        .as_ref()
-        .and_then(|sequenced| sequenced.slides.as_ref());
+        .as_ref()?
+        .slides
+        .as_ref()?;
     let last = slides
-        .into_iter()
-        .flat_map(|slides| &slides.slides)
+        .slides
+        .iter()
         .filter(|slide| slide.align_content != AlignContent::Start)
         .map(|slide| slide.steps)
-        .max()
-        .unwrap_or(1);
-    if last <= 1 || build.step(db).is_some_and(|step| step >= last) {
-        return EcoVec::new();
-    }
+        .max()?;
+    let own =
+        last <= 1 || build.pass(db).is_some() || build.step(db).is_some_and(|step| step >= last);
     // A step past a slide's last is its last ([`Build::step`]).
-    pages(db, build.base(db).with_step(db, last))
-        .as_ref()
-        .map(|pages| pages.aligned.clone())
-        .unwrap_or_default()
+    let last = (!own).then(|| {
+        pages(db, build.base(db).with_step(db, last))
+            .as_ref()
+            .map(|pages| pages.aligned.clone())
+            .unwrap_or_default()
+    });
+    Some(Aligning { slides, last })
 }
 
 /// The first pages of a build ([`pages_through`]).
@@ -2535,7 +2547,7 @@ pub fn pages_through(db: &dyn Db, build: Build<'_>, last: usize) -> Option<First
     let call_furniture = |c: &folio_component::Registered, function: &str, page: &PageView| {
         call_furniture(db, project, c, function, page)
     };
-    let aligned = last_step_tops(db, build);
+    let slides = aligning(db, build);
     let input = Input {
         text,
         lines,
@@ -2548,7 +2560,7 @@ pub fn pages_through(db: &dyn Db, build: Build<'_>, last: usize) -> Option<First
         host: host.as_ref(),
         call_furniture: Some(&call_furniture),
         lang: eco_format!("{}", build.project(db).manifest(db).project.lang.v),
-        aligned: &aligned,
+        slides: slides.as_ref(),
     };
     let page_refs = resolution(db, build)
         .map(|r| r.pages.clone())
@@ -2595,7 +2607,7 @@ pub fn paginate(
         host: None,
         call_furniture: None,
         lang: EcoString::new(),
-        aligned: &[],
+        slides: None,
     };
     build_pages(
         &input,
@@ -2649,9 +2661,8 @@ struct Input<'a> {
     call_furniture: Option<&'a super::furniture::CallFurniture<'a>>,
     /// The manifest's language, which `lang: auto` stands for.
     lang: EcoString,
-    /// Where the last steps of slides set their content
-    /// ([`last_step_tops`]).
-    aligned: &'a [Aligned],
+    /// The slides whose content it aligns ([`aligning`]).
+    slides: Option<&'a Aligning<'a>>,
 }
 
 /// What a page reports: the page, and the paragraphs, by index into the
@@ -3110,7 +3121,9 @@ fn build_pages(
             container_floats: None,
             column_breaks: false,
             until: None,
-            align: run::SlideAlign::of(flow, state.item, page_master.body_area, input.aligned),
+            align: input.slides.and_then(|slides| {
+                run::SlideAlign::of(flow, state.item, page_master.body_area, slides)
+            }),
         };
         let (key, out) = cache.page(&page, follow.as_ref());
         aligned.extend(out.aligned);
@@ -4318,7 +4331,6 @@ mod tests {
             break_before: crate::layout::BreakBefore::Auto,
             min_height: Abs::zero(),
             align_content: AlignContent::Start,
-            slide_title: false,
             rules: None,
             extend: Default::default(),
             grid_snap: Default::default(),

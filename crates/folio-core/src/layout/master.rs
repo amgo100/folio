@@ -386,9 +386,6 @@ pub struct BlockBox {
     /// Where its content stands in a box taller than it (`align-content`,
     /// SPEC §7.2).
     pub align_content: AlignContent,
-    /// Whether it is its slide's title (`slide-role: title`, SPEC §11.3),
-    /// which stays where it is as the content after it is aligned.
-    pub slide_title: bool,
     /// The ruled lines set after its content, as answer space has them
     /// (SPEC §6.3), if any.
     pub rules: Option<Rules>,
@@ -654,10 +651,6 @@ impl BlockBox {
             },
             min_height: length(style, props, "min-height").max(Abs::zero()),
             align_content: AlignContent::of(style, props).unwrap_or_default(),
-            slide_title: matches!(
-                value("slide-role"),
-                Some(Value::Keyword(k)) if k.as_str() == "title"
-            ),
             rules: Rules::of(style, props),
             grid_snap: match value("grid-snap") {
                 Some(Value::None) => GridSnap::None,
@@ -1169,7 +1162,6 @@ mod tests {
             break_before: BreakBefore::Auto,
             min_height: Abs::zero(),
             align_content: AlignContent::Start,
-            slide_title: false,
             rules: None,
             extend: Extend::None,
             grid_snap: GridSnap::Auto,
