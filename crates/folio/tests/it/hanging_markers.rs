@@ -228,3 +228,15 @@ fn powerpoint_hangs_the_number_back_from_where_the_text_starts() {
         "{slide}"
     );
 }
+
+#[test]
+fn right_to_left_items_keep_their_markers_in_the_line_and_no_gutter() {
+    let hung = world(
+        "+ One\n",
+        "enum { lang: \"he\"; }\nenum-item { marker-position: hanging 20pt; }\n",
+    );
+    let inside = world("+ One\n", "enum { lang: \"he\"; }\n");
+    let text = folio::text(&hung, Target::Pdf, None).unwrap().unwrap();
+    assert!(text.paragraphs.iter().all(|p| p.hang.is_none()));
+    assert_eq!(runs(&hung), runs(&inside));
+}
