@@ -42,7 +42,9 @@ enum enum enum { numbering: "(i)"; }
 // part a figure's body from its caption. A figure without a caption, such
 // as an answer space, is not kept, so its ruled lines may break (SPEC
 // §6.3).
-figure { space-before: 1em; space-after: 1em; align: center; }
+// A figure stays where it is written, so that a diagram never leaves its
+// question; `placement: auto` lets figures float (SPEC §7.5, D-883-1).
+figure { space-before: 1em; space-after: 1em; align: center; placement: here; }
 figure[caption] { keep-together: true; }
 
 // Tables (SPEC §7.4, decision D-62-2): light rules, as books set them:

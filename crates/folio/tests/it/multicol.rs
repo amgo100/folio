@@ -1073,6 +1073,7 @@ const FLOAT_SHEET: &str = "page { page-size: A5; margin-top: 15mm; margin-bottom
                            margin-column: outer, width 30mm, gap 5mm; }\n\
                            doc { font: \"Source Serif 4\"; font-size: 11pt; }\n\
                            .two { columns: 2; column-gap: 12pt; }\n\
+                           figure { placement: auto; }\n\
                            figure.box { min-height: 30mm; border: 0.5pt; }\n\
                            figure.top { placement: top; }\n\
                            figure.page-area { float-area: page; }\n\

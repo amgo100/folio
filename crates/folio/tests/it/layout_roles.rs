@@ -210,7 +210,10 @@ fn a_block_floats_where_its_placement_says() {
     );
     let float = set("equipment { placement: float; }\n", &text);
     let auto = text.replace("#equipment[", "#figure[");
-    let auto = set("figure { space-before: 0pt; space-after: 0pt; }\n", &auto);
+    let auto = set(
+        "figure { placement: auto; space-before: 0pt; space-after: 0pt; }\n",
+        &auto,
+    );
     assert_eq!(find(&float, "After").0, find(&auto, "After").0);
     assert_eq!(find(&float, "Apparatus").0, find(&auto, "Apparatus").0);
 }
@@ -417,14 +420,15 @@ fn a_margin_block_inside_a_note_is_a_block_of_the_note() {
 fn a_margin_block_inside_a_float_is_an_error() {
     let text =
         "Before.\n\n#figure(caption: [Rig.])[\n  Drawn.\n\n  #equipment[Apparatus list.]\n]\n";
-    let errors = errors(&world("", "equipment { placement: margin; }\n", text));
+    let errors = errors(&world(
+        "",
+        "equipment { placement: margin; }\nfigure { placement: auto; }\n",
+        text,
+    ));
     assert_eq!(errors.len(), 1, "{errors:?}");
     assert!(errors[0].contains("from inside a float"), "{errors:?}");
     // A figure kept in the text is no such float.
-    let pages = set(
-        "equipment { placement: margin; }\nfigure { placement: here; }\n",
-        text,
-    );
+    let pages = set("equipment { placement: margin; }\n", text);
     assert!(in_margin(find(&pages, "Apparatus").1));
 }
 

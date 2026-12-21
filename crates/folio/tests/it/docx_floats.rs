@@ -16,7 +16,8 @@ use folio_component::{
 };
 
 const PAGE: &str = "page { page-size: 105mm 148mm; margin-top: 12mm; margin-bottom: 12mm; \
-                    margin-inner: 12mm; margin-outer: 12mm; }\n";
+                    margin-inner: 12mm; margin-outer: 12mm; }\n\
+                    figure { placement: auto; }\n";
 
 const MANIFEST: &str = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\n\
                         compiler = \"0.0.0\"\nlang = \"en-GB\"\nstyles = [\"styles/main.fsty\"]\n\n\
