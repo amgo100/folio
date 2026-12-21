@@ -3051,9 +3051,9 @@ fn a_footer_s_slide_count_is_text_beside_the_number() {
     assert!(number.contains("slidenum"), "{number}");
     assert!(number.contains(" of 3</a:t>"), "{number}");
     let key = folio::BuildKey {
-        variant: Some(folio::Name::new("slides").unwrap()),
+        variant: Some(Name::new("slides").unwrap()),
         version: None,
-        target: folio::Target::Pptx,
+        target: Target::Pptx,
     };
     let reports = folio::export_report(&world, [key]).unwrap();
     assert!(
