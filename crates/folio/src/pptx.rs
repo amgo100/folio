@@ -1067,9 +1067,12 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
                     // The slide's page of the build's own layout.
                     None => (
                         &inline,
-                        owners
-                            .iter()
-                            .find_map(|o| extents.get(o)?.first().map(|(page, _)| *page)),
+                        Some(
+                            owners
+                                .iter()
+                                .find_map(|o| extents.get(o)?.first().map(|(page, _)| *page))
+                                .unwrap_or(usize::MAX),
+                        ),
                     ),
                 },
                 scale,
@@ -5751,7 +5754,9 @@ fn place(
             slide.behind.push(shape);
         }
         // An inline box's parts on the slide's page, where its lines set
-        // them; once for content written twice, whose parts share a node.
+        // them (all of them on a step's own pages, `None`; none where the
+        // slide's page is not known); once for content written twice,
+        // whose parts share a node.
         if let FreeKind::Inline(boxed) = &item.kind
             && drawn_inline.insert(boxed.source)
         {
