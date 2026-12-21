@@ -3027,6 +3027,7 @@ impl InlineShape {
             fill: self.fill,
             line: Some(self.line.clone()),
             provenance: self.provenance,
+            text: None,
         });
         Shape::Drawing {
             frame,

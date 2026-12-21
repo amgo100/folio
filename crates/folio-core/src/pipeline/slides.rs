@@ -1778,7 +1778,18 @@ fn rewrite(
         None => node.style.clone(),
     };
     // A float stays on its slide: it is set where it is written.
-    if matches!(node.name, NodeName::Element(_)) && floats.contains(&node.location) {
+    // So does a block a stylesheet places as one.
+    let placed = match styled.value(node, "placement") {
+        Some(folio_component::Value::Keyword(k)) => match k.as_str() {
+            "margin" => Some(false),
+            "here" => None,
+            _ => Some(true),
+        },
+        _ => None,
+    };
+    if matches!(node.name, NodeName::Element(_))
+        && placed.unwrap_or_else(|| floats.contains(&node.location))
+    {
         style = restyler.here(&style);
     }
     let holder = holds.contains(&key);

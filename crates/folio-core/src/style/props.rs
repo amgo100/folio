@@ -324,12 +324,8 @@ impl Properties {
 /// What a built-in property would do that no stage does yet, when a
 /// declaration sets it to `value` (`None` for a render template): the
 /// feature, for a warning that the declaration has no effect (SPEC §7.9).
-/// Its initial value, and the placements of floats that layout makes
-/// (`here`, `top`, `bottom`, `page`), ask for nothing, nor does
-/// `marker-position`, which layout reads (SPEC §4.5). Each entry goes with
-/// the work that reads the property: pages and running elements
-/// (§7.1, §7.8), the baseline grid (§7.3), margin notes and floats (§7.6)
-/// and text wrap (§7.7). The properties of animation and slides (§10, §11.3) are read
+/// Its initial value asks for nothing. Each entry goes with the work that
+/// reads the property: text wrap (§7.7). The properties of animation and slides (§10, §11.3) are read
 /// by no target yet: they are reported too, once per build and property
 /// ([`by_group`]); drawings read those of graphics (§9.2). Export properties are not: they change
 /// only Office files, whose writers read them. Nor is `width`: images read
@@ -347,17 +343,10 @@ pub(super) fn not_implemented(property: &Property, value: Option<&Value>) -> Opt
     ) {
         return None;
     }
-    if let Some(value) = value
-        && (*value == property.initial
-            || (property.name.name.as_str() == "placement"
-                && matches!(value, Value::Keyword(k)
-                    if matches!(k.as_str(), "here" | "top" | "bottom" | "page" | "wrap"))))
-    {
+    if value == Some(&property.initial) {
         return None;
     }
     Some(match property.name.name.as_str() {
-        // SPEC §7.6, §7.7: margin floats and text wrap.
-        "placement" => "floats in the margin",
         // SPEC §7.7: text wraps around a rectangle until contour wrap, on
         // one side, beside the top of the anchor's paragraph.
         "wrap-shape" => "text that wraps around a figure's outline",
@@ -892,7 +881,7 @@ static BUILTINS: LazyLock<Vec<Property>> = LazyLock::new(|| {
         "placement",
         any_of([
             Auto,
-            kw(&["here", "top", "bottom", "page", "wrap", "margin"]),
+            kw(&["here", "float", "top", "bottom", "page", "wrap", "margin"]),
         ]),
         Value::Auto,
         Layout,

@@ -81,6 +81,7 @@ mod inline_boxes;
 mod input_keys;
 mod inspect;
 mod layout;
+mod layout_roles;
 mod leak_default;
 mod leaks;
 mod limits;
