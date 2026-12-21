@@ -470,6 +470,7 @@ pub(super) fn applies_to(property: &Property) -> Applies {
             | "border-right"
             | "border-bottom"
             | "border-left"
+            | "border-radius"
             | "box-decoration-break" => Applies::Boxes,
             _ if property.group == GroupId::BLOCK || property.group == GroupId::EXTENT => {
                 Applies::Blocks

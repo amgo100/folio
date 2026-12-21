@@ -21,7 +21,7 @@ use folio_component::{Abs, FragmentItem, Paint, Path, Point, Shape, Stroke, Valu
 use folio_syntax::Span;
 use folio_text::Shaped;
 
-use super::master::{BlockBox, Sides};
+use super::master::{BlockBox, Radius, Sides};
 use super::paragraph::BoxMetrics;
 use crate::span_map::source_ref;
 use crate::style::{ComputedStyle, Properties};
@@ -41,6 +41,8 @@ pub(super) struct InlineBox {
     pub border: Sides<Option<Stroke>>,
     /// Its padding, by side.
     pub padding: Sides<Abs>,
+    /// The radii of its corners (`border-radius`), in CSS's order.
+    pub radius: [Radius; 4],
     /// Whether each part of it a line break makes is closed with the
     /// padding and borders of its sides (`box-decoration-break: clone`).
     pub clone: bool,
@@ -112,6 +114,7 @@ pub(super) fn boxes(paragraph: &TextParagraph, props: &Properties) -> EcoVec<Inl
                 background: block.background.clone(),
                 border: block.border.clone(),
                 padding: block.padding.clone(),
+                radius: block.radius,
                 clone,
             }
         })
@@ -223,6 +226,10 @@ pub(super) fn draw(
         }
         let source = source_ref(b.span);
         let origin = Point::new(x0, top);
+        if b.radius.iter().any(|r| !r.is_zero()) {
+            rounded(b, part, (w, h), origin, source, &mut out);
+            continue;
+        }
         if let Some(paint) = &b.background {
             out.push((
                 origin,
@@ -265,4 +272,61 @@ pub(super) fn draw(
         }
     }
     out
+}
+
+/// Draws a part of a box with rounded corners (SPEC §7.2): its background
+/// filling the rounded part and its borders along their middles, joined
+/// round the corners where they are stroked alike. Only the sides the part
+/// closes are rounded and have their borders, as with square corners. A
+/// ratio is of the part's shorter side where it is the whole box, and of
+/// its height, which every part shares, where a line break splits it, so
+/// that its corners are alike on each line (D-1631-3).
+fn rounded(
+    b: &InlineBox,
+    part: &LinePart,
+    (w, h): (Abs, Abs),
+    origin: Point,
+    source: folio_component::SourceRef,
+    out: &mut Vec<(Point, FragmentItem)>,
+) {
+    let whole = part.left && part.right;
+    let side = if whole { w.min(h) } else { h }.max(Abs::zero());
+    let mut r = b.radius.map(|r| r.resolve(side).to_pt());
+    if !part.left {
+        r[0] = 0.0;
+        r[3] = 0.0;
+    }
+    if !part.right {
+        r[1] = 0.0;
+        r[2] = 0.0;
+    }
+    let (w, h) = (w.to_pt(), h.to_pt());
+    let radii = folio_draw::fit_radii(w, h, r);
+    if let Some(paint) = &b.background {
+        let path = super::math::from_bez(&folio_draw::rounded_rect(w, h, radii));
+        out.push((
+            origin,
+            FragmentItem::shape(Shape::filled(path, paint.clone()), source),
+        ));
+    }
+    let has = |s: &Option<Stroke>, closed: bool| s.clone().filter(|_| closed);
+    let strokes = [
+        has(&b.border.top, true),
+        has(&b.border.right, part.right),
+        has(&b.border.bottom, true),
+        has(&b.border.left, part.left),
+    ];
+    let sides = [0, 1, 2, 3].map(|i| strokes[i].as_ref().map(|s| (s.thickness.to_pt(), s)));
+    for (path, i) in folio_draw::border_paths(w, h, radii, sides) {
+        let Some(stroke) = &strokes[i] else {
+            continue;
+        };
+        out.push((
+            origin,
+            FragmentItem::shape(
+                Shape::stroked(super::math::from_bez(&path), stroke.clone()),
+                source,
+            ),
+        ));
+    }
 }

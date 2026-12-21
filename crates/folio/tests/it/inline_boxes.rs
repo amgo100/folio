@@ -265,3 +265,62 @@ fn a_box_around_a_formula_reaches_as_far_as_the_formula() {
         height(&text)
     );
 }
+
+/// Whether a shape of the first page curves: a rounded corner.
+fn curved(world: &World) -> Vec<bool> {
+    let name = Name::new("a").unwrap();
+    let pages = folio::pages(world, Target::Pdf, Some(&name))
+        .unwrap()
+        .unwrap();
+    fn walk(fragment: &Fragment, out: &mut Vec<bool>) {
+        for (_, item) in &fragment.items {
+            match item {
+                FragmentItem::Group(group) => walk(group, out),
+                FragmentItem::Shape { shape, .. } => out.push(
+                    shape
+                        .path
+                        .0
+                        .iter()
+                        .any(|i| matches!(i, PathItem::CubicTo(..))),
+                ),
+                _ => {}
+            }
+        }
+    }
+    let mut out = Vec::new();
+    walk(&pages.pages[0].fragment, &mut out);
+    out
+}
+
+#[test]
+fn a_rounded_pill_draws_one_rounded_fill_and_outline() {
+    let world = world(
+        "A tag #pill[Higher] in a line.\n",
+        "pill { background: #dde6ff; border: 1pt solid #3355aa; padding: 1pt 4pt; \
+         border-radius: 50%; }\n",
+    );
+    let shapes = curved(&world);
+    // The fill and one closed outline, both rounded.
+    assert_eq!(shapes, vec![true, true]);
+    // The text stands where a square pill's does.
+    let square = drawn(
+        &self::world(
+            "A tag #pill[Higher] in a line.\n",
+            "pill { background: #dde6ff; border: 1pt solid #3355aa; padding: 1pt 4pt; }\n",
+        ),
+        "a",
+    );
+    let round = drawn(&world, "a");
+    assert_eq!(run(&round, "Higher"), run(&square, "Higher"));
+}
+
+#[test]
+fn a_rounded_box_broken_across_lines_rounds_only_its_closed_sides() {
+    let sheet = "pill { background: #fff27a; border: 1pt solid; padding: 0pt 3pt; \
+                 border-radius: 4pt; }\n";
+    let shapes = curved(&world(LONG, sheet));
+    // Two fills, each rounded on the side its part closes, and the borders
+    // of each part, which curve round its closed corners.
+    assert!(shapes.len() >= 4, "{shapes:?}");
+    assert!(shapes.iter().filter(|c| **c).count() >= 4, "{shapes:?}");
+}
