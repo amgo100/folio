@@ -391,7 +391,7 @@ pub fn backdrop(
 
 /// What a block's own grid draws in its box, as [`backdrop`] draws it, with
 /// its lines kept inside corners of `radii`.
-pub fn background_grid(
+pub(in crate::layout) fn background_grid(
     grid: &TextBackdrop,
     size: folio_component::Size,
     radii: folio_draw::Radii,
@@ -480,7 +480,7 @@ pub fn backdrop_slice(
 /// What a slice draws of a block's own grid, as [`backdrop_slice`] draws its
 /// part of a backdrop, with its lines kept inside the corners of `radii` of
 /// the box the slices make.
-pub fn grid_slice(
+pub(in crate::layout) fn grid_slice(
     backdrop: &TextBackdrop,
     stacked: folio_component::Size,
     offset: Abs,
