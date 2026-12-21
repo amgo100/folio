@@ -999,7 +999,7 @@ pub fn pages(db: &dyn Db, build: Build<'_>) -> Option<Pages> {
 /// pass, which the last step's build is resolved after: where a slide's
 /// content stands on its page changes no page number.
 fn last_step_tops(db: &dyn Db, build: Build<'_>) -> EcoVec<Aligned> {
-    if build.is_pass(db) {
+    if build.pass(db).is_some() {
         return EcoVec::new();
     }
     let slides = crate::pipeline::sequence(db, build)

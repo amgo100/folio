@@ -1,0 +1,51 @@
+#slide[
+  = What is a force?
+
+  A push or a pull that one object exerts on another.
+]
+
+#slide[
+  = Three laws
+
+  A body keeps its velocity while no resultant force acts.
+
+  #pause
+
+  Force is the rate of change of momentum.
+
+  #only("3-")[Forces come in pairs, equal and opposite.]
+]
+
+#slide[
+  Quiet work: ten minutes.
+]
+
+#slide(class: "foot")[
+  = Homework
+
+  Questions 1 to 4, for Tuesday.
+]
+
+#slide(class: "top")[
+  = Cards
+
+  #figure(class: "card")[The middle of a card.]
+
+  #figure(class: "card low")[The foot of a card.]
+]
+
+#slide[
+  = Units
+
+  #grid(header-rows: 1)[
+    | Quantity | Unit | Meaning |
+    |---|---|---|
+    #cell(rowspan: 2)[Force]
+    #cell[newton]
+    #cell[The force that gives a mass of one kilogram an acceleration of one
+      metre per second squared.]
+    #cell(class: "low")[dyne]
+    #cell[The same in grams and centimetres, a hundred thousandth of a newton,
+      met in older books.]
+  ]
+]

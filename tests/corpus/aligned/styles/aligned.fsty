@@ -1,0 +1,30 @@
+doc { font: "Source Sans 3"; font-size: 20pt; }
+
+slide-master "Centred" {
+  slide-size: 16:9;
+  body { align-content: center; }
+}
+
+slide-layout "Content" {
+  title: area(6%, 6%, 88%, 14%);
+  body: area(6%, 22%, 88%, 70%);
+}
+
+heading { slide-role: title; font-size: 32pt; space-before: 0pt; }
+
+slide.foot { align-content: end; }
+slide.top { align-content: start; }
+
+figure.card {
+  placement: here;
+  min-height: 90pt;
+  align-content: center;
+  padding: 8pt 12pt;
+  border: 1pt solid rgb("#1f5fa8");
+  background: rgb("#e9f1fa");
+}
+figure.low { align-content: end; }
+
+grid { column-tracks: 1fr 1fr 2fr; }
+cell { align-content: center; }
+cell.low { align-content: end; }

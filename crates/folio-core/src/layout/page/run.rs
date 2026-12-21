@@ -13,7 +13,7 @@ use folio_syntax::Span;
 use super::super::container::ContainerRead;
 use super::super::flow::{
     Band, BlockObject, Boundary, Caches, Constraint, Float, Flow, Item, KEEP, Leaf, Note,
-    ParagraphInfo, Part, UNBREAKABLE, Walk,
+    ParagraphInfo, Part, UNBREAKABLE, Walk, content_top,
 };
 use super::super::flow::{WrapRules, WrapSide};
 use super::super::footnote::{Carried, NOTE_SPLIT, NoteSet, Placement};
@@ -2210,13 +2210,7 @@ fn align_slide(
     let before = &run.leaves[start].before;
     let at = if start == 0 {
         let skip = (depth + before.opens()).checked_sub(stack.len())?;
-        let (open, _) = before
-            .parts
-            .iter()
-            .enumerate()
-            .filter(|(_, part)| matches!(part, Part::Open(..)))
-            .nth(skip)?;
-        open + 1 + usize::from(matches!(before.parts.get(open + 1), Some(Part::Solid(_))))
+        content_top(before, skip)?
     } else {
         before
             .parts

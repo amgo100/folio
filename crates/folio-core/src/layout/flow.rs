@@ -1371,37 +1371,29 @@ impl Flow {
 
     /// Moves the space [`Self::fill`] put at the foot of a block's content,
     /// part `at` of the boundary after its last leaf, to its top, as far as
-    /// the block's `align-content` asks. A slide's own box is aligned by
-    /// the page builder.
+    /// the block's `align-content` asks. The spaces at the edges of the
+    /// content go, as they do at the edges of a page and of a cell, so that
+    /// what is placed is what shows. A slide's own box is aligned by the
+    /// page builder.
     fn align(&mut self, fill: &Fill, at: usize) {
         let boxed = self.fill_box(fill);
-        if boxed.is_slide() {
-            return;
-        }
         let align = boxed.align_content;
-        let Some(&Part::Solid(left)) = self.boundary(fill.end).parts.get(at) else {
-            return;
-        };
-        let above = align.above(left);
-        if above == Abs::zero() {
+        if align == AlignContent::Start || boxed.is_slide() {
             return;
         }
         let first = &self.items[fill.first];
         let skip = fill.depth + first.before.opens() - first.stack.len();
-        if !lower(&mut self.items[fill.first].before, skip, above) {
+        let Some(top) = lower(&mut self.items[fill.first].before, skip, Abs::zero()) else {
             return;
-        }
-        if let Some(part) = self.boundary_mut(fill.end).parts.make_mut().get_mut(at) {
-            *part = Part::Solid(left - above);
-        }
-        // Space at the top can settle a space before an inner block that
-        // otherwise collapsed through it.
-        let over = self.content_height(fill) - fill.min;
-        if over > Abs::zero()
-            && let Some(Part::Solid(h)) = self.boundary_mut(fill.end).parts.make_mut().get_mut(at)
-        {
-            *h = (*h - over).max(Abs::zero());
-        }
+        };
+        settle_edge(self.items[fill.first].before.parts.make_mut()[top + 1..].iter_mut());
+        let foot = self.boundary_mut(fill.end).parts.make_mut();
+        settle_edge(foot[..at].iter_mut().rev());
+        foot[at] = Part::Solid(Abs::zero());
+        let left = fill.min - self.content_height(fill);
+        let above = align.above(left);
+        self.items[fill.first].before.parts.make_mut()[top] = Part::Solid(above);
+        self.boundary_mut(fill.end).parts.make_mut()[at] = Part::Solid(left - above);
     }
 
     /// The box of the block of `fill`.
@@ -1816,24 +1808,57 @@ fn forcing_block(item: &Item) -> Span {
 
 /// Puts solid space `by` tall at the top of the content of the block that
 /// starts `skip`th in `before`, below its padding and border: what the
-/// block holds stands lower, and the block's box stays. Whether such a
-/// block starts there.
-pub(super) fn lower(before: &mut Boundary, skip: usize, by: Abs) -> bool {
-    let Some((open, _)) = before
+/// block holds stands lower, and the block's box stays. The place of the
+/// space among the boundary's parts, if such a block starts there.
+fn lower(before: &mut Boundary, skip: usize, by: Abs) -> Option<usize> {
+    let at = content_top(before, skip)?;
+    before.parts.insert(at, Part::Solid(by));
+    Some(at)
+}
+
+/// Settles what stands at an edge of a block's content, `parts` from the
+/// edge inwards up to the first that takes room whatever stands around it:
+/// spaces go, and half the leading of the line there stays, even at the
+/// foot of a page.
+fn settle_edge<'a>(parts: impl Iterator<Item = &'a mut Part>) {
+    for part in parts {
+        match part {
+            Part::Space(space) => *space = Abs::zero(),
+            Part::Lead(h) => *part = Part::Solid(*h),
+            Part::Solid(h) | Part::Float(_, h) if *h != Abs::zero() => return,
+            Part::Open(..) | Part::Close | Part::Solid(_) | Part::Float(..) => {}
+        }
+    }
+}
+
+/// Where the content of the block that starts `skip`th in `before` starts
+/// among its parts: after the block's box and its padding and border.
+pub(super) fn content_top(before: &Boundary, skip: usize) -> Option<usize> {
+    let (open, _) = before
         .parts
         .iter()
         .enumerate()
-        .filter(|(_, p)| matches!(p, Part::Open(..)))
-        .nth(skip)
-    else {
-        return false;
-    };
-    // A block's start is its box, then its padding and border.
+        .filter(|(_, part)| matches!(part, Part::Open(..)))
+        .nth(skip)?;
     let inset = matches!(before.parts.get(open + 1), Some(Part::Solid(_)));
-    before
-        .parts
-        .insert(open + 1 + usize::from(inset), Part::Solid(by));
-    true
+    Some(open + 1 + usize::from(inset))
+}
+
+/// Places the content of a cell, a flow `height` tall unbroken, in rows
+/// `rows` tall as the cell's `align-content` says.
+fn align_cell(flow: &mut Flow, height: Abs, rows: Abs) {
+    let Some(item) = flow.items.first_mut() else {
+        return;
+    };
+    let align = match item.stack.first() {
+        Some((block, _)) => block.align_content,
+        None => return,
+    };
+    let above = align.above(rows - height);
+    if above.to_pt() <= 1e-6 {
+        return;
+    }
+    lower(&mut item.before, 0, above);
 }
 
 /// How tall a flow is, unbroken, from the top of its outermost box to the
@@ -3527,14 +3552,7 @@ impl Builder<'_> {
                     let mut flow = cells[i].1.clone();
                     // A cell's content stands in its rows' height as its
                     // `align-content` says (SPEC §7.4, D-1634-1).
-                    if let Some(item) = flow.items.first_mut()
-                        && let Some((block, _)) = item.stack.first()
-                    {
-                        let above = block.align_content.above(bottom - top - heights[i]);
-                        if above.to_pt() > 1e-6 {
-                            lower(&mut item.before, 0, above);
-                        }
-                    }
+                    align_cell(&mut flow, heights[i], bottom - top);
                     BandCell {
                         flow,
                         top,
