@@ -1353,17 +1353,20 @@ fn structure_of(block: &TextBlock, s: &Structure<'_>, in_note: bool) -> Tag {
         role = Role::Group;
     }
     // A note a component or the project declares is a note, as a sidenote
-    // is (#1334).
-    if block.margin && block.element.namespace.is_some() {
+    // is (#1334), wherever its `placement` sets it, and so is a declared
+    // block set in the margin (#966).
+    if (block.margin || block.note) && block.element.namespace.is_some() {
         role = Role::Note;
     }
     // The node of its span, as its boxes name it, with its instance.
     let mut tag = Tag::new(role, located(block.span, block.location));
     // A float may be drawn out of reading order (SPEC §7.5, #791); its
     // parts, such as its caption, are drawn inside its box.
-    // So is a run-in element, whose box is inside that of the paragraph it
-    // starts, though it is read before it (SPEC §7.2).
-    tag.float = (block.float || block.run_in.is_some()) && block.part.is_none();
+    // So are a block in the margin beside its flow (SPEC §7.6), and a run-in
+    // element, whose box is inside that of the paragraph it starts, though
+    // it is read before it (SPEC §7.2).
+    tag.float = (block.float || (block.margin && !in_note) || block.run_in.is_some())
+        && block.part.is_none();
     match role {
         Role::Heading => tag.text = block_text(block, text),
         // A space shows no formula, though it shares its location with the
