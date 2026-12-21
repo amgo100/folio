@@ -68,18 +68,25 @@ jobs:
       - run: rustup default "$RUST_TOOLCHAIN"
       - uses: ./.github/actions/playwright
       # Some tests are skipped where a tool is missing. Here none may be:
-      # the compiler of the viewer's bundle, a display for Studio in
-      # Electron, and user namespaces for Chromium's sandbox.
+      # LibreOffice and Poppler for Office packages, the TypeScript compiler
+      # for the viewer's bundle, a display for Studio in Electron, and user
+      # namespaces for Chromium's sandbox.
       - name: Tools the tests look for
         run: |
+          sudo apt-get update -q
+          sudo apt-get install -qy --no-install-recommends \
+            libreoffice-writer libreoffice-impress poppler-utils xvfb
           npm ci --ignore-scripts --no-audit --no-fund
           echo "$PWD/node_modules/.bin" >> "$GITHUB_PATH"
-          xvfb-run --help >/dev/null
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      - name: Check that they are there
+        run: |
+          for tool in soffice pdftotext pdftoppm pdfimages xvfb-run tsc; do
+            command -v "$tool"
+          done
       - uses: Swatinem/rust-cache@2201cc584a476d1b508be977bbe4b7d1c7a52e9c # v2.9.3
         with:
           save-if: ${{ github.ref == 'refs/heads/main' }}
-      - run: tsc --version
       - run: scripts/check.sh --only test
       - name: Disk left
         if: always()

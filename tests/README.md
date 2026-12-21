@@ -92,7 +92,8 @@ push to the pull request cancels the run of the one before. The jobs use
 the Rust version `RUST_TOOLCHAIN` names in the workflow; raise it there,
 with the lints a newer clippy brings fixed in the same pull request. Tests
 that are skipped where a tool is missing must run there, so the jobs fail
-when Playwright, its Chromium, Electron or `xvfb-run` is missing.
+when Playwright, its Chromium, Electron, `xvfb-run`, LibreOffice or
+Poppler is missing.
 
 Before a push, run `cargo fmt --all --check`, clippy on the crates you
 changed and the tests your change affects. CI has no Windows, macOS or
