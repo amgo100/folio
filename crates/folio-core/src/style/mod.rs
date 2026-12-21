@@ -91,7 +91,7 @@ pub use self::template::{
 };
 pub(crate) use self::tree::master_view;
 pub use self::tree::{
-    AnimationStates, GeneratedDrawing, MINOR_TICK_PART, MasterStyle, NOTE_PART, Styled, StyledNode,
+    AnimationStates, GeneratedDrawing, MINOR_TICK_PART, FurnitureParts, MasterStyle, PieceStyle, NOTE_PART, Styled, StyledNode,
     TICK_PART, VECTOR_PART, cell_columns, font_declaration, font_declarations, generated_drawings,
     pre_pass, slide_masters, styles,
 };

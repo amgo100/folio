@@ -1281,8 +1281,14 @@ fn part_names(host: Option<&ComponentHost>) -> BTreeSet<Name> {
     }
     // The parts render templates make (SPEC §5.3).
     out.extend(TEMPLATE_PARTS.iter().filter_map(|name| Name::new(name)));
-    // A page's header and footer (SPEC §7.1).
-    out.extend(FURNITURE.iter().filter_map(|name| Name::new(name)));
+    // A page's header and footer (SPEC §7.1), and their items and pieces
+    // (D-1331-1).
+    out.extend(
+        FURNITURE
+            .iter()
+            .chain(&FURNITURE_PARTS)
+            .filter_map(|name| Name::new(name)),
+    );
     // An axis's ticks (SPEC §9.1).
     out.extend(
         [super::TICK_PART, super::MINOR_TICK_PART]
@@ -1718,7 +1724,14 @@ impl<'a> Compiler<'a> {
         }
         let reasons: Vec<Option<Inapplicable>> = selectors
             .iter()
-            .map(|selector| self.inapplicable(applies, selector))
+            .map(|selector| {
+                // A core property, by its name; a component's by none.
+                let name = match &property.name.namespace {
+                    None => property.name.name.as_str(),
+                    Some(_) => "",
+                };
+                self.inapplicable(applies, name, selector)
+            })
             .collect();
         if reasons.iter().all(Option::is_none) || self.is_initial(property, value, false) {
             return false;
@@ -1797,7 +1810,12 @@ impl<'a> Compiler<'a> {
     }
 
     /// Why a property cannot apply to what a selector matches, if it cannot.
-    fn inapplicable(&self, applies: Applies, selector: &Selector) -> Option<Inapplicable> {
+    fn inapplicable(
+        &self,
+        applies: Applies,
+        property: &str,
+        selector: &Selector,
+    ) -> Option<Inapplicable> {
         let (_, subject) = selector.steps.last()?;
         let page = subject.name == Some(NodeName::Page);
         // A compound selector with `page` in it was left out (`selector`).
@@ -1816,7 +1834,12 @@ impl<'a> Compiler<'a> {
         }
         // A page's header and footer take `content` and the text and
         // paragraph properties; their boxes are not drawn.
-        if is_furniture(&selector.steps) && matches!(applies, Applies::Blocks | Applies::Images) {
+        if is_furniture(&selector.steps)
+            && matches!(applies, Applies::Blocks | Applies::Images)
+            && !(applies == Applies::Blocks
+                && is_furniture_piece(&selector.steps)
+                && PIECE_BOX.contains(&property))
+        {
             return Some(Inapplicable::Furniture);
         }
         match applies {
@@ -3196,23 +3219,78 @@ pub(super) fn page_view() -> NodeView {
     }
 }
 
-/// Whether a selector of two steps names a page's header or footer:
-/// `page header`, `page.landscape > footer`. The page's furniture is
-/// matched as a part of the page, and only so.
+/// Whether a selector names a page's header or footer, or an item or a
+/// piece of one: `page header`, `page.landscape > footer`, `page header
+/// start`, `page footer piece.stamp`, `page header end piece.stamp`
+/// (D-1331-1). The page's furniture is matched as parts of the page, and
+/// only so.
 pub(super) fn is_furniture(steps: &[(Option<ast::Combinator>, Compound)]) -> bool {
-    let [
-        (_, page),
-        (Some(ast::Combinator::Descendant | ast::Combinator::Child), part),
-    ] = steps
-    else {
+    let related = |c: &Option<ast::Combinator>| {
+        matches!(
+            c,
+            Some(ast::Combinator::Descendant | ast::Combinator::Child)
+        )
+    };
+    let named = |compound: &Compound, names: &[&str]| {
+        matches!(&compound.name, Some(NodeName::Part(name)) if names.contains(&name.as_str()))
+    };
+    let Some(((_, page), rest)) = steps.split_first() else {
         return false;
     };
-    page.name == Some(NodeName::Page)
-        && matches!(&part.name, Some(NodeName::Part(name)) if FURNITURE.contains(&name.as_str()))
+    if page.name != Some(NodeName::Page) || !rest.iter().all(|(c, _)| related(c)) {
+        return false;
+    }
+    match rest {
+        [(_, part)] => named(part, &FURNITURE),
+        [(_, part), (_, item)] => named(part, &FURNITURE) && named(item, &FURNITURE_PARTS),
+        [(_, part), (_, item), (_, piece)] => {
+            named(part, &FURNITURE)
+                && named(item, &FURNITURE_ITEMS)
+                && named(piece, &[FURNITURE_PIECE])
+        }
+        _ => false,
+    }
 }
 
 /// The parts of a page (SPEC §7.1).
 pub(crate) const FURNITURE: [&str; 2] = ["header", "footer"];
+
+/// The items of a header or footer, set at the start, the centre and the
+/// end of its line (SPEC §7.8, D-1331-1).
+pub(crate) const FURNITURE_ITEMS: [&str; 3] = ["start", "center", "end"];
+
+/// The part of a header or footer that `piece(..)` prints (D-1331-1).
+pub(crate) const FURNITURE_PIECE: &str = "piece";
+
+/// The parts inside a header or footer: its items and its pieces.
+const FURNITURE_PARTS: [&str; 4] = ["start", "center", "end", FURNITURE_PIECE];
+
+/// The box properties a piece of furniture takes (D-1331-1).
+const PIECE_BOX: [&str; 14] = [
+    "padding",
+    "padding-top",
+    "padding-right",
+    "padding-bottom",
+    "padding-left",
+    "padding-start",
+    "padding-end",
+    "border",
+    "border-top",
+    "border-right",
+    "border-bottom",
+    "border-left",
+    "background",
+    "border-radius",
+];
+
+/// Whether a furniture selector's subject is a piece, which takes a box:
+/// padding, borders and a background (D-1331-1).
+fn is_furniture_piece(steps: &[(Option<ast::Combinator>, Compound)]) -> bool {
+    is_furniture(steps)
+        && steps.last().is_some_and(
+            |(_, c)| matches!(&c.name, Some(NodeName::Part(name)) if name.as_str() == FURNITURE_PIECE),
+        )
+}
 
 /// A subject compound written out for a warning: its element's name, its
 /// first class or its label, in code.
