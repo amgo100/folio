@@ -413,3 +413,20 @@ fn an_empty_overlaid_answer_breaks_as_its_space_does() {
         );
     }
 }
+
+#[test]
+fn an_overlaid_answer_without_lines_keeps_or_reports_its_space() {
+    let of = |body: &str| {
+        let world = world(
+            "figure.answer { display: overlay; space-height: 60mm; }",
+            &format!("Find it.\n\n#figure(class: \"answer\")[{body}]\n"),
+        );
+        let (document, report) = compile(&world);
+        (
+            exact_empty(&paragraphs(&document)).len(),
+            format!("{report:?}"),
+        )
+    };
+    assert_eq!(of(""), (1, false));
+    assert_eq!(of("It is 4."), (0, true));
+}

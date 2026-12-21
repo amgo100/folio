@@ -535,11 +535,22 @@ impl<'a> Cx<'a> {
     fn sized(&mut self, block: &TextBlock, start: usize) {
         let props = self.props;
         let boxed = block_box(props, block);
-        // What `display: overlay` shows is set without its ruled lines.
-        if boxed.overlay && boxed.rules.is_some() && self.drafts.len() > start {
+        let space = match block.style.value(props, props.builtin("space-height")) {
+            Some(Value::Length(l)) if boxed.overlay => *l,
+            _ => Abs::zero(),
+        };
+        // What `display: overlay` shows is set without the space under it.
+        let lost = match &boxed.rules {
+            Some(_) => Some("rule-lines"),
+            None => (space > Abs::zero()).then_some("space-height"),
+        };
+        if boxed.overlay
+            && self.drafts.len() > start
+            && let Some(property) = lost
+        {
             let at = self.id(block.span, block.location);
             self.omitted.push(folio_ooxml::docx::Omitted {
-                property: "rule-lines".into(),
+                property: property.into(),
                 element: block.element.to_string(),
                 at: Some(at),
             });
@@ -548,7 +559,7 @@ impl<'a> Cx<'a> {
         if self.ruled_lines(block, boxed.overlay) || self.drafts.len() > start {
             return;
         }
-        let height = boxed.min_height;
+        let height = boxed.min_height.max(space);
         if height <= Abs::zero() {
             return;
         }

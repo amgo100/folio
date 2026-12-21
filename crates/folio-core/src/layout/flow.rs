@@ -3949,6 +3949,7 @@ impl Builder<'_> {
                 && boxed.break_before == BreakBefore::Auto
                 && boxed.min_height == Abs::zero()
                 && boxed.rules.is_none()
+                && !boxed.overlay
                 && boxed.extend == Extend::None
                 && boxed.grid_snap == GridSnap::Auto
                 && b.table.is_none()
