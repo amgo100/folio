@@ -865,6 +865,99 @@ fn blocks(
     out
 }
 
+/// Cuts the header row of each table whose header is a tab, narrower than
+/// its element (D-1632-1), to the tab's box as layout sets it: the tab a
+/// cell of its width, with its fill and borders, and the rest of the row
+/// empty cells of the element's own look, so that the tab stands where
+/// Folio draws it, at the start, the middle or the end of the box. The
+/// body row spans the row's cells. The tab's cell keeps only its own
+/// padding as margins, the element's being the cells before and after it.
+pub(super) fn fit_tabs(cx: &mut Cx<'_>, pages: &folio_core::layout::Pages) {
+    fn outermost(
+        fragment: &folio_component::Fragment,
+        location: Location,
+    ) -> Option<&folio_component::Fragment> {
+        for (_, item) in &fragment.items {
+            if let folio_component::FragmentItem::Group(group) = item {
+                if group.location() == location && !group.artifact {
+                    return Some(group);
+                }
+                if let Some(found) = outermost(group, location) {
+                    return Some(found);
+                }
+            }
+        }
+        None
+    }
+    for (element, header, index) in std::mem::take(&mut cx.tabs) {
+        let Some(boxed) = pages
+            .pages
+            .iter()
+            .find_map(|page| outermost(&page.fragment, element))
+        else {
+            continue;
+        };
+        let Some((at, tab, _)) = super::rounded::part_box(boxed, header) else {
+            continue;
+        };
+        let Some(Some(draft)) = cx.tables.drafts.get_mut(index) else {
+            continue;
+        };
+        let total = draft.columns.iter().sum::<u32>();
+        let tab_width = twips(tab.size.width).clamp(20, total);
+        let lead = twips(at.x).min(total - tab_width);
+        let trail = total - tab_width - lead;
+        if lead == 0 && trail == 0 {
+            continue;
+        }
+        if draft.rows.len() > 2 {
+            continue;
+        }
+        let Some(row) = draft.rows.first_mut().filter(|r| r.cells.len() == 1) else {
+            continue;
+        };
+        let mut cell = row.cells.remove(0);
+        // The element's margins at the sides are the empty cells' now.
+        if let Some(margins) = cell.format.margins.as_mut() {
+            let look = draft.look.margins;
+            margins.left = margins.left.saturating_sub(look.left);
+            margins.right = margins.right.saturating_sub(look.right);
+        }
+        cell.width = tab_width;
+        let empty = |width: u32, content: usize| CellDraft {
+            span: 1,
+            merge: RowMerge::None,
+            width,
+            format: CellFormat {
+                margins: Some(Margins::default()),
+                ..CellFormat::default()
+            },
+            content: content..content,
+        };
+        let start = cell.content.start;
+        let end = cell.content.end;
+        let mut columns = Vec::new();
+        if lead > 0 {
+            row.cells.push(empty(lead, start));
+            columns.push(lead);
+        }
+        row.cells.push(cell);
+        columns.push(tab_width);
+        if trail > 0 {
+            row.cells.push(empty(trail, end));
+            columns.push(trail);
+        }
+        let span = u32::try_from(columns.len()).unwrap_or(1);
+        for body in draft.rows.iter_mut().skip(1) {
+            for cell in &mut body.cells {
+                cell.span = span;
+                cell.width = total;
+            }
+        }
+        draft.columns = columns;
+    }
+}
+
 /// Writes an element shown with a render template of a header and a body
 /// as a one-cell table (SPEC §5.3, #983): its header the first row, the
 /// rest of what it holds the second ([`super::templates::body`]), unless
@@ -1036,6 +1129,17 @@ pub(super) fn framed<'a>(cx: &mut Cx<'a>, block: &'a TextBlock, header: Option<&
         block.style.value(props, props.builtin("breakable")),
         Some(Value::Bool(false))
     );
+    // A header that `width` makes narrower than its element is a tab: its
+    // row is cut to its width once layout has set it ([`fit_tabs`]).
+    if let Some(header) = header
+        && !behind
+        && !matches!(
+            header.style.value(props, props.builtin("width")),
+            None | Some(Value::Auto)
+        )
+    {
+        cx.tabs.push((block.location, header.location, index));
+    }
     let (outer, depth) = (cx.width, cx.depth);
     let mut rows = Vec::with_capacity(2);
     let mut header_cell = 0;

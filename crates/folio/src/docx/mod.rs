@@ -227,6 +227,7 @@ pub(crate) fn document(db: &dyn Db, build: Build<'_>) -> Option<Made> {
         boxes: Default::default(),
         behind: Default::default(),
         fitted: Vec::new(),
+        tabs: Vec::new(),
         framed_mid: Default::default(),
         pictures: Vec::new(),
         from_pages: Vec::new(),
@@ -626,7 +627,11 @@ struct Cx<'a> {
     /// drafts of their paragraphs, which are indented to the box layout
     /// gives them ([`body::fit`]), inner blocks before the blocks around
     /// them (D-1632-1).
-    fitted: Vec<(Location, std::ops::Range<usize>, ProvenanceId, String)>,
+    fitted: Vec<body::Fitted>,
+    /// The headers that `width` makes narrower than their element, a tab,
+    /// by the element, the header and the table that frames them, whose
+    /// header row is cut to the tab's width ([`tables::fit_tabs`]).
+    tabs: Vec<(Location, Location, usize)>,
     /// Where the body of each rounded block written with its header in a
     /// box of its own starts, by draft ([`rounded`]).
     framed_mid: HashMap<Location, usize>,

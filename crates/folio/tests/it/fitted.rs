@@ -264,3 +264,32 @@ fn word_indents_a_fitted_block_to_its_box() {
     let plain = document("chip { background: #e0e0e0; }\n", "#chip[Kinetic energy]\n");
     assert!(!plain.contains("w:ind "), "{plain}");
 }
+
+/// A framed element's fitted header is a cell as wide as its tab beside an
+/// empty one, and a fitted box in a template's row cell is indented from
+/// the cell's sides (D-1632-1).
+#[test]
+fn word_cuts_a_fitted_tab_and_indents_a_box_in_a_cell() {
+    let tab = document(
+        "render card { header: strong(field(label)); body: slot(); }\n\
+         card > header { width: 40mm; background: #1f5fa8; padding: 0pt; }\n\
+         card > paragraph { background: #e8eef7; }\n",
+        "#card[Momentum is conserved.]\n",
+    );
+    // 40mm is 2268 twentieths of a point: the tab's cell, with its fill.
+    assert!(tab.contains(r#"<w:gridCol w:w="2268"/>"#), "{tab}");
+    assert!(
+        tab.contains(r#"<w:tcW w:w="2268" w:type="dxa"/><w:shd w:val="clear" w:color="auto" w:fill="1F5FA8"/>"#),
+        "{tab}"
+    );
+    let cell = document(
+        "render card { header: row(box(strong(field(label))), field(label)); body: slot(); }\n\
+         card box { width: 40mm; }\n",
+        "#card[Momentum is conserved.]\n",
+    );
+    // The box stands at the start of its cell, the rest of the cell after it.
+    let at = cell.find("Key idea").expect("the box's text");
+    let before = &cell[..at];
+    let ind = &before[before.rfind("<w:ind ").expect("an indent")..];
+    assert!(ind.starts_with(r#"<w:ind w:left="0" w:right=""#), "{ind}");
+}

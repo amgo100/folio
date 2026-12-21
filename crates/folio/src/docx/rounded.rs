@@ -160,7 +160,7 @@ fn laid(pages: &folio_core::layout::Pages, location: Location) -> Option<(&Fragm
 /// template made, such as its header, which carries its location; with
 /// where it stands in the element's box and where the next box, the
 /// body's, starts.
-fn part_box(element: &Fragment, location: Location) -> Option<(Point, &Fragment, Abs)> {
+pub(super) fn part_box(element: &Fragment, location: Location) -> Option<(Point, &Fragment, Abs)> {
     let mut items = element.items.iter().filter_map(|(at, item)| match item {
         FragmentItem::Group(group) if !group.artifact => Some((*at, group)),
         _ => None,
