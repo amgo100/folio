@@ -9,6 +9,7 @@ styles = ["styles/fitted.fsty"]
 # #1632): a label tab that shrinks to its text in the corner of its block,
 # a header row with a tab and a tag at its right, and chips and narrowed
 # blocks placed by `align`. In Word a fitted block's paragraphs are
-# indented to its box, and a tab is a text box of the tab's width.
+# indented to its box, and a tab is a cell or, with rounded corners, a
+# text box as wide as the tab.
 [variants.notes]
 targets = ["pdf", "docx"]
