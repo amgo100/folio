@@ -397,7 +397,7 @@ pub fn paint(
         }
     }
     // The text at the view's values.
-    if let Some((old, new)) = texts(db, build, site, view)
+    if let Some((old, new, case, lang)) = texts(db, build, site, view)
         && old != new
     {
         let base = out.as_ref().unwrap_or(fragment);
@@ -406,7 +406,7 @@ pub fn paint(
             let face = fonts.faces().get(usize::try_from(run.font.0).ok()?)?;
             let font = face.font()?;
             let font = db.text_cache().font(font.data(), font.index())?;
-            Some(shape(&font, text))
+            Some(shape(&font, text, case, &lang))
         };
         let held: HashSet<Location> = site.held.iter().copied().collect();
         if let Some(changed) = retext(base, &held, location, &old, &new, &shape) {
@@ -418,14 +418,15 @@ pub fn paint(
 
 /// The text an element shows at its defaults and at a view's values, as
 /// the text stage sets it: words in the document's language, numbers in
-/// the number format of the element's text. `None` for an element whose
-/// text does not depend on its values.
+/// the number format of the element's text, with the case its letters
+/// are set in and their language. `None` for an element whose text does
+/// not depend on its values.
 fn texts(
     db: &dyn Db,
     build: Build<'_>,
     site: &Site,
     view: &View,
-) -> Option<(EcoString, EcoString)> {
+) -> Option<(EcoString, EcoString, folio_text::Case, Lang)> {
     let project = build.project(db);
     let host = component_host(db, project).as_ref()?;
     let element = &site.element;
@@ -454,6 +455,8 @@ fn texts(
     Some((
         plain_pieces(&old, element, &language, &format, db, project),
         plain_pieces(&new, element, &language, &format, db, project),
+        crate::text::case_of(value("text-transform")),
+        lang,
     ))
 }
 
@@ -467,9 +470,15 @@ fn find_styled(node: &StyledNode, location: Location) -> Option<&StyledNode> {
         .find_map(|child| find_styled(child, location))
 }
 
-/// Shapes a text, left to right, in one font: its glyphs in font units,
-/// with the size of the font's em square.
-fn shape(font: &folio_text::TextFont, text: &str) -> (Vec<folio_text::Glyph>, u16) {
+/// Shapes a text, left to right, in one font and in the case its letters
+/// are set in (D-1339-1): its glyphs in font units, with the size of the
+/// font's em square.
+fn shape(
+    font: &folio_text::TextFont,
+    text: &str,
+    case: folio_text::Case,
+    lang: &Lang,
+) -> (Vec<folio_text::Glyph>, u16) {
     let paragraph = Paragraph {
         text: text.into(),
         segments: EcoVec::from([Segment {
@@ -477,9 +486,10 @@ fn shape(font: &folio_text::TextFont, text: &str) -> (Vec<folio_text::Glyph>, u1
             kind: SegmentKind::Text {
                 font: Some(font.clone()),
                 features: EcoVec::new(),
-                case: folio_text::Case::AsWritten,
+                case,
             },
-            lang: None,
+            // The language decides only the case mappings here.
+            lang: (case != folio_text::Case::AsWritten).then(|| lang.clone()),
             hyphenate: false,
         }]),
     };

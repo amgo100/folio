@@ -258,12 +258,9 @@ pub(crate) fn shape_run(text: &str, range: Range<usize>, props: &RunProps<'_>) -
     // it is written as: one written character may be several (`ß` is
     // `SS`), which share its cluster.
     let mut buffer = Buffer::new();
-    for (i, c) in text[range.clone()].char_indices() {
-        let cluster = (range.start + i) as u32;
-        case::map(c, props.case, props.lang, |m| {
-            buffer.push(u32::from(m), cluster)
-        });
-    }
+    case::map_range(text, range.clone(), props.case, props.lang, |m, at| {
+        buffer.push(u32::from(m), at as u32)
+    });
     buffer.set_direction(if props.rtl {
         Direction::RightToLeft
     } else {
