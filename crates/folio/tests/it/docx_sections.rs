@@ -615,3 +615,47 @@ fn an_item_s_own_look_is_direct_formatting() {
         "{report:?}"
     );
 }
+
+/// A running mark after text in an item stands where the item prints it,
+/// in the item's look, and the item keeps its header's look.
+#[test]
+fn an_item_keeps_its_header_s_look_and_its_marks() {
+    let world = world(
+        "page header { color: #666666; font-weight: bold; }\n\
+         page header start { content: \"Physics\"; }\n\
+         page header end { content: \"By \" field(doc.title) \" \u{2013} \" last-mark(section); \
+         color: #336699; }\n",
+        "#doc(title: [Forces])\n\n= Waves\n\nSome text.\n",
+    );
+    let (parts, messages) = compile(&world);
+    assert!(messages.is_empty(), "{messages:?}");
+    let found = sections(part(&parts, "word/document.xml"));
+    let header = referenced(&parts, found[0], "headerReference", "default");
+    // Nothing undoes the header style's colour and weight.
+    assert!(!header.contains("000000"), "{header}");
+    assert!(!header.contains(r#"<w:b w:val="0"/>"#), "{header}");
+    let title = header.find("> TITLE <").expect(header);
+    let mark = header.find("STYLEREF").expect(header);
+    assert!(title < mark, "{header}");
+    // The mark's field runs in the item's colour.
+    let field = &header[mark.saturating_sub(200)..mark];
+    assert!(field.contains("336699"), "{header}");
+}
+
+/// Masters whose items print alike but look different keep their own
+/// looks.
+#[test]
+fn left_and_right_items_keep_their_own_looks() {
+    let world = world(
+        "page { sides: two; }\n\
+         page header end { content: \"Page \" page-number(); }\n\
+         page:left header end { color: #cc0000; }\n",
+        &format!("{BODY}\n#pagebreak()\n\nMore.\n"),
+    );
+    let (parts, _) = compile(&world);
+    let found = sections(part(&parts, "word/document.xml"));
+    let right = referenced(&parts, found[0], "headerReference", "default");
+    let left = referenced(&parts, found[0], "headerReference", "even");
+    assert!(!right.contains("CC0000"), "{right}");
+    assert!(left.contains("CC0000"), "{left}");
+}

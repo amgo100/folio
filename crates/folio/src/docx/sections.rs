@@ -704,13 +704,35 @@ pub(super) fn finish(
         .map(|b| paragraph_of(b).clone())
         .collect();
     let at = |draft: usize| blocks.get(draft).map(|&b| b - start);
+    // Each paragraph's placeholders, by place: the marks' fields, counted
+    // as the draft counts them, as runs it held apart may be joined.
+    let placeholders: Vec<Vec<usize>> = furniture
+        .iter()
+        .map(|p| {
+            (0..p.content.len())
+                .filter(|&i| matches!(&p.content[i], Inline::Field(f) if f.instruction.is_empty()))
+                .collect()
+        })
+        .collect();
     for mark in &made.pending {
         let field = style_ref(cx, body, styles, &mark.name, mark.last);
-        let Some(paragraph) = at(mark.draft).and_then(|i| furniture.get_mut(i)) else {
+        let Some(index) = at(mark.draft) else {
+            continue;
+        };
+        let Some(&at) = placeholders.get(index).and_then(|p| p.get(mark.inline)) else {
+            continue;
+        };
+        let Some(paragraph) = furniture.get_mut(index) else {
             continue;
         };
         match field {
-            Some(field) => paragraph.content[mark.inline] = Inline::Field(field),
+            Some(mut field) => {
+                // In the look of the item it stands in.
+                if let Inline::Field(placeholder) = &paragraph.content[at] {
+                    field.format = placeholder.format.clone();
+                }
+                paragraph.content[at] = Inline::Field(field);
+            }
             None => omit(cx, mark.function, &mark.element),
         }
     }
@@ -784,8 +806,9 @@ fn omit(cx: &mut Cx<'_>, property: &str, element: &str) {
 
 /// A running mark's field, made once the body's styles are.
 struct Pending {
-    /// The draft of the furniture paragraph and the index of the field in
-    /// it.
+    /// The draft of the furniture paragraph, and which of its
+    /// placeholder fields (fields without an instruction) is the mark's,
+    /// counted from 0.
     draft: usize,
     inline: usize,
     /// The element whose marks it prints, and whether the last.
@@ -847,7 +870,16 @@ fn furniture(
         ),
         false => value.clone().unwrap_or(Value::None),
     };
-    let key = (part, shown, run.clone(), paragraph.clone(), page);
+    // The items' and pieces' styles too, which another master may give
+    // the same content.
+    let key = (
+        part,
+        shown,
+        run.clone(),
+        paragraph.clone(),
+        page,
+        parts.clone(),
+    );
     if let Some((_, draft)) = cx.furniture_looks.iter().find(|(k, _)| *k == key) {
         return *draft;
     }
@@ -908,10 +940,8 @@ fn furniture(
         // The marks' places, after tidying, which keeps every field, in
         // order.
         let draft = cx.drafts.len();
-        let placeholders = (0..content.len()).filter(
-            |&i| matches!(&content[i], Item::Inline(Inline::Field(f)) if f.instruction.is_empty()),
-        );
-        for (inline, (_, name, function)) in placeholders.zip(marks) {
+        // Each mark is a placeholder, in order; no other is.
+        for (inline, (_, name, function)) in marks.into_iter().enumerate() {
             pending.push(Pending {
                 draft,
                 inline,
@@ -979,7 +1009,10 @@ fn write_furniture(
     let own = styles::run_format(props, style, &cx.refs);
     // A field's look: an item's own beyond its part's.
     let field_format = match place.styled {
-        Some(part) => styles::run_diff(&own, part),
+        Some(part) => styles::run_diff(
+            &styles::complete_run(&own, &cx.defaults),
+            &styles::complete_run(part, &cx.defaults),
+        ),
         None => RunFormat::default(),
     };
     // Word sets capitals itself (`w:caps`), but has no small letters of
@@ -1007,10 +1040,11 @@ fn write_furniture(
         };
         content.push(match place.styled {
             None => Item::Inline(Inline::Run(Run::new(&text, provenance))),
-            Some(part) => Item::Styled {
+            Some(_) => Item::Styled {
                 run: Run {
                     text,
-                    format: styles::run_diff(&own, part),
+                    // Complete, as `Made::run` diffs it with the style.
+                    format: styles::complete_run(&own, &cx.defaults),
                     provenance,
                 },
                 math: None,
@@ -1369,6 +1403,13 @@ fn style_ref(
 /// The furniture drafts made so far, by their content, look and page
 /// number: each its draft, or `None` where it prints nothing.
 pub(super) type Looks = Vec<(
-    (&'static str, Value, RunFormat, ParagraphFormat, u32),
+    (
+        &'static str,
+        Value,
+        RunFormat,
+        ParagraphFormat,
+        u32,
+        FurnitureParts,
+    ),
     Option<usize>,
 )>;
