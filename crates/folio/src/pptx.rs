@@ -199,6 +199,8 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
         stepped: Vec::new(),
         opened: HashMap::new(),
         enclosing: Vec::new(),
+        enclosing_names: Vec::new(),
+        direct: Vec::new(),
         title_part: None,
         title_font: None,
         on_template: false,
@@ -1219,6 +1221,7 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
                 cx.stepped.iter().chain(&footer_text),
             ),
             pictures: std::mem::take(&mut cx.render.pictures),
+            direct: std::mem::take(&mut cx.direct),
             sections,
             others: others.into_iter().map(|(_, master)| master).collect(),
         },
@@ -2652,6 +2655,10 @@ struct Cx<'a> {
     opened: HashMap<Location, [Option<Location>; 2]>,
     /// The blocks being written, outermost first.
     enclosing: Vec<Location>,
+    /// Their elements' names, for the export report.
+    enclosing_names: Vec<String>,
+    /// What the slides hold as fixed text, for the export report.
+    direct: Vec<folio_ooxml::docx::Direct>,
     /// The part of a template that is the slide's title, which its body
     /// leaves out.
     title_part: Option<&'a TextBlock>,
@@ -3464,7 +3471,9 @@ impl<'a> Cx<'a> {
             }
         }
         self.enclosing.push(block.location);
+        self.enclosing_names.push(block.element.to_string());
         self.block_inner(block, base, fonts, depth, body, free, lists);
+        self.enclosing_names.pop();
         self.enclosing.pop();
         self.columns = columns;
         if hides {
@@ -4675,7 +4684,8 @@ impl<'a> Cx<'a> {
                         // PowerPoint sets capitals itself (`cap`), but has
                         // no small letters of its own: they are written so
                         // (D-1339-1).
-                        if *case == folio_text::Case::Lower {
+                        let lowered = *case == folio_text::Case::Lower;
+                        if lowered {
                             piece =
                                 folio_text::case::transform(&piece, *case, segment.lang.as_ref());
                         }
@@ -4699,6 +4709,14 @@ impl<'a> Cx<'a> {
                             shown = Shown::Hidden;
                         }
                         let id = self.id(paragraph.span, location);
+                        if lowered {
+                            self.direct.push(folio_ooxml::docx::Direct {
+                                property: "text-transform".to_owned(),
+                                element: self.enclosing_names.last().cloned().unwrap_or_default(),
+                                reason: folio_ooxml::report::DirectReason::FixedText,
+                                at: id,
+                            });
+                        }
                         if let Some(source) = source {
                             let exact = source.within.len() == source.range.len();
                             let within = match exact {

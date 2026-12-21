@@ -690,6 +690,9 @@ pub struct Deck {
     /// The drawings written as pictures where shapes were asked for, for
     /// the export report.
     pub pictures: Vec<crate::shapes::Fallback>,
+    /// What the slides format directly, or hold as fixed text, for the
+    /// export report.
+    pub direct: Vec<crate::docx::Direct>,
     /// The sections of the slides, in order (SPEC §11.3): PowerPoint's
     /// sections, which its slide sorter and outline show. Each holds the
     /// slides from its first up to the next section's first. Slides before
@@ -1757,6 +1760,14 @@ impl Deck {
         let mut media = Media::new("/ppt/media");
         let mut log = ProvenanceLog::new();
         let mut report = ExportReport::new();
+        for direct in &self.direct {
+            report.direct(
+                &direct.property,
+                &direct.element,
+                direct.reason,
+                Some(direct.at),
+            );
+        }
         for fallback in &self.pictures {
             report.picture(
                 &fallback.element,

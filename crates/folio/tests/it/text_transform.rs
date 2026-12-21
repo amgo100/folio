@@ -112,3 +112,35 @@ fn word_and_powerpoint_show_capitals_themselves() {
     let document = part(&docx, "word/document.xml");
     assert!(document.contains(">misconception<"), "{document}");
 }
+
+/// Text in `lowercase` is written changed, which the export report says
+/// of each Office file (D-1339-1).
+#[test]
+fn lowercase_written_changed_is_reported() {
+    let lower = world(
+        "strong { text-transform: lowercase; }\n",
+        "#strong[MISCONCEPTION] heavier objects fall faster.\n",
+    );
+    for target in [Target::Docx, Target::Pptx] {
+        let key = folio::BuildKey {
+            variant: Some(notes()),
+            version: None,
+            target,
+        };
+        let reports = folio::export_report(&lower, [key]).unwrap();
+        assert!(
+            reports[0].items.iter().any(|item| matches!(
+                &item.item,
+                folio::ReportItem::Direct { property, element, reason, .. }
+                    if property == "text-transform"
+                        && element == "strong"
+                        && *reason == folio::DirectReason::FixedText
+            )),
+            "{target:?}: {:#?}",
+            reports[0].items
+        );
+    }
+    let (pptx, _) = compile(&lower, Target::Pptx);
+    let slide = part(&pptx, "ppt/slides/slide1.xml");
+    assert!(slide.contains(">misconception<"), "{slide}");
+}
