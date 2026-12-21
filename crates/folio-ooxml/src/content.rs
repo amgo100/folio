@@ -51,15 +51,56 @@ pub struct Picture {
 
 /// How a picture is cropped and clipped (SPEC §7.2, #1633): what its box
 /// cuts off each side of the image, as `a:srcRect` gives it, and the radii
-/// of its box's corners.
+/// of its box's corners, resolved for the frame it is written at.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 pub struct PictureClip {
     /// What is cut off the image's left, top, right and bottom, each in
     /// thousandths of a percent of the image's side (`25000` a quarter).
     pub crop: [i64; 4],
-    /// The radii of the box's corners in EMU: top left, top right, bottom
-    /// right and bottom left.
-    pub radii: [i64; 4],
+    /// The radii of the box's corners: top left, top right, bottom right
+    /// and bottom left.
+    pub radii: [PictureRadius; 4],
+}
+
+/// A corner's radius as a stylesheet gives it: a length and a share of the
+/// box's shorter side, so that it is resolved for whatever frame the
+/// picture is written at.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub struct PictureRadius {
+    /// The length, in EMU.
+    pub length: i64,
+    /// The share of the shorter side, in thousandths of a percent.
+    pub share: i64,
+}
+
+impl PictureClip {
+    /// Whether it rounds no corner.
+    pub fn is_square(&self) -> bool {
+        self.radii.iter().all(|r| r.length <= 0 && r.share <= 0)
+    }
+
+    /// The radii in EMU for a frame `width` × `height`, scaled down
+    /// together where two corners of a side would be longer than it, as
+    /// CSS and Folio's layout scale them.
+    pub fn radii_at(&self, width: i64, height: i64) -> [i64; 4] {
+        let shorter = i128::from(width.min(height).max(0));
+        let mut radii = self.radii.map(|r| {
+            (i128::from(r.length.max(0)) + i128::from(r.share.max(0)) * shorter / 100_000).max(0)
+        });
+        let (w, h) = (i128::from(width.max(0)), i128::from(height.max(0)));
+        // The smallest side over the radii along it, as a fraction.
+        let mut fit: Option<(i128, i128)> = None;
+        for (side, a, b) in [(w, 0, 1), (h, 1, 2), (w, 2, 3), (h, 3, 0)] {
+            let sum = radii[a] + radii[b];
+            if sum > side && fit.is_none_or(|(n, d)| side * d < n * sum) {
+                fit = Some((side, sum));
+            }
+        }
+        if let Some((n, d)) = fit {
+            radii = radii.map(|r| r * n / d);
+        }
+        radii.map(|r| r as i64)
+    }
 }
 
 /// Writes a picture's `a:srcRect`, where it is cropped, between its
@@ -87,7 +128,7 @@ pub(crate) fn write_picture_geometry(
     height: i64,
     clip: Option<&PictureClip>,
 ) {
-    let radii = clip.map_or([0; 4], |clip| clip.radii);
+    let radii = clip.map_or([0; 4], |clip| clip.radii_at(width, height));
     let shorter = width.min(height);
     if radii == [0; 4] || shorter <= 0 {
         w.start("a:prstGeom", &[("prst", "rect")]);

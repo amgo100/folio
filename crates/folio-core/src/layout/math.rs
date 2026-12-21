@@ -690,6 +690,13 @@ pub fn image_view(image: &TextImage, size: Size) -> (Point, Size, [Abs; 4]) {
     (view, view_size, radii)
 }
 
+/// The radii an image's `border-radius` gives its box's corners, as
+/// lengths and shares of the shorter side, for writers that resolve them
+/// at another size (#1633).
+pub fn image_radii(image: &TextImage) -> [super::master::Radius; 4] {
+    super::master::radii(Some(&image.fit[3]))
+}
+
 /// The face of a `math-font` chain (SPEC §8.2): the first family the
 /// build has, or New Computer Modern Math, which is bundled, when it has
 /// none or the face cannot be read; with its family's name. Warns when no

@@ -134,7 +134,8 @@ impl<'a> Render<'a> {
         let loaded = &image.loaded;
         let bytes = loaded.image.bytes().to_vec();
         let upright = loaded.image.orientation() == Orientation::Normal;
-        let (size, clip) = crate::office_shapes::picture_clip(image, image_size(image, line));
+        let crate::office_shapes::OfficePicture { size, clip, .. } =
+            crate::office_shapes::picture_clip(image, image_size(image, line));
         // A cropped image is stored whole, at its own shape, which the crop
         // reads in proportions of.
         let whole = match &clip {

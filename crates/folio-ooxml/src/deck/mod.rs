@@ -2956,17 +2956,8 @@ impl Deck {
         w.end("p:blipFill");
         w.start("p:spPr", &[]);
         write_xfrm(w, "a:xfrm", frame);
-        // Its radii are of its own size; the frame scales it.
-        let clip = picture.clip.map(|mut clip| {
-            if picture.width > 0 {
-                let k = |r: i64| {
-                    (i128::from(r) * i128::from(frame.width) / i128::from(picture.width)) as i64
-                };
-                clip.radii = clip.radii.map(k);
-            }
-            clip
-        });
-        crate::content::write_picture_geometry(w, frame.width, frame.height, clip.as_ref());
+        // Its radii resolved for the frame it is written at.
+        crate::content::write_picture_geometry(w, frame.width, frame.height, picture.clip.as_ref());
         w.end("p:spPr");
         w.end("p:pic");
         cx.log.picture(picture);

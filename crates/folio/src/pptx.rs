@@ -4474,12 +4474,10 @@ impl<'a> Cx<'a> {
         // Its box's shape, as layout gives it (`aspect-ratio`), and how the
         // box crops and rounds it (#1633); the frame it is fitted to is
         // its laid-out box.
-        let shape = folio_core::layout::image_size(
-            image,
-            loaded.size.width.max(Abs::pt(1.0)),
-            Abs::zero(),
-        );
-        let (size, clip) = crate::office_shapes::picture_clip(image, shape);
+        let shape =
+            folio_core::layout::image_size(image, loaded.size.width.max(Abs::pt(1.0)), Abs::zero());
+        let crate::office_shapes::OfficePicture { size, clip, .. } =
+            crate::office_shapes::picture_clip(image, shape);
         Some(DeckPicture {
             image: stored,
             width: emu(size.width),
@@ -4588,7 +4586,7 @@ impl<'a> Cx<'a> {
                         } else if let Some(image) = &object.image {
                             if let Some(picture) = self.picture(object.span, object.location, image)
                             {
-                                let image = picture.clip.map(|_| Box::new(image.clone()));
+                                let image = Some(Box::new(image.clone()));
                                 free.push(Free {
                                     location: object.location,
                                     kind: FreeKind::Picture(picture, image),
@@ -5438,18 +5436,27 @@ fn place(
             // Made a picture above where not shapes.
             FreeKind::Native(_) => {}
             FreeKind::Picture(mut picture, image) => {
-                // Cropped and rounded for the box layout gives it.
+                // Fitted to the box layout gives it, where `contain` makes it
+                // smaller, at the place `object-position` gives it there.
+                let mut placed_at = None;
                 if let (Some(image), Some((frame, true, _))) = (&image, &laid) {
                     let size = folio_component::Size::new(
                         Abs::pt(frame.width as f64 / EMU_PER_PT),
                         Abs::pt(frame.height as f64 / EMU_PER_PT),
                     );
-                    let (size, clip) = crate::office_shapes::picture_clip(image, size);
-                    picture.width = emu(size.width);
-                    picture.height = emu(size.height);
-                    picture.clip = clip;
+                    let fitted = crate::office_shapes::picture_clip(image, size);
+                    picture.width = emu(fitted.size.width);
+                    picture.height = emu(fitted.size.height);
+                    picture.clip = fitted.clip;
+                    placed_at = fitted.offset.map(|at| Frame {
+                        x: frame.x + emu(at.x),
+                        y: frame.y + emu(at.y),
+                        width: picture.width,
+                        height: picture.height,
+                    });
                 }
                 let frame = match laid {
+                    _ if placed_at.is_some() => placed_at.expect("a place"),
                     // A picture of another shape than its laid-out box, an
                     // image `contain` fits whole (#1633), centred in it.
                     Some((frame, true, _)) if !same_shape(&picture, frame) => {

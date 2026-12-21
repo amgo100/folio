@@ -396,26 +396,38 @@ pub(crate) fn native(
     }
 }
 
-/// An image's picture in Word and PowerPoint (SPEC §7.2, #1633): the size
-/// of the picture for a box `size` large, and how it is cropped and its
-/// corners rounded. A picture `cover` crops, or `object-position` moves
-/// across a box it overflows, keeps the box and cuts the image by
-/// `a:srcRect`; one smaller than its box (`contain`) is the image at its
-/// fitted size, as Office pictures have no room around their image. `None`
-/// where the image fills its box as it is, with square corners.
+/// An image's picture in Word and PowerPoint (SPEC §7.2, #1633), for a
+/// box `size` large ([`picture_clip`]).
+pub(crate) struct OfficePicture {
+    /// The picture's size: the box's, or the fitted image's where
+    /// `contain` makes it smaller than its box.
+    pub(crate) size: folio_component::Size,
+    /// How it is cropped and its corners rounded.
+    pub(crate) clip: Option<folio_ooxml::content::PictureClip>,
+    /// Where a picture smaller than its box stands in it, from the box's
+    /// top-left corner, as `object-position` places it.
+    pub(crate) offset: Option<Point>,
+}
+
+/// An image's picture for a box `size` large (SPEC §7.2, #1633). A picture
+/// `cover` crops, or `object-position` moves across a box it overflows,
+/// keeps the box and cuts the image by `a:srcRect`; one smaller than its
+/// box (`contain`) is the image at its fitted size, as an Office picture
+/// holds no room around its image, with its offset in the box. Its corners
+/// are kept as the stylesheet gives them, resolved for the frame the
+/// picture is written at. No clip where the image fills its box as it is,
+/// with square corners.
 pub(crate) fn picture_clip(
     image: &folio_core::text::TextImage,
     size: folio_component::Size,
-) -> (folio_component::Size, Option<folio_ooxml::content::PictureClip>) {
-    let (view, view_size, radii) = folio_core::layout::image_view(image, size);
+) -> OfficePicture {
+    use folio_ooxml::content::{PictureClip, PictureRadius};
+    let (view, view_size, _) = folio_core::layout::image_view(image, size);
     let inside = view_size.width <= size.width && view_size.height <= size.height;
-    let (size, crop, radii) = if view_size == size || view_size.width <= Abs::zero() {
-        (size, [0; 4], radii)
+    let (picture, crop, offset) = if view_size == size || view_size.width <= Abs::zero() {
+        (size, [0; 4], None)
     } else if inside {
-        // Its corners refitted to the smaller box.
-        let side = view_size.width.min(view_size.height).max(Abs::zero());
-        let refit = radii.map(|r| r.min(side / 2.0));
-        (view_size, [0; 4], refit)
+        (view_size, [0; 4], Some(view))
     } else {
         // What the box cuts off each side, in thousandths of a percent of
         // the image's side; negative where the image falls short of it.
@@ -431,10 +443,16 @@ pub(crate) fn picture_clip(
             part(view.x + view_size.width - size.width, view_size.width),
             part(view.y + view_size.height - size.height, view_size.height),
         ];
-        (size, crop, radii)
+        (size, crop, None)
     };
-    let radii = radii.map(emu);
-    let clip = (crop != [0; 4] || radii != [0; 4])
-        .then_some(folio_ooxml::content::PictureClip { crop, radii });
-    (size, clip)
+    let radii = folio_core::layout::image_radii(image).map(|r| PictureRadius {
+        length: emu(r.length),
+        share: (r.ratio.get() * 100_000.0).round() as i64,
+    });
+    let clip = PictureClip { crop, radii };
+    OfficePicture {
+        size: picture,
+        clip: (crop != [0; 4] || !clip.is_square()).then_some(clip),
+        offset,
+    }
 }
