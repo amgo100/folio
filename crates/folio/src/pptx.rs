@@ -1806,26 +1806,6 @@ impl Measured<'_> {
                 f.x < right - quarter && f.x + f.width > left + quarter
             })
             .collect();
-        // The height of what is laid within a stretch of a page, merged.
-        let within = |page: usize, from: i64, to: i64| -> i64 {
-            let mut cuts: Vec<(i64, i64)> = laid
-                .iter()
-                .filter(|(_, p, _)| *p == page)
-                .map(|(_, _, f)| (f.y.max(from), (f.y + f.height).min(to)))
-                .filter(|(a, b)| b > a)
-                .collect();
-            cuts.sort_unstable();
-            let mut height = 0;
-            let mut reached = i64::MIN;
-            for (a, b) in cuts {
-                let a = a.max(reached);
-                if b > a {
-                    height += b - a;
-                    reached = b;
-                }
-            }
-            height
-        };
         let mut out = vec![None; owners.len()];
         // Each run of paragraphs of one block: its first paragraph, its
         // block, and where its text starts and its box ends, on the page
@@ -1867,14 +1847,14 @@ impl Measured<'_> {
             let end = runs
                 .get(k + 1)
                 .map_or(*bottom, |next| (*bottom).min(next.2));
-            let height = (end - top - within(page, *top, end)).max(0);
+            let height = (end - top - laid_within(&laid, page, *top, end)).max(0);
             let height = (height as f64 * self.tighter.get(owner).copied().unwrap_or(1.0)) as i64;
             let Some(at) = reached else {
                 reached = Some(top + height);
                 continue;
             };
             let (_, _, before_top, _) = runs[k - 1];
-            if within(page, before_top, *top) > TEXT_SLACK && *top > at {
+            if laid_within(&laid, page, before_top, *top) > TEXT_SLACK && *top > at {
                 out[*i] = Some((page, at, *top, before_top));
                 reached = Some(top + height);
             } else {
@@ -1996,6 +1976,28 @@ const OPENS: i64 = 152_400;
 /// How far the top of the text may stand from the placeholder's and leave
 /// the placeholder where its layout puts it: 1pt, in EMU.
 const TEXT_SLACK: i64 = 12_700;
+
+/// The height of what is laid out within a stretch of a page, what overlaps
+/// counted once.
+fn laid_within(laid: &[(Location, usize, Frame)], page: usize, from: i64, to: i64) -> i64 {
+    let mut cuts: Vec<(i64, i64)> = laid
+        .iter()
+        .filter(|(_, p, _)| *p == page)
+        .map(|(_, _, f)| (f.y.max(from), (f.y + f.height).min(to)))
+        .filter(|(a, b)| b > a)
+        .collect();
+    cuts.sort_unstable();
+    let mut height = 0;
+    let mut reached = i64::MIN;
+    for (a, b) in cuts {
+        let a = a.max(reached);
+        if b > a {
+            height += b - a;
+            reached = b;
+        }
+    }
+    height
+}
 
 /// Where a slide's body starts on a slide where content is placed where
 /// Folio's layout puts it (D-92-2): at the top of its text there, so that
@@ -6886,5 +6888,25 @@ mod tests {
             .unwrap();
         let (_, exports) = deck(&world);
         assert_eq!(exports, 1);
+    }
+
+    /// A nested grid and the picture in it are both laid out in the block
+    /// that holds them: their room is counted once.
+    #[test]
+    fn what_is_laid_out_in_a_block_is_counted_once() {
+        let frame = |y, height| super::Frame {
+            x: 0,
+            y,
+            width: 10,
+            height,
+        };
+        let at = folio_core::locate::Location::DETACHED;
+        let laid = [
+            (at, 0, frame(20, 60)),
+            (at, 0, frame(30, 40)),
+            (at, 0, frame(90, 30)),
+            (at, 1, frame(0, 100)),
+        ];
+        assert_eq!(super::laid_within(&laid, 0, 10, 100), 70);
     }
 }

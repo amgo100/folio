@@ -282,10 +282,7 @@ pub(super) fn settle(
                 let end = blocks
                     .get(k + 1)
                     .map_or(*bottom, |next| (*bottom).min(next.2));
-                let within: i64 = laid
-                    .iter()
-                    .map(|(_, _, f)| ((f.y + f.height).min(end) - f.y.max(*top)).max(0))
-                    .sum();
+                let within = laid_within(&laid, page, *top, end);
                 let height = (end - top - within).max(0) as f64;
                 let tighter = match text.lined {
                     true => 1.0,
