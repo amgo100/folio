@@ -1,0 +1,5 @@
+doc { font: "Source Serif 4"; font-size: 11pt; }
+pill { export-name: "Pill"; background: #dde6ff; border: 0.75pt solid #3355aa; padding: 1pt 4pt; border-radius: 50%; }
+chip { export-name: "Chip"; border: 0.5pt solid #333333; padding: 0pt 2pt; }
+mark-src { background: #fff27a; padding: 0pt 1.5pt; }
+cloned { border: 1pt solid #aa3333; padding: 0pt 3pt; box-decoration-break: clone; background: #ffe0e0; border-radius: 3pt; }
