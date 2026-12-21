@@ -146,12 +146,13 @@ pub(crate) fn document(db: &dyn Db, build: Build<'_>) -> Option<Made> {
 
     // The defaults: the document's own text.
     // The defaults: the document's own text, without what Word's
-    // defaults say already (neither bold nor italic), and its paragraphs'
+    // defaults say already (neither bold, italic nor capitals), and its paragraphs'
     // alignment.
     let mut run = styles::run_format(props, &styled.root.style, &refs);
     run.vert = None;
     run.bold = run.bold.filter(|b| *b);
     run.italic = run.italic.filter(|i| *i);
+    run.caps = run.caps.filter(|c| *c);
     // Black is Word's automatic colour.
     if run.color == Some(folio_ooxml::docx::Color::Rgb(Rgb(0, 0, 0))) {
         run.color = None;

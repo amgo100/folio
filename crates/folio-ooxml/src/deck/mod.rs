@@ -1274,6 +1274,7 @@ fn label_body(label: &crate::shapes::Label) -> TextBody {
         color: Some(Color::Rgb(look.color)),
         bold: font.then_some(look.bold),
         italic: font.then_some(look.italic),
+        caps: (font && look.caps).then_some(true),
         hidden: look.hidden,
         ..TextStyle::default()
     };
@@ -1617,7 +1618,8 @@ fn base_style(style: &TextStyle, font: FontRef) -> TextStyle {
         hidden: style.hidden,
         spacing: style.spacing,
         baseline: style.baseline,
-        caps: style.caps,
+        // Capitals only where asked for: PowerPoint's own are none.
+        caps: style.caps.filter(|c| *c),
     }
 }
 

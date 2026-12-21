@@ -603,6 +603,7 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
                         run.style = TextStyle {
                             bold: run.style.bold,
                             italic: run.style.italic,
+                            caps: run.style.caps,
                             hidden: run.style.hidden,
                             baseline: run.style.baseline,
                             ..TextStyle::default()
@@ -4023,6 +4024,7 @@ impl<'a> Cx<'a> {
                 },
                 bold: style.bold.or(full.bold).unwrap_or(false),
                 italic: style.italic.or(full.italic).unwrap_or(false),
+                caps: style.caps.or(full.caps).unwrap_or(false),
                 hidden: style.hidden,
             }
         };
@@ -4579,6 +4581,9 @@ impl<'a> Cx<'a> {
                                 let mut style = fonts.refer(&run_style(self.props, computed));
                                 shown.apply(&mut style);
                                 raised_size(&mut style);
+                                // Set as written (D-1339-1): `mm` in
+                                // capitals would be another unit.
+                                style.caps = style.caps.and(Some(false));
                                 let set = merge(&style, base);
                                 let family = self.written_family(&style, base, fonts);
                                 let pieces = self.quantity_pieces(
@@ -4616,6 +4621,7 @@ impl<'a> Cx<'a> {
                             let computed = self.step_style(math.location, &style.style);
                             let mut style = fonts.refer(&run_style(self.props, computed));
                             shown.apply(&mut style);
+                            style.caps = style.caps.and(Some(false));
                             let reading = math.formula.reading(&math.settings.number);
                             self.piece(math.span, math.location, &reading);
                             if folio_ooxml::omml::fits(&math.formula) {
@@ -4716,19 +4722,26 @@ impl<'a> Cx<'a> {
                     cuts.dedup();
                     for cut in cuts.windows(2) {
                         let (from, to) = (cut[0], cut[1]);
-                        let mut piece: String = text[from..to]
+                        // PowerPoint sets capitals itself (`cap`), but has
+                        // no small letters of its own: they are written so
+                        // (D-1339-1), with
+                        // the paragraph's text deciding where words end.
+                        let lowered = *case == folio_text::Case::Lower;
+                        let written = if lowered {
+                            std::borrow::Cow::Owned(folio_text::case::transform_range(
+                                text,
+                                from..to,
+                                *case,
+                                segment.lang.as_ref(),
+                            ))
+                        } else {
+                            std::borrow::Cow::Borrowed(&text[from..to])
+                        };
+                        let piece: String = written
                             .chars()
                             .filter(|c| *c != folio_text::OBJECT)
                             .map(|c| if c == '\u{2028}' { '\n' } else { c })
                             .collect();
-                        // PowerPoint sets capitals itself (`cap`), but has
-                        // no small letters of its own: they are written so
-                        // (D-1339-1).
-                        let lowered = *case == folio_text::Case::Lower;
-                        if lowered {
-                            piece =
-                                folio_text::case::transform(&piece, *case, segment.lang.as_ref());
-                        }
                         if piece.is_empty() {
                             continue;
                         }

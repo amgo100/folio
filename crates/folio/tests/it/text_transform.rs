@@ -144,3 +144,92 @@ fn lowercase_written_changed_is_reported() {
     let slide = part(&pptx, "ppt/slides/slide1.xml");
     assert!(slide.contains(">misconception<"), "{slide}");
 }
+
+/// A capital the face lacks is an error, as a written letter it lacks is:
+/// the face is chosen by the written letters (D-1339-1).
+#[test]
+fn a_capital_the_face_lacks_is_reported() {
+    let data = std::fs::read(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../folio-fonts/bundled/SourceSerif4-Regular.otf"
+    ))
+    .unwrap();
+    let font = folio_fonts::Font::new(folio_fonts::FontData::from(data), 0).unwrap();
+    // A small letter the face has whose one capital it lacks.
+    let letter = (0x00E0..0x2C00u32)
+        .filter_map(char::from_u32)
+        .find(|&c| {
+            let mut upper = c.to_uppercase();
+            let (Some(u), None) = (upper.next(), upper.next()) else {
+                return false;
+            };
+            u != c && font.has_char(c) && !font.has_char(u)
+        })
+        .expect("a letter whose capital Source Serif 4 lacks");
+    let text = format!("Fine {letter}.\n");
+    let plain = world("", &text);
+    let (_, messages) = compile(&plain, Target::Pdf);
+    assert!(messages.is_empty(), "{messages:?}");
+    let upper = world("doc { text-transform: uppercase; }\n", &text);
+    let (_, messages) = compile(&upper, Target::Pdf);
+    assert!(
+        messages
+            .iter()
+            .any(|m| m.contains("no font of the `font` chain has")),
+        "{letter}: {messages:?}"
+    );
+}
+
+/// A formula is set as written in capitalised text, in Word as in the PDF
+/// (D-1339-1): Word's All Caps is turned off on its runs.
+#[test]
+fn formulas_in_capitals_stay_as_written_in_word() {
+    // Capitals from the document's defaults, which the formula's runs
+    // would take.
+    let upper = world(
+        "doc { text-transform: uppercase; }\n",
+        "Speed $v$ is a scalar.\n",
+    );
+    let (docx, _) = compile(&upper, Target::Docx);
+    let document = part(&docx, "word/document.xml");
+    let math = &document[document.find("<m:oMath").expect("a formula")..];
+    let math = &math[..math.find("</m:oMath>").unwrap()];
+    assert!(math.contains(r#"<w:caps w:val="0"/>"#), "{document}");
+}
+
+/// A header in `lowercase` is written changed in Word, and reported.
+#[test]
+fn a_lowercase_header_is_written_changed() {
+    let lower = world(
+        "page header { content: \"PHYSICS PAPER 1\"; text-transform: lowercase; }\n",
+        "Text.\n",
+    );
+    let (docx, _) = compile(&lower, Target::Docx);
+    let headers: String = (1..=3)
+        .filter_map(|n| {
+            let mut archive = zip::ZipArchive::new(Cursor::new(docx.clone())).ok()?;
+            let mut file = archive.by_name(&format!("word/header{n}.xml")).ok()?;
+            let mut data = String::new();
+            file.read_to_string(&mut data).ok()?;
+            Some(data)
+        })
+        .collect();
+    assert!(headers.contains(">physics paper 1<"), "{headers}");
+    let key = folio::BuildKey {
+        variant: Some(notes()),
+        version: None,
+        target: Target::Docx,
+    };
+    let reports = folio::export_report(&lower, [key]).unwrap();
+    assert!(
+        reports[0].items.iter().any(|item| matches!(
+            &item.item,
+            folio::ReportItem::Direct { property, element, reason, .. }
+                if property == "text-transform"
+                    && element == "page header"
+                    && *reason == folio::DirectReason::FixedText
+        )),
+        "{:#?}",
+        reports[0].items
+    );
+}
