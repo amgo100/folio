@@ -74,3 +74,38 @@ fn capitals_are_set_but_the_text_stays_as_written() {
     let shouted = world("", "#strong[MISCONCEPTION] heavier objects fall faster.\n");
     assert!(text_width(&lower) + 10.0 < text_width(&shouted));
 }
+
+/// A capital the face lacks is an error, as a written letter it lacks is:
+/// the face is chosen by the written letters (D-1339-1).
+#[test]
+fn a_capital_the_face_lacks_is_reported() {
+    let data = std::fs::read(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../folio-fonts/bundled/SourceSerif4-Regular.otf"
+    ))
+    .unwrap();
+    let font = folio_fonts::Font::new(folio_fonts::FontData::from(data), 0).unwrap();
+    // A small letter the face has whose one capital it lacks.
+    let letter = (0x00E0..0x2C00u32)
+        .filter_map(char::from_u32)
+        .find(|&c| {
+            let mut upper = c.to_uppercase();
+            let (Some(u), None) = (upper.next(), upper.next()) else {
+                return false;
+            };
+            u != c && font.has_char(c) && !font.has_char(u)
+        })
+        .expect("a letter whose capital Source Serif 4 lacks");
+    let text = format!("Fine {letter}.\n");
+    let plain = world("", &text);
+    let (_, messages) = compile(&plain, Target::Pdf);
+    assert!(messages.is_empty(), "{messages:?}");
+    let upper = world("doc { text-transform: uppercase; }\n", &text);
+    let (_, messages) = compile(&upper, Target::Pdf);
+    assert!(
+        messages
+            .iter()
+            .any(|m| m.contains("no font of the `font` chain has")),
+        "{letter}: {messages:?}"
+    );
+}
